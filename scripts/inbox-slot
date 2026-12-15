@@ -40,14 +40,14 @@ vm stop runs `vm-slot stop NAME --holder LABEL`, which shuts the guest down.
 vm-slot comes from VM_SLOT, else PATH.
 
 --holder passes vm-slot a label for who holds the VM, such as a terminal name,
-and `vm-slot status` shows it. Pass it whenever HC_TERMINAL_ID is not set, as
+and vm-slot's status command shows it. Pass it whenever HC_TERMINAL_ID is not set, as
 over SSH.
 
 release clears a hold made by take: the one recorded for your terminal, or for
 --pid. It never clears a hold made by run, which clears itself.
 
 status prints the slot's holder, by terminal or pid, and how long it has held
-the slot. It changes nothing. It does not see the VM: `vm-slot status` does.
+the slot. It changes nothing. It does not see the VM: vm-slot's status command does.
 
 When the holder's terminal is the caller's own, the waiting, refusal and status
 messages say so. For a take hold they name `inbox-slot release`. For a run hold
@@ -129,7 +129,14 @@ def write(record):
 
 def describe(record):
     terminal = record["terminal"]
-    who = f"terminal {terminal}" if terminal else f"pid {record['pid']}"
+    # inbox-slot before vm-slot wrote a "holder" label, and a checkout on that version can still hold the slot.
+    label = record.get("holder")
+    if label and terminal:
+        who = f"{label} (terminal {terminal})"
+    elif terminal:
+        who = f"terminal {terminal}"
+    else:
+        who = label or f"pid {record['pid']}"
     return f"{who} for {record['purpose']}, held for {age(record['taken_at'])}, tracking pid {record['pid']}"
 
 
@@ -235,7 +242,7 @@ def main():
     vm = sub.add_parser("vm").add_subparsers(dest="vm_action", required=True)
     start = vm.add_parser("start")
     start.add_argument("--vm", default="inbox-ui", help="the VM to boot")
-    start.add_argument("--holder", help="who holds the VM, such as a terminal name; vm-slot status shows it")
+    start.add_argument("--holder", help="who holds the VM, such as a terminal name; vm-slot's status command shows it")
     start.add_argument("--no-wait", action="store_true", help="fail at once when no Mac has a free place")
     stop = vm.add_parser("stop")
     stop.add_argument("--vm", default="inbox-ui", help="the VM to stop")
