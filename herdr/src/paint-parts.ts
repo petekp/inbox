@@ -28,7 +28,7 @@ import {
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
-import { TIMED_W, quietTimeLeftEl, timeLeftEl } from './paint-timer'
+import { TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
 import type { Handed, HeldFades } from './held-fades'
 import type { BoxAims } from './box-aims'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -54,6 +54,7 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
   const runsOutAt = b.runsOutAt
   const left = p.timeLeft.get(b.id)
   const isWrapping = canWrap && runsOutAt === undefined
+  const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent
   const base = h_flex()
     .id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`)
     .when(!isWrapping, e => e.flex_none().h(BUTTON_H))
@@ -63,9 +64,17 @@ export function buttonEl(b: Button, p: Paint, isInert = false, canWrap = false, 
     .accessibility_label(b.label)
     .when(runsOutAt !== undefined, e => e.relative())
     .when(runsOutAt !== undefined && isPill, e => e.w(TIMED_W).rounded(BUTTON_H / 2))
-    .when(left !== undefined, e =>
-      left ? e.child((isPill ? timeLeftEl : quietTimeLeftEl)(b.id, left, runsOutAt ?? 0, p.now, t)) : e,
-    )
+    .when(isQuietTimed, e => e.on_size_change((size, cx) => p.measure(quietTimedKey(b.id), size, cx, true)))
+    .when(left !== undefined, e => {
+      if (!left) return e
+      const at = runsOutAt ?? 0
+
+      return e.child(
+        isPill
+          ? timeLeftEl(b.id, left, at, p.now, t)
+          : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))),
+      )
+    })
     .child(isWrapping ? div().min_w(0).whitespace_normal().child(b.label) : labelEl(b))
   const shaped = !isPill
     ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS)
