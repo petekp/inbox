@@ -5504,8 +5504,17 @@ function addFinding(ledger, finding) {
     dismissed: null
   };
 }
+function optionsKey(options) {
+  return options.map((o) => o.trim().toLowerCase()).toSorted().join(`
+`);
+}
 function settledRepeatOf(ledger, candidate) {
-  const isAskable = (c) => c.how === "expired" || c.how === "claude";
+  const isPutOff = (c) => {
+    const before = c.item?.options ?? [];
+    const isOtherChoice = candidate.options.length > 0 && optionsKey(candidate.options) !== optionsKey(before);
+    return isOtherChoice && recommendedOption([...before, ...candidate.options], c.outcome) === null;
+  };
+  const isAskable = (c) => c.how === "expired" || c.how === "claude" || c.how === "update" && isPutOff(c);
   return ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, candidate.ask);
 }
 function addAgentItem(ledger, entry, now) {
@@ -8679,12 +8688,12 @@ var OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[\u2014\u2013-])\s+/i;
 function optionKey(option) {
   return option.replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
 }
-function optionsKey(options) {
+function optionsKey2(options) {
   return options.map(optionKey).sort().join(`
 `);
 }
 function hasSameOptions(item, q) {
-  return item.options.length > 0 && optionsKey(item.options) === optionsKey(q.options);
+  return item.options.length > 0 && optionsKey2(item.options) === optionsKey2(q.options);
 }
 function copyOf(q, items, questions) {
   const byOptions = items.filter((i) => hasSameOptions(i, q));
@@ -8958,6 +8967,14 @@ var NOTE_FIELDS = ["description", "note", "option_note"];
 function text3(value) {
   return typeof value === "string" ? value.trim() : "";
 }
+function unescaped(text) {
+  return text.replace(/\\u\{([\da-f]{1,6})\}|\\u([\da-f]{4})/gi, (escape, point, unit) => {
+    const code = parseInt(point ?? unit ?? "", 16);
+    if (point === undefined)
+      return String.fromCharCode(code);
+    return code <= 1114111 ? String.fromCodePoint(code) : escape;
+  });
+}
 function sameText2(a, b) {
   return a.normalize("NFKC").trim().toLowerCase() === b.normalize("NFKC").trim().toLowerCase();
 }
@@ -8967,7 +8984,7 @@ function firstText(fields, names) {
 function readOptions(given) {
   const read = given.map((option, i) => {
     const fields = option !== null && typeof option === "object" ? option : {};
-    const label = typeof option === "string" ? option.trim() : firstText(fields, LABEL_FIELDS);
+    const label = unescaped(typeof option === "string" ? option.trim() : firstText(fields, LABEL_FIELDS));
     return {
       label,
       note: typeof option === "string" ? "" : firstText(fields, NOTE_FIELDS),
@@ -8975,16 +8992,20 @@ function readOptions(given) {
     };
   });
   const kept = read.filter((r) => r.label !== "");
+  const repeats = kept.flatMap((r, i) => {
+    const first = kept.findIndex((k) => sameText2(k.label, r.label));
+    return first < i ? [`options ${first + 1} and ${i + 1} are both "${r.label}": give each option once.`] : [];
+  });
   return {
     labels: kept.map((r) => r.label),
     notes: kept.map((r) => r.note),
-    problems: read.flatMap((r) => r.problem ? [r.problem] : [])
+    problems: [...read.flatMap((r) => r.problem ? [r.problem] : []), ...repeats]
   };
 }
 function notesByOption(given, options) {
   const notes = options.map(() => "");
   const problems = Object.entries(given).flatMap(([key, value]) => {
-    const exact = options.findIndex((o) => sameText2(o, key));
+    const exact = options.findIndex((o) => sameText2(o, unescaped(key)));
     const at = exact >= 0 ? exact : options.findIndex((o) => descriptionsFor([o], { [key]: "" }) !== null);
     if (at < 0)
       return [`option_notes has a note for "${key}", which is none of the options.`];
@@ -9003,11 +9024,13 @@ function readRec(rec, options) {
   }
   if (typeof rec !== "string")
     return { ...none, problem: "rec must be an option's text, copied from options." };
-  const exact = options.find((o) => sameText2(o, rec));
-  if (exact)
-    return { rec: exact, readRec: null, problem: "" };
-  const named = recommendedOption([...options], rec.trim());
-  return named ? { rec: named, readRec: named, problem: "" } : { ...none, problem: `rec "${rec.trim()}" is none of the options. Copy it from options.` };
+  const given = unescaped(rec.trim());
+  const exact = options.find((o) => sameText2(o, given));
+  const compared = options.map((o) => `"${o}"`).join(", ");
+  return exact ? { rec: exact, readRec: null, problem: "" } : {
+    ...none,
+    problem: `rec "${given}" is none of the options, which are ${compared}. Copy one exactly, or give its index from 0.`
+  };
 }
 function ipv4Of(host) {
   const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
@@ -9915,6 +9938,16 @@ function unchanged(ledger, result) {
 }
 function trimmed(value) {
   return typeof value === "string" ? value.trim() : "";
+}
+var NOT_DONE = { record: "Not recorded", close: "Not closed", order_prs: "Not set" };
+async function toolCallText(tool, run) {
+  try {
+    const answer = await run();
+    return answer || `${NOT_DONE[tool]}: the inbox found no session for this conversation to save it in.`;
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return `Not confirmed: the inbox hit an error (${why}), so this ${tool} call may not be saved. Call ${tool} again.`;
+  }
 }
 
 // ../core/runtime/order-prs-tool.ts
@@ -21756,22 +21789,25 @@ function toolAnswerer(context, calls) {
     if (isUnattended(ctx))
       return { text: "The inbox is not shown in this session." };
     let answer = { result: "", personLine: null };
-    const [delegate, earlier, below, foundPaths] = await Promise.all([
-      name === "record" ? context.delegate(sessionIdOf2(ctx)) : null,
-      name === "record" ? recordMatchesNow(input, deps.now()) : [],
-      name === "record" ? asksBelow(input) : [],
-      name === "record" ? nodeFoundPaths(input) : NO_FOUND_PATHS
-    ]);
-    let addsPr = false;
-    await calls.changeByTool(sessionIdOf2(ctx), (s) => {
-      const r = recorded(OMP2, s, name, input, deps.now(), TOOL_FIELDS, delegate, earlier, below, foundPaths);
-      answer = r;
-      addsPr = addsTabPr(s, r.state);
-      return r.state;
+    const text = await toolCallText(name, async () => {
+      const [delegate, earlier, below, foundPaths] = await Promise.all([
+        name === "record" ? context.delegate(sessionIdOf2(ctx)) : null,
+        name === "record" ? recordMatchesNow(input, deps.now()) : [],
+        name === "record" ? asksBelow(input) : [],
+        name === "record" ? nodeFoundPaths(input) : NO_FOUND_PATHS
+      ]);
+      let addsPr = false;
+      await calls.changeByTool(sessionIdOf2(ctx), (s) => {
+        const r = recorded(OMP2, s, name, input, deps.now(), TOOL_FIELDS, delegate, earlier, below, foundPaths);
+        answer = r;
+        addsPr = addsTabPr(s, r.state);
+        return r.state;
+      });
+      if (addsPr)
+        calls.fetchPrsNow(ctx);
+      return answer.result;
     });
-    if (addsPr)
-      calls.fetchPrsNow(ctx);
-    return { text: answer.result, details: { personLine: answer.personLine } };
+    return { text, details: { personLine: answer.personLine } };
   };
 }
 
