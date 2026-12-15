@@ -122,13 +122,21 @@ const isBoxFade = (n: Painted): boolean =>
   !n.style.isAbsolute &&
   boxOf(n) !== null
 
-export function layoutAtRest(blocks: Block[], measuredWidths: Record<string, number> = {}, rowTextRoom = PANE_WIDTH) {
+export function layoutAtRest(
+  blocks: Block[],
+  measuredWidths: Record<string, number> = {},
+  rowTextRoom = PANE_WIDTH,
+  isNarrow = false,
+) {
   const heights = new Heights()
   for (const [key, width] of Object.entries(measuredWidths))
     heights.measure(key, { width, height: LINE_HEIGHT }, 1, true)
   const now = 1_000_000
   const moved = moveRows(blocks, NO_TRACKS, now, true, false, heights)
-  const paint = paintOf(moved.motion, heights, () => true, now, new Map(), rowTextRoom, new HeldFades(), new BoxAims())
+  const paint = {
+    ...paintOf(moved.motion, heights, () => true, now, new Map(), rowTextRoom, new HeldFades(), new BoxAims()),
+    isNarrow,
+  }
 
   return layout(
     columnOf(
