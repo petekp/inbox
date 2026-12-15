@@ -182,3 +182,61 @@ test('A narrow pane cuts a session group heading’s name so its View button sta
   expect(nameIn(true)?.style.isTruncated).toBe(true)
   expect(nameIn(false)?.style.isTruncated).not.toBe(true)
 })
+
+test('A narrow row’s source line trunk fades with the row’s form, as its title’s trunk does', async () => {
+  const { allOf, columnOf } = await import('./gpui-stand-in')
+  const { paintOf } = await import('./frame-paint')
+  const { moveRows } = await import('../src/motion')
+  const { NO_TRACKS } = await import('../src/tracks')
+  const { Heights } = await import('../src/heights')
+  const { HeldFades } = await import('../src/held-fades')
+  const { BoxAims } = await import('../src/box-aims')
+  const { rowEl } = await import('../src/paint-row')
+  const row: RowBlock = {
+    kind: 'row',
+    id: 'q-tree',
+    depth: 0,
+    mark: { text: '●', tone: 'needsYou', isRunning: false },
+    title: 'Ship the beta?',
+    source: 'Catalog',
+    age: '5m',
+    feedback: null,
+    settled: null,
+    isDim: false,
+    body: [{ part: 'context', text: 'Pinch is ready', tone: 'muted', tree: 'last' }],
+    buttons: [],
+    field: null,
+    isSelectable: true,
+    isSelected: false,
+  }
+  const now = 1_000_000
+  const heights = new Heights()
+  const atRest = moveRows([row], NO_TRACKS, now, true, false, heights).motion.get(row.id)
+  if (!atRest) throw new Error('Missing the row’s motion')
+  const swap = {
+    from: row,
+    isMarkFaded: false,
+    isAgeSwapped: false,
+    opacity: 0,
+    fadeMs: 200,
+    panel: null,
+    isUnderAtRest: false,
+    isWaiting: false,
+  }
+  const motion = new Map([[row.id, { ...atRest, swap }]])
+  const paint = {
+    ...paintOf(motion, heights, () => true, now, new Map(), 200, new HeldFades(), new BoxAims()),
+    isNarrow: true,
+  }
+  const nodes = allOf(columnOf([rowEl(row, paint)], '16px'))
+  const fadeOf = (id: string) => {
+    const node = nodes.find(n => n.id === id)
+    if (!node) throw new Error(`Missing ${id}`)
+    let shown = 1
+    for (let up: typeof node | null = node; up; up = up.parent) shown *= up.style.opacity ?? 1
+    return { shown, ms: node.transitions.get('opacity') }
+  }
+
+  expect(fadeOf(`trunk ${row.id}`)).toEqual({ shown: 0, ms: swap.fadeMs })
+  expect(fadeOf(`trunk ${row.id} source`)).toEqual(fadeOf(`trunk ${row.id}`))
+})
