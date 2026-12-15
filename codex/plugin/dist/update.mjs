@@ -7059,7 +7059,7 @@ var OP_ORDER = {
   next: 4,
   "no-goal": 4
 };
-function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null) {
+function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedSetAt = last?.goalRemoved?.goal.setAt ?? null) {
   let o = {
     ...last ?? EMPTY_SESSION_STATUS,
     subjects: (last?.subjects ?? []).map((s) => ({ ...s })),
@@ -7112,8 +7112,8 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
   const linkLines = ops.flatMap((op) => op.kind === "link" && askIds.has(op.ref) ? [op] : []);
   const replacedMilestones = /* @__PURE__ */ new Map();
-  const isReadGoalRemoved = readSetAt !== null && last?.goal === null && last.goalRemoved?.goal.setAt === readSetAt;
-  const judged = isReadGoalRemoved ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
+  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readSetAt, readRemovedSetAt);
+  const judged = isGoalRemovedSinceRead ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
   for (const { op: written, n } of ordered) {
@@ -7207,7 +7207,12 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null)
   const settled = settleGoal(o, now, readSetAt, named, askIds, last ?? o);
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now);
 }
-function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null) {
+function isRemovedSinceRead(o, readSetAt, readRemovedSetAt) {
+  const removedSetAt = o.goalRemoved?.goal.setAt;
+  if (removedSetAt === void 0) return false;
+  return removedSetAt === readSetAt || removedSetAt !== readRemovedSetAt;
+}
+function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedSetAt = last?.goalRemoved?.goal.setAt ?? null) {
   const isNoGoalOnly = answer.kind === "ops" && answer.ops.every((op) => op.kind === "no-goal");
   const changes = answer.kind === "ops" && !isNoGoalOnly ? answer.ops : null;
   const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some((ask) => !askIds.has(ask));
@@ -7216,11 +7221,11 @@ function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ??
     goalRefused: null,
     ...hasDeadLinks ? { askSubjects: Object.fromEntries(Object.entries(last.askSubjects).filter(([ask]) => askIds.has(ask))) } : {}
   } : last;
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt) : pruned2;
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedSetAt) : pruned2;
   if (o === null) return null;
   const settled = changes ? o : settleGoal(o, now, readSetAt, /* @__PURE__ */ new Map(), askIds, o);
-  const isRemovedRead = settled.goalRemoved !== null && settled.goalRemoved.goal.setAt === readSetAt;
-  const kept = settled.goalRemoved === null || isRemovedRead ? settled : { ...settled, goalRemoved: null };
+  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readSetAt, readRemovedSetAt);
+  const kept = isUndoKept ? settled : { ...settled, goalRemoved: null };
   return withNoGoalNoted(kept, answer, askIds);
 }
 
@@ -7228,9 +7233,10 @@ function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ??
 function isStatusCallCurrent(s, appliedAfter) {
   return s.presence.turnsApplied >= appliedAfter && s.overviewTurn <= appliedAfter;
 }
-function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now) {
+function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedSetAt = s.ledger.overview?.goalRemoved?.goal.setAt ?? null) {
   if (!isStatusCallCurrent(s, appliedAfter)) return s;
-  const applied2 = applyStatus(s.ledger.overview, answer, now, new Set(s.ledger.items.map((i) => i.id)), readSetAt);
+  const askIds = new Set(s.ledger.items.map((i) => i.id));
+  const applied2 = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedSetAt);
   return {
     ...s,
     ledger: { ...s.ledger, overview: applied2 && { ...applied2, lastCallReadAt: readAt } },
@@ -7980,9 +7986,10 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
     before = x.ledger.overview;
     isWritten2 = isStatusCallCurrent(x, appliedAfter);
     const readSetAt = input.last?.goal?.setAt ?? null;
+    const readRemovedSetAt = input.last?.goalRemoved?.goal.setAt ?? null;
     if (answer === null) return failedStatus(x, last.text, appliedAfter, now, call.exchange.kind === "catch-up");
     const isCatchUp = call.exchange.kind === "catch-up" || call.isCatchUpImpossible === true;
-    const applied2 = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now);
+    const applied2 = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now, readRemovedSetAt);
     if (!isWritten2) return applied2;
     const overview = withChangeNoted(before, applied2.ledger.overview, isActiveReply(call.exchange), now);
     return { ...applied2, ledger: { ...applied2.ledger, overview } };
