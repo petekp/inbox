@@ -344,7 +344,9 @@ test('a Status call that read no goal keeps a goal the person typed and removed 
     }
     return 'NEW: working | Import | CSV works\nGOAL: CSV uploads ready to ship | working Import works; queued Error messages'
   })
-  await host.update(s => noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited import.ts'))
+  await host.update(s =>
+    noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited import.ts'),
+  )
   await refreshStatus(host)
   const o = (await host.read()).ledger.overview
 
