@@ -164,7 +164,7 @@ test('a question Claude records waits in the pane with its recommendation, a rep
     'Already open as i1, "Which cache should the API use?", so this record updated it.',
   )
   expect((await $.tool.call({ ...question, ask: 'Which cache should it use?', rec: 'Memcached' })).result).toBe(
-    'Not recorded: rec "Memcached" is none of the options. Copy it from options.',
+    'Not recorded: rec "Memcached" is none of the options, which are "Redis", "In-memory". Copy one exactly, or give its index from 0.',
   )
 
   const task = await $.tool.call({

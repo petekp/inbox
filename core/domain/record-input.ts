@@ -1,7 +1,6 @@
 // A `record` call's input read into the shapes the inbox keeps, with every problem that keeps it from being recorded.
 
 import type { Help, Item } from '../../types'
-import { recommendedOption } from './ask-match'
 import { descriptionsFor } from './dialogs'
 import { MAX_OPTIONS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
 import { stepHelp } from './reply-parse'
@@ -47,6 +46,16 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+/** `text` with each Unicode escape an agent wrote out as plain characters, such as \u21a9 for "↩", decoded. */
+function unescaped(text: string): string {
+  return text.replace(/\\u\{([\da-f]{1,6})\}|\\u([\da-f]{4})/gi, (escape, point?: string, unit?: string) => {
+    const code = parseInt(point ?? unit ?? '', 16)
+    if (point === undefined) return String.fromCharCode(code)
+
+    return code <= 0x10ffff ? String.fromCodePoint(code) : escape
+  })
+}
+
 function sameText(a: string, b: string): boolean {
   return a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase()
 }
@@ -59,7 +68,7 @@ function firstText(fields: Record<string, unknown>, names: readonly string[]): s
 function readOptions(given: readonly unknown[]): { labels: string[]; notes: string[]; problems: string[] } {
   const read = given.map((option, i) => {
     const fields = option !== null && typeof option === 'object' ? (option as Record<string, unknown>) : {}
-    const label = typeof option === 'string' ? option.trim() : firstText(fields, LABEL_FIELDS)
+    const label = unescaped(typeof option === 'string' ? option.trim() : firstText(fields, LABEL_FIELDS))
     return {
       label,
       note: typeof option === 'string' ? '' : firstText(fields, NOTE_FIELDS),
@@ -67,11 +76,15 @@ function readOptions(given: readonly unknown[]): { labels: string[]; notes: stri
     }
   })
   const kept = read.filter(r => r.label !== '')
+  const repeats = kept.flatMap((r, i) => {
+    const first = kept.findIndex(k => sameText(k.label, r.label))
+    return first < i ? [`options ${first + 1} and ${i + 1} are both "${r.label}": give each option once.`] : []
+  })
 
   return {
     labels: kept.map(r => r.label),
     notes: kept.map(r => r.note),
-    problems: read.flatMap(r => (r.problem ? [r.problem] : [])),
+    problems: [...read.flatMap(r => (r.problem ? [r.problem] : [])), ...repeats],
   }
 }
 
@@ -82,7 +95,7 @@ function notesByOption(
 ): { notes: string[]; problems: string[] } {
   const notes = options.map(() => '')
   const problems = Object.entries(given).flatMap(([key, value]) => {
-    const exact = options.findIndex(o => sameText(o, key))
+    const exact = options.findIndex(o => sameText(o, unescaped(key)))
     const at = exact >= 0 ? exact : options.findIndex(o => descriptionsFor([o], { [key]: '' }) !== null)
     if (at < 0) return [`option_notes has a note for "${key}", which is none of the options.`]
     notes[at] = text(value)
@@ -92,7 +105,7 @@ function notesByOption(
   return { notes, problems }
 }
 
-/** The option `rec` names: its text, its index from 0, or the words of one option. */
+/** The option `rec` names: its text, as `sameText` compares it once escapes are decoded, or its index from 0. */
 function readRec(
   rec: unknown,
   options: readonly string[],
@@ -106,13 +119,16 @@ function readRec(
       : { rec: option, readRec: option, problem: '' }
   }
   if (typeof rec !== 'string') return { ...none, problem: "rec must be an option's text, copied from options." }
-  const exact = options.find(o => sameText(o, rec))
-  if (exact) return { rec: exact, readRec: null, problem: '' }
-  const named = recommendedOption([...options], rec.trim())
+  const given = unescaped(rec.trim())
+  const exact = options.find(o => sameText(o, given))
+  const compared = options.map(o => `"${o}"`).join(', ')
 
-  return named
-    ? { rec: named, readRec: named, problem: '' }
-    : { ...none, problem: `rec "${rec.trim()}" is none of the options. Copy it from options.` }
+  return exact
+    ? { rec: exact, readRec: null, problem: '' }
+    : {
+        ...none,
+        problem: `rec "${given}" is none of the options, which are ${compared}. Copy one exactly, or give its index from 0.`,
+      }
 }
 
 /** The four numbers of an IPv4 address as the URL parser writes it, or null when `host` is not one. */

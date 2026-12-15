@@ -52,7 +52,7 @@ import { statusChanged } from '../../core/runtime/session-status'
 import { commandFindings, noteActivity as noteTurnActivity } from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { type AgentTool, NOT_SAVED } from '../../core/runtime/tools'
-import type { ToolAnswer } from '../../core/runtime/tool-answer'
+import { type ToolAnswer, toolCallText } from '../../core/runtime/tool-answer'
 
 type ToolCallCalls = Pick<
   Mod,
@@ -78,7 +78,16 @@ type AgentSpawnEvent = Parameters<Hook<'agent.spawn'>>[1]
 type ToolCallEvent = Parameters<Hook<'tool.call'>>[1]
 type ToolCallNext = Parameters<Hook<'tool.call'>>[2]
 
-export async function runTool(
+export function runTool(
+  m: ToolCallCalls,
+  tool: AgentTool,
+  input: Record<string, unknown>,
+  toolUseId: string | undefined,
+): Promise<string> {
+  return toolCallText(tool, () => answerTool(m, tool, input, toolUseId))
+}
+
+async function answerTool(
   m: ToolCallCalls,
   tool: AgentTool,
   input: Record<string, unknown>,

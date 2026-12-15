@@ -7,6 +7,7 @@ import { EMPTY } from '../core/domain/ledger'
 import { foundPathSteps } from '../core/domain/record-input'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { toolAnswer } from '../core/runtime/tools'
+import { toolCallText } from '../core/runtime/tool-answer'
 import type { Ledger } from '../types'
 
 const NO_PR_VIEWS = { views: {}, branchRef: null }
@@ -61,6 +62,24 @@ describe('the record tool', () => {
     expect(glyphs.ledger.items[0]?.rec).toBe('◫')
   })
 
+  test('rec names an option by its text or its index alone, with escapes written out decoded in both', () => {
+    const escapedOptions = record(
+      { ...EMPTY, turn: 1 },
+      { ...cache, options: ['\\u21a9', '\\u21aa'], option_notes: [], rec: '↩' },
+    )
+    expect(escapedOptions.ledger.items[0]).toMatchObject({ options: ['↩', '↪'], rec: '↩' })
+    const escapedRec = record(
+      { ...EMPTY, turn: 1 },
+      { ...cache, options: ['↩', '↪'], option_notes: [], rec: '\\u{21aa}' },
+    )
+    expect(escapedRec.ledger.items[0]?.rec).toBe('↪')
+
+    for (const rec of ['Redis, since it survives restarts', 'B'])
+      expect(record(EMPTY, { ...cache, options: ['A: Redis', 'B: Memcached'], option_notes: [], rec }).result).toBe(
+        `Not recorded: rec "${rec}" is none of the options, which are "A: Redis", "B: Memcached". Copy one exactly, or give its index from 0.`,
+      )
+  })
+
   test('a record with several problems is refused with each of them, and a field record lacks is named', () => {
     const r = record(EMPTY, {
       kind: 'question',
@@ -111,7 +130,7 @@ describe('the record tool', () => {
 
     expect(record(replaced.ledger, { id: 'i1', rec: 'Valkey' }).ledger.items[0]?.rec).toBe('Valkey')
     expect(record(replaced.ledger, { id: 'i1', rec: 'Redis' }).result).toBe(
-      'Not recorded: rec "Redis" is none of the options. Copy it from options.',
+      'Not recorded: rec "Redis" is none of the options, which are "Memcached", "Valkey". Copy one exactly, or give its index from 0.',
     )
     expect(record(replaced.ledger, { id: 'i1', kind: 'task' }).result).toBe(
       'Not recorded: i1 is a question, so kind must be question.',
@@ -182,6 +201,17 @@ describe('the record tool', () => {
     ]
     expect(privateLinks.filter(kept)).toEqual(privateLinks)
     expect(publicLinks.filter(kept)).toEqual([])
+  })
+
+  test('an option given twice is refused with both places named', () => {
+    const r = record(EMPTY, {
+      ...cache,
+      options: ['Clock at first failure', 'Clock per send', 'clock at first failure'],
+    })
+    expect(r.ledger).toBe(EMPTY)
+    expect(r.result).toStartWith(
+      'Not recorded. Fix each of these and record it again: (1) options 1 and 3 are both "clock at first failure": give each option once.',
+    )
   })
 
   test('a blank option is refused before its notes and previews are matched to options', () => {
@@ -301,5 +331,17 @@ describe('the record tool', () => {
     const task = record(EMPTY, input, 1000, found).ledger.items[0]
     expect(task?.helps).toEqual([{ kind: 'open', path: '~/notes.md' }])
     expect(task?.instructions).toBe('Open ~/gone.md.')
+  })
+
+  test('a tool call whose change no session took, or that threw, answers with what is known of its save', async () => {
+    expect(await toolCallText('record', async () => '')).toBe(
+      'Not recorded: the inbox found no session for this conversation to save it in.',
+    )
+    const thrown = await toolCallText('close', async () => {
+      throw new Error('The session kept changing under this write.')
+    })
+    expect(thrown).toBe(
+      'Not confirmed: the inbox hit an error (The session kept changing under this write.), so this close call may not be saved. Call close again.',
+    )
   })
 })

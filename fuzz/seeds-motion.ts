@@ -82,8 +82,8 @@ const UNFOLDED = {
     '✓ Done · Undo … ↵ ❯ `code` and **bold**',
     'No',
     'Decide whether the background sync should retry on every net',
-    'No',
-    'Yes',
+    'Not now',
+    'Yes, later',
   ],
   option_notes: [
     'Yes',

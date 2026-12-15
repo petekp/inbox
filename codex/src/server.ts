@@ -41,6 +41,7 @@ import { pruneSessions, readState, recordMatchesNow, updateState } from './state
 import { readViewers } from '../../node-host/viewer-files'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
 import { addsTabPr } from '../../core/runtime/host-prs'
+import { toolCallText } from '../../core/runtime/tool-answer'
 import type { SessionState } from './state'
 import { CODEX, inboxToolText } from './texts'
 import type { CodexHerdrAsk } from './server-herdr'
@@ -172,27 +173,30 @@ export function makeServer(given: ServerDeps): Server {
       case 'record':
       case 'close':
       case 'order_prs': {
-        let result = ''
-        let added = null as SessionState | null
-        const [delegate, earlier, below, foundPaths] = await Promise.all([
-          name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
-          name === 'record' ? recordMatchesNow(args, now()) : [],
-          name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-          name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
-        ])
-        const place = deps.previewPages?.placeOf(id) ?? null
-        const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
-          const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier, below, foundPaths)
-          result = r.result
-          if (addsTabPr(s, r.state)) added = r.state
-          return withPreviewPages(heard(r.state), place)
+        const answer = await toolCallText(name, async () => {
+          let result = ''
+          let added = null as SessionState | null
+          const [delegate, earlier, below, foundPaths] = await Promise.all([
+            name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
+            name === 'record' ? recordMatchesNow(args, now()) : [],
+            name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
+            name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
+          ])
+          const place = deps.previewPages?.placeOf(id) ?? null
+          const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
+            const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier, below, foundPaths)
+            result = r.result
+            if (addsTabPr(s, r.state)) added = r.state
+            return withPreviewPages(heard(r.state), place)
+          })
+          if (place) await deps.previewPages?.write(place, saved.ledger)
+          if (added) {
+            linkedPrs.asked(id, added)
+            fetchPrsNow(id)
+          }
+          return result
         })
-        if (place) await deps.previewPages?.write(place, saved.ledger)
-        if (added) {
-          linkedPrs.asked(id, added)
-          fetchPrsNow(id)
-        }
-        return text(result)
+        return text(answer)
       }
       case 'inbox': {
         const s = turn === undefined ? await readState(dir, id) : await updateState(dir, id, heard, now)
