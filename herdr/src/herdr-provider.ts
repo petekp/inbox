@@ -22,6 +22,7 @@ import type { DegradedSource } from '../../core/view/scoped-view'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
+import { isHeldNotTakingPresses } from './draw-press-reading'
 import { machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue, readTarget } from './press-queue'
@@ -86,9 +87,7 @@ function oneTerminalPerSession(labeled: readonly HerdrTerminalRecord[]): HerdrTe
 function drawnStateOf(entry: CachedSession): string {
   const { lines, outs } = entry.queue
   const pending = outs.map(o => [o.rowId, o.shown, o.pending])
-  const read = entry.held.read
-  const isNotTakingPresses = read?.is === 'read' && read.isNotTakingPresses
-  const facts = [isUnread(entry), unreadableWhy(read), isNotTakingPresses]
+  const facts = [isUnread(entry), unreadableWhy(entry.held.read), isHeldNotTakingPresses(entry)]
   return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending])
 }
 
