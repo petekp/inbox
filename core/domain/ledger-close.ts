@@ -42,20 +42,30 @@ export function closeByAgent(
   return { ledger, closed: null }
 }
 
+/** The question or task the agent closed with a reason, which a later answer from the user can still give an outcome. */
+export function agentClosedAsk(ledger: Ledger, id: string): Closed | null {
+  const closed = ledger.closed.findLast(c => c.id === id)
+
+  return closed?.how === 'claude' ? closed : null
+}
+
 /**
  * Gives a question or task the agent closed with a reason the user's answer, which arrived after that close. The row
- * stays closed, now as answered. Null when no such row has the id, or when the answer is an outcome of work.
+ * stays closed, now as answered at `now`, and a finding the question replaced reopens when the answer puts the work
+ * off, as `closeItem` does. Null when no such row has the id, or when the answer is an outcome of work.
  */
 export function answerAgentClose(
   ledger: Ledger,
   id: string,
   answer: string,
+  now: number,
 ): { ledger: Ledger; closed: Closed } | null {
-  const closed = ledger.closed.findLast(c => c.id === id)
-  if (closed?.how !== 'claude' || isWorkOutcome(answer)) return null
-  const answered: Closed = { ...closed, how: 'answered', outcome: answer }
+  const closed = agentClosedAsk(ledger, id)
+  if (!closed || isWorkOutcome(answer)) return null
+  const answered: Closed = { ...closed, how: 'answered', outcome: answer, at: now }
+  const closedList = [...ledger.closed.filter(c => c !== closed), answered]
 
-  return { ledger: { ...ledger, closed: ledger.closed.map(c => (c === closed ? answered : c)) }, closed: answered }
+  return { ledger: reopenAskedFindings({ ...ledger, closed: closedList }, [answered]), closed: answered }
 }
 
 type Closing = Pick<Closed, 'how' | 'outcome' | 'closedBy'>

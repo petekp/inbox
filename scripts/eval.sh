@@ -3,8 +3,8 @@
 # its baseline, 2 when a case had too few runs that could be graded, and 3 when the run stopped because a session
 # could reach more than the stand-in inbox. Each run calls a model, so check.sh leaves this out.
 #
-# The default suite is the inbox model: the cases in evals/cases/ on Sonnet, the Codex model, or both. Run it
-# after a change to systemText or buildPrompt, and when a model alias moves.
+# The default suite is the inbox model: the cases in evals/cases/ on Sonnet, the Codex model, agy's inbox model, or a
+# set of them. Run it after a change to systemText or buildPrompt, and when a model alias moves.
 #
 # The agent suite is the agent that uses the inbox: the cases in evals/agent-cases/ on Claude Code with Opus,
 # Codex, omp, agy, or a set of them. Each run gives the agent the shipped guidance and a stand-in for the inbox, and
@@ -14,8 +14,8 @@
 # notes as the inbox's agy hooks do. Run it before a release, and after a change to guidanceText, a tool
 # description or a tool answer.
 #
-# The status suite is the Status call: the replays in evals/replays/ on Sonnet, the Codex model, or
-# both, 3 runs each by default. Fixed rules check the page after every step, and a replay fails a check that fails at
+# The status suite is the Status call: the replays in evals/replays/ on Sonnet, the Codex model, agy's inbox model, or
+# a set of them, 3 runs each by default. Fixed rules check the page after every step, and a replay fails a check that fails at
 # a step in more than one run of three. The report also says which targeted steps reproduced their failure.
 # --judge also runs the judge on Opus at each replay's checkpoints. --judge-pages <folder> runs only the judge, once
 # on each page in that folder's set-1/ and set-2/, and fails unless it calls every page right. --judge-set 1
@@ -24,23 +24,28 @@
 # change to STATUS_SYSTEM, statusPrompt or the code that applies a Status answer.
 #
 # Needs the claude CLI, or CLAUDE_CLI_PATH, for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, the
-# omp CLI and a Claude sign-in in omp (run omp, then /login) for omp, and agy signed in for agy. Each agy run copies
-# the sign-in file from ~/.gemini/antigravity-cli into its own home and loads nothing else from ~/.gemini.
+# omp CLI and a Claude sign-in in omp (run omp, then /login) for omp, and agy, or AGY_CLI_PATH, signed in for agy. Each agy run copies
+# the sign-in file from ~/.gemini/antigravity-cli into its own home and loads nothing else from ~/.gemini. In the
+# model and status suites, agy's inbox model runs through the agy host's own acpAsk, as docs/agent-suite.md says.
 #
-# Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|agy|both|all]
+# Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|agy|both|all] [--preflight]
 #                          [--claude-model opus|haiku|...] [--omp-model provider/model] [--agy-model model]
 #                          [--runs N] [--case name,name] [--out results.json]
 #                          [--with first-results.json] [--set-baseline]
-#        ./scripts/eval.sh --suite status [--agent claude|codex|both] [--runs N] [--replay name,name]
+#        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
 # --case and --replay take a comma list, and each repeat of the flag adds its names. An unknown name stops the run before
 # any model call.
-# The default, --agent both, runs claude and codex. --agent all runs claude, codex, omp and agy.
+# The default, --agent both, runs claude and codex. --agent all runs claude, codex, omp and agy in the agent suite, and
+# claude, codex and agy in the model and status suites, which have no omp route.
 # --claude-model sets the model of the Claude agent in the agent suite. It defaults to opus.
 # --omp-model sets the model of the omp agent. It defaults to Claude Opus 5.5, which omp lists from 18.12.3. A run
 # fails when omp runs another model, as it does for a model its catalog lacks.
 # --agy-model sets the model of the agy agent, one `agy models` lists. It defaults to gemini-4-neon-medium.
 # --preflight runs only the checks that call no model, Codex's and agy's, and stops: exit 0 when they pass, 3 when not.
+# In the model and status suites it checks only agy: it opens an agy inbox model session with no prompt and prints the
+# model and thought_level agy says the session runs on. Every run with agy does the same check first, and records
+# what it printed as agySession in the results file.
 # --no-guidance runs the agent suite without the guidance, as a control: a case that still passes tests the tool
 # descriptions and the case's own prompt, not the guidance.
 # Runs default to 8 for the model suite and 5 for the agent suite.
@@ -74,6 +79,15 @@ if [ -n "${CLAUDE_CLI_PATH:-}" ]; then
     ln -s "$CLAUDE_CLI_PATH" "$bundle/bin/claude"
     PATH="$bundle/bin:$PATH"
     export PATH
+fi
+if [ -n "${AGY_CLI_PATH:-}" ]; then
+    if [ ! -x "$AGY_CLI_PATH" ]; then
+        echo "AGY_CLI_PATH is not a program: $AGY_CLI_PATH" >&2
+        exit 2
+    fi
+    # agy's calls start in scratch folders, where a relative path names nothing.
+    AGY_CLI_PATH="$(CDPATH='' cd "$(dirname "$AGY_CLI_PATH")" && pwd -P)/$(basename "$AGY_CLI_PATH")"
+    export AGY_CLI_PATH
 fi
 # esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
 # started from another folder would hash differently in the results file.

@@ -22,12 +22,16 @@ function keptFor(options: readonly string[], byOption: Record<string, string> | 
   return kept.length > 0 ? Object.fromEntries(kept) : undefined
 }
 
-/** `item` with `options`. Notes and previews of options it no longer has go, and so does a rec it no longer has. */
-function withOptions(item: Item, options: string[]): Item {
-  const { optionDescriptions, optionPreviews, recReason, ...rest } = item
+/**
+ * `item` with `options`. Notes and previews of options it no longer has go, and so does a rec it no longer has. New
+ * options also drop the previews page, which shows the old ones until the host writes the page again.
+ */
+export function withOptions(item: Item, options: string[]): Item {
+  const { optionDescriptions, optionPreviews, recReason, previewPage, ...rest } = item
   const notes = keptFor(options, optionDescriptions)
   const previews = keptFor(options, optionPreviews)
   const rec = item.rec !== null && options.includes(item.rec) ? item.rec : null
+  const page = isSameList(options, item.options) ? previewPage : undefined
 
   return {
     ...rest,
@@ -36,7 +40,18 @@ function withOptions(item: Item, options: string[]): Item {
     ...(notes ? { optionDescriptions: notes } : {}),
     ...(previews ? { optionPreviews: previews } : {}),
     ...(rec && recReason ? { recReason } : {}),
+    ...(page ? { previewPage: page } : {}),
   }
+}
+
+/**
+ * Whether `after` would change the question of `before`, an item that copies one of the agent's open dialog questions:
+ * its ask or its set of options. The dialog gets the answer to its own question, so that item keeps both.
+ */
+export function changesDialogQuestion(before: Item, after: Pick<Item, 'ask' | 'options'>): boolean {
+  const key = (options: readonly string[]) => options.toSorted().join('\n')
+
+  return before.dialog !== undefined && (after.ask !== before.ask || key(after.options) !== key(before.options))
 }
 
 /** `item` with the recommendation and reason a record gives, when it gives them. */

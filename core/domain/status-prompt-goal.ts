@@ -6,8 +6,8 @@ import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN } from './st
 import { isNextGoalAsked } from './status-next-goal'
 import { duration } from './text'
 
-/** The mark on a milestone line that no subject serves. */
-const NO_WORK_LINKED = 'no work linked'
+/** The mark on a milestone line that no open subject serves. */
+const NO_OPEN_WORK = 'no open work'
 /** The mark on the milestone line the work takes up after the one under way. */
 const NEXT_MARK = 'next'
 /** The mark on a milestone line `tooBigMilestones` names, with how many subjects serve it and how many milestones the goal has room for. */
@@ -35,7 +35,7 @@ GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in o
 
 /** The input blocks the goal adds, as the system text describes them. */
 export const GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
-- <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_WORK_LINKED} when no subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
+- <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_OPEN_WORK} when no open subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
 - <removed>: goals the person removed, as their key words, one per line
 - <next-goal>: there when no goal runs, to ask for the goal
 - While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`
@@ -58,16 +58,17 @@ export const GOAL_PARTS = {
   'goal-not-again': `Never write the goal in <goal> or a goal in <removed> again, in any words. A goal in <removed> is one the person took off: set no goal for the work it covered, and set one only once the work clearly changes, as when new work starts that it did not cover.`,
   'goal-typed-kept': `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone. New work outside a typed goal's outcome is no milestone of it: write SERVES to - for that work.`,
   'goal-outcome-happened': `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL for the outcome the work leads to next, or GOAL: - when it leads to none. Never RETIRE a goal whose outcome happened.`,
-  'goal-work-left': `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for …) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it, or named the outcome of a goal that is not typed, as a target or a release it lacks. Then write GOAL for the outcome the person gave, name each milestone it keeps again in the same words, add one for each outcome the person named that none covers, with SERVES for the work toward it, and write SERVES to - for the work of each one it leaves out. A new target or a higher bar for a done milestone is an outcome none covers: keep that milestone done and add one for the target. When a milestone is cut and the goal's words still hold, DROP that milestone instead. Other new work, or an outcome the person did not name, is a MILESTONE line, never a new goal.`,
+  'goal-work-left': `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for …) had no work before this exchange, whatever its milestones say. When the exchange plans, starts or resumes its work, keep the goal and write SERVES for that work. Otherwise write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it, or named the outcome of a goal that is not typed, as a target or a release it lacks. Then write GOAL for the outcome the person gave, name each milestone it keeps again in the same words, add one for each outcome the person named that none covers, with SERVES for the work toward it, and write SERVES to - for the work of each one it leaves out. A new target or a higher bar for a done milestone is an outcome none covers: keep that milestone done and add one for the target. When a milestone is cut and the goal's words still hold, DROP that milestone instead. Other new work, or an outcome the person did not name, is a MILESTONE line, never a new goal.`,
   'milestones-are-outcomes': milestonesAreOutcomes(
     `When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`,
   ),
   'next-milestone': `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
-  'milestone-split': `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status page polish", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
-  'milestone-no-work': `For a milestone marked ${NO_WORK_LINKED}, write SERVES for an open subject whose work is part of it, DONE when the exchange shows it done, or DROP when the goal no longer needs it. Never link other work just to fill it.`,
+  'milestone-split': `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status layout fixed", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
+  'milestone-no-work': `For a milestone marked ${NO_OPEN_WORK}, write SERVES for an open subject whose work is part of it, DONE when the exchange or the work done for it shows it done, or DROP when the goal no longer needs it. Otherwise leave a queued milestone as it is until its work starts. Never link other work just to fill it.`,
   'milestones-for-new-goal': `When <goal> says just set, the milestones shown belong to the goal before it, and each one your answer does not name goes. Write MILESTONE, with its status, name and where it stands, for each one the new goal keeps and each outcome it needs, so it has ${MILESTONES_MIN} to ${MILESTONES_MAX}.`,
   'serves-every-subject': `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
   'serves-in-outcome': `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`,
+  'goal-not-over-unrelated-work': `A goal never only groups unrelated work. When the open work is unrelated and no piece of it leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`,
 } as const
 
 export type GoalPartId = keyof typeof GOAL_PARTS
@@ -75,19 +76,15 @@ export type GoalPartId = keyof typeof GOAL_PARTS
 /** The goal's rules, as the list of rules in the system text, leaving out the parts in `without`. */
 export function goalRules(
   without: readonly GoalPartId[],
-  parts: { keepsFollowUpsOutsideDoneMilestones: boolean; rulesOutGoalsOverUnrelatedWork: boolean },
+  parts: { keepsFollowUpsOutsideDoneMilestones: boolean },
 ): string {
   const partText = (id: GoalPartId) =>
     id === 'milestones-are-outcomes' && parts.keepsFollowUpsOutsideDoneMilestones
       ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES
       : GOAL_PARTS[id]
   const rules = (Object.keys(GOAL_PARTS) as GoalPartId[]).filter(id => !without.includes(id)).map(partText)
-  return [...rules, ...(parts.rulesOutGoalsOverUnrelatedWork ? [NO_GOAL_OVER_UNRELATED_WORK] : [])]
-    .map(rule => `- ${rule}`)
-    .join(NL)
+  return rules.map(rule => `- ${rule}`).join(NL)
 }
-
-const NO_GOAL_OVER_UNRELATED_WORK = `A goal never only groups unrelated work. When the open work is unrelated and no piece of it leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`
 
 /** The line that says why the last GOAL or RETIRE line was refused, or null while the reason no longer holds. */
 function refusedLine(o: SessionStatus, now: number): string | null {
@@ -173,7 +170,7 @@ export function goalBlocks(o: SessionStatus | null, now: number): string[] {
       ]
     : []
   const state = marks.length > 0 ? ` (${marks.join(', ')})` : ''
-  const served = new Set(Object.values(o.serves))
+  const served = new Set(o.subjects.filter(isOpen).map(s => o.serves[s.id]))
   const next = g?.isAwaitingMilestones ? undefined : o.milestones.find(m => m.status === 'queued')
   const tooBig = tooBigMilestones(o)
   const room = MILESTONES_MAX - o.milestones.filter(m => m.status !== 'dropped').length
@@ -184,7 +181,7 @@ export function goalBlocks(o: SessionStatus | null, now: number): string[] {
       const serving = tooBig.get(m.id)
       const marks = [
         ...(m === next ? [NEXT_MARK] : []),
-        ...(isUnserved ? [NO_WORK_LINKED] : []),
+        ...(isUnserved ? [NO_OPEN_WORK] : []),
         ...(serving === undefined ? [] : [tooBigMark(serving, room)]),
       ]
       return [`${m.id} | ${m.status} | ${m.name} | ${m.text || '-'}`, ...marks].join(' | ')

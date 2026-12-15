@@ -38,7 +38,6 @@ import {
   toolRecord,
   workflowTasks,
 } from './mod-records'
-import { isLastSaveRefused } from './mod-saves'
 import { modPreviewPlace, writeModPreviewPages } from './mod-preview-pages'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import { answerToolCall, currentOwner } from './mod-sessions'
@@ -48,7 +47,9 @@ import { statusChanged } from '../../core/runtime/session-status'
 import { commandFindings, noteActivity as noteTurnActivity } from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { type AgentTool, NOT_SAVED } from '../../core/runtime/tools'
-import { type ToolAnswer, toolCallText } from '../../core/runtime/tool-answer'
+import { type ChangeSaved, shownPersonLine, type ToolAnswer, toolCallText } from '../../core/runtime/tool-answer'
+import { mayRecordAsk } from '../../core/remote/asks-below'
+import { loadedOwner } from './mod-load'
 
 type ToolCallCalls = Pick<
   Mod,
@@ -74,48 +75,56 @@ type AgentSpawnEvent = Parameters<Hook<'agent.spawn'>>[1]
 type ToolCallEvent = Parameters<Hook<'tool.call'>>[1]
 type ToolCallNext = Parameters<Hook<'tool.call'>>[2]
 
-export function runTool(
-  m: ToolCallCalls,
+/**
+ * Answers a call of one of the inbox tools and saves what it changed in the loaded conversation, loading the one the
+ * engine names first when a reload left none. The person sees the call's line under it, marked when the change was not
+ * saved, as `shownPersonLine` says.
+ */
+export async function runTool(
+  m: Mod,
   tool: AgentTool,
   input: Record<string, unknown>,
   toolUseId: string | undefined,
 ): Promise<string> {
-  return toolCallText(tool, () => answerTool(m, tool, input, toolUseId))
+  const call: ToolCall = { personLine: null, saved: 'not confirmed' }
+  const text = await toolCallText(tool, () => answerTool(m, tool, input, call))
+  const personLine = shownPersonLine(call.personLine, call.saved)
+  if (personLine !== null && toolUseId)
+    await m.atoms.personLines
+      .update(lines => Object.fromEntries([...Object.entries(lines), [toolUseId, personLine]].slice(-MAX_PERSON_LINES)))
+      .catch(() => undefined)
+
+  return text
 }
 
-async function answerTool(
-  m: ToolCallCalls,
-  tool: AgentTool,
-  input: Record<string, unknown>,
-  toolUseId: string | undefined,
-): Promise<string> {
-  const owner = currentOwner()
+type ToolCall = { personLine: string | null; saved: ChangeSaved }
+
+async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown>, call: ToolCall): Promise<string> {
+  const owner = await loadedOwner(m)
+  if (owner === null) return ''
   const [now, delegate, earlier, below, foundPaths, place] = await Promise.all([
     m.clock.now(),
     tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
-    tool === 'record' && (input.kind === 'question' || input.kind === 'task') ? modAsksBelow(m) : [],
+    tool === 'record' && mayRecordAsk(input) ? modAsksBelow(m) : [],
     tool === 'record' ? foundPathSteps(input, m.commands) : NO_FOUND_PATHS,
     modPreviewPlace(m, owner.id).catch(() => null),
   ])
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
   let addsPr = false
-  const saved = await m.commit(owner, s => {
+  const { session: saved, unsaved } = await m.commit(owner, s => {
     const r = answerToolCall(s, tool, input, now, delegate, earlier, below, foundPaths)
     answer = r
+    call.personLine = r.personLine
     addsPr = addsTabPr(s, r.state)
     return withPreviewPages(r.state, place)
   })
+  const failure = answer.personLine === null ? null : unsaved
+  call.saved = failure === null ? 'saved' : 'not saved'
   if (place) await writeModPreviewPages(m, place, saved)
   if (addsPr) void m.fetchPrs(await isPrsTabShown(m))
-  const { personLine } = answer
-  if (personLine !== null && toolUseId)
-    await m.atoms.personLines.update(lines =>
-      Object.fromEntries([...Object.entries(lines), [toolUseId, personLine]].slice(-MAX_PERSON_LINES)),
-    )
-  const isChangeUnsaved = personLine !== null && isLastSaveRefused(owner.id)
 
-  return isChangeUnsaved ? `${answer.result} ${NOT_SAVED}` : answer.result
+  return failure === null ? answer.result : `${answer.result} ${NOT_SAVED[failure]}`
 }
 
 export async function noteChild(

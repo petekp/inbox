@@ -4,7 +4,6 @@ import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { applyExchangeUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { buildPrompt, systemText } from '../core/domain/ledger-prompt'
-import { CLAUDE_CODE } from '../core/domain/model-text'
 import { hostStatusSystem } from '../core/domain/status-prompt'
 import { statusRetry } from '../core/domain/status-retry'
 import { screenText } from '../core/domain/inbox-text'
@@ -21,11 +20,12 @@ import { goalPressed } from '../core/domain/goal-press'
 import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import type { RowPress } from '../core/domain/presses'
 import type { StatusPage } from '../core/view/status-page'
-import { CODEX } from '../codex/src/texts'
 import type { CallKind, ChildKind, Exchange, HostTask, Item, Ledger, Place, Session } from '../types'
 import { factsAfter, factsForPage } from './status-facts'
 import type { Facts, FactsChange } from './status-facts'
 import { pageText } from './status-page-text'
+import { HOSTS, LIMITS } from './model-agents'
+import type { Agent } from './model-agents'
 
 /** Something a host reports between calls, which the replay runs through the host's own reducers. */
 type HostEvent =
@@ -88,9 +88,7 @@ export type Replay = {
   steps: Step[]
 }
 
-export type Agent = 'claude' | 'codex'
-
-/** `costUsd` is what the call cost in US dollars, as the claude CLI reports it. Codex reports none. */
+/** `costUsd` is what the call cost in US dollars, as the claude CLI reports it. Codex and agy report none. */
 export type CallAnswer = {
   text: string | null
   model?: string | null
@@ -100,14 +98,6 @@ export type CallAnswer = {
 
 /** One model call with `system` as its system text. `kind` says which of the inbox model's calls it is. */
 export type ModelCall = (prompt: string, system: string, kind: CallKind) => Promise<CallAnswer>
-
-/** A host's limits on an inbox model call. An answer past them is dropped, as the host drops it. */
-type Limits = { ms: number; outputTokens: number | null }
-
-export const LIMITS: Record<Agent, Limits> = {
-  claude: { ms: 45_000, outputTokens: 1600 },
-  codex: { ms: 120_000, outputTokens: null },
-}
 
 type ReplayDeps = {
   agent: Agent
@@ -128,7 +118,7 @@ export type CallLog = {
   model: string | null
   ms: number
   outputTokens: number | null
-  /** What the call cost in US dollars, re-asks included. Null when the model reports no cost, as Codex does. */
+  /** What the call cost in US dollars, re-asks included. Null when the model reports no cost, as Codex and agy do. */
   costUsd: number | null
   /** Why the host dropped the last attempt, or null when it was within its limits. */
   overLimit: string | null
@@ -243,7 +233,7 @@ async function statusCall(
   during: (s: Session) => Session,
 ): Promise<{ session: Session; log: CallLog; isFailed: boolean; readSetAt: number | null }> {
   const input: StatusCallInput = { last: s.ledger.overview, asks: s.ledger.items, tasks, now }
-  const names = deps.agent === 'codex' ? CODEX : CLAUDE_CODE
+  const names = HOSTS[deps.agent]
   const prompt = statusCallPrompt(input, read)
   const logs: CallLog[] = []
   const { answer, last } = await askStatus(
@@ -266,10 +256,11 @@ async function statusCall(
   const turns = s.presence.turnsApplied
   const current = during(s)
   const readSetAt = input.last?.goal?.setAt ?? null
+  const readRemovedSetAt = input.last?.goalRemoved?.goal.setAt ?? null
   const session =
     answer === null
       ? failedStatus(current, last.text, turns, now)
-      : appliedStatus(current, answer, turns, now, readSetAt, false, input.now)
+      : appliedStatus(current, answer, turns, now, readSetAt, false, input.now, readRemovedSetAt)
 
   return { session, log, isFailed: answer === null, readSetAt }
 }
@@ -282,7 +273,7 @@ function exchangeOf(call: Extract<StepCall, { kind: 'reply' }>, agent: Agent, tu
     reply: call.reply,
     turn,
     press: null,
-    screen: screenText(agent === 'codex' ? CODEX : CLAUDE_CODE, false, null),
+    screen: screenText(HOSTS[agent], false, null),
     tasks: call.tasks ?? [],
   }
 }
@@ -322,7 +313,7 @@ async function runStep(
     const ex = exchangeOf(call, deps.agent, turn)
     let isLedgerApplied = true
     if (replay.hasLedgerCalls) {
-      const host = deps.agent === 'codex' ? CODEX : CLAUDE_CODE
+      const host = HOSTS[deps.agent]
       const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
       const ledgerAnswer = await timed(deps, kind, buildPrompt(session.ledger, ex), systemText(host))
       calls.push(ledgerAnswer.log)

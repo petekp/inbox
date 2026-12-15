@@ -22,7 +22,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close` and `order_prs`, and what it follows: the terminal's status, the hooks' saves, presses and the clock. |
 | `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |
 | `antigravity/src/server-terminal.ts` | Antigravity host. `followTerminal`: runs `hc events` for the terminal, and starts it again when it ends. |
-| `antigravity/src/server-main.ts` | Antigravity host. `server.mjs`, the MCP server agy starts. |
+| `antigravity/src/server-main.ts` | Antigravity host. `server.mjs`, the MCP server agy starts. Once its agy process runs the host in a Herdr app terminal, it keeps the inbox's Herdr mod current from `dist/herdr-mod/` and sweeps old published sessions, with `startInHerdrApp`. |
 | `antigravity/src/host.ts` | Antigravity host. The Herdr and summary publishers' agy fields. |
 | `antigravity/src/state.ts` | Antigravity host. `AgyState`, `emptyAgyState` and `agyStore`, with `upgraded` for saved states of older builds. |
 | `antigravity/src/data-dir.ts` | Antigravity host. `dataDir`: the host's data folder, from agy's `PLUGIN_DATA`. |
@@ -30,4 +30,5 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/update-main.ts` | Antigravity host. `update.mjs`, which runs a session's updates or its Status call in a detached process. |
 | `antigravity/src/inbox-model.ts` | Antigravity host. `acpAsk`: one inbox model call through `agy acp`, in an agy data folder of its own that it deletes afterward. `sweepCallFolders` deletes the folders a quit left. |
 | `antigravity/src/install-main.ts` | Antigravity host. `install.mjs --home <folder>`: writes the plugin folder under that home, and installs or updates the inbox mod in the Herdr app there. |
+| `antigravity/src/run-node.sh` | Antigravity host. `run-node.sh`, which runs each hook and the MCP server with the Node in `dist/node-path`. When a Node version manager removed that Node, it takes the real path of a Node 22 or later on PATH and saves it there. Otherwise it says why on stderr and in `herdr.log`, and a hook prints `{}`. |
 | `antigravity/src/texts.ts` | Antigravity host. `ANTIGRAVITY`, the host's names in the texts the agent and the inbox model read. |

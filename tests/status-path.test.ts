@@ -151,7 +151,7 @@ test('NEXT names a milestone by id or by name, and the call reads the queued mil
     { kind: 'next', ref: 'Release notes' },
   ])
   expect(path(after(planned(), 'NEXT: Release notes', 40), 45)?.[2]?.[0]).toBe('Release notes')
-  expect(blocks).toMatch(/m3 \| queued \| Demo script \| - \| next \| no work linked\n/)
+  expect(blocks).toMatch(/m3 \| queued \| Demo script \| - \| next \| no open work\n/)
   expect(blocks).toMatch(/m4 \| queued \| Docs page \| -\n/)
   expect(goalBlocks(setTypedGoal(planned(), 'Demo on Friday', 40), 45).join('\n')).not.toMatch(/\| next/)
 })

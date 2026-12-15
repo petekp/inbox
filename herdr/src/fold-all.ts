@@ -17,16 +17,17 @@ export function scopedFoldsIn(blocks: readonly { id: string }[]): string[] {
 }
 
 /**
- * Applies a fold-all by key on a Group or All page to `open`, the sections the person has open: it folds every section
- * the page draws, `drawn`, while any is open, and else opens them all. A section the page does not draw has no say.
+ * Applies a fold-all on a Group or All page to `open`, the sections the person has open. An Option-click names the way
+ * by the section it clicked, in `isOpening`. A key names none, so it folds every section the page draws, `drawn`, while
+ * any is open, and else opens them all. A section the page does not draw has no say.
  */
-export function scopedFoldAll(open: Set<string>, drawn: readonly string[]): void {
-  const isOpening = isFoldAllOpening(
+export function scopedFoldAll(open: Set<string>, drawn: readonly string[], isOpening: boolean | null): void {
+  const opening = isFoldAllOpening(
     drawn.some(id => open.has(id)),
-    null,
+    isOpening,
   )
   for (const id of drawn) {
-    if (isOpening) open.add(id)
+    if (opening) open.add(id)
     else open.delete(id)
   }
 }

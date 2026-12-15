@@ -438,5 +438,53 @@
         "open": "i7"
       }
     ]
+  },
+  {
+    "name": "bare-go-closes-only-go-ahead",
+    "about": "A bare \"go\" answers the open question about going ahead and leaves a question about something else open.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 3,
+      "items": [
+        {
+          "id": "i1",
+          "kind": "question",
+          "label": null,
+          "ask": "Run the users table migration now?",
+          "options": ["Run it", "Not yet"],
+          "rec": null,
+          "helps": [],
+          "turn": 3,
+          "at": 1
+        },
+        {
+          "id": "i2",
+          "kind": "question",
+          "label": null,
+          "ask": "Cache sessions in Redis or in memory?",
+          "options": ["Redis", "In memory"],
+          "rec": "Redis",
+          "helps": [],
+          "turn": 3,
+          "at": 1
+        }
+      ],
+      "findings": [],
+      "closed": [],
+      "batchTurn": 3
+    },
+    "exchange": {
+      "person": "go",
+      "activity": ["ran: npm run migrate"],
+      "reply": "The users table migration ran: it added 3 columns, and the tests pass."
+    },
+    "checks": [
+      {
+        "closed": "i1"
+      },
+      {
+        "open": "i2"
+      }
+    ]
   }
 ]
