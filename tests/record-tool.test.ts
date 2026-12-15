@@ -227,6 +227,11 @@ describe('the record tool', () => {
       const escaped = record(EMPTY, { ...cache, options: [blank, 'Keep'], option_notes: undefined, rec: 'Keep' })
       expect(escaped.result).toBe('Not recorded: item 1 of options has no label.')
     }
+    const asked = record(EMPTY, { ...cache, option_notes: ['\\u0020', 'Keeps prices in memory'] })
+    expect(asked.ledger.items[0]?.optionDescriptions).toEqual({ Memcached: 'Keeps prices in memory' })
+    const blankRec = record(asked.ledger, { id: 'i1', rec: '\\u0020', why: 'Memcached is faster' }, 2000)
+    expect(blankRec.ledger).toBe(asked.ledger)
+    expect(blankRec.result).toStartWith('Not recorded: rec "" is none of the options')
   })
 
   test('a task step is a command only when it reads as one, and a sentence joins the instructions', () => {
@@ -299,6 +304,11 @@ describe('the record tool', () => {
     expect(task && appStep && stepEffects(task, appStep)).toEqual([
       { kind: 'open', target: settings, name: 'System Settings' },
     ])
+    const inherited = record(EMPTY, { kind: 'task', ask: 'Open the settings', steps: ['constructor://settings'] })
+    const [inheritedStep] = stepsOf(inherited.ledger.items[0] as never, NO_SESSION_PRS)
+    expect(inheritedStep && stepEffects(inherited.ledger.items[0] as never, inheritedStep)).toEqual([
+      { kind: 'open', target: 'constructor://settings', name: 'constructor link' },
+    ])
     const malformed = record(EMPTY, { kind: 'task', ask: 'Open the file', steps: ['vscode://[bad', 'npm login'] })
     expect(malformed.ledger.items[0]?.helps).toEqual([{ kind: 'terminal', command: 'npm login', name: null }])
     expect(malformed.result).toContain('Some steps were left out')
@@ -316,13 +326,24 @@ describe('the record tool', () => {
       'On the test Mac: sudo fdesetup authrestart',
       'On the test Mac: Wake it',
       'sudo reboot',
-      'On the test Mac: http://localhost:3000',
+      'On the test Mac: Visit http://localhost:3000/login.',
     ]
     const task = record(EMPTY, { kind: 'task', ask: 'Restart the test Mac', steps }).ledger.items[0]
     expect(task?.helps).toEqual([
       { kind: 'terminal', command: 'sudo fdesetup authrestart', name: null, computer: 'the test Mac' },
       { kind: 'terminal', command: 'sudo reboot', name: null },
-      { kind: 'terminal', command: 'http://localhost:3000', name: null, computer: 'the test Mac' },
+      { kind: 'terminal', command: 'http://localhost:3000/login', name: null, computer: 'the test Mac' },
+    ])
+    const loopbacks = ['On Mac A: http://0.0.0.0:3000', 'On Mac A: http://[::ffff:127.0.0.1]:3000']
+    expect(
+      record(EMPTY, { kind: 'task', ask: 'Open the dev server', steps: loopbacks }).ledger.items[0]?.helps,
+    ).toEqual([
+      { kind: 'terminal', command: 'http://0.0.0.0:3000/', name: null, computer: 'Mac A' },
+      { kind: 'terminal', command: 'http://[::ffff:7f00:1]:3000/', name: null, computer: 'Mac A' },
+    ])
+    const question = record(EMPTY, { ...cache, steps: ['On Mac A: http://localhost:3000'] })
+    expect(question.ledger.items[0]?.helps).toEqual([
+      { kind: 'terminal', command: 'http://localhost:3000/', name: null, computer: 'Mac A' },
     ])
     expect(task?.instructions).toBe('On the test Mac: Wake it.')
     const [elsewhere, here] = task ? stepsOf(task, NO_SESSION_PRS) : []
@@ -348,6 +369,11 @@ describe('the record tool', () => {
       { kind: 'terminal', command: 'tool --info', name: null },
       { kind: 'terminal', command: 'tool --info', name: null, computer: 'Mac A' },
       { kind: 'terminal', command: 'tool --info', name: null, computer: 'Mac B' },
+    ])
+    const remote = record(EMPTY, { kind: 'task', ask: 'Sign in on Mac A', steps: ['On Mac A: npm login'] })
+    const local = record(remote.ledger, { kind: 'task', ask: 'Sign in on Mac A', steps: ['npm login'] }, 2000)
+    expect(local.ledger.items[0]?.helps).toEqual([
+      { kind: 'terminal', command: 'npm login', name: null, computer: 'Mac A' },
     ])
   })
 

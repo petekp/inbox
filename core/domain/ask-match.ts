@@ -15,7 +15,7 @@ const folded = (text: string) => text.normalize('NFKC').trim().toLowerCase()
  */
 export function recommendedOption(options: string[], rec: string | null): string | null {
   if (!rec) return null
-  const exact = options.find(option => folded(option) === folded(rec))
+  const exact = options.find(option => option === rec) ?? options.find(option => folded(option) === folded(rec))
   if (exact !== undefined) return exact
   const named = new Set(words(rec))
   let best: string | null = null

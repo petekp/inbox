@@ -113,7 +113,10 @@ function isCommand(help: Help): help is Extract<Help, { kind: 'run' | 'terminal'
   return help.kind === 'run' || help.kind === 'terminal'
 }
 
-/** What a step does, so a step that does the same is not added twice. A command for another computer names it. */
+/**
+ * What a step does, so a step that does the same is not added twice. A command for another computer names it, so each
+ * computer keeps its own step.
+ */
 function helpTarget(help: Help): string {
   if (help.kind === 'open') return `open ${help.path}`
   if (help.kind === 'link') return `link ${help.url}`
@@ -126,7 +129,9 @@ export function withHelp(helps: Help[], help: Help): Help[] {
   const command = commandOf(help)
   const isCommandHere = isCommand(help) && !isForOtherComputer(help)
   const kept = isCommandHere ? helps.filter(h => h.kind !== 'copy' || commandOf(h) !== command) : helps
-  const isCovered = kept.some(h => helpTarget(h) === helpTarget(help))
+  const isCovered = kept.some(
+    h => helpTarget(h) === helpTarget(help) || (isCommandHere && isForOtherComputer(h) && commandOf(h) === command),
+  )
 
   return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help]
 }

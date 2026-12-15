@@ -189,9 +189,10 @@ describe('upgradeLedger', () => {
       items: [
         { ...item, options: ['C++', 'C#'], rec: 'C#' },
         { ...item, id: 'i2', options: ['↪', '→'], rec: '→' },
+        { ...item, id: 'i3', options: ['1', '①'], rec: '①' },
       ],
     }
-    expect(upgradeLedger(saved as never).items.map(i => i.rec)).toEqual(['C#', '→'])
+    expect(upgradeLedger(saved as never).items.map(i => i.rec)).toEqual(['C#', '→', '①'])
   })
 
   test('a task step saved before the step forms loads in its form, and a one-name path stays a path', () => {
