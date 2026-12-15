@@ -8,7 +8,14 @@ import {
   type SessionSummary,
 } from '../../core/domain/session-tree'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { addressesOf, domainCoordinatorFinder, parentClaims, sessionParent } from '../../core/remote/session-parent'
+import {
+  addressesOf,
+  domainCoordinatorFinder,
+  isAgentRunning,
+  parentClaims,
+  sessionParent,
+  type AgentTerminal,
+} from '../../core/remote/session-parent'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { DegradedSource } from '../../core/view/scoped-view'
@@ -31,7 +38,7 @@ export type HerdrTerminalRecord = {
   name?: string | null
   labels?: Record<string, string | undefined> | null
   program?: { key?: string; name: string; shell: boolean; agent?: boolean } | null
-}
+} & AgentTerminal
 
 export type CachedSession = {
   sessionKey: SessionKey
@@ -58,22 +65,15 @@ type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Pl
 const MAX_CONCURRENT_READS = 4
 
 /**
- * Whether a labelled terminal can hold a session's parent: Herdr says an agent runs in it, or, when Herdr does not say,
- * its program is not back at the shell, which keeps the old `inbox.session` label. Routing a delegate's asks counts
- * the terminals where an agent runs, so its asks go where the tree puts it.
- */
-const isParentTerminal = (t: HerdrTerminalRecord): boolean => t.program?.agent ?? t.program?.shell !== true
-
-/**
- * One terminal for each session the `labeled` terminals name. A terminal that can hold a parent wins over one that
- * kept the session's label after it left, as one back at its shell, whatever order Herdr lists them in.
+ * One terminal for each session the `labeled` terminals name. One where an agent runs wins over one that kept the
+ * session's label after it left, as one back at its shell, whatever order Herdr lists them in.
  */
 function oneTerminalPerSession(labeled: readonly HerdrTerminalRecord[]): HerdrTerminalRecord[] {
   const byKey = new Map<SessionKey, HerdrTerminalRecord>()
   for (const t of labeled) {
     const key = sessionKeyOf('herdr', machineOf(t.address) ?? 'local', t.labels?.[SESSION_LABEL] ?? '')
     const kept = byKey.get(key)
-    if (!kept || (!isParentTerminal(kept) && isParentTerminal(t))) byKey.set(key, t)
+    if (!kept || (!isAgentRunning(kept) && isAgentRunning(t))) byKey.set(key, t)
   }
   return [...byKey.values()]
 }
@@ -143,7 +143,7 @@ export class HerdrProvider {
     const keysBySessionId = new Map<string, SessionKey[]>()
     const coordinators: { key: SessionKey; machine: string; domain: string }[] = []
     const tabSessionCounts = agentsPerTab(rawTerminals, t => t.program?.agent === true)
-    for (const t of labeled.filter(isParentTerminal)) {
+    for (const t of labeled.filter(isAgentRunning)) {
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
       const key = sessionKeyOf('herdr', machine ?? 'local', sid)

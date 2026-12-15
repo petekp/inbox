@@ -124,6 +124,32 @@ describe('pressDrainer', () => {
     await expect(drainOf(failing('ENOENT'), owned)(dir, 's1')).resolves.toBeUndefined()
   })
 
+  test('a press that lands while a listing fails is drained at once by the wake that found it', async () => {
+    const files: Record<string, string> = {}
+    const listed = folder(files)
+    let wake: Promise<void> | null = null
+    const applied: string[] = []
+    const drain = pressDrainer(
+      {
+        ...listed,
+        list: async path => {
+          if (wake !== null) return listed.list(path)
+          files[`${dir}/a.json`] = pressText('p1', 10)
+          wake = drain(dir, 's1', 'wake')
+          throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        },
+      },
+      owned,
+      async (_id, file) => (applied.push(file.id), DONE),
+      () => undefined,
+    )
+
+    await expect(drain(dir, 's1', 'poll')).resolves.toBeUndefined()
+    await wake
+
+    expect(applied).toEqual(['p1'])
+  })
+
   test('a press the host does not take goes back under its name for a later drain', async () => {
     const files: Record<string, string> = { [`${dir}/a.json`]: pressText('p1', 10) }
     let isTaking = false

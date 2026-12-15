@@ -390,9 +390,10 @@ async function scopedAskOn(tasks: HostTasks, o: { writeFails?: () => string | nu
     ...more,
   })
   const program = { name: 'Claude Code', shell: false }
+  const running = { state: 'live', report: { app: 'claude-code' } }
   controller.syncTerminals(
     [
-      { address: 't-meta', labels: labels('s-meta', { 'fleet.role': 'coordinator' }), program },
+      { address: 't-meta', labels: labels('s-meta', { 'fleet.role': 'coordinator' }), program, ...running },
       { address: 't-wrk', labels: labels('s-wrk', { 'fleet.parent': 't-meta' }), program },
     ],
     true,

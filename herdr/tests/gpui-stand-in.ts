@@ -393,6 +393,8 @@ export const appModules = {
         title: copyPlace.agentTitle,
         labels: { [SESSION_LABEL]: 's1' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
       { address: 't2', labels: copyPlace.shellLabels, program: { name: 'zsh', shell: true } },
     ],

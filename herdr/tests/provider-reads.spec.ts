@@ -4,6 +4,7 @@ import { expect, test } from 'bun:test'
 import { HERDR_FORMAT } from '../../core/remote/herdr'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { parentsIn } from '../../core/remote/hc-terminals'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { emptySession } from '../../core/view/session-files'
@@ -42,6 +43,8 @@ const agent = (address: string, labels: Record<string, string>) => ({
   address,
   labels: { [HOME_LABEL]: '/app', ...labels },
   program: { name: 'Claude Code', shell: false },
+  state: 'live',
+  report: { app: 'claude-code' },
 })
 
 function fileWithQuestion(): string {
@@ -113,7 +116,7 @@ test('a child whose inbox.parent names a session no one knows sits under its fle
 
 test('a session labeled while its shell is in front is read once its program starts', async () => {
   const provider = providerOver(new Map([[FILE, fileWithQuestion()]]))
-  const atShell = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'zsh', shell: true } }
+  const atShell = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'zsh', shell: true }, report: null }
   provider.syncTerminals([atShell], now)
   await provider.refresh(NO_WAIT, true, now)
   expect(allOf(provider).view.asks).toHaveLength(0)
@@ -210,7 +213,7 @@ test('a file on another machine that goes missing and comes back unchanged is re
 
 test('a child whose inbox.parent names a terminal back at its shell sits under its fleet.parent, where its asks go', () => {
   const provider = providerOver(new Map())
-  const atShell = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'zsh', shell: true } }
+  const atShell = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'zsh', shell: true }, report: null }
   provider.syncTerminals(
     [
       atShell,
@@ -224,24 +227,30 @@ test('a child whose inbox.parent names a terminal back at its shell sits under i
   expect(child?.explicitParentKey).toBe('herdr:local:s5')
 })
 
-test('a child whose inbox.parent names a terminal where no agent runs sits under its fleet.parent, where its asks go', () => {
-  const provider = providerOver(new Map())
-  const inEditor = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'vim', shell: false, agent: false } }
-  provider.syncTerminals(
-    [
-      inEditor,
-      agent('t5', { [SESSION_LABEL]: 's5', 'inbox.role': 'coordinator' }),
-      agent('t2', { [SESSION_LABEL]: 's2', 'inbox.parent': 't1', 'fleet.parent': 't5' }),
-    ],
-    now,
-  )
+test('routing a child’s asks and the session tree pick the same parent from one terminal record', () => {
+  const inEditor = (status: unknown, report: unknown) => ({
+    ...agent('t1', { [SESSION_LABEL]: 's1' }),
+    ...{ program: { name: 'vim', shell: false, agent: false }, status, report },
+  })
+  for (const { parentTerminal, parent } of [
+    { parentTerminal: inEditor({ app: 'claude-code', state: 'idle' }, undefined), parent: 't1' },
+    { parentTerminal: inEditor('idle', { app: 'claude-code' }), parent: 't1' },
+    { parentTerminal: inEditor(null, null), parent: 't5' },
+  ]) {
+    const child = agent('t2', { [SESSION_LABEL]: 's2', 'inbox.parent': 't1', 'fleet.parent': 't5' })
+    const listed = [parentTerminal, agent('t5', { [SESSION_LABEL]: 's5', 'inbox.role': 'coordinator' }), child]
+    const provider = providerOver(new Map())
+    provider.syncTerminals(listed, now)
 
-  const child = provider.list(now).summaries.find(s => s.sessionKey === 'herdr:local:s2')
-  expect(child?.explicitParentKey).toBe('herdr:local:s5')
+    expect(parentsIn(listed, 't2')(child)).toBe(parent)
+    expect(provider.list(now).summaries.find(s => s.sessionKey === 'herdr:local:s2')?.explicitParentKey).toBe(
+      parent === 't1' ? 'herdr:local:s1' : 'herdr:local:s5',
+    )
+  }
 })
 
 test('a session resumed in a new terminal sits where it runs, whatever order Herdr lists its old terminal in', () => {
-  const oldAtShell = { ...agent('t1', { [SESSION_LABEL]: 's5' }), program: { name: 'zsh', shell: true } }
+  const oldAtShell = { ...agent('t1', { [SESSION_LABEL]: 's5' }), program: { name: 'zsh', shell: true }, report: null }
   const resumed = agent('t5', { [SESSION_LABEL]: 's5', 'inbox.role': 'coordinator' })
   const child = agent('t2', { [SESSION_LABEL]: 's2', 'fleet.parent': 't5' })
   for (const order of [

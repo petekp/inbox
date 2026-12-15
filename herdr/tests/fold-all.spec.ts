@@ -62,7 +62,12 @@ test('the w key on an All page that draws only Quiet folds it when open, as the 
   const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
   controller.init({ scope: 'all' }, true, () => true, cx)
   const terminal = { address: 't1', labels: { [SESSION_LABEL]: 's1', [HOME_LABEL]: '/app' } }
-  controller.syncTerminals([{ ...terminal, program: { name: 'Claude Code', shell: false } }], true, cx, now)
+  controller.syncTerminals(
+    [{ ...terminal, program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }],
+    true,
+    cx,
+    now,
+  )
   await controller.provider.refresh(NO_WAIT, false, now)
   const foldsDrawn = () =>
     controller

@@ -16,6 +16,7 @@ import { startRemoteCommand } from './remote-commands'
 import type { StartedCommand } from './remote-commands'
 import { clipLabel } from '../domain/text'
 import { PRESS_LIFETIME_MS } from '../domain/preconditions'
+import { isMissingFile } from './press-file-checks'
 
 /**
  * The file calls a host publishes with. `move` replaces `to` in one step, so the Herdr look never reads half a file.
@@ -35,19 +36,6 @@ export type PublishFiles = {
 export type PressFiles = Pick<PublishFiles, 'move' | 'remove'> & {
   list: (folder: string) => Promise<readonly string[]>
   read: (path: string) => Promise<string>
-}
-
-/** Whether a file call failed because its file or folder is not there, rather than because it could not be read. */
-export const isMissingFile = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'ENOENT'
-
-/** The largest press file a host reads. The look's press files are well under 1 KiB. */
-const PRESS_FILE_LIMIT_BYTES = 64 * 1024
-
-/** Why a host does not read the file `stat` describes as a press, or null when it may. */
-export function pressFileProblem(info: { isFile(): boolean; size: number }): string | null {
-  if (!info.isFile()) return 'not a file'
-
-  return info.size > PRESS_FILE_LIMIT_BYTES ? `over ${PRESS_FILE_LIMIT_BYTES} bytes` : null
 }
 
 /** Whether the session's published file names `host` and `terminal`. False when it is missing or not JSON. */
@@ -206,8 +194,8 @@ const logged = (text: string) => clipLabel(text, LOGGED_CHARS)
  * Version-2 files stay in place until their start returns; their saved command admission prevents repeated effects. A
  * file `pressFile` refuses or that cannot be read is logged and removed. A drain fails when the folder of a session this
  * process runs cannot be listed, so a host never counts that folder as read. One drain of a folder runs at a time, and a
- * drain asked for while one runs runs once more after it, so a press that lands mid-drain is not missed. The drain does
- * not wait for what a file leaves `waiting`, so a message held until the agent's turn ends holds up no file behind it.
+ * drain asked for while one runs runs once more after it, even one that failed, so a press that lands mid-drain is not
+ * missed. The drain does not wait for what a file leaves `waiting`, so a message held until the agent's turn ends holds up no file behind it.
  * Each folder's waiting messages run one after another, so they reach the agent in press order. `refused` hears of each
  * file `pressFile` refuses, by the file's name without `.json`. `beforeRemoved` runs after each press is applied and
  * before its file is removed.
@@ -307,10 +295,15 @@ export function pressDrainer(
     draining.set(folder, entry)
     entry.done = (async () => {
       try {
+        let failure: { err: unknown } | null
         do {
           entry.again = false
-          await drainOnce(folder, sessionId, entry.found)
+          failure = await drainOnce(folder, sessionId, entry.found).then(
+            () => null,
+            (err: unknown) => ({ err }),
+          )
         } while (entry.again)
+        if (failure) throw failure.err
       } finally {
         draining.delete(folder)
       }

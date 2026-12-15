@@ -137,7 +137,7 @@ test('a late write from an ended session never publishes, even after the session
   assert.equal(await write('unhooked'), true)
 })
 
-test('a session that starts in a terminal does not publish the late press reads of the server that ran there before it', async () => {
+test('a session that starts in a terminal does not publish the late press reads of the server that ran there before it, even resumed where no host process was found', async () => {
   const dir = tempDir()
   const appHome = tempDir()
   const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person' }
@@ -163,4 +163,11 @@ test('a session that starts in a terminal does not publish the late press reads 
 
   await terminal.start('second')
   assert.equal(await isNotTakingPresses('second'), false)
+
+  const withoutPid = herdrTerminal(env, 'codex', run, dir, null, quiet, now)
+  assert.ok(withoutPid)
+  await withoutPid.start('third')
+  lastReadAt(1000)
+  await withoutPid.start('third')
+  assert.equal(await isNotTakingPresses('third'), false)
 })

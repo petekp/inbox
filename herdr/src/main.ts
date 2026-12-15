@@ -330,20 +330,24 @@ export default class Inbox extends View {
         tabById.set(tab.id, tab)
       }
     }
-    const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => {
-      const tabId = labels?.['herdr.tab']
-      const tab = tabId ? tabById.get(tabId) : undefined
-      return {
-        address,
-        parent: typeof parent === 'string' ? parent : null,
-        tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
-        title: typeof title === 'string' ? title : null,
-        name: typeof name === 'string' ? name : null,
-        labels,
-        program,
-        foreground,
-      }
-    })
+    const terminalRecords = terminals().map(
+      ({ address, parent, title, name, labels, program, foreground, state, report }) => {
+        const tabId = labels?.['herdr.tab']
+        const tab = tabId ? tabById.get(tabId) : undefined
+        return {
+          address,
+          parent: typeof parent === 'string' ? parent : null,
+          tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
+          title: typeof title === 'string' ? title : null,
+          name: typeof name === 'string' ? name : null,
+          labels,
+          program,
+          foreground,
+          state,
+          report,
+        }
+      },
+    )
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
     const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
     const besidePane = placement.beside === undefined ? undefined : ownPane

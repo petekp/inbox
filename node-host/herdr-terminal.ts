@@ -83,9 +83,12 @@ export type HerdrTerminal = { start: (sessionId: string) => Promise<void>; end: 
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/** Whether `sessionId` in host process `pid` starts a run the claim `before` does not already name. */
+/**
+ * Whether `sessionId` in host process `pid` starts a run the claim `before` does not already name. Without a host
+ * process the hook cannot tell a resume after a crash from the same run, so it counts as new.
+ */
 const isNewRun = (before: TerminalClaim | null, sessionId: string, pid: number | null): boolean =>
-  before === null || before.isEnded || before.sessionId !== sessionId || before.pid !== pid
+  before === null || before.isEnded || before.sessionId !== sessionId || pid === null || before.pid !== pid
 
 /**
  * The terminal calls of a `host` session whose hooks run in the Herdr app terminal `env` names, or undefined outside
@@ -94,12 +97,12 @@ const isNewRun = (before: TerminalClaim | null, sessionId: string, pid: number |
  *
  * `start` claims the terminal for the session and, still under the terminal's lock, removes the files of the other
  * `host` sessions published from it, which no longer run there. So an earlier start that stalls never removes a session
- * that claimed the terminal after it. A start in a new host process, or of another session, first saves its time as the
- * terminal's last press read, so the session's file never carries the read time of a server that ran before it. `end`
- * runs only while the session holds the terminal, or published from it before any claim: it marks the claim ended,
- * removes the session's file and clears the terminal's labels. It runs under the session's Herdr lock, as each report
- * does, so no report of the session lands after it. Both change the claim under the terminal's lock, so an end never
- * marks ended a session that started there since.
+ * that claimed the terminal after it. A start in a new or unknown host process, or of another session, first saves its
+ * time as the terminal's last press read, so the session's file never carries the read time of a server that ran before
+ * it. `end` runs only while the session holds the terminal, or published from it before any claim: it marks the claim
+ * ended, removes the session's file and clears the terminal's labels. It runs under the session's Herdr lock, as each
+ * report does, so no report of the session lands after it. Both change the claim under the terminal's lock, so an end
+ * never marks ended a session that started there since.
  */
 export function herdrTerminal(
   env: NodeJS.ProcessEnv,
