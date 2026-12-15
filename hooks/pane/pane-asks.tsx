@@ -310,11 +310,7 @@ export function paneAskTabs(
                   </Text>
                 ) : null,
               action: isResumable(shownStop) ? (
-                <Button
-                  key="resume"
-                  label={resumeLabel(resumed.isSent)}
-                  onPress={() => void resume()}
-                />
+                <Button key="resume" label={resumeLabel(resumed.isSent)} onPress={() => void resume()} />
               ) : null,
             }),
           ),

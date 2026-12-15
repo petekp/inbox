@@ -132,13 +132,7 @@ export async function band(
           {inlineNotSent ? <Text color="error"> {inlineNotSent}</Text> : null}
         </Text>
       </Box>
-      {canResume ? (
-        <Button
-          key="resume"
-          label={resumeLabel(resumed.isSent)}
-          onPress={() => void resume(m)}
-        />
-      ) : null}
+      {canResume ? <Button key="resume" label={resumeLabel(resumed.isSent)} onPress={() => void resume(m)} /> : null}
     </Box>
   )
 
