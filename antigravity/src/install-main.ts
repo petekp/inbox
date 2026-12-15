@@ -25,12 +25,15 @@ const FORCE_HERDR_MOD = '--herdr-mod'
  * that another host saved, or a mod the person removed after an install, stays unless `isForced`.
  */
 async function installHerdrMod(home: string, bundledFolder: string, isForced: boolean): Promise<string> {
-  const appHome = herdrAppHome({ HOME: home, HERDR_APP_HOME: process.env.HERDR_APP_HOME })
-  const hasHerdrApp = appHome !== null && (await startFiles.kind(`${appHome}/.`)) !== null
+  const named = process.env.HERDR_APP_HOME
+  const appHome = herdrAppHome({ HOME: home, HERDR_APP_HOME: named })
+  if (appHome === null) throw new Error(`HERDR_APP_HOME must be an absolute path, not ${named}.`)
+  const hasHerdrApp = (await startFiles.kind(`${appHome}/.`)) !== null
   if (!hasHerdrApp)
-    return `Found no Herdr app settings folder at ${appHome ?? join(home, '.config', 'herdr-app')}. agy shows the inbox only in the Herdr app: install Herdr, then run this again.`
+    return `Found no Herdr app settings folder at ${appHome}. agy shows the inbox only in the Herdr app: open the Herdr app once, then run this again.`
   const before = await herdrModNow(startFiles, appHome)
-  const isYes = isForced || before.answer === null
+  // A yes saved over an installed mod would bring the mod back after the person removes it.
+  const isYes = before.installed === 'missing' && (isForced || before.answer === null)
   const now = Date.now()
   const result = isYes
     ? await answerHerdrMod(startFiles, appHome, bundledFolder, true, now)
