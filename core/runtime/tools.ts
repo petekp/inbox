@@ -1,7 +1,7 @@
 import { isQuestionBack, repeatedBelow, sameAsk } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
-import { closeByAgent, reopenItem } from '../domain/ledger-close'
+import { answerAgentClose, closeByAgent, reopenItem } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { missingText } from '../domain/question-checks'
@@ -234,6 +234,8 @@ export function recordClose(
       ledger,
       'Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.',
     )
+  if (answer === '' && STAYS_OPEN.test(reason))
+    return unchanged(ledger, 'Not closed: the reason says it stays open. To keep it open, make no close call.')
   const r = closeByAgent(host, ledger, id, answer ? { answer } : { reason }, now)
   if (r.closed && 'item' in r.closed)
     return {
@@ -247,6 +249,13 @@ export function recordClose(
       result: `Closed the finding "${r.closed.finding.title}". ${NAME_BY_CONTENT}`,
       personLine: `Closed: ${r.closed.finding.title}`,
     }
+  const answeredLater = answer ? answerAgentClose(ledger, id, answer) : null
+  if (answeredLater)
+    return {
+      ledger: answeredLater.ledger,
+      result: `Closed "${answeredLater.closed.ask}" with the user's answer, in place of your earlier reason. ${NAME_BY_CONTENT}`,
+      personLine: `Closed: ${answeredLater.closed.ask}`,
+    }
   const earlier = [...ledger.closed, ...ledger.closedFindings].findLast(c => c.id === id)
   if (earlier)
     return unchanged(
@@ -259,3 +268,6 @@ export function recordClose(
     `Not closed: no open item or finding has the id ${id}. The open ones are listed beside the user's latest message.`,
   )
 }
+
+/** A close reason that says the row stays open, such as "kept open", which would close it by mistake. */
+const STAYS_OPEN = /^\W*(?:kept|keep(?:ing)?(?: it)?|leav(?:e|ing)(?: it)?|left|stays?|still|remains?)\s+open\b/i

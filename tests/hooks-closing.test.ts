@@ -57,6 +57,9 @@ test('Claude closes an item or finding that no longer applies, by the id it read
   expect((await close({ id: 'i2', reason: 'no longer applies' })).result).toBe(
     'Closed "Name the command greet?". The user sees it in the /inbox pane with its outcome. Name it by what it says, never by its id.',
   )
+  expect((await close({ id: 'f3', reason: 'kept open' })).result).toBe(
+    'Not closed: the reason says it stays open. To keep it open, make no close call.',
+  )
   expect((await close({ id: 'f3', reason: 'fixed' })).result).toBe(
     'Closed the finding "README is stale". Name it by what it says, never by its id.',
   )
@@ -64,7 +67,7 @@ test('Claude closes an item or finding that no longer applies, by the id it read
     'Not closed: no open item or finding has the id i9.',
   )
   expect((await close({ id: 'i1', reason: 'again' })).result).toBe('Already closed: the user answered it (Deno).')
-  expect((await close({ id: 'i2', answer: 'yes' })).result).toBe('Already closed: you closed it earlier.')
+  expect((await close({ id: 'i2', reason: 'again' })).result).toBe('Already closed: you closed it earlier.')
   expect((await close({ id: 'f3', reason: 'fixed again' })).result).toBe('Already closed: you closed it earlier.')
 
   await clock.advance(9000)
@@ -73,6 +76,12 @@ test('Claude closes an item or finding that no longer applies, by the id it read
   await pane.press({ key: 'fold-question' })
   expect(await pane.find({ text: /^Deno$/ })).toBeDefined()
   expect(await pane.find({ text: /^Closed by Claude: no longer applies$/ })).toBeDefined()
+  expect((await close({ id: 'i2', answer: 'Call it hello' })).result).toBe(
+    'Closed "Name the command greet?" with the user\'s answer, in place of your earlier reason. Name it by what it says, never by its id.',
+  )
+  await clock.settle()
+  expect(await pane.find({ text: /^Call it hello$/ })).toBeDefined()
+  expect(await pane.find({ text: /^Closed by Claude: no longer applies$/ })).toBeUndefined()
 
   await pane.press({ key: 'tab-findings' })
   expect(await pane.find({ key: 'row-f3' })).toBeUndefined()
