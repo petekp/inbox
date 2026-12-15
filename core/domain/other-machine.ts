@@ -31,6 +31,9 @@ export const pathCopy = (path: string, name: string, there: OtherMachine) => ({
   name: `path to ${name}`,
 })
 
-/** What a look on another computer copies instead of opening a loopback link, or null for a link any computer opens. */
+/**
+ * What a look on another computer copies instead of opening a loopback link or a link that opens an app, which would open
+ * on the look's computer, or null for a web link any computer opens.
+ */
 export const linkCopy = (url: string, name: string) =>
-  isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null
+  isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null

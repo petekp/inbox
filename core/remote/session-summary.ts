@@ -26,6 +26,11 @@ export type SummaryFiles = {
   write(path: string, text: string): Promise<void>
   /** Moves the file at `from` over the one at `to` in one step. */
   move(from: string, to: string): Promise<void>
+  /**
+   * Moves the file at `from` to `to` unless a file is at `to`, checking and placing it in one step. Resolves false,
+   * leaving both, when one is.
+   */
+  moveNoReplace(from: string, to: string): Promise<boolean>
   /** Removes each file of `paths`. A file that is not there counts as removed. */
   removeFiles(paths: readonly string[]): Promise<void>
   /** Removes `folder` when it is empty. */

@@ -12,7 +12,13 @@ import { readSession } from './herdr-read'
 import type { PressOutcome, ProviderList, SessionProvider } from './session-provider'
 import type { Session } from '../../types'
 
-export type LocalProviderFiles = Pick<RegistryFiles, 'list' | 'read' | 'write' | 'move' | 'remove' | 'livePids'>
+export type LocalProviderFiles = Pick<RegistryFiles, 'list' | 'read' | 'write' | 'move' | 'remove' | 'livePids'> & {
+  /**
+   * Moves the file at `from` to `to` unless a file is at `to`, checking and placing it in one step. Resolves false,
+   * leaving both, when one is.
+   */
+  moveNoReplace(from: string, to: string): Promise<boolean>
+}
 
 /** Folder containing compact per-session summaries under `$XDG_STATE_HOME/inbox` or `~/.local/state/inbox`. */
 export function localSummariesFolder(stateFolder: string): string {
@@ -164,28 +170,51 @@ export async function writeLocalSummary(
   return true
 }
 
+/** How many times cleanup tries to put a moved summary back while other cleanups put back theirs. */
+const PUT_BACK_TRIES = 3
+
+/** Whether both texts read as summaries and the first was written before the second. */
+function isWrittenBefore(first: string | undefined, second: string | undefined): boolean {
+  const [firstAt, secondAt] = [first, second].map(text => readLocalSummary(text ?? null)?.writtenAt)
+  return firstAt !== undefined && secondAt !== undefined && firstAt < secondAt
+}
+
 /**
  * Removes the summary at `path` only while it still holds `text`, as read when its process had ended. It moves the file
- * aside before checking, so a summary a resumed session wrote since stays: the moved file goes back unless a newer one
- * took its place. `now` names the moved file as a temporary one, which `sweepLocalState` removes when left behind.
+ * aside before checking, so a summary a resumed session wrote since stays: a moved file that changed, or that could not
+ * be read, goes back. When another file took its place, that file stays unless both read as summaries and the moved one
+ * was written later, since another cleanup may have put back an older one. `now` names the moved files as temporary
+ * ones, which `sweepLocalState` removes when left behind.
  */
 export async function removeSummaryIfUnchanged(
-  files: Pick<LocalProviderFiles, 'read' | 'move' | 'remove'>,
+  files: Pick<LocalProviderFiles, 'read' | 'move' | 'moveNoReplace' | 'remove'>,
   path: string,
   text: string,
   now: number,
 ): Promise<void> {
-  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`
-  const isMoved = await files.move(path, aside).then(
-    () => true,
-    () => false,
-  )
-  if (!isMoved) return
-  const moved = await files.read(aside).catch(() => null)
-  const isRewritten = moved !== null && moved !== text
-  const isReplaced = isRewritten && (await files.read(path).catch(() => null)) !== null
-  if (isRewritten && !isReplaced) await files.move(aside, path)
-  else await files.remove(aside)
+  const takeAside = async () => {
+    const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`
+    const isMoved = await files.move(path, aside).then(
+      () => true,
+      () => false,
+    )
+    const moved = isMoved ? await files.read(aside).catch(() => undefined) : null
+    return moved === null ? null : { aside, moved }
+  }
+  let held = await takeAside()
+  if (!held) return
+  if (held.moved === text) return files.remove(held.aside)
+  for (let tries = 0; tries < PUT_BACK_TRIES; tries++) {
+    if (await files.moveNoReplace(held.aside, path)) return
+    const current = await files.read(path).catch(() => undefined)
+    if (current === null) continue
+    if (!isWrittenBefore(current, held.moved)) return files.remove(held.aside)
+    const other = await takeAside()
+    if (!other) continue
+    const isOtherOlder = isWrittenBefore(other.moved, held.moved)
+    await files.remove(isOtherOlder ? other.aside : held.aside)
+    if (!isOtherOlder) held = other
+  }
 }
 
 function registryEntryOf(text: string | null): RegistryEntry | null {

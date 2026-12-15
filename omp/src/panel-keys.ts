@@ -115,10 +115,10 @@ function activate(screen: PanelScreen, ui: PanelUi, line: Line, button: Button):
   }
   if (press.action === 'resume') {
     const { stop } = screen
-    const isSending = ui.resuming?.is === 'sending' && ui.resuming.stopAt === stop?.at
+    const isSending = ui.resuming?.stopAt === stop?.at
     if (!stop || isSending) return {}
 
-    return { patch: { focus: null, resuming: { stopAt: stop.at, is: 'sending' } }, press }
+    return { patch: { focus: null, resuming: { stopAt: stop.at } }, press }
   }
   if (!isPrPress(press) && press.action === 'type')
     return { events: [{ type: 'open-field', id: line.id }], patch: { focus: null } }

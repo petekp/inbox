@@ -12,7 +12,6 @@ import {
   type LocalProviderFiles,
 } from '../core/remote/local-provider'
 import { federateProviders, type SessionProvider } from '../core/remote/session-provider'
-import { writeSessionSummary, type SummaryFiles } from '../core/remote/session-summary'
 import { sessionSummaryOf } from '../core/remote/summary'
 import type { RegistryEntry } from '../core/runtime/session-registry'
 import { buildScopedView } from '../core/view/scoped-view'
@@ -20,76 +19,7 @@ import { scopedAskButtons } from '../core/view/scoped-plan'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
-
-function memoryFiles(live: ReadonlySet<number>): {
-  files: LocalProviderFiles
-  data: Map<string, string>
-  writes: number
-} {
-  const data = new Map<string, string>()
-  const state = { writes: 0 }
-  const files: LocalProviderFiles = {
-    list: async folder => {
-      const prefix = `${folder}/`
-      return [...data.keys()].filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length))
-    },
-    read: async path => data.get(path) ?? null,
-    write: async (path, text) => {
-      state.writes++
-      data.set(path, text)
-    },
-    move: async (from, to) => {
-      const val = data.get(from)
-      if (val === undefined) throw new Error(`missing ${from}`)
-      data.set(to, val)
-      data.delete(from)
-    },
-    remove: async path => {
-      data.delete(path)
-    },
-    livePids: async pids => new Set(pids.filter(p => live.has(p))),
-  }
-  return {
-    files,
-    data,
-    get writes() {
-      return state.writes
-    },
-  }
-}
-
-function sampleSummary(sessionId: string, pid: number, writtenAt = 1_000): SessionSummary {
-  return {
-    format: 1,
-    sessionKey: sessionKeyOf('local', 'host-a', sessionId),
-    sessionId,
-    provider: 'local',
-    client: 'claude-code',
-    host: 'host-a',
-    name: sessionId,
-    project: '/repo/app',
-    agent: 'Claude',
-    role: 'standalone',
-    explicitParentKey: null,
-    nativeParentKey: null,
-    state: 'idle',
-    writtenAt,
-    pid,
-    goal: null,
-    head: null,
-    isTurnRunning: false,
-    isStopped: false,
-    stopReason: null,
-    counts: { needsYou: 0, findings: 0, prs: 0 },
-    asks: [],
-    findings: [],
-    prs: [],
-    delegates: [],
-    unreachableSince: null,
-    unreachableWhy: null,
-    capabilities: { canFocus: false, remoteActions: [] },
-  }
-}
+import { memoryFiles, sampleSummary } from './memory-summary-files'
 
 describe('local-provider', () => {
   test('resolves localStateFolder and writes/lists compact summaries, skips redundant writes, and prunes dead pids', async () => {
@@ -497,46 +427,5 @@ describe('local-provider', () => {
 
     expect(summary.asks[0]?.options).toEqual(options)
     expect(scopedAskButtons(row, false)[0]).toMatchObject({ press: { action: 'answer', option: 'Eight' } })
-  })
-
-  test('a summary rewritten while its old process is checked stays, for both the reader and a writer pruning ended processes', async () => {
-    const stateDir = '/state'
-    const resumedPath = `${localSummariesFolder(stateDir)}/claude-code-22222222.json`
-    const setup = () => {
-      const mem = memoryFiles(new Set([101]))
-      mem.data.set(resumedPath, JSON.stringify(sampleSummary('22222222', 202, 1_000)))
-      const livePids = async (pids: number[]) => {
-        mem.data.set(resumedPath, JSON.stringify(sampleSummary('22222222', 303, 2_000)))
-        return new Set(pids.filter(p => p === 101))
-      }
-      const pidOnDisk = () => JSON.parse(mem.data.get(resumedPath) ?? 'null')?.pid
-      return { mem, files: { ...mem.files, livePids }, pidOnDisk }
-    }
-
-    const reader = setup()
-    await createLocalProvider({ files: reader.files, stateFolder: stateDir }).list()
-    expect(reader.pidOnDisk()).toBe(303)
-
-    const writer = setup()
-    const summaryFiles: SummaryFiles = {
-      ...writer.files,
-      removeFiles: async paths => void (await Promise.all(paths.map(writer.mem.files.remove))),
-      removeEmptyFolder: async () => undefined,
-      log: () => undefined,
-    }
-    const source = {
-      client: 'claude-code' as const,
-      sessionId: '11111111',
-      agent: 'Claude',
-      projectFolder: '/repo/app',
-      remoteActions: [],
-      openDialog: null,
-      env: {},
-    }
-    const session = emptySession()
-    const view = sessionView(session, 3_000, 5_000, NO_HOLDS)
-    expect(await writeSessionSummary(summaryFiles, stateDir, source, session, view, 3_000, 101)).toBe(true)
-    expect(writer.pidOnDisk()).toBe(303)
-    expect([...writer.mem.data.keys()].filter(k => k.endsWith('.tmp'))).toEqual([])
   })
 })

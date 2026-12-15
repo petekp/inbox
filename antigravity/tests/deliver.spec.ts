@@ -213,6 +213,45 @@ test('an answer held while agy holds two conversations rereads them less often, 
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
 })
 
+test('an answer held while two conversations are open waits through a failed lock read, and goes once only its own is open', async () => {
+  for (const afterReply of [true, false]) {
+    const conversations: Conversations = { open: ['root', 'new'], recheckMs: 10 }
+    const h = harness([0], 1000, 'hc', conversations)
+    if (afterReply) await h.save(afterReplyThenIdle)
+    const outcome = h.press('d1', 'answer')
+    await wait(5)
+    conversations.open = null
+    await wait(30)
+    expect(h.calls).toEqual([])
+    conversations.open = ['root']
+    await Promise.race([h.sent, wait(300)])
+    expect(h.calls.map(c => c[3])).toEqual(['answer'])
+    await h.arrived('d1')
+    expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+  }
+})
+
+test('two open conversations hold the answer, rereading less often, while the locks cannot be watched', async () => {
+  let reads = 0
+  const conversations: Conversations = {
+    open: ['root', 'new'],
+    canWatch: false,
+    recheckMs: 10,
+    onRead: () => void reads++,
+  }
+  const h = harness([0], 1000, 'hc', conversations)
+  const outcome = h.press('d1', 'answer')
+  await wait(100)
+  expect(reads).toBeGreaterThan(1)
+  expect(reads).toBeLessThan(6)
+  expect(h.calls).toEqual([])
+  conversations.open = ['root']
+  await h.sent
+  expect(h.calls.map(c => c[3])).toEqual(['answer'])
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+})
+
 test('a press after a reply waits for a hook while the conversation cannot be watched', async () => {
   const h = harness([0], 1000, 'hc', { open: ['root'], canWatch: false })
   await h.save(afterReplyThenIdle)

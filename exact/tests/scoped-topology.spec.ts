@@ -106,7 +106,12 @@ test('3-level local and Herdr meta-coordinator trees roll up only top-level flee
     duplicate: false,
   }))
 
-  const roots = findCoordinatorRoots(combined, new Map(), new Map(), id => byId.get(id))
+  const roots = findCoordinatorRoots(
+    combined,
+    new Map(),
+    () => undefined,
+    id => byId.get(id),
+  )
   expect(roots.map(r => [r.name, r.asks, r.state])).toEqual([['Meta Coordinator', 1, 'waiting']])
 
   const projected = projectScopedSnapshot({

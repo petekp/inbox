@@ -67,7 +67,7 @@ The inbox's MCP server marks `record`, `close` and `order_prs` with `_meta: {"an
 | `herdr-sidebar` | full | `hc label` from the host, through node-host as in Codex. | Live Herdr run |
 | `herdr-look` | full | The session file node-host publishes. The terminal's claim names the session, written by the hooks, which know the conversation. | Live Herdr run |
 | `herdr-open` | unsupported | An agy plugin adds skills, rules, hooks and MCP servers, and no command [doc]. A skill runs through the model. Catching a typed word in PreInvocation and ending the call there would work, but it is a workaround. Upstream change: plugin commands that run without a model call. | none |
-| `herdr-install` | different | The question cannot show in agy: MCP elicitation is answered `cancel` without showing anything [live]. The installer asks it instead. | none |
+| `herdr-install` | different | The question cannot show in agy: MCP elicitation is answered `cancel` without showing anything [live]. Running the agy installer is the yes: it installs the mod, but keeps a no another host saved, or a mod the person removed, unless run with `--herdr-mod`. | none |
 | `remote-typed-reply-admission` | full | The node-host press follower, then `hc send` (B1). | Skeleton test for delivery; live Herdr run |
 | `remote-draft-retention` | full | The node-host press follower, as in Codex and omp. | Live Herdr run |
 

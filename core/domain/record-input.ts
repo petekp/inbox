@@ -4,6 +4,7 @@ import type { Help, Item } from '../../types'
 import { descriptionsFor } from './dialogs'
 import { MAX_OPTIONS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
 import { isUsableLink } from './private-host'
+import { isLoopbackLink } from './other-machine'
 import { stepHelp } from './reply-parse'
 import { fileLinkPath, isAppLink, onComputer } from './step-forms'
 import { TOOL_FIELDS } from './tool-schemas'
@@ -61,18 +62,23 @@ function sameText(a: string, b: string): boolean {
   return a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase()
 }
 
-function firstText(fields: Record<string, unknown>, names: readonly string[]): string {
-  return names.map(name => text(fields[name])).find(Boolean) ?? ''
+function firstText(fields: Record<string, unknown>, names: readonly string[], read = text): string {
+  return names.map(name => read(fields[name])).find(Boolean) ?? ''
+}
+
+/** An option's label or note: its escapes decoded, then trimmed, so one written as an escaped space is blank. */
+function decodedText(value: unknown): string {
+  return typeof value === 'string' ? unescaped(value).trim() : ''
 }
 
 /** Options given as text, or as objects with a label and a description, which becomes the option's note. */
 function readOptions(given: readonly unknown[]): { labels: string[]; notes: string[]; problems: string[] } {
   const read = given.map((option, i) => {
     const fields = option !== null && typeof option === 'object' ? (option as Record<string, unknown>) : {}
-    const label = unescaped(typeof option === 'string' ? option.trim() : firstText(fields, LABEL_FIELDS))
+    const label = typeof option === 'string' ? decodedText(option) : firstText(fields, LABEL_FIELDS, decodedText)
     return {
       label,
-      note: typeof option === 'string' ? '' : firstText(fields, NOTE_FIELDS),
+      note: typeof option === 'string' ? '' : firstText(fields, NOTE_FIELDS, decodedText),
       problem: label ? '' : `item ${i + 1} of options has no label.`,
     }
   })
@@ -99,7 +105,7 @@ function notesByOption(
     const exact = options.findIndex(o => sameText(o, unescaped(key)))
     const at = exact >= 0 ? exact : options.findIndex(o => descriptionsFor([o], { [key]: '' }) !== null)
     if (at < 0) return [`option_notes has a note for "${key}", which is none of the options.`]
-    notes[at] = text(value)
+    notes[at] = decodedText(value)
     return []
   })
 
@@ -120,7 +126,7 @@ function readRec(
       : { rec: option, readRec: option, problem: '' }
   }
   if (typeof rec !== 'string') return { ...none, problem: "rec must be an option's text, copied from options." }
-  const given = unescaped(rec.trim())
+  const given = decodedText(rec)
   const exact = options.find(o => sameText(o, given))
   const compared = options.map(o => `"${o}"`).join(', ')
 
@@ -140,18 +146,19 @@ function linkStep(step: string): Help | null | 'refused' {
   const link = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i.exec(step)?.[1] ?? step
   const path = fileLinkPath(link)
   if (path !== null) return { kind: 'open', path }
-  if (isAppLink(link)) return { kind: 'link', url: new URL(link).href, name: null }
-  if (!/^https?:\/\//i.test(link)) return null
+  const isAppStep = isAppLink(link)
+  if (!isAppStep && !/^https?:\/\//i.test(link)) return null
   try {
     const url = new URL(link)
-    return isUsableLink(url) ? { kind: 'link', url: url.href, name: null } : 'refused'
+    return isAppStep || isUsableLink(url) ? { kind: 'link', url: url.href, name: null } : 'refused'
   } catch {
     return 'refused'
   }
 }
 
+/** Every step a record call gives, so a count of them includes the ones past `READ_STEPS`. */
 function givenSteps(given: unknown): string[] {
-  return Array.isArray(given) ? given.map(text).filter(Boolean).slice(0, READ_STEPS) : []
+  return Array.isArray(given) ? given.map(text).filter(Boolean) : []
 }
 
 export const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
@@ -182,7 +189,9 @@ type PathCalls = { exists: (path: string) => Promise<boolean>; home: () => Promi
 
 /** The paths `pathToFind` reads from a record call's steps that exist on this computer as a file or folder. */
 export async function foundPathSteps(raw: Record<string, unknown>, calls: PathCalls): Promise<ReadonlySet<string>> {
-  const paths = givenSteps(raw.steps).flatMap(step => pathToFind(step) ?? [])
+  const paths = givenSteps(raw.steps)
+    .slice(0, READ_STEPS)
+    .flatMap(step => pathToFind(step) ?? [])
   if (paths.length === 0) return NO_FOUND_PATHS
   const home = paths.some(path => path.startsWith('~/')) ? await calls.home().catch(() => null) : null
   const found = await Promise.all(
@@ -206,29 +215,41 @@ function readStep(step: string, foundPaths: ReadonlySet<string>): Help | null | 
 }
 
 /**
- * A step written for another computer. A web link opens the same page anywhere. Anything else the step names is that
- * computer's, so its button copies it and names the computer, and no press runs or opens it here.
+ * A step written for another computer. A web link opens the same page anywhere, except a loopback link, which opens on
+ * the computer that opens it. Anything else the step names is that computer's, so its button copies it and names the
+ * computer, and no press runs or opens it here.
  */
 function stepOn(computer: string, step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
   const help = readStep(step, foundPaths)
   if (help === null || help === 'refused') return help
-  const isWebLink = help.kind === 'link' && /^https?:/i.test(help.url)
+  if (help.kind !== 'link') return { kind: 'terminal', command: step, name: null, computer }
+  const isLinkAnywhere = /^https?:/i.test(help.url) && !isLoopbackLink(help.url)
 
-  return isWebLink ? help : { kind: 'terminal', command: step, name: null, computer }
+  return isLinkAnywhere ? help : { kind: 'terminal', command: help.url, name: null, computer }
+}
+
+const isWebLink = (text: string) => /^https?:\/\//i.test(text)
+
+/** Whether a help is a link for another computer, which its button copies. */
+function isLinkThere(help: Help): boolean {
+  return help.kind === 'terminal' && help.computer !== undefined && (isAppLink(help.command) || isWebLink(help.command))
 }
 
 /**
- * A record's `steps`. A question keeps only files and links. A task keeps commands too, and plain instructions.
+ * A record's `steps`. A question keeps only files and links, with a link for another computer as a Copy step. A task
+ * keeps commands too, and plain instructions.
  * `foundPaths` are the paths `foundPathSteps` found, which are files or folders.
  */
 function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<string>): Steps {
   const steps = givenSteps(given)
   const helps: Help[] = []
   const plain: string[] = []
-  for (const step of steps) {
+  for (const step of steps.slice(0, READ_STEPS)) {
     const help = readStep(step, foundPaths)
     const isUsable =
-      help !== null && help !== 'refused' && (kind === 'task' || help.kind === 'open' || help.kind === 'link')
+      help !== null &&
+      help !== 'refused' &&
+      (kind === 'task' || help.kind === 'open' || help.kind === 'link' || isLinkThere(help))
     if (isUsable) helps.push(help)
     else if (kind === 'task' && help === null) plain.push(step)
   }
@@ -312,7 +333,8 @@ function readAsk(
     const keyed = notesByOption(notes as Record<string, unknown>, options)
     input.option_notes = keyed.notes
     problems.push(...keyed.problems)
-  } else if (notes === undefined && read.notes.some(Boolean)) input.option_notes = read.notes
+  } else if (Array.isArray(notes)) input.option_notes = notes.map(n => (typeof n === 'string' ? decodedText(n) : n))
+  else if (notes === undefined && read.notes.some(Boolean)) input.option_notes = read.notes
   const rec = kind === 'question' ? readRec(input.rec, options) : { rec: null, readRec: null, problem: '' }
   input.rec = rec.rec ?? undefined
   if (rec.problem) problems.push(rec.problem)

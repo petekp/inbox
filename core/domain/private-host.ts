@@ -1,3 +1,5 @@
+import { isLoopbackLink } from './other-machine'
+
 /** The four numbers of an IPv4 address as the URL parser writes it, or null when `host` is not one. */
 function ipv4Of(host: string): number[] | null {
   const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
@@ -40,5 +42,7 @@ function isPrivateHost(host: string): boolean {
 
 /** Whether the inbox keeps `url` as a link: https, or http to this computer or a private network. */
 export function isUsableLink(url: URL): boolean {
-  return url.protocol === 'https:' || (url.protocol === 'http:' && isPrivateHost(url.hostname))
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href)
+
+  return url.protocol === 'https:' || (url.protocol === 'http:' && isLocal)
 }

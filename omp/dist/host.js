@@ -1554,7 +1554,7 @@ var pathCopy = (path, name, there) => ({
   text: pathThere(path, there.projectFolder),
   name: `path to ${name}`
 });
-var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
+var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
@@ -1650,9 +1650,18 @@ var RESUME_TEXT = "Continue";
 function isResumable(stop) {
   return stop.kind === "api-error";
 }
+function resumeOf(stop, lastActions, turnsStarted, sent = []) {
+  const last = lastActions.session;
+  const isForStop = stop !== null && last !== undefined && last.action === "resume" && last.at >= stop.at && last.turnsStarted === turnsStarted;
+  const delivery = isForStop ? last.delivery : undefined;
+  const isSending = delivery?.state === "unconfirmed" && delivery.id !== undefined && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
+  return {
+    isSent: isForStop && delivery?.state !== "failed" && (delivery?.state !== "unconfirmed" || isSending),
+    failure: delivery?.state === "failed" ? delivery.reason : null
+  };
+}
 function isResumeRequested(s) {
-  const last = s.lastActions.session;
-  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
+  return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent).isSent;
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -1803,13 +1812,19 @@ function isAppLink(text) {
   const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
   return isOtherScheme && (slashes !== undefined || scheme.includes("."));
 }
-var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+var APP_NAMES = new Map([["x-apple.systempreferences", "System Settings"]]);
 function linkName(url) {
-  const { protocol, host } = new URL(url);
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  const { protocol, host } = parsed;
   if (/^https?:$/.test(protocol))
     return host;
   const scheme = protocol.slice(0, -1);
-  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
 }
 function fileLinkPath(text) {
   if (!/^file:\/\//i.test(text))
@@ -1988,9 +2003,13 @@ function isUnderWay(s) {
 function words2(text) {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
+var folded = (text) => text.normalize("NFKC").trim().toLowerCase();
 function recommendedOption(options, rec) {
   if (!rec)
     return null;
+  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
+  if (exact !== undefined)
+    return exact;
   const named = new Set(words2(rec));
   let best = null;
   for (const option of options) {
@@ -2261,7 +2280,7 @@ var ANTIGRAVITY = {
     },
     "herdr-install": {
       kind: "different",
-      reason: "agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. The installer asks it instead."
+      reason: "agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. Running the agy installer is the yes: it installs the mod, but keeps a no another host saved, or a mod the person removed, unless run with `--herdr-mod`."
     },
     "herdr-other-machines": {
       kind: "different",
@@ -2999,7 +3018,7 @@ function helpEffect(item, help) {
     case "open":
       return { kind: "open", target: help.path, name: baseName(help.path) };
     case "link":
-      return { kind: "open", target: help.url, name: help.name ?? help.url };
+      return { kind: "open", target: help.url, name: help.name ?? linkName(help.url) };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
     case "terminal": {
@@ -5139,14 +5158,18 @@ function helpTarget(help) {
     return `open ${help.path}`;
   if (help.kind === "link")
     return `link ${help.url}`;
+  if (isForOtherComputer(help))
+    return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`;
   return `command ${commandOf(help)}`;
 }
 function withHelp(helps, help) {
   const command = commandOf(help);
-  const kept = isCommand(help) ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
-  const isCovered = kept.some((h) => helpTarget(h) === helpTarget(help));
+  const isCommandHere = isCommand(help) && !isForOtherComputer(help);
+  const kept = isCommandHere ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
+  const isCovered = kept.some((h) => helpTarget(h) === helpTarget(help) || isCommandHere && isForOtherComputer(h) && commandOf(h) === command);
   return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help];
 }
+var isForOtherComputer = (h) => h.kind === "terminal" && h.computer !== undefined;
 var KEY_LINE = /^\s*[-*]?\s*(?:(NONE)(?::|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO)\s*:)\s*(.*)$/;
 function keyOf(line) {
   const m = KEY_LINE.exec(line);
@@ -5886,8 +5909,23 @@ function upgradeItem(item) {
     kind: readKind(item.kind),
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
-    from: item.from ?? "update"
+    from: item.from ?? "update",
+    helps: item.helps.map(upgradeHelp)
   };
+}
+function upgradeHelp(help) {
+  if (help.kind !== "terminal" || help.computer !== undefined)
+    return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { ...help, command: elsewhere.step, computer: elsewhere.computer };
+  if (!isAppLink(help.command))
+    return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
 }
 function howFromOutcome(outcome) {
   if (outcome === "dismissed")
@@ -8985,16 +9023,19 @@ function unescaped(text) {
 function sameText2(a, b) {
   return a.normalize("NFKC").trim().toLowerCase() === b.normalize("NFKC").trim().toLowerCase();
 }
-function firstText(fields, names) {
-  return names.map((name) => text3(fields[name])).find(Boolean) ?? "";
+function firstText(fields, names, read = text3) {
+  return names.map((name) => read(fields[name])).find(Boolean) ?? "";
+}
+function decodedText(value) {
+  return typeof value === "string" ? unescaped(value).trim() : "";
 }
 function readOptions(given) {
   const read = given.map((option, i) => {
     const fields = option !== null && typeof option === "object" ? option : {};
-    const label = unescaped(typeof option === "string" ? option.trim() : firstText(fields, LABEL_FIELDS));
+    const label = typeof option === "string" ? decodedText(option) : firstText(fields, LABEL_FIELDS, decodedText);
     return {
       label,
-      note: typeof option === "string" ? "" : firstText(fields, NOTE_FIELDS),
+      note: typeof option === "string" ? "" : firstText(fields, NOTE_FIELDS, decodedText),
       problem: label ? "" : `item ${i + 1} of options has no label.`
     };
   });
@@ -9016,7 +9057,7 @@ function notesByOption(given, options) {
     const at = exact >= 0 ? exact : options.findIndex((o) => descriptionsFor([o], { [key]: "" }) !== null);
     if (at < 0)
       return [`option_notes has a note for "${key}", which is none of the options.`];
-    notes[at] = text3(value);
+    notes[at] = decodedText(value);
     return [];
   });
   return { notes, problems };
@@ -9031,7 +9072,7 @@ function readRec(rec, options) {
   }
   if (typeof rec !== "string")
     return { ...none, problem: "rec must be an option's text, copied from options." };
-  const given = unescaped(rec.trim());
+  const given = decodedText(rec);
   const exact = options.find((o) => sameText2(o, given));
   const compared = options.map((o) => `"${o}"`).join(", ");
   return exact ? { rec: exact, readRec: null, problem: "" } : {
@@ -9063,20 +9104,19 @@ function linkStep(step) {
   const path = fileLinkPath(link);
   if (path !== null)
     return { kind: "open", path };
-  if (isAppLink(link))
-    return { kind: "link", url: new URL(link).href, name: null };
-  if (!/^https?:\/\//i.test(link))
+  const isAppStep = isAppLink(link);
+  if (!isAppStep && !/^https?:\/\//i.test(link))
     return null;
   try {
     const url = new URL(link);
-    const isUsable = url.protocol === "https:" || isPrivateHost(url.hostname);
+    const isUsable = isAppStep || url.protocol === "https:" || isPrivateHost(url.hostname) || isLoopbackLink(url.href);
     return isUsable ? { kind: "link", url: url.href, name: null } : "refused";
   } catch {
     return "refused";
   }
 }
 function givenSteps(given) {
-  return Array.isArray(given) ? given.map(text3).filter(Boolean).slice(0, READ_STEPS) : [];
+  return Array.isArray(given) ? given.map(text3).filter(Boolean) : [];
 }
 var NO_FOUND_PATHS = new Set;
 var SPACED_PATH = /^(?:\/|~\/)\S*\s/;
@@ -9087,7 +9127,7 @@ function pathToFind(step) {
   return path !== null && path.length <= 300 ? path : null;
 }
 async function foundPathSteps(raw, calls) {
-  const paths = givenSteps(raw.steps).flatMap((step) => pathToFind(step) ?? []);
+  const paths = givenSteps(raw.steps).slice(0, READ_STEPS).flatMap((step) => pathToFind(step) ?? []);
   if (paths.length === 0)
     return NO_FOUND_PATHS;
   const home = paths.some((path) => path.startsWith("~/")) ? await calls.home().catch(() => null) : null;
@@ -9110,16 +9150,22 @@ function stepOn(computer, step, foundPaths) {
   const help = readStep(step, foundPaths);
   if (help === null || help === "refused")
     return help;
-  const isWebLink = help.kind === "link" && /^https?:/i.test(help.url);
-  return isWebLink ? help : { kind: "terminal", command: step, name: null, computer };
+  if (help.kind !== "link")
+    return { kind: "terminal", command: step, name: null, computer };
+  const isLinkAnywhere = /^https?:/i.test(help.url) && !isLoopbackLink(help.url);
+  return isLinkAnywhere ? help : { kind: "terminal", command: help.url, name: null, computer };
+}
+var isWebLink = (text) => /^https?:\/\//i.test(text);
+function isLinkThere(help) {
+  return help.kind === "terminal" && help.computer !== undefined && (isAppLink(help.command) || isWebLink(help.command));
 }
 function readSteps(kind, given, foundPaths) {
   const steps = givenSteps(given);
   const helps = [];
   const plain = [];
-  for (const step of steps) {
+  for (const step of steps.slice(0, READ_STEPS)) {
     const help = readStep(step, foundPaths);
-    const isUsable = help !== null && help !== "refused" && (kind === "task" || help.kind === "open" || help.kind === "link");
+    const isUsable = help !== null && help !== "refused" && (kind === "task" || help.kind === "open" || help.kind === "link" || isLinkThere(help));
     if (isUsable)
       helps.push(help);
     else if (kind === "task" && help === null)
@@ -9182,7 +9228,9 @@ function readAsk(raw, input, kind, target, ignored, foundPaths) {
     const keyed = notesByOption(notes, options);
     input.option_notes = keyed.notes;
     problems.push(...keyed.problems);
-  } else if (notes === undefined && read.notes.some(Boolean))
+  } else if (Array.isArray(notes))
+    input.option_notes = notes.map((n) => typeof n === "string" ? decodedText(n) : n);
+  else if (notes === undefined && read.notes.some(Boolean))
     input.option_notes = read.notes;
   const rec = kind === "question" ? readRec(input.rec, options) : { rec: null, readRec: null, problem: "" };
   input.rec = rec.rec ?? undefined;
@@ -10336,12 +10384,12 @@ function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS,
   if (read.problems.length > 0)
     return unchanged(ledger, refusalText(read.problems) + ignored);
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now);
+  const leftOut = stepsLeftOutText(item.kind, read.steps) + (item.kind === "question" ? previewsLeftOutText(read.input, u.value.options) : "") + ignored;
   if (u.changed.length === 0)
-    return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${ignored}`);
+    return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${leftOut}`);
   const refusal = reaskRefusal(ledger, item, u.value, below, unsent);
   if (refusal)
     return unchanged(ledger, refusal + ignored);
-  const leftOut = stepsLeftOutText(item.kind, read.steps) + (item.kind === "question" ? previewsLeftOutText(read.input, u.value.options) : "") + ignored;
   return {
     ledger: { ...ledger, items: ledger.items.map((i) => i === item ? u.value : i) },
     result: `Updated ${id}, "${u.value.ask}": changed its ${fieldList(u.changed)}. The user sees it in ${host.surface}.` + readRecText(read.readRec) + leftOut + missingText(u.value, fields.record),
@@ -14332,9 +14380,10 @@ function stopEntries(screen, ui) {
   if (!stop)
     return [];
   const canResume = isResumable(stop);
-  const resuming = ui.resuming?.stopAt === stop.at ? ui.resuming : null;
+  const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted);
+  const isPressedHere = ui.resuming?.stopAt === stop.at;
   const resume = {
-    label: resumeLabel(resuming?.is === "sending"),
+    label: resumeLabel(isPressedHere || resumed.isSent),
     key: null,
     press: { action: "resume" },
     isRecommended: true,
@@ -14350,7 +14399,7 @@ function stopEntries(screen, ui) {
         status: { text: `${capitalized(stopText(stop))}.`, tone: "error", rest: "" },
         age: stop.at,
         detail: canResume ? null : stopFix(stop, "omp"),
-        feedback: resuming?.is === "refused" ? { text: `Not sent: ${resuming.why}`, tone: "error", source: null } : null,
+        feedback: resumed.failure !== null && !isPressedHere ? { text: `Not sent: ${resumed.failure}`, tone: "error", source: null } : null,
         buttons: canResume ? [resume] : [],
         isStatic: !canResume,
         isWaiting: canResume,
@@ -14699,10 +14748,10 @@ function activate(screen, ui, line, button) {
   }
   if (press.action === "resume") {
     const { stop } = screen;
-    const isSending = ui.resuming?.is === "sending" && ui.resuming.stopAt === stop?.at;
+    const isSending = ui.resuming?.stopAt === stop?.at;
     if (!stop || isSending)
       return {};
-    return { patch: { focus: null, resuming: { stopAt: stop.at, is: "sending" } }, press };
+    return { patch: { focus: null, resuming: { stopAt: stop.at } }, press };
   }
   if (!isPrPress(press) && press.action === "type")
     return { events: [{ type: "open-field", id: line.id }], patch: { focus: null } };
@@ -15200,10 +15249,14 @@ function createPanel(deps) {
   async function localPress(p) {
     if (p.action === "herdr-ask")
       return source.answerHerdr?.(p.isYes).then(() => refresh());
-    const why = await source.resume().catch(errorText);
-    if (why !== null && ui.resuming?.is === "sending")
-      ui = { ...ui, resuming: { stopAt: ui.resuming.stopAt, is: "refused", why } };
+    const pressed = ui.resuming;
+    await source.resume(holdsOf(ui, deps.now())).catch(() => {
+      return;
+    });
     await refresh();
+    if (ui.resuming === pressed)
+      ui = { ...ui, resuming: null };
+    deps.requestRender();
   }
   return {
     render(width) {
@@ -18042,7 +18095,7 @@ function demoSource(deps) {
       state = withCollapse(state, id, isCollapsed, deps.now());
       changed();
     },
-    resume: async () => null,
+    resume: async () => {},
     fetchPrsWhenDue: () => {},
     checkDelegatesWhenDue: () => {},
     savedUi: async () => null,
@@ -18328,18 +18381,43 @@ async function writeLocalSummary(files, stateFolder, summary) {
   }
   return true;
 }
+var PUT_BACK_TRIES = 3;
+function isWrittenBefore(first, second) {
+  const [firstAt, secondAt] = [first, second].map((text) => readLocalSummary(text ?? null)?.writtenAt);
+  return firstAt !== undefined && secondAt !== undefined && firstAt < secondAt;
+}
 async function removeSummaryIfUnchanged(files, path, text, now) {
-  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
-  const isMoved = await files.move(path, aside).then(() => true, () => false);
-  if (!isMoved)
+  const takeAside = async () => {
+    const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+    const isMoved = await files.move(path, aside).then(() => true, () => false);
+    const moved = isMoved ? await files.read(aside).catch(() => {
+      return;
+    }) : null;
+    return moved === null ? null : { aside, moved };
+  };
+  let held = await takeAside();
+  if (!held)
     return;
-  const moved = await files.read(aside).catch(() => null);
-  const isRewritten = moved !== null && moved !== text;
-  const isReplaced = isRewritten && await files.read(path).catch(() => null) !== null;
-  if (isRewritten && !isReplaced)
-    await files.move(aside, path);
-  else
-    await files.remove(aside);
+  if (held.moved === text)
+    return files.remove(held.aside);
+  for (let tries = 0;tries < PUT_BACK_TRIES; tries++) {
+    if (await files.moveNoReplace(held.aside, path))
+      return;
+    const current = await files.read(path).catch(() => {
+      return;
+    });
+    if (current === null)
+      continue;
+    if (!isWrittenBefore(current, held.moved))
+      return files.remove(held.aside);
+    const other = await takeAside();
+    if (!other)
+      continue;
+    const isOtherOlder = isWrittenBefore(other.moved, held.moved);
+    await files.remove(isOtherOlder ? other.aside : held.aside);
+    if (!isOtherOlder)
+      held = other;
+  }
 }
 
 // ../core/remote/summary.ts
@@ -21202,12 +21280,13 @@ function ompHerdrAsk(target, memory, changed) {
 }
 
 // src/host-panel.ts
+var RESUME_PRESS = { action: "resume", id: "session" };
 function keptUi(kept) {
   const heldRows = Object.keys(heldReplies(null, kept?.drafts ?? {}));
   return { heldRows, ui: kept !== null && isUiWorthKeeping(kept) ? kept : null };
 }
 function panelCalls(context, sessions, herdrAsk) {
-  const { deps, dir, openPanels, uiStates, prFetches, listeners, memory, sendToAgent, inboxModelOf } = context;
+  const { deps, dir, openPanels, uiStates, prFetches, listeners, memory, inboxModelOf } = context;
   const { change, hostFor, fetchPrsWhenDue, checkDelegatesWhenDue, wakeLater } = sessions;
   const shownRows = new Map;
   const takeShownRows = (id) => {
@@ -21312,7 +21391,9 @@ function panelCalls(context, sessions, herdrAsk) {
           wakeLater(ctx);
       });
     },
-    resume: (ctx) => sendToAgent(ctx, RESUME_TEXT),
+    resume: async (ctx, holds) => {
+      await press2(hostFor(ctx), RESUME_PRESS, false, holds);
+    },
     collapse: async (ctx, row, isCollapsed) => {
       await change(sessionIdOf2(ctx), (s) => withCollapse(s, row, isCollapsed, deps.now()));
     }
@@ -21328,7 +21409,7 @@ function panelCalls(context, sessions, herdrAsk) {
         isRowFailed: outcome.isRowFailed
       };
     },
-    resume: async () => inbox.resume(ctx),
+    resume: (holds) => inbox.resume(ctx, holds),
     answerHerdr: herdrAsk.answer,
     collapse: (id, isCollapsed) => inbox.collapse(ctx, id, isCollapsed),
     savedUi: () => inbox.savedUi(ctx),
@@ -21343,12 +21424,40 @@ function panelCalls(context, sessions, herdrAsk) {
 }
 
 // ../node-host/summary-files.ts
-import { readdir as readdir5, readFile as readFile7, rename as rename5, rmdir } from "fs/promises";
+import { constants } from "fs";
+import { copyFile, link, readdir as readdir5, readFile as readFile7, rename as rename5, rmdir, unlink as unlink3 } from "fs/promises";
+var codeOf = (error) => error.code;
+async function placeNoReplace(from, to) {
+  try {
+    await link(from, to);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "EEXIST")
+      return false;
+    if (codeOf(error) === "ENOENT")
+      throw error;
+  }
+  try {
+    await copyFile(from, to, constants.COPYFILE_EXCL);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "EEXIST")
+      return false;
+    throw error;
+  }
+}
+async function moveNoReplace(from, to) {
+  const isPlaced = await placeNoReplace(from, to);
+  if (isPlaced)
+    await unlink3(from);
+  return isPlaced;
+}
 var summaryFiles = (log) => ({
   list: (folder) => readdir5(folder).catch(() => []),
   read: (path) => readFile7(path, "utf8").catch(missingAsNull),
   write: writePrivateFile,
   move: (from, to) => rename5(from, to),
+  moveNoReplace,
   removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
   removeEmptyFolder: (folder) => rmdir(folder),
   livePids: async (pids) => new Set(pids.filter(isPidRunning)),
@@ -21506,12 +21615,12 @@ var nodeStatusRecords = (host, dir, sessionId) => ({
 });
 
 // src/commands.ts
-import { constants } from "fs";
+import { constants as constants2 } from "fs";
 import { access, stat as stat6 } from "fs/promises";
 function openTarget2(run, target, root, home) {
   return openTarget(run, {
     stat: (path) => stat6(path).catch(() => null),
-    isExecutable: (path) => access(path, constants.X_OK).then(() => true, () => false)
+    isExecutable: (path) => access(path, constants2.X_OK).then(() => true, () => false)
   }, target, root, home);
 }
 
