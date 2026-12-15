@@ -39,15 +39,16 @@ async function mayBeHeld(m: Pick<Mod, 'atoms'>, rowId: string): Promise<boolean>
 /**
  * Runs a press of `kind` on row `rowId` in the pane. While Claude Code may hold its message, a press that may send
  * stays open until its message went, it turned out to send none, the hold lifted or `CONSENT_WAIT_MS` passed, so its
- * message can carry the person's act.
+ * message can carry the person's act. `run` gives whether it started a row press: one that started none, as a blank
+ * Send or a repeat the controller dropped, ends once `run` returns.
  */
 export async function pressSending(
   m: Pick<Mod, 'atoms' | 'clock'>,
   press: { kind: PressKind | undefined; rowId: string },
-  run: () => Promise<void>,
+  run: () => Promise<boolean>,
 ) {
   const maySend = press.kind !== undefined && SENDING_KINDS.includes(press.kind)
-  if (!maySend || !(await mayBeHeld(m, press.rowId))) return run()
+  if (!maySend || !(await mayBeHeld(m, press.rowId))) return void (await run())
   let end = () => {}
   const ended = new Promise<void>(resolve => {
     end = resolve
@@ -55,8 +56,8 @@ export async function pressSending(
   const act: OpenAct = { rowId: press.rowId, isTaken: false, end }
   openActs.push(act)
   try {
-    await run()
-    await Promise.race([ended, m.clock.sleep(CONSENT_WAIT_MS)])
+    const hasStartedPress = await run()
+    if (hasStartedPress) await Promise.race([ended, m.clock.sleep(CONSENT_WAIT_MS)])
   } finally {
     openActs.splice(openActs.indexOf(act), 1)
   }
