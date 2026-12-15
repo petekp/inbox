@@ -68,7 +68,7 @@ const { values } = parseArgs({
     'omp-model': { type: 'string', default: OMP_MODEL },
     'agy-model': { type: 'string', default: AGY_MODEL },
     runs: { type: 'string', default: '5' },
-    case: { type: 'string' },
+    case: { type: 'string', multiple: true },
     out: { type: 'string' },
     'set-baseline': { type: 'boolean', default: false },
     with: { type: 'string' },
