@@ -7,16 +7,19 @@ import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { applyExchangeUpdate, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { buildPrompt, systemText } from '../core/domain/ledger-prompt'
-import { CLAUDE_CODE } from '../core/domain/model-text'
 import { screenText } from '../core/domain/inbox-text'
 import { transcriptCatchUpPrompt } from '../core/domain/catch-up-text'
-import { CODEX } from '../codex/src/texts'
 import type { Exchange, Ledger } from '../types'
 import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
+import { INBOX_MODEL } from '../antigravity/src/inbox-model'
 import { claude, CLAUDE_MODEL } from './claude-model'
 import type { Answer } from './claude-model'
 import { codexCli } from './codex-cli'
+import { agyVersion } from './agy-agent'
+import { preflightLine, startAgyRoute } from './agy-model'
+import { HOSTS, LIMITS, selectAgents } from './model-agents'
+import type { Agent } from './model-agents'
 import {
   earlierRuns,
   finish,
@@ -37,8 +40,6 @@ import type { Job, Run, Stamps } from './harness'
 import { failures, maskedAsks } from './model-checks'
 import type { Check } from './model-checks'
 
-type Agent = 'claude' | 'codex'
-
 type Case = {
   name: string
   about: string
@@ -54,9 +55,6 @@ type Case = {
 
 const MIN = 0.75
 const NOW = 100
-/** The mod's limits on the inbox model's call, in `askInboxModel` in `hooks/register.tsx`. */
-const MOD_TIMEOUT_MS = 45_000
-const MOD_MAX_TOKENS = 1600
 
 const { values } = parseArgs({
   options: {
@@ -67,12 +65,10 @@ const { values } = parseArgs({
     'set-baseline': { type: 'boolean', default: false },
     with: { type: 'string' },
     cases: { type: 'string', default: 'evals/cases' },
+    preflight: { type: 'boolean', default: false },
   },
 })
-const AGENTS: Record<string, Agent[]> = { both: ['claude', 'codex'], claude: ['claude'], codex: ['codex'] }
-const selected = AGENTS[values.agent]
-if (!selected) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex or both.`)
-const agents: Agent[] = selected
+const agents = selectAgents(values.agent)
 const runs = runCount(values.runs)
 const caseFiles = readCases<Case>(values.cases)
 const cases: Case[] = selectCases(caseFiles.cases, values.case)
@@ -86,20 +82,34 @@ const GRADING = gradingCode([
 const CALL: Record<Agent, string> = {
   claude: gradingCode(['evals/claude-model.ts']),
   codex: fileCode('codex/src/update.ts', ['MODEL', 'TIMEOUT_MS', 'OFF', 'modelHome', 'codexAsk']),
+  agy: gradingCode(['evals/agy-model.ts']),
 }
-const about = provenance(
-  'model',
-  { claude: 'claude', codex: codexCli },
-  {
-    'systemText claude': systemText(CLAUDE_CODE),
-    'systemText codex': systemText(CODEX),
-    prompts: JSON.stringify(caseFiles.cases.flatMap(c => [inputs('claude', c).prompt, inputs('codex', c).prompt])),
-    cases: caseFiles.text,
-    models: JSON.stringify({ claude: CLAUDE_MODEL, codex: MODEL }),
-    grading: [GRADING, CALL.claude, CALL.codex].join('\0'),
-  },
-)
+const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, agy: INBOX_MODEL }
+const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
+const agy = agents.includes('agy') ? await startAgyRoute(systemText(HOSTS.agy)) : null
+const about = {
+  ...provenance(
+    'model',
+    { claude: 'claude', codex: codexCli, agy: agyVersion },
+    {
+      'systemText claude': systemText(HOSTS.claude),
+      'systemText codex': systemText(HOSTS.codex),
+      'systemText agy': systemText(HOSTS.agy),
+      prompts: JSON.stringify(caseFiles.cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))),
+      cases: caseFiles.text,
+      models: JSON.stringify(REQUESTED),
+      grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
+    },
+  ),
+  agySession: agy?.settings ?? null,
+}
 const path = resultsPath(values.out, about)
+if (values.preflight || agy?.failure) {
+  agy?.remove()
+  console.log(preflightLine(agents, agy))
+  if (agy?.failure) writeResults(path, about, [], `preflight: ${agy.failure}`)
+  process.exit(agy?.failure ? 3 : 0)
+}
 const firstRuns = earlierRuns<Result>(values.with, about, path)
 
 const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
@@ -120,7 +130,7 @@ type Result = Run & {
   outputTokens: number | null
   inputTokens?: number | null
   cachedTokens?: number | null
-  /** What the call cost in US dollars, as the claude CLI reports it. Codex reports none. */
+  /** What the call cost in US dollars, as the claude CLI reports it. Codex and agy report none. */
   costUsd?: number | null
   /** How long the call took. The mod's limit applies to it. */
   ledgerMs?: number
@@ -138,13 +148,13 @@ function inputs(agent: Agent, c: Case) {
     press: null,
     tasks: [],
     screen: screenText(
-      agent === 'codex' ? CODEX : CLAUDE_CODE,
+      HOSTS[agent],
       c.screen?.isOpen ?? false,
       c.screen?.tab === undefined ? null : { label: c.screen.tab, isPage: c.screen.isPage ?? false },
     ),
     ...c.exchange,
   }
-  const host = agent === 'codex' ? CODEX : CLAUDE_CODE
+  const host = HOSTS[agent]
   const prompt =
     c.catchUp === undefined ? buildPrompt(ledger, ex) : transcriptCatchUpPrompt(ledger, ex.screen, c.catchUp)
 
@@ -153,14 +163,14 @@ function inputs(agent: Agent, c: Case) {
 
 async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   const { ledger, ex, prompt, system } = inputs(agent, c)
-  const ask = (input: string, system: string): Promise<Answer> =>
-    agent === 'codex'
-      ? askCodex(input, system, { call: 'ledger', reads: 'reply', isRetry: false }).then(text => ({
-          text,
-          model: null,
-          outputTokens: null,
-        }))
-      : claude(input, system)
+  const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
+  const ask = async (input: string, system: string): Promise<Answer & { error?: string | null }> => {
+    if (agent === 'claude') return claude(input, system)
+    if (agent === 'codex') return { text: await askCodex(input, system, kind), model: null, outputTokens: null }
+    if (!agy?.ask) throw new Error('the agy route did not start')
+    const answer = await agy.ask(input, system, kind)
+    return { text: answer.text, model: null, outputTokens: null, error: answer.error }
+  }
   const runInfo = { ...job(agent, c, n), attempts: 1, earlier: [], durationMs: 0 }
   const ledgerStarted = Date.now()
   const ledgerCall = await ask(prompt, system)
@@ -176,7 +186,7 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
     costUsd: ledgerCall.costUsd ?? null,
     ledgerMs,
   }
-  if (answer === null) return { ...base, error: `${agent} gave no answer`, failed: [], masked: [] }
+  if (answer === null) return { ...base, error: ledgerCall.error ?? `${agent} gave no answer`, failed: [], masked: [] }
   const parsed = parseReply(answer, c.catchUp ?? ex)
   if (parsed === null) return { ...base, error: null, failed: ['no answer the mod can read'], masked: [] }
   const applied =
@@ -189,7 +199,7 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
 }
 
 function job(agent: Agent, c: Case, n: number) {
-  return { agent, name: c.name, run: n, requested: agent === 'codex' ? MODEL : CLAUDE_MODEL }
+  return { agent, name: c.name, run: n, requested: REQUESTED[agent] }
 }
 
 const jobs: Job<Result>[] = agents.flatMap(a =>
@@ -222,18 +232,23 @@ const stamps: Stamps = Object.fromEntries(
     }),
   ),
 )
-const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.suite), stamps, (_agent, _c, mine) => {
+const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.suite), stamps, (name, _c, mine) => {
   const runs = mine as Result[]
   const masked = runs.reduce((sum, r) => sum + r.masked.length, 0)
-  const slow = runs.filter(r => (r.ledgerMs ?? r.durationMs) > MOD_TIMEOUT_MS).length
-  const long = runs.filter(r => (r.outputTokens ?? 0) > MOD_MAX_TOKENS).length
+  const agent = agents.find(a => a === name)
+  if (agent === undefined) throw new Error(`the report named an agent this run did not select: ${name}`)
+  const limits = LIMITS[agent]
+  const maxTokens = limits.outputTokens
+  const slow = runs.filter(r => (r.ledgerMs ?? r.durationMs) > limits.ms).length
+  const long = maxTokens === null ? 0 : runs.filter(r => (r.outputTokens ?? 0) > maxTokens).length
   const notes = [
     masked > 0 ? `${masked} NEW lines dropped by the code` : '',
-    slow > 0 ? `${slow} slower than the mod's ${MOD_TIMEOUT_MS / 1000} s limit` : '',
-    long > 0 ? `${long} longer than the mod's ${MOD_MAX_TOKENS} tokens` : '',
+    slow > 0 ? `${slow} slower than the host's ${limits.ms / 1000} s limit` : '',
+    long > 0 ? `${long} longer than the host's ${limits.outputTokens} tokens` : '',
   ].filter(Boolean)
 
   return notes.length > 0 ? `, ${notes.join(', ')}` : ''
 })
 rmSync(codexData, { recursive: true, force: true })
+agy?.remove()
 finish(about, path, judged, stopped, verdict, values['set-baseline'], stamps)

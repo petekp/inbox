@@ -58,7 +58,7 @@ function writeAgyHome(s: RunFolder, hook: string, texts: AgyHookTexts, signIn: s
 }
 
 /** The person's agy sign-in file, which each run's home gets a copy of. */
-function personSignIn(): { path: string; error: string | null } {
+export function personSignIn(): { path: string; error: string | null } {
   const path = join(agyCliDir(process.env), SIGN_IN_FILE)
 
   return existsSync(path) ? { path, error: null } : { path, error: `${SIGN_IN_ASK} ${path} does not exist.` }

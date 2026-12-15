@@ -8,12 +8,12 @@ import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import type { Ask, CallReport } from '../../core/runtime/session-host'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import type { ProcessFailure } from '../../types'
+import { CALL_TIMEOUT_MS } from './call-timeout'
 import { SIGN_IN_FILE } from './data-dir'
 
 /** The model the inbox asks agy for. agy does not say which model answered. */
 export const INBOX_MODEL = 'claude-sonnet-5-5'
 
-export const CALL_TIMEOUT_MS = 120_000
 const EXIT_GRACE_MS = 1500
 const STDERR_KEPT = 2000
 
@@ -139,12 +139,41 @@ function connect(child: ChildProcessWithoutNullStreams) {
   }
 }
 
+/** What agy says a session runs on once the inbox's model is set, from the answer's `configOptions`. Null where it says nothing. */
+export type AcpSettings = { model: string | null; thoughtLevel: string | null }
+
+function settingsOf(answer: Record<string, unknown>): AcpSettings {
+  const options: { id?: unknown; currentValue?: unknown }[] = Array.isArray(answer.configOptions)
+    ? answer.configOptions
+    : []
+  const current = (id: string) => {
+    const value = options.find(o => o?.id === id)?.currentValue
+    return typeof value === 'string' ? value : null
+  }
+
+  return { model: current('model'), thoughtLevel: current('thought_level') }
+}
+
+type Step = (method: string, params: Record<string, unknown>) => Promise<Record<string, unknown> | null>
+type OpenSession = {
+  id: string
+  settings: AcpSettings
+  step: Step
+  reply: () => string
+  failedCall: (method: string, message: string) => null
+}
+
 /**
- * Calls the inbox model through `agy acp`, one process and one agy data folder per call, which it deletes afterward. The
- * system text reaches the model as a custom agent's text, which replaces agy's agent prompt. agy still offers its
- * `manage_task` tool, and the call rejects every permission it asks for.
+ * Starts `agy acp` with a custom agent whose text is `system`, opens a session and sets the inbox's model, then hands the
+ * session to `use`. One process and one agy data folder per call, which it deletes afterward. `tell` hears why a step
+ * failed, and the result is then null.
  */
-export function acpAsk(config: AcpConfig): Ask {
+async function inAcpSession<T>(
+  config: AcpConfig,
+  system: string,
+  tell: (r: Omit<CallReport, 'model'>) => void,
+  use: (session: OpenSession) => Promise<T | null>,
+): Promise<T | null> {
   const spawn: SpawnAcp = config.spawn ?? ((args, opts) => nodeSpawn(config.agy, args, opts))
   const timeoutMs = config.timeoutMs ?? CALL_TIMEOUT_MS
   const workDir = join(modelFolder(config.dir), 'work')
@@ -153,101 +182,134 @@ export function acpAsk(config: AcpConfig): Ask {
       (e): e is [string, string] => e[1] !== undefined,
     ),
   )
+  const agent = await inboxAgent(workDir, system)
+  const geminiDir = await makeCallFolder(config.dir, config.personCliDir)
+  const args = ['acp', '--agent', agent, '--gemini-dir', geminiDir, '--disable-telemetry']
+  const child = spawn(args, { cwd: workDir, env })
+  // A call that ends early closes its stdin, and a write after that fails with EPIPE, which the exit already reports.
+  child.stdin.on('error', () => undefined)
+  let stderr = ''
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', (chunk: string) => {
+    stderr = (stderr + chunk).slice(-STDERR_KEPT)
+  })
+  let isTimedOut = false
+  const ended = new Promise<Ended>(resolve => {
+    child.on('error', (err: { code?: string }) =>
+      resolve({ kind: 'ended', code: UNSTARTABLE_CODE, signal: null, errorCode: err.code ?? null }),
+    )
+    child.on('close', (code, signal) =>
+      resolve({
+        kind: 'ended',
+        code: isTimedOut ? TIMED_OUT_CODE : (code ?? UNSTARTABLE_CODE),
+        signal,
+        errorCode: null,
+      }),
+    )
+  })
+  let forceKill: ReturnType<typeof setTimeout> | undefined
+  const killHard = () => {
+    forceKill ??= setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
+  }
+  void ended.then(() => clearTimeout(forceKill))
+  const timer = setTimeout(() => {
+    isTimedOut = true
+    child.kill('SIGTERM')
+    killHard()
+  }, timeoutMs)
+  const rpc = connect(child)
+  const failedProcess = (e: Ended): null => {
+    const process: ProcessFailure = {
+      cli: config.agy,
+      code: e.code,
+      stderr: stderr.trim(),
+      signal: isTimedOut ? null : e.signal,
+      errorCode: e.errorCode,
+      timeoutMs: isTimedOut ? timeoutMs : null,
+    }
+    const how = isTimedOut ? `timed out after ${timeoutMs / 1000} s` : `ended with ${e.signal ?? `exit ${e.code}`}`
+    const isSignIn = !isTimedOut && SIGN_IN_REFUSED.test(stderr)
+    tell({
+      error: `agy acp ${how}${process.stderr ? `: ${process.stderr}` : ''}`,
+      cause: isSignIn ? 'sign-in' : 'process',
+      process,
+    })
+    return null
+  }
+  const failedCall = (method: string, e: RpcError): null => {
+    const isSignIn = e.code === AUTH_REQUIRED_CODE || SIGN_IN_REFUSED.test(messageOf(e))
+    tell({ error: `agy acp ${method}: ${messageOf(e)}`, cause: isSignIn ? 'sign-in' : 'error' })
+    return null
+  }
+  const step: Step = async (method, params) => {
+    const answer = await Promise.race([rpc.request(method, params), ended])
+    if ('kind' in answer) return failedProcess(answer)
+    if (answer.error) return failedCall(method, answer.error)
+    return typeof answer.result === 'object' && answer.result !== null ? answer.result : {}
+  }
+  try {
+    if ((await step('initialize', { protocolVersion: 1, clientCapabilities: {} })) === null) return null
+    const made = await step('session/new', { cwd: workDir, mcpServers: [] })
+    if (made === null) return null
+    const id = made.sessionId
+    if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
+    const set = await step('session/set_config_option', { sessionId: id, configId: 'model', value: INBOX_MODEL })
+    if (set === null) return null
 
+    return await use({
+      id,
+      settings: settingsOf(set),
+      step,
+      reply: rpc.reply,
+      failedCall: (method, message) => failedCall(method, { message }),
+    })
+  } finally {
+    clearTimeout(timer)
+    child.stdin.end()
+    killHard()
+    await ended
+    await rm(geminiDir, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
+/**
+ * Calls the inbox model through `agy acp`. The system text reaches the model as a custom agent's text, which replaces
+ * agy's agent prompt. agy still offers its `manage_task` tool, and the call rejects every permission it asks for.
+ */
+export function acpAsk(config: AcpConfig): Ask {
   return async (prompt, system, _kind, report) => {
     const tell = (r: Omit<CallReport, 'model'>) => report?.({ model: INBOX_MODEL, ...r })
-    const agent = await inboxAgent(workDir, system)
-    const geminiDir = await makeCallFolder(config.dir, config.personCliDir)
-    const args = ['acp', '--agent', agent, '--gemini-dir', geminiDir, '--disable-telemetry']
-    const child = spawn(args, { cwd: workDir, env })
-    // A call that ends early closes its stdin, and a write after that fails with EPIPE, which the exit already reports.
-    child.stdin.on('error', () => undefined)
-    let stderr = ''
-    child.stderr.setEncoding('utf8')
-    child.stderr.on('data', (chunk: string) => {
-      stderr = (stderr + chunk).slice(-STDERR_KEPT)
-    })
-    let isTimedOut = false
-    const ended = new Promise<Ended>(resolve => {
-      child.on('error', (err: { code?: string }) =>
-        resolve({ kind: 'ended', code: UNSTARTABLE_CODE, signal: null, errorCode: err.code ?? null }),
-      )
-      child.on('close', (code, signal) =>
-        resolve({
-          kind: 'ended',
-          code: isTimedOut ? TIMED_OUT_CODE : (code ?? UNSTARTABLE_CODE),
-          signal,
-          errorCode: null,
-        }),
-      )
-    })
-    let forceKill: ReturnType<typeof setTimeout> | undefined
-    const killHard = () => {
-      forceKill ??= setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
-    }
-    void ended.then(() => clearTimeout(forceKill))
-    const timer = setTimeout(() => {
-      isTimedOut = true
-      child.kill('SIGTERM')
-      killHard()
-    }, timeoutMs)
-    const rpc = connect(child)
-    const failedProcess = (e: Ended): null => {
-      const process: ProcessFailure = {
-        cli: config.agy,
-        code: e.code,
-        stderr: stderr.trim(),
-        signal: isTimedOut ? null : e.signal,
-        errorCode: e.errorCode,
-        timeoutMs: isTimedOut ? timeoutMs : null,
-      }
-      const how = isTimedOut ? `timed out after ${timeoutMs / 1000} s` : `ended with ${e.signal ?? `exit ${e.code}`}`
-      const isSignIn = !isTimedOut && SIGN_IN_REFUSED.test(stderr)
-      tell({
-        error: `agy acp ${how}${process.stderr ? `: ${process.stderr}` : ''}`,
-        cause: isSignIn ? 'sign-in' : 'process',
-        process,
-      })
-      return null
-    }
-    const failedCall = (method: string, e: RpcError): null => {
-      const isSignIn = e.code === AUTH_REQUIRED_CODE || SIGN_IN_REFUSED.test(messageOf(e))
-      tell({ error: `agy acp ${method}: ${messageOf(e)}`, cause: isSignIn ? 'sign-in' : 'error' })
-      return null
-    }
-    const step = async (method: string, params: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
-      const answer = await Promise.race([rpc.request(method, params), ended])
-      if ('kind' in answer) return failedProcess(answer)
-      if (answer.error) return failedCall(method, answer.error)
-      return typeof answer.result === 'object' && answer.result !== null ? answer.result : {}
-    }
-    try {
-      if ((await step('initialize', { protocolVersion: 1, clientCapabilities: {} })) === null) return null
-      const made = await step('session/new', { cwd: workDir, mcpServers: [] })
-      if (made === null) return null
-      const id = made.sessionId
-      if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
-      const model = { sessionId: id, configId: 'model', value: INBOX_MODEL }
-      if ((await step('session/set_config_option', model)) === null) return null
+
+    return inAcpSession(config, system, tell, async ({ id, step, reply, failedCall }) => {
       const asked = await step('session/prompt', { sessionId: id, prompt: [{ type: 'text', text: prompt }] })
       if (asked === null) return null
       const stopReason = asked.stopReason
-      if (stopReason !== 'end_turn') return failedCall('session/prompt', { message: `stopped: ${String(stopReason)}` })
-      const text = rpc.reply()
+      if (stopReason !== 'end_turn') return failedCall('session/prompt', `stopped: ${String(stopReason)}`)
+      const text = reply()
       if (text.trim() === '') {
         tell({ cause: 'no-reply' })
         return null
       }
       tell({})
       return text
-    } finally {
-      clearTimeout(timer)
-      child.stdin.end()
-      killHard()
-      await ended
-      await rm(geminiDir, { recursive: true, force: true }).catch(() => undefined)
-    }
+    })
   }
+}
+
+/**
+ * Opens a session as `acpAsk` does and sets the model, but sends no prompt, so the model never runs. Returns what agy
+ * says the session runs on, or null when it could not open one, after `report` heard why.
+ */
+export function acpCheck(
+  config: AcpConfig,
+): (system: string, report?: (r: CallReport) => void) => Promise<AcpSettings | null> {
+  return (system, report) =>
+    inAcpSession(
+      config,
+      system,
+      r => report?.({ model: INBOX_MODEL, ...r }),
+      async ({ settings }) => settings,
+    )
 }
 
 /**

@@ -2,14 +2,17 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { CLAUDE_CODE } from '../core/domain/model-text'
 import { statusSystem } from '../core/domain/status-prompt'
 import { GOAL_PARTS } from '../core/domain/status-prompt-goal'
 import type { GoalPartId } from '../core/domain/status-prompt-goal'
 import { systemText } from '../core/domain/ledger-prompt'
-import { CODEX } from '../codex/src/texts'
 import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
+import { INBOX_MODEL } from '../antigravity/src/inbox-model'
+import { agyVersion } from './agy-agent'
+import { preflightLine, startAgyRoute } from './agy-model'
+import { HOSTS, LIMITS } from './model-agents'
+import type { Agent } from './model-agents'
 import { claude, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 import { provenance, resultsPath, runJobs, writeResults } from './harness'
@@ -18,8 +21,8 @@ import { factsText } from './status-facts'
 import { judgePrompt, mistakeKind, pageMistakes, pageSetProblems, parseJudgeAnswer } from './status-judge'
 import type { JudgePageSet, JudgeVerdict } from './status-judge'
 import { judgeSystemText, readJudgePages } from './status-judge-text'
-import { LIMITS, runReplay } from './status-replay'
-import type { Agent, CallAnswer, ModelCall, Replay } from './status-replay'
+import { runReplay } from './status-replay'
+import type { CallAnswer, ModelCall, Replay } from './status-replay'
 import { statusSelection } from './status-selection'
 import { blockingFailures, gradeReplay } from './status-grade'
 import {
@@ -53,9 +56,11 @@ if (unknownParts.length > 0)
   throw new Error(`Unknown --without ${unknownParts.join(', ')}. Use ${Object.keys(GOAL_PARTS).join(', ')}.`)
 /** Each agent's Status call system text: its host's, or a copy without the goal rules `--without` names. */
 const statusSystemTexts: Record<Agent, string> = {
-  claude: statusSystem(without, CLAUDE_CODE),
-  codex: statusSystem(without, CODEX),
+  claude: statusSystem(without, HOSTS.claude),
+  codex: statusSystem(without, HOSTS.codex),
+  agy: statusSystem(without, HOSTS.agy),
 }
+const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, agy: INBOX_MODEL }
 const judgeSets = values['judge-set'] === undefined ? [1, 2] : [Number(values['judge-set'])]
 if (!judgeSets.every((n): n is JudgePageSet['set'] => n === 1 || n === 2))
   throw new Error(`Unknown --judge-set ${values['judge-set']}. Use 1 or 2.`)
@@ -69,21 +74,33 @@ const isJudging = values.judge || values['judge-pages'] !== undefined
 if (isJudging && !isJudgeWritten)
   throw new Error("The judge's instructions in evals/status-judge/ are still a placeholder.")
 
-const about = provenance(
-  values['judge-pages'] !== undefined ? 'status-judge' : 'status',
-  { claude: 'claude', codex: codexCli },
-  {
-    'status systemText': statusSystemTexts.claude,
-    'status systemText codex': statusSystemTexts.codex,
-    'systemText claude': systemText(CLAUDE_CODE),
-    'systemText codex': systemText(CODEX),
-    judge: judgeSystem,
-    ...(judgePages === null ? {} : { 'judge pages': JSON.stringify(judgePages) }),
-    models: JSON.stringify({ claude: CLAUDE_MODEL, codex: MODEL, judge: JUDGE_MODEL, judgeEffort: JUDGE_EFFORT }),
-    runner: readFileSync(process.argv[1]!, 'utf8'),
-  },
-)
+const agy = agents.includes('agy') ? await startAgyRoute(statusSystemTexts.agy) : null
+const about = {
+  ...provenance(
+    values['judge-pages'] !== undefined ? 'status-judge' : 'status',
+    { claude: 'claude', codex: codexCli, agy: agyVersion },
+    {
+      'status systemText': statusSystemTexts.claude,
+      'status systemText codex': statusSystemTexts.codex,
+      'status systemText agy': statusSystemTexts.agy,
+      'systemText claude': systemText(HOSTS.claude),
+      'systemText codex': systemText(HOSTS.codex),
+      'systemText agy': systemText(HOSTS.agy),
+      judge: judgeSystem,
+      ...(judgePages === null ? {} : { 'judge pages': JSON.stringify(judgePages) }),
+      models: JSON.stringify({ ...REQUESTED, judge: JUDGE_MODEL, judgeEffort: JUDGE_EFFORT }),
+      runner: readFileSync(process.argv[1]!, 'utf8'),
+    },
+  ),
+  agySession: agy?.settings ?? null,
+}
 const path = resultsPath(values.out, about)
+if (values.preflight || agy?.failure) {
+  agy?.remove()
+  console.log(preflightLine(agents, agy))
+  if (agy?.failure) writeResults(path, about, [], `preflight: ${agy.failure}`)
+  process.exit(agy?.failure ? 3 : 0)
+}
 
 async function judge(
   input: Parameters<typeof judgePrompt>[0],
@@ -150,7 +167,7 @@ if (agents.includes('codex') && !existsSync(join(codexHome, 'auth.json')))
 const codexData = mkdtempSync(join(tmpdir(), 'inbox-eval-'))
 const askCodex = codexAsk(run, codexCli, codexData, codexHome)
 
-const statusCalls: Record<Agent, number> = { claude: 0, codex: 0 }
+const statusCalls: Record<Agent, number> = { claude: 0, codex: 0, agy: 0 }
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
@@ -159,14 +176,18 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  * drop. Each Status call, a re-ask or a retry included, counts toward its model's `STATUS_CALLS_MAX`.
  */
 function modelCall(agent: Agent): ModelCall {
+  const ask = async (prompt: string, system: string, kind: CallKind): Promise<CallAnswer & { error?: string }> => {
+    if (agent === 'claude') return claude(prompt, system)
+    if (agent === 'codex') return { text: await askCodex(prompt, system, kind), model: null, outputTokens: null }
+    if (!agy?.ask) throw new Error('the agy route did not start')
+    const answer = await agy.ask(prompt, system, kind)
+    return { text: answer.text, model: null, outputTokens: null, ...(answer.error ? { error: answer.error } : {}) }
+  }
   const once = async (prompt: string, system: string, kind: CallKind): Promise<CallAnswer> => {
     const started = Date.now()
-    const answer =
-      agent === 'codex'
-        ? { text: await askCodex(prompt, system, kind), model: null, outputTokens: null }
-        : await claude(prompt, system)
+    const answer = await ask(prompt, system, kind)
     const isWithinTime = Date.now() - started <= LIMITS[agent].ms
-    if (answer.text === null && isWithinTime) throw new Error(`${agent} gave no answer`)
+    if (answer.text === null && isWithinTime) throw new Error(answer.error ?? `${agent} gave no answer`)
 
     return answer
   }
@@ -215,7 +236,7 @@ async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord>
 }
 
 function job(agent: Agent, replay: Replay, n: number) {
-  return { agent, name: replay.name, run: n, model: null, requested: agent === 'codex' ? MODEL : CLAUDE_MODEL }
+  return { agent, name: replay.name, run: n, model: null, requested: REQUESTED[agent] }
 }
 
 /** The Status calls one run of `replay` plans: one for each step with a call, except a step whose answer stands in for the model's. */
@@ -250,6 +271,7 @@ const jobs: Job<RunRecord>[] = agents.flatMap(agent =>
 const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), 0)
 writeResults(path, about, results, stopped)
 rmSync(codexData, { recursive: true, force: true })
+agy?.remove()
 
 const ungraded = agents.flatMap(agent =>
   replays.flatMap(replay => {
@@ -287,7 +309,9 @@ for (const u of ungraded) console.log(`not graded: ${u}`)
 const callCounts = agents.map(a => `${a} ${Math.min(statusCalls[a], STATUS_CALLS_MAX)} of ${STATUS_CALLS_MAX}`)
 console.log(`Status calls: ${callCounts.join(', ')}`)
 const callCosts = results.flatMap(r => r.steps.flatMap(s => s.calls.map(c => c.costUsd ?? 0)))
-console.log(`Claude calls cost ${callCosts.reduce((n, c) => n + c, 0).toFixed(2)} US dollars. Codex reports no cost.`)
+console.log(
+  `Claude calls cost ${callCosts.reduce((n, c) => n + c, 0).toFixed(2)} US dollars. Codex and agy report no cost.`,
+)
 if (stopped !== null) console.log(`Stopped: ${stopped}`)
 console.log(`Results: ${path}${about.isDirty ? ' (the tree had uncommitted changes)' : ''}`)
 const isFailed = isBlocked || holds.length > 0

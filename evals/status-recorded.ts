@@ -1,5 +1,6 @@
 import { runReplay } from './status-replay'
-import type { Agent, CallLog, Replay, StepResult } from './status-replay'
+import type { CallLog, Replay, StepResult } from './status-replay'
+import type { Agent } from './model-agents'
 
 type RecordedStep = { calls: CallLog[] }
 

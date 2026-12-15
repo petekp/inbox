@@ -16,28 +16,31 @@ import { join } from 'node:path'
 
 import { TIMED_OUT_CODE } from '../../core/domain/gh'
 import type { CallReport } from '../../core/runtime/session-host'
-import { acpAsk, INBOX_MODEL, sweepCallFolders } from '../src/inbox-model'
+import { acpAsk, acpCheck, INBOX_MODEL, sweepCallFolders } from '../src/inbox-model'
 
 const FAKE = join(import.meta.dir, 'fixtures', 'fake-acp.ts')
 const KIND = { call: 'ledger', reads: 'reply', isRetry: false } as const
 
-async function call(mode: string, timeoutMs?: number) {
+async function call(mode: string, timeoutMs?: number, isCheck = false) {
   const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-acp-'))
   const person = join(dir, 'person-cli')
   mkdirSync(join(person, 'plugin_data', 'inbox'), { recursive: true })
   writeFileSync(join(person, 'plugin_data', 'inbox', 'state.json'), '{}')
   const log = join(dir, 'acp.jsonl')
-  const ask = acpAsk({
+  const config = {
     agy: 'agy',
     dir,
     personCliDir: person,
     env: { HC_TERMINAL_ID: 't31', FAKE_ACP_MODE: mode, FAKE_ACP_LOG: log },
-    spawn: (args, opts) => spawn(process.execPath, [FAKE, ...args], opts),
+    spawn: (args: string[], opts: { cwd: string; env: Record<string, string> }) =>
+      spawn(process.execPath, [FAKE, ...args], opts),
     timeoutMs,
-  })
+  }
   const reports: CallReport[] = []
   try {
-    const answer = await ask('the prompt', 'the system text', KIND, r => reports.push(r))
+    const answer = isCheck
+      ? await acpCheck(config)('the system text', r => reports.push(r))
+      : await acpAsk(config)('the prompt', 'the system text', KIND, r => reports.push(r))
     const received = readFileSync(log, 'utf8')
       .trim()
       .split('\n')
@@ -102,6 +105,23 @@ test("a call runs a custom agent whose text is the system text in an agy folder 
   expect(messages.find(m => m.id === 'perm-1').result).toEqual({ outcome: { outcome: 'selected', optionId: 'reject' } })
   expect(r.left).toEqual([])
   expect(r.personData).toEqual(['state.json'])
+})
+
+test('a check opens a session and sets the model as a call does, sends no prompt, returns what agy says the session runs on and deletes its folder', async () => {
+  const r = await call('answer', undefined, true)
+  expect(r.answer).toEqual({ model: INBOX_MODEL, thoughtLevel: 'high' })
+  expect(r.reports).toEqual([])
+  const [start, ...messages] = r.received
+  expect(start.argv.slice(0, 2)).toEqual(['acp', '--agent'])
+  expect(start.folder.data).toEqual(['antigravity-oauth-token'])
+  expect(messages.map(m => m.method)).toEqual(['initialize', 'session/new', 'session/set_config_option'])
+  expect(r.agent).toContain('the system text')
+  expect(r.left).toEqual([])
+  const refused = await call('sign-in', undefined, true)
+  expect(refused.answer).toBeNull()
+  expect(refused.reports).toEqual([
+    { model: INBOX_MODEL, error: 'agy acp session/new: Authentication required', cause: 'sign-in' },
+  ])
 })
 
 test('a refused sign-in reports the sign-in cause', async () => {
