@@ -30,6 +30,11 @@ export class CommandCopies {
     return this.results.get(sessionId) ?? null
   }
 
+  /** Whether a Copy result still waits to show on its banner. */
+  isHolding(): boolean {
+    return this.results.size > 0
+  }
+
   /** Forgets the Copy result of the session `read` shows when its host takes presses, so its next banner has none. */
   took(read: ReadSession | null): void {
     if (read?.is === 'read' && !read.isNotTakingPresses) this.results.delete(read.envelope.sessionId)

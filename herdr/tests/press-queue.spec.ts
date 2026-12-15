@@ -8,6 +8,9 @@ import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import { GIVE_UP_MS } from '../src/out'
 import { PressQueue } from '../src/press-queue'
+import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { readSession } from '../../core/remote/herdr-read'
+import { emptySession } from '../../core/view/session-files'
 import { READ_LEASE_MS } from '../src/reads'
 import type { PressTarget, QueueIo } from '../src/press-queue'
 import { AGENT, NOW, demoScreen } from './fixtures'
@@ -351,5 +354,17 @@ test('a press being claimed in settle blocks a second press of its button and ke
   expect(claimCalls).toBe(1)
   expect(queue.isAwaiting()).toBe(false)
   expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([11, 10])
+  expect(queue.holdsPresses()).toBe(false)
+})
+
+test('a left session keeps its queue while a Copy result waits for its banner, until a read says its host takes presses', () => {
+  const queue = new PressQueue(fakeIo().io)
+  queue.copies.copy(
+    { is: 'copy', id: 's1', text: 'claude --resume s1', name: 'the command' },
+    { write_to_clipboard: () => undefined, notify: () => undefined },
+  )
+  expect(queue.holdsPresses()).toBe(true)
+  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
+  queue.copies.took(readSession(JSON.stringify(herdrEnvelope(source, emptySession()))))
   expect(queue.holdsPresses()).toBe(false)
 })

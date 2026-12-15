@@ -375,9 +375,7 @@ export function projectScopedSnapshot(input: {
     disabled: false,
   })
   const banners: Inbox['banners'] = [
-    ...(scoped.degradedSources.length > 0
-      ? [textBanner('scoped-degraded', { ...degradedText, tone: 'warning' })]
-      : []),
+    ...(scoped.degradedSources.length > 0 ? [textBanner('scoped-degraded', { ...degradedText, tone: 'warning' })] : []),
     ...scopedNotTakingPressesBanners(scoped.status.nodes, input.isNotTakingPresses ?? (() => false)).map(b =>
       textBanner(b.kind, b),
     ),

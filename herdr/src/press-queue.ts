@@ -233,9 +233,12 @@ export class PressQueue {
     return this.outs.length > 0 || this.claiming().length > 0
   }
 
-  /** Whether a press is still out, or one ended that the controller has not heard of: a left session keeps its queue. */
+  /**
+   * Whether a press is still out, one ended that the controller has not heard of, or a Copy result waits for its
+   * banner: a left session keeps its queue.
+   */
   holdsPresses(): boolean {
-    return this.outs.length > 0 || this.claiming().length > 0 || this.ended.length > 0
+    return this.outs.length > 0 || this.claiming().length > 0 || this.ended.length > 0 || this.copies.isHolding()
   }
 
   /** How the presses ended since the last call, oldest first. */
