@@ -1,4 +1,5 @@
 import { localStateFolder } from '../../core/remote/local-provider'
+import { COPY_NO_REPLACE, NOT_CREATED } from '../../core/remote/copy-no-replace'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import {
   pressOutcomeMap,
@@ -30,24 +31,24 @@ const run = async (m: SummaryCalls, argv: string[]) => {
 const REMOVE_BATCH = 200
 
 /**
- * Copies `$1` to `$2` only when no file is at `$2`, for a filesystem without hard links: with `set -C` the shell creates
- * the file only when none is there. The input opens first, so a missing `$1` leaves no file at `$2`.
+ * Places `from` at `to` unless a file is at `to`: a hard link, which fails when its target exists, or a copy. A failed
+ * link to a free name next to `to` shows that the filesystem has no hard links. Only then does it copy, since a file at
+ * `to` that another cleanup moved away also fails the link and leaves no file there.
  */
-const COPY_NO_REPLACE = 'umask 077 && set -C && cat < "$1" > "$2"'
-
-/** Places `from` at `to` unless a file is at `to`: a hard link, which fails when its target exists, or a copy. */
 async function placeNoReplace(m: SummaryCalls, from: string, to: string): Promise<boolean> {
-  let failure = ''
-  for (const argv of [
-    ['ln', '--', from, to],
-    ['sh', '-c', COPY_NO_REPLACE, 'sh', from, to],
-  ]) {
-    const r = await m.commands.run(argv, { cwd: '/', timeoutMs: 5000 })
-    if (r.exitCode === 0) return true
-    if (await m.commands.exists(to)) return false
-    failure = `${argv[0]} exited ${r.exitCode}: ${r.stderr.trim()}`
+  const runs = (argv: string[]) => m.commands.run(argv, { cwd: '/', timeoutMs: 5000 })
+  const linked = await runs(['ln', '--', from, to])
+  if (linked.exitCode === 0) return true
+  if (await m.commands.exists(to)) return false
+  const probe = `${to}.${Date.now()}.${Math.random().toString(36).slice(2, 10)}.tmp`
+  if ((await runs(['ln', '--', from, probe])).exitCode === 0) {
+    await run(m, ['rm', '-f', '--', probe])
+    return false
   }
-  throw new Error(failure)
+  const copied = await runs(['sh', '-c', COPY_NO_REPLACE, 'sh', from, to])
+  if (copied.exitCode === 0) return true
+  if (copied.exitCode === NOT_CREATED) return false
+  throw new Error(`sh exited ${copied.exitCode}: ${copied.stderr.trim()}`)
 }
 
 /**

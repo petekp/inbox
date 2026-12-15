@@ -163,6 +163,7 @@ async function loadConversationRows(
   conversation.root = sessionRoot
   conversation.loadedBy = by
   sessionState.isReadingAgain = false
+  sessionState.resumeFailure = null
   // A reload stops any update the previous load had running, and state outlives
   // it, so an update in flight at load was cut off: record it as failed.
   // The theme read at the start is gone after /clear, so each conversation reads it.

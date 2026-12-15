@@ -142,8 +142,11 @@ function readRec(
  * The link a step gives, alone or as "Open <link>": an https link, an http link to a private host, a link that opens an
  * app, or a file:// link, which opens its path.
  */
+/** "Open", "Visit", "Go to" or "See" before a link, with the link without a period after it. */
+const OPEN_LINK = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i
+
 function linkStep(step: string): Help | null | 'refused' {
-  const link = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i.exec(step)?.[1] ?? step
+  const link = OPEN_LINK.exec(step)?.[1] ?? step
   const path = fileLinkPath(link)
   if (path !== null) return { kind: 'open', path }
   const isAppStep = isAppLink(link)
@@ -217,27 +220,35 @@ function readStep(step: string, foundPaths: ReadonlySet<string>): Help | null | 
 /**
  * A step written for another computer. A web link opens the same page anywhere, except a loopback link, which opens on
  * the computer that opens it. Anything else the step names is that computer's, so its button copies it and names the
- * computer, and no press runs or opens it here.
+ * computer, and no press runs or opens it here. "Open <path>" names a file there, since no check here can tell.
  */
 function stepOn(computer: string, step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
+  const opened = OPEN_PATH.exec(step)?.[1]
+  if (opened !== undefined && opened.length <= 300) return { kind: 'terminal', command: opened, name: null, computer }
   const help = readStep(step, foundPaths)
   if (help === null || help === 'refused') return help
+  if (help.kind === 'open')
+    return { kind: 'terminal', command: OPEN_LINK.exec(step)?.[1] ?? step, name: null, computer }
   if (help.kind !== 'link') return { kind: 'terminal', command: step, name: null, computer }
   const isLinkAnywhere = /^https?:/i.test(help.url) && !isLoopbackLink(help.url)
 
   return isLinkAnywhere ? help : { kind: 'terminal', command: help.url, name: null, computer }
 }
 
-const isWebLink = (text: string) => /^https?:\/\//i.test(text)
+/**
+ * Whether a help is a file or link for another computer, which its button copies: its text reads as a file or link
+ * would here, without a check that a path exists, which only that computer could make.
+ */
+function isFileOrLinkThere(help: Help): boolean {
+  if (help.kind !== 'terminal' || help.computer === undefined) return false
+  const here = readStep(help.command, NO_FOUND_PATHS)
 
-/** Whether a help is a link for another computer, which its button copies. */
-function isLinkThere(help: Help): boolean {
-  return help.kind === 'terminal' && help.computer !== undefined && (isAppLink(help.command) || isWebLink(help.command))
+  return here !== null && here !== 'refused' && (here.kind === 'open' || here.kind === 'link')
 }
 
 /**
- * A record's `steps`. A question keeps only files and links, with a link for another computer as a Copy step. A task
- * keeps commands too, and plain instructions.
+ * A record's `steps`. A question keeps only files and links, with a file or link for another computer as a Copy step.
+ * A task keeps commands too, and plain instructions.
  * `foundPaths` are the paths `foundPathSteps` found, which are files or folders.
  */
 function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<string>): Steps {
@@ -249,7 +260,7 @@ function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<s
     const isUsable =
       help !== null &&
       help !== 'refused' &&
-      (kind === 'task' || help.kind === 'open' || help.kind === 'link' || isLinkThere(help))
+      (kind === 'task' || help.kind === 'open' || help.kind === 'link' || isFileOrLinkThere(help))
     if (isUsable) helps.push(help)
     else if (kind === 'task' && help === null) plain.push(step)
   }

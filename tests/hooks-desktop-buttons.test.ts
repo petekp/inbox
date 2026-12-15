@@ -7,6 +7,7 @@ import type { TabsProps } from '../hooks/pane/tabs-client'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { LEDGER_REPLY, w, arrive, world } from './hooks-world'
 import { click, PANE } from './hooks-helpers'
+import { sendDraft } from '../hooks/mod/mod-pane-input'
 
 test('the desktop task keeps help before Done, puts Try again first when its send fails, and keeps Undo’s place after Done once Undo ends while its message is on its way', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -287,4 +288,17 @@ test('on desktop, while Claude Code may hold the inbox’s messages after a stop
   await clock.settle()
   expect(first.isEnded).toBe(true)
   await Promise.all([first.done, repeat.done])
+})
+
+test('a desktop Send with words that the controller drops gives that it started no press, without waiting for its field to leave', async () => {
+  const ui = { drafts: { i1: { text: 'Node', isOpen: true } } }
+  const m = { atoms: { ui: { read: async () => ui } }, sendUi: async () => [] }
+  let isDone = false
+  const sent = sendDraft(m as never, 'i1', 'desktop').then(started => {
+    isDone = true
+    return started
+  })
+  for (let turn = 0; turn < 50 && !isDone; turn++) await Promise.resolve()
+  expect(isDone).toBe(true)
+  expect(await sent).toBe(false)
 })

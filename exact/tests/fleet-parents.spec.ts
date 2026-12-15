@@ -307,6 +307,65 @@ test('a terminal address names the live session on it, not one that ended there,
   expect(fleet.statusRows.map(r => r.title)).toContain('s-child')
 })
 
+test('a delegate whose labelled terminal now holds only an ended session goes to the live coordinator of its domain, as its asks do', async () => {
+  const gone = entry('s-gone', 'ended')
+  const live = entry('s-live', 'active')
+  const worker = entry('s-worker', 'waiting', 1)
+  const binding = (session: string, terminal: string) => ({
+    ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal },
+  })
+  const bindings = new Map([
+    [gone.id, binding('s-gone', 't1')],
+    [live.id, binding('s-live', 't3')],
+    [worker.id, binding('s-worker', 't2')],
+  ])
+  const metaById = new Map([
+    [gone.id, { ...claims('coordinator'), domain: 'inbox' }],
+    [live.id, { ...claims('coordinator'), domain: 'inbox' }],
+    [worker.id, { ...claims(null, ['t1']), domain: 'inbox' }],
+  ])
+  const sessions = [gone, live, worker]
+  const herdrEntries = new Map(
+    sessions.flatMap(e => {
+      const found = bindings.get(e.id)
+      return found ? [[e.id, { binding: found, entry: e }] as const] : []
+    }),
+  )
+
+  const roots = findCoordinatorRoots(sessions, metaById, id => bindings.get(id))
+  const fleet = await federatedScopedView({
+    ...{ scopeId: fleetScopeId(live.id), mode: 'desktop', herdrEntries, metaById, terminals: [] },
+    now: 20_000,
+  })
+
+  expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[live.id, 1]])
+  expect(fleet.statusRows.map(r => r.title)).toContain('s-worker')
+})
+
+test('a label on a connected machine names the session running at the bare address before one that ended at the machine’s address', async () => {
+  const live = entry('s-live', 'active')
+  const gone = entry('s-gone', 'ended')
+  const worker = entry('s-worker', 'waiting', 1)
+  const binding = (session: string, terminal: string, machine?: string) => ({
+    ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal, machine },
+  })
+  const bindings = new Map([
+    [live.id, binding('s-live', 't0')],
+    [gone.id, binding('s-gone', 'box/t0', 'box')],
+    [worker.id, binding('s-worker', 'box/t2', 'box')],
+  ])
+  const metaById = new Map([
+    [live.id, claims('coordinator')],
+    [gone.id, claims('coordinator')],
+    [worker.id, { ...claims(null, ['t0']), herdr: 't0' }],
+  ])
+  const sessions = [live, gone, worker]
+
+  const roots = findCoordinatorRoots(sessions, metaById, id => bindings.get(id))
+
+  expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[live.id, 1]])
+})
+
 test('All names a live Herdr session whose published inbox says its host is not reading presses', async () => {
   const lead = entry('s-lead', 'active')
   const binding = { source: 'herdr' as const, socket: 's', appHome: '/app', session: 's-lead', terminal: 't-s-lead' }

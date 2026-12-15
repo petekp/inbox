@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { copyToClipboard } from '../../node-host/clipboard'
+import { moveNoReplace } from '../../node-host/summary-files'
+import { COPY_NO_REPLACE, NOT_CREATED } from '../../core/remote/copy-no-replace'
 
 test('copyToClipboard does not wait on a daemon child holding stdout/stderr open', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'clip-daemon-'))
@@ -38,6 +41,43 @@ test('atomicWritePrivateFile uses distinct temporary paths for concurrent writes
     const saved = await readFile(target, 'utf8')
     assert.ok(payloads.includes(saved))
     assert.deepEqual(await readdir(dir), ['state.json'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('moveNoReplace moves a file to a free name, and leaves both files when one is there', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'move-no-replace-'))
+  try {
+    const [from, to, taken] = [join(dir, 'a.tmp'), join(dir, 'b.json'), join(dir, 'taken.json')]
+    await writeFile(from, 'moved')
+    await writeFile(taken, 'kept')
+    assert.equal(await moveNoReplace(from, taken), false)
+    assert.deepEqual([await readFile(from, 'utf8'), await readFile(taken, 'utf8')], ['moved', 'kept'])
+    assert.equal(await moveNoReplace(from, to), true)
+    assert.deepEqual((await readdir(dir)).sort(), ['b.json', 'taken.json'])
+    assert.equal(await readFile(to, 'utf8'), 'moved')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('the mod’s copy script copies to a free name only, and says a file is there only when one is', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'copy-no-replace-'))
+  const copy = (from: string, to: string) => spawnSync('sh', ['-c', COPY_NO_REPLACE, 'sh', from, to]).status
+  try {
+    const [from, to, taken] = [join(dir, 'a.tmp'), join(dir, 'b.json'), join(dir, 'taken.json')]
+    await writeFile(from, 'moved')
+    await writeFile(taken, 'kept')
+
+    assert.equal(copy(from, to), 0)
+    assert.equal(await readFile(to, 'utf8'), 'moved')
+    assert.equal((await stat(to)).mode & 0o777, 0o600)
+    assert.equal(copy(from, taken), NOT_CREATED)
+    assert.equal(await readFile(taken, 'utf8'), 'kept')
+    assert.equal(copy(from, join(dir, 'missing', 'c.json')), 1)
+    assert.equal(copy(join(dir, 'gone.tmp'), join(dir, 'd.json')), 1)
+    assert.deepEqual((await readdir(dir)).sort(), ['a.tmp', 'b.json', 'taken.json'])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

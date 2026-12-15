@@ -17,7 +17,7 @@ import { isHeldSend, withLasts } from '../view/pressed'
 import { releaseHeldSendEarly, releaseHeldSends, wakeForDone, type WakeHost } from './held-sends'
 import type { RowPress } from '../domain/presses'
 import { recordDelivery, isRepeatWhileOut, pressOn, withHolds } from './session-presses'
-import type { Pressed } from './session-presses'
+import type { Pressed, SendOutcome } from './session-presses'
 import type { Holds } from '../view/timing'
 import { refusal, type Precondition } from '../domain/preconditions'
 import type { RowNote, Session } from '../../types'
@@ -152,13 +152,22 @@ export async function startPress<S extends Session>(
       return why
     },
     send: async (e, deliveryId) => {
-      try {
-        const outcome = await host.deliver(await host.read(), e.text, deliveryId)
-        await recordDelivery(host, deliveryId, outcome)
-        return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
-      } catch (err) {
-        return { state: 'unconfirmed' as const, reason: err instanceof Error ? err.message : String(err) }
+      const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
+      const before = await host.read().catch((err: unknown) => ({ unread: reasonOf(err) }))
+      if ('unread' in before) {
+        const notSent = { state: 'rejected' as const, reason: before.unread }
+        await recordDelivery(host, deliveryId, notSent).catch(() => undefined)
+        return notSent
       }
+      const outcome: SendOutcome = await host
+        .deliver(before, e.text, deliveryId)
+        .catch((err: unknown) => ({ state: 'unconfirmed', reason: reasonOf(err) }))
+      const unsaved = await recordDelivery(host, deliveryId, outcome).then(
+        () => null,
+        (err: unknown) => reasonOf(err),
+      )
+      if (unsaved !== null) return { state: 'unconfirmed' as const, reason: unsaved }
+      return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
     },
     saveLasts: async f => (await host.update(s => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
     saveLedger: async f => {

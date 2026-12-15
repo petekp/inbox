@@ -1,12 +1,5 @@
 import { createHash } from 'node:crypto'
-import {
-  asksStop,
-  isResumable,
-  isResumeRequested,
-  signInBanner,
-  stopBanner,
-  tabBarBanners,
-} from '../../core/view/banners'
+import { asksStop, isResumable, resumeOf, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
 import { deliveryLabel, resumeLabel } from '../../core/view/rows'
 import type { BannerView, SignInHost } from '../../core/view/banners'
 import { remoteRowDigest } from '../../core/remote/remote-commands'
@@ -41,12 +34,10 @@ export async function projectBanners(
   }))
   if (state.stop && isResumable(state.stop)) {
     const banner = banners.find(row => row.id === 'stopped')!
-    const previous = state.lastActions.session
-    const sameStop = previous && previous.at >= state.stop.at && previous.turnsStarted === state.presence.turnsStarted
-    const resuming = isResumeRequested(state)
-    if (sameStop && previous.delivery?.state === 'failed') banner.body += ` ${previous.delivery.reason}`
-    if (sameStop && previous.delivery?.state === 'unconfirmed')
-      banner.body += ` ${deliveryLabel('unconfirmed', resumeLabel(false))}.`
+    const resume = resumeOf(state.stop, state.lastActions, state.presence.turnsStarted, state.sent)
+    const resuming = resume.isSent
+    if (resume.failure !== null) banner.body += ` ${resume.failure}`
+    if (resume.isUnconfirmed) banner.body += ` ${deliveryLabel('unconfirmed', resumeLabel(false))}.`
     if (actions.includes('resume')) {
       const version = await remoteRowDigest(state, 'session')
       const press = { action: 'resume', id: 'session' } as const

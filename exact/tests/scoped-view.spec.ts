@@ -146,6 +146,12 @@ test('createBridgeLocalProvider reads live summaries, prunes dead PIDs, and writ
     expect('saved' in submitted).toBe(true)
     if ('saved' in submitted) {
       const pressId = submitted.saved.sent!.pressId
+      const written = pressFile(await Bun.file(join(dir, 'presses', live.sessionId, `${pressId}.json`)).text())
+      expect(written.ok && 'when' in written.file ? written.file.when : null).toContainEqual({
+        kind: 'row-version',
+        row: 'q1',
+        version: 'row-ver-1',
+      })
       expect(await reconcileLocalPressReceipt(submitted.saved, now + 1000, cold)).toEqual({ done: false })
       expect(await reconcileLocalPressReceipt(submitted.saved, now + REMOTE_PRESS_EXPIRY_MS + 1, cold)).toMatchObject({
         done: true,

@@ -240,6 +240,7 @@ test('a refused Resume shows why on the stop row, from the press the session sav
     },
     resume: async () => {
       isRefused = true
+      return null
     },
   })
   await panel.start()
@@ -250,4 +251,61 @@ test('a refused Resume shows why on the stop row, from the press the session sav
   const drawn = panel.render(200).join('\n')
   expect(drawn).toContain('Not sent: no session to send to')
   expect(drawn).not.toContain('Resuming…')
+})
+
+const apiStop = {
+  kind: 'api-error' as const,
+  apiError: { cause: 'overloaded' as const, text: null },
+  detail: 'overloaded',
+  resets: null,
+  at: 1_700_000_000_000,
+}
+
+test('a Resume press the session could not save shows why on the stop row', async () => {
+  const demo = demoOf(() => 0)
+  const { panel } = open({
+    screen: async (holds, notes) => ({ ...(await demo.screen(holds, notes)), stop: apiStop }),
+    resume: async () => 'Not sent: the disk is full',
+  })
+  await panel.start()
+  panel.handleInput('enter')
+  await flush()
+  await flush()
+  const drawn = panel.render(200).join('\n')
+  expect(drawn).toContain('Not sent: the disk is full')
+  expect(drawn).not.toContain('Resuming…')
+})
+
+test('a Resume press reads Resuming… until a screen read after it is drawn', async () => {
+  const demo = demoOf(() => 0)
+  const reads: (() => void)[] = []
+  let isHeld = false
+  let notify = () => {}
+  const { panel } = open({
+    screen: async (holds, notes) => {
+      if (isHeld) await new Promise<void>(resolve => reads.push(resolve))
+      return { ...(await demo.screen(holds, notes)), stop: apiStop }
+    },
+    resume: async () => {
+      isHeld = true
+      return null
+    },
+    onChange: listener => {
+      notify = listener
+      return () => {}
+    },
+  })
+  await panel.start()
+  panel.handleInput('enter')
+  await flush()
+  notify()
+  await flush()
+  reads.shift()?.()
+  await flush()
+  expect(panel.render(200).join('\n')).toContain('Resuming…')
+  isHeld = false
+  reads.shift()?.()
+  await flush()
+  await flush()
+  expect(panel.render(200).join('\n')).not.toContain('Resuming…')
 })

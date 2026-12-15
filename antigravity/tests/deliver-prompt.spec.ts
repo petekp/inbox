@@ -116,3 +116,19 @@ test('answers held behind one unrecognized screen are all refused with why, and 
   expect(h.calls).toEqual([])
   expect(h.state().held).toEqual([])
 })
+
+test('a draft cleared after the locks confirm the conversation sends at the next recheck, not after the longer reread wait', async () => {
+  const c: Conversations = { open: null, recheckMs: 20, draft: true }
+  const h = harness([0], 1000, 'hc', c)
+  await h.save(afterReplyThenIdle)
+  const outcome = h.press('d1', 'answer')
+  for (let saves = 0; saves < 4; saves++) await h.save(s => ({ ...s }))
+  await wait(30)
+  await h.save(s => ({ ...s, conversationUnknownSince: null }))
+  await wait(5)
+  c.draft = false
+  await Promise.race([h.sent, wait(80)])
+  expect(h.calls.map(call => call[3])).toEqual(['answer'])
+  await h.arrived('d1')
+  expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
+})

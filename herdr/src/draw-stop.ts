@@ -1,5 +1,5 @@
 import { ago } from '../../core/domain/text'
-import { asksStop, isResumable, isResumeRequested, stopBanner } from '../../core/view/banners'
+import { asksStop, isResumable, resumeOf, stopBanner } from '../../core/view/banners'
 import type { SignInHost } from '../../core/view/banners'
 import { deliveryLabel, DOT, resumeLabel } from '../../core/view/rows'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -28,16 +28,15 @@ export function stopScreenOf(read: Extract<ReadSession, { is: 'read' }>): StopSc
   const { session } = read
   const stop = asksStop(session.stop)
   if (!stop) return null
-  const last = session.lastActions[STOP_ID]
-  const delivery = last && last.at >= stop.at ? last.delivery : undefined
+  const resume = resumeOf(session.stop, session.lastActions, session.presence.turnsStarted, session.sent)
 
   return {
     stop,
     client: read.signInHost,
     canResume: isResumable(stop) && read.envelope.remoteActions?.includes('resume') === true,
-    isResumeSent: isResumeRequested(session),
-    failure: delivery?.state === 'failed' ? delivery.reason : null,
-    isUnconfirmed: delivery?.state === 'unconfirmed',
+    isResumeSent: resume.isSent,
+    failure: resume.failure,
+    isUnconfirmed: resume.isUnconfirmed,
   }
 }
 

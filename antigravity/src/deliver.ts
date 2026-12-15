@@ -133,18 +133,22 @@ export function agyDelivery<S extends Holding>({
   let unconfirmedReads = 0
   /** Set by a read that lists more than one conversation, and cleared only by a read that lists exactly one. */
   let isOwnerInDoubt = false
-  let retry: ReturnType<typeof setTimeout> | null = null
+  let retry: { timer: ReturnType<typeof setTimeout>; at: number } | null = null
   const cancelRetry = () => {
-    if (retry) clearTimeout(retry)
+    if (retry) clearTimeout(retry.timer)
     retry = null
   }
+  /** Drains again after `ms`, unless a drain is already due by then. */
   const checkLater = (ms = recheckMs) => {
-    if (retry || isStopped) return
-    retry = setTimeout(() => {
+    const at = Date.now() + ms
+    if (isStopped || (retry && retry.at <= at)) return
+    cancelRetry()
+    const timer = setTimeout(() => {
       retry = null
       void drainInBackground()
     }, ms)
-    retry.unref?.()
+    timer.unref?.()
+    retry = { timer, at }
   }
   const busy = (s: S, first: HeldMessage) =>
     s.presence.isTurnRunning || s.openDialog !== null || isStillBlocked(first, s.terminal)

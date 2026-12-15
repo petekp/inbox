@@ -139,7 +139,7 @@ test('hostActivation saves process and agyPath per pid and start time, uses C/UT
     expect(psEnv).toEqual({ LC_ALL: 'C', TZ: 'UTC' })
     expect(existsSync(deadFile)).toBe(false)
     expect(existsSync(liveFile)).toBe(true)
-    expect(JSON.parse(readFileSync(join(dir, `${expected.process}.json`), 'utf8'))).toEqual(expected)
+    expect(JSON.parse(readFileSync(join(dir, `${expected.process}.json`), 'utf8'))).toEqual({ ...expected, format: 2 })
 
     expect(await decide()).toEqual(expected)
     expect(hcCalls).toBe(1)
@@ -233,7 +233,7 @@ test('hostActivation saves no decision, and answers undecided, when hc get fails
   }
 })
 
-test('hostActivation keeps an agy path that has spaces, two in a row too, and decides nothing while ps cannot name the program', async () => {
+test('hostActivation reads an agy path that has spaces, two in a row too, into a decision saved in the earlier format, keeps its answer while another program holds the terminal, and decides nothing while ps cannot name the program', async () => {
   const root = mkdtempSync(join(tmpdir(), 'inbox-agy-space-'))
   const appHome = join(root, 'herdr-app')
   installHerdrLook(appHome)
@@ -241,7 +241,8 @@ test('hostActivation keeps an agy path that has spaces, two in a row too, and de
     for (const program of ['/opt/Agent Tools/agy', '/opt/Agent  Tools/agy']) {
       let isProgramUnread = true
       const run: Run = async args => {
-        if (args[0] !== 'ps') return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID } }), stderr: '' }
+        if (args[0] !== 'ps')
+          return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID + 1 } }), stderr: '' }
         const isProgramOnly = args.includes('comm=') && !args.includes('command=')
         if (isProgramOnly && isProgramUnread) return { code: 1, stdout: '', stderr: 'timed out' }
         const stdout = isProgramOnly ? `${program}\n` : `Thu Dec  3 19:01:02 2026     ${program} --model example\n`
@@ -259,13 +260,17 @@ test('hostActivation keeps an agy path that has spaces, two in a row too, and de
         })
       expect(await call()).toEqual({ isHost: false, why: 'the parent process is not agy', isUndecided: true })
       expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([])
+      const processId = `${AGY_PID}-Thu-Dec-3-19-01-02-2026`
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(
+        join(dir, `${processId}.json`),
+        JSON.stringify({ isHost: true, terminal: 't31', process: processId, agyPath: 'Tools/agy' }),
+      )
       isProgramUnread = false
-      expect(await call()).toEqual({
-        isHost: true,
-        terminal: 't31',
-        process: `${AGY_PID}-Thu-Dec-3-19-01-02-2026`,
-        agyPath: program,
-      })
+      const decided = { isHost: true as const, terminal: 't31', process: processId, agyPath: program }
+      expect(await call()).toEqual(decided)
+      isProgramUnread = true
+      expect(await call()).toEqual(decided)
     }
   } finally {
     rmSync(root, { recursive: true, force: true })

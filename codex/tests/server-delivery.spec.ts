@@ -52,7 +52,7 @@ test('an accepted queue survives a failed final state write as an unconfirmed pr
   assert.equal(s.sent[0]?.text, 'Re "Ship it?": Yes')
 })
 
-test('an unknown older send blocks identical later arrivals from certifying the newer press', async () => {
+test('an unknown older send keeps an identical arrival from certifying the newer press, and the arrival takes both records', async () => {
   const { dir } = await setup(0)
   let queues = 0
   const handle = makeServer({
@@ -88,8 +88,8 @@ test('an unknown older send blocks identical later arrivals from certifying the 
 
   const afterFirst = notePrompt(s, s.sent[0]!.text, 200).state
   const afterSecond = notePrompt(afterFirst, s.sent[0]!.text, 210).state
-  assert.equal(afterFirst.sent.length, 2)
-  assert.equal(afterSecond.sent.length, 2)
+  assert.equal(afterFirst.sent.length, 0)
+  assert.equal(afterSecond.sent.length, 0)
   assert.equal(afterSecond.lastActions.i1?.delivery?.state, 'unconfirmed')
   assert.equal(afterFirst.turn.press, null)
 })

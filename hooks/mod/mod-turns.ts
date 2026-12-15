@@ -10,14 +10,14 @@ import { press } from '../../core/runtime/host-press'
 import type { RowPress } from '../../core/domain/presses'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import { closeDialogs } from './mod-dialogs'
-import { isPaneShown, isPrsTabShown, readUi, shownScreenTab } from './mod-drawn'
+import { isPaneShown, isPrsTabShown, readUi, redraw, shownScreenTab } from './mod-drawn'
 import { delegatesAsked } from './mod-herdr'
 import { placeNow } from './mod-load'
 import { wakeLocalPresses } from './mod-local-presses'
 import type { Mod } from './mod-ports'
 import { wakeAfterSettle } from './mod-press-run'
 import { askedCalls } from './mod-records'
-import { currentOwner, withQueuedUnconfirmed } from './mod-sessions'
+import { conversation, currentOwner, withQueuedUnconfirmed } from './mod-sessions'
 import { mod, resetTurn, sessionState } from './mod-state'
 import { noteAgentWork } from './mod-tool-calls'
 import { updateLedger } from './mod-updates'
@@ -48,11 +48,20 @@ async function setStopFromLastReply(m: Mod) {
 /**
  * Runs Resume as the shared press, which saves it as the session's last press before it sends, so every look reads
  * "Resuming…" or why it was not sent from the session. [Resume] keeps its key while it reads "Resuming…", so a second
- * press lands here, and the shared press refuses it.
+ * press lands here, and the shared press refuses it. A press that could not be saved keeps why in `sessionState`.
  */
 export async function resume(m: Mod) {
-  const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
-  await press(m.hostOf(currentOwner()), RESUME_PRESS, false, holdsOf(ui, now))
+  sessionState.resumeFailure = null
+  const id = conversation.id
+  const s = await m.atoms.session.read().catch(() => null)
+  const at = await m.clock.now()
+  const error = await (async () => {
+    const ui = await readUi(m)
+    return (await press(m.hostOf(currentOwner()), RESUME_PRESS, false, holdsOf(ui, at))).error
+  })().catch((err: unknown) => `Not sent: ${err instanceof Error ? err.message : String(err)}`)
+  if (error === null || !s?.stop || conversation.id !== id) return
+  sessionState.resumeFailure = { stopAt: s.stop.at, at, turnsStarted: s.presence.turnsStarted, text: error }
+  await redraw(m).catch(() => undefined)
 }
 
 /** A turn starts. A subagent's turn counts as its work, and the main agent's turn is counted before it can end. */

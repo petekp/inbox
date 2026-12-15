@@ -1,9 +1,9 @@
-import type { Closed, ClosedFinding, Finding, Help, Item, Ledger, PrOrder } from '../../types'
+import type { Closed, ClosedFinding, Finding, Item, Ledger, PrOrder } from '../../types'
 
 import { recommendedOption } from './ask-match'
 import { EXPIRED } from './ledger-update'
 import { readKind } from './reply-parse'
-import { isAppLink, onComputer } from './step-forms'
+import { commandStepForm } from './step-forms'
 import { upgradeStatus } from './status-upgrade'
 
 /** How many saved sessions each host keeps; the newest by save time. */
@@ -101,24 +101,7 @@ function upgradeItem(item: Item): Item {
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
     from: item.from ?? 'update',
-    helps: item.helps.map(upgradeHelp),
-  }
-}
-
-/**
- * A step saved as a command before the inbox read the forms a command can take on, in the form it reads now: one written
- * as "On <computer>: <command>" names that computer, and an app link opens its app. Other forms could be misread, such
- * as a one-name path saved as an Open step, which could also be a command typed in the agent's prompt.
- */
-function upgradeHelp(help: Help): Help {
-  if (help.kind !== 'terminal' || help.computer !== undefined) return help
-  const elsewhere = onComputer(help.command)
-  if (elsewhere !== null) return { ...help, command: elsewhere.step, computer: elsewhere.computer }
-  if (!isAppLink(help.command)) return help
-  try {
-    return { kind: 'link', url: new URL(help.command).href, name: help.name }
-  } catch {
-    return help
+    helps: item.helps.map(commandStepForm),
   }
 }
 

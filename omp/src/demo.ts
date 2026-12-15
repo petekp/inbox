@@ -87,7 +87,7 @@ export function demoSource(deps: {
       state = withCollapse(state, id, isCollapsed, deps.now())
       changed()
     },
-    resume: async () => {},
+    resume: async () => null,
     fetchPrsWhenDue: () => {},
     checkDelegatesWhenDue: () => {},
     savedUi: async () => null,

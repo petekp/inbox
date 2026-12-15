@@ -228,6 +228,36 @@ test('a Resume all send failure leaves its row once the session’s own Resume i
   }
 })
 
+test('a Resume all send failure gives way to a later Resume the host recorded for the same stop, as from another look', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'resume-all-'))
+  try {
+    const at = now + 400 * SETTLED_MS
+    const sessions = [stopped('s-h')]
+    const key = groupOf(sessions, at).actions[0]?.key ?? ''
+    const offer = resolveResumeAll(key, SCOPE_ALL_ID)
+    if (!offer) throw new Error('expected the offered Resume all')
+    await publishResumeAll(
+      'r5',
+      join(root, 'receipts', 'r5.json'),
+      { key, text: '', session: SCOPE_ALL_ID, operation: 'd'.repeat(32) },
+      offer,
+      async request => ({ ok: false, id: request.key, state: 'refused', error: 'Host offline.' }),
+    )
+    const feedbackOf = (summaries: SessionSummary[], when: number) =>
+      groupOf(summaries, when).rows.find(r => r.id.includes('s-h'))?.feedback
+    expect(feedbackOf(sessions, at + 1)).toBe('Not sent: Host offline.')
+
+    const stop = sessions[0]?.asks[0]
+    if (!stop) throw new Error('expected the stop row')
+    const resumedElsewhere = [
+      { ...stopped('s-h'), asks: [{ ...stop, lastResume: { at: at + 5, failure: 'agy is not running' } }] },
+    ]
+    expect(feedbackOf(resumedElsewhere, at + 10)).toBe('Not sent: agy is not running')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('Resume all keeps a session not confirmed when its stop stays but the bridge can no longer write to it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'resume-all-'))
   try {

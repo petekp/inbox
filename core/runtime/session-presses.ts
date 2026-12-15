@@ -117,6 +117,19 @@ export type SendOutcome =
   | { state: 'rejected'; reason: string }
   | { state: 'unconfirmed'; reason: string }
 
+/**
+ * Marks as uncertain the attempts in `sent` that a process that quit was making, since their sends ended without saying
+ * whether their messages arrived. An uncertain record keeps blocking false matches with later presses, and its press
+ * stops counting as on its way. An attempt for a remote command stays, so `recoverStrandedCommands` marks what it left
+ * as interrupted.
+ */
+export function withAttemptsUncertain<S extends Pick<Session, 'sent'>>(s: S): S {
+  const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && !x.commandIds?.length
+  return s.sent.some(isCutOff)
+    ? { ...s, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
+    : s
+}
+
 export async function recordDelivery<S extends Session>(
   host: Pick<SessionHost<S>, 'update' | 'commands'>,
   deliveryId: string,

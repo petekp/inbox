@@ -8,7 +8,7 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { readSession } from '../../core/remote/herdr-read'
 import { DOT } from '../../core/view/rows'
 import type { ShownTab } from '../../core/view/tabs'
-import type { LastAction, Stop } from '../../types'
+import type { LastAction, Session, Stop } from '../../types'
 import type { Block } from '../src/blocks'
 import { CommandCopies } from '../src/draw-press-reading'
 import { screenOf } from '../src/screen'
@@ -35,6 +35,7 @@ type Published = {
   stop?: Stop | null
   remoteActions?: string[]
   resumed?: LastAction
+  sent?: Session['sent']
   hooksTrust?: unknown
   isNotTakingPresses?: boolean
 }
@@ -45,6 +46,7 @@ function readFor(o: Published) {
     ...s,
     stop: o.stop ?? null,
     lastActions: o.resumed ? { ...s.lastActions, session: o.resumed } : s.lastActions,
+    sent: o.sent ?? s.sent,
   }
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
   const envelope = herdrEnvelope({ ...source, ...(o.remoteActions && { remoteActions: o.remoteActions }) }, session)
@@ -109,6 +111,27 @@ test('a stop Resume continues past draws at the top of Asks with how long ago it
   expect([refused?.buttons.map(b => b.label), refused?.feedback]).toEqual([
     ['Resume'],
     { text: 'Not sent: Claude Code is not running', tone: 'error' },
+  ])
+
+  const sending = { ...resumed, delivery: { state: 'unconfirmed' as const, message: 'Continue', id: 'd1' } }
+  const attempt = (phase: 'attempting' | 'uncertain') => ({
+    text: 'Continue',
+    press: null,
+    at: NOW - 1000,
+    row: 'session',
+    queuedId: null,
+    pressedAt: NOW - 1000,
+    deliveryId: 'd1',
+    phase,
+  })
+  const stopWhile = (phase: 'attempting' | 'uncertain') =>
+    stopOf(screenFor({ stop: OVERLOADED, remoteActions: ['resume'], resumed: sending, sent: [attempt(phase)] }).blocks)
+  const onItsWay = stopWhile('attempting')
+  expect([onItsWay?.buttons.map(b => [b.label, b.isOut]), onItsWay?.feedback]).toEqual([[['Resuming…', true]], null])
+  const unconfirmed = stopWhile('uncertain')
+  expect([unconfirmed?.buttons.map(b => [b.label, b.isOut]), unconfirmed?.feedback?.tone]).toEqual([
+    [['Resume', false]],
+    'muted',
   ])
 })
 

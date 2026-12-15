@@ -21,8 +21,11 @@ export type PanelSource = {
   screen(holds: Holds, notes: Record<string, RowNote>): Promise<PanelScreen>
   /** Applies a press. `pressId` is the shared controller's, which the demo's stand-in reply answers to. */
   press(p: RowPress | PrPress, holds: Holds, pressId: number, when?: Precondition[]): Promise<SettledOutcome>
-  /** Runs Resume, which the session saves as its last press. The stop row reads whether it was sent from there. */
-  resume(holds: Holds): Promise<void>
+  /**
+   * Runs Resume, which the session saves as its last press. The stop row reads whether it was sent from there. Gives
+   * why the press was not saved, or null.
+   */
+  resume(holds: Holds): Promise<string | null>
   /** Answers the question before omp installs the inbox's Herdr mod. */
   answerHerdr?(isYes: boolean): Promise<void>
   /** Saves the row `id` as collapsed or expanded. */
@@ -102,6 +105,11 @@ export function createPanel(deps: PanelDeps): Panel {
   let screen: PanelScreen | null = null
   let wake: { at: number; isRead: boolean; timer: unknown } | null = null
   let version = 0
+  /**
+   * The Resume press whose local state the first screen read since its press replaces: `version` is the first read's.
+   * The saved press then says whether it was sent, and `failure` is why it could not be saved.
+   */
+  let resumeRead: { pressed: PanelUi['resuming']; at: number; failure: string | null; version: number } | null = null
   let isLoaded = false
   let isDisposed = false
   /**
@@ -195,6 +203,16 @@ export function createPanel(deps: PanelDeps): Panel {
     }
     const isFirst = screen === null
     screen = next
+    if (resumeRead && mine >= resumeRead.version) {
+      const { pressed, at, failure } = resumeRead
+      resumeRead = null
+      if (ui.resuming === pressed)
+        ui = {
+          ...ui,
+          resuming: null,
+          resumeFailure: failure && pressed ? { stopAt: pressed.stopAt, at, text: failure } : null,
+        }
+    }
     if (isFirst) apply([{ type: 'opened' }], deps.openedAt)
     apply([{ type: 'read', host: hostFacts(next) }, ...settled.splice(0)])
     if (isFirst) source.shown(ui.tab, holdsOf(ui, deps.now()))
@@ -204,11 +222,10 @@ export function createPanel(deps: PanelDeps): Panel {
   async function localPress(p: LocalPress): Promise<void> {
     if (p.action === 'herdr-ask') return source.answerHerdr?.(p.isYes).then(() => refresh())
     const pressed = ui.resuming
-    await source.resume(holdsOf(ui, deps.now())).catch(() => undefined)
+    const at = deps.now()
+    const failure = await source.resume(holdsOf(ui, at)).catch(err => `Not sent: ${errorText(err)}`)
+    resumeRead = { pressed, at, failure, version: version + 1 }
     await refresh()
-    // The screen just read holds the saved press, so the session's state takes over from the local one.
-    if (ui.resuming === pressed) ui = { ...ui, resuming: null }
-    deps.requestRender()
   }
 
   return {

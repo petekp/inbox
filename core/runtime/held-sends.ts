@@ -230,9 +230,14 @@ async function sendDeferred<S extends Session>(
   if (!send) return
   const { deliveryId, text } = send
   await confirmRemoteDelivery(host, started, deliveryId)
-  const outcome: SendOutcome = await host
-    .deliver(await host.read(), text, deliveryId)
-    .catch((err: unknown) => ({ state: 'unconfirmed', reason: err instanceof Error ? err.message : String(err) }))
+  const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
+  const outcome: SendOutcome = await host.read().then(
+    s =>
+      host
+        .deliver(s, text, deliveryId)
+        .catch((err: unknown): SendOutcome => ({ state: 'unconfirmed', reason: reasonOf(err) })),
+    (err: unknown): SendOutcome => ({ state: 'rejected', reason: reasonOf(err) }),
+  )
   await recordDelivery(host, deliveryId, outcome, after => {
     if (outcome.state === 'accepted') return after
     if (outcome.state === 'unconfirmed') {

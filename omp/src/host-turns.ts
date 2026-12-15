@@ -16,6 +16,7 @@ import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { childrenCutOff, delegatesSettled } from '../../core/domain/children'
 import { runUpdates } from '../../core/runtime/session-host'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
+import { withAttemptsUncertain } from '../../core/runtime/session-presses'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { turnReply } from '../../core/domain/text'
 import { readState } from './state'
@@ -70,6 +71,8 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   const clears = new Map<string, number>()
   /** The folder each session ran in at its last event, so a move between turns places it again. */
   const cwds = new Map<string, string>()
+  /** The sessions started in this process. A send saved before a session's first start here was cut off. */
+  const startedIds = new Set<string>()
 
   /** omp's `/move` and `/wt` move a session between turns, and announce it with a message. */
   const followMove = (ctx: OmpContext) => {
@@ -129,6 +132,8 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     if (isUnattended(ctx)) return dropTools()
     // No turn runs as a session starts, so a running turn saved here was cut off by a process that ended.
     const id = sessionIdOf(ctx)
+    const isFirstStart = !startedIds.has(id)
+    startedIds.add(id)
     const left = memory.shownId ?? undefined
     memory.shownId = id
     memory.framesFor = id
@@ -137,6 +142,10 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const abandoned = running !== id ? running : null
     if (abandoned !== null) context.openDialogs.delete(abandoned)
     reportCounts(id, left === id ? undefined : left)
+    // Before this process sends anything for the session, an attempt saved as sending was cut off by one that ended.
+    const isSendCutOff =
+      isFirstStart && (await readState(dir, id).catch(() => null))?.sent.some(x => x.phase === 'attempting')
+    if (isSendCutOff) await change(id, s => withAttemptsUncertain(s)).catch(() => undefined)
     context.presses.follow(ctx)
     if (abandoned !== null) {
       running = null

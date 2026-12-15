@@ -41,11 +41,10 @@ export async function runPress(
   surface?: UiPressArgument['surface'],
   when: Precondition[] = [],
 ) {
-  const outcome = await pressOutcome(m, pressId, p, holds, surface, when).catch((err: unknown): SettledOutcome => ({
-    error: errorText(err),
-    note: null,
-    isUnconfirmed: false,
-  }))
+  const outcome = await pressOutcome(m, pressId, p, holds, surface, when).catch((err: unknown): SettledOutcome => {
+    endUnsentActs(pressRowId(p))
+    return { error: errorText(err), note: null, isUnconfirmed: false }
+  })
   await m.sendUi(['read', { type: 'press-settled', pressId, outcome }], surface)
 }
 
@@ -75,9 +74,9 @@ async function pressOutcome(
       await keepUndoVisible(m, undoKey, pressRowId(p), now, undoRevision)
   }
   const outcome = started ? await started.finish() : null
-  const isMessageSentOrHeld =
-    (effects ?? []).some(effect => effect.kind === 'send') || outcome?.wakesAfterSettle === true
-  if (!isMessageSentOrHeld) endUnsentActs(pressRowId(p))
+  // A send that went took its act as it went, so only a message held for its Undo keeps the act open.
+  const isMessageHeld = outcome ? outcome.wakesAfterSettle : (effects ?? []).some(effect => effect.kind === 'send')
+  if (!isMessageHeld) endUnsentActs(pressRowId(p))
   if (outcome?.wakesAfterSettle) later(m, SETTLED_MS, () => wakeAfterSettle(m))
   if (outcome?.isRowFailed) void m.publishStatus()
 

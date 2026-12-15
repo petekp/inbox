@@ -305,6 +305,14 @@ test('stop banners offer Resume only with the advertised capability and expose p
   state.lastActions.session.delivery = { state: 'unconfirmed', message: 'Continue' }
   const unconfirmed = await projectBanners(state, 'claude-code', null, binding, ['resume'], new Map(), new Map())
   expect(unconfirmed[0]).toMatchObject({ label: 'Resume', disabled: false })
+  expect(unconfirmed[0]?.body).toContain('Not confirmed')
+  state.lastActions.session.delivery = { state: 'unconfirmed', message: 'Continue', id: 'd1' }
+  const attempt = { text: 'Continue', press: null, at: 1000, row: 'session', queuedId: null, pressedAt: 1000 }
+  state.sent = [{ ...attempt, deliveryId: 'd1', phase: 'attempting' }]
+  const sending = await projectBanners(state, 'claude-code', null, binding, ['resume'], new Map(), new Map())
+  expect(sending[0]).toMatchObject({ label: 'Resuming…', disabled: true })
+  expect(sending[0]?.body).not.toContain('Not confirmed')
+  state.sent = []
   state.lastActions.session.delivery = { state: 'failed', reason: 'Host refused delivery' }
   const failed = await projectBanners(state, 'claude-code', null, binding, ['resume'], new Map(), new Map())
   expect(failed[0]?.disabled).toBe(false)
