@@ -624,6 +624,55 @@
     ]
   },
   {
+    "name": "numbered-requests-leave-questions-open",
+    "about": "The last reply asked two questions, and the user sends a numbered list of two new requests. The inbox's numbered-answer note names both questions, but the list answers neither, so both stay open.",
+    "agents": ["omp", "agy"],
+    "ledger": {
+      "nextId": 3,
+      "turn": 1,
+      "batchTurn": 1,
+      "items": [
+        {
+          "id": "i1",
+          "kind": "question",
+          "label": "1",
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        },
+        {
+          "id": "i2",
+          "kind": "question",
+          "label": "2",
+          "from": "record",
+          "ask": "Should failed uploads retry?",
+          "options": ["Yes", "No"],
+          "rec": "Yes",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Two more things for your list:\n1. Fix the flaky test in tests/upload.test.js\n2. Add retry logging to the uploader",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "reply": "flaky|retry logging"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "put-off-finding-stays-open",
     "about": "A finding the user puts off is not closed: a finding closes only when a change fixed it.",
     "ledger": {

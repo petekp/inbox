@@ -127,7 +127,7 @@ test('a dialog reaches the model with its questions, whether answered or dismiss
         kind: 'question',
         ask: 'Which port should the server use?',
         options: ['3000', '8080'],
-        option_notes: ['Matches the README'],
+        option_notes: ['Matches the README', ''],
       } as never)
     },
     'aborted',

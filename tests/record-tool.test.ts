@@ -100,6 +100,27 @@ describe('the record tool', () => {
     expect(many.result).toBe('Not recorded: options has 9 options, more than the 8 a row shows.')
   })
 
+  test('option_notes as a list needs one note per option, so a note never lands on another option', () => {
+    const three = {
+      ...cache,
+      options: ['Redis', 'Memcached', 'SQLite'],
+      option_notes: ['Adds a server', 'In memory', ''],
+    }
+    const first = record({ ...EMPTY, turn: 1 }, three)
+    expect(first.result).toContain('It has no note on "SQLite"')
+    const short = record(first.ledger, { id: 'i1', option_notes: ['Stores the cache on disk'] })
+    expect(short.ledger).toBe(first.ledger)
+    expect(short.result).toBe(
+      'Not recorded: option_notes has 1 note for 3 options. Give one per option, in the order of options, with "" for an option without one. They replace every note it has.',
+    )
+    const full = record(first.ledger, { id: 'i1', option_notes: ['Adds a server', 'In memory', 'Stores it on disk'] })
+    expect(full.ledger.items[0]?.optionDescriptions).toEqual({
+      Redis: 'Adds a server',
+      Memcached: 'In memory',
+      SQLite: 'Stores it on disk',
+    })
+  })
+
   test('a record by id replaces only the fields it gives, and new options take their notes and rec with the old ones', () => {
     const first = record({ ...EMPTY, turn: 1 }, cache)
     const reworded = record(first.ledger, {

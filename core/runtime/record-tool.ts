@@ -57,11 +57,26 @@ export function repeatedBelowRefusal(open: AskBelow): string {
   return `Not recorded: ${open.tab} (${open.terminal}) already has this open: "${open.ask}". Name that tab in your reply.`
 }
 
+/** What `record` answers for an item the user settled, which it refuses to record again. */
+const ASK_SETTLED_IN_REPLY = 'Do not record it again. If they bring it up, ask it in your reply.'
+
+/** How a closed item saved without its open form ends when `settledRepeatOf` refuses to record it again. */
+const SETTLED_HOWS: readonly Closed['how'][] = ['answered', 'done', 'dismissed']
+
+/** Whether `record` refuses to record this closed item or finding again, so the agent may only ask it in its reply. */
+function isSettled(ledger: Ledger, closed: Closed | ClosedFinding): boolean {
+  if ('title' in closed) return closed.how === 'dismissed'
+
+  return closed.item
+    ? settledRepeatOf(ledger, { ...closed.item, label: null }) !== undefined
+    : SETTLED_HOWS.includes(closed.how)
+}
+
 /** Why a question or task that repeats a closed item, or raises a finding the user dismissed, is not recorded. */
 function settledRefusal(record: Closed | ClosedFinding, unsent: ReadonlySet<string>): string {
   return 'title' in record
-    ? `Not recorded: the user dismissed the finding "${record.title}", which this raises. Ask about it only if they bring it up.`
-    : `Not recorded: ${closedHow(record, unsent)}. Ask it again only if they bring it up.`
+    ? `Not recorded: the user dismissed the finding "${record.title}", which this raises. Do not record it again. If they bring it up, ask about it in your reply.`
+    : `Not recorded: ${closedHow(record, unsent)}. ${ASK_SETTLED_IN_REPLY}`
 }
 
 /** What an answer says when `rec` named its option some other way than by its text. */
@@ -177,7 +192,7 @@ function recordFinding(
   if (r.dismissed)
     return unchanged(
       ledger,
-      `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`,
+      `Not recorded: the user already closed this (${r.dismissed.outcome}). Do not record it again. If they bring it up, ask about it in your reply.`,
     )
   if (!r.isAdded) {
     const open = ledger.findings.find(f => f.id === r.id)
@@ -275,7 +290,7 @@ export function recordById(
     return unchanged(
       ledger,
       closed
-        ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. Leave out id to record a new one.`
+        ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. ${isSettled(ledger, closed) ? ASK_SETTLED_IN_REPLY : 'Leave out id to record a new one.'}`
         : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`,
     )
   }

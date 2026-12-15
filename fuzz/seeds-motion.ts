@@ -92,6 +92,7 @@ const UNFOLDED = {
     '✓ Done · Undo … ↵ ❯',
     '├─ └─ │',
     '◆ ◇ ● ○',
+    '',
   ],
   design_choice: true,
 }

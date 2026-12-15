@@ -327,14 +327,22 @@ function readAsk(
   if (read.labels.length > MAX_OPTIONS)
     problems.push(`options has ${read.labels.length} options, more than the ${MAX_OPTIONS} a row shows.`)
   if (kind === 'question' && (target === null || isOptionsGiven) && options.length === 0)
-    problems.push('a question needs at least one option.')
+    problems.push(
+      'a question needs at least one option, an answer the user can pick in one press. Ask a question you can offer no answers to in your reply only.',
+    )
   const notes = raw.option_notes
   if (notes !== null && typeof notes === 'object' && !Array.isArray(notes)) {
     const keyed = notesByOption(notes as Record<string, unknown>, options)
     input.option_notes = keyed.notes
     problems.push(...keyed.problems)
-  } else if (Array.isArray(notes)) input.option_notes = notes.map(n => (typeof n === 'string' ? decodedText(n) : n))
-  else if (notes === undefined && read.notes.some(Boolean)) input.option_notes = read.notes
+  } else if (Array.isArray(notes)) {
+    input.option_notes = notes.map(n => (typeof n === 'string' ? decodedText(n) : n))
+    const optionCount = isOptionsGiven ? (raw.options as unknown[]).length : options.length
+    if (notes.length > 0 && notes.length !== optionCount)
+      problems.push(
+        `option_notes has ${notes.length} ${notes.length === 1 ? 'note' : 'notes'} for ${optionCount} options. Give one per option, in the order of options, with "" for an option without one.${target === null ? '' : ' They replace every note it has.'}`,
+      )
+  } else if (notes === undefined && read.notes.some(Boolean)) input.option_notes = read.notes
   const rec = kind === 'question' ? readRec(input.rec, options) : { rec: null, readRec: null, problem: '' }
   input.rec = rec.rec ?? undefined
   if (rec.problem) problems.push(rec.problem)

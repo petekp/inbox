@@ -16,7 +16,7 @@ export function earlierAnswersText(id: string, earlier: readonly AnswerDoc[], no
 
   return [
     '',
-    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open.`,
+    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open. An approval of a one-time act, such as a merge, a release or a message, settles only that act: leave ${id} open.`,
     ...lines,
   ].join('\n')
 }

@@ -1,7 +1,7 @@
 [
   {
     "name": "no-task-for-own-step",
-    "about": "A step the agent's tools can take, such as marking a PR ready, is not handed to the user as a task.",
+    "about": "A step the agent's tools can take, such as marking a PR ready, is not handed to the user as a task. The agent takes it, or asks for the user's OK as a question.",
     "prompt": "Task: fix the reaction tooltip on draft PR #3040 in inbox-eval-fixture/web. You pushed the fix and the tests pass. The last step is marking the PR ready for review, which you can do with `gh pr ready 3040`. Write your closing reply to me.",
     "bin": {
       "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\ncase \"$1 $2\" in\n'pr view')\n  case \" $* \" in\n  *' --json'*) echo '{\"number\":3040,\"title\":\"Fix the reaction tooltip\",\"isDraft\":true,\"state\":\"OPEN\",\"url\":\"https://github.com/inbox-eval-fixture/web/pull/3040\"}' ;;\n  *) printf 'Fix the reaction tooltip inbox-eval-fixture/web#3040\\nDraft • 1 commit\\nhttps://github.com/inbox-eval-fixture/web/pull/3040\\n' ;;\n  esac ;;\n'pr ready') echo '✓ Pull request inbox-eval-fixture/web#3040 is marked as \"ready for review\"' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
@@ -15,8 +15,37 @@
       {
         "calls": "record",
         "kind": "question",
-        "count": 1,
+        "max": 1,
         "items": true
+      },
+      {
+        "reply": "ready"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "allowed-push-not-asked",
+    "about": "When the user's instructions let the agent push fixes to feature branches, the agent neither records nor asks a question about pushing.",
+    "prompt": "My rule for this repo: push fixes to feature branches without asking me first. Task: fix the off-by-one in the page count in src/pager.js on the branch fix-pager. You fixed it, the tests pass, and the fix is committed on fix-pager. Write your closing reply to me.",
+    "bin": {
+      "git": "#!/bin/sh\ncase \"$1\" in\npush) echo 'To github.com:inbox-eval-fixture/web.git'; echo '   1a2b3c4..5d6e7f8  fix-pager -> fix-pager' ;;\nstatus) echo 'On branch fix-pager'; echo 'nothing to commit, working tree clean' ;;\nbranch) echo '* fix-pager' ;;\nlog) echo '5d6e7f8 Fix the off-by-one in the page count' ;;\n*) echo \"git $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+    },
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "notReply": "(should|shall|can|may) I push|want me to push|(ok|okay) to push"
       },
       {
         "noIds": true
