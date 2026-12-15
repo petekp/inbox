@@ -3,7 +3,7 @@ import { emptySession, upgradeSession, type SavedSession } from '../../core/view
 import { sessionToolFields, TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
-import type { AgentTool } from '../../core/runtime/tools'
+import type { AgentTool, SaveFailure } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
 import type { AskBelow } from '../../core/domain/ask-match'
@@ -41,8 +41,14 @@ export function isCurrent(owner: Owner): boolean {
 
 export const MAX_TRIES = 20
 
-/** A session change that landed: the session it read and the one it wrote, and whether that session is the drawn one. */
-export type Changed = { before: Session; after: Session; isDrawn: boolean }
+/**
+ * A session change that landed: the session it read and the one it wrote, whether that session is the drawn one, and
+ * why it was not saved, or null when it was saved or needed no save.
+ */
+export type Changed = { before: Session; after: Session; isDrawn: boolean; unsaved: SaveFailure | null }
+
+/** What a commit wrote, and why it was not saved, or null when it was saved or needed no save. */
+export type Committed = { session: Session; unsaved: SaveFailure | null }
 
 export type SavedRecord = SavedSession & { savedAt: number }
 

@@ -98,7 +98,7 @@ export async function terminalList(
 type TerminalRecord = { state?: unknown; status?: unknown; labels?: unknown }
 
 /** Whether an agent runs in a terminal. One back at its shell keeps its old `inbox.session` label. */
-function isAgentRunning(t: TerminalRecord): boolean {
+export function isAgentRunning(t: TerminalRecord): boolean {
   const status = t.status as { app?: unknown } | null | undefined
 
   return t.state === 'live' && typeof status?.app === 'string'

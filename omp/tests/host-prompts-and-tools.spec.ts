@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { writeFileSync } from 'node:fs'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guidanceText } from '../../core/domain/model-text'
@@ -149,6 +149,23 @@ test("record and close draw the person's line under the call while the agent rea
   expect(drawn('record', failed)).toEqual(['Could not save the inbox.'])
   const savedBeforeDetails = { content: [{ type: 'text', text: 'Recorded. The user sees it in the /inbox panel.' }] }
   expect(drawn('record', savedBeforeDetails)).toEqual([])
+})
+
+test('a record whose save fails draws its line marked not confirmed', async () => {
+  createInbox(pi(), deps())
+  const theme = { fg: (_color: string, text: string) => text }
+  await record({ kind: 'task', ask: 'Try the CLI by hand' })
+  const sessions = join(w.dir, 'sessions')
+  chmodSync(sessions, 0o500)
+  try {
+    const unsaved = await record({ kind: 'task', ask: 'Sign in to npm' })
+    expect(unsaved.content[0].text).toStartWith('Not confirmed: the inbox hit an error')
+    expect(
+      w.tools.get('record').renderResult(unsaved, { expanded: false, isPartial: false }, theme).render(80),
+    ).toEqual(['Task: Sign in to npm (not confirmed)'])
+  } finally {
+    chmodSync(sessions, 0o700)
+  }
 })
 
 test('only bash, edit and write calls that ran become turn activity', async () => {
