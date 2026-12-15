@@ -6,6 +6,7 @@ import { prFetchTracker } from '../../core/runtime/host-prs'
 import { emptySession } from '../../core/view/session-files'
 import { COMPARE_LIMIT_MS, RUNNING_FRAME_MS, SETTLED_MS } from '../../core/view/timing'
 import { demoOf, flush, open, sharingUi } from './controller-harness'
+import type { LastAction } from '../../types'
 
 test('the panel shows a loading line until the first screen arrives', async () => {
   const { panel } = open()
@@ -213,7 +214,7 @@ test('a change in the saved state redraws the panel', async () => {
   expect(calls.renders).toBeGreaterThan(before)
 })
 
-test('a refused Resume shows why on the stop row', async () => {
+test('a refused Resume shows why on the stop row, from the press the session saved', async () => {
   const demo = demoOf(() => 0)
   const stop = {
     kind: 'api-error' as const,
@@ -222,13 +223,31 @@ test('a refused Resume shows why on the stop row', async () => {
     resets: null,
     at: 1_700_000_000_000,
   }
+  let isRefused = false
   const { panel } = open({
-    screen: async (holds, notes) => ({ ...(await demo.screen(holds, notes)), stop }),
-    resume: async () => 'no session to send to',
+    screen: async (holds, notes) => {
+      const screen = await demo.screen(holds, notes)
+      const refused: LastAction = {
+        kind: 'handoff',
+        action: 'resume',
+        text: 'Resume',
+        at: stop.at + 1,
+        turnsStarted: screen.view.turns.turnsStarted,
+        delivery: { state: 'failed', reason: 'no session to send to' },
+      }
+      const lastActions = isRefused ? { ...screen.view.lastActions, session: refused } : screen.view.lastActions
+      return { ...screen, stop, view: { ...screen.view, lastActions } }
+    },
+    resume: async () => {
+      isRefused = true
+    },
   })
   await panel.start()
   panel.handleInput('enter')
+  expect(panel.render(200).join('\n')).toContain('Resuming…')
   await flush()
   await flush()
-  expect(panel.render(200).join('\n')).toContain('Not sent: no session to send to')
+  const drawn = panel.render(200).join('\n')
+  expect(drawn).toContain('Not sent: no session to send to')
+  expect(drawn).not.toContain('Resuming…')
 })

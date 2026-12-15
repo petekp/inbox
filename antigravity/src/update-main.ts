@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { delegateReader } from '../../core/remote/hc-terminals'
+import { resolveDelegateReader } from '../../core/remote/delegate-routing'
 import { asksBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
@@ -40,9 +40,16 @@ async function main() {
   if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
   else {
     const target = herdrTarget(process.env)
-    const delegate = delegateReader(target, run)
-    const asksBelow = asksBelowReads(target, run, summaryFiles(versioned), localStateFolder(process.env))
-    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, delegate, versioned, asksBelow)
+    const stateFolder = localStateFolder(process.env)
+    const delegate = resolveDelegateReader({
+      env: process.env,
+      herdrTarget: target,
+      run,
+      stateFolder,
+      localFiles: summaryFiles(versioned),
+    })
+    const asksBelow = asksBelowReads(target, run, summaryFiles(versioned), stateFolder)
+    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), versioned, asksBelow)
   }
 }
 
