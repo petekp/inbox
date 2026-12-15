@@ -162,7 +162,9 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
   return [{ label, step: links }]
 }
 
-/** A help that opens a path or a loopback link, which only the session's machine can open, as a copy of it. */
+/**
+ * A help that opens a path, a loopback link or an app link, which only the session's machine can open, as a copy of it.
+ */
 function helpThere(help: Help, there: OtherMachine): Help {
   const copy =
     help.kind === 'open'
@@ -175,8 +177,9 @@ function helpThere(help: Help, there: OtherMachine): Help {
 }
 
 /**
- * A step as a look on another computer draws it: one that opens a path or a loopback link copies it instead. A step
- * that copies a snippet and opens a file copies the snippet alone, since one press puts one thing on the clipboard.
+ * A step as a look on another computer draws it: one that opens a path, a loopback link or an app link copies it
+ * instead. A step that copies a snippet and opens a file copies the snippet alone, since one press puts one thing on the
+ * clipboard.
  */
 function stepThere(s: HelpStep, there: OtherMachine): HelpStep {
   const step = s.step.map(h => helpThere(h, there))
@@ -209,7 +212,7 @@ function helpEffect(item: Item, help: Help): Effect {
     case 'open':
       return { kind: 'open', target: help.path, name: baseName(help.path) }
     case 'link':
-      return { kind: 'open', target: help.url, name: help.name ?? help.url }
+      return { kind: 'open', target: help.url, name: help.name ?? linkName(help.url) }
     case 'copy':
       return { kind: 'copy', text: help.text, name: help.name ?? 'snippet', isCommand: false }
     case 'terminal': {
