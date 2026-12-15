@@ -16,7 +16,7 @@ import { join } from 'node:path'
 
 import { TIMED_OUT_CODE } from '../../core/domain/gh'
 import type { CallReport } from '../../core/runtime/session-host'
-import { acpAsk, acpCheck, INBOX_MODEL, sweepCallFolders } from '../src/inbox-model'
+import { acpAsk, acpCheck, INBOX_MODEL, INBOX_THOUGHT_LEVEL, sweepCallFolders } from '../src/inbox-model'
 
 const FAKE = join(import.meta.dir, 'fixtures', 'fake-acp.ts')
 const KIND = { call: 'ledger', reads: 'reply', isRetry: false } as const
@@ -57,7 +57,7 @@ async function call(mode: string, timeoutMs?: number, isCheck = false) {
   }
 }
 
-test("a call runs a custom agent whose text is the system text in an agy folder of its own that links only the person's sign-in, asks for the model, rejects every permission and deletes the folder", async () => {
+test("a call runs a custom agent whose text is the system text in an agy folder of its own that links only the person's sign-in, asks for the model and the low thinking level, rejects every permission and deletes the folder", async () => {
   const r = await call('answer')
   expect(r.answer).toBe('NEW: decide | 1 | Use Node or Python? | Node / Python | Node')
   expect(r.reports).toEqual([{ model: INBOX_MODEL }])
@@ -96,25 +96,29 @@ test("a call runs a custom agent whose text is the system text in an agy folder 
     'the system text',
     '',
   ])
-  expect(byMethod('session/set_config_option')).toEqual({
-    sessionId: 'fake-session',
-    configId: 'model',
-    value: INBOX_MODEL,
-  })
+  expect(messages.filter(m => m.method === 'session/set_config_option').map(m => m.params)).toEqual([
+    { sessionId: 'fake-session', configId: 'model', value: INBOX_MODEL },
+    { sessionId: 'fake-session', configId: 'thought_level', value: INBOX_THOUGHT_LEVEL },
+  ])
   expect(byMethod('session/prompt').prompt).toEqual([{ type: 'text', text: 'the prompt' }])
   expect(messages.find(m => m.id === 'perm-1').result).toEqual({ outcome: { outcome: 'selected', optionId: 'reject' } })
   expect(r.left).toEqual([])
   expect(r.personData).toEqual(['state.json'])
 })
 
-test('a check opens a session and sets the model as a call does, sends no prompt, returns what agy says the session runs on and deletes its folder', async () => {
+test('a check opens a session and sets the model and thinking level as a call does, sends no prompt, returns what agy says the session runs on and deletes its folder', async () => {
   const r = await call('answer', undefined, true)
-  expect(r.answer).toEqual({ model: INBOX_MODEL, thoughtLevel: 'high' })
+  expect(r.answer).toEqual({ model: INBOX_MODEL, thoughtLevel: INBOX_THOUGHT_LEVEL })
   expect(r.reports).toEqual([])
   const [start, ...messages] = r.received
   expect(start.argv.slice(0, 2)).toEqual(['acp', '--agent'])
   expect(start.folder.data).toEqual(['antigravity-oauth-token'])
-  expect(messages.map(m => m.method)).toEqual(['initialize', 'session/new', 'session/set_config_option'])
+  expect(messages.map(m => m.method)).toEqual([
+    'initialize',
+    'session/new',
+    'session/set_config_option',
+    'session/set_config_option',
+  ])
   expect(r.agent).toContain('the system text')
   expect(r.left).toEqual([])
   const refused = await call('sign-in', undefined, true)

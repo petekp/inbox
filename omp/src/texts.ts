@@ -12,7 +12,7 @@ export const OMP: Host = {
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
   heldActRule:
-    'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it.',
+    'Leave out a step outside the task, such as a release nobody asked for, and say in your reply that you have not taken it.',
   intro:
     "The inbox extension shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox panel, and your findings, in the panel's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them.",
 }

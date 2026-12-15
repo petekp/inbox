@@ -14,6 +14,9 @@ import { SIGN_IN_FILE } from './data-dir'
 /** The model the inbox asks agy for. agy does not say which model answered. */
 export const INBOX_MODEL = 'claude-sonnet-5-5'
 
+/** The thinking level the inbox asks agy for, to match the low effort the other hosts ask their inbox model for. */
+export const INBOX_THOUGHT_LEVEL = 'low'
+
 const EXIT_GRACE_MS = 1500
 const STDERR_KEPT = 2000
 
@@ -164,9 +167,9 @@ type OpenSession = {
 }
 
 /**
- * Starts `agy acp` with a custom agent whose text is `system`, opens a session and sets the inbox's model, then hands the
- * session to `use`. One process and one agy data folder per call, which it deletes afterward. `tell` hears why a step
- * failed, and the result is then null.
+ * Starts `agy acp` with a custom agent whose text is `system`, opens a session, sets the inbox's model and, when agy
+ * offers one, its thinking level, then hands the session to `use`. One process and one agy data folder per call, which
+ * it deletes afterward. `tell` hears why a step failed, and the result is then null.
  */
 async function inAcpSession<T>(
   config: AcpConfig,
@@ -255,10 +258,19 @@ async function inAcpSession<T>(
     if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
     const set = await step('session/set_config_option', { sessionId: id, configId: 'model', value: INBOX_MODEL })
     if (set === null) return null
+    const isOtherThoughtLevel = ![null, INBOX_THOUGHT_LEVEL].includes(settingsOf(set).thoughtLevel)
+    const leveled = isOtherThoughtLevel
+      ? await step('session/set_config_option', {
+          sessionId: id,
+          configId: 'thought_level',
+          value: INBOX_THOUGHT_LEVEL,
+        })
+      : set
+    if (leveled === null) return null
 
     return await use({
       id,
-      settings: settingsOf(set),
+      settings: settingsOf(leveled),
       step,
       reply: rpc.reply,
       failedCall: (method, message) => failedCall(method, { message }),

@@ -92,29 +92,46 @@ export function closeFinding(ledger: Ledger, id: string, closing: Closing, now: 
 }
 
 const SHARED_TITLE_WORDS = 2
-const PUT_OFF = /\b(?:not (?:now|yet)|put off|for later|postpone|defer)/i
+const PUT_OFF = /\b(?:not (?:now|yet)|later\b|put (?:it |this )?off|postpone|defer)/i
+/** A deferral word the outcome negates, as "Do not defer it", or a deadline, as "no later than Friday". */
+const NOT_PUT_OFF =
+  /\b(?:do not|don'?t|never|no|not)\s+(?:\w+\s+)??(?:defer\w*|postpone\w*|put (?:it |this )?off|later\b)/gi
+
+function putsOff(outcome: string): boolean {
+  return PUT_OFF.test(outcome.replace(NOT_PUT_OFF, ''))
+}
 
 /** A close that leaves the work undone: the person dismissed it, it expired or no longer applies, or they put it off. */
 function leavesWorkOpen(c: Pick<Closed, 'how' | 'outcome'>): boolean {
-  return c.how !== 'done' && (isLapsed(c) || PUT_OFF.test(c.outcome))
+  return c.how !== 'done' && (isLapsed(c) || putsOff(c.outcome))
 }
 
-/** Reopens each finding that a question now closed without the work done had replaced. */
+/** Reopens every finding that a question now closed without the work done had replaced. */
 export function reopenAskedFindings(ledger: Ledger, closes: Closed[]): Ledger {
   return closes.filter(leavesWorkOpen).reduce((l, c) => {
-    const record = l.closedFindings.findLast(f => f.askedAs === c.id)
-    if (!record) return l
-    const reopened = reopenFinding(l, record.id)
+    const replaced = new Set(l.closedFindings.filter(f => f.askedAs === c.id).map(f => f.id))
+    const reopened = [...replaced].reduce(reopenFinding, l)
 
     return {
       ...reopened,
       findings: reopened.findings.map(f => {
+        if (!replaced.has(f.id)) return f
         const { askedAs: _askedAs, ...rest } = f
 
-        return f.id === record.id ? { ...rest, reopenedAt: c.at } : f
+        return { ...rest, reopenedAt: c.at }
       }),
     }
   }, ledger)
+}
+
+/**
+ * Closes again, as replaced by `id`, the findings that the close of question `id` at `closedAt` reopened, once the
+ * agent records the question again and it reopens.
+ */
+export function replaceReopenedFindings(ledger: Ledger, id: string, closedAt: number, now: number): Ledger {
+  return ledger.findings
+    .filter(f => f.reopenedAt === closedAt)
+    .reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: 'update' }, now, id), ledger)
 }
 
 function prNumbers(text: string): Set<string> {

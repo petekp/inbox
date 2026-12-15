@@ -26,15 +26,24 @@ export function selectAgents(value: string): Agent[] {
   return agents
 }
 
+type AgySettings = { model: string | null; thoughtLevel?: string | null }
+
 /**
  * Why the agy route cannot run, or null when it can. `settings` are what the session the route opened with no prompt
- * runs on, or null when it failed, for the reason `why`. A session on a model other than `asked` would record its
- * answers as `asked`'s.
+ * runs on, or null when it failed, for the reason `why`. A session on a model or thinking level other than `asked`'s
+ * would record its answers as `asked`'s.
  */
-export function agyRouteFailure(settings: { model: string | null } | null, asked: string, why: string): string | null {
+export function agyRouteFailure(
+  settings: AgySettings | null,
+  asked: { model: string; thoughtLevel: string },
+  why: string,
+): string | null {
   if (settings === null) return `agy could not open an inbox model session: ${why}`
-  const isOtherModel = settings.model !== null && settings.model !== asked
-  if (isOtherModel) return `agy runs the inbox model's session on ${settings.model}, not ${asked}`
+  const isOtherModel = settings.model !== null && settings.model !== asked.model
+  if (isOtherModel) return `agy runs the inbox model's session on ${settings.model}, not ${asked.model}`
+  const level = settings.thoughtLevel ?? null
+  const isOtherLevel = level !== null && level !== asked.thoughtLevel
+  if (isOtherLevel) return `agy runs the inbox model's session at thought_level ${level}, not ${asked.thoughtLevel}`
 
   return null
 }

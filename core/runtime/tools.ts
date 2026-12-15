@@ -1,7 +1,13 @@
 import { isQuestionBack, repeatedBelow, sameAsk } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
-import { agentClosedAsk, answerAgentClose, closeByAgent, reopenItem } from '../domain/ledger-close'
+import {
+  agentClosedAsk,
+  answerAgentClose,
+  closeByAgent,
+  reopenItem,
+  replaceReopenedFindings,
+} from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { missingText } from '../domain/question-checks'
@@ -20,7 +26,7 @@ function recordDescription(host: Host): string {
   return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing.
 - question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". A question you can offer no answers to, such as what they saw, goes in your reply only.
 - task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
-- finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
+- finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Name it in your reply in one line at most, and put why it matters and what you would do in detail. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
 Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work that need no answer.`
 }
 
@@ -155,10 +161,13 @@ function recordReopened(
   unsent: ReadonlySet<string>,
   reopenResult?: (id: string, item: Item, leftOut: string) => string,
 ): ToolAnswer | null {
+  const closedAt = ledger.closed.findLast(c => c.id === closedId)?.at
   const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths, unsent)
   const reopened = r.ledger.items.find(i => i.id === closedId && i.reportedAt === now)
+  if (!reopened) return null
+  if (closedAt === undefined) return r
 
-  return reopened ? r : null
+  return { ...r, ledger: replaceReopenedFindings(r.ledger, closedId, closedAt, now) }
 }
 
 /**
@@ -248,8 +257,8 @@ export function recordClose(
     return unchanged(ledger, 'Not closed: your record updated this question, and it stays open for the user.')
   const item = ledger.items.find(i => i.id === id)
   const lateAsk = item || answer === '' ? null : agentClosedAsk(ledger, id)
-  const isQuestion = (item ?? lateAsk)?.kind === 'question'
-  if (isQuestion && answer !== '' && isQuestionBack(answer))
+  const isAskedBack = (item ?? lateAsk) != null && answer !== '' && isQuestionBack(answer)
+  if (isAskedBack)
     return unchanged(
       ledger,
       lateAsk
@@ -301,7 +310,8 @@ export function recordClose(
  * to an ask about opening or closing something, such as "Keep it open for now" to "Close GitHub issue 12?", is the
  * person's decision.
  */
-const STAYS_OPEN = /^\W*(?:kept|keep(?:ing)?(?: it)?|leav(?:e|ing)(?: it)?|left|stays?|still|remains?)\s+open\b/i
+const STAYS_OPEN =
+  /^\W*(?:(?:it|this|that|i|we)(?:'s|\s+(?:is|was|has))?\s+)?(?:kept|keep(?:ing)?|leav(?:e|ing)|left|stays?|still|remains?|been\s+kept)(?:\s+(?:it|this|that))?\s+open\b/i
 
 /** An ask, or one of its options, about opening or closing something. */
 const ABOUT_OPEN_OR_CLOSE = /\b(?:re)?open(?:s|ed|ing)?\b|\bclos(?:e|es|ed|ing)\b/i

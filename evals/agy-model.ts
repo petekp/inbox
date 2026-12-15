@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { SIGN_IN_FILE } from '../antigravity/src/data-dir'
-import { acpAsk, acpCheck, INBOX_MODEL } from '../antigravity/src/inbox-model'
+import { acpAsk, acpCheck, INBOX_MODEL, INBOX_THOUGHT_LEVEL } from '../antigravity/src/inbox-model'
 import type { AcpSettings } from '../antigravity/src/inbox-model'
 import type { CallKind } from '../types'
 import { personSignIn } from './agy-sign-in'
@@ -59,7 +59,7 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   const settings = await acpCheck(config)(checkSystem, r => {
     if (r.error) why.error = r.cause === 'sign-in' ? `${r.error}. Run agy and sign in.` : r.error
   })
-  const failure = agyRouteFailure(settings, INBOX_MODEL, why.error)
+  const failure = agyRouteFailure(settings, { model: INBOX_MODEL, thoughtLevel: INBOX_THOUGHT_LEVEL }, why.error)
   if (failure !== null) {
     remove()
     return { ask: null, settings, failure, remove: () => undefined }

@@ -7,6 +7,11 @@ import { addAgentItem, addFinding, applyUpdate } from '../core/domain/ledger-upd
 import { parseReply } from '../core/domain/reply-parse'
 import { applyPress } from '../core/view/press-reducer'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { recordClose, toolAnswer } from '../core/runtime/tools'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+
+const NO_PRESSES = { lastActions: {}, turnStartedAt: null }
 
 describe('a finding replaced by a question', () => {
   const finding = (title: string, detail = 'd') => ({
@@ -83,6 +88,7 @@ describe('a finding replaced by a question', () => {
       { how: 'dismissed' as const, outcome: 'dismissed' },
       { how: 'expired' as const, outcome: 'expired, unanswered' },
       { how: 'answered' as const, outcome: 'Not now' },
+      { how: 'answered' as const, outcome: 'Later' },
       { how: 'claude' as const, outcome: 'closed by Claude: no longer applies' },
     ]
     for (const closing of closings) {
@@ -99,12 +105,52 @@ describe('a finding replaced by a question', () => {
   test('the finding stays closed when the question is answered or done', () => {
     for (const closing of [
       { how: 'answered' as const, outcome: 'Yes' },
+      { how: 'answered' as const, outcome: 'Do not defer it' },
+      { how: 'answered' as const, outcome: 'Fix it, no later than Friday' },
       { how: 'done' as const, outcome: 'done' },
       { how: 'update' as const, outcome: 'fixed in the last commit' },
     ]) {
       const ledger = closeItem(asked(), 'i2', closing, 8)
       expect([ledger.findings, ledger.closedFindings.map(f => f.id)]).toEqual([[], ['f1']])
     }
+  })
+
+  test('a question that replaced two findings gives both back when it is put off', () => {
+    const two = [finding('Review thread open on PR #42'), finding('PR #42 lacks a test for the retry path')]
+    const open = two.reduce((l, f) => addFinding(l, f).ledger, EMPTY)
+    const ask = { kind: 'question' as const, ask: 'Fix both PR #42 problems now?', options: [], rec: null, helps: [] }
+    const replaced = addAgentItem(open, ask, 6).ledger
+    expect(replaced.findings).toEqual([])
+    const putOff = closeItem(replaced, 'i3', { how: 'answered', outcome: 'Not now' }, 8)
+    expect([putOff.findings.map(f => [f.id, f.reopenedAt]), putOff.closedFindings]).toEqual([
+      [
+        ['f1', 8],
+        ['f2', 8],
+      ],
+      [],
+    ])
+  })
+
+  test('recording a question again after the agent closed it as put off takes the finding back in the same turn', () => {
+    const putOff = recordClose(CLAUDE_CODE, asked(), { id: 'i2', answer: 'Not now' }, 8, NO_PRESSES)
+    expect(putOff.ledger.findings.map(f => f.id)).toEqual(['f1'])
+    const again = toolAnswer(
+      CLAUDE_CODE,
+      putOff.ledger,
+      { views: {}, branchRef: null },
+      'record',
+      { kind: 'question', ask: 'Fix dismissed findings coming back when recorded again?', options: ['Yes', 'Not now'] },
+      9,
+      { lastActions: {}, turnStartedAt: 7 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect(again.result).toStartWith('Reopened: you closed it earlier in this turn.')
+    expect([
+      again.ledger.items.map(i => i.id),
+      again.ledger.findings,
+      again.ledger.closedFindings.map(f => [f.id, f.askedAs]),
+    ]).toEqual([['i2'], [], [['f1', 'i2']]])
   })
 
   test('the link survives a save', () => {

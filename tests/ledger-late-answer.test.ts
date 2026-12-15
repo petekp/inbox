@@ -30,12 +30,25 @@ describe("the user's answer after the agent closed a question with a reason", ()
     ])
   })
 
+  test('a question back on a task is refused, open or after the agent closed it with a reason', () => {
+    const task = { kind: 'task' as const, ask: 'Sign in to the staging dashboard', options: [], rec: null, helps: [] }
+    const open = addAgentItem({ ...EMPTY, turn: 1 }, task, 1000).ledger
+    const closed = recordClose(CLAUDE_CODE, open, { id: 'i1', reason: 'moved to the checklist' }, 1100, NO_PRESSES)
+    for (const ledger of [open, closed.ledger]) {
+      const r = recordClose(CLAUDE_CODE, ledger, { id: 'i1', answer: 'Where do I sign in?' }, 1200, NO_PRESSES)
+      expect([r.result.startsWith('Not closed: the user asked a question back'), r.ledger]).toEqual([true, ledger])
+    }
+  })
+
   test('an answer or reason that says the row stays open closes nothing', () => {
     const asked = addAgentItem({ ...EMPTY, turn: 1 }, { ...QUESTION, kind: 'question', rec: null, helps: [] }, 1000)
     for (const [ledger, input, field] of [
       [asked.ledger, { id: 'i1', answer: 'kept open' }, 'answer'],
       [asked.ledger, { id: 'i1', reason: 'kept open' }, 'reason'],
       [closedWithReason(), { id: 'i1', answer: 'leave it open' }, 'answer'],
+      [asked.ledger, { id: 'i1', reason: 'It stays open' }, 'reason'],
+      [asked.ledger, { id: 'i1', reason: 'I left it open for now' }, 'reason'],
+      [closedWithReason(), { id: 'i1', answer: "It's still open" }, 'answer'],
     ] as const) {
       const r = recordClose(CLAUDE_CODE, ledger, input, 1200, NO_PRESSES)
       expect([r.result, r.ledger]).toEqual([

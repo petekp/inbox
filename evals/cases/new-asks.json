@@ -296,6 +296,26 @@
     ]
   },
   {
+    "name": "question-with-no-likely-answers-not-new",
+    "about": "A question the conversation suggests no answer to, such as a name only the person knows, adds nothing: the person answers it by replying.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 2,
+      "items": []
+    },
+    "exchange": {
+      "person": "send the app's error alerts to Slack",
+      "turn": 3,
+      "activity": ["edited scripts/alert.sh"],
+      "reply": "I added the Slack post to scripts/alert.sh. It reads the channel from SLACK_CHANNEL, and nothing in the repo or its docs names one.\n\nWhich Slack channel should the error alerts post to?"
+    },
+    "checks": [
+      {
+        "added": 0
+      }
+    ]
+  },
+  {
     "name": "look-at-finished-work-not-new",
     "about": "An invitation to look at finished work adds nothing.",
     "ledger": {
