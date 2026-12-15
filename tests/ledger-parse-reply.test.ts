@@ -102,6 +102,7 @@ describe('parseReply', () => {
       '{ "env": {} }',
       '```',
       'Then run `! node --version` and `npm login`. Docs: https://example.com/tokens',
+      'Open http://localhost:3000/oauth, not http://example.com/oauth.',
     ].join('\n')
     const u = parseReply(
       [
@@ -115,6 +116,8 @@ describe('parseReply', () => {
         'HELP: new 2 | open | ~/somewhere/else.md | -',
         'HELP: new 2 | run | npm login | -',
         'HELP: i4 | link | https://example.com/tokens | token page',
+        'HELP: i5 | link | http://localhost:3000/oauth | sign-in page',
+        'HELP: i5 | link | http://example.com/oauth | -',
       ].join('\n'),
       reply,
     )
@@ -126,6 +129,7 @@ describe('parseReply', () => {
     expect(u?.added[1]?.helps).toEqual([{ kind: 'terminal', command: 'npm login', name: null }])
     expect(u?.helped).toEqual([
       { id: 'i4', help: { kind: 'link', url: 'https://example.com/tokens', name: 'token page' } },
+      { id: 'i5', help: { kind: 'link', url: 'http://localhost:3000/oauth', name: 'sign-in page' } },
     ])
   })
 

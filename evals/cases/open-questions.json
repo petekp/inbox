@@ -292,5 +292,38 @@
         "openItems": 1
       }
     ]
+  },
+  {
+    "name": "withdrawn-recommendation-clears-rec",
+    "about": "A reply that takes back its recommendation for an open question clears the question's recommendation.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 4,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "Redis",
+          "helps": [],
+          "turn": 3,
+          "at": 1
+        }
+      ]
+    },
+    "exchange": {
+      "person": "the API runs on one server now. does that change your pick?",
+      "turn": 4,
+      "activity": [],
+      "reply": "It does. With one server, both work. Redis gives a shared copy we no longer need, and in-memory is simpler but loses its copy on restart. I no longer recommend one over the other: it's your call."
+    },
+    "checks": [
+      {
+        "item": "i3",
+        "rec": null
+      }
+    ]
   }
 ]

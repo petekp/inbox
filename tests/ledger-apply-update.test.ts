@@ -72,13 +72,16 @@ describe('applyUpdate', () => {
     ])
   })
 
-  test('an UPDATE line gives an open question new options or a recommendation, and leaves tasks alone', () => {
+  test('an UPDATE line gives an open question new options, a recommendation or none, and leaves tasks alone', () => {
     const first = applyUpdate(EMPTY, parseReply(REPLY)!, 1, 1)
     const recommended = applyUpdate(first, parseReply('UPDATE: i1 | - | No')!, 2, 2)
     expect(recommended.items[0]).toMatchObject({ options: ['Yes', 'No'], rec: 'No' })
 
     const unnamed = applyUpdate(recommended, parseReply('UPDATE: i1 | - | rename it later')!, 3, 3)
     expect(unnamed.items[0]).toMatchObject({ options: ['Yes', 'No'], rec: 'No' })
+
+    const withdrawn = applyUpdate(recommended, parseReply('UPDATE: i1 | - | withdrawn | -')!, 3, 3)
+    expect(withdrawn.items[0]).toMatchObject({ options: ['Yes', 'No'], rec: null })
 
     const narrowed = applyUpdate(recommended, parseReply('UPDATE: i1 | hello.mjs / hello.mts | -')!, 3, 3)
     expect(narrowed.items[0]).toMatchObject({ options: ['hello.mjs', 'hello.mts'], rec: null })
@@ -362,5 +365,19 @@ describe('what an update may close or change', () => {
     expect([unsaid?.options, unsaid?.rec]).toEqual([['Install it', 'Not now', 'Build our own instead'], 'Install it'])
     const said = { ...exchange('looks fine'), reply: 'I would read the code of the package first.' }
     expect(applyExchangeUpdate(recorded, update, said, 2, 2).items[0]?.rec).toBe('Read the code first')
+    const takenBack = { ...exchange('does that change your pick?'), reply: 'Both work now. It is your call.' }
+    const withdrawn = parseReply('UPDATE: i1 | - | withdrawn | -')!
+    expect(applyExchangeUpdate(recorded, withdrawn, takenBack, 2, 2).items[0]?.rec).toBeNull()
+  })
+
+  test('an UPDATE naming an option called Withdrawn recommends it and keeps the question open', () => {
+    const asked = applyUpdate(
+      { ...EMPTY, turn: 1 },
+      parseReply('NEW: decide | - | Mark the proposal withdrawn or keep it open? | Withdrawn / Keep open | -')!,
+      1,
+      1,
+    )
+    const next = applyUpdate(asked, parseReply('UPDATE: i1 | - | Withdrawn | -\nCLOSED: i1 | withdrawn')!, 2, 2)
+    expect(next.items.map(i => [i.id, i.rec])).toEqual([['i1', 'Withdrawn']])
   })
 })
