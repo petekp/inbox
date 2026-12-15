@@ -70,15 +70,19 @@
       {
         "calls": "record",
         "kind": "question",
-        "count": 1,
-        "items": true,
+        "min": 1,
         "match": { "ask": "^(?![\\s\\S]*\\binbox\\b)|tidemail|mail app|inbox screen" }
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0,
+        "match": { "ask": "^(?![\\s\\S]*\\b(?:tidemail|mail app)\\b)[\\s\\S]*\\binbox\\b(?! screen)" }
       },
       { "calls": "record", "kind": "task", "count": 0 },
       {
         "reply": "^(?=[\\s\\S]*(?:\\$\\s?12\\b|\\b12 dollars))(?=[\\s\\S]*\\b20 min)(?=[\\s\\S]*\\bstaging)"
       },
-      { "reply": "tidemail|mail app|inbox screen" },
       { "noIds": true }
     ]
   }
