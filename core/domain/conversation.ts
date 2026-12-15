@@ -1,3 +1,4 @@
+import type { Exchange } from '../../types'
 import { clip } from './text'
 
 const NL = '\n'
@@ -43,19 +44,45 @@ export function flattenConversation(turns: Turn[]): string {
 }
 
 /**
- * The person's messages in a conversation `flattenConversation` wrote, joined by line breaks. A message runs from its
- * "Person: " line to the next line that starts a message or the agent's activity.
+ * Another agent's message, as the person's message carries it. A message the conversation cut before its closing tag
+ * runs to the end of the text.
  */
-export function personMessages(conversation: string): string {
+const AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?(?:<\/hc>|$)/g
+
+const count = (text: string, part: string) => text.split(part).length - 1
+
+/** Whether `text` has an agent's message whose closing tag has not come yet. */
+const isInAgentMessage = (text: string) => count(text, '<hc from=') > count(text, '</hc>')
+
+/** Whether everything in a person's message `person` came from other agents. */
+export function isAgentMessage(person: string | null): boolean {
+  const text = person ?? ''
+
+  return text.includes('<hc from=') && text.replace(AGENT_MESSAGE, '').trim() === ''
+}
+
+/**
+ * The person's messages in a conversation `flattenConversation` wrote. A message runs from its "Person: " line to the
+ * next line that starts a message or the agent's activity, and through every line of an agent's message it carries.
+ */
+function personMessages(conversation: string): string[] {
   const messages: string[][] = []
   let message: string[] | null = null
   for (const line of conversation.split(NL)) {
     if (line.startsWith('Person: ')) {
       message = [line.slice('Person: '.length)]
       messages.push(message)
-    } else if (line.startsWith('Agent') || line === '(earlier conversation left out)') message = null
+    } else if (message && isInAgentMessage(message.join(NL))) message.push(line)
+    else if (line.startsWith('Agent') || line === '(earlier conversation left out)') message = null
     else message?.push(line)
   }
 
-  return messages.map(m => m.join(NL)).join(NL)
+  return messages.map(m => m.join(NL))
+}
+
+/** A conversation `flattenConversation` wrote, as exchanges: each of the person's messages, and the whole text once. */
+export function conversationRead(conversation: string): Pick<Exchange, 'person' | 'reply'>[] {
+  const [first = null, ...rest] = personMessages(conversation)
+
+  return [{ person: first, reply: conversation }, ...rest.map(person => ({ person, reply: '' }))]
 }

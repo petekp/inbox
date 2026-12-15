@@ -17,7 +17,6 @@ import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
 import { changesDialogQuestion, withOptions } from './record-update'
-import { personMessages } from './conversation'
 import { todoAsk, withHelp } from './reply-parse'
 import type { Update } from './reply-parse'
 
@@ -77,20 +76,17 @@ export function applyExchangeUpdate(
 }
 
 /**
- * Applies a catch-up's answer. A catch-up reads the whole conversation, so its answer is checked against
- * `conversation`, the text it read, with the person's messages in it as the person's. A host whose model read the
- * conversation itself has no text to check, and the answer applies as it is. `promptAt` is when the catch-up began.
+ * Applies a catch-up's answer, checked against `read`: the conversation it covers, as `conversationRead` gives it, or
+ * the exchanges it covers when there is no conversation to read. `promptAt` is when the catch-up began.
  */
 export function applyCatchUp(
   ledger: Ledger,
   update: Update,
-  conversation: string | null,
+  read: readonly Pick<Exchange, 'person' | 'reply'>[],
   now: number,
   promptAt: number,
   below: readonly AskBelow[] = [],
 ): Ledger {
-  const read = conversation === null ? [] : [{ person: personMessages(conversation), reply: conversation }]
-
   return applyUpdate(ledger, exchangeChecked(ledger, update, read), now, ledger.turn, promptAt, below)
 }
 
@@ -160,7 +156,7 @@ export function applyUpdate(
   let added = 0
   const addedIds: (string | null)[] = []
   const created = new Set<string>()
-  for (const a of u.added) {
+  for (const [place, a] of u.added.entries()) {
     if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings) || repeatedBelow(below, a.ask)) {
       addedIds.push(null)
       continue
@@ -172,8 +168,9 @@ export function applyUpdate(
       continue
     }
     if (restated) {
+      const isRecKept = restated.from === 'record' && u.unsaidRecs?.has(place) === true
       items[at] = {
-        ...withRec(restated, restatedRec(restated.options, restated.rec, a.rec)),
+        ...withRec(restated, isRecKept ? restated.rec : restatedRec(restated.options, restated.rec, a.rec)),
         helps: a.helps.reduce((all, h) => withHelp(all, h), restated.helps),
         ...(a.isDesignChoice ? { isDesignChoice: true } : {}),
       }

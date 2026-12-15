@@ -1,6 +1,7 @@
 import type { Closed, Exchange, Item, Ledger } from '../../types'
-import { keyWords, matchOpen, recommendedOption, words } from './ask-match'
+import { keyWords, recommendedOption, words } from './ask-match'
 import { namesThing } from './ask-subject'
+import { isAgentMessage } from './conversation'
 import { isWorkOutcome } from './ledger-close'
 import type { Update } from './reply-parse'
 import { stem } from './status-limits'
@@ -69,15 +70,6 @@ export function repeatsEarlierOutcome(
   return isSpecific && closed.some(c => c.id !== close.id && sameText(work(c.outcome), outcome))
 }
 
-const AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?<\/hc>/g
-
-/** Whether everything in `person` came from other agents, each message in its `<hc from=…>…</hc>` tag. */
-function isAgentMessage(person: string | null): boolean {
-  const text = person ?? ''
-
-  return text.includes('<hc from=') && text.replace(AGENT_MESSAGE, '').trim() === ''
-}
-
 /** Whether a CLOSED outcome is the person's answer, not one of systemText's "done:" or "no longer applies:" forms. */
 export function isPersonsAnswer(outcome: string): boolean {
   return outcome.trim() !== '' && !isWorkOutcome(outcome)
@@ -85,9 +77,9 @@ export function isPersonsAnswer(outcome: string): boolean {
 
 /**
  * `update` without what the exchanges it read cannot support: answers when every person's message came from another
- * agent, and for questions the agent recorded, options, recommendations and asks nobody said. A catch-up reads several
- * exchanges, so `exchanges` holds each one's person's message and reply. With none to read, as a catch-up from the
- * transcript, the update is kept as it is.
+ * agent, and for questions the agent recorded, options, recommendations and asks nobody said. Its `unsaidRecs` name the
+ * NEW lines whose recommendation nobody said. A catch-up reads several exchanges, so `exchanges` holds each one's
+ * person's message and reply. With none to read, the update is kept as it is.
  */
 export function exchangeChecked(
   ledger: Ledger,
@@ -100,13 +92,9 @@ export function exchangeChecked(
   const closed = isFromAgent ? update.closed.filter(c => isFinding(c.id) || !isPersonsAnswer(c.outcome)) : update.closed
 
   const isSaid = saidIn(exchanges)
+  const unsaidRecs = new Set(update.added.flatMap((a, at) => (a.rec !== null && !isSaid(a.rec) ? [at] : [])))
 
-  return {
-    ...update,
-    closed,
-    updated: groundedUpdates(ledger, update.updated, isSaid),
-    added: groundedRestatements(ledger, update.added, new Set(closed.map(c => c.id)), isSaid),
-  }
+  return { ...update, closed, updated: groundedUpdates(ledger, update.updated, isSaid), unsaidRecs }
 }
 
 /**
@@ -145,27 +133,5 @@ function groundedUpdates(
     const ask = change.ask && isSaid(change.ask) ? change.ask : null
 
     return { ...change, options, rec, ask }
-  })
-}
-
-/**
- * `added` without a new recommendation nothing in the exchange said, on a NEW line that may restate a recorded
- * question. The line may restate one item among all open items, and another once the update's CLOSED lines apply.
- */
-function groundedRestatements(
-  ledger: Ledger,
-  added: Update['added'],
-  closedIds: ReadonlySet<string>,
-  isSaid: (text: string) => boolean,
-): Update['added'] {
-  const stillOpen = ledger.items.filter(i => !closedIds.has(i.id))
-
-  return added.map(a => {
-    if (a.rec === null || isSaid(a.rec)) return a
-    const restated = [ledger.items[matchOpen(ledger.items, a)], stillOpen[matchOpen(stillOpen, a)]]
-    const isChanged = (item: Item | undefined) =>
-      item?.from === 'record' && recommendedOption(item.options, a.rec) !== item.rec
-
-    return restated.some(isChanged) ? { ...a, rec: null } : a
   })
 }

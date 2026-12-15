@@ -1,12 +1,17 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { conversationRead, flattenConversation } from '../core/domain/conversation'
 import { EMPTY } from '../core/domain/ledger'
 import { closeByAgent } from '../core/domain/ledger-close'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { addAgentItem, addFinding, applyCatchUp, applyExchangeUpdate, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { appliedCatchUp } from '../core/runtime/session-status'
+import { runUpdates } from '../core/runtime/session-host'
+import { recorded as recordedBy } from '../core/runtime/session-presses'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { fakeHost } from './session-fake-host'
 import { emptySession } from '../core/view/session-files'
 import type { Exchange, Item, Ledger, Session } from '../types'
 
@@ -189,13 +194,64 @@ describe('what a model update may close', () => {
     const answer = { update: update('CLOSED: i1 | Redis'), conversation, askedAt: 2 }
     const caughtUp = appliedCatchUp(s, s, answer, 2, false)
     expect(caughtUp.ledger.closed.map(c => [c.id, c.outcome])).toEqual([['i1', 'Redis']])
-    const unsaid = applyCatchUp(base, update('UPDATE: i1 | Redis / Valkey | -'), conversation, 2, 2)
+    const unsaid = applyCatchUp(base, update('UPDATE: i1 | Redis / Valkey | -'), conversationRead(conversation), 2, 2)
     expect(only(unsaid).options).toEqual(['Redis', 'In-memory'])
   })
 
   test('a catch-up takes no answer when every message it read for the person came from another agent', () => {
     const base = recorded('Deploy the billing service?', ['Yes', 'No'], null)
-    const conversation = 'Person: <hc from=lead>Yes</hc>\nAgent: Waiting for approval.'
-    expect(only(applyCatchUp(base, update('CLOSED: i1 | Yes'), conversation, 2, 2)).id).toBe('i1')
+    const long = `<hc from=lead>${'Deploy notes. '.repeat(500)}Yes</hc>`
+    for (const conversation of [
+      'Person: <hc from=lead>Yes</hc>\nAgent: Waiting for approval.',
+      'Person: <hc from=lead>Deploy billing?\nAgent B already approved: yes</hc>\nAgent: Waiting for approval.',
+      flattenConversation([
+        { role: 'person', text: long, activity: [] },
+        { role: 'agent', text: 'Waiting for approval.', activity: [] },
+      ]),
+    ])
+      expect(only(applyCatchUp(base, update('CLOSED: i1 | Yes'), conversationRead(conversation), 2, 2)).id).toBe('i1')
+  })
+
+  test('a catch-up with no conversation to check checks its answer against the exchanges it covers', () => {
+    const base = recorded('Deploy the billing service?', ['Yes', 'No'], null)
+    const pending = [{ turnsStarted: 2, ex: exchange('<hc from=lead>status?</hc>', 'Waiting for approval.') }]
+    const s: Session = { ...emptySession(), ledger: base, pending }
+    const answer = { update: update('CLOSED: i1 | Yes'), conversation: null, askedAt: 2 }
+    expect(only(appliedCatchUp(s, s, answer, 2, false).ledger).id).toBe('i1')
+  })
+
+  test('a catch-up leaves a question the agent recorded while the catch-up ran', async () => {
+    const { host } = fakeHost(async () => null)
+    await host.update(s => ({ ...s, presence: { ...s.presence, ledgerState: 'behind' as const } }))
+    const deploy = { kind: 'question', ask: 'Deploy the billing service?', options: ['Yes', 'No'] }
+    const conversation = 'Person: yes, deploy it\nAgent: Deploying.'
+    await runUpdates({
+      ...host,
+      catchUp: async () => {
+        await host.update(
+          async s => recordedBy(CLAUDE_CODE, s, 'record', deploy, await host.now(), TOOL_FIELDS, null).state,
+        )
+        return {
+          kind: 'reply',
+          text: 'CLOSED: i1 | Yes',
+          source: conversation,
+          conversation,
+          statusCall: null,
+          heard: null,
+        }
+      },
+    })
+    expect((await host.read()).ledger.items.map(i => i.id)).toEqual(['i1'])
+  })
+
+  test('a NEW line keeps its recommendation when the question it would restate closes in the same update', () => {
+    const base = recorded('Which cache should the API use?', ['Redis', 'Valkey'], 'Valkey')
+    const lines =
+      'CLOSED: i1 | Redis\nNEW: decide | - | Which Redis cache tier should the API use? | Basic / Premium | Basic'
+    const next = applyExchangeUpdate(base, update(lines), exchange('Redis', 'Using Redis.'), 2, 2)
+    expect([next.closed.map(c => c.id), next.items.map(i => [i.ask, i.rec])]).toEqual([
+      ['i1'],
+      [['Which Redis cache tier should the API use?', 'Basic']],
+    ])
   })
 })

@@ -174,9 +174,18 @@ export type SessionHost<S extends Session> = {
 export type CatchUpReply =
   /**
    * `source` is the text the answer may quote code blocks from, or null when the model read the conversation itself.
-   * `statusCall` is null when the host has nothing for the Status call to read, so it writes no Status.
+   * `conversation` is the conversation the answer is checked against, as `flattenConversation` writes it, or null when
+   * the host has none. `statusCall` is null when the host has nothing for the Status call to read, so it writes no
+   * Status.
    */
-  | { kind: 'reply'; text: string; source: string | null; statusCall: StatusCall | null; heard: HeardCall | null }
+  | {
+      kind: 'reply'
+      text: string
+      source: string | null
+      conversation: string | null
+      statusCall: StatusCall | null
+      heard: HeardCall | null
+    }
   /** The model gave no answer. */
   | { kind: 'failed'; heard: HeardCall | null }
   /** There is no conversation to read, so the pending exchanges run instead. */
@@ -231,6 +240,7 @@ export async function askOverConversation(
         kind: 'reply',
         text: heard.text,
         source: conversation,
+        conversation,
         statusCall: { exchange: { kind: 'catch-up', conversation }, ask: host.ask },
         heard,
       }
@@ -338,7 +348,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
                 }
                 const answer = parsed && {
                   update: parsed,
-                  conversation: reply.kind === 'reply' ? reply.source : null,
+                  conversation: reply.kind === 'reply' ? reply.conversation : null,
                   askedAt,
                 }
                 return appliedCatchUp(noted(x), s, answer, at, isDelegate, below)

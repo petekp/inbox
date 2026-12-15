@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { applyCatchUp, applyExchangeUpdate } from '../core/domain/ledger-update'
+import { conversationRead } from '../core/domain/conversation'
 import { parseReply } from '../core/domain/reply-parse'
 import { buildPrompt, systemText } from '../core/domain/ledger-prompt'
 import { CLAUDE_CODE } from '../core/domain/model-text'
@@ -182,7 +183,7 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   const applied =
     c.catchUp === undefined
       ? applyExchangeUpdate(ledger, parsed, ex, NOW, NOW)
-      : applyCatchUp(ledger, parsed, c.catchUp, NOW, NOW)
+      : applyCatchUp(ledger, parsed, conversationRead(c.catchUp), NOW, NOW)
   const masked = maskedAsks(parsed, ledger, applied)
 
   return { ...base, error: null, failed: failures(ledger, applied, c.checks, masked), masked }

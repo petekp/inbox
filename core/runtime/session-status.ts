@@ -3,6 +3,7 @@ import { isBlankLedger } from '../domain/ledger'
 import { reopenItem } from '../domain/ledger-close'
 import { answersInFlight } from '../domain/last-actions'
 import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
+import { conversationRead } from '../domain/conversation'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
@@ -181,13 +182,17 @@ export function isUnseen(s: Session): boolean {
 /** The pending exchange `p` stands for, which a catch-up that began with it covers. */
 const pendingKey = (p: Session['pending'][number]) => `${p.turnsStarted}:${p.ex.turn}`
 
-/** A catch-up's answer: its update, the conversation it read as `applyCatchUp` takes it, and when it began. */
+/**
+ * A catch-up's answer: its update, the conversation it covers as `flattenConversation` writes it, or null when the host
+ * has none, and when it began.
+ */
 type CatchUpAnswer = { update: Update; conversation: string | null; askedAt: number }
 
 /**
  * Applies the model's answer to a catch-up over the whole conversation, or null when it gave none. `begun` is the
  * session when the catch-up began. The answer covers the exchanges pending then and the turns started then, whether or
- * not it applied, so an exchange that ended during the catch-up still waits. A catch-up that applied clears `failed`,
+ * not it applied, so an exchange that ended during the catch-up still waits. The answer is checked against the
+ * conversation, or against those exchanges when there is no conversation. A catch-up that applied clears `failed`,
  * including the warning for a dropped reply, and marks a turn cut off before it began as read. In a delegate session
  * the answer adds no question or task, and it adds none that repeats one of `below`, the open asks of the sessions
  * under this one.
@@ -202,12 +207,14 @@ export function appliedCatchUp<S extends Session>(
 ): S {
   const covered = new Set(begun.pending.map(pendingKey))
   const update = (a: CatchUpAnswer) => (isDelegate ? withoutNewAsks(a.update) : a.update)
+  const read = (a: CatchUpAnswer) =>
+    a.conversation === null ? begun.pending.map(p => p.ex) : conversationRead(a.conversation)
   const { cutOff } = s.turn
   const isCutOffTurnRead = answer !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted
 
   return linkDialogs({
     ...s,
-    ledger: answer ? applyCatchUp(s.ledger, update(answer), answer.conversation, now, answer.askedAt, below) : s.ledger,
+    ledger: answer ? applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below) : s.ledger,
     pending: s.pending.filter(p => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
