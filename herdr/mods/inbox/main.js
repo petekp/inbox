@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T03:09:59.673Z. 723178 characters follow.
+// Built at 2026-12-15T03:46:17.400Z. 723590 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -9589,9 +9589,10 @@ function timeLeftEl(id, left, runsOutAt, now, t) {
   const cut = div2().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div2().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
   return withShare(cut, (share) => share * FILL_W, left, runsOutAt, now);
 }
-function quietTimeLeftEl(id, left, runsOutAt, now, t) {
+var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
+function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
   const fill = div2().id(`time left ${id}`).absolute().top(0).left(0).h(BUTTON_H).rounded(TAB_RADIUS).bg(timeLeftFillOf(t));
-  return withShare(fill, (share) => `${share * 100}%`, left, runsOutAt, now);
+  return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
 }
 
 // src/paint-parts.ts
@@ -9601,7 +9602,13 @@ function buttonEl(b, p, isInert = false, canWrap = false, under) {
   const runsOutAt = b.runsOutAt;
   const left = p.timeLeft.get(b.id);
   const isWrapping = canWrap && runsOutAt === undefined;
-  const base = h_flex().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W).rounded(BUTTON_H / 2)).when(left !== undefined, (e) => left ? e.child((isPill ? timeLeftEl : quietTimeLeftEl)(b.id, left, runsOutAt ?? 0, p.now, t)) : e).child(isWrapping ? div3().min_w(0).whitespace_normal().child(b.label) : labelEl(b));
+  const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent;
+  const base = h_flex().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W).rounded(BUTTON_H / 2)).when(isQuietTimed, (e) => e.on_size_change((size, cx) => p.measure(quietTimedKey(b.id), size, cx, true))).when(left !== undefined, (e) => {
+    if (!left)
+      return e;
+    const at = runsOutAt ?? 0;
+    return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
+  }).child(isWrapping ? div3().min_w(0).whitespace_normal().child(b.label) : labelEl(b));
   const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.border_1();
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true);
