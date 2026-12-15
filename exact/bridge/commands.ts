@@ -19,7 +19,8 @@ import { selectedBinding } from './catalog'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pressFileText } from '../../core/remote/herdr-press-write'
-import { actionId } from '../../core/domain/press-labels'
+import { sessionKeyOf } from '../../core/domain/session-tree'
+import { acknowledgedReceipt } from './receipt-outcome'
 import type { RowPress } from '../../core/domain/presses'
 import { NO_HOLDS } from '../../core/view/timing'
 import { runtimeRoot } from '../tools/paths'
@@ -248,6 +249,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       press = resolved.press
       current = fetched
       when = drawnPreconditions(current.view, press)
+      if (press.action === 'resume' && binding && binding.source !== 'codex')
+        resumedSession = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
     }
 
     const useProtocol = process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && current.envelope.remoteProtocol === 2
@@ -418,31 +421,8 @@ async function reconcileReceiptLocked(id: string): Promise<Receipt> {
   }
   const acknowledgement = current.envelope.lastPress
   if (acknowledgement?.id !== receipt.sent.pressId) return pendingReceipt(receipt)
-  const last = current.view.lastActions[receipt.sent.rowId]
-  const isReply = receipt.press.action === 'type'
-  const replyArrived =
-    last?.action === actionId(receipt.press) && last.reply === receipt.text.trim() && last.delivery?.state === 'arrived'
-  const deliveryFailed = last?.delivery?.state === 'failed'
-  const deliveryUnconfirmed = last?.delivery?.state === 'unconfirmed'
-  if (acknowledgement.outcome !== 'stale' && isReply && !replyArrived && !deliveryFailed && !deliveryUnconfirmed)
-    return pendingReceipt(receipt)
-  const confirmed = acknowledgement.outcome === 'applied' && (!isReply || replyArrived)
-  const completed: PreparedReceipt = {
-    ...receipt,
-    ok: confirmed,
-    state: confirmed
-      ? 'confirmed'
-      : acknowledgement.outcome === 'stale'
-        ? 'stale'
-        : deliveryFailed
-          ? 'failed'
-          : 'unconfirmed',
-    error: confirmed
-      ? ''
-      : last?.delivery?.state === 'failed'
-        ? last.delivery.reason
-        : 'The agent did not confirm this press. Your reply is kept.',
-  }
+  const completed = acknowledgedReceipt(receipt, acknowledgement, current.view.lastActions[receipt.sent.rowId])
+  if (!completed) return pendingReceipt(receipt)
   await atomicWrite(path, JSON.stringify(completed))
   return publicReceipt(completed)
 }

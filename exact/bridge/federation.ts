@@ -97,19 +97,22 @@ export function emptyFederatedSummary(o: {
   }
 }
 
-/** A session a parent claim can name: its key, its full session key, and for a Herdr terminal, its address and session. */
+/**
+ * A session a parent claim can name: its key, its full session key, and for a Herdr terminal, its session and the
+ * address it holds. A session that ended holds no address, since its terminal may now run another session.
+ */
 export type ParentCandidate<K> = {
   key: K
   sessionKey: SessionKey
-  herdr: { address: string; session: string } | null
+  herdr: { address: string | null; session: string } | null
 }
 
 /** A Herdr catalog entry as a parent candidate, keyed by `key`. */
-export function herdrCandidate<K>(key: K, binding: SessionBinding): ParentCandidate<K> {
+export function herdrCandidate<K>(key: K, binding: SessionBinding, hasEnded: boolean): ParentCandidate<K> {
   return {
     key,
     sessionKey: sessionKeyOf('herdr', binding.machine ?? 'local', binding.session),
-    herdr: { address: binding.terminal, session: binding.session },
+    herdr: { address: hasEnded ? null : binding.terminal, session: binding.session },
   }
 }
 
@@ -125,7 +128,7 @@ export function parentFinder<K>(candidates: readonly ParentCandidate<K>[]) {
   for (const c of candidates) {
     byKey.set(c.sessionKey, c.key)
     if (c.herdr === null) continue
-    byAddress.set(c.herdr.address, c.key)
+    if (c.herdr.address !== null) byAddress.set(c.herdr.address, c.key)
     bySession.set(c.herdr.session, c.key)
   }
   return (ref: string, machine: string | null, from: 'label' | 'herdr', herdrParent: string | null): K | null => {
@@ -160,7 +163,11 @@ export async function federatedScopedView(opts: {
   const coordinators: { key: SessionKey; machine: string; domain: string }[] = []
   for (const [catalogId, { binding, entry }] of opts.herdrEntries) {
     knownSessionIds.add(entry.session)
-    const candidate = herdrCandidate(sessionKeyOf('herdr', binding.machine ?? 'local', binding.session), binding)
+    const candidate = herdrCandidate(
+      sessionKeyOf('herdr', binding.machine ?? 'local', binding.session),
+      binding,
+      entry.state === 'ended',
+    )
     herdrCandidates.push(candidate)
     const meta = opts.metaById.get(catalogId)
     if (entry.state !== 'ended' && meta?.role === 'coordinator' && meta.domain !== null)

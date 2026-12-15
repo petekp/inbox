@@ -20,7 +20,7 @@ const herdrBindings = (list: readonly { id: string; session: string }[]) => (id:
   )
 }
 
-type State = 'active' | 'waiting' | 'ended' | 'disconnected'
+type State = 'active' | 'waiting' | 'ended' | 'disconnected' | 'unsupported'
 
 function entry(session: string, state: State, asks = 0) {
   return {
@@ -203,17 +203,19 @@ test('Exact federation honors fleet.parent and regroups domain delegates onto th
   expect(federated.statusRows.map(r => r.title)).toContain('Child (host-a)')
 })
 
-test('the Fleet picker counts no asks of a member that ended or disconnected, as the opened Fleet draws it with none', () => {
+test('the Fleet picker counts no asks of a member that ended, disconnected or runs an unsupported Inbox, as the opened Fleet draws it with none', () => {
   const root = entry('s-root', 'active')
   const live = entry('s-live', 'active')
   const ended = entry('s-ended', 'ended', 2)
   const offline = entry('s-offline', 'disconnected', 1)
-  const all = [root, live, ended, offline]
+  const unsupported = entry('s-old', 'unsupported', 1)
+  const all = [root, live, ended, offline, unsupported]
   const meta = new Map([
     [root.id, claims('coordinator')],
     [live.id, claims('coordinator', ['s-root'])],
     [ended.id, claims('coordinator', ['s-root'])],
     [offline.id, claims('coordinator', ['s-root'])],
+    [unsupported.id, claims('coordinator', ['s-root'])],
   ])
 
   expect(findCoordinatorRoots(all, meta, herdrBindings(all))).toEqual([
@@ -255,4 +257,38 @@ test('the Fleet picker counts a live child’s asks on its coordinator, and the 
 
   expect(roots).toEqual([{ catalogId: coord.id, name: 's-coord', asks: 2, state: 'waiting', attention: 'Asks 2' }])
   expect(scopeEntries[1]).toMatchObject({ name: 's-coord', asks: 2 })
+})
+
+test('a terminal address names the live session on it, not one that ended there, in the picker and the opened Fleet', async () => {
+  const live = entry('s-live', 'active')
+  const child = entry('s-child', 'waiting', 1)
+  const ended = entry('s-ended', 'ended')
+  const binding = (session: string, terminal: string) => ({
+    ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal },
+  })
+  const bindings = new Map([
+    [live.id, binding('s-live', 't1')],
+    [child.id, binding('s-child', 't2')],
+    [ended.id, binding('s-ended', 't1')],
+  ])
+  const metaById = new Map([
+    [live.id, claims('coordinator')],
+    [child.id, claims('coordinator', ['t1'])],
+    [ended.id, claims('coordinator')],
+  ])
+  const herdrEntries = new Map(
+    [live, child, ended].flatMap(e => {
+      const found = bindings.get(e.id)
+      return found ? [[e.id, { binding: found, entry: e }] as const] : []
+    }),
+  )
+
+  const roots = findCoordinatorRoots([live, child, ended], metaById, id => bindings.get(id))
+  const fleet = await federatedScopedView({
+    ...{ scopeId: fleetScopeId(live.id), mode: 'desktop', herdrEntries, metaById, terminals: [] },
+    now: 20_000,
+  })
+
+  expect(roots.map(r => r.catalogId)).toEqual([live.id])
+  expect(fleet.statusRows.map(r => r.title)).toContain('s-child')
 })

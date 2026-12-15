@@ -15,14 +15,16 @@ type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 /** A catalog entry's state as the session tree reads it, to tell a live session from an ended or unreachable one. */
 function treeState(state: DirectoryEntry['state']): SessionState {
   if (state === 'ended') return 'ended'
-  if (state === 'disconnected' || state === 'unavailable') return 'unreachable'
+  if (state === 'disconnected' || state === 'unavailable' || state === 'unsupported') return 'unreachable'
 
   return state === 'waiting' ? 'waiting' : state === 'working' ? 'running' : 'idle'
 }
 
-/** Whether the opened Fleet reads a member's asks: it draws an ended, disconnected or unavailable one with none. */
-const isReadable = (entry: DirectoryEntry): boolean =>
-  entry.state !== 'ended' && entry.state !== 'disconnected' && entry.state !== 'unavailable'
+/** Whether the opened Fleet reads a member's asks: it draws an ended or unreachable one with none. */
+const isReadable = (entry: DirectoryEntry): boolean => {
+  const state = treeState(entry.state)
+  return state !== 'ended' && state !== 'unreachable'
+}
 
 /**
  * The sessions the picker lists as Fleets, with their asks and state counted over each one's members. The members are
@@ -41,7 +43,7 @@ export function findCoordinatorRoots(
 ): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
   const candidateOf = (entry: DirectoryEntry): ParentCandidate<string> => {
     const binding = herdrBindingOf(entry.id)
-    if (binding) return herdrCandidate(entry.id, binding)
+    if (binding) return herdrCandidate(entry.id, binding, entry.state === 'ended')
     const local = localSummaryById?.(entry.id)
     const sessionKey = local?.sessionKey ?? sessionKeyOf('codex-desktop', entry.host, entry.session)
     return { key: entry.id, sessionKey, herdr: null }

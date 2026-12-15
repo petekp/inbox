@@ -410,7 +410,7 @@ export function projectScopedPrs(
     const version = scopedVersion(['pr', scopeId, owningSessionKey, pr.ref, pr.updatedAt, pr.headSha ?? ''])
     const href = prPageOf(pr.url, pr.ref, ['https:'])
     const isRemote = owningHost !== '' && owningHost !== 'local'
-    const openKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-open', version, expectedDigest ?? null])
+    const openKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-open', version])
     const localEffects: LocalEffect[] | undefined = href
       ? [{ kind: 'open', target: href, name: prName(pr.ref, pr.number) }]
       : undefined
@@ -456,14 +456,7 @@ export function projectScopedPrs(
               pendingText: 'Opening PR…',
             },
           ]
-        const dismissKey = scopedSha256([
-          scopeId,
-          owningSessionKey,
-          rowId,
-          'pr-dismiss',
-          version,
-          expectedDigest ?? null,
-        ])
+        const dismissKey = scopedSha256([scopeId, owningSessionKey, rowId, 'pr-dismiss', version])
         if (!readOnly) {
           actions.set(dismissKey, {
             key: dismissKey,

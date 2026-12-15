@@ -187,8 +187,13 @@ test('Resume all is offered under a new key once a session it would resume stops
   const firstKey = first.actions[0]?.key ?? ''
   const second = groupOf([{ ...stopped('s-g'), asks: [{ ...stopAsk(at - 500), rowVersion: 'stop-2' }] }], at + 1)
 
-  expect(second.actions[0]?.key).not.toBe(firstKey)
+  const secondKey = second.actions[0]?.key ?? ''
+
+  expect(firstKey).not.toBe('')
+  expect(secondKey).not.toBe('')
+  expect(secondKey).not.toBe(firstKey)
   expect(resolveResumeAll(firstKey, SCOPE_ALL_ID)).toBeUndefined()
+  expect(resolveResumeAll(secondKey, SCOPE_ALL_ID)).toBeDefined()
 })
 
 test('a Resume all send failure leaves its row once the session’s own Resume is sent or the session stops again', async () => {
