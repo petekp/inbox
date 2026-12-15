@@ -247,23 +247,27 @@ test('on desktop, while Claude Code may hold the inbox’s messages after a stop
   await clock.settle()
   w.paneState = { isShown: true, isFocused: true }
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 69 } })
+  const pressed = (key: string) => {
+    const press = { isEnded: false, done: Promise.resolve() }
+    press.done = pane.press({ key }).then(() => {
+      press.isEnded = true
+    })
+    return press
+  }
+  const endsAtOnce = async (key: string) => {
+    const press = pressed(key)
+    await clock.settle()
+    await clock.advance(100)
+    const isEnded = press.isEnded
+    await clock.advance(SETTLED_MS + 2000)
+    await press.done
+    return isEnded
+  }
   await $.prompt.submit({ text: 'keep going', wait: false, origin: { kind: 'composer' } })
   await $.turn.complete({ answer: '', durationMs: 5, isAborted: true, turnId: 't2', reason: 'aborted' })
   await clock.settle()
   await pane.redraw({ ...PANE.props, bodyColumns: 69 })
   await clock.advance(PRESS_GUARD_MS)
-  const endsAtOnce = async (key: string) => {
-    let isEnded = false
-    const pressing = pane.press({ key }).then(() => {
-      isEnded = true
-    })
-    await clock.settle()
-    await clock.advance(100)
-    const result = isEnded
-    await clock.advance(SETTLED_MS + 2000)
-    await pressing
-    return result
-  }
 
   await pane.press({ key: 'typekey-i1' })
   await clock.settle()
@@ -272,20 +276,15 @@ test('on desktop, while Claude Code may hold the inbox’s messages after a stop
   await clock.settle()
 
   w.submitAnswer = 'hold'
-  let isFirstEnded = false
-  const first = pane.press({ key: 'explain-i1' }).then(() => {
-    isFirstEnded = true
-  })
+  const first = pressed('explain-i1')
   await clock.settle()
-  let isRepeatEnded = false
-  const repeat = pane.press({ key: 'explain-i1' }).then(() => {
-    isRepeatEnded = true
-  })
+  const repeat = pressed('explain-i1')
   await clock.settle()
   await clock.advance(100)
-  expect(isRepeatEnded).toBe(true)
-  expect(isFirstEnded).toBe(false)
+  expect(repeat.isEnded).toBe(true)
+  expect(first.isEnded).toBe(false)
   await arrive($)
-  await clock.advance(SETTLED_MS + 2000)
-  await Promise.all([first, repeat])
+  await clock.settle()
+  expect(first.isEnded).toBe(true)
+  await Promise.all([first.done, repeat.done])
 })
