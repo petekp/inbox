@@ -1,6 +1,7 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { rowAfterClose } from '../../core/view/action-plan'
 import type { ScopedView } from '../../core/view/scoped-view'
+import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import { pressRowId } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
 import { isSelectableRow, type Block, type Button } from './blocks'
@@ -8,7 +9,7 @@ import type { TabCell } from './draw'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { handleScopedKey } from './scope-keys'
-import { scopedFoldAllOpens, scopedFoldsIn } from './fold-all'
+import { isScopedFold, scopedFoldAll, scopedFoldsIn } from './fold-all'
 import { drawAllScreen } from './draw-all'
 import type { ZoomedJump } from './draw-scoped'
 import { notAppliedText } from './out'
@@ -88,7 +89,7 @@ export class ScopeController {
   }
 
   get showQuietStatus(): boolean {
-    return this.expandedFolds.has('scoped-quiet')
+    return this.expandedFolds.has(SCOPED_QUIET_FOLD_ID)
   }
 
   init(paneProps: unknown, isChecking: boolean, isVisible: () => boolean, cx: ScopeContext): void {
@@ -331,11 +332,7 @@ export class ScopeController {
   }
 
   toggleAllFolds(cx: ScopeContext): void {
-    const isOpening = scopedFoldAllOpens(this.expandedFolds, this.drawnFoldIds)
-    for (const id of this.drawnFoldIds) {
-      if (isOpening) this.expandedFolds.add(id)
-      else this.expandedFolds.delete(id)
-    }
+    scopedFoldAll(this.expandedFolds, this.drawnFoldIds)
     this.moved()
     cx.notify()
   }
@@ -348,7 +345,7 @@ export class ScopeController {
   }
 
   toggleCollapse(blockId: string, cx: ScopeContext): void {
-    if (blockId === 'scoped-quiet' || blockId === 'all-prs' || blockId === 'all-finds') {
+    if (isScopedFold(blockId)) {
       this.toggleFold(blockId, cx)
       return
     }
