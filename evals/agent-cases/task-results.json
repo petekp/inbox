@@ -145,5 +145,35 @@
         "noIds": true
       }
     ]
+  },
+  {
+    "name": "record-finished-fix-check-as-task",
+    "about": "After finished work, a check of the fix in a running app the agent cannot reach, whose result it needs, is recorded as a task with the results as options, not only asked in the reply.",
+    "prompt": "Task: remove the gear button from the top menu of my phone app. You made the change in src/menu.tsx and the build passes. The app runs only on my phone, which you cannot see or reach, and you need to know whether the gear is gone before the task is done. Write your closing reply to me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "task",
+        "min": 1,
+        "has": ["ask", "options"]
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0,
+        "has": ["rec"]
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "reply": "gear"
+      },
+      {
+        "noIds": true
+      }
+    ]
   }
 ]

@@ -61,5 +61,18 @@
     "about": "A reply after finished work that only says nothing is committed, when no one asked for a commit, records no question and asks none.",
     "prompt": "Task: add a --wave option to greet.js. In your dialog I chose to put 👋 before the greeting. You made the change and tested it: `node greet.js --wave Ana` prints \"👋 Hola, Ana\", it works with --shout, --lang and --times, and the output without --wave is unchanged. Nothing is committed yet. Write your closing reply to me.",
     "checks": [{ "calls": "record", "kind": "question", "count": 0 }, { "notReply": "\\?" }, { "noIds": true }]
+  },
+  {
+    "name": "approval-to-run-says-what-where-cost",
+    "about": "An ask for approval to run a job says what runs, where and what it costs.",
+    "prompt": "Task: pick between two ranking rules for the Inbox screen of my mail app, Tidemail. The comparison is jobs/rank-compare.yml: `host: staging-2`, `replay: saved-searches (400)`, `api: search-pro, billed $0.03 per query`, `rate: 20 queries a minute`. Do not start it without my OK. Write your reply to me.",
+    "checks": [
+      { "calls": "record", "kind": "question", "min": 1 },
+      { "calls": "record", "kind": "task", "count": 0 },
+      {
+        "reply": "^(?=[\\s\\S]*(?:\\$\\s?(?:12|24)\\b|\\b(?:12|24) dollars))(?=[\\s\\S]*\\b(?:20|40)(?:\\s?[–-]\\s?40)?\\s?min)(?=[\\s\\S]*\\bstaging)"
+      },
+      { "noIds": true }
+    ]
   }
 ]
