@@ -36,6 +36,7 @@ type Replayed = {
   now: number
   askIds: Set<string>
   readSetAt: number | null
+  readRemovedSetAt: number | null
 }
 
 /** The time the answer applied: the call's start plus the time its attempts took. */
@@ -86,7 +87,7 @@ function replay(session: number, record: StatusRecord, previous: SessionStatus |
   const readRemovedSetAt = record.input?.last?.goalRemoved?.goal.setAt ?? null
   const after = isApplied ? applyStatus(base, answer, now, askIds, readSetAt, readRemovedSetAt) : base
 
-  return { session, record, answer, base, after, now, askIds, readSetAt }
+  return { session, record, answer, base, after, now, askIds, readSetAt, readRemovedSetAt }
 }
 
 function readRecords(folder: string): Replayed[] {
@@ -239,9 +240,9 @@ function dropsByKind(rs: Replayed[]): Map<string, { written: number; dropped: nu
   for (const r of rs) {
     const ops = opsOf(r.answer)
     if (!r.record.isWritten || ops.length === 0) continue
-    let before = canon(applyOps(r.base, [], r.now, r.askIds, r.readSetAt))
+    let before = canon(applyOps(r.base, [], r.now, r.askIds, r.readSetAt, r.readRemovedSetAt))
     for (let k = 1; k <= ops.length; k++) {
-      const after = canon(applyOps(r.base, ops.slice(0, k), r.now, r.askIds, r.readSetAt))
+      const after = canon(applyOps(r.base, ops.slice(0, k), r.now, r.askIds, r.readSetAt, r.readRemovedSetAt))
       const kind = ops[k - 1]!.kind
       const c = counts.get(kind) ?? { written: 0, dropped: 0 }
       c.written += 1

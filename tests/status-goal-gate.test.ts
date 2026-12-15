@@ -3,12 +3,16 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
-import { GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
+import { EMPTY_SESSION_STATUS, GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
 import { upgradeStatus } from '../core/domain/status-upgrade'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
+import { refreshStatus } from '../core/runtime/status-records'
 import type { SessionStatus } from '../types'
 import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
 import { after, NO_ASKS } from './status-helpers'
+import { fakeHost } from './session-fake-host'
 
 const awaitingMilestones = (o: SessionStatus, text: string, at: number): SessionStatus => ({
   ...o,
@@ -326,4 +330,24 @@ test('a GOAL or RETIRE line from a call that read the Status before the person r
   const removed = removeGoal(o)
   const readRemoval = applyStatus(removed, answer(replacement), 40, NO_ASKS, null, o.goal?.setAt ?? null)
   expect(readRemoval).toMatchObject({ goal: { text: 'CSV uploads ready to ship' }, goalRemoved: null })
+})
+
+test('a Status call that read no goal keeps a goal the person typed and removed while it ran, with its Undo', async () => {
+  let isPressed = false
+  const { host } = fakeHost(async () => {
+    if (!isPressed) {
+      isPressed = true
+      await host.update(s => {
+        const typed = setTypedGoal(s.ledger.overview ?? EMPTY_SESSION_STATUS, 'Fix the CSV import', 1)
+        return { ...s, ledger: { ...s.ledger, overview: removeGoal(typed) } }
+      })
+    }
+    return 'NEW: working | Import | CSV works\nGOAL: CSV uploads ready to ship | working Import works; queued Error messages'
+  })
+  await host.update(s => noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited import.ts'))
+  await refreshStatus(host)
+  const o = (await host.read()).ledger.overview
+
+  expect({ goal: o?.goal, removed: o?.goalRemoved?.goal.text }).toEqual({ goal: null, removed: 'Fix the CSV import' })
+  expect(o?.subjects.map(x => x.name)).toEqual(['Import'])
 })
