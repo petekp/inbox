@@ -365,5 +365,19 @@ describe('what an update may close or change', () => {
     expect([unsaid?.options, unsaid?.rec]).toEqual([['Install it', 'Not now', 'Build our own instead'], 'Install it'])
     const said = { ...exchange('looks fine'), reply: 'I would read the code of the package first.' }
     expect(applyExchangeUpdate(recorded, update, said, 2, 2).items[0]?.rec).toBe('Read the code first')
+    const takenBack = { ...exchange('does that change your pick?'), reply: 'Both work now. It is your call.' }
+    const withdrawn = parseReply('UPDATE: i1 | - | withdrawn | -')!
+    expect(applyExchangeUpdate(recorded, withdrawn, takenBack, 2, 2).items[0]?.rec).toBeNull()
+  })
+
+  test('an UPDATE naming an option called Withdrawn recommends it and keeps the question open', () => {
+    const asked = applyUpdate(
+      { ...EMPTY, turn: 1 },
+      parseReply('NEW: decide | - | Mark the proposal withdrawn or keep it open? | Withdrawn / Keep open | -')!,
+      1,
+      1,
+    )
+    const next = applyUpdate(asked, parseReply('UPDATE: i1 | - | Withdrawn | -\nCLOSED: i1 | withdrawn')!, 2, 2)
+    expect(next.items.map(i => [i.id, i.rec])).toEqual([['i1', 'Withdrawn']])
   })
 })

@@ -2,7 +2,7 @@ import type { Closed, Exchange, Item, Ledger } from '../../types'
 import { keyWords, recommendedOption } from './ask-match'
 import { namesThing } from './ask-subject'
 import { isWorkOutcome } from './ledger-close'
-import { isRecWithdrawn } from './reply-parse'
+import { withdrawsRec } from './reply-parse'
 import type { Update } from './reply-parse'
 import { stem } from './status-limits'
 
@@ -118,7 +118,9 @@ function groundedUpdates(
     const options = change.options && change.options.filter(isNew).every(isSaid) ? change.options : null
     const named = recommendedOption(options ?? item.options, change.rec)
     const rec =
-      change.rec && (isRecWithdrawn(change.rec) || named === item.rec || isSaid(change.rec)) ? change.rec : null
+      change.rec && (withdrawsRec(change.rec, options ?? item.options) || named === item.rec || isSaid(change.rec))
+        ? change.rec
+        : null
     const ask = change.ask && isSaid(change.ask) ? change.ask : null
 
     return { ...change, options, rec, ask }

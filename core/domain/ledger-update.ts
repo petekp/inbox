@@ -16,7 +16,7 @@ import type { AskBelow } from './ask-match'
 import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
-import { isRecWithdrawn, todoAsk, withHelp } from './reply-parse'
+import { todoAsk, withdrawsRec, withHelp } from './reply-parse'
 import type { Update } from './reply-parse'
 
 const MAX_OPEN = 20
@@ -101,7 +101,10 @@ export function applyUpdate(
   promptAt = now,
   below: readonly AskBelow[] = [],
 ): Ledger {
-  const stillAsked = new Set(u.updated.filter(c => c.options || (c.rec && !isRecWithdrawn(c.rec))).map(c => c.id))
+  const optionsOf = (c: Update['updated'][number]) => c.options ?? ledger.items.find(i => i.id === c.id)?.options ?? []
+  const stillAsked = new Set(
+    u.updated.filter(c => c.options || (c.rec && !withdrawsRec(c.rec, optionsOf(c)))).map(c => c.id),
+  )
   const isPutOffFinding = (c: Update['closed'][number]) =>
     ledger.findings.some(f => f.id === c.id) && PUT_OFF.test(c.outcome)
   const closing = new Map(
@@ -224,7 +227,7 @@ function withUpdate(item: Item, updated: Update['updated']): Item {
 
   return withRec(
     { ...item, ask, options },
-    isRecWithdrawn(change.rec) ? null : restatedRec(options, item.rec, change.rec),
+    withdrawsRec(change.rec, options) ? null : restatedRec(options, item.rec, change.rec),
   )
 }
 

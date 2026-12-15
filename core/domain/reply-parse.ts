@@ -36,8 +36,9 @@ const PERSON_ONLY_REASON =
 /** The rec an UPDATE line writes to take back an open question's recommendation, since its "-" keeps it. */
 export const WITHDRAWN_REC = 'withdrawn'
 
-export function isRecWithdrawn(rec: string | null): boolean {
-  return rec?.trim().toLowerCase() === WITHDRAWN_REC
+/** Whether an UPDATE's rec takes back the recommendation: it reads "withdrawn" and names none of the question's options. */
+export function withdrawsRec(rec: string | null, options: readonly string[]): boolean {
+  return rec?.trim().toLowerCase() === WITHDRAWN_REC && recommendedOption([...options], rec) === null
 }
 
 export type Update = {
@@ -312,7 +313,9 @@ export function parseReply(
       const isDesignField = rest.length > 2 && (last === null || /^design$/i.test(last ?? ''))
       if (isDesignField) rest.pop()
       const rec = rest.length > 1 ? rest.pop() : null
-      const options = rest.flatMap(o => o?.split(/\s+\/\s+/) ?? []).filter(Boolean)
+      const given = rest.flatMap(o => o?.split(/\s+\/\s+/) ?? []).filter(Boolean)
+      // A task's results are outcomes the person picks between, so a single one is not kept as a result.
+      const options = readKind(kind) === 'task' && given.length < 2 ? [] : given
       if (!ask || (readKind(kind) === 'question' && isOnlyItsAnswers(ask, options))) {
         newLines.push(undefined)
         continue
