@@ -55,6 +55,8 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     swap !== null && !isPanelFadingOut && (swap.from !== null || swap.isWaiting || m?.isPanelWithLines === true)
   const mark = markEl(shown.mark, t, markTintOf(shown, p)).id(`mark ${r.id}`)
   const faint = faintOf(t, r.isSelected ? t.selected : t.background)
+  const trunkFadeEl = (el: Element) =>
+    isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el)
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).ml(TEXT_PILL_PAD_X).id(`trunk ${r.id}`)
   const isSourceUnder = p.isNarrow && shown.source !== undefined
   const line = h_flex()
@@ -66,11 +68,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .when(isPressable && isOpen, e =>
       e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
     )
-    .when(hasTree, e =>
-      e
-        .relative()
-        .child(isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), trunk) : panelFadeEl(r, m, p, trunk)),
-    )
+    .when(hasTree, e => e.relative().child(trunkFadeEl(trunk)))
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
     .child(titleTextEl(r, p, titleColorOf(r, p)))
     .when(!isSourceUnder, e => e.children(sourceAgeEls(r, shown, swap, p, faint, false)))
@@ -81,7 +79,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
         .min_w(0)
         .pl(r.isAtEdge ? 0 : MARK_W)
         .children(sourceAgeEls(r, shown, swap, p, faint, true))
-        .when(hasTree, e => e.child(panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`))))
+        .when(hasTree, e => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`))))
     : null
   const { lines, over } = titleLineEls(
     r,
@@ -233,9 +231,9 @@ const swapFadeEl = (swap: SwapMotion | null, el: Element): Element =>
   swap ? el.opacity(swap.opacity).transition('opacity', { duration: swap.fadeMs, easing: 'ease-out' }) : el
 
 /**
- * The fade of the trunk beside a wrapped title while the row's form changes. The trunk joins the panel's lines, which
- * draw inside the form, so it shows no more than the panel does: a row whose panel has not faded in when it changes
- * form shows no trunk into the empty panel.
+ * The fade of the trunk beside a wrapped title, and beside a narrow row's source line, while the row's form changes.
+ * The trunk joins the panel's lines, which draw inside the form, so it shows no more than the panel does: a row whose
+ * panel has not faded in when it changes form shows no trunk into the empty panel.
  */
 const trunkSwapOf = (swap: SwapMotion | null, r: RowBlock, p: Paint): SwapMotion | null =>
   swap && { ...swap, opacity: swap.opacity * (p.fades.shownOf(panelId(r.id), p.now) ?? 1) }
