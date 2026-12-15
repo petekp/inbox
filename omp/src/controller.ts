@@ -22,7 +22,7 @@ export type PanelSource = {
   /** Applies a press. `pressId` is the shared controller's, which the demo's stand-in reply answers to. */
   press(p: RowPress | PrPress, holds: Holds, pressId: number, when?: Precondition[]): Promise<SettledOutcome>
   /** Runs Resume, which the session saves as its last press. The stop row reads whether it was sent from there. */
-  resume(): Promise<void>
+  resume(holds: Holds): Promise<void>
   /** Answers the question before omp installs the inbox's Herdr mod. */
   answerHerdr?(isYes: boolean): Promise<void>
   /** Saves the row `id` as collapsed or expanded. */
@@ -204,7 +204,7 @@ export function createPanel(deps: PanelDeps): Panel {
   async function localPress(p: LocalPress): Promise<void> {
     if (p.action === 'herdr-ask') return source.answerHerdr?.(p.isYes).then(() => refresh())
     const pressed = ui.resuming
-    await source.resume().catch(() => undefined)
+    await source.resume(holdsOf(ui, deps.now())).catch(() => undefined)
     await refresh()
     // The screen just read holds the saved press, so the session's state takes over from the local one.
     if (ui.resuming === pressed) ui = { ...ui, resuming: null }

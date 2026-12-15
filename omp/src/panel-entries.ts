@@ -70,8 +70,9 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   if (!stop) return []
   const canResume = isResumable(stop)
   const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted)
+  const isPressedHere = ui.resuming?.stopAt === stop.at
   const resume: Button = {
-    label: resumeLabel(ui.resuming?.stopAt === stop.at || resumed.isSent),
+    label: resumeLabel(isPressedHere || resumed.isSent),
     key: null,
     press: { action: 'resume' },
     isRecommended: true,
@@ -89,7 +90,9 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
         age: stop.at,
         detail: canResume ? null : stopFix(stop, 'omp'),
         feedback:
-          resumed.failure !== null ? { text: `Not sent: ${resumed.failure}`, tone: 'error', source: null } : null,
+          resumed.failure !== null && !isPressedHere
+            ? { text: `Not sent: ${resumed.failure}`, tone: 'error', source: null }
+            : null,
         buttons: canResume ? [resume] : [],
         isStatic: !canResume,
         isWaiting: canResume,

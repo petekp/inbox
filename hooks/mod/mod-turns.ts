@@ -8,9 +8,9 @@ import { withReplyWaitEnded } from './explanation-reply'
 import { addsTabPr, isPrFetchDue } from '../../core/runtime/host-prs'
 import { press } from '../../core/runtime/host-press'
 import type { RowPress } from '../../core/domain/presses'
-import { NO_HOLDS } from '../../core/view/timing'
+import { holdsOf } from '../../core/view/ui-controller-reply'
 import { closeDialogs } from './mod-dialogs'
-import { isPaneShown, isPrsTabShown, shownScreenTab } from './mod-drawn'
+import { isPaneShown, isPrsTabShown, readUi, shownScreenTab } from './mod-drawn'
 import { delegatesAsked } from './mod-herdr'
 import { placeNow } from './mod-load'
 import { wakeLocalPresses } from './mod-local-presses'
@@ -51,7 +51,8 @@ async function setStopFromLastReply(m: Mod) {
  * press lands here, and the shared press refuses it.
  */
 export async function resume(m: Mod) {
-  await press(m.hostOf(currentOwner()), RESUME_PRESS, false, NO_HOLDS)
+  const [ui, now] = await Promise.all([readUi(m), m.clock.now()])
+  await press(m.hostOf(currentOwner()), RESUME_PRESS, false, holdsOf(ui, now))
 }
 
 /** A turn starts. A subagent's turn counts as its work, and the main agent's turn is counted before it can end. */

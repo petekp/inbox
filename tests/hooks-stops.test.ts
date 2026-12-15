@@ -111,7 +111,7 @@ test('a delayed Resume refusal belongs only to the stop and conversation that se
 test('a Resume pressed in the mod is saved as the session’s Resume, so other looks read it and a refusal shows from it', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
-  let saved: Pick<Session, 'stop' | 'lastActions' | 'presence'> | null = null
+  let saved: Pick<Session, 'stop' | 'lastActions' | 'presence' | 'sent'> | null = null
   on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
     saved = e.value as never
     return next(e)

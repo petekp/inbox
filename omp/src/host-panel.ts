@@ -69,7 +69,7 @@ export type Inbox = {
   /** Applies a press a scoped inbox wrote, as `startLocalPress` says. Gives what waits for the agent's turn to end. */
   localPress(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
   /** Runs Resume as the shared press, which saves it to the session, where every look reads it. */
-  resume(ctx: OmpContext): Promise<void>
+  resume(ctx: OmpContext, holds: Holds): Promise<void>
   /** Saves the row `row` as collapsed or expanded. */
   collapse(ctx: OmpContext, row: string, isCollapsed: boolean): Promise<void>
 }
@@ -195,8 +195,8 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
         if (outcome.wakesAfterSettle) wakeLater(ctx)
       })
     },
-    resume: async ctx => {
-      await press(hostFor(ctx), RESUME_PRESS, false, NO_HOLDS)
+    resume: async (ctx, holds) => {
+      await press(hostFor(ctx), RESUME_PRESS, false, holds)
     },
     collapse: async (ctx, row, isCollapsed) => {
       await change(sessionIdOf(ctx), s => withCollapse(s, row, isCollapsed, deps.now()))
@@ -215,7 +215,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
         isRowFailed: outcome.isRowFailed,
       }
     },
-    resume: () => inbox.resume(ctx),
+    resume: holds => inbox.resume(ctx, holds),
     answerHerdr: herdrAsk.answer,
     collapse: (id, isCollapsed) => inbox.collapse(ctx, id, isCollapsed),
     savedUi: () => inbox.savedUi(ctx),
