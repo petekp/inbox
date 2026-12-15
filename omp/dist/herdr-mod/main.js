@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T06:11:55.773Z. 724369 characters follow.
+// Built at 2026-12-15T16:45:59.562Z. 725932 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -519,16 +519,27 @@ function isAppLink(text) {
   const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
   return isOtherScheme && (slashes !== undefined || scheme.includes("."));
 }
-var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+var APP_NAMES = new Map([["x-apple.systempreferences", "System Settings"]]);
 function linkName(url) {
-  const { protocol, host } = new URL(url);
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  const { protocol, host } = parsed;
   if (/^https?:$/.test(protocol))
     return host;
   const scheme = protocol.slice(0, -1);
-  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
 }
 var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
 var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
 
 // ../core/domain/open-targets.ts
 function baseName(path) {
@@ -724,9 +735,13 @@ function isOpen(s) {
 function words2(text) {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
+var folded = (text) => text.normalize("NFKC").trim().toLowerCase();
 function recommendedOption(options, rec) {
   if (!rec)
     return null;
+  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
+  if (exact !== undefined)
+    return exact;
   const named = new Set(words2(rec));
   let best = null;
   for (const option of options) {
@@ -926,7 +941,7 @@ var pathCopy = (path, name, there) => ({
   text: pathThere(path, there.projectFolder),
   name: `path to ${name}`
 });
-var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
+var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
@@ -1119,7 +1134,7 @@ function helpEffect(item, help) {
     case "open":
       return { kind: "open", target: help.path, name: baseName(help.path) };
     case "link":
-      return { kind: "open", target: help.url, name: help.name ?? help.url };
+      return { kind: "open", target: help.url, name: help.name ?? linkName(help.url) };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
     case "terminal": {
@@ -1276,9 +1291,18 @@ function groupEmptyText(title) {
 function isResumable(stop) {
   return stop.kind === "api-error";
 }
+function resumeOf(stop, lastActions, turnsStarted, sent = []) {
+  const last = lastActions.session;
+  const isForStop = stop !== null && last !== undefined && last.action === "resume" && last.at >= stop.at && last.turnsStarted === turnsStarted;
+  const delivery = isForStop ? last.delivery : undefined;
+  const isSending = delivery?.state === "unconfirmed" && delivery.id !== undefined && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
+  return {
+    isSent: isForStop && delivery?.state !== "failed" && (delivery?.state !== "unconfirmed" || isSending),
+    failure: delivery?.state === "failed" ? delivery.reason : null
+  };
+}
 function isResumeRequested(s) {
-  const last = s.lastActions.session;
-  return s.stop !== null && last !== undefined && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
+  return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent).isSent;
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -6954,8 +6978,23 @@ function upgradeItem(item) {
     kind: readKind(item.kind),
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
-    from: item.from ?? "update"
+    from: item.from ?? "update",
+    helps: item.helps.map(upgradeHelp)
   };
+}
+function upgradeHelp(help) {
+  if (help.kind !== "terminal" || help.computer !== undefined)
+    return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { ...help, command: elsewhere.step, computer: elsewhere.computer };
+  if (!isAppLink(help.command))
+    return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
 }
 function howFromOutcome(outcome) {
   if (outcome === "dismissed")

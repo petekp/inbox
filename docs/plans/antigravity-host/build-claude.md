@@ -41,7 +41,7 @@ A field Gemini's modules need and this list lacks is a request to Claude. Each i
 
 ## host.ts
 
-`agyStore` saves through `herdrOnWrite`, which publishes the Herdr envelope, and `summaryOnWrite`, with the agy pid. The `SessionHost` has `readDurable`, `commands` (`lockedCommandStore`), viewers (`fileViewerStore`), `supportsResume: true` and `isDeliveryHeldUntilRun: true`. The `UpdateHost` adds `inOrder` on the session's `.results` lock, `exclusive` on its `.updating` lock, `delegate` from `delegateReader`, `catchUp` through `askOverConversation` with `flattenConversation(conversationTurns(…))`, and `records` on a next build.
+`agyStore` saves through `herdrOnWrite`, which publishes the Herdr envelope, and `summaryOnWrite`, with the agy pid. The `SessionHost` has `readDurable`, `commands` (`lockedCommandStore`), viewers (`fileViewerStore`), `supportsResume: true` and `isDeliveryHeldUntilRun: true`. The `UpdateHost` adds `inOrder` on the session's `.results` lock, `exclusive` on its `.updating` lock, `delegate` from `resolveDelegateReader`, `catchUp` through `askOverConversation` with `flattenConversation(conversationTurns(…))`, and `records` on a next build.
 
 ## hook.ts and hook-main.ts
 

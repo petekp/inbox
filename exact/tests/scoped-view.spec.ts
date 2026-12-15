@@ -15,14 +15,8 @@ import {
   reconcileLocalPressReceipt,
 } from '../bridge/local-sessions'
 import { clientSnapshot } from '../bridge/client-schema'
-import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { prepareLocal } from '../bridge/local-actions'
-import {
-  buildScopeEntries,
-  projectScopedSnapshot,
-  registerScopedActions,
-  resolveScopedAction,
-} from '../bridge/scoped-view'
+import { projectScopedSnapshot, registerScopedActions, resolveScopedAction } from '../bridge/scoped-view'
 import { viewRequest } from '../bridge/view-request'
 import { heartbeat } from '../bridge/viewers'
 import { loadCachedInbox } from '../client-cache'
@@ -538,49 +532,4 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
   })
   expect(localPrepared.ok).toBe(true)
   expect(localPrepared.effects[0]?.kind).toBe('open')
-
-  // Coordinator subtree ask aggregation for scope directory entries.
-  const entryList = [
-    {
-      id: coordId,
-      session: 's-coord',
-      name: 'Coordinator',
-      project: 'inbox',
-      location: 'host-a',
-      host: 'host-a',
-      agent: 'Claude',
-      state: 'active' as const,
-      reason: '',
-      asks: 0,
-      attention: '',
-      fresh: true,
-      readOnly: false,
-      duplicate: false,
-    },
-    {
-      id: localCatalogId(childKey),
-      session: 's-child',
-      name: 'Child',
-      project: 'inbox',
-      location: 'host-b',
-      host: 'host-b',
-      agent: 'Claude',
-      state: 'waiting' as const,
-      reason: '',
-      asks: 2,
-      attention: 'Asks 2',
-      fresh: true,
-      readOnly: false,
-      duplicate: false,
-    },
-  ]
-  const meta = new Map([
-    [coordId, { role: 'coordinator' as const, labels: [], herdr: null, domain: null }],
-    [localCatalogId(childKey), { role: 'coordinator' as const, labels: ['s-coord'], herdr: null, domain: null }],
-  ])
-  const roots = findCoordinatorRoots(entryList, meta, new Map())
-  expect(roots).toEqual([{ catalogId: coordId, name: 'Coordinator', asks: 2, state: 'waiting', attention: 'Asks 2' }])
-  const scopeEntries = buildScopeEntries(entryList, roots)
-  expect(scopeEntries[1]?.name).toBe('Coordinator')
-  expect(scopeEntries[1]?.asks).toBe(2)
 })

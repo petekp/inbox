@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
-import { delegateReader } from '../../core/remote/hc-terminals'
+import { resolveDelegateReader } from '../../core/remote/delegate-routing'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
@@ -74,7 +74,13 @@ const server = makeServer({
   comparePage,
   onWrite: eachOnWrite(herdr, summary),
   herdrTarget: target,
-  delegate: delegateReader(target, run),
+  delegate: resolveDelegateReader({
+    env,
+    herdrTarget: target,
+    run,
+    stateFolder: localStateFolder(env),
+    localFiles: summaryFiles(log),
+  }),
   asksBelow: asksBelowReader(target, run, summaryFiles(log), localStateFolder(env)),
   after: (ms, fn) => {
     const timer = setTimeout(fn, ms).unref()

@@ -35,6 +35,7 @@ import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { rowKeyActions } from '../pane/row-key-actions'
 import { shownTabs } from '../../core/view/tabs'
+import type { UiEvent } from '../../core/view/ui-controller-types'
 
 type Look = ReturnType<typeof lookOf>
 type StatusDrawn = Parameters<typeof noteStatusDrawn>[0]
@@ -42,9 +43,14 @@ type StatusDrawn = Parameters<typeof noteStatusDrawn>[0]
 /** What the pane's rows and buttons do when pressed: each sends its event to the controller or runs its step. */
 export function paneHandlers(m: Mod): PaneHandlers {
   const runButtonPress = (p: RowPress | PrPress, via: PressVia, kind?: PressKind) =>
-    pressSending(m, { kind, rowId: pressRowId(p) }, () =>
-      m.sendUi([{ type: 'press', press: p, by: pressedBy(via) }], via.surface),
-    )
+    pressSending(m, { kind, rowId: pressRowId(p) }, async () => {
+      const started = await m.sendUi([{ type: 'press', press: p, by: pressedBy(via) }], via.surface)
+
+      return started.some(c => c.kind === 'press')
+    })
+  const sendEvent = async (event: UiEvent) => {
+    await m.sendUi([event])
+  }
   /** A typed reply sends a message, and the goal's field sets the goal. */
   const typedKind = (id: string): PressKind | undefined => (id === GOAL_KEYS_ID ? undefined : 'talk')
 
@@ -71,12 +77,12 @@ export function paneHandlers(m: Mod): PaneHandlers {
     showTab: tab => showTab(m, tab),
     toggleParent: id => toggleParent(m, id),
     closeField: id => closeField(m, id),
-    editDraft: (id, text) => m.sendUi([{ type: 'edit-draft', id, text }]),
+    editDraft: (id, text) => sendEvent({ type: 'edit-draft', id, text }),
     toggleHelp: () => toggleHelp(m),
-    setFold: (fold, isOpen) => m.sendUi([{ type: 'fold', fold, isOpen }]),
-    showEarlier: fold => m.sendUi([{ type: 'earlier', fold }]),
-    setStatusFold: (id, isOpen) => m.sendUi([{ type: 'status-fold', id, isOpen }]),
-    showStatusEarlier: id => m.sendUi([{ type: 'status-earlier', id }]),
+    setFold: (fold, isOpen) => sendEvent({ type: 'fold', fold, isOpen }),
+    showEarlier: fold => sendEvent({ type: 'earlier', fold }),
+    setStatusFold: (id, isOpen) => sendEvent({ type: 'status-fold', id, isOpen }),
+    showStatusEarlier: id => sendEvent({ type: 'status-earlier', id }),
     runPress: runButtonPress,
     readAgain: () => readAgain(m),
     resume: () => resume(m),

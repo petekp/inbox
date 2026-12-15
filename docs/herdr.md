@@ -1,8 +1,8 @@
 # The inbox in the Herdr app
 
-## A pane for the Codex CLI
+## A pane for the Codex CLI or agy
 
-The Codex CLI has no `/inbox`. Open the pane for it with
+The Codex CLI and agy have no `/inbox`. Open the pane for either with
 `herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,
 taking the pane and terminal ids from the terminal's row in `herdr-app ls`.
 

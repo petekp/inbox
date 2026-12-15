@@ -10,6 +10,19 @@ import type { ParentClaims } from '../../core/remote/session-parent'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { SCOPE_ALL_ID } from '../view-limits'
 
+const herdrBindings = (list: readonly { id: string; session: string }[]) => (id: string) => {
+  const found = list.find(e => e.id === id)
+  return (
+    found && {
+      source: 'herdr' as const,
+      socket: 's',
+      appHome: '/app',
+      session: found.session,
+      terminal: `t-${found.session}`,
+    }
+  )
+}
+
 function sampleSummary(overrides: Partial<SessionSummary> = {}): SessionSummary {
   const sessionId = overrides.sessionId ?? 's1'
   return {
@@ -234,7 +247,7 @@ test('Exact multi-session Status keeps inline asks and findCoordinatorRoots excl
     ['c1-id', { role: 'coordinator', labels: [], herdr: null, domain: null }],
     ['d1-id', { role: 'delegate', labels: ['c1'], herdr: 'c1', domain: null }],
   ])
-  expect(findCoordinatorRoots(entries, meta, new Map())).toEqual([])
+  expect(findCoordinatorRoots(entries, meta, herdrBindings(entries))).toEqual([])
   meta.set('d1-id', { role: 'coordinator', labels: ['c1'], herdr: null, domain: null })
-  expect(findCoordinatorRoots(entries, meta, new Map()).map(r => r.catalogId)).toEqual(['c1-id'])
+  expect(findCoordinatorRoots(entries, meta, herdrBindings(entries)).map(r => r.catalogId)).toEqual(['c1-id'])
 })
