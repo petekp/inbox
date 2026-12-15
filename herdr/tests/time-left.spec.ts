@@ -49,3 +49,34 @@ test('the look draws again while a dismissed PR’s Undo fill empties, and when 
   expect(timeLeftNextAt(blocks, runsOutAt - 10)).toBe(runsOutAt)
   expect(timeLeftNextAt(blocks, runsOutAt)).toBeNull()
 })
+
+test('a quiet Undo’s emptying fill narrows in points once its button measures, since GPUI glides only points', async () => {
+  const { buttonEl } = await import('../src/paint-parts')
+  const { paintOf } = await import('./frame-paint')
+  const { Heights } = await import('../src/heights')
+  const { HeldFades } = await import('../src/held-fades')
+  const { BoxAims } = await import('../src/box-aims')
+  const undo = dismissedPr('acme/visor#29')
+    .blocks.flatMap(b => (b.kind === 'row' ? b.buttons : []))
+    .find(b => b.runsOutAt !== undefined && b.emphasis === 'quiet')
+  if (!undo?.runsOutAt) throw new Error('Missing the dismissed PR’s quiet Undo')
+  const runsOutAt = undo.runsOutAt
+  const heights = new Heights()
+  const paint = {
+    ...paintOf(new Map(), heights, () => true, NOW, new Map(), undefined, new HeldFades(), new BoxAims()),
+    timeLeft: new Map([[undo.id, { is: 'emptying' as const }]]),
+  }
+  const draw = () => columnOf([buttonEl(undo, paint)], LINE).kids[0]
+  const measuredW = 44
+  draw()?.onSize?.({ width: measuredW, height: 20 }, {})
+  const fill = draw()?.kids.find(k => k.id?.startsWith('time left'))
+  if (!fill) throw new Error('Missing the Undo’s time-left fill')
+  const width = fill.style.w
+  const behind = typeof width === 'number' ? timeLeftShare(runsOutAt, NOW) * measuredW - width : null
+
+  expect({
+    isInPoints: typeof width === 'number',
+    isNearClock: behind !== null && behind >= 0 && behind <= (TIME_LEFT_STEP_MS / SETTLED_MS) * measuredW,
+    glides: (fill.transitions.get('width') ?? 0) > 0,
+  }).toEqual({ isInPoints: true, isNearClock: true, glides: true })
+})

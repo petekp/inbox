@@ -56,11 +56,23 @@ export function timeLeftEl(id: string, left: TimeLeft, runsOutAt: number, now: n
   return withShare(cut, share => share * FILL_W, left, runsOutAt, now)
 }
 
+/** The key a quiet timed button reports its width under, which its fill's width is a share of. */
+export const quietTimedKey = (buttonId: string) => `quiet timed ${buttonId}`
+
 /**
  * The fill behind a quiet timed button's label: the button's own tinted shape, its label's padding on each side and
- * the corners of every tinted label, emptying toward its start as its time runs. Its width is a share of the button's.
+ * the corners of every tinted label, emptying toward its start as its time runs. Its width is a share of the button's
+ * `buttonW`, its width as last measured. GPUI glides a width in points but sets a percentage at once, so the fill
+ * takes a percentage of the button only until the button first measures.
  */
-export function quietTimeLeftEl(id: string, left: TimeLeft, runsOutAt: number, now: number, t: Theme): Element {
+export function quietTimeLeftEl(
+  id: string,
+  left: TimeLeft,
+  runsOutAt: number,
+  now: number,
+  t: Theme,
+  buttonW: number | undefined,
+): Element {
   const fill = div()
     .id(`time left ${id}`)
     .absolute()
@@ -70,5 +82,5 @@ export function quietTimeLeftEl(id: string, left: TimeLeft, runsOutAt: number, n
     .rounded(TAB_RADIUS)
     .bg(timeLeftFillOf(t))
 
-  return withShare(fill, share => `${share * 100}%`, left, runsOutAt, now)
+  return withShare(fill, share => (buttonW === undefined ? `${share * 100}%` : share * buttonW), left, runsOutAt, now)
 }
