@@ -83,7 +83,8 @@ function replay(session: number, record: StatusRecord, previous: SessionStatus |
   const askIds = new Set((record.input?.asks ?? []).map(i => i.id))
   const readSetAt = record.input?.last?.goal?.setAt ?? null
   const isApplied = answer !== null && record.isWritten
-  const after = isApplied ? applyStatus(base, answer, now, askIds, readSetAt) : base
+  const readRemovedSetAt = record.input?.last?.goalRemoved?.goal.setAt ?? null
+  const after = isApplied ? applyStatus(base, answer, now, askIds, readSetAt, readRemovedSetAt) : base
 
   return { session, record, answer, base, after, now, askIds, readSetAt }
 }

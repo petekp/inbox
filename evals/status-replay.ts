@@ -266,10 +266,11 @@ async function statusCall(
   const turns = s.presence.turnsApplied
   const current = during(s)
   const readSetAt = input.last?.goal?.setAt ?? null
+  const readRemovedSetAt = input.last?.goalRemoved?.goal.setAt ?? null
   const session =
     answer === null
       ? failedStatus(current, last.text, turns, now)
-      : appliedStatus(current, answer, turns, now, readSetAt, false, input.now)
+      : appliedStatus(current, answer, turns, now, readSetAt, false, input.now, readRemovedSetAt)
 
   return { session, log, isFailed: answer === null, readSetAt }
 }

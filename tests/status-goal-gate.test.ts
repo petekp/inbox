@@ -290,25 +290,40 @@ test("a GOAL that adds a milestone only another version's work serves does not r
   expect(after(o, sameVersion, 25 * MIN).goal?.text).toBe('Notes 2.5 with a tour, published')
 })
 
-test('a GOAL or RETIRE line from a call that read a goal the person removed meanwhile changes nothing, and its other lines apply', () => {
+test('a GOAL or RETIRE line from a call that read the Status before the person removed a goal changes nothing, and its other lines apply', () => {
   const o = after(
     null,
     'NEW: working | Import | CSV works\nGOAL: Import ready to demo | working Import works; queued Error messages\nSERVES: s1 | m1',
     20,
   )
-  const removed = removeGoal(o)
-  const readSetAt = o.goal?.setAt ?? null
+  const noGoal = { ...o, goal: null, milestones: [], serves: {} }
   const answer = (line: string) => {
     const parsed = parseStatus(`${line}\nSET: s1 | working | bad rows named`)
     if (parsed === null) throw new Error(`not an answer: ${line}`)
     return parsed
   }
   const replacement = 'GOAL: CSV uploads ready to ship | working Import works; queued Error messages'
+  const removedAfterRead = [
+    { read: o, removed: removeGoal(o) },
+    { read: noGoal, removed: removeGoal(setTypedGoal(noGoal, 'Fix the CSV import', 30)) },
+    { read: o, removed: removeGoal(setTypedGoal(o, 'Fix the CSV import', 30)) },
+  ]
 
-  for (const line of [replacement, 'RETIRE: moved on']) {
-    const applied = applyStatus(removed, answer(line), 40, NO_ASKS, readSetAt)
-    expect(applied).toMatchObject({ goal: null, goalRefused: null, goalRemoved: removed.goalRemoved })
-    expect(applied?.subjects[0]?.text).toBe('bad rows named')
-  }
-  expect(applyStatus(removed, answer(replacement), 40, NO_ASKS, null)?.goal?.text).toBe('CSV uploads ready to ship')
+  for (const { read, removed } of removedAfterRead)
+    for (const line of [replacement, 'RETIRE: moved on']) {
+      const readSetAt = read.goal?.setAt ?? null
+      const readRemovedSetAt = read.goalRemoved?.goal.setAt ?? null
+      const applied = applyStatus(removed, answer(line), 40, NO_ASKS, readSetAt, readRemovedSetAt)
+      expect({ read: read.goal?.text, line, ...applied }).toMatchObject({
+        read: read.goal?.text,
+        line,
+        goal: null,
+        goalRefused: null,
+        goalRemoved: removed.goalRemoved,
+      })
+      expect(applied?.subjects[0]?.text).toBe('bad rows named')
+    }
+  const removed = removeGoal(o)
+  const readRemoval = applyStatus(removed, answer(replacement), 40, NO_ASKS, null, o.goal?.setAt ?? null)
+  expect(readRemoval).toMatchObject({ goal: { text: 'CSV uploads ready to ship' }, goalRemoved: null })
 })
