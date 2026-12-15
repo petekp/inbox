@@ -57,6 +57,7 @@ function outOn(rowId: string, overrides: Partial<Out> = {}): Out {
     label: 'Discuss',
     pending: sendingFeedback(NOW),
     result: null,
+    machine: null,
     before: rowSignature(view, rowId),
     isWritten: true,
     waitingSince: NOW,

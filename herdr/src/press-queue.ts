@@ -162,6 +162,7 @@ export class PressQueue {
       ...(reply !== undefined ? { reply } : {}),
       pending,
       result: null,
+      machine: target.machine,
       before: rowSignature(target.view, rowId),
       isWritten: false,
       waitingSince: null,
