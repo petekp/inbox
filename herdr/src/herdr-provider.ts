@@ -58,22 +58,28 @@ type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Pl
 const MAX_CONCURRENT_READS = 4
 
 /**
- * What the scope draws from a session: its summary, whether a read has reached it, and the lines and pending presses of
- * its press queue. It leaves out `writtenAt`, which a summary with no file behind it takes from each read's clock.
+ * Whether a labelled terminal can hold a session's parent: its program is not back at the shell, which keeps the old
+ * `inbox.session` label. Routing a delegate's asks counts the same terminals, so its asks go where the tree puts it.
+ */
+const isParentTerminal = (t: HerdrTerminalRecord): boolean => t.program?.shell !== true
+
+/**
+ * What the scope draws from a session: its summary, whether a read has reached it, why its file cannot be used, whether
+ * its host reads presses, and the lines and pending presses of its press queue. It leaves out `writtenAt`, which a
+ * summary with no file behind it takes from each read's clock.
  */
 function drawnStateOf(entry: CachedSession): string {
   const { lines, outs } = entry.queue
   const pending = outs.map(o => [o.rowId, o.shown, o.pending])
-  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending])
+  const read = entry.held.read
+  const isNotTakingPresses = read?.is === 'read' && read.isNotTakingPresses
+  const facts = [isUnread(entry), unreadableWhy(read), isNotTakingPresses]
+  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending])
 }
 
-/**
- * No read has reached the session yet, or only one that caught its file mid-write. One on a machine found unreachable
- * has had its answer.
- */
+/** No read has reached the session yet. One on a machine found unreachable has had its answer. */
 function isUnread(entry: CachedSession): boolean {
-  const isWaitingForFile = entry.held.read === null || entry.held.read.is === 'torn'
-  return isWaitingForFile && entry.readable === null && entry.held.unreachable === null
+  return entry.held.read === null && entry.readable === null && entry.held.unreachable === null
 }
 
 /**
@@ -120,7 +126,7 @@ export class HerdrProvider {
     const keysBySessionId = new Map<string, SessionKey[]>()
     const coordinators: { key: SessionKey; machine: string; domain: string }[] = []
     const tabSessionCounts = agentsPerTab(rawTerminals, t => t.program?.agent === true)
-    for (const t of labeled) {
+    for (const t of labeled.filter(isParentTerminal)) {
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
       const key = sessionKeyOf('herdr', machine ?? 'local', sid)
@@ -129,8 +135,7 @@ export class HerdrProvider {
       if (list) list.push(key)
       else keysBySessionId.set(sid, [key])
       const { role, domain } = parentClaims(t)
-      if (t.program?.shell !== true && role === 'coordinator' && domain !== null)
-        coordinators.push({ key, machine: machine ?? 'local', domain })
+      if (role === 'coordinator' && domain !== null) coordinators.push({ key, machine: machine ?? 'local', domain })
     }
     const domainCoordinator = domainCoordinatorFinder(coordinators)
     const knownKeys = new Set(keyByAddress.values())
@@ -239,7 +244,9 @@ export class HerdrProvider {
   }
 
   /**
-   * Reads all cached sessions (with `REMOTE_SUM` unchanged skip when `isCheck` is true), bounded to 4 concurrent reads.
+   * Reads all cached sessions, bounded to 4 concurrent reads. With `isCheck`, a session whose file it holds is read only
+   * when `REMOTE_SUM` says the file changed; a session it holds no file of, as one that left the terminal list and came
+   * back, is read in full.
    * A refresh asked for while one runs waits for it, until that one has run for `READ_LEASE_MS`, as one Herdr stopped
    * has. A new refresh then starts. Gives whether a read changed what the scope draws, and calls `onChange` after each
    * session's read that did.
@@ -274,7 +281,8 @@ export class HerdrProvider {
           if (lease === null) continue
           const drawnBefore = drawnStateOf(entry)
           try {
-            const got = await entry.place.read(entry.sessionId, clock, isCheck)
+            const isHeld = entry.held.read !== null
+            const got = await entry.place.read(entry.sessionId, clock, isCheck && isHeld)
             if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease)) continue
             const readNow = Date.now()
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)

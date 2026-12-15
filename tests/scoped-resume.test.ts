@@ -178,7 +178,7 @@ describe('Resume preconditions and results', () => {
       sessions: [{ sessionKey: key, stopAt: 1_000, lastResumeAt: null, rowVersion: null }],
       resultShownAt: null,
     }
-    const look = { isOut: () => false, failure: () => null, isLive: () => true }
+    const look = { isOut: () => false, failure: () => null, isUnconfirmed: () => false, isLive: () => true }
     expect(resumeAllHeading([row], press, look, 70_000).result).toEqual([{ text: '1 not confirmed', tone: 'muted' }])
   })
 
@@ -192,10 +192,47 @@ describe('Resume preconditions and results', () => {
       ],
       resultShownAt: null,
     }
-    const look = { isOut: () => false, failure: () => null, isLive: (key: SessionKey) => key === kept }
+    const look = {
+      isOut: () => false,
+      failure: () => null,
+      isUnconfirmed: () => false,
+      isLive: (key: SessionKey) => key === kept,
+    }
     expect(resumeAllHeading([], press, look, 2_000).result).toEqual([
       { text: '✓ Resumed 1', tone: 'done' },
       { text: '1 not confirmed', tone: 'muted' },
     ])
+  })
+})
+
+describe('Resume all on a session the look cannot confirm', () => {
+  const key = sessionKeyOf('herdr', 'm2', 's')
+  const press = {
+    sessions: [{ sessionKey: key, stopAt: 1_000, lastResumeAt: null, rowVersion: null }],
+    resultShownAt: null,
+  }
+  const row = (lastResume: SummaryAsk['lastResume'] = null) => askRow(key, { ...stop('s', 'api-error'), lastResume })
+  const lookWith = (o: { isOut?: boolean; isUnconfirmed?: boolean; isLive?: boolean }) => ({
+    isOut: () => o.isOut ?? false,
+    failure: () => (o.isUnconfirmed ? 'Remote host did not confirm write.' : null),
+    isUnconfirmed: () => o.isUnconfirmed ?? false,
+    isLive: () => o.isLive ?? true,
+  })
+  const NOT_CONFIRMED = [{ text: '1 not confirmed', tone: 'muted' }]
+
+  test('a Resume still out to a session the look can no longer read is not confirmed, and one it reads stays out', () => {
+    expect(resumeAllHeading([row()], press, lookWith({ isOut: true, isLive: false }), 2_000).result).toEqual(
+      NOT_CONFIRMED,
+    )
+    expect(resumeAllHeading([row()], press, lookWith({ isOut: true }), 2_000).button?.isOut).toBe(true)
+  })
+
+  test('a Resume its host recorded on a session the look can no longer read is not confirmed', () => {
+    const recorded = { at: 1_500, failure: null }
+    expect(resumeAllHeading([row(recorded)], press, lookWith({ isLive: false }), 2_000).result).toEqual(NOT_CONFIRMED)
+  })
+
+  test('a Resume whose write the host did not confirm is not confirmed rather than failed', () => {
+    expect(resumeAllHeading([row()], press, lookWith({ isUnconfirmed: true }), 2_000).result).toEqual(NOT_CONFIRMED)
   })
 })

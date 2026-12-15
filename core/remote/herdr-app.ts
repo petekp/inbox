@@ -29,13 +29,16 @@ export type PublishFiles = {
 }
 
 /**
- * The file calls a host reads presses with. `list` gives a folder's file names, and rejects for a missing folder. `move`
- * rejects when `from` is gone, as when another process took the file first.
+ * The file calls a host reads presses with. `list` gives a folder's file names, and rejects for a missing folder with
+ * the code `isMissingFile` reads. `move` rejects when `from` is gone, as when another process took the file first.
  */
 export type PressFiles = Pick<PublishFiles, 'move' | 'remove'> & {
   list: (folder: string) => Promise<readonly string[]>
   read: (path: string) => Promise<string>
 }
+
+/** Whether a file call failed because its file or folder is not there, rather than because it could not be read. */
+export const isMissingFile = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'ENOENT'
 
 /** The largest press file a host reads. The look's press files are well under 1 KiB. */
 const PRESS_FILE_LIMIT_BYTES = 64 * 1024
@@ -201,7 +204,8 @@ const logged = (text: string) => clipLabel(text, LOGGED_CHARS)
  * Returns a drain: it applies each press file waiting for a session, oldest first by `fileTime`, and removes the file. It
  * reads a folder only when `owns` says this process runs the session there. Legacy files use a process-specific rename.
  * Version-2 files stay in place until their start returns; their saved command admission prevents repeated effects. A
- * file `pressFile` refuses or that cannot be read is logged and removed. One drain of a folder runs at a time, and a
+ * file `pressFile` refuses or that cannot be read is logged and removed. A drain fails when the folder of a session this
+ * process runs cannot be listed, so a host never counts that folder as read. One drain of a folder runs at a time, and a
  * drain asked for while one runs runs once more after it, so a press that lands mid-drain is not missed. The drain does
  * not wait for what a file leaves `waiting`, so a message held until the agent's turn ends holds up no file behind it.
  * Each folder's waiting messages run one after another, so they reach the agent in press order. `refused` hears of each
@@ -229,8 +233,16 @@ export function pressDrainer(
   }
 
   const drainOnce = async (folder: string, sessionId: string, found: PressFound) => {
-    const names = [...(await files.list(folder).catch(() => []))].filter(name => name.endsWith('.json')).sort()
-    if (names.length === 0 || !(await owns(sessionId).catch(() => false))) return
+    const isOwned = () => owns(sessionId).catch(() => false)
+    let listed: readonly string[]
+    try {
+      listed = await files.list(folder)
+    } catch (err) {
+      if (isMissingFile(err) || !(await isOwned())) return
+      throw err
+    }
+    const names = listed.filter(name => name.endsWith('.json')).sort()
+    if (names.length === 0 || !(await isOwned())) return
     const waiting: { path: string; taken: string; file: HerdrFile; at: number }[] = []
     for (const name of names) {
       const path = `${folder}/${name}`

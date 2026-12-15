@@ -14,13 +14,17 @@ import { placesOn } from '../src/place'
 const now = 1_700_000_000_000
 const FILE = '/app/inbox/sessions/s1.json'
 
-function providerOver(files: Map<string, string>) {
+function providerOver(files: Map<string, string>, sumOf: (path: string) => string = () => '') {
   const calls = {
     appHome: () => '/app',
     home: () => '/home',
     readTextFile: async (path: string) => files.get(path) ?? null,
     writeTextFile: async () => null,
-    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    exec: async (_command: string, args: readonly string[]) => ({
+      code: 0,
+      stdout: sumOf(args.at(-1) ?? ''),
+      stderr: '',
+    }),
     hc: async () => ({ code: 0, stdout: '', stderr: '' }),
   }
   const io = {
@@ -118,4 +122,75 @@ test('a session labeled while its shell is in front is read once its program sta
   await provider.refresh(NO_WAIT, true, now + 10)
 
   expect(allOf(provider).view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
+})
+
+test('a refresh that only marks a session unreadable or not reading presses, or clears either, changes the view', async () => {
+  const files = new Map([[FILE, fileWithQuestion()]])
+  const provider = providerOver(files)
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now)
+  await provider.refresh(NO_WAIT, false, now)
+  const notTakingPresses = JSON.stringify({ ...JSON.parse(fileWithQuestion()), isNotTakingPresses: true })
+
+  for (const [at, text] of [newerFile(), fileWithQuestion(), notTakingPresses, fileWithQuestion()].entries()) {
+    files.set(FILE, text)
+    expect(await provider.refresh(NO_WAIT, false, now + at + 1)).toBe(true)
+  }
+})
+
+test('a session whose file stays torn keeps its last question as unreadable and blocks the all-clear', async () => {
+  const files = new Map([[FILE, fileWithQuestion()]])
+  const provider = providerOver(files)
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now)
+  await provider.refresh(NO_WAIT, false, now)
+
+  files.set(FILE, fileWithQuestion().slice(0, 40))
+  await provider.refresh(NO_WAIT, false, now + 10)
+  const { list, view } = allOf(provider)
+
+  expect(view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
+  expect(list.degraded).toMatchObject([{ cause: 'unreadable', affectedSessionKeys: ['herdr:local:s1'] }])
+  expect(view.canSayNothingNeeded).toBe(false)
+})
+
+test('a session whose first file stays torn is unreadable, not still reading', async () => {
+  const provider = providerOver(new Map([[FILE, fileWithQuestion().slice(0, 40)]]))
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now)
+  await provider.refresh(NO_WAIT, false, now)
+  const { list, view } = allOf(provider)
+
+  expect(list.unread).toEqual([])
+  expect(list.degraded).toMatchObject([{ cause: 'unreadable', affectedSessionKeys: ['herdr:local:s1'] }])
+  expect(view.canSayNothingNeeded).toBe(false)
+})
+
+test('a session on another machine that leaves the terminal list and comes back with the same file is read again', async () => {
+  const files = new Map([[FILE, fileWithQuestion()]])
+  const provider = providerOver(files, path => `123 42 ${path}\n`)
+  const remote = agent('m2/t1', { [SESSION_LABEL]: 's1' })
+  provider.syncTerminals([remote], now)
+  await provider.refresh(NO_WAIT, false, now)
+  expect(allOf(provider).view.asks).toHaveLength(1)
+
+  provider.syncTerminals([], now + 10)
+  provider.syncTerminals([remote], now + 20)
+  await provider.refresh(NO_WAIT, true, now + 20)
+
+  expect(allOf(provider).list.unread).toEqual([])
+  expect(allOf(provider).view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
+})
+
+test('a child whose inbox.parent names a terminal back at its shell sits under its fleet.parent, where its asks go', () => {
+  const provider = providerOver(new Map())
+  const atShell = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'zsh', shell: true } }
+  provider.syncTerminals(
+    [
+      atShell,
+      agent('t5', { [SESSION_LABEL]: 's5', 'inbox.role': 'coordinator' }),
+      agent('t2', { [SESSION_LABEL]: 's2', 'inbox.parent': 't1', 'fleet.parent': 't5' }),
+    ],
+    now,
+  )
+
+  const child = provider.list(now).summaries.find(s => s.sessionKey === 'herdr:local:s2')
+  expect(child?.explicitParentKey).toBe('herdr:local:s5')
 })

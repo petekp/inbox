@@ -59,8 +59,9 @@ export function isDelegateClaims(claims: ParentClaims): boolean {
  * `inbox.parent` label, the `fleet.parent` label, the terminal Herdr says started it, and last, for a terminal that is
  * no coordinator, the coordinator of its `fleet.domain`. `find` turns a claim into a session, told whether a label
  * or Herdr made it, since the two name a connected machine's terminals differently (`addressesOf`). A claim it cannot
- * turn into one, such as a terminal that is gone, falls through to the next. So does a claim that names `self`.
- * Routing a delegate's asks and grouping the session tree both decide here, so the two never disagree.
+ * turn into one, such as a terminal that is gone or back at its shell, falls through to the next. So does a claim that
+ * names `self`. Routing a delegate's asks and grouping the session tree both decide here, and both give `find` only the
+ * terminals where an agent still runs, so the two never disagree.
  */
 export function sessionParent<K>(
   claims: ParentClaims,

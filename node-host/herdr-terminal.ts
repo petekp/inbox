@@ -9,6 +9,7 @@ import { unpublishOthersHere } from '../core/remote/herdr-sweep'
 import type { SweepFiles } from '../core/remote/herdr-sweep'
 import { atomicWritePrivateFile } from './atomic-write'
 import { withLock } from './lock'
+import { savePressReadAt } from './press-reads-file'
 import { statePath } from './session-state'
 
 /**
@@ -82,6 +83,10 @@ export type HerdrTerminal = { start: (sessionId: string) => Promise<void>; end: 
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+/** Whether `sessionId` in host process `pid` starts a run the claim `before` does not already name. */
+const isNewRun = (before: TerminalClaim | null, sessionId: string, pid: number | null): boolean =>
+  before === null || before.isEnded || before.sessionId !== sessionId || before.pid !== pid
+
 /**
  * The terminal calls of a `host` session whose hooks run in the Herdr app terminal `env` names, or undefined outside
  * one. `pid` is the host process the session runs in, when the hook found it. Each logs its failure rather than throw,
@@ -89,10 +94,12 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
  *
  * `start` claims the terminal for the session and, still under the terminal's lock, removes the files of the other
  * `host` sessions published from it, which no longer run there. So an earlier start that stalls never removes a session
- * that claimed the terminal after it. `end` runs only while the session holds the terminal, or published from it before
- * any claim: it marks the claim ended, removes the session's file and clears the terminal's labels. It runs under the
- * session's Herdr lock, as each report does, so no report of the session lands after it. Both change the claim under
- * the terminal's lock, so an end never marks ended a session that started there since.
+ * that claimed the terminal after it. A start in a new host process, or of another session, also saves its time as the
+ * terminal's last press read, so the session's file never carries the read time of a server that ran before it. `end`
+ * runs only while the session holds the terminal, or published from it before any claim: it marks the claim ended,
+ * removes the session's file and clears the terminal's labels. It runs under the session's Herdr lock, as each report
+ * does, so no report of the session lands after it. Both change the claim under the terminal's lock, so an end never
+ * marks ended a session that started there since.
  */
 export function herdrTerminal(
   env: NodeJS.ProcessEnv,
@@ -101,6 +108,7 @@ export function herdrTerminal(
   dir: string,
   pid: number | null,
   log: (text: string) => void,
+  now = Date.now,
 ): HerdrTerminal | undefined {
   const target = herdrTarget(env)
   if (target?.kind !== 'terminal' || !target.appHome) return undefined
@@ -113,8 +121,13 @@ export function herdrTerminal(
     start: sessionId =>
       logged('start', () =>
         withClaim(async () => {
+          const isNew = isNewRun(await readClaim(dir, terminal), sessionId, pid)
           await writeClaim(dir, terminal, { sessionId, pid, isEnded: false })
           await unpublishOthersHere(files, appHome, host, terminal, sessionId)
+          if (isNew)
+            await savePressReadAt(dir, terminal, now()).catch((err: unknown) =>
+              log(`Herdr ${terminal}: the session's press read time was not saved: ${message(err)}`),
+            )
         }),
       ),
     end: sessionId =>

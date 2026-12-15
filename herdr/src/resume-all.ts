@@ -31,6 +31,8 @@ export class ResumeAll {
   private offered: ResumeAllPress | null = null
   /** Sessions whose Resume the look has not finished writing. */
   private readonly sending = new Set<SessionKey>()
+  /** Sessions whose Resume the look wrote but whose host did not confirm the write. */
+  private readonly unconfirmed = new Set<SessionKey>()
 
   drawInput(
     scope: Scope,
@@ -45,6 +47,7 @@ export class ResumeAll {
         const line = lookup(key)?.queue.lines.session
         return errors.get(errorKeyOf(key)) ?? (line?.tone === 'error' ? line.text : null)
       },
+      isUnconfirmed: key => !this.sending.has(key) && this.unconfirmed.has(key),
       isLive: key => {
         const entry = lookup(key)
         return entry?.held.read?.is === 'read' && entry.held.unreachable === null && !entry.ended
@@ -80,6 +83,7 @@ export class ResumeAll {
     const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
     for (const key of keys) {
       errors.delete(errorKeyOf(key))
+      this.unconfirmed.delete(key)
       this.sending.add(key)
     }
     this.pressScope = this.scope
@@ -95,6 +99,7 @@ export class ResumeAll {
         })
         .catch((e: unknown) => ({ is: 'not-taken' as const, reason: notAppliedText(String(e)).text }))
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') errors.set(errorKeyOf(key), outcome.reason)
+      if (outcome.is === 'unknown') this.unconfirmed.add(key)
       this.sending.delete(key)
     }
     try {

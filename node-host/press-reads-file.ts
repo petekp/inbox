@@ -24,6 +24,10 @@ export async function savedPressReadAt(dir: string, terminal: string): Promise<n
   }
 }
 
+/** Saves `at` as when the press folders for `terminal` were last read. */
+export const savePressReadAt = (dir: string, terminal: string, at: number): Promise<void> =>
+  atomicWritePrivateFile(pressReadsPath(dir, terminal), JSON.stringify({ at }))
+
 /**
  * Keeps the time the server last read its press folders in `terminal`'s file, from `now`, the time it started
  * following. Each `PRESS_POLL_MS` it calls `republish` when the reads went late or came back, so the look learns of
@@ -40,7 +44,7 @@ export function savedPressReads(
   let savedAt = -Infinity
   const save = () => {
     savedAt = reads.at
-    atomicWritePrivateFile(pressReadsPath(dir, terminal), JSON.stringify({ at: reads.at })).catch((err: unknown) =>
+    savePressReadAt(dir, terminal, reads.at).catch((err: unknown) =>
       log(`Press read time not saved: ${err instanceof Error ? err.message : String(err)}`),
     )
   }

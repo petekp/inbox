@@ -23,12 +23,13 @@ type Row = Group['rows'][number]
 
 /**
  * What the bridge knows of a scope's Resume all: its last press, the sessions it is still sending to, when it sent each
- * Resume its host has yet to record, and why any send failed.
+ * Resume its host has yet to record, the sessions whose send it could not confirm, and why any send failed.
  */
 type ScopeResume = {
   press: ResumeAllPress | null
   sending: Set<SessionKey>
   sentAt: Map<SessionKey, number>
+  unconfirmed: Set<SessionKey>
   failures: Map<SessionKey, string>
 }
 
@@ -43,7 +44,13 @@ const FAILED_STATES = new Set<Receipt['state']>(['refused', 'stale', 'failed', '
 function scopeOf(scopeId: string): ScopeResume {
   const known = scopes.get(scopeId)
   if (known) return known
-  const made: ScopeResume = { press: null, sending: new Set(), sentAt: new Map(), failures: new Map() }
+  const made: ScopeResume = {
+    press: null,
+    sending: new Set(),
+    sentAt: new Map(),
+    unconfirmed: new Set(),
+    failures: new Map(),
+  }
   scopes.set(scopeId, made)
   return made
 }
@@ -55,6 +62,7 @@ function scopeOf(scopeId: string): ScopeResume {
 const lookOf = (s: ScopeResume, now: number, isLive: (key: SessionKey) => boolean): LookResume => ({
   isOut: key => s.sending.has(key) || now - (s.sentAt.get(key) ?? -Infinity) < REMOTE_PRESS_EXPIRY_MS,
   failure: key => s.failures.get(key) ?? null,
+  isUnconfirmed: key => s.unconfirmed.has(key),
   isLive,
 })
 
@@ -169,6 +177,7 @@ export async function publishResumeAll<R extends PressRequest>(
   s.press = offer.press
   s.failures.clear()
   s.sentAt.clear()
+  s.unconfirmed.clear()
   for (const t of offer.resumes) s.sending.add(t.sessionKey)
   for (const [key, known] of offers) if (known === offer) offers.delete(key)
   for (const target of offer.resumes) {
@@ -180,6 +189,7 @@ export async function publishResumeAll<R extends PressRequest>(
       const receipt = await publishOne({ ...request, key: target.key, text: '', operation })
       if (FAILED_STATES.has(receipt.state))
         s.failures.set(target.sessionKey, receipt.error || 'This action could not be sent.')
+      else if (receipt.state === 'unconfirmed') s.unconfirmed.add(target.sessionKey)
       else s.sentAt.set(target.sessionKey, Date.now())
     } catch (error) {
       s.failures.set(target.sessionKey, error instanceof Error ? error.message : 'This action could not be sent.')

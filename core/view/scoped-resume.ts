@@ -22,12 +22,13 @@ export type ResumeAllPress = { sessions: readonly ResumedSession[]; resultShownA
 
 /**
  * What the look knows of a session's Resume before its host reports it: whether the look is still sending it, why the
- * look could not send it, or null, and whether its last read found the session still running, so a stop that is gone
- * shows the session resumed rather than closed.
+ * look could not send it, or null, whether it sent it but its host did not confirm the write, and whether its last read
+ * found the session still running and reachable, so a stop that is gone shows the session resumed rather than closed.
  */
 export type LookResume = {
   isOut: (key: SessionKey) => boolean
   failure: (key: SessionKey) => string | null
+  isUnconfirmed: (key: SessionKey) => boolean
   isLive: (key: SessionKey) => boolean
 }
 
@@ -56,20 +57,23 @@ export function resumeAllPress(rows: readonly ScopedAskRow[], keys: readonly Ses
 /**
  * How one session's Resume went. A turn that started clears the stop, so a stop that is newer, or gone from a session
  * a read still finds running, means it resumed. A session that closed or can no longer be read leaves it unknown. A
- * Resume the host recorded since the press holds until that turn starts, unless its message failed or its host gave
- * up waiting to see it arrive.
+ * Resume the host recorded since the press, or the look still sends, holds until that turn starts, unless its message
+ * failed, its host did not confirm it, or the session can no longer be read, which leaves it unknown too.
  */
 function outcomeOf(rows: readonly ScopedAskRow[], s: ResumedSession, look: LookResume): ResumeOutcome {
-  const row = stopRowOf(rows, s.sessionKey)
-  if (!row) return look.isLive(s.sessionKey) ? 'resumed' : 'unconfirmed'
+  const key = s.sessionKey
+  const row = stopRowOf(rows, key)
+  if (!row) return look.isLive(key) ? 'resumed' : 'unconfirmed'
   if (row.ask.at !== s.stopAt) return 'resumed'
-  const lookFailure = look.failure(s.sessionKey)
+  if (look.isUnconfirmed(key)) return 'unconfirmed'
+  const lookFailure = look.failure(key)
   if (lookFailure !== null) return { failed: lookFailure }
   const last = row.ask.lastResume
   const isRecordedSincePress = last != null && last.at !== s.lastResumeAt
-  if (isRecordedSincePress)
-    return last.failure !== null ? { failed: last.failure } : last.isUnconfirmed ? 'unconfirmed' : 'out'
-  return look.isOut(s.sessionKey) ? 'out' : { failed: null }
+  if (isRecordedSincePress && last.failure !== null) return { failed: last.failure }
+  if (isRecordedSincePress && last.isUnconfirmed) return 'unconfirmed'
+  if (!isRecordedSincePress && !look.isOut(key)) return { failed: null }
+  return look.isLive(key) ? 'out' : 'unconfirmed'
 }
 
 /** The sessions whose Resume from `press` is still out, so each look shows their rows' own Resume out too. */

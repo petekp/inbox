@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
@@ -135,4 +135,32 @@ test('a late write from an ended session never publishes, even after the session
 
   assert.equal(await write('first', 1500), false)
   assert.equal(await write('unhooked'), true)
+})
+
+test('a session that starts in a terminal does not publish the late press reads of the server that ran there before it', async () => {
+  const dir = tempDir()
+  const appHome = tempDir()
+  const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person' }
+  const run = async () => ({ code: 1, stdout: '', stderr: 'no hc' })
+  const now = () => 100_000
+  const terminal = herdrTerminal(env, 'codex', run, dir, process.pid, quiet, now)
+  assert.ok(terminal)
+  const onWrite = herdrOnWrite(env, run, dir, now, quiet)
+  const isNotTakingPresses = async (id: string) => {
+    await sessionStore(dir, id, now, onWrite).update(async s => ({ ...s, endedAt: null }))
+    const text = readFileSync(join(appHome, 'inbox/sessions', `${id}.json`), 'utf8')
+    return (JSON.parse(text) as { isNotTakingPresses?: boolean }).isNotTakingPresses === true
+  }
+  const lastReadAt = (at: number) => {
+    mkdirSync(join(dir, 'press-reads'), { recursive: true })
+    writeFileSync(join(dir, 'press-reads/t1.json'), JSON.stringify({ at }))
+  }
+
+  await terminal.start('first')
+  lastReadAt(1000)
+  await terminal.start('first')
+  assert.equal(await isNotTakingPresses('first'), true)
+
+  await terminal.start('second')
+  assert.equal(await isNotTakingPresses('second'), false)
 })
