@@ -92,8 +92,6 @@ async function loadConversationRows(
   if (revision !== sessionState.loadRevision) return
   const isLoading = () => revision === sessionState.loadRevision && conversation.id === id
   cancelUndoScroll()
-  sessionState.stopGeneration++
-  sessionState.resuming = null
   conversation.id = id
   conversation.root = sessionRoot
   conversation.loadedBy = by

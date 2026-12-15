@@ -33,7 +33,7 @@ import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
 import { settledTone, NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
 import { closedTotal } from '../../core/view/closed-fold'
-import { asksStop, bannerOf, isResumable, stopFix, stopText } from '../../core/view/banners'
+import { asksStop, bannerOf, isResumable, resumeOf, stopFix, stopText } from '../../core/view/banners'
 import { emptyTab, noOpenPrsText, type EmptyTab } from '../../core/view/empty-tab'
 import { drawnPrIds } from '../../core/view/pr-closed'
 import { FINDING_GROUPS, HELP_COPY, helpKeys, helpVersionText, MARK_LEGEND } from '../../core/view/help'
@@ -69,9 +69,10 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   const stop = asksStop(screen.stop)
   if (!stop) return []
   const canResume = isResumable(stop)
-  const resuming = ui.resuming?.stopAt === stop.at ? ui.resuming : null
+  const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted)
+  const isPressedHere = ui.resuming?.stopAt === stop.at
   const resume: Button = {
-    label: resumeLabel(resuming?.is === 'sending'),
+    label: resumeLabel(isPressedHere || resumed.isSent),
     key: null,
     press: { action: 'resume' },
     isRecommended: true,
@@ -89,7 +90,9 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
         age: stop.at,
         detail: canResume ? null : stopFix(stop, 'omp'),
         feedback:
-          resuming?.is === 'refused' ? { text: `Not sent: ${resuming.why}`, tone: 'error', source: null } : null,
+          resumed.failure !== null && !isPressedHere
+            ? { text: `Not sent: ${resumed.failure}`, tone: 'error', source: null }
+            : null,
         buttons: canResume ? [resume] : [],
         isStatic: !canResume,
         isWaiting: canResume,
