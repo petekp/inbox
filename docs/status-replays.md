@@ -2,7 +2,7 @@
 
 The cases that judge the Status tab. [How the Status is judged](plans/status/judging.md) gives the fixed rules, the code holds, the judge and the pass bar.
 
-By default, the suite runs each replay three times per model and each case marked `isShort` five times. [The selection code](../evals/status-selection.ts) applies these defaults unless you set `--runs`. Fixed rules and code holds check the page after every step. The judge reads a few checkpoints. Each call has its host's limits: 45 seconds and 1600 output tokens for Claude, 120 seconds for Codex. A call past its limit fails, as it would in the host: the page stays as it was, and the status line says so.
+By default, the suite runs each replay three times per model and each case marked `isShort` five times. [The selection code](../evals/status-selection.ts) applies these defaults unless you set `--runs`. Fixed rules and code holds check the page after every step. The judge reads a few checkpoints. Each call has its host's limits: 45 seconds and 1600 output tokens for Claude, 120 seconds for Codex and agy. `--agent agy` runs agy's inbox model, and `--agent all` runs Claude, Codex and agy. [How each agent runs](agent-suite.md#agys-inbox-model-in-the-ledger-and-status-suites) says how agy's runs are set up. A call past its limit fails, as it would in the host: the page stays as it was, and the status line says so.
 
 A step with no call, or a step before its call, can press a goal button as the person would: Remove, or a typed goal. It runs through the host's own press.
 

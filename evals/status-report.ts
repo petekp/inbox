@@ -3,7 +3,8 @@ import type { Family } from './status-bar'
 import { tally } from './status-grade'
 import { JUDGE_CHECKS, parseJudgeAnswer } from './status-judge'
 import type { JudgeVerdict } from './status-judge'
-import type { Agent, Replay, StepResult } from './status-replay'
+import type { Replay, StepResult } from './status-replay'
+import type { Agent } from './model-agents'
 import { RULES } from './status-rules'
 import type { RuleResult } from './status-rules'
 
@@ -98,7 +99,8 @@ export function unjudgedTargets(cases: GradedCase[], isJudged: boolean): string[
 const untilAt = (replay: Replay, i: number, id: string) => replay.steps[i]?.until?.[id]
 
 /**
- * Every test of the four layers. A replay step's target pools both models' runs; a short case's is judged per model.
+ * Every test of the four layers. A replay step's target pools the selected models' runs; a short case's is judged per
+ * model.
  * The spread layer pools each rule over a model's whole run, and the judge layer each check over its checkpoints.
  * Rules that wait on a change not built yet, and code holds, are in no layer. A target at a step that waits on a change
  * is in no target layer, and a judge check there is in no judge layer. A rule there still counts in its spread.

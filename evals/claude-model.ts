@@ -9,7 +9,7 @@ export type Answer = {
   text: string | null
   model: string | null
   outputTokens: number | null
-  /** Input tokens the call read, cached ones included, and how many of them came from the cache. Codex reports none. */
+  /** Input tokens the call read, cached ones included, and how many of them came from the cache. Codex and agy report none. */
   inputTokens?: number | null
   cachedTokens?: number | null
   /** What the call cost in US dollars, from the CLI's `total_cost_usd`. */

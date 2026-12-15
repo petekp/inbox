@@ -69,7 +69,15 @@ process.stdin.on('data', (data: string) => {
         break
       }
       case 'session/set_config_option':
-        send({ id: m.id, result: {} })
+        send({
+          id: m.id,
+          result: {
+            configOptions: [
+              { id: 'model', type: 'select', currentValue: m.params.value },
+              { id: 'thought_level', type: 'select', currentValue: 'high' },
+            ],
+          },
+        })
         break
       case 'session/prompt':
         promptId = m.id
