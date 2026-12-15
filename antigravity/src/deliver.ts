@@ -15,8 +15,11 @@ const LOCK_SETTLE_MS = 500
 // Ctrl-U clears agy's prompt without firing a hook or changing its idle status.
 const PROMPT_RECHECK_MS = 500
 
-/** While agy holds more than one conversation open, each reread waits twice as long, up to 2^4 recheck waits. */
-const AMBIGUOUS_BACKOFF_STEPS = 4
+/**
+ * While the locks do not confirm a held message's conversation, each reread waits twice as long, up to 2^4 recheck
+ * waits.
+ */
+const REREAD_BACKOFF_STEPS = 4
 
 /** How long agy's prompt may stay unrecognized before a held message is refused with the reason, never held unseen. */
 const UNRECOGNIZED_PROMPT_MS = 5_000
@@ -127,7 +130,9 @@ export function agyDelivery<S extends Holding>({
   let unwatchAll: (() => void) | null = null
   let sawDraft = false
   let unrecognizedSince: number | null = null
-  let ambiguousReads = 0
+  let unconfirmedReads = 0
+  /** Set by a read that lists more than one conversation, and cleared only by a read that lists exactly one. */
+  let isOwnerInDoubt = false
   let retry: ReturnType<typeof setTimeout> | null = null
   const cancelRetry = () => {
     if (retry) clearTimeout(retry)
@@ -223,25 +228,26 @@ export function agyDelivery<S extends Holding>({
       left(first.deliveryId)
       return true
     }
+    if ((open?.length ?? 0) > 1) isOwnerInDoubt = true
+    else if (open?.length === 1) isOwnerInDoubt = false
     const isLockUnread = unwatch === null || open === null || open.length === 0
     // Without the locks, a hook names the conversation after a reply left it unknown, as before the lock check.
-    const verified = isLockUnread ? s.conversationUnknownSince === null : open?.length === 1 && open[0] === s.sessionId
+    const verified =
+      !isOwnerInDoubt &&
+      (isLockUnread ? s.conversationUnknownSince === null : open?.length === 1 && open[0] === s.sessionId)
     if (!verified || abort.signal.aborted || isStopped) {
       unwatch?.()
       unrecognizedSince = null
-      // A held answer waits for a lock event or a save: the process-wide watcher and `onSaved` drain on both.
-      const isLockCheckCutShort = abort.signal.aborted
-      const isWatcherRunning = unwatchAll !== null
-      // Closing a conversation's lock creates no file, so the watcher never reports the other conversation gone.
-      const isOwnerAmbiguous = !isLockUnread && (open?.length ?? 0) > 1
-      if (conversations && (isLockCheckCutShort || !isWatcherRunning)) checkLater()
-      else if (isOwnerAmbiguous) {
-        checkLater(recheckMs * 2 ** Math.min(ambiguousReads, AMBIGUOUS_BACKOFF_STEPS))
-        ambiguousReads += 1
+      // The process-wide watcher and `onSaved` drain on a lock event or a save. Closing a conversation's lock creates no
+      // file and a lock read can fail, so a held answer also rereads the locks until they confirm its conversation.
+      if (conversations && abort.signal.aborted) checkLater()
+      else if (conversations) {
+        checkLater(recheckMs * 2 ** Math.min(unconfirmedReads, REREAD_BACKOFF_STEPS))
+        unconfirmedReads += 1
       }
       return false
     }
-    ambiguousReads = 0
+    unconfirmedReads = 0
     const prompt = await promptNow(program)
     if (prompt.is !== 'empty') {
       unwatch?.()
@@ -387,6 +393,7 @@ export function agyDelivery<S extends Holding>({
       cancelRetry()
       sawDraft = false
       unrecognizedSince = null
+      unconfirmedReads = 0
     }
     if (s.endedAt !== null) {
       unwatchAll?.()

@@ -6,7 +6,7 @@ The inbox of your coding agent, drawn in a Herdr pane beside its terminal. It li
 
 ## Before you add it
 
-The mod only draws. The inbox itself runs inside Claude Code, Codex or omp and writes the session the mod reads. Install the inbox in one of them first, as the [README](../README.md#install) describes. Without it, the pane says there is no inbox in the terminal.
+The mod only draws. The inbox itself runs inside Claude Code, Codex, omp or agy and writes the session the mod reads. Install the inbox in one of them first, as the [README](../README.md#install) describes. Without it, the pane says there is no inbox in the terminal.
 
 The mod reads and writes files and runs two programs, on the computer where the agent's host runs:
 
@@ -17,7 +17,7 @@ The mod reads and writes files and runs two programs, on the computer where the 
 - For an agent on another Herdr machine, it reads and writes those files on that machine through Herdr, and runs `cksum` there every 2 seconds while its pane is on screen, to read the session only when it changed. An Open of a path there says it is on that machine.
 - It makes no network request. The pull request list comes from `gh`, which the agent's host runs.
 
-You do not need to copy the mod yourself. When a host starts in a Herdr terminal and the mod is missing, the inbox asks "Install the inbox's Herdr mod?". Claude Code and omp ask in their own inbox, and the ChatGPT app asks in its Inbox tab. Install copies `main.js` and `mod.json` into `<app home>/mods/inbox/`. Each later start replaces an older copy. A `mods/inbox` that is a link, or a folder that holds no inbox build, is never written.
+You do not need to copy the mod yourself. When a host starts in a Herdr terminal and the mod is missing, the inbox asks "Install the inbox's Herdr mod?". Claude Code and omp ask in their own inbox, and the ChatGPT app asks in its Inbox tab. agy cannot ask, so its installer installs the mod. Install copies `main.js` and `mod.json` into `<app home>/mods/inbox/`. Each later start of Claude Code, omp or Codex, and each run of the agy installer, replaces an older copy. A `mods/inbox` that is a link, or a folder that holds no inbox build, is never written.
 
 To copy it yourself, put this folder's `mods/inbox/` into `<app home>/mods/`.
 
@@ -27,7 +27,7 @@ The mod has no place in any layout. Type `/inbox` in Claude Code or omp to open 
 herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'
 ```
 
-Take the pane and terminal ids from the terminal's row in `herdr-app ls`. The `beside` prop keeps the panel in that terminal's tab. The Codex CLI has no `/inbox`, so use this command there.
+Take the pane and terminal ids from the terminal's row in `herdr-app ls`. The `beside` prop keeps the panel in that terminal's tab. The Codex CLI and agy have no `/inbox`, so use this command there.
 
 A script can ask for the panel instead, on this computer or on a machine Herdr connects to, where `herdr-app` cannot reach this window. It sets `inbox.panel-request=<id>` on its own terminal, which must carry `fleet.domain`, with an id of 1 to 32 lowercase letters and digits. An open inbox panel anywhere in the app splits the new one, and the terminal gets `inbox.panel-opened=<id>` once it shows. With no inbox panel open, the request waits for one.
 

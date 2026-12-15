@@ -21,6 +21,9 @@ import type { ScopedActionTarget } from './scoped-actions'
 type Group = Result<'loadInbox'>['askGroups'][number]
 type Row = Group['rows'][number]
 
+/** Why the bridge could not send a session's Resume, and the time of the stop it was sent for. */
+type SendFailure = { reason: string; stopAt: number }
+
 /**
  * What the bridge knows of a scope's Resume all: its last press, the sessions it is still sending to, when it sent each
  * Resume its host has yet to record, the sessions whose send it could not confirm, and why any send failed.
@@ -30,7 +33,7 @@ type ScopeResume = {
   sending: Set<SessionKey>
   sentAt: Map<SessionKey, number>
   unconfirmed: Set<SessionKey>
-  failures: Map<SessionKey, string>
+  failures: Map<SessionKey, SendFailure>
 }
 
 /** The Resume all a projection offered, by its button's key: the press it records and each session's own Resume. */
@@ -61,7 +64,7 @@ function scopeOf(scopeId: string): ScopeResume {
  */
 const lookOf = (s: ScopeResume, now: number, isLive: (key: SessionKey) => boolean): LookResume => ({
   isOut: key => s.sending.has(key) || now - (s.sentAt.get(key) ?? -Infinity) < REMOTE_PRESS_EXPIRY_MS,
-  failure: key => s.failures.get(key) ?? null,
+  failure: key => s.failures.get(key)?.reason ?? null,
   isUnconfirmed: key => s.unconfirmed.has(key),
   isLive,
 })
@@ -114,16 +117,14 @@ export function resumeAllGroupFields(
   if (heading.isResultShown && s.press && s.press.resultShownAt === null) s.press = { ...s.press, resultShownAt: now }
   for (const [key, offer] of offers) if (offer.scopeId === scopeId) offers.delete(key)
   const button = heading.button
+  const resumes = button && !button.isOut ? button.sessionKeys.flatMap(k => resumeOf(actions, k) ?? []) : []
   const key =
     button && !button.isOut
       ? createHash('sha256')
-          .update(['resume-all', scopeId, ...button.sessionKeys].join('\0'))
+          .update(['resume-all', scopeId, ...button.sessionKeys, ...resumes.map(t => t.key)].join('\0'))
           .digest('hex')
       : ''
-  if (button && key) {
-    const resumes = button.sessionKeys.flatMap(k => resumeOf(actions, k) ?? [])
-    offers.set(key, { scopeId, press: resumeAllPress(pressable, button.sessionKeys), resumes })
-  }
+  if (button && key) offers.set(key, { scopeId, press: resumeAllPress(pressable, button.sessionKeys), resumes })
   return {
     actions: button
       ? [
@@ -147,11 +148,22 @@ export function resumeAllGroupFields(
   }
 }
 
-/** A stop row's line: why the bridge could not send its Resume, else what its host recorded of its last Resume. */
+/**
+ * A stop row's line: why the bridge could not send Resume all's Resume for this stop, else what its host recorded of
+ * its last Resume. A failure for an earlier stop no longer applies, so it is dropped.
+ */
 export function stopFeedbackOf(scopeId: string, row: ScopedAskRow): Pick<Row, 'feedback' | 'feedbackTone'> | null {
-  const failure = scopes.get(scopeId)?.failures.get(row.sessionKey)
-  const line = failure ? { text: `Not sent: ${failure}`, tone: 'error' } : stopResumeLine(row)
+  const failures = scopes.get(scopeId)?.failures
+  const failure = failures?.get(row.sessionKey)
+  if (failure && failure.stopAt !== row.ask.at) failures?.delete(row.sessionKey)
+  const isForThisStop = failure !== undefined && failure.stopAt === row.ask.at
+  const line = isForThisStop ? { text: `Not sent: ${failure.reason}`, tone: 'error' } : stopResumeLine(row)
   return line ? { feedback: line.text, feedbackTone: line.tone === 'error' ? 'error' : '' } : null
+}
+
+/** Forgets why Resume all could not send `sessionKey` its Resume, once the session's own Resume is sent. */
+export function forgetResumeFailure(sessionKey: SessionKey): void {
+  for (const s of scopes.values()) s.failures.delete(sessionKey)
 }
 
 export function resolveResumeAll(key: string, scopeId: string | undefined): Offer | undefined {
@@ -184,6 +196,11 @@ export async function publishResumeAll<R extends PressRequest>(
   s.unconfirmed.clear()
   for (const t of offer.resumes) s.sending.add(t.sessionKey)
   for (const [key, known] of offers) if (known === offer) offers.delete(key)
+  const stopAtOf = new Map(offer.press.sessions.map(r => [r.sessionKey, r.stopAt]))
+  const fail = (key: SessionKey, reason: string) => {
+    const stopAt = stopAtOf.get(key)
+    if (stopAt !== undefined) s.failures.set(key, { reason, stopAt })
+  }
   for (const target of offer.resumes) {
     const operation = createHash('sha256')
       .update(`${request.operation ?? request.key}:${target.key}`)
@@ -191,12 +208,11 @@ export async function publishResumeAll<R extends PressRequest>(
       .slice(0, 32)
     try {
       const receipt = await publishOne({ ...request, key: target.key, text: '', operation })
-      if (FAILED_STATES.has(receipt.state))
-        s.failures.set(target.sessionKey, receipt.error || 'This action could not be sent.')
+      if (FAILED_STATES.has(receipt.state)) fail(target.sessionKey, receipt.error || 'This action could not be sent.')
       else if (receipt.state === 'unconfirmed') s.unconfirmed.add(target.sessionKey)
       else s.sentAt.set(target.sessionKey, Date.now())
     } catch (error) {
-      s.failures.set(target.sessionKey, error instanceof Error ? error.message : 'This action could not be sent.')
+      fail(target.sessionKey, error instanceof Error ? error.message : 'This action could not be sent.')
     } finally {
       s.sending.delete(target.sessionKey)
     }
