@@ -5,7 +5,7 @@
 //   node build.mjs
 //   node plugin/dist/install.mjs --home <agy home>
 
-import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -35,6 +35,8 @@ await esbuild.build({
   logLevel: 'warning',
 })
 copyFileSync(join(here, '..', 'hooks', 'compare-page.html'), join(here, 'plugin', 'dist', 'compare-page.html'))
+// install.mjs installs the Herdr mod from this copy, since agy shows the inbox only in it.
+cpSync(join(here, '..', 'herdr', 'mods', 'inbox'), join(here, 'plugin', 'dist', 'herdr-mod'), { recursive: true })
 // A checkout that follows next holds .next-build in its root; the build carries it, and install.mjs copies it.
 const checkoutMark = join(here, '..', '.next-build')
 const builtMark = join(here, 'plugin', '.next-build')
