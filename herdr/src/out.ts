@@ -25,6 +25,7 @@ export const GIVE_UP_MS = 15_000
  * text a reply sends. `pending` is what its row reads while it is under way, from its press time, as
  * `unshownPressFeedback` gives: its opens, copies or refreshes, or `SENDING`. It is null for a kind that keeps its
  * row's status, as `holdsStatusWhileOut` says. `result` is how the opens and copies the look ran itself went.
+ * `machine` is the machine the session runs on, null for this computer, which a copied command's result names.
  * `before` is the row as the look drew it when pressed. `isWritten` is whether its press file is written, and
  * `waitingSince` when it was, or when the look last found a host had it. `isTaken` is whether the last read found the
  * file gone, which means a host took it to apply. `shown` is the press as the look draws it applied before its host
@@ -42,6 +43,7 @@ export type Out = {
   reply?: string
   pending: Feedback | null
   result: LocalResult | null
+  machine: string | null
   before: string
   isWritten: boolean
   isUnsure?: boolean
@@ -66,16 +68,19 @@ export function rowSignature(view: SessionView, rowId: string): string {
   return JSON.stringify([view.lastActions[rowId] ?? null, state, goal])
 }
 
-/** How the opens and copies the look ran went: "✓ Opened x", or in red why one could not run. */
-export const resultLine = (result: LocalResult): RowLine => ({
-  text: feedbackText({ is: 'local', result }, 'herdr'),
+/**
+ * How the opens and copies the look ran went: "✓ Opened x", or in red why one could not run. `there` is the machine
+ * the session runs on, null for this computer.
+ */
+export const resultLine = (result: LocalResult, there: string | null): RowLine => ({
+  text: feedbackText({ is: 'local', result }, 'herdr', there),
   tone: feedbackTone({ is: 'local', result }),
   source: { is: 'local', result },
 })
 
 /** A press a host took and never reported, in the words the hosts use for a message they could not confirm. */
 function unconfirmedLine(out: Out, now: number): RowLine {
-  if (out.result) return resultLine(out.result)
+  if (out.result) return resultLine(out.result, out.machine)
   const label = deliveryLabel('unconfirmed', out.label, out.reply)
 
   return { text: label, tone: 'muted', source: { is: 'unconfirmed', label, at: now } }
@@ -90,7 +95,9 @@ export function notSentLine(reason: string): RowLine {
 
 /** A press no host took by the give-up time, once the look has taken its file back. */
 export const notAppliedLine = (out: Out, agent: string): RowLine =>
-  out.result ? resultLine(out.result) : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`)
+  out.result
+    ? resultLine(out.result, out.machine)
+    : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`)
 
 /** A press the host refused, in its own words, which say that nothing was sent. */
 const refusedLine = (why: string): RowLine => ({
@@ -212,7 +219,7 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
     const refused = lines[id]
     const source = out?.pending
     if (!source || refused) return refused ?? null
-    if (out.result) return { ...resultLine(out.result), source }
+    if (out.result) return { ...resultLine(out.result, out.machine), source }
     return { text: feedbackText(source, 'herdr'), tone: 'muted', source }
   }
 

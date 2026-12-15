@@ -147,6 +147,7 @@ export function outOn(open: Block[], rowId: string, action: string, label: strin
     label,
     pending: unshownPressFeedback(kind, [], NOW),
     result: null,
+    machine: null,
   }
 
   return drawOuts(

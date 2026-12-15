@@ -62,7 +62,7 @@ function toSummaryRowFeedback(row: RowView, s: Session): SummaryRowFeedback | nu
   if (!f) return explained ? { text: '', explained: true } : null
   const isExplaining = outAction(last, f) === 'explain'
   return {
-    text: cutSummaryText(feedbackText(f, 'herdr'), 100),
+    text: cutSummaryText(feedbackText(f, 'herdr', row.otherMachine?.name ?? null), 100),
     tone: feedbackTone(f),
     ...(isExplaining ? { isExplaining: true } : {}),
     ...(explained ? { explained: true } : {}),

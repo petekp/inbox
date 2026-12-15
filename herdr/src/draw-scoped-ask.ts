@@ -45,7 +45,7 @@ export function rowFeedbackOf(
   if (localErr) {
     return { text: localErr, tone: 'error', source: { is: 'notSent', reason: localErr, retry: null } }
   }
-  if (local) return resultLine(local)
+  if (local) return resultLine(local, entry?.machine ?? null)
   const line = entry?.queue.lines[rowId]
   if (line) return line
   const activeOut = entry?.queue.outs.find(o => o.rowId === rowId && !o.shown)

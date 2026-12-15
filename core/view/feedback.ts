@@ -37,9 +37,10 @@ export function markedFeedbackText(f: Feedback, isMarkDone: boolean, look: Look)
 export function rowFeedbackText(row: RowView, look: Look): string | null {
   const f = row.feedback
   if (!f) return null
-  if (!isHandedOffDone(row)) return feedbackText(f, look)
+  const there = row.otherMachine?.name ?? null
+  if (!isHandedOffDone(row)) return feedbackText(f, look, there)
 
-  return f.is === 'done' ? f.label : f.is === 'local' ? localText(f.result, look) : feedbackText(f, look)
+  return f.is === 'done' ? f.label : f.is === 'local' ? localText(f.result, look, there) : feedbackText(f, look, there)
 }
 
 /**
@@ -314,8 +315,13 @@ export function isAfterTitle(f: Feedback): boolean {
   return hasAge(f) || (f.is === 'local' && f.result.state !== 'failed')
 }
 
-const runIt = (look: Look) =>
-  isTerminalLike(look) ? 'Run it in a terminal, or type ! and paste.' : 'Run it in Terminal.'
+/** Where a copied command runs: on `there`, the session's machine when a look on another computer copied it, else here. */
+const runIt = (look: Look, there: string | null) =>
+  there !== null
+    ? `Run it on ${there}.`
+    : isTerminalLike(look)
+      ? 'Run it in a terminal, or type ! and paste.'
+      : 'Run it in Terminal.'
 const VERBS = {
   open: { pending: 'Opening', done: 'Opened', failed: 'open' },
   copy: { pending: 'Copying', done: 'Copied', failed: 'copy' },
@@ -326,7 +332,7 @@ const VERBS = {
 const doneText = (p: LocalResult['parts'][number]) =>
   p.kind === 'scroll' ? 'Shown in the conversation' : `${VERBS[p.kind].done} ${p.name}`
 
-function localText(r: LocalResult, look: Look): string {
+function localText(r: LocalResult, look: Look, there: string | null): string {
   const isPrs =
     r.parts.length > 1 &&
     r.parts.every(p => p.kind === 'open' && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name))
@@ -339,7 +345,7 @@ function localText(r: LocalResult, look: Look): string {
   if (r.state === 'failed') return text
   const isCommand = parts.some(p => p.kind === 'copy' && p.isCommand)
 
-  return `${text}${isCommand ? `. ${runIt(look)}` : ''}`
+  return `${text}${isCommand ? `. ${runIt(look, there)}` : ''}`
 }
 
 /**
@@ -375,12 +381,16 @@ export const prStoppedWarningOf = (isSendHeld: boolean, buttons: Buttons, shown:
     shown,
   )
 
-export function feedbackText(f: Feedback, look: Look): string {
+/**
+ * A press result's text in `look`. `there` is the machine the session runs on when a look on another computer shows
+ * it, so a copied command's result says to run it there.
+ */
+export function feedbackText(f: Feedback, look: Look, there: string | null = null): string {
   switch (f.is) {
     case 'note':
       return noteText()
     case 'local':
-      return f.result.state === 'done' ? `✓ ${localText(f.result, look)}` : localText(f.result, look)
+      return f.result.state === 'done' ? `✓ ${localText(f.result, look, there)}` : localText(f.result, look, there)
     case 'sending':
       return f.label
     case 'queued':

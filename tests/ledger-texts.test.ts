@@ -170,6 +170,18 @@ describe("the person's own commands", () => {
       items: ledger.items.map(i => (i.ask === 'Sign in to npm' ? { ...i, options: ['Signed in', 'Refused'] } : i)),
     }
     expect(tasksRunBy(withResults, 'npm login')).toEqual([])
+    const forOtherComputer = {
+      ...ledger,
+      items: ledger.items.map(i =>
+        i.ask === 'Sign in to npm'
+          ? {
+              ...i,
+              helps: [{ kind: 'terminal' as const, command: 'npm login', name: null, computer: 'the build box' }],
+            }
+          : i,
+      ),
+    }
+    expect(tasksRunBy(forOtherComputer, 'npm login')).toEqual([])
   })
 
   test("the inbox model's task line carries no results or recommendation", () => {

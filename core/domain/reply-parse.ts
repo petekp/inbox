@@ -132,14 +132,16 @@ export function withHelp(helps: Help[], help: Help): Help[] {
  * The open tasks a shell command the person ran completes: those whose run or
  * sign-in step is that exact command, so nothing closes on a guess. A task with
  * results stays open, since running its command does not say which result came.
+ * A step for another computer does not count, since the command ran here.
  */
 export function tasksRunBy(ledger: Ledger, command: string): Item[] {
   const typed = squash(command)
+  const isRunHereBy = (h: Help) => isCommand(h) && !isForOtherComputer(h) && squash(h.command) === typed
 
-  return ledger.items.filter(
-    i => i.kind === 'task' && i.options.length === 0 && i.helps.some(h => isCommand(h) && squash(h.command) === typed),
-  )
+  return ledger.items.filter(i => i.kind === 'task' && i.options.length === 0 && i.helps.some(isRunHereBy))
 }
+
+const isForOtherComputer = (h: Help) => h.kind === 'terminal' && h.computer !== undefined
 
 function squash(command: string): string {
   return command.trim().replace(/\s+/g, ' ')

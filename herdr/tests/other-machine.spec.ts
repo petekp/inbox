@@ -9,6 +9,8 @@ import { finishedResult } from '../../core/runtime/press-effects'
 import { applyPress } from '../../core/view/press-reducer'
 import { allRows } from '../../core/view/rows'
 import { NO_HOLDS } from '../../core/view/timing'
+import { rowFeedbackText } from '../../core/view/feedback'
+import { resultLine } from '../src/out'
 import { readView } from '../src/screen'
 import { AGENT, NOW } from './fixtures'
 
@@ -109,4 +111,30 @@ test('an open pressed on the machine the session runs on reads as an open, unles
 
   expect(partsOf(false)).toEqual([['open', 'plan.md']])
   expect(partsOf(true)).toEqual([['copy', 'path to plan.md']])
+})
+
+test('a command copied for a session on another machine says to run it on that machine', () => {
+  const base = sessionWithHelps()
+  const terminal: Item['helps'] = [{ kind: 'terminal', command: 'npm login', name: null }]
+  const items = base.ledger.items.map(i => (i.id === 'd11' ? { ...i, helps: terminal } : i))
+  const s = { ...base, ledger: { ...base.ledger, items } }
+  const step = rowOn('box', s).actions.find(a => a.press.action === 'step')
+  if (step?.press.action !== 'step') throw new Error('no step on row d11')
+  const ctx = {
+    now: NOW,
+    turnsStarted: 0,
+    sessionPrs: NO_SESSION_PRS,
+    holdMs: 0,
+    localPressId: 'p1',
+    comparePage: '',
+    compareInBackground: false,
+  }
+  const applied = applyPress(s.ledger, s.lastActions.d11, step.press, ctx)
+  if ('stale' in applied || !applied.last?.result) throw new Error('the host did not apply the press')
+  const result = finishedResult(applied.last.result, [null], NOW)
+  const copied = { ...s, lastActions: { ...s.lastActions, d11: { ...applied.last, result } } }
+
+  expect(rowFeedbackText(rowOn('box', copied), 'herdr')).toBe('✓ Copied npm login. Run it on box.')
+  expect(rowFeedbackText(rowOn(null, copied), 'herdr')).toBe('✓ Copied npm login. Run it in Terminal.')
+  expect(resultLine(result, 'box').text).toBe('✓ Copied npm login. Run it on box.')
 })
