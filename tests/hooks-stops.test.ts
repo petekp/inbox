@@ -1,5 +1,7 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { isResumeRequested } from '../core/view/banners'
+import type { Session } from '../types'
 import { LEDGER_REPLY, w, world } from './hooks-world'
 import {
   BAND,
@@ -90,6 +92,7 @@ test('a delayed Resume refusal belongs only to the stop and conversation that se
 
   await failTurn($, 'API Error: 500 Internal server error', 't1')
   const releaseFirst = await holdResume('first refusal')
+  await $.turn.start({ text: 'go on', turnId: 't2' })
   await failTurn($, 'API Error: 500 Internal server error', 't2')
   releaseFirst()
   await clock.settle()
@@ -103,6 +106,36 @@ test('a delayed Resume refusal belongs only to the stop and conversation that se
   await clock.settle()
   expect(await band.find({ text: /old session refusal/ })).toBeUndefined()
   expect(await band.find({ key: 'resume' })).toBeDefined()
+})
+
+test('a Resume pressed in the mod is saved as the session’s Resume, so other looks read it and a refusal shows from it', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  let saved: Pick<Session, 'stop' | 'lastActions' | 'presence'> | null = null
+  on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
+    saved = e.value as never
+    return next(e)
+  })
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
+  const savedResume = () => (saved ? { isSent: isResumeRequested(saved), last: saved.lastActions.session } : null)
+
+  await failTurn($, 'API Error: 500 Internal server error', 't1')
+  await clock.settle()
+  await band.press({ key: 'resume' })
+  await clock.settle()
+  expect(savedResume()).toMatchObject({ isSent: true, last: { action: 'resume' } })
+  await $.turn.start({ text: 'Continue', turnId: 't2' })
+  await clock.advance(1000)
+
+  await failTurn($, 'API Error: 500 Internal server error', 't2')
+  await clock.settle()
+  w.submitAnswer = { drop: 'the session refused it' }
+  await band.press({ key: 'resume' })
+  await clock.settle()
+  expect(savedResume()).toMatchObject({ isSent: false, last: { delivery: { state: 'failed' } } })
+  expect(await band.find({ text: /Not sent: .*refused/ })).toBeDefined()
+  expect((await band.find({ key: 'resume' }))?.props.label).toBe('Resume')
 })
 
 test('a turn an API error ended shows its stop from the error text in the transcript', async ($, on) => {

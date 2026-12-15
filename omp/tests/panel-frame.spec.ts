@@ -124,6 +124,18 @@ test('an API error stop opens on Resume, which reads Resuming… and presses onc
   expect(pressed.press).toEqual({ action: 'resume' })
   expect(text(screen, pressed.ui)).toContain('Resuming…')
   expect(keyed(screen, pressed.ui, 'enter', NOW).press).toBeUndefined()
+
+  const { view } = screen
+  const elsewhere = {
+    kind: 'handoff' as const,
+    action: 'resume',
+    text: 'Resume',
+    at: stopAt + 1,
+    turnsStarted: view.turns.turnsStarted,
+    delivery: { state: 'queued' as const, message: 'Continue' },
+  }
+  const sentElsewhere = { ...screen, view: { ...view, lastActions: { ...view.lastActions, session: elsewhere } } }
+  expect(text(sentElsewhere, INITIAL_UI)).toContain('Resuming…')
 })
 
 test("a finding's detail draws its inline Markdown: bold and code stand out, and no marks show", () => {

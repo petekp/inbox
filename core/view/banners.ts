@@ -1,4 +1,4 @@
-import type { Session, Stop } from '../../types'
+import type { LastAction, Session, Stop } from '../../types'
 import type { ClientId } from '../domain/client-features'
 import { capitalized } from '../domain/press-labels'
 import { ago, drawableText } from '../domain/text'
@@ -17,21 +17,34 @@ export function isResumable(stop: Stop): boolean {
 }
 
 /**
- * Whether Resume was pressed for the session's stop and its message may still arrive: it has not failed, and its host
- * has not given up waiting to see it arrive. A turn that started since then means the press no longer holds, so Resume
- * shows again if the session stops again.
+ * The Resume pressed for `stop`, from the session's saved press, which every look reads. `isSent` is true while its
+ * message may still arrive: it has not failed, and its host has not given up waiting to see it arrive. `failure` is
+ * why it was not sent. A turn that started since the press means the press no longer holds, so Resume shows again if
+ * the session stops again.
  */
-export function isResumeRequested(s: Pick<Session, 'stop' | 'lastActions' | 'presence'>): boolean {
-  const last = s.lastActions.session
-
-  return (
-    s.stop !== null &&
+export function resumeOf(
+  stop: Stop | null,
+  lastActions: Record<string, LastAction>,
+  turnsStarted: number,
+): { isSent: boolean; failure: string | null } {
+  const last = lastActions.session
+  const isForStop =
+    stop !== null &&
     last !== undefined &&
-    last.at >= s.stop.at &&
-    last.turnsStarted === s.presence.turnsStarted &&
-    last.delivery?.state !== 'failed' &&
-    last.delivery?.state !== 'unconfirmed'
-  )
+    last.action === 'resume' &&
+    last.at >= stop.at &&
+    last.turnsStarted === turnsStarted
+  const delivery = isForStop ? last.delivery : undefined
+
+  return {
+    isSent: isForStop && delivery?.state !== 'failed' && delivery?.state !== 'unconfirmed',
+    failure: delivery?.state === 'failed' ? delivery.reason : null,
+  }
+}
+
+/** Whether Resume was pressed for the session's stop and its message may still arrive, as `resumeOf` says. */
+export function isResumeRequested(s: Pick<Session, 'stop' | 'lastActions' | 'presence'>): boolean {
+  return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted).isSent
 }
 
 export function stopText(stop: Stop): string {

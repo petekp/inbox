@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { isResumeRequested } from '../../core/view/banners'
 import { NO_HOLDS } from '../../core/view/timing'
 import { createInbox } from '../src/host'
 import { stopOf } from '../src/omp-messages'
@@ -252,11 +253,16 @@ test('a stop is a usage limit, a sign-in or an API error, from the failed messag
   expect(await stopOf({ role: 'assistant', content: [], stopReason: 'aborted' }, isUsageLimit, 5)).toBeNull()
 })
 
-test('Resume sends Continue to the agent', async () => {
+test('Resume sends Continue to the agent and saves the press, which every look reads', async () => {
   const inbox = createInbox(pi(), deps())
+  await prompt('Add a greeting CLI')
+  await endOnError({ errorStatus: 529, errorMessage: 'Overloaded' })
+  await settle()
   w.isIdle = true
-  expect(await inbox.resume(makeCtx())).toBeNull()
+  await inbox.resume(makeCtx())
   expect(w.sent).toEqual([{ text: 'Continue', options: undefined }])
+  expect(isResumeRequested(state())).toBe(true)
+  expect(state().lastActions.session).toMatchObject({ action: 'resume' })
 })
 
 test('a subagent runs as a child from its started frame to its end, its progress moves its activity, and a new session start ends one left running', async () => {
