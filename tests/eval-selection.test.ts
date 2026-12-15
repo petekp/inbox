@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { selectNamed } from '../evals/selection'
-import { selectAgents } from '../evals/model-agents'
+import { agyRouteFailure, selectAgents } from '../evals/model-agents'
 
 const items = ['a', 'b', 'c'].map(name => ({ name }))
 const names = (given: string[] | undefined) => selectNamed(items, given, 'case').map(i => i.name)
@@ -27,4 +27,16 @@ test('--agent selects agy alone, or with Claude and Codex under all, and both st
   expect(selectAgents('all')).toEqual(['claude', 'codex', 'agy'])
   expect(selectAgents('both')).toEqual(['claude', 'codex'])
   expect(() => selectAgents('omp')).toThrow('Unknown --agent omp')
+})
+
+test('the agy route stops on a session that runs another model or failed, and runs on the asked or an unnamed model', () => {
+  const asked = 'claude-sonnet-5-5'
+  expect(agyRouteFailure({ model: 'gemini-4-neon' }, asked, '')).toBe(
+    "agy runs the inbox model's session on gemini-4-neon, not claude-sonnet-5-5",
+  )
+  expect(agyRouteFailure(null, asked, 'Authentication required')).toBe(
+    'agy could not open an inbox model session: Authentication required',
+  )
+  expect(agyRouteFailure({ model: asked }, asked, '')).toBeNull()
+  expect(agyRouteFailure({ model: null }, asked, '')).toBeNull()
 })

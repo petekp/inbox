@@ -80,6 +80,15 @@ if [ -n "${CLAUDE_CLI_PATH:-}" ]; then
     PATH="$bundle/bin:$PATH"
     export PATH
 fi
+if [ -n "${AGY_CLI_PATH:-}" ]; then
+    if [ ! -x "$AGY_CLI_PATH" ]; then
+        echo "AGY_CLI_PATH is not a program: $AGY_CLI_PATH" >&2
+        exit 2
+    fi
+    # agy's calls start in scratch folders, where a relative path names nothing.
+    AGY_CLI_PATH="$(CDPATH='' cd "$(dirname "$AGY_CLI_PATH")" && pwd -P)/$(basename "$AGY_CLI_PATH")"
+    export AGY_CLI_PATH
+fi
 # esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
 # started from another folder would hash differently in the results file.
 esbuild() { (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@"); }

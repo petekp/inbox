@@ -86,21 +86,19 @@ const CALL: Record<Agent, string> = {
 }
 const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, agy: INBOX_MODEL }
 const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
+/** Each agent's CLI, as `provenance` takes it. A run records only the CLIs it calls, so `--with` compares only those. */
+const CLIS: Record<Agent, string | (() => string | null)> = { claude: 'claude', codex: codexCli, agy: agyVersion }
 const agy = agents.includes('agy') ? await startAgyRoute(systemText(HOSTS.agy)) : null
 const about = {
-  ...provenance(
-    'model',
-    { claude: 'claude', codex: codexCli, agy: agyVersion },
-    {
-      'systemText claude': systemText(HOSTS.claude),
-      'systemText codex': systemText(HOSTS.codex),
-      'systemText agy': systemText(HOSTS.agy),
-      prompts: JSON.stringify(caseFiles.cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))),
-      cases: caseFiles.text,
-      models: JSON.stringify(REQUESTED),
-      grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
-    },
-  ),
+  ...provenance('model', Object.fromEntries(agents.map(a => [a, CLIS[a]])), {
+    'systemText claude': systemText(HOSTS.claude),
+    'systemText codex': systemText(HOSTS.codex),
+    'systemText agy': systemText(HOSTS.agy),
+    prompts: JSON.stringify(caseFiles.cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))),
+    cases: caseFiles.text,
+    models: JSON.stringify(REQUESTED),
+    grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
+  }),
   agySession: agy?.settings ?? null,
 }
 const path = resultsPath(values.out, about)

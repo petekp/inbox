@@ -6,8 +6,9 @@ import { SIGN_IN_FILE } from '../antigravity/src/data-dir'
 import { acpAsk, acpCheck, INBOX_MODEL } from '../antigravity/src/inbox-model'
 import type { AcpSettings } from '../antigravity/src/inbox-model'
 import type { CallKind } from '../types'
-import { personSignIn } from './agy-agent'
+import { personSignIn } from './agy-sign-in'
 import { agyCli } from './agy-cli'
+import { agyRouteFailure } from './model-agents'
 import type { Agent } from './model-agents'
 
 /** agy's answer to one inbox model call. agy reports no model, token counts or cost. */
@@ -34,7 +35,7 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   const signIn = personSignIn()
   if (signIn.error) return { ask: null, settings: null, failure: signIn.error, remove: () => undefined }
   const root = mkdtempSync(join(tmpdir(), 'inbox-eval-agy-'))
-  const remove = () => rmSync(root, { recursive: true, force: true })
+  const remove = removeOnExit(root)
   const home = join(root, 'home')
   const cliDir = join(home, '.gemini', 'antigravity-cli')
   const tmp = join(root, 'tmp')
@@ -58,12 +59,7 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   const settings = await acpCheck(config)(checkSystem, r => {
     if (r.error) why.error = r.cause === 'sign-in' ? `${r.error}. Run agy and sign in.` : r.error
   })
-  const failure =
-    settings === null
-      ? `agy could not open an inbox model session: ${why.error}`
-      : settings.model !== null && settings.model !== INBOX_MODEL
-        ? `agy runs the inbox model's session on ${settings.model}, not ${INBOX_MODEL}`
-        : null
+  const failure = agyRouteFailure(settings, INBOX_MODEL, why.error)
   if (failure !== null) {
     remove()
     return { ask: null, settings, failure, remove: () => undefined }
@@ -80,6 +76,25 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   }
 
   return { ask, settings, failure: null, remove }
+}
+
+const EXIT_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']
+
+/**
+ * Removes `folder` when the process exits, however the run ends: a normal end, `process.exit`, an uncaught throw or one
+ * of `EXIT_SIGNALS`, which then ends the process as the signal would have. Returns the removal, to run sooner.
+ */
+function removeOnExit(folder: string): () => void {
+  const remove = () => rmSync(folder, { recursive: true, force: true })
+  const onSignal = (signal: NodeJS.Signals) => {
+    remove()
+    for (const s of EXIT_SIGNALS) process.removeListener(s, onSignal)
+    process.kill(process.pid, signal)
+  }
+  process.once('exit', remove)
+  for (const s of EXIT_SIGNALS) process.on(s, onSignal)
+
+  return remove
 }
 
 const settingsText = (s: AcpSettings | null) =>

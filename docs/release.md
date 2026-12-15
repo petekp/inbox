@@ -22,9 +22,9 @@ Send each command's output to a log file and check its exit status. Each must ex
 | --- | --- |
 | `./scripts/check.sh` | Formatting, file sizes, plugin validation, structure, matching manifest versions, type checks, host tests and builds of the bundles tracked in Git. |
 | `./scripts/bundles.sh check` | That the committed bundles match their sources. It refuses to run while the working tree's bundles differ from HEAD's, and `./scripts/bundles.sh restore` puts them back. |
-| `./scripts/eval.sh` | The inbox model on every case in `evals/cases/`, on Sonnet and on Codex. |
+| `./scripts/eval.sh --agent all` | The inbox model on every case in `evals/cases/`, on Sonnet, on Codex and through agy. The agy runs need agy signed in. |
 | `./scripts/eval.sh --suite agent --agent all` | How Claude, Codex, omp and agy use `record`, `close` and `order_prs` under the inbox's guidance, on every case in `evals/agent-cases/`. The omp runs need a Claude sign-in in omp: run `omp`, then `/login`. The agy runs need agy signed in. |
-| `./scripts/eval.sh --suite status --judge` | The Status call on every replay in `evals/replays/`, on Sonnet and on Codex, with the judge at its checkpoints. Known failing checks are listed apart and do not fail the run. |
+| `./scripts/eval.sh --suite status --agent all --judge` | The Status call on every replay in `evals/replays/`, on Sonnet, on Codex and through agy, with the judge at its checkpoints of each. Known failing checks are listed apart and do not fail the run. |
 | `./scripts/eval.sh --suite status --judge-pages evals/judge-pages` | The judge calls every hand-written page right. |
 
 The evals call models, so they take a while and use your plans.

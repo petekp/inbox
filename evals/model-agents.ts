@@ -26,6 +26,19 @@ export function selectAgents(value: string): Agent[] {
   return agents
 }
 
+/**
+ * Why the agy route cannot run, or null when it can. `settings` are what the session the route opened with no prompt
+ * runs on, or null when it failed, for the reason `why`. A session on a model other than `asked` would record its
+ * answers as `asked`'s.
+ */
+export function agyRouteFailure(settings: { model: string | null } | null, asked: string, why: string): string | null {
+  if (settings === null) return `agy could not open an inbox model session: ${why}`
+  const isOtherModel = settings.model !== null && settings.model !== asked
+  if (isOtherModel) return `agy runs the inbox model's session on ${settings.model}, not ${asked}`
+
+  return null
+}
+
 /** A host's limits on an inbox model call. An answer past them is dropped, as the host drops it. */
 type Limits = { ms: number; outputTokens: number | null }
 

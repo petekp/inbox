@@ -74,7 +74,8 @@ const isJudging = values.judge || values['judge-pages'] !== undefined
 if (isJudging && !isJudgeWritten)
   throw new Error("The judge's instructions in evals/status-judge/ are still a placeholder.")
 
-const agy = agents.includes('agy') ? await startAgyRoute(statusSystemTexts.agy) : null
+const isAgyCalled = agents.includes('agy') && judgePages === null
+const agy = isAgyCalled ? await startAgyRoute(statusSystemTexts.agy) : null
 const about = {
   ...provenance(
     values['judge-pages'] !== undefined ? 'status-judge' : 'status',
