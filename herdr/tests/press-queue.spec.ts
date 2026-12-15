@@ -129,6 +129,52 @@ test('a read leaves an open that is still running out, so it ends once, with how
   expect(queue.lines[rowId]?.tone).toBe('error')
 })
 
+test('an open still running at the give-up time ends with the next read, and ends nothing and writes nothing when it returns', async () => {
+  const { io, files, clock } = fakeIo()
+  const queue = new PressQueue(io)
+  const opened = queue.send(target, { action: 'done', id: rowId }, { ...opts('Open plan', 'local', 1), effects: open })
+  if (opened.is !== 'sent') throw new Error('refused')
+  let release = () => {}
+  const running = opened.finish(
+    async (_effects, pending): Promise<LocalResult> => {
+      await new Promise<void>(resolve => (release = resolve))
+      return { ...pending, state: 'done' }
+    },
+    () => undefined,
+  )
+  const answered = { ...view, needsYou: { ...view.needsYou, questions: view.needsYou.questions.slice(1) } }
+  clock.now = NOW + GIVE_UP_MS
+  await queue.settle(answered, null, AGENT, NEVER)
+  expect(queue.outs).toHaveLength(0)
+  expect(queue.takeEnded()).toHaveLength(1)
+  release()
+  await running
+  expect([queue.takeEnded(), files.size, queue.outs.length]).toEqual([[], 0, 0])
+})
+
+test('a press whose end no one will take keeps none, while other presses keep theirs', async () => {
+  const { io, files } = fakeIo()
+  const queue = new PressQueue(io)
+  const other = view.needsYou.questions[1]?.id
+  if (other === undefined) throw new Error('the demo has one question')
+  for (const [id, uiPressId] of [
+    [rowId, 1],
+    [other, 2],
+  ] as const) {
+    const sent = queue.send(target, { action: 'discuss', id }, opts('Discuss', 'talk', uiPressId))
+    if (sent.is !== 'sent') throw new Error('refused')
+    await sent.finish(
+      async (_e, pending) => pending,
+      () => undefined,
+    )
+  }
+  queue.forget(1)
+  files.clear()
+  const answered = { ...view, needsYou: { ...view.needsYou, questions: view.needsYou.questions.slice(2) } }
+  await queue.settle(answered, null, AGENT, NEVER)
+  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([2])
+})
+
 test('an open no host took by the give-up time ends with how it ran, and not as an error', async () => {
   const lost = fakeIo({ isGone: async () => false })
   const queue = new PressQueue(lost.io)

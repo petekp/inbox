@@ -455,11 +455,12 @@ export async function openPanel(built?: InboxClass) {
     click_count: 1,
     modifiers: { shift: false, control: false, alt: false, platform: false, function: false },
   }
-  const click = (target: Painted) => {
+  const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}) => {
     cx.isStopped = false
+    const event = { ...PLAIN_CLICK, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
     for (let at: Painted | null = target; at !== null && !cx.isStopped; at = at.parent) {
       at.field?.focus()
-      at.click?.(PLAIN_CLICK, cx)
+      at.click?.(event, cx)
     }
   }
 

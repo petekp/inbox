@@ -228,13 +228,9 @@ export class HerdrProvider {
       }
     }
 
-    for (const [key] of this.sessions) {
-      if (!activeKeys.has(key)) {
-        this.sessions.delete(key)
-        const q = this.queuesByKey.get(key)
-        if (q && !q.holdsPresses()) this.queuesByKey.delete(key)
-      }
-    }
+    for (const [key] of this.sessions) if (!activeKeys.has(key)) this.sessions.delete(key)
+    for (const [key, q] of this.queuesByKey)
+      if (!this.sessions.has(key) && !q.holdsPresses()) this.queuesByKey.delete(key)
     return dirtyKeys
   }
 
@@ -379,6 +375,8 @@ export class HerdrProvider {
       now: number
       /** Called once the press is out, so the scope draws it at once. */
       onSent?: () => void
+      /** Whether the caller takes how the press ends from the queue, as a sent reply's tracker does. */
+      keepsOutcome?: boolean
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
@@ -420,6 +418,7 @@ export class HerdrProvider {
     )
     const refusal = entry.queue.takeRefusalFor(o.uiPressId)
     if (refusal !== null) return { is: 'not-taken', reason: refusal }
+    if (!o.keepsOutcome) entry.queue.forget(o.uiPressId)
     const out = entry.queue.outs.find(x => x.uiPressId === o.uiPressId)
     if (out?.isUnsure) {
       return {

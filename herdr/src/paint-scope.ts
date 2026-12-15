@@ -72,6 +72,7 @@ type InboxRenderHost = {
   linesAbove: LinesAbove
   focus: FocusHandle | null
   movedAt: number
+  shownView: ReturnType<ScopeController['settleScope']> | null
   fetched: FetchedReads
   drawTimer: Timer | null
   message: MessageLook
@@ -156,7 +157,7 @@ export function renderInboxView(
   host.drawTimer = null
   const followedTerminal = host.followed.is !== 'no-terminal' ? host.followed.terminal : null
   const editing = host.scopes.typing
-  const viewInfo = host.scopes.drawnView(followedTerminal, now)
+  const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined)
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx)
   const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now)

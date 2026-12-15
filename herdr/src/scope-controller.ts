@@ -13,27 +13,15 @@ import { isScopedFold, scopedFoldAll, scopedFoldsIn } from './fold-all'
 import { drawAllScreen } from './draw-all'
 import type { ZoomedJump } from './draw-scoped'
 import { notAppliedText } from './out'
-import type { HereIo } from './run-here'
 import { openHere } from './scoped-open-here'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
-import type { Place, ReadClock } from './place'
+import type { Place } from './place'
+import type { HostActions, ScopeContext } from './scope-context'
 import { ReadGate } from './reads'
 import { initialPaneScope, isPinnedScope, scopeView, type PaneScope, type FooterSummary } from './scope'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import { SentReplies } from './sent-replies'
-
-export type ScopeContext = ReadClock & {
-  notify(): void
-  spawn(body: (cx: ScopeContext) => Promise<void>): unknown
-  timer: { every(ms: number, fn: (cx: ScopeContext) => void): unknown }
-}
-
-/** What a press's opens run with, for a session's project folder and the machine its host runs on. */
-type HereIoOf = (projectFolder: string | null, machine: string | null) => HereIo
-
-/** What the look's host does for the look's buttons: focus a terminal, run opens here, and `isAll` for an Option-click. */
-type HostActions = { focusTerminal?: (terminal: string) => void; hereIo?: HereIoOf; isAll?: boolean }
 
 const SCOPED_REFRESH_MS = 3_000
 
@@ -60,6 +48,8 @@ export class ScopeController {
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
   private moves = 0
+  /** The Group or All page the pane shows, by its scope, or null for a single session's page. */
+  private shownPage: string | null = null
   private actions = new Map<string, ScopedActionTarget>()
   private replyTargets = new Map<string, ScopedReplyTarget>()
   private initialized = false
@@ -237,9 +227,10 @@ export class ScopeController {
           uiPressId,
           now: Date.now(),
           onSent: () => runCx.notify(),
+          keepsOutcome: true,
         },
       )
-      if (outcome.is === 'not-taken') this.sentReplies.refuse(uiPressId, outcome.reason)
+      this.sentReplies.sendEnded(uiPressId, outcome.is === 'not-taken' ? outcome.reason : null)
       if (outcome.is === 'unknown') this.pressErrors.set(blockId, outcome.reason)
       if (this.settleReplies()) runCx.notify()
       await this.readAfterPress(runCx)
@@ -491,17 +482,23 @@ export class ScopeController {
     )
   }
 
-  /** Keeps the scope the view settled on, as when a Group unpins once its root has no running child. */
+  /**
+   * Keeps the scope the view settled on, as when a Group unpins once its root has no running child. A change of the
+   * page shown counts as a move.
+   */
   settleScope(followedAddress: string | null, now: number) {
     const view = this.viewFor(followedAddress, now)
     this.scope = view.scope
     this.activeSupervisorKey = view.activeSupervisorKey
+    const page = view.isZoomed ? JSON.stringify(view.coreScope) : null
+    if (page !== this.shownPage) this.moves += 1
+    this.shownPage = page
     return view
   }
 
-  /** The view a draw shows, kept. A single session's view closes a Group row's field. */
-  drawnView(followedAddress: string | null, now: number) {
-    const view = this.settleScope(followedAddress, now)
+  /** The view a draw shows, kept, or `settled` once `settleScope` gave it. A single session's view closes a field. */
+  drawnView(followedAddress: string | null, now: number, settled?: ReturnType<ScopeController['settleScope']>) {
+    const view = settled ?? this.settleScope(followedAddress, now)
     if (!view.isZoomed) {
       this.typing = null
       this.typingHint = null

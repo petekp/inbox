@@ -3,36 +3,48 @@ import { expect, test } from 'bun:test'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { noteText } from '../../core/view/press-reducer'
 import { emptySession } from '../../core/view/session-files'
-import type { Delivery, Item } from '../../types'
+import type { Delivery, Item, LastAction } from '../../types'
 import { GIVE_UP_MS } from '../src/out'
 import { placesOn } from '../src/place'
+import { PressQueue } from '../src/press-queue'
 import { ScopeController } from '../src/scope-controller'
+import { SentReplies } from '../src/sent-replies'
 import { NO_WAIT } from './host-tasks'
 
-type Published = { pressId: string; delivery: Delivery }
+type Published = { pressId: string; outcome: 'applied' | 'stale'; delivery?: Delivery }
 
-test('a Group reply keeps its words until its session shows it arrived, and comes back to its field when taken back', async () => {
-  const now = 1_700_000_000_000
-  let clock = now
+const NOW = 1_700_000_000_000
+const BLOCK_ID = 'scoped:herdr:local:s-wrk/q1'
+const WORDS = 'Ship on Friday'
+
+async function groupReply(paneProps: { scope?: string } = { scope: 'fleet:herdr:local:s-meta' }) {
+  let clock = NOW
   const ask: Item = {
     ...{ id: 'q1', kind: 'question', label: '1', ask: 'Ship today?', options: [], rec: null },
-    ...{ helps: [], turn: 1, at: now - 500, from: 'record' },
+    ...{ helps: [], turn: 1, at: NOW - 500, from: 'record' },
   }
   const envelope = (sessionId: string, terminal: string, published?: Published) => {
     const session = emptySession()
     const items = sessionId === 's-wrk' ? [ask] : []
-    const writtenAt = clock
-    const reply = { kind: 'talk' as const, action: 'type', text: 'Reply', reply: 'Ship on Friday', at: clock }
+    const reply = { kind: 'talk' as const, action: 'type', text: 'Reply', reply: WORDS, at: clock }
+    const lastActions: Record<string, LastAction> = published?.delivery
+      ? { q1: { ...reply, delivery: published.delivery } }
+      : {}
     const pressed = published
-      ? {
-          lastHerdrPress: { id: published.pressId, outcome: 'applied' as const },
-          lastActions: { q1: { ...reply, delivery: published.delivery } },
-        }
+      ? { lastHerdrPress: { id: published.pressId, outcome: published.outcome }, lastActions }
       : {}
     return JSON.stringify(
       herdrEnvelope(
-        { host: 'claude-code', agent: 'Claude', sessionId, terminal, writtenAt, remoteActions: [...REMOTE_ACTIONS] },
+        {
+          host: 'claude-code',
+          agent: 'Claude',
+          sessionId,
+          terminal,
+          writtenAt: clock,
+          remoteActions: [...REMOTE_ACTIONS],
+        },
         { ...session, ledger: { ...session.ledger, items }, ...pressed },
       ),
     )
@@ -74,7 +86,7 @@ test('a Group reply keeps its words until its session shows it arrived, and come
     timer: { every: (_ms, fn) => (ticks.push(fn), { cancel() {} }), after: () => ({ cancel() {} }) },
   }
   const controller = new ScopeController(placesOn(calls, io, () => io))
-  controller.init({ scope: 'fleet:herdr:local:s-meta' }, false, () => true, cx)
+  controller.init(paneProps, false, () => true, cx)
   const labels = (session: string, more: Record<string, string>) => ({
     [SESSION_LABEL]: session,
     [HOME_LABEL]: '/app',
@@ -88,51 +100,142 @@ test('a Group reply keeps its words until its session shows it arrived, and come
     ],
     true,
     cx,
-    now,
+    NOW,
   )
-  await controller.provider.refresh(NO_WAIT, false, now)
-  const blockId = 'scoped:herdr:local:s-wrk/q1'
+  await controller.provider.refresh(NO_WAIT, false, NOW)
   const settle = () => new Promise(resolve => setTimeout(resolve, 10))
   const read = async () => {
     for (const tick of ticks) tick(cx)
     await settle()
   }
-  const publish = async (pressId: string, delivery: Delivery) => {
+  const pressIds = () =>
+    [...presses.keys()].map(
+      path =>
+        path
+          .split('/')
+          .at(-1)
+          ?.replace(/\.json$/, '') ?? '',
+    )
+  const send = async () => {
+    controller.selectRow(BLOCK_ID, cx)
+    controller.openField(BLOCK_ID, 'Reply…', cx)
+    controller.editDraft(BLOCK_ID, WORDS, cx)
+    controller.sendDraft(BLOCK_ID, cx)
+    await settle()
+  }
+  const publish = async (published: Published) => {
     clock += 1_000
-    files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', { pressId, delivery }))
+    files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', published))
     await read()
   }
-  controller.selectRow(blockId, cx)
+  const giveUp = async () => {
+    clock = NOW + GIVE_UP_MS
+    await read()
+  }
+  const take = (pressId: string) => {
+    for (const path of presses.keys()) if (path.endsWith(`${pressId}.json`)) presses.delete(path)
+  }
   controller.draw(null, clock)
-  controller.openField(blockId, 'Reply…', cx)
-  controller.editDraft(blockId, 'Ship on Friday', cx)
-  controller.sendDraft(blockId, cx)
-  await settle()
+  return { controller, cx, io, presses, pressIds, send, publish, giveUp, take, settle }
+}
+
+test('a Group reply keeps its words until its session shows it arrived, and comes back to its field when taken back', async () => {
+  const { controller, cx, presses, pressIds, send, publish, giveUp, take, settle } = await groupReply()
+  await send()
   expect(presses.size).toBe(1)
   expect(controller.typing).toBeNull()
-  expect(controller.drafts.get(blockId)).toBe('Ship on Friday')
+  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
 
-  clock = now + GIVE_UP_MS
-  await read()
+  await giveUp()
   expect(presses.size).toBe(0)
-  expect(controller.drafts.get(blockId)).toBe('Ship on Friday')
-  expect(controller.typing).toBe(blockId)
-  const row = controller.draw(null, clock).blocks.find(b => b.id === blockId)
+  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
+  expect(controller.typing).toBe(BLOCK_ID)
+  const row = controller.draw(null, NOW + GIVE_UP_MS).blocks.find(b => b.id === BLOCK_ID)
   expect(row?.kind === 'row' ? row.feedback?.tone : null).toBe('error')
 
-  controller.sendDraft(blockId, cx)
+  controller.sendDraft(BLOCK_ID, cx)
   await settle()
-  const pressId = [...presses.keys()][0]
-    ?.split('/')
-    .at(-1)
-    ?.replace(/\.json$/, '')
+  const [pressId] = pressIds()
   if (pressId === undefined) throw new Error('no press file written')
-  presses.clear()
-  await publish(pressId, { state: 'queued', message: 'Ship on Friday' })
-  expect(controller.drafts.get(blockId)).toBe('Ship on Friday')
-  expect(controller.pressErrors.has(blockId)).toBe(false)
+  take(pressId)
+  await publish({ pressId, outcome: 'applied', delivery: { state: 'queued', message: WORDS } })
+  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
+  expect(controller.pressErrors.has(BLOCK_ID)).toBe(false)
 
-  await publish(pressId, { state: 'arrived' })
-  expect(controller.drafts.has(blockId)).toBe(false)
+  await publish({ pressId, outcome: 'applied', delivery: { state: 'arrived' } })
+  expect(controller.drafts.has(BLOCK_ID)).toBe(false)
   expect(controller.typing).toBeNull()
+})
+
+test('a Group reply its host finds stale comes back to its field with its words and the stale note', async () => {
+  const { controller, pressIds, send, publish, take } = await groupReply()
+  await send()
+  const [pressId] = pressIds()
+  if (pressId === undefined) throw new Error('no press file written')
+  take(pressId)
+  await publish({ pressId, outcome: 'stale' })
+  expect(controller.typing).toBe(BLOCK_ID)
+  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
+  expect(controller.pressErrors.get(BLOCK_ID)).toBe(noteText())
+})
+
+test('a Group reply taken back after the person moved, used the list or left the page keeps its words with its field closed', async () => {
+  const moved = await groupReply()
+  await moved.send()
+  moved.controller.selectRow(BLOCK_ID, moved.cx)
+  await moved.giveUp()
+
+  const scrolled = await groupReply()
+  await scrolled.send()
+  scrolled.controller.sentReplies.useList()
+  await scrolled.giveUp()
+
+  const followed = await groupReply({})
+  expect(followed.controller.drawZoomed('t-meta', NOW).blocks.some(b => b.id === BLOCK_ID)).toBe(true)
+  await followed.send()
+  expect(followed.presses.size).toBe(1)
+  expect(followed.controller.drawnView('t-wrk', NOW).isZoomed).toBe(false)
+  await followed.giveUp()
+
+  for (const { controller } of [moved, scrolled, followed]) {
+    expect(controller.typing).toBeNull()
+    expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
+  }
+})
+
+test('a Group reply sent again while the first is out comes back with why, and the first arriving keeps the open field', async () => {
+  const { controller, cx, pressIds, send, publish, take, settle } = await groupReply()
+  await send()
+  controller.openField(BLOCK_ID, 'Reply…', cx)
+  controller.sendDraft(BLOCK_ID, cx)
+  await settle()
+  controller.draw(null, NOW)
+  expect(controller.typing).toBe(BLOCK_ID)
+  expect(controller.pressErrors.get(BLOCK_ID)).toStartWith('Not sent: ')
+
+  const [first] = pressIds()
+  if (first === undefined) throw new Error('no press file written')
+  take(first)
+  await publish({ pressId: first, outcome: 'applied', delivery: { state: 'arrived' } })
+  expect(controller.typing).toBe(BLOCK_ID)
+  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
+})
+
+test('a settle while a Group reply is still being sent keeps it, so a refusal the send finds reopens its field', async () => {
+  const { controller, io } = await groupReply()
+  const view = controller.provider.entryOf('herdr:local:s-wrk')?.view
+  if (!view) throw new Error('the worker session was not read')
+  const queue = new PressQueue(io)
+  const replies = new SentReplies()
+  const reply = { blockId: BLOCK_ID, sessionKey: 'herdr:local:s-wrk', rowId: 'q1', uiPressId: 1, text: WORDS }
+  replies.add({ ...reply, hint: null, moves: 0 }, view)
+  const now = {
+    ...{ drafts: new Map([[BLOCK_ID, WORDS]]), pressErrors: new Map<string, string>() },
+    ...{ typing: null, moves: 0, nextPressId: 2 },
+  }
+  replies.settle(now, () => ({ queue, view }))
+
+  replies.sendEnded(1, 'Disk full')
+  expect(replies.settle(now, () => ({ queue, view })).back).toEqual([{ blockId: BLOCK_ID, hint: null }])
+  expect(now.pressErrors.get(BLOCK_ID)).toBe('Disk full')
 })

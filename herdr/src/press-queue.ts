@@ -8,6 +8,7 @@ import type { Precondition } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import {
+  GIVE_UP_MS,
   isButtonOut,
   nextOutCheckAt,
   notAppliedLine,
@@ -104,6 +105,8 @@ export class PressQueue {
   shown: readonly ShownPress[] = []
   lines: Record<string, RowLine> = {}
   private ended: Ended[] = []
+  /** The presses still out whose ends no one will take, so they are not kept. */
+  private readonly unread = new Set<number>()
   /** When each line of opens the look ran with no host to tell leaves its row. */
   private readonly fadesAtOf = new Map<RowLine, number>()
   private claimingSince = new Map<Out, number>()
@@ -143,7 +146,7 @@ export class PressQueue {
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
       this.lines[rowId] = notSentLine(reason)
-      this.ended.push({ uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } })
+      this.pushEnded([{ uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }])
       return { is: 'refused' }
     }
     if (target === null) return refuse('this terminal has no inbox to send to.')
@@ -197,8 +200,10 @@ export class PressQueue {
     let failed: Awaited<ReturnType<QueueIo['write']>>
     try {
       if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
+        out.waitingSince = this.io.now()
         out.result = await runHere(effects, pending)
         ran()
+        if (!this.outs.includes(out)) return
       }
       if (target.isNotTakingPresses) {
         const line = out.result
@@ -241,7 +246,7 @@ export class PressQueue {
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
-    this.ended.push({ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } })
+    this.pushEnded([{ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
   }
 
   /** When the next line of opens that ran with no host to tell leaves its row, or null when none waits. */
@@ -284,6 +289,16 @@ export class PressQueue {
     return error
   }
 
+  /** Keeps no end of the press `uiPressId`: drops it if the press ended, and else once it does. */
+  forget(uiPressId: number): void {
+    if (this.takeEndedFor(uiPressId) === undefined && this.outs.some(o => o.uiPressId === uiPressId))
+      this.unread.add(uiPressId)
+  }
+
+  private pushEnded(ended: readonly Ended[]): void {
+    for (const e of ended) if (!this.unread.delete(e.uiPressId)) this.ended.push(e)
+  }
+
   /** Consumes only the ended outcome matching `uiPressId`, preserving concurrent outcomes for other presses. */
   takeEndedFor(uiPressId: number): Ended | undefined {
     const idx = this.ended.findIndex(e => e.uiPressId === uiPressId)
@@ -317,7 +332,8 @@ export class PressQueue {
     const own = { since: this.io.now() }
     this.settlingNow = own
     try {
-      const isRunningHere = (o: Out) => o.pending?.is === 'local' && o.result === null && !o.isWritten
+      const isRunningHere = (o: Out) =>
+        o.pending?.is === 'local' && o.result === null && !o.isWritten && own.since - (o.waitingSince ?? 0) < GIVE_UP_MS
       const checked = new Set(this.outs.filter(o => !isRunningHere(o)))
       for (const out of checked) {
         const isGone = out.isWritten ? await this.io.isGone(out.path) : null
@@ -340,7 +356,7 @@ export class PressQueue {
       for (const out of settled.toClaim) this.claimingSince.set(out, this.io.now())
       this.keep(remaining)
       this.lines = { ...this.lines, ...settled.lines }
-      this.ended.push(...settled.ended)
+      this.pushEnded(settled.ended)
       for (const out of settled.toClaim) {
         try {
           if (await this.io.claim(out.path)) {

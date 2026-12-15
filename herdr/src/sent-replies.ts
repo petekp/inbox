@@ -1,5 +1,5 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { isPressConfirmed } from '../../core/view/press-reducer'
+import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
 import { replyFate } from '../../core/view/ui-controller-reply'
 import type { Ended } from './out'
@@ -7,8 +7,9 @@ import type { PressQueue } from './press-queue'
 
 /**
  * A typed reply the Group or All look sent: its row's block, the session and row it went to, the id its press ends
- * under, its words, the `at` of the row's last action when it was sent, its field's hint, the count of the person's
- * moves once it was sent and when, and why it was refused when the look found that itself.
+ * under, its words, the `at` of the row's last action when it was sent, its field's hint, the counts of the person's
+ * moves and list uses when it was sent, whether the look is still sending it, and why it was refused when the look found
+ * that itself.
  */
 type SentReply = {
   blockId: string
@@ -19,7 +20,8 @@ type SentReply = {
   atBefore: number | null
   hint: string | null
   moves: number
-  sentAt: number
+  listUses: number
+  isSending: boolean
   refusal: string | null
   isConfirmed: boolean
 }
@@ -46,36 +48,47 @@ type Settled = { back: { blockId: string; hint: string | null }[]; isChanged: bo
  */
 export class SentReplies {
   private readonly sent = new Map<number, SentReply>()
-  private listUsedAt = -Infinity
+  private listUses = 0
 
   /** Notes a wheel or a pointer move over the list, which counts as a move, as it does in the single-session look. */
   useList(): void {
-    this.listUsedAt = Date.now()
+    this.listUses += 1
   }
 
   /** Starts waiting on `reply`, as it was sent to a session whose view was `view`. */
   add(
-    reply: Omit<SentReply, 'atBefore' | 'sentAt' | 'refusal' | 'isConfirmed'>,
+    reply: Omit<SentReply, 'atBefore' | 'listUses' | 'isSending' | 'refusal' | 'isConfirmed'>,
     view: SessionView | null | undefined,
   ): void {
     const atBefore = view?.lastActions[reply.rowId]?.at ?? null
-    this.sent.set(reply.uiPressId, { ...reply, atBefore, sentAt: Date.now(), refusal: null, isConfirmed: false })
+    this.sent.set(reply.uiPressId, {
+      ...reply,
+      atBefore,
+      listUses: this.listUses,
+      isSending: true,
+      refusal: null,
+      isConfirmed: false,
+    })
   }
 
-  /** Marks the reply sent under `uiPressId` refused for `why`, which the look found before its queue did. */
-  refuse(uiPressId: number, why: string): void {
+  /** Notes that the look finished sending the reply under `uiPressId`, refused for `refusal` when it found that itself. */
+  sendEnded(uiPressId: number, refusal: string | null): void {
     const reply = this.sent.get(uiPressId)
-    if (reply) reply.refusal = why
+    if (!reply) return
+    reply.isSending = false
+    reply.refusal = refusal
   }
 
   /**
-   * Ends each sent reply whose press left its session's queue, once the session's view settles it. The newest reply on
-   * a row sets its press error to how the press ended, and only it lets the draft go. Gives the rows whose reply came
-   * back refused or stale while the person made no move or press since, so the look opens their field again.
+   * Ends each sent reply the look finished sending whose press left its session's queue, once the session's view
+   * settles it. The newest reply on a row sets its press error to how the press ended, and only it lets the draft go.
+   * Gives the rows whose reply came back refused or stale while the person made no move or press since, so the look
+   * opens their field again.
    */
   settle(now: LookNow, sessionOf: SessionOf): Settled {
     const settled: Settled = { back: [], isChanged: false }
     for (const [uiPressId, reply] of this.sent) {
+      if (reply.isSending) continue
       const session = sessionOf(reply.sessionKey)
       const isNewest = ![...this.sent.values()].some(r => r.blockId === reply.blockId && r.uiPressId > uiPressId)
       const ended: Ended['outcome'] | undefined =
@@ -84,14 +97,15 @@ export class SentReplies {
           : session?.queue.takeEndedFor(uiPressId)?.outcome
       if (ended !== undefined && isNewest) {
         settled.isChanged = true
-        if (ended.error === null) now.pressErrors.delete(reply.blockId)
-        else now.pressErrors.set(reply.blockId, ended.error)
+        const message = ended.error ?? (ended.note === 'stale' ? noteText() : null)
+        if (message === null) now.pressErrors.delete(reply.blockId)
+        else now.pressErrors.set(reply.blockId, message)
       }
       if (ended !== undefined) {
         if (ended.error !== null || ended.note !== null) {
           this.sent.delete(uiPressId)
           const isBack = ended.error !== null || ended.note === 'stale'
-          const isQuiet = now.moves === reply.moves && this.listUsedAt <= reply.sentAt
+          const isQuiet = now.moves === reply.moves && this.listUses === reply.listUses
           const hasNotMoved = now.typing === null && isQuiet && now.nextPressId === uiPressId + 1
           if (isBack && hasNotMoved) settled.back.push({ blockId: reply.blockId, hint: reply.hint })
           continue

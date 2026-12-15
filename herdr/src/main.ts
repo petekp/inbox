@@ -123,6 +123,8 @@ export default class Inbox extends View {
   focus: FocusHandle | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
+  /** The view `track` settled on for this draw, or null when it settled none. */
+  shownView: ReturnType<ScopeController['settleScope']> | null = null
   fetched = new FetchedReads()
   /** The presses drawn applied when the controller last read the session. */
   shownRead: readonly ShownPress[] = []
@@ -324,6 +326,7 @@ export default class Inbox extends View {
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
+    this.shownView = null
     const placement = placementOf(props())
     const paneList = panes()
     const tabById = new Map<string, { name?: string; named?: boolean }>()
@@ -358,7 +361,8 @@ export default class Inbox extends View {
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
-    if (isPinnedScope(this.settledView().scope)) {
+    this.shownView = this.settledView()
+    if (isPinnedScope(this.shownView.scope)) {
       this.isReadPaused = true
       return
     }

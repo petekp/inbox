@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, setSystemTime, test } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
@@ -12,6 +12,7 @@ import { keyMove } from '../src/keys'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 import { NOW, demoScreen, uiOn } from './fixtures'
+import { allOf, openPanel } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
 
 const savedOf = (commands: UiCommand[]) =>
@@ -137,4 +138,25 @@ test('an Option-click on a fold of an All page folds or opens every fold, the wa
   expect(folds.filter(id => controller.expandedFolds.has(id))).toEqual([])
   controller.handleButton(toggleOf('all-finds'), cx)
   expect(folds.filter(id => controller.expandedFolds.has(id))).toEqual(['all-finds'])
+})
+
+test('an Option-click on a drawn fold of the All page opens every fold, and a plain click opens only its own', async () => {
+  const panel = await openPanel()
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  await panel.settle()
+  const clickOn = (id: string, modifiers: { alt?: boolean } = {}) => {
+    panel.paint()
+    setSystemTime(new Date(Date.now() + 1_000))
+    const node = allOf(panel.paint()).find(n => n.id === `button ${id}-toggle`)
+    if (node === undefined) throw new Error(`no fold ${id}`)
+    panel.click(node, modifiers)
+  }
+  const folds = ['all-prs', 'all-finds']
+  clickOn('all-finds', { alt: true })
+  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual(folds)
+  clickOn('all-prs', { alt: true })
+  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual([])
+  clickOn('all-finds')
+  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual(['all-finds'])
+  setSystemTime()
 })
