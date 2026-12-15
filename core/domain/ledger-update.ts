@@ -16,6 +16,7 @@ import type { AskBelow } from './ask-match'
 import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
+import { changesDialogQuestion, withOptions } from './record-update'
 import { todoAsk, withHelp } from './reply-parse'
 import type { Update } from './reply-parse'
 
@@ -75,6 +76,24 @@ export function applyExchangeUpdate(
 }
 
 /**
+ * Applies a catch-up's answer. A catch-up reads the whole conversation, so its answer is checked against
+ * `conversation`, the text it read, which counts as no one's message. A host whose model read the conversation itself
+ * has no text to check, and the answer applies as it is. `promptAt` is when the catch-up began.
+ */
+export function applyCatchUp(
+  ledger: Ledger,
+  update: Update,
+  conversation: string | null,
+  now: number,
+  promptAt: number,
+  below: readonly AskBelow[] = [],
+): Ledger {
+  const read = conversation === null ? [] : [{ person: null, reply: conversation }]
+
+  return applyUpdate(ledger, exchangeChecked(ledger, update, read), now, ledger.turn, promptAt, below)
+}
+
+/**
  * `u` without the questions and tasks it would add, for a delegate session, whose asks go to the session that started
  * it. Its other lines still apply.
  */
@@ -85,6 +104,8 @@ export function withoutNewAsks(u: Update): Update {
 /**
  * `promptAt` is when the update's prompt was built. A NEW line that repeats an
  * item closed since then is dropped: the person answered it while the model ran.
+ * An item the agent recorded since then keeps what it recorded: UPDATE lines and NEW lines that restate it change
+ * nothing, since the model read the item as it was.
  * The agent closes the items it recorded with its close tool, so a CLOSED line
  * closes one of those only with the person's answer. An answer meant for
  * another open item, as `isAnswerForOther` says, closes nothing. A question back is not an
@@ -104,12 +125,15 @@ export function applyUpdate(
   const stillAsked = new Set(u.updated.filter(c => c.options || c.rec).map(c => c.id))
   const isPutOffFinding = (c: Update['closed'][number]) =>
     ledger.findings.some(f => f.id === c.id) && PUT_OFF.test(c.outcome)
-  const closing = new Map(
-    u.closed
-      .filter(c => !stillAsked.has(c.id) && !UNFOUNDED_MOOT.test(c.outcome) && !isPutOffFinding(c))
-      .filter(c => !repeatsEarlierOutcome(ledger.closed, c))
-      .map(c => [c.id, c.outcome]),
+  const closes = u.closed.filter(c => !stillAsked.has(c.id) && !UNFOUNDED_MOOT.test(c.outcome) && !isPutOffFinding(c))
+  const accepted = closes.reduce<Update['closed']>(
+    (kept, c) => (repeatsEarlierOutcome([...ledger.closed, ...kept], c) ? kept : [...kept, c]),
+    [],
   )
+  const closing = new Map(accepted.map(c => [c.id, c.outcome]))
+  const isRecordedSince = (i: Item) => i.from === 'record' && Math.max(i.at ?? 0, i.reportedAt ?? 0) > promptAt
+  const recordedSince = new Set(ledger.items.filter(isRecordedSince).map(i => i.id))
+  const updated = u.updated.filter(c => !recordedSince.has(c.id))
   const closed = [...ledger.closed]
   const items: Item[] = []
   for (const item of ledger.items) {
@@ -122,7 +146,7 @@ export function applyUpdate(
       !isQuestionBackOutcome &&
       (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== 'record')
     if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now))
-    else items.push(withUpdate({ ...item, helps }, u.updated))
+    else items.push(withUpdate({ ...item, helps }, updated))
   }
   const recordedThisTurn = new Set(
     [...ledger.items, ...ledger.closed.flatMap(c => c.item ?? [])]
@@ -141,6 +165,10 @@ export function applyUpdate(
     }
     const at = matchOpen(items, a, created)
     const restated = items[at]
+    if (restated && recordedSince.has(restated.id)) {
+      addedIds.push(restated.id)
+      continue
+    }
     if (restated) {
       items[at] = {
         ...withRec(restated, restatedRec(restated.options, restated.rec, a.rec)),
@@ -214,13 +242,18 @@ export function applyUpdate(
   )
 }
 
+/**
+ * `item` with the last UPDATE line `updated` has for it. New options drop what belonged to the old ones, as a record's
+ * do. A question that copies a dialog question keeps its ask and options.
+ */
 function withUpdate(item: Item, updated: Update['updated']): Item {
   const change = updated.findLast(c => c.id === item.id)
   if (!change || item.kind !== 'question') return item
   const options = change.options ?? item.options
   const ask = change.options && change.ask ? change.ask : item.ask
+  const asked = changesDialogQuestion(item, { ask, options }) ? item : withOptions({ ...item, ask }, options)
 
-  return withRec({ ...item, ask, options }, restatedRec(options, item.rec, change.rec))
+  return withRec(asked, restatedRec(asked.options, item.rec, change.rec))
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { Closed, LastAction, Turns } from '../../types'
+import type { Closed, LastAction, Session, Turns } from '../../types'
 import { isPrRowId } from './presses'
 
 export function isAwaitingReply(
@@ -59,6 +59,29 @@ export function unsentAnswers(
   }
 
   return new Set(closed.filter(isUnsent).map(c => c.id))
+}
+
+/**
+ * The ids of `unsentAnswers`, and of the answers whose send is still running, which the shared question history leaves
+ * out. A host that sends at once marks an answer unconfirmed while its send runs. A stop marks an answer Claude Code
+ * held unconfirmed too, and the inbox note then lists it, so only the history waits for that send.
+ */
+export function answersInFlight(
+  closed: readonly Closed[],
+  sends: Pick<Session, 'lastActions' | 'sent'>,
+): ReadonlySet<string> {
+  const unsent = unsentAnswers(closed, sends.lastActions)
+  const isSending = (c: Closed) => {
+    const last = sends.lastActions[c.id]
+    const delivery = last?.at === c.at ? last.delivery : undefined
+    return (
+      c.how === 'answered' &&
+      delivery?.state === 'unconfirmed' &&
+      sends.sent.some(x => x.deliveryId === delivery.id && x.phase === 'attempting')
+    )
+  }
+
+  return new Set([...unsent, ...closed.filter(isSending).map(c => c.id)])
 }
 
 export function isFoldingPress(id: string, last: Pick<LastAction, 'kind' | 'action'> | undefined): boolean {

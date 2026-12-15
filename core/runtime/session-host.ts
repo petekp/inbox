@@ -305,6 +305,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             const s = await host.update(x => ({ ...x, presence: { ...x.presence, isUpdating: hasWork(x) } }))
             if (!hasWork(s)) break
             if (wantsCatchUp(s)) {
+              const askedAt = await host.now()
               const reply = await host.catchUp!(s).catch((): CatchUpReply => ({ kind: 'failed', heard: null }))
               if (reply.kind === 'unreadable') {
                 canCatchUp = false
@@ -335,7 +336,12 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
                   isApplied = false
                   return x
                 }
-                return appliedCatchUp(noted(x), s, parsed, at, isDelegate, below)
+                const answer = parsed && {
+                  update: parsed,
+                  conversation: reply.kind === 'reply' ? reply.source : null,
+                  askedAt,
+                }
+                return appliedCatchUp(noted(x), s, answer, at, isDelegate, below)
               })
               if (!isApplied || !parsed) return 'stop' as const
               if (reply.kind === 'reply' && reply.statusCall)

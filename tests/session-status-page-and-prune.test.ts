@@ -164,7 +164,8 @@ test('an applied model answer that changes nothing still makes the session seen,
   const begun = { ...emptySession(), presence: { ...emptySession().presence, turnsStarted: 1 } }
   const prompted = { ...begun, ledger: { ...begun.ledger, turn: 1 } }
   expect(hasLedger(prompted)).toBe(false)
-  const none = appliedCatchUp(prompted, prompted, parseReply('NONE'), 5, false)
+  const nothing = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
+  const none = appliedCatchUp(prompted, prompted, { update: nothing, conversation: null, askedAt: 5 }, 5, false)
   expect(hasLedger(none)).toBe(true)
   expect(isUnseen(none)).toBe(false)
 

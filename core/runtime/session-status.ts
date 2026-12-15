@@ -1,7 +1,8 @@
 import { linkDialogs } from '../domain/dialogs'
 import { isBlankLedger } from '../domain/ledger'
-import { applyUpdate, withoutNewAsks } from '../domain/ledger-update'
-import { exchangeChecked } from '../domain/ledger-update-checks'
+import { reopenItem } from '../domain/ledger-close'
+import { unsentAnswers } from '../domain/last-actions'
+import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
@@ -153,13 +154,16 @@ export function hasLedger(s: Session): boolean {
 
 /**
  * A forked conversation continues its parent's ledger: items, findings, Status and closed records, and the agent's task list. It takes
- * nothing else, since presses, queued messages, the stop and the running turn belong to the parent. A fork that
- * already has turns or a Status keeps its own.
+ * nothing else, since presses, queued messages, the stop and the running turn belong to the parent. An answer whose
+ * message has not reached the parent's agent is open again in the fork: Undo in the parent can still take it back, and
+ * the fork's agent never gets it. A fork that already has turns or a Status keeps its own.
  */
 export function forkedFrom<S extends Session>(child: S, parent: Session): S {
   if (!isBlankLedger(child.ledger)) return child
+  const unsent = unsentAnswers(parent.ledger.closed, parent.lastActions)
+  const ledger = [...unsent].reduce(reopenItem, parent.ledger)
 
-  return { ...child, ledger: parent.ledger, hostTasks: parent.hostTasks }
+  return { ...child, ledger, hostTasks: parent.hostTasks }
 }
 
 /** Whether the inbox has recorded nothing of the session: no turn counted, no exchange waiting, an empty ledger. */
@@ -177,43 +181,40 @@ export function isUnseen(s: Session): boolean {
 /** The pending exchange `p` stands for, which a catch-up that began with it covers. */
 const pendingKey = (p: Session['pending'][number]) => `${p.turnsStarted}:${p.ex.turn}`
 
+/** A catch-up's answer: its update, the conversation it read as `applyCatchUp` takes it, and when it began. */
+type CatchUpAnswer = { update: Update; conversation: string | null; askedAt: number }
+
 /**
- * Applies the model's answer to a catch-up over the whole conversation. `begun` is the session when the catch-up
- * began. The answer covers the exchanges pending then and the turns started then, whether or not it applied, so
- * an exchange that ended during the catch-up still waits. A catch-up that applied clears `failed`, including the
- * warning for a dropped reply, and marks a turn cut off before it began as read. In a delegate session the answer adds
- * no question or task, and it adds none that repeats one of `below`, the open asks of the sessions under this one.
+ * Applies the model's answer to a catch-up over the whole conversation, or null when it gave none. `begun` is the
+ * session when the catch-up began. The answer covers the exchanges pending then and the turns started then, whether or
+ * not it applied, so an exchange that ended during the catch-up still waits. A catch-up that applied clears `failed`,
+ * including the warning for a dropped reply, and marks a turn cut off before it began as read. In a delegate session
+ * the answer adds no question or task, and it adds none that repeats one of `below`, the open asks of the sessions
+ * under this one.
  */
 export function appliedCatchUp<S extends Session>(
   s: S,
   begun: Session,
-  parsed: Update | null,
+  answer: CatchUpAnswer | null,
   now: number,
   isDelegate: boolean,
   below: readonly AskBelow[] = [],
 ): S {
   const covered = new Set(begun.pending.map(pendingKey))
-  const read = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
-  const update =
-    read &&
-    exchangeChecked(
-      s.ledger,
-      read,
-      begun.pending.map(p => p.ex),
-    )
+  const update = (a: CatchUpAnswer) => (isDelegate ? withoutNewAsks(a.update) : a.update)
   const { cutOff } = s.turn
-  const isCutOffTurnRead = parsed !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted
+  const isCutOffTurnRead = answer !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted
 
   return linkDialogs({
     ...s,
-    ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now, below) : s.ledger,
+    ledger: answer ? applyCatchUp(s.ledger, update(answer), answer.conversation, now, answer.askedAt, below) : s.ledger,
     pending: s.pending.filter(p => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
       ...s.presence,
-      ledgerState: parsed ? 'current' : 'failed',
-      hasDroppedReply: parsed ? false : s.presence.hasDroppedReply,
-      failedAttempts: parsed ? 0 : s.presence.failedAttempts + 1,
+      ledgerState: answer ? 'current' : 'failed',
+      hasDroppedReply: answer ? false : s.presence.hasDroppedReply,
+      failedAttempts: answer ? 0 : s.presence.failedAttempts + 1,
       isConversationUnreadable: false,
       turnsApplied: Math.max(s.presence.turnsApplied, begun.presence.turnsStarted),
     },

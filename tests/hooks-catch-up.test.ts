@@ -308,7 +308,13 @@ test('turnStarted clears cutOff on a resumed no-prompt turn so later steered pro
   expect(resumedLive.turn.cutOff).toBeUndefined()
 
   const emptyUpdate = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
-  const afterCatchUp = appliedCatchUp(resumedLive, preRestartCatchUp, emptyUpdate, 350, false)
+  const afterCatchUp = appliedCatchUp(
+    resumedLive,
+    preRestartCatchUp,
+    { update: emptyUpdate, conversation: null, askedAt: 350 },
+    350,
+    false,
+  )
   const steered = recordPrompt(CLAUDE_CODE, afterCatchUp, 'Also check edge cases', false, null).state
 
   expect(steered.turn.person).toBe('Initial request\n\nAlso check edge cases')

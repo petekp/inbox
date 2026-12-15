@@ -18,7 +18,7 @@ import {
   stepsLeftOutText,
 } from '../domain/record-input'
 import { earlierAnswersText } from '../domain/record-matches'
-import { updatedFinding, updatedItem, withInstructions } from '../domain/record-update'
+import { changesDialogQuestion, updatedFinding, updatedItem, withInstructions } from '../domain/record-update'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import type { Closed, ClosedFinding, Finding, Item, Ledger, ToolFields } from '../../types'
 
@@ -224,13 +224,6 @@ function recordFindingById(ledger: Ledger, finding: Finding, raw: Record<string,
   }
 }
 
-/** Whether `after` asks something other than `before`: its ask or its set of options changed. */
-function isOtherQuestion(before: Item, after: Item): boolean {
-  const key = (options: readonly string[]) => options.toSorted().join('\n')
-
-  return after.ask !== before.ask || key(after.options) !== key(before.options)
-}
-
 /**
  * Why `item` may not take the ask of `updated`, or '' when it may. A question that copies one of the agent's open
  * dialog questions keeps that question's ask and options, since its answer goes to the dialog. A new ask may not
@@ -243,7 +236,7 @@ function reaskRefusal(
   below: readonly AskBelow[],
   unsent: ReadonlySet<string>,
 ): string {
-  if (item.dialog && isOtherQuestion(item, updated))
+  if (changesDialogQuestion(item, updated))
     return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. To ask something else, close ${item.id} with a reason, then record the new question.`
   if (updated.ask === item.ask) return ''
   const repeated = repeatedBelow(below, updated.ask)
