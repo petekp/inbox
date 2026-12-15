@@ -1,4 +1,5 @@
-import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry } from '../../core/domain/preconditions'
+import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
+import { drawnPreconditions } from '../../core/view/press-preconditions'
 import { isScopeId } from '../view-limits'
 import {
   applyLocalScopedPress,
@@ -7,7 +8,7 @@ import {
   reconcileLocalPressReceipt,
 } from './local-sessions'
 import { resolveScopedAction } from './scoped-view'
-import { publishResumeAll, resolveResumeAll } from './resume-all'
+import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from './resume-all'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from '../submission-id'
@@ -178,8 +179,9 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
   let now: number
   let fileId: string
   let prepared: PreparedReceipt
-  let remoteExpiryWhen: ReturnType<typeof withRemoteExpiry> | undefined
+  let when: Precondition[] = []
   let expectedDigest: string | undefined
+  let resumedSession: string | null = null
   try {
     const localSummary =
       request.session !== undefined && !isScopeId(request.session)
@@ -201,6 +203,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       press = resolved.press
       isRemote = target.isRemote
       expectedDigest = target.expectedDigest
+      when = target.rowVersion ? [{ kind: 'row-version', row: target.rowId, version: target.rowVersion }] : []
+      if (press.action === 'resume') resumedSession = target.sessionKey
 
       if (target.catalogId === localCatalogId(target.sessionKey)) {
         const applied = await applyLocalScopedPress({
@@ -214,6 +218,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
         })
         if ('refused' in applied) return refuse('refused', applied.refused)
         await atomicWrite(path, JSON.stringify(applied.saved))
+        if (resumedSession) forgetResumeFailure(resumedSession)
         return publicReceipt(applied.saved)
       }
 
@@ -242,6 +247,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       if ('emptyReply' in resolved) return refuse('refused', 'Write a reply first.')
       press = resolved.press
       current = fetched
+      when = drawnPreconditions(current.view, press)
     }
 
     const useProtocol = process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && current.envelope.remoteProtocol === 2
@@ -258,7 +264,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       return refuse('refused', 'Replies are paused until this host’s clock can be read.')
     now = clock.now
     fileId = `${now.toString(36)}-${id}`
-    remoteExpiryWhen = isRemote ? withRemoteExpiry([], now) : undefined
+    if (isRemote) when = withRemoteExpiry(when, now)
     prepared = {
       ...(useProtocol && {
         protocol: 2 as const,
@@ -306,7 +312,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
           prepared.press,
           { ...NO_HOLDS, shownSince: Math.min(request.shownSince, now) },
           null,
-          remoteExpiryWhen,
+          when,
         ),
     )
   } catch {
@@ -323,6 +329,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
     error: '',
   }
   await atomicWrite(path, JSON.stringify(submitted))
+  if (resumedSession) forgetResumeFailure(resumedSession)
   void notifyInbox(publicationBinding, fileId).catch(error =>
     console.warn('The prototype could not notify its agent:', error instanceof Error ? error.message : String(error)),
   )

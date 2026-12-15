@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { SessionSummary, SummaryAsk } from '../../core/domain/session-tree'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { SETTLED_MS } from '../../core/view/timing'
-import { publishResumeAll, resolveResumeAll } from '../bridge/resume-all'
+import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from '../bridge/resume-all'
 import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { isSnapshot } from '../client-view'
 import { SCOPE_ALL_ID } from '../view-limits'
@@ -176,6 +176,48 @@ test('Resume all draws a session it could not confirm in the secondary label col
       { text: '✓ Resumed 1', color: expect.stringMatching(/^light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\)$/) },
       { text: '1 not confirmed', color: '-exact-secondary-label' },
     ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Resume all is offered under a new key once a session it would resume stops again', () => {
+  const at = now + 300 * SETTLED_MS
+  const first = groupOf([{ ...stopped('s-g'), asks: [{ ...stopAsk(at - 1000), rowVersion: 'stop-1' }] }], at)
+  const firstKey = first.actions[0]?.key ?? ''
+  const second = groupOf([{ ...stopped('s-g'), asks: [{ ...stopAsk(at - 500), rowVersion: 'stop-2' }] }], at + 1)
+
+  expect(second.actions[0]?.key).not.toBe(firstKey)
+  expect(resolveResumeAll(firstKey, SCOPE_ALL_ID)).toBeUndefined()
+})
+
+test('a Resume all send failure leaves its row once the session’s own Resume is sent or the session stops again', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'resume-all-'))
+  try {
+    const at = now + 200 * SETTLED_MS
+    const sessions = [stopped('s-e'), stopped('s-f')]
+    const ready = groupOf(sessions, at)
+    const key = ready.actions[0]?.key ?? ''
+    const offer = resolveResumeAll(key, SCOPE_ALL_ID)
+    if (!offer) throw new Error('expected the offered Resume all')
+    await publishResumeAll(
+      'r4',
+      join(root, 'receipts', 'r4.json'),
+      { key, text: '', session: SCOPE_ALL_ID, operation: 'c'.repeat(32) },
+      offer,
+      async request => ({ ok: false, id: request.key, state: 'refused', error: 'Host offline.' }),
+    )
+    const feedbackOf = (summaries: SessionSummary[], session: string, when: number) =>
+      groupOf(summaries, when).rows.find(r => r.id.includes(session))?.feedback
+
+    expect(feedbackOf(sessions, 's-e', at + 1)).toBe('Not sent: Host offline.')
+    expect(feedbackOf(sessions, 's-f', at + 1)).toBe('Not sent: Host offline.')
+
+    forgetResumeFailure(sessionKeyOf('herdr', 'local', 's-f'))
+    const stoppedAgain = [{ ...stopped('s-e'), asks: [stopAsk(at + 5)] }, stopped('s-f')]
+
+    expect(feedbackOf(stoppedAgain, 's-e', at + 10)).toBe('')
+    expect(feedbackOf(stoppedAgain, 's-f', at + 10)).toBe('')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
