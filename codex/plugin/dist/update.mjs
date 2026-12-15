@@ -4335,6 +4335,10 @@ function isDelegateClaims(claims) {
   const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
   return claims.role !== "coordinator" && namesParent;
 }
+function isAgentRunning(t) {
+  const report = typeof t.status === "object" && t.status !== null ? t.status : t.report;
+  return t.state === "live" && typeof report?.app === "string";
+}
 function sessionParent(claims, find, domainCoordinator, self) {
   const named = [
     ...claims.labels.map((ref) => [ref, "label"]),
@@ -4387,10 +4391,6 @@ async function terminalList(run2, hcs, ownTerminal) {
     if (listed) return listed;
   }
   return null;
-}
-function isAgentRunning(t) {
-  const status = t.status;
-  return t.state === "live" && typeof status?.app === "string";
 }
 function sessionIdOf(t) {
   const label = typeof t.labels === "object" && t.labels !== null ? t.labels[SESSION_LABEL] : null;
@@ -8772,8 +8772,10 @@ function herdrEnvelope(source, session, isTrimmed = false) {
   };
 }
 
-// ../core/remote/herdr-app.ts
+// ../core/remote/press-file-checks.ts
 var PRESS_FILE_LIMIT_BYTES = 64 * 1024;
+
+// ../core/remote/herdr-app.ts
 var PUBLISH_LIMIT_BYTES = 1024 * 1024;
 function utf8Bytes(text3) {
   let bytes = 0;
@@ -8842,17 +8844,31 @@ function isNotTakingPresses(readAt, now) {
 }
 
 // ../node-host/herdr-terminal.ts
-import { readdir as readdir4, readFile as readFile5, rm as rm3 } from "node:fs/promises";
-import { join as join7 } from "node:path";
+import { readdir as readdir4, readFile as readFile6, rm as rm3 } from "node:fs/promises";
+import { join as join8 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
 
+// ../node-host/press-reads-file.ts
+import { readFile as readFile5 } from "node:fs/promises";
+import { join as join7 } from "node:path";
+var pressReadsPath = (dir, terminal) => join7(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
+async function savedPressReadAt(dir, terminal) {
+  const text3 = await readFile5(pressReadsPath(dir, terminal), "utf8").catch(() => null);
+  try {
+    const at = JSON.parse(text3 ?? "null")?.at;
+    return typeof at === "number" ? at : void 0;
+  } catch {
+    return void 0;
+  }
+}
+
 // ../node-host/herdr-terminal.ts
-var claimPath = (dir, terminal) => join7(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
+var claimPath = (dir, terminal) => join8(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
-  const text3 = await readFile5(claimPath(dir, terminal), "utf8").catch(() => null);
+  const text3 = await readFile6(claimPath(dir, terminal), "utf8").catch(() => null);
   try {
     const c = JSON.parse(text3 ?? "null");
     const isClaim = typeof c?.sessionId === "string" && isPid(c.pid) && typeof c.isEnded === "boolean";
@@ -8863,20 +8879,6 @@ async function readClaim(dir, terminal) {
 }
 var hasLeft = (claim, isRunning2) => claim.isEnded || claim.pid !== null && !isRunning2(claim.pid);
 var mayReport = (claim, sessionId, isRunning2) => claim === null || (claim.sessionId === sessionId ? !claim.isEnded : hasLeft(claim, isRunning2));
-
-// ../node-host/press-reads-file.ts
-import { readFile as readFile6 } from "node:fs/promises";
-import { join as join8 } from "node:path";
-var pressReadsPath = (dir, terminal) => join8(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
-async function savedPressReadAt(dir, terminal) {
-  const text3 = await readFile6(pressReadsPath(dir, terminal), "utf8").catch(() => null);
-  try {
-    const at = JSON.parse(text3 ?? "null")?.at;
-    return typeof at === "number" ? at : void 0;
-  } catch {
-    return void 0;
-  }
-}
 
 // ../node-host/herdr-publish.ts
 function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {

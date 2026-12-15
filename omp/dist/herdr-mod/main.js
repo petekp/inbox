@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T20:48:41.502Z. 738547 characters follow.
+// Built at 2026-12-15T21:25:28.100Z. 740311 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7374,6 +7374,10 @@ function parentClaims(t) {
     domain
   };
 }
+function isAgentRunning(t) {
+  const report = typeof t.status === "object" && t.status !== null ? t.status : t.report;
+  return t.state === "live" && typeof report?.app === "string";
+}
 function sessionParent(claims, find, domainCoordinator, self) {
   const named = [
     ...claims.labels.map((ref) => [ref, "label"]),
@@ -12490,7 +12494,7 @@ function messageOf(followed, read, unreachable) {
   if (read.is === "missing")
     return message("Waiting for the inbox", "The agent publishes its inbox here after its next reply.");
   if (read.is === "torn")
-    return message(READING_TEXT, null);
+    return message("Can't read this inbox", "Its file is not valid JSON.", true);
   if (read.is === "newer")
     return message("This panel is out of date", `The agent writes its inbox in format ${read.format}. Update the inbox to read it.`, true);
   if (read.is === "refused")
@@ -14668,19 +14672,26 @@ function resumeAllPress(rows, keys) {
   return { sessions, resultShownAt: null };
 }
 function outcomeOf(rows, s, look) {
-  const row = stopRowOf(rows, s.sessionKey);
+  const key = s.sessionKey;
+  const row = stopRowOf(rows, key);
   if (!row)
-    return look.isLive(s.sessionKey) ? "resumed" : "unconfirmed";
+    return look.isLive(key) ? "resumed" : "unconfirmed";
   if (row.ask.at !== s.stopAt)
     return "resumed";
-  const lookFailure = look.failure(s.sessionKey);
-  if (lookFailure !== null)
-    return { failed: lookFailure };
   const last = row.ask.lastResume;
   const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
-  if (isRecordedSincePress)
-    return last.failure !== null ? { failed: last.failure } : last.isUnconfirmed ? "unconfirmed" : "out";
-  return look.isOut(s.sessionKey) ? "out" : { failed: null };
+  if (isRecordedSincePress && last.failure !== null)
+    return { failed: last.failure };
+  if (isRecordedSincePress && last.isUnconfirmed)
+    return "unconfirmed";
+  if (!isRecordedSincePress && look.isUnconfirmed(key))
+    return "unconfirmed";
+  const lookFailure = isRecordedSincePress ? null : look.failure(key);
+  if (lookFailure !== null)
+    return { failed: lookFailure };
+  if (!isRecordedSincePress && !look.isOut(key))
+    return { failed: null };
+  return look.isLive(key) ? "out" : "unconfirmed";
 }
 var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
 var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
@@ -15298,6 +15309,8 @@ class ResumeAll {
   press = null;
   offered = null;
   sending = new Set;
+  unconfirmed = new Set;
+  lineAtSend = new Map;
   drawInput(scope, lookup, errors) {
     this.scope = scopeKeyOf(scope);
     const look = {
@@ -15307,6 +15320,11 @@ class ResumeAll {
           return null;
         const line = lookup(key)?.queue.lines.session;
         return errors.get(errorKeyOf(key)) ?? (line?.tone === "error" ? line.text : null);
+      },
+      isUnconfirmed: (key) => {
+        const line = lookup(key)?.queue.lines.session;
+        const isGivenUpSinceSent = line?.source.is === "unconfirmed" && line !== this.lineAtSend.get(key);
+        return !this.sending.has(key) && (this.unconfirmed.has(key) || isGivenUpSinceSent);
       },
       isLive: (key) => {
         const entry = lookup(key);
@@ -15336,10 +15354,14 @@ class ResumeAll {
     const versions = new Map(press.sessions.map((s) => [s.sessionKey, s.rowVersion]));
     for (const key of keys) {
       errors.delete(errorKeyOf(key));
+      this.unconfirmed.delete(key);
       this.sending.add(key);
     }
     this.pressScope = this.scope;
     this.press = press;
+    this.lineAtSend.clear();
+    for (const key of keys)
+      this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session);
     this.offered = null;
     const sendOne = async (key) => {
       const outcome = await provider.apply(key, RESUME, {
@@ -15350,6 +15372,8 @@ class ResumeAll {
       }).catch((e) => ({ is: "not-taken", reason: notAppliedText(String(e)).text }));
       if (outcome.is === "not-taken" || outcome.is === "unknown")
         errors.set(errorKeyOf(key), outcome.reason);
+      if (outcome.is === "unknown")
+        this.unconfirmed.add(key);
       this.sending.delete(key);
     };
     try {
@@ -15849,19 +15873,33 @@ function unreadableWhy(read) {
     return `Its inbox file is in format ${read.format}.`;
   if (read?.is === "refused")
     return `Its inbox file has ${read.reason}.`;
+  if (read?.is === "torn")
+    return "Its inbox file is not valid JSON.";
   return null;
 }
 
 // src/herdr-provider.ts
 var MAX_CONCURRENT_READS = 4;
+function oneTerminalPerSession(labeled) {
+  const byKey = new Map;
+  for (const t of labeled) {
+    const key = sessionKeyOf2("herdr", machineOf(t.address) ?? "local", t.labels?.[SESSION_LABEL] ?? "");
+    const kept = byKey.get(key);
+    if (!kept || !isAgentRunning(kept) && isAgentRunning(t))
+      byKey.set(key, t);
+  }
+  return [...byKey.values()];
+}
 function drawnStateOf(entry) {
   const { lines, outs } = entry.queue;
   const pending = outs.map((o) => [o.rowId, o.shown, o.pending]);
-  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, isUnread(entry), lines, pending]);
+  const read = entry.held.read;
+  const isNotTakingPresses = read?.is === "read" && read.isNotTakingPresses;
+  const facts = [isUnread(entry), unreadableWhy(read), isNotTakingPresses];
+  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending]);
 }
 function isUnread(entry) {
-  const isWaitingForFile = entry.held.read === null || entry.held.read.is === "torn";
-  return isWaitingForFile && entry.readable === null && entry.held.unreachable === null;
+  return entry.held.read === null && entry.readable === null && entry.held.unreachable === null;
 }
 
 class HerdrProvider {
@@ -15893,15 +15931,15 @@ class HerdrProvider {
     return queue;
   }
   syncTerminals(rawTerminals, now) {
-    const labeled = rawTerminals.filter((t) => {
+    const labeled = oneTerminalPerSession(rawTerminals.filter((t) => {
       const sid = t.labels?.[SESSION_LABEL];
       return sid !== undefined && isSessionFile(`${sid}.json`);
-    });
+    }));
     const keyByAddress = new Map;
     const keysBySessionId = new Map;
     const coordinators = [];
     const tabSessionCounts = agentsPerTab(rawTerminals, (t) => t.program?.agent === true);
-    for (const t of labeled) {
+    for (const t of labeled.filter(isAgentRunning)) {
       const sid = t.labels[SESSION_LABEL];
       const machine = machineOf(t.address);
       const key = sessionKeyOf2("herdr", machine ?? "local", sid);
@@ -15912,7 +15950,7 @@ class HerdrProvider {
       else
         keysBySessionId.set(sid, [key]);
       const { role, domain } = parentClaims(t);
-      if (t.program?.shell !== true && role === "coordinator" && domain !== null)
+      if (role === "coordinator" && domain !== null)
         coordinators.push({ key, machine: machine ?? "local", domain });
     }
     const domainCoordinator = domainCoordinatorFinder(coordinators);
@@ -16033,7 +16071,8 @@ class HerdrProvider {
             continue;
           const drawnBefore = drawnStateOf(entry);
           try {
-            const got = await entry.place.read(entry.sessionId, clock, isCheck);
+            const isHeld = entry.held.read !== null;
+            const got = await entry.place.read(entry.sessionId, clock, isCheck && isHeld);
             if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease))
               continue;
             const readNow = Date.now();
@@ -17173,8 +17212,11 @@ function placesOn(calls, local, ioOn) {
         const read = await readSessionFile(readText, path, (ms) => clock.sleep(ms));
         if (failure !== null)
           return { is: "unreachable", why: failure };
-        if (sum !== "" && read.is !== "torn" && read.is !== "missing")
+        const isHeldBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
+        if (isHeldBySum)
           lastSum.set(path, sum);
+        else
+          lastSum.delete(path);
         return read;
       }
     };
@@ -17873,7 +17915,7 @@ class Inbox extends View {
         tabById.set(tab.id, tab);
       }
     }
-    const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground }) => {
+    const terminalRecords = terminals().map(({ address, parent, title, name, labels, program, foreground, state, report }) => {
       const tabId = labels?.["herdr.tab"];
       const tab = tabId ? tabById.get(tabId) : undefined;
       return {
@@ -17884,7 +17926,9 @@ class Inbox extends View {
         name: typeof name === "string" ? name : null,
         labels,
         program,
-        foreground
+        foreground,
+        state,
+        report
       };
     });
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx);
