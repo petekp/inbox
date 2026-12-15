@@ -72,6 +72,7 @@ type InboxRenderHost = {
   linesAbove: LinesAbove
   focus: FocusHandle | null
   movedAt: number
+  shownView: ReturnType<ScopeController['settleScope']> | null
   fetched: FetchedReads
   drawTimer: Timer | null
   message: MessageLook
@@ -156,7 +157,7 @@ export function renderInboxView(
   host.drawTimer = null
   const followedTerminal = host.followed.is !== 'no-terminal' ? host.followed.terminal : null
   const editing = host.scopes.typing
-  const viewInfo = host.scopes.viewFor(followedTerminal, now)
+  const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined)
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx)
   const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now)
@@ -193,6 +194,7 @@ export function renderInboxView(
         ? host.scopes.handleButton(b, pressCx, {
             focusTerminal: terminal => host.focusTerminal(terminal),
             hereIo: (projectFolder, machine) => host.hereIo(projectFolder, machine, pressCx),
+            isAll: isAllPress === true,
           })
         : b.does.is === 'focusTerminal'
           ? host.focusTerminal()
@@ -307,7 +309,7 @@ export function renderInboxView(
   }
 
   const listInput = (listCx: Context) => {
-    if (isZoomed) return
+    if (isZoomed) return host.scopes.sentReplies.useList()
     const isNew = Date.now() - (host.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
     if (isNew) host.apply([{ type: 'list-input' }], listCx)
   }

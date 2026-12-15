@@ -35,6 +35,8 @@ import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, splitPaneOf, tabO
 import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
 import { handleMainKey } from './main-keys'
+import { isEnterEdit } from './enter-edit'
+import { isPinnedScope } from './scope'
 import { CollapseSaves } from './collapse'
 import { NO_LINES_ABOVE } from './held-line'
 import type { LinesAbove } from './held-line'
@@ -121,6 +123,8 @@ export default class Inbox extends View {
   focus: FocusHandle | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
+  /** The view `track` settled on for this draw, or null when it settled none. */
+  shownView: ReturnType<ScopeController['settleScope']> | null = null
   fetched = new FetchedReads()
   /** The presses drawn applied when the controller last read the session. */
   shownRead: readonly ShownPress[] = []
@@ -322,6 +326,7 @@ export default class Inbox extends View {
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
+    this.shownView = null
     const placement = placementOf(props())
     const paneList = panes()
     const tabById = new Map<string, { name?: string; named?: boolean }>()
@@ -356,7 +361,8 @@ export default class Inbox extends View {
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
-    if (this.scopes.isPinned()) {
+    this.shownView = this.settledView()
+    if (isPinnedScope(this.shownView.scope)) {
       this.isReadPaused = true
       return
     }
@@ -397,13 +403,14 @@ export default class Inbox extends View {
     if (sessionId) this.load(sessionId, cx)
   }
 
-  private scopeInfo() {
+  /** The view for the terminal the look follows, with the scope it settled on kept. */
+  private settledView() {
     const terminal = this.followed.is === 'no-terminal' ? null : this.followed.terminal
-    return this.scopes.viewFor(terminal, Date.now())
+    return this.scopes.settleScope(terminal, Date.now())
   }
 
   showSessionTab(tab: ShownTab | null, cx: Context): void {
-    const info = this.scopeInfo()
+    const info = this.settledView()
     if (tab !== null && info.isZoomed && info.focusedKey && info.footer.groupRootKey === info.focusedKey) {
       this.scopes.enterSingleSession(info.focusedKey, cx)
     } else if (this.scopes.isPinned()) {
@@ -421,7 +428,7 @@ export default class Inbox extends View {
   }
 
   showGroupTab(rootKey: SessionKey, cx: Context): void {
-    const info = this.scopeInfo()
+    const info = this.settledView()
     if (info.footer.isGroupActive && info.footer.groupRootKey === rootKey) {
       if (this.scopes.isHelpShown) this.scopes.toggleHelp(cx)
       return
@@ -441,7 +448,7 @@ export default class Inbox extends View {
   }
 
   onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void {
-    const info = this.scopeInfo()
+    const info = this.settledView()
     handleMainKey(key, tabs, blocks, this, cx, info.isZoomed, info.footer)
   }
 
@@ -462,18 +469,4 @@ export default class Inbox extends View {
     const mono = (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo'
     return renderInboxView(this, { t, mono, zoom: zoomOf(settings()) }, cx)
   }
-}
-
-/**
- * Whether `after` is `before` with one stretch, which may be empty, replaced by a line break. Herdr's text area types
- * that break for Enter, over the selection if there is one, before it fires `submit`.
- */
-function isEnterEdit(before: string, after: string): boolean {
-  let start = 0
-  while (start < before.length && before[start] === after[start]) start++
-  const room = Math.min(before.length, after.length) - start
-  let end = 0
-  while (end < room && before[before.length - 1 - end] === after[after.length - 1 - end]) end++
-
-  return after.slice(start, after.length - end) === '\n'
 }

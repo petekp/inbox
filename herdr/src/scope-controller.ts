@@ -13,26 +13,15 @@ import { isScopedFold, scopedFoldAll, scopedFoldsIn } from './fold-all'
 import { drawAllScreen } from './draw-all'
 import type { ZoomedJump } from './draw-scoped'
 import { notAppliedText } from './out'
-import { runHere, type HereEffect, type HereIo } from './run-here'
-import { pendingResult } from '../../core/view/pressed'
+import { openHere } from './scoped-open-here'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
-import type { Place, ReadClock } from './place'
+import type { Place } from './place'
+import type { HostActions, ScopeContext } from './scope-context'
 import { ReadGate } from './reads'
 import { initialPaneScope, isPinnedScope, scopeView, type PaneScope, type FooterSummary } from './scope'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
-
-export type ScopeContext = ReadClock & {
-  notify(): void
-  spawn(body: (cx: ScopeContext) => Promise<void>): unknown
-  timer: { every(ms: number, fn: (cx: ScopeContext) => void): unknown }
-}
-
-/** What a press's opens run with, for a session's project folder and the machine its host runs on. */
-type HereIoOf = (projectFolder: string | null, machine: string | null) => HereIo
-
-/** What the look's host does for the look's buttons: focus a session's terminal, and run opens on this computer. */
-type HostActions = { focusTerminal?: (terminal: string) => void; hereIo?: HereIoOf }
+import { SentReplies } from './sent-replies'
 
 const SCOPED_REFRESH_MS = 3_000
 
@@ -59,6 +48,8 @@ export class ScopeController {
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
   private moves = 0
+  /** The Group or All page the pane shows, by its scope, or null for a single session's page. */
+  private shownPage: string | null = null
   private actions = new Map<string, ScopedActionTarget>()
   private replyTargets = new Map<string, ScopedReplyTarget>()
   private initialized = false
@@ -68,6 +59,7 @@ export class ScopeController {
   private pressSeq = 1
   private isSessionTyping: () => boolean
   private readonly resumeAll = new ResumeAll()
+  readonly sentReplies = new SentReplies()
   private onPin?: () => void
   private onField?: (isMove: boolean) => void
   private onMoved?: () => void
@@ -174,6 +166,7 @@ export class ScopeController {
   private refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
       await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify())
+      if (this.settleReplies()) runCx.notify()
     })
   }
 
@@ -213,8 +206,7 @@ export class ScopeController {
   }
 
   sendDraft(blockId: string, cx: ScopeContext): void {
-    const raw = this.drafts.get(blockId) ?? ''
-    const trimmed = raw.trim()
+    const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
     const target = this.replyTargets.get(blockId)
     if (!target) {
@@ -225,7 +217,6 @@ export class ScopeController {
     }
     const uiPressId = this.pressSeq++
     const hint = this.typingHint
-    let sent = { tab: this.tab, moves: this.moves }
     const isStarted = this.startPress(blockId, cx, async runCx => {
       const outcome = await this.provider.apply(
         target.sessionKey,
@@ -236,25 +227,21 @@ export class ScopeController {
           uiPressId,
           now: Date.now(),
           onSent: () => runCx.notify(),
+          keepsOutcome: true,
         },
       )
-      if (outcome.is === 'not-taken' || outcome.is === 'unknown') {
-        // Preserve the typed reply if delivery failed so nothing is lost.
-        if (!this.drafts.has(blockId)) this.drafts.set(blockId, raw)
-        this.pressErrors.set(blockId, outcome.reason)
-      }
-      const hasNotMoved =
-        this.tab === sent.tab && this.typing === null && this.moves === sent.moves && this.pressSeq === uiPressId + 1
-      if (outcome.is === 'not-taken' && hasNotMoved) this.reopenField(blockId, hint)
-      await this.provider.refresh(runCx, false, Date.now())
-      runCx.notify()
+      this.sentReplies.sendEnded(uiPressId, outcome.is === 'not-taken' ? outcome.reason : null)
+      if (outcome.is === 'unknown') this.pressErrors.set(blockId, outcome.reason)
+      if (this.settleReplies()) runCx.notify()
+      await this.readAfterPress(runCx)
     })
     if (!isStarted) return
-    this.drafts.delete(blockId)
     this.typing = null
     this.typingHint = null
     this.moved()
-    sent = { tab: this.tab, moves: this.moves }
+    const { sessionKey, rowId } = target
+    const view = this.provider.entryOf(sessionKey)?.view
+    this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
     this.onField?.(false)
     cx.notify()
   }
@@ -284,34 +271,6 @@ export class ScopeController {
     }
   }
 
-  /** Local opens run on this computer without sending the press to the remote host. */
-  private openHere(errorKey: string, key: SessionKey, opens: HereEffect[], hereIo: HereIoOf, cx: ScopeContext): void {
-    const entry = this.provider.entryOf(key)
-    const projectFolder = entry?.readable?.projectFolder ?? null
-    const pending = pendingResult(opens, Date.now())
-    const isStarted = this.startPress(errorKey, cx, async runCx => {
-      const result = await runHere(opens, pending, hereIo(projectFolder, entry?.machine ?? null)).catch(
-        (e: unknown): LocalResult => ({
-          ...pending,
-          state: 'failed',
-          parts: pending.parts.slice(0, 1).map(p => ({ ...p, error: String(e) })),
-        }),
-      )
-      if (this.localResults.get(errorKey) !== pending) return
-      this.localResults.set(errorKey, result)
-      runCx.notify()
-      try {
-        await runCx.sleep(SETTLED_MS)
-      } catch {
-        return
-      }
-      runCx.notify()
-    })
-    if (!isStarted) return
-    this.localResults.set(errorKey, pending)
-    cx.notify()
-  }
-
   setScope(next: PaneScope, cx: ScopeContext): void {
     this.scope = next
     this.expandedFolds.clear()
@@ -331,8 +290,8 @@ export class ScopeController {
     cx.notify()
   }
 
-  toggleAllFolds(cx: ScopeContext): void {
-    scopedFoldAll(this.expandedFolds, this.drawnFoldIds)
+  toggleAllFolds(cx: ScopeContext, isOpening: boolean | null = null): void {
+    scopedFoldAll(this.expandedFolds, this.drawnFoldIds, isOpening)
     this.moved()
     cx.notify()
   }
@@ -391,7 +350,9 @@ export class ScopeController {
 
   handleButton(button: Button, cx: ScopeContext, hostActions?: HostActions): void {
     if (button.does.is === 'view' && 'toggleFold' in button.does.change) {
-      this.toggleFold(button.does.change.toggleFold, cx)
+      const id = button.does.change.toggleFold
+      if (hostActions?.isAll) this.toggleAllFolds(cx, !this.expandedFolds.has(id))
+      else this.toggleFold(id, cx)
       return
     }
     if (button.id === RESUME_ALL_ID) {
@@ -427,7 +388,10 @@ export class ScopeController {
     const press = target.press
     const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`
     if (target.opens) {
-      if (hostActions?.hereIo) this.openHere(errorKey, target.sessionKey, target.opens, hostActions.hereIo, cx)
+      const entry = this.provider.entryOf(target.sessionKey)
+      const io = hostActions?.hereIo?.(entry?.readable?.projectFolder ?? null, entry?.machine ?? null)
+      if (io && openHere(this.localResults, errorKey, target.opens, io, body => this.startPress(errorKey, cx, body)))
+        cx.notify()
       return
     }
     const uiPressId = this.pressSeq++
@@ -449,7 +413,17 @@ export class ScopeController {
 
   private readonly readAfterPress = async (cx: ScopeContext): Promise<void> => {
     await this.provider.refresh(cx, false, Date.now())
+    this.settleReplies()
     cx.notify()
+  }
+
+  /** Settles the sent replies and reopens the field of one that came back. Gives whether the look changed. */
+  private settleReplies(): boolean {
+    const { drafts, pressErrors, typing, moves } = this
+    const now = { drafts, pressErrors, typing, moves, nextPressId: this.pressSeq }
+    const { back, isChanged } = this.sentReplies.settle(now, key => this.provider.entryOf(key))
+    for (const { blockId, hint } of back) this.reopenField(blockId, hint)
+    return isChanged
   }
 
   handleKey(
@@ -457,12 +431,10 @@ export class ScopeController {
     tabs: TabCell[],
     blocks: Block[],
     cx: ScopeContext,
-    hostActions: {
+    hostActions: HostActions & {
       isShowingZoomed?: boolean
       footer?: FooterSummary
       leave: () => void
-      focusTerminal?: (terminal: string) => void
-      hereIo?: HereIoOf
       pickSessionTab?: (tab: ShownTab) => void
       pickGroupTab?: () => void
       pickAllTab?: () => void
@@ -495,19 +467,38 @@ export class ScopeController {
     )
   }
 
+  /** What the pane shows for the followed terminal. It changes nothing. */
   viewFor(followedAddress: string | null, now: number) {
-    const view = scopeView(
+    const { scope, preferSingleSession: single, activeSupervisorKey: sup } = this
+    return scopeView(
       this.provider,
       followedAddress,
       now,
-      this.scope,
-      this.preferSingleSession,
-      this.activeSupervisorKey,
+      scope,
+      single,
+      sup,
       this.typing !== null,
       this.isSessionTyping(),
     )
+  }
+
+  /**
+   * Keeps the scope the view settled on, as when a Group unpins once its root has no running child. A change of the
+   * page shown counts as a move.
+   */
+  settleScope(followedAddress: string | null, now: number) {
+    const view = this.viewFor(followedAddress, now)
     this.scope = view.scope
     this.activeSupervisorKey = view.activeSupervisorKey
+    const page = view.isZoomed ? JSON.stringify(view.coreScope) : null
+    if (page !== this.shownPage) this.moves += 1
+    this.shownPage = page
+    return view
+  }
+
+  /** The view a draw shows, kept, or `settled` once `settleScope` gave it. A single session's view closes a field. */
+  drawnView(followedAddress: string | null, now: number, settled?: ReturnType<ScopeController['settleScope']>) {
+    const view = settled ?? this.settleScope(followedAddress, now)
     if (!view.isZoomed) {
       this.typing = null
       this.typingHint = null
@@ -515,7 +506,7 @@ export class ScopeController {
     return view
   }
 
-  drawZoomed(followedAddress: string | null, now: number, info = this.viewFor(followedAddress, now)) {
+  drawZoomed(followedAddress: string | null, now: number, info = this.drawnView(followedAddress, now)) {
     const { scoped, footer, focusedKey, coreScope } = info
     const pageTitle = coreScope.kind === 'fleet' ? (footer.groupTitle ?? 'Group') : 'All sessions'
     const canEscapeToSession = coreScope.kind === 'fleet' && focusedKey !== null && coreScope.rootKey === focusedKey
@@ -524,7 +515,7 @@ export class ScopeController {
   }
 
   draw(followedAddress: string | null, now: number) {
-    const { scoped, footer } = this.viewFor(followedAddress, now)
+    const { scoped, footer } = this.drawnView(followedAddress, now)
     return { ...this.drawRows(scoped, now), footer, view: scoped }
   }
 

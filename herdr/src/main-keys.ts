@@ -7,7 +7,8 @@ import type { TabCell } from './draw'
 import { keyMove } from './keys'
 import type { FooterSummary } from './scope'
 import type { HereIo } from './run-here'
-import type { ScopeController, ScopeContext } from './scope-controller'
+import type { ScopeContext } from './scope-context'
+import type { ScopeController } from './scope-controller'
 
 type MainKeyHost<C> = {
   scopes: ScopeController
