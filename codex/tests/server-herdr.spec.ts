@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 
 import type { HerdrFile, PressFile } from '../../core/remote/herdr-press-file'
 import { isSubjectSeen } from '../../core/domain/status-children'
@@ -17,6 +17,8 @@ import { rowVersion } from '../../core/domain/preconditions'
 import type { RemoteCommand } from '../../core/remote/remote-commands'
 import { NO_HOLDS } from '../../core/view/timing'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
+import { savedPressReadAt, savedPressReads, savePressReadAt } from '../../node-host/press-reads-file'
+import { PRESS_POLL_MS } from '../../core/remote/herdr-app'
 import { tempDir } from './helpers'
 
 const DONE = { waiting: null }
@@ -78,6 +80,60 @@ test("the server applies presses for this terminal's Codex sessions, at start an
     assert.ok(others.every(path => existsSync(path)))
   } finally {
     stop?.()
+  }
+})
+
+test('a press folder of its own session the server cannot list is logged as not read', async () => {
+  const appHome = tempDir()
+  publish(appHome, 's1', 'codex', 't1')
+  writePress(appHome, 's1', 'p1')
+  const folder = join(appHome, 'inbox/presses/s1')
+  chmodSync(folder, 0)
+  const logged: string[] = []
+  const stop = followHerdrPresses(
+    { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person' },
+    'codex',
+    tempDir(),
+    async () => DONE,
+    text => logged.push(text),
+  )
+  try {
+    await until(() => logged.some(line => line.startsWith('Herdr presses not read:')))
+  } finally {
+    stop?.()
+    chmodSync(folder, 0o700)
+  }
+})
+
+test('a server publishes when the read time it replaces was late, and takes a later time a session start saved', async () => {
+  const dir = tempDir()
+  await savePressReadAt(dir, 't1', 1_000)
+  let clock = 100_000
+  let published = 0
+  mock.timers.enable({ apis: ['setInterval'] })
+  const reads = savedPressReads(
+    dir,
+    't1',
+    () => published++,
+    () => undefined,
+    () => clock,
+  )
+  try {
+    await until(() => published === 1)
+    while ((await savedPressReadAt(dir, 't1')) !== 100_000) await new Promise(r => setTimeout(r, 10))
+
+    clock += 4 * PRESS_POLL_MS
+    mock.timers.tick(PRESS_POLL_MS)
+    await until(() => published === 2)
+
+    await savePressReadAt(dir, 't1', clock)
+    clock += PRESS_POLL_MS / 2
+    mock.timers.tick(PRESS_POLL_MS)
+    await until(() => published === 3)
+    assert.equal(await savedPressReadAt(dir, 't1'), clock - PRESS_POLL_MS / 2)
+  } finally {
+    reads.stop()
+    mock.timers.reset()
   }
 })
 

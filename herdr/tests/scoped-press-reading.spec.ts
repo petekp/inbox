@@ -43,12 +43,21 @@ test('Group and All name each session, child sessions included, whose host is no
   const labels = (sid: string) => ({ [SESSION_LABEL]: sid, [HOME_LABEL]: '/app' })
   provider.syncTerminals(
     [
-      { address: 't-lead', title: 'Lead', labels: labels('lead'), program: { name: 'Claude Code', shell: false } },
+      {
+        address: 't-lead',
+        title: 'Lead',
+        labels: labels('lead'),
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
       {
         address: 't-helper',
         title: 'Helper',
         labels: { ...labels('helper'), 'fleet.parent': 't-lead' },
         program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
       },
     ],
     now,

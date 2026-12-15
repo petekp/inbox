@@ -3,7 +3,7 @@ import type { FSWatcher } from 'node:fs'
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
-import { pressFileProblem } from '../core/remote/herdr-app'
+import { pressFileProblem } from '../core/remote/press-file-checks'
 import type { PressFiles } from '../core/remote/herdr-app'
 import type { ModFiles } from '../core/remote/herdr-install'
 import type { SweepFiles } from '../core/remote/herdr-sweep'

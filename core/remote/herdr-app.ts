@@ -16,6 +16,7 @@ import { startRemoteCommand } from './remote-commands'
 import type { StartedCommand } from './remote-commands'
 import { clipLabel } from '../domain/text'
 import { PRESS_LIFETIME_MS } from '../domain/preconditions'
+import { isMissingFile } from './press-file-checks'
 
 /**
  * The file calls a host publishes with. `move` replaces `to` in one step, so the Herdr look never reads half a file.
@@ -29,22 +30,12 @@ export type PublishFiles = {
 }
 
 /**
- * The file calls a host reads presses with. `list` gives a folder's file names, and rejects for a missing folder. `move`
- * rejects when `from` is gone, as when another process took the file first.
+ * The file calls a host reads presses with. `list` gives a folder's file names, and rejects for a missing folder with
+ * the code `isMissingFile` reads. `move` rejects when `from` is gone, as when another process took the file first.
  */
 export type PressFiles = Pick<PublishFiles, 'move' | 'remove'> & {
   list: (folder: string) => Promise<readonly string[]>
   read: (path: string) => Promise<string>
-}
-
-/** The largest press file a host reads. The look's press files are well under 1 KiB. */
-const PRESS_FILE_LIMIT_BYTES = 64 * 1024
-
-/** Why a host does not read the file `stat` describes as a press, or null when it may. */
-export function pressFileProblem(info: { isFile(): boolean; size: number }): string | null {
-  if (!info.isFile()) return 'not a file'
-
-  return info.size > PRESS_FILE_LIMIT_BYTES ? `over ${PRESS_FILE_LIMIT_BYTES} bytes` : null
 }
 
 /** Whether the session's published file names `host` and `terminal`. False when it is missing or not JSON. */
@@ -201,9 +192,10 @@ const logged = (text: string) => clipLabel(text, LOGGED_CHARS)
  * Returns a drain: it applies each press file waiting for a session, oldest first by `fileTime`, and removes the file. It
  * reads a folder only when `owns` says this process runs the session there. Legacy files use a process-specific rename.
  * Version-2 files stay in place until their start returns; their saved command admission prevents repeated effects. A
- * file `pressFile` refuses or that cannot be read is logged and removed. One drain of a folder runs at a time, and a
- * drain asked for while one runs runs once more after it, so a press that lands mid-drain is not missed. The drain does
- * not wait for what a file leaves `waiting`, so a message held until the agent's turn ends holds up no file behind it.
+ * file `pressFile` refuses or that cannot be read is logged and removed. A drain fails when the folder of a session this
+ * process runs cannot be listed, so a host never counts that folder as read. One drain of a folder runs at a time, and a
+ * drain asked for while one runs runs once more after it, even one that failed, so a press that lands mid-drain is not
+ * missed. The drain does not wait for what a file leaves `waiting`, so a message held until the agent's turn ends holds up no file behind it.
  * Each folder's waiting messages run one after another, so they reach the agent in press order. `refused` hears of each
  * file `pressFile` refuses, by the file's name without `.json`. `beforeRemoved` runs after each press is applied and
  * before its file is removed.
@@ -229,8 +221,16 @@ export function pressDrainer(
   }
 
   const drainOnce = async (folder: string, sessionId: string, found: PressFound) => {
-    const names = [...(await files.list(folder).catch(() => []))].filter(name => name.endsWith('.json')).sort()
-    if (names.length === 0 || !(await owns(sessionId).catch(() => false))) return
+    const isOwned = () => owns(sessionId).catch(() => false)
+    let listed: readonly string[]
+    try {
+      listed = await files.list(folder)
+    } catch (err) {
+      if (isMissingFile(err) || !(await isOwned())) return
+      throw err
+    }
+    const names = listed.filter(name => name.endsWith('.json')).sort()
+    if (names.length === 0 || !(await isOwned())) return
     const waiting: { path: string; taken: string; file: HerdrFile; at: number }[] = []
     for (const name of names) {
       const path = `${folder}/${name}`
@@ -295,10 +295,15 @@ export function pressDrainer(
     draining.set(folder, entry)
     entry.done = (async () => {
       try {
+        let failure: { err: unknown } | null
         do {
           entry.again = false
-          await drainOnce(folder, sessionId, entry.found)
+          failure = await drainOnce(folder, sessionId, entry.found).then(
+            () => null,
+            (err: unknown) => ({ err }),
+          )
         } while (entry.again)
+        if (failure) throw failure.err
       } finally {
         draining.delete(folder)
       }

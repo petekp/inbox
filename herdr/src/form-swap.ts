@@ -323,10 +323,11 @@ export const swapTimes = (s: FormSwap | null): number[] =>
  * until their wait for the row's space ends (`waitSwap`), or `FAINT_OPACITY` from `faintFrom` when the change follows
  * the person's input, then fades in with them, so it never trails them. A change
  * that turned back to the open form (`isBack`) shows its panel whole at once when it showed whole as the change started,
- * and its steps say so, so a close after it holds the panel's space (`isBackWhole`). One whose panel still waited or
+ * and its steps say so, so a close after it holds the panel's space (`isBackWhole`). That panel, and the trunk beside
+ * the title, ease back with the lines from what their fade out had reached. One whose panel still waited or
  * faded in as its row opened goes on as any opening row's panel does. A form Undo brought back closed has no panel, so a row the selection then opens shows
  * its panel as any opening row does. A press that ended the lines' wait keeps its own steps. `isWithLines` says the
- * steps are those of the open form's lines, which the row's form fades as a whole.
+ * panel shows what the open form's lines show, which the row's form fades as a whole.
  */
 export function swapPanelSteps(
   track: RowTrack,
@@ -335,7 +336,7 @@ export function swapPanelSteps(
 ): { steps: PanelStep[]; isWithLines: boolean } | null {
   const isOpen = track.state === 'opening' || track.state === 'open'
   if (!isOpen || swap === null || swap.isSettled) return null
-  if (isBackWhole(swap)) return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: false }
+  if (isBackWhole(swap)) return { steps: timed(now, 1, [{ to: 1, ms: 0 }]), isWithLines: true }
   if (swap.isBack === true) return null
   if (swap.inAt === null || !swap.isOpenForm || swap.inWait?.isPressed === true) return null
   const wait = swap.inWait

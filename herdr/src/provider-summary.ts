@@ -95,8 +95,8 @@ function readSummary(
 }
 
 /**
- * The summary the scope draws of `entry` from what it holds: its last usable read, or none yet. A file in a newer format
- * or a damaged one keeps the last usable read, so its asks stay on screen while `unreadableWhy` marks it.
+ * The summary the scope draws of `entry` from what it holds: its last usable read, or none yet. A file in a newer format,
+ * a damaged one or a torn one keeps the last usable read, so its asks stay on screen while `unreadableWhy` marks it.
  */
 export function heldSummary(entry: Omit<CachedSession, 'summary'>, now: number): SessionSummary {
   const read = entry.readable
@@ -104,9 +104,13 @@ export function heldSummary(entry: Omit<CachedSession, 'summary'>, now: number):
   return emptySummary({ ...entry, unreachable: entry.held.unreachable, now })
 }
 
-/** Why the session's latest file could not be used, or null when it could, or holds no inbox yet. */
+/**
+ * Why the session's latest file could not be used, or null when it could, or holds no inbox yet. `readSessionFile` gives
+ * a torn read only after reading the file again, so the file stays torn.
+ */
 export function unreadableWhy(read: ReadSession | null): string | null {
   if (read?.is === 'newer') return `Its inbox file is in format ${read.format}.`
   if (read?.is === 'refused') return `Its inbox file has ${read.reason}.`
+  if (read?.is === 'torn') return 'Its inbox file is not valid JSON.'
   return null
 }

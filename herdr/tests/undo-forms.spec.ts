@@ -181,3 +181,51 @@ test('a dismissed PR keeps its title where the open PR’s title starts, with it
     fillEdges: { left: leftOf(openTitle) - TEXT_PILL_PAD_X, width: '100%', rightPastLabel: TEXT_PILL_PAD_X },
   })
 })
+
+test('a row Undo turns back while its lines fade out eases the trunk beside its title back with those lines', async () => {
+  const { allOf, columnOf } = await import('./gpui-stand-in')
+  const { paintOf } = await import('./frame-paint')
+  const { moveRows } = await import('../src/motion')
+  const { NO_TRACKS } = await import('../src/tracks')
+  const { Heights } = await import('../src/heights')
+  const { HeldFades } = await import('../src/held-fades')
+  const { BoxAims } = await import('../src/box-aims')
+  const { rowEl } = await import('../src/paint-row')
+  type Block = import('../src/blocks').Block
+  const id = 'd13'
+  const open = tabBlocks(demoScreen(), uiOn('needsYou', { selected: id }))
+  const dismissed = tabBlocks(withDismissedAsk(id, NOW), uiOn('needsYou', { selected: id }))
+  const undoAt = 100
+  const backAt = undoAt + FRAME_MS
+  const steps: [number, Block[], boolean][] = [
+    [0, open, false],
+    [0, outOn(open, id, 'dismiss', 'Dismiss', 'mark'), true],
+    [FRAME_MS, dismissed, false],
+    [undoAt, outOn(dismissed, id, 'undo', 'Undo', 'view'), true],
+    [backAt, open, false],
+  ]
+  const start = 1_000_000
+  const heights = new Heights()
+  const fades = new HeldFades()
+  let tracks = NO_TRACKS
+  const drawn: { at: number; trunk: unknown; form: unknown }[] = []
+  const draw = ([at, blocks, isInput]: [number, Block[], boolean]) => {
+    const moved = moveRows(blocks, tracks, start + at, tracks === NO_TRACKS, isInput, heights)
+    tracks = moved.tracks
+    const paint = paintOf(moved.motion, heights, () => false, start + at, new Map(), undefined, fades, new BoxAims())
+    const row = moved.blocks.find(b => b.kind === 'row' && b.id === id)
+    const nodes = row?.kind === 'row' ? allOf(columnOf([rowEl(row, paint)], '16px')) : []
+    fades.drew()
+    const fadeOf = (nodeId: string) => {
+      const n = nodes.find(n => n.id === nodeId)
+      return n && { opacity: n.style.opacity, ms: n.transitions.get('opacity') }
+    }
+    drawn.push({ at, trunk: fadeOf(`trunk ${id}`), form: fadeOf(`form ${id}`) })
+  }
+  for (const step of steps) draw(step)
+  for (let at = backAt + FRAME_MS; at <= backAt + 10 * FRAME_MS; at += FRAME_MS) draw([at, open, false])
+  const easingBack = drawn.filter(d => d.at >= backAt && (d.form as { ms?: number } | undefined)?.ms !== undefined)
+
+  expect(easingBack.length).toBeGreaterThan(0)
+  expect(easingBack.filter(d => JSON.stringify(d.trunk) !== JSON.stringify(d.form))).toEqual([])
+})

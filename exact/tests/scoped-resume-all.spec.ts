@@ -227,3 +227,34 @@ test('a Resume all send failure leaves its row once the session’s own Resume i
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('Resume all keeps a session not confirmed when its stop stays but the bridge can no longer write to it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'resume-all-'))
+  try {
+    const at = now + 500 * SETTLED_MS
+    const ready = groupOf([stopped('s-h')], at)
+    const key = ready.actions[0]?.key ?? ''
+    const offer = resolveResumeAll(key, SCOPE_ALL_ID)
+    if (!offer) throw new Error('expected the offered Resume all')
+    await publishResumeAll(
+      'r5',
+      join(root, 'receipts', 'r5.json'),
+      { key, text: '', session: SCOPE_ALL_ID, operation: 'h'.repeat(32) },
+      offer,
+      async request => ({ ok: true, id: request.key, state: 'unconfirmed', error: '' }),
+    )
+
+    const { view } = projectScopedSnapshot({
+      scopeId: SCOPE_ALL_ID,
+      summaries: [stopped('s-h')],
+      now: at + 1000,
+      isReadOnlySession: () => true,
+    })
+    expect(isSnapshot(view)).toBe(true)
+    expect(view.askGroups.find(g => g.id === 'api-error-stops')?.result).toEqual([
+      { text: '1 not confirmed', color: '-exact-secondary-label' },
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
