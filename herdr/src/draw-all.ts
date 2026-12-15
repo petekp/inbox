@@ -6,6 +6,7 @@ import { bannerOf } from '../../core/view/banners'
 import { HOOKS_TRUST_TEXT, isHooksTrust } from '../../core/view/hooks-trust'
 import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { partitionStatusNodes, type ScopedView } from '../../core/view/scoped-view'
+import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import { footerError } from '../../core/view/view'
 import type { Block } from './blocks'
 import { button } from './blocks'
@@ -62,7 +63,7 @@ export function drawAllScreen(o: {
 
   const showPrs = expandedFolds.has('all-prs')
   const showFinds = expandedFolds.has('all-finds')
-  const showQuiet = expandedFolds.has('scoped-quiet')
+  const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
 
   const { active, quiet } = partitionStatusNodes(view.status.nodes, view.scope)
   const rootNode = fleetRootKey ? view.status.nodes.find(n => n.sessionKey === fleetRootKey) : undefined
@@ -205,14 +206,14 @@ export function drawAllScreen(o: {
   if (quiet.length > 0) {
     blocks.push({
       kind: 'heading',
-      id: 'scoped-quiet',
+      id: SCOPED_QUIET_FOLD_ID,
       text: 'Quiet',
       count: quiet.length,
       mark: null,
       buttons: [
         button('scoped-quiet-toggle', showQuiet ? 'Hide' : 'Show', 'quiet', {
           is: 'view',
-          change: { toggleFold: 'scoped-quiet' },
+          change: { toggleFold: SCOPED_QUIET_FOLD_ID },
         }),
       ],
       isLabel: true,

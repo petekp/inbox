@@ -4,7 +4,7 @@ import { emptyTab } from '../../core/view/empty-tab'
 import { shortAgo } from '../../core/view/rows'
 import { degradedNotice, scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId } from '../../core/view/scoped-plan'
-import { scopedStatusRows, scopedTreeRows } from '../../core/view/scoped-status'
+import { SCOPED_QUIET_FOLD_ID, scopedStatusRows, scopedTreeRows } from '../../core/view/scoped-status'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView, type SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
@@ -78,14 +78,14 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
     if (row.kind === 'quiet') {
       return {
         kind: 'heading',
-        id: 'scoped-quiet',
+        id: SCOPED_QUIET_FOLD_ID,
         text: 'Quiet',
         count: row.count,
         mark: null,
         buttons: [
           button('scoped-quiet-toggle', row.open ? 'Hide' : 'Show', 'quiet', {
             is: 'view',
-            change: { toggleFold: 'scoped-quiet' },
+            change: { toggleFold: SCOPED_QUIET_FOLD_ID },
           }),
         ],
         isLabel: true,
