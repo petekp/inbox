@@ -6,7 +6,7 @@ Inbox provides immediately apparent relief here by giving your agent an organize
 
 Even better, Inbox provides your agent a place to surface latent issues and opportunities, ones that it might otherwise gloss over in the interest of exclusively addressing the task at hand.
 
-Inbox is available for Claude Code in the terminal and desktop app, Codex in the ChatGPT desktop app, and omp in the terminal. In the Herdr app, it can also open in a pane beside the terminal. Each variant is uniquely crafted for each platform, but works in same fundamental way in all of them.
+Inbox is available for Claude Code in the terminal and desktop app, Codex in the ChatGPT desktop app, omp in the terminal, and the Antigravity CLI. In the Herdr app, it can also open in a pane beside the terminal. Each variant is uniquely crafted for each platform, but works in same fundamental way in all of them.
 
 ## How it works
 https://github.com/user-attachments/assets/a493119c-4d8b-46e0-a18a-bd0ecf041b6b
@@ -76,7 +76,7 @@ Auto-update is off for this marketplace by default. Turn it on in the
 **Marketplaces** tab of `/plugin`, and the desktop app also updates the
 inbox in local Code sessions.
 
-- It makes two Sonnet calls after each of Claude's replies, one for the rows and one for the Status tab. See [Cost](#cost).
+- It makes two Sonnet calls after each of Claude's replies, one for the rows and one for the Status tab. See [Cost](docs/cost.md).
 - It needs Claude Code 2.1.333 or later, and CI tests it with 2.1.333. `plugin.json` declares it, and Claude Code 2.1.332 refuses to install the inbox below it.
 
 ### Codex
@@ -152,6 +152,26 @@ footer shows the model it uses. A model that omp can use but that fails when
 called does not fall through: that update fails, and the next reply retries it.
 Without a usable model, the footer says "no inbox model: set @inbox" and the
 inbox cannot update.
+
+### Antigravity
+
+For the Antigravity CLI, `agy`, the inbox shows only in a Herdr app pane.
+It needs agy 1.5.28 or later, and was last checked live with agy 1.5.30.
+It installs from a clone, with Node.js and npm:
+
+```sh
+git clone https://github.com/petekp/inbox
+cd inbox
+npm ci --ignore-scripts
+npm --prefix antigravity run build
+node antigravity/plugin/dist/install.mjs --home "$HOME"
+```
+
+The last command also installs the inbox's Herdr mod. Then start a new agy
+session in a Herdr app terminal, and open the pane as
+[Herdr app pane](#herdr-app-pane) says.
+[antigravity/README.md](antigravity/README.md) covers updating and what
+keeps the inbox off.
 
 ### For all
 
@@ -265,7 +285,7 @@ Help lists the keys and what each mark means.
   the pane are checked on the Claude Code engine 2.1.309 and later.
 - **ChatGPT app:** you click, or press the same keys as in the terminal. The
   tab shows no letters.
-- **Herdr app:** see [Herdr app pane](#herdr-app-pane).
+- **Herdr app and agy:** see [Herdr app pane](#herdr-app-pane).
 - **omp:** `/inbox` opens the panel over the conversation, and esc closes it.
   Each action shows the letter that runs it, and Reply is `t`. Arrow keys move
   between rows and between a row's buttons, and enter presses the focused
@@ -296,27 +316,15 @@ In a Herdr app terminal, the inbox can open in a pane beside the terminal.
 Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
 
-[docs/herdr.md](docs/herdr.md) says how to open the pane beside the Codex CLI,
-which has no `/inbox`, and how to show what waits on you in Herdr's sidebar.
+[docs/herdr.md](docs/herdr.md) says how to open the pane beside the Codex CLI
+or agy, which have no `/inbox`, and how to show what waits on you in Herdr's sidebar.
 
 ## Cost
 
-These estimates come from earlier Claude Code runs. Long turns can add
-Status calls between replies.
-
-| What the inbox adds | Tokens | Estimated cost at the time |
-|---|---|---|
-| A Sonnet call after each of Claude's replies, to update the inbox | 3–4k in, about 2k of it cached. 100–250 out. | About 0.5¢ per reply, or 1¢ after 5 idle minutes |
-| A second Sonnet call, to write the Status tab | About 1.2k in and 14–44 out on a short exchange (three eval runs: 1,175–1,214 in). A catch-up over a conversation reads more: 1,358 in and 100 out in the one run. | Less than the first call, which reads about 3k in |
-| Its instructions and tools, sent with every request Claude makes | About 1,350, cached | Under 0.1¢ per request |
-
-On a Claude plan, these count toward your usage limits.
-
-In Codex, the update after each reply runs through the `codex` binary inside
-the desktop app, with your Codex sign-in. It makes two calls per reply and
-can refresh Status during long turns. These calls count toward your plan's
-usage. In an earlier measurement each call carried about 12,000 input
-tokens of base instructions plus its own prompt.
+The inbox makes two model calls after each reply, one for the rows and one
+for the Status tab. In Claude Code the first costs about half a cent, and the
+second less.
+[docs/cost.md](docs/cost.md) gives the token counts for each host.
 
 ## What it runs, sends and changes
 
@@ -333,7 +341,7 @@ it uses, and holds the same things as the Claude Code request.
   call reads the ledger and which tab is open. The second reads Status,
   open questions and tasks, and any task list the agent supplied.
   During a long turn, Status can update from the prompt and activity so
-  far. [Cost](#cost) gives examples of request sizes.
+  far. [Cost](docs/cost.md) gives examples of request sizes.
 - When the inbox may have missed a turn, it asks the same model, with the same two calls, to update it
   from the whole conversation. It forks the conversation for this, or reads
   the transcript after a resume.

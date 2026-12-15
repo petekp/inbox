@@ -37,7 +37,7 @@ Run `git log --oneline v<last version>..next`. With hundreds of commits, read th
 
 ## 3. Prepare a test machine
 
-Use a Mac or a macOS VM other than the one you work on, so the pass cannot touch your real inbox. It needs Claude Code, the Claude desktop app and the ChatGPT app, each signed in, and `gh` installed and signed in. It also needs a sample project whose GitHub remote has an open PR, for the PRs check. Install the previous release there and use it in at least four sessions, so each look can open a different one with saved state. omp needs to be installed and signed in to a provider. The Herdr app needs to be installed with no inbox mod in its `mods/` folder, so the install check has a mod to install. Its app home is `~/.config/herdr-app`, or `HERDR_APP_HOME`.
+Use a Mac or a macOS VM other than the one you work on, so the pass cannot touch your real inbox. It needs Claude Code, the Claude desktop app and the ChatGPT app, each signed in, and `gh` installed and signed in. It also needs a sample project whose GitHub remote has an open PR, for the PRs check. Install the previous release there and use it in at least four sessions, so each look can open a different one with saved state. omp needs to be installed and signed in to a provider. agy needs to be installed and signed in. The Herdr app needs to be installed with no inbox mod in its `mods/` folder, so the install check has a mod to install. Its app home is `~/.config/herdr-app`, or `HERDR_APP_HOME`.
 
 1. Copy the saved state aside. The mod keeps it in `~/.claude/plugins/store/`, in the file whose name starts with `inbox`. Codex keeps one file per session in `~/.codex/plugins/data/inbox-inbox/sessions/`. Note which version wrote them.
 2. Fast-forward `main` to the `next` commit you checked, and push it with `git push origin <commit>:main`. Then install `main` as the README's Install section says. Remove the plugin first in both agents, since an install with the same version label does not update.
@@ -48,7 +48,7 @@ An agent on the test machine may have real connectors, such as an issue tracker.
 
 ## 4. Run the live pass in each look
 
-Run the pass in five looks, one at a time: Claude Code in a terminal, a Code session in the Claude desktop app, the Inbox tab in the ChatGPT app, omp in a terminal, and the inbox panel in the Herdr app. Quit the other desktop app first. Use a small sample project in Git. The omp pass is described below the table, and the Herdr pass on its own page.
+Run the pass in five looks, one at a time: Claude Code in a terminal, a Code session in the Claude desktop app, the Inbox tab in the ChatGPT app, omp in a terminal, and the inbox panel in the Herdr app. Quit the other desktop app first. Use a small sample project in Git. The omp and agy passes are described below the table, and the Herdr pass on its own page.
 
 Note the model each agent runs. A new install of Claude Code may default to a smaller model than the evals use, and the agent's side of a check can differ with the model.
 
@@ -79,6 +79,20 @@ In omp, run the pass with a fresh `HOME` set on each command, so it cannot touch
 | Panel | Run `/inbox`, switch tabs with Tab and `1` to `4`, and close with Escape. | The panel opens over the band and shows each of the four tabs, Status first. The band returns on close. |
 | Press that sends | Press an answer on a question row. | The agent receives your message, and the row shows its ✓. |
 | Closed list | Close a question, select its group's Closed line, and press Enter twice. | The closed row shows under the line, then folds away. |
+
+In agy, the inbox shows only in the Herdr app's panel. Install it as [antigravity/README.md](../antigravity/README.md) says, on the test machine with no inbox mod in Herdr's `mods/` folder, and note the agy version. Run these rows before the Herdr pass, then run that pass's shared rows with agy too:
+
+| Check | Do | Expect |
+| --- | --- | --- |
+| Install | Run the README's install commands. Then run `agy plugin list` and `agy plugin validate --strict ~/.gemini/config/plugins/inbox`. | The install prints the plugin's folder and "Installed the inbox mod in Herdr in" its folder. `herdr-mod.json` reads `installed`. agy lists `inbox` as enabled, and the validation passes. |
+| Open | Start agy in a Herdr app terminal, then split a panel for it with the `herdr-app do pane.split` command in the agy README. | The panel shows agy's session. |
+| Stays off | Run `agy -p "say hi"` in an app terminal, and `agy` in a terminal outside the Herdr app. | Neither adds a file to `<app home>/inbox/sessions/`. Right after each run, the newest file in `~/.gemini/antigravity-cli/plugin_data/inbox/activation/` gives the reason. The next agy start deletes it. |
+| Sign-in | Give the agent a short task, and read the panel after its reply. | The rows and Status update. The Status tab's status line shows no failure. |
+| Permission hook | Have the agent record a question, then run a shell command. | `record` runs with no permission prompt. The shell command still asks. |
+| Waits on you | While agy shows a permission prompt or one of its questions, open Asks. Answer it in agy. | Asks lists it as an open ask, with its kind and text, until you answer. |
+| Esc | Press Esc mid-turn, and deny a permission prompt in another turn. | Each turn ends, and nothing stays on Working. |
+| Draft | Type a few words into agy's prompt by hand and leave them unsent. Press an answer in the panel. Then send or clear the draft. Keys sent with `hc keys` do not count as a draft, so a script cannot stand in for the hands. | Nothing is typed while the draft stays. Once it is sent or cleared, the answer arrives on its own, and its row reads answered. If the draft stays longer than `draft_wait` (60 seconds by default, in `~/.config/herdr-core/config.toml`), write down what happens. An answer typed onto the end of the draft is a failure: agy reads both as one message, and the row reads unconfirmed. |
+| Update | Copy `main.js` from an older commit that changed `herdr/mods/inbox` into Herdr's `mods/inbox/`, then run the install command again. | The install prints "Updated the inbox mod in Herdr in" its folder, and `mods/inbox/main.js` matches the build. |
 
 In Codex, also check that old session files are deleted. Put more than 40 session files in a copy of the data folder, start a session, and confirm that only the oldest ones are gone.
 
