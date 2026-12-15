@@ -94,3 +94,29 @@ export async function whileLockHeld<T>(
   }
   return write()
 }
+
+/** How many of the store's largest keys a full store's log line names. */
+const NAMED_KEYS = 3
+
+/**
+ * The store's largest keys, largest first, each with its size in characters, as "s:abc (1203456)". A key whose value
+ * cannot be read is left out.
+ */
+export async function largestKeys(store: {
+  get: (key: string) => Promise<unknown>
+  keys: () => Promise<string[]>
+}): Promise<string> {
+  const sizes = await Promise.all(
+    (await store.keys()).map(async key => {
+      const value = await store.get(key).catch(() => undefined)
+      return value === undefined ? [] : [{ key, size: JSON.stringify(value).length }]
+    }),
+  )
+
+  return sizes
+    .flat()
+    .sort((a, b) => b.size - a.size)
+    .slice(0, NAMED_KEYS)
+    .map(k => `${k.key} (${k.size})`)
+    .join(', ')
+}

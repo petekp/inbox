@@ -6,6 +6,7 @@ import type { GhRun, PrShared } from '../domain/pr-fetch'
 import type { Effect } from '../view/press-reducer'
 import type { AnswerMessage } from '../domain/press-messages'
 import type { DelegateSession } from '../remote/hc-terminals'
+import type { AskBelow } from '../domain/ask-match'
 import { parsedReply, applied } from './session-turns'
 import { needsCatchUp, appliedCatchUp } from './session-status'
 import type { SendOutcome } from './session-presses'
@@ -186,6 +187,11 @@ export type UpdateHost<S extends Session> = Pick<SessionHost<S>, 'now' | 'read' 
   names: Host
   delegate(): Promise<DelegateSession | null>
   /**
+   * The open questions and tasks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them.
+   * An update adds no ask that repeats one of them. Absent, or when the read fails, none.
+   */
+  asksBelow?(): Promise<readonly AskBelow[]>
+  /**
    * Has the inbox model read the whole conversation, and returns its answer for `runUpdates` to apply. Absent when
    * the host cannot read the conversation.
    */
@@ -289,6 +295,8 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
     else writing.push(settled)
   }
   const isDelegate = (await host.delegate().catch(() => null)) !== null
+  const readBelow = async (): Promise<readonly AskBelow[]> =>
+    isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => [])
   try {
     while (hasWork(await host.read())) {
       const held = await host.exclusive(async () => {
@@ -321,12 +329,13 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
                     )
                   : x
               let isApplied = true
+              const below = parsed ? await readBelow() : []
               const after = await host.update(x => {
                 if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
                   isApplied = false
                   return x
                 }
-                return appliedCatchUp(noted(x), s, parsed, at, isDelegate)
+                return appliedCatchUp(noted(x), s, parsed, at, isDelegate, below)
               })
               if (!isApplied || !parsed) return 'stop' as const
               if (reply.kind === 'reply' && reply.statusCall)
@@ -338,6 +347,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             const kind = { call: 'ledger', reads: 'reply', isRetry: next.failed === true } as const
             const asked = await askedCall(host.ask, buildPrompt(s.ledger, next.ex), systemText(host.names), kind)
             const parsed = parsedReply(next.ex, asked.text)
+            const below = parsed ? await readBelow() : []
             let isApplied = false as boolean
             const after = await host.update(async current => {
               const at = await host.now()
@@ -358,7 +368,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x
               isApplied = parsed !== null
 
-              return applied(x, parsed, at, promptAt, isDelegate)
+              return applied(x, parsed, at, promptAt, isDelegate, below)
             })
             if (isApplied)
               followUp(

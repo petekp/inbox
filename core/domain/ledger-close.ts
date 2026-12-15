@@ -42,6 +42,22 @@ export function closeByAgent(
   return { ledger, closed: null }
 }
 
+/**
+ * Gives a question or task the agent closed with a reason the user's answer, which arrived after that close. The row
+ * stays closed, now as answered. Null when no such row has the id, or when the answer is an outcome of work.
+ */
+export function answerAgentClose(
+  ledger: Ledger,
+  id: string,
+  answer: string,
+): { ledger: Ledger; closed: Closed } | null {
+  const closed = ledger.closed.findLast(c => c.id === id)
+  if (closed?.how !== 'claude' || isWorkOutcome(answer)) return null
+  const answered: Closed = { ...closed, how: 'answered', outcome: answer }
+
+  return { ledger: { ...ledger, closed: ledger.closed.map(c => (c === closed ? answered : c)) }, closed: answered }
+}
+
 type Closing = Pick<Closed, 'how' | 'outcome' | 'closedBy'>
 
 export function closeItem(ledger: Ledger, id: string, closing: Closing, now: number): Ledger {

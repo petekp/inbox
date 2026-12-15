@@ -16,6 +16,7 @@ import type { ScreenTab } from '../../core/domain/inbox-text'
 import { ghFinder, ghIn } from '../../core/domain/gh'
 import { CLEARED_TOKENS, delegatesInHerdr, herdrCheckGate, herdrTokens } from '../../core/remote/herdr'
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { asksBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import type { Run } from '../../core/domain/gh'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
@@ -70,6 +71,7 @@ export function sessionCalls(context: HostContext) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } =
     context
   if (deps.stateFolder) deps.background(sweepLocalState(summaryFiles(context.logHerdr), deps.stateFolder, deps.now()))
+  const asksBelow = asksBelowReads(deps.herdrTarget, run, summaryFiles(context.logHerdr), deps.stateFolder ?? null)
 
   function panelScreenTab(id: string): ScreenTab | null {
     const tab = openPanels.get(id)
@@ -329,6 +331,7 @@ export function sessionCalls(context: HostContext) {
       names: OMP,
       inOrder: fn => resultsOrder.run(id, fn),
       delegate: () => context.delegate(id),
+      asksBelow,
       background: results => deps.background(results),
       ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
       catchUp: s =>

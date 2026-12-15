@@ -219,8 +219,14 @@ test('Codex closing an item reads as Codex in its outcome', () => {
     lastActions: {},
     turnStartedAt: null,
   })
-  assert.equal(again.result, 'Already closed: you closed it earlier.')
-  assert.equal(again.ledger, closed.ledger)
+  assert.equal(
+    again.result,
+    `Closed "${again.ledger.closed[0]?.ask}" with the user's answer, in place of your earlier reason. Name it by what it says, never by its id.`,
+  )
+  assert.deepEqual(
+    again.ledger.closed.map(c => [c.id, c.how, c.outcome]),
+    [['i1', 'answered', 'b']],
+  )
 })
 
 test('after a close the next waiting row opens, else the nearest one before it, and a row that arrives above leaves the open row open', () => {

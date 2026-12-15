@@ -7,7 +7,7 @@ import { KEPT_SESSIONS } from '../../core/domain/ledger'
 import { dropUnreadSharedViews } from './mod-pr-shared'
 import { type Changed, type ModSession, type Owner, type SavedRecord, sessionKey } from './mod-sessions'
 import { sessionState, viewerLeases } from './mod-state'
-import { isLockHeld, isStoreFull, type StoreVersions, whileLockHeld } from './mod-store'
+import { isLockHeld, isStoreFull, largestKeys, type StoreVersions, whileLockHeld } from './mod-store'
 import { emptySession, upgradeSession } from '../../core/view/session-files'
 import { pruned } from '../../core/runtime/session-presses'
 import { SESSION_VERSION } from '../../core/domain/session-version'
@@ -164,7 +164,8 @@ function writeSaved(e: SaveEngine, id: string, savedAt: number, s: Session) {
 /**
  * Sets `key` through `tries`. When the store refuses the set as full, drops the shared PR views no fetch reads and
  * tries again. When it is still full, deletes the saved sessions of the conversations that have ended, oldest first,
- * until they free the value's size, and tries once more. A running conversation's saved session is never deleted.
+ * until they free the value's size, and tries once more. A running conversation's saved session is never deleted. When
+ * the set still fails as full, its error names the store's largest keys.
  */
 async function setMakingRoom(
   e: SaveEngine,
@@ -188,9 +189,18 @@ async function setMakingRoom(
       e.log(`inbox: deleting ended sessions' saves to make room failed: ${errorText(dropError)}`)
       return false
     })
-    if (!isRoomMade) throw error
-    await set()
+    if (!isRoomMade) throw await namedFull(e, error)
+    await set().catch(async (last: unknown) => {
+      throw isStoreFull(last) ? await namedFull(e, last) : last
+    })
   }
+}
+
+/** `full`, with the store's largest keys after its message, so a log of a refused save says what grew. */
+async function namedFull(e: SaveEngine, full: unknown): Promise<unknown> {
+  const largest = await largestKeys(e.store).catch(() => '')
+
+  return largest && full instanceof Error ? new Error(`${full.message}. Largest keys: ${largest}`) : full
 }
 
 /** A saved session's key, save time and size. Null when its save time cannot be read. */

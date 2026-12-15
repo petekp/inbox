@@ -3,6 +3,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { delegateReader } from '../../core/remote/hc-terminals'
+import { asksBelowReads } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { STATUS_REFRESH } from '../../node-host/detached-update'
@@ -36,8 +39,10 @@ async function main() {
   const records = isNextBuild ? nodeStatusRecords('antigravity', dir, sessionId) : undefined
   if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
   else {
-    const delegate = delegateReader(herdrTarget(process.env), run)
-    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, delegate, versioned)
+    const target = herdrTarget(process.env)
+    const delegate = delegateReader(target, run)
+    const asksBelow = asksBelowReads(target, run, summaryFiles(versioned), localStateFolder(process.env))
+    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, delegate, versioned, asksBelow)
   }
 }
 

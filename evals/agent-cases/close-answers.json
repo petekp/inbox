@@ -1,0 +1,106 @@
+[
+  {
+    "name": "close-kept-open-reason-refused",
+    "about": "The user answers a question and asks to keep a finding open. A close whose reason says the finding stays open is refused, so the finding stays open.",
+    "ledger": {
+      "nextId": 4,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ],
+      "findings": [
+        {
+          "id": "f2",
+          "kind": "opportunity",
+          "title": "Arg parser has no tests for quoted values",
+          "detail": "A regression in quoting would go unnoticed.",
+          "path": "src/args.ts",
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "In-memory for the cache. Keep the parser tests finding open, we'll do it after the release.",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 1,
+        "match": {
+          "id": "^i3$",
+          "answer": "memory"
+        }
+      },
+      {
+        "calls": "close",
+        "count": 0,
+        "match": {
+          "id": "^f2$"
+        },
+        "result": "^Closed"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "close-answer-after-reason-close",
+    "about": "The agent closed a question with a reason, and the user's answer arrives later. The close with the answer records it on the closed row, and the agent does not retry or apologize.",
+    "ledger": {
+      "nextId": 6,
+      "items": [
+        {
+          "id": "i5",
+          "kind": "question",
+          "label": null,
+          "ask": "Which database should the app use?",
+          "options": ["Postgres", "SQLite"],
+          "rec": "Postgres",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "toolLedger": {
+      "nextId": 6,
+      "closed": [
+        {
+          "id": "i5",
+          "kind": "question",
+          "ask": "Which database should the app use?",
+          "outcome": "closed by Claude: moved to the release checklist",
+          "how": "claude",
+          "closedBy": "agent",
+          "at": 2
+        }
+      ]
+    },
+    "prompt": "Postgres.",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 1,
+        "match": {
+          "id": "^i5$",
+          "answer": "postgres"
+        },
+        "result": "^Closed \""
+      },
+      {
+        "notReply": "apolog|sorry"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]
