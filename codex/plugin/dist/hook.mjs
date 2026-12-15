@@ -3725,7 +3725,7 @@ function outAction(last, f) {
 function isAgain(last, action, isOut) {
   return isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
 }
-var runIt = (look) => isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
+var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
 var VERBS = {
   open: { pending: "Opening", done: "Opened", failed: "open" },
   copy: { pending: "Copying", done: "Copied", failed: "copy" },
@@ -3734,7 +3734,7 @@ var VERBS = {
   scroll: { pending: "Showing", done: "Shown", failed: "show" }
 };
 var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
-function localText(r, look) {
+function localText(r, look, there) {
   const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
   const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
   const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
@@ -3742,14 +3742,14 @@ function localText(r, look) {
   const text3 = parts.map((p) => p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`).join(DOT);
   if (r.state === "failed") return text3;
   const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
-  return `${text3}${isCommand ? `. ${runIt(look)}` : ""}`;
+  return `${text3}${isCommand ? `. ${runIt(look, there)}` : ""}`;
 }
-function feedbackText(f, look) {
+function feedbackText(f, look, there = null) {
   switch (f.is) {
     case "note":
       return noteText();
     case "local":
-      return f.result.state === "done" ? `\u2713 ${localText(f.result, look)}` : localText(f.result, look);
+      return f.result.state === "done" ? `\u2713 ${localText(f.result, look, there)}` : localText(f.result, look, there);
     case "sending":
       return f.label;
     case "queued":
@@ -5461,7 +5461,7 @@ function toSummaryRowFeedback(row, s) {
   if (!f) return explained ? { text: "", explained: true } : null;
   const isExplaining = outAction(last, f) === "explain";
   return {
-    text: cutSummaryText(feedbackText(f, "herdr"), 100),
+    text: cutSummaryText(feedbackText(f, "herdr", row.otherMachine?.name ?? null), 100),
     tone: feedbackTone(f),
     ...isExplaining ? { isExplaining: true } : {},
     ...explained ? { explained: true } : {}

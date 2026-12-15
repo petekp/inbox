@@ -7898,9 +7898,10 @@ function rowFeedbackText(row, look) {
   const f = row.feedback;
   if (!f)
     return null;
+  const there = row.otherMachine?.name ?? null;
   if (!isHandedOffDone(row))
-    return feedbackText(f, look);
-  return f.is === "done" ? f.label : f.is === "local" ? localText(f.result, look) : feedbackText(f, look);
+    return feedbackText(f, look, there);
+  return f.is === "done" ? f.label : f.is === "local" ? localText(f.result, look, there) : feedbackText(f, look, there);
 }
 function pressUnderWaySince(f) {
   if (f?.is === "sending")
@@ -8048,7 +8049,7 @@ function isStatusUnderActions(f, isOpen) {
   return isOpen && (isPressOut(f) || f?.is === "local" || isDoneStillWaiting);
 }
 var holdsStatusWhileOut = (kind) => kind === "mark";
-var runIt = (look) => isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
+var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
 var VERBS = {
   open: { pending: "Opening", done: "Opened", failed: "open" },
   copy: { pending: "Copying", done: "Copied", failed: "copy" },
@@ -8057,7 +8058,7 @@ var VERBS = {
   scroll: { pending: "Showing", done: "Shown", failed: "show" }
 };
 var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
-function localText(r, look) {
+function localText(r, look, there) {
   const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
   const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
   const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
@@ -8067,14 +8068,14 @@ function localText(r, look) {
   if (r.state === "failed")
     return text;
   const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
-  return `${text}${isCommand ? `. ${runIt(look)}` : ""}`;
+  return `${text}${isCommand ? `. ${runIt(look, there)}` : ""}`;
 }
-function feedbackText(f, look) {
+function feedbackText(f, look, there = null) {
   switch (f.is) {
     case "note":
       return noteText();
     case "local":
-      return f.result.state === "done" ? `\u2713 ${localText(f.result, look)}` : localText(f.result, look);
+      return f.result.state === "done" ? `\u2713 ${localText(f.result, look, there)}` : localText(f.result, look, there);
     case "sending":
       return f.label;
     case "queued":
@@ -18303,7 +18304,7 @@ function toSummaryRowFeedback(row, s) {
     return explained ? { text: "", explained: true } : null;
   const isExplaining = outAction(last, f) === "explain";
   return {
-    text: cutSummaryText(feedbackText(f, "herdr"), 100),
+    text: cutSummaryText(feedbackText(f, "herdr", row.otherMachine?.name ?? null), 100),
     tone: feedbackTone(f),
     ...isExplaining ? { isExplaining: true } : {},
     ...explained ? { explained: true } : {}

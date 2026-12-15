@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T03:07:53.175Z. 722873 characters follow.
+// Built at 2026-12-15T03:09:59.673Z. 723178 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -2916,9 +2916,10 @@ function rowFeedbackText(row, look) {
   const f = row.feedback;
   if (!f)
     return null;
+  const there = row.otherMachine?.name ?? null;
   if (!isHandedOffDone(row))
-    return feedbackText(f, look);
-  return f.is === "done" ? f.label : f.is === "local" ? localText(f.result, look) : feedbackText(f, look);
+    return feedbackText(f, look, there);
+  return f.is === "done" ? f.label : f.is === "local" ? localText(f.result, look, there) : feedbackText(f, look, there);
 }
 function pressUnderWaySince(f) {
   if (f?.is === "sending")
@@ -3066,7 +3067,7 @@ function isStatusUnderActions(f, isOpen) {
   return isOpen && (isPressOut(f) || f?.is === "local" || isDoneStillWaiting);
 }
 var holdsStatusWhileOut = (kind) => kind === "mark";
-var runIt = (look) => isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
+var runIt = (look, there) => there !== null ? `Run it on ${there}.` : isTerminalLike(look) ? "Run it in a terminal, or type ! and paste." : "Run it in Terminal.";
 var VERBS = {
   open: { pending: "Opening", done: "Opened", failed: "open" },
   copy: { pending: "Copying", done: "Copied", failed: "copy" },
@@ -3075,7 +3076,7 @@ var VERBS = {
   scroll: { pending: "Showing", done: "Shown", failed: "show" }
 };
 var doneText = (p) => p.kind === "scroll" ? "Shown in the conversation" : `${VERBS[p.kind].done} ${p.name}`;
-function localText(r, look) {
+function localText(r, look, there) {
   const isPrs = r.parts.length > 1 && r.parts.every((p) => p.kind === "open" && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name));
   const isMrs = r.parts.every((p) => p.name.startsWith("merge request"));
   const parts = isPrs ? [{ ...r.parts[0], name: `${r.parts.length} ${isMrs ? "merge requests" : "PRs"}` }] : r.parts;
@@ -3085,7 +3086,7 @@ function localText(r, look) {
   if (r.state === "failed")
     return text;
   const isCommand = parts.some((p) => p.kind === "copy" && p.isCommand);
-  return `${text}${isCommand ? `. ${runIt(look)}` : ""}`;
+  return `${text}${isCommand ? `. ${runIt(look, there)}` : ""}`;
 }
 var STOPPED_WARNING = "Not sent until you write to Claude: you stopped this session.";
 var warningOf = (isSendHeld, sends, shown) => {
@@ -3094,12 +3095,12 @@ var warningOf = (isSendHeld, sends, shown) => {
 };
 var stoppedWarningOf = (isSendHeld, buttons, shown) => warningOf(isSendHeld, buttons.some((b) => b.kind === "talk" || b.kind === "handoff" || b.kind === "mark"), shown);
 var prStoppedWarningOf = (isSendHeld, buttons, shown) => warningOf(isSendHeld, buttons.some((b) => b.kind === "talk" || b.kind === "handoff"), shown);
-function feedbackText(f, look) {
+function feedbackText(f, look, there = null) {
   switch (f.is) {
     case "note":
       return noteText();
     case "local":
-      return f.result.state === "done" ? `✓ ${localText(f.result, look)}` : localText(f.result, look);
+      return f.result.state === "done" ? `✓ ${localText(f.result, look, there)}` : localText(f.result, look, there);
     case "sending":
       return f.label;
     case "queued":
@@ -5688,14 +5689,14 @@ function rowSignature(view, rowId) {
   const goal = rowId === GOAL_KEYS_ID ? view.statusPage.goal?.text ?? null : null;
   return JSON.stringify([view.lastActions[rowId] ?? null, state, goal]);
 }
-var resultLine = (result) => ({
-  text: feedbackText({ is: "local", result }, "herdr"),
+var resultLine = (result, there) => ({
+  text: feedbackText({ is: "local", result }, "herdr", there),
   tone: feedbackTone({ is: "local", result }),
   source: { is: "local", result }
 });
 function unconfirmedLine(out, now) {
   if (out.result)
-    return resultLine(out.result);
+    return resultLine(out.result, out.machine);
   const label = deliveryLabel("unconfirmed", out.label, out.reply);
   return { text: label, tone: "muted", source: { is: "unconfirmed", label, at: now } };
 }
@@ -5703,7 +5704,7 @@ function notSentLine(reason) {
   const source = { is: "notSent", reason, retry: null };
   return { text: feedbackText(source, "herdr"), tone: "error", source };
 }
-var notAppliedLine = (out, agent) => out.result ? resultLine(out.result) : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`);
+var notAppliedLine = (out, agent) => out.result ? resultLine(out.result, out.machine) : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`);
 var refusedLine = (why) => ({
   text: why,
   tone: "error",
@@ -5779,7 +5780,7 @@ function drawOuts(blocks, outs, lines) {
     if (!source || refused)
       return refused ?? null;
     if (out.result)
-      return { ...resultLine(out.result), source };
+      return { ...resultLine(out.result, out.machine), source };
     return { text: feedbackText(source, "herdr"), tone: "muted", source };
   };
   return blocks.map((b) => {
@@ -7565,6 +7566,7 @@ class PressQueue {
       ...reply !== undefined ? { reply } : {},
       pending,
       result: null,
+      machine: target.machine,
       before: rowSignature(target.view, rowId),
       isWritten: false,
       waitingSince: null,
@@ -11095,7 +11097,7 @@ function pressReadingBlocks(s) {
     })
   ] : [];
   const goToSession = button(`${BANNER_ID} session`, ROW_COPY.goToSession, "quiet", { is: "focusTerminal" });
-  const copied = s.copied ? resultLine(s.copied) : null;
+  const copied = s.copied ? resultLine(s.copied, null) : null;
   return [
     {
       kind: "banner",
@@ -14709,7 +14711,7 @@ function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
     return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
   }
   if (local)
-    return resultLine(local);
+    return resultLine(local, entry?.machine ?? null);
   const line = entry?.queue.lines[rowId];
   if (line)
     return line;
@@ -15224,7 +15226,7 @@ function toSummaryRowFeedback(row, s) {
     return explained ? { text: "", explained: true } : null;
   const isExplaining = outAction(last, f) === "explain";
   return {
-    text: cutSummaryText(feedbackText(f, "herdr"), 100),
+    text: cutSummaryText(feedbackText(f, "herdr", row.otherMachine?.name ?? null), 100),
     tone: feedbackTone(f),
     ...isExplaining ? { isExplaining: true } : {},
     ...explained ? { explained: true } : {}
