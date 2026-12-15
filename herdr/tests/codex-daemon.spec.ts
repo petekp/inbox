@@ -43,8 +43,6 @@ const codexTerminal = (address: string): Where => ({
       address,
       labels: {},
       program: { key: 'codex', name: 'Codex', shell: false },
-      state: 'live',
-      report: { app: 'codex' },
       foreground: { pid: 200, argv: ['codex'] },
     },
   ],

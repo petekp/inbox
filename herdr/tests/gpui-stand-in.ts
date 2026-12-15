@@ -143,6 +143,8 @@ type ExtraTerminal = {
   parent?: string | null
   labels: Record<string, string>
   program: { name: string; shell: boolean }
+  state?: string
+  report?: { app: string } | null
 }
 let extraTerminals: ExtraTerminal[] = []
 export const setExtraTerminals = (next: ExtraTerminal[]) => {
