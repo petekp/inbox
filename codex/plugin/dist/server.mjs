@@ -136,6 +136,9 @@ var GRAPHEME = new RegExp(
 );
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
 
+// ../core/domain/reply-parse.ts
+var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
+
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(
   `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
@@ -166,9 +169,6 @@ var RECORD_LIMITS = {
   path: 300
 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
-
-// ../core/domain/reply-parse.ts
-var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 2e4;

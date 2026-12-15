@@ -2403,6 +2403,294 @@ function conversationRead(conversation) {
   return [{ person: first, reply: conversation }, ...rest.map((person) => ({ person, reply: "" }))];
 }
 
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("[")) return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4) return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
+
+// ../core/domain/reply-parse.ts
+var NL4 = "\n";
+var MAX_HELPS = 3;
+function readKind(kind) {
+  return kind === "task" || kind === "do" ? "task" : "question";
+}
+var NEEDS_PERSON = /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i;
+var OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/;
+var PERSON_ONLY_REASON = /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i;
+var WITHDRAWN_REC = "withdrawn";
+function withdrawsRec(rec, options) {
+  return rec?.trim().toLowerCase() === WITHDRAWN_REC && recommendedOption([...options], rec) === null;
+}
+function readHelp(kind, value, name, blocks, source) {
+  const isQuoted = (text3) => source === null || source.includes(text3);
+  const block = value.match(/^block\s+(\d+)$/i);
+  const quoted = block ? blocks[Number(block[1]) - 1] ?? "" : value.replace(/^`|`$/g, "");
+  const isFromReply = (text3) => block !== null || isQuoted(text3);
+  if (kind === "open") {
+    const path = value.replace(/^`|`$/g, "");
+    const isPath = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300;
+    const standsAlone = (text3) => new RegExp(`(?<![\\w.~-])${escaped(path)}(?![\\w/-])`).test(text3);
+    return isPath && (source === null || standsAlone(source)) ? { kind, path } : null;
+  }
+  if (kind === "copy") {
+    return quoted.trim() !== "" && quoted.length <= 8e3 && isFromReply(quoted) ? { kind, text: quoted, name } : null;
+  }
+  if (kind === "run" || kind === "terminal") {
+    const command = commandText(quoted);
+    const isUsable = command !== "" && command.length <= 4e3 && isFromReply(command);
+    const typedInPrompt = isUsable ? promptCommandHelp(command) : null;
+    if (typedInPrompt) return typedInPrompt;
+    const isTheirs = NEEDS_PERSON.test(command) || OTHER_COMPUTER.test(command) || kind === "terminal" && (source === null || PERSON_ONLY_REASON.test(source));
+    return isUsable ? { kind: isTheirs ? "terminal" : "run", command, name } : null;
+  }
+  if (kind === "link") {
+    try {
+      const url = new URL(value);
+      return isUsableLink(url) && isQuoted(value) ? { kind, url: url.href, name } : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+function helpFields(tail, source) {
+  const whole = tail.join("|").trim();
+  if (tail.length <= 1 || source !== null && source.includes(commandText(whole.replace(/^`|`$/g, ""))))
+    return { help: whole, name: null };
+  return { help: tail.slice(0, -1).join("|").trim(), name: dash(tail.at(-1)) };
+}
+function escaped(text3) {
+  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function commandText(text3) {
+  return text3.trim().replace(/^!\s*/, "");
+}
+function commandOf(help) {
+  if (isCommand(help)) return help.command;
+  if (help.kind === "copy") return commandText(help.text);
+  return null;
+}
+function isCommand(help) {
+  return help.kind === "run" || help.kind === "terminal";
+}
+function helpTarget(help) {
+  if (help.kind === "open") return `open ${help.path}`;
+  if (help.kind === "link") return `link ${help.url}`;
+  if (isForOtherComputer(help)) return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`;
+  return `command ${commandOf(help)}`;
+}
+function withHelp(helps, help) {
+  const command = commandOf(help);
+  const isCommandHere = isCommand(help) && !isForOtherComputer(help);
+  const kept = isCommandHere ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
+  const isCovered = kept.some(
+    (h) => helpTarget(h) === helpTarget(help) || isCommandHere && isForOtherComputer(h) && commandOf(h) === command
+  );
+  return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help];
+}
+var isForOtherComputer = (h) => h.kind === "terminal" && h.computer !== void 0;
+var KEY_LINE = /^\s*[-*]?\s*(?:(NONE)(?::|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO)\s*:)\s*(.*)$/;
+function keyOf2(line) {
+  const m = KEY_LINE.exec(line);
+  return m ? { key: m[1] ?? m[2], value: m[3] ?? "" } : null;
+}
+function lastAnswerStart(lines) {
+  let start = 0;
+  let hasKeys = false;
+  let isAfterProse = false;
+  lines.forEach((line, i) => {
+    if (keyOf2(line)) {
+      if (hasKeys && isAfterProse) start = i;
+      hasKeys = true;
+      isAfterProse = false;
+    } else if (line.trim() !== "") isAfterProse = true;
+  });
+  return start;
+}
+var LOCAL_DATABASE = /\blocal (?:database|db)\b/i;
+var DATA_LOAD = /\b(?:(?:load|import|fill|seed)(?:ed|ing|s)?|populat(?:e|es|ed|ing))\b/i;
+function optionalLocalImports(reply) {
+  const offers = [];
+  const paths = reply.match(/(?:\.\/)?[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+/g) ?? [];
+  for (const topic of reply.split(/\bseparately\b/i)) {
+    if (PERSON_ONLY_REASON.test(topic) || /\b(?:can(?:not|['’]t)|unable to) (?:run|execute|import|load|access|reach)\b/i.test(topic))
+      continue;
+    const statements = topic.split(/(?<=[.!?;])\s+|\n+/);
+    for (const [i, statement] of statements.entries()) {
+      const line = statement.trim();
+      const description = [line, statements[i - 1] ?? ""].find((s) => LOCAL_DATABASE.test(s) && DATA_LOAD.test(s));
+      if (!description) continue;
+      const command = /^(?:please +)?(?:run|execute) +`?((?:\.\/)?[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+)`?$/i;
+      const optional = /^(?:if|when(?:ever)?) you(?: want|(?: would|['’]d) like)\s+(.+)$/i;
+      const prefix = line.match(/^(.+?),\s*(?:you can\s+)?(.+?)[.!]?$/i);
+      const suffix = line.match(/^(.+?)\s+((?:if|when(?:ever)?) you.+?)[.!;]?$/i);
+      const withoutLead = (suffix?.[1] ?? "").replace(/^[^,]+,\s*(?:you can\s+)?/i, "");
+      const matched = [
+        [prefix?.[2], prefix?.[1]],
+        [suffix?.[1], suffix?.[2]],
+        [withoutLead, suffix?.[2]]
+      ].map(([cmd, opt]) => ({
+        path: command.exec(cmd ?? "")?.[1],
+        purpose: optional.exec(opt ?? "")?.[1] ?? ""
+      })).find((pair) => pair.path !== void 0 && pair.purpose !== "");
+      const path = matched?.path;
+      const purpose = matched?.purpose ?? "";
+      if (!path || !DATA_LOAD.test(purpose) || !/\b(?:data|database|db|csv|rows|records|fixtures)\b/i.test(purpose))
+        continue;
+      const ambiguousName = paths.some(
+        (other) => baseName(other) === baseName(path) && localPath(other) !== localPath(path)
+      );
+      offers.push({ path, description: keyWords(description), ambiguousName });
+    }
+  }
+  return offers;
+}
+function localPath(path) {
+  return path.replace(/^\.\//, "");
+}
+function isOptionalImportTask(item, offers) {
+  if (item.kind !== "task" || !offers.length) return false;
+  const ask = item.ask.trim().replace(/\s*\((?:about )?(?:a|one|\d+) (?:minute|second)s?\)\s*[.!]?$/i, "").replace(/[.!]$/, "");
+  const execution = /^(?:please )?(?:run|execute|invoke)\s+(?:the )?(.+?)(?:\s+to\s+(.+))?$/i.exec(ask);
+  if (!execution && !/^(?:load|import|seed|populate|fill)\b/i.test(ask)) return false;
+  const target2 = execution?.[1]?.replaceAll("`", "").toLowerCase();
+  const purpose = execution ? execution[2] : ask;
+  return offers.some(({ path, description, ambiguousName }) => {
+    const file = baseName(path);
+    const stem3 = file.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ");
+    const normalized = localPath(path);
+    const names2 = [path, normalized, file, `${stem3} script`, `${stem3} command`];
+    const sameFile = (p) => localPath(p) === normalized;
+    const linked = item.helps.some((h) => isCommand(h) && sameFile(h.command));
+    if (target2 ? !names2.some((n) => n.toLowerCase() === target2) : !linked) return false;
+    if (purpose && (!DATA_LOAD.test(purpose) || [...keyWords(purpose)].some((w) => !DATA_LOAD.test(w) && !description.has(w))))
+      return false;
+    if (ambiguousName && (!target2 || localPath(target2) !== normalized.toLowerCase()) && !linked) return false;
+    return item.helps.every((h) => isCommand(h) && sameFile(h.command) || h.kind === "open" && sameFile(h.path));
+  });
+}
+function parseReply(text3, evidence = null) {
+  const exchange = typeof evidence === "object" ? evidence : null;
+  const source = typeof evidence === "string" ? evidence : exchange && [exchange.reply, ...exchange.activity].join(NL4);
+  const blocks = source === null ? [] : codeBlocks(source);
+  const closed = [];
+  const helped = [];
+  const updated = [];
+  const helps = [];
+  const asks = [];
+  const todos = [];
+  let seen = 0;
+  const lines = text3.split(NL4);
+  const newLines = [];
+  for (const raw of lines.slice(lastAnswerStart(lines))) {
+    const parsed3 = keyOf2(raw);
+    if (!parsed3) continue;
+    seen += 1;
+    const key = parsed3.key;
+    const value = dash(parsed3.value) ?? "";
+    if (key === "NONE") continue;
+    if (key === "CLOSED" || key === "FIXED") {
+      const [id, outcome] = value.split("|").map((s) => s.trim());
+      if (id && /^f\d/.test(id) === (key === "FIXED")) closed.push({ id, outcome: outcome ?? "" });
+    } else if (key === "ASKED") {
+      const [id, target2] = value.split("|").map((s) => s.trim());
+      if (id && /^f\d+$/.test(id) && target2) asks.push({ id, target: target2 });
+    } else if (key === "NEW") {
+      const fields2 = value.split("|");
+      const isLabelWords = /\s/.test((fields2[1] ?? "").trim());
+      const isLabelSkipped = isLabelWords && (!dash(fields2[2]) || readsAsChoices(fields2[2] ?? ""));
+      const [kind, label, ask, ...rest] = (isLabelSkipped ? [fields2[0], "-", ...fields2.slice(1)] : fields2).map(dash);
+      const last = rest.at(-1);
+      const isDesignField = rest.length > 2 && (last === null || /^design$/i.test(last ?? ""));
+      if (isDesignField) rest.pop();
+      const rec = rest.length > 1 ? rest.pop() : null;
+      const given = rest.flatMap((o) => o?.split(/\s+\/\s+/) ?? []).filter(Boolean);
+      const options = readKind(kind) === "task" && given.length < 2 ? [] : given;
+      if (!ask || readKind(kind) === "question" && isOnlyItsAnswers(ask, options)) {
+        newLines.push(void 0);
+        continue;
+      }
+      const isDesignChoice = isDesignField && last !== null && readKind(kind) === "question";
+      const item = {
+        kind: readKind(kind),
+        label: label ?? null,
+        ask,
+        options,
+        rec: readKind(kind) === "question" ? recommendedOption(options, rec ?? null) : null,
+        helps: [],
+        ...isDesignChoice ? { isDesignChoice } : {}
+      };
+      newLines.push(item);
+    } else if (key === "TODO" && value && !isTakenUp(value, source)) {
+      todos.push(value);
+    } else if (key === "UPDATE") {
+      const [target2, options, rec, ask] = value.split("|").map(dash);
+      const id = target2?.match(/\b(i\d+)\b/)?.[1];
+      const choices = options ? options.split(/\s+\/\s+/).filter(Boolean) : null;
+      if (id) updated.push({ id, options: choices, rec: rec ?? null, ask: ask ?? null });
+    } else if (key === "HELP") {
+      const [target2, kind, ...tail] = value.split("|");
+      const { help, name } = helpFields(tail, source);
+      const parsed4 = readHelp((kind ?? "").trim(), help, name, blocks, source);
+      if (parsed4 && target2) helps.push({ target: target2.trim(), help: parsed4 });
+    }
+  }
+  for (const { target: target2, help } of helps) {
+    const n = target2.match(/\bnew\s*(\d+)\b/i);
+    const id = target2.match(/\b(i\d+)\b/)?.[1];
+    const item = n ? newLines[Number(n[1]) - 1] : void 0;
+    if (item) item.helps = withHelp(item.helps, help);
+    else if (!n && id) helped.push({ id, help });
+  }
+  const scripts = exchange ? optionalLocalImports(exchange.reply) : [];
+  const added = newLines.filter(
+    (item) => !!item && !isOptionalImportTask(item, scripts)
+  );
+  const asked = [];
+  for (const { id, target: target2 } of asks) {
+    const n = target2.match(/\bnew\s*(\d+)\b/i);
+    const item = n ? added.indexOf(newLines[Number(n[1]) - 1]) : target2.match(/\b(i\d+)\b/)?.[1];
+    if (item !== void 0 && item !== -1) asked.push({ id, item });
+  }
+  return seen === 0 ? null : { closed, added, helped, updated, asked, todos };
+}
+function readsAsChoices(field) {
+  const text3 = field.trim();
+  const choices = text3.split(/\s+\/\s+/);
+  return choices.length > 1 && !/[?？]$/.test(text3) && choices.every((c) => c !== "" && words2(c).length <= 5);
+}
+function isOnlyItsAnswers(ask, options) {
+  const parts = new Set(ask.split(/\s+\/\s+/).map((part) => part.trim().toLowerCase()));
+  return readsAsChoices(ask) && options.every((option) => parts.has(option.trim().toLowerCase()));
+}
+function isTakenUp(work, reply) {
+  const key = [...keyWords(work)];
+  const said = new Set(words2(reply ?? ""));
+  return key.length > 0 && key.filter((w) => said.has(w)).length * 2 >= key.length;
+}
+function todoAsk(work) {
+  return `Ready to start on ${work.replace(/[.?!\s]+$/, "")}?`;
+}
+var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
+
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(
   `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
@@ -2457,14 +2745,14 @@ function groundedUpdates(ledger, updated, isSaid) {
     const isNew = (option) => !item.options.some((o) => sameText(o, option));
     const options = change.options && change.options.filter(isNew).every(isSaid) ? change.options : null;
     const named = recommendedOption(options ?? item.options, change.rec);
-    const rec = change.rec && (named === item.rec || isSaid(change.rec)) ? change.rec : null;
+    const rec = change.rec && (withdrawsRec(change.rec, options ?? item.options) || named === item.rec || isSaid(change.rec)) ? change.rec : null;
     const ask = change.ask && isSaid(change.ask) ? change.ask : null;
     return { ...change, options, rec, ask };
   });
 }
 
 // ../core/domain/ledger-prompt.ts
-var NL4 = "\n";
+var NL5 = "\n";
 var MODEL_KIND = { question: "decide", task: "do" };
 function systemText(host) {
   const band = host.band ? ` They always see how many items are in <open> and <findings> in ${host.band}.` : "";
@@ -2482,21 +2770,21 @@ Input:
 Answer with lines only, each starting with one of these keys. No other text. When nothing in the exchange changes the ledger, answer with the one line NONE.
 
 NONE: nothing in the exchange changes the ledger. Write it alone.
-CLOSED: <id> | the outcome, at most 8 words, in one of three forms. When the person answered in <person>, write their answer. Otherwise write "done: <what the agent did>" when the work is done, or "no longer applies: <what in the reply or <activity> made it moot>". An option the agent picked on its own, or an option the work made moot, is not the person's answer: write it in the "done:" or "no longer applies:" form. One line for each item in <open> the person answered in <person> (including "all recommended", "go", "yes to all", numbered answers), or that the reply or <activity> shows is done or no longer applies. A go-ahead that names no item, such as "ok, carry on" or "keep going", answers only an item that asks whether the agent may go ahead. It answers no other item: that item stays open unless the reply or <activity> shows it done or no longer applies. A person asking what an item means has not answered it, and a reply explaining it does not close it. When <person> asks to run an item's command and the reply says it ran, that item is done. So is an item whose command the person ran themselves, per <person>, when its output shows it worked. An item that has nothing to do with this exchange stays open: being outside the current work, or not being mentioned, does not make it no longer apply.
+CLOSED: <id> | the outcome, at most 8 words, in one of three forms. When the person answered in <person>, write their answer. Otherwise write "done: <what the agent did>" when the work is done, or "no longer applies: <what in the reply or <activity> made it moot>". An option the agent picked on its own, or an option the work made moot, is not the person's answer: write it in the "done:" or "no longer applies:" form. One line for each item in <open> the person answered in <person> (including "all recommended", "yes to all", numbered answers), or that the reply or <activity> shows is done or no longer applies. A go-ahead that names no item, such as "go", "ok, carry on" or "keep going", answers only an item that asks whether the agent may go ahead. It answers no other item: that item stays open unless the reply or <activity> shows it done or no longer applies. A person asking what an item means has not answered it, and a reply explaining it does not close it. When <person> asks to run an item's command and the reply says it ran, that item is done. So is an item whose command the person ran themselves, per <person>, when its output shows it worked, unless the item has results for the person to report. An item that has nothing to do with this exchange stays open: being outside the current work, or not being mentioned, does not make it no longer apply.
 FIXED: <id> | the change that fixed it, at most 8 words. One line for each finding in <findings> whose problem the reply, <activity> or <person> shows was fixed by a change to the work. Only a change fixes a finding. When the person puts a finding off, sets it aside or says it does not matter, write no FIXED line: it stays open until they dismiss it.
 ASKED: <id> | <item>
   For a finding in <findings> that a NEW line or an item in <open> asks the person about. item: "new N" for the Nth NEW line in your answer, or an id from <open>. The item takes the finding's place, so the person sees it once.
 NEW: <kind> | <label> | <ask> | <options> | <rec> | <design>
-  One line per thing in <reply> that waits on the person and is not already in <open> or <findings>. A finding the agent recorded is not NEW unless the reply asks the person to decide or do something about it now; then also write an ASKED line for it. Also one line per dialog in <activity> that the person dismissed or left unanswered, with an ASKED line when the dialog asks about a finding. When the reply restates, rewords or narrows an item in <open>, it is not new: add HELP lines to that item's id instead.
+  One line per thing in <reply> that waits on the person and is not already in <open> or <findings>. A finding the agent recorded is not NEW unless the reply asks the person to decide or do something about it now; then also write an ASKED line for it. Also one line per question of each dialog in <activity> that the person dismissed or left unanswered, unless the exchange later shows it answered, done or no longer relevant, with an ASKED line when that question asks about a finding. When the reply restates, rewords or narrows an item in <open>, it is not new: add HELP lines to that item's id instead.
   kind: "decide" (a choice, approval, or information only the person has, explicitly put to them, without which the agent cannot go on with its task) or "do" (an action only the person can take, without which the agent cannot continue or finish: sign in, run a command needing their password, test on their device, reply to a teammate).
   label: the reply's own number or id for it ("1", "D3"), or "-".
   ask: plain words, readable without the reply, at most 12 words, or up to 16 when 12 would lose meaning. Keep the question's meaning and every alternative it names. Replace any term the reply coined with what it means. Name an item or finding by what it says, never by its id: the person does not see ids. Name what the ask is about, such as a PR's number or a file's name. When the reply says "it" or "this", use the name the reply gave it: "Merge PR #1015?", never "Merge it?".
-  options: the answers the person can pick, separated by " / ", at most 5 words each, in words the person would say, without links, URL parameters, file paths or names from code; "-" for kind "do". For kind "decide", always at least one, so one press can answer. Use the choices the reply offers, plus the answer it recommends when that is not one of them. When the reply offers none, predict the answers the person would most likely give: the yes and the no for an approval or a yes-or-no question ("Approve / Not yet"); the 1 to 3 likeliest answers to an open question, from the conversation; or, when the conversation suggests no answer, what the person would most likely ask the agent to do instead ("${LIST_CHOICES}", "Pick one for me").
+  options: the answers the person can pick, separated by " / ", at most 5 words each, in words the person would say, without links, URL parameters, file paths or names from code. For kind "do", when the task is a check whose outcome only the person can see, such as whether a fix works on their screen, the outcomes they can report ("Shows / Still clipped"); "-" for a task the agent only needs done or can check afterwards, such as a sign-in or a command to run, even when the reply asks them to say when it is done. For kind "decide", always at least one, so one press can answer. Use the choices the reply offers, plus the answer it recommends when that is not one of them. When the reply offers none, predict the answers the person would most likely give: the yes and the no for an approval or a yes-or-no question ("Approve / Not yet"); the 1 to 3 likeliest answers to an open question, from the conversation; or, when the conversation suggests no answer, what the person would most likely ask the agent to do instead ("${LIST_CHOICES}", "Pick one for me").
   rec: the option the reply states it recommends for this question ("I'd go with X", "I recommend X"), copied from options, or "-" when it states none for this question. A reason the reply gives for one answer is not a recommendation: it must say it recommends or prefers that answer.
   design: "design" for a "decide" item whose options are designs or approaches the agent could try and show side by side, such as two layouts or two ways to build a feature. Otherwise "-", as for a fact, an approval or a preference.
   Skip: rhetorical questions; offers to go on with the next step of the task the person already asked for ("Want me to start on the next file?"); FYIs; generic "let me know", though the agent holding an act that changes or publishes something (commit, push, mark a PR ready, edit a shared page) until the person agrees, or leaving to them such an act it could take once they agree, is a "decide" item ("Say when you want those committed", "If you agree, I'll update the runbook", "Mark PR #3040 ready for review?"); a wait on the go, answer or review of another agent the reply names, such as its coordinator, even when it then says "your go" (an "hc send" in <activity>, or <person> starting "<hc from=\u2026>", shows who it reports to), though a question, held act or step the same reply leaves to the person is still a "decide" or "do" item; invitations to look at, try or check finished work ("Open X to see it", "reload to check") unless the agent waits on the person's verdict before going on; optional suggestions; anything the person already has on screen, per <screen>; news of a PR's failing checks, conflicts or review threads, and offers to fix them, since ${host.prsIn} shows each with its own press; questions asking the person to describe what they saw, did or meant, even when the answer would help diagnose a problem ("What happens when you click it?", "Which file did you mean?"). The person answers those by replying.
 UPDATE: <id> | <options> | <rec> | <ask>
-  For a "decide" item in <open> when the reply now offers it different answers, or states a recommendation for it that <open> does not show. options: the answers the person can now pick, as in NEW, or "-" to keep them. rec: as in NEW, or "-" to keep it. ask: when the new options change something the ask names, such as a number or a name, the ask reworded to match them, as in NEW; otherwise "-". Rewording the question alone is not a change.
+  For a "decide" item in <open> when the reply now offers it different answers, states a recommendation for it that <open> does not show, or takes back the one <open> shows. options: the answers the person can now pick, as in NEW, or "-" to keep them. rec: the option the reply now recommends, copied from options, "-" to keep the one <open> shows, or "${WITHDRAWN_REC}" when the reply takes back its recommendation. ask: when the new options change something the ask names, such as a number or a name, the ask reworded to match them, as in NEW; otherwise "-". Rewording the question alone is not a change.
 HELP: <item> | <kind> | <value> | <name>
   A step that does part of an item's work in one press, when the reply or activity already spells it out: the file to edit, the text to paste, the command to run, the page to visit. Not background reading. Up to 3 per item, most useful first.
   item: "new N" for the Nth NEW line in your answer, or an id from <open>.
@@ -2505,7 +2793,7 @@ HELP: <item> | <kind> | <value> | <name>
     copy | text for the person to paste into a file or form, never a command: "block N" for the code block marked [block N] in <reply>, or one line of text
     run | a shell command the reply asks the person to run or approve: "block N" or the command
     terminal | a shell command the reply says only the person can run, because it needs their credentials, password, device or account. The command a "do" item asks the person to run is always terminal: "block N" or the command
-    link | an https URL the person needs to visit
+    link | a URL the person needs to visit, whole, as written: https, or http to this computer or a private network
   name: what a copy, command or link is, at most 3 words ("settings snippet", "removal command", "token page"), or "-".
   Use only paths, commands, text and URLs that appear in <reply> or <activity>. Never invent one.
 TODO: <work>
@@ -2516,26 +2804,26 @@ Write plainly. No jargon, no filler, no markdown.`;
 function ledgerBlocks(ledger) {
   const open2 = ledger.items.map(
     (i) => `${i.id} | ${MODEL_KIND[i.kind]} | ${i.label ?? "-"} | ${i.ask} | ${i.options.join(" / ") || "-"} | ${i.rec ?? "-"} | ${i.isDesignChoice ? "design" : "-"}`
-  ).join(NL4);
-  const findings = ledger.findings.map((f) => `${f.id} | ${f.kind}: ${f.title}`).join(NL4);
+  ).join(NL5);
+  const findings = ledger.findings.map((f) => `${f.id} | ${f.kind}: ${f.title}`).join(NL5);
   const closed = ledger.closed.filter((d) => d.how !== "expired" && !isAskedForChoices(d)).slice(-MAX_CLOSED).map((d) => `${d.ask} \u2192 ${outcomeText(d)}`);
   const dismissedFindings = ledger.closedFindings.filter((f) => f.how === "dismissed").slice(-MAX_CLOSED).map((f) => `${f.kind}: ${f.title} \u2192 ${outcomeText(f)}`);
-  const decided = [...closed, ...dismissedFindings].join(NL4);
+  const decided = [...closed, ...dismissedFindings].join(NL5);
   return [
-    `<open>${NL4}${open2}${NL4}</open>`,
-    `<findings>${NL4}${findings}${NL4}</findings>`,
-    `<decided>${NL4}${decided}${NL4}</decided>`
+    `<open>${NL5}${open2}${NL5}</open>`,
+    `<findings>${NL5}${findings}${NL5}</findings>`,
+    `<decided>${NL5}${decided}${NL5}</decided>`
   ];
 }
 function buildPrompt(ledger, ex) {
   const person = personText(ex.person, ex.trigger);
   return [
     ...ledgerBlocks(ledger),
-    `<person>${NL4}${clipMiddle(person, 4e3, 1500)}${NL4}</person>`,
-    `<activity>${NL4}${clipMiddle(ex.activity.join(NL4), 2500, 500)}${NL4}</activity>`,
-    `<reply>${NL4}${clipMiddle(numberBlocks(ex.reply), 12e3, 4e3)}${NL4}</reply>`,
-    `<screen>${NL4}${ex.screen}${NL4}</screen>`
-  ].join(NL4);
+    `<person>${NL5}${clipMiddle(person, 4e3, 1500)}${NL5}</person>`,
+    `<activity>${NL5}${clipMiddle(ex.activity.join(NL5), 2500, 500)}${NL5}</activity>`,
+    `<reply>${NL5}${clipMiddle(numberBlocks(ex.reply), 12e3, 4e3)}${NL5}</reply>`,
+    `<screen>${NL5}${ex.screen}${NL5}</screen>`
+  ].join(NL5);
 }
 function personText(person, trigger) {
   return person ?? `(The person sent nothing. The turn was started by: ${trigger ?? "unknown"}.)`;
@@ -2547,14 +2835,14 @@ function outcomeText(d) {
 }
 
 // ../core/domain/catch-up-text.ts
-var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering still waits on them: add one NEW line for each of its questions that is not in <open>.";
+var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering is not settled: add one NEW line for each of its questions that is not in <open> and that the conversation does not later show answered, done or no longer relevant.";
 function transcriptCatchUpPrompt(ledger, screen, transcript) {
   return [
     `Treat the conversation in <conversation> as the exchange. Its start may be cut. ${CATCH_UP}`,
     ...ledgerBlocks(ledger),
-    `<conversation>${NL4}${numberBlocks(transcript)}${NL4}</conversation>`,
-    `<screen>${NL4}${screen}${NL4}</screen>`
-  ].join(NL4);
+    `<conversation>${NL5}${numberBlocks(transcript)}${NL5}</conversation>`,
+    `<screen>${NL5}${screen}${NL5}</screen>`
+  ].join(NL5);
 }
 var MAX_ACTIVITY = 40;
 function addActivity(activity, line) {
@@ -2705,266 +2993,6 @@ var NAMED_RESULTS_ASK = new RegExp(
   String.raw`\bwhether\b|${REPORT_VERB}${SAME_CLAUSE}\bor\b|${CONDITIONAL_VERB}\s+if\b${SAME_CLAUSE}\bor\b`,
   "i"
 );
-
-// ../core/domain/reply-parse.ts
-var NL5 = "\n";
-var MAX_HELPS = 3;
-function readKind(kind) {
-  return kind === "task" || kind === "do" ? "task" : "question";
-}
-var NEEDS_PERSON = /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i;
-var OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/;
-var PERSON_ONLY_REASON = /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i;
-function readHelp(kind, value, name, blocks, source) {
-  const isQuoted = (text3) => source === null || source.includes(text3);
-  const block = value.match(/^block\s+(\d+)$/i);
-  const quoted = block ? blocks[Number(block[1]) - 1] ?? "" : value.replace(/^`|`$/g, "");
-  const isFromReply = (text3) => block !== null || isQuoted(text3);
-  if (kind === "open") {
-    const path = value.replace(/^`|`$/g, "");
-    const isPath = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300;
-    const standsAlone = (text3) => new RegExp(`(?<![\\w.~-])${escaped(path)}(?![\\w/-])`).test(text3);
-    return isPath && (source === null || standsAlone(source)) ? { kind, path } : null;
-  }
-  if (kind === "copy") {
-    return quoted.trim() !== "" && quoted.length <= 8e3 && isFromReply(quoted) ? { kind, text: quoted, name } : null;
-  }
-  if (kind === "run" || kind === "terminal") {
-    const command = commandText(quoted);
-    const isUsable = command !== "" && command.length <= 4e3 && isFromReply(command);
-    const typedInPrompt = isUsable ? promptCommandHelp(command) : null;
-    if (typedInPrompt) return typedInPrompt;
-    const isTheirs = NEEDS_PERSON.test(command) || OTHER_COMPUTER.test(command) || kind === "terminal" && (source === null || PERSON_ONLY_REASON.test(source));
-    return isUsable ? { kind: isTheirs ? "terminal" : "run", command, name } : null;
-  }
-  if (kind === "link") {
-    try {
-      const url = new URL(value);
-      return url.protocol === "https:" && isQuoted(value) ? { kind, url: url.href, name } : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
-}
-function helpFields(tail, source) {
-  const whole = tail.join("|").trim();
-  if (tail.length <= 1 || source !== null && source.includes(commandText(whole.replace(/^`|`$/g, ""))))
-    return { help: whole, name: null };
-  return { help: tail.slice(0, -1).join("|").trim(), name: dash(tail.at(-1)) };
-}
-function escaped(text3) {
-  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function commandText(text3) {
-  return text3.trim().replace(/^!\s*/, "");
-}
-function commandOf(help) {
-  if (isCommand(help)) return help.command;
-  if (help.kind === "copy") return commandText(help.text);
-  return null;
-}
-function isCommand(help) {
-  return help.kind === "run" || help.kind === "terminal";
-}
-function helpTarget(help) {
-  if (help.kind === "open") return `open ${help.path}`;
-  if (help.kind === "link") return `link ${help.url}`;
-  if (isForOtherComputer(help)) return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`;
-  return `command ${commandOf(help)}`;
-}
-function withHelp(helps, help) {
-  const command = commandOf(help);
-  const isCommandHere = isCommand(help) && !isForOtherComputer(help);
-  const kept = isCommandHere ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
-  const isCovered = kept.some(
-    (h) => helpTarget(h) === helpTarget(help) || isCommandHere && isForOtherComputer(h) && commandOf(h) === command
-  );
-  return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help];
-}
-var isForOtherComputer = (h) => h.kind === "terminal" && h.computer !== void 0;
-var KEY_LINE = /^\s*[-*]?\s*(?:(NONE)(?::|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO)\s*:)\s*(.*)$/;
-function keyOf2(line) {
-  const m = KEY_LINE.exec(line);
-  return m ? { key: m[1] ?? m[2], value: m[3] ?? "" } : null;
-}
-function lastAnswerStart(lines) {
-  let start = 0;
-  let hasKeys = false;
-  let isAfterProse = false;
-  lines.forEach((line, i) => {
-    if (keyOf2(line)) {
-      if (hasKeys && isAfterProse) start = i;
-      hasKeys = true;
-      isAfterProse = false;
-    } else if (line.trim() !== "") isAfterProse = true;
-  });
-  return start;
-}
-var LOCAL_DATABASE = /\blocal (?:database|db)\b/i;
-var DATA_LOAD = /\b(?:(?:load|import|fill|seed)(?:ed|ing|s)?|populat(?:e|es|ed|ing))\b/i;
-function optionalLocalImports(reply) {
-  const offers = [];
-  const paths = reply.match(/(?:\.\/)?[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+/g) ?? [];
-  for (const topic of reply.split(/\bseparately\b/i)) {
-    if (PERSON_ONLY_REASON.test(topic) || /\b(?:can(?:not|['’]t)|unable to) (?:run|execute|import|load|access|reach)\b/i.test(topic))
-      continue;
-    const statements = topic.split(/(?<=[.!?;])\s+|\n+/);
-    for (const [i, statement] of statements.entries()) {
-      const line = statement.trim();
-      const description = [line, statements[i - 1] ?? ""].find((s) => LOCAL_DATABASE.test(s) && DATA_LOAD.test(s));
-      if (!description) continue;
-      const command = /^(?:please +)?(?:run|execute) +`?((?:\.\/)?[\w.-]+\/(?:[\w.-]+\/)*[\w.-]+)`?$/i;
-      const optional = /^(?:if|when(?:ever)?) you(?: want|(?: would|['’]d) like)\s+(.+)$/i;
-      const prefix = line.match(/^(.+?),\s*(?:you can\s+)?(.+?)[.!]?$/i);
-      const suffix = line.match(/^(.+?)\s+((?:if|when(?:ever)?) you.+?)[.!;]?$/i);
-      const withoutLead = (suffix?.[1] ?? "").replace(/^[^,]+,\s*(?:you can\s+)?/i, "");
-      const matched = [
-        [prefix?.[2], prefix?.[1]],
-        [suffix?.[1], suffix?.[2]],
-        [withoutLead, suffix?.[2]]
-      ].map(([cmd, opt]) => ({
-        path: command.exec(cmd ?? "")?.[1],
-        purpose: optional.exec(opt ?? "")?.[1] ?? ""
-      })).find((pair) => pair.path !== void 0 && pair.purpose !== "");
-      const path = matched?.path;
-      const purpose = matched?.purpose ?? "";
-      if (!path || !DATA_LOAD.test(purpose) || !/\b(?:data|database|db|csv|rows|records|fixtures)\b/i.test(purpose))
-        continue;
-      const ambiguousName = paths.some(
-        (other) => baseName(other) === baseName(path) && localPath(other) !== localPath(path)
-      );
-      offers.push({ path, description: keyWords(description), ambiguousName });
-    }
-  }
-  return offers;
-}
-function localPath(path) {
-  return path.replace(/^\.\//, "");
-}
-function isOptionalImportTask(item, offers) {
-  if (item.kind !== "task" || !offers.length) return false;
-  const ask = item.ask.trim().replace(/\s*\((?:about )?(?:a|one|\d+) (?:minute|second)s?\)\s*[.!]?$/i, "").replace(/[.!]$/, "");
-  const execution = /^(?:please )?(?:run|execute|invoke)\s+(?:the )?(.+?)(?:\s+to\s+(.+))?$/i.exec(ask);
-  if (!execution && !/^(?:load|import|seed|populate|fill)\b/i.test(ask)) return false;
-  const target2 = execution?.[1]?.replaceAll("`", "").toLowerCase();
-  const purpose = execution ? execution[2] : ask;
-  return offers.some(({ path, description, ambiguousName }) => {
-    const file = baseName(path);
-    const stem3 = file.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ");
-    const normalized = localPath(path);
-    const names2 = [path, normalized, file, `${stem3} script`, `${stem3} command`];
-    const sameFile = (p) => localPath(p) === normalized;
-    const linked = item.helps.some((h) => isCommand(h) && sameFile(h.command));
-    if (target2 ? !names2.some((n) => n.toLowerCase() === target2) : !linked) return false;
-    if (purpose && (!DATA_LOAD.test(purpose) || [...keyWords(purpose)].some((w) => !DATA_LOAD.test(w) && !description.has(w))))
-      return false;
-    if (ambiguousName && (!target2 || localPath(target2) !== normalized.toLowerCase()) && !linked) return false;
-    return item.helps.every((h) => isCommand(h) && sameFile(h.command) || h.kind === "open" && sameFile(h.path));
-  });
-}
-function parseReply(text3, evidence = null) {
-  const exchange = typeof evidence === "object" ? evidence : null;
-  const source = typeof evidence === "string" ? evidence : exchange && [exchange.reply, ...exchange.activity].join(NL5);
-  const blocks = source === null ? [] : codeBlocks(source);
-  const closed = [];
-  const helped = [];
-  const updated = [];
-  const helps = [];
-  const asks = [];
-  const todos = [];
-  let seen = 0;
-  const lines = text3.split(NL5);
-  const newLines = [];
-  for (const raw of lines.slice(lastAnswerStart(lines))) {
-    const parsed3 = keyOf2(raw);
-    if (!parsed3) continue;
-    seen += 1;
-    const key = parsed3.key;
-    const value = dash(parsed3.value) ?? "";
-    if (key === "NONE") continue;
-    if (key === "CLOSED" || key === "FIXED") {
-      const [id, outcome] = value.split("|").map((s) => s.trim());
-      if (id && /^f\d/.test(id) === (key === "FIXED")) closed.push({ id, outcome: outcome ?? "" });
-    } else if (key === "ASKED") {
-      const [id, target2] = value.split("|").map((s) => s.trim());
-      if (id && /^f\d+$/.test(id) && target2) asks.push({ id, target: target2 });
-    } else if (key === "NEW") {
-      const fields2 = value.split("|");
-      const isLabelWords = /\s/.test((fields2[1] ?? "").trim());
-      const isLabelSkipped = isLabelWords && (!dash(fields2[2]) || readsAsChoices(fields2[2] ?? ""));
-      const [kind, label, ask, ...rest] = (isLabelSkipped ? [fields2[0], "-", ...fields2.slice(1)] : fields2).map(dash);
-      const last = rest.at(-1);
-      const isDesignField = rest.length > 2 && (last === null || /^design$/i.test(last ?? ""));
-      if (isDesignField) rest.pop();
-      const rec = rest.length > 1 ? rest.pop() : null;
-      const options = readKind(kind) === "question" ? rest.flatMap((o) => o?.split(/\s+\/\s+/) ?? []).filter(Boolean) : [];
-      if (!ask || readKind(kind) === "question" && isOnlyItsAnswers(ask, options)) {
-        newLines.push(void 0);
-        continue;
-      }
-      const isDesignChoice = isDesignField && last !== null && readKind(kind) === "question";
-      const item = {
-        kind: readKind(kind),
-        label: label ?? null,
-        ask,
-        options,
-        rec: recommendedOption(options, rec ?? null),
-        helps: [],
-        ...isDesignChoice ? { isDesignChoice } : {}
-      };
-      newLines.push(item);
-    } else if (key === "TODO" && value && !isTakenUp(value, source)) {
-      todos.push(value);
-    } else if (key === "UPDATE") {
-      const [target2, options, rec, ask] = value.split("|").map(dash);
-      const id = target2?.match(/\b(i\d+)\b/)?.[1];
-      const choices = options ? options.split(/\s+\/\s+/).filter(Boolean) : null;
-      if (id) updated.push({ id, options: choices, rec: rec ?? null, ask: ask ?? null });
-    } else if (key === "HELP") {
-      const [target2, kind, ...tail] = value.split("|");
-      const { help, name } = helpFields(tail, source);
-      const parsed4 = readHelp((kind ?? "").trim(), help, name, blocks, source);
-      if (parsed4 && target2) helps.push({ target: target2.trim(), help: parsed4 });
-    }
-  }
-  for (const { target: target2, help } of helps) {
-    const n = target2.match(/\bnew\s*(\d+)\b/i);
-    const id = target2.match(/\b(i\d+)\b/)?.[1];
-    const item = n ? newLines[Number(n[1]) - 1] : void 0;
-    if (item) item.helps = withHelp(item.helps, help);
-    else if (!n && id) helped.push({ id, help });
-  }
-  const scripts = exchange ? optionalLocalImports(exchange.reply) : [];
-  const added = newLines.filter(
-    (item) => !!item && !isOptionalImportTask(item, scripts)
-  );
-  const asked = [];
-  for (const { id, target: target2 } of asks) {
-    const n = target2.match(/\bnew\s*(\d+)\b/i);
-    const item = n ? added.indexOf(newLines[Number(n[1]) - 1]) : target2.match(/\b(i\d+)\b/)?.[1];
-    if (item !== void 0 && item !== -1) asked.push({ id, item });
-  }
-  return seen === 0 ? null : { closed, added, helped, updated, asked, todos };
-}
-function readsAsChoices(field) {
-  const text3 = field.trim();
-  const choices = text3.split(/\s+\/\s+/);
-  return choices.length > 1 && !/[?？]$/.test(text3) && choices.every((c) => c !== "" && words2(c).length <= 5);
-}
-function isOnlyItsAnswers(ask, options) {
-  const parts = new Set(ask.split(/\s+\/\s+/).map((part) => part.trim().toLowerCase()));
-  return readsAsChoices(ask) && options.every((option) => parts.has(option.trim().toLowerCase()));
-}
-function isTakenUp(work, reply) {
-  const key = [...keyWords(work)];
-  const said = new Set(words2(reply ?? ""));
-  return key.length > 0 && key.filter((w) => said.has(w)).length * 2 >= key.length;
-}
-function todoAsk(work) {
-  return `Ready to start on ${work.replace(/[.?!\s]+$/, "")}?`;
-}
-var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 2e4;
@@ -3356,7 +3384,10 @@ function withoutNewAsks(u) {
   return { ...u, added: [], todos: [] };
 }
 function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
-  const stillAsked = new Set(u.updated.filter((c) => c.options || c.rec).map((c) => c.id));
+  const optionsOf = (c) => c.options ?? ledger.items.find((i) => i.id === c.id)?.options ?? [];
+  const stillAsked = new Set(
+    u.updated.filter((c) => c.options || c.rec && !withdrawsRec(c.rec, optionsOf(c))).map((c) => c.id)
+  );
   const isPutOffFinding = (c) => ledger.findings.some((f) => f.id === c.id) && PUT_OFF2.test(c.outcome);
   const isRecordedSince = (i) => (i.reportedAt ?? 0) > promptAt || i.from === "record" && (i.at ?? 0) > promptAt;
   const recordedSince = new Set(ledger.items.filter(isRecordedSince).map((i) => i.id));
@@ -3395,8 +3426,10 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
     }
     if (restated) {
       const isRecKept = restated.from === "record" && u.unsaidRecs?.has(place) === true;
+      const isNewResults = restated.kind === "task" && restated.options.length === 0 && a.options.length > 0;
       items[at] = {
         ...withRec(restated, isRecKept ? restated.rec : restatedRec(restated.options, restated.rec, a.rec)),
+        ...isNewResults ? { options: a.options } : {},
         helps: a.helps.reduce((all, h) => withHelp(all, h), restated.helps),
         ...a.isDesignChoice ? { isDesignChoice: true } : {}
       };
@@ -3466,7 +3499,10 @@ function withUpdate(item, updated) {
   const ask = change.options && change.ask ? change.ask : item.ask;
   if (changesDialogQuestion(item, { ask, options })) return item;
   const asked = withOptions({ ...item, ask }, options);
-  return withRec(asked, restatedRec(asked.options, asked.rec, change.rec));
+  return withRec(
+    asked,
+    withdrawsRec(change.rec, asked.options) ? null : restatedRec(asked.options, asked.rec, change.rec)
+  );
 }
 
 // ../core/domain/status-upgrade-goal.ts
@@ -7687,7 +7723,7 @@ var GOAL_PARTS = {
 function goalRules(without, parts) {
   const partText = (id) => id === "milestones-are-outcomes" && parts.keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
   const rules = Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map(partText);
-  return rules.map((rule) => `- ${rule}`).join(NL4);
+  return rules.map((rule) => `- ${rule}`).join(NL5);
 }
 function refusedLine(o, now) {
   const r = o.goalRefused;
@@ -7736,7 +7772,7 @@ function pendingChangeRule({ last: o, asks }) {
   return hasCurrentOrPriorAsk ? [PENDING_CHANGE_RULE] : [];
 }
 function goalBlocks(o, now) {
-  const ask = isNextGoalAsked(o) ? [`<next-goal>${NL4}${nextGoalAsk(o)}${NL4}</next-goal>`] : [];
+  const ask = isNextGoalAsked(o) ? [`<next-goal>${NL5}${nextGoalAsk(o)}${NL5}</next-goal>`] : [];
   if (o === null) return ask;
   const g = o.goal;
   const left = goalLeftFor(o, now);
@@ -7761,11 +7797,11 @@ function goalBlocks(o, now) {
     ];
     return [`${m.id} | ${m.status} | ${m.name} | ${m.text || "-"}`, ...marks2].join(" | ");
   });
-  const block = (tag, body) => `<${tag}>${NL4}${body}${NL4}</${tag}>`;
+  const block = (tag, body) => `<${tag}>${NL5}${body}${NL5}</${tag}>`;
   return [
-    ...g ? [block("goal", `${g.text}${state}${refused === null ? "" : `${NL4}${refused}`}`)] : [],
-    ...g && milestones.length > 0 ? [block("milestones", milestones.join(NL4))] : [],
-    ...o.removedGoals.length > 0 ? [block("removed", o.removedGoals.join(NL4))] : [],
+    ...g ? [block("goal", `${g.text}${state}${refused === null ? "" : `${NL5}${refused}`}`)] : [],
+    ...g && milestones.length > 0 ? [block("milestones", milestones.join(NL5))] : [],
+    ...o.removedGoals.length > 0 ? [block("removed", o.removedGoals.join(NL5))] : [],
     ...ask
   ];
 }
@@ -7864,33 +7900,33 @@ function statusBlocks({ last, asks, tasks, now }) {
   const idle = idleText(last, asks, now);
   return [
     ...goalBlocks(last, now),
-    `<head>${NL4}${headText(last)}${NL4}</head>`,
-    `<subjects>${NL4}${open2}${NL4}</subjects>`,
-    ...finished === "" ? [] : [`<finished>${NL4}${finished}${NL4}</finished>`],
-    ...running === "" ? [] : [`<running>${NL4}${running}${NL4}</running>`],
-    ...held === "" ? [] : [`<asks>${NL4}${held}${NL4}</asks>`],
-    ...idle === "" ? [] : [`<idle>${NL4}${idle}${NL4}</idle>`],
-    ...list === "" ? [] : [`<tasks>${NL4}${list}${NL4}</tasks>`]
+    `<head>${NL5}${headText(last)}${NL5}</head>`,
+    `<subjects>${NL5}${open2}${NL5}</subjects>`,
+    ...finished === "" ? [] : [`<finished>${NL5}${finished}${NL5}</finished>`],
+    ...running === "" ? [] : [`<running>${NL5}${running}${NL5}</running>`],
+    ...held === "" ? [] : [`<asks>${NL5}${held}${NL5}</asks>`],
+    ...idle === "" ? [] : [`<idle>${NL5}${idle}${NL5}</idle>`],
+    ...list === "" ? [] : [`<tasks>${NL5}${list}${NL5}</tasks>`]
   ];
 }
 function statusPrompt(input, ex) {
   const person = personText(ex.person, ex.trigger);
   return [
     ...statusBlocks(input),
-    `<person>${NL4}${clipMiddle(person, 4e3, 1500)}${NL4}</person>`,
-    `<activity>${NL4}${clipMiddle(ex.activity.join(NL4), 2500, 500)}${NL4}</activity>`,
-    `<reply>${NL4}${clipMiddle(numberBlocks(ex.reply), 12e3, 4e3)}${NL4}</reply>`,
+    `<person>${NL5}${clipMiddle(person, 4e3, 1500)}${NL5}</person>`,
+    `<activity>${NL5}${clipMiddle(ex.activity.join(NL5), 2500, 500)}${NL5}</activity>`,
+    `<reply>${NL5}${clipMiddle(numberBlocks(ex.reply), 12e3, 4e3)}${NL5}</reply>`,
     ...pendingChangeRule(input)
-  ].join(NL4);
+  ].join(NL5);
 }
 function statusMidTurnPrompt(input, turn) {
   return [
     'The turn is still running. Treat <person> and <activity> as the exchange so far: there is no reply yet. Answer with the changes the work so far makes. Where it stands says what works so far and what is left, never what the agent is doing: "CSV export works, PDF not started", not "export edits underway" or "writing the PDF export". When a piece has started and nothing in it works yet, say that: "PDF export started, not working yet", not "PDF edits begun, untested".',
     ...statusBlocks(input),
-    `<person>${NL4}${clipMiddle(personText(turn.person, turn.trigger), 4e3, 1500)}${NL4}</person>`,
-    `<activity>${NL4}${clipMiddle(turn.activity.join(NL4), 2500, 500)}${NL4}</activity>`,
+    `<person>${NL5}${clipMiddle(personText(turn.person, turn.trigger), 4e3, 1500)}${NL5}</person>`,
+    `<activity>${NL5}${clipMiddle(turn.activity.join(NL5), 2500, 500)}${NL5}</activity>`,
     ...pendingChangeRule(input)
-  ].join(NL4);
+  ].join(NL5);
 }
 var hasNoSubjects = (o) => o === null || o.subjects.length === 0;
 var CATCH_UP_START = "Treat the conversation in <conversation> as the exchange. Its start may be cut. Answer with the changes that bring the list to where the conversation ends. A conversation often names one piece of work several ways.";
@@ -7899,9 +7935,9 @@ function statusCatchUpPrompt(input, transcript) {
   return [
     intro,
     ...statusBlocks(input),
-    `<conversation>${NL4}${numberBlocks(transcript)}${NL4}</conversation>`,
+    `<conversation>${NL5}${numberBlocks(transcript)}${NL5}</conversation>`,
     ...pendingChangeRule(input)
-  ].join(NL4);
+  ].join(NL5);
 }
 
 // ../core/domain/status-retry.ts
@@ -7943,12 +7979,12 @@ function statusRetry(input, prompt) {
     return {
       prompt: [
         prompt,
-        `<your-answer>${NL4}${text3}${NL4}</your-answer>`,
+        `<your-answer>${NL5}${text3}${NL5}</your-answer>`,
         ...unanswered.length > 0 ? [idleAsk] : [],
         ...isNextGoalMissing ? [goalAsk] : [],
         ...isGoalWithoutWork ? [workAsk] : [],
         "Your other lines stand. Answer with only the lines asked for here."
-      ].join(NL4),
+      ].join(NL5),
       ...isGoalWithoutWork || isUnaskedNoGoal && isNextGoalMissing ? {
         dropFromFirst: (op) => isGoalWithoutWork && op.kind === "goal" || isUnaskedNoGoal && isNextGoalMissing && op.kind === "no-goal"
       } : {},
@@ -9058,7 +9094,7 @@ function terminalsBelow(listed, own) {
     below.push(...next);
     parents = new Set(next.map((t) => t.address));
   }
-  return below.filter((t) => t.state === "live");
+  return below.filter(isAgentRunning);
 }
 async function runningOnly(read, files) {
   const summaries = read.flatMap((s) => s ? [s] : []);
