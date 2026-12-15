@@ -128,6 +128,8 @@ export function agyDelivery<S extends Holding>({
   let sawDraft = false
   let unrecognizedSince: number | null = null
   let unconfirmedReads = 0
+  /** Set by a read that lists more than one conversation, and cleared only by a read that lists exactly one. */
+  let isOwnerInDoubt = false
   let retry: ReturnType<typeof setTimeout> | null = null
   const cancelRetry = () => {
     if (retry) clearTimeout(retry)
@@ -223,20 +225,19 @@ export function agyDelivery<S extends Holding>({
       left(first.deliveryId)
       return true
     }
-    const isOwnerAmbiguous = (open?.length ?? 0) > 1
+    if ((open?.length ?? 0) > 1) isOwnerInDoubt = true
+    else if (open?.length === 1) isOwnerInDoubt = false
     const isLockUnread = unwatch === null || open === null || open.length === 0
     // Without the locks, a hook names the conversation after a reply left it unknown, as before the lock check.
     const verified =
-      !isOwnerAmbiguous &&
+      !isOwnerInDoubt &&
       (isLockUnread ? s.conversationUnknownSince === null : open?.length === 1 && open[0] === s.sessionId)
     if (!verified || abort.signal.aborted || isStopped) {
       unwatch?.()
       unrecognizedSince = null
       // The process-wide watcher and `onSaved` drain on a lock event or a save. Closing a conversation's lock creates no
       // file and a lock read can fail, so a held answer also rereads the locks until they confirm its conversation.
-      const isLockCheckCutShort = abort.signal.aborted
-      const isWatcherRunning = unwatchAll !== null
-      if (conversations && (isLockCheckCutShort || !isWatcherRunning)) checkLater()
+      if (conversations && abort.signal.aborted) checkLater()
       else if (conversations) {
         checkLater(recheckMs * 2 ** Math.min(unconfirmedReads, REREAD_BACKOFF_STEPS))
         unconfirmedReads += 1

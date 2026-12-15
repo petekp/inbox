@@ -136,7 +136,8 @@ type AgyProcess = { pid: number; startedAt: string; command: string; program: st
 
 /**
  * `ps -o lstart=` in C/UTC prints five words and pads them with spaces, then `command=` follows as `ps` prints it. `ps`
- * joins argv with spaces, so the program is read on its own with `comm=`, which on macOS prints argv[0] whole.
+ * joins argv with spaces, so the program is read on its own with `comm=`, which on macOS prints argv[0] whole. Without
+ * it the path could be cut at a space, so a failed `comm=` read leaves the process unread.
  */
 const PS_LINE = /^\s*(\S+(?:\s+\S+){4})\s+(\S.*)$/
 
@@ -147,8 +148,8 @@ async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null>
     run(['ps', '-ww', '-o', 'comm=', '-p', String(pid)], opts).catch(() => null),
   ])
   const [, startedAt, command] = (ps?.code === 0 && PS_LINE.exec(ps.stdout.replace(/\n$/, ''))) || []
-  if (startedAt === undefined || command === undefined) return null
-  const program = comm?.code === 0 ? comm.stdout.replace(/\n$/, '') : ''
+  if (startedAt === undefined || command === undefined || comm?.code !== 0) return null
+  const program = comm.stdout.replace(/\n$/, '')
 
   return { pid, startedAt: startedAt.split(/\s+/).join(' '), command, program: program || null }
 }
