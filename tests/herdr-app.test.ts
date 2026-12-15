@@ -181,12 +181,15 @@ describe('listenForHerdrPresses', () => {
     stop()
   })
 
-  test('a press folder the engine fails to list counts as read only when the folder is gone', async () => {
-    const readsAfter = async (isFolderThere: boolean) => {
+  test('a press folder the engine fails to list counts as read only when a folder above it lacks it', async () => {
+    const readsAfter = async (listed: Record<string, string[]>) => {
       const { c } = calls([undefined, 't1', '/app', undefined], { hc: stream() })
-      c.list = () => Promise.reject(new Error('could not list'))
-      c.stat = () =>
-        isFolderThere ? Promise.resolve({ kind: 'dir', isLink: false }) : Promise.reject(new Error('gone'))
+      c.list = async folder => {
+        const names = listed[folder]
+        if (names === undefined) throw new Error('could not list')
+        return names.map(name => ({ name, kind: 'dir' }))
+      }
+      c.stat = () => Promise.reject(new Error('could not stat'))
       let readCount = 0
       const stop = await listenForHerdrPresses(
         c,
@@ -199,8 +202,10 @@ describe('listenForHerdrPresses', () => {
       return readCount
     }
 
-    expect(await readsAfter(false)).toBe(1)
-    expect(await readsAfter(true)).toBe(0)
+    expect(await readsAfter({ '/app/inbox/presses': ['s2'] })).toBe(1)
+    expect(await readsAfter({ '/app/inbox': ['sessions'] })).toBe(1)
+    expect(await readsAfter({ '/app/inbox/presses': ['s1'] })).toBe(0)
+    expect(await readsAfter({ '/app/inbox': ['presses'] })).toBe(0)
   })
 
   test('outside an app terminal it starts nothing', async () => {

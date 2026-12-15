@@ -58,20 +58,21 @@ export function resumeAllPress(rows: readonly ScopedAskRow[], keys: readonly Ses
  * How one session's Resume went. A turn that started clears the stop, so a stop that is newer, or gone from a session
  * a read still finds running, means it resumed. A session that closed or can no longer be read leaves it unknown. A
  * Resume the host recorded since the press, or the look still sends, holds until that turn starts, unless its message
- * failed, its host did not confirm it, or the session can no longer be read, which leaves it unknown too.
+ * failed, its host did not confirm it, or the session can no longer be read, which leaves it unknown too. What the host
+ * recorded since the press wins over what the look knows of its own write.
  */
 function outcomeOf(rows: readonly ScopedAskRow[], s: ResumedSession, look: LookResume): ResumeOutcome {
   const key = s.sessionKey
   const row = stopRowOf(rows, key)
   if (!row) return look.isLive(key) ? 'resumed' : 'unconfirmed'
   if (row.ask.at !== s.stopAt) return 'resumed'
-  if (look.isUnconfirmed(key)) return 'unconfirmed'
-  const lookFailure = look.failure(key)
-  if (lookFailure !== null) return { failed: lookFailure }
   const last = row.ask.lastResume
   const isRecordedSincePress = last != null && last.at !== s.lastResumeAt
   if (isRecordedSincePress && last.failure !== null) return { failed: last.failure }
   if (isRecordedSincePress && last.isUnconfirmed) return 'unconfirmed'
+  if (!isRecordedSincePress && look.isUnconfirmed(key)) return 'unconfirmed'
+  const lookFailure = isRecordedSincePress ? null : look.failure(key)
+  if (lookFailure !== null) return { failed: lookFailure }
   if (!isRecordedSincePress && !look.isOut(key)) return { failed: null }
   return look.isLive(key) ? 'out' : 'unconfirmed'
 }

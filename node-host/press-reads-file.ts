@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { PRESS_POLL_MS } from '../core/remote/herdr-app'
-import { hasLateChanged, pressReads } from '../core/remote/press-reads'
+import { hasLateChanged, isNotTakingPresses, pressReads } from '../core/remote/press-reads'
 import { atomicWritePrivateFile } from './atomic-write'
 import { unrefEvery } from './press-files'
 
@@ -30,8 +30,10 @@ export const savePressReadAt = (dir: string, terminal: string, at: number): Prom
 
 /**
  * Keeps the time the server last read its press folders in `terminal`'s file, from `now`, the time it started
- * following. Each `PRESS_POLL_MS` it calls `republish` when the reads went late or came back, so the look learns of
- * it while nothing else is published. Gives what to call after each read, and how to stop.
+ * following. It calls `republish` when the time it replaced was late, as one a server that crashed leaves. Each
+ * `PRESS_POLL_MS` it takes a later time a session's start saved there, and calls `republish` when the reads went late
+ * or came back, so the look learns of it while nothing else is published. Gives what to call after each read, and how
+ * to stop.
  */
 export function savedPressReads(
   dir: string,
@@ -48,9 +50,15 @@ export function savedPressReads(
       log(`Press read time not saved: ${err instanceof Error ? err.message : String(err)}`),
     )
   }
-  save()
+  void savedPressReadAt(dir, terminal).then(at => {
+    save()
+    if (at !== undefined && isNotTakingPresses(at, reads.at)) republish()
+  })
   const stop = unrefEvery(PRESS_POLL_MS, () => {
-    if (hasLateChanged(reads, now())) republish()
+    void savedPressReadAt(dir, terminal).then(at => {
+      if (at !== undefined && at > reads.at) reads.at = savedAt = at
+      if (hasLateChanged(reads, now())) republish()
+    })
   })
 
   return {

@@ -180,3 +180,34 @@ test('Resume all draws a session it could not confirm in the secondary label col
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('Resume all keeps a session not confirmed when its stop stays but the bridge can no longer write to it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'resume-all-'))
+  try {
+    const at = now + 200 * SETTLED_MS
+    const ready = groupOf([stopped('s-e')], at)
+    const key = ready.actions[0]?.key ?? ''
+    const offer = resolveResumeAll(key, SCOPE_ALL_ID)
+    if (!offer) throw new Error('expected the offered Resume all')
+    await publishResumeAll(
+      'r4',
+      join(root, 'receipts', 'r4.json'),
+      { key, text: '', session: SCOPE_ALL_ID, operation: 'e'.repeat(32) },
+      offer,
+      async request => ({ ok: true, id: request.key, state: 'unconfirmed', error: '' }),
+    )
+
+    const { view } = projectScopedSnapshot({
+      scopeId: SCOPE_ALL_ID,
+      summaries: [stopped('s-e')],
+      now: at + 1000,
+      isReadOnlySession: () => true,
+    })
+    expect(isSnapshot(view)).toBe(true)
+    expect(view.askGroups.find(g => g.id === 'api-error-stops')?.result).toEqual([
+      { text: '1 not confirmed', color: '-exact-secondary-label' },
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

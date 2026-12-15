@@ -235,4 +235,11 @@ describe('Resume all on a session the look cannot confirm', () => {
   test('a Resume whose write the host did not confirm is not confirmed rather than failed', () => {
     expect(resumeAllHeading([row()], press, lookWith({ isUnconfirmed: true }), 2_000).result).toEqual(NOT_CONFIRMED)
   })
+
+  test('a failure its host recorded since the press wins over a write the look could not confirm', () => {
+    const recorded = { at: 1_500, failure: 'The agent was not running.' }
+    expect(resumeAllHeading([row(recorded)], press, lookWith({ isUnconfirmed: true }), 2_000).result).toEqual([
+      { text: '1 failed', tone: 'error' },
+    ])
+  })
 })

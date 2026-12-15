@@ -47,6 +47,7 @@ export function findCoordinatorRoots(
   const idByKey = new Map<SessionKey, string>()
   const idsBySession = new Map<string, string[]>()
   for (const entry of combined) {
+    if (entry.state === 'ended') continue
     const list = idsBySession.get(entry.session)
     if (list) list.push(entry.id)
     else idsBySession.set(entry.session, [entry.id])

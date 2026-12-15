@@ -122,11 +122,12 @@ export async function federatedScopedView(opts: {
   const coordinators: { key: SessionKey; machine: string; domain: string }[] = []
   for (const [catalogId, { binding, entry }] of opts.herdrEntries) {
     knownSessionIds.add(entry.session)
+    if (entry.state === 'ended') continue
     const key = sessionKeyOf('herdr', binding.machine ?? 'local', entry.session)
     keyByAddress.set(binding.terminal, key)
     keyBySessionId.set(binding.session, key)
     const meta = opts.metaById.get(catalogId)
-    if (entry.state !== 'ended' && meta?.role === 'coordinator' && meta.domain !== null)
+    if (meta?.role === 'coordinator' && meta.domain !== null)
       coordinators.push({ key, machine: binding.machine ?? 'local', domain: meta.domain })
   }
   const domainCoordinator = domainCoordinatorFinder(coordinators)

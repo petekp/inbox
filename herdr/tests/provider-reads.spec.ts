@@ -152,6 +152,19 @@ test('a session whose file stays torn keeps its last question as unreadable and 
   expect(view.canSayNothingNeeded).toBe(false)
 })
 
+test('a session with nothing to ask whose file turns torn blocks the all-clear', async () => {
+  const empty = JSON.stringify({ ...JSON.parse(fileWithQuestion()), session: emptySession() })
+  const files = new Map([[FILE, empty]])
+  const provider = providerOver(files)
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now)
+  await provider.refresh(NO_WAIT, false, now)
+  expect(allOf(provider).view.canSayNothingNeeded).toBe(true)
+
+  files.set(FILE, empty.slice(0, 40))
+  await provider.refresh(NO_WAIT, false, now + 10)
+  expect(allOf(provider).view.canSayNothingNeeded).toBe(false)
+})
+
 test('a session whose first file stays torn is unreadable, not still reading', async () => {
   const provider = providerOver(new Map([[FILE, fileWithQuestion().slice(0, 40)]]))
   provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now)
@@ -179,6 +192,22 @@ test('a session on another machine that leaves the terminal list and comes back 
   expect(allOf(provider).view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
 })
 
+test('a file on another machine that goes missing and comes back unchanged is read again', async () => {
+  const files = new Map([[FILE, fileWithQuestion()]])
+  const kept = files.get(FILE) ?? ''
+  const provider = providerOver(files, path => (files.has(path) ? `123 42 ${path}\n` : ''))
+  provider.syncTerminals([agent('m2/t1', { [SESSION_LABEL]: 's1' })], now)
+  await provider.refresh(NO_WAIT, false, now)
+
+  files.delete(FILE)
+  await provider.refresh(NO_WAIT, true, now + 10)
+  expect(allOf(provider).view.asks).toHaveLength(0)
+
+  files.set(FILE, kept)
+  await provider.refresh(NO_WAIT, true, now + 20)
+  expect(allOf(provider).view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
+})
+
 test('a child whose inbox.parent names a terminal back at its shell sits under its fleet.parent, where its asks go', () => {
   const provider = providerOver(new Map())
   const atShell = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'zsh', shell: true } }
@@ -193,4 +222,36 @@ test('a child whose inbox.parent names a terminal back at its shell sits under i
 
   const child = provider.list(now).summaries.find(s => s.sessionKey === 'herdr:local:s2')
   expect(child?.explicitParentKey).toBe('herdr:local:s5')
+})
+
+test('a child whose inbox.parent names a terminal where no agent runs sits under its fleet.parent, where its asks go', () => {
+  const provider = providerOver(new Map())
+  const inEditor = { ...agent('t1', { [SESSION_LABEL]: 's1' }), program: { name: 'vim', shell: false, agent: false } }
+  provider.syncTerminals(
+    [
+      inEditor,
+      agent('t5', { [SESSION_LABEL]: 's5', 'inbox.role': 'coordinator' }),
+      agent('t2', { [SESSION_LABEL]: 's2', 'inbox.parent': 't1', 'fleet.parent': 't5' }),
+    ],
+    now,
+  )
+
+  const child = provider.list(now).summaries.find(s => s.sessionKey === 'herdr:local:s2')
+  expect(child?.explicitParentKey).toBe('herdr:local:s5')
+})
+
+test('a session resumed in a new terminal sits where it runs, whatever order Herdr lists its old terminal in', () => {
+  const oldAtShell = { ...agent('t1', { [SESSION_LABEL]: 's5' }), program: { name: 'zsh', shell: true } }
+  const resumed = agent('t5', { [SESSION_LABEL]: 's5', 'inbox.role': 'coordinator' })
+  const child = agent('t2', { [SESSION_LABEL]: 's2', 'fleet.parent': 't5' })
+  for (const order of [
+    [resumed, oldAtShell, child],
+    [oldAtShell, resumed, child],
+  ]) {
+    const provider = providerOver(new Map())
+    provider.syncTerminals(order, now)
+    const summaries = provider.list(now).summaries
+    expect(summaries.find(s => s.sessionKey === 'herdr:local:s5')?.state).not.toBe('ended')
+    expect(summaries.find(s => s.sessionKey === 'herdr:local:s2')?.explicitParentKey).toBe('herdr:local:s5')
+  }
 })

@@ -94,7 +94,7 @@ const isNewRun = (before: TerminalClaim | null, sessionId: string, pid: number |
  *
  * `start` claims the terminal for the session and, still under the terminal's lock, removes the files of the other
  * `host` sessions published from it, which no longer run there. So an earlier start that stalls never removes a session
- * that claimed the terminal after it. A start in a new host process, or of another session, also saves its time as the
+ * that claimed the terminal after it. A start in a new host process, or of another session, first saves its time as the
  * terminal's last press read, so the session's file never carries the read time of a server that ran before it. `end`
  * runs only while the session holds the terminal, or published from it before any claim: it marks the claim ended,
  * removes the session's file and clears the terminal's labels. It runs under the session's Herdr lock, as each report
@@ -121,13 +121,12 @@ export function herdrTerminal(
     start: sessionId =>
       logged('start', () =>
         withClaim(async () => {
-          const isNew = isNewRun(await readClaim(dir, terminal), sessionId, pid)
-          await writeClaim(dir, terminal, { sessionId, pid, isEnded: false })
-          await unpublishOthersHere(files, appHome, host, terminal, sessionId)
-          if (isNew)
+          if (isNewRun(await readClaim(dir, terminal), sessionId, pid))
             await savePressReadAt(dir, terminal, now()).catch((err: unknown) =>
               log(`Herdr ${terminal}: the session's press read time was not saved: ${message(err)}`),
             )
+          await writeClaim(dir, terminal, { sessionId, pid, isEnded: false })
+          await unpublishOthersHere(files, appHome, host, terminal, sessionId)
         }),
       ),
     end: sessionId =>

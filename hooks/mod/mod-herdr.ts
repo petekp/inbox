@@ -23,17 +23,16 @@ import {
   publishedSession,
   unpublishSession,
 } from '../../core/remote/herdr-app'
-import type { ApplyPress, PressFiles, PublishFiles } from '../../core/remote/herdr-app'
+import type { ApplyPress } from '../../core/remote/herdr-app'
 import { isNotTakingPresses } from '../../core/remote/press-reads'
 import { hasHerdrMod, herdrPanelOpener, noHerdrModText } from '../../core/remote/herdr-open'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
-import type { ModFiles } from '../../core/remote/herdr-install'
 import { answerHerdrAsk, answeringOf, askHerdrAgain, herdrAskOf, isHerdrAskOpen } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
-import type { SweepFiles } from '../../core/remote/herdr-sweep'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { mod } from './mod-state'
+import { herdrFiles } from './mod-herdr-files'
 import { sessionView } from '../../core/view/session-view'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -74,8 +73,6 @@ export type HerdrCalls = {
   pluginRoot: string
 }
 
-const FILE_TIMEOUT_MS = 5000
-
 /** The `session.end` reasons that end the process. `clear` and `resume` go on in it under another conversation. */
 const EXIT_REASONS: ReadonlySet<string> = new Set(['logout', 'prompt_input_exit', 'other'])
 
@@ -89,36 +86,6 @@ const reportToHerdr = herdrReporter(text => logReport(text))
 const isHerdrCheckDue = herdrCheckGate()
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
-
-/** The engine has no call that moves or removes a file, so those run `mv` and `rm`. A `mv` whose file is gone fails. */
-function herdrFiles(calls: HerdrCalls): PublishFiles & PressFiles & ModFiles & SweepFiles {
-  const runOrThrow = async (argv: string[]) => {
-    const r = await calls.run(argv, { cwd: '/', timeoutMs: FILE_TIMEOUT_MS })
-    if (r.code !== 0) throw new Error(`${argv[0]} exited ${r.code}: ${r.stderr.trim()}`)
-  }
-
-  return {
-    write: calls.write,
-    read: calls.read,
-    list: folder =>
-      calls.list(folder).then(
-        found => found.filter(e => e.kind === 'file' || e.kind === 'dir').map(e => e.name),
-        async (err: unknown) => {
-          const isGone = (await calls.stat(folder).catch(() => null)) === null
-          throw isGone ? Object.assign(new Error(`${folder} is gone`), { code: 'ENOENT' }) : err
-        },
-      ),
-    move: (from, to) => runOrThrow(['mv', '-f', '--', from, to]),
-    remove: path => runOrThrow(['rm', '-f', '--', path]),
-    removeFolder: path => runOrThrow(['rm', '-rf', '--', path]),
-    makeFolder: path => runOrThrow(['mkdir', '-p', '--', path]),
-    kind: path =>
-      calls.stat(path).then(
-        s => (s.isLink ? 'link' : s.kind === 'dir' ? 'folder' : s.kind),
-        () => null,
-      ),
-  }
-}
 
 const openCalls = (calls: HerdrCalls) => ({
   run: calls.run,

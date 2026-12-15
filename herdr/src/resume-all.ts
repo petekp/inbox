@@ -5,6 +5,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import { rowPreconditions } from './draw-scoped-buttons'
 import type { CachedSession, HerdrProvider } from './herdr-provider'
 import { isButtonOut, notAppliedText } from './out'
+import type { RowLine } from './out'
 
 /** The id of the Resume all button on the heading of the scoped look's API error group. */
 export const RESUME_ALL_ID = 'scoped-resume-all'
@@ -33,6 +34,8 @@ export class ResumeAll {
   private readonly sending = new Set<SessionKey>()
   /** Sessions whose Resume the look wrote but whose host did not confirm the write. */
   private readonly unconfirmed = new Set<SessionKey>()
+  /** Each session's own Resume line when the look sent Resume all, so a line its queue wrote since is told apart. */
+  private readonly lineAtSend = new Map<SessionKey, RowLine | undefined>()
 
   drawInput(
     scope: Scope,
@@ -47,7 +50,11 @@ export class ResumeAll {
         const line = lookup(key)?.queue.lines.session
         return errors.get(errorKeyOf(key)) ?? (line?.tone === 'error' ? line.text : null)
       },
-      isUnconfirmed: key => !this.sending.has(key) && this.unconfirmed.has(key),
+      isUnconfirmed: key => {
+        const line = lookup(key)?.queue.lines.session
+        const isGivenUpSinceSent = line?.source.is === 'unconfirmed' && line !== this.lineAtSend.get(key)
+        return !this.sending.has(key) && (this.unconfirmed.has(key) || isGivenUpSinceSent)
+      },
       isLive: key => {
         const entry = lookup(key)
         return entry?.held.read?.is === 'read' && entry.held.unreachable === null && !entry.ended
@@ -88,6 +95,8 @@ export class ResumeAll {
     }
     this.pressScope = this.scope
     this.press = press
+    this.lineAtSend.clear()
+    for (const key of keys) this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session)
     this.offered = null
     const sendOne = async (key: SessionKey) => {
       const outcome = await provider

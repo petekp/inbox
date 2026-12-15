@@ -105,7 +105,11 @@ export function resumeAllGroupFields(
   isLive: (key: SessionKey) => boolean,
 ): Pick<Group, 'actions' | 'result'> {
   const s = scopeOf(scopeId)
-  const pressable = rows.filter(r => !r.ask.actions.includes('Resume') || resumeOf(actions, r.sessionKey))
+  const pressable = rows.map(r =>
+    r.ask.actions.includes('Resume') && !resumeOf(actions, r.sessionKey)
+      ? { ...r, ask: { ...r.ask, actions: r.ask.actions.filter(a => a !== 'Resume') } }
+      : r,
+  )
   const heading = resumeAllHeading(pressable, s.press, lookOf(s, now, isLive), now)
   if (heading.isResultShown && s.press && s.press.resultShownAt === null) s.press = { ...s.press, resultShownAt: now }
   for (const [key, offer] of offers) if (offer.scopeId === scopeId) offers.delete(key)

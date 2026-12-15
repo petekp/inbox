@@ -189,3 +189,18 @@ test('Exact federation honors fleet.parent and regroups domain delegates onto th
   expect(federated.statusRows.map(r => r.title)).toContain('Coordinator (host-a)')
   expect(federated.statusRows.map(r => r.title)).toContain('Child (host-a)')
 })
+
+test('a child whose inbox.parent names an ended session sits under its fleet.parent, where its asks go', () => {
+  const ended = entry('s-old', 'ended')
+  const live = entry('s-live', 'active')
+  const child = entry('s-child', 'waiting', 2)
+  const meta = new Map([
+    [ended.id, claims('coordinator')],
+    [live.id, claims('coordinator')],
+    [child.id, claims('coordinator', ['s-old', 's-live'])],
+  ])
+
+  expect(findCoordinatorRoots([ended, live, child], meta, new Map()).map(r => [r.catalogId, r.asks])).toEqual([
+    [live.id, 2],
+  ])
+})

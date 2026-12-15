@@ -58,10 +58,25 @@ type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Pl
 const MAX_CONCURRENT_READS = 4
 
 /**
- * Whether a labelled terminal can hold a session's parent: its program is not back at the shell, which keeps the old
- * `inbox.session` label. Routing a delegate's asks counts the same terminals, so its asks go where the tree puts it.
+ * Whether a labelled terminal can hold a session's parent: Herdr says an agent runs in it, or, when Herdr does not say,
+ * its program is not back at the shell, which keeps the old `inbox.session` label. Routing a delegate's asks counts
+ * the terminals where an agent runs, so its asks go where the tree puts it.
  */
-const isParentTerminal = (t: HerdrTerminalRecord): boolean => t.program?.shell !== true
+const isParentTerminal = (t: HerdrTerminalRecord): boolean => t.program?.agent ?? t.program?.shell !== true
+
+/**
+ * One terminal for each session the `labeled` terminals name. A terminal that can hold a parent wins over one that
+ * kept the session's label after it left, as one back at its shell, whatever order Herdr lists them in.
+ */
+function oneTerminalPerSession(labeled: readonly HerdrTerminalRecord[]): HerdrTerminalRecord[] {
+  const byKey = new Map<SessionKey, HerdrTerminalRecord>()
+  for (const t of labeled) {
+    const key = sessionKeyOf('herdr', machineOf(t.address) ?? 'local', t.labels?.[SESSION_LABEL] ?? '')
+    const kept = byKey.get(key)
+    if (!kept || (!isParentTerminal(kept) && isParentTerminal(t))) byKey.set(key, t)
+  }
+  return [...byKey.values()]
+}
 
 /**
  * What the scope draws from a session: its summary, whether a read has reached it, why its file cannot be used, whether
@@ -117,10 +132,12 @@ export class HerdrProvider {
 
   /** Updates the known session map from Herdr's current `terminals()` snapshot without I/O. */
   syncTerminals(rawTerminals: readonly HerdrTerminalRecord[], now: number): SessionKey[] {
-    const labeled = rawTerminals.filter(t => {
-      const sid = t.labels?.[SESSION_LABEL]
-      return sid !== undefined && isSessionFile(`${sid}.json`)
-    })
+    const labeled = oneTerminalPerSession(
+      rawTerminals.filter(t => {
+        const sid = t.labels?.[SESSION_LABEL]
+        return sid !== undefined && isSessionFile(`${sid}.json`)
+      }),
+    )
 
     const keyByAddress = new Map<string, SessionKey>()
     const keysBySessionId = new Map<string, SessionKey[]>()
