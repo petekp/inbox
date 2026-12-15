@@ -1656,7 +1656,9 @@ function resumeOf(stop, lastActions, turnsStarted, sent = []) {
   const delivery = isForStop ? last.delivery : undefined;
   const isSending = delivery?.state === "unconfirmed" && delivery.id !== undefined && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
   return {
+    pressedAt: isForStop ? last.at : null,
     isSent: isForStop && delivery?.state !== "failed" && (delivery?.state !== "unconfirmed" || isSending),
+    isUnconfirmed: delivery?.state === "unconfirmed" && !isSending,
     failure: delivery?.state === "failed" ? delivery.reason : null
   };
 }
@@ -1847,6 +1849,21 @@ var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
 function onComputer(step) {
   const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
   return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
+function commandStepForm(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
+  if (!isCommandHere)
+    return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
+  if (!isAppLink(help.command))
+    return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
 }
 
 // ../core/domain/open-targets.ts
@@ -5161,7 +5178,7 @@ function readHelp(kind, value, name, blocks, source) {
     if (typedInPrompt)
       return typedInPrompt;
     const isTheirs = NEEDS_PERSON.test(command) || OTHER_COMPUTER.test(command) || kind === "terminal" && (source === null || PERSON_ONLY_REASON.test(source));
-    return isUsable ? { kind: isTheirs ? "terminal" : "run", command, name } : null;
+    return isUsable ? commandStepForm({ kind: isTheirs ? "terminal" : "run", command, name }) : null;
   }
   if (kind === "link") {
     try {
@@ -5204,12 +5221,17 @@ function helpTarget(help) {
     return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`;
   return `command ${commandOf(help)}`;
 }
-function withHelp(helps, help) {
+function withHelp(helps, help, isMeantHere = false) {
   const command = commandOf(help);
   const isCommandHere = isCommand(help) && !isForOtherComputer(help);
-  const kept = isCommandHere ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
-  const isCovered = kept.some((h) => helpTarget(h) === helpTarget(help) || isCommandHere && isForOtherComputer(h) && commandOf(h) === command);
+  const kept = isCommand(help) ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
+  const mayBeCoveredThere = help.kind === "copy" || isCommandHere && !isMeantHere;
+  const isCovered = kept.some((h) => helpTarget(h) === helpTarget(help) || mayBeCoveredThere && isForOtherComputer(h) && commandOf(h) === command);
   return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help];
+}
+function withRecordedHelps(helps, recorded) {
+  const isMeantHere = (help) => isCommand(help) && !isForOtherComputer(help) && recorded.some((h) => isForOtherComputer(h) && commandOf(h) === help.command);
+  return recorded.reduce((all, help) => withHelp(all, help, isMeantHere(help)), helps);
 }
 var isForOtherComputer = (h) => h.kind === "terminal" && h.computer !== undefined;
 var KEY_LINE = /^\s*[-*]?\s*(?:(NONE)(?::|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO)\s*:)\s*(.*)$/;
@@ -6140,8 +6162,9 @@ function readRec(rec, options) {
     problem: `rec "${given}" is none of the options, which are ${compared}. Copy one exactly, or give its index from 0.`
   };
 }
+var OPEN_LINK = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i;
 function linkStep(step) {
-  const link = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i.exec(step)?.[1] ?? step;
+  const link = OPEN_LINK.exec(step)?.[1] ?? step;
   const path = fileLinkPath(link);
   if (path !== null)
     return { kind: "open", path };
@@ -6187,17 +6210,24 @@ function readStep(step, foundPaths) {
   return linkStep(step) ?? stepHelp(step);
 }
 function stepOn(computer, step, foundPaths) {
+  const opened = OPEN_PATH.exec(step)?.[1];
+  if (opened !== undefined && opened.length <= 300)
+    return { kind: "terminal", command: opened, name: null, computer };
   const help = readStep(step, foundPaths);
   if (help === null || help === "refused")
     return help;
+  if (help.kind === "open")
+    return { kind: "terminal", command: OPEN_LINK.exec(step)?.[1] ?? step, name: null, computer };
   if (help.kind !== "link")
     return { kind: "terminal", command: step, name: null, computer };
   const isLinkAnywhere = /^https?:/i.test(help.url) && !isLoopbackLink(help.url);
   return isLinkAnywhere ? help : { kind: "terminal", command: help.url, name: null, computer };
 }
-var isWebLink = (text) => /^https?:\/\//i.test(text);
-function isLinkThere(help) {
-  return help.kind === "terminal" && help.computer !== undefined && (isAppLink(help.command) || isWebLink(help.command));
+function isFileOrLinkThere(help) {
+  if (help.kind !== "terminal" || help.computer === undefined)
+    return false;
+  const here = readStep(help.command, NO_FOUND_PATHS);
+  return here !== null && here !== "refused" && (here.kind === "open" || here.kind === "link");
 }
 function readSteps(kind, given, foundPaths) {
   const steps = givenSteps(given);
@@ -6205,7 +6235,7 @@ function readSteps(kind, given, foundPaths) {
   const plain = [];
   for (const step of steps.slice(0, READ_STEPS)) {
     const help = readStep(step, foundPaths);
-    const isUsable = help !== null && help !== "refused" && (kind === "task" || help.kind === "open" || help.kind === "link" || isLinkThere(help));
+    const isUsable = help !== null && help !== "refused" && (kind === "task" || help.kind === "open" || help.kind === "link" || isFileOrLinkThere(help));
     if (isUsable)
       helps.push(help);
     else if (kind === "task" && help === null)
@@ -6599,7 +6629,7 @@ function addAgentItem(ledger, entry, now) {
   const open = matchOpen(ledger.items, candidate, recordedThisTurn);
   const openItem = ledger.items[open];
   if (openItem) {
-    const helps = entry.helps.reduce(withHelp, openItem.helps);
+    const helps = withRecordedHelps(openItem.helps, entry.helps);
     const isDesignChoice = openItem.isDesignChoice === true || entry.isDesignChoice === true;
     const rec = restatedRec(openItem.options, openItem.rec, entry.rec);
     const reason = entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : undefined;
@@ -6956,22 +6986,8 @@ function upgradeItem(item) {
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
     from: item.from ?? "update",
-    helps: item.helps.map(upgradeHelp)
+    helps: item.helps.map(commandStepForm)
   };
-}
-function upgradeHelp(help) {
-  if (help.kind !== "terminal" || help.computer !== undefined)
-    return help;
-  const elsewhere = onComputer(help.command);
-  if (elsewhere !== null)
-    return { ...help, command: elsewhere.step, computer: elsewhere.computer };
-  if (!isAppLink(help.command))
-    return help;
-  try {
-    return { kind: "link", url: new URL(help.command).href, name: help.name };
-  } catch {
-    return help;
-  }
 }
 function howFromOutcome(outcome) {
   if (outcome === "dismissed")
@@ -11950,6 +11966,10 @@ function pressOn(s, p, at, drawn, texts, localPressId) {
     ...r.reopenedId ? { reopenedId: r.reopenedId } : {}
   };
 }
+function withAttemptsUncertain(s) {
+  const isCutOff = (x) => x.phase === "attempting" && !x.commandIds?.length;
+  return s.sent.some(isCutOff) ? { ...s, sent: s.sent.map((x) => isCutOff(x) ? { ...x, phase: "uncertain" } : x) } : s;
+}
 async function recordDelivery(host, deliveryId, outcome, updateRows) {
   let carried = { ids: [], arrived: false };
   await host.update((session) => {
@@ -14121,6 +14141,16 @@ function drawLine(line, isSelected, d) {
   return lines(out);
 }
 
+// ../core/view/scoped-resume.ts
+function resumeNote(stopAt, resumed, unsaved) {
+  const isUnsavedLatest = unsaved !== null && unsaved.stopAt === stopAt && !resumed.isSent && (resumed.pressedAt === null || unsaved.at > resumed.pressedAt);
+  if (isUnsavedLatest)
+    return { text: unsaved.text, tone: "error" };
+  if (resumed.failure !== null)
+    return { text: `Not sent: ${resumed.failure}`, tone: "error" };
+  return resumed.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : null;
+}
+
 // ../core/view/empty-tab.ts
 var EMPTY_TITLES = {
   needsYou: NOTHING_NEEDED_TEXT,
@@ -14521,8 +14551,9 @@ function stopEntries(screen, ui) {
   if (!stop)
     return [];
   const canResume = isResumable(stop);
-  const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted);
+  const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted, screen.sent);
   const isPressedHere = ui.resuming?.stopAt === stop.at;
+  const note = isPressedHere ? null : resumeNote(stop.at, resumed, ui.resumeFailure);
   const resume = {
     label: resumeLabel(isPressedHere || resumed.isSent),
     key: null,
@@ -14540,7 +14571,7 @@ function stopEntries(screen, ui) {
         status: { text: `${capitalized(stopText(stop))}.`, tone: "error", rest: "" },
         age: stop.at,
         detail: canResume ? null : stopFix(stop, "omp"),
-        feedback: resumed.failure !== null && !isPressedHere ? { text: `Not sent: ${resumed.failure}`, tone: "error", source: null } : null,
+        feedback: note && { text: note.text, tone: note.tone === "error" ? "error" : null, source: null },
         buttons: canResume ? [resume] : [],
         isStatic: !canResume,
         isWaiting: canResume,
@@ -14848,6 +14879,7 @@ function withShared(before, shared) {
     ...shown,
     focus: before.focus?.rowId === cursor && !isTabChanged ? before.focus : null,
     resuming: before.resuming,
+    resumeFailure: before.resumeFailure,
     opened: before.opened === cursor && !isTabChanged ? before.opened : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
     pageReveal: isTabChanged ? isRowTab(shared.tab) ? null : true : before.pageReveal
@@ -14892,7 +14924,7 @@ function activate(screen, ui, line, button) {
     const isSending = ui.resuming?.stopAt === stop?.at;
     if (!stop || isSending)
       return {};
-    return { patch: { focus: null, resuming: { stopAt: stop.at } }, press };
+    return { patch: { focus: null, resuming: { stopAt: stop.at }, resumeFailure: null }, press };
   }
   if (!isPrPress(press) && press.action === "type")
     return { events: [{ type: "open-field", id: line.id }], patch: { focus: null } };
@@ -15167,10 +15199,17 @@ function statusHints(page, selectedId, isUnfolded, isCollapsed, presses) {
 
 // src/panel.ts
 var OMP_LOOK = { runningMarks: "frames", titleTint: "steps", undoClock: "session" };
-var NO_LOCAL = { focus: null, resuming: null, opened: null, pageTop: 0, pageReveal: null };
+var NO_LOCAL = {
+  focus: null,
+  resuming: null,
+  resumeFailure: null,
+  opened: null,
+  pageTop: 0,
+  pageReveal: null
+};
 var INITIAL_UI = { ...freshUi(OMP_LOOK), shownSince: 0, ...NO_LOCAL };
 function sharedOf(ui) {
-  const { focus: _f, resuming: _r, opened: _o, pageTop: _t, pageReveal: _p, ...shared } = ui;
+  const { focus: _f, resuming: _r, resumeFailure: _rf, opened: _o, pageTop: _t, pageReveal: _p, ...shared } = ui;
   return shared;
 }
 function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
@@ -15294,6 +15333,7 @@ function createPanel(deps) {
   let screen = null;
   let wake = null;
   let version = 0;
+  let resumeRead = null;
   let isLoaded = false;
   let isDisposed = false;
   const settled = [];
@@ -15380,6 +15420,16 @@ function createPanel(deps) {
     }
     const isFirst = screen === null;
     screen = next;
+    if (resumeRead && mine >= resumeRead.version) {
+      const { pressed, at, failure } = resumeRead;
+      resumeRead = null;
+      if (ui.resuming === pressed)
+        ui = {
+          ...ui,
+          resuming: null,
+          resumeFailure: failure && pressed ? { stopAt: pressed.stopAt, at, text: failure } : null
+        };
+    }
     if (isFirst)
       apply([{ type: "opened" }], deps.openedAt);
     apply([{ type: "read", host: hostFacts(next) }, ...settled.splice(0)]);
@@ -15391,13 +15441,10 @@ function createPanel(deps) {
     if (p.action === "herdr-ask")
       return source.answerHerdr?.(p.isYes).then(() => refresh());
     const pressed = ui.resuming;
-    await source.resume(holdsOf(ui, deps.now())).catch(() => {
-      return;
-    });
+    const at = deps.now();
+    const failure = await source.resume(holdsOf(ui, at)).catch((err) => `Not sent: ${errorText(err)}`);
+    resumeRead = { pressed, at, failure, version: version + 1 };
     await refresh();
-    if (ui.resuming === pressed)
-      ui = { ...ui, resuming: null };
-    deps.requestRender();
   }
   return {
     render(width) {
@@ -16451,6 +16498,8 @@ function notePrompt(host, s, text, isOpen) {
 function matchSent(s, text) {
   const sameText = (a) => a.trim() === text.trim();
   const matchingAt = s.sent.findIndex((x) => sameText(x.text));
+  if (s.sent[matchingAt]?.phase === "uncertain")
+    return uncertainArrival(s, matchingAt, sameText);
   const matching = matchingAt >= 0 ? s.sent[matchingAt] : undefined;
   const isMatchable = matching !== undefined && (matching.phase === undefined || matching.phase === "accepted" || matching.phase === "attempting" && matching.deliveryId !== null);
   const sentAt = isMatchable ? matchingAt : -1;
@@ -16469,6 +16518,11 @@ function matchSent(s, text) {
     },
     sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null
   };
+}
+function uncertainArrival(s, firstAt, sameText) {
+  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text));
+  const lastActions = s.sent.slice(firstAt + 1).reduce((actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId) : actions, s.lastActions);
+  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null };
 }
 function turnStarted(s, at) {
   const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;
@@ -18263,7 +18317,7 @@ function demoSource(deps) {
       state = withCollapse(state, id, isCollapsed, deps.now());
       changed();
     },
-    resume: async () => {},
+    resume: async () => null,
     fetchPrsWhenDue: () => {},
     checkDelegatesWhenDue: () => {},
     savedUi: async () => null,
@@ -18568,9 +18622,11 @@ async function removeSummaryIfUnchanged(files, path, text, now) {
     return;
   if (held.moved === text)
     return files.remove(held.aside);
-  for (let tries = 0;tries < PUT_BACK_TRIES; tries++) {
+  for (let tries = 0;; tries++) {
     if (await files.moveNoReplace(held.aside, path))
       return;
+    if (tries === PUT_BACK_TRIES)
+      return files.remove(held.aside);
     const current = await files.read(path).catch(() => {
       return;
     });
@@ -18691,9 +18747,8 @@ function sessionSummaryOf(input) {
   const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
   const asks = [];
   if (s.stop) {
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
-    const last = s.lastActions.session;
-    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
+    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent);
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !resume.isSent;
     asks.push({
       id: "session",
       kind: "stop",
@@ -18709,10 +18764,10 @@ function sessionSummaryOf(input) {
       actions: canResume ? ["Resume"] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
-      lastResume: isLastResume ? {
-        at: last.at,
-        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
-        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      lastResume: resume.pressedAt !== null ? {
+        at: resume.pressedAt,
+        failure: resume.failure,
+        ...resume.isUnconfirmed ? { isUnconfirmed: true } : {}
       } : null
     });
   }
@@ -20241,7 +20296,8 @@ async function sendDeferred(host, started, send) {
     return;
   const { deliveryId, text } = send;
   await confirmRemoteDelivery(host, started, deliveryId);
-  const outcome = await host.deliver(await host.read(), text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) }));
+  const reasonOf = (err) => err instanceof Error ? err.message : String(err);
+  const outcome = await host.read().then((s) => host.deliver(s, text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) })), (err) => ({ state: "rejected", reason: reasonOf(err) }));
   await recordDelivery(host, deliveryId, outcome, (after) => {
     if (outcome.state === "accepted")
       return after;
@@ -20363,13 +20419,20 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       return why;
     },
     send: async (e, deliveryId) => {
-      try {
-        const outcome = await host.deliver(await host.read(), e.text, deliveryId);
-        await recordDelivery(host, deliveryId, outcome);
-        return outcome.state === "accepted" ? { state: "accepted" } : outcome;
-      } catch (err) {
-        return { state: "unconfirmed", reason: err instanceof Error ? err.message : String(err) };
+      const reasonOf = (err) => err instanceof Error ? err.message : String(err);
+      const before = await host.read().catch((err) => ({ unread: reasonOf(err) }));
+      if ("unread" in before) {
+        const notSent = { state: "rejected", reason: before.unread };
+        await recordDelivery(host, deliveryId, notSent).catch(() => {
+          return;
+        });
+        return notSent;
       }
+      const outcome = await host.deliver(before, e.text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
+      const unsaved = await recordDelivery(host, deliveryId, outcome).then(() => null, (err) => reasonOf(err));
+      if (unsaved !== null)
+        return { state: "unconfirmed", reason: unsaved };
+      return outcome.state === "accepted" ? { state: "accepted" } : outcome;
     },
     saveLasts: async (f) => (await host.update((s) => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
     saveLedger: async (f) => {
@@ -21489,6 +21552,7 @@ function panelCalls(context, sessions, herdrAsk) {
         herdrAsk: memory.herdrAsk,
         isFetchingPrs: prFetches.isFetching(id),
         stop: s.stop,
+        sent: s.sent,
         openDialog: context.openDialogs.get(id)?.[0]?.kind ?? null,
         version,
         isNextBuild: deps.isNextBuild
@@ -21574,9 +21638,7 @@ function panelCalls(context, sessions, herdrAsk) {
           wakeLater(ctx);
       });
     },
-    resume: async (ctx, holds) => {
-      await press2(hostFor(ctx), RESUME_PRESS, false, holds);
-    },
+    resume: async (ctx, holds) => (await press2(hostFor(ctx), RESUME_PRESS, false, holds)).error,
     collapse: async (ctx, row, isCollapsed) => {
       await change(sessionIdOf2(ctx), (s) => withCollapse(s, row, isCollapsed, deps.now()));
     }
@@ -22157,6 +22219,7 @@ function turnHandlers(context, sessions) {
   let prompted = null;
   const clears = new Map;
   const cwds = new Map;
+  const startedIds = new Set;
   const followMove = (ctx) => {
     const id = sessionIdOf2(ctx);
     const cwd = ctx.cwd;
@@ -22197,6 +22260,8 @@ function turnHandlers(context, sessions) {
     if (isUnattended(ctx))
       return dropTools();
     const id = sessionIdOf2(ctx);
+    const isFirstStart = !startedIds.has(id);
+    startedIds.add(id);
     const left = memory.shownId ?? undefined;
     memory.shownId = id;
     memory.framesFor = id;
@@ -22206,6 +22271,11 @@ function turnHandlers(context, sessions) {
     if (abandoned !== null)
       context.openDialogs.delete(abandoned);
     reportCounts(id, left === id ? undefined : left);
+    const isSendCutOff = isFirstStart && (await readState(dir, id).catch(() => null))?.sent.some((x) => x.phase === "attempting");
+    if (isSendCutOff)
+      await change(id, (s) => withAttemptsUncertain(s)).catch(() => {
+        return;
+      });
     context.presses.follow(ctx);
     if (abandoned !== null) {
       running = null;

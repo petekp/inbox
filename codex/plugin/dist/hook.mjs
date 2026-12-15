@@ -882,6 +882,19 @@ function onComputer(step) {
   const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
   return computer && rest ? { computer: computer.trim(), step: rest } : null;
 }
+function commandStepForm(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === void 0;
+  if (!isCommandHere) return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
+  if (!isAppLink(help.command)) return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
+}
 
 // ../core/domain/open-targets.ts
 function baseName(path) {
@@ -1167,12 +1180,11 @@ function resumeOf(stop, lastActions, turnsStarted, sent = []) {
   const delivery = isForStop ? last.delivery : void 0;
   const isSending = delivery?.state === "unconfirmed" && delivery.id !== void 0 && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
   return {
+    pressedAt: isForStop ? last.at : null,
     isSent: isForStop && delivery?.state !== "failed" && (delivery?.state !== "unconfirmed" || isSending),
+    isUnconfirmed: delivery?.state === "unconfirmed" && !isSending,
     failure: delivery?.state === "failed" ? delivery.reason : null
   };
-}
-function isResumeRequested(s) {
-  return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent).isSent;
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -2742,19 +2754,8 @@ function upgradeItem(item) {
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
     from: item.from ?? "update",
-    helps: item.helps.map(upgradeHelp)
+    helps: item.helps.map(commandStepForm)
   };
-}
-function upgradeHelp(help) {
-  if (help.kind !== "terminal" || help.computer !== void 0) return help;
-  const elsewhere = onComputer(help.command);
-  if (elsewhere !== null) return { ...help, command: elsewhere.step, computer: elsewhere.computer };
-  if (!isAppLink(help.command)) return help;
-  try {
-    return { kind: "link", url: new URL(help.command).href, name: help.name };
-  } catch {
-    return help;
-  }
 }
 function howFromOutcome(outcome) {
   if (outcome === "dismissed") return "dismissed";
@@ -3921,8 +3922,9 @@ async function removeSummaryIfUnchanged(files2, path, text3, now) {
   let held = await takeAside();
   if (!held) return;
   if (held.moved === text3) return files2.remove(held.aside);
-  for (let tries = 0; tries < PUT_BACK_TRIES; tries++) {
+  for (let tries = 0; ; tries++) {
     if (await files2.moveNoReplace(held.aside, path)) return;
+    if (tries === PUT_BACK_TRIES) return files2.remove(held.aside);
     const current = await files2.read(path).catch(() => void 0);
     if (current === null) continue;
     if (!isWrittenBefore(current, held.moved)) return files2.remove(held.aside);
@@ -5644,9 +5646,8 @@ function sessionSummaryOf(input) {
   const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
   const asks = [];
   if (s.stop) {
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
-    const last = s.lastActions.session;
-    const isLastResume = last !== void 0 && last.action === "resume" && last.at >= s.stop.at;
+    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent);
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !resume.isSent;
     asks.push({
       id: "session",
       kind: "stop",
@@ -5662,10 +5663,10 @@ function sessionSummaryOf(input) {
       actions: canResume ? ["Resume"] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
-      lastResume: isLastResume ? {
-        at: last.at,
-        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
-        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      lastResume: resume.pressedAt !== null ? {
+        at: resume.pressedAt,
+        failure: resume.failure,
+        ...resume.isUnconfirmed ? { isUnconfirmed: true } : {}
       } : null
     });
   }
@@ -6368,6 +6369,7 @@ function notePrompt(host, s, text3, isOpen2) {
 function matchSent(s, text3) {
   const sameText = (a) => a.trim() === text3.trim();
   const matchingAt = s.sent.findIndex((x) => sameText(x.text));
+  if (s.sent[matchingAt]?.phase === "uncertain") return uncertainArrival(s, matchingAt, sameText);
   const matching = matchingAt >= 0 ? s.sent[matchingAt] : void 0;
   const isMatchable = matching !== void 0 && (matching.phase === void 0 || matching.phase === "accepted" || matching.phase === "attempting" && matching.deliveryId !== null);
   const sentAt = isMatchable ? matchingAt : -1;
@@ -6393,6 +6395,14 @@ function matchSent(s, text3) {
     },
     sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null
   };
+}
+function uncertainArrival(s, firstAt, sameText) {
+  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text));
+  const lastActions = s.sent.slice(firstAt + 1).reduce(
+    (actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? void 0, later.deliveryId) : actions,
+    s.lastActions
+  );
+  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null };
 }
 function turnStarted(s, at) {
   const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;

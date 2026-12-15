@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T22:55:25.069Z. 742919 characters follow.
+// Built at 2026-12-15T23:20:09.581Z. 742829 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -540,6 +540,21 @@ var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
 function onComputer(step) {
   const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
   return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
+function commandStepForm(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
+  if (!isCommandHere)
+    return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null)
+    return { kind: "terminal", command: elsewhere.step, name: help.name, computer: elsewhere.computer };
+  if (!isAppLink(help.command))
+    return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
 }
 
 // ../core/domain/open-targets.ts
@@ -1298,12 +1313,11 @@ function resumeOf(stop, lastActions, turnsStarted, sent = []) {
   const delivery = isForStop ? last.delivery : undefined;
   const isSending = delivery?.state === "unconfirmed" && delivery.id !== undefined && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
   return {
+    pressedAt: isForStop ? last.at : null,
     isSent: isForStop && delivery?.state !== "failed" && (delivery?.state !== "unconfirmed" || isSending),
+    isUnconfirmed: delivery?.state === "unconfirmed" && !isSending,
     failure: delivery?.state === "failed" ? delivery.reason : null
   };
-}
-function isResumeRequested(s) {
-  return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent).isSent;
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -7112,22 +7126,8 @@ function upgradeItem(item) {
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
     from: item.from ?? "update",
-    helps: item.helps.map(upgradeHelp)
+    helps: item.helps.map(commandStepForm)
   };
-}
-function upgradeHelp(help) {
-  if (help.kind !== "terminal" || help.computer !== undefined)
-    return help;
-  const elsewhere = onComputer(help.command);
-  if (elsewhere !== null)
-    return { ...help, command: elsewhere.step, computer: elsewhere.computer };
-  if (!isAppLink(help.command))
-    return help;
-  try {
-    return { kind: "link", url: new URL(help.command).href, name: help.name };
-  } catch {
-    return help;
-  }
 }
 function howFromOutcome(outcome) {
   if (outcome === "dismissed")
@@ -11506,15 +11506,14 @@ function stopScreenOf(read) {
   const stop = asksStop(session.stop);
   if (!stop)
     return null;
-  const last = session.lastActions[STOP_ID];
-  const delivery = last && last.at >= stop.at ? last.delivery : undefined;
+  const resume = resumeOf(session.stop, session.lastActions, session.presence.turnsStarted, session.sent);
   return {
     stop,
     client: read.signInHost,
     canResume: isResumable(stop) && read.envelope.remoteActions?.includes("resume") === true,
-    isResumeSent: isResumeRequested(session),
-    failure: delivery?.state === "failed" ? delivery.reason : null,
-    isUnconfirmed: delivery?.state === "unconfirmed"
+    isResumeSent: resume.isSent,
+    failure: resume.failure,
+    isUnconfirmed: resume.isUnconfirmed
   };
 }
 function stopBlocks(stop, now) {
@@ -15768,9 +15767,8 @@ function sessionSummaryOf(input) {
   const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
   const asks = [];
   if (s.stop) {
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !isResumeRequested(s);
-    const last = s.lastActions.session;
-    const isLastResume = last !== undefined && last.action === "resume" && last.at >= s.stop.at;
+    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent);
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !resume.isSent;
     asks.push({
       id: "session",
       kind: "stop",
@@ -15786,10 +15784,10 @@ function sessionSummaryOf(input) {
       actions: canResume ? ["Resume"] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
-      lastResume: isLastResume ? {
-        at: last.at,
-        failure: last.delivery?.state === "failed" ? last.delivery.reason : null,
-        ...last.delivery?.state === "unconfirmed" ? { isUnconfirmed: true } : {}
+      lastResume: resume.pressedAt !== null ? {
+        at: resume.pressedAt,
+        failure: resume.failure,
+        ...resume.isUnconfirmed ? { isUnconfirmed: true } : {}
       } : null
     });
   }
