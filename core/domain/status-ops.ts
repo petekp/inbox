@@ -158,8 +158,9 @@ const OP_ORDER: Record<Op['kind'], number> = {
  * The list after `ops`, applied at `now`. `askIds` are the open asks: a LINK may name one, and the links of the others
  * go. A line that names an id or a name the list does not hold, or an ask that is not open, changes nothing. A GOAL
  * line that restates a goal just set gives its milestones, so the SERVES lines that name them link. A GOAL or RETIRE
- * line from a call that read a goal the person removed since changes nothing: the call judged that goal, and the next
- * call reads the removal.
+ * line from a call that read the Status before the person removed the goal changes nothing: the call judged a goal
+ * that is gone, and the next call reads the removal. `readRemovedSetAt` is when the removed goal the call read was
+ * set, or null when it read none.
  */
 export function applyOps(
   last: SessionStatus | null,
@@ -167,6 +168,7 @@ export function applyOps(
   now: number,
   askIds: ReadonlySet<string>,
   readSetAt: number | null = last?.goal?.setAt ?? null,
+  readRemovedSetAt: number | null = last?.goalRemoved?.goal.setAt ?? null,
 ): SessionStatus {
   let o: SessionStatus = {
     ...(last ?? EMPTY_SESSION_STATUS),
@@ -237,8 +239,8 @@ export function applyOps(
   const linkLines = ops.flatMap(op => (op.kind === 'link' && askIds.has(op.ref) ? [op] : []))
   /** The name of each milestone an applied GOAL line replaced, by the id the call read, so a later SERVES, NEXT, LINK or WAS line that names the kept milestone by id still finds it. */
   const replacedMilestones = new Map<string, string>()
-  const isReadGoalRemoved = readSetAt !== null && last?.goal === null && last.goalRemoved?.goal.setAt === readSetAt
-  const judged = isReadGoalRemoved ? ops.filter(op => op.kind !== 'goal' && op.kind !== 'retire') : ops
+  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readSetAt, readRemovedSetAt)
+  const judged = isGoalRemovedSinceRead ? ops.filter(op => op.kind !== 'goal' && op.kind !== 'retire') : ops
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt)
     .map((op, n) => ({ op, n }))
     .sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n)
@@ -343,10 +345,21 @@ export function applyOps(
 }
 
 /**
+ * Whether the person removed the goal after the call read the Status: the removed goal is the goal the call read, or
+ * it is not the removed goal the call read.
+ */
+function isRemovedSinceRead(o: SessionStatus, readSetAt: number | null, readRemovedSetAt: number | null): boolean {
+  const removedSetAt = o.goalRemoved?.goal.setAt
+  if (removedSetAt === undefined) return false
+
+  return removedSetAt === readSetAt || removedSetAt !== readRemovedSetAt
+}
+
+/**
  * The Status after an answer, applied at `now`. `askIds` are the open asks. A removed goal's Undo lasts until an answer
- * from a call that did not read that goal applies: the call moved on from it. A refused GOAL or RETIRE line is kept
- * for one call: the answer after it, with lines or NO CHANGE, read it. An answer whose only lines are `GOAL: -` changes
- * nothing but the note of the work it judged.
+ * applies from a call that read the Status after the removal: the call moved on from it. A refused GOAL or RETIRE line
+ * is kept for one call: the answer after it, with lines or NO CHANGE, read it. An answer whose only lines are `GOAL: -`
+ * changes nothing but the note of the work it judged.
  */
 export function applyStatus(
   last: SessionStatus | null,
@@ -354,6 +367,7 @@ export function applyStatus(
   now: number,
   askIds: ReadonlySet<string>,
   readSetAt: number | null = last?.goal?.setAt ?? null,
+  readRemovedSetAt: number | null = last?.goalRemoved?.goal.setAt ?? null,
 ): SessionStatus | null {
   const isNoGoalOnly = answer.kind === 'ops' && answer.ops.every(op => op.kind === 'no-goal')
   const changes = answer.kind === 'ops' && !isNoGoalOnly ? answer.ops : null
@@ -368,12 +382,11 @@ export function applyStatus(
             : {}),
         }
       : last
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt) : pruned
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedSetAt) : pruned
   if (o === null) return null
   const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o)
-  const isRemovedRead = settled.goalRemoved !== null && settled.goalRemoved.goal.setAt === readSetAt
-
-  const kept = settled.goalRemoved === null || isRemovedRead ? settled : { ...settled, goalRemoved: null }
+  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readSetAt, readRemovedSetAt)
+  const kept = isUndoKept ? settled : { ...settled, goalRemoved: null }
 
   return withNoGoalNoted(kept, answer, askIds)
 }

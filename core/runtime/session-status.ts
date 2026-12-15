@@ -23,7 +23,7 @@ export function isStatusCallCurrent(s: Session, appliedAfter: number): boolean {
  * Writes the Status call's answer for an update that is already applied. `appliedAfter` is the session's
  * `turnsApplied` when the update landed. The answer is dropped unless `isStatusCallCurrent`. A saved failure stays
  * until a catch-up call writes (`isCatchUp` also covers a run that cannot catch up), since only a catch-up reads the exchange the failed call missed. `readAt` is when the call read the
- * Status.
+ * Status. `readSetAt` and `readRemovedSetAt` are when the goal and the removed goal the call read were set.
  */
 export function appliedStatus<S extends Session>(
   s: S,
@@ -33,9 +33,11 @@ export function appliedStatus<S extends Session>(
   readSetAt: number | null = s.ledger.overview?.goal?.setAt ?? null,
   isCatchUp = false,
   readAt = now,
+  readRemovedSetAt: number | null = s.ledger.overview?.goalRemoved?.goal.setAt ?? null,
 ): S {
   if (!isStatusCallCurrent(s, appliedAfter)) return s
-  const applied = applyStatus(s.ledger.overview, answer, now, new Set(s.ledger.items.map(i => i.id)), readSetAt)
+  const askIds = new Set(s.ledger.items.map(i => i.id))
+  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedSetAt)
 
   return {
     ...s,

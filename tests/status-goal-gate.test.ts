@@ -3,12 +3,16 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
-import { GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
+import { EMPTY_SESSION_STATUS, GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
 import { upgradeStatus } from '../core/domain/status-upgrade'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
+import { refreshStatus } from '../core/runtime/status-records'
 import type { SessionStatus } from '../types'
 import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
 import { after, NO_ASKS } from './status-helpers'
+import { fakeHost } from './session-fake-host'
 
 const awaitingMilestones = (o: SessionStatus, text: string, at: number): SessionStatus => ({
   ...o,
@@ -290,25 +294,62 @@ test("a GOAL that adds a milestone only another version's work serves does not r
   expect(after(o, sameVersion, 25 * MIN).goal?.text).toBe('Notes 2.5 with a tour, published')
 })
 
-test('a GOAL or RETIRE line from a call that read a goal the person removed meanwhile changes nothing, and its other lines apply', () => {
+test('a GOAL or RETIRE line from a call that read the Status before the person removed a goal changes nothing, and its other lines apply', () => {
   const o = after(
     null,
     'NEW: working | Import | CSV works\nGOAL: Import ready to demo | working Import works; queued Error messages\nSERVES: s1 | m1',
     20,
   )
-  const removed = removeGoal(o)
-  const readSetAt = o.goal?.setAt ?? null
+  const noGoal = { ...o, goal: null, milestones: [], serves: {} }
   const answer = (line: string) => {
     const parsed = parseStatus(`${line}\nSET: s1 | working | bad rows named`)
     if (parsed === null) throw new Error(`not an answer: ${line}`)
     return parsed
   }
   const replacement = 'GOAL: CSV uploads ready to ship | working Import works; queued Error messages'
+  const removedAfterRead = [
+    { read: o, removed: removeGoal(o) },
+    { read: noGoal, removed: removeGoal(setTypedGoal(noGoal, 'Fix the CSV import', 30)) },
+    { read: o, removed: removeGoal(setTypedGoal(o, 'Fix the CSV import', 30)) },
+  ]
 
-  for (const line of [replacement, 'RETIRE: moved on']) {
-    const applied = applyStatus(removed, answer(line), 40, NO_ASKS, readSetAt)
-    expect(applied).toMatchObject({ goal: null, goalRefused: null, goalRemoved: removed.goalRemoved })
-    expect(applied?.subjects[0]?.text).toBe('bad rows named')
-  }
-  expect(applyStatus(removed, answer(replacement), 40, NO_ASKS, null)?.goal?.text).toBe('CSV uploads ready to ship')
+  for (const { read, removed } of removedAfterRead)
+    for (const line of [replacement, 'RETIRE: moved on']) {
+      const readSetAt = read.goal?.setAt ?? null
+      const readRemovedSetAt = read.goalRemoved?.goal.setAt ?? null
+      const applied = applyStatus(removed, answer(line), 40, NO_ASKS, readSetAt, readRemovedSetAt)
+      expect({ read: read.goal?.text, line, ...applied }).toMatchObject({
+        read: read.goal?.text,
+        line,
+        goal: null,
+        goalRefused: null,
+        goalRemoved: removed.goalRemoved,
+      })
+      expect(applied?.subjects[0]?.text).toBe('bad rows named')
+    }
+  const removed = removeGoal(o)
+  const readRemoval = applyStatus(removed, answer(replacement), 40, NO_ASKS, null, o.goal?.setAt ?? null)
+  expect(readRemoval).toMatchObject({ goal: { text: 'CSV uploads ready to ship' }, goalRemoved: null })
+})
+
+test('a Status call that read no goal keeps a goal the person typed and removed while it ran, with its Undo', async () => {
+  let isPressed = false
+  const { host } = fakeHost(async () => {
+    if (!isPressed) {
+      isPressed = true
+      await host.update(s => {
+        const typed = setTypedGoal(s.ledger.overview ?? EMPTY_SESSION_STATUS, 'Fix the CSV import', 1)
+        return { ...s, ledger: { ...s.ledger, overview: removeGoal(typed) } }
+      })
+    }
+    return 'NEW: working | Import | CSV works\nGOAL: CSV uploads ready to ship | working Import works; queued Error messages'
+  })
+  await host.update(s =>
+    noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited import.ts'),
+  )
+  await refreshStatus(host)
+  const o = (await host.read()).ledger.overview
+
+  expect({ goal: o?.goal, removed: o?.goalRemoved?.goal.text }).toEqual({ goal: null, removed: 'Fix the CSV import' })
+  expect(o?.subjects.map(x => x.name)).toEqual(['Import'])
 })
