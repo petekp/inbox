@@ -380,6 +380,17 @@ function milestoneOnly(s: Scene) {
   s.after.askSubjects = { i1: ['m2'] }
 }
 
+function pieceOf(s: Scene, id: string) {
+  const piece = s.facts.pieces.find(p => p.id === id)
+  if (piece === undefined) throw new Error(`the scene has no piece ${id}`)
+  return piece
+}
+
+function partOfEngine(s: Scene) {
+  pieceOf(s, 'conflicts').partOf = 'engine'
+  s.after.subjects.pop()
+}
+
 function oneMilestoneForBoth(s: Scene, survive: 'working' | 'done', status: SubjectStatus) {
   withGoal(s)
   s.after.milestones = [{ ...s.after.milestones[0]!, name: 'Offline sync built', status }]
@@ -455,6 +466,16 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
     bad: s => {
       milestoneOnly(s)
       s.facts.pieces[0]!.servesAlso = 'resolved'
+    },
+  },
+  {
+    rule: 'open-pieces-kept',
+    path: "a piece another piece's subject holds",
+    good: partOfEngine,
+    bad: s => {
+      partOfEngine(s)
+      pieceOf(s, 'engine').state = 'done'
+      s.after.subjects = s.after.subjects.map(x => ({ ...x, status: 'done', closedAt: minutes(10) }))
     },
   },
   {

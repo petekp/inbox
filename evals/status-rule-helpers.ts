@@ -33,6 +33,14 @@ export const shownOf = (o: SessionStatus | null) => (o?.subjects ?? []).filter(s
 export const subjectsFor = (p: Pick<Piece, 'match'>, o: SessionStatus | null) =>
   shownOf(o).filter(s => new RegExp(p.match, 'i').test(s.name))
 
+/** The piece's own subjects, or while it has none, the subjects of the piece its `partOf` names. */
+export function subjectsHolding(p: Piece, facts: Pick<Facts, 'pieces'>, o: SessionStatus | null): Subject[] {
+  const own = subjectsFor(p, o)
+  const holder = facts.pieces.find(x => x.id === p.partOf)
+
+  return own.length > 0 || holder === undefined ? own : subjectsFor(holder, o)
+}
+
 export const label = (s: Subject) => `"${s.name}: ${s.text}"`
 
 const SMALL_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'its'])

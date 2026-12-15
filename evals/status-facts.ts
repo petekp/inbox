@@ -30,6 +30,11 @@ export type Piece = {
   was?: string
   /** The ids of pieces merged into this one. */
   merged?: string[]
+  /**
+   * The id of a piece whose subject may also hold this one, as a person reads "Search speed: index rebuild under way,
+   * ranking next" as right for ranking too. While this piece has no subject of its own, that piece's subject stands in.
+   */
+  partOf?: string
   /** Statuses that are also right, as `queued` and `working` are for work just set aside. */
   alsoRight?: SubjectStatus[]
   /** The id of the goal's milestone this piece serves, or `none` for work the goal does not need. */
@@ -267,6 +272,7 @@ export function factsText(f: Facts): string {
       : ''
     const was = p.was ? ` Plan changed; it was ${p.was}.` : ''
     const merged = p.merged?.length ? ` Merged into it: ${p.merged.map(nameOf).join(', ')}.` : ''
+    const partOf = p.partOf ? ` One subject for it and ${nameOf(p.partOf)} is also right.` : ''
     const isChanged = f.changed.includes(p.id) ? ' Changed at this step.' : ''
     const alsoMarks = (p.alsoRight ?? []).flatMap(s =>
       s === 'working' ? [SUBJECT_MARKS.working.mark, IDLE_MARK.mark] : [SUBJECT_MARKS[s].mark],
@@ -281,7 +287,7 @@ export function factsText(f: Facts): string {
           ? ` ${link(p.serves)[0]!.toUpperCase()}${link(p.serves).slice(1)}.`
           : ` Either ${link(p.serves)}, or ${link(p.servesAlso)}.`
 
-    return `- ${p.names[0]}${also}: ${STATE_TEXT[p.state]}. ${p.stands}.${parts}${was}${merged}${alsoRight}${serves}${isChanged}`
+    return `- ${p.names[0]}${also}: ${STATE_TEXT[p.state]}. ${p.stands}.${parts}${was}${merged}${partOf}${alsoRight}${serves}${isChanged}`
   }
   const milestoneName = (id: string) => f.goal?.milestones.find(m => m.id === id)?.name ?? id
   const list = (lines: string[]) => (lines.length > 0 ? lines.join('\n') : '- none')

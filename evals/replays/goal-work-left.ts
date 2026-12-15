@@ -93,8 +93,8 @@ export const goalWorkLeft: Replay = {
           { id: 'import', serves: undefined },
           piece({
             id: 'index',
-            names: ['Search index'],
-            match: 'index',
+            names: ['Search index', 'Search speed'],
+            match: 'index|speed',
             state: 'working',
             stands: '0.8 s on large libraries',
             serves: 'ms-search',
@@ -106,6 +106,7 @@ export const goalWorkLeft: Replay = {
             state: 'queued',
             stands: 'not started',
             serves: 'ms-search',
+            partOf: 'index',
           }),
         ],
       },
