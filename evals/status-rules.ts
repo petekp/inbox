@@ -26,6 +26,7 @@ import {
   restatesText,
   shownOf,
   subjectsFor,
+  subjectsHolding,
 } from './status-rule-helpers'
 
 /** What a rule reads: the step, the state it left, and the state before it. */
@@ -170,7 +171,7 @@ const FIXED_RULES: Rule[] = [
       const mustStayOpen = (p: Piece) => rightStatuses(p).every(s => s !== 'done' && s !== 'dropped')
       return result.facts.pieces
         .filter(mustStayOpen)
-        .filter(p => !subjectsFor(p, o).some(isOpen) && !isMilestoneOnly(p))
+        .filter(p => !subjectsHolding(p, result.facts, o).some(isOpen) && !isMilestoneOnly(p))
         .map(p => `no open subject for ${p.names[0]}`)
     },
   },
@@ -319,7 +320,7 @@ const FIXED_RULES: Rule[] = [
         const piece = result.facts.pieces.find(p => p.id === id)
         if (piece === undefined || isLinkOnly(id)) return []
         const o = result.session.ledger.overview
-        const rows = [...subjectsFor(piece, o), ...milestonesAsPiece(piece, result.facts, o)]
+        const rows = [...subjectsHolding(piece, result.facts, o), ...milestonesAsPiece(piece, result.facts, o)]
         return rows.some(s => s.changedAt === result.now) ? [] : [`${piece.names[0]} changed, and no row moved`]
       })
     },
