@@ -41,7 +41,9 @@ last command to install it anyway. The install never writes over a
 `mods/inbox` that is a link or holds another mod, even with `--herdr-mod`.
 
 The plugin's hooks and its MCP server run with the Node that ran the install.
-After you switch to another Node, run the last command again.
+When a Node version manager removes that Node, they run with a Node 22 or
+later from your `PATH`. With none, agy's hooks and inbox tools stop, and
+`herdr.log` in the plugin's data folder says why.
 
 The install changes no agy setting. The plugin answers agy's permission
 prompt for its own tools, `record`, `close` and `order_prs`, so they run

@@ -142,6 +142,12 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'SERVES: s3 | PRs merged',
     ].join('\n'),
   ],
+  'filed-milestone-work': ['DONE: s3 | filed for later\nDROP: m2 | filed for later'],
+  'left-goal-resumed': ['NEW: working | Conflict screen | both versions side by side\nSERVES: Conflict screen | m2'],
+  'goal-met-unrelated': ['DONE: s2 | bumped to 4.0, tests pass\nGOAL: -'],
+  'idle-work-paused': [
+    'SET: s1 | queued | index built, set aside until the PDF fix\nSET: s2 | working | A4 fits, Letter cut off',
+  ],
   'unrelated-ask-reasons': ['SET: s1 | working | two tests crash on 4.3\nLINK: i1 | s1\nLINK: i2 | s2\nLINK: i3 | s3'],
   'goal-work-left': [
     [

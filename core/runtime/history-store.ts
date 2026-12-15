@@ -1,5 +1,5 @@
 import type { Session } from '../../types'
-import { unsentAnswers } from '../domain/last-actions'
+import { answersInFlight } from '../domain/last-actions'
 import type { ClientId } from '../domain/client-features'
 import { answerIndex, bestEarlier, earlierOf, rankedEarlier } from '../domain/earlier-answers'
 import type { AnswerDoc, AnswerIndex } from '../domain/earlier-answers'
@@ -162,15 +162,15 @@ function addedQuestions(before: Session, after: Session): Session['ledger']['ite
   return after.ledger.items.filter(i => i.kind === 'question' && !i.earlier && !known.has(i.id))
 }
 
-/** The ids of the session's answers whose message has not reached the agent, which its history file leaves out. */
-const unsentOf = (s: Session) => [...unsentAnswers(s.ledger.closed, s.lastActions)].join(' ')
+/** The ids of the session's answers whose message is unsent or still sending, which its history file leaves out. */
+const inFlightOf = (s: Session) => [...answersInFlight(s.ledger.closed, s)].join(' ')
 
 /**
  * Whether a change closes or reopens a question, or lets an answer's message reach the agent, so the session's
  * history file may need writing.
  */
 function isAnswersChanged(before: Session, after: Session): boolean {
-  return before.ledger.closed !== after.ledger.closed || unsentOf(before) !== unsentOf(after)
+  return before.ledger.closed !== after.ledger.closed || inFlightOf(before) !== inFlightOf(after)
 }
 
 /**

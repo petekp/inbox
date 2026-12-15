@@ -150,9 +150,14 @@ export function parseStatus(text: string | null): StatusAnswer | null {
 
 /**
  * The prompt that asks the Status call once more about what its answer left out, and which lines of the second answer
- * to add. `dropFromFirst`, when given, drops ops from the first answer (such as a refused GOAL line before retrying).
+ * to add: `keeps` reads each line with the whole second answer. `dropFromFirst`, when given, drops ops from the first
+ * answer (such as a refused GOAL line before retrying).
  */
-export type StatusRetry = { prompt: string; keeps: (op: Op) => boolean; dropFromFirst?: (op: Op) => boolean }
+export type StatusRetry = {
+  prompt: string
+  keeps: (op: Op, answer: readonly Op[]) => boolean
+  dropFromFirst?: (op: Op) => boolean
+}
 
 /**
  * The answer to apply after a retry: every line of `first` not dropped by `dropFromFirst`, and the lines of `retry`
@@ -161,10 +166,10 @@ export type StatusRetry = { prompt: string; keeps: (op: Op) => boolean; dropFrom
 export function withRetryLines(
   first: StatusAnswer,
   retry: StatusAnswer | null,
-  keeps: (op: Op) => boolean,
+  keeps: (op: Op, answer: readonly Op[]) => boolean,
   dropFromFirst?: (op: Op) => boolean,
 ): StatusAnswer {
-  const added = retry?.kind === 'ops' ? retry.ops.filter(keeps) : []
+  const added = retry?.kind === 'ops' ? retry.ops.filter(op => keeps(op, retry.ops)) : []
   const keptFirst = first.kind === 'ops' ? (dropFromFirst ? first.ops.filter(op => !dropFromFirst(op)) : first.ops) : []
   const droppedAny = first.kind === 'ops' && keptFirst.length < first.ops.length
   if (added.length === 0 && !droppedAny) return first
@@ -195,7 +200,7 @@ export async function askStatus<T extends { text: string | null }>(
   const again = await ask(retry.prompt)
   const retried = parseStatus(again.text)
   const unmatched = new Map<string, number>()
-  for (const op of retried?.kind === 'ops' ? retried.ops.filter(retry.keeps) : []) {
+  for (const op of retried?.kind === 'ops' ? retried.ops.filter(op => retry.keeps(op, retried.ops)) : []) {
     const key = JSON.stringify(op)
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1)
   }

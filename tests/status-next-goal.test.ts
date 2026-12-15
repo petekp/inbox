@@ -70,10 +70,10 @@ test('the call is asked for the goal while no goal runs', () => {
   ).toBe(false)
 })
 
-test('an answer with no GOAL line while the goal is asked is asked once more, with that answer, and only the goal lines of the second are added to the first', async () => {
+test('an answer with no GOAL line while the goal is asked is asked once more, with that answer, and only the goal and SERVES lines of the second are added to the first', async () => {
   const { prompts, applied } = await asked(met(), [
     'NEW: working | Store listing | screenshots taken\nDONE: Dark mode | shipped',
-    'NEW: working | Store page | redone\nGOAL: Import in the store | working Store listing; queued Store review',
+    'NEW: working | Store page | redone\nGOAL: Import in the store | working Listing ready; queued Store review\nSERVES: Store listing | Listing ready',
   ])
 
   expect(prompts).toHaveLength(2)
@@ -84,12 +84,24 @@ test('an answer with no GOAL line while the goal is asked is asked once more, wi
       { kind: 'new', status: 'working', name: 'Store listing', text: 'screenshots taken' },
       { kind: 'done', ref: 'Dark mode', text: 'shipped' },
       expect.objectContaining({ kind: 'goal', text: 'Import in the store' }),
+      { kind: 'serves', subject: 'Store listing', milestone: 'Listing ready' },
     ],
   })
-  expect((await asked(met(), ['NO CHANGE', 'GOAL: -'])).applied).toEqual({
+  if (applied === null) throw new Error('the answer and its retry applied nothing')
+  const o = applyStatus(met(), applied, 30 * MIN, new Set())
+  const listing = o?.subjects.find(s => s.name === 'Store listing')
+  const ready = o?.milestones.find(m => m.name === 'Listing ready')
+  if (!listing || !ready) throw new Error('the retry did not add the subject or the milestone')
+  expect(o?.serves[listing.id]).toBe(ready.id)
+  expect((await asked(met(), ['NO CHANGE', 'GOAL: -\nSERVES: Import | -'])).applied).toEqual({
     kind: 'ops',
     ops: [{ kind: 'no-goal' }],
   })
+  const refused = await asked(met(), [
+    'NO CHANGE',
+    'GOAL: Import follow-ups | working Import works\nSERVES: Dark mode | Import works',
+  ])
+  expect(refused.applied?.kind === 'ops' ? refused.applied.ops.map(op => op.kind) : null).toEqual(['goal'])
 })
 
 test('an answer that gives the next goal, or GOAL: -, is asked once, and a second answer with no goal line leaves the first', async () => {

@@ -192,6 +192,47 @@ test('after a failed update, the next reply catches up over the whole conversati
   expect((await pane.find({ key: 'fold-issue' }))?.props.label).toBe('1 closed\u00a0›')
 })
 
+test('a forked catch-up takes no answer when only another agent wrote to the agent', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('model.fork', () => ({
+    value: {
+      isAnswered: true,
+      text: 'CLOSED: i1 | Yes',
+      usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    },
+  }))
+  const said = (role: 'user' | 'assistant', text: string) => ({ role, text, toolUses: [] as never[] })
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({
+    tool: 'mcp__inbox__record',
+    kind: 'question',
+    ask: 'Deploy the billing service?',
+    options: ['Yes', 'No'],
+  })
+  await clock.advance(1)
+  w.ledgerReply = 'not a ledger'
+  for (const [turnId, text] of [
+    ['t1', '<hc from=lead>status?</hc>'],
+    ['t2', '<hc from=lead>any news?</hc>'],
+  ] as const) {
+    await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+    w.transcriptRows = [...w.transcriptRows, said('user', text), said('assistant', 'Waiting for approval.')]
+    await $.turn.complete({
+      answer: 'Waiting for approval.',
+      durationMs: 5,
+      isAborted: false,
+      turnId,
+      reason: 'answer',
+    })
+    await clock.settle()
+  }
+
+  const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ key: 'row-i1' })).toBeDefined()
+})
+
 test('a failed forked catch-up is saved with no model, since the fork runs on the conversation’s model', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
@@ -308,7 +349,13 @@ test('turnStarted clears cutOff on a resumed no-prompt turn so later steered pro
   expect(resumedLive.turn.cutOff).toBeUndefined()
 
   const emptyUpdate = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
-  const afterCatchUp = appliedCatchUp(resumedLive, preRestartCatchUp, emptyUpdate, 350, false)
+  const afterCatchUp = appliedCatchUp(
+    resumedLive,
+    preRestartCatchUp,
+    { update: emptyUpdate, conversation: null, askedAt: 350 },
+    350,
+    false,
+  )
   const steered = recordPrompt(CLAUDE_CODE, afterCatchUp, 'Also check edge cases', false, null).state
 
   expect(steered.turn.person).toBe('Initial request\n\nAlso check edge cases')

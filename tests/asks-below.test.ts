@@ -230,7 +230,14 @@ describe('the update under a coordinator', () => {
     await runUpdates({
       ...caughtUp,
       asksBelow: async () => below,
-      catchUp: async () => ({ kind: 'reply', text: answer, source: null, statusCall: null, heard: null }),
+      catchUp: async () => ({
+        kind: 'reply',
+        text: answer,
+        source: null,
+        conversation: null,
+        statusCall: null,
+        heard: null,
+      }),
     })
 
     for (const host of [replied, caughtUp])
