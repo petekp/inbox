@@ -26,7 +26,7 @@ import type { HistoryEngine } from './mod-history'
 import type { SaveEngine } from './mod-saves'
 import type { ModSession, Owner } from './mod-sessions'
 import type { SessionHost } from '../../core/runtime/session-host'
-import type { UiEvent } from '../../core/view/ui-controller-types'
+import type { UiCommand, UiEvent } from '../../core/view/ui-controller-types'
 
 /** The request id of the inbox pane, which every pane call names. */
 export const PANE = 'inbox'
@@ -172,8 +172,11 @@ export type Mod = {
   writeSession: (change: (s: ModSession) => ModSession) => Promise<ModSession>
   /** Changes `owner`'s session, as `commit` in `hooks/mod/mod-session-write.ts` does. */
   commit: (owner: Owner, change: (s: Session) => Session | Promise<Session>) => Promise<Session>
-  /** Runs events through the shared controller, as `sendUi` in `hooks/mod/mod-ui-loop.ts` does. */
-  sendUi: (events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) => Promise<void>
+  /**
+   * Runs events through the shared controller, as `sendUi` in `hooks/mod/mod-ui-loop.ts` does, and gives the commands
+   * it started.
+   */
+  sendUi: (events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) => Promise<readonly UiCommand[]>
   /** Publishes the session to the Herdr look, as `publishStatus` in `hooks/mod/mod-publish.ts` does. */
   publishStatus: (isEnding?: boolean, isExit?: boolean) => Promise<boolean>
   /** Starts or ends the Status look, as `syncLook` in `hooks/mod/mod-pane-open.ts` does. */

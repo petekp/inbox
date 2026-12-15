@@ -235,3 +235,57 @@ test('on desktop, while Claude Code may hold the inbox’s messages after a stop
   await clock.settle()
   expect(w.sent.slice(sentBefore)).toEqual([expect.stringContaining('"Use Node or Python?"')])
 })
+
+test('on desktop, while Claude Code may hold the inbox’s messages after a stop, a press that sends nothing ends at once: a blank Send, and a repeat of a press still out', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  w.surfaces = ['desktop']
+  await $.session.start({ cwd: '/tmp/project', surface: null, isInteractive: false })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Node or Python?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  w.paneState = { isShown: true, isFocused: true }
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 69 } })
+  await $.prompt.submit({ text: 'keep going', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: '', durationMs: 5, isAborted: true, turnId: 't2', reason: 'aborted' })
+  await clock.settle()
+  await pane.redraw({ ...PANE.props, bodyColumns: 69 })
+  await clock.advance(PRESS_GUARD_MS)
+  const endsAtOnce = async (key: string) => {
+    let isEnded = false
+    const pressing = pane.press({ key }).then(() => {
+      isEnded = true
+    })
+    await clock.settle()
+    await clock.advance(100)
+    const result = isEnded
+    await clock.advance(SETTLED_MS + 2000)
+    await pressing
+    return result
+  }
+
+  await pane.press({ key: 'typekey-i1' })
+  await clock.settle()
+  expect(await endsAtOnce('send-i1')).toBe(true)
+  await pane.press({ key: 'cancel-i1' })
+  await clock.settle()
+
+  w.submitAnswer = 'hold'
+  let isFirstEnded = false
+  const first = pane.press({ key: 'explain-i1' }).then(() => {
+    isFirstEnded = true
+  })
+  await clock.settle()
+  let isRepeatEnded = false
+  const repeat = pane.press({ key: 'explain-i1' }).then(() => {
+    isRepeatEnded = true
+  })
+  await clock.settle()
+  await clock.advance(100)
+  expect(isRepeatEnded).toBe(true)
+  expect(isFirstEnded).toBe(false)
+  await arrive($)
+  await clock.advance(SETTLED_MS + 2000)
+  await Promise.all([first, repeat])
+})

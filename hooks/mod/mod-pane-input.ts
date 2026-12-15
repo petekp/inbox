@@ -31,34 +31,53 @@ type PaneInputCalls = Pick<
 >
 
 /**
- * Send's press. The Claude app spins its Button while the press is out, then draws its label again, and the draw
- * without the field can come later. So on desktop the press lasts until that draw, and Send never reads as not sent.
+ * Send's press, which gives whether it started a press. The Claude app spins its Button while the press is out, then
+ * draws its label again, and the draw without the field can come later. So on desktop a press that started lasts
+ * until that draw, and Send never reads as not sent.
  */
 export async function sendDraft(m: PaneInputCalls, id: string, surface: UiPressArgument['surface']) {
   const text = (await readUi(m)).drafts[id]?.text ?? ''
   const left = surface === 'desktop' && text.trim() ? fieldLeft(m, id) : null
-  await sendTyped(m, id, text, surface)
-  await left
+  const hasStartedPress = await sendTyped(m, id, text, surface)
+  if (hasStartedPress) await left
+  else left?.cancel()
+
+  return hasStartedPress
 }
 
-export async function sendTyped(m: PaneInputCalls, id: string, text: string, surface: UiPressArgument['surface']) {
-  if (text.trim()) await m.sendUi([{ type: 'press', press: { action: 'type', id, text }, by: 'click' }], surface)
-  else await focusField(m, id)
+/** Sends `text` as row `id`'s reply, or focuses its field when it has no words. Gives whether it started a press. */
+export async function sendTyped(
+  m: PaneInputCalls,
+  id: string,
+  text: string,
+  surface: UiPressArgument['surface'],
+): Promise<boolean> {
+  if (!text.trim()) {
+    await focusField(m, id)
+    return false
+  }
+  const started = await m.sendUi([{ type: 'press', press: { action: 'type', id, text }, by: 'click' }], surface)
+
+  return started.some(c => c.kind === 'press')
 }
 
 /** Longest a desktop Send waits for the draw without its field, as when the pane closes first. */
 const FIELD_LEAVE_WAIT_MS = 1000
 
-function fieldLeft(m: PaneInputCalls, id: string): Promise<void> {
-  return new Promise(resolve => {
-    paneState.fieldLeaves.set(id, [...(paneState.fieldLeaves.get(id) ?? []), resolve])
-    later(m, FIELD_LEAVE_WAIT_MS, () => {
+function fieldLeft(m: PaneInputCalls, id: string): Promise<void> & { cancel: () => void } {
+  let cancel = () => {}
+  const left = new Promise<void>(resolve => {
+    cancel = () => {
       const rest = (paneState.fieldLeaves.get(id) ?? []).filter(end => end !== resolve)
       if (rest.length > 0) paneState.fieldLeaves.set(id, rest)
       else paneState.fieldLeaves.delete(id)
       resolve()
-    })
+    }
+    paneState.fieldLeaves.set(id, [...(paneState.fieldLeaves.get(id) ?? []), resolve])
+    later(m, FIELD_LEAVE_WAIT_MS, cancel)
   })
+
+  return Object.assign(left, { cancel })
 }
 
 /** Ends each desktop Send whose field this draw leaves out, after the draw returns its tree. */
@@ -106,7 +125,10 @@ export async function showAsk(m: PaneInputCalls, askId: string) {
 export async function setFold(m: PaneInputCalls, key: string, isUnfolded: unknown, isAll?: unknown) {
   const fold = foldOf(key)
   if (!fold || typeof isUnfolded !== 'boolean') return
-  if (isAll) return m.sendUi([{ type: 'fold-all', isOpening: isUnfolded }])
+  if (isAll) {
+    await m.sendUi([{ type: 'fold-all', isOpening: isUnfolded }])
+    return
+  }
   await m.sendUi([
     'kind' in fold
       ? { type: 'fold', fold: fold.kind, isOpen: isUnfolded }
@@ -131,7 +153,10 @@ export async function unlessGuarded(
  */
 export async function pressTitle(m: PaneInputCalls, id: string, isAll?: unknown) {
   const title: UiEvent = { type: 'title-press', id, by: 'click' }
-  if (!isAll) return m.sendUi([title])
+  if (!isAll) {
+    await m.sendUi([title])
+    return
+  }
   const { ui: read, view, now } = await drawnState(m)
   const ui = selectRestored(read, view, now).ui
   const isOpen = openRowOf(ui, view, ui.tab) === id

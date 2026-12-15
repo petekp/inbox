@@ -340,9 +340,9 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     ...(statusRowKeys.some(k => k.hotkey === UNDO_KEY)
       ? []
       : [
-          undoKey(isListShown ? latestUndo(tabUndos(tab, lists, shownPrs)) : null, () =>
-            m.sendUi([{ type: 'undo-key' }]),
-          ),
+          undoKey(isListShown ? latestUndo(tabUndos(tab, lists, shownPrs)) : null, async () => {
+            await m.sendUi([{ type: 'undo-key' }])
+          }),
         ]),
   ]
 
