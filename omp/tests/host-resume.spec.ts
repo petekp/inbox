@@ -34,9 +34,14 @@ test('Resume sends Continue to the agent and saves the press, which every look r
 test('while Resume is still sending, the session reads it as sent, so a Resume pressed in another look sends nothing', async () => {
   const inbox = await stoppedInbox()
   let release = () => {}
-  w.sendAnswer = () => new Promise<void>(resolve => (release = resolve))
+  let sendStarted = () => {}
+  const sending = new Promise<void>(resolve => (sendStarted = resolve))
+  w.sendAnswer = () => {
+    sendStarted()
+    return new Promise<void>(resolve => (release = resolve))
+  }
   const resuming = inbox.resume(makeCtx(), NO_HOLDS)
-  for (let tries = 0; tries < 100 && w.sent.length === 0; tries++) await new Promise(r => setTimeout(r, 1))
+  await sending
   expect(isResumeRequested(state())).toBe(true)
 
   const again = await inbox.press(makeCtx(), RESUME, NO_HOLDS)
