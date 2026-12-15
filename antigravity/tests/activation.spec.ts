@@ -229,32 +229,33 @@ test('hostActivation saves no decision, and answers undecided, when hc get fails
   }
 })
 
-test('hostActivation keeps an agy path that has a space, as ps names the program apart from its arguments', async () => {
+test('hostActivation keeps an agy path that has spaces, two in a row too, as ps names the program apart from its arguments', async () => {
   const root = mkdtempSync(join(tmpdir(), 'inbox-agy-space-'))
   const appHome = join(root, 'herdr-app')
   installHerdrLook(appHome)
   try {
-    const program = '/opt/Agent Tools/agy'
-    const run: Run = async args => {
-      if (args[0] !== 'ps') return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID } }), stderr: '' }
-      const isProgramOnly = args.includes('comm=') && !args.includes('command=')
-      const stdout = isProgramOnly ? `${program}\n` : `Thu Dec 10 19:01:02 2026 ${program} --model example\n`
-      return { code: 0, stdout, stderr: '' }
+    for (const program of ['/opt/Agent Tools/agy', '/opt/Agent  Tools/agy']) {
+      const run: Run = async args => {
+        if (args[0] !== 'ps') return { code: 0, stdout: JSON.stringify({ foreground: { pid: AGY_PID } }), stderr: '' }
+        const isProgramOnly = args.includes('comm=') && !args.includes('command=')
+        const stdout = isProgramOnly ? `${program}\n` : `Thu Dec  3 19:01:02 2026     ${program} --model example\n`
+        return { code: 0, stdout, stderr: '' }
+      }
+      const decided = await hostActivation({
+        run,
+        hc: ['hc'],
+        agyPid: AGY_PID,
+        env: { HC_TERMINAL_ID: 't31', HERDR_APP_HOME: appHome },
+        dir: join(root, 'activation', program.replaceAll(' ', '_').replaceAll('/', '-')),
+        isRunning: () => true,
+      })
+      expect(decided).toEqual({
+        isHost: true,
+        terminal: 't31',
+        process: `${AGY_PID}-Thu-Dec-3-19-01-02-2026`,
+        agyPath: program,
+      })
     }
-    const decided = await hostActivation({
-      run,
-      hc: ['hc'],
-      agyPid: AGY_PID,
-      env: { HC_TERMINAL_ID: 't31', HERDR_APP_HOME: appHome },
-      dir: join(root, 'activation'),
-      isRunning: () => true,
-    })
-    expect(decided).toEqual({
-      isHost: true,
-      terminal: 't31',
-      process: `${AGY_PID}-Thu-Dec-10-19-01-02-2026`,
-      agyPath: program,
-    })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
