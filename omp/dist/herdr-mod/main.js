@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-15T00:58:32.999Z. 723254 characters follow.
+// Built at 2026-12-15T03:07:53.175Z. 722873 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -15590,18 +15590,7 @@ class HerdrProvider {
         prev.place = place;
         prev.queue = queue;
         if (metaChanged) {
-          if (prev.readable && prev.view) {
-            prev.summary = heldSummary(prev, now);
-          } else {
-            prev.summary = {
-              ...prev.summary,
-              name,
-              role: role ?? prev.summary.role,
-              explicitParentKey,
-              nativeParentKey,
-              state: ended ? "ended" : prev.held.unreachable ? "unreachable" : prev.summary.state
-            };
-          }
+          prev.summary = heldSummary(prev, now);
           if (!ended)
             dirtyKeys.push(sessionKey);
         }
