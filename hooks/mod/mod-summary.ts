@@ -47,6 +47,16 @@ export function summaryFiles(m: SummaryCalls, ownPid: number | null): SummaryFil
       await run(m, ['chmod', '--', '600', path])
     },
     move: (from, to) => run(m, ['mv', '-f', '--', from, to]),
+    moveNoReplace: async (from, to) => {
+      const linked = await m.commands.run(['ln', '--', from, to], { cwd: '/', timeoutMs: 5000 })
+      if (linked.exitCode !== 0) {
+        if (await m.commands.exists(to)) return false
+        throw new Error(`ln exited ${linked.exitCode}: ${linked.stderr.trim()}`)
+      }
+      await run(m, ['rm', '-f', '--', from])
+
+      return true
+    },
     removeFiles: async paths => {
       for (let i = 0; i < paths.length; i += REMOVE_BATCH)
         await run(m, ['rm', '-f', '--', ...paths.slice(i, i + REMOVE_BATCH)])

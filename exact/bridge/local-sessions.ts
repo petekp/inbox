@@ -9,6 +9,7 @@ import { createLocalProvider, localStateFolder, type LocalProviderFiles } from '
 import type { PressOutcome, ProviderList, SessionProvider } from '../../core/remote/session-provider'
 import type { PrPress } from '../../core/view/pr-press'
 import { isPidRunning } from '../../node-host/pid'
+import { moveNoReplace } from '../../node-host/summary-files'
 import type { Result } from '../app.contract'
 
 type PressReceipt = Result<'press'>
@@ -44,6 +45,7 @@ const nodeLocalFiles: LocalProviderFiles = {
     await mkdir(dirname(to), { recursive: true, mode: 0o700 })
     await rename(from, to)
   },
+  moveNoReplace,
   async remove(path: string): Promise<void> {
     try {
       await unlink(path)

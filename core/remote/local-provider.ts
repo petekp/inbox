@@ -12,7 +12,13 @@ import { readSession } from './herdr-read'
 import type { PressOutcome, ProviderList, SessionProvider } from './session-provider'
 import type { Session } from '../../types'
 
-export type LocalProviderFiles = Pick<RegistryFiles, 'list' | 'read' | 'write' | 'move' | 'remove' | 'livePids'>
+export type LocalProviderFiles = Pick<RegistryFiles, 'list' | 'read' | 'write' | 'move' | 'remove' | 'livePids'> & {
+  /**
+   * Moves the file at `from` to `to` unless a file is at `to`, checking and placing it in one step. Resolves false,
+   * leaving both, when one is.
+   */
+  moveNoReplace(from: string, to: string): Promise<boolean>
+}
 
 /** Folder containing compact per-session summaries under `$XDG_STATE_HOME/inbox` or `~/.local/state/inbox`. */
 export function localSummariesFolder(stateFolder: string): string {
@@ -166,11 +172,12 @@ export async function writeLocalSummary(
 
 /**
  * Removes the summary at `path` only while it still holds `text`, as read when its process had ended. It moves the file
- * aside before checking, so a summary a resumed session wrote since stays: the moved file goes back unless a newer one
- * took its place. `now` names the moved file as a temporary one, which `sweepLocalState` removes when left behind.
+ * aside before checking, so a summary a resumed session wrote since stays: a moved file that changed, or that could not
+ * be read, goes back unless a newer one took its place. `now` names the moved file as a temporary one, which
+ * `sweepLocalState` removes when left behind.
  */
 export async function removeSummaryIfUnchanged(
-  files: Pick<LocalProviderFiles, 'read' | 'move' | 'remove'>,
+  files: Pick<LocalProviderFiles, 'read' | 'move' | 'moveNoReplace' | 'remove'>,
   path: string,
   text: string,
   now: number,
@@ -181,11 +188,12 @@ export async function removeSummaryIfUnchanged(
     () => false,
   )
   if (!isMoved) return
-  const moved = await files.read(aside).catch(() => null)
-  const isRewritten = moved !== null && moved !== text
-  const isReplaced = isRewritten && (await files.read(path).catch(() => null)) !== null
-  if (isRewritten && !isReplaced) await files.move(aside, path)
-  else await files.remove(aside)
+  const moved = await files.read(aside).catch(() => undefined)
+  const isGone = moved === null
+  if (isGone) return
+  const isUnchanged = moved === text
+  const isPutBack = !isUnchanged && (await files.moveNoReplace(aside, path))
+  if (!isPutBack) await files.remove(aside)
 }
 
 function registryEntryOf(text: string | null): RegistryEntry | null {
