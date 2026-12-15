@@ -196,8 +196,9 @@ function linkStep(step: string): Help | null | 'refused' {
   }
 }
 
+/** Every step a record call gives, so a count of them includes the ones past `READ_STEPS`. */
 function givenSteps(given: unknown): string[] {
-  return Array.isArray(given) ? given.map(text).filter(Boolean).slice(0, READ_STEPS) : []
+  return Array.isArray(given) ? given.map(text).filter(Boolean) : []
 }
 
 export const NO_FOUND_PATHS: ReadonlySet<string> = new Set()
@@ -228,7 +229,9 @@ type PathCalls = { exists: (path: string) => Promise<boolean>; home: () => Promi
 
 /** The paths `pathToFind` reads from a record call's steps that exist on this computer as a file or folder. */
 export async function foundPathSteps(raw: Record<string, unknown>, calls: PathCalls): Promise<ReadonlySet<string>> {
-  const paths = givenSteps(raw.steps).flatMap(step => pathToFind(step) ?? [])
+  const paths = givenSteps(raw.steps)
+    .slice(0, READ_STEPS)
+    .flatMap(step => pathToFind(step) ?? [])
   if (paths.length === 0) return NO_FOUND_PATHS
   const home = paths.some(path => path.startsWith('~/')) ? await calls.home().catch(() => null) : null
   const found = await Promise.all(
@@ -281,7 +284,7 @@ function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<s
   const steps = givenSteps(given)
   const helps: Help[] = []
   const plain: string[] = []
-  for (const step of steps) {
+  for (const step of steps.slice(0, READ_STEPS)) {
     const help = readStep(step, foundPaths)
     const isUsable =
       help !== null &&
