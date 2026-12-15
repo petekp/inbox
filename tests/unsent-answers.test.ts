@@ -5,6 +5,8 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { recorded } from '../core/runtime/session-presses'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { notePrompt, startContext } from '../core/runtime/session-turns'
+import { forkedFrom } from '../core/runtime/session-status'
+import { emptySession } from '../core/view/session-files'
 import { historyStep } from '../core/runtime/history-store'
 import type { HistoryPlace } from '../core/runtime/history-store'
 import { historyFileName, questionHistory } from '../core/domain/question-history'
@@ -16,15 +18,18 @@ import type { Session } from '../types'
 const DEPLOY = { kind: 'question', ask: 'Deploy the billing service?', options: ['Yes', 'No'] }
 const CACHE = { kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'In-memory'] }
 
-async function answeredDeploy() {
+async function answeredDeploy(isDeliveryHeldUntilRun = true) {
   let clock = 1_000_000
   const sent: string[] = []
+  const whileSending: Session[] = []
+  const fake = fakeHost(async () => null).host
   const host = {
-    ...fakeHost(async () => null).host,
+    ...fake,
     now: () => clock,
-    isDeliveryHeldUntilRun: true,
+    isDeliveryHeldUntilRun,
     deliver: async (_s: unknown, text: string) => {
       sent.push(text)
+      whileSending.push(await fake.read())
       return { state: 'accepted' as const, queuedId: null }
     },
   }
@@ -47,7 +52,7 @@ async function answeredDeploy() {
     await host.update(s => notePrompt(CLAUDE_CODE, s, message, false).state)
   }
 
-  return { host, id, call, settle, arrive }
+  return { host, id, call, settle, arrive, whileSending }
 }
 
 describe('an answer the agent has not received yet', () => {
@@ -77,6 +82,26 @@ describe('an answer the agent has not received yet', () => {
     expect(await context()).not.toContain('Deploy the billing service?')
     await arrive()
     expect(await context()).toContain('"Deploy the billing service?" → Yes')
+  })
+
+  test('a fork made while the answer is held has the question open, and its context names no answer', async () => {
+    const { host } = await answeredDeploy()
+    const fork = forkedFrom(emptySession(), await host.read())
+
+    expect(fork.ledger.items.map(i => i.ask)).toEqual([
+      'Deploy the billing service?',
+      'Which cache should the API use?',
+    ])
+    expect(startContext(CLAUDE_CODE, fork, 'compact') ?? '').not.toContain('→ Yes')
+  })
+
+  test('a fork made while a host that sends at once is still sending the answer has the question open', async () => {
+    const { settle, whileSending } = await answeredDeploy(false)
+    await settle()
+    const [sending] = whileSending
+    if (!sending) throw new Error('the answer was not sent')
+
+    expect(forkedFrom(emptySession(), sending).ledger.items.map(i => i.ask)).toContain('Deploy the billing service?')
   })
 })
 
@@ -125,5 +150,25 @@ describe('the shared question history', () => {
     expect(place.files[path] ?? '').not.toContain('Yes')
     expect(await saved(arrive)).toEqual(['Yes'])
     expect(place.files[path]).toContain('"answer":"Yes"')
+  })
+
+  test('on a host that sends at once, keeps an answer out while it is sent and queued, and drops one saved before', async () => {
+    const { host, settle, whileSending } = await answeredDeploy(false)
+    await settle()
+    const [sending] = whileSending
+    if (!sending) throw new Error('the answer was not sent')
+    const queued = await host.read()
+    const savedBefore = questionHistory(
+      null,
+      { ...sending, lastActions: {} },
+      { host: 'codex', session: 's1', repo: null },
+      2_000_000,
+    )
+
+    expect(answers(sending)).toEqual([])
+    expect(answers(queued)).toEqual([])
+    expect(savedBefore.questions.map(q => q.answer)).toEqual(['Yes'])
+    const resaved = questionHistory(savedBefore, queued, { host: 'codex', session: 's1', repo: null }, 2_000_000)
+    expect(resaved.questions).toEqual([])
   })
 })

@@ -13,7 +13,7 @@ The mark `too big, N subjects, room for R` goes on an open milestone that more t
 
 The `milestone-split` rule asks the call to split it by theme with the lines it already has:
 
-- MILESTONE for each outcome its open subjects are for, named by theme, such as "Status page polish" or "Herdr drawing fixed", no more than R. Code drops a MILESTONE line past the 5 a goal holds.
+- MILESTONE for each outcome its open subjects are for, named by theme, such as "Status layout fixed" or "Herdr drawing fixed", no more than R. Code drops a MILESTONE line past the 5 a goal holds.
 - SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Done subjects stay with the milestone they finished under and get no SERVES line.
 - DONE for the old milestone once the split leaves none of its subjects open, or DROP when none of them is done. DONE applies before MILESTONE and SERVES, so a MILESTONE line past the room would leave open work under a done milestone. The room in the mark is there to prevent that.
 

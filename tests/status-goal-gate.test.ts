@@ -3,8 +3,10 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
+import { goalLeftFor } from '../core/domain/status-goal-gate'
 import { EMPTY_SESSION_STATUS, GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
+import { goalBlocks } from '../core/domain/status-prompt-goal'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
@@ -113,6 +115,44 @@ test('a milestone an open ask holds up, itself or through a subject that serves 
     ['Import works', 'working'],
     ['Errors', 'working'],
   ])
+})
+
+test('work filed for later keeps its milestone from closing as done, beside delivered work too, and a DROP or DONE for the milestone still applies', () => {
+  const filed = after(linked(), 'DONE: s1 | filed for later', 30 * MIN)
+  const cut = after(linked(), 'DONE: s1 | Filed for later in an issue\nDROP: m2 | filed for later', 30 * MIN)
+  const twoPieces = after(linked(), 'NEW: working | Crash report | draft\nSERVES: s3 | m2', 25 * MIN)
+  const mixed = after(twoPieces, 'DONE: s1 | merged\nDONE: s3 | filed for later', 30 * MIN)
+  const deliveredFirst = after(after(twoPieces, 'DONE: s1 | merged', 30 * MIN), 'DONE: s3 | filed for later', 40 * MIN)
+  const queued = after(
+    after(twoPieces, 'DONE: s1 | merged', 30 * MIN),
+    'DONE: s3 | filed for later\nSET: m2 | queued | report filed',
+    40 * MIN,
+  )
+  const met = after(mixed, 'DONE: m2 | crash fix merged', 35 * MIN)
+  const reworded = after(linked(), 'DONE: s1 | issue filed for later', 30 * MIN)
+  const statusOf = (o: SessionStatus) => o.milestones.find(m => m.id === 'm2')?.status
+  const m2Line = (o: SessionStatus) =>
+    goalBlocks(o, 45 * MIN)
+      .join('\n')
+      .split('\n')
+      .find(line => line.startsWith('m2 |'))
+
+  expect(statusOf(filed)).toBe('working')
+  expect(statusOf(reworded)).toBe('working')
+  expect(m2Line(deliveredFirst)).toMatch(/ \| no open work$/)
+  expect(m2Line(twoPieces)).not.toMatch(/no open work/)
+  expect(statusOf(cut)).toBe('dropped')
+  expect(statusOf(mixed)).toBe('working')
+  expect(statusOf(deliveredFirst)).toBe('working')
+  expect(statusOf(queued)).toBe('queued')
+  expect(statusOf(met)).toBe('done')
+})
+
+test('work filed for later is no progress, so a goal whose last open work was filed reads as left from its last real step', () => {
+  const dropped = after(linked(), 'DROP: s2 | handed off for good', 25 * MIN)
+  const filed = after(dropped, 'DONE: s1 | filed for later', 30 * MIN)
+
+  expect(goalLeftFor(filed, 20 * MIN + GOAL_LEFT_MS)).toBe(GOAL_LEFT_MS)
 })
 
 test('a GOAL applies in the answer whose subject DONE closes the goal’s last milestone', () => {

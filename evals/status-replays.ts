@@ -44,6 +44,10 @@ import { nextMilestone } from './replays/next-milestone'
 import { jobsAfterDoneRecorded } from './replays/jobs-after-done-recorded'
 import { newJobsAfterDone } from './replays/new-jobs-after-done'
 import { chatStatesDirection, restartReadsBacklog, unrelatedAskReasons } from './replays/restart-reads-backlog'
+import { filedMilestoneWork } from './replays/filed-milestone-work'
+import { leftGoalResumed } from './replays/left-goal-resumed'
+import { goalMetUnrelated } from './replays/goal-met-unrelated'
+import { idleWorkPaused } from './replays/idle-work-paused'
 
 export const REPLAYS: Replay[] = [
   coordinatorDay,
@@ -69,6 +73,7 @@ export const REPLAYS: Replay[] = [
   goalWorkUnnamed,
   milestoneHeldByAsk,
   goalMetNext,
+  goalMetUnrelated,
   goalWait,
   noGoalYet,
   goalFromWork,
@@ -76,8 +81,11 @@ export const REPLAYS: Replay[] = [
   typedGoalKept,
   goalTypedWhileRunning,
   idleWork,
+  idleWorkPaused,
   staleGoal,
   goalOutcomeDropped,
+  leftGoalResumed,
+  filedMilestoneWork,
   nextRelease,
   nextMilestone,
   restartReadsBacklog,

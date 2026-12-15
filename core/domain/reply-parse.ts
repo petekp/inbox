@@ -41,6 +41,11 @@ export type Update = {
   /** Findings an item now asks about: an open item's id, or the place of a NEW item in `added`. */
   asked: { id: string; item: string | number }[]
   todos: string[]
+  /**
+   * The places in `added` of NEW lines whose recommendation nothing in the exchange said, once `exchangeChecked`
+   * checked the update. Such a line that restates a question the agent recorded leaves its recommendation.
+   */
+  unsaidRecs?: ReadonlySet<number>
 }
 
 function readHelp(
