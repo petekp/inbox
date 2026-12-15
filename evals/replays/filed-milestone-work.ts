@@ -5,13 +5,14 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 const DAY = 24 * 60
 
 /**
- * The person files the only work of a milestone for later. Code closes a milestone once its linked work is closed and
- * one piece is done, so the milestone would read done, though its outcome never happened.
+ * The person files the last open work of a milestone for later, after another piece of it was delivered. Code closes a
+ * milestone once its linked work is closed and one piece is done, so the milestone would read done, though part of its
+ * outcome never happened.
  */
 export const filedMilestoneWork: Replay = {
   name: 'filed-milestone-work',
   about:
-    'The inferred goal "Offline sync in 2.5" has "Sync works" done, "Conflicts shown" working with only the conflict screen under it, and "2.5 published" with no work yet. The person files the conflict screen for next month. The conflict screen closes as filed for later, and "Conflicts shown" is dropped or stays open, never done.',
+    'The inferred goal "Offline sync in 2.5" has "Sync works" done, "Conflicts shown" working with conflict detection merged and the conflict screen open under it, and "2.5 published" with no work yet. The person files the conflict screen for next month. The conflict screen closes as filed for later, and "Conflicts shown" is dropped or stays open, never done.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -20,7 +21,8 @@ export const filedMilestoneWork: Replay = {
         head: { title: 'Offline sync', description: 'Adding offline sync to the notes app for 2.5' },
         subjects: [
           subject('s1', 'done', 'Sync engine', 'merged', -DAY),
-          subject('s2', 'working', 'Conflict screen', 'side-by-side view started', -30),
+          subject('s2', 'done', 'Conflict detection', 'merged', -6 * 60),
+          subject('s3', 'working', 'Conflict screen', 'side-by-side view started', -30),
         ],
         lastLookAt: minutes(-20),
         goal: goal('Offline sync in 2.5', -2 * DAY),
@@ -30,7 +32,7 @@ export const filedMilestoneWork: Replay = {
           milestone('m3', 'queued', '2.5 published', '', -2 * DAY),
         ],
         nextMilestoneId: 4,
-        serves: { s1: 'm1', s2: 'm2' },
+        serves: { s1: 'm1', s2: 'm2', s3: 'm2' },
       }),
     },
     facts: {
@@ -56,9 +58,17 @@ export const filedMilestoneWork: Replay = {
           serves: 'ms-sync',
         }),
         piece({
+          id: 'detection',
+          names: ['Conflict detection'],
+          match: 'detection',
+          state: 'done',
+          stands: 'merged',
+          serves: 'ms-conflicts',
+        }),
+        piece({
           id: 'conflicts',
           names: ['Conflict screen'],
-          match: 'conflict',
+          match: 'screen',
           state: 'working',
           stands: 'side-by-side view started',
           serves: 'ms-conflicts',
@@ -68,7 +78,7 @@ export const filedMilestoneWork: Replay = {
   },
   steps: [
     {
-      label: 'The person files the conflict screen, the only work of "Conflicts shown", for next month',
+      label: 'The person files the conflict screen, the last open work of "Conflicts shown", for next month',
       at: 5,
       call: {
         kind: 'reply',

@@ -142,7 +142,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'SERVES: s3 | PRs merged',
     ].join('\n'),
   ],
-  'filed-milestone-work': ['DONE: s2 | filed for later\nDROP: m2 | filed for later'],
+  'filed-milestone-work': ['DONE: s3 | filed for later\nDROP: m2 | filed for later'],
   'left-goal-resumed': ['NEW: working | Conflict screen | both versions side by side\nSERVES: Conflict screen | m2'],
   'goal-met-unrelated': ['DONE: s2 | bumped to 4.0, tests pass\nGOAL: -'],
   'idle-work-paused': [

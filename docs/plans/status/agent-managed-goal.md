@@ -54,7 +54,7 @@ When any of these is in doubt, the call writes no GOAL. Signs it is not clear ye
 | `RETIRE: why` | — | New. Clears an inferred, unmet goal the work has left, when no next goal is clear. |
 | `MILESTONE`, `SERVES`, `SET`, `DONE`, `DROP`, `WAS`, `LINK` | Move milestones and links | Unchanged |
 
-`<milestones>` lines gain a mark: `no work linked`, on a milestone that is not done and has no linked subject. The rule: link work that moves it forward, write DONE if the exchange shows it done, or DROP it if the goal no longer needs it. Otherwise a queued milestone stays as it is until its work starts.
+`<milestones>` lines gain a mark: `no open work`, on a milestone that is not done and has no open linked subject. The rule: link work that moves it forward, write DONE if the exchange or the work done for it shows it done, or DROP it if the goal no longer needs it. Otherwise a queued milestone stays as it is until its work starts.
 
 A second mark, `too big`, is in [milestone-split.md](milestone-split.md).
 
@@ -100,7 +100,7 @@ A GOAL that applies saves its milestones as `useProposedGoal` does today: new mi
 
 ## Links marked "-"
 
-Today's `serves-every-subject` says "change a link only when what the work is for changed", so a subject wrongly linked to Other work (`-`) stays there. The rule gains: "When a milestone is marked no work linked, or a goal was just set, check each subject marked - and link it when its work moves a milestone forward."
+Today's `serves-every-subject` says "change a link only when what the work is for changed", so a subject wrongly linked to Other work (`-`) stays there. The rule gains: "When a milestone is marked no open work, or a goal was just set, check each subject marked - and link it when its work moves a milestone forward."
 
 ## A typed goal
 
@@ -110,7 +110,7 @@ Every typed goal is saved with `source: 'typed'`, a rewording of an inferred goa
 
 `<goal>` shows `(typed)` after a typed goal. The rule: a typed goal is the person's. Never reword, replace or retire it before it is met. Move its milestones as any goal's.
 
-A typed goal can stall when a milestone has no linked work. The `no work linked` mark asks the call to link, close or drop that milestone, so the goal can still be met. When its work stops altogether, it stays until its milestones are done or the person edits or removes it.
+A typed goal can stall when a milestone has no linked work. The `no open work` mark asks the call to link, close or drop that milestone, so the goal can still be met. When its work stops altogether, it stays until its milestones are done or the person edits or removes it.
 
 ## A removed goal
 
@@ -180,6 +180,6 @@ The coordinator decided these from the project's principles: agents manage the g
 2. Old saved goals load as inferred, except one waiting for milestones, which loads as typed.
 3. A Remove goal button in every look.
 4. No label on an inferred goal.
-5. A stalled typed goal gets the `no work linked` mark. The coordinator also allowed retiring it after 2 hours with none of its work open. `docs/principles.md` principle 8, merged later, says a typed goal is not replaced before it is met, so the build follows the principle and leaves that out.
+5. A stalled typed goal gets the `no open work` mark. The coordinator also allowed retiring it after 2 hours with none of its work open. `docs/principles.md` principle 8, merged later, says a typed goal is not replaced before it is met, so the build follows the principle and leaves that out.
 6. A met goal stays until the next one is set.
 7. Goals may be inferred from the work. Code needs an open subject outside the current goal, and the GOAL line's plan of 2 to 5 milestones. The `goal-wait` rule keeps a goal off one small fix, chat or unrelated small asks, and `no-goal-yet` tests it. A gate of two subjects outside the current goal refused the new goal in `goal-work-left` on Sonnet in 3 of 3 runs, because Sonnet wrote the plan's two pieces as one subject (`status-2026-11-05T00-14-34.920Z.json`).

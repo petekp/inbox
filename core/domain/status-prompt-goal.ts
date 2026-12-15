@@ -6,8 +6,8 @@ import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN } from './st
 import { isNextGoalAsked } from './status-next-goal'
 import { duration } from './text'
 
-/** The mark on a milestone line that no subject serves. */
-const NO_WORK_LINKED = 'no work linked'
+/** The mark on a milestone line that no open subject serves. */
+const NO_OPEN_WORK = 'no open work'
 /** The mark on the milestone line the work takes up after the one under way. */
 const NEXT_MARK = 'next'
 /** The mark on a milestone line `tooBigMilestones` names, with how many subjects serve it and how many milestones the goal has room for. */
@@ -35,7 +35,7 @@ GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in o
 
 /** The input blocks the goal adds, as the system text describes them. */
 export const GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
-- <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_WORK_LINKED} when no subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
+- <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_OPEN_WORK} when no open subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
 - <removed>: goals the person removed, as their key words, one per line
 - <next-goal>: there when no goal runs, to ask for the goal
 - While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`
@@ -64,7 +64,7 @@ export const GOAL_PARTS = {
   ),
   'next-milestone': `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
   'milestone-split': `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Status layout fixed", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
-  'milestone-no-work': `For a milestone marked ${NO_WORK_LINKED}, write SERVES for an open subject whose work is part of it, DONE when the exchange shows it done, or DROP when the goal no longer needs it. Otherwise leave a queued milestone as it is until its work starts. Never link other work just to fill it.`,
+  'milestone-no-work': `For a milestone marked ${NO_OPEN_WORK}, write SERVES for an open subject whose work is part of it, DONE when the exchange or the work done for it shows it done, or DROP when the goal no longer needs it. Otherwise leave a queued milestone as it is until its work starts. Never link other work just to fill it.`,
   'milestones-for-new-goal': `When <goal> says just set, the milestones shown belong to the goal before it, and each one your answer does not name goes. Write MILESTONE, with its status, name and where it stands, for each one the new goal keeps and each outcome it needs, so it has ${MILESTONES_MIN} to ${MILESTONES_MAX}.`,
   'serves-every-subject': `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
   'serves-in-outcome': `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`,
@@ -170,7 +170,7 @@ export function goalBlocks(o: SessionStatus | null, now: number): string[] {
       ]
     : []
   const state = marks.length > 0 ? ` (${marks.join(', ')})` : ''
-  const served = new Set(Object.values(o.serves))
+  const served = new Set(o.subjects.filter(isOpen).map(s => o.serves[s.id]))
   const next = g?.isAwaitingMilestones ? undefined : o.milestones.find(m => m.status === 'queued')
   const tooBig = tooBigMilestones(o)
   const room = MILESTONES_MAX - o.milestones.filter(m => m.status !== 'dropped').length
@@ -181,7 +181,7 @@ export function goalBlocks(o: SessionStatus | null, now: number): string[] {
       const serving = tooBig.get(m.id)
       const marks = [
         ...(m === next ? [NEXT_MARK] : []),
-        ...(isUnserved ? [NO_WORK_LINKED] : []),
+        ...(isUnserved ? [NO_OPEN_WORK] : []),
         ...(serving === undefined ? [] : [tooBigMark(serving, room)]),
       ]
       return [`${m.id} | ${m.status} | ${m.name} | ${m.text || '-'}`, ...marks].join(' | ')

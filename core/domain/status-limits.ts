@@ -35,7 +35,7 @@ export const GOAL_LEFT_MS = 30 * 60_000
 export const FILED_FOR_LATER = 'filed for later'
 /** Whether `s` closed done as work the person filed for later, as its text says. */
 export const isFiledForLater = (s: Pick<Subject, 'status' | 'text'>): boolean =>
-  s.status === 'done' && s.text.trim().toLowerCase().startsWith(FILED_FOR_LATER)
+  s.status === 'done' && s.text.toLowerCase().includes(FILED_FOR_LATER)
 /** How many removed goals the call is told not to set again. */
 export const REMOVED_KEPT = 10
 /** How long an open subject goes without a change before its row says how long it has been idle, as "idle 2d". */

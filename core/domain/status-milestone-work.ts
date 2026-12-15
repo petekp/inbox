@@ -7,10 +7,11 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 }
 
 /**
- * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed, one is
- * done and not filed for later, and one closed no earlier than the milestone last changed, so a SET in the answer that
- * closes the work does not hold it open. A milestone an earlier answer opened again after its work closed stays open
- * until another linked subject closes. A milestone this closes drops its text, which said what was left.
+ * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed, none was
+ * filed for later, one is done, and one closed no earlier than the milestone last changed, so a SET in the answer that
+ * closes the work does not hold it open. Filed work leaves part of the outcome undone, so the Status call decides that
+ * milestone. A milestone an earlier answer opened again after its work closed stays open until another linked subject
+ * closes. A milestone this closes drops its text, which said what was left.
  */
 export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionStatus {
   let isChanged = false
@@ -19,8 +20,8 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
     const linked = o.subjects.filter(s => o.serves[s.id] === m.id)
     const isWorkDone =
       linked.length > 0 &&
-      linked.every(s => !isOpen(s)) &&
-      linked.some(s => s.status === 'done' && !isFiledForLater(s)) &&
+      linked.every(s => !isOpen(s) && !isFiledForLater(s)) &&
+      linked.some(s => s.status === 'done') &&
       linked.some(s => (s.closedAt ?? -Infinity) >= m.changedAt)
     if (!isWorkDone) return m
     isChanged = true

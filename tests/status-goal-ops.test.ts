@@ -359,7 +359,7 @@ test("the call reads the goal, its milestones, each subject's link and the remov
   expect(savedMetPrompt).toMatch(/<goal>\nImport ready to demo\n<\/goal>/)
   expect(after(savedMet, 'RETIRE: moved on', 40 + GOAL_LEFT_MS).goal).not.toBeNull()
   expect(prompt).toMatch(/m1 \| done \| Import works \| -\n/)
-  expect(prompt).toMatch(/m2 \| working \| Error messages \| - \| no work linked\n/)
+  expect(prompt).toMatch(/m2 \| working \| Error messages \| - \| no open work\n/)
   expect(typedPrompt).toMatch(/<goal>\nShip 2.6 with import \(typed\)\n<\/goal>/)
   expect(prompt).toMatch(/s1 \| working \| Import \| CSV works \| just now \| m1\n/)
   expect(prompt).toMatch(/s2 \| queued \| Dark mode \| not started \| just now \| \?\n/)

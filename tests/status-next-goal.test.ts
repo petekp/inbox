@@ -97,6 +97,11 @@ test('an answer with no GOAL line while the goal is asked is asked once more, wi
     kind: 'ops',
     ops: [{ kind: 'no-goal' }],
   })
+  const refused = await asked(met(), [
+    'NO CHANGE',
+    'GOAL: Import follow-ups | working Import works\nSERVES: Dark mode | Import works',
+  ])
+  expect(refused.applied?.kind === 'ops' ? refused.applied.ops.map(op => op.kind) : null).toEqual(['goal'])
 })
 
 test('an answer that gives the next goal, or GOAL: -, is asked once, and a second answer with no goal line leaves the first', async () => {
