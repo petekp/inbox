@@ -192,6 +192,7 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
   const { HeldFades } = await import('../src/held-fades')
   const { BoxAims } = await import('../src/box-aims')
   const { rowEl } = await import('../src/paint-row')
+  const { panelId } = await import('../src/heights')
   const row: RowBlock = {
     kind: 'row',
     id: 'q-tree',
@@ -217,15 +218,17 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
     from: row,
     isMarkFaded: false,
     isAgeSwapped: false,
-    opacity: 0,
+    opacity: 1,
     fadeMs: 200,
     panel: null,
     isUnderAtRest: false,
     isWaiting: false,
   }
   const motion = new Map([[row.id, { ...atRest, swap }]])
+  const fades = new HeldFades()
+  fades.fade(panelId(row.id), 0.3, 0, now, now)
   const paint = {
-    ...paintOf(motion, heights, () => true, now, new Map(), 200, new HeldFades(), new BoxAims()),
+    ...paintOf(motion, heights, () => true, now, new Map(), 200, fades, new BoxAims()),
     isNarrow: true,
   }
   const nodes = allOf(columnOf([rowEl(row, paint)], '16px'))
@@ -237,6 +240,6 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
     return { shown, ms: node.transitions.get('opacity') }
   }
 
-  expect(fadeOf(`trunk ${row.id}`)).toEqual({ shown: 0, ms: swap.fadeMs })
+  expect(fadeOf(`trunk ${row.id}`)).toEqual({ shown: 0.3, ms: swap.fadeMs })
   expect(fadeOf(`trunk ${row.id} source`)).toEqual(fadeOf(`trunk ${row.id}`))
 })
