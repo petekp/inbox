@@ -42,7 +42,6 @@ export function paneInputs(
     paneState.fieldWithoutKeys,
     sessionState.isSendHeld,
     sessionState.isReadingAgain,
-    sessionState.resuming,
   ]
 
   return JSON.stringify([versions, e.surface, e.viewport ?? null, props, scroll.bodyRows, kept])

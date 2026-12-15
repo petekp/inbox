@@ -27,7 +27,7 @@ import { drawPageRow, PAGE_MARK_AT, PAGE_TEXT_AT } from './panel-page'
 import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
 import { collapsedIn, earlierPressesOf, fit, indented, spread } from './panel-text'
 
-/** Sends the message that resumes a stopped turn. The panel runs it, so the controller never sees it. */
+/** Runs Resume through the session's host. The panel runs it, so the controller never sees it. */
 type ResumePress = { action: 'resume' }
 /** An answer to the question before omp installs the inbox's Herdr mod. */
 type HerdrAskPress = { action: 'herdr-ask'; isYes: boolean }
@@ -93,8 +93,11 @@ type PanelLocal = {
    * stays on the button with that press while the row's buttons change around it.
    */
   focus: { rowId: string; index: number; press?: PanelPress } | null
-  /** A Resume press for the stop that began at `stopAt`. */
-  resuming: { stopAt: number; is: 'sending' } | { stopAt: number; is: 'refused'; why: string } | null
+  /**
+   * A Resume press for the stop that began at `stopAt`, until the panel reads the session after it. The session's
+   * saved press then says whether it was sent, for every look.
+   */
+  resuming: { stopAt: number } | null
   /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */

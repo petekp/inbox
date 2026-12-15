@@ -43,12 +43,11 @@ Every design point was seen in a disposable probe before it went into this plan.
 
 ## Before the host ships
 
-- Run the [graphical draft check](release-pass-follow-ups-agy.md) with a person typing in agy. The live CLI check used an attached terminal and the Herdr controller without a graphical window.
+- Run the Draft row of agy's [live release pass](../release.md#4-run-the-live-pass-in-each-look) with a person typing in agy. The live CLI check used an attached terminal and the Herdr controller without a graphical window.
 - The ledger and Status evals on the `agy acp` route with the custom agent.
 - A first run of the agent eval for agy, `./scripts/eval.sh --suite agent --agent agy`. Its harness is built, and its preflight passed on m2 with no model call, in a signed-in test home. A case run there with an unreadable sign-in stopped before agy started the probe, so no run has yet shown the probe's tools reaching the model.
 - A probe of a hook that crashes or times out on PreInvocation and Stop. agy's default hook timeout is 30 seconds [doc].
 - `agy plugin validate --strict` on the built plugin in `check.sh`, skipped where agy is not installed, as on CI.
-- Add install instructions to the README and cover installation, sign-in, the permission hook and the Herdr look in the [live release pass](../release.md). See the [agy follow-ups](release-pass-follow-ups-agy.md).
 - A check of the Antigravity desktop app. Its data folder suggests it loads the same plugins, but launching it would take over Pete's screen, so it was not run.
 
 ## After v1

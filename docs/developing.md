@@ -55,6 +55,7 @@ npm --prefix antigravity run build
 ```
 
 This builds a local plugin under `antigravity/plugin/`. Git ignores that folder.
+[antigravity/README.md](../antigravity/README.md) says how to install it.
 
 ## Built bundles
 

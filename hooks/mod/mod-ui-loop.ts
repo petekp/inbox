@@ -51,13 +51,18 @@ const withoutListInput = (ui: UiState) => JSON.stringify({ ...ui, listInput: nul
 /**
  * Runs `events` through the shared controller on the drawn view, one batch at a time, saves its state, and runs its
  * commands. A press carries the rows and PR heads the pane last painted, which can be older than the saved session.
- * `'read'` reads what the drawn session says about its host. A press's `surface` reaches its commands.
+ * `'read'` reads what the drawn session says about its host. A press's `surface` reaches its commands. Gives the
+ * commands it started.
  */
 export function sendUi(m: UiLoopCalls, events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) {
   return inUiQueue(() => applyUi(m, events, surface))
 }
 
-async function applyUi(m: UiLoopCalls, events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) {
+async function applyUi(
+  m: UiLoopCalls,
+  events: (UiEvent | 'read')[],
+  surface?: UiPressArgument['surface'],
+): Promise<readonly UiCommand[]> {
   const [drawn, isPaneShownNow] = await Promise.all([drawnState(m), isPaneShown(m)])
   const isPaneOpen = isPaneShownNow && paneState.loadingRevision === null
   const host = hostFactsOf(drawn)
@@ -72,6 +77,8 @@ async function applyUi(m: UiLoopCalls, events: (UiEvent | 'read')[], surface?: U
   if (withoutListInput(applied.ui) !== withoutListInput(drawn.ui)) await m.atoms.ui.update(() => applied.ui)
   scheduleUiWake(m, applied.ui, drawn.view, applied.nextWakeAt, drawn.now)
   for (const c of applied.commands) void runUiCommand(m, c, surface).catch(() => undefined)
+
+  return applied.commands
 }
 
 /** Keeps the one timer at the controller's next wake, or the terminal's next Undo step when that comes first. */

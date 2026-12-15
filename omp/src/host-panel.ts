@@ -16,7 +16,6 @@ import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { press, wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
 import { heldReplies, NO_HOLDS } from '../../core/view/timing'
-import { RESUME_TEXT } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { RowNote } from '../../types'
 import { isUiWorthKeeping } from '../../core/view/ui-controller'
@@ -69,11 +68,13 @@ export type Inbox = {
   herdrFile(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
   /** Applies a press a scoped inbox wrote, as `startLocalPress` says. Gives what waits for the agent's turn to end. */
   localPress(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
-  /** Sends the message that resumes a stopped turn. Returns why it could not, or null. */
-  resume(ctx: OmpContext): Promise<string | null>
+  /** Runs Resume as the shared press, which saves it to the session, where every look reads it. */
+  resume(ctx: OmpContext, holds: Holds): Promise<void>
   /** Saves the row `row` as collapsed or expanded. */
   collapse(ctx: OmpContext, row: string, isCollapsed: boolean): Promise<void>
 }
+
+const RESUME_PRESS: RowPress = { action: 'resume', id: 'session' }
 
 /**
  * What a session saves of its panel's state: the rows its drafts hold, and the state itself when it holds a draft or a
@@ -85,7 +86,7 @@ export function keptUi(kept: UiState | null): { heldRows: string[]; ui: UiState 
 }
 
 export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAsk: OmpHerdrAsk) {
-  const { deps, dir, openPanels, uiStates, prFetches, listeners, memory, sendToAgent, inboxModelOf } = context
+  const { deps, dir, openPanels, uiStates, prFetches, listeners, memory, inboxModelOf } = context
   const { change, hostFor, fetchPrsWhenDue, checkDelegatesWhenDue, wakeLater } = sessions
   /** When each Status subject row was last on screen in each session's look under way, by session id. */
   const shownRows = new Map<string, Map<string, number>>()
@@ -194,7 +195,9 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
         if (outcome.wakesAfterSettle) wakeLater(ctx)
       })
     },
-    resume: ctx => sendToAgent(ctx, RESUME_TEXT),
+    resume: async (ctx, holds) => {
+      await press(hostFor(ctx), RESUME_PRESS, false, holds)
+    },
     collapse: async (ctx, row, isCollapsed) => {
       await change(sessionIdOf(ctx), s => withCollapse(s, row, isCollapsed, deps.now()))
     },
@@ -212,7 +215,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
         isRowFailed: outcome.isRowFailed,
       }
     },
-    resume: async () => inbox.resume(ctx),
+    resume: holds => inbox.resume(ctx, holds),
     answerHerdr: herdrAsk.answer,
     collapse: (id, isCollapsed) => inbox.collapse(ctx, id, isCollapsed),
     savedUi: () => inbox.savedUi(ctx),

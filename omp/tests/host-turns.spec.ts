@@ -252,13 +252,6 @@ test('a stop is a usage limit, a sign-in or an API error, from the failed messag
   expect(await stopOf({ role: 'assistant', content: [], stopReason: 'aborted' }, isUsageLimit, 5)).toBeNull()
 })
 
-test('Resume sends Continue to the agent', async () => {
-  const inbox = createInbox(pi(), deps())
-  w.isIdle = true
-  expect(await inbox.resume(makeCtx())).toBeNull()
-  expect(w.sent).toEqual([{ text: 'Continue', options: undefined }])
-})
-
 test('a subagent runs as a child from its started frame to its end, its progress moves its activity, and a new session start ends one left running', async () => {
   createInbox(pi(), deps())
   type Saved = { name: string; endedAt: number | null; lastActivityAt: number }
