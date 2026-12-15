@@ -16,7 +16,7 @@ const FINDING = {
   detail: 'The fetch retry spins with no delay.',
 } as const
 
-test('while the store is full, a finding Claude records shows to the person, its answer says it is not saved, and the next save that fits writes it', async ($, on) => {
+test('while the store is full, a finding Claude records shows to the person, its answer says it is not saved, the log names the largest keys, and the next save that fits writes it', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
@@ -29,6 +29,10 @@ test('while the store is full, a finding Claude records shows to the person, its
   )
   const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   expect(await band.find({ text: /Finds 1/ })).toBeDefined()
+  await clock.settle()
+  expect(w.logged.filter(line => line.includes('over the'))).toEqual([
+    expect.stringMatching(/Largest keys: s:session-1 \(\d+\)/),
+  ])
 
   w.storeLimit = undefined
   const roomy = await $.tool.call({ ...FINDING, title: 'README is stale', detail: 'It names the old command.' })
