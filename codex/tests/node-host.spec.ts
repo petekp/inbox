@@ -6,6 +6,7 @@ import { test } from 'node:test'
 
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { copyToClipboard } from '../../node-host/clipboard'
+import { moveNoReplace } from '../../node-host/summary-files'
 
 test('copyToClipboard does not wait on a daemon child holding stdout/stderr open', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'clip-daemon-'))
@@ -38,6 +39,22 @@ test('atomicWritePrivateFile uses distinct temporary paths for concurrent writes
     const saved = await readFile(target, 'utf8')
     assert.ok(payloads.includes(saved))
     assert.deepEqual(await readdir(dir), ['state.json'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('moveNoReplace moves a file to a free name, and leaves both files when one is there', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'move-no-replace-'))
+  try {
+    const [from, to, taken] = ['a.tmp', 'b.json', 'taken.json'].map(file => join(dir, file))
+    await writeFile(from, 'moved')
+    await writeFile(taken, 'kept')
+    assert.equal(await moveNoReplace(from, taken), false)
+    assert.deepEqual([await readFile(from, 'utf8'), await readFile(taken, 'utf8')], ['moved', 'kept'])
+    assert.equal(await moveNoReplace(from, to), true)
+    assert.deepEqual((await readdir(dir)).sort(), ['b.json', 'taken.json'])
+    assert.equal(await readFile(to, 'utf8'), 'moved')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -138,12 +138,13 @@ export function activation(f: ActivationFacts): Activation {
   }
 }
 
-type AgyProcess = { pid: number; startedAt: string; command: string; program: string | null }
+/** `program` is undefined when `ps -o comm=` failed, and null when it printed nothing. */
+type AgyProcess = { pid: number; startedAt: string; command: string; program: string | null | undefined }
 
 /**
  * `ps -o lstart=` in C/UTC prints five words and pads them with spaces, then `command=` follows as `ps` prints it. `ps`
  * joins argv with spaces, so the program is read on its own with `comm=`, which on macOS prints argv[0] whole. Without
- * it the path could be cut at a space, so a failed `comm=` read leaves the process unread.
+ * it the path could be cut at a space, so a failed `comm=` read leaves the program unread.
  */
 const PS_LINE = /^\s*(\S+(?:\s+\S+){4})\s+(\S.*)$/
 
@@ -154,17 +155,24 @@ async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null>
     run(['ps', '-ww', '-o', 'comm=', '-p', String(pid)], opts).catch(() => null),
   ])
   const [, startedAt, command] = (ps?.code === 0 && PS_LINE.exec(ps.stdout.replace(/\n$/, ''))) || []
-  if (startedAt === undefined || command === undefined || comm?.code !== 0) return null
-  const program = comm.stdout.replace(/\n$/, '')
+  if (startedAt === undefined || command === undefined) return null
+  const program = comm?.code === 0 ? comm.stdout.replace(/\n$/, '') || null : undefined
 
-  return { pid, startedAt: startedAt.split(/\s+/).join(' '), command, program: program || null }
+  return { pid, startedAt: startedAt.split(/\s+/).join(' '), command, program }
 }
+
+/**
+ * The format of a saved decision. A build before format 2 could save an agy path cut at a space, so a decision saved
+ * without it is made again.
+ */
+const DECISION_FORMAT = 2
 
 function parseSavedDecision(text: string): Activation | null {
   try {
     const parsed: unknown = JSON.parse(text)
     if (typeof parsed !== 'object' || parsed === null) return null
     const record = parsed as Record<string, unknown>
+    if (record.format !== DECISION_FORMAT) return null
     const isValidHost =
       record.isHost === true &&
       typeof record.terminal === 'string' &&
@@ -216,7 +224,8 @@ async function runHcGet(run: Run, hc: readonly string[], terminal: string): Prom
 /**
  * Decides once per agy process (pid and start time) and saves the decision under `dir` by atomic rename. Prunes
  * decisions of processes that no longer run. Saves no decision, and answers undecided, when `ps` could not read the
- * process, or `hc get` failed to run, exited non-zero, or reported no foreground pid.
+ * process, or its program before a decision was saved, or `hc get` failed to run, exited non-zero, or reported no
+ * foreground pid.
  */
 export async function hostActivation({
   run,
@@ -242,6 +251,7 @@ export async function hostActivation({
     .then(parseSavedDecision)
     .catch(() => null)
   if (decided !== null) return decided
+  if (agy.program === undefined) return { isHost: false, why: 'the parent process is not agy', isUndecided: true }
 
   await pruneStaleDecisions(dir, fileName, isRunning)
 
@@ -278,7 +288,7 @@ export async function hostActivation({
     process: processId,
     agyPath,
   })
-  await atomicWritePrivateFile(saved, JSON.stringify(decision))
+  await atomicWritePrivateFile(saved, JSON.stringify({ ...decision, format: DECISION_FORMAT }))
 
   return decision
 }

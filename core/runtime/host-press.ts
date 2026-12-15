@@ -16,7 +16,7 @@ import type { EffectHost } from './press-effects'
 import { isHeldSend, withLasts } from '../view/pressed'
 import { releaseHeldSendEarly, releaseHeldSends, wakeForDone, type WakeHost } from './held-sends'
 import type { RowPress } from '../domain/presses'
-import { recordDelivery, isRepeatWhileOut, pressOn, withHolds } from './session-presses'
+import { recordDelivery, isRepeatWhileOut, pressOn, withAttemptsUncertain, withHolds } from './session-presses'
 import type { Pressed } from './session-presses'
 import type { Holds } from '../view/timing'
 import { refusal, type Precondition } from '../domain/preconditions'
@@ -157,6 +157,7 @@ export async function startPress<S extends Session>(
         await recordDelivery(host, deliveryId, outcome)
         return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
       } catch (err) {
+        await host.update(s => withAttemptsUncertain(s, id => id === deliveryId)).catch(() => undefined)
         return { state: 'unconfirmed' as const, reason: err instanceof Error ? err.message : String(err) }
       }
     },

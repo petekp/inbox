@@ -117,6 +117,21 @@ export type SendOutcome =
   | { state: 'rejected'; reason: string }
   | { state: 'unconfirmed'; reason: string }
 
+/**
+ * Marks as uncertain the attempts in `sent` whose send ended without saying whether its message arrived, such as one
+ * that threw or one a process that quit was making. An uncertain record keeps blocking false matches with later
+ * presses, and its press stops counting as on its way.
+ */
+export function withAttemptsUncertain<S extends Pick<Session, 'sent'>>(
+  s: S,
+  isEnded: (deliveryId: string | null) => boolean,
+): S {
+  const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && isEnded(x.deliveryId)
+  return s.sent.some(isCutOff)
+    ? { ...s, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
+    : s
+}
+
 export async function recordDelivery<S extends Session>(
   host: Pick<SessionHost<S>, 'update' | 'commands'>,
   deliveryId: string,

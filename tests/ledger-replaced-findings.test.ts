@@ -200,6 +200,7 @@ describe('upgradeLedger', () => {
     const helps = [
       { kind: 'terminal', command: 'On the build Mac: tool --info', name: null },
       { kind: 'terminal', command: settings, name: 'Settings' },
+      { kind: 'run', command: `${settings}?Privacy`, name: null },
       { kind: 'open', path: '/feedback' },
     ]
     const task = { id: 'i1', kind: 'task', label: null, ask: 'Check the build Mac', options: [], rec: null, turn: 1 }
@@ -207,6 +208,7 @@ describe('upgradeLedger', () => {
     expect(upgraded.items[0]?.helps).toEqual([
       { kind: 'terminal', command: 'tool --info', name: null, computer: 'the build Mac' },
       { kind: 'link', url: settings, name: 'Settings' },
+      { kind: 'link', url: `${settings}?Privacy`, name: null },
       { kind: 'open', path: '/feedback' },
     ])
     expect(upgradeLedger(upgraded).items[0]?.helps).toEqual(upgraded.items[0]?.helps)

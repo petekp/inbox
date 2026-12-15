@@ -211,6 +211,7 @@ const ROOT_NAME = /^\/[^/\s]+$/
 
 /** A step written as "Open <path>", with a path from the root or the home folder, as "Open <link>" names a link. */
 const OPEN_PATH = /^(?:open|see)\s+((?:\/|~\/)\S.*?)\.?$/i
+const OPEN_WORD = /^(?:open|see)\s+/i
 
 /**
  * The path a step names that only a check that it exists can tell from a command or a sentence: a path with whitespace
@@ -262,22 +263,27 @@ function readStep(step: string, foundPaths: ReadonlySet<string>): Help | null | 
 function stepOn(computer: string, step: string, foundPaths: ReadonlySet<string>): Help | null | 'refused' {
   const help = readStep(step, foundPaths)
   if (help === null || help === 'refused') return help
+  if (help.kind === 'open') return { kind: 'terminal', command: step.replace(OPEN_WORD, ''), name: null, computer }
   if (help.kind !== 'link') return { kind: 'terminal', command: step, name: null, computer }
   const isLinkAnywhere = /^https?:/i.test(help.url) && !isLoopbackLink(help.url)
 
   return isLinkAnywhere ? help : { kind: 'terminal', command: help.url, name: null, computer }
 }
 
-const isWebLink = (text: string) => /^https?:\/\//i.test(text)
+/**
+ * Whether a help is a file or link for another computer, which its button copies: its text reads as a file or link
+ * would here, without a check that a path exists, which only that computer could make.
+ */
+function isFileOrLinkThere(help: Help): boolean {
+  if (help.kind !== 'terminal' || help.computer === undefined) return false
+  const here = readStep(help.command, NO_FOUND_PATHS)
 
-/** Whether a help is a link for another computer, which its button copies. */
-function isLinkThere(help: Help): boolean {
-  return help.kind === 'terminal' && help.computer !== undefined && (isAppLink(help.command) || isWebLink(help.command))
+  return here !== null && here !== 'refused' && (here.kind === 'open' || here.kind === 'link')
 }
 
 /**
- * A record's `steps`. A question keeps only files and links, with a link for another computer as a Copy step. A task
- * keeps commands too, and plain instructions.
+ * A record's `steps`. A question keeps only files and links, with a file or link for another computer as a Copy step.
+ * A task keeps commands too, and plain instructions.
  * `foundPaths` are the paths `foundPathSteps` found, which are files or folders.
  */
 function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<string>): Steps {
@@ -289,7 +295,7 @@ function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<s
     const isUsable =
       help !== null &&
       help !== 'refused' &&
-      (kind === 'task' || help.kind === 'open' || help.kind === 'link' || isLinkThere(help))
+      (kind === 'task' || help.kind === 'open' || help.kind === 'link' || isFileOrLinkThere(help))
     if (isUsable) helps.push(help)
     else if (kind === 'task' && help === null) plain.push(step)
   }

@@ -17,18 +17,19 @@ export function isResumable(stop: Stop): boolean {
 }
 
 /**
- * The Resume pressed for `stop`, from the session's saved press, which every look reads. `isSent` is true while its
- * message may still arrive: it has not failed, and its host has not given up waiting to see it arrive. A host whose
- * delivery is not held until the run saves the press as unconfirmed while it sends, so an attempt in `sent` still
- * under way counts as sent. `failure` is why it was not sent. A turn that started since the press means the press no
- * longer holds, so Resume shows again if the session stops again.
+ * The Resume pressed for `stop`, from the session's saved press, which every look reads. `pressedAt` is when it was
+ * pressed, or null when no press holds for the stop. `isSent` is true while its message may still arrive: it has not
+ * failed, and its host has not given up waiting to see it arrive. A host whose delivery is not held until the run saves
+ * the press as unconfirmed while it sends, so an attempt in `sent` still under way counts as sent. `isUnconfirmed` is
+ * true once its host gave up waiting to see it arrive. `failure` is why it was not sent. A turn that started since the
+ * press means the press no longer holds, so Resume shows again if the session stops again.
  */
 export function resumeOf(
   stop: Stop | null,
   lastActions: Record<string, LastAction>,
   turnsStarted: number,
   sent: Session['sent'] = [],
-): { isSent: boolean; failure: string | null } {
+): { pressedAt: number | null; isSent: boolean; isUnconfirmed: boolean; failure: string | null } {
   const last = lastActions.session
   const isForStop =
     stop !== null &&
@@ -43,7 +44,9 @@ export function resumeOf(
     sent.some(x => x.deliveryId === delivery.id && x.phase === 'attempting')
 
   return {
+    pressedAt: isForStop ? last.at : null,
     isSent: isForStop && delivery?.state !== 'failed' && (delivery?.state !== 'unconfirmed' || isSending),
+    isUnconfirmed: delivery?.state === 'unconfirmed' && !isSending,
     failure: delivery?.state === 'failed' ? delivery.reason : null,
   }
 }

@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 
 import { EMPTY } from '../core/domain/ledger'
 import { applyUpdate } from '../core/domain/ledger-update'
-import { parseReply } from '../core/domain/reply-parse'
+import { parseReply, withHelp } from '../core/domain/reply-parse'
 import { REPLY } from './ledger-helpers'
 
 describe('parseReply', () => {
@@ -127,6 +127,26 @@ describe('parseReply', () => {
     expect(u?.helped).toEqual([
       { id: 'i4', help: { kind: 'link', url: 'https://example.com/tokens', name: 'token page' } },
     ])
+  })
+
+  test('a HELP command for another computer or an app link takes the form a recorded step takes', () => {
+    const settings = 'x-apple.systempreferences:com.apple.preference.security'
+    const reply = `On your Mac, open \`${settings}\`, then on the build Mac run \`On the build Mac: tool --info\`.`
+    const u = parseReply(
+      [`HELP: i2 | terminal | ${settings} | -`, 'HELP: i2 | run | On the build Mac: tool --info | -'].join('\n'),
+      reply,
+    )
+    expect(u?.helped.map(h => h.help)).toEqual([
+      { kind: 'link', url: settings, name: null },
+      { kind: 'terminal', command: 'tool --info', name: null, computer: 'the build Mac' },
+    ])
+  })
+
+  test('a Copy step and a step for another computer that copy the same command do not both show', () => {
+    const elsewhere = { kind: 'terminal' as const, command: 'npm login', name: null, computer: 'Mac A' }
+    const copy = { kind: 'copy' as const, text: 'npm login', name: null }
+    expect(withHelp([elsewhere], copy)).toEqual([elsewhere])
+    expect(withHelp([copy], elsewhere)).toEqual([elsewhere])
   })
 
   test("only a command that signs in, asks for a password or runs on another computer is the person's to run on its own", () => {

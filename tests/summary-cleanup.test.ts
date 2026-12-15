@@ -6,6 +6,8 @@ import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
 import { memoryFiles, sampleSummary } from './memory-summary-files'
+import { summaryFiles } from '../hooks/mod/mod-summary'
+import { fileCommand } from './hooks-world-files'
 
 describe('summary cleanup', () => {
   test('a summary rewritten while its old process is checked stays, for both the reader and a writer pruning ended processes', async () => {
@@ -120,5 +122,72 @@ describe('summary cleanup', () => {
     }
     await removeSummaryIfUnchanged({ ...unreadable.files, read: failingRead }, path, ended, 5_000)
     expect(unreadable.data.get(path)).toBe(resumed)
+  })
+})
+
+describe('summary put-back', () => {
+  const path = `${localSummariesFolder('/state')}/claude-code-22222222.json`
+  const at = (writtenAt: number) => JSON.stringify(sampleSummary('22222222', 202, writtenAt))
+  const temporaryFiles = (data: Map<string, string>) => [...data.keys()].filter(k => k.endsWith('.tmp'))
+
+  test('cleanup holding the newest summary puts it back after three other cleanups each put back an older one first', async () => {
+    const mem = memoryFiles(new Set())
+    mem.data.set(path, at(4_000))
+    const older = [at(1_000), at(2_000), at(3_000)]
+    const olderFirst = {
+      ...mem.files,
+      moveNoReplace: async (from: string, to: string) => {
+        const next = older.shift()
+        if (next) mem.data.set(path, next)
+        return mem.files.moveNoReplace(from, to)
+      },
+    }
+    await removeSummaryIfUnchanged(olderFirst, path, at(500), 5_000)
+    expect(mem.data.get(path)).toBe(at(4_000))
+    expect(temporaryFiles(mem.data)).toEqual([])
+  })
+})
+
+describe('the mod’s moveNoReplace', () => {
+  const modFiles = (written: Record<string, string>, isLinkRefused: (to: string) => boolean) => {
+    const commands = {
+      run: async (argv: string[]) =>
+        argv[0] === 'ln' && isLinkRefused(argv[argv.length - 1] ?? '')
+          ? { exitCode: 1, stdout: '', stderr: 'ln failed' }
+          : fileCommand(argv, written, false),
+      exists: async (file: string) => file in written,
+    }
+    return summaryFiles({ commands, history: {}, herdr: { log: () => undefined } } as never, null)
+  }
+
+  test('moves a summary to a free name by a hard link, and leaves both files when one is there', async () => {
+    const written: Record<string, string> = { '/s/a.tmp': 'moved', '/s/taken.json': 'kept' }
+    const files = modFiles(written, () => false)
+    expect(await files.moveNoReplace('/s/a.tmp', '/s/taken.json')).toBe(false)
+    expect(written).toEqual({ '/s/a.tmp': 'moved', '/s/taken.json': 'kept' })
+    expect(await files.moveNoReplace('/s/a.tmp', '/s/b.json')).toBe(true)
+    expect(written).toEqual({ '/s/b.json': 'moved', '/s/taken.json': 'kept' })
+  })
+
+  test('on a folder without hard links, gives that it placed nothing when its copy found a file there that has since gone', async () => {
+    const written: Record<string, string> = { '/s/a.tmp': 'moved' }
+    const commands = {
+      run: async (argv: string[]) =>
+        argv[0] === 'ln'
+          ? { exitCode: 1, stdout: '', stderr: 'ln: Operation not supported' }
+          : { exitCode: 3, stdout: '', stderr: 'sh: /s/b.json: cannot overwrite existing file' },
+      exists: async (file: string) => file in written,
+    }
+    const files = summaryFiles({ commands, history: {}, herdr: { log: () => undefined } } as never, null)
+
+    expect(await files.moveNoReplace('/s/a.tmp', '/s/b.json')).toBe(false)
+    expect(written).toEqual({ '/s/a.tmp': 'moved' })
+  })
+
+  test('copies nothing when its link fails because a file was there and has since gone', async () => {
+    const written: Record<string, string> = { '/s/a.tmp': 'moved' }
+    const files = modFiles(written, to => to === '/s/b.json')
+    expect(await files.moveNoReplace('/s/a.tmp', '/s/b.json')).toBe(false)
+    expect(written).toEqual({ '/s/a.tmp': 'moved' })
   })
 })

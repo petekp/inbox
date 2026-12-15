@@ -55,6 +55,14 @@ test('a session on another machine copies the paths, loopback links and app link
   expect(localEffects(row, { action: 'step', step: 0 })).toEqual([
     { kind: 'copy', text: '/work/app/docs/plan.md', name: 'path to plan.md', isCommand: false },
   ])
+  expect(localEffects(row, { action: 'step', step: 3 })).toEqual([
+    {
+      kind: 'copy',
+      text: 'x-apple.systempreferences:com.apple.preference.security',
+      name: 'link to System Settings',
+      isCommand: false,
+    },
+  ])
   expect(localEffects(row, { action: 'previews' })).toEqual([
     { kind: 'copy', text: '/srv/previews.html', name: 'path to previews', isCommand: false },
   ])

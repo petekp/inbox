@@ -16,7 +16,7 @@ import type { AskBelow } from './ask-match'
 import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
-import { todoAsk, withHelp } from './reply-parse'
+import { todoAsk, withHelp, withRecordedHelps } from './reply-parse'
 import type { Update } from './reply-parse'
 
 const MAX_OPEN = 20
@@ -327,7 +327,7 @@ export function addAgentItem(
   const open = matchOpen(ledger.items, candidate, recordedThisTurn)
   const openItem = ledger.items[open]
   if (openItem) {
-    const helps = entry.helps.reduce(withHelp, openItem.helps)
+    const helps = withRecordedHelps(openItem.helps, entry.helps)
     const isDesignChoice = openItem.isDesignChoice === true || entry.isDesignChoice === true
     const rec = restatedRec(openItem.options, openItem.rec, entry.rec)
     const reason =

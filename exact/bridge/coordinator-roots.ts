@@ -71,11 +71,12 @@ export function findCoordinatorRoots(
     const parent = claims
       ? (sessionParent(
           claims,
-          (ref, from) => findParent(ref, herdrBindingOf(id)?.machine ?? null, from, claims.herdr),
+          (ref, from) => findParent.running(ref, herdrBindingOf(id)?.machine ?? null, from, claims.herdr),
           domain => domainCoordinator(domain, machineOf(id)),
           id,
+          (ref, from) => findParent.ended(ref, herdrBindingOf(id)?.machine ?? null, from, claims.herdr),
         )?.key ?? null)
-      : raw && (findParent(raw, null, 'label', null) ?? raw)
+      : raw && (findParent.running(raw, null, 'label', null) ?? findParent.ended(raw, null, 'label', null) ?? raw)
     if (parent) parentOf.set(id, parent)
   }
   const entryById = new Map(combined.map(e => [e.id, e]))

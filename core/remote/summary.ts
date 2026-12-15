@@ -12,7 +12,7 @@ import type {
   SummaryPr,
   SummaryRowFeedback,
 } from '../domain/session-tree'
-import { isResumable, isResumeRequested, stopText } from '../view/banners'
+import { isResumable, resumeOf, stopText } from '../view/banners'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'
@@ -171,9 +171,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
   const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view
   const asks: SummaryAsk[] = []
   if (s.stop) {
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes('resume') ?? false) && !isResumeRequested(s)
-    const last = s.lastActions.session
-    const isLastResume = last !== undefined && last.action === 'resume' && last.at >= s.stop.at
+    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent)
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes('resume') ?? false) && !resume.isSent
     asks.push({
       id: 'session',
       kind: 'stop',
@@ -189,13 +188,14 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
       actions: canResume ? ['Resume'] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       stopKind: s.stop.kind,
-      lastResume: isLastResume
-        ? {
-            at: last.at,
-            failure: last.delivery?.state === 'failed' ? last.delivery.reason : null,
-            ...(last.delivery?.state === 'unconfirmed' ? { isUnconfirmed: true as const } : {}),
-          }
-        : null,
+      lastResume:
+        resume.pressedAt !== null
+          ? {
+              at: resume.pressedAt,
+              failure: resume.failure,
+              ...(resume.isUnconfirmed ? { isUnconfirmed: true as const } : {}),
+            }
+          : null,
     })
   }
   for (const r of view.needsYou.questions) {

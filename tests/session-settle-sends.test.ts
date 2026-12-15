@@ -5,7 +5,7 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { recorded } from '../core/runtime/session-presses'
 import { sessionView } from '../core/view/session-view'
 import { rowKeyPlan } from '../core/view/action-plan'
-import { press, wakeAfterSettle } from '../core/runtime/host-press'
+import { press, startPress, wakeAfterSettle } from '../core/runtime/host-press'
 import { NO_HOLDS, QUEUED_AFTER_MS } from '../core/view/timing'
 import { fakeHost } from './session-fake-host'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -61,6 +61,35 @@ for (const isDeliveryHeldUntilRun of [false, true])
     expect(view.needsYou.tasks.map(r => r.id)).toEqual([])
     expect(view.needsYou.closed.tasks.map(c => c.delivery)).toEqual(['unconfirmed'])
     expect(s.sent.map(x => x.phase)).toEqual(['uncertain'])
+  })
+
+for (const failing of ['read', 'deliver'] as const)
+  test(`an Explain message whose send throws in its ${failing} ends its sent record as uncertain, so the press is no longer on its way`, async () => {
+    const clock = 1_000_000
+    const scripted = fakeHost(async () => null).host
+    let isSending = false
+    const host = {
+      ...scripted,
+      now: () => clock,
+      read: async () => {
+        if (isSending && failing === 'read') throw new Error('the state file went away')
+        return scripted.read()
+      },
+      deliver: async () => {
+        throw new Error('the session went away')
+      },
+    }
+    const question = { kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'In-memory'] }
+    await host.update(s => recorded(CLAUDE_CODE, s, 'record', question, clock, TOOL_FIELDS, null).state)
+    const [item] = (await host.read()).ledger.items
+    if (!item) throw new Error('the question was not recorded')
+    const started = await startPress(host, { action: 'explain', id: item.id }, false, NO_HOLDS)
+    isSending = true
+    const outcome = await started.finish()
+    isSending = false
+
+    expect(outcome.isUnconfirmed).toBe(true)
+    expect((await host.read()).sent.map(x => x.phase)).toEqual(['uncertain'])
   })
 
 test('a typed reply to a question while its answer is held for Undo sends the answer first, then the reply', async () => {

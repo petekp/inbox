@@ -60,25 +60,33 @@ export function isDelegateClaims(claims: ParentClaims): boolean {
  * no coordinator, the coordinator of its `fleet.domain`. `find` turns a claim into a session, told whether a label
  * or Herdr made it, since the two name a connected machine's terminals differently (`addressesOf`). A claim it cannot
  * turn into one, such as a terminal that is gone, falls through to the next. So does a claim that names `self`.
- * Routing a delegate's asks and grouping the session tree both decide here, so the two never disagree.
+ * Routing a delegate's asks and grouping the session tree both decide here, so the two never disagree. The tree also
+ * passes `findEnded`, which turns a claim into a session that has ended: it counts only when no claim or domain names
+ * a session that runs, so a session that ended never takes a delegate from the coordinator its asks go to.
  */
 export function sessionParent<K>(
   claims: ParentClaims,
   find: (ref: string, from: 'label' | 'herdr') => K | null,
   domainCoordinator: (domain: string) => K | null,
   self: K,
+  findEnded: (ref: string, from: 'label' | 'herdr') => K | null = () => null,
 ): { key: K; from: ParentFrom } | null {
   const named: [string, ParentFrom][] = [
     ...claims.labels.map((ref): [string, ParentFrom] => [ref, 'label']),
     ...(claims.herdr === null ? [] : [[claims.herdr, 'herdr'] as [string, ParentFrom]]),
   ]
-  for (const [ref, from] of named) {
-    const key = find(ref, from === 'herdr' ? 'herdr' : 'label')
-    if (key !== null && key !== self) return { key, from }
+  const firstNamed = (finder: typeof find): { key: K; from: ParentFrom } | null => {
+    for (const [ref, from] of named) {
+      const key = finder(ref, from === 'herdr' ? 'herdr' : 'label')
+      if (key !== null && key !== self) return { key, from }
+    }
+    return null
   }
+  const running = firstNamed(find)
+  if (running !== null) return running
   const byDomain = claims.role !== 'coordinator' && claims.domain !== null ? domainCoordinator(claims.domain) : null
 
-  return byDomain !== null && byDomain !== self ? { key: byDomain, from: 'domain' } : null
+  return byDomain !== null && byDomain !== self ? { key: byDomain, from: 'domain' } : firstNamed(findEnded)
 }
 
 /**

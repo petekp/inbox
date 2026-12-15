@@ -189,9 +189,22 @@ describe("a record's steps", () => {
       { kind: 'terminal', command: 'http://0.0.0.0:3000/', name: null, computer: 'Mac A' },
       { kind: 'terminal', command: 'http://[::ffff:7f00:1]:3000/', name: null, computer: 'Mac A' },
     ])
-    const question = record(EMPTY, { ...cache, steps: ['On Mac A: http://localhost:3000'] })
+    const question = record(EMPTY, {
+      ...cache,
+      steps: ['On Mac A: http://localhost:3000', 'On Mac A: /Users/me/report.html', 'On Mac A: file:///tmp/a.html'],
+    })
     expect(question.ledger.items[0]?.helps).toEqual([
       { kind: 'terminal', command: 'http://localhost:3000/', name: null, computer: 'Mac A' },
+      { kind: 'terminal', command: '/Users/me/report.html', name: null, computer: 'Mac A' },
+      { kind: 'terminal', command: 'file:///tmp/a.html', name: null, computer: 'Mac A' },
+    ])
+    expect(question.result).not.toContain('left out')
+    const commandsThere = record(EMPTY, {
+      ...cache,
+      steps: ['On Mac A: /usr/local/bin/tool --help', 'On Mac A: /feedback', 'On Mac A: Open file:///tmp/b.html'],
+    })
+    expect(commandsThere.ledger.items[0]?.helps).toEqual([
+      { kind: 'terminal', command: 'file:///tmp/b.html', name: null, computer: 'Mac A' },
     ])
     expect(task?.instructions).toBe('On the test Mac: Wake it.')
     const [elsewhere, here] = task ? stepsOf(task, NO_SESSION_PRS) : []
@@ -217,6 +230,13 @@ describe("a record's steps", () => {
       { kind: 'terminal', command: 'tool --info', name: null },
       { kind: 'terminal', command: 'tool --info', name: null, computer: 'Mac A' },
       { kind: 'terminal', command: 'tool --info', name: null, computer: 'Mac B' },
+    ])
+    const elsewhereFirst = record(EMPTY, { kind: 'task', ask, steps: ['On Mac A: tool --info'] })
+    const both = record(elsewhereFirst.ledger, { kind: 'task', ask, steps: ['tool --info', 'On Mac B: tool --info'] })
+    expect(both.ledger.items[0]?.helps?.map(h => (h.kind === 'terminal' ? (h.computer ?? 'here') : h.kind))).toEqual([
+      'Mac A',
+      'here',
+      'Mac B',
     ])
     const remote = record(EMPTY, { kind: 'task', ask: 'Sign in on Mac A', steps: ['On Mac A: npm login'] })
     const local = record(remote.ledger, { kind: 'task', ask: 'Sign in on Mac A', steps: ['npm login'] }, 2000)

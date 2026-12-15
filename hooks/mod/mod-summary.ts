@@ -29,25 +29,36 @@ const run = async (m: SummaryCalls, argv: string[]) => {
 /** Paths per `rm`, so a folder of tens of thousands stays under the argument limit. */
 const REMOVE_BATCH = 200
 
+/** The exit status of `COPY_NO_REPLACE` when it could not create `$2`, as when a file is there. */
+const NOT_CREATED = 3
+
 /**
  * Copies `$1` to `$2` only when no file is at `$2`, for a filesystem without hard links: with `set -C` the shell creates
- * the file only when none is there. The input opens first, so a missing `$1` leaves no file at `$2`.
+ * the file only when none is there. The input opens first, so a missing `$1` leaves no file at `$2`, and a copy that
+ * fails partway removes the file it created. `$2` is opened on a group rather than by `exec`, since a failed `exec`
+ * redirection ends the shell before it can exit with `NOT_CREATED`.
  */
-const COPY_NO_REPLACE = 'umask 077 && set -C && cat < "$1" > "$2"'
+const COPY_NO_REPLACE = `umask 077 && set -C && exec 3< "$1" || exit 1; { cat <&3 >&4 || { rm -f -- "$2"; exit 1; }; } 4> "$2" || exit ${NOT_CREATED}`
 
-/** Places `from` at `to` unless a file is at `to`: a hard link, which fails when its target exists, or a copy. */
+/**
+ * Places `from` at `to` unless a file is at `to`: a hard link, which fails when its target exists, or a copy. A failed
+ * link to a free name next to `to` shows that the filesystem has no hard links. Only then does it copy, since a file at
+ * `to` that another cleanup moved away also fails the link and leaves no file there.
+ */
 async function placeNoReplace(m: SummaryCalls, from: string, to: string): Promise<boolean> {
-  let failure = ''
-  for (const argv of [
-    ['ln', '--', from, to],
-    ['sh', '-c', COPY_NO_REPLACE, 'sh', from, to],
-  ]) {
-    const r = await m.commands.run(argv, { cwd: '/', timeoutMs: 5000 })
-    if (r.exitCode === 0) return true
-    if (await m.commands.exists(to)) return false
-    failure = `${argv[0]} exited ${r.exitCode}: ${r.stderr.trim()}`
+  const runs = (argv: string[]) => m.commands.run(argv, { cwd: '/', timeoutMs: 5000 })
+  const linked = await runs(['ln', '--', from, to])
+  if (linked.exitCode === 0) return true
+  if (await m.commands.exists(to)) return false
+  const probe = `${to}.${Date.now()}.${Math.random().toString(36).slice(2, 10)}.tmp`
+  if ((await runs(['ln', '--', from, probe])).exitCode === 0) {
+    await run(m, ['rm', '-f', '--', probe])
+    return false
   }
-  throw new Error(failure)
+  const copied = await runs(['sh', '-c', COPY_NO_REPLACE, 'sh', from, to])
+  if (copied.exitCode === 0) return true
+  if (copied.exitCode === NOT_CREATED) return false
+  throw new Error(`sh exited ${copied.exitCode}: ${copied.stderr.trim()}`)
 }
 
 /**

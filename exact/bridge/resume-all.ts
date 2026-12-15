@@ -21,8 +21,11 @@ import type { ScopedActionTarget } from './scoped-actions'
 type Group = Result<'loadInbox'>['askGroups'][number]
 type Row = Group['rows'][number]
 
-/** Why the bridge could not send a session's Resume, and the time of the stop it was sent for. */
-type SendFailure = { reason: string; stopAt: number }
+/**
+ * Why the bridge could not send a session's Resume, the time of the stop it was sent for, and the time of the last
+ * Resume its host had recorded then.
+ */
+type SendFailure = { reason: string; stopAt: number; lastResumeAt: number | null }
 
 /**
  * What the bridge knows of a scope's Resume all: its last press, the sessions it is still sending to, when it sent each
@@ -138,14 +141,16 @@ export function resumeAllGroupFields(
 
 /**
  * A stop row's line: why the bridge could not send Resume all's Resume for this stop, else what its host recorded of
- * its last Resume. A failure for an earlier stop no longer applies, so it is dropped.
+ * its last Resume. A failure for an earlier stop, or one older than a Resume its host recorded since, as from another
+ * look, no longer applies, so it is dropped.
  */
 export function stopFeedbackOf(scopeId: string, row: ScopedAskRow): Pick<Row, 'feedback' | 'feedbackTone'> | null {
   const failures = scopes.get(scopeId)?.failures
   const failure = failures?.get(row.sessionKey)
-  if (failure && failure.stopAt !== row.ask.at) failures?.delete(row.sessionKey)
-  const isForThisStop = failure !== undefined && failure.stopAt === row.ask.at
-  const line = isForThisStop ? { text: `Not sent: ${failure.reason}`, tone: 'error' } : stopResumeLine(row)
+  const isCurrent =
+    failure !== undefined && failure.stopAt === row.ask.at && failure.lastResumeAt === (row.ask.lastResume?.at ?? null)
+  if (failure && !isCurrent) failures?.delete(row.sessionKey)
+  const line = isCurrent ? { text: `Not sent: ${failure.reason}`, tone: 'error' } : stopResumeLine(row)
   return line ? { feedback: line.text, feedbackTone: line.tone === 'error' ? 'error' : '' } : null
 }
 
@@ -183,10 +188,10 @@ export async function publishResumeAll<R extends PressRequest>(
   s.sentAt.clear()
   for (const t of offer.resumes) s.sending.add(t.sessionKey)
   for (const [key, known] of offers) if (known === offer) offers.delete(key)
-  const stopAtOf = new Map(offer.press.sessions.map(r => [r.sessionKey, r.stopAt]))
+  const pressedOf = new Map(offer.press.sessions.map(r => [r.sessionKey, r]))
   const fail = (key: SessionKey, reason: string) => {
-    const stopAt = stopAtOf.get(key)
-    if (stopAt !== undefined) s.failures.set(key, { reason, stopAt })
+    const pressed = pressedOf.get(key)
+    if (pressed) s.failures.set(key, { reason, stopAt: pressed.stopAt, lastResumeAt: pressed.lastResumeAt })
   }
   for (const target of offer.resumes) {
     const operation = createHash('sha256')

@@ -60,6 +60,7 @@ type Options = {
   eventsReady?: Promise<void>
   pendingSend?: (signal?: AbortSignal) => Promise<{ code: number; stdout: string; stderr: string }>
   conversations?: () => Promise<readonly string[] | null>
+  delegate?: ServerDeps['delegate']
 }
 
 async function harness(options: Options = {}) {
@@ -118,6 +119,7 @@ async function harness(options: Options = {}) {
     startInHerdr: async () => void (captured.herdrStarts += 1),
     log: () => undefined,
     ...(options.conversations ? { conversations: options.conversations, watchLocks: () => () => undefined } : {}),
+    ...(options.delegate ? { delegate: options.delegate } : {}),
   }
   const server = makeServer(deps)
   const call = (name: string, args: Record<string, unknown>, root?: string) =>
@@ -229,6 +231,16 @@ test('saves a recorded question to the conversation the call names', async () =>
   expect((reply?.result as { isError?: boolean }).isError).toBeUndefined()
   const s = await agyStore.readState(dir, 'root-1')
   expect(s.ledger.items.map(i => i.ask)).toEqual(['Ship the fix today?'])
+})
+
+test('in a delegate session, refuses a recorded question and saves nothing', async () => {
+  const { dir, call } = await harness({ delegate: async () => ({ parent: 't0' }) })
+
+  const reply = await call('record', QUESTION, 'root-1')
+
+  const answer = (reply?.result as { content: { text: string }[] }).content[0]?.text ?? ''
+  expect(answer).toMatch(/^Not recorded: this is a delegate session.*Herdr terminal t0/)
+  expect((await agyStore.readState(dir, 'root-1')).ledger.items).toEqual([])
 })
 
 test("saves a call that names no conversation to the root in its process's tracker", async () => {

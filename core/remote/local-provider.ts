@@ -170,7 +170,7 @@ export async function writeLocalSummary(
   return true
 }
 
-/** How many times cleanup tries to put a moved summary back while other cleanups put back theirs. */
+/** How many times cleanup takes aside an older summary another cleanup put back, before its last put-back. */
 const PUT_BACK_TRIES = 3
 
 /** Whether both texts read as summaries and the first was written before the second. */
@@ -183,8 +183,10 @@ function isWrittenBefore(first: string | undefined, second: string | undefined):
  * Removes the summary at `path` only while it still holds `text`, as read when its process had ended. It moves the file
  * aside before checking, so a summary a resumed session wrote since stays: a moved file that changed, or that could not
  * be read, goes back. When another file took its place, that file stays unless both read as summaries and the moved one
- * was written later, since another cleanup may have put back an older one. `now` names the moved files as temporary
- * ones, which `sweepLocalState` removes when left behind.
+ * was written later, since another cleanup may have put back an older one. A file taken aside that cannot be read goes
+ * back, since a resumed session may have written it after the read. Each try ends with a put-back, so a file is at
+ * `path` when it returns.
+ * `now` names the moved files as temporary ones, which `sweepLocalState` removes when left behind.
  */
 export async function removeSummaryIfUnchanged(
   files: Pick<LocalProviderFiles, 'read' | 'move' | 'moveNoReplace' | 'remove'>,
@@ -204,8 +206,9 @@ export async function removeSummaryIfUnchanged(
   let held = await takeAside()
   if (!held) return
   if (held.moved === text) return files.remove(held.aside)
-  for (let tries = 0; tries < PUT_BACK_TRIES; tries++) {
+  for (let tries = 0; ; tries++) {
     if (await files.moveNoReplace(held.aside, path)) return
+    if (tries === PUT_BACK_TRIES) return files.remove(held.aside)
     const current = await files.read(path).catch(() => undefined)
     if (current === null) continue
     if (!isWrittenBefore(current, held.moved)) return files.remove(held.aside)

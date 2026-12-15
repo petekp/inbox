@@ -415,3 +415,52 @@ test('a restored run with no prompt ends the cut-off turn with its prompt', asyn
   expect(w.completions[0]!.prompt).toContain('Add a greeting CLI')
   expect(w.completions[0]!.prompt).toContain('Added the greeting CLI.')
 })
+
+test('a Resume still sending when omp quit reads as unconfirmed once a new omp starts the session, and not on a switch back', async () => {
+  createInbox(pi(), deps())
+  await call('session_start', { type: 'session_start' })
+  await settle()
+  const file = join(w.dir, 'sessions', 's1.json')
+  const saved = state()
+  const at = Date.now()
+  const stop = {
+    kind: 'api-error',
+    apiError: { cause: 'overloaded', text: null },
+    detail: 'overloaded',
+    resets: null,
+    at,
+  }
+  const delivery = { state: 'unconfirmed', message: 'Continue', id: 'd1' }
+  const resume = {
+    kind: 'handoff',
+    action: 'resume',
+    text: 'Resume',
+    at: at + 1,
+    turnsStarted: saved.presence.turnsStarted,
+    delivery,
+  }
+  const attempt = {
+    text: 'Continue',
+    press: null,
+    at: at + 1,
+    row: 'session',
+    queuedId: null,
+    pressedAt: at + 1,
+    deliveryId: 'd1',
+    phase: 'attempting',
+  }
+  writeFileSync(
+    file,
+    JSON.stringify({ ...saved, stop, lastActions: { ...saved.lastActions, session: resume }, sent: [attempt] }),
+  )
+
+  await call('session_start', { type: 'session_start' })
+  await settle()
+  expect(state().sent.map((x: { phase: string }) => x.phase)).toEqual(['attempting'])
+
+  w.handlers = new Map()
+  createInbox(pi(), deps())
+  await call('session_start', { type: 'session_start' })
+  await settle()
+  expect(state().sent.map((x: { phase: string }) => x.phase)).toEqual(['uncertain'])
+})

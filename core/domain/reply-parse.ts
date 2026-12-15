@@ -1,7 +1,7 @@
 import type { Exchange, Help, Item, Ledger } from '../../types'
 import { keyWords, recommendedOption, words } from './ask-match'
 import { baseName } from './open-targets'
-import { promptCommandHelp } from './step-forms'
+import { commandStepForm, promptCommandHelp } from './step-forms'
 import { codeBlocks, dash } from './text'
 
 const NL = '\n'
@@ -72,7 +72,7 @@ function readHelp(
       NEEDS_PERSON.test(command) ||
       OTHER_COMPUTER.test(command) ||
       (kind === 'terminal' && (source === null || PERSON_ONLY_REASON.test(source)))
-    return isUsable ? { kind: isTheirs ? 'terminal' : 'run', command, name } : null
+    return isUsable ? commandStepForm({ kind: isTheirs ? 'terminal' : 'run', command, name }) : null
   }
   if (kind === 'link') {
     try {
@@ -125,15 +125,32 @@ function helpTarget(help: Help): string {
   return `command ${commandOf(help)}`
 }
 
-export function withHelp(helps: Help[], help: Help): Help[] {
+/**
+ * `helps` with `help` added, unless a step there does the same. A Copy step of a command gives way to a step with that
+ * command, and a step for another computer copies its command too, so it covers a Copy step of it. It also covers the
+ * same command for this computer, which the inbox model and a record that restates the step without its computer write,
+ * unless `isMeantHere`: the record names another computer for the same command, so the one without is for this one.
+ */
+export function withHelp(helps: Help[], help: Help, isMeantHere = false): Help[] {
   const command = commandOf(help)
   const isCommandHere = isCommand(help) && !isForOtherComputer(help)
-  const kept = isCommandHere ? helps.filter(h => h.kind !== 'copy' || commandOf(h) !== command) : helps
+  const kept = isCommand(help) ? helps.filter(h => h.kind !== 'copy' || commandOf(h) !== command) : helps
+  const mayBeCoveredThere = help.kind === 'copy' || (isCommandHere && !isMeantHere)
   const isCovered = kept.some(
-    h => helpTarget(h) === helpTarget(help) || (isCommandHere && isForOtherComputer(h) && commandOf(h) === command),
+    h => helpTarget(h) === helpTarget(help) || (mayBeCoveredThere && isForOtherComputer(h) && commandOf(h) === command),
   )
 
   return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help]
+}
+
+/** The steps a record adds to `helps`. A command for this computer that the record also names for another stays. */
+export function withRecordedHelps(helps: Help[], recorded: Help[]): Help[] {
+  const isMeantHere = (help: Help) =>
+    isCommand(help) &&
+    !isForOtherComputer(help) &&
+    recorded.some(h => isForOtherComputer(h) && commandOf(h) === help.command)
+
+  return recorded.reduce((all, help) => withHelp(all, help, isMeantHere(help)), helps)
 }
 
 /**

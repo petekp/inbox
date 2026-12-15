@@ -1,4 +1,4 @@
-import type { Dialog, Stop } from '../../types'
+import type { Dialog, Session, Stop } from '../../types'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
@@ -48,6 +48,8 @@ export type PanelScreen = {
   isFetchingPrs: boolean
   /** Why the last turn stopped, until the next turn starts. */
   stop: Stop | null
+  /** The session's sends still being recorded, which tell a Resume still on its way from one that went unconfirmed. */
+  sent?: Session['sent']
   /** The kind of omp's own dialog that waits on the person, or null. */
   openDialog?: Dialog['kind'] | null
   version: string
@@ -98,6 +100,8 @@ type PanelLocal = {
    * saved press then says whether it was sent, for every look.
    */
   resuming: { stopAt: number } | null
+  /** Why the last Resume press for the stop that began at `stopAt` could not be saved, until the next Resume press. */
+  resumeFailure: { stopAt: number; text: string } | null
   /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */
@@ -109,14 +113,21 @@ type PanelLocal = {
 /** The shared controller's state, from `reduceUi`, and what only the panel keeps. */
 export type PanelUi = UiState & PanelLocal
 
-export const NO_LOCAL: PanelLocal = { focus: null, resuming: null, opened: null, pageTop: 0, pageReveal: null }
+export const NO_LOCAL: PanelLocal = {
+  focus: null,
+  resuming: null,
+  resumeFailure: null,
+  opened: null,
+  pageTop: 0,
+  pageReveal: null,
+}
 
 /** A panel open since 0, as tests draw it. A live panel starts from its session's saved state. */
 export const INITIAL_UI: PanelUi = { ...freshUi(OMP_LOOK), shownSince: 0, ...NO_LOCAL }
 
 /** The controller's part of `ui`, which the host saves. */
 export function sharedOf(ui: PanelUi): UiState {
-  const { focus: _f, resuming: _r, opened: _o, pageTop: _t, pageReveal: _p, ...shared } = ui
+  const { focus: _f, resuming: _r, resumeFailure: _rf, opened: _o, pageTop: _t, pageReveal: _p, ...shared } = ui
 
   return shared
 }

@@ -138,6 +138,28 @@ test('a Resume pressed in the mod is saved as the session’s Resume, so other l
   expect((await band.find({ key: 'resume' }))?.props.label).toBe('Resume')
 })
 
+test('a Resume press the session could not save shows why under the stop in the band and the pane, and Resume stays', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  let isRefusing = false
+  on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) =>
+    isRefusing ? { deny: 'disk full' } : next(e),
+  )
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
+  const pane = await $.ui.mount(PANE)
+
+  await failTurn($, 'API Error: 500 Internal server error', 't1')
+  await clock.settle()
+  isRefusing = true
+  await band.press({ key: 'resume' })
+  await clock.settle()
+
+  expect(await band.find({ text: /Not sent: .*disk full/ })).toBeDefined()
+  expect(await pane.find({ text: /Not sent: .*disk full/ })).toBeDefined()
+  expect((await band.find({ key: 'resume' }))?.props.label).toBe('Resume')
+})
+
 test('a turn an API error ended shows its stop from the error text in the transcript', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])

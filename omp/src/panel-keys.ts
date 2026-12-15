@@ -17,7 +17,7 @@ import type { Button, Line } from './panel-lines'
 import { collapsedIn, earlierPressesOf } from './panel-text'
 import type { LocalPress, PanelScreen, PanelUi } from './panel'
 
-type Local = Pick<PanelUi, 'focus' | 'resuming' | 'opened' | 'pageTop' | 'pageReveal'>
+type Local = Pick<PanelUi, 'focus' | 'resuming' | 'resumeFailure' | 'opened' | 'pageTop' | 'pageReveal'>
 
 /** What one key does: controller events, then the panel's own fields, a press the panel runs itself, or a close. */
 type KeyPlan = { events?: UiEvent[]; patch?: Partial<Local>; press?: LocalPress; close?: true }
@@ -64,6 +64,7 @@ export function withShared(before: PanelUi, shared: UiState): PanelUi {
     ...shown,
     focus: before.focus?.rowId === cursor && !isTabChanged ? before.focus : null,
     resuming: before.resuming,
+    resumeFailure: before.resumeFailure,
     opened: before.opened === cursor && !isTabChanged ? before.opened : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
     pageReveal: isTabChanged ? (isRowTab(shared.tab) ? null : true) : before.pageReveal,
@@ -118,7 +119,7 @@ function activate(screen: PanelScreen, ui: PanelUi, line: Line, button: Button):
     const isSending = ui.resuming?.stopAt === stop?.at
     if (!stop || isSending) return {}
 
-    return { patch: { focus: null, resuming: { stopAt: stop.at } }, press }
+    return { patch: { focus: null, resuming: { stopAt: stop.at }, resumeFailure: null }, press }
   }
   if (!isPrPress(press) && press.action === 'type')
     return { events: [{ type: 'open-field', id: line.id }], patch: { focus: null } }

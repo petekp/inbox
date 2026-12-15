@@ -7,7 +7,7 @@ import { setDemo } from './mod-demo'
 import { drawnState, redraw } from './mod-drawn'
 import { openInbox } from './mod-pane-open'
 import type { Mod } from './mod-ports'
-import { sessionState } from './mod-state'
+import { resumeNotSent, sessionState } from './mod-state'
 import { resume } from './mod-turns'
 import { lookOf, paletteFor } from '../pane/palettes'
 import { DOT, resumeLabel } from '../../core/view/rows'
@@ -118,7 +118,7 @@ export async function band(
   // [Resume], which keeps its key while it sends, so the desktop app keeps the band's focus.
   const canResume = isResumable(stop)
   const resumed = resumeOf(stop, view.lastActions, view.turns.turnsStarted)
-  const notSent = canResume && resumed.failure !== null ? `Not sent: ${resumed.failure}` : ''
+  const notSent = (canResume && resumeNotSent(stop.at, view.turns.turnsStarted, resumed)) || ''
   const isNotSentOwnRow = notSent !== '' && e.surface === 'desktop' && e.props.maxRows > 2
   const { lead, why, fix } = bandStopLine(stop, 'claude-code', now, canResume)
   const inlineNotSent = isNotSentOwnRow ? '' : notSent

@@ -78,3 +78,22 @@ export function onComputer(step: string): { computer: string; step: string } | n
 
   return computer && rest ? { computer: computer.trim(), step: rest } : null
 }
+
+/**
+ * A command step in the form the inbox reads a step in: one written as "On <computer>: <command>" names that computer
+ * and is never run here, and an app link opens its app. Applied to the inbox model's steps and to steps saved before
+ * the inbox read these forms.
+ */
+export function commandStepForm(help: Help): Help {
+  const isCommandHere = help.kind === 'run' || (help.kind === 'terminal' && help.computer === undefined)
+  if (!isCommandHere) return help
+  const elsewhere = onComputer(help.command)
+  if (elsewhere !== null)
+    return { kind: 'terminal', command: elsewhere.step, name: help.name, computer: elsewhere.computer }
+  if (!isAppLink(help.command)) return help
+  try {
+    return { kind: 'link', url: new URL(help.command).href, name: help.name }
+  } catch {
+    return help
+  }
+}
