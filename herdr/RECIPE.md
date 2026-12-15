@@ -17,7 +17,7 @@ The mod reads and writes files and runs two programs, on the computer where the 
 - For an agent on another Herdr machine, it reads and writes those files on that machine through Herdr, and runs `cksum` there every 2 seconds while its pane is on screen, to read the session only when it changed. An Open of a path there says it is on that machine.
 - It makes no network request. The pull request list comes from `gh`, which the agent's host runs.
 
-You do not need to copy the mod yourself. When a host starts in a Herdr terminal and the mod is missing, the inbox asks "Install the inbox's Herdr mod?". Claude Code and omp ask in their own inbox, and the ChatGPT app asks in its Inbox tab. agy cannot ask, so its installer installs the mod. Install copies `main.js` and `mod.json` into `<app home>/mods/inbox/`. Each later start replaces an older copy. A `mods/inbox` that is a link, or a folder that holds no inbox build, is never written.
+You do not need to copy the mod yourself. When a host starts in a Herdr terminal and the mod is missing, the inbox asks "Install the inbox's Herdr mod?". Claude Code and omp ask in their own inbox, and the ChatGPT app asks in its Inbox tab. agy cannot ask, so its installer installs the mod. Install copies `main.js` and `mod.json` into `<app home>/mods/inbox/`. Each later start of Claude Code, omp or Codex, and each run of the agy installer, replaces an older copy. A `mods/inbox` that is a link, or a folder that holds no inbox build, is never written.
 
 To copy it yourself, put this folder's `mods/inbox/` into `<app home>/mods/`.
 

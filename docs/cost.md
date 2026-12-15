@@ -17,5 +17,6 @@ can refresh Status during long turns. These calls count toward your plan's
 usage. In an earlier measurement each call carried about 12,000 input
 tokens of base instructions plus its own prompt.
 
-In agy, the two calls after each reply run on Claude Sonnet 5.5 through
-`agy acp`, with your agy sign-in.
+In agy, the two calls after each reply ask for Claude Sonnet 5.5 through
+`agy acp`, with your agy sign-in. Long turns can add Status calls there too.
+No agy run has been measured.
