@@ -132,7 +132,9 @@ function bodyText(item: Item, canSend: (field: string) => boolean): string {
   const lacks = [...(isContextMissing ? ['context'] : []), ...(isUnnoted ? [noNotes] : [])]
   const asks = [
     ...(isContextMissing ? ['context (why it came up)'] : []),
-    ...(isUnnoted ? ['option_notes (what picking each option does)'] : []),
+    ...(isUnnoted
+      ? [`option_notes (what picking each option does${noNotes === 'option_notes' ? '' : ', one per option in order'})`]
+      : []),
   ]
 
   return lacks.length === 0 ? '' : ` It has no ${lacks.join(' or ')}: record it again with ${asks.join(' and ')}.`

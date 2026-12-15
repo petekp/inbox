@@ -35,7 +35,7 @@ test("Claude is asked for a question's context, notes and reason in a new conver
       })
     ).result
   const recorded = (id: string) =>
-    `Recorded. The user sees it in the /inbox pane. Its close id is ${id}. A close id is only for the close tool. Never write one in a reply.`
+    `Recorded. The user sees it in the /inbox pane. Its close id is ${id}. A close id is only for the inbox tools. Never write one in a reply.`
   const fullAsk = (id: string) =>
     `${recorded(id)} It has no context or option_notes: record it again with id ${id} and context (why it came up) and option_notes (what picking each option does). It has no why: record it again with id ${id} and why, so the user sees your reason.`
 
@@ -67,7 +67,7 @@ test('a conversation /clear begins is asked for everything while the turn count 
       })
     ).result
   const recorded = (id: string) =>
-    `Recorded. The user sees it in the /inbox pane. Its close id is ${id}. A close id is only for the close tool. Never write one in a reply.`
+    `Recorded. The user sees it in the /inbox pane. Its close id is ${id}. A close id is only for the inbox tools. Never write one in a reply.`
   const fullAsk = (id: string) =>
     `${recorded(id)} It has no context or option_notes: record it again with id ${id} and context (why it came up) and option_notes (what picking each option does). It has no why: record it again with id ${id} and why, so the user sees your reason.`
 
@@ -95,7 +95,7 @@ test('a finding Claude records while the pane shows an empty tab brings the pane
     path: 'src/api.ts',
   })
   expect(r.result).toBe(
-    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the inbox tools. Never write one in a reply.',
   )
   await clock.settle()
   expect(await pane.find({ text: /Retry loop never backs off/ })).toBeDefined()
@@ -156,7 +156,7 @@ test('a question Claude records waits in the pane with its recommendation, a rep
   } as const
   const r = await $.tool.call(question)
   expect(r.result).toBe(
-    'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
   )
   await clock.settle()
   expect(await pane.find({ text: /Which cache should the API use\?/ })).toBeDefined()
@@ -174,12 +174,12 @@ test('a question Claude records waits in the pane with its recommendation, a rep
     steps: ['npm login', 'Then tell me when it is done.'],
   })
   expect(task.result).toBe(
-    'Recorded. The user sees it in the /inbox pane. Its close id is i2. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox pane. Its close id is i2. A close id is only for the inbox tools. Never write one in a reply.',
   )
 
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', answer: 'Redis' })
   expect((await $.tool.call(question)).result).toBe(
-    'Not recorded: the user answered it (Redis). Ask it again only if they bring it up.',
+    'Not recorded: the user answered it (Redis). Do not record it again. If they bring it up, ask it in your reply.',
   )
 
   const placement = { tool: 'mcp__inbox__record', kind: 'question', ask: 'Where should the job run?' } as const
@@ -197,7 +197,7 @@ test('a question Claude records waits in the pane with its recommendation, a rep
       })
     ).result,
   ).toBe(
-    'Recorded. The user sees it in the /inbox pane. Its close id is i4. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox pane. Its close id is i4. A close id is only for the inbox tools. Never write one in a reply.',
   )
 })
 
@@ -243,7 +243,7 @@ test("the result under a record or close call reads the person's line, nothing w
     await (
       await resultRow(0, true)
     ).find({
-      text: 'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+      text: 'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
     }),
   ).toBeDefined()
 })

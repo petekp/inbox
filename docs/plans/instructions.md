@@ -42,7 +42,7 @@ that updates the inbox after each reply, reads two.
   Ask it again if it still matters", not as settled. The inbox model no longer
   sees expired items among the settled ones, so a question asked again shows
   again.
-- A dismissed question carries "Ask it again only if the user brings it up" on
+- A dismissed question carries "Do not record it again. If the user brings it up, ask it in your reply." on
   its own line.
 - `record` answers a new row with its close id, since the inbox line lists a
   row recorded this turn only from the next turn. The answer adds that a close

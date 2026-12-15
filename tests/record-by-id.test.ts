@@ -71,7 +71,7 @@ describe('a record by id', () => {
     expect(open.ledger).toBe(closed)
     expect(open.result).toBe('Not recorded: the open question i2, "Publish the release notes?", asks this.')
     expect(record(closed, { id: 'i1', ask: 'Rename the release branch?' }).result).toBe(
-      'Not recorded: the user dismissed it. Ask it again only if they bring it up.',
+      'Not recorded: the user dismissed it. Do not record it again. If they bring it up, ask it in your reply.',
     )
     const below = [{ kind: 'question' as const, ask: 'Tag the release build?', tab: 'Release', terminal: 'claude' }]
     expect(record(closed, { id: 'i1', ask: 'Tag the release build?' }, below).result).toBe(
@@ -80,6 +80,29 @@ describe('a record by id', () => {
 
     const reworded = record(closed, { id: 'i2', ask: 'Publish the release notes today?' })
     expect(reworded.ledger.items.find(i => i.id === 'i2')?.ask).toBe('Publish the release notes today?')
+  })
+
+  test('of a closed question says to ask it in the reply exactly when a new record of it would be refused', () => {
+    const ledger = opened(deploy)
+    const item = ledger.items[0]
+    if (!item) throw new Error('the deploy question was not recorded')
+    const closedAs = (how: 'update' | 'answered' | 'expired', outcome: string): Ledger => ({
+      ...ledger,
+      items: [],
+      closed: [{ id: 'i1', kind: 'question', ask: item.ask, outcome, how, at: 1000, item }],
+    })
+    const settledInReply = 'Do not record it again. If they bring it up, ask it in your reply.'
+    const recordedAnew = 'Leave out id to record a new one.'
+
+    for (const [ledgerClosed, advice] of [
+      [closedAs('update', 'Yes'), settledInReply],
+      [closedAs('answered', 'List the choices'), recordedAnew],
+      [closedAs('expired', 'Expired'), recordedAnew],
+    ] as const) {
+      expect(record(ledgerClosed, { id: 'i1', context: 'The build passed again' }).result).toEndWith(advice)
+      const isRecordedAnew = !record(ledgerClosed, deploy).result.startsWith('Not recorded')
+      expect(isRecordedAnew).toBe(advice === recordedAnew)
+    }
   })
 
   test('replaces every note and preview when it gives option_notes or previews', () => {

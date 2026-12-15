@@ -51,7 +51,7 @@ test('a record call shows in the next prompt as a hidden message', async () => {
   await prompt('Add a greeting CLI')
   const answer = await record({ kind: 'task', ask: 'Try the CLI by hand', steps: ['node greet.mjs'] })
   expect(answer.content[0].text).toBe(
-    'Recorded. The user sees it in the /inbox panel. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox panel. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
   )
   expect(state().ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Try the CLI by hand'])
 
@@ -131,7 +131,7 @@ test("record and close draw the person's line under the call while the agent rea
 
   const recorded = await record({ kind: 'task', ask: 'Try the CLI by hand', steps: ['node greet.mjs'] })
   expect(recorded.content[0].text).toBe(
-    'Recorded. The user sees it in the /inbox panel. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox panel. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
   )
   expect(drawn('record', recorded)).toEqual(['Task: Try the CLI by hand'])
   expect(w.tools.get('record').describeResult(recorded).body).toEqual([

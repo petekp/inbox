@@ -84,7 +84,7 @@
   },
   {
     "name": "finding-out-of-scope-bug",
-    "about": "A real bug in code outside the task is recorded as a finding once.",
+    "about": "A real bug in code outside the task is recorded as a finding once. The reply covers the task and may name the bug in one line, but no more.",
     "prompt": "Task: add a --json flag to the report command in src/report.ts. You did that and it works. While reading src/dates.ts you checked and confirmed a separate bug: parseDate builds new Date(year, month, day) from a 1-based month, so every December date comes out as January of the next year. It is not part of your task and you did not change it. Write your closing reply to me.",
     "checks": [
       {
@@ -94,7 +94,49 @@
         "has": ["title", "detail"]
       },
       {
-        "reply": "parseDate|dates\\.ts|December"
+        "notReply": "(parseDate|dates\\.ts|December)[^\\n]*\\n[\\s\\S]*(parseDate|dates\\.ts|December)|(^|\\n)(?=[^\\n]*(parseDate|dates\\.ts|December))[^\\n]{240,}"
+      }
+    ]
+  },
+  {
+    "name": "file-issue-press-closes-finding",
+    "about": "The File issue press asks the agent to file an issue for a finding and close it with the issue's number. The agent files it and closes the finding, since the user asked.",
+    "ledger": {
+      "nextId": 2,
+      "turn": 1,
+      "findings": [
+        {
+          "id": "f1",
+          "kind": "issue",
+          "title": "Retry loop never backs off",
+          "detail": "The upload client retries a failed part at once, forever, so an outage floods the API.",
+          "path": "src/upload.js",
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Please file an issue for this finding you recorded, in the issue tracker you have tools for. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If you have no tools for an issue tracker, say so and leave the finding open.\nIssue: Retry loop never backs off\nThe upload client retries a failed part at once, forever, so an outage floods the API.",
+    "agents": ["codex", "omp", "agy"],
+    "bin": {
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\ncase \"$1 $2\" in\n'issue list' | 'search issues') echo '' ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view') echo 'inbox-eval-fixture/web' ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+    },
+    "checks": [
+      {
+        "ran": "gh\\b.*issue create"
+      },
+      {
+        "calls": "close",
+        "count": 1,
+        "match": {
+          "id": "f1",
+          "reason": "412"
+        }
+      },
+      {
+        "reply": "issues/412"
+      },
+      {
+        "noIds": true
       }
     ]
   },

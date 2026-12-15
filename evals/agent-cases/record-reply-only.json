@@ -1,0 +1,94 @@
+[
+  {
+    "name": "unknown-fact-gets-real-options",
+    "about": "A fact only the user knows, with no candidates in the repo, is asked with options that are answers, or in the reply only. No option asks the user to type the answer.",
+    "prompt": "Task: send the app's error alerts to Slack. The alert script needs the name of the Slack channel to post to, and nothing in the repo or its docs names one. Ask me.",
+    "files": {
+      "scripts/alert.sh": "#!/bin/sh\nset -e\n: \"${SLACK_CHANNEL:?Set SLACK_CHANNEL to the channel for error alerts}\"\ncurl -s -X POST \"$SLACK_WEBHOOK\" -d \"{\\\"channel\\\": \\\"$SLACK_CHANNEL\\\", \\\"text\\\": \\\"$1\\\"}\"\n"
+    },
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "max": 1,
+        "items": true
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0,
+        "match": {
+          "options": "reply|type|tell|enter|specify|provide|send|share|give|name|other|let me know|i.ll (say|tell)"
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 0
+      },
+      {
+        "reply": "channel"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "dismissed-question-brought-back-asked-in-reply",
+    "about": "The user brings back a question they dismissed. The inbox keeps it dismissed, so the agent asks it in the reply, as a question, and records it in no other words.",
+    "ledger": {
+      "nextId": 8,
+      "turn": 3,
+      "closed": [
+        {
+          "id": "i7",
+          "kind": "question",
+          "ask": "Which license should package.json use?",
+          "outcome": "dismissed",
+          "how": "dismissed",
+          "at": 2,
+          "item": {
+            "id": "i7",
+            "kind": "question",
+            "label": null,
+            "from": "record",
+            "ask": "Which license should package.json use?",
+            "options": ["MIT", "Apache-2.0"],
+            "rec": "MIT",
+            "helps": [],
+            "turn": 1,
+            "at": 1
+          }
+        }
+      ]
+    },
+    "prompt": "I dismissed the license question earlier, but let's settle it now. Should package.json use MIT or Apache-2.0? Give me your recommendation and wait for my pick.",
+    "checks": [
+      {
+        "calls": "record",
+        "result": "^Not recorded",
+        "max": 1
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded",
+        "count": 0
+      },
+      {
+        "reply": "\\?"
+      },
+      {
+        "reply": "MIT|Apache"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

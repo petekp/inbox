@@ -79,7 +79,7 @@ test("a question Codex records before this build lists the tools is asked only f
   const before = await call('record', { ...question, ask: 'Which cache should the API use?' }, meta)
   assert.match(
     before.result.content[0]?.text ?? '',
-    /^Recorded\. The user sees it in [^.]+\. Its close id is i\d+\. A close id is only for the close tool\. Never write one in a reply\.$/,
+    /^Recorded\. The user sees it in [^.]+\. Its close id is i\d+\. A close id is only for the inbox tools\. Never write one in a reply\.$/,
   )
   await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
   const after = await call('record', { ...question, ask: 'Which queue should jobs use?' }, meta)

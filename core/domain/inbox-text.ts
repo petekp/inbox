@@ -100,7 +100,7 @@ export function answerNote(ledger: Ledger, text: string): string | null {
 
   return lines.length === 0
     ? null
-    : ["inbox: the user's message answers these open items from your earlier replies:", ...lines].join(NL)
+    : ["inbox: if the user's numbered lines answer your open items, these are the ones by number:", ...lines].join(NL)
 }
 
 function itemLine(item: Item): string {
@@ -156,7 +156,7 @@ export function carryText(ledger: Ledger, title: string, unsent: ReadonlySet<str
   return out.join(NL)
 }
 
-export const CLOSE_ID_RULE = 'A close id is only for the close tool. Never write one in a reply.'
+export const CLOSE_ID_RULE = 'A close id is only for the inbox tools. Never write one in a reply.'
 
 export function inboxText(host: Host, ledger: Ledger, isOpen: boolean): string {
   const out = [
@@ -181,7 +181,7 @@ export function closedText(closed: Closed[]): string | null {
   if (closed.length === 0) return null
   const advice = (d: Closed) =>
     d.how === 'dismissed'
-      ? '. Ask it again only if the user brings it up.'
+      ? '. Do not record it again. If the user brings it up, ask it in your reply.'
       : d.how === 'expired'
         ? '. Ask it again if it still matters.'
         : ''
