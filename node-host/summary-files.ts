@@ -1,22 +1,40 @@
-import { link, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { copyFile, link, readdir, readFile, rename, rmdir, unlink } from 'node:fs/promises'
 
 import type { SummaryFiles } from '../core/remote/session-summary'
 import { missingAsNull } from '../core/view/session-files'
 import { removeFile, writePrivateFile } from './atomic-write'
 import { isPidRunning } from './pid'
 
-/** Moves `from` to `to` unless a file is at `to`. A hard link fails when its target exists, where a rename replaces it. */
-export async function moveNoReplace(from: string, to: string): Promise<boolean> {
-  const isLinked = await link(from, to).then(
-    () => true,
-    (error: unknown) => {
-      if ((error as { code?: unknown }).code === 'EEXIST') return false
-      throw error
-    },
-  )
-  if (isLinked) await unlink(from)
+const codeOf = (error: unknown) => (error as { code?: unknown }).code
 
-  return isLinked
+/**
+ * Places `from` at `to` unless a file is at `to`. A hard link fails when its target exists, where a rename replaces it.
+ * On a filesystem without hard links, such as FAT or exFAT, it copies to a file it creates only when none is there.
+ */
+async function placeNoReplace(from: string, to: string): Promise<boolean> {
+  try {
+    await link(from, to)
+    return true
+  } catch (error) {
+    if (codeOf(error) === 'EEXIST') return false
+    if (codeOf(error) === 'ENOENT') throw error
+  }
+  try {
+    await copyFile(from, to, constants.COPYFILE_EXCL)
+    return true
+  } catch (error) {
+    if (codeOf(error) === 'EEXIST') return false
+    throw error
+  }
+}
+
+/** Moves `from` to `to` unless a file is at `to`. */
+export async function moveNoReplace(from: string, to: string): Promise<boolean> {
+  const isPlaced = await placeNoReplace(from, to)
+  if (isPlaced) await unlink(from)
+
+  return isPlaced
 }
 
 /** Node's file calls for session summaries. The move is a rename, which replaces the file in one step. */

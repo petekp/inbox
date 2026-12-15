@@ -170,11 +170,17 @@ export async function writeLocalSummary(
   return true
 }
 
+/** How many times cleanup tries to put a moved summary back while other cleanups put back theirs. */
+const PUT_BACK_TRIES = 3
+
+/** When a summary file's text was written, with an unreadable or invalid one the oldest. */
+const writtenAtOf = (text: string | undefined) => readLocalSummary(text ?? null)?.writtenAt ?? -Infinity
+
 /**
  * Removes the summary at `path` only while it still holds `text`, as read when its process had ended. It moves the file
  * aside before checking, so a summary a resumed session wrote since stays: a moved file that changed, or that could not
- * be read, goes back unless a newer one took its place. `now` names the moved file as a temporary one, which
- * `sweepLocalState` removes when left behind.
+ * be read, goes back. When another file took its place, the one written later stays, since another cleanup may have put
+ * back an older one. `now` names the moved files as temporary ones, which `sweepLocalState` removes when left behind.
  */
 export async function removeSummaryIfUnchanged(
   files: Pick<LocalProviderFiles, 'read' | 'move' | 'moveNoReplace' | 'remove'>,
@@ -182,18 +188,26 @@ export async function removeSummaryIfUnchanged(
   text: string,
   now: number,
 ): Promise<void> {
-  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`
-  const isMoved = await files.move(path, aside).then(
-    () => true,
-    () => false,
-  )
-  if (!isMoved) return
-  const moved = await files.read(aside).catch(() => undefined)
-  const isGone = moved === null
-  if (isGone) return
-  const isUnchanged = moved === text
-  const isPutBack = !isUnchanged && (await files.moveNoReplace(aside, path))
-  if (!isPutBack) await files.remove(aside)
+  const takeAside = async () => {
+    const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`
+    const isMoved = await files.move(path, aside).then(
+      () => true,
+      () => false,
+    )
+    const moved = isMoved ? await files.read(aside).catch(() => undefined) : null
+    return moved === null ? null : { aside, moved }
+  }
+  let held = await takeAside()
+  if (!held) return
+  if (held.moved === text) return files.remove(held.aside)
+  for (let tries = 0; tries < PUT_BACK_TRIES; tries++) {
+    if (await files.moveNoReplace(held.aside, path)) return
+    const other = await takeAside()
+    if (!other) continue
+    const isOtherNewer = writtenAtOf(other.moved) >= writtenAtOf(held.moved)
+    await files.remove(isOtherNewer ? held.aside : other.aside)
+    if (isOtherNewer) held = other
+  }
 }
 
 function registryEntryOf(text: string | null): RegistryEntry | null {

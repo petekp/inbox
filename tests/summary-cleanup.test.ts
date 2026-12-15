@@ -54,13 +54,16 @@ describe('summary cleanup', () => {
     const ended = JSON.stringify(sampleSummary('22222222', 202, 1_000))
     const resumed = JSON.stringify(sampleSummary('22222222', 303, 2_000))
     const newest = JSON.stringify(sampleSummary('22222222', 404, 3_000))
+    const temporaryFiles = (data: Map<string, string>) => [...data.keys()].filter(k => k.endsWith('.tmp'))
 
     const raced = memoryFiles(new Set())
     raced.data.set(path, resumed)
+    let isNewestWritten = false
     const writeNewestFirst =
       <A extends unknown[], R>(call: (from: string, to: string, ...rest: A) => R) =>
       (from: string, to: string, ...rest: A) => {
-        if (to === path) raced.data.set(path, newest)
+        if (to === path && !isNewestWritten) raced.data.set(path, newest)
+        isNewestWritten ||= to === path
         return call(from, to, ...rest)
       }
     const racedFiles = {
@@ -70,7 +73,22 @@ describe('summary cleanup', () => {
     }
     await removeSummaryIfUnchanged(racedFiles, path, ended, 5_000)
     expect(raced.data.get(path)).toBe(newest)
-    expect([...raced.data.keys()].filter(k => k.endsWith('.tmp'))).toEqual([])
+    expect(temporaryFiles(raced.data)).toEqual([])
+
+    const overlapped = memoryFiles(new Set())
+    overlapped.data.set(path, newest)
+    let isOlderPutBack = false
+    const olderPutBackFirst = {
+      ...overlapped.files,
+      moveNoReplace: async (from: string, to: string) => {
+        if (!isOlderPutBack) overlapped.data.set(path, resumed)
+        isOlderPutBack = true
+        return overlapped.files.moveNoReplace(from, to)
+      },
+    }
+    await removeSummaryIfUnchanged(olderPutBackFirst, path, ended, 5_000)
+    expect(overlapped.data.get(path)).toBe(newest)
+    expect(temporaryFiles(overlapped.data)).toEqual([])
 
     const unreadable = memoryFiles(new Set())
     unreadable.data.set(path, resumed)

@@ -30,6 +30,27 @@ const run = async (m: SummaryCalls, argv: string[]) => {
 const REMOVE_BATCH = 200
 
 /**
+ * Copies `$1` to `$2` only when no file is at `$2`, for a filesystem without hard links: with `set -C` the shell creates
+ * the file only when none is there. The input opens first, so a missing `$1` leaves no file at `$2`.
+ */
+const COPY_NO_REPLACE = 'umask 077 && set -C && cat < "$1" > "$2"'
+
+/** Places `from` at `to` unless a file is at `to`: a hard link, which fails when its target exists, or a copy. */
+async function placeNoReplace(m: SummaryCalls, from: string, to: string): Promise<boolean> {
+  let failure = ''
+  for (const argv of [
+    ['ln', '--', from, to],
+    ['sh', '-c', COPY_NO_REPLACE, 'sh', from, to],
+  ]) {
+    const r = await m.commands.run(argv, { cwd: '/', timeoutMs: 5000 })
+    if (r.exitCode === 0) return true
+    if (await m.commands.exists(to)) return false
+    failure = `${argv[0]} exited ${r.exitCode}: ${r.stderr.trim()}`
+  }
+  throw new Error(failure)
+}
+
+/**
  * The engine's calls for session summaries. It has no call that moves or removes a file, makes a folder or sets a
  * mode. `ps` is trusted only when it lists `ownPid`.
  */
@@ -48,14 +69,10 @@ export function summaryFiles(m: SummaryCalls, ownPid: number | null): SummaryFil
     },
     move: (from, to) => run(m, ['mv', '-f', '--', from, to]),
     moveNoReplace: async (from, to) => {
-      const linked = await m.commands.run(['ln', '--', from, to], { cwd: '/', timeoutMs: 5000 })
-      if (linked.exitCode !== 0) {
-        if (await m.commands.exists(to)) return false
-        throw new Error(`ln exited ${linked.exitCode}: ${linked.stderr.trim()}`)
-      }
-      await run(m, ['rm', '-f', '--', from])
+      const isPlaced = await placeNoReplace(m, from, to)
+      if (isPlaced) await run(m, ['rm', '-f', '--', from])
 
-      return true
+      return isPlaced
     },
     removeFiles: async paths => {
       for (let i = 0; i < paths.length; i += REMOVE_BATCH)
