@@ -23,6 +23,8 @@ const ENTRIES = {
 
 await esbuild.build({
   absWorkingDir: here,
+  // The root tsconfig extends a file Claude Code writes, which a fresh clone lacks.
+  tsconfig: 'tsconfig.json',
   entryPoints: Object.entries(ENTRIES).map(([out, src]) => ({ in: src, out })),
   outdir: 'plugin/dist',
   outExtension: { '.js': '.mjs' },
