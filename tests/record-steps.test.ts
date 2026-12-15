@@ -38,6 +38,9 @@ describe("a record's steps", () => {
     const r = record(EMPTY, { kind: 'task', ask: 'Reset the app', steps: [...steps, 'Tap Reset'] })
     expect(r.ledger.items[0]?.instructions).toBe('Wake the test phone. Open the app. Tap Settings.')
     expect(r.result).toContain('Some steps were left out')
+    const again = record(kept.ledger, { id: 'i1', steps: [...steps, 'Tap Reset'] }, 2000)
+    expect(again.result).toContain('Nothing changed')
+    expect(again.result).toContain('Some steps were left out')
   })
 
   test('a task keeps http links to private hosts and plain instructions, and leaves out http links to public hosts', () => {
