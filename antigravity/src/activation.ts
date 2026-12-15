@@ -17,6 +17,12 @@ const INTERACTIVE_PROMPT_FLAGS = ['-i', '--prompt-interactive']
 const VALUE_FLAGS = new Set([
   '-r',
   '--resume',
+  '--conversation',
+  '--effort',
+  '--project',
+  '--log-file',
+  '--input-format',
+  '--json-schema',
   '-m',
   '--model',
   '--mode',
@@ -135,20 +141,23 @@ export function activation(f: ActivationFacts): Activation {
 type AgyProcess = { pid: number; startedAt: string; command: string; program: string | null }
 
 /**
- * `ps -o lstart=` in C/UTC prints five words, so `command=` starts at word 5. `ps` joins argv with spaces, so the program
- * is read on its own with `comm=`, which on macOS prints argv[0] whole.
+ * `ps -o lstart=` in C/UTC prints five words and pads them with spaces, then `command=` follows as `ps` prints it. `ps`
+ * joins argv with spaces, so the program is read on its own with `comm=`, which on macOS prints argv[0] whole. Without
+ * it the path could be cut at a space, so a failed `comm=` read leaves the process unread.
  */
+const PS_LINE = /^\s*(\S+(?:\s+\S+){4})\s+(\S.*)$/
+
 async function readAgyProcess(run: Run, pid: number): Promise<AgyProcess | null> {
   const opts = { cwd: '/', timeoutMs: RUN_TIMEOUT_MS, env: { LC_ALL: 'C', TZ: 'UTC' } }
   const [ps, comm] = await Promise.all([
     run(['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', String(pid)], opts).catch(() => null),
     run(['ps', '-ww', '-o', 'comm=', '-p', String(pid)], opts).catch(() => null),
   ])
-  const words = ps?.code === 0 ? ps.stdout.trim().split(/\s+/).filter(Boolean) : []
-  if (words.length < 6) return null
-  const program = comm?.code === 0 ? comm.stdout.replace(/\n$/, '') : ''
+  const [, startedAt, command] = (ps?.code === 0 && PS_LINE.exec(ps.stdout.replace(/\n$/, ''))) || []
+  if (startedAt === undefined || command === undefined || comm?.code !== 0) return null
+  const program = comm.stdout.replace(/\n$/, '')
 
-  return { pid, startedAt: words.slice(0, 5).join(' '), command: words.slice(5).join(' '), program: program || null }
+  return { pid, startedAt: startedAt.split(/\s+/).join(' '), command, program: program || null }
 }
 
 function parseSavedDecision(text: string): Activation | null {

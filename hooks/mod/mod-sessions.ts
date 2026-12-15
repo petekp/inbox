@@ -124,10 +124,6 @@ export function withLoadedToolFields<S extends Session>(
   return toolFields === drawn.toolFields ? drawn : { ...drawn, toolFields }
 }
 
-/**
- * `loaded`, a saved session, brought back into the drawn conversation `drawn`. A message it still waited on reads
- * unconfirmed, and its sent records go.
- */
 /** Marks each message Claude Code still holds in its queue unconfirmed, once it may never run. */
 export function withQueuedUnconfirmed(lastActions: Record<string, LastAction>): Record<string, LastAction> {
   return Object.fromEntries(
@@ -138,6 +134,10 @@ export function withQueuedUnconfirmed(lastActions: Record<string, LastAction>): 
   )
 }
 
+/**
+ * `loaded`, a saved session, brought back into the drawn conversation `drawn`. A message it still waited on reads
+ * unconfirmed, and its sent records go.
+ */
 export function broughtBack(drawn: Session, loaded: Session): Session {
   const lastActions = withQueuedUnconfirmed(loaded.lastActions)
   // The turn and most stops belong to the process that saved them. A sign-in stop holds for every process on the

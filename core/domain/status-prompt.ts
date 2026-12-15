@@ -10,6 +10,8 @@ import { clipMiddle, numberBlocks } from './text'
 
 /** The rules that give each part of the work the person would name its own subject, for a host that reads them. */
 const PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`
+/** The narrower rule a host without `PARTS_RULE` reads: pieces the person or the reply names one after another. */
+const NAMED_PIECES_RULE = ` When the person or the reply names pieces of the work one after another, such as a calendar view and then its reminders, each piece is its own subject, queued until it starts. The steps of one piece, such as making it and testing it, stay in its subject.`
 const OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`
 
 /** The host flags that choose which rules the Status call's system text holds. */
@@ -29,7 +31,7 @@ const NO_PARTS: StatusSystemParts = {
  * rules in `without`, with the rules the host flags in `parts` ask for.
  */
 export function statusSystem(without: readonly GoalPartId[] = [], parts: StatusSystemParts = NO_PARTS): string {
-  const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : ''
+  const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : NAMED_PIECES_RULE
   const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : ''
 
   return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.

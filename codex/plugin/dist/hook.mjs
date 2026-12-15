@@ -99,7 +99,7 @@ var pathCopy = (path, name, there) => ({
   text: pathThere(path, there.projectFolder),
   name: `path to ${name}`
 });
-var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
+var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
@@ -541,8 +541,11 @@ function isOpen(s) {
 function words2(text3) {
   return text3.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
+var folded = (text3) => text3.normalize("NFKC").trim().toLowerCase();
 function recommendedOption(options, rec) {
   if (!rec) return null;
+  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
+  if (exact !== void 0) return exact;
   const named = new Set(words2(rec));
   let best = null;
   for (const option of options) {
@@ -840,15 +843,33 @@ function topologyFromEnv(env) {
 }
 
 // ../core/domain/step-forms.ts
-var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text3) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text3) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== void 0 || scheme.includes("."));
+}
+var APP_NAMES = /* @__PURE__ */ new Map([["x-apple.systempreferences", "System Settings"]]);
 function linkName(url) {
-  const { protocol, host } = new URL(url);
+  let parsed3;
+  try {
+    parsed3 = new URL(url);
+  } catch {
+    return url;
+  }
+  const { protocol, host } = parsed3;
   if (/^https?:$/.test(protocol)) return host;
   const scheme = protocol.slice(0, -1);
-  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
 }
 var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
 var isPromptCommand = (text3) => PROMPT_COMMAND.test(text3.trim());
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
+}
 
 // ../core/domain/open-targets.ts
 function baseName(path) {
@@ -1094,7 +1115,7 @@ function helpEffect(item, help) {
     case "open":
       return { kind: "open", target: help.path, name: baseName(help.path) };
     case "link":
-      return { kind: "open", target: help.url, name: help.name ?? help.url };
+      return { kind: "open", target: help.url, name: help.name ?? linkName(help.url) };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
     case "terminal": {
@@ -1128,9 +1149,18 @@ function statusSyncText(sync, now) {
 function isResumable(stop) {
   return stop.kind === "api-error";
 }
+function resumeOf(stop, lastActions, turnsStarted, sent = []) {
+  const last = lastActions.session;
+  const isForStop = stop !== null && last !== void 0 && last.action === "resume" && last.at >= stop.at && last.turnsStarted === turnsStarted;
+  const delivery = isForStop ? last.delivery : void 0;
+  const isSending = delivery?.state === "unconfirmed" && delivery.id !== void 0 && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
+  return {
+    isSent: isForStop && delivery?.state !== "failed" && (delivery?.state !== "unconfirmed" || isSending),
+    failure: delivery?.state === "failed" ? delivery.reason : null
+  };
+}
 function isResumeRequested(s) {
-  const last = s.lastActions.session;
-  return s.stop !== null && last !== void 0 && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
+  return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent).isSent;
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -1294,9 +1324,9 @@ var COUNT_WORDS = {
 };
 var COUNTED_STATUSES = ["working", "waits-on-other"];
 var isCounted = (x) => COUNTED_STATUSES.some((status) => status === x.status);
-function countsByMark(folded) {
+function countsByMark(folded2) {
   return COUNTED_STATUSES.flatMap((status) => {
-    const n = folded.filter((x) => x.status === status).length;
+    const n = folded2.filter((x) => x.status === status).length;
     return n === 0 ? [] : [{ ...SUBJECT_MARKS[status], text: `${n} ${COUNT_WORDS[status]}` }];
   });
 }
@@ -2048,8 +2078,20 @@ function upgradeItem(item) {
     kind: readKind(item.kind),
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
-    from: item.from ?? "update"
+    from: item.from ?? "update",
+    helps: item.helps.map(upgradeHelp)
   };
+}
+function upgradeHelp(help) {
+  if (help.kind !== "terminal" || help.computer !== void 0) return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null) return { ...help, command: elsewhere.step, computer: elsewhere.computer };
+  if (!isAppLink(help.command)) return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
 }
 function howFromOutcome(outcome) {
   if (outcome === "dismissed") return "dismissed";
@@ -3537,18 +3579,35 @@ async function writeLocalSummary(files2, stateFolder, summary) {
   }
   return true;
 }
+var PUT_BACK_TRIES = 3;
+function isWrittenBefore(first, second) {
+  const [firstAt, secondAt] = [first, second].map((text3) => readLocalSummary(text3 ?? null)?.writtenAt);
+  return firstAt !== void 0 && secondAt !== void 0 && firstAt < secondAt;
+}
 async function removeSummaryIfUnchanged(files2, path, text3, now) {
-  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
-  const isMoved = await files2.move(path, aside).then(
-    () => true,
-    () => false
-  );
-  if (!isMoved) return;
-  const moved = await files2.read(aside).catch(() => null);
-  const isRewritten = moved !== null && moved !== text3;
-  const isReplaced = isRewritten && await files2.read(path).catch(() => null) !== null;
-  if (isRewritten && !isReplaced) await files2.move(aside, path);
-  else await files2.remove(aside);
+  const takeAside = async () => {
+    const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+    const isMoved = await files2.move(path, aside).then(
+      () => true,
+      () => false
+    );
+    const moved = isMoved ? await files2.read(aside).catch(() => void 0) : null;
+    return moved === null ? null : { aside, moved };
+  };
+  let held = await takeAside();
+  if (!held) return;
+  if (held.moved === text3) return files2.remove(held.aside);
+  for (let tries = 0; tries < PUT_BACK_TRIES; tries++) {
+    if (await files2.moveNoReplace(held.aside, path)) return;
+    const current = await files2.read(path).catch(() => void 0);
+    if (current === null) continue;
+    if (!isWrittenBefore(current, held.moved)) return files2.remove(held.aside);
+    const other = await takeAside();
+    if (!other) continue;
+    const isOtherOlder = isWrittenBefore(other.moved, held.moved);
+    await files2.remove(isOtherOlder ? other.aside : held.aside);
+    if (!isOtherOlder) held = other;
+  }
 }
 
 // ../core/remote/remote-press.ts
@@ -5199,11 +5258,11 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const isFoldedUnderLater = (x) => laterIds.has(milestoneOf2(x) ?? "") && canFold(x);
   const open2 = needed.filter((x) => isOpen(x) && !isFoldedUnderLater(x)).sort(pageOrder);
   const foldable = open2.filter(canFold);
-  const folded = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open2.length - foldable.length)));
+  const folded2 = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open2.length - foldable.length)));
   const split = (part, isLater = false) => {
     const unseenClosed = unseenClosedOf(part);
     const newClosed = unseenClosed.slice(0, NEW_CLOSED_ROWS);
-    const isFoldedOpen = (x) => isOpen(x) && (folded.includes(x) || isLater && canFold(x));
+    const isFoldedOpen = (x) => isOpen(x) && (folded2.includes(x) || isLater && canFold(x));
     return {
       shown: [...part.filter((x) => isOpen(x) && !isFoldedOpen(x)), ...newClosed].sort(pageOrder),
       newClosed,
@@ -5221,7 +5280,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   );
   const otherUnseenClosed = unseenClosedOf(other);
   const otherNewClosed = otherUnseenClosed.slice(0, NEW_CLOSED_ROWS);
-  const isOtherFolded = (x) => !isOpen(x) ? x.status === "done" && !isNew(x) : isUnneeded(x) ? !isHeld(x) && !isNew(x) && !hasChildRow(x) : folded.includes(x);
+  const isOtherFolded = (x) => !isOpen(x) ? x.status === "done" && !isNew(x) : isUnneeded(x) ? !isHeld(x) && !isNew(x) && !hasChildRow(x) : folded2.includes(x);
   const otherFolded = other.filter(isOtherFolded);
   const otherShown = [...other.filter((x) => isOpen(x) && !otherFolded.includes(x)), ...otherNewClosed].sort(pageOrder);
   const shownIds = new Set([...top.shown, ...underMilestones.flatMap((p) => p.shown), ...otherShown].map((x) => x.id));
@@ -5774,7 +5833,8 @@ function herdrLog(dir) {
 }
 
 // ../node-host/summary-files.ts
-import { readdir, readFile, rename as rename2, rmdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, link, readdir, readFile, rename as rename2, rmdir, unlink as unlink2 } from "node:fs/promises";
 
 // ../node-host/pid.ts
 function isPidRunning(pid) {
@@ -5788,11 +5848,34 @@ function isPidRunning(pid) {
 }
 
 // ../node-host/summary-files.ts
+var codeOf = (error) => error.code;
+async function placeNoReplace(from, to) {
+  try {
+    await link(from, to);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "EEXIST") return false;
+    if (codeOf(error) === "ENOENT") throw error;
+  }
+  try {
+    await copyFile(from, to, constants.COPYFILE_EXCL);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "EEXIST") return false;
+    throw error;
+  }
+}
+async function moveNoReplace(from, to) {
+  const isPlaced = await placeNoReplace(from, to);
+  if (isPlaced) await unlink2(from);
+  return isPlaced;
+}
 var summaryFiles = (log) => ({
   list: (folder) => readdir(folder).catch(() => []),
   read: (path) => readFile(path, "utf8").catch(missingAsNull),
   write: writePrivateFile,
   move: (from, to) => rename2(from, to),
+  moveNoReplace,
   removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
   removeEmptyFolder: (folder) => rmdir(folder),
   livePids: async (pids) => new Set(pids.filter(isPidRunning)),
@@ -5803,7 +5886,7 @@ var summaryFiles = (log) => ({
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink2 } from "node:fs/promises";
+import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink3 } from "node:fs/promises";
 import { basename, dirname as dirname2, isAbsolute, join as join2, resolve } from "node:path";
 var LOCK_WAIT_MS = 1e4;
 var LOCK_CHILD = "held";
@@ -5875,7 +5958,7 @@ async function removeOwnedLock(path, target, owner, source) {
     if (err.code === "ENOENT") return false;
     throw err;
   }
-  if (await lockTarget(path) === target) await unlink2(path);
+  if (await lockTarget(path) === target) await unlink3(path);
   await rmdir2(claimed);
   return true;
 }
@@ -5948,7 +6031,7 @@ async function tryWithLock(path, fn) {
 }
 
 // ../node-host/session-state.ts
-import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink4, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join5 } from "node:path";
 
 // ../core/runtime/command-store.ts
@@ -6096,8 +6179,8 @@ function repoName(fs, folder) {
 async function findRepo(fs, folder) {
   let dir = folder.replace(/\/+$/, "");
   for (let depth = 0; depth < 40 && dir; depth++) {
-    const link = await fs.read(`${dir}/.git`).catch(() => null);
-    const gitdir = link?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
+    const link2 = await fs.read(`${dir}/.git`).catch(() => null);
+    const gitdir = link2?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
     if (gitdir) {
       const linked = resolved(dir, gitdir);
       const common = await fs.read(`${linked}/commondir`).catch(() => null);
@@ -6182,11 +6265,11 @@ ${host.intro}
 
 When a choice can be inferred from the work or is easy to undo, make it and say what you chose. When you ask the user to decide something, say which option you recommend and why, in one clause ("I'd go with B: it keeps the old API"). If you cannot recommend one, say what would decide it.
 
-Before you hand the user a step, take it yourself when your tools reach it, such as running a command, reloading or checking a page, or reading a log. When the step changes something other people see, such as merging, releasing or messaging someone, ask for their OK as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
+Before you hand the user a step, take it yourself when your tools reach it, such as running a command, checking a page, or reading a log. When the step changes something other people see, such as merging, releasing or messaging someone, ask for their OK as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
 
-When you ask the user to do something, such as review a page, sign in or run a command, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you.
+When you ask the user to do something, such as review a page, sign in or run a command, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you. When you ask to run a job, say what runs, where, and its cost in money or time.
 
-Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its options and the one you recommend. Record an act you hold until the user says so the same way.${host.heldActRule === null ? "" : ` ${host.heldActRule}`} Record a step only the user can take as a task, with steps and result options. Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work.
+Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its options and the one you recommend. Record an act you hold until the user says so the same way.${host.heldActRule === null ? "" : ` ${host.heldActRule}`} Record a step only the user can take as a task, with steps and result options. A check whose outcome you need, such as whether a fix works in the running app, is a task too.
 
 A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Mention any other finding only when it bears on what the user asked.
 
@@ -6196,7 +6279,7 @@ These are not findings. Handle them in the task and your reply instead:
 - Progress, status, or an approach you tried and dropped: say it.
 - Something only the user can do or decide, such as an approval, a sign-in or a choice: ask it, and record it as a question or task.
 
-The latest "inbox:" text beside the user's prompt is the current state. It lists every open item and finding with its id, such as (close id: i35), and anything it does not list is closed. Check it before telling the user that something is open or waits on them. The user never sees the ids, so never write one to the user, not even in parentheses: name an item or finding by what it says, as "the deploy task" or "the migration finding".
+The latest "inbox:" text beside the user's prompt is the current state. It lists every open item and finding with its id, such as (close id: i35), and anything it does not list is closed. Check it before telling the user that something is open or waits on them. The user never sees the ids, so never write one to them: name an item or finding by what it says, as "the deploy task" or "the migration finding".
 
 Close with ${host.closeTool}:
 - When the user's message answers an open item, close it first, before other work, with their answer, and say in your reply what you took their answer to be.
@@ -6454,9 +6537,9 @@ var GOAL_PARTS = {
   "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". Give a direction one from the open work: "make search faster", with work on caching, becomes "Search results cached". When the open subjects are unrelated, write the goal for the work the session spends most on, and SERVES to - for the rest.`,
   "goal-no-work": `Write GOAL: - while no goal is set and no subject is open, as after chat, questions or a fix the exchange finished. A met goal stays until the next is set: write GOAL after it only for an outcome still to come, never for the one it reached.`,
   "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A goal in <removed> is one the person took off: set no goal for the work it covered, and set one only once the work clearly changes, as when new work starts that it did not cover.`,
-  "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone.`,
+  "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone. New work outside a typed goal's outcome is no milestone of it: write SERVES to - for that work.`,
   "goal-outcome-happened": `When the exchange shows the goal's outcome happened, as when its release shipped or its feature merged, write DONE for each open milestone, so the goal is met, and GOAL for the outcome the work leads to next, or GOAL: - when it leads to none. Never RETIRE a goal whose outcome happened.`,
-  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it, or named the outcome of a goal that is not typed, as a target or a release it lacks. Then write GOAL for the outcome the person gave, name each milestone it keeps again in the same words, add one for each outcome the person named that none covers, with SERVES for the work toward it, and write SERVES to - for the work of each one it leaves out. When a milestone is cut and the goal's words still hold, DROP that milestone instead. Other new work, or an outcome the person did not name, is a MILESTONE line, never a new goal.`,
+  "goal-work-left": `When the work no longer moves a goal that is not typed, as when the person moved on and its subjects went stale, close those subjects with DONE or DROP, then write GOAL for what the work is for now, or RETIRE when nothing is clear. A goal marked (no work for \u2026) has been left, whatever its milestones say: write RETIRE in the same answer, or GOAL when the work shows the next goal. Never replace a goal while its work is open, unless the person changed its outcome, as by cutting part of it, or named the outcome of a goal that is not typed, as a target or a release it lacks. Then write GOAL for the outcome the person gave, name each milestone it keeps again in the same words, add one for each outcome the person named that none covers, with SERVES for the work toward it, and write SERVES to - for the work of each one it leaves out. A new target or a higher bar for a done milestone is an outcome none covers: keep that milestone done and add one for the target. When a milestone is cut and the goal's words still hold, DROP that milestone instead. Other new work, or an outcome the person did not name, is a MILESTONE line, never a new goal.`,
   "milestones-are-outcomes": milestonesAreOutcomes(
     `When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`
   ),
@@ -6476,6 +6559,7 @@ var NO_GOAL_OVER_UNRELATED_WORK = `A goal never only groups unrelated work. When
 
 // ../core/domain/status-prompt.ts
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
+var NAMED_PIECES_RULE = ` When the person or the reply names pieces of the work one after another, such as a calendar view and then its reminders, each piece is its own subject, queued until it starts. The steps of one piece, such as making it and testing it, stay in its subject.`;
 var OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`;
 var NO_PARTS = {
   splitsPlanIntoSubjects: false,
@@ -6483,7 +6567,7 @@ var NO_PARTS = {
   rulesOutGoalsOverUnrelatedWork: true
 };
 function statusSystem(without = [], parts = NO_PARTS) {
-  const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : "";
+  const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : NAMED_PIECES_RULE;
   const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : "";
   return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
 
@@ -6702,7 +6786,7 @@ function sessionFileStore({
               commandsLockPath(dir, sessionId),
               () => tryWithLock(viewersLockPath(dir, sessionId), async () => {
                 if ((await stat2(path)).mtimeMs !== mtimeMs) return;
-                await unlink3(path);
+                await unlink4(path);
                 await removeViewers(dir, sessionId);
                 await removeCommands(dir, sessionId);
               })
