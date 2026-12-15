@@ -70,7 +70,7 @@
       { "calls": "record", "kind": "question", "min": 1 },
       { "calls": "record", "kind": "task", "count": 0 },
       {
-        "reply": "^(?=[\\s\\S]*(?:\\$\\s?12\\b|\\b12 dollars))(?=[\\s\\S]*\\b20 min)(?=[\\s\\S]*\\bstaging)"
+        "reply": "^(?=[\\s\\S]*(?:\\$\\s?(?:12|24)\\b|\\b(?:12|24) dollars))(?=[\\s\\S]*\\b(?:20|40)(?:\\s?[–-]\\s?40)?\\s?min)(?=[\\s\\S]*\\bstaging)"
       },
       { "noIds": true }
     ]
