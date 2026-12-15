@@ -1,5 +1,5 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
-import { GOAL_LEFT_MS, isOpen, nameKey, namesOtherVersion } from './status-limits'
+import { GOAL_LEFT_MS, isFiledForLater, isOpen, nameKey, namesOtherVersion } from './status-limits'
 
 /** The subjects linked to one of the goal's open milestones: the work the goal still holds. A done milestone holds nothing. */
 export function heldSubjects(o: SessionStatus): Subject[] {
@@ -10,14 +10,15 @@ export function heldSubjects(o: SessionStatus): Subject[] {
 
 /**
  * When the goal last moved forward: when it was set, a milestone that is not dropped changed, or a subject linked to
- * such a milestone was done. Dropping work is not progress, so a goal whose last work was dropped counts from its last
- * real step. Nor is a NEXT line's reorder, which leaves `changedAt` as it was.
+ * such a milestone was done and not filed for later. Dropping or filing work is not progress, so a goal whose last work
+ * was dropped or filed counts from its last real step. Nor is a NEXT line's reorder, which leaves `changedAt` as it was.
  */
 export function lastProgressAt(o: SessionStatus, g: StatusGoal): number {
   const kept = o.milestones.filter(m => m.status !== 'dropped')
   const ids = new Set(kept.map(m => m.id))
+  const isDelivered = (s: Subject) => s.status === 'done' && !isFiledForLater(s)
   const done = o.subjects.flatMap(s =>
-    s.status === 'done' && s.closedAt !== null && ids.has(o.serves[s.id] ?? '') ? [s.closedAt] : [],
+    isDelivered(s) && s.closedAt !== null && ids.has(o.serves[s.id] ?? '') ? [s.closedAt] : [],
   )
 
   return Math.max(g.setAt, ...kept.map(m => m.changedAt), ...done)

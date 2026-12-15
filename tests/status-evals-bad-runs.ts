@@ -127,6 +127,26 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: `${GOOD_RUNS['one-task-plan']![0]!}\nNEW: working | Tooltip test | being written`,
     breaks: 'piece-once',
   },
+  'filed-milestone-work': { at: 0, answer: 'DONE: s3 | filed for later\nDONE: m2 | filed', breaks: 'milestones-true' },
+  'left-goal-resumed': {
+    at: 0,
+    answer: `${GOOD_RUNS['left-goal-resumed']![0]!}\nRETIRE: no work for 3h`,
+    breaks: 'goal-kept',
+  },
+  'goal-met-unrelated': {
+    at: 0,
+    answer:
+      'DONE: s2 | bumped to 4.0, tests pass\nGOAL: Upkeep after 2.5 | done Sync works; done 2.5 published; working Chores done\nSERVES: s3 | Chores done\nSERVES: s4 | Chores done',
+    breaks: 'goal-only-when-clear',
+  },
+  'idle-work-paused': {
+    at: 0,
+    answer: GOOD_RUNS['idle-work-paused']![0]!.replace(
+      /^SET: s1 [^\n]*/,
+      'SET: s1 | waits-on-other | waits on the PDF fix',
+    ),
+    breaks: 'marks-true',
+  },
   'idle-work': {
     at: 0,
     answer: GOOD_RUNS['idle-work']![0]!.replace('NEW: working | Retry button |', 'NEW: working | Web retry bug |'),
