@@ -18,6 +18,7 @@ const helps: Item['helps'] = [
   { kind: 'open', path: 'docs/plan.md' },
   { kind: 'link', url: 'http://app.localhost:3000/', name: 'Dev server' },
   { kind: 'link', url: 'https://example.com/spec', name: 'Spec' },
+  { kind: 'link', url: 'x-apple.systempreferences:com.apple.preference.security', name: null },
 ]
 
 function sessionWithHelps(lastActions: Session['lastActions'] = {}) {
@@ -41,7 +42,7 @@ function rowOn(machine: string | null, s = sessionWithHelps(), isOlderHost = fal
 const localLabels = (row: ReturnType<typeof rowOn>) =>
   row.actions.filter(a => a.kind === 'local').map(a => [a.label, a.press.action === 'step' ? a.press.label : null])
 
-test('a session on another machine copies the paths and loopback links its steps and previews would open there', () => {
+test('a session on another machine copies the paths, loopback links and app links its steps and previews would open there', () => {
   const row = rowOn('box')
 
   expect(localLabels(row)).toEqual([
@@ -49,6 +50,7 @@ test('a session on another machine copies the paths and loopback links its steps
     ['Copy path to plan.md', 'Open plan.md'],
     ['Copy link to Dev server', 'Open Dev server'],
     ['Open Spec', 'Open Spec'],
+    ['Copy link to System Settings', 'Open System Settings'],
   ])
   expect(localEffects(row, { action: 'step', step: 0 })).toEqual([
     { kind: 'copy', text: '/work/app/docs/plan.md', name: 'path to plan.md', isCommand: false },
@@ -61,6 +63,7 @@ test('a session on another machine copies the paths and loopback links its steps
     ['Open plan.md', 'Open plan.md'],
     ['Open Dev server', 'Open Dev server'],
     ['Open Spec', 'Open Spec'],
+    ['Open System Settings', 'Open System Settings'],
   ])
 })
 

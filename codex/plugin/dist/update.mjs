@@ -107,7 +107,7 @@ var pathCopy = (path, name, there) => ({
   text: pathThere(path, there.projectFolder),
   name: `path to ${name}`
 });
-var linkCopy = (url, name) => isLoopbackLink(url) ? { text: url, name: `link to ${name}` } : null;
+var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
@@ -571,8 +571,11 @@ function isUnderWay(s) {
 function words2(text3) {
   return text3.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
+var folded = (text3) => text3.normalize("NFKC").trim().toLowerCase();
 function recommendedOption(options, rec) {
   if (!rec) return null;
+  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
+  if (exact !== void 0) return exact;
   const named = new Set(words2(rec));
   let best = null;
   for (const option of options) {
@@ -1022,18 +1025,36 @@ function topologyFromEnv(env) {
 }
 
 // ../core/domain/step-forms.ts
-var APP_NAMES = { "x-apple.systempreferences": "System Settings" };
+var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
+var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
+function isAppLink(text3) {
+  const [, scheme = "", slashes] = APP_LINK.exec(text3) ?? [];
+  const isOtherScheme = scheme !== "" && !/^(?:https?|file)$/i.test(scheme) && !CONTENT_SCHEMES.test(scheme);
+  return isOtherScheme && (slashes !== void 0 || scheme.includes("."));
+}
+var APP_NAMES = /* @__PURE__ */ new Map([["x-apple.systempreferences", "System Settings"]]);
 function linkName(url) {
-  const { protocol, host } = new URL(url);
+  let parsed3;
+  try {
+    parsed3 = new URL(url);
+  } catch {
+    return url;
+  }
+  const { protocol, host } = parsed3;
   if (/^https?:$/.test(protocol)) return host;
   const scheme = protocol.slice(0, -1);
-  return APP_NAMES[scheme.toLowerCase()] ?? `${scheme} link`;
+  return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
 }
 var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
 var isPromptCommand = (text3) => PROMPT_COMMAND.test(text3.trim());
 function promptCommandHelp(text3) {
   const command = text3.trim();
   return isPromptCommand(command) ? { kind: "copy", text: command, name: clipLabel(command, 64) } : null;
+}
+var ON_COMPUTER = /^on\s+([^:\s][^:]{0,39}):\s+(\S.*)$/i;
+function onComputer(step) {
+  const [, computer, rest] = ON_COMPUTER.exec(step.trim()) ?? [];
+  return computer && rest ? { computer: computer.trim(), step: rest } : null;
 }
 
 // ../core/domain/open-targets.ts
@@ -1277,7 +1298,7 @@ function helpEffect(item, help) {
     case "open":
       return { kind: "open", target: help.path, name: baseName(help.path) };
     case "link":
-      return { kind: "open", target: help.url, name: help.name ?? help.url };
+      return { kind: "open", target: help.url, name: help.name ?? linkName(help.url) };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
     case "terminal": {
@@ -1707,9 +1728,18 @@ var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) 
 function isResumable(stop) {
   return stop.kind === "api-error";
 }
+function resumeOf(stop, lastActions, turnsStarted, sent = []) {
+  const last = lastActions.session;
+  const isForStop = stop !== null && last !== void 0 && last.action === "resume" && last.at >= stop.at && last.turnsStarted === turnsStarted;
+  const delivery = isForStop ? last.delivery : void 0;
+  const isSending = delivery?.state === "unconfirmed" && delivery.id !== void 0 && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
+  return {
+    isSent: isForStop && delivery?.state !== "failed" && (delivery?.state !== "unconfirmed" || isSending),
+    failure: delivery?.state === "failed" ? delivery.reason : null
+  };
+}
 function isResumeRequested(s) {
-  const last = s.lastActions.session;
-  return s.stop !== null && last !== void 0 && last.at >= s.stop.at && last.turnsStarted === s.presence.turnsStarted && last.delivery?.state !== "failed" && last.delivery?.state !== "unconfirmed";
+  return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent).isSent;
 }
 function stopText(stop) {
   switch (stop.kind) {
@@ -1873,9 +1903,9 @@ var COUNT_WORDS = {
 };
 var COUNTED_STATUSES = ["working", "waits-on-other"];
 var isCounted = (x) => COUNTED_STATUSES.some((status) => status === x.status);
-function countsByMark(folded) {
+function countsByMark(folded2) {
   return COUNTED_STATUSES.flatMap((status) => {
-    const n = folded.filter((x) => x.status === status).length;
+    const n = folded2.filter((x) => x.status === status).length;
     return n === 0 ? [] : [{ ...SUBJECT_MARKS[status], text: `${n} ${COUNT_WORDS[status]}` }];
   });
 }
@@ -2425,14 +2455,19 @@ function isCommand(help) {
 function helpTarget(help) {
   if (help.kind === "open") return `open ${help.path}`;
   if (help.kind === "link") return `link ${help.url}`;
+  if (isForOtherComputer(help)) return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`;
   return `command ${commandOf(help)}`;
 }
 function withHelp(helps, help) {
   const command = commandOf(help);
-  const kept = isCommand(help) ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
-  const isCovered = kept.some((h) => helpTarget(h) === helpTarget(help));
+  const isCommandHere = isCommand(help) && !isForOtherComputer(help);
+  const kept = isCommandHere ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
+  const isCovered = kept.some(
+    (h) => helpTarget(h) === helpTarget(help) || isCommandHere && isForOtherComputer(h) && commandOf(h) === command
+  );
   return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help];
 }
+var isForOtherComputer = (h) => h.kind === "terminal" && h.computer !== void 0;
 var KEY_LINE = /^\s*[-*]?\s*(?:(NONE)(?::|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO)\s*:)\s*(.*)$/;
 function keyOf2(line) {
   const m = KEY_LINE.exec(line);
@@ -3064,8 +3099,20 @@ function upgradeItem(item) {
     kind: readKind(item.kind),
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
-    from: item.from ?? "update"
+    from: item.from ?? "update",
+    helps: item.helps.map(upgradeHelp)
   };
+}
+function upgradeHelp(help) {
+  if (help.kind !== "terminal" || help.computer !== void 0) return help;
+  const elsewhere = onComputer(help.command);
+  if (elsewhere !== null) return { ...help, command: elsewhere.step, computer: elsewhere.computer };
+  if (!isAppLink(help.command)) return help;
+  try {
+    return { kind: "link", url: new URL(help.command).href, name: help.name };
+  } catch {
+    return help;
+  }
 }
 function howFromOutcome(outcome) {
   if (outcome === "dismissed") return "dismissed";
@@ -4265,18 +4312,35 @@ async function writeLocalSummary(files, stateFolder, summary) {
   }
   return true;
 }
+var PUT_BACK_TRIES = 3;
+function isWrittenBefore(first, second) {
+  const [firstAt, secondAt] = [first, second].map((text3) => readLocalSummary(text3 ?? null)?.writtenAt);
+  return firstAt !== void 0 && secondAt !== void 0 && firstAt < secondAt;
+}
 async function removeSummaryIfUnchanged(files, path, text3, now) {
-  const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
-  const isMoved = await files.move(path, aside).then(
-    () => true,
-    () => false
-  );
-  if (!isMoved) return;
-  const moved = await files.read(aside).catch(() => null);
-  const isRewritten = moved !== null && moved !== text3;
-  const isReplaced = isRewritten && await files.read(path).catch(() => null) !== null;
-  if (isRewritten && !isReplaced) await files.move(aside, path);
-  else await files.remove(aside);
+  const takeAside = async () => {
+    const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+    const isMoved = await files.move(path, aside).then(
+      () => true,
+      () => false
+    );
+    const moved = isMoved ? await files.read(aside).catch(() => void 0) : null;
+    return moved === null ? null : { aside, moved };
+  };
+  let held = await takeAside();
+  if (!held) return;
+  if (held.moved === text3) return files.remove(held.aside);
+  for (let tries = 0; tries < PUT_BACK_TRIES; tries++) {
+    if (await files.moveNoReplace(held.aside, path)) return;
+    const current = await files.read(path).catch(() => void 0);
+    if (current === null) continue;
+    if (!isWrittenBefore(current, held.moved)) return files.remove(held.aside);
+    const other = await takeAside();
+    if (!other) continue;
+    const isOtherOlder = isWrittenBefore(other.moved, held.moved);
+    await files.remove(isOtherOlder ? other.aside : held.aside);
+    if (!isOtherOlder) held = other;
+  }
 }
 
 // ../core/remote/remote-press.ts
@@ -5888,11 +5952,11 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const isFoldedUnderLater = (x) => laterIds.has(milestoneOf2(x) ?? "") && canFold(x);
   const open2 = needed.filter((x) => isOpen(x) && !isFoldedUnderLater(x)).sort(pageOrder);
   const foldable = open2.filter(canFold);
-  const folded = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open2.length - foldable.length)));
+  const folded2 = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open2.length - foldable.length)));
   const split = (part, isLater = false) => {
     const unseenClosed = unseenClosedOf(part);
     const newClosed = unseenClosed.slice(0, NEW_CLOSED_ROWS);
-    const isFoldedOpen = (x) => isOpen(x) && (folded.includes(x) || isLater && canFold(x));
+    const isFoldedOpen = (x) => isOpen(x) && (folded2.includes(x) || isLater && canFold(x));
     return {
       shown: [...part.filter((x) => isOpen(x) && !isFoldedOpen(x)), ...newClosed].sort(pageOrder),
       newClosed,
@@ -5910,7 +5974,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   );
   const otherUnseenClosed = unseenClosedOf(other);
   const otherNewClosed = otherUnseenClosed.slice(0, NEW_CLOSED_ROWS);
-  const isOtherFolded = (x) => !isOpen(x) ? x.status === "done" && !isNew(x) : isUnneeded(x) ? !isHeld(x) && !isNew(x) && !hasChildRow(x) : folded.includes(x);
+  const isOtherFolded = (x) => !isOpen(x) ? x.status === "done" && !isNew(x) : isUnneeded(x) ? !isHeld(x) && !isNew(x) && !hasChildRow(x) : folded2.includes(x);
   const otherFolded = other.filter(isOtherFolded);
   const otherShown = [...other.filter((x) => isOpen(x) && !otherFolded.includes(x)), ...otherNewClosed].sort(pageOrder);
   const shownIds = new Set([...top.shown, ...underMilestones.flatMap((p) => p.shown), ...otherShown].map((x) => x.id));
@@ -6463,7 +6527,8 @@ function herdrLog(dir) {
 }
 
 // ../node-host/summary-files.ts
-import { readdir, readFile, rename as rename2, rmdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, link, readdir, readFile, rename as rename2, rmdir, unlink as unlink2 } from "node:fs/promises";
 
 // ../node-host/pid.ts
 function isPidRunning(pid) {
@@ -6477,11 +6542,34 @@ function isPidRunning(pid) {
 }
 
 // ../node-host/summary-files.ts
+var codeOf = (error) => error.code;
+async function placeNoReplace(from, to) {
+  try {
+    await link(from, to);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "EEXIST") return false;
+    if (codeOf(error) === "ENOENT") throw error;
+  }
+  try {
+    await copyFile(from, to, constants.COPYFILE_EXCL);
+    return true;
+  } catch (error) {
+    if (codeOf(error) === "EEXIST") return false;
+    throw error;
+  }
+}
+async function moveNoReplace(from, to) {
+  const isPlaced = await placeNoReplace(from, to);
+  if (isPlaced) await unlink2(from);
+  return isPlaced;
+}
 var summaryFiles = (log) => ({
   list: (folder) => readdir(folder).catch(() => []),
   read: (path) => readFile(path, "utf8").catch(missingAsNull),
   write: writePrivateFile,
   move: (from, to) => rename2(from, to),
+  moveNoReplace,
   removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
   removeEmptyFolder: (folder) => rmdir(folder),
   livePids: async (pids) => new Set(pids.filter(isPidRunning)),
@@ -6492,7 +6580,7 @@ var summaryFiles = (log) => ({
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink2 } from "node:fs/promises";
+import { lstat, mkdir as mkdir2, readdir as readdir2, readlink, realpath, rename as rename3, rmdir as rmdir2, symlink, unlink as unlink3 } from "node:fs/promises";
 import { basename, dirname as dirname2, isAbsolute, join as join3, resolve } from "node:path";
 var LOCK_WAIT_MS = 1e4;
 var LOCK_CHILD = "held";
@@ -6564,7 +6652,7 @@ async function removeOwnedLock(path, target2, owner, source) {
     if (err.code === "ENOENT") return false;
     throw err;
   }
-  if (await lockTarget(path) === target2) await unlink2(path);
+  if (await lockTarget(path) === target2) await unlink3(path);
   await rmdir2(claimed);
   return true;
 }
@@ -6637,7 +6725,7 @@ async function tryWithLock(path, fn) {
 }
 
 // ../node-host/session-state.ts
-import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink3, writeFile as writeFile3 } from "node:fs/promises";
+import { readdir as readdir3, readFile as readFile4, rename as rename5, stat as stat2, unlink as unlink4, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join6 } from "node:path";
 
 // ../core/runtime/command-store.ts
@@ -6785,8 +6873,8 @@ function repoName(fs, folder) {
 async function findRepo(fs, folder) {
   let dir = folder.replace(/\/+$/, "");
   for (let depth = 0; depth < 40 && dir; depth++) {
-    const link = await fs.read(`${dir}/.git`).catch(() => null);
-    const gitdir = link?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
+    const link2 = await fs.read(`${dir}/.git`).catch(() => null);
+    const gitdir = link2?.match(/^gitdir:\s*(.+)$/m)?.[1]?.trim();
     if (gitdir) {
       const linked = resolved(dir, gitdir);
       const common = await fs.read(`${linked}/commondir`).catch(() => null);
@@ -8192,7 +8280,7 @@ function sessionFileStore({
               commandsLockPath(dir, sessionId),
               () => tryWithLock(viewersLockPath(dir, sessionId), async () => {
                 if ((await stat2(path)).mtimeMs !== mtimeMs) return;
-                await unlink3(path);
+                await unlink4(path);
                 await removeViewers(dir, sessionId);
                 await removeCommands(dir, sessionId);
               })
@@ -8888,7 +8976,7 @@ function asksBelowReads(target2, run2, files, stateFolder) {
 import { createHash as createHash2, randomUUID as randomUUID2 } from "node:crypto";
 import {
   access,
-  copyFile,
+  copyFile as copyFile2,
   lstat as lstat2,
   mkdir as mkdir3,
   readFile as readFile8,
@@ -9461,25 +9549,25 @@ async function modelHome(dir, personHome) {
   );
   if (!hasSignInFile) return null;
   const home = join12(dir, "model-home");
-  const link = join12(home, "auth.json");
+  const link2 = join12(home, "auth.json");
   try {
     await mkdir3(home, { recursive: true });
-    const isLinked = await readlink2(link).catch(() => null) === auth;
+    const isLinked = await readlink2(link2).catch(() => null) === auth;
     if (isLinked) return home;
-    await keepNewerSignIn(link, auth);
-    const made = `${link}.${randomUUID2()}`;
+    await keepNewerSignIn(link2, auth);
+    const made = `${link2}.${randomUUID2()}`;
     await symlink2(auth, made);
-    await rename6(made, link);
+    await rename6(made, link2);
     return home;
   } catch {
     return null;
   }
 }
-async function keepNewerSignIn(link, auth) {
-  const saved = await lstat2(link).catch(() => null);
+async function keepNewerSignIn(link2, auth) {
+  const saved = await lstat2(link2).catch(() => null);
   if (!saved?.isFile()) return;
   const theirs = await stat6(auth);
-  if (saved.mtimeMs > theirs.mtimeMs) await copyFile(link, auth);
+  if (saved.mtimeMs > theirs.mtimeMs) await copyFile2(link2, auth);
 }
 function codexAsk(exec, cli, dir, personHome) {
   return async (prompt, instructions, _kind, report) => {

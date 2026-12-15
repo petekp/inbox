@@ -1,5 +1,5 @@
 import { rowsIn, settledIn } from '../../core/view/action-plan'
-import { asksStop, bannerOf, isResumable, READING_TEXT, stopBanner } from '../../core/view/banners'
+import { asksStop, bannerOf, isResumable, READING_TEXT, resumeOf, stopBanner } from '../../core/view/banners'
 import { DESKTOP_CHARS_PER_CELL } from './desktop-metrics'
 import { EMPTY_STATE_MAX_WIDTH_PT, LIST_MARGIN_PT } from '../../core/view/layout'
 import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
@@ -293,6 +293,7 @@ export function paneAskTabs(
         ]
       : []
     const shownStop = asksStop(stop)
+    const resumed = resumeOf(shownStop, view.lastActions, view.turns.turnsStarted)
     const hasBlocker = shownStop !== null || isUnread
     const empty = emptyTab(view, { tab: 'needsYou', agent: 'Claude', drawn, hasBlocker })
     if (empty) return emptyState(empty)
@@ -303,17 +304,13 @@ export function paneAskTabs(
               after: <Text color={pal.muted}>{glued(`${DOT}${ago(now - shownStop.at)}`)}</Text>,
               isBodyBelow: true,
               extra:
-                sessionState.resuming?.is === 'refused' ? (
+                resumed.failure !== null ? (
                   <Text color={pal.tone.error} wrap="wrap">
-                    Not sent: {sessionState.resuming.why}
+                    Not sent: {resumed.failure}
                   </Text>
                 ) : null,
               action: isResumable(shownStop) ? (
-                <Button
-                  key="resume"
-                  label={resumeLabel(sessionState.resuming?.is === 'sending')}
-                  onPress={() => void resume()}
-                />
+                <Button key="resume" label={resumeLabel(resumed.isSent)} onPress={() => void resume()} />
               ) : null,
             }),
           ),

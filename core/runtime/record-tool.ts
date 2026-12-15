@@ -290,14 +290,14 @@ export function recordById(
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now)
-  if (u.changed.length === 0)
-    return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${ignored}`)
-  const refusal = reaskRefusal(ledger, item, u.value, below, unsent)
-  if (refusal) return unchanged(ledger, refusal + ignored)
   const leftOut =
     stepsLeftOutText(item.kind, read.steps) +
     (item.kind === 'question' ? previewsLeftOutText(read.input, u.value.options) : '') +
     ignored
+  if (u.changed.length === 0)
+    return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${leftOut}`)
+  const refusal = reaskRefusal(ledger, item, u.value, below, unsent)
+  if (refusal) return unchanged(ledger, refusal + ignored)
 
   return {
     ledger: { ...ledger, items: ledger.items.map(i => (i === item ? u.value : i)) },
