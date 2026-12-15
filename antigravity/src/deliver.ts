@@ -15,7 +15,10 @@ const LOCK_SETTLE_MS = 500
 // Ctrl-U clears agy's prompt without firing a hook or changing its idle status.
 const PROMPT_RECHECK_MS = 500
 
-/** While the locks do not confirm a held message's conversation, each reread waits twice as long, up to 2^4 recheck waits. */
+/**
+ * While the locks do not confirm a held message's conversation, each reread waits twice as long, up to 2^4 recheck
+ * waits.
+ */
 const REREAD_BACKOFF_STEPS = 4
 
 /** How long agy's prompt may stay unrecognized before a held message is refused with the reason, never held unseen. */
