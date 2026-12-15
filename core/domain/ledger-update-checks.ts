@@ -1,6 +1,7 @@
 import type { Closed, Exchange, Item, Ledger } from '../../types'
-import { keyWords, recommendedOption } from './ask-match'
+import { keyWords, recommendedOption, words } from './ask-match'
 import { namesThing } from './ask-subject'
+import { isAgentMessage } from './conversation'
 import { isWorkOutcome } from './ledger-close'
 import type { Update } from './reply-parse'
 import { stem } from './status-limits'
@@ -50,24 +51,23 @@ export function isAnswerForOther(
 const sameText = (a: string, b: string) =>
   a.trim().toLowerCase().replace(/\s+/g, ' ') === b.trim().toLowerCase().replace(/\s+/g, ' ')
 
+/** An outcome without the "closed by <agent>: " an agent's close starts with. */
+const AGENT_CLOSE = /^closed by \w+: /i
+
 /**
  * Whether a close of work done or overtaken that names a particular thing, as "done: posted the issue as #615",
- * repeats word for word the outcome of an item that closed before: the model copying an earlier close onto another
- * item. A generic outcome, as "done: pushed", can close two items.
+ * repeats word for word the outcome of an item that closed before, by the inbox, by the agent or earlier in the same
+ * update: the model copying one close onto another item. A generic outcome, as "done: pushed", can close two items.
  */
-export function repeatsEarlierOutcome(closed: readonly Closed[], close: Update['closed'][number]): boolean {
-  const isSpecific = isWorkOutcome(close.outcome) && namesThing(close.outcome)
+export function repeatsEarlierOutcome(
+  closed: readonly Pick<Closed, 'id' | 'outcome'>[],
+  close: Update['closed'][number],
+): boolean {
+  const work = (outcome: string) => outcome.replace(AGENT_CLOSE, '')
+  const outcome = work(close.outcome)
+  const isSpecific = isWorkOutcome(outcome) && namesThing(outcome)
 
-  return isSpecific && closed.some(c => c.id !== close.id && sameText(c.outcome, close.outcome))
-}
-
-const AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?<\/hc>/g
-
-/** Whether everything in `person` came from other agents, each message in its `<hc from=…>…</hc>` tag. */
-function isAgentMessage(person: string | null): boolean {
-  const text = person ?? ''
-
-  return text.includes('<hc from=') && text.replace(AGENT_MESSAGE, '').trim() === ''
+  return isSpecific && closed.some(c => c.id !== close.id && sameText(work(c.outcome), outcome))
 }
 
 /** Whether a CLOSED outcome is the person's answer, not one of systemText's "done:" or "no longer applies:" forms. */
@@ -77,9 +77,9 @@ export function isPersonsAnswer(outcome: string): boolean {
 
 /**
  * `update` without what the exchanges it read cannot support: answers when every person's message came from another
- * agent, and for questions the agent recorded, options, recommendations and asks nobody said. A catch-up reads several
- * exchanges, so `exchanges` holds each one's person's message and reply. With none to read, as a catch-up from the
- * transcript, the update is kept as it is.
+ * agent, and for questions the agent recorded, options, recommendations and asks nobody said. Its `unsaidRecs` name the
+ * NEW lines whose recommendation nobody said. A catch-up reads several exchanges, so `exchanges` holds each one's
+ * person's message and reply. With none to read, the update is kept as it is.
  */
 export function exchangeChecked(
   ledger: Ledger,
@@ -88,9 +88,28 @@ export function exchangeChecked(
 ): Update {
   if (exchanges.length === 0) return update
   const isFromAgent = exchanges.every(ex => isAgentMessage(ex.person))
-  const closed = isFromAgent ? update.closed.filter(c => !isPersonsAnswer(c.outcome)) : update.closed
+  const isFinding = (id: string) => ledger.findings.some(f => f.id === id)
+  const closed = isFromAgent ? update.closed.filter(c => isFinding(c.id) || !isPersonsAnswer(c.outcome)) : update.closed
 
-  return { ...update, closed, updated: groundedUpdates(ledger, update.updated, exchanges) }
+  const isSaid = saidIn(exchanges)
+  const unsaidRecs = new Set(update.added.flatMap((a, at) => (a.rec !== null && !isSaid(a.rec) ? [at] : [])))
+
+  return { ...update, closed, updated: groundedUpdates(ledger, update.updated, isSaid), unsaidRecs }
+}
+
+/**
+ * Whether a word of `text` is in a person's message or reply of `exchanges`. Text made only of BARE_ANSWER_WORDS, as
+ * "Yes", needs one of those words: "The build passed." does not say Yes.
+ */
+function saidIn(exchanges: readonly Pick<Exchange, 'person' | 'reply'>[]): (text: string) => boolean {
+  const all = exchanges.map(ex => `${ex.person ?? ''} ${ex.reply}`).join(' ')
+  const said = stemsOf(all)
+  const saidWords = new Set(words(all).map(stem))
+
+  return text => {
+    const named = namedStems(text)
+    return named.length > 0 ? named.some(w => said.has(w)) : words(text).some(w => saidWords.has(stem(w)))
+  }
 }
 
 /**
@@ -102,14 +121,8 @@ export function exchangeChecked(
 function groundedUpdates(
   ledger: Ledger,
   updated: Update['updated'],
-  exchanges: readonly Pick<Exchange, 'person' | 'reply'>[],
+  isSaid: (text: string) => boolean,
 ): Update['updated'] {
-  const said = stemsOf(exchanges.map(ex => `${ex.person ?? ''} ${ex.reply}`).join(' '))
-  const isSaid = (text: string) => {
-    const named = namedStems(text)
-    return named.length === 0 || named.some(w => said.has(w))
-  }
-
   return updated.map(change => {
     const item = ledger.items.find(i => i.id === change.id)
     if (item?.from !== 'record') return change

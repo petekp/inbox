@@ -2,7 +2,7 @@ import type { Closed, Earlier, Session } from '../../types'
 import type { ClientId } from './client-features'
 import { shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
-import { unsentAnswers } from './last-actions'
+import { answersInFlight } from './last-actions'
 import { OVERTAKEN_OUTCOMES } from './ledger-close'
 
 /**
@@ -70,8 +70,8 @@ const sameAnswer = (a: string, b: string) => a.trim().toLowerCase() === b.trim()
 
 /**
  * `previous` with the session's answered questions merged in. An answer whose question is open again leaves, and so
- * does one older than `HISTORY_KEEP_MS`. An answer whose message has not reached the agent stays out, since Undo can
- * still take it back and another session's `record` answer would quote it.
+ * does one older than `HISTORY_KEEP_MS`. An answer whose message is unsent or still sending stays out, and leaves when
+ * an earlier save wrote it, since Undo can still take it back and another session's `record` answer would quote it.
  */
 export function questionHistory(
   previous: HistoryFile | null,
@@ -79,10 +79,10 @@ export function questionHistory(
   place: { host: ClientId; session: string; repo: string | null },
   now: number,
 ): HistoryFile {
-  const unsent = unsentAnswers(s.ledger.closed, s.lastActions)
+  const inFlight = answersInFlight(s.ledger.closed, s)
   const answered = s.ledger.closed
     .filter(isAnswer)
-    .filter(c => !unsent.has(c.id))
+    .filter(c => !inFlight.has(c.id))
     .map((c): HistoryQuestion => ({
       id: c.id,
       ask: c.ask,
@@ -99,6 +99,8 @@ export function questionHistory(
     }))
   const open = new Set(s.ledger.items.map(i => keyOf({ id: i.id, askedAt: i.at })))
   const byKey = new Map((previous?.questions ?? []).map(q => [keyOf(q), q]))
+  for (const c of s.ledger.closed)
+    if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }))
   for (const q of answered) byKey.set(keyOf(q), q)
   const questions = [...byKey.values()]
     .filter(q => !open.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS)

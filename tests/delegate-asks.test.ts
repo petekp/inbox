@@ -396,7 +396,9 @@ describe('a delegate session', () => {
     const asks = (s: Session) => [s.ledger.items.map(i => i.ask), s.ledger.closed.map(c => c.id)]
 
     expect(asks(applied(ended(asked.state), answer, 3, 3, true))).toEqual([[], ['i1']])
-    expect(asks(appliedCatchUp(asked.state, asked.state, answer, 3, true))).toEqual([[], ['i1']])
+    expect(
+      asks(appliedCatchUp(asked.state, asked.state, { update: answer, conversation: null, askedAt: 3 }, 3, true)),
+    ).toEqual([[], ['i1']])
     expect(asks(applied(ended(asked.state), answer, 3, 3, false))).toEqual([
       ['Use Redis for the session cache?'],
       ['i1'],

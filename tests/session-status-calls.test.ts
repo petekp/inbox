@@ -94,6 +94,7 @@ test('a failed Status call makes the next reply catch up over the conversation o
       kind: 'reply' as const,
       text: LEDGER_REPLY,
       source: 'Person: go',
+      conversation: 'Person: go',
       statusCall: { exchange: { kind: 'catch-up' as const, conversation: 'Person: go' }, ask },
       heard: null,
     }
@@ -121,6 +122,7 @@ test('a Status call that keeps failing catches up at the next reply, then waits 
       kind: 'reply' as const,
       text: LEDGER_REPLY,
       source: 'Person: go',
+      conversation: 'Person: go',
       statusCall: { exchange: { kind: 'catch-up' as const, conversation: 'Person: go' }, ask: async () => null },
       heard: null,
     }

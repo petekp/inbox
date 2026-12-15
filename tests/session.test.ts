@@ -65,7 +65,17 @@ test('a failed update catches up over the whole conversation instead of retrying
   })
   await runUpdates({
     ...host,
-    ...reading({ kind: 'reply', text: LEDGER_REPLY, source: 'Person: go', statusCall: UNANSWERED, heard: null }, calls),
+    ...reading(
+      {
+        kind: 'reply',
+        text: LEDGER_REPLY,
+        source: 'Person: go',
+        conversation: 'Person: go',
+        statusCall: UNANSWERED,
+        heard: null,
+      },
+      calls,
+    ),
   })
 
   const after = await host.read()
@@ -100,6 +110,7 @@ test('a catch-up that gets no usable answer ends the run, and the next update tr
         kind: 'reply',
         text: 'not a ledger',
         source: null,
+        conversation: null,
         statusCall: UNANSWERED,
         heard: { text: 'not a ledger', report: { model: 'sonnet' }, thrown: null, startedAt: 0, ms: 30 },
       },
@@ -137,7 +148,7 @@ test('an exchange that ends during a catch-up is still run afterward', async () 
     ...host,
     catchUp: async () => {
       await host.update(s => finishTurn(s, 'Which runtime?'))
-      return { kind: 'reply', text: 'NONE', source: null, statusCall: UNANSWERED, heard: null }
+      return { kind: 'reply', text: 'NONE', source: null, conversation: null, statusCall: UNANSWERED, heard: null }
     },
   })
 
@@ -167,7 +178,10 @@ test('a dropped reply keeps the warning through later good updates, until a catc
 
   await runUpdates({
     ...host,
-    ...reading({ kind: 'reply', text: LEDGER_REPLY, source: null, statusCall: UNANSWERED, heard: null }, calls),
+    ...reading(
+      { kind: 'reply', text: LEDGER_REPLY, source: null, conversation: null, statusCall: UNANSWERED, heard: null },
+      calls,
+    ),
   })
   expect((await host.read()).presence).toMatchObject({ ledgerState: 'current', hasDroppedReply: false })
   expect(calls.catchUps).toBe(1)
@@ -199,7 +213,10 @@ test('a failed catch-up waits for the next reply, says when a retry fails again,
 
   await runUpdates({
     ...host,
-    ...reading({ kind: 'reply', text: LEDGER_REPLY, source: null, statusCall: UNANSWERED, heard: null }, calls),
+    ...reading(
+      { kind: 'reply', text: LEDGER_REPLY, source: null, conversation: null, statusCall: UNANSWERED, heard: null },
+      calls,
+    ),
   })
   expect(shownError(await host.read())).toBeNull()
 })
@@ -216,7 +233,10 @@ test('a catch-up that cannot read the conversation still promises the next retry
 
   await runUpdates({
     ...host,
-    ...reading({ kind: 'reply', text: LEDGER_REPLY, source: null, statusCall: UNANSWERED, heard: null }, calls),
+    ...reading(
+      { kind: 'reply', text: LEDGER_REPLY, source: null, conversation: null, statusCall: UNANSWERED, heard: null },
+      calls,
+    ),
   })
   expect(calls.catchUps).toBe(2)
   expect((await host.read()).presence.isConversationUnreadable).toBe(false)

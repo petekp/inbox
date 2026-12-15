@@ -96,7 +96,9 @@ async function catchUpReply(m: UpdateCalls, owner: Owner): Promise<CatchUpReply>
     ms: (await m.clock.now()) - forkedAt,
   }
 
-  return text === null ? { kind: 'failed', heard } : { kind: 'reply', text, source: null, statusCall, heard }
+  return text === null
+    ? { kind: 'failed', heard }
+    : { kind: 'reply', text, source: null, conversation: transcript || null, statusCall, heard }
 }
 
 /** The model's answer to a catch-up over the transcript, for a conversation with nothing to fork. */
@@ -116,7 +118,7 @@ async function transcriptReply(
 
   return heard.text === null
     ? { kind: 'failed', heard }
-    : { kind: 'reply', text: heard.text, source: transcript, statusCall, heard }
+    : { kind: 'reply', text: heard.text, source: transcript, conversation: transcript, statusCall, heard }
 }
 
 /**
