@@ -15,8 +15,6 @@ import { SESSION_VERSION } from '../../core/domain/session-version'
 const savesBySession = new Map<string, Promise<void>>()
 const prunedSaves = new Set<string>()
 const savedRevisions = new Map<string, number>()
-/** The conversations whose last save the store refused as full, so the drawn session is newer than the saved one. */
-const refusedAsFull = new Set<string>()
 /**
  * The most characters of PR views a saved session keeps, so the sessions every Claude Code session saves fit in the
  * engine store's 4 MiB together. A session that loads reads the PRs it lacks from GitHub again.
@@ -273,7 +271,12 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
   // A retry reads again, so it cannot write over a save another process made meanwhile.
   // While a session is held the lock was last seen held, so a write tries once and the timer tries again.
   const changed = sessionState.saving.then(async (): Promise<Changed> => {
-    const nothing = (): Changed => ({ before: emptySession(), after: emptySession(), isDrawn: false })
+    const nothing = (): Changed => ({
+      before: emptySession(),
+      after: emptySession(),
+      isDrawn: false,
+      isRefusedAsFull: false,
+    })
     let result = nothing()
     let unwritten: { session: Session; savedAt: number } | null = null
     const tries = held.has(id)
@@ -291,6 +294,7 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
           before: read.session,
           after: after === read.session ? after : forSaving(after, await e.now(), leases),
           isDrawn: false,
+          isRefusedAsFull: false,
         }
         if (result.after === read.session) return
         unwritten = { session: result.after, savedAt: read.savedAt }
@@ -365,37 +369,37 @@ function logSaveFailure(e: SaveEngine, id: string, error: unknown) {
 /**
  * Saves a conversation's session, once every earlier save has landed. A save older than one already resolved is
  * skipped. The first save of each conversation also prunes the saved sessions of ended conversations, with `pruneSaves`.
- * A save the store refuses as full, even once `setMakingRoom` has made what room it can, is logged and leaves
- * `isLastSaveRefused` true, so the drawn session goes on and its next save writes it whole.
+ * A save the store refuses as full, even once `setMakingRoom` has made what room it can, is logged and resolves true,
+ * so the drawn session goes on and its next save writes it whole.
  */
-export function save(e: SaveEngine, owner: Owner, s: ModSession): Promise<void> {
+export function save(e: SaveEngine, owner: Owner, s: ModSession): Promise<boolean> {
   const generation = `${owner.id}:${owner.generation}`
   savedRevisions.set(generation, Math.max(savedRevisions.get(generation) ?? 0, s.revision))
   const { revision: _revision, ...session } = s
   const setAndPrune = Promise.all([sessionState.saving, e.now()]).then(async ([, savedAt]) => {
     if (s.revision < (savedRevisions.get(generation) ?? 0)) return
     await storeSession(e, owner.id, savedAt, session, write => whileLockHeld(e, write))
-    refusedAsFull.delete(owner.id)
     // The drawn session was read with any held session of this conversation, so this save holds it too.
     dropHeldNow(owner.id)
     if (prunedSaves.has(generation)) return
     await pruneSaves(e, sessionKey(owner.id))
     prunedSaves.add(generation)
   })
-  const write = setAndPrune.catch((error: unknown) => {
-    // The session stays drawn, and the conversation's next save writes it whole.
-    if (isStoreFull(error)) refusedAsFull.add(owner.id)
-    else if (!isLockHeld(error)) throw error
-    logSaveFailure(e, owner.id, error)
-  })
-  sessionState.saving = write.catch(() => undefined)
-  track(owner.id, write)
+  const write = setAndPrune.then(
+    () => false,
+    (error: unknown) => {
+      // The session stays drawn, and the conversation's next save writes it whole.
+      if (!isStoreFull(error) && !isLockHeld(error)) throw error
+      logSaveFailure(e, owner.id, error)
+      return isStoreFull(error)
+    },
+  )
+  const settled = write.then(() => undefined)
+  sessionState.saving = settled.catch(() => undefined)
+  track(owner.id, settled)
 
   return write
 }
-
-/** Whether the store refused the conversation's last save as full, so a restart would lose its newest changes. */
-export const isLastSaveRefused = (id: string) => refusedAsFull.has(id)
 
 /** A conversation's saved session, or `{ session: undefined }` when none is saved. Null when the store cannot read it. */
 export async function readSaved(e: SaveEngine, id: string): Promise<{ session: SavedRecord | undefined } | null> {

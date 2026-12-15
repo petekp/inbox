@@ -86,6 +86,24 @@ let ownPid: number | null = null
 export const summaryPid = () => ownPid
 
 /**
+ * This process's pid, found once from the session file that names conversation `id`. Null while no session file
+ * names it, so a later call looks again.
+ */
+export async function findSummaryPid(m: SummaryCalls, id: string): Promise<number | null> {
+  ownPid ??= await sessionPid(
+    {
+      configFolder: () => configFolder(m.commands),
+      list: async path => [...(await m.history.fs.list(path))],
+      read: path => m.history.fs.read(path),
+      run: (argv, init) => m.commands.run(argv, init),
+    },
+    id,
+  ).catch(() => null)
+
+  return ownPid
+}
+
+/**
  * The conversation whose summary was removed as it ended, and the load it ended in. A publish after the end and before
  * the next conversation loads still names it, and must not write it again.
  */
@@ -108,15 +126,7 @@ export function writeModSummary(
     const folder = localStateFolder(await m.history.stateEnv())
     if (!folder || hasEnded(id)) return
     const [{ root, session, dialog }, env] = await Promise.all([drawn(), m.herdr.env()])
-    ownPid ??= await sessionPid(
-      {
-        configFolder: () => configFolder(m.commands),
-        list: async path => [...(await m.history.fs.list(path))],
-        read: path => m.history.fs.read(path),
-        run: (argv, init) => m.commands.run(argv, init),
-      },
-      id,
-    ).catch(() => null)
+    await findSummaryPid(m, id)
     const now = await m.commands.now()
     const files = summaryFiles(m, ownPid)
     const source = {

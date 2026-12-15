@@ -16,17 +16,25 @@ const FINDING = {
   detail: 'The fetch retry spins with no delay.',
 } as const
 
-test('while the store is full, a finding Claude records shows to the person, its answer says it is not saved, the log names the largest keys, and the next save that fits writes it', async ($, on) => {
+test('while the store is full, a finding Claude records shows to the person, its answer and the line under the call say it is not saved, the log names the largest keys, and the next save that fits writes it', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
+  on('ui.render', { component: 'ToolResult' }, ($, e) => $.ui.resolve(e).Text({ children: [String(e.props.output)] }))
   world($, on, [])
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await clock.settle()
   w.storeLimit = storedLength()
 
-  const full = await $.tool.call(FINDING)
+  const full = await $.tool.call({ ...FINDING, tool_use_id: 'u1' } as never)
   expect(full.result).toBe(
     `Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the close tool. Never write one in a reply. ${NOT_SAVED}`,
   )
+  const line = await $.ui.mount({
+    plugin: 'inbox',
+    surface: 'terminal',
+    component: 'ToolResult',
+    props: { tool_use_id: 'u1', tool: FINDING.tool, output: full.result, isErrored: false, isExpanded: false },
+  } as never)
+  expect(await line.find({ text: 'Issue: Retry loop never backs off (not saved)' })).toBeDefined()
   const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   expect(await band.find({ text: /Finds 1/ })).toBeDefined()
   await clock.settle()
@@ -40,6 +48,25 @@ test('while the store is full, a finding Claude records shows to the person, its
     'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f2. A close id is only for the close tool. Never write one in a reply.',
   )
   expect(w.stored.get('s:session-1')).toContain('Retry loop never backs off')
+})
+
+test('a finding whose save fails shows the line under the call as not confirmed', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  on('ui.render', { component: 'ToolResult' }, ($, e) => $.ui.resolve(e).Text({ children: [String(e.props.output)] }))
+  world($, on, [])
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  w.storeSetRefusal = 'disk I/O error'
+
+  const failed = await $.tool.call({ ...FINDING, tool_use_id: 'u1' } as never)
+  expect(String(failed.result)).toMatch(/^Not confirmed/)
+  const line = await $.ui.mount({
+    plugin: 'inbox',
+    surface: 'terminal',
+    component: 'ToolResult',
+    props: { tool_use_id: 'u1', tool: FINDING.tool, output: failed.result, isErrored: false, isExpanded: false },
+  } as never)
+  expect(await line.find({ text: 'Issue: Retry loop never backs off (not confirmed)' })).toBeDefined()
 })
 
 test('while the store is full, a typed reply and an answer button still reach Claude', async ($, on) => {

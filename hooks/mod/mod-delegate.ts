@@ -5,7 +5,8 @@ import type { DelegateSession } from '../../core/remote/hc-terminals'
 import { herdrTarget } from '../../core/remote/herdr'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { currentTarget, type HerdrCalls } from './mod-herdr'
-import { summaryFiles } from './mod-summary'
+import { findSummaryPid, summaryFiles } from './mod-summary'
+import { conversation } from './mod-sessions'
 import type { Mod } from './mod-ports'
 import { livePids } from './running-sessions'
 
@@ -37,11 +38,18 @@ export async function modDelegate(
   }
 }
 
-/** The open questions and tasks of the sessions under this one, as `asksBelow` reads them. None when the read fails. */
+/**
+ * The open questions and tasks of the sessions under this one that still run, as `asksBelow` reads them. None when the
+ * read fails.
+ */
 export async function modAsksBelow(m: Pick<Mod, 'commands' | 'history' | 'herdr'>): Promise<AskBelow[]> {
   try {
-    const [{ target }, env] = await Promise.all([currentTarget(m.herdr), m.history.stateEnv()])
-    return await asksBelowReads(target, m.herdr.run, summaryFiles(m, null), localStateFolder(env))()
+    const [{ target }, env, ownPid] = await Promise.all([
+      currentTarget(m.herdr),
+      m.history.stateEnv(),
+      findSummaryPid(m, conversation.id),
+    ])
+    return await asksBelowReads(target, m.herdr.run, summaryFiles(m, ownPid), localStateFolder(env))()
   } catch {
     return []
   }

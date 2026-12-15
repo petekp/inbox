@@ -41,8 +41,14 @@ export function isCurrent(owner: Owner): boolean {
 
 export const MAX_TRIES = 20
 
-/** A session change that landed: the session it read and the one it wrote, and whether that session is the drawn one. */
-export type Changed = { before: Session; after: Session; isDrawn: boolean }
+/**
+ * A session change that landed: the session it read and the one it wrote, whether that session is the drawn one, and
+ * whether the store refused its save as full, so a restart would lose it.
+ */
+export type Changed = { before: Session; after: Session; isDrawn: boolean; isRefusedAsFull: boolean }
+
+/** What a commit wrote, and whether the store refused its save as full, so a restart would lose it. */
+export type Committed = { session: Session; isRefusedAsFull: boolean }
 
 export type SavedRecord = SavedSession & { savedAt: number }
 

@@ -2,7 +2,7 @@ import type { AskBelow } from '../domain/ask-match'
 import type { Run } from '../domain/gh'
 import { herdrSessionTitle, type SessionSummary } from '../domain/session-tree'
 import { isSessionFile, sessionFile } from '../view/session-files'
-import { parentsIn, terminalList, type TerminalListEntry } from './hc-terminals'
+import { isAgentRunning, parentsIn, terminalList, type TerminalListEntry } from './hc-terminals'
 import type { HerdrTarget } from './herdr'
 import { SESSION_LABEL } from './herdr-labels'
 import { localSummariesFolder, readLocalSummary } from './local-provider'
@@ -13,8 +13,8 @@ type SummaryReads = Pick<SummaryFiles, 'list' | 'read' | 'livePids'>
 const textOf = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
 
 /**
- * The live terminals under `own`, at any depth: each that `parentsIn` places under `own`, then each it places under
- * one of those, as the session tree groups them.
+ * The terminals under `own` where an agent runs, at any depth: each that `parentsIn` places under `own`, then each it
+ * places under one of those, as the session tree groups them. A terminal back at its shell holds no session's asks.
  */
 function terminalsBelow(listed: TerminalListEntry[], own: string): TerminalListEntry[] {
   const parentOf = parentsIn(listed, own)
@@ -30,7 +30,7 @@ function terminalsBelow(listed: TerminalListEntry[], own: string): TerminalListE
     parents = new Set(next.map(t => t.address as string))
   }
 
-  return below.filter(t => t.state === 'live')
+  return below.filter(isAgentRunning)
 }
 
 /** The summaries in `read` whose process still runs, or every one when that cannot be told or a summary names none. */
@@ -108,7 +108,17 @@ export function asksBelowReads(
   return () => asksBelow(target, run, files, stateFolder).catch(() => [])
 }
 
-/** `asksBelowReads`, for a `record` call's input. None for a finding. */
+/**
+ * Whether a `record` call's input can ask a question or task, whose words the asks below must not repeat. A call by id
+ * can change an open question or task whatever kind it gives, so it reads them too.
+ */
+export function mayRecordAsk(input: Record<string, unknown>): boolean {
+  const hasId = typeof input.id === 'string' && input.id.trim() !== ''
+
+  return hasId || input.kind === 'question' || input.kind === 'task'
+}
+
+/** `asksBelowReads`, for a `record` call's input. None for a new finding. */
 export function asksBelowReader(
   target: HerdrTarget | null,
   run: Run,
@@ -117,5 +127,5 @@ export function asksBelowReader(
 ): (input: Record<string, unknown>) => Promise<AskBelow[]> {
   const read = asksBelowReads(target, run, files, stateFolder)
 
-  return async input => (input.kind === 'question' || input.kind === 'task' ? read() : [])
+  return async input => (mayRecordAsk(input) ? read() : [])
 }

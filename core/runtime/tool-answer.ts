@@ -14,6 +14,17 @@ export function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+/** Whether a call's change reached the store: saved, refused as the store is full, or unknown after an error. */
+export type ChangeSaved = 'saved' | 'not saved' | 'not confirmed'
+
+/**
+ * The line the person sees under a call, as the agent's answer reads it: the person line once the change is saved,
+ * and otherwise the same line marked "not saved" or "not confirmed", so a lost change never reads as done.
+ */
+export function shownPersonLine(personLine: string | null, saved: ChangeSaved): string | null {
+  return personLine === null || saved === 'saved' ? personLine : `${personLine} (${saved})`
+}
+
 /** How the answer to each inbox tool starts when no session took its change. */
 const NOT_DONE = { record: 'Not recorded', close: 'Not closed', order_prs: 'Not set' } as const
 

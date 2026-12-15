@@ -214,7 +214,7 @@ function sessionHost(
 /** The mod's SessionHost for `owner`'s conversation. A press passes its surface, which copies go to. */
 export function hostOf(m: HostWriteCalls, owner: Owner, surface?: UiPressArgument['surface']): SessionHost<Session> {
   return sessionHost(m, owner, {
-    update: change => m.commit(owner, change),
+    update: async change => (await m.commit(owner, change)).session,
     surface,
     settleWindowMs: SETTLED_MS,
     onGhMissing: isGhMissing =>

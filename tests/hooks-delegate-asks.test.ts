@@ -94,3 +94,49 @@ test('a delegate resumed into a conversation its inbox has not read catches up a
 
   expect(storedAsks().items).toEqual([])
 })
+
+test('in a coordinator’s Herdr app terminal, the record tool takes a question that only a crashed session under it lists, and refuses one a running session under it asks', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { ...APP_TERMINAL, XDG_STATE_HOME: '/state' })
+  const child = (address: string, session: string) => ({
+    address,
+    parent: 't9',
+    state: 'live',
+    status: { app: 'claude-code' },
+    labels: { 'inbox.session': session },
+  })
+  w.ghAnswers.push({
+    match: argv => argv[0] === '/bin/sh' && argv.at(-1)?.includes('terminal.list') === true,
+    stdout: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        terminals: [
+          { address: 't9', parent: null, state: 'live', status: { app: 'claude-code' }, labels: {} },
+          child('t2', 's2'),
+          child('t3', 's3'),
+        ],
+      },
+    }),
+  })
+  w.endedPids = [555]
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add caching', wait: false, origin: { kind: 'composer' } })
+  await clock.settle()
+  const own = JSON.parse(w.written['/state/inbox/summaries/claude-code-session-1.json'] ?? 'null')
+  const asking = (sessionId: string, pid: number, title: string) =>
+    JSON.stringify({
+      ...own,
+      sessionId,
+      sessionKey: `local:local:${sessionId}`,
+      pid,
+      asks: [{ ...own.asks[0], id: 'i1', kind: 'question', title }],
+    })
+  w.written['/state/inbox/summaries/claude-code-s2.json'] = asking('s2', 555, 'Use Redis or memory for the cache?')
+  w.written['/state/inbox/summaries/claude-code-s3.json'] = asking('s3', 556, 'Retry the failed CI run now?')
+  const call = async (ask: string) =>
+    String((await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask, options: ['Yes', 'No'] })).result)
+
+  expect(await call('Use Redis or memory for the cache?')).toMatch(/^Recorded/)
+  expect(await call('Retry the failed CI run now?')).toMatch(/^Not recorded: t3 \(t3\) already has this open/)
+})

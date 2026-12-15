@@ -14,6 +14,7 @@ import {
   currentOwner,
   cutOffUpdate,
   type LoadedBy,
+  type Owner,
   type SavedRecord,
   withLoadedToolFields,
   withoutRowActions,
@@ -33,8 +34,65 @@ import { cutOffTurn } from '../../core/runtime/session-turns'
  * id without a session.start.
  */
 export function loadConversation(m: Mod, id: string, by: LoadedBy, forkedFrom?: string): Promise<void> {
+  // A second load of the same conversation, such as the minute's tick while a prompt loads it, waits on the first
+  // rather than stopping it, so the first caller never resumes with no conversation loaded.
+  const running = loading
+  if (
+    running &&
+    running.id === id &&
+    running.forkedFrom === forkedFrom &&
+    running.revision === sessionState.loadRevision
+  )
+    return running.done
   const revision = ++sessionState.loadRevision
-  return prepareConversation(m, id, revision, by, forkedFrom)
+  let markRowsLoaded = () => {}
+  const rowsLoaded = new Promise<void>(resolve => (markRowsLoaded = resolve))
+  const done = prepareConversation(m, id, revision, by, forkedFrom).finally(() => {
+    markRowsLoaded()
+    if (loading?.done === done) loading = null
+  })
+  loading = { id, forkedFrom, revision, done, rowsLoaded, markRowsLoaded }
+
+  return done
+}
+
+/** The running load: its promise, and `rowsLoaded`, which resolves once its saved rows are back and drawn. */
+let loading: {
+  id: string
+  forkedFrom: string | undefined
+  revision: number
+  done: Promise<void>
+  rowsLoaded: Promise<void>
+  markRowsLoaded: () => void
+} | null = null
+
+/** Loads the conversation the engine names, if it names one. The engine can give no id at a hot reload's start. */
+export async function loadStartedConversation(m: Mod) {
+  const id = await m.conversation.id()
+  if (id !== '') await loadConversation(m, id, 'mod-start')
+}
+
+/**
+ * Loads the conversation the engine names while none is loaded, as after a hot reload whose engine gave no id. A
+ * prompt can load it while the engine answers, and a second load would cut off the turn that prompt started.
+ */
+export async function loadMissingConversation(m: Mod) {
+  const id = await m.conversation.id()
+  if (id !== '' && conversation.id === '') await loadConversation(m, id, 'mod-start')
+}
+
+/**
+ * The owner of the conversation the session runs, once its saved rows are back, so a change is never saved for no
+ * conversation or over rows a load has yet to bring back. A hot reload can leave none loaded, so it loads the one the
+ * engine names. Null when the engine names none, or when the session moved to another conversation meanwhile.
+ */
+export async function loadedOwner(m: Mod): Promise<Owner | null> {
+  const id = conversation.id !== '' ? conversation.id : await m.conversation.id()
+  if (id === '') return null
+  if (conversation.id === '') void loadConversation(m, id, 'mod-start').catch(() => undefined)
+  if (loading?.id === id) await loading.rowsLoaded
+
+  return conversation.id === id ? currentOwner() : null
 }
 
 async function prepareConversation(m: Mod, id: string, revision: number, by: LoadedBy, forkedFrom?: string) {
@@ -72,6 +130,7 @@ async function applyConversation(
 
 /** The loaded conversation's rows are drawn: the controller sees the pane as it is, and opens it on them. */
 function endConversationLoad(m: Mod, revision: number) {
+  if (loading?.revision === revision) loading.markRowsLoaded()
   if (paneState.loadingRevision !== revision) return
   paneState.loadingRevision = null
   if (revision !== sessionState.loadRevision) return

@@ -24,7 +24,7 @@ import type { EngineCalls } from './mod-engine-calls'
 import type { HerdrCalls } from './mod-herdr'
 import type { HistoryEngine } from './mod-history'
 import type { SaveEngine } from './mod-saves'
-import type { ModSession, Owner } from './mod-sessions'
+import type { Committed, ModSession, Owner } from './mod-sessions'
 import type { SessionHost } from '../../core/runtime/session-host'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 
@@ -171,7 +171,7 @@ export type Mod = {
   /** Writes the drawn session. Of the modules that name their fields, only the session write loop, the state upgrade and message delivery take it. */
   writeSession: (change: (s: ModSession) => ModSession) => Promise<ModSession>
   /** Changes `owner`'s session, as `commit` in `hooks/mod/mod-session-write.ts` does. */
-  commit: (owner: Owner, change: (s: Session) => Session | Promise<Session>) => Promise<Session>
+  commit: (owner: Owner, change: (s: Session) => Session | Promise<Session>) => Promise<Committed>
   /** Runs events through the shared controller, as `sendUi` in `hooks/mod/mod-ui-loop.ts` does. */
   sendUi: (events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) => Promise<void>
   /** Publishes the session to the Herdr look, as `publishStatus` in `hooks/mod/mod-publish.ts` does. */
