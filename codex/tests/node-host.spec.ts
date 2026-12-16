@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
+import { nodeCommandStore } from '../../node-host/command-log'
 import { copyToClipboard } from '../../node-host/clipboard'
 import { moveNoReplace } from '../../node-host/summary-files'
 import { COPY_NO_REPLACE, NOT_CREATED } from '../../core/remote/copy-no-replace'
@@ -79,6 +80,23 @@ test('the mod’s copy script copies to a free name only, and says a file is the
     assert.equal(copy(join(dir, 'gone.tmp'), join(dir, 'd.json')), 1)
     assert.deepEqual((await readdir(dir)).sort(), ['a.tmp', 'b.json', 'taken.json'])
   } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a command log reads a runner as quit once a process that started after it holds its pid', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'inbox-runner-'))
+  const child = spawn('sleep', ['30'], { stdio: 'ignore' })
+  try {
+    const pid = child.pid
+    if (pid === undefined) throw new Error('sleep did not start')
+    const store = nodeCommandStore(dir, 's1', Date.now, (_path, fn) => fn())
+
+    assert.equal(await store.isRunning({ id: String(pid), startedAt: Date.now() - 60_000 }), false)
+    assert.equal(await store.isRunning({ id: String(pid), startedAt: Date.now() }), true)
+    assert.equal(await store.isRunning(store.runner), true)
+  } finally {
+    child.kill()
     await rm(dir, { recursive: true, force: true })
   }
 })

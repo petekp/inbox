@@ -1,4 +1,5 @@
 import type { Run } from '../domain/gh'
+import { etimeSeconds } from './ps-etime'
 
 const PS_TIMEOUT_MS = 5000
 
@@ -131,19 +132,10 @@ function joinsSharedDaemon(argv: readonly string[]): boolean {
 /** One line of `ps -o pid=,ppid=,etime=,command=`. */
 type Process = { pid: number; parent: number; elapsedSeconds: number; command: string }
 
-/** Seconds from ps's `etime`, which reads `[[dd-]hh:]mm:ss`. */
-function secondsOf(etime: string): number | null {
-  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime)
-  if (!m) return null
-  const [, days = '0', hours = '0', minutes = '0', seconds = '0'] = m
-
-  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds)
-}
-
 function processesOf(stdout: string): Process[] {
   return stdout.split('\n').flatMap(line => {
     const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
-    const elapsedSeconds = m ? secondsOf(m[3] ?? '') : null
+    const elapsedSeconds = m ? etimeSeconds(m[3] ?? '') : null
     return m && elapsedSeconds !== null
       ? [{ pid: Number(m[1]), parent: Number(m[2]), elapsedSeconds, command: m[4] ?? '' }]
       : []
