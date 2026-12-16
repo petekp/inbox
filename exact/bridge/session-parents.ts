@@ -54,7 +54,7 @@ function herdrDomainCoordinators(
   const position = new Map(terminals.map((t, i) => [t.address, i]))
   const listed = (binding: SessionBinding) => position.get(binding.terminal) ?? terminals.length
   return [...herdr]
-    .sort((a, b) => listed(a.member.binding) - listed(b.member.binding))
+    .sort((a, b) => listed(a.member.binding) - listed(b.member.binding) || a.sessionKey.localeCompare(b.sessionKey))
     .flatMap(({ sessionKey, member: { binding, claims, hasEnded } }) =>
       !hasEnded && claims.role === 'coordinator' && claims.domain !== null
         ? [{ key: sessionKey, machine: binding.machine ?? 'local', domain: claims.domain }]
@@ -62,12 +62,15 @@ function herdrDomainCoordinators(
     )
 }
 
+const bySessionKey = (a: SessionSummary, b: SessionSummary) => a.sessionKey.localeCompare(b.sessionKey)
+
 /**
  * `summaries` with the parents `buildSessionTree` reads, which the Fleet picker and the opened Fleet both take from
  * here. `herdrOf` gives a Herdr terminal's session. Its `nativeParentKey` is the terminal Herdr says started it, and
  * its `explicitParentKey` the parent its labels or `fleet.domain` name, found by `sessionParent`, as the Herdr look's
  * provider sets them. Another session keeps the parents its summary names, with a bare `explicitParentKey` turned
- * into the listed session it names.
+ * into the listed session it names. Where a claim names two sessions, as two machines' sessions with one id, the last
+ * by session key wins, whatever order `summaries` comes in.
  */
 export function withParents(
   summaries: readonly SessionSummary[],
@@ -79,7 +82,7 @@ export function withParents(
     return member ? [{ sessionKey: s.sessionKey, member }] : []
   })
   const findParent = parentFinder(
-    summaries.map(s => {
+    [...summaries].sort(bySessionKey).map(s => {
       const member = herdrOf(s.sessionKey)
       const herdrSession = member && {
         address: member.hasEnded ? null : member.binding.terminal,
@@ -104,10 +107,11 @@ export function withParents(
       domain => domainCoordinator(domain, machine ?? 'local'),
       s.sessionKey,
     )
+    const herdrParent = claims.herdr ? findParent(claims.herdr, machine, 'herdr', null) : null
     return {
       ...s,
       explicitParentKey: parent !== null && parent.from !== 'herdr' ? parent.key : null,
-      nativeParentKey: claims.herdr ? findParent(claims.herdr, machine, 'herdr', null) : null,
+      nativeParentKey: herdrParent !== null && herdrOf(herdrParent) ? herdrParent : null,
     }
   })
 }

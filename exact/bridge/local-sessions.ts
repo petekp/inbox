@@ -230,15 +230,17 @@ export async function applyLocalScopedPress(o: {
   const local = o.provider ?? bridgeLocalProvider
   const localTarget = await local.findBySessionKey(o.sessionKey)
   if (!localTarget) return { refused: 'This session is no longer available.' }
-  if (!o.rowVersion && o.drawnAt !== undefined) {
+  let rowVersion = o.rowVersion
+  if (!rowVersion && o.drawnAt !== undefined) {
     await local.list().catch(() => undefined)
     const fresh = local.summaryBySessionKey(o.sessionKey)
     const shown = [...(fresh?.asks ?? []), ...(fresh?.findings ?? [])].find(row => row.id === o.rowId)
     if (shown?.at !== o.drawnAt) return { refused: 'This changed before your press. Refresh and try again.' }
+    rowVersion = shown.rowVersion ?? null
   }
   const localNow = o.now ?? Date.now()
   const preconditions: Precondition[] = withRemoteExpiry(
-    o.rowVersion ? [{ kind: 'row-version', row: o.rowId, version: o.rowVersion }] : [],
+    rowVersion ? [{ kind: 'row-version', row: o.rowId, version: rowVersion }] : [],
     localNow,
   )
   const outcome = await local.apply(o.sessionKey, o.press, preconditions, localNow)

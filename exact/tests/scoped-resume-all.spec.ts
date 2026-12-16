@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionSummary, SummaryAsk } from '../../core/domain/session-tree'
 import { sessionKeyOf } from '../../core/domain/session-tree'
+import type { Precondition } from '../../core/domain/preconditions'
 import { SETTLED_MS } from '../../core/view/timing'
 import { writeLocalSummary } from '../../core/remote/local-provider'
 import { applyLocalScopedPress, createBridgeLocalProvider } from '../bridge/local-sessions'
@@ -291,7 +292,7 @@ test('Resume all keeps a session not confirmed when its stop stays but the bridg
   }
 })
 
-test('an old Resume key of a local session whose summary has no row versions is refused once the session stopped again', async () => {
+test("an old Resume key of a local session whose summary has no row versions is refused once the session stopped again, and carries the stop's version once the session's summary gives one", async () => {
   const dir = mkdtempSync(join(tmpdir(), 'resume-local-'))
   try {
     const files = {
@@ -331,6 +332,26 @@ test('an old Resume key of a local session whose summary has no row versions is 
     await writeLocalSummary(files, dir, { ...local(now - 10), writtenAt: now + 1 })
 
     expect(await press(drawn)).toEqual({ refused: 'This changed before your press. Refresh and try again.' })
+
+    const upgraded = local(now - 10)
+    await writeLocalSummary(files, dir, { ...upgraded, writtenAt: now + 2 })
+    const fromOldSummary = resumeOf(upgraded)
+    const versioned = { ...local(now - 10), asks: [{ ...stopAsk(now - 10), rowVersion: 'stop-v2' }] }
+    await writeLocalSummary(files, dir, { ...versioned, writtenAt: now + 3 })
+    let sent: readonly Precondition[] = []
+    const watched = {
+      ...provider,
+      apply: (...args: Parameters<typeof provider.apply>) => {
+        sent = args[2]
+        return provider.apply(...args)
+      },
+    }
+    await applyLocalScopedPress({
+      ...{ id: 'c'.repeat(64), requestKey: fromOldSummary.key, requestText: '', sessionKey: fromOldSummary.sessionKey },
+      ...{ rowId: fromOldSummary.rowId, rowVersion: fromOldSummary.rowVersion, drawnAt: fromOldSummary.drawnAt },
+      ...{ press: fromOldSummary.press, now, provider: watched },
+    })
+    expect(sent).toContainEqual({ kind: 'row-version', row: 'session', version: 'stop-v2' })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

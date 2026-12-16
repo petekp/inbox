@@ -1,9 +1,10 @@
 import { expect, mock, test } from 'bun:test'
 
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
-import { federatedScopedView } from '../bridge/federation'
+import { emptyFederatedSummary, federatedScopedView } from '../bridge/federation'
 import { localCatalogId } from '../bridge/local-sessions'
 import { buildScopeEntries } from '../bridge/scoped-view'
+import { withParents } from '../bridge/session-parents'
 import * as bridgeView from '../bridge/view'
 import type { CurrentView } from '../bridge/view'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
@@ -480,4 +481,35 @@ test('a session listed twice, ended in its old terminal and live in a new one, i
 
   expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[live.id, 1]])
   expect(fleet.statusRows.map(r => r.title)).toContain('s-child')
+})
+
+test('a label that names one session id on two machines finds the same parent whatever order the sessions are read in', () => {
+  const member = (machine: string, session: string, labels: string[] = []) => ({
+    summary: emptyFederatedSummary({
+      ...{
+        sessionKey: `herdr:${machine}:${session}`,
+        sessionId: session,
+        provider: 'herdr',
+        client: '',
+        host: machine,
+      },
+      ...{ name: session, agent: '', role: null, explicitParentKey: null, nativeParentKey: null },
+      ...{ state: 'idle', reason: '', now: 0 },
+    }),
+    herdr: {
+      binding: { source: 'herdr' as const, socket: 's', appHome: '/app', machine, session, terminal: `t-${session}` },
+      claims: claims(labels.length > 0 ? 'delegate' : 'coordinator', labels),
+      hasEnded: false,
+    },
+  })
+  const all = [member('m1', 'p'), member('m2', 'p'), member('m1', 'c', ['p'])]
+  const herdrOf = (key: string) => all.find(m => m.summary.sessionKey === key)?.herdr
+  const parentOfChild = (order: typeof all) =>
+    withParents(
+      order.map(m => m.summary),
+      herdrOf,
+      [],
+    ).find(s => s.sessionId === 'c')?.explicitParentKey
+
+  expect(parentOfChild(all)).toBe(parentOfChild([...all].reverse()))
 })
