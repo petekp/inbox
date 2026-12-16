@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "Exact's tests block the real hc (called as: hc $*). The real hc connect starts a launchd helper that outlives the test run. A test that needs hc puts its own hc shim before exact/tests/blocked-hc on PATH, as tools/fixture.ts does." >&2
+exit 1
