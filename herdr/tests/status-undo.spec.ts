@@ -31,7 +31,7 @@ const SHOWN_EARLIER = 0.05
 
 test('after Undo just after Remove on the Status goal, the path from a subject down to the next milestone shows as soon as both of them do', () => {
   const kept = statusOf(o => o)
-  const removed = statusOf(removeGoal)
+  const removed = statusOf(o => removeGoal(o, 1))
   const restored = statusOf(o => restoreGoal(removeGoal(o, 1)))
   for (const undoAt of [150, 220, 450]) {
     const { fading, strokes } = framesOf(
@@ -107,7 +107,7 @@ test('a Status answer while lines still glide after Undo on the Status goal leav
   const { strokes } = framesOf(
     [
       [0, statusOf(o => o)],
-      [0, statusOf(removeGoal), 'input'],
+      [0, statusOf(o => removeGoal(o, 1)), 'input'],
       [450, statusOf(o => restoreGoal(removeGoal(o, 1))), 'input'],
       [answerAt, statusOf(restoredWithChild)],
     ],
