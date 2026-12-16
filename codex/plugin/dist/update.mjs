@@ -93,6 +93,33 @@ function prUrlOf(ref) {
   return `https://${host}/${path}/-/merge_requests/${number}`;
 }
 
+// ../core/domain/local-paths.ts
+var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
+var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
+function isAbsolutePath(path) {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+function isWindowsPath(path) {
+  return WINDOWS_ROOT.test(path);
+}
+function isAbsolutePathOn(hostPath, path) {
+  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
+}
+function homeFolder(env) {
+  const { HOME, USERPROFILE } = env;
+  const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
+  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
+  return home && isAbsolutePath(home) ? home : null;
+}
+function pathSeparator(path) {
+  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
+}
+function joinPath(base, ...names2) {
+  const separator = pathSeparator(base);
+  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
+  return [folder, ...names2].join(separator);
+}
+
 // ../core/domain/other-machine.ts
 var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
 function isLoopbackLink(url) {
@@ -100,8 +127,8 @@ function isLoopbackLink(url) {
   return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
 }
 function pathThere(path, folder) {
-  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
-  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
 }
 var pathCopy = (path, name, there) => ({
   text: pathThere(path, there.projectFolder),
@@ -4685,18 +4712,18 @@ function reportProblem(r, result) {
   return `Herdr report failed with exit ${result.code}${why ? `: ${why}` : "."}`;
 }
 function herdrAppHome(env) {
-  const home = env.HOME?.startsWith("/") ? env.HOME : null;
+  const home = homeFolder(env);
   const named = env.HERDR_APP_HOME;
-  return named ? named.startsWith("/") ? named : null : home && `${home}/.config/herdr-app`;
+  return named ? isAbsolutePathOn(home, named) ? named : null : home && joinPath(home, ".config", "herdr-app");
 }
 function herdrTarget(env) {
   const pane = env.HERDR_PANE_ID;
   if (pane) return { kind: "pane", pane };
   const terminal = env.HC_TERMINAL_ID;
   if (!terminal) return null;
-  const home = env.HOME?.startsWith("/") ? env.HOME : null;
+  const home = homeFolder(env);
   const appHome = herdrAppHome(env);
-  const installed = (name) => home ? [name, `${home}/.local/bin/${name}`] : [name];
+  const installed = (name) => home ? [name, joinPath(home, ".local", "bin", name)] : [name];
   return { kind: "terminal", terminal, appHome, hc: installed("hc"), herdrApp: installed("herdr-app") };
 }
 function herdrLabels(tokens) {
@@ -4709,14 +4736,14 @@ function herdrLabels(tokens) {
 }
 var HERDR_FORMAT = 1;
 function publishedSessionsFolder(appHome) {
-  return `${appHome}/inbox/sessions`;
+  return joinPath(appHome, "inbox", "sessions");
 }
 function publishedSessionPath(appHome, sessionId) {
-  return `${publishedSessionsFolder(appHome)}/${sessionFile(sessionId)}`;
+  return joinPath(publishedSessionsFolder(appHome), sessionFile(sessionId));
 }
 function pressFolder(appHome, sessionId) {
   sessionFile(sessionId);
-  return `${appHome}/inbox/presses/${sessionId}`;
+  return joinPath(appHome, "inbox", "presses", sessionId);
 }
 
 // ../core/remote/local-provider.ts
@@ -8895,7 +8922,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
   return {
     format: HERDR_FORMAT,
     ...rest,
-    ...projectFolder?.startsWith("/") && { projectFolder },
+    ...projectFolder && isAbsolutePath(projectFolder) && { projectFolder },
     ...isTrimmed && { trimmed: true },
     ...isFetchingPrs && { isFetchingPrs: true },
     ...isReadFailed && { isReadFailed: true },

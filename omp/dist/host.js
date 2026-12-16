@@ -1540,6 +1540,33 @@ async function copyToClipboard(text, exec, platform = process.platform) {
   return noClipboardCommand(commands);
 }
 
+// ../core/domain/local-paths.ts
+var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
+var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
+function isAbsolutePath(path) {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+function isWindowsPath(path) {
+  return WINDOWS_ROOT.test(path);
+}
+function isAbsolutePathOn(hostPath, path) {
+  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
+}
+function homeFolder(env) {
+  const { HOME, USERPROFILE } = env;
+  const isWindowsProfile = USERPROFILE !== undefined && isWindowsPath(USERPROFILE);
+  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
+  return home && isAbsolutePath(home) ? home : null;
+}
+function pathSeparator(path) {
+  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
+}
+function joinPath(base, ...names) {
+  const separator = pathSeparator(base);
+  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
+  return [folder, ...names].join(separator);
+}
+
 // ../core/domain/other-machine.ts
 var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
 function isLoopbackLink(url) {
@@ -1547,8 +1574,8 @@ function isLoopbackLink(url) {
   return host !== undefined && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
 }
 function pathThere(path, folder) {
-  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
-  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
 }
 var pathCopy = (path, name, there) => ({
   text: pathThere(path, there.projectFolder),
@@ -1873,9 +1900,9 @@ function baseName(path) {
 function localPath(raw, root, home) {
   if (raw.startsWith("~/"))
     return home + raw.slice(1);
-  if (raw.startsWith("/"))
+  if (isAbsolutePathOn(root, raw))
     return raw;
-  return `${root.replace(/\/$/, "")}/${raw.replace(/^\.\//, "")}`;
+  return joinPath(root, raw.replace(/^\.\//, ""));
 }
 var LAUNCHES = /\.(app|command|tool|terminal|workflow|scpt|scptd|applescript|pkg|mpkg|dmg|webloc|inetloc|fileloc|prefpane|kext)$/i;
 function openCommands(path, isFile, isExecutable) {
@@ -8359,9 +8386,9 @@ function reportProblem(r, result) {
   return `Herdr report failed with exit ${result.code}${why ? `: ${why}` : "."}`;
 }
 function herdrAppHome(env) {
-  const home = env.HOME?.startsWith("/") ? env.HOME : null;
+  const home = homeFolder(env);
   const named = env.HERDR_APP_HOME;
-  return named ? named.startsWith("/") ? named : null : home && `${home}/.config/herdr-app`;
+  return named ? isAbsolutePathOn(home, named) ? named : null : home && joinPath(home, ".config", "herdr-app");
 }
 function herdrTarget(env) {
   const pane = env.HERDR_PANE_ID;
@@ -8370,9 +8397,9 @@ function herdrTarget(env) {
   const terminal = env.HC_TERMINAL_ID;
   if (!terminal)
     return null;
-  const home = env.HOME?.startsWith("/") ? env.HOME : null;
+  const home = homeFolder(env);
   const appHome = herdrAppHome(env);
-  const installed = (name) => home ? [name, `${home}/.local/bin/${name}`] : [name];
+  const installed = (name) => home ? [name, joinPath(home, ".local", "bin", name)] : [name];
   return { kind: "terminal", terminal, appHome, hc: installed("hc"), herdrApp: installed("herdr-app") };
 }
 function herdrLabels(tokens) {
@@ -8383,14 +8410,14 @@ function herdrLabels(tokens) {
 }
 var HERDR_FORMAT = 1;
 function publishedSessionsFolder(appHome) {
-  return `${appHome}/inbox/sessions`;
+  return joinPath(appHome, "inbox", "sessions");
 }
 function publishedSessionPath(appHome, sessionId) {
-  return `${publishedSessionsFolder(appHome)}/${sessionFile(sessionId)}`;
+  return joinPath(publishedSessionsFolder(appHome), sessionFile(sessionId));
 }
 function pressFolder(appHome, sessionId) {
   sessionFile(sessionId);
-  return `${appHome}/inbox/presses/${sessionId}`;
+  return joinPath(appHome, "inbox", "presses", sessionId);
 }
 
 // ../core/remote/herdr-open.ts
@@ -8443,9 +8470,10 @@ async function labelledPanel(calls, target) {
 }
 var labelPanel = (calls, target, pane) => firstStarted(calls, target.hc, ["label", target.terminal, `${PANEL_LABEL}=${pane}`]);
 function hasHerdrMod(isFile, target) {
-  return target.appHome ? isFile(`${target.appHome}/mods/inbox/main.js`).catch(() => false) : Promise.resolve(false);
+  const { appHome } = target;
+  return appHome ? isFile(joinPath(appHome, "mods", "inbox", "main.js")).catch(() => false) : Promise.resolve(false);
 }
-var noModWhy = (target) => `the Herdr app has no inbox mod in ${target.appHome ?? "its settings folder"}/mods`;
+var noModWhy = (target) => `the Herdr app has no inbox mod in ${target.appHome ? joinPath(target.appHome, "mods") : "its settings folder/mods"}`;
 async function openHerdrPanel(calls, target, remembered) {
   const notOpened = (why) => ({ is: "not-opened", why });
   if (!await hasHerdrMod(calls.isFile, target))
@@ -13268,6 +13296,8 @@ var CONTROL_GAP_PT = 2 * SPACE_UNIT;
 var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
 var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
@@ -13291,7 +13321,9 @@ var COLLAPSED_TITLE_LINES = 2;
 var BUILD_BANNER = "// Built by herdr/build.ts ";
 var BUILT_AT = /^\/\/ Built at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\. (\d+) characters follow\.$/;
 var isInboxMod = (mainJs) => mainJs.startsWith(BUILD_BANNER);
-function modBuiltAt(mainJs) {
+function modBuiltAt(written) {
+  const mainJs = written.replace(/\r\n/g, `
+`);
   const firstEnd = mainJs.indexOf(`
 `);
   const secondEnd = firstEnd === -1 ? -1 : mainJs.indexOf(`
@@ -13302,27 +13334,30 @@ function modBuiltAt(mainJs) {
   return stamp && mainJs.length - secondEnd - 1 === Number(stamp[2]) ? stamp[1] : null;
 }
 async function bundledMod(read, folder) {
-  const [mainJs, modJson] = await Promise.all([read(`${folder}/main.js`), read(`${folder}/mod.json`)]).catch(() => []);
+  const [mainJs, modJson] = await Promise.all([
+    read(joinPath(folder, "main.js")),
+    read(joinPath(folder, "mod.json"))
+  ]).catch(() => []);
   const builtAt = mainJs === undefined ? null : modBuiltAt(mainJs);
   return mainJs !== undefined && modJson !== undefined && builtAt ? { mainJs, modJson, builtAt } : null;
 }
-var modFolder = (appHome) => `${appHome}/mods/inbox`;
+var modFolder = (appHome) => joinPath(appHome, "mods", "inbox");
 async function installedMod(files, appHome) {
   const kind = await files.kind(modFolder(appHome));
   if (kind === null)
     return { is: "missing" };
   if (kind !== "folder")
     return { is: "own" };
-  const fileKinds = await Promise.all(["main.js", "mod.json"].map((name) => files.kind(`${modFolder(appHome)}/${name}`)));
+  const fileKinds = await Promise.all(["main.js", "mod.json"].map((name) => files.kind(joinPath(modFolder(appHome), name))));
   if (fileKinds.some((k) => k !== "file"))
     return { is: "own" };
-  const mainJs = await files.read(`${modFolder(appHome)}/main.js`).catch(() => null);
+  const mainJs = await files.read(joinPath(modFolder(appHome), "main.js")).catch(() => null);
   if (mainJs === null || !isInboxMod(mainJs))
     return { is: "own" };
   return { is: "inbox", builtAt: modBuiltAt(mainJs) };
 }
 var ANSWER_FORMAT = 1;
-var answerPath = (appHome) => `${appHome}/inbox/herdr-mod.json`;
+var answerPath = (appHome) => joinPath(appHome, "inbox", "herdr-mod.json");
 async function savedRecord(files, appHome) {
   try {
     const saved = JSON.parse(await files.read(answerPath(appHome)));
@@ -13366,13 +13401,13 @@ function modStep(installed, answer, bundled, now) {
 }
 async function writeMod(files, appHome, bundled, step, now) {
   const name = temporaryName("herdr-mod", now);
-  const temporary = `${appHome}/inbox/${name}`;
+  const temporary = joinPath(appHome, "inbox", name);
   const target = modFolder(appHome);
   try {
-    await files.write(`${temporary}/mod.json`, bundled.modJson);
-    await files.write(`${temporary}/main.js`, bundled.mainJs);
+    await files.write(joinPath(temporary, "mod.json"), bundled.modJson);
+    await files.write(joinPath(temporary, "main.js"), bundled.mainJs);
     if (step === "install") {
-      await files.makeFolder(`${appHome}/mods`);
+      await files.makeFolder(joinPath(appHome, "mods"));
       if (await files.kind(target) !== null)
         return;
       const isOtherFirst = await files.move(temporary, target).then(() => false, async (err) => {
@@ -13381,15 +13416,15 @@ async function writeMod(files, appHome, bundled, step, now) {
         return true;
       });
       if (!isOtherFirst)
-        await files.removeFolder(`${target}/${name}`);
+        await files.removeFolder(joinPath(target, name));
       return;
     }
     if (modStep(await installedMod(files, appHome), null, bundled, now) !== "update")
       return;
-    const installedJson = await files.read(`${target}/mod.json`).catch(() => null);
+    const installedJson = await files.read(joinPath(target, "mod.json")).catch(() => null);
     if (installedJson !== bundled.modJson)
-      await files.move(`${temporary}/mod.json`, `${target}/mod.json`);
-    await files.move(`${temporary}/main.js`, `${target}/main.js`);
+      await files.move(joinPath(temporary, "mod.json"), joinPath(target, "mod.json"));
+    await files.move(joinPath(temporary, "main.js"), joinPath(target, "main.js"));
   } finally {
     await files.removeFolder(temporary).catch(() => {
       return;
@@ -13439,8 +13474,9 @@ var HERDR_ASK_BUTTONS = [
   { id: "herdr-skip", label: "Don't install", isYes: false, hotkey: "q" }
 ];
 function herdrAskOf(appHome, home, answeredAt) {
-  const folder = `${appHome}/mods/inbox`;
-  const shown = home && folder.startsWith(`${home}/`) ? `~${folder.slice(home.length)}` : folder;
+  const folder = joinPath(appHome, "mods", "inbox");
+  const underHome = home === null ? null : joinPath(home, "");
+  const shown = underHome && folder.startsWith(underHome) ? `~${folder.slice(underHome.length - 1)}` : folder;
   return { is: "asking", appHome, folder: shown, answeredAt };
 }
 function herdrAskBanner(ask) {
@@ -20011,7 +20047,7 @@ function herdrEnvelope(source, session, isTrimmed = false) {
   return {
     format: HERDR_FORMAT,
     ...rest,
-    ...projectFolder?.startsWith("/") && { projectFolder },
+    ...projectFolder && isAbsolutePath(projectFolder) && { projectFolder },
     ...isTrimmed && { trimmed: true },
     ...isFetchingPrs && { isFetchingPrs: true },
     ...isReadFailed && { isReadFailed: true },
@@ -21119,7 +21155,7 @@ function pressDrainer(files, owns, apply, log, now = Date.now, refused, beforeRe
       return;
     const waiting = [];
     for (const name of names) {
-      const path = `${folder}/${name}`;
+      const path = joinPath(folder, name);
       const taken = `${path}${takenMark}`;
       const candidate = await files.read(path).then(pressFile, () => null);
       if (candidate?.ok && candidate.file.format === 2) {
@@ -21332,7 +21368,7 @@ async function sweepPublished(files, appHome, labelled, ownTerminal, now) {
     const id = name.slice(0, -".json".length);
     if (labelled.has(id))
       continue;
-    const session = published(await files.read(`${folder}/${name}`).catch(() => null), id);
+    const session = published(await files.read(joinPath(folder, name)).catch(() => null), id);
     if (!session || session.terminal === ownTerminal || now - session.writtenAt < SWEEP_AFTER_MS)
       continue;
     await unpublishSession(files, appHome, id);
@@ -21341,14 +21377,14 @@ async function sweepPublished(files, appHome, labelled, ownTerminal, now) {
   return removed;
 }
 async function sweepModTemporaries(files, appHome, now) {
-  const folder = `${appHome}/inbox`;
+  const folder = joinPath(appHome, "inbox");
   const names = await files.list(folder).catch(() => []);
   const stale = names.filter((name) => {
     const at = modTemporaryWrittenAt(name);
     return at !== null && now - at >= SWEEP_AFTER_MS;
   });
   for (const name of stale)
-    await files.removeFolder(`${folder}/${name}`);
+    await files.removeFolder(joinPath(folder, name));
   return stale.length;
 }
 
@@ -21651,7 +21687,7 @@ function ompHerdrAsk(target, memory, changed) {
     started: (result) => {
       memory.herdrModFailure = result?.is === "failed" ? result.text : null;
       if (result?.is === "ask" && appHome)
-        show(herdrAskOf(appHome, process.env.HOME, null));
+        show(herdrAskOf(appHome, homeFolder(process.env), null));
       else
         changed();
     },
@@ -21665,7 +21701,7 @@ function ompHerdrAsk(target, memory, changed) {
       show(answered.ask);
     },
     again: async () => {
-      const ask = await askHerdrAgain(startFiles, appHome, process.env.HOME);
+      const ask = await askHerdrAgain(startFiles, appHome, homeFolder(process.env));
       if (typeof ask === "string")
         return { text: ask, isShown: false };
       show(ask);
