@@ -77,6 +77,8 @@ export type PressHost<S extends Session> = Pick<
 type StartedPress = {
   /** The effects the press runs. Null when it was stale or could not be saved, so it runs nothing. */
   effects: Effect[] | null
+  /** The delivery id of the message `finish` sends, or later sends once its Undo runs out, when the press sends one. */
+  deliveryId?: string
   /** Delivers the press's message, outside the session's lock, then runs its opens and copies. */
   finish(): Promise<PressOutcome>
 }
@@ -301,6 +303,7 @@ export async function startPress<S extends Session>(
 
   return {
     effects: r.effects,
+    ...(pressed.deliveryId === undefined ? {} : { deliveryId: pressed.deliveryId }),
     finish: async () => {
       try {
         const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at)

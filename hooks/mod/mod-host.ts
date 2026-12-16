@@ -12,7 +12,7 @@ import { prSharedStore } from './mod-pr-shared'
 import { readDurableSession, readSettledSession } from './mod-saves'
 import { changeSession } from './mod-session-write'
 import { isCurrent, type Owner, updating } from './mod-sessions'
-import { liftSendHold, rowsOfDelivery, takeConsent } from './mod-consent'
+import { liftSendHold, takeConsent } from './mod-consent'
 import { sessionState } from './mod-state'
 import { openTarget } from '../../core/domain/open-targets'
 import { COPY_FAILURES } from '../pane/pane-keys'
@@ -102,12 +102,11 @@ async function deliver(
   owner: Owner,
   text: string,
   deliveryId: string,
-  rows: readonly string[] = [],
 ): Promise<SendOutcome> {
   if (!isCurrent(owner)) return { state: 'rejected', reason: 'the conversation changed first' }
   const since = stored.count
   type Submitted = { entered: string } | { notSent: string }
-  const act = takeConsent(rows)
+  const act = takeConsent(deliveryId)
   const sent = await m.conversation.submit(text, act?.words).then(
     (r): Submitted => (r.drop === undefined ? { entered: r.text } : { notSent: r.drop }),
     (err: unknown): Submitted =>
@@ -176,7 +175,7 @@ function sessionHost(
     update: opts.update,
     exclusive: fn => updating.run(owner.id, fn),
     ask: (prompt, system, _kind, report) => askInboxModel(m, prompt, system, 45_000, report),
-    deliver: (s, text, deliveryId) => deliver(m, owner, text, deliveryId, rowsOfDelivery(s, deliveryId)),
+    deliver: (_s, text, deliveryId) => deliver(m, owner, text, deliveryId),
     isDeliveryHeldUntilRun: true,
     perform: async (_s, effect) => (opts.surface ? perform(m, effect, opts.surface) : COPY_FAILURES['no-surface']),
     refreshPrs: opts.refreshPrs,
