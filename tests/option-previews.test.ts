@@ -87,7 +87,7 @@ test('the host writes a question’s previews page from the comparison template,
   const stale = '/state/inbox/previews/claude-code-abc-123-i9.html'
   const otherSession = '/state/inbox/previews/claude-code-other-i1.html'
   const { files, saved } = memoryFiles({ '/plugin/compare-page.html': '<template>', [stale]: 'x', [otherSession]: 'y' })
-  await writePreviewPages(files, place, s.ledger, '/plugin/compare-page.html', 3000)
+  await writePreviewPages(files, place, s.ledger, '/plugin/compare-page.html', 100_000)
   const text = saved.get(page) ?? ''
   expect(text.startsWith('<template>')).toBe(true)
   expect(JSON.parse(text.slice('<template>'.length))).toEqual({
@@ -181,6 +181,20 @@ test('a closed question keeps its page for Undo until it ages out, a page no ses
     writePreviewPages(racing.files, place, both, template, 7000),
   ])
   expect([racing.saved.has(page), racing.saved.has(secondPage)]).toEqual([true, true])
+})
+
+test('a write from an older ledger leaves the page another process just wrote for a newer question, and a later write removes it once it is old enough', async () => {
+  const place = previewPlace({ XDG_STATE_HOME: '/state' }, 'codex', 's1')
+  if (!place) throw new Error('a state folder gives a place for previews pages')
+  const older = withPreviewPages({ ...emptySession(), ledger: recorded().ledger }, place).ledger
+  const template = '/plugin/compare-page.html'
+  const newer = '/state/inbox/previews/codex-s1-i5.html'
+  const { files, saved } = memoryFiles({ [template]: '<template>', [newer]: 'x' }, { [newer]: 100_000 })
+
+  await writePreviewPages(files, place, older, template, 101_000)
+  expect(saved.has(newer)).toBe(true)
+  await writePreviewPages(files, place, older, template, 100_000 + 10 * 60_000)
+  expect(saved.has(newer)).toBe(false)
 })
 
 test('an approval whose options have previews is not asked for a screenshot step', () => {
