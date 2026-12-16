@@ -6,24 +6,8 @@ Part of [the look map](../looks.md#files).
 | --- | --- |
 | `hooks/mod/claude.ts` | Mod only. Claude transcript, command, dialog and stop helpers. |
 | `hooks/mod/explanation-reply.ts` | Mod only. Saves the transcript row where an explanation's reply begins, for Show explanation, and words a refused scroll for the row. |
-| `hooks/register.tsx` | Mod entry. Declares the mod's engine atoms and wires each Claude Code hook to the `hooks/mod/mod-*.ts` module that handles it. The plugin directory accepts `# Files: the mod
-
-Part of [the look map](../looks.md#files).
-
-| File | Role |
-| --- | --- |
-| `hooks/mod/claude.ts` | Mod only. Claude transcript, command, dialog and stop helpers. |
-| `hooks/mod/explanation-reply.ts` | Mod only. Saves the transcript row where an explanation's reply begins, for Show explanation, and words a refused scroll for the row. |
- passed only to a function declared in this file, and the engine reads an atom or a state key only where this file names it. So `modOf` binds, for each hook, the narrow engine calls the modules make, as the `Mod` of `hooks/mod/mod-ports.ts`. The permission hooks stay written here, because the directory accepts one only when it returns `next(e)` itself. |
-| `hooks/mod/mod-ports.ts` | Mod only. `Mod`, what the mod's modules reach through `# Files: the mod
-
-Part of [the look map](../looks.md#files).
-
-| File | Role |
-| --- | --- |
-| `hooks/mod/claude.ts` | Mod only. Claude transcript, command, dialog and stop helpers. |
-| `hooks/mod/explanation-reply.ts` | Mod only. Saves the transcript row where an explanation's reply begins, for Show explanation, and words a refused scroll for the row. |
-: the atoms, clock, pane, conversation, model, setup, store, history, command and Herdr calls. It also carries the operations several modules share, `commit`, `sendUi`, `publishStatus`, `syncLook`, `hostOf` and `fetchPrs`, so the modules that call them and the modules that define them import no value from each other in a loop. A module that uses some fields names them with `Pick`, and one that uses most takes `Mod`. Of those that name their fields, only the session write loop, the state upgrade and message delivery in `hooks/mod/mod-host.ts` take `writeSession`. |
+| `hooks/register.tsx` | Mod entry. Declares the mod's engine atoms and wires each Claude Code hook to the `hooks/mod/mod-*.ts` module that handles it. The plugin directory accepts `$` passed only to a function declared in this file, and the engine reads an atom or a state key only where this file names it. So `modOf` binds, for each hook, the narrow engine calls the modules make, as the `Mod` of `hooks/mod/mod-ports.ts`. The permission hooks stay written here, because the directory accepts one only when it returns `next(e)` itself. |
+| `hooks/mod/mod-ports.ts` | Mod only. `Mod`, what the mod's modules reach through `$`: the atoms, clock, pane, conversation, model, setup, store, history, command and Herdr calls. It also carries the operations several modules share, `commit`, `sendUi`, `publishStatus`, `syncLook`, `hostOf` and `fetchPrs`, so the modules that call them and the modules that define them import no value from each other in a loop. A module that uses some fields names them with `Pick`, and one that uses most takes `Mod`. Of those that name their fields, only the session write loop, the state upgrade and message delivery in `hooks/mod/mod-host.ts` take `writeSession`. |
 | `hooks/mod/mod-upgrade.ts` | Mod only. On load, brings what an older build left in engine state to the current shape: the drawn session, the pane's fields from before the shared controller, and a sample copy that lacks a field. `OLD_INITIAL` gives each old field its value while that build wrote nothing there. |
 | `hooks/mod/mod-drawn.ts` | Mod only. Reads what the pane draws: the controller's state, the drawn session or the sample, whether the pane and the PRs tab show, and the /config theme. `redraw` draws the pane again. |
 | `hooks/mod/mod-session-write.ts` | Mod only. Writes a conversation's session. `changeSession` writes the drawn session's atom while no other write lands, saves it to the engine store, and sends a write for a conversation off screen to its saved session. `commit` then updates the Status look, the Herdr look and the controller. |

@@ -5,6 +5,7 @@ import type { PathProbe } from '../../core/domain/open-targets'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
 import type { RanPart } from '../../core/remote/herdr-press-file'
+import { isAbsolutePath } from '../../core/domain/local-paths'
 
 /** An open or a copy, the effects the look can run itself. */
 export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' }>
@@ -14,7 +15,7 @@ export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' }>
  * names its project folder. Without one, a relative path goes to the host.
  */
 const isOpenedHere = (target: string, projectFolder: string | null) =>
-  /^https?:\/\//.test(target) || target.startsWith('/') || target.startsWith('~/') || projectFolder !== null
+  /^https?:\/\//.test(target) || isAbsolutePath(target) || target.startsWith('~/') || projectFolder !== null
 
 /**
  * Whether the look runs a press's effects itself: it has some, and each is a copy or an open it can do. For a session

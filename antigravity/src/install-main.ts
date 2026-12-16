@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { herdrAppHome } from '../../core/remote/herdr'
+import { joinPath } from '../../core/domain/local-paths'
 import { answerHerdrMod, herdrModNow, keepHerdrModCurrent, NEWER_ANSWER_TEXT } from '../../core/remote/herdr-install'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
@@ -30,7 +31,7 @@ async function installHerdrMod(home: string, bundledFolder: string, isForced: bo
   const named = process.env.HERDR_APP_HOME
   const appHome = herdrAppHome({ HOME: home, HERDR_APP_HOME: named })
   if (appHome === null) throw new Error(`HERDR_APP_HOME must be an absolute path, not ${named}.`)
-  const hasHerdrApp = (await startFiles.kind(`${appHome}/.`)) !== null
+  const hasHerdrApp = (await startFiles.kind(joinPath(appHome, '.'))) !== null
   if (!hasHerdrApp)
     return `Found no Herdr app settings folder at ${appHome}. agy shows the inbox only in the Herdr app: open the Herdr app once, then run this again.`
   const before = await herdrModNow(startFiles, appHome)

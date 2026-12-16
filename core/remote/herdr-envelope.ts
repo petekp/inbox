@@ -5,6 +5,7 @@ import type { ClientId } from '../domain/client-features'
 import type { HooksTrust } from '../view/hooks-trust'
 import { presentedSession } from '../view/session-presentation'
 import { HERDR_FORMAT } from './herdr'
+import { isAbsolutePath } from '../domain/local-paths'
 
 /**
  * Who publishes a session for the Herdr look, and when. `agent` is the name the shared texts use, as in "Tell Claude".
@@ -80,7 +81,7 @@ export function herdrEnvelope(source: EnvelopeSource, session: Session, isTrimme
   return {
     format: HERDR_FORMAT,
     ...rest,
-    ...(projectFolder?.startsWith('/') && { projectFolder }),
+    ...(projectFolder && isAbsolutePath(projectFolder) && { projectFolder }),
     ...(isTrimmed && { trimmed: true }),
     ...(isFetchingPrs && { isFetchingPrs: true }),
     ...(isReadFailed && { isReadFailed: true }),

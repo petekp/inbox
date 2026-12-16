@@ -15,3 +15,10 @@ test('a build keeps the written bundle’s time when its code is unchanged, and 
   expect(modBuiltAt(stampedBundle(unstamped('drawMore()'), written, NOW))).toBe(NOW)
   expect(modBuiltAt(stampedBundle(unstamped('draw()'), written.slice(0, -1), NOW))).toBe(NOW)
 })
+
+test('a bundle checked out with Windows line endings keeps its build time', () => {
+  const written = stampedBundle(unstamped('draw()\nmore()'), null, EARLIER)
+
+  expect(modBuiltAt(written.replace(/\n/g, '\r\n'))).toBe(EARLIER)
+  expect(modBuiltAt(written.replace(/\n/g, '\r\n').slice(0, -1))).toBeNull()
+})

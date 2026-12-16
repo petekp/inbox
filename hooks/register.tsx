@@ -147,6 +147,7 @@ function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
         $.env.get('HOME'),
         $.env.get('INBOX_PARENT'),
         $.env.get('INBOX_ROLE'),
+        $.env.get('USERPROFILE'),
       ]),
     write: (path, text) => $.fs.write(path, text),
     read: path => $.fs.read(path),
@@ -321,10 +322,7 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    sessionState.promptHooksRunning++
-    const notes = await promptSubmitted(modOf($), e).finally(() => {
-      sessionState.promptHooksRunning--
-    })
+    const notes = await promptSubmitted(modOf($), e)
 
     return notes.length === 0 ? next(e) : next({ ...e, context: [...(e.context ?? []), ...notes] })
   })

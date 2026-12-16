@@ -1,3 +1,5 @@
+import { isAbsolutePath } from '../../core/domain/local-paths'
+
 /**
  * Herdr names a terminal on another machine `machine/t7`, and a terminal on this computer `t7`. A host on that
  * machine labels and publishes under its own names, so its session file names the bare `t7`.
@@ -20,6 +22,16 @@ export function addressOn(machine: string | null, terminal: string): string {
  * for a host too old to name it in its terminal's `inbox.home` label. Herdr runs it in its own environment on that
  * machine, which has no `HERDR_APP_HOME` a host's terminal was started with.
  */
+/**
+ * The app home a terminal's label names, or null. A Windows path counts only on this machine, since another machine is
+ * written through `sh` with `REMOTE_WRITE`, which takes only a `/` path.
+ */
+export function appHomeOf(label: string | undefined, machine: string | null): string | null {
+  if (label === undefined) return null
+
+  return (machine === null ? isAbsolutePath(label) : label.startsWith('/')) ? label : null
+}
+
 export const REMOTE_APP_HOME = ['sh', '-c', 'printf %s "${HERDR_APP_HOME:-$HOME/.config/herdr-app}"']
 
 /**

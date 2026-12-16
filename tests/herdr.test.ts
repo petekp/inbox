@@ -2,7 +2,14 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { UNSTARTABLE_CODE } from '../core/domain/gh'
 import type { Run } from '../core/domain/gh'
-import { CLEARED_TOKENS, herdrLabels, herdrReporter, herdrTarget, pressFolder } from '../core/remote/herdr'
+import {
+  CLEARED_TOKENS,
+  herdrLabels,
+  herdrReporter,
+  herdrTarget,
+  pressFolder,
+  publishedSessionPath,
+} from '../core/remote/herdr'
 import { herdrEnvelope } from '../core/remote/herdr-envelope'
 import { pressFile } from '../core/remote/herdr-press-file'
 import type { HerdrFile } from '../core/remote/herdr-press-file'
@@ -47,6 +54,37 @@ describe('herdrTarget', () => {
       appHome: null,
     })
     expect(herdrTarget({ HC_TERMINAL_ID: 't1', HOME: 'person' })).toMatchObject({ appHome: null, hc: ['hc'] })
+  })
+
+  test('on Windows, which sets USERPROFILE and no HOME, the app home is under USERPROFILE with its separators', () => {
+    expect(herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'C:\\Users\\x' })).toEqual({
+      kind: 'terminal',
+      terminal: 't1',
+      appHome: 'C:\\Users\\x\\.config\\herdr-app',
+      hc: ['hc', 'C:\\Users\\x\\.local\\bin\\hc'],
+      herdrApp: ['herdr-app', 'C:\\Users\\x\\.local\\bin\\herdr-app'],
+    })
+    expect(
+      herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'C:\\Users\\x', HERDR_APP_HOME: 'D:\\herdr' }),
+    ).toMatchObject({ appHome: 'D:\\herdr' })
+    expect(
+      herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'C:\\Users\\x', HERDR_APP_HOME: '\\\\server\\share\\herdr' }),
+    ).toMatchObject({
+      appHome: '\\\\server\\share\\herdr',
+    })
+    expect(herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'Users\\x' })).toMatchObject({ appHome: null })
+    expect(publishedSessionPath('C:\\Users\\x\\.config\\herdr-app', 's1')).toBe(
+      'C:\\Users\\x\\.config\\herdr-app\\inbox\\sessions\\s1.json',
+    )
+    expect(pressFolder('C:\\Users\\x\\.config\\herdr-app', 's1')).toBe(
+      'C:\\Users\\x\\.config\\herdr-app\\inbox\\presses\\s1',
+    )
+  })
+
+  test('on macOS and Linux, a Windows HERDR_APP_HOME names no app home, since it is a relative name there', () => {
+    expect(herdrTarget({ HC_TERMINAL_ID: 't1', HOME: '/home/p', HERDR_APP_HOME: 'C:\\herdr' })).toMatchObject({
+      appHome: null,
+    })
   })
 })
 

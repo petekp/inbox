@@ -1,7 +1,7 @@
 import type { ForegroundProcess } from '../../core/remote/codex-daemon'
 import { HOME_LABEL, PANEL_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isSessionFile } from '../../core/view/session-files'
-import { addressOn, machineOf } from './machine'
+import { addressOn, appHomeOf, machineOf } from './machine'
 
 /** What the look reads from Herdr's live data to pick a terminal. Each field is the part of Herdr's own value it uses. */
 export type Where = {
@@ -51,12 +51,12 @@ function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaem
     return { is: 'no-inbox', terminal: address, program: t?.program?.name ?? null, isCodexOnSharedDaemon }
   }
 
-  const home = t?.labels?.[HOME_LABEL]
-  const appHome = home?.startsWith('/') ? home : null
+  const machine = machineOf(address)
+  const appHome = appHomeOf(t?.labels?.[HOME_LABEL], machine)
 
   return t?.program?.shell
     ? { is: 'ended', terminal: address }
-    : { is: 'session', terminal: address, sessionId, machine: machineOf(address), appHome }
+    : { is: 'session', terminal: address, sessionId, machine, appHome }
 }
 
 /**

@@ -17,6 +17,7 @@ import type { StartedCommand } from './remote-commands'
 import { clipLabel } from '../domain/text'
 import { PRESS_LIFETIME_MS } from '../domain/preconditions'
 import { isMissingFile } from './press-file-checks'
+import { joinPath } from '../domain/local-paths'
 
 /**
  * The file calls a host publishes with. `move` replaces `to` in one step, so the Herdr look never reads half a file.
@@ -233,7 +234,7 @@ export function pressDrainer(
     if (names.length === 0 || !(await isOwned())) return
     const waiting: { path: string; taken: string; file: HerdrFile; at: number }[] = []
     for (const name of names) {
-      const path = `${folder}/${name}`
+      const path = joinPath(folder, name)
       const taken = `${path}${takenMark}`
       const candidate = await files.read(path).then(pressFile, () => null)
       if (candidate?.ok && candidate.file.format === 2) {

@@ -23,7 +23,7 @@ import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
 import { isHeldNotTakingPresses } from './draw-press-reading'
-import { machineOf } from './machine'
+import { appHomeOf, machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 import { PressQueue, readTarget } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held } from './reads'
@@ -180,8 +180,7 @@ export class HerdrProvider {
     for (const t of labeled) {
       const sessionId = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
-      const rawHome = t.labels?.[HOME_LABEL]
-      const appHome = rawHome?.startsWith('/') ? rawHome : null
+      const appHome = appHomeOf(t.labels?.[HOME_LABEL], machine)
       const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
       const tabId = t.labels?.['herdr.tab']
       const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1)

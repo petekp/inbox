@@ -16,8 +16,9 @@ export async function modDelegate(
   sessionId: string,
 ): Promise<DelegateSession | null> {
   try {
-    const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, INBOX_PARENT, INBOX_ROLE] = await calls.env()
-    const target = herdrTarget({ HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME })
+    const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, INBOX_PARENT, INBOX_ROLE, USERPROFILE] =
+      await calls.env()
+    const target = herdrTarget({ HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, USERPROFILE })
     const stateEnv = INBOX_ROLE === 'delegate' && target?.kind !== 'terminal' ? await local.history.stateEnv() : {}
     return await resolveDelegateSession(
       {

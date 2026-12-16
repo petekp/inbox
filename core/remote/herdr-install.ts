@@ -1,3 +1,5 @@
+import { joinPath } from '../domain/local-paths'
+
 /**
  * The second line of the bundle `herdr/build.ts` writes: when it was built, as an ISO time, and how many characters
  * follow the line, so a host can tell a whole copy from one cut off mid-write.
@@ -13,9 +15,11 @@ const isInboxMod = (mainJs: string): boolean => mainJs.startsWith(BUILD_BANNER)
 
 /**
  * When the inbox's Herdr mod in `mainJs` was built, or null when its second line names no time or the text after it
- * is not as long as that line says.
+ * is not as long as that line says. Each `\r\n` counts as one character, as in the built file, since a Git checkout on
+ * Windows can write them.
  */
-export function modBuiltAt(mainJs: string): string | null {
+export function modBuiltAt(written: string): string | null {
+  const mainJs = written.replace(/\r\n/g, '\n')
   const firstEnd = mainJs.indexOf('\n')
   const secondEnd = firstEnd === -1 ? -1 : mainJs.indexOf('\n', firstEnd + 1)
   if (secondEnd === -1) return null
@@ -43,7 +47,10 @@ type BundledMod = { mainJs: string; modJson: string; builtAt: string }
 
 /** The mod a host carries in `folder`, or null when it cannot be read, names no build time or is cut off. */
 async function bundledMod(read: ModFiles['read'], folder: string): Promise<BundledMod | null> {
-  const [mainJs, modJson] = await Promise.all([read(`${folder}/main.js`), read(`${folder}/mod.json`)]).catch(() => [])
+  const [mainJs, modJson] = await Promise.all([
+    read(joinPath(folder, 'main.js')),
+    read(joinPath(folder, 'mod.json')),
+  ]).catch(() => [])
   const builtAt = mainJs === undefined ? null : modBuiltAt(mainJs)
 
   return mainJs !== undefined && modJson !== undefined && builtAt ? { mainJs, modJson, builtAt } : null
@@ -56,15 +63,17 @@ async function bundledMod(read: ModFiles['read'], folder: string): Promise<Bundl
  */
 type InstalledMod = { is: 'missing' } | { is: 'own' } | { is: 'inbox'; builtAt: string | null }
 
-const modFolder = (appHome: string) => `${appHome}/mods/inbox`
+const modFolder = (appHome: string) => joinPath(appHome, 'mods', 'inbox')
 
 async function installedMod(files: ModFiles, appHome: string): Promise<InstalledMod> {
   const kind = await files.kind(modFolder(appHome))
   if (kind === null) return { is: 'missing' }
   if (kind !== 'folder') return { is: 'own' }
-  const fileKinds = await Promise.all(['main.js', 'mod.json'].map(name => files.kind(`${modFolder(appHome)}/${name}`)))
+  const fileKinds = await Promise.all(
+    ['main.js', 'mod.json'].map(name => files.kind(joinPath(modFolder(appHome), name))),
+  )
   if (fileKinds.some(k => k !== 'file')) return { is: 'own' }
-  const mainJs = await files.read(`${modFolder(appHome)}/main.js`).catch(() => null)
+  const mainJs = await files.read(joinPath(modFolder(appHome), 'main.js')).catch(() => null)
   if (mainJs === null || !isInboxMod(mainJs)) return { is: 'own' }
 
   return { is: 'inbox', builtAt: modBuiltAt(mainJs) }
@@ -78,7 +87,7 @@ async function installedMod(files: ModFiles, appHome: string): Promise<Installed
 type ModAnswer = 'yes' | 'no' | 'installed' | 'newer'
 
 const ANSWER_FORMAT = 1
-const answerPath = (appHome: string) => `${appHome}/inbox/herdr-mod.json`
+const answerPath = (appHome: string) => joinPath(appHome, 'inbox', 'herdr-mod.json')
 
 /** The saved answer and when it was saved, or null when none can be read. */
 async function savedRecord(files: ModFiles, appHome: string): Promise<{ answer: ModAnswer; at: number | null } | null> {
@@ -167,13 +176,13 @@ async function writeMod(
   now: number,
 ) {
   const name = temporaryName('herdr-mod', now)
-  const temporary = `${appHome}/inbox/${name}`
+  const temporary = joinPath(appHome, 'inbox', name)
   const target = modFolder(appHome)
   try {
-    await files.write(`${temporary}/mod.json`, bundled.modJson)
-    await files.write(`${temporary}/main.js`, bundled.mainJs)
+    await files.write(joinPath(temporary, 'mod.json'), bundled.modJson)
+    await files.write(joinPath(temporary, 'main.js'), bundled.mainJs)
     if (step === 'install') {
-      await files.makeFolder(`${appHome}/mods`)
+      await files.makeFolder(joinPath(appHome, 'mods'))
       if ((await files.kind(target)) !== null) return
       const isOtherFirst = await files.move(temporary, target).then(
         () => false,
@@ -182,14 +191,15 @@ async function writeMod(
           return true
         },
       )
-      if (!isOtherFirst) await files.removeFolder(`${target}/${name}`)
+      if (!isOtherFirst) await files.removeFolder(joinPath(target, name))
 
       return
     }
     if (modStep(await installedMod(files, appHome), null, bundled, now) !== 'update') return
-    const installedJson = await files.read(`${target}/mod.json`).catch(() => null)
-    if (installedJson !== bundled.modJson) await files.move(`${temporary}/mod.json`, `${target}/mod.json`)
-    await files.move(`${temporary}/main.js`, `${target}/main.js`)
+    const installedJson = await files.read(joinPath(target, 'mod.json')).catch(() => null)
+    if (installedJson !== bundled.modJson)
+      await files.move(joinPath(temporary, 'mod.json'), joinPath(target, 'mod.json'))
+    await files.move(joinPath(temporary, 'main.js'), joinPath(target, 'main.js'))
   } finally {
     await files.removeFolder(temporary).catch(() => undefined)
   }
