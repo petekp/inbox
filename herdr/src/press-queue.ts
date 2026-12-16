@@ -154,7 +154,7 @@ export class PressQueue {
       return { is: 'refused' }
     }
     if (target === null) return refuse('this terminal has no inbox to send to.')
-    const isRunHereOnly = kind === 'local' && isRunHere(effects, target.projectFolder, target.machine)
+    const isRunHereOnly = kind === 'local' && isRunHere(effects, target.projectFolder, target.machine, target.appHome)
     if (target.isNotTakingPresses && !isRunHereOnly) return refuse(notTakingPressesReason(target.agent))
     const onRow = this.outs.filter(o => o.rowId === rowId)
     if (isButtonOut([...this.outs, ...this.claiming()], press))
@@ -206,7 +206,7 @@ export class PressQueue {
     const pending = out.pending?.is === 'local' ? out.pending.result : null
     let failed: Awaited<ReturnType<QueueIo['write']>>
     try {
-      if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
+      if (pending && isRunHere(effects, target.projectFolder, target.machine, target.appHome)) {
         out.waitingSince = this.io.now()
         out.result = await runHere(effects, pending)
         ran()

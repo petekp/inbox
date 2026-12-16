@@ -29,7 +29,7 @@ import type { Paint, Theme } from './paint-theme'
 import type { PressQueue } from './press-queue'
 import type { Followed } from './follow'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { Unreachable } from './reads'
+import type { Unreachable, HeldRead } from './reads'
 import type { FooterSummary } from './scope'
 import type { ScopeController } from './scope-controller'
 import { SpentLeaves } from './spent-leaves'
@@ -50,7 +50,7 @@ type InboxRenderHost = {
   ui: UiState
   sessionId: string | null
   followed: Followed
-  read: ReadSession | null
+  read: HeldRead | null
   readSession: Read | null
   place: { machine: string | null }
   unreachable: Unreachable | null

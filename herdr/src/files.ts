@@ -1,4 +1,5 @@
 import { publishedSessionPath, publishedSessionsFolder } from '../../core/remote/herdr'
+import { joinPath } from '../../core/domain/local-paths'
 
 /**
  * Whether a batch of changed paths from `watchFolder` can change the session's file: it names that file, or names the
@@ -9,5 +10,5 @@ export function isSessionChange(changed: readonly string[], appHome: string, ses
   const folder = publishedSessionsFolder(appHome)
   const file = publishedSessionPath(appHome, sessionId)
 
-  return changed.some(p => p === file || p === folder || p === `${folder}/`)
+  return changed.some(p => p === file || p === folder || p === joinPath(folder, ''))
 }

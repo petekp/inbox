@@ -22,6 +22,10 @@ test('each case of the followed terminal draws its own message, and a read sessi
       { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null },
       { is: 'refused', reason: 'no agent' },
     ],
+    [
+      { is: 'session', terminal: 'box/t1', sessionId: 's1', machine: 'box', appHome: 'D:\\herdr' },
+      { is: 'unsupported', why: 'Reading an inbox on a Windows machine from another machine is not supported yet.' },
+    ],
   ]
   const titles = cases.map(([f, r]) => {
     const s = screenOf(f, r, uiOn('needsYou'), lookPresses(r))

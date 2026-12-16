@@ -10,6 +10,9 @@ test('a relative open runs in the look against the session’s project folder, a
   expect(isRunHere([...open], null)).toBe(false)
   expect(isRunHere([...open], '/work/app')).toBe(true)
   expect(isRunHere([{ kind: 'open', target: 'https://example.com', name: 'example.com' }], null)).toBe(true)
+  const driveNamed = [{ kind: 'open', target: 'C:\\notes.md', name: 'notes.md' }] as const
+  expect(isRunHere([...driveNamed], null, null, '/home/me/.config/herdr-app')).toBe(false)
+  expect(isRunHere([...driveNamed], null, null, 'C:\\Users\\me\\.config\\herdr-app')).toBe(true)
   const ran: string[][] = []
   const io: HereIo = {
     machine: null,

@@ -109,7 +109,7 @@ describe('listenForHerdrPresses', () => {
       run: async () => ({ code: 0, stdout: '', stderr: '' }),
       env: async () => env,
       write: async () => undefined,
-      read: async path => (path.endsWith('/sessions/s1.json') ? published : Promise.reject(new Error('ENOENT'))),
+      read: async path => (/[\\/]sessions[\\/]s1\.json$/.test(path) ? published : Promise.reject(new Error('ENOENT'))),
       list: async folder => {
         reads.push(folder)
         return [{ name: 'p.json', kind: 'file' }]
@@ -182,8 +182,8 @@ describe('listenForHerdrPresses', () => {
   })
 
   test('a press folder the engine fails to list counts as read only when a folder above it lacks it', async () => {
-    const readsAfter = async (listed: Record<string, string[]>) => {
-      const { c } = calls([undefined, 't1', '/app', undefined], { hc: stream() })
+    const readsAfter = async (listed: Record<string, string[]>, env = [undefined, 't1', '/app', undefined]) => {
+      const { c } = calls(env, { hc: stream() })
       c.list = async folder => {
         const names = listed[folder]
         if (names === undefined) throw new Error('could not list')
@@ -206,6 +206,9 @@ describe('listenForHerdrPresses', () => {
     expect(await readsAfter({ '/app/inbox': ['sessions'] })).toBe(1)
     expect(await readsAfter({ '/app/inbox/presses': ['s1'] })).toBe(0)
     expect(await readsAfter({ '/app/inbox': ['presses'] })).toBe(0)
+    const onWindows = [undefined, 't1', 'C:\\app', undefined, undefined, undefined, 'C:\\Users\\x']
+    expect(await readsAfter({ 'C:\\app\\inbox': ['sessions'] }, onWindows)).toBe(1)
+    expect(await readsAfter({ 'C:\\app\\inbox': ['presses'] }, onWindows)).toBe(0)
   })
 
   test('outside an app terminal it starts nothing', async () => {

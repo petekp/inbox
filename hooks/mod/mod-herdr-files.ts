@@ -2,11 +2,12 @@ import type { PressFiles, PublishFiles } from '../../core/remote/herdr-app'
 import type { ModFiles } from '../../core/remote/herdr-install'
 import type { SweepFiles } from '../../core/remote/herdr-sweep'
 import type { HerdrCalls } from './mod-herdr'
+import { pathSeparator } from '../../core/domain/local-paths'
 
 const FILE_TIMEOUT_MS = 5000
 
 const parentOf = (path: string): string | null => {
-  const cut = path.lastIndexOf('/')
+  const cut = path.lastIndexOf(pathSeparator(path))
   return cut > 0 ? path.slice(0, cut) : null
 }
 

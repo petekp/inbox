@@ -1,11 +1,14 @@
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { Place, PlaceRead, ReadClock } from './place'
+import type { Place, PlaceRead, ReadClock, Unsupported } from './place'
 
 /** Since when the look could not reach the machine of the session it shows, and why. */
 export type Unreachable = { machine: string; since: number; why: string }
 
+/** The last read the look holds: the session's file as read, or why the look cannot read it where it is. */
+export type HeldRead = ReadSession | Unsupported
+
 /** What the look holds of its session: the last file it read, and whether its machine answers now. */
-export type Held = { read: ReadSession | null; unreachable: Unreachable | null }
+export type Held = { read: HeldRead | null; unreachable: Unreachable | null }
 
 /**
  * What the look holds after a read gave `got`, or null when nothing changes. A machine that stops answering keeps the

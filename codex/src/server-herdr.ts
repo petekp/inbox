@@ -1,6 +1,7 @@
 import type { Run } from '../../core/domain/gh'
 import { herdrAppHome, herdrTarget } from '../../core/remote/herdr'
 import { answerHerdrAsk, herdrAskInApp } from '../../core/remote/herdr-ask'
+import { homeFolder } from '../../core/domain/local-paths'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
 import { startFiles } from '../../node-host/press-files'
 
@@ -24,7 +25,7 @@ export async function startCodexInHerdrApp(
  */
 export function codexHerdrAsk(env: NodeJS.ProcessEnv, bundledFolder: string) {
   const appHome = herdrAppHome(env)
-  const asked = () => (appHome ? herdrAskInApp(startFiles, appHome, env.HOME) : Promise.resolve(null))
+  const asked = () => (appHome ? herdrAskInApp(startFiles, appHome, homeFolder(env)) : Promise.resolve(null))
 
   return {
     view: asked,

@@ -7,6 +7,7 @@
       "env_vars": [
         "PATH",
         "HOME",
+        "USERPROFILE",
         "CODEX_HOME",
         "CODEX_CLI_PATH",
         "CODEX_MCP_NODE_PATH",

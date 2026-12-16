@@ -2,6 +2,7 @@ import type { Run } from '../domain/gh'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../domain/gh'
 import type { HerdrTarget } from './herdr'
 import { PANEL_LABEL } from './herdr-labels'
+import { joinPath } from '../domain/local-paths'
 
 const HERDR_APP_TIMEOUT_MS = 5000
 
@@ -97,11 +98,13 @@ const labelPanel = (calls: HerdrOpenCalls, target: AppTerminal, pane: string) =>
 
 /** Whether the Herdr app home holds the inbox mod, which `pane.split` needs. */
 export function hasHerdrMod(isFile: HerdrOpenCalls['isFile'], target: AppTerminal): Promise<boolean> {
-  return target.appHome ? isFile(`${target.appHome}/mods/inbox/main.js`).catch(() => false) : Promise.resolve(false)
+  const { appHome } = target
+
+  return appHome ? isFile(joinPath(appHome, 'mods', 'inbox', 'main.js')).catch(() => false) : Promise.resolve(false)
 }
 
 const noModWhy = (target: AppTerminal) =>
-  `the Herdr app has no inbox mod in ${target.appHome ?? 'its settings folder'}/mods`
+  `the Herdr app has no inbox mod in ${target.appHome ? joinPath(target.appHome, 'mods') : 'its settings folder/mods'}`
 
 /**
  * Opens the Herdr look to the right of the host's app terminal, with `pane.split` and the `inbox` mod, whose `beside`

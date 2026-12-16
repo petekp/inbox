@@ -1,3 +1,5 @@
+import { isAbsolutePathOn, joinPath } from './local-paths'
+
 /**
  * The Herdr machine a session runs on, when a look on another computer shows it, the folder its relative paths
  * start from, when its host names one, and whether its host saves the opens and copies the look ran as a press's result.
@@ -20,9 +22,9 @@ export function isLoopbackLink(url: string): boolean {
 
 /** A path as the session's machine reads it from anywhere: a relative one starts from the project folder, when known. */
 function pathThere(path: string, folder: string | null): string {
-  const isFromAnywhere = path.startsWith('/') || path.startsWith('~/') || folder === null
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith('~/') || folder === null
 
-  return isFromAnywhere ? path : `${folder.replace(/\/$/, '')}/${path.replace(/^\.\//, '')}`
+  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ''))
 }
 
 /** What a look on another computer copies instead of opening a path that only the session's machine has. */

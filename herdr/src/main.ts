@@ -53,7 +53,7 @@ import { NO_TRACKS } from './tracks'
 import { TabCounts } from './tab-counts'
 import { scheduleWake } from './wake'
 import { ReadGate, loadSession } from './reads'
-import type { Held, Unreachable } from './reads'
+import type { Held, HeldRead, Unreachable } from './reads'
 import { SpentLeaves } from './spent-leaves'
 import { BoxAims } from './box-aims'
 import { InsetWraps } from './inset-wraps'
@@ -101,7 +101,7 @@ export default class Inbox extends View {
   isReadPaused = false
   sessionId: string | null = null
   place = placeOn(null)
-  read: ReadSession | null = null
+  read: HeldRead | null = null
   unreachable: Unreachable | null = null
   reads = new ReadGate()
   /** The shared controller's state for the session shown. */
