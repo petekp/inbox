@@ -70,10 +70,11 @@ function stoppedSession(records: Record<string, unknown>[]) {
     now = until
     await flush()
   }
-  const press = async (p: RowPress, kind: 'mark' = 'mark') => {
+  const press = async (p: RowPress) => {
     const pressId = ++pressIds
+    const isUndo = p.action === 'undo'
     running.push(
-      pressSending(pressMod, { kind, rowId: p.id }, async started => {
+      pressSending(pressMod, { kind: isUndo ? 'view' : 'mark', rowId: p.id, isUndo }, async started => {
         started(pressId)
         running.push(runPress(pressMod, pressId, p, NO_HOLDS))
         return true
@@ -89,7 +90,7 @@ function stoppedSession(records: Record<string, unknown>[]) {
   const ids = () => state.ledger.items.map(i => i.id)
   const pressedAt = (row: string) => state.lastActions[row]?.at ?? 0
 
-  return { sent, advance, press, finish, ids, pressedAt, read: () => state }
+  return { sent, advance, press, finish, ids, pressedAt, now: () => now, read: () => state }
 }
 
 const questions = [
@@ -101,7 +102,7 @@ const tasks = [
   { kind: 'task', ask: 'Rotate the deploy key', steps: ['Open the deploy keys page'] },
 ]
 
-test('after a stop, the first of two answers pressed 3 seconds apart goes alone with its press, and lifts the hold for the second', async () => {
+test('after a stop, answers released together take the act of the press on the later answer', async () => {
   const run = stoppedSession(questions)
   const [node, postgres] = run.ids()
   if (!node || !postgres) throw new Error('the questions were not recorded')
@@ -111,15 +112,11 @@ test('after a stop, the first of two answers pressed 3 seconds apart goes alone 
   await run.press({ action: 'answer', id: postgres, option: 'Yes' })
   await run.finish()
 
-  expect(run.sent.map(s => [s.text, s.act])).toEqual([
-    ['Re "Use Node?": Yes', ACT_WORDS],
-    ['Re "Use Postgres?": Yes', null],
-  ])
-  expect(run.sent[0]?.at).toBeLessThan(run.pressedAt(node) + SETTLED_MS + 2_000)
-  expect(run.read().lastActions[postgres]?.delivery?.state).not.toBe('failed')
+  expect(run.sent.map(s => [s.text, s.act])).toEqual([['Re "Use Node?": Yes\nRe "Use Postgres?": Yes', ACT_WORDS]])
+  expect(run.sent[0]?.at).toBe(run.pressedAt(postgres) + SETTLED_MS)
 })
 
-test('after a stop, undoing the later of two answers still sends the earlier one with its press', async () => {
+test('after a stop, undoing the later of two answers sends the earlier one at once, backed by the Undo press', async () => {
   const run = stoppedSession(questions)
   const [node, postgres] = run.ids()
   if (!node || !postgres) throw new Error('the questions were not recorded')
@@ -128,14 +125,15 @@ test('after a stop, undoing the later of two answers still sends the earlier one
   await run.advance(3_000)
   await run.press({ action: 'answer', id: postgres, option: 'Yes' })
   await run.advance(SETTLED_MS - 500)
+  const undoneAt = run.now()
   await run.press({ action: 'undo', id: postgres })
   await run.finish()
 
-  expect(run.sent.map(s => [s.text, s.act])).toEqual([['Re "Use Node?": Yes', ACT_WORDS]])
+  expect(run.sent.map(s => [s.text, s.act, s.at])).toEqual([['Re "Use Node?": Yes', ACT_WORDS, undoneAt]])
   expect(run.read().lastActions[node]?.delivery?.state).not.toBe('failed')
 })
 
-test('after a stop, undoing the later of two Done marks still tells the agent about the earlier one with its press', async () => {
+test('after a stop, undoing the later of two Done marks tells the agent about the earlier one at once, backed by the Undo press', async () => {
   const run = stoppedSession(tasks)
   const [login, rotate] = run.ids()
   if (!login || !rotate) throw new Error('the tasks were not recorded')
@@ -144,10 +142,12 @@ test('after a stop, undoing the later of two Done marks still tells the agent ab
   await run.advance(3_000)
   await run.press({ action: 'done', id: rotate })
   await run.advance(SETTLED_MS - 500)
+  const undoneAt = run.now()
   await run.press({ action: 'undo', id: rotate })
   await run.finish()
 
   expect(run.sent).toHaveLength(1)
+  expect(run.sent[0]?.at).toBe(undoneAt)
   expect(run.sent[0]?.text).toContain('Sign in to npm')
   expect(run.sent[0]?.text).not.toContain('Rotate the deploy key')
   expect(run.sent[0]?.act).toBe(ACT_WORDS)

@@ -31,6 +31,9 @@ const presses = new Map<number, { rowId: string; at: number; deliveryId: string 
 /** Presses that sent no message before their act learned its press id. */
 const unsentPresses = new Set<number>()
 
+/** Undo presses, by id, while they send the held messages and Done notices they left due. */
+const releasingUndos = new Set<number>()
+
 /**
  * Whether Claude Code may hold the message a press on row `rowId` sends: the mod saw the stop, or Claude Code refused
  * the row's last message for it, as a mod that reloaded since knows only from the row. A press in a desktop `Client`
@@ -42,11 +45,6 @@ export function maySendBeHeld(lastActions: Session['lastActions'], rowId: string
   return delivery?.state === 'failed' && delivery.reason === STOPPED_REASON
 }
 
-/** Whether Claude Code may hold any message the mod sends now, by the same test as `maySendBeHeld`. */
-export function mayAnySendBeHeld(lastActions: Session['lastActions']): boolean {
-  return sessionState.isSendHeld || Object.keys(lastActions).some(id => maySendBeHeld(lastActions, id))
-}
-
 async function mayBeHeld(m: Pick<Mod, 'atoms'>, rowId: string): Promise<boolean> {
   return sessionState.isSendHeld || maySendBeHeld((await m.atoms.session.read()).lastActions, rowId)
 }
@@ -54,16 +52,16 @@ async function mayBeHeld(m: Pick<Mod, 'atoms'>, rowId: string): Promise<boolean>
 /**
  * Runs a press of `kind` on row `rowId` in the pane. While Claude Code may hold its message, a press that may send
  * stays open until its own message went, it turned out to send none, the hold lifted or `CONSENT_WAIT_MS` passed, so
- * its message can carry the person's act. `run` calls `started` with the id of the row press it started, as soon as it
+ * its message can carry the person's act. An Undo may send too: the held messages it leaves due. `run` calls `started` with the id of the row press it started, as soon as it
  * knows it, and gives whether it started one: one that started none, as a blank Send or a repeat the controller
  * dropped, ends once `run` returns.
  */
 export async function pressSending(
   m: Pick<Mod, 'atoms' | 'clock'>,
-  press: { kind: PressKind | undefined; rowId: string },
+  press: { kind: PressKind | undefined; rowId: string; isUndo: boolean },
   run: (started: (pressId: number) => void) => Promise<boolean>,
 ) {
-  const maySend = press.kind !== undefined && SENDING_KINDS.includes(press.kind)
+  const maySend = press.isUndo || (press.kind !== undefined && SENDING_KINDS.includes(press.kind))
   if (!maySend || !(await mayBeHeld(m, press.rowId))) return void (await run(() => {}))
   let end = () => {}
   const ended = new Promise<void>(resolve => {
@@ -79,10 +77,14 @@ export async function pressSending(
     if (hasStartedPress) await Promise.race([ended, m.clock.sleep(CONSENT_WAIT_MS)])
   } finally {
     openActs.splice(openActs.indexOf(act), 1)
-    if (act.pressId !== null) presses.delete(act.pressId)
+    if (act.pressId !== null) {
+      presses.delete(act.pressId)
+      releasingUndos.delete(act.pressId)
+    }
     if (openActs.length === 0) {
       presses.clear()
       unsentPresses.clear()
+      releasingUndos.clear()
     }
   }
 }
@@ -99,6 +101,12 @@ export function notePress(pressId: number, rowId: string, at: number, deliveryId
   if (openActs.some(a => mayBeActOf(a, pressId, rowId))) presses.set(pressId, { rowId, at, deliveryId })
 }
 
+/** Notes that Undo press `pressId` sends the held messages it left due, or with `isReleasing` false, that it is done. */
+export function noteUndoRelease(pressId: number, isReleasing: boolean) {
+  if (isReleasing) releasingUndos.add(pressId)
+  else releasingUndos.delete(pressId)
+}
+
 /** A row's last press that a message carries, by the row's id and the press's time. */
 type CarriedPress = { id: string; at: number }
 
@@ -112,8 +120,9 @@ export function pressesOfDelivery(s: Session, deliveryId: string): CarriedPress[
 /**
  * The act of the open press whose message is the delivery `deliveryId`, which carries `carried`. A press that sent its
  * message at once noted its delivery. A message held for its Undo takes the act of a press it carries that held its
- * message, the newest first, since that act stays open longest. Call `settled` once Claude Code answered the message,
- * which ends the press. A message no pane press sent carries no act.
+ * message, the newest first, since that act stays open longest, or else the act of an Undo that is sending what it
+ * left due. Call `settled` once Claude Code answered the message, which ends the press. A message no pane press sent
+ * carries no act.
  */
 export function takeConsent(
   deliveryId: string,
@@ -127,7 +136,8 @@ export function takeConsent(
   const act = sent
     ? (openActs.find(a => !a.isTaken && a.pressId === sent[0]) ??
       openActs.find(a => !a.isTaken && mayBeActOf(a, sent[0], sent[1].rowId)))
-    : openActs.findLast(a => !a.isTaken && isHeldPress(a))
+    : (openActs.findLast(a => !a.isTaken && isHeldPress(a)) ??
+      openActs.find(a => !a.isTaken && a.pressId !== null && releasingUndos.has(a.pressId)))
   if (!act) return null
   act.isTaken = true
   return { words: CONSENT_WORDS, settled: act.end }

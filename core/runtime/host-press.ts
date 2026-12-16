@@ -89,7 +89,11 @@ type StartedPress = {
   deliveryId?: string
   /** The time the press was saved at, which its row's last press carries. */
   pressedAt?: number
-  /** Delivers the press's message, outside the session's lock, then runs its opens and copies. */
+  /**
+   * Delivers the press's message, outside the session's lock, then runs its opens and copies. An Undo then sends the
+   * held messages and Done notices it left due, so a host whose agent takes a message only with a press can back them
+   * with the Undo press. A release that fails leaves the Undo done, and the next wake tries again.
+   */
   finish(): Promise<PressOutcome>
 }
 
@@ -313,6 +317,8 @@ export async function startPress<S extends Session>(
       finish: async () => ({ copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: false }),
     }
 
+  const isRowUndo = !isPrPress(p) && p.action === 'undo'
+
   return {
     effects: r.effects,
     ...(pressed.deliveryId === undefined ? {} : { deliveryId: pressed.deliveryId }),
@@ -333,6 +339,10 @@ export async function startPress<S extends Session>(
 
       const isDone = !isPrPress(p) && p.action === 'done'
       const isHeld = Object.values(r.lasts).some(isHeldSend)
+      if (isRowUndo) {
+        await releaseHeldSends(host).catch(() => undefined)
+        await wakeForDone(host).catch(() => undefined)
+      }
 
       return { copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: isDone || isHeld }
     },

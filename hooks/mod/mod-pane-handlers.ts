@@ -31,7 +31,7 @@ import { fieldKey, focusKeys, type KeyAction, pressedBy, type PressVia } from '.
 import { DESKTOP_OFFSET_ROUNDING } from '../pane/pane-sizes'
 import { noteStatusDrawn } from '../pane/pane-status-shown'
 import { desktopSpaceLines } from '../pane/pane-status-tops'
-import { pressRowId, type PrPress } from '../../core/view/pr-press'
+import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { rowKeyActions } from '../pane/row-key-actions'
 import { shownTabs } from '../../core/view/tabs'
@@ -43,7 +43,7 @@ type StatusDrawn = Parameters<typeof noteStatusDrawn>[0]
 /** What the pane's rows and buttons do when pressed: each sends its event to the controller or runs its step. */
 export function paneHandlers(m: Mod): PaneHandlers {
   const runButtonPress = (p: RowPress | PrPress, via: PressVia, kind?: PressKind) =>
-    pressSending(m, { kind, rowId: pressRowId(p) }, async onStarted => {
+    pressSending(m, { kind, rowId: pressRowId(p), isUndo: !isPrPress(p) && p.action === 'undo' }, async onStarted => {
       const started = await m.sendUi([{ type: 'press', press: p, by: pressedBy(via) }], via.surface)
       const pressed = started.find(c => c.kind === 'press')
       if (pressed) onStarted(pressed.pressId)
@@ -70,12 +70,16 @@ export function paneHandlers(m: Mod): PaneHandlers {
       ),
     unlessGuarded: (rowId, press, onPress) => unlessGuarded(m, rowId, press, onPress),
     sendDraft: (id, surface) =>
-      pressSending(m, { kind: typedKind(id), rowId: id }, onStarted => sendDraft(m, id, surface, onStarted)),
+      pressSending(m, { kind: typedKind(id), rowId: id, isUndo: false }, onStarted =>
+        sendDraft(m, id, surface, onStarted),
+      ),
     discardReply: id => discardReply(m, id),
     startTyping: (id, seed) => startTyping(m, id, seed),
     selectStatusRow: (id, focusKey) => selectStatusRow(m, id, focusKey),
     sendTyped: (id, text, surface) =>
-      pressSending(m, { kind: typedKind(id), rowId: id }, onStarted => sendTyped(m, id, text, surface, onStarted)),
+      pressSending(m, { kind: typedKind(id), rowId: id, isUndo: false }, onStarted =>
+        sendTyped(m, id, text, surface, onStarted),
+      ),
     pressTitle: id => pressTitle(m, id),
     showTab: tab => showTab(m, tab),
     toggleParent: id => toggleParent(m, id),

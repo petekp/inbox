@@ -9,13 +9,14 @@ import { NO_HOLDS } from '../core/view/timing'
 import type { Session } from '../types'
 import { fakeHost } from './session-fake-host'
 
-test('a Discuss pressed while a held Fix is saving waits, so the Fix goes with its row and its refusal marks it Not sent', async () => {
+test('a Discuss pressed while a held Fix is being sent waits, so the Fix goes with its row and a late refusal marks it Not sent', async () => {
   let clock = 1_000_000
   const scripted = fakeHost(async () => null).host
   let openSave = () => {}
   let isSaveGated = false
   const events: string[] = []
   let failedReason: string | undefined
+  let refuseFix = () => {}
   let id = ''
   const host = {
     ...scripted,
@@ -33,9 +34,9 @@ test('a Discuss pressed while a held Fix is saving waits, so the Fix goes with i
       const delivery = s.lastActions[id]?.delivery
       const isOnRow = delivery !== undefined && 'id' in delivery && delivery.id === deliveryId
       events.push(`${press} sent ${isOnRow ? 'with' : 'without'} its row`)
-      return press === 'Fix'
-        ? { state: 'rejected' as const, reason: 'the session was stopped' }
-        : { state: 'accepted' as const, queuedId: null }
+      if (press === 'Discuss') return { state: 'accepted' as const, queuedId: null }
+      await new Promise<void>(resolve => (refuseFix = resolve))
+      return { state: 'rejected' as const, reason: 'the session was stopped' }
     },
   }
   const finding = {
@@ -65,6 +66,8 @@ test('a Discuss pressed while a held Fix is saving waits, so the Fix goes with i
     }
   })()
   openSave()
+  for (let i = 0; i < 100; i++) await Promise.resolve()
+  refuseFix()
   await Promise.all([releasing, pressing, watching])
 
   expect(events).toEqual(['Fix sent with its row', 'Discuss sent with its row', 'Discuss pressed'])

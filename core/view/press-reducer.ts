@@ -26,21 +26,15 @@ export function isDoneNoticeDue(c: Ledger['closed'][number], turn: Ledger['turn'
   return c.how === 'done' && c.outcome === 'done' && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn
 }
 
-/**
- * The Done notice due now, once no main-agent turn runs. When `mayJoin` is false, each Done goes once its own settle
- * window passes. Otherwise they all wait for the last one's window, then go as one message.
- */
 export function doneWake(
   ledger: Ledger,
-  ctx: { now: number; windowMs: number; isTurnRunning: boolean; mayJoin?: boolean },
+  ctx: { now: number; windowMs: number; isTurnRunning: boolean },
 ): { text: string; ids: string[] } | null {
   if (ctx.isTurnRunning) return null
   const waited = ledger.closed.filter(c => isDoneNoticeDue(c, ledger.turn))
-  const isSettled = (c: Ledger['closed'][number]) => ctx.now - c.at >= ctx.windowMs
-  const due = ctx.mayJoin === false ? waited.filter(isSettled) : waited.every(isSettled) ? waited : []
-  if (due.length === 0) return null
+  if (waited.length === 0 || waited.some(c => ctx.now - c.at < ctx.windowMs)) return null
 
-  return { text: messages.done(due.map(c => c.ask)), ids: due.map(c => c.id) }
+  return { text: messages.done(waited.map(c => c.ask)), ids: waited.map(c => c.id) }
 }
 
 export function markSentToAgent(ledger: Ledger, ids: string[], notificationId?: string): Ledger {

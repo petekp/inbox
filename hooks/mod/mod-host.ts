@@ -12,7 +12,7 @@ import { prSharedStore } from './mod-pr-shared'
 import { readDurableSession, readSettledSession } from './mod-saves'
 import { changeSession } from './mod-session-write'
 import { isCurrent, type Owner, updating } from './mod-sessions'
-import { liftSendHold, mayAnySendBeHeld, pressesOfDelivery, takeConsent } from './mod-consent'
+import { liftSendHold, pressesOfDelivery, takeConsent } from './mod-consent'
 import { sessionState } from './mod-state'
 import { openTarget } from '../../core/domain/open-targets'
 import { COPY_FAILURES } from '../pane/pane-keys'
@@ -178,7 +178,6 @@ function sessionHost(
     ask: (prompt, system, _kind, report) => askInboxModel(m, prompt, system, 45_000, report),
     deliver: (s, text, deliveryId) => deliver(m, owner, s, text, deliveryId),
     isDeliveryHeldUntilRun: true,
-    mayJoinSends: s => !mayAnySendBeHeld(s.lastActions),
     perform: async (_s, effect) => (opts.surface ? perform(m, effect, opts.surface) : COPY_FAILURES['no-surface']),
     refreshPrs: opts.refreshPrs,
     fetchPrsInBackground: () => void m.fetchPrs(true).catch(() => undefined),

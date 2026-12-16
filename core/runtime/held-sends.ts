@@ -25,7 +25,6 @@ export type WakeHost<S extends Session> = Pick<
   | 'settleWindowMs'
   | 'newId'
   | 'isDeliveryHeldUntilRun'
-  | 'mayJoinSends'
 >
 
 /** The commands whose press ran, read when `s` names any command, which a held message of a command waits for. */
@@ -42,39 +41,37 @@ function isJoinableAnswer(s: Session, id: string, last: LastAction): boolean {
 }
 
 /**
- * The held messages that are due, each as the rows that share it. When `mayJoin`, answers wait until none is still
- * held for Undo, then go as one message, one line each, so the agent reads every answer as the person's own words in
- * one prompt. Otherwise each answer goes alone once its own Undo ends.
+ * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Undo,
+ * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt.
  */
-function dueSends(s: Session, now: number, applied: ReadonlySet<string>, mayJoin: boolean): string[][] {
+function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string[][] {
   const held = Object.entries(s.lastActions).filter(
     ([, a]) => a.delivery?.state === 'held' && (!a.commandId || applied.has(a.commandId)),
   )
   const isDue = (a: LastAction) => a.delivery?.state === 'held' && a.delivery.until <= now
   const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at)
   const others = held.filter(row => !answers.includes(row) && isDue(row[1])).map(([id]) => [id])
-  if (!mayJoin) return [...others, ...answers.filter(([, a]) => isDue(a)).map(([id]) => [id])]
   const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a))
 
   return areAnswersDue ? [...others, answers.map(([id]) => id)] : others
 }
 
 /**
- * Releases whose message has a delivery id on its rows but has not reached `deliver` yet, by that id. A second press
- * on one of those rows waits, so `deliver` reads the rows the message carries.
+ * Releases still sending their message, by the delivery id on its rows. A second press on one of those rows waits for
+ * it, so `deliver` reads the rows the message carries and a refusal still finds them.
  */
 const releasing = new Map<string, Promise<void>>()
 
 const deliveryIdOf = (last: LastAction | undefined) =>
   last?.delivery && 'id' in last.delivery ? last.delivery.id : undefined
 
-/** Whether a release is about to send `last`'s message. */
+/** Whether a release is sending `last`'s message now. */
 export function isReleasing(last: LastAction | undefined): boolean {
   const id = deliveryIdOf(last)
   return id !== undefined && releasing.has(id)
 }
 
-/** Names the delivery a release is about to send, or with null, that it reached `deliver` or sends nothing. */
+/** Names the delivery a release sends, or with null, that it sends none. */
 type Track = (deliveryId: string | null) => void
 
 /** Runs `release`, which names its delivery through `track` before its rows carry it. */
@@ -104,14 +101,14 @@ async function tracked(release: (track: Track) => Promise<void>): Promise<void> 
  */
 export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
   const s = current ?? (await host.read())
-  const due = dueSends(s, await host.now(), await appliedIn(host, s), host.mayJoinSends?.(s) ?? true)
+  const due = dueSends(s, await host.now(), await appliedIn(host, s))
   for (const rows of due) await releaseRows(host, rows, false)
 }
 
 /**
- * Sends row `id`'s held message now, before Undo's window ends, or waits until the release already sending it reaches
- * `deliver`. A second press on the row replaces its last press, so the held message goes first or it would never go.
- * `deliver` reads the row before that, since a host finds the act of the message's press there.
+ * Sends row `id`'s held message now, before Undo's window ends, or waits for the release already sending it. A second
+ * press on the row replaces its last press, so the held message goes first, with its row, or it would never go and its
+ * refusal would find no row to mark.
  */
 export async function releaseHeldSendEarly<S extends Session>(host: WakeHost<S>, id: string): Promise<void> {
   await releaseRows(host, [id], true)
@@ -203,7 +200,7 @@ async function releaseTracked<S extends Session>(
       await host.update(s => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s))
       return null
     })
-  if (started) await sendDeferred(host, started, attempt, track)
+  if (started) await sendDeferred(host, started, attempt)
 }
 
 /**
@@ -224,7 +221,6 @@ async function wakeTracked<S extends Session>(host: WakeHost<S>, track: Track): 
         now: await host.now(),
         windowMs: host.settleWindowMs,
         isTurnRunning: s.presence.isTurnRunning,
-        mayJoin: host.mayJoinSends?.(s) ?? true,
       },
     )
   if (!(await check(first))) return
@@ -284,27 +280,23 @@ async function wakeTracked<S extends Session>(host: WakeHost<S>, track: Track): 
       ],
     }
   })
-  await sendDeferred(host, startedState, attempt, track)
+  await sendDeferred(host, startedState, attempt)
 }
 
 async function sendDeferred<S extends Session>(
   host: WakeHost<S>,
   started: S,
   send: DeferredSend | null,
-  track: Track,
 ): Promise<void> {
   if (!send) return
   const { deliveryId, text } = send
   await confirmRemoteDelivery(host, started, deliveryId)
   const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
   const outcome: SendOutcome = await host.read().then(
-    s => {
-      const sending = host
+    s =>
+      host
         .deliver(s, text, deliveryId)
-        .catch((err: unknown): SendOutcome => ({ state: 'unconfirmed', reason: reasonOf(err) }))
-      track(null)
-      return sending
-    },
+        .catch((err: unknown): SendOutcome => ({ state: 'unconfirmed', reason: reasonOf(err) })),
     (err: unknown): SendOutcome => ({ state: 'rejected', reason: reasonOf(err) }),
   )
   await recordDelivery(host, deliveryId, outcome, after => {

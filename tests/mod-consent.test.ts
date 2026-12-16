@@ -22,7 +22,7 @@ const openPress = () => {
 const heldPress = (pressId: number, rowId: string, at: number) => {
   const { m, release } = openPress()
   let isEnded = false
-  const pressing = pressSending(m, { kind: 'mark', rowId }, async started => {
+  const pressing = pressSending(m, { kind: 'mark', rowId, isUndo: false }, async started => {
     started(pressId)
     notePress(pressId, rowId, at, null)
     return true
@@ -62,7 +62,7 @@ test('after a stop, a message held for its Undo takes the act of the press on it
 test('after a stop, a held message on a row leaves the act of a press there that sent its own message at once', async () => {
   sessionState.isSendHeld = true
   const sending = openPress()
-  const sent = pressSending(sending.m, { kind: 'talk', rowId: 'i1' }, async started => {
+  const sent = pressSending(sending.m, { kind: 'talk', rowId: 'i1', isUndo: false }, async started => {
     started(8)
     notePress(8, 'i1', 1, 'explain-1')
     return true
