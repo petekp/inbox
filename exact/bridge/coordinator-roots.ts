@@ -1,4 +1,4 @@
-import type { SessionState, SessionSummary, TreeNode } from '../../core/domain/session-tree'
+import type { SessionKey, SessionState, SessionSummary, TreeNode } from '../../core/domain/session-tree'
 import { buildSessionTree, sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
 import {
   domainCoordinatorFinder,
@@ -8,7 +8,15 @@ import {
 } from '../../core/remote/session-parent'
 import type { Result } from '../app.contract'
 import type { SessionBinding } from './binding'
-import { emptyFederatedSummary, herdrCandidate, parentFinder, type ParentCandidate } from './federation'
+import type { Terminal } from './core'
+import {
+  emptyFederatedSummary,
+  herdrCandidate,
+  herdrDomainCoordinators,
+  onePerSession,
+  parentFinder,
+} from './federation'
+import type { ParentCandidate } from './federation'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 
@@ -36,17 +44,23 @@ const isReadable = (entry: DirectoryEntry): boolean => {
  * `localSummaryById` a local session's summary; any other entry is a Codex desktop session.
  */
 export function findCoordinatorRoots(
-  combined: readonly DirectoryEntry[],
+  listed: readonly DirectoryEntry[],
   metaById: ReadonlyMap<string, ParentClaims>,
   herdrBindingOf: (catalogId: string) => SessionBinding | undefined,
   localSummaryById?: (catalogId: string) => SessionSummary | undefined,
+  terminals: readonly Terminal[] = [],
 ): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
-  const candidateOf = (entry: DirectoryEntry): ParentCandidate<string> => {
+  const keyOf = (entry: DirectoryEntry): SessionKey => {
     const binding = herdrBindingOf(entry.id)
-    if (binding) return herdrCandidate(entry.id, binding, entry.state === 'ended')
-    const local = localSummaryById?.(entry.id)
-    const sessionKey = local?.sessionKey ?? sessionKeyOf('codex-desktop', entry.host, entry.session)
-    return { key: entry.id, sessionKey, herdr: null }
+    if (binding) return sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
+    return localSummaryById?.(entry.id)?.sessionKey ?? sessionKeyOf('codex-desktop', entry.host, entry.session)
+  }
+  const combined = onePerSession(listed, keyOf, entry => entry.state)
+  const entryByKey = new Map(combined.map(e => [keyOf(e), e]))
+  const candidateOf = (entry: DirectoryEntry): ParentCandidate<SessionKey> => {
+    const binding = herdrBindingOf(entry.id)
+    if (binding) return herdrCandidate(keyOf(entry), binding, entry.state === 'ended')
+    return { key: keyOf(entry), sessionKey: keyOf(entry), herdr: null }
   }
   const findParent = parentFinder(combined.map(candidateOf))
   const claimsById = new Map(
@@ -54,16 +68,12 @@ export function findCoordinatorRoots(
   )
   const roleOf = (id: string) => claimsById.get(id)?.role ?? localSummaryById?.(id)?.role ?? null
   const machineOf = (id: string) => herdrBindingOf(id)?.machine ?? 'local'
-  const domainCoordinator = domainCoordinatorFinder(
-    combined.flatMap(entry => {
-      const claims = claimsById.get(entry.id)
-      const isRunningCoordinator = entry.state !== 'ended' && claims?.role === 'coordinator'
-      return isRunningCoordinator && claims.domain !== null
-        ? [{ key: entry.id, machine: machineOf(entry.id), domain: claims.domain }]
-        : []
-    }),
-  )
-  const parentOf = new Map<string, string>()
+  const herdrList = combined.flatMap(entry => {
+    const binding = herdrBindingOf(entry.id)
+    return binding ? [{ catalogId: entry.id, binding, hasEnded: entry.state === 'ended' }] : []
+  })
+  const domainCoordinator = domainCoordinatorFinder(herdrDomainCoordinators(herdrList, claimsById, terminals))
+  const parentOf = new Map<SessionKey, SessionKey>()
   for (const entry of combined) {
     const id = entry.id
     const claims = claimsById.get(id)
@@ -73,29 +83,28 @@ export function findCoordinatorRoots(
           claims,
           (ref, from) => findParent(ref, herdrBindingOf(id)?.machine ?? null, from, claims.herdr),
           domain => domainCoordinator(domain, machineOf(id)),
-          id,
+          keyOf(entry),
         )?.key ?? null)
       : raw && (findParent(raw, null, 'label', null) ?? raw)
-    if (parent) parentOf.set(id, parent)
+    if (parent) parentOf.set(keyOf(entry), parent)
   }
-  const entryById = new Map(combined.map(e => [e.id, e]))
   const tree = buildSessionTree(
     combined.map(entry =>
       emptyFederatedSummary({
-        ...{ sessionKey: entry.id, sessionId: entry.session, provider: 'herdr', client: '', host: entry.host },
+        ...{ sessionKey: keyOf(entry), sessionId: entry.session, provider: 'herdr', client: '', host: entry.host },
         ...{ name: entry.name, agent: '', role: roleOf(entry.id), nativeParentKey: null },
-        ...{ explicitParentKey: parentOf.get(entry.id) ?? null, state: treeState(entry.state), reason: '', now: 0 },
+        ...{ explicitParentKey: parentOf.get(keyOf(entry)) ?? null, state: treeState(entry.state), reason: '', now: 0 },
       }),
     ),
   )
   const membersOf = (node: TreeNode): DirectoryEntry[] => {
-    const own = entryById.get(node.summary.sessionKey)
+    const own = entryByKey.get(node.summary.sessionKey)
     return [...(own ? [own] : []), ...node.children.flatMap(membersOf)]
   }
   const roots: { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] =
     []
   for (const node of tree.roots) {
-    const entry = entryById.get(node.summary.sessionKey)
+    const entry = entryByKey.get(node.summary.sessionKey)
     if (!entry) continue
     const members = membersOf(node)
     const isSupervisor = members.some(m => m.id !== entry.id && m.state !== 'ended' && roleOf(m.id) !== 'delegate')

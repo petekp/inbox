@@ -84,12 +84,17 @@ function entryStateOf(s: SessionSummary): DirectoryEntry['state'] {
   return 'active'
 }
 
+/** A session list entry's label of what waits in it, from its counts, as the session list draws it. */
+export function entryAttention(counts: { asks: number; findings: number; prs: number }): string {
+  return [
+    ...(counts.asks > 0 ? [`Asks ${counts.asks}`] : []),
+    ...(counts.findings > 0 ? [`Finds ${counts.findings}`] : []),
+    ...(counts.prs > 0 ? [`PRs ${counts.prs}`] : []),
+  ].join(' · ')
+}
+
 function summaryToDirectoryEntry(s: SessionSummary, _duplicateNames?: ReadonlySet<string>): DirectoryEntry {
   const id = localCatalogId(s.sessionKey)
-  const attentionParts: string[] = []
-  if (s.counts.needsYou > 0) attentionParts.push(`Asks ${s.counts.needsYou}`)
-  if (s.counts.findings > 0) attentionParts.push(`Finds ${s.counts.findings}`)
-  if (s.counts.prs > 0) attentionParts.push(`PRs ${s.counts.prs}`)
   return {
     id,
     session: s.sessionId,
@@ -101,7 +106,7 @@ function summaryToDirectoryEntry(s: SessionSummary, _duplicateNames?: ReadonlySe
     state: entryStateOf(s),
     reason: s.unreachableWhy ?? '',
     asks: s.counts.needsYou,
-    attention: attentionParts.join(' · '),
+    attention: entryAttention({ asks: s.counts.needsYou, findings: s.counts.findings, prs: s.counts.prs }),
     fresh: s.state !== 'unreachable' && s.state !== 'ended',
     readOnly: s.state === 'ended' || s.state === 'unreachable',
     duplicate: false,
@@ -217,6 +222,7 @@ export async function applyLocalScopedPress(o: {
   sessionKey: SessionKey
   rowId: string
   rowVersion: string | null
+  drawnAt?: number
   press: RowPress | PrPress
   now?: number
   provider?: BridgeLocalProvider
@@ -224,6 +230,12 @@ export async function applyLocalScopedPress(o: {
   const local = o.provider ?? bridgeLocalProvider
   const localTarget = await local.findBySessionKey(o.sessionKey)
   if (!localTarget) return { refused: 'This session is no longer available.' }
+  if (!o.rowVersion && o.drawnAt !== undefined) {
+    await local.list().catch(() => undefined)
+    const fresh = local.summaryBySessionKey(o.sessionKey)
+    const shown = [...(fresh?.asks ?? []), ...(fresh?.findings ?? [])].find(row => row.id === o.rowId)
+    if (shown?.at !== o.drawnAt) return { refused: 'This changed before your press. Refresh and try again.' }
+  }
   const localNow = o.now ?? Date.now()
   const preconditions: Precondition[] = withRemoteExpiry(
     o.rowVersion ? [{ kind: 'row-version', row: o.rowId, version: o.rowVersion }] : [],

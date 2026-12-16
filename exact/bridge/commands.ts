@@ -215,6 +215,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
           sessionKey: target.sessionKey,
           rowId: target.rowId,
           rowVersion: target.rowVersion,
+          drawnAt: target.drawnAt,
           press,
         })
         if ('refused' in applied) return refuse('refused', applied.refused)

@@ -53,7 +53,7 @@ members App
     if item.action == "type-goal" and not item.disabled
       let id = `${inbox.key}:goal`
       let kept = draftFor(drafts, id)
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(id=id, row="goal", session=inbox.key, title="Goal", key=item.key, text=kept.id == "" ? item.text : kept.text)])
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(id=id, row="goal", session=inbox.key, title="Goal", key=item.key, version="", text=kept.id == "" ? item.text : kept.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id

@@ -65,6 +65,11 @@ process.env.INBOX_EXPERIMENTAL_PROTOCOL ??= '2'
 process.env.INBOX_DIST ??= join(repo, '.derived-data/inbox-exact-parity')
 
 let state = fixtureSession(Date.now())
+if (process.env.INBOX_FIXTURE_STOPPED === '1')
+  state.stop = {
+    ...{ kind: 'api-error', apiError: { cause: 'overloaded', text: null }, detail: 'overloaded_error' },
+    ...{ resets: null, at: Date.now() - 60_000 },
+  }
 await writeFile(join(root, 'sample-note.txt'), 'A private fixture note.')
 await writeFile(
   join(root, 'sample-comparison.html'),

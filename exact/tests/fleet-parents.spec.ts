@@ -396,3 +396,88 @@ test('All names a live Herdr session whose published inbox says its host is not 
     publishedView = null
   }
 })
+
+const herdrBinding = (session: string) => ({
+  ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal: `t-${session}` },
+})
+const herdrMap = (list: ReturnType<typeof entry>[]) =>
+  new Map(list.map(e => [e.id, { binding: herdrBinding(e.session), entry: e }] as const))
+const terminalsFor = (list: ReturnType<typeof entry>[]) =>
+  list.map(e => ({ address: `t-${e.session}`, state: 'live', labels: {} }))
+
+test('the Fleet picker breaks a parent cycle at the session the opened Fleet breaks it at', async () => {
+  const first = entry('s-a', 'active')
+  const second = entry('s-b', 'active')
+  const both = [first, second]
+  const metaById = new Map([
+    [first.id, claims('coordinator', ['t-s-b'])],
+    [second.id, claims('coordinator', ['t-s-a'])],
+  ])
+
+  const roots = findCoordinatorRoots(both, metaById, herdrBindings(both))
+  expect(roots).toHaveLength(1)
+  const root = roots[0]
+  if (!root) throw new Error('the picker listed no Fleet')
+  const fleet = await federatedScopedView({
+    ...{ scopeId: fleetScopeId(root.catalogId), mode: 'desktop', herdrEntries: herdrMap(both), metaById },
+    ...{ terminals: terminalsFor(both), now: 20_000 },
+  })
+
+  expect(fleet.statusRows.map(r => r.title)).toEqual(expect.arrayContaining(['s-a', 's-b']))
+})
+
+test('the Fleet picker and the opened Fleet give a domain’s delegate to the coordinator Herdr lists last', async () => {
+  const early = entry('s-early', 'active')
+  const late = entry('s-late', 'active')
+  const worker = entry('s-worker', 'waiting', 1)
+  const metaById = new Map([
+    [early.id, { ...claims('coordinator'), domain: 'inbox' }],
+    [late.id, { ...claims('coordinator'), domain: 'inbox' }],
+    [worker.id, { ...claims(null), domain: 'inbox' }],
+  ])
+  const terminals = terminalsFor([early, worker, late])
+
+  const listed = [early, late, worker]
+  const roots = findCoordinatorRoots(listed, metaById, herdrBindings(listed), undefined, terminals)
+  const fleet = await federatedScopedView({
+    ...{ scopeId: fleetScopeId(late.id), mode: 'desktop', herdrEntries: herdrMap([late, worker, early]), metaById },
+    ...{ terminals, now: 20_000 },
+  })
+
+  expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[late.id, 1]])
+  expect(fleet.statusRows.map(r => r.title)).toContain('s-worker')
+})
+
+test('a session listed twice, ended in its old terminal and live in a new one, is the live entry in the picker and the opened Fleet', async () => {
+  const live = { ...entry('s-coord', 'active'), id: 'herdr-coord-t2' }
+  const ended = { ...entry('s-coord', 'ended'), id: 'herdr-coord-t1' }
+  const child = entry('s-child', 'waiting', 1)
+  const binding = (session: string, terminal: string) => ({
+    ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal },
+  })
+  const bindings = new Map([
+    [live.id, binding('s-coord', 't2')],
+    [ended.id, binding('s-coord', 't1')],
+    [child.id, binding('s-child', 't3')],
+  ])
+  const metaById = new Map([
+    [live.id, claims('coordinator')],
+    [ended.id, claims('coordinator')],
+    [child.id, claims(null, ['s-coord'])],
+  ])
+  const herdrEntries = new Map(
+    [live, child, ended].flatMap(e => {
+      const found = bindings.get(e.id)
+      return found ? [[e.id, { binding: found, entry: e }] as const] : []
+    }),
+  )
+
+  const roots = findCoordinatorRoots([child, live, ended], metaById, id => bindings.get(id))
+  const fleet = await federatedScopedView({
+    ...{ scopeId: fleetScopeId(live.id), mode: 'desktop', herdrEntries, metaById, terminals: [] },
+    now: 20_000,
+  })
+
+  expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[live.id, 1]])
+  expect(fleet.statusRows.map(r => r.title)).toContain('s-child')
+})

@@ -1,7 +1,7 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
 import { findCoordinatorRoots } from './coordinator-roots'
 import { compareDirectoryEntries, federatedScopedView, herdrTerminalName } from './federation'
-import { bridgeLocalProvider, localCatalogId } from './local-sessions'
+import { bridgeLocalProvider, entryAttention, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
@@ -14,7 +14,7 @@ import { readFile, writeFile, rename } from 'node:fs/promises'
 import { runtimeRoot } from '../tools/paths'
 import { readPublished, publishedTerminal, remoteHost } from './remote'
 import { isSessionFile } from '../../core/view/session-files'
-import { bandCounts } from '../../core/view/band'
+import { summaryAskCount } from '../../core/remote/summary'
 import { readSession } from '../../core/remote/herdr-read'
 import { agentsPerTab } from '../../core/remote/herdr-labels'
 import { activeBinding, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
@@ -226,10 +226,12 @@ async function discover() {
                 : current.snapshot.running || terminal.status?.state === 'working'
                   ? 'working'
                   : 'active'
-            entry.asks = current.view.needsYou.count
-            entry.attention = bandCounts(current.view)
-              .map(c => `${c.label} ${c.count}`)
-              .join(' · ')
+            entry.asks = summaryAskCount(current.session, current.view, current.openDialog ?? null, entry.agent)
+            entry.attention = entryAttention({
+              asks: entry.asks,
+              findings: current.view.findings.count,
+              prs: current.view.prs.count,
+            })
             entry.fresh = current.snapshot.fresh
             entry.reason = ''
             entry.readOnly =
@@ -301,6 +303,7 @@ export function sessionDirectory() {
           metaById,
           id => entries.get(id)?.binding,
           id => bridgeLocalProvider.summaryByCatalogId(id),
+          latestTerminals,
         )
         const scopeEntries = buildScopeEntries(deduped, coordinatorRoots)
         return {

@@ -1,8 +1,9 @@
-use isUndoAction, terminalReceipt, Draft, Place, draftFor from "./model.contract"
+use isUndoAction, terminalReceipt, Draft, Place, draftFor, rowVersionOf from "./model.contract"
 
 members App
   action choose(key: string, input: bool, row: string, title: string)
     foldError = ""
+    heldReply = ""
     interaction = interaction + 1
     if key.startsWith("options:")
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, options=activePlace.options.filter(x => x != row).concat([row]))])
@@ -10,7 +11,7 @@ members App
     else if input
       let id = `${inbox.key}:${row}`
       let kept = draftFor(drafts, id)
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(id=id, row=row, session=inbox.key, title=title, key=key, text=kept.text)])
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(id=id, row=row, session=inbox.key, title=title, key=key, version=kept.text != "" ? kept.version : rowVersionOf(inbox.asks.concat(inbox.findings), row), text=kept.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id
@@ -28,12 +29,20 @@ members App
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key))
   action edit(v: string)
     interaction = interaction + 1
+    heldReply = ""
     let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v) : d)
     drafts = nextDrafts
     send stored = saveDrafts(nextDrafts)
   action sendReply
     foldError = ""
-    if canSendReply
+    heldReply = ""
+    if canSendReply and replyChanged
+      heldReplyWhy = activeDraft.version == "" ? "Nothing was sent. Check that this is what you’re answering, then send again." : "This changed after you began your reply, so nothing was sent. Check it, then send again."
+      heldReply = replyId
+      let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, key=liveReplyKey, version=liveReplyVersion, title=liveReplyTitle) : d)
+      drafts = nextDrafts
+      send stored = saveDrafts(nextDrafts)
+    else if canSendReply
       let sameReply = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedText == draft and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
       let previous = sameReply ? receiptId : ""
       receiptId = ""
@@ -46,10 +55,12 @@ members App
       pressError = ""
       send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false)
   action cancelReply
+    heldReply = ""
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
   action discard
+    heldReply = ""
     let nextDrafts = drafts.filter(d => d.id != replyId)
     drafts = nextDrafts
     send stored = discardDraft(replyId, nextDrafts)

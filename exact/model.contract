@@ -262,10 +262,13 @@ shape Draft
   session: string
   title: string
   key: string
+  version: string
   text: string
 
 fn firstId(rows: Row[]): string = match first(rows) { case some(r) => r.id, case none => "" }
-fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d => d.id == id)) { case some(d) => d, case none => Draft(id="", row="", session="", title="", key="", text="") }
+fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d => d.id == id)) { case some(d) => d, case none => Draft(id="", row="", session="", title="", key="", version="", text="") }
+fn rowVersionOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.version, case none => "" }
+fn rowTitleOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.title, case none => "" }
 fn replyAction(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => match first(r.actions.filter(a => a.input)) { case some(a) => a.key, case none => "" }, case none => "" }
 
 shape SessionEntry

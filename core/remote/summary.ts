@@ -161,14 +161,30 @@ function toSummaryDelegates(s: Session): SummaryDelegate[] {
     }))
 }
 
+/** `view` with a row for `openDialog` when it draws none, as a summary lists it. */
+function withOpenDialog(view: SessionView, openDialog: OpenDialog | null, agent: string): SessionView {
+  const hasDialogRow = view.needsYou.questions.some(r => r.type === 'dialog')
+  return openDialog && !hasDialogRow ? withDialogRow(view, openDialog, agent) : view
+}
+
+const openAskRows = (view: SessionView): RowView[] =>
+  [...view.needsYou.questions, ...view.needsYou.tasks].filter(r => r.state.is === 'open')
+
+/**
+ * How many asks a summary of session `s` lists: its stop, its open questions and tasks, and an open dialog `view`
+ * draws no row for. A session list counts asks this way, so a Fleet's count matches the Fleet once opened.
+ */
+export function summaryAskCount(s: Session, view: SessionView, openDialog: OpenDialog | null, agent: string): number {
+  return (s.stop ? 1 : 0) + openAskRows(withOpenDialog(view, openDialog, agent)).length
+}
+
 /**
  * Extracts a compact `SessionSummary` (~750 B typical) from a `Session` + `SessionView`.
  * Surfacing stops in `asks` as Tier-1 `stop` items guarantees waiting/stopped work never reads empty.
  */
 export function sessionSummaryOf(input: SummaryInput): SessionSummary {
   const { session: s } = input
-  const hasDialogRow = input.view.needsYou.questions.some(r => r.type === 'dialog')
-  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view
+  const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent)
   const asks: SummaryAsk[] = []
   if (s.stop) {
     const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent)
@@ -198,12 +214,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
           : null,
     })
   }
-  for (const r of view.needsYou.questions) {
-    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null))
-  }
-  for (const r of view.needsYou.tasks) {
-    if (r.state.is === 'open') asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null))
-  }
+  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null))
 
   const findings = view.findings.rows
     .filter(r => r.state.is === 'open')
