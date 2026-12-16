@@ -1,7 +1,7 @@
 import type { UiPressArgument } from 'claude-code'
 
 import { startPress, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
-import { endUnsentActs, noteDelivery } from './mod-consent'
+import { endUndoneActs, endUnsentActs, notePress, noteUndoRelease } from './mod-consent'
 import { runDemoPress } from './mod-demo'
 import { drawnState, later } from './mod-drawn'
 import { keepUndoVisible } from './mod-pane-scroll'
@@ -65,7 +65,10 @@ async function pressOutcome(
   const now = await m.clock.now()
   const isDemo = (await m.atoms.demo.read()) !== null
   const started = isDemo ? null : await startPress(m.hostOf(currentOwner(), surface), p, false, holds, undefined, when)
-  if (started?.deliveryId !== undefined) noteDelivery(pressId, pressRowId(p), started.deliveryId)
+  const isRowUndo = !isPrPress(p) && p.action === 'undo'
+  if (started?.pressedAt !== undefined && !isRowUndo)
+    notePress(pressId, pressRowId(p), started.pressedAt, started.deliveryId ?? null)
+  if (started?.effects && isRowUndo) endUndoneActs(pressRowId(p))
   const demo = isDemo ? await runDemoPress(m, pressId, p, holds, now) : null
   const effects = started?.effects ?? (demo?.hasEffects ? [] : null)
   if (effects) {
@@ -74,7 +77,8 @@ async function pressOutcome(
     if (undoKey !== null && undoRevision === paneState.undoScrollRevision)
       await keepUndoVisible(m, undoKey, pressRowId(p), now, undoRevision)
   }
-  const outcome = started ? await started.finish() : null
+  if (started?.effects && isRowUndo) noteUndoRelease(pressId, true)
+  const outcome = started ? await started.finish().finally(() => noteUndoRelease(pressId, false)) : null
   // A send that went took its act as it went, so only a message held for its Undo keeps the act open.
   const isMessageHeld = outcome ? outcome.wakesAfterSettle : (effects ?? []).some(effect => effect.kind === 'send')
   if (!isMessageHeld) endUnsentActs(pressId, pressRowId(p))

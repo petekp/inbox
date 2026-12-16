@@ -138,13 +138,13 @@ function readRec(
       }
 }
 
+/** "Open", "Visit", "Go to" or "See" before a link, with the link without a period after it. */
+const OPEN_LINK = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i
+
 /**
  * The link a step gives, alone or as "Open <link>": an https link, an http link to a private host, a link that opens an
  * app, or a file:// link, which opens its path.
  */
-/** "Open", "Visit", "Go to" or "See" before a link, with the link without a period after it. */
-const OPEN_LINK = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i
-
 function linkStep(step: string): Help | null | 'refused' {
   const link = OPEN_LINK.exec(step)?.[1] ?? step
   const path = fileLinkPath(link)

@@ -57,6 +57,45 @@ function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string
 }
 
 /**
+ * Releases still sending their message, by the delivery id on its rows. A second press on one of those rows waits for
+ * it, so `deliver` reads the rows the message carries and a refusal still finds them.
+ */
+const releasing = new Map<string, Promise<void>>()
+
+const deliveryIdOf = (last: LastAction | undefined) =>
+  last?.delivery && 'id' in last.delivery ? last.delivery.id : undefined
+
+/** Whether a release is sending `last`'s message now. */
+export function isReleasing(last: LastAction | undefined): boolean {
+  const id = deliveryIdOf(last)
+  return id !== undefined && releasing.has(id)
+}
+
+/** Names the delivery a release sends, or with null, that it sends none. */
+type Track = (deliveryId: string | null) => void
+
+/** Runs `release`, which names its delivery through `track` before its rows carry it. */
+async function tracked(release: (track: Track) => Promise<void>): Promise<void> {
+  let current: { id: string; reached: () => void } | null = null
+  const track: Track = deliveryId => {
+    if (current) {
+      releasing.delete(current.id)
+      current.reached()
+    }
+    current = null
+    if (deliveryId === null) return
+    let reached = () => {}
+    releasing.set(deliveryId, new Promise<void>(resolve => (reached = resolve)))
+    current = { id: deliveryId, reached }
+  }
+  try {
+    await release(track)
+  } finally {
+    track(null)
+  }
+}
+
+/**
  * Sends each answer and Fix whose Undo window has passed, as its press would have sent it. Undo drops a held press
  * before this runs, so it sends nothing. A refused answer reopens its question, as a refused press does.
  */
@@ -67,11 +106,14 @@ export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, cur
 }
 
 /**
- * Sends row `id`'s held message now, before Undo's window ends. A second press on the row replaces its last press, so
- * the held message goes first or it would never go.
+ * Sends row `id`'s held message now, before Undo's window ends, or waits for the release already sending it. A second
+ * press on the row replaces its last press, so the held message goes first, with its row, or it would never go and its
+ * refusal would find no row to mark.
  */
 export async function releaseHeldSendEarly<S extends Session>(host: WakeHost<S>, id: string): Promise<void> {
   await releaseRows(host, [id], true)
+  const sending = deliveryIdOf((await host.read()).lastActions[id])
+  if (sending !== undefined) await releasing.get(sending)
 }
 
 /** Marks a held row Not sent with `reason`, and reopens an answer it closed, as a refused send does. */
@@ -92,6 +134,15 @@ type DeferredSend = { deliveryId: string; text: string } & (
 
 /** Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. */
 async function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], isEarly: boolean): Promise<void> {
+  await tracked(track => releaseTracked(host, ids, isEarly, track))
+}
+
+async function releaseTracked<S extends Session>(
+  host: WakeHost<S>,
+  ids: string[],
+  isEarly: boolean,
+  track: Track,
+): Promise<void> {
   let attempt: DeferredSend | null = null
   const attemptId = host.newId()
   const applied = await appliedIn(host, await host.read())
@@ -99,6 +150,7 @@ async function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], 
     .update(async s => {
       // A host may run the change again on a newer session, where Undo or another release already took a row.
       attempt = null
+      track(null)
       const now = await host.now()
       const rows = ids.flatMap(id => {
         const last = s.lastActions[id]
@@ -114,6 +166,7 @@ async function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], 
       const commandIds = rows.flatMap(row => (row.last.commandId ? [row.last.commandId] : []))
       const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId
       attempt = { kind: 'held', rows: rows.map(row => ({ id: row.id, at: row.last.at })), deliveryId, text }
+      track(deliveryId)
       const delivery: Delivery = {
         state: host.isDeliveryHeldUntilRun ? 'queued' : 'unconfirmed',
         message: text,
@@ -155,6 +208,10 @@ async function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], 
  * refused message marks those rows with why, so they read "Not sent" and offer Undo.
  */
 export async function wakeForDone<S extends Session>(host: WakeHost<S>): Promise<void> {
+  await tracked(track => wakeTracked(host, track))
+}
+
+async function wakeTracked<S extends Session>(host: WakeHost<S>, track: Track): Promise<void> {
   const first = await host.read()
   const applied = await appliedIn(host, first)
   const check = async (s: S) =>
@@ -172,11 +229,13 @@ export async function wakeForDone<S extends Session>(host: WakeHost<S>): Promise
   const startedState = await host.update(async s => {
     // A host may run the change again on a newer session, which can have nothing left to send.
     attempt = null
+    track(null)
     const wake = await check(s)
     const firstRow = wake?.ids[0]
     if (!wake || firstRow === undefined) return s
     await host.prepare?.(s)
     attempt = { kind: 'done', deliveryId, text: wake.text }
+    track(deliveryId)
     const lastActions = { ...s.lastActions }
     const sentAt = await host.now()
     for (const closed of s.ledger.closed) {
