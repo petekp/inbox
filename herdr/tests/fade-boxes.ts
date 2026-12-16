@@ -22,7 +22,8 @@ const FADE_PREFIXES = [
   'message ',
   'highlight ',
 ]
-export const fadesOn = (id: string | null | undefined): boolean => FADE_PREFIXES.some(prefix => id?.startsWith(prefix))
+const FADE_ID = new RegExp(`^(?:${FADE_PREFIXES.join('|')})`)
+export const fadesOn = (id: string | null | undefined): boolean => id != null && FADE_ID.test(id)
 
 export function checkFadeIds(root: Painted) {
   const walk = (n: Painted) => {
