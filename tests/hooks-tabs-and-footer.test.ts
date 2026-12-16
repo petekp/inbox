@@ -276,3 +276,22 @@ test('the desktop tabs and the Help tab fit one line at the narrowest dock, by t
   await clock.settle()
   expect(((await tabBar())?.props.props as TabsProps).shown).toBe(last.id)
 })
+
+test('an empty Asks tab’s title has as much room before it as its running mark takes after it, docked in the terminal and on desktop, so the title sits at the centre', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.surfaces = ['desktop']
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'inbox', args: '' } as never)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const pane = await $.ui.mount({ ...PANE, surface })
+    const boxes = await pane.findAll({ type: 'Box' })
+    const row = boxes.find(b => b.props.flexDirection === 'row' && /^Nothing needed$/.test(b.text.trim()))
+    const kids = (row?.children ?? []) as { type: string; props: { width?: number } }[]
+    const at = kids.findIndex(k => k.type === 'Text')
+    if (!row || at < 0) throw new Error(`no title row on the empty Asks tab in the ${surface} pane`)
+    const room = (side: typeof kids) => side.reduce((sum, k) => sum + (k.props.width ?? 0), 0)
+    expect(room(kids.slice(at + 1)), surface).toBeGreaterThan(0)
+    expect(room(kids.slice(0, at)), surface).toBe(room(kids.slice(at + 1)))
+  }
+})

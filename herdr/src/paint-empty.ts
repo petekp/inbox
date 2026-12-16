@@ -5,7 +5,7 @@ import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { underId } from './under-line'
 import type { Block } from './blocks'
-import { CONTROL_GAP, END_SPACE, INSIDE_GAP, colorOf } from './paint-theme'
+import { CONTROL_GAP, END_SPACE, INSIDE_GAP, MARK_W, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
@@ -77,13 +77,17 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
     )
 }
 
-/** The title with the running mark after it while the inbox checks the asks. Its place stays while it is hidden. */
+/**
+ * The title with the running mark after it while the inbox checks the asks. Its place stays while it is hidden, and
+ * the same room before the title keeps the title itself at the centre.
+ */
 function titleWithMarkEl(title: string, isRunning: boolean, p: Paint): Element {
   const mark = { text: isRunning ? RUNNING_MARK : '', tone: null, isRunning }
 
   return h_flex()
     .justify_center()
     .gap(CONTROL_GAP)
+    .child(div().w(MARK_W).flex_none())
     .child(div().text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title))
     .child(markEl(mark, p.t))
 }

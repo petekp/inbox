@@ -105,3 +105,29 @@ test('an unfolded Closed list’s marks start at its fold, and its outcomes and 
   expect(Math.min(...steps)).toBeGreaterThan(0)
   expect(new Set(steps).size).toBe(1)
 })
+
+test('an empty Asks or Finds tab’s title has as much room before it as its running mark takes after it, so the title sits at the centre', () => {
+  const cases = [
+    {
+      tab: 'needsYou' as const,
+      change: (v: SessionView) => ({
+        ...v,
+        needsYou: { ...v.needsYou, count: 0, questions: [], tasks: [], closed: { questions: [], tasks: [] } },
+      }),
+    },
+    {
+      tab: 'findings' as const,
+      change: (v: SessionView) => ({ ...v, findings: { ...v.findings, count: 0, rows: [], closed: [] } }),
+    },
+  ]
+  for (const { tab, change } of cases) {
+    const screen = demoScreen()
+    const { placed } = layoutAtRest(tabBlocks({ ...screen, view: change(screen.view) }, uiOn(tab, {})))
+    const title = [...placed.keys()].find(n => n.style.isSemibold === true && n.parent?.style.isCentered === true)
+    const row = title?.parent
+    if (!title || !row) throw new Error(`no centred title on the empty ${tab} tab`)
+    const at = row.kids.indexOf(title)
+    const room = (kids: Painted[]) => kids.reduce((sum, k) => sum + (k.style.w ?? 0), 0)
+    expect(room(row.kids.slice(0, at)), tab).toBe(room(row.kids.slice(at + 1)))
+  }
+})
