@@ -88,17 +88,27 @@ export function noteDelivery(pressId: number, rowId: string, deliveryId: string)
   if (openActs.some(a => mayBeActOf(a, pressId, rowId))) deliveries.set(pressId, { deliveryId, rowId })
 }
 
+/** The rows whose message is the delivery `deliveryId` in `s`: a message held for its Undo takes its id as it goes. */
+export function rowsOfDelivery(s: Session, deliveryId: string): string[] {
+  return s.sent.flatMap(sent => (sent.deliveryId === deliveryId && sent.row !== null ? [sent.row] : []))
+}
+
 /**
- * The act of the open press whose message is the delivery `deliveryId`, which the mod sends now. Call `settled` once
- * Claude Code answered the message, which ends the press. A message no pane press sent carries no act.
+ * The act of the open press whose message is the delivery `deliveryId`, which the mod sends now for `rows`. A press
+ * that sent its message at once noted its delivery. A message held for its Undo takes the act of a press on one of its
+ * rows that sent none at once. Call `settled` once Claude Code answered the message, which ends the press. A message
+ * no pane press sent carries no act.
  */
-export function takeConsent(deliveryId: string): { words: string; settled: () => void } | null {
+export function takeConsent(
+  deliveryId: string,
+  rows: readonly string[],
+): { words: string; settled: () => void } | null {
   const sent = [...deliveries].find(([, d]) => d.deliveryId === deliveryId)
-  if (!sent) return null
-  const [pressId, { rowId }] = sent
-  const act =
-    openActs.find(a => !a.isTaken && a.pressId === pressId) ??
-    openActs.find(a => !a.isTaken && mayBeActOf(a, pressId, rowId))
+  const isHeldPress = (a: OpenAct) => rows.includes(a.rowId) && a.pressId !== null && !deliveries.has(a.pressId)
+  const act = sent
+    ? (openActs.find(a => !a.isTaken && a.pressId === sent[0]) ??
+      openActs.find(a => !a.isTaken && mayBeActOf(a, sent[0], sent[1].rowId)))
+    : openActs.find(a => !a.isTaken && isHeldPress(a))
   if (!act) return null
   act.isTaken = true
   return { words: CONSENT_WORDS, settled: act.end }
