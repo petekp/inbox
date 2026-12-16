@@ -26,7 +26,7 @@ test('while the store is full, a finding Claude records shows to the person, its
 
   const full = await $.tool.call({ ...FINDING, tool_use_id: 'u1' } as never)
   expect(full.result).toBe(
-    `Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the inbox tools. Never write one in a reply. ${NOT_SAVED.full}`,
+    `Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the inbox tools. Never write one in a reply. Unless it is a workaround or a part of your change you could not check, name it in your reply in one line at most. Its detail holds the rest. ${NOT_SAVED.full}`,
   )
   const line = await $.ui.mount({
     plugin: 'inbox',
@@ -45,7 +45,7 @@ test('while the store is full, a finding Claude records shows to the person, its
   w.storeLimit = undefined
   const roomy = await $.tool.call({ ...FINDING, title: 'README is stale', detail: 'It names the old command.' })
   expect(roomy.result).toBe(
-    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f2. A close id is only for the inbox tools. Never write one in a reply.',
+    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f2. A close id is only for the inbox tools. Never write one in a reply. Unless it is a workaround or a part of your change you could not check, name it in your reply in one line at most. Its detail holds the rest.',
   )
   expect(w.stored.get('s:session-1')).toContain('Retry loop never backs off')
 })
@@ -107,7 +107,7 @@ test('a full store makes room by dropping the shared PR views no fetch reads any
 
   const r = await $.tool.call(FINDING)
   expect(r.result).toBe(
-    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the inbox tools. Never write one in a reply.',
+    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the inbox tools. Never write one in a reply. Unless it is a workaround or a part of your change you could not check, name it in your reply in one line at most. Its detail holds the rest.',
   )
   expect(Object.keys(JSON.parse(w.stored.get('gh:shared') ?? '{}').views)).toEqual(['acme/app#2'])
   expect(w.stored.get('s:session-1')).toContain('Retry loop never backs off')

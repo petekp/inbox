@@ -35,7 +35,7 @@ export const RECORD_SCHEMA = {
     ask: {
       type: 'string',
       description:
-        'For a question or task: what you need from the user, in at most 12 plain words, readable without your reply.',
+        "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included.",
     },
     context: {
       type: 'string',

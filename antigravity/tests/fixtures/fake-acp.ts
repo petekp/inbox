@@ -34,6 +34,8 @@ log({
 if (mode === 'ignores-sigterm') process.on('SIGTERM', () => undefined)
 
 let promptId: unknown = null
+/** What a new agy session runs on: agy 1.5.31 leaves `thought_level` at `high` after the model is set. */
+const settings: Record<string, string> = { model: 'gemini-4-neon', thought_level: 'high' }
 let buffer = ''
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', (data: string) => {
@@ -69,19 +71,21 @@ process.stdin.on('data', (data: string) => {
         break
       }
       case 'session/set_config_option':
+        if (mode === 'refuses-thought-level' && m.params.configId === 'thought_level') {
+          send({ id: m.id, error: { code: -32602, message: 'Invalid value for thought_level' } })
+          break
+        }
+        settings[m.params.configId] = m.params.value
         send({
           id: m.id,
           result: {
-            configOptions: [
-              { id: 'model', type: 'select', currentValue: m.params.value },
-              { id: 'thought_level', type: 'select', currentValue: 'high' },
-            ],
+            configOptions: Object.entries(settings).map(([id, currentValue]) => ({ id, type: 'select', currentValue })),
           },
         })
         break
       case 'session/prompt':
         promptId = m.id
-        if (mode === 'answer')
+        if (mode === 'answer' || mode === 'refuses-thought-level')
           send({
             id: 'perm-1',
             method: 'session/request_permission',

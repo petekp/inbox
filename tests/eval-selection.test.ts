@@ -29,14 +29,17 @@ test('--agent selects agy alone, or with Claude and Codex under all, and both st
   expect(() => selectAgents('omp')).toThrow('Unknown --agent omp')
 })
 
-test('the agy route stops on a session that runs another model or failed, and runs on the asked or an unnamed model', () => {
-  const asked = 'claude-sonnet-5-5'
+test('the agy route stops on a session that runs another model or thinking level or failed, and runs on the asked or unnamed settings', () => {
+  const asked = { model: 'claude-sonnet-5-5', thoughtLevel: 'low' }
   expect(agyRouteFailure({ model: 'gemini-4-neon' }, asked, '')).toBe(
     "agy runs the inbox model's session on gemini-4-neon, not claude-sonnet-5-5",
+  )
+  expect(agyRouteFailure({ model: asked.model, thoughtLevel: 'high' }, asked, '')).toBe(
+    "agy runs the inbox model's session at thought_level high, not low",
   )
   expect(agyRouteFailure(null, asked, 'Authentication required')).toBe(
     'agy could not open an inbox model session: Authentication required',
   )
-  expect(agyRouteFailure({ model: asked }, asked, '')).toBeNull()
-  expect(agyRouteFailure({ model: null }, asked, '')).toBeNull()
+  expect(agyRouteFailure({ model: asked.model, thoughtLevel: 'low' }, asked, '')).toBeNull()
+  expect(agyRouteFailure({ model: null, thoughtLevel: null }, asked, '')).toBeNull()
 })

@@ -358,7 +358,7 @@ export function raisesOnly(a: string, b: string): boolean {
 }
 
 /** The answer the inbox model offers when an ask names no choices. It asks for the same question again, with them. */
-export const LIST_CHOICES = 'List the choices'
+const LIST_CHOICES = 'List the choices'
 
 export function isAskedForChoices(c: Closed): boolean {
   return c.how === 'answered' && c.outcome.trim().toLowerCase() === LIST_CHOICES.toLowerCase()

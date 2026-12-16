@@ -139,7 +139,7 @@ export function applyUpdate(
   for (const item of ledger.items) {
     const outcome = closing.get(item.id)
     const helps = u.helped.filter(h => h.id === item.id).reduce((all, h) => withHelp(all, h.help), item.helps)
-    const isQuestionBackOutcome = outcome !== undefined && item.kind === 'question' && isQuestionBack(outcome)
+    const isQuestionBackOutcome = outcome !== undefined && isQuestionBack(outcome)
     const isAnswer = outcome !== undefined && isPersonsAnswer(outcome)
     const isClosing =
       outcome !== undefined &&
