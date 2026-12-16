@@ -277,21 +277,54 @@ test('the desktop tabs and the Help tab fit one line at the narrowest dock, by t
   expect(((await tabBar())?.props.props as TabsProps).shown).toBe(last.id)
 })
 
-test('an empty Asks tab’s title has as much room before it as its running mark takes after it, docked in the terminal and on desktop, so the title sits at the centre', async ($, on) => {
-  mock.clock(on, { now: 1_000_000 })
+test('an empty Asks tab’s title keeps its place at the centre when its running mark shows, docked in the terminal and on desktop, and starts at the inline pane’s left edge', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.surfaces = ['desktop']
+  on('session.turns', () => ({ value: 1 }))
+  on('model.fork', () => ({ value: { isAnswered: false as const, reason: 'nothing-to-fork' as const } }))
+  w.transcriptRows = [{ role: 'user', text: 'Add a greeting CLI.', toolUses: [] }]
+  let release = () => {}
+  w.ledgerHold = new Promise<void>(resolve => (release = resolve))
+  w.ledgerReply = 'NONE'
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'inbox', args: '' } as never)
-  for (const surface of ['terminal', 'desktop'] as const) {
-    const pane = await $.ui.mount({ ...PANE, surface })
+  type Kid = { type: string; props: { width?: number }; children?: unknown[] }
+  const textOf = (k: Kid) => (k.children ?? []).filter(c => typeof c === 'string').join('')
+  const desktop = { ...PANE, surface: 'desktop' as const }
+  const inline = { ...PANE, props: { ...PANE.props, placement: 'inline' as const } }
+  const titleRow = async (mount: typeof PANE | typeof inline | typeof desktop) => {
+    const pane = await $.ui.mount(mount)
     const boxes = await pane.findAll({ type: 'Box' })
-    const row = boxes.find(b => b.props.flexDirection === 'row' && /^Nothing needed$/.test(b.text.trim()))
-    const kids = (row?.children ?? []) as { type: string; props: { width?: number } }[]
-    const at = kids.findIndex(k => k.type === 'Text')
-    if (!row || at < 0) throw new Error(`no title row on the empty Asks tab in the ${surface} pane`)
-    const room = (side: typeof kids) => side.reduce((sum, k) => sum + (k.props.width ?? 0), 0)
-    expect(room(kids.slice(at + 1)), surface).toBeGreaterThan(0)
-    expect(room(kids.slice(0, at)), surface).toBe(room(kids.slice(at + 1)))
+    const isTitle = (k: Kid) => k.type === 'Text' && textOf(k) === 'Nothing needed'
+    const row = boxes.find(b => b.props.flexDirection === 'row' && (b.children as Kid[]).some(isTitle))
+    const kids = (row?.children ?? []) as Kid[]
+    const at = kids.findIndex(isTitle)
+    if (!row || at < 0)
+      throw new Error(`no title row on the empty Asks tab in ${mount.surface}, ${mount.props.placement}`)
+    await pane.unmount()
+    const room = (side: Kid[]) => side.reduce((sum, k) => sum + (k.props.width ?? cellWidth(textOf(k))), 0)
+
+    return {
+      before: room(kids.slice(0, at)),
+      after: room(kids.slice(at + 1)),
+      hasMark: kids.slice(at + 1).some(k => (k.children ?? []).length > 0),
+    }
   }
+  const running = [await titleRow(PANE), await titleRow(desktop)]
+  const inlineRunning = await titleRow(inline)
+  release()
+  await clock.settle()
+  const hidden = [await titleRow(PANE), await titleRow(desktop)]
+  const inlineHidden = await titleRow(inline)
+
+  ;['terminal', 'desktop'].forEach((surface, n) => {
+    expect(hidden[n]?.hasMark, surface).toBe(false)
+    expect(hidden[n]?.after, surface).toBeGreaterThan(0)
+    expect(running[n]?.hasMark, surface).toBe(true)
+    expect(running[n]?.before, surface).toBe(running[n]?.after)
+    expect(running[n]?.before, surface).toBe(hidden[n]?.before)
+  })
+  expect(inlineRunning.hasMark).toBe(true)
+  expect([inlineHidden.before, inlineRunning.before]).toEqual([0, 0])
 })

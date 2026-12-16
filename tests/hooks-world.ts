@@ -16,6 +16,7 @@ class World {
   statusReply: string | null | string[] = 'UNCHANGED'
   statusPrompts: string[] = []
   statusHold: Promise<void> | null = null
+  ledgerHold: Promise<void> | null = null
   sessionId = 'session-1'
 
   sent: string[] = []
@@ -281,6 +282,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.statusReply = 'UNCHANGED'
   w.statusPrompts = []
   w.statusHold = null
+  w.ledgerHold = null
   w.sessionId = 'session-1'
   w.surfaces = []
   w.files = []
@@ -474,7 +476,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       (e.systemBlocks ?? []).some(block => block.text === STATUS_SYSTEM) || e.system === STATUS_SYSTEM
     if (isStatusCall) w.statusPrompts.push(e.prompt)
     else prompts.push(e.prompt)
-    if (isStatusCall) await w.statusHold
+    await (isStatusCall ? w.statusHold : w.ledgerHold)
     const statusText = !isStatusCall
       ? null
       : Array.isArray(w.statusReply)

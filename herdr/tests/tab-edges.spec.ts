@@ -1,6 +1,7 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
 import { noOpenPrsText } from '../../core/view/empty-tab'
+import { RUNNING_MARK } from '../../core/view/help'
 import type { ShownTab } from '../../core/view/tabs'
 import type { SessionView } from '../../core/view/session-view'
 import type { Painted } from './gpui-stand-in'
@@ -106,7 +107,7 @@ test('an unfolded Closed list’s marks start at its fold, and its outcomes and 
   expect(new Set(steps).size).toBe(1)
 })
 
-test('an empty Asks or Finds tab’s title has as much room before it as its running mark takes after it, so the title sits at the centre', () => {
+test('an empty Asks or Finds tab’s title has growing room on each side that differs only in its least width, whether its running mark shows or hides, and the room after it never narrows below the gap and the mark', () => {
   const cases = [
     {
       tab: 'needsYou' as const,
@@ -120,14 +121,28 @@ test('an empty Asks or Finds tab’s title has as much room before it as its run
       change: (v: SessionView) => ({ ...v, findings: { ...v.findings, count: 0, rows: [], closed: [] } }),
     },
   ]
+  const textUnder = (n: Painted): string => (n.text ?? '') + n.kids.map(textUnder).join('')
   for (const { tab, change } of cases) {
-    const screen = demoScreen()
-    const { placed } = layoutAtRest(tabBlocks({ ...screen, view: change(screen.view) }, uiOn(tab, {})))
-    const title = [...placed.keys()].find(n => n.style.isSemibold === true && n.parent?.style.isCentered === true)
-    const row = title?.parent
-    if (!title || !row) throw new Error(`no centred title on the empty ${tab} tab`)
-    const at = row.kids.indexOf(title)
-    const room = (kids: Painted[]) => kids.reduce((sum, k) => sum + (k.style.w ?? 0), 0)
-    expect(room(row.kids.slice(0, at)), tab).toBe(room(row.kids.slice(at + 1)))
+    const sides = (['fresh', 'checking'] as const).map(is => {
+      const screen = demoScreen()
+      const view = change(screen.view)
+      const checked = { ...view, sync: { ...view.sync, ledger: { is } } }
+      const { placed } = layoutAtRest(tabBlocks({ ...screen, view: checked }, uiOn(tab, {})))
+      const title = [...placed.keys()].find(
+        n => n.style.isSemibold === true && /^(Nothing needed|No findings yet)$/.test(n.text ?? ''),
+      )
+      const [before, at, after, ...more] = title?.parent?.kids ?? []
+      if (!title || !before || !after || at !== title || more.length > 0)
+        throw new Error(`no title between two spaces on the empty ${tab} tab`)
+      expect([before.style.isGrowing, after.style.isGrowing], `${tab} ${is}`).toEqual([true, true])
+      expect({ ...before.style, minW: 0 }, `${tab} ${is}`).toEqual({ ...after.style, minW: 0 })
+      expect(before.style.minW ?? 0, `${tab} ${is}`).toBe(0)
+      const [gap] = after.kids
+      expect(after.style.minW, `${tab} ${is}`).toBe((gap?.style.pl ?? 0) + (gap?.kids[0]?.style.w ?? 0))
+      expect(textUnder(after), `${tab} ${is}`).toBe(is === 'checking' ? RUNNING_MARK : '')
+
+      return JSON.stringify([before.style, after.style])
+    })
+    expect(new Set(sides).size, tab).toBe(1)
   }
 })
