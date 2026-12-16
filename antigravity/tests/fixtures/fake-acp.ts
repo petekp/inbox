@@ -71,6 +71,10 @@ process.stdin.on('data', (data: string) => {
         break
       }
       case 'session/set_config_option':
+        if (mode === 'refuses-thought-level' && m.params.configId === 'thought_level') {
+          send({ id: m.id, error: { code: -32602, message: 'Invalid value for thought_level' } })
+          break
+        }
         settings[m.params.configId] = m.params.value
         send({
           id: m.id,
@@ -81,7 +85,7 @@ process.stdin.on('data', (data: string) => {
         break
       case 'session/prompt':
         promptId = m.id
-        if (mode === 'answer')
+        if (mode === 'answer' || mode === 'refuses-thought-level')
           send({
             id: 'perm-1',
             method: 'session/request_permission',

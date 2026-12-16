@@ -49,12 +49,29 @@ describe("the user's answer after the agent closed a question with a reason", ()
       [asked.ledger, { id: 'i1', reason: 'It stays open' }, 'reason'],
       [asked.ledger, { id: 'i1', reason: 'I left it open for now' }, 'reason'],
       [closedWithReason(), { id: 'i1', answer: "It's still open" }, 'answer'],
+      [closedWithReason(), { id: 'i1', answer: 'It’s still open' }, 'answer'],
+      [asked.ledger, { id: 'i1', reason: "I'll leave it open" }, 'reason'],
+      [asked.ledger, { id: 'i1', reason: "I'm keeping it open" }, 'reason'],
+      [asked.ledger, { id: 'i1', reason: "I've left it open" }, 'reason'],
+      [asked.ledger, { id: 'i1', reason: 'The question stays open' }, 'reason'],
+      [asked.ledger, { id: 'i1', reason: 'I left it open until they decide' }, 'reason'],
     ] as const) {
       const r = recordClose(CLAUDE_CODE, ledger, input, 1200, NO_PRESSES)
       expect([r.result, r.ledger]).toEqual([
         `Not closed: the ${field} says it stays open. To keep it open, make no close call.`,
         ledger,
       ])
+    }
+  })
+
+  test('a reason that kept the row open for a while and then closed it closes the row', () => {
+    const asked = addAgentItem({ ...EMPTY, turn: 1 }, { ...QUESTION, kind: 'question', rec: null, helps: [] }, 1000)
+    for (const reason of [
+      'I kept it open until CI passed; merged now',
+      'It was left open by mistake, fixed in #1650',
+    ]) {
+      const r = recordClose(CLAUDE_CODE, asked.ledger, { id: 'i1', reason }, 1200, NO_PRESSES)
+      expect([r.ledger.items, r.ledger.closed.map(c => c.id)]).toEqual([[], ['i1']])
     }
   })
 

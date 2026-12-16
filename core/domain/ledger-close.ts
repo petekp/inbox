@@ -64,8 +64,9 @@ export function answerAgentClose(
   if (!closed || isWorkOutcome(answer)) return null
   const answered: Closed = { ...closed, how: 'answered', outcome: answer, at: now }
   const closedList = [...ledger.closed.filter(c => c !== closed), answered]
+  const findings = ledger.findings.map(f => (f.reopenedAt === closed.at ? { ...f, reopenedAt: now } : f))
 
-  return { ledger: reopenAskedFindings({ ...ledger, closed: closedList }, [answered]), closed: answered }
+  return { ledger: reopenAskedFindings({ ...ledger, findings, closed: closedList }, [answered]), closed: answered }
 }
 
 type Closing = Pick<Closed, 'how' | 'outcome' | 'closedBy'>
@@ -92,13 +93,16 @@ export function closeFinding(ledger: Ledger, id: string, closing: Closing, now: 
 }
 
 const SHARED_TITLE_WORDS = 2
-const PUT_OFF = /\b(?:not (?:now|yet)|later\b|put (?:it |this )?off|postpone|defer)/i
-/** A deferral word the outcome negates, as "Do not defer it", or a deadline, as "no later than Friday". */
-const NOT_PUT_OFF =
-  /\b(?:do not|don'?t|never|no|not)\s+(?:\w+\s+)??(?:defer\w*|postpone\w*|put (?:it |this )?off|later\b)/gi
+const PUT_OFF = /\b(?:not (?:now|yet)|for later|put (?:it |this )?off|postpone|defer)/i
+/** "Later" with at most two words before it, as "Maybe later", and not an answer that uses the word, as "Node 22 or later". */
+const LATER = /^\W*(?:[\w'’]+\W+){0,2}later\W*$/i
+/** A deferral the outcome rules out, as "Do not defer it". */
+const NOT_PUT_OFF = /\b(?:do not|don['’]?t|never)\s+(?:defer\w*|postpone\w*|put (?:it |this )?off)/gi
 
 function putsOff(outcome: string): boolean {
-  return PUT_OFF.test(outcome.replace(NOT_PUT_OFF, ''))
+  const rest = outcome.replace(NOT_PUT_OFF, '')
+
+  return PUT_OFF.test(rest) || LATER.test(rest)
 }
 
 /** A close that leaves the work undone: the person dismissed it, it expired or no longer applies, or they put it off. */
@@ -106,7 +110,10 @@ function leavesWorkOpen(c: Pick<Closed, 'how' | 'outcome'>): boolean {
   return c.how !== 'done' && (isLapsed(c) || putsOff(c.outcome))
 }
 
-/** Reopens every finding that a question now closed without the work done had replaced. */
+/**
+ * Reopens every finding that a question now closed without the work done had replaced. Its `reopenedAt` is the time of
+ * that close, so the question takes it back if it reopens.
+ */
 export function reopenAskedFindings(ledger: Ledger, closes: Closed[]): Ledger {
   return closes.filter(leavesWorkOpen).reduce((l, c) => {
     const replaced = new Set(l.closedFindings.filter(f => f.askedAs === c.id).map(f => f.id))
@@ -122,16 +129,6 @@ export function reopenAskedFindings(ledger: Ledger, closes: Closed[]): Ledger {
       }),
     }
   }, ledger)
-}
-
-/**
- * Closes again, as replaced by `id`, the findings that the close of question `id` at `closedAt` reopened, once the
- * agent records the question again and it reopens.
- */
-export function replaceReopenedFindings(ledger: Ledger, id: string, closedAt: number, now: number): Ledger {
-  return ledger.findings
-    .filter(f => f.reopenedAt === closedAt)
-    .reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: 'update' }, now, id), ledger)
 }
 
 function prNumbers(text: string): Set<string> {
@@ -184,12 +181,17 @@ function inIdOrder<T extends { id: string }>(open: T[], entry: T): T[] {
 /**
  * Reopens a closed item from the item its close record kept, and removes the
  * record. Unchanged when the item is open, or no record of it kept the item.
+ * The open findings its close gave back close again as replaced by it.
  */
 export function reopenItem(ledger: Ledger, id: string): Ledger {
-  const item = ledger.closed.findLast(c => c.id === id)?.item
-  if (!item || ledger.items.some(i => i.id === id)) return ledger
+  const record = ledger.closed.findLast(c => c.id === id)
+  const item = record?.item
+  if (!record || !item || ledger.items.some(i => i.id === id)) return ledger
+  const reopened = { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter(c => c.id !== id) }
 
-  return { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter(c => c.id !== id) }
+  return reopened.findings
+    .filter(f => f.reopenedAt === record.at)
+    .reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: 'update' }, record.at, id), reopened)
 }
 
 /** Reopens a closed finding and removes its close record. Unchanged when it is open or has no record. */

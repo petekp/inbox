@@ -168,8 +168,8 @@ type OpenSession = {
 
 /**
  * Starts `agy acp` with a custom agent whose text is `system`, opens a session, sets the inbox's model and, when agy
- * offers one, its thinking level, then hands the session to `use`. One process and one agy data folder per call, which
- * it deletes afterward. `tell` hears why a step failed, and the result is then null.
+ * offers one, its thinking level, then hands the session to `use`. A refused thinking level leaves the session at
+ * agy's own level. One process and one agy data folder per call, which it deletes afterward. `tell` hears why a step failed, and the result is then null.
  */
 async function inAcpSession<T>(
   config: AcpConfig,
@@ -259,14 +259,18 @@ async function inAcpSession<T>(
     const set = await step('session/set_config_option', { sessionId: id, configId: 'model', value: INBOX_MODEL })
     if (set === null) return null
     const isOtherThoughtLevel = ![null, INBOX_THOUGHT_LEVEL].includes(settingsOf(set).thoughtLevel)
-    const leveled = isOtherThoughtLevel
-      ? await step('session/set_config_option', {
-          sessionId: id,
-          configId: 'thought_level',
-          value: INBOX_THOUGHT_LEVEL,
-        })
-      : set
-    if (leveled === null) return null
+    const leveling = isOtherThoughtLevel
+      ? await Promise.race([
+          rpc.request('session/set_config_option', {
+            sessionId: id,
+            configId: 'thought_level',
+            value: INBOX_THOUGHT_LEVEL,
+          }),
+          ended,
+        ])
+      : null
+    if (leveling !== null && 'kind' in leveling) return failedProcess(leveling)
+    const leveled = leveling?.result && !leveling.error ? leveling.result : set
 
     return await use({
       id,

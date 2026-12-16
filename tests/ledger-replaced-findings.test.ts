@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
-import { closeItem, closedState, reopenFinding } from '../core/domain/ledger-close'
+import { closeItem, closedState, reopenFinding, reopenItem } from '../core/domain/ledger-close'
 import { addAgentItem, addFinding, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { applyPress } from '../core/view/press-reducer'
@@ -89,6 +89,10 @@ describe('a finding replaced by a question', () => {
       { how: 'expired' as const, outcome: 'expired, unanswered' },
       { how: 'answered' as const, outcome: 'Not now' },
       { how: 'answered' as const, outcome: 'Later' },
+      { how: 'answered' as const, outcome: 'Maybe later' },
+      { how: 'answered' as const, outcome: 'Not now later' },
+      { how: 'answered' as const, outcome: 'No maybe later' },
+      { how: 'answered' as const, outcome: 'no defer it' },
       { how: 'claude' as const, outcome: 'closed by Claude: no longer applies' },
     ]
     for (const closing of closings) {
@@ -107,6 +111,9 @@ describe('a finding replaced by a question', () => {
       { how: 'answered' as const, outcome: 'Yes' },
       { how: 'answered' as const, outcome: 'Do not defer it' },
       { how: 'answered' as const, outcome: 'Fix it, no later than Friday' },
+      { how: 'answered' as const, outcome: 'Node 22 or later' },
+      { how: 'answered' as const, outcome: 'Yes, fix it now, docs later' },
+      { how: 'update' as const, outcome: 'done: moved the null check later in init' },
       { how: 'done' as const, outcome: 'done' },
       { how: 'update' as const, outcome: 'fixed in the last commit' },
     ]) {
@@ -153,6 +160,40 @@ describe('a finding replaced by a question', () => {
     ]).toEqual([['i2'], [], [['f1', 'i2']]])
   })
 
+  test('reopening a put-off question, as Undo does, takes its finding back', () => {
+    const putOff = closeItem(asked(), 'i2', { how: 'answered', outcome: 'Not now' }, 8)
+    expect(putOff.findings.map(f => f.id)).toEqual(['f1'])
+    const undone = reopenItem(putOff, 'i2')
+    expect([undone.items.map(i => i.id), undone.findings, undone.closedFindings.map(f => [f.id, f.askedAs])]).toEqual([
+      ['i2'],
+      [],
+      [['f1', 'i2']],
+    ])
+  })
+
+  test('a question the agent closed, then closed again with a late answer, takes its finding back when recorded again', () => {
+    const lapsed = recordClose(CLAUDE_CODE, asked(), { id: 'i2', reason: 'no longer applies' }, 8, NO_PRESSES)
+    expect(lapsed.ledger.findings.map(f => f.id)).toEqual(['f1'])
+    const putOff = recordClose(CLAUDE_CODE, lapsed.ledger, { id: 'i2', answer: 'Not now' }, 9, NO_PRESSES)
+    expect(putOff.ledger.closed.map(c => [c.id, c.outcome])).toEqual([['i2', 'Not now']])
+    const again = toolAnswer(
+      CLAUDE_CODE,
+      putOff.ledger,
+      { views: {}, branchRef: null },
+      'record',
+      { kind: 'question', ask: 'Fix dismissed findings coming back when recorded again?', options: ['Yes', 'Not now'] },
+      10,
+      { lastActions: {}, turnStartedAt: 7 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect([
+      again.ledger.items.map(i => i.id),
+      again.ledger.findings,
+      again.ledger.closedFindings.map(f => [f.id, f.askedAs]),
+    ]).toEqual([['i2'], [], [['f1', 'i2']]])
+  })
+
   test('the link survives a save', () => {
     const saved = JSON.parse(JSON.stringify(asked()))
     expect(upgradeLedger(saved).closedFindings[0]?.askedAs).toBe('i2')
@@ -178,12 +219,13 @@ describe('a finding replaced by a question', () => {
     expect([r.ledger.items, r.ledger.closed.map(c => c.id), r.last?.delivery?.state]).toEqual([[], ['i2'], 'held'])
     const undone = applyPress(r.ledger, r.last ?? undefined, { action: 'undo', id: 'f1' }, ctx)
     if ('stale' in undone) throw new Error('stale')
-    expect([undone.ledger.items.map(i => i.id), undone.ledger.closed, undone.dropLast, undone.effects]).toEqual([
-      ['i2'],
-      [],
-      true,
-      [],
-    ])
+    expect([
+      undone.ledger.items.map(i => i.id),
+      undone.ledger.closed,
+      undone.ledger.findings.map(f => f.id),
+      undone.dropLast,
+      undone.effects,
+    ]).toEqual([['i2'], [], ['f1'], true, []])
   })
 })
 

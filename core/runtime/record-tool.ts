@@ -217,7 +217,7 @@ function recordFinding(
     result:
       `Recorded. The user sees it in ${host.findingsIn}.` +
       closeIdText(r.id) +
-      ' In your reply, name it in one line at most. Its detail holds the rest.' +
+      ' Unless it is a workaround or a part of your change you could not check, name it in your reply in one line at most. Its detail holds the rest.' +
       (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : '') +
       ignored,
     personLine: `${kind === 'opportunity' ? 'Opportunity' : 'Issue'}: ${title}`,

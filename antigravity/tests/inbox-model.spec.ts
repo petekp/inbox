@@ -128,6 +128,16 @@ test('a check opens a session and sets the model and thinking level as a call do
   ])
 })
 
+test('a call and a check go on at the level agy runs when it refuses the low thinking level', async () => {
+  const call_ = await call('refuses-thought-level')
+  expect([call_.answer, call_.reports]).toEqual([
+    'NEW: decide | 1 | Use Node or Python? | Node / Python | Node',
+    [{ model: INBOX_MODEL }],
+  ])
+  const check = await call('refuses-thought-level', undefined, true)
+  expect([check.answer, check.reports]).toEqual([{ model: INBOX_MODEL, thoughtLevel: 'high' }, []])
+})
+
 test('a refused sign-in reports the sign-in cause', async () => {
   const r = await call('sign-in')
   expect(r.answer).toBeNull()
