@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-16T17:54:29.354Z. 747772 characters follow.
+// Built at 2026-12-16T18:36:24.589Z. 747865 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -11691,13 +11691,13 @@ function emptyTab(view, look) {
 
 // src/draw-closed.ts
 var markOf = (m) => ({ text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning });
-function closedBlock(d, now) {
+function closedBlock(d, now, depth) {
   const { action, sessionKey } = d;
   const closedDoes = action ? { is: "press", press: action.press, effects: [], kind: null } : { is: "nothing" };
   return {
     kind: "row",
     id: `closed ${d.id}`,
-    depth: 1,
+    depth,
     mark: markOf(d.mark),
     title: d.title,
     age: shortAgo(now - d.at),
@@ -11719,13 +11719,14 @@ function closedFoldBlocks(kind, closed, settled, ui, now) {
   if (total === 0)
     return [];
   const isOpen = ui.unfolded.includes(kind);
+  const isAtEdge = kind === "pr";
   const fold = {
     kind: "fold",
     id: `fold ${kind}`,
     depth: 0,
     text: foldLabel(total),
     total,
-    isAtEdge: kind === "pr",
+    isAtEdge,
     isOpen,
     change: { closedFold: kind }
   };
@@ -11733,10 +11734,11 @@ function closedFoldBlocks(kind, closed, settled, ui, now) {
     return [fold];
   const shown = closedShown(closed, settled, earlierPresses(ui.closedAll, kind));
   const earlier = earlierLabel(total, shown.length);
+  const depth = isAtEdge ? 0 : 1;
   return [
     fold,
-    ...shown.map((d) => closedBlock(d, now)),
-    ...earlier ? [{ kind: "more", id: `earlier ${kind}`, depth: 1, text: earlier, change: { earlier: kind } }] : []
+    ...shown.map((d) => closedBlock(d, now, depth)),
+    ...earlier ? [{ kind: "more", id: `earlier ${kind}`, depth, text: earlier, change: { earlier: kind } }] : []
   ];
 }
 
@@ -11933,7 +11935,7 @@ var note = (id, text, tone) => ({
   text,
   tone,
   isHead: true,
-  isAtEdge: false,
+  isAtEdge: true,
   isStrong: false,
   depth: 0
 });
@@ -12010,7 +12012,7 @@ function prTabBlocks(screen, ui) {
     ...clearLine(screen),
     ...orderLines(screen, presses),
     ...prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
-    ...prs.olderText ? [ruleBetween("older prs"), note("older prs", prs.olderText, "muted")] : [],
+    ...prs.olderText ? [...prs.drawn.length > 0 ? [ruleBetween("older prs")] : [], note("older prs", prs.olderText, "muted")] : [],
     ...prs.drawn.length === 0 ? [note("no open prs", noOpenPrsText(screen.isFetchingPrs), "muted")] : [],
     ...closedFoldBlocks("pr", prs.closed.map((d) => closedLineView(d)), drawnIds, ui, screen.now)
   ];
