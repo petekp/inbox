@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-16T19:59:45.236Z. 747927 characters follow.
+// Built at 2026-12-16T21:10:31.091Z. 748027 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -13696,7 +13696,7 @@ function controlsEl(b, p, isInert, hasFeedback) {
 }
 function titleWithMarkEl(title, isRunning, p) {
   const mark = { text: isRunning ? RUNNING_MARK : "", tone: null, isRunning };
-  return h_flex3().justify_center().gap(CONTROL_GAP).child(div11().text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title)).child(markEl(mark, p.t));
+  return h_flex3().w_full().child(div11().flex_1().min_w(0)).child(div11().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title)).child(div11().flex_1().min_w(CONTROL_GAP + MARK_W).child(div11().pl(CONTROL_GAP).child(markEl(mark, p.t))));
 }
 function emptyContentEl(b, p, isInert) {
   const { t } = p;
