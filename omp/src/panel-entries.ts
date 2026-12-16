@@ -78,7 +78,7 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
     label: resumeLabel(isResumeOut),
     key: null,
     press: { action: 'resume' },
-    isRecommended: true,
+    isRecommended: false,
     isFollowUp: false,
     isOut: isResumeOut,
   }

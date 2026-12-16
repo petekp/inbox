@@ -120,6 +120,8 @@ test('an API error stop opens on Resume, which reads Resuming… and presses onc
     at: stopAt,
   }
   const screen = screenOf({ stop })
+  expect(text(screen, INITIAL_UI)).toContain('↵ Resume ')
+  expect(text(screen, INITIAL_UI)).not.toContain('Resume (recommended)')
   const pressed = keyed(screen, INITIAL_UI, 'enter', NOW)
   expect(pressed.press).toEqual({ action: 'resume' })
   expect(text(screen, pressed.ui)).toContain('Resuming…')

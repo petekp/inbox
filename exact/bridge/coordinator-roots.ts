@@ -1,22 +1,11 @@
 import type { SessionKey, SessionState, SessionSummary, TreeNode } from '../../core/domain/session-tree'
 import { buildSessionTree, sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
-import {
-  domainCoordinatorFinder,
-  parentClaims,
-  sessionParent,
-  type ParentClaims,
-} from '../../core/remote/session-parent'
+import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import type { Result } from '../app.contract'
 import type { SessionBinding } from './binding'
 import type { Terminal } from './core'
-import {
-  emptyFederatedSummary,
-  herdrCandidate,
-  herdrDomainCoordinators,
-  onePerSession,
-  parentFinder,
-} from './federation'
-import type { ParentCandidate } from './federation'
+import { emptyFederatedSummary, onePerSession } from './federation'
+import { withParents, type HerdrMember } from './session-parents'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 
@@ -37,9 +26,9 @@ const isReadable = (entry: DirectoryEntry): boolean => {
 /**
  * The sessions the picker lists as Fleets, with their asks and state counted over each one's members. The members are
  * the sessions `core/domain/session-tree.ts:buildSessionTree` places under it, as opening the Fleet shows them, so a
- * live session under one that ended moves to a live ancestor or a root of its own here too. Each member's parent is
- * found as `federatedScopedView` finds it: a Herdr terminal's from its claims, and a local session's from the
- * `INBOX_PARENT` its summary carries, which the tree matches by session id when no session has it as its key. A root is
+ * live session under one that ended moves to a live ancestor or a root of its own here too. Each member's parents
+ * come from `withParents`, which places the opened Fleet's sessions too: a Herdr terminal's from its claims, and a
+ * local session's from its summary, which the tree matches by session id when no session has it as its key. A root is
  * a Fleet when a live member other than itself is no delegate. `herdrBindingOf` gives a Herdr entry's binding, and
  * `localSummaryById` a local session's summary; any other entry is a Codex desktop session.
  */
@@ -57,46 +46,23 @@ export function findCoordinatorRoots(
   }
   const combined = onePerSession(listed, keyOf, entry => entry.state)
   const entryByKey = new Map(combined.map(e => [keyOf(e), e]))
-  const candidateOf = (entry: DirectoryEntry): ParentCandidate<SessionKey> => {
-    const binding = herdrBindingOf(entry.id)
-    if (binding) return herdrCandidate(keyOf(entry), binding, entry.state === 'ended')
-    return { key: keyOf(entry), sessionKey: keyOf(entry), herdr: null }
-  }
-  const findParent = parentFinder(combined.map(candidateOf))
-  const claimsById = new Map(
-    combined.flatMap(e => (herdrBindingOf(e.id) ? [[e.id, metaById.get(e.id) ?? parentClaims(null)] as const] : [])),
-  )
-  const roleOf = (id: string) => claimsById.get(id)?.role ?? localSummaryById?.(id)?.role ?? null
-  const machineOf = (id: string) => herdrBindingOf(id)?.machine ?? 'local'
-  const herdrList = combined.flatMap(entry => {
-    const binding = herdrBindingOf(entry.id)
-    return binding ? [{ catalogId: entry.id, binding, hasEnded: entry.state === 'ended' }] : []
-  })
-  const domainCoordinator = domainCoordinatorFinder(herdrDomainCoordinators(herdrList, claimsById, terminals))
-  const parentOf = new Map<SessionKey, SessionKey>()
+  const herdrMembers = new Map<SessionKey, HerdrMember>()
   for (const entry of combined) {
-    const id = entry.id
-    const claims = claimsById.get(id)
-    const raw = claims ? null : (localSummaryById?.(id)?.explicitParentKey ?? null)
-    const parent = claims
-      ? (sessionParent(
-          claims,
-          (ref, from) => findParent(ref, herdrBindingOf(id)?.machine ?? null, from, claims.herdr),
-          domain => domainCoordinator(domain, machineOf(id)),
-          keyOf(entry),
-        )?.key ?? null)
-      : raw && (findParent(raw, null, 'label', null) ?? raw)
-    if (parent) parentOf.set(keyOf(entry), parent)
+    const binding = herdrBindingOf(entry.id)
+    const claims = metaById.get(entry.id) ?? parentClaims(null)
+    if (binding) herdrMembers.set(keyOf(entry), { binding, claims, hasEnded: entry.state === 'ended' })
   }
-  const tree = buildSessionTree(
-    combined.map(entry =>
-      emptyFederatedSummary({
-        ...{ sessionKey: keyOf(entry), sessionId: entry.session, provider: 'herdr', client: '', host: entry.host },
-        ...{ name: entry.name, agent: '', role: roleOf(entry.id), nativeParentKey: null },
-        ...{ explicitParentKey: parentOf.get(keyOf(entry)) ?? null, state: treeState(entry.state), reason: '', now: 0 },
-      }),
-    ),
-  )
+  const roleOf = (entry: DirectoryEntry) =>
+    herdrMembers.get(keyOf(entry))?.claims.role ?? localSummaryById?.(entry.id)?.role ?? null
+  const unplaced = combined.map(entry => {
+    const local = herdrMembers.has(keyOf(entry)) ? undefined : localSummaryById?.(entry.id)
+    return emptyFederatedSummary({
+      ...{ sessionKey: keyOf(entry), sessionId: entry.session, provider: 'herdr', client: '', host: entry.host },
+      ...{ name: entry.name, agent: '', role: roleOf(entry), state: treeState(entry.state), reason: '', now: 0 },
+      ...{ explicitParentKey: local?.explicitParentKey ?? null, nativeParentKey: local?.nativeParentKey ?? null },
+    })
+  })
+  const tree = buildSessionTree(withParents(unplaced, key => herdrMembers.get(key), terminals))
   const membersOf = (node: TreeNode): DirectoryEntry[] => {
     const own = entryByKey.get(node.summary.sessionKey)
     return [...(own ? [own] : []), ...node.children.flatMap(membersOf)]
@@ -107,7 +73,7 @@ export function findCoordinatorRoots(
     const entry = entryByKey.get(node.summary.sessionKey)
     if (!entry) continue
     const members = membersOf(node)
-    const isSupervisor = members.some(m => m.id !== entry.id && m.state !== 'ended' && roleOf(m.id) !== 'delegate')
+    const isSupervisor = members.some(m => m.id !== entry.id && m.state !== 'ended' && roleOf(m) !== 'delegate')
     if (isSupervisor) {
       const readable = members.filter(isReadable)
       const asks = readable.reduce((sum, m) => sum + m.asks, 0)
