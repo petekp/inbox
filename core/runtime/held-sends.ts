@@ -9,7 +9,7 @@ import {
   withFailure,
   withUnconfirmed,
 } from '../view/press-reducer'
-import { recordDelivery } from './session-presses'
+import { attemptRunner, recordDelivery } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { SessionHost } from './session-host'
 
@@ -137,6 +137,7 @@ async function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], 
             deliveryId,
             phase: 'attempting' as const,
             commandIds,
+            ...attemptRunner(host.commands),
           },
         ],
       }
@@ -215,6 +216,7 @@ export async function wakeForDone<S extends Session>(host: WakeHost<S>): Promise
             const commandId = lastActions[id]?.commandId
             return commandId ? [commandId] : []
           }),
+          ...attemptRunner(host.commands),
         },
       ],
     }

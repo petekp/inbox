@@ -16,7 +16,14 @@ import type { EffectHost } from './press-effects'
 import { isHeldSend, withLasts } from '../view/pressed'
 import { releaseHeldSendEarly, releaseHeldSends, wakeForDone, type WakeHost } from './held-sends'
 import type { RowPress } from '../domain/presses'
-import { recordDelivery, isRepeatWhileOut, pressOn, withHolds } from './session-presses'
+import {
+  attemptRunner,
+  recordDelivery,
+  isRepeatWhileOut,
+  pressOn,
+  recoverStrandedAttempts,
+  withHolds,
+} from './session-presses'
 import type { Pressed, SendOutcome } from './session-presses'
 import type { Holds } from '../view/timing'
 import { refusal, type Precondition } from '../domain/preconditions'
@@ -30,6 +37,7 @@ import { checkPrFirst, withoutCheck } from './host-press-checks'
  * `current` is the session when the host has just read it.
  */
 export async function wakeAfterSettle<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
+  await recoverStrandedAttempts(host)
   if (hasCommandRows(current ?? (await host.read()))) await recoverStrandedCommands(host)
   await releaseHeldSends(host, current)
   await wakeForDone(host)
@@ -279,6 +287,7 @@ export async function startPress<S extends Session>(
             deliveryId,
             phase: 'attempting',
             commandIds: commandId ? [commandId] : [],
+            ...attemptRunner(host.commands),
           },
         ],
       }

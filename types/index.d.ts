@@ -890,6 +890,11 @@ export type Session = {
     deliveryId: string | null
     phase?: 'attempting' | 'accepted' | 'uncertain'
     commandIds?: string[]
+    /**
+     * The process that sends the message while it is `attempting`, as a host with a command log names itself. Absent
+     * in older records and in a host with no command log.
+     */
+    runner?: { id: string; startedAt: number }
   }[]
   lastActions: Record<string, LastAction>
   /**

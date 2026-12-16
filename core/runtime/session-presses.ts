@@ -3,7 +3,7 @@ import { settledCollapses } from '../view/collapse'
 import { remoteHeldRows } from './remote-viewers'
 import type { SessionHost } from './session-host'
 import { pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
-import type { CarriedCommands } from './remote-command-state'
+import type { CarriedCommands, CommandRunner, CommandStore } from './remote-command-state'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import type { AskBelow } from '../domain/ask-match'
@@ -119,15 +119,39 @@ export type SendOutcome =
 
 /**
  * Marks as uncertain the attempts in `sent` that a process that quit was making, since their sends ended without saying
- * whether their messages arrived. An uncertain record keeps blocking false matches with later presses, and its press
- * stops counting as on its way. An attempt for a remote command stays, so `recoverStrandedCommands` marks what it left
- * as interrupted.
+ * whether their messages arrived. `isQuit` picks the attempts whose process quit, and without it every attempt counts.
+ * An uncertain record keeps blocking false matches with later presses, and its press stops counting as on its way. An
+ * attempt for a remote command stays, so `recoverStrandedCommands` marks what it left as interrupted.
  */
-export function withAttemptsUncertain<S extends Pick<Session, 'sent'>>(s: S): S {
-  const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && !x.commandIds?.length
+export function withAttemptsUncertain<S extends Pick<Session, 'sent'>>(
+  s: S,
+  isQuit: (x: Session['sent'][number]) => boolean = () => true,
+): S {
+  const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && !x.commandIds?.length && isQuit(x)
   return s.sent.some(isCutOff)
     ? { ...s, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
     : s
+}
+
+/** The process an attempt names as its sender, from the host's command log. Nothing for a host with none. */
+export const attemptRunner = (commands: CommandStore | undefined): { runner?: CommandRunner } =>
+  commands ? { runner: commands.runner } : {}
+
+/** Marks as uncertain each attempt whose sending process no longer runs, for a host whose processes name themselves. */
+export async function recoverStrandedAttempts<S extends Session>(host: {
+  commands?: CommandStore
+  read(): Promise<S>
+  update(change: (s: S) => S | Promise<S>): Promise<S>
+}): Promise<void> {
+  const store = host.commands
+  if (!store) return
+  const keyOf = (r: CommandRunner) => `${r.id}:${r.startedAt}`
+  const runners = new Map<string, CommandRunner>()
+  for (const x of (await host.read()).sent)
+    if (x.phase === 'attempting' && x.runner && !x.commandIds?.length) runners.set(keyOf(x.runner), x.runner)
+  const quit = new Set<string>()
+  for (const [key, runner] of runners) if (!(await store.isRunning(runner))) quit.add(key)
+  if (quit.size > 0) await host.update(s => withAttemptsUncertain(s, x => !!x.runner && quit.has(keyOf(x.runner))))
 }
 
 export async function recordDelivery<S extends Session>(
