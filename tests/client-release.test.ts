@@ -16,7 +16,9 @@ const HOVER = '#111111'
 const PRESSED = '#222222'
 const COLUMNS = 30
 
-const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y: number } }[] = [
+type Point = { x: number; y: number }
+
+const CLIENTS: { name: string; module: Module; props: object; at: Point; past?: Point }[] = [
   {
     name: 'row',
     module: Row as Module,
@@ -63,12 +65,17 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
     name: 'fold',
     module: Fold as Module,
     at: { x: 3, y: 0 },
+    past: { x: 12, y: 0 },
     props: {
       markCells: 2,
       label: '3 done',
       isUnfolded: false,
       chevron: '›',
       padY: 0,
+      labelCells: 8,
+      pad: 1,
+      fill: roundedFill(1),
+      frameInsetCells: 0,
       colors: { rest: null, text: null, hoverText: null, pressed: PRESSED },
     },
   },
@@ -93,6 +100,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
     name: 'follow-up links',
     module: Links as Module,
     at: { x: 2, y: 0 },
+    past: { x: 24, y: 0 },
     props: {
       links: [
         { key: 'explain', label: 'Explain', width: 7 },
@@ -174,7 +182,7 @@ function boxesFilled(tree: unknown, color: string): DrawnBox[] {
 
 const OFF = { x: COLUMNS + 5, y: 4 }
 
-for (const { name, module, props, at } of CLIENTS) {
+for (const { name, module, props, at, past } of CLIENTS) {
   test(`a ${name} press acts when the button comes up over it, and its held fill shows only while the pointer is on it`, () => {
     const c = mount(module, props)
     c.send({ type: 'down', ...at, button: 'left' })
@@ -196,6 +204,16 @@ for (const { name, module, props, at } of CLIENTS) {
     expect(held.length).toBeGreaterThan(0)
     for (const box of held) expect(box.borderStyle).toBe('single')
   })
+
+  if (past)
+    test(`a ${name} takes no hover or press past its pill`, () => {
+      const c = mount(module, props)
+      c.send({ type: 'move', ...past })
+      c.send({ type: 'down', ...past, button: 'left' })
+      expect(c.isHeld()).toBe(false)
+      c.send({ type: 'up', ...past, button: 'left' })
+      expect(c.presses()).toEqual([])
+    })
 
   test(`a ${name} press released off it does nothing and clears its held fill`, () => {
     const c = mount(module, props)
