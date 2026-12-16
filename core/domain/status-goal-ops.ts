@@ -354,7 +354,13 @@ export function removeGoal(o: SessionStatus, now: number): SessionStatus {
   const g = o.goal
   if (g === null) return o
   const removedGoals = [...o.removedGoals.filter(k => k !== nameKey(g.text)), nameKey(g.text)]
-  const goalRemoved = { goal: g, removedAt: now, milestones: o.milestones, serves: o.serves, askSubjects: o.askSubjects }
+  const goalRemoved = {
+    goal: g,
+    removedAt: now,
+    milestones: o.milestones,
+    serves: o.serves,
+    askSubjects: o.askSubjects,
+  }
 
   return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved }
 }

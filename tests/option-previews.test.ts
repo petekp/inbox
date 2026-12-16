@@ -139,7 +139,9 @@ test("a model answer that changes a question's options names and writes its prev
   const { files, saved } = memoryFiles({ '/plugin/compare-page.html': '<template>' })
   const write = (ledger: Ledger) => writePreviewPages(files, place, ledger, '/plugin/compare-page.html', 3000)
   const { host } = fakeHost(async () => 'UPDATE: i1 | Clear / Smoked | -')
-  await host.update(s => finishTurn(withPreviewPages({ ...s, ledger: recorded().ledger }, place), 'Pick Clear or Smoked.'))
+  await host.update(s =>
+    finishTurn(withPreviewPages({ ...s, ledger: recorded().ledger }, place), 'Pick Clear or Smoked.'),
+  )
   await runUpdates({ ...host, previews: { place, write } })
 
   const page = '/state/inbox/previews/claude-code-abc-i1.html'
