@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-16T18:36:24.589Z. 747865 characters follow.
+// Built at 2026-12-16T19:59:45.236Z. 747927 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -10153,13 +10153,13 @@ function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
   const left = p.timeLeft.get(b.id);
   const isWrapping = canWrap && runsOutAt === undefined;
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent;
-  const base = h_flex().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W).rounded(BUTTON_H / 2)).when(isQuietTimed, (e) => e.on_size_change((size, cx) => p.measure(quietTimedKey(b.id), size, cx, true))).when(left !== undefined, (e) => {
+  const base = h_flex().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W)).when(isQuietTimed, (e) => e.on_size_change((size, cx) => p.measure(quietTimedKey(b.id), size, cx, true))).when(left !== undefined, (e) => {
     if (!left)
       return e;
     const at = runsOutAt ?? 0;
     return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
   }).child(isWrapping ? div3().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
-  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.border_1();
+  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(BUTTON_H / 2).border_1();
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true);
     if (b.leftAt === undefined)
@@ -10286,7 +10286,7 @@ function zoomedHeaderEl(header, onEscape, onJump, p) {
   const { t } = p;
   return v_flex2().id("zoomed-header").flex_none().px(EDGE).pt(EDGE).pb(SMALL_GAP).gap_y(SMALL_GAP).border_b(1).border_color(t.border).child(h_flex2().items_center().gap_x(SMALL_GAP).child(div4().id("zoomed-title").flex_1().min_w(0).truncate().font_semibold().child(header.title)).when(header.canEscapeToSession && onEscape !== null, (e) => e.child(h_flex2().id("this-session-escape").h(BUTTON_H).px(SMALL_GAP).flex_none().items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onEscape?.(cx)).child("This session")))).when(header.subtitle !== null, (e) => e.child(div4().id("zoomed-subtitle").min_w(0).truncate().text_color(t.muted).child(header.subtitle ?? ""))).when(header.jumps.length > 0, (e) => e.child(h_flex2().id("zoomed-jumps").flex_wrap().items_center().gap_x(SMALL_GAP).children(header.jumps.flatMap((jump, i) => [
     ...i > 0 ? [div4().text_color(faintOf(t, t.background)).child("·")] : [],
-    div4().id(jump.id).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onJump(jump, cx)).child(`${jump.label} ${jump.count}`)
+    div4().id(jump.id).px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onJump(jump, cx)).child(`${jump.label} ${jump.count}`)
   ]))));
 }
 var TAB_WORDS = "tab words";
