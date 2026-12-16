@@ -113,6 +113,11 @@ export type SessionHost<S extends Session> = {
   deliver(s: S, text: string, deliveryId: string): Promise<SendOutcome>
   /** True when `deliver` returns only once the message runs, which can be a whole turn later. Until then its press reads Queued. */
   isDeliveryHeldUntilRun?: boolean
+  /**
+   * Whether held answers and Done notices in `s` may go together as one message now. Absent means always. A host whose
+   * agent takes a message only with the press that made it says no, so each goes while its own press can still back it.
+   */
+  mayJoinSends?(s: S): boolean
   /** Throws when `deliver` could not start. Run before a sent record is saved, so a message that cannot go leaves no record. */
   prepare?(s: S): Promise<void>
   /** Opens a link or path, copies text, or scrolls the conversation to a row. Returns why it could not, or null. */

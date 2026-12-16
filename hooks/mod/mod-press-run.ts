@@ -1,7 +1,7 @@
 import type { UiPressArgument } from 'claude-code'
 
 import { startPress, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
-import { endUnsentActs, noteDelivery } from './mod-consent'
+import { endUndoneActs, endUnsentActs, notePress } from './mod-consent'
 import { runDemoPress } from './mod-demo'
 import { drawnState, later } from './mod-drawn'
 import { keepUndoVisible } from './mod-pane-scroll'
@@ -65,7 +65,8 @@ async function pressOutcome(
   const now = await m.clock.now()
   const isDemo = (await m.atoms.demo.read()) !== null
   const started = isDemo ? null : await startPress(m.hostOf(currentOwner(), surface), p, false, holds, undefined, when)
-  if (started?.deliveryId !== undefined) noteDelivery(pressId, pressRowId(p), started.deliveryId)
+  if (started?.pressedAt !== undefined) notePress(pressId, pressRowId(p), started.pressedAt, started.deliveryId ?? null)
+  if (started?.effects && p.action === 'undo') endUndoneActs(pressRowId(p))
   const demo = isDemo ? await runDemoPress(m, pressId, p, holds, now) : null
   const effects = started?.effects ?? (demo?.hasEffects ? [] : null)
   if (effects) {

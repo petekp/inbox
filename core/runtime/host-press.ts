@@ -14,7 +14,7 @@ import { opensTrackedPr, rerunRun } from './host-prs'
 import { refreshProblem } from '../view/pr-refresh'
 import type { EffectHost } from './press-effects'
 import { isHeldSend, withLasts } from '../view/pressed'
-import { releaseHeldSendEarly, releaseHeldSends, wakeForDone, type WakeHost } from './held-sends'
+import { isReleasing, releaseHeldSendEarly, releaseHeldSends, wakeForDone, type WakeHost } from './held-sends'
 import type { RowPress } from '../domain/presses'
 import {
   attemptRunner,
@@ -87,6 +87,8 @@ type StartedPress = {
   effects: Effect[] | null
   /** The delivery id of the message `finish` sends, or later sends once its Undo runs out, when the press sends one. */
   deliveryId?: string
+  /** The time the press was saved at, which its row's last press carries. */
+  pressedAt?: number
   /** Delivers the press's message, outside the session's lock, then runs its opens and copies. */
   finish(): Promise<PressOutcome>
 }
@@ -126,7 +128,8 @@ export async function startPress<S extends Session>(
   const early = isStale || when.length === 0 ? null : refusal(await host.read(), when, await host.now())
   if (early) return refusedPress(early)
   const rowId = pressRowId(p)
-  const isSecondPressOnHeld = !isPrPress(p) && p.action !== 'undo' && isHeldSend((await host.read()).lastActions[rowId])
+  const rowLast = (await host.read()).lastActions[rowId]
+  const isSecondPressOnHeld = !isPrPress(p) && p.action !== 'undo' && (isHeldSend(rowLast) || isReleasing(rowLast))
   if (isSecondPressOnHeld && !isStale) await releaseHeldSendEarly(host, rowId)
   const localPressId = commandId ?? host.newId()
   let isUnconfirmed = false
@@ -313,6 +316,7 @@ export async function startPress<S extends Session>(
   return {
     effects: r.effects,
     ...(pressed.deliveryId === undefined ? {} : { deliveryId: pressed.deliveryId }),
+    pressedAt: at,
     finish: async () => {
       try {
         const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at)
