@@ -233,7 +233,8 @@ export function buildScopedView(
   const unreadKeys = new Set(input.unreadSessionKeys)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
-  const agentsInScope = new Set(inScope.map(s => agentName(s.agent)?.toLowerCase()).filter(Boolean))
+  const drawnAgents = inScope.filter(s => s.state !== 'ended').map(s => agentName(s.agent)?.toLowerCase())
+  const agentsInScope = new Set(drawnAgents.filter(Boolean))
   const shownAgent = (agent: string) => (agentsInScope.size > 1 ? agentName(agent) : null)
 
   const lineages = new Map<SessionKey, { names: string[]; keys: SessionKey[] }>()

@@ -211,8 +211,16 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       ).toEqual(labels)
     }
     const prRows = prs.flatMap(pr => [
-      ...waitingThreads(pr).map(t => ({ id: prThreadId(pr, t), labels: threadActions(pr, t, presses).actions })),
-      ...blockingChecks(pr).map(c => ({ id: prCheckId(pr, c), labels: checkActions(pr, c, presses).actions })),
+      ...waitingThreads(pr).map(t => ({
+        id: prThreadId(pr, t),
+        labels: threadActions(pr, t, presses).actions,
+        url: t.reply?.url || t.url,
+      })),
+      ...blockingChecks(pr).map(c => ({
+        id: prCheckId(pr, c),
+        labels: checkActions(pr, c, presses).actions,
+        url: null,
+      })),
     ])
     let checked = 0
     for (const row of prRows) {
@@ -227,6 +235,8 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
         a => a.label,
       )
       expect(inOrder(controls, labels), `${look} ${row.id}: ${controls.join(', ')}`).toBe(true)
+      const links = (await pane.findAll({ type: 'Link' })).map(l => l.props.href)
+      expect(links, `${look} ${row.id} links`).toEqual(look === 'desktop' && row.url ? [row.url] : [])
       checked++
     }
     expect(checked, `${look} PR rows checked`).toBeGreaterThan(1)

@@ -16,6 +16,7 @@ export function emptySummary(entry: {
   sessionId: string
   machine: string | null
   name: string
+  agent: string
   role: SessionRole | null
   explicitParentKey: SessionKey | null
   nativeParentKey: SessionKey | null
@@ -32,7 +33,7 @@ export function emptySummary(entry: {
     host: entry.machine ?? 'local',
     name: entry.name,
     project: null,
-    agent: 'Agent',
+    agent: entry.agent,
     role: entry.role ?? 'standalone',
     explicitParentKey: entry.explicitParentKey,
     nativeParentKey: entry.nativeParentKey,

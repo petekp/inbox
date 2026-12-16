@@ -7,11 +7,13 @@ import {
   type SessionRole,
   type SessionSummary,
 } from '../../core/domain/session-tree'
+import { agentNameOfApp } from '../../core/domain/client-features'
 import { agentsPerTab, HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import {
   addressesOf,
   domainCoordinatorFinder,
   isAgentRunning,
+  reportedApp,
   parentClaims,
   sessionParent,
   type AgentTerminal,
@@ -48,6 +50,8 @@ export type CachedSession = {
   machine: string | null
   appHome: string | null
   name: string
+  /** The agent the session's terminal reports. Its summary names this agent until a read of its file names one. */
+  agent: string
   role: SessionRole | null
   explicitParentKey: SessionKey | null
   nativeParentKey: SessionKey | null
@@ -205,6 +209,7 @@ export class HerdrProvider {
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
       const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr', null)
       const ended = t.program?.shell === true
+      const agent = agentNameOfApp(reportedApp(t)) ?? 'Agent'
       const place = this.placeFor(machine, appHome)
       const queue = this.queueFor(sessionKey, place.io)
       const prev = this.sessions.get(sessionKey)
@@ -213,6 +218,7 @@ export class HerdrProvider {
       if (prev) {
         const metaChanged =
           prev.name !== name ||
+          prev.agent !== agent ||
           prev.role !== role ||
           prev.explicitParentKey !== explicitParentKey ||
           prev.nativeParentKey !== nativeParentKey ||
@@ -222,6 +228,7 @@ export class HerdrProvider {
         prev.machine = machine
         prev.appHome = appHome
         prev.name = name
+        prev.agent = agent
         prev.role = role
         prev.explicitParentKey = explicitParentKey
         prev.nativeParentKey = nativeParentKey
@@ -233,7 +240,7 @@ export class HerdrProvider {
           if (!ended) dirtyKeys.push(sessionKey)
         }
       } else {
-        const facts = { sessionKey, sessionId, machine, name, role, explicitParentKey, nativeParentKey, ended }
+        const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended }
         const unread = { ...facts, readable: null, view: null }
         this.sessions.set(sessionKey, {
           ...unread,

@@ -1,3 +1,4 @@
+import { AGENT_NAMES } from '../../core/domain/client-features'
 import type { Host } from '../../core/domain/model-text'
 import type { AgentTool } from '../../core/runtime/tools'
 
@@ -11,7 +12,7 @@ export const inboxToolName = (tool: AgentTool) => `mcp_${INBOX_SERVER}_${tool}`
 export const ALWAYS_LOAD_META = { 'antigravity/alwaysLoad': true } as const
 
 export const ANTIGRAVITY: Host = {
-  agent: 'Antigravity',
+  agent: AGENT_NAMES.antigravity,
   surface: 'the inbox pane in Herdr',
   band: null,
   findingsIn: 'the Finds tab of the inbox pane in Herdr',

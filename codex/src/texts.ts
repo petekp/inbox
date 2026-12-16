@@ -1,11 +1,12 @@
 import { CLOSE_ID_RULE } from '../../core/domain/inbox-text'
+import { AGENT_NAMES } from '../../core/domain/client-features'
 import type { Host } from '../../core/domain/model-text'
 import type { InboxView } from '../../core/view/view'
 import type { RowView } from '../../core/view/rows'
 import { rowHandle } from '../../core/view/rows'
 
 export const CODEX: Host = {
-  agent: 'Codex',
+  agent: AGENT_NAMES.codex,
   surface: 'the Inbox tab',
   band: null,
   findingsIn: 'the Finds section of the Inbox tab',

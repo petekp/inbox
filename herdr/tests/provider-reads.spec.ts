@@ -264,3 +264,25 @@ test('a session resumed in a new terminal sits where it runs, whatever order Her
     expect(summaries.find(s => s.sessionKey === 'herdr:local:s2')?.explicitParentKey).toBe('herdr:local:s5')
   }
 })
+
+test('a session no read has reached names the agent its terminal reports, also after it leaves the list and comes back', () => {
+  const provider = providerOver(new Map())
+  const codex = {
+    ...agent('t2', { [SESSION_LABEL]: 's2' }),
+    program: { name: 'codex', shell: false },
+    report: { app: 'codex' },
+  }
+  const agents = () => provider.list(now).summaries.map(s => [s.sessionId, s.agent])
+
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' }), codex], now)
+  expect(agents()).toEqual([
+    ['s1', 'Claude'],
+    ['s2', 'Codex'],
+  ])
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' })], now)
+  provider.syncTerminals([agent('t1', { [SESSION_LABEL]: 's1' }), codex], now)
+  expect(agents()).toEqual([
+    ['s1', 'Claude'],
+    ['s2', 'Codex'],
+  ])
+})

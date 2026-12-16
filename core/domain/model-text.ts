@@ -1,3 +1,5 @@
+import { AGENT_NAMES } from './client-features'
+
 export function guidanceText(host: Host): string {
   return `# Inbox
 ${host.intro}
@@ -65,7 +67,7 @@ export type Host = {
 }
 
 export const CLAUDE_CODE: Host = {
-  agent: 'Claude',
+  agent: AGENT_NAMES['claude-code'],
   surface: 'the /inbox pane',
   band: 'a band above their prompt',
   findingsIn: 'the Finds tab of the /inbox pane',

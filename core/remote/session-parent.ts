@@ -66,10 +66,15 @@ export type AgentTerminal = { state?: unknown; status?: unknown; report?: unknow
  * both pick parents among these terminals.
  */
 export function isAgentRunning(t: AgentTerminal): boolean {
+  return t.state === 'live' && reportedApp(t) !== null
+}
+
+/** The app a terminal's agent reports, such as `claude-code`, or null when no agent reports one. */
+export function reportedApp(t: AgentTerminal): string | null {
   const report = (typeof t.status === 'object' && t.status !== null ? t.status : t.report) as {
     app?: unknown
   } | null
-  return t.state === 'live' && typeof report?.app === 'string'
+  return typeof report?.app === 'string' ? report.app : null
 }
 
 /**

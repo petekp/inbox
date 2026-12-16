@@ -20,18 +20,13 @@ export function scopedSubLineage(row: ScopedAskRow | ScopedFindingRow, group?: S
 }
 
 /**
- * Where a row in `group` came from, said once. `source`, beside the row's age, names the sessions below the group's
- * heading, or else the row's origin: its agent on a page of several agents, and its host when not this machine.
- * `context`, under an open row's title, names the origin only when `source` already names the sessions.
+ * Where a row in `group` came from, beside the row's age: the sessions below the group's heading, then the row's
+ * origin, its agent on a page of several agents and its host when not this machine. Null when there is neither.
  */
-export function scopedRowMeta(
-  row: ScopedAskRow | ScopedFindingRow,
-  group: ScopedGroup,
-): { source: string | null; context: string | null } {
-  const path = scopedSubLineage(row, group)
-  const origin = scopedRowOrigin(row.host, row.shownAgent)
+export function scopedRowSource(row: ScopedAskRow | ScopedFindingRow, group: ScopedGroup): string | null {
+  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent)].filter(Boolean)
 
-  return path.length > 0 ? { source: path.join(' · '), context: origin } : { source: origin, context: null }
+  return parts.length > 0 ? parts.join(' · ') : null
 }
 
 function scopedGroupKey(
