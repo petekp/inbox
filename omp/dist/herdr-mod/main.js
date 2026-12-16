@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-16T21:10:31.091Z. 748027 characters follow.
+// Built at 2026-12-16T22:01:18.709Z. 748474 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6325,6 +6325,9 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
   const unreadKeys = new Set(input.unreadSessionKeys);
   const inScope = resolveScope(fullTree, input.scope);
   const isMultiSession = input.scope.kind !== "session";
+  const drawnAgents = inScope.filter((s) => s.state !== "ended").map((s) => agentName(s.agent)?.toLowerCase());
+  const agentsInScope = new Set(drawnAgents.filter(Boolean));
+  const shownAgent = (agent) => agentsInScope.size > 1 ? agentName(agent) : null;
   const lineages = new Map;
   for (const node of fullTree.byKey.values()) {
     const names = [];
@@ -6359,7 +6362,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
       lineage,
       lineageKeys: lin?.keys ?? [],
       host: s.host,
-      agent: s.agent,
+      shownAgent: shownAgent(s.agent),
       goal: s.goal,
       tier: askUrgencyTier(ask),
       ask,
@@ -6388,6 +6391,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
           lineage: lin?.names ?? [],
           lineageKeys: lin?.keys ?? [],
           host: s.host,
+          shownAgent: shownAgent(s.agent),
           finding,
           remoteActions: s.capabilities.remoteActions
         });
@@ -6419,7 +6423,7 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
   const buildStatusNode = (node, depth) => ({
     sessionKey: node.summary.sessionKey,
     sessionName: node.summary.name,
-    agent: node.summary.agent,
+    shownAgent: shownAgent(node.summary.agent),
     host: node.summary.host,
     project: node.summary.project,
     depth,
@@ -6543,14 +6547,15 @@ function isDefaultHost(host, localHost) {
   const lh = localHost?.trim().toLowerCase();
   return Boolean(lh && h === lh);
 }
-function isDefaultAgent(agent) {
-  const a = agent?.trim().toLowerCase() ?? "";
-  return !a || a === "claude" || a === "claude code" || a === "agent" || a === "unknown agent";
+function agentName(agent) {
+  const name = agent.trim();
+  const lower = name.toLowerCase();
+  return name && lower !== "agent" && lower !== "unknown agent" ? name : null;
 }
-function scopedRowOrigin(host, agent, localHost) {
+function scopedRowOrigin(host, shownAgent, localHost) {
   const parts = [];
-  if (agent && !isDefaultAgent(agent))
-    parts.push(agent.trim());
+  if (shownAgent)
+    parts.push(shownAgent);
   if (host && !isDefaultHost(host, localHost))
     parts.push(host.trim());
   return parts.length > 0 ? parts.join(" · ") : null;
@@ -6559,7 +6564,7 @@ function scopedNodeTitle(node, scope, localHost) {
   const name = sessionDisplayName(node.sessionName);
   if (scope?.kind === "session")
     return name;
-  const origin = scopedRowOrigin(node.host, node.agent, localHost);
+  const origin = scopedRowOrigin(node.host, node.shownAgent, localHost);
   return origin ? `${name} (${origin})` : name;
 }
 function isQuietStatusNode(node) {
@@ -7453,8 +7458,11 @@ function parentClaims(t) {
   };
 }
 function isAgentRunning(t) {
+  return t.state === "live" && reportedApp(t) !== null;
+}
+function reportedApp(t) {
   const report = typeof t.status === "object" && t.status !== null ? t.status : t.report;
-  return t.state === "live" && typeof report?.app === "string";
+  return typeof report?.app === "string" ? report.app : null;
 }
 function sessionParent(claims, find, domainCoordinator, self) {
   const named = [
@@ -14902,10 +14910,9 @@ function scopedSubLineage(row, group) {
   const index = parent ? row.lineageKeys?.indexOf(parent) ?? -1 : -1;
   return [...row.lineage.slice(index + 1), row.sessionName].map((name) => sessionDisplayName(name));
 }
-function scopedRowMeta(row, group) {
-  const path = scopedSubLineage(row, group);
-  const origin = scopedRowOrigin(row.host, "agent" in row ? row.agent : null);
-  return path.length > 0 ? { source: path.join(" · "), context: origin } : { source: origin, context: null };
+function scopedRowSource(row, group) {
+  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent)].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 function scopedGroupKey(row, scope, directLabel) {
   const fullNames = [...row.lineage, row.sessionName];
@@ -15636,8 +15643,7 @@ function drawScopedScreen(o) {
       });
       for (const row of group.rows) {
         registerAskReply(row);
-        const { source, context } = scopedRowMeta(row, group);
-        const contextText = [context, row.goal].filter(Boolean).join(" — ");
+        const source = scopedRowSource(row, group);
         blocks.push(askRowBlock(row, {
           ui: rowUi,
           isSelected: scopedAskId(row) === effectiveSelected,
@@ -15646,7 +15652,7 @@ function drawScopedScreen(o) {
           groupLinksSession: !!o.section && (group.direct || group.sessionKey === row.sessionKey),
           age: shortAgo(Math.max(0, now - row.ask.at)),
           ...source ? { source } : {},
-          context: contextText || null
+          context: row.goal
         }));
       }
     }
@@ -15700,11 +15706,8 @@ function drawScopedScreen(o) {
           preconditions,
           actions
         }) : [];
-        const { source, context } = scopedRowMeta(row, group);
-        const findingBody = isOpen ? [
-          ...context ? [{ part: "context", text: context, tone: "muted" }] : [],
-          ...row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : []
-        ] : [];
+        const source = scopedRowSource(row, group);
+        const findingBody = isOpen && row.finding.detail ? [{ part: "detail", text: row.finding.detail, tone: null }] : [];
         blocks.push({
           kind: "row",
           id: blockId,
@@ -15773,6 +15776,17 @@ function drawScopedScreen(o) {
   });
   return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
 }
+
+// ../core/domain/client-features.ts
+var CLIENT_IDS = ["claude-code", "codex", "omp", "antigravity"];
+var isClientId = (id) => CLIENT_IDS.some((known) => known === id);
+var AGENT_NAMES = {
+  "claude-code": "Claude",
+  codex: "Codex",
+  omp: "omp",
+  antigravity: "Antigravity"
+};
+var agentNameOfApp = (app) => typeof app === "string" && isClientId(app) ? AGENT_NAMES[app] : null;
 
 // ../core/remote/summary.ts
 function cutSummaryText(text, max = 140) {
@@ -15968,7 +15982,7 @@ function emptySummary(entry) {
     host: entry.machine ?? "local",
     name: entry.name,
     project: null,
-    agent: "Agent",
+    agent: entry.agent,
     role: entry.role ?? "standalone",
     explicitParentKey: entry.explicitParentKey,
     nativeParentKey: entry.nativeParentKey,
@@ -16149,16 +16163,18 @@ class HerdrProvider {
       const explicitParentKey = parent !== null && parent.from !== "herdr" ? parent.key : null;
       const nativeParentKey = resolveRef(claims.herdr, machine, "herdr", null);
       const ended = t.program?.shell === true;
+      const agent = agentNameOfApp(reportedApp(t)) ?? "Agent";
       const place = this.placeFor(machine, appHome);
       const queue = this.queueFor(sessionKey, place.io);
       const prev = this.sessions.get(sessionKey);
       activeKeys.add(sessionKey);
       if (prev) {
-        const metaChanged = prev.name !== name || prev.role !== role || prev.explicitParentKey !== explicitParentKey || prev.nativeParentKey !== nativeParentKey || prev.ended !== ended || prev.place !== place;
+        const metaChanged = prev.name !== name || prev.agent !== agent || prev.role !== role || prev.explicitParentKey !== explicitParentKey || prev.nativeParentKey !== nativeParentKey || prev.ended !== ended || prev.place !== place;
         prev.terminal = t.address;
         prev.machine = machine;
         prev.appHome = appHome;
         prev.name = name;
+        prev.agent = agent;
         prev.role = role;
         prev.explicitParentKey = explicitParentKey;
         prev.nativeParentKey = nativeParentKey;
@@ -16171,7 +16187,7 @@ class HerdrProvider {
             dirtyKeys.push(sessionKey);
         }
       } else {
-        const facts = { sessionKey, sessionId, machine, name, role, explicitParentKey, nativeParentKey, ended };
+        const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended };
         const unread = { ...facts, readable: null, view: null };
         this.sessions.set(sessionKey, {
           ...unread,
@@ -17231,10 +17247,6 @@ class ScopeController {
     return { ...result, wakeAt };
   }
 }
-
-// ../core/domain/client-features.ts
-var CLIENT_IDS = ["claude-code", "codex", "omp", "antigravity"];
-var isClientId = (id) => CLIENT_IDS.some((known) => known === id);
 
 // ../core/remote/herdr-read.ts
 var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);

@@ -3514,8 +3514,11 @@ function isDelegateClaims(claims) {
   return claims.role !== "coordinator" && namesParent;
 }
 function isAgentRunning(t) {
+  return t.state === "live" && reportedApp(t) !== null;
+}
+function reportedApp(t) {
   const report = typeof t.status === "object" && t.status !== null ? t.status : t.report;
-  return t.state === "live" && typeof report?.app === "string";
+  return typeof report?.app === "string" ? report.app : null;
 }
 function sessionParent(claims, find, domainCoordinator, self) {
   const named = [
@@ -3891,6 +3894,14 @@ function pressFolder(appHome, sessionId) {
   sessionFile(sessionId);
   return joinPath(appHome, "inbox", "presses", sessionId);
 }
+
+// ../core/domain/client-features.ts
+var AGENT_NAMES = {
+  "claude-code": "Claude",
+  codex: "Codex",
+  omp: "omp",
+  antigravity: "Antigravity"
+};
 
 // ../core/remote/local-provider.ts
 function localSummariesFolder(stateFolder) {
@@ -6398,6 +6409,19 @@ Close with ${host.closeTool}:
 - When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it or the user asks you to close it, not when they put it off.
 The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`;
 }
+var CLAUDE_CODE2 = {
+  agent: AGENT_NAMES["claude-code"],
+  surface: "the /inbox pane",
+  band: "a band above their prompt",
+  findingsIn: "the Finds tab of the /inbox pane",
+  prsIn: "the PRs tab of the /inbox pane",
+  recordTool: "mcp__inbox__record",
+  closeTool: "mcp__inbox__close",
+  splitsPlanIntoSubjects: false,
+  keepsFollowUpsOutsideDoneMilestones: false,
+  heldActRule: null,
+  intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them."
+};
 
 // ../core/runtime/session-turns.ts
 function startContext(host, s, source) {
@@ -7032,7 +7056,7 @@ var SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS;
 
 // src/texts.ts
 var CODEX2 = {
-  agent: "Codex",
+  agent: AGENT_NAMES.codex,
   surface: "the Inbox tab",
   band: null,
   findingsIn: "the Finds section of the Inbox tab",
