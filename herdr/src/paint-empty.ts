@@ -5,7 +5,7 @@ import { EMPTY_STATE_MAX_WIDTH_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { underId } from './under-line'
 import type { Block } from './blocks'
-import { CONTROL_GAP, END_SPACE, INSIDE_GAP, colorOf } from './paint-theme'
+import { CONTROL_GAP, END_SPACE, INSIDE_GAP, MARK_W, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { boxOpensAt, buttonEl, fadeEl, markEl } from './paint-parts'
 import { RUNNING_MARK } from '../../core/view/help'
@@ -77,15 +77,25 @@ function controlsEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boo
     )
 }
 
-/** The title with the running mark after it while the inbox checks the asks. Its place stays while it is hidden. */
+/**
+ * The title with the running mark after it while the inbox checks the asks. Equal growing room on each side keeps the
+ * title at the centre, and the room after it never narrows below the mark. Where the pane is too narrow for both, the
+ * room before the title gives way first, so the title moves left before it wraps and the mark stays in view. The gap
+ * before the mark sits inside its room, since padding on a growing box would widen that side.
+ */
 function titleWithMarkEl(title: string, isRunning: boolean, p: Paint): Element {
   const mark = { text: isRunning ? RUNNING_MARK : '', tone: null, isRunning }
 
   return h_flex()
-    .justify_center()
-    .gap(CONTROL_GAP)
-    .child(div().text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title))
-    .child(markEl(mark, p.t))
+    .w_full()
+    .child(div().flex_1().min_w(0))
+    .child(div().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title))
+    .child(
+      div()
+        .flex_1()
+        .min_w(CONTROL_GAP + MARK_W)
+        .child(div().pl(CONTROL_GAP).child(markEl(mark, p.t))),
+    )
 }
 
 function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {

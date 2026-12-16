@@ -24,7 +24,10 @@ export type Painted = {
   kids: Painted[]
   flow: 'row' | 'column'
   text: string | null
-  style: Partial<Record<Side | 'h' | 'maxH' | 'maxW' | 'w' | 'gap' | 'line' | 'top' | 'bottom' | 'left', number>> & {
+  style: Partial<
+    Record<Side | 'h' | 'maxH' | 'maxW' | 'minW' | 'w' | 'gap' | 'line' | 'top' | 'bottom' | 'left', number>
+  > & {
+    isGrowing?: boolean
     opacity?: number
     isTruncated?: boolean
     isBaseline?: boolean
@@ -264,6 +267,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
             node.style[key] = first as number
           if (key === 'opacity') node.style.opacity = first as number
           if (key === 'max_w' && typeof first === 'number') node.style.maxW = first
+          if (key === 'min_w' && typeof first === 'number') node.style.minW = first
+          if (key === 'flex_1') node.style.isGrowing = true
           if (key === 'max_h') node.style.maxH = first as number
           if (key === 'overflow_hidden') node.style.isClipped = true
           if (key === 'line_height') node.style.line = parseFloat(String(first))

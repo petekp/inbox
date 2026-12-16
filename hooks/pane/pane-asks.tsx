@@ -202,6 +202,7 @@ export function paneAskTabs(
         <Box flexDirection="column" alignItems={align} paddingLeft={isInline ? 1 : 0}>
           {titleMark ? (
             <Box flexDirection="row" gap={1}>
+              {isInline ? null : titleMarkPlace('empty-title-balance')}
               <Text bold>{title}</Text>
               {emptyTitleMark(titleMark.isRunning)}
             </Box>
@@ -224,13 +225,16 @@ export function paneAskTabs(
       </Box>
     )
   }
+  /**
+   * The room the running mark takes after an empty tab's title. A centred title gets the same room before it, so the
+   * title, not the title and its mark, sits at the centre.
+   */
+  const titleMarkPlace = (key: string) => (
+    <Box key={key} width={look === 'desktop' ? RUNNING_SVG_CELLS : 1} height={1} flexShrink={0} />
+  )
   /** The running mark after an empty tab's title while the inbox checks the asks, or its place while it does not. */
   const emptyTitleMark = (isRunning: boolean) =>
-    isRunning ? (
-      runningDot('empty-title', RUNNING_MARK, pal.muted)
-    ) : (
-      <Box width={look === 'desktop' ? RUNNING_SVG_CELLS : 1} height={1} flexShrink={0} />
-    )
+    isRunning ? runningDot('empty-title', RUNNING_MARK, pal.muted) : titleMarkPlace('empty-title-place')
   /** Whether a list's last entry is a row that draws open, so the Closed fold under it takes no blank row of its own. */
   const isLastRowOpen = (entries: Entry[]) => {
     const last = entries.at(-1)
