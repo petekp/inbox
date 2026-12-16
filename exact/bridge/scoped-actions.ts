@@ -191,7 +191,7 @@ function scopedAttribution(
   opts?: { group?: ScopedGroup; localHost?: string | null },
 ): string {
   const sub = scopedSubLineage(row, opts?.group)
-  const origin = scopedRowOrigin(row.host, 'agent' in row ? row.agent : null, opts?.localHost)
+  const origin = scopedRowOrigin(row.host, row.shownAgent, opts?.localHost)
   const parts: string[] = []
   if (sub.length > 0) parts.push(sub.join(' › '))
   if (origin) parts.push(origin)

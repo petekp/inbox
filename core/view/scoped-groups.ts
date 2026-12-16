@@ -21,15 +21,15 @@ export function scopedSubLineage(row: ScopedAskRow | ScopedFindingRow, group?: S
 
 /**
  * Where a row in `group` came from, said once. `source`, beside the row's age, names the sessions below the group's
- * heading, or else the agent and host when they are not the default. `context`, under an open row's title, names the
- * agent and host only when `source` already names the sessions.
+ * heading, or else the row's origin: its agent on a page of several agents, and its host when not this machine.
+ * `context`, under an open row's title, names the origin only when `source` already names the sessions.
  */
 export function scopedRowMeta(
   row: ScopedAskRow | ScopedFindingRow,
   group: ScopedGroup,
 ): { source: string | null; context: string | null } {
   const path = scopedSubLineage(row, group)
-  const origin = scopedRowOrigin(row.host, 'agent' in row ? row.agent : null)
+  const origin = scopedRowOrigin(row.host, row.shownAgent)
 
   return path.length > 0 ? { source: path.join(' · '), context: origin } : { source: origin, context: null }
 }

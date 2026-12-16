@@ -476,12 +476,11 @@ describe('scoped-view', () => {
     expect(fleet.status.nodes[0]?.children[1]?.children[0]?.asks[0]?.lineage).toEqual(['Meta', 'Inbox'])
   })
 
-  test('groups asks by urgency + domain, partitions quiet Status nodes, and omits default local provenance', () => {
-    expect(scopedRowOrigin('local', 'Claude')).toBeNull()
-    expect(scopedRowOrigin('dev-box.local', 'Claude', 'dev-box.local')).toBeNull()
-    expect(scopedRowOrigin('remote-box', 'Claude', 'dev-box.local')).toBe('remote-box')
-    expect(scopedRowOrigin('macbook', 'Claude')).toBe('macbook')
-    expect(scopedRowOrigin('local', 'Codex')).toBe('Codex')
+  test('groups asks by urgency + domain, partitions quiet Status nodes, names agents only on a page of several, and omits the local host', () => {
+    expect(scopedRowOrigin('local', null)).toBeNull()
+    expect(scopedRowOrigin('dev-box.local', null, 'dev-box.local')).toBeNull()
+    expect(scopedRowOrigin('remote-box', null, 'dev-box.local')).toBe('remote-box')
+    expect(scopedRowOrigin('local', 'Claude')).toBe('Claude')
     expect(scopedRowOrigin('macbook', 'Codex')).toBe('Codex · macbook')
 
     const localCoord: SessionSummary = {
@@ -531,7 +530,17 @@ describe('scoped-view', () => {
       mode: 'desktop',
     })
     expect(allView.status.nodes.map(n => n.sessionKey)).not.toContain(endedGhost.sessionKey)
-    expect(scopedNodeTitle(allView.status.nodes[0]!, { kind: 'all' })).toBe('Vignette')
+    expect(scopedNodeTitle(allView.status.nodes[0]!, { kind: 'all' })).toBe('Vignette (Claude)')
+    expect([...allView.asks, ...allView.findings].map(r => [r.key, r.shownAgent])).toEqual([
+      [scopedRowKey(arcQuestion.sessionKey, 'q-arc'), 'Codex'],
+      [scopedRowKey(arcQuestion.sessionKey, 'stop-1'), 'Codex'],
+      [scopedRowKey(vignetteAsk.sessionKey, 'q-vig'), 'Claude'],
+      [scopedRowKey(vignetteAsk.sessionKey, 'f-vig'), 'Claude'],
+      [scopedRowKey(arcQuestion.sessionKey, 'f-arc'), 'Codex'],
+    ])
+    const codexOnly = buildScopedView({ summaries: [arcQuestion], scope: { kind: 'all' }, mode: 'desktop' })
+    expect([...codexOnly.asks, ...codexOnly.findings].map(r => r.shownAgent)).toEqual([null, null, null])
+    expect(scopedNodeTitle(codexOnly.status.nodes[0]!, { kind: 'all' })).toBe('Arc (mini)')
     expect(
       scopedNodeTitle(
         allView.status.nodes.find(n => n.host === 'mini')!,

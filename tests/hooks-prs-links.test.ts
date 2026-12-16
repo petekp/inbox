@@ -262,6 +262,8 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   expect(w.ran.filter(argv => argv[0] === 'open').at(-1)).toEqual(['open', 'https://github.com/acme/greet/pull/12#r1'])
   expect(await pane.find({ text: /^✓\sOpened\sthe\scomment$/ })).toBeDefined()
   expect(await pane.find({ text: /·\s✓\sOpened\sthe\scomment/ })).toBeUndefined()
+  expect(await pane.find({ text: /^bin\/greet:4/ })).toBeDefined()
+  expect(await pane.find({ type: 'Link' })).toBeUndefined()
   expect(await pane.find({ text: /^ 1$/ })).toBeDefined()
   hasReply = true
   await pane.press({ key: 'tab-findings' })

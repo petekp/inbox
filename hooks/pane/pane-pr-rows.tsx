@@ -73,24 +73,29 @@ export function panePrRows(
     const { rest } = commentParts(t.body)
     /** The thread's file and line, then its author, on the same line when both `fits` one line. */
     const where = (fits: ((text: string) => boolean) | null) => {
-      const link = (
-        <Link href={t.reply?.url || t.url}>
-          <Text underline>{threadWhere(t)}</Text>
-        </Link>
-      )
+      // A terminal without OSC 8 links draws a Link's raw URL after its text, and the mod cannot tell which terminal
+      // it draws in. The row's Open comment opens the comment in every terminal.
+      const fileAndLine =
+        look === 'desktop' ? (
+          <Link href={t.reply?.url || t.url}>
+            <Text underline>{threadWhere(t)}</Text>
+          </Link>
+        ) : (
+          threadWhere(t)
+        )
       const author = `${DOT}@${t.author}`
       const by = fits === null ? null : statusAfterTitle(author, threadWhere(t), fits)
 
       return by?.isUnder ? (
         <Box flexDirection="column">
           <Text color={pal.muted} wrap="wrap">
-            {link}
+            {fileAndLine}
           </Text>
           <Text color={pal.muted}>{by.text}</Text>
         </Box>
       ) : (
         <Text color={pal.muted} wrap="wrap">
-          {link}
+          {fileAndLine}
           {by ? by.text : author}
         </Text>
       )

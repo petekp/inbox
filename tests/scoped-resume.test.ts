@@ -136,7 +136,7 @@ const askRow = (key: SessionKey, ask: SummaryAsk): ScopedAskRow => ({
   lineage: [],
   lineageKeys: [],
   host: 'local',
-  agent: 'agy',
+  shownAgent: null,
   goal: null,
   tier: 1,
   ask,

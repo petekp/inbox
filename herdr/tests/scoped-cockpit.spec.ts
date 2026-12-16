@@ -196,7 +196,7 @@ test('drawAllScreen renders Needs you -> Active without duplicate inline asks an
     parentName: null,
     lineage: [] as string[],
     host: 'local',
-    agent: 'Claude',
+    shownAgent: null,
     goal: 'Ship UI polish',
     tier: 2 as const,
     canFocus: true,
@@ -231,7 +231,7 @@ test('drawAllScreen renders Needs you -> Active without duplicate inline asks an
         {
           sessionKey: 'herdr:local:active',
           sessionName: '✳ Active coordinator session',
-          agent: 'Claude',
+          shownAgent: null,
           host: 'local',
           project: null,
           depth: 0,
@@ -248,7 +248,7 @@ test('drawAllScreen renders Needs you -> Active without duplicate inline asks an
         {
           sessionKey: 'herdr:local:quiet',
           sessionName: 'Quiet session',
-          agent: 'Claude',
+          shownAgent: null,
           host: 'local',
           project: null,
           depth: 0,
@@ -272,6 +272,7 @@ test('drawAllScreen renders Needs you -> Active without duplicate inline asks an
         sessionName: 'Active',
         lineage: [],
         host: 'local',
+        shownAgent: null,
         finding: {
           id: 'f1',
           kind: 'issue',
@@ -470,7 +471,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
         {
           sessionKey: 'herdr:local:active',
           sessionName: '✳ Active coordinator session',
-          agent: 'Claude',
+          shownAgent: null,
           host: 'local',
           project: null,
           depth: 0,
@@ -487,7 +488,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
         {
           sessionKey: 'herdr:local:quiet',
           sessionName: 'Quiet session',
-          agent: 'Claude',
+          shownAgent: null,
           host: 'local',
           project: null,
           depth: 0,
