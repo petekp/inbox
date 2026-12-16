@@ -228,8 +228,8 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
     lookup: k => provider.entryOf(k),
   })
   const row = drawn.blocks.find(b => b.kind === 'row')
-  expect(row?.kind === 'row' ? row.source : null).toBe('Worker')
-  expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).toContain('m2')
+  expect(row?.kind === 'row' ? row.source : null).toBe('Worker · m2')
+  expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).not.toContain('m2')
 })
 
 test('Herdr scoped Help button toggles help, open-ended asks offer Go to session, and Findings show ancestor lineage', () => {

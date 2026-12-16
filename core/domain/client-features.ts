@@ -103,6 +103,18 @@ export type ClientId = (typeof CLIENT_IDS)[number]
 /** Whether `id` names a host this build knows. A look older than a host reads an id it does not know. */
 export const isClientId = (id: string): id is ClientId => CLIENT_IDS.some(known => known === id)
 
+/** The name each host's agent goes by, in its guidance and on a page that lists sessions. */
+export const AGENT_NAMES: Record<ClientId, string> = {
+  'claude-code': 'Claude',
+  codex: 'Codex',
+  omp: 'omp',
+  antigravity: 'Antigravity',
+}
+
+/** The agent a host id names, such as the `app` an agent reports to Herdr. Null for an id no host uses. */
+export const agentNameOfApp = (app: unknown): string | null =>
+  typeof app === 'string' && isClientId(app) ? AGENT_NAMES[app] : null
+
 /**
  * The parity record: how each host supports each feature. `full` means the host does what the shared flow
  * describes. `different` means the person gets the feature another way. `unsupported` means the person gets none of it.

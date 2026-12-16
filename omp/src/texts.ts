@@ -1,8 +1,9 @@
+import { AGENT_NAMES } from '../../core/domain/client-features'
 import type { Host } from '../../core/domain/model-text'
 import type { AgentTool } from '../../core/runtime/tools'
 
 export const OMP: Host = {
-  agent: 'omp',
+  agent: AGENT_NAMES.omp,
   surface: 'the /inbox panel',
   band: 'a band above their prompt',
   findingsIn: 'the Finds tab of the /inbox panel',

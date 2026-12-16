@@ -1,4 +1,4 @@
-import { groupScopedAsks, groupScopedFindings, scopedRowMeta } from '../../core/view/scoped-groups'
+import { groupScopedAsks, groupScopedFindings, scopedRowSource } from '../../core/view/scoped-groups'
 import { prNumberText, prPageOf } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
@@ -189,8 +189,7 @@ export function drawScopedScreen(o: {
       })
       for (const row of group.rows) {
         registerAskReply(row)
-        const { source, context } = scopedRowMeta(row, group)
-        const contextText = [context, row.goal].filter(Boolean).join(' — ')
+        const source = scopedRowSource(row, group)
         blocks.push(
           askRowBlock(row, {
             ui: rowUi,
@@ -200,7 +199,7 @@ export function drawScopedScreen(o: {
             groupLinksSession: !!o.section && (group.direct || group.sessionKey === row.sessionKey),
             age: shortAgo(Math.max(0, now - row.ask.at)),
             ...(source ? { source } : {}),
-            context: contextText || null,
+            context: row.goal,
           }),
         )
       }
@@ -260,14 +259,10 @@ export function drawScopedScreen(o: {
                 actions,
               })
             : []
-        const { source, context } = scopedRowMeta(row, group)
+        const source = scopedRowSource(row, group)
 
-        const findingBody = isOpen
-          ? [
-              ...(context ? [{ part: 'context' as const, text: context, tone: 'muted' as const }] : []),
-              ...(row.finding.detail ? [{ part: 'detail' as const, text: row.finding.detail, tone: null }] : []),
-            ]
-          : []
+        const findingBody =
+          isOpen && row.finding.detail ? [{ part: 'detail' as const, text: row.finding.detail, tone: null }] : []
         blocks.push({
           kind: 'row',
           id: blockId,

@@ -65,7 +65,8 @@ export type ScopedAskRow = {
   lineage: readonly string[]
   lineageKeys?: readonly SessionKey[]
   host: string
-  agent: string
+  /** The session's agent, named only on a page whose sessions run more than one agent. */
+  shownAgent: string | null
   goal: string | null
   tier: AskUrgencyTier
   ask: SummaryAsk
@@ -81,6 +82,8 @@ export type ScopedFindingRow = {
   lineage: readonly string[]
   lineageKeys?: readonly SessionKey[]
   host: string
+  /** The session's agent, named only on a page whose sessions run more than one agent. */
+  shownAgent: string | null
   finding: SummaryFinding
   remoteActions?: readonly string[]
 }
@@ -98,7 +101,8 @@ export type ScopedPrRow = {
 export type ScopedStatusNode = {
   sessionKey: SessionKey
   sessionName: string
-  agent: string
+  /** The session's agent, named only on a page whose sessions run more than one agent. */
+  shownAgent: string | null
   host: string
   project: string | null
   depth: number
@@ -229,6 +233,9 @@ export function buildScopedView(
   const unreadKeys = new Set(input.unreadSessionKeys)
   const inScope = resolveScope(fullTree, input.scope)
   const isMultiSession = input.scope.kind !== 'session'
+  const drawnAgents = inScope.filter(s => s.state !== 'ended').map(s => agentName(s.agent)?.toLowerCase())
+  const agentsInScope = new Set(drawnAgents.filter(Boolean))
+  const shownAgent = (agent: string) => (agentsInScope.size > 1 ? agentName(agent) : null)
 
   const lineages = new Map<SessionKey, { names: string[]; keys: SessionKey[] }>()
   for (const node of fullTree.byKey.values()) {
@@ -273,7 +280,7 @@ export function buildScopedView(
       lineage,
       lineageKeys: lin?.keys ?? [],
       host: s.host,
-      agent: s.agent,
+      shownAgent: shownAgent(s.agent),
       goal: s.goal,
       tier: askUrgencyTier(ask),
       ask,
@@ -300,6 +307,7 @@ export function buildScopedView(
           lineage: lin?.names ?? [],
           lineageKeys: lin?.keys ?? [],
           host: s.host,
+          shownAgent: shownAgent(s.agent),
           finding,
           remoteActions: s.capabilities.remoteActions,
         })
@@ -337,7 +345,7 @@ export function buildScopedView(
   const buildStatusNode = (node: TreeNode, depth: number): ScopedStatusNode => ({
     sessionKey: node.summary.sessionKey,
     sessionName: node.summary.name,
-    agent: node.summary.agent,
+    shownAgent: shownAgent(node.summary.agent),
     host: node.summary.host,
     project: node.summary.project,
     depth,
@@ -480,24 +488,26 @@ function isDefaultHost(host: string, localHost?: string | null): boolean {
   return Boolean(lh && h === lh)
 }
 
-function isDefaultAgent(agent: string | null | undefined): boolean {
-  const a = agent?.trim().toLowerCase() ?? ''
-  return !a || a === 'claude' || a === 'claude code' || a === 'agent' || a === 'unknown agent'
+/** The agent's name, or null when the session names none, as a placeholder such as "Unknown agent" says. */
+function agentName(agent: string): string | null {
+  const name = agent.trim()
+  const lower = name.toLowerCase()
+  return name && lower !== 'agent' && lower !== 'unknown agent' ? name : null
 }
 
-/** Concise provenance suffix; omits default local Claude noise. */
-export function scopedRowOrigin(host: string, agent?: string | null, localHost?: string | null): string | null {
+/** The row's agent, when the page names it, and its host, when it is not this machine. */
+export function scopedRowOrigin(host: string, shownAgent: string | null, localHost?: string | null): string | null {
   const parts: string[] = []
-  if (agent && !isDefaultAgent(agent)) parts.push(agent.trim())
+  if (shownAgent) parts.push(shownAgent)
   if (host && !isDefaultHost(host, localHost)) parts.push(host.trim())
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
-/** Clean status node label with only non-default host/agent provenance. */
+/** A status node's session name, with its agent when the page names it and its host when it is not this machine. */
 export function scopedNodeTitle(node: ScopedStatusNode, scope?: Scope, localHost?: string | null): string {
   const name = sessionDisplayName(node.sessionName)
   if (scope?.kind === 'session') return name
-  const origin = scopedRowOrigin(node.host, node.agent, localHost)
+  const origin = scopedRowOrigin(node.host, node.shownAgent, localHost)
   return origin ? `${name} (${origin})` : name
 }
 

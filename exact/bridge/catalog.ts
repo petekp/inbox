@@ -5,6 +5,7 @@ import { bridgeLocalProvider, entryAttention, localCatalogId } from './local-ses
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
+import { agentNameOfApp } from '../../core/domain/client-features'
 import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
@@ -186,7 +187,7 @@ async function discover() {
             .filter(Boolean)
             .join(' · '),
           host: isLocal ? hostname() : (terminal.address.split('/')[0] ?? terminal.address),
-          agent: terminal.status?.app ?? 'Unknown agent',
+          agent: agentNameOfApp(terminal.status?.app) ?? terminal.status?.app ?? 'Unknown agent',
           state: 'unsupported',
           reason: isLocal ? 'This agent is not supported yet.' : 'This remote host needs its own Inbox connection.',
           asks: 0,
