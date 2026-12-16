@@ -298,10 +298,14 @@ export function sessionDirectory() {
         const deduped = combined
           .map(entry => ({ ...entry, duplicate: (counts.get(entry.name) ?? 0) > 1 }))
           .sort(compareDirectoryEntries)
+        const discoveryOrder = new Map([...entries.keys()].map((id, i) => [id, i]))
         const coordinatorRoots = findCoordinatorRoots(
           deduped,
           metaById,
-          id => entries.get(id)?.binding,
+          id => {
+            const saved = entries.get(id)
+            return saved && { binding: saved.binding, discoveryOrder: discoveryOrder.get(id) ?? 0 }
+          },
           id => bridgeLocalProvider.summaryByCatalogId(id),
           latestTerminals,
         )

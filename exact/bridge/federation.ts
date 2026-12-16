@@ -30,18 +30,21 @@ const standInRank = (state: DirectoryEntry['state']): number =>
 /**
  * One entry per session key. A catalog id includes the terminal, so a session resumed in a new terminal also keeps its
  * ended entry in the old one. The entry that can still answer stands for the session: a live one before an unreachable
- * one before an ended one, and the first listed among equals.
+ * one before an ended one, and among equals the one `discoveryOrderOf` puts last, the one the helper found last.
  */
 export function onePerSession<E>(
   entries: Iterable<E>,
   keyOf: (entry: E) => SessionKey,
   stateOf: (entry: E) => DirectoryEntry['state'],
+  discoveryOrderOf: (entry: E) => number,
 ): E[] {
   const kept = new Map<SessionKey, E>()
   for (const entry of entries) {
     const key = keyOf(entry)
     const held = kept.get(key)
-    if (held === undefined || standInRank(stateOf(entry)) < standInRank(stateOf(held))) kept.set(key, entry)
+    const rank = held === undefined ? 0 : standInRank(stateOf(entry)) - standInRank(stateOf(held))
+    const isLater = held !== undefined && discoveryOrderOf(entry) > discoveryOrderOf(held)
+    if (held === undefined || rank < 0 || (rank === 0 && isLater)) kept.set(key, entry)
   }
   return [...kept.values()]
 }
@@ -114,6 +117,7 @@ export function emptyFederatedSummary(o: {
   }
 }
 
+/** The opened Fleet. `herdrEntries` lists the Herdr sessions in the order the helper first found them. */
 export async function federatedScopedView(opts: {
   scopeId: string
   mode: 'mobile' | 'desktop'
@@ -124,10 +128,13 @@ export async function federatedScopedView(opts: {
   now?: number
 }): Promise<Result<'loadInbox'>> {
   const now = opts.now ?? Date.now()
+  const discoveryOrder = new Map([...opts.herdrEntries.keys()].map((id, i) => [id, i]))
+  const discoveryOrderOf = (catalogId: string) => discoveryOrder.get(catalogId) ?? 0
   const herdrEntries = onePerSession(
     opts.herdrEntries,
     ([, { binding }]) => sessionKeyOf('herdr', binding.machine ?? 'local', binding.session),
     ([, { entry }]) => entry.state,
+    ([catalogId]) => discoveryOrderOf(catalogId),
   )
   const summaries: SessionSummary[] = []
   const idByKey = new Map<SessionKey, string>()
@@ -145,7 +152,7 @@ export async function federatedScopedView(opts: {
     knownSessionIds.add(entry.session)
     const claims = opts.metaById.get(catalogId) ?? parentClaims(null)
     herdrMembers.set(sessionKeyOf('herdr', binding.machine ?? 'local', binding.session), {
-      ...{ binding, claims, hasEnded: entry.state === 'ended' },
+      ...{ binding, claims, hasEnded: entry.state === 'ended', discoveryOrder: discoveryOrderOf(catalogId) },
     })
   }
 

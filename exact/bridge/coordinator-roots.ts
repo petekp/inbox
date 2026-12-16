@@ -29,28 +29,34 @@ const isReadable = (entry: DirectoryEntry): boolean => {
  * live session under one that ended moves to a live ancestor or a root of its own here too. Each member's parents
  * come from `withParents`, which places the opened Fleet's sessions too: a Herdr terminal's from its claims, and a
  * local session's from its summary, which the tree matches by session id when no session has it as its key. A root is
- * a Fleet when a live member other than itself is no delegate. `herdrBindingOf` gives a Herdr entry's binding, and
- * `localSummaryById` a local session's summary; any other entry is a Codex desktop session.
+ * a Fleet when a live member other than itself is no delegate. `herdrOf` gives a Herdr entry's binding and its place in
+ * the order the helper first found sessions, and `localSummaryById` a local session's summary; any other entry is a
+ * Codex desktop session.
  */
 export function findCoordinatorRoots(
   listed: readonly DirectoryEntry[],
   metaById: ReadonlyMap<string, ParentClaims>,
-  herdrBindingOf: (catalogId: string) => SessionBinding | undefined,
+  herdrOf: (catalogId: string) => { binding: SessionBinding; discoveryOrder: number } | undefined,
   localSummaryById?: (catalogId: string) => SessionSummary | undefined,
   terminals: readonly Terminal[] = [],
 ): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
   const keyOf = (entry: DirectoryEntry): SessionKey => {
-    const binding = herdrBindingOf(entry.id)
+    const binding = herdrOf(entry.id)?.binding
     if (binding) return sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
     return localSummaryById?.(entry.id)?.sessionKey ?? sessionKeyOf('codex-desktop', entry.host, entry.session)
   }
-  const combined = onePerSession(listed, keyOf, entry => entry.state)
+  const combined = onePerSession(
+    listed,
+    keyOf,
+    entry => entry.state,
+    entry => herdrOf(entry.id)?.discoveryOrder ?? 0,
+  )
   const entryByKey = new Map(combined.map(e => [keyOf(e), e]))
   const herdrMembers = new Map<SessionKey, HerdrMember>()
   for (const entry of combined) {
-    const binding = herdrBindingOf(entry.id)
+    const herdr = herdrOf(entry.id)
     const claims = metaById.get(entry.id) ?? parentClaims(null)
-    if (binding) herdrMembers.set(keyOf(entry), { binding, claims, hasEnded: entry.state === 'ended' })
+    if (herdr) herdrMembers.set(keyOf(entry), { ...herdr, claims, hasEnded: entry.state === 'ended' })
   }
   const roleOf = (entry: DirectoryEntry) =>
     herdrMembers.get(keyOf(entry))?.claims.role ?? localSummaryById?.(entry.id)?.role ?? null

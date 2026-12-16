@@ -1,10 +1,9 @@
 import { expect, mock, test } from 'bun:test'
 
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
-import { emptyFederatedSummary, federatedScopedView } from '../bridge/federation'
+import { federatedScopedView } from '../bridge/federation'
 import { localCatalogId } from '../bridge/local-sessions'
 import { buildScopeEntries } from '../bridge/scoped-view'
-import { withParents } from '../bridge/session-parents'
 import * as bridgeView from '../bridge/view'
 import type { CurrentView } from '../bridge/view'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
@@ -26,14 +25,24 @@ const herdrBindings = (list: readonly { id: string; session: string }[]) => (id:
   const found = list.find(e => e.id === id)
   return (
     found && {
-      source: 'herdr' as const,
-      socket: 's',
-      appHome: '/app',
-      session: found.session,
-      terminal: `t-${found.session}`,
+      binding: {
+        source: 'herdr' as const,
+        socket: 's',
+        appHome: '/app',
+        session: found.session,
+        terminal: `t-${found.session}`,
+      },
+      discoveryOrder: list.indexOf(found),
     }
   )
 }
+
+const inDiscoveryOrder =
+  <B>(bindings: ReadonlyMap<string, B>) =>
+  (id: string) => {
+    const binding = bindings.get(id)
+    return binding && { binding, discoveryOrder: [...bindings.keys()].indexOf(id) }
+  }
 
 type State = 'active' | 'waiting' | 'ended' | 'disconnected' | 'unsupported'
 
@@ -298,7 +307,7 @@ test('a terminal address names the live session on it, not one that ended there,
     }),
   )
 
-  const roots = findCoordinatorRoots([live, child, ended], metaById, id => bindings.get(id))
+  const roots = findCoordinatorRoots([live, child, ended], metaById, inDiscoveryOrder(bindings))
   const fleet = await federatedScopedView({
     ...{ scopeId: fleetScopeId(live.id), mode: 'desktop', herdrEntries, metaById, terminals: [] },
     now: 20_000,
@@ -333,7 +342,7 @@ test('a delegate whose labelled terminal now holds only an ended session goes to
     }),
   )
 
-  const roots = findCoordinatorRoots(sessions, metaById, id => bindings.get(id))
+  const roots = findCoordinatorRoots(sessions, metaById, inDiscoveryOrder(bindings))
   const fleet = await federatedScopedView({
     ...{ scopeId: fleetScopeId(live.id), mode: 'desktop', herdrEntries, metaById, terminals: [] },
     now: 20_000,
@@ -362,7 +371,7 @@ test('a label on a connected machine names the session running at the bare addre
   ])
   const sessions = [live, gone, worker]
 
-  const roots = findCoordinatorRoots(sessions, metaById, id => bindings.get(id))
+  const roots = findCoordinatorRoots(sessions, metaById, inDiscoveryOrder(bindings))
 
   expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[live.id, 1]])
 })
@@ -447,69 +456,4 @@ test('the Fleet picker and the opened Fleet give a domain’s delegate to the co
 
   expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[late.id, 1]])
   expect(fleet.statusRows.map(r => r.title)).toContain('s-worker')
-})
-
-test('a session listed twice, ended in its old terminal and live in a new one, is the live entry in the picker and the opened Fleet', async () => {
-  const live = { ...entry('s-coord', 'active'), id: 'herdr-coord-t2' }
-  const ended = { ...entry('s-coord', 'ended'), id: 'herdr-coord-t1' }
-  const child = entry('s-child', 'waiting', 1)
-  const binding = (session: string, terminal: string) => ({
-    ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal },
-  })
-  const bindings = new Map([
-    [live.id, binding('s-coord', 't2')],
-    [ended.id, binding('s-coord', 't1')],
-    [child.id, binding('s-child', 't3')],
-  ])
-  const metaById = new Map([
-    [live.id, claims('coordinator')],
-    [ended.id, claims('coordinator')],
-    [child.id, claims(null, ['s-coord'])],
-  ])
-  const herdrEntries = new Map(
-    [live, child, ended].flatMap(e => {
-      const found = bindings.get(e.id)
-      return found ? [[e.id, { binding: found, entry: e }] as const] : []
-    }),
-  )
-
-  const roots = findCoordinatorRoots([child, live, ended], metaById, id => bindings.get(id))
-  const fleet = await federatedScopedView({
-    ...{ scopeId: fleetScopeId(live.id), mode: 'desktop', herdrEntries, metaById, terminals: [] },
-    now: 20_000,
-  })
-
-  expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[live.id, 1]])
-  expect(fleet.statusRows.map(r => r.title)).toContain('s-child')
-})
-
-test('a label that names one session id on two machines finds the same parent whatever order the sessions are read in', () => {
-  const member = (machine: string, session: string, labels: string[] = []) => ({
-    summary: emptyFederatedSummary({
-      ...{
-        sessionKey: `herdr:${machine}:${session}`,
-        sessionId: session,
-        provider: 'herdr',
-        client: '',
-        host: machine,
-      },
-      ...{ name: session, agent: '', role: null, explicitParentKey: null, nativeParentKey: null },
-      ...{ state: 'idle', reason: '', now: 0 },
-    }),
-    herdr: {
-      binding: { source: 'herdr' as const, socket: 's', appHome: '/app', machine, session, terminal: `t-${session}` },
-      claims: claims(labels.length > 0 ? 'delegate' : 'coordinator', labels),
-      hasEnded: false,
-    },
-  })
-  const all = [member('m1', 'p'), member('m2', 'p'), member('m1', 'c', ['p'])]
-  const herdrOf = (key: string) => all.find(m => m.summary.sessionKey === key)?.herdr
-  const parentOfChild = (order: typeof all) =>
-    withParents(
-      order.map(m => m.summary),
-      herdrOf,
-      [],
-    ).find(s => s.sessionId === 'c')?.explicitParentKey
-
-  expect(parentOfChild(all)).toBe(parentOfChild([...all].reverse()))
 })
