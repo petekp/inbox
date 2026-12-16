@@ -3089,7 +3089,8 @@ function answerAgentClose(ledger, id, answer, now) {
     return null;
   const answered = { ...closed, how: "answered", outcome: answer, at: now };
   const closedList = [...ledger.closed.filter((c) => c !== closed), answered];
-  return { ledger: reopenAskedFindings({ ...ledger, closed: closedList }, [answered]), closed: answered };
+  const findings = ledger.findings.map((f) => f.reopenedAt === closed.at ? { ...f, reopenedAt: now } : f);
+  return { ledger: reopenAskedFindings({ ...ledger, findings, closed: closedList }, [answered]), closed: answered };
 }
 function closeItem(ledger, id, closing, now) {
   const records = ledger.items.filter((i) => i.id === id).map((i) => closedRecord(i, closing, now));
@@ -3106,21 +3107,27 @@ function closeFinding(ledger, id, closing, now, askedAs) {
   };
 }
 var SHARED_TITLE_WORDS = 2;
-var PUT_OFF = /\b(?:not (?:now|yet)|put off|for later|postpone|defer)/i;
+var PUT_OFF = /\b(?:not (?:now|yet)|for later|put (?:it |this )?off|postpone|defer)/i;
+var LATER = /^\W*(?:[\w'\u2019]+\W+){0,2}later\W*$/i;
+var NOT_PUT_OFF = /\b(?:do not|don['\u2019]?t|never)\s+(?:defer\w*|postpone\w*|put (?:it |this )?off)/gi;
+function putsOff(outcome) {
+  const rest = outcome.replace(NOT_PUT_OFF, "");
+  return PUT_OFF.test(rest) || LATER.test(rest);
+}
 function leavesWorkOpen(c) {
-  return c.how !== "done" && (isLapsed(c) || PUT_OFF.test(c.outcome));
+  return c.how !== "done" && (isLapsed(c) || putsOff(c.outcome));
 }
 function reopenAskedFindings(ledger, closes) {
   return closes.filter(leavesWorkOpen).reduce((l, c) => {
-    const record = l.closedFindings.findLast((f) => f.askedAs === c.id);
-    if (!record)
-      return l;
-    const reopened = reopenFinding(l, record.id);
+    const replaced = new Set(l.closedFindings.filter((f) => f.askedAs === c.id).map((f) => f.id));
+    const reopened = [...replaced].reduce(reopenFinding, l);
     return {
       ...reopened,
       findings: reopened.findings.map((f) => {
+        if (!replaced.has(f.id))
+          return f;
         const { askedAs: _askedAs, ...rest } = f;
-        return f.id === record.id ? { ...rest, reopenedAt: c.at } : f;
+        return { ...rest, reopenedAt: c.at };
       })
     };
   }, ledger);
@@ -3153,10 +3160,12 @@ function inIdOrder(open, entry) {
   return at < 0 ? [...open, entry] : [...open.slice(0, at), entry, ...open.slice(at)];
 }
 function reopenItem(ledger, id) {
-  const item = ledger.closed.findLast((c) => c.id === id)?.item;
-  if (!item || ledger.items.some((i) => i.id === id))
+  const record = ledger.closed.findLast((c) => c.id === id);
+  const item = record?.item;
+  if (!record || !item || ledger.items.some((i) => i.id === id))
     return ledger;
-  return { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter((c) => c.id !== id) };
+  const reopened = { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter((c) => c.id !== id) };
+  return reopened.findings.filter((f) => f.reopenedAt === record.at).reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: "update" }, record.at, id), reopened);
 }
 function reopenFinding(ledger, id) {
   const record = ledger.closedFindings.findLast((f) => f.id === id);
@@ -4472,6 +4481,15 @@ var fixSentOutcome = (findingId) => `fix sent for ${findingId}`;
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
 }
+var SAVES_LAST_ACTION = new Set([
+  "answer",
+  "type",
+  "explain",
+  "compare",
+  "discuss",
+  "address",
+  "issue"
+]);
 function pressed(ledger, last, p, ctx) {
   const stale = { stale: true };
   const answerMessage = ctx.answerMessage ?? messages.answer;
@@ -5539,10 +5557,10 @@ NEW: <kind> | <label> | <ask> | <options> | <rec> | <design>
   kind: "decide" (a choice, approval, or information only the person has, explicitly put to them, without which the agent cannot go on with its task) or "do" (an action only the person can take, without which the agent cannot continue or finish: sign in, run a command needing their password, test on their device, reply to a teammate).
   label: the reply's own number or id for it ("1", "D3"), or "-".
   ask: plain words, readable without the reply, at most 12 words, or up to 16 when 12 would lose meaning. Keep the question's meaning and every alternative it names. Replace any term the reply coined with what it means. Name an item or finding by what it says, never by its id: the person does not see ids. Name what the ask is about, such as a PR's number or a file's name. When the reply says "it" or "this", use the name the reply gave it: "Merge PR #1015?", never "Merge it?".
-  options: the answers the person can pick, separated by " / ", at most 5 words each, in words the person would say, without links, URL parameters, file paths or names from code. For kind "do", when the task is a check whose outcome only the person can see, such as whether a fix works on their screen, the outcomes they can report ("Shows / Still clipped"); "-" for a task the agent only needs done or can check afterwards, such as a sign-in or a command to run, even when the reply asks them to say when it is done. For kind "decide", always at least one, so one press can answer. Use the choices the reply offers, plus the answer it recommends when that is not one of them. When the reply offers none, predict the answers the person would most likely give: the yes and the no for an approval or a yes-or-no question ("Approve / Not yet"); the 1 to 3 likeliest answers to an open question, from the conversation; or, when the conversation suggests no answer, what the person would most likely ask the agent to do instead ("${LIST_CHOICES}", "Pick one for me").
+  options: the answers the person can pick, separated by " / ", at most 5 words each, in words the person would say, without links, URL parameters, file paths or names from code. For kind "do", when the task is a check whose outcome only the person can see, such as whether a fix works on their screen, the outcomes they can report ("Shows / Still clipped"); "-" for a task the agent only needs done or can check afterwards, such as a sign-in or a command to run, even when the reply asks them to say when it is done. For kind "decide", always at least one, so one press can answer. Use the choices the reply offers, plus the answer it recommends when that is not one of them. When the reply offers none, predict the answers the person would most likely give: the yes and the no for an approval or a yes-or-no question ("Approve / Not yet"), or the 1 to 3 likeliest answers to an open question, from the conversation.
   rec: the option the reply states it recommends for this question ("I'd go with X", "I recommend X"), copied from options, or "-" when it states none for this question. A reason the reply gives for one answer is not a recommendation: it must say it recommends or prefers that answer.
   design: "design" for a "decide" item whose options are designs or approaches the agent could try and show side by side, such as two layouts or two ways to build a feature. Otherwise "-", as for a fact, an approval or a preference.
-  Skip: rhetorical questions; offers to go on with the next step of the task the person already asked for ("Want me to start on the next file?"); FYIs; generic "let me know", though the agent holding an act that changes or publishes something (commit, push, mark a PR ready, edit a shared page) until the person agrees, or leaving to them such an act it could take once they agree, is a "decide" item ("Say when you want those committed", "If you agree, I'll update the runbook", "Mark PR #3040 ready for review?"); a wait on the go, answer or review of another agent the reply names, such as its coordinator, even when it then says "your go" (an "hc send" in <activity>, or <person> starting "<hc from=\u2026>", shows who it reports to), though a question, held act or step the same reply leaves to the person is still a "decide" or "do" item; invitations to look at, try or check finished work ("Open X to see it", "reload to check") unless the agent waits on the person's verdict before going on; optional suggestions; anything the person already has on screen, per <screen>; news of a PR's failing checks, conflicts or review threads, and offers to fix them, since ${host.prsIn} shows each with its own press; questions asking the person to describe what they saw, did or meant, even when the answer would help diagnose a problem ("What happens when you click it?", "Which file did you mean?"). The person answers those by replying.
+  Skip: rhetorical questions; offers to go on with the next step of the task the person already asked for ("Want me to start on the next file?"); FYIs; generic "let me know", though the agent holding an act that changes or publishes something (commit, push, mark a PR ready, edit a shared page) until the person agrees, or leaving to them such an act it could take once they agree, is a "decide" item ("Say when you want those committed", "If you agree, I'll update the runbook", "Mark PR #3040 ready for review?"); a wait on the go, answer or review of another agent the reply names, such as its coordinator, even when it then says "your go" (an "hc send" in <activity>, or <person> starting "<hc from=\u2026>", shows who it reports to), though a question, held act or step the same reply leaves to the person is still a "decide" or "do" item; invitations to look at, try or check finished work ("Open X to see it", "reload to check") unless the agent waits on the person's verdict before going on; optional suggestions; anything the person already has on screen, per <screen>; news of a PR's failing checks, conflicts or review threads, and offers to fix them, since ${host.prsIn} shows each with its own press; questions asking the person to describe what they saw, did or meant, even when the answer would help diagnose a problem ("What happens when you click it?", "Which file did you mean?"); questions the conversation suggests no answer to, such as a name only the person knows ("Which Slack channel should alerts go to?"). The person answers those by replying.
 UPDATE: <id> | <options> | <rec> | <ask>
   For a "decide" item in <open> when the reply now offers it different answers, states a recommendation for it that <open> does not show, or takes back the one <open> shows. options: the answers the person can now pick, as in NEW, or "-" to keep them. rec: the option the reply now recommends, copied from options, "-" to keep the one <open> shows, or "${WITHDRAWN_REC}" when the reply takes back its recommendation. ask: when the new options change something the ask names, such as a number or a name, the ask reworded to match them, as in NEW; otherwise "-". Rewording the question alone is not a change.
 HELP: <item> | <kind> | <value> | <name>
@@ -5998,7 +6016,7 @@ var RECORD_SCHEMA = {
     },
     ask: {
       type: "string",
-      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply."
+      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included."
     },
     context: {
       type: "string",
@@ -6491,7 +6509,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
   for (const item of ledger.items) {
     const outcome = closing.get(item.id);
     const helps = u.helped.filter((h) => h.id === item.id).reduce((all, h) => withHelp(all, h.help), item.helps);
-    const isQuestionBackOutcome = outcome !== undefined && item.kind === "question" && isQuestionBack(outcome);
+    const isQuestionBackOutcome = outcome !== undefined && isQuestionBack(outcome);
     const isAnswer = outcome !== undefined && isPersonsAnswer(outcome);
     const isClosing = outcome !== undefined && !isQuestionBackOutcome && !repeatsEarlierOutcome(closed, { id: item.id, outcome }) && (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== "record");
     if (isClosing)
@@ -10490,7 +10508,7 @@ function recordFinding(host, ledger, input, now, ignored) {
   }
   return {
     ledger: r.ledger,
-    result: `Recorded. The user sees it in ${host.findingsIn}.` + closeIdText(r.id) + (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : "") + ignored,
+    result: `Recorded. The user sees it in ${host.findingsIn}.` + closeIdText(r.id) + " Unless it is a workaround or a part of your change you could not check, name it in your reply in one line at most. Its detail holds the rest." + (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : "") + ignored,
     personLine: `${kind === "opportunity" ? "Opportunity" : "Issue"}: ${title}`
   };
 }
@@ -10559,7 +10577,7 @@ function recordDescription(host) {
   return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing.
 - question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". A question you can offer no answers to, such as what they saw, goes in your reply only.
 - task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
-- finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
+- finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Unless it is a workaround or a part of your change you could not check, name it in your reply in one line at most. Put why it matters and what you would do in detail. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
 Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work that need no answer.`;
 }
 var CLOSE_DESCRIPTION = `Close an open item or finding by its id, such as i35 or f12, as listed in the latest "inbox:" text beside the user's prompt. Pass the user's answer when their message answered it, and a reason otherwise.`;
@@ -10646,8 +10664,8 @@ function recordClose(host, ledger, input, now, presses) {
     return unchanged(ledger, "Not closed: your record updated this question, and it stays open for the user.");
   const item = ledger.items.find((i) => i.id === id);
   const lateAsk = item || answer === "" ? null : agentClosedAsk(ledger, id);
-  const isQuestion = (item ?? lateAsk)?.kind === "question";
-  if (isQuestion && answer !== "" && isQuestionBack(answer))
+  const isAskedBack = (item ?? lateAsk) != null && answer !== "" && isQuestionBack(answer);
+  if (isAskedBack)
     return unchanged(ledger, lateAsk ? "Not closed: the user asked a question back, so it keeps your earlier reason. Answer them in your reply, and close it when they decide." : "Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.");
   const asked = [(item ?? lateAsk)?.ask ?? "", ...(item ?? lateAsk?.item)?.options ?? []].join(" ");
   const isDecisionToKeepOpen = answer !== "" && ABOUT_OPEN_OR_CLOSE.test(asked);
@@ -10678,7 +10696,7 @@ function recordClose(host, ledger, input, now, presses) {
     return unchanged(ledger, `Already closed: ${closedHow(earlier, unsentAnswers(ledger.closed, presses.lastActions))}.`);
   return unchanged(ledger, `Not closed: no open item or finding has the id ${id}. The open ones are listed beside the user's latest message.`);
 }
-var STAYS_OPEN = /^\W*(?:kept|keep(?:ing)?(?: it)?|leav(?:e|ing)(?: it)?|left|stays?|still|remains?)\s+open\b/i;
+var STAYS_OPEN = /^\W*(?:(?:it|this|that|i|we|the (?:question|task|finding|row))(?:['\u2019](?:s|ll|m|ve)|\s+(?:is|was|has|will|am))?\s+)?(?:kept|keep(?:ing)?|leav(?:e|ing)|left|stays?|still|remains?|been\s+(?:kept|left))(?:\s+(?:it|this|that))?\s+open(?:\s+(?:for now|until\b[^;.]*))?\W*$/i;
 var ABOUT_OPEN_OR_CLOSE = /\b(?:re)?open(?:s|ed|ing)?\b|\bclos(?:e|es|ed|ing)\b/i;
 
 // ../core/view/closed-fold.ts
@@ -14604,7 +14622,7 @@ function stopEntries(screen, ui) {
     label: resumeLabel(isResumeOut),
     key: null,
     press: { action: "resume" },
-    isRecommended: true,
+    isRecommended: false,
     isFollowUp: false,
     isOut: isResumeOut
   };
@@ -16518,13 +16536,13 @@ ${host.intro}
 
 When a choice can be inferred from the work or is easy to undo, make it and say what you chose. When you ask the user to decide something, say which option you recommend and why, in one clause ("I'd go with B: it keeps the old API"). If you cannot recommend one, say what would decide it.
 
-Before you hand the user a step, take it yourself when your tools reach it, such as running a command, checking a page, or reading a log. When a step needs the user's OK, such as merging, releasing or messaging someone, ask for it as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
+Before you hand the user a step, take it yourself when your tools reach it, such as running a command or checking a page. When a step needs the user's OK, such as merging, releasing or messaging someone, ask for it as a question and take the step when they say yes. Record a task only for a step your tools cannot reach, and say in your reply why you cannot take it.
 
 When you ask the user to do something, such as review a page, sign in or run a command, give them what they need in the same reply: the link, file path or command, what to do there, and how the result gets back to you. If the result would stay where you cannot read it, such as in their browser, give them a way to send it to you. When you ask to run a job, say what runs, where, and its cost in money or time.
 
-Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its options and the one you recommend. Record an act you hold until the user says so the same way.${host.heldActRule === null ? "" : ` ${host.heldActRule}`} Record a step only the user can take as a task, with steps. A check whose outcome you need, such as whether a fix works in the running app, is a task too, with the outcomes as options.
+Ask in your reply as a direct question, and record the same ask in that turn with ${host.recordTool}, so it stays in the inbox after the conversation moves on. Record a decision, an approval or information you need as a question, with its likely answers as options and the one you recommend. Record an act you hold until the user says so the same way.${host.heldActRule === null ? "" : ` ${host.heldActRule}`} Ask a question you can offer no answers to in your reply only. Record a step only the user can take as a task, with steps. A check whose outcome you need, such as whether a fix works in the running app, is a task too, with the outcomes as options.
 
-A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Mention any other finding in your reply in one line at most.
+A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Name any other finding in your reply in one line at most.
 
 These are not findings. Handle them in the task and your reply instead:
 - A problem in your own change or inside the task: fix it.
@@ -17362,7 +17380,7 @@ var NEXT_MARK = "next";
 var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
 function nextGoalAsk(o) {
   if (o?.goal?.metAt == null)
-    return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. When the open work is unrelated, write GOAL only for a piece that leads, as work the reply recommends doing next. A goal that only groups unrelated work, such as "App fixes shipped" over a library bump, a test fix and a new screen, is no goal. Write GOAL: - only when no subject is open after this exchange, when the open work is unrelated and no piece of it leads, or when the only outcome the open work leads to is a goal in <removed>.`;
+    return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. When the open work is unrelated, write GOAL only for a piece that leads: one the person named as what they want done, or the work the reply recommends doing next. A goal that only groups unrelated work, such as "App fixes shipped" over a library bump, a test fix and a new screen, is no goal. Write GOAL: - only when no subject is open after this exchange, when the open work is unrelated and no piece of it leads, or when the only outcome the open work leads to is a goal in <removed>.`;
   return `The goal is met. What is the work for next? Write GOAL for the next outcome, with a finish line: shipping or releasing what the met goal built, when that is still to come, or the outcome the subjects open after this exchange, or the next step an item in <asks> offers, lead to. Write GOAL: - only when no such outcome shows: the met goal then stays.`;
 }
 var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
@@ -17381,7 +17399,7 @@ var milestonesAreOutcomes = (doneRule) => `A milestone is an outcome the goal ne
 var FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(`When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`);
 var GOAL_PARTS = {
   "goal-inferred": `Write GOAL when no goal is set, or <goal> says met, for the outcome the open work most likely leads to. The person may name it, or the open subjects, the agent's plan or an ask's reason lead to it. After a met goal it may be the next outcome the finished work leads to, such as shipping what the goal built, before that work starts. Write your best guess rather than wait: the person can edit or remove it, and a close guess serves them better than no goal. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. When <next-goal> is there, answer it as it asks, even after NO CHANGE. Never write GOAL from a summary of finished work.`,
-  "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". Give a direction one from the open work: "make search faster", with work on caching, becomes "Search results cached". When the open subjects are unrelated, write the goal for the work the session spends most on, and SERVES to - for the rest.`,
+  "goal-finish-line": `A goal has a finish line someone could check, such as "2.5 in the store" or "the import ready to demo". Give a direction one from the open work: "make search faster", with work on caching, becomes "Search results cached".`,
   "goal-no-work": `Write GOAL: - while no goal is set and no subject is open, as after chat, questions or a fix the exchange finished. A met goal stays until the next is set: write GOAL after it only for an outcome still to come, never for the one it reached.`,
   "goal-not-again": `Never write the goal in <goal> or a goal in <removed> again, in any words. A goal in <removed> is one the person took off: set no goal for the work it covered, and set one only once the work clearly changes, as when new work starts that it did not cover.`,
   "goal-typed-kept": `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone. New work outside a typed goal's outcome is no milestone of it: write SERVES to - for that work.`,
@@ -17394,7 +17412,7 @@ var GOAL_PARTS = {
   "milestones-for-new-goal": `When <goal> says just set, the milestones shown belong to the goal before it, and each one your answer does not name goes. Write MILESTONE, with its status, name and where it stands, for each one the new goal keeps and each outcome it needs, so it has ${MILESTONES_MIN} to ${MILESTONES_MAX}.`,
   "serves-every-subject": `While a goal is set, write SERVES for each subject marked ? in <subjects> and each NEW subject, even when nothing else changed: the milestone its work is part of, or - when the goal does not need it. With GOAL, write SERVES for every open subject. Change a link only when what the work is for changed, or a subject under - turns out to be part of a milestone. Write LINK with a milestone id for an ask that holds up the milestone itself.`,
   "serves-in-outcome": `A subject serves a milestone only when finishing it is part of that milestone's named outcome, as a crash fix is part of "Launch crash fixed". Work that only happens while a milestone is open is not, and a broad name such as "Fixes landed" is no home for whatever comes later: write - for it, even when nothing else serves the goal. Work the goal cannot be met without, as when the person says it has to be done first, is part of the goal even when no milestone names it: write MILESTONE for its outcome and SERVES to it. - is only for work the goal does not need.`,
-  "goal-not-over-unrelated-work": `A goal never only groups unrelated work. When the open work is unrelated and no piece of it leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`
+  "goal-not-over-unrelated-work": `A goal never only groups unrelated work. When the open subjects are unrelated, a piece leads only when the person named it as what they want done, or the reply recommends doing it next. Write the goal for that piece, and SERVES to - for the rest. When no piece leads, write GOAL: -, even when one name could cover it all, such as "Project upkeep done".`
 };
 function goalRules(without, parts) {
   const partText = (id) => id === "milestones-are-outcomes" && parts.keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-16T01:27:55.950Z. 743213 characters follow.
+// Built at 2026-12-16T04:22:46.246Z. 745902 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -882,21 +882,27 @@ function closeFinding(ledger, id, closing, now, askedAs) {
     closedFindings: [...ledger.closedFindings, closedFindingRecord(finding, closing, now, askedAs)]
   };
 }
-var PUT_OFF = /\b(?:not (?:now|yet)|put off|for later|postpone|defer)/i;
+var PUT_OFF = /\b(?:not (?:now|yet)|for later|put (?:it |this )?off|postpone|defer)/i;
+var LATER = /^\W*(?:[\w'’]+\W+){0,2}later\W*$/i;
+var NOT_PUT_OFF = /\b(?:do not|don['’]?t|never)\s+(?:defer\w*|postpone\w*|put (?:it |this )?off)/gi;
+function putsOff(outcome) {
+  const rest = outcome.replace(NOT_PUT_OFF, "");
+  return PUT_OFF.test(rest) || LATER.test(rest);
+}
 function leavesWorkOpen(c) {
-  return c.how !== "done" && (isLapsed(c) || PUT_OFF.test(c.outcome));
+  return c.how !== "done" && (isLapsed(c) || putsOff(c.outcome));
 }
 function reopenAskedFindings(ledger, closes) {
   return closes.filter(leavesWorkOpen).reduce((l, c) => {
-    const record = l.closedFindings.findLast((f) => f.askedAs === c.id);
-    if (!record)
-      return l;
-    const reopened = reopenFinding(l, record.id);
+    const replaced = new Set(l.closedFindings.filter((f) => f.askedAs === c.id).map((f) => f.id));
+    const reopened = [...replaced].reduce(reopenFinding, l);
     return {
       ...reopened,
       findings: reopened.findings.map((f) => {
+        if (!replaced.has(f.id))
+          return f;
         const { askedAs: _askedAs, ...rest } = f;
-        return f.id === record.id ? { ...rest, reopenedAt: c.at } : f;
+        return { ...rest, reopenedAt: c.at };
       })
     };
   }, ledger);
@@ -909,10 +915,12 @@ function inIdOrder(open, entry) {
   return at < 0 ? [...open, entry] : [...open.slice(0, at), entry, ...open.slice(at)];
 }
 function reopenItem(ledger, id) {
-  const item = ledger.closed.findLast((c) => c.id === id)?.item;
-  if (!item || ledger.items.some((i) => i.id === id))
+  const record = ledger.closed.findLast((c) => c.id === id);
+  const item = record?.item;
+  if (!record || !item || ledger.items.some((i) => i.id === id))
     return ledger;
-  return { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter((c) => c.id !== id) };
+  const reopened = { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter((c) => c.id !== id) };
+  return reopened.findings.filter((f) => f.reopenedAt === record.at).reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: "update" }, record.at, id), reopened);
 }
 function reopenFinding(ledger, id) {
   const record = ledger.closedFindings.findLast((f) => f.id === id);
@@ -2182,6 +2190,16 @@ var fixSentOutcome = (findingId) => `fix sent for ${findingId}`;
 function isHeldSend(last) {
   return last?.delivery?.state === "held";
 }
+var SAVES_LAST_ACTION = new Set([
+  "answer",
+  "type",
+  "explain",
+  "compare",
+  "discuss",
+  "address",
+  "issue"
+]);
+var savesLastAction = (p) => p.id !== GOAL_KEYS_ID && SAVES_LAST_ACTION.has(p.action);
 function pressed(ledger, last, p, ctx) {
   const stale = { stale: true };
   const answerMessage = ctx.answerMessage ?? messages.answer;
@@ -4859,6 +4877,10 @@ function drawnVersions(s, rowIds, prs) {
     prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === undefined ? [] : [[pr.ref, pr.headSha]]))
   };
 }
+function withRowVersionsOf(view, s) {
+  const rows = Object.fromEntries(Object.keys(view.drawnVersions.rows).map((id) => [id, rowVersion(s, id)]));
+  return { ...view, drawnVersions: { ...view.drawnVersions, rows } };
+}
 function drawnPreconditions(view, p) {
   if (isPrPress(p)) {
     const sha = "ref" in p && p.action === "pr-merge" ? view.drawnVersions.prHeads[p.ref] : undefined;
@@ -5781,6 +5803,12 @@ function appliedOutcome(view, rowId) {
     isUnconfirmed: delivery?.state === "unconfirmed"
   };
 }
+function isSavedOnRow(out, view) {
+  if (out.lastAtPress === undefined)
+    return true;
+  const last = view.lastActions[out.rowId];
+  return last !== undefined && last.action === out.action && last.at !== out.lastAtPress;
+}
 function settleOuts(outs, view, lastPress, now) {
   const settled = { outs: [], lines: {}, ended: [], toClaim: [] };
   const end = (out, outcome) => settled.ended.push({ uiPressId: out.uiPressId, outcome });
@@ -5794,10 +5822,6 @@ function settleOuts(outs, view, lastPress, now) {
       end(out, lastPress.outcome === "stale" ? STALE : appliedOutcome(view, out.rowId));
       continue;
     }
-    if (out.behind === null && rowSignature(view, out.rowId) !== out.before) {
-      end(out, appliedOutcome(view, out.rowId));
-      continue;
-    }
     const isAppliedAfter = lastPress?.outcome === "applied" && outs.some((o) => o.pressId === lastPress.id && o.behind === out.pressId);
     if (isAppliedAfter) {
       end(out, APPLIED);
@@ -5805,13 +5829,26 @@ function settleOuts(outs, view, lastPress, now) {
     }
     const isPassed = lastPress !== null && lastPress.id > out.pressId;
     const isGivenUp = out.waitingSince !== null && now - out.waitingSince >= GIVE_UP_MS;
-    if (out.isWritten && out.isTaken && (isPassed || isGivenUp)) {
-      settled.lines[out.rowId] = unconfirmedLine(out, now);
-      end(out, UNCONFIRMED);
-    } else if (!out.isWritten || !isGivenUp)
-      settled.outs.push(out);
-    else
-      settled.toClaim.push(out);
+    const isHandled = out.isWritten && out.isTaken && (isPassed || isGivenUp);
+    const isOpenOverdue = !out.isWritten && out.result === null && isGivenUp;
+    if (isOpenOverdue && out.behind === null && rowSignature(view, out.rowId) !== out.before) {
+      end(out, STALE);
+      continue;
+    }
+    if (!isHandled) {
+      if (!out.isWritten || !isGivenUp)
+        settled.outs.push(out);
+      else
+        settled.toClaim.push(out);
+      continue;
+    }
+    const isRowChanged = out.behind === null && rowSignature(view, out.rowId) !== out.before;
+    if (isRowChanged && isSavedOnRow(out, view)) {
+      end(out, appliedOutcome(view, out.rowId));
+      continue;
+    }
+    settled.lines[out.rowId] = unconfirmedLine(out, now);
+    end(out, UNCONFIRMED);
   }
   return settled;
 }
@@ -6716,7 +6753,7 @@ var RECORD_SCHEMA = {
     },
     ask: {
       type: "string",
-      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply."
+      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included."
     },
     context: {
       type: "string",
@@ -7280,6 +7317,17 @@ function withoutStatedStep(presence) {
 function upgradeSession(saved) {
   const views = saved.prViews?.views ?? {};
   return withCheckKeys(sessionFields(saved, views), views);
+}
+function asSaved(saved, upgraded) {
+  const base = emptySession();
+  return {
+    ...upgraded,
+    ledger: { ...base.ledger, ...saved.ledger, items: saved.ledger?.items ?? [] },
+    stop: saved.stop ?? null,
+    presence: { ...base.presence, ...saved.presence },
+    lastActions: saved.lastActions ?? {},
+    prViews: { ...NO_PRS, ...saved.prViews }
+  };
 }
 function sessionFields(saved, views) {
   const base = emptySession();
@@ -7893,7 +7941,8 @@ class PressQueue {
       waitingSince: null,
       isTaken: false,
       shown: isShownAtPress(press, kind) ? { press, at: now } : null,
-      behind: onRow.at(-1)?.pressId ?? null
+      behind: onRow.at(-1)?.pressId ?? null,
+      ...!isPrPress(press) && savesLastAction(press) ? { lastAtPress: target.view.lastActions[rowId]?.at ?? null } : {}
     };
     this.keep([...this.outs, out]);
     delete this.lines[rowId];
@@ -7916,9 +7965,8 @@ class PressQueue {
       }
       if (target.isNotTakingPresses) {
         const line = out.result ? resultLine(out.result, out.machine) : notSentLine(notTakingPressesReason(target.agent));
-        this.keep(this.outs.filter((o) => o !== out));
-        this.endWith(out, line);
-        if (out.result && firstError(out.result) === null)
+        const isEnded = this.end(out, line);
+        if (isEnded && out.result && firstError(out.result) === null)
           this.fadesAtOf.set(line, this.io.now() + SETTLED_MS);
         return;
       }
@@ -7939,15 +7987,18 @@ class PressQueue {
     await this.io.wake(target.terminal, out.pressId);
   }
   drop(out, why) {
-    this.keep(this.outs.filter((o) => o !== out));
-    this.endWith(out, notAppliedText(why));
+    this.end(out, notAppliedText(why));
   }
-  endWith(out, line) {
+  end(out, line) {
+    if (!this.outs.includes(out))
+      return false;
+    this.keep(this.outs.filter((o) => o !== out));
     if (!this.outs.some((o) => o.rowId === out.rowId))
       this.lines[out.rowId] = line;
     const { source } = line;
     const error = source.is === "notSent" ? source.reason : source.is === "local" ? firstError(source.result) : line.text;
     this.pushEnded([{ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } }]);
+    return true;
   }
   fadesAt() {
     const times = [...this.fadesAtOf].flatMap(([line, at]) => Object.values(this.lines).includes(line) ? [at] : []);
@@ -8041,16 +8092,17 @@ class PressQueue {
       this.pushEnded(settled.ended);
       for (const out of settled.toClaim) {
         try {
-          if (await this.io.claim(out.path)) {
-            const next = this.outs.filter((o) => o !== out);
-            for (const o of next) {
+          const isClaimed = await this.io.claim(out.path);
+          if (!this.outs.includes(out))
+            continue;
+          if (isClaimed) {
+            for (const o of this.outs) {
               if (o.behind !== out.pressId)
                 continue;
               o.behind = null;
               o.before = rowSignature(view, o.rowId);
             }
-            this.keep(next);
-            this.endWith(out, notAppliedLine(out, agent));
+            this.end(out, notAppliedLine(out, agent));
             continue;
           }
           out.isTaken = true;
@@ -12552,12 +12604,12 @@ function messageOf(followed, read, unreachable) {
     return message("Can't read this inbox", `Its file has ${read.reason}.`, true);
   return null;
 }
-var readView = (read, now, holds, notes, machine) => withDialogRow(sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
+var readView = (read, now, holds, notes, machine) => withRowVersionsOf(withDialogRow(sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
   ...NO_SYNC_INPUTS,
   isReadFailed: read.isReadFailed,
   isFetchingPrs: read.isFetchingPrs,
   turnReadFailedAt: read.turnReadFailedAt
-}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }), read.openDialog, read.envelope.agent);
+}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }), read.openDialog, read.envelope.agent), read.published);
 function screenOf(followed, read, ui, o) {
   const unreachable = o.unreachable ?? null;
   const shown = messageOf(followed, read, unreachable);
@@ -12594,7 +12646,11 @@ function screenOf(followed, read, ui, o) {
 }
 
 // src/shown-press.ts
-var withReadShown = (read, shown) => shown.length === 0 ? read : { ...read, session: withPressesShown(read.session, shown, { holdMs: SETTLED_MS }) };
+var withReadShown = (read, shown) => shown.length === 0 ? read : {
+  ...read,
+  session: withPressesShown(read.session, shown, { holdMs: SETTLED_MS }),
+  published: withPressesShown(read.published, shown, { holdMs: SETTLED_MS })
+};
 
 // src/fetched.ts
 function screenAt(look, read, ui, sessionView, now) {
@@ -12645,12 +12701,14 @@ class FetchedReads {
 // src/held-drawn.ts
 function heldAsDrawn(held, last, moved) {
   const given = new Map(held.blocks.map((b) => [b.id, b]));
+  const unseen = moved.blocks.flatMap((b) => b.kind === "row" && moved.motion.get(b.id)?.swap?.from != null ? [heldKey(b)] : []);
+  const drawn = unseen.length === 0 ? held.held : { ...held.held, afterTitle: without2(held.held.afterTitle, unseen) };
   const isClosingHeld = (m) => m !== undefined && m.closing !== null && !m.isPanelLeftOut;
   const isKept = (b) => given.get(b.id) !== b || isClosingHeld(moved.motion.get(b.id));
   const keys = moved.blocks.flatMap((b) => b.kind === "row" && given.has(b.id) && isKept(b) ? [b.id, `settled ${b.id}`] : []);
   if (keys.length === 0)
-    return held.held;
-  const now = held.held;
+    return drawn;
+  const now = drawn;
   const pick = (to, from) => {
     const out = new Map(to);
     for (const k of keys) {
@@ -12683,6 +12741,12 @@ function heldAsDrawn(held, last, moved) {
     dropped: pick(now.dropped, last.dropped)
   };
 }
+var without2 = (map, keys) => {
+  const out = new Map(map);
+  for (const k of keys)
+    out.delete(k);
+  return out;
+};
 
 // src/form-back.ts
 var panelLinesOf = (r) => JSON.stringify([
@@ -17170,11 +17234,14 @@ function readSession(text) {
   if (!isRecord2(file.session))
     return { is: "refused", reason: "no session" };
   const envelope = file;
+  const saved = file.session;
+  const session = upgradeSession(saved);
   return {
     is: "read",
     envelope,
     signInHost: isClientId(envelope.host) ? envelope.host : { agent: envelope.agent },
-    session: upgradeSession(file.session),
+    session,
+    published: asSaved(saved, session),
     isTrimmed: file.trimmed === true,
     savesCollapses: "collapsed" in file.session,
     recordsLookCopies: file.recordsLookCopies === true,
