@@ -88,9 +88,14 @@ export function noteDelivery(pressId: number, rowId: string, deliveryId: string)
   if (openActs.some(a => mayBeActOf(a, pressId, rowId))) deliveries.set(pressId, { deliveryId, rowId })
 }
 
-/** The rows whose message is the delivery `deliveryId` in `s`: a message held for its Undo takes its id as it goes. */
+/**
+ * The rows whose message is the delivery `deliveryId` in `s`: each row whose last press carries that delivery. A
+ * message held for its Undo takes its id as it goes, on every row it carries.
+ */
 export function rowsOfDelivery(s: Session, deliveryId: string): string[] {
-  return s.sent.flatMap(sent => (sent.deliveryId === deliveryId && sent.row !== null ? [sent.row] : []))
+  return Object.entries(s.lastActions).flatMap(([id, last]) =>
+    last.delivery && 'id' in last.delivery && last.delivery.id === deliveryId ? [id] : [],
+  )
 }
 
 /**
