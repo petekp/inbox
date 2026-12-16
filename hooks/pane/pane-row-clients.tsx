@@ -24,21 +24,17 @@ export function rowClient(elements: Elements, key: string, props: RowProps) {
   )
 }
 
-/** An open row's title, which collapses the row on a click. */
+/** An open row's title line, which collapses the row on a click. */
 export function titleClient(elements: Elements, key: string, props: TitleProps) {
   const isNew = isClientNew(key)
   noteShown(key, { kind: 'title', props })
   const { Box, Text } = elements
 
-  return (
-    <Box key={`${key}-pad`} marginLeft={-props.pad} marginRight={-props.pad}>
-      {withCopy(
-        Box,
-        isNew,
-        <elements.Client key={key} module="./title-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-        () => titleTree(props, { Box, Text }, AT_REST),
-      )}
-    </Box>
+  return withCopy(
+    Box,
+    isNew,
+    <elements.Client key={key} module="./title-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
+    () => titleTree(props, { Box, Text }, AT_REST, PANE_PAD_PER_CLIENT_PAD),
   )
 }
 

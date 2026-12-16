@@ -36,18 +36,32 @@ export const glides = new WeakMap<HTMLElement, Glide>()
 const sizeMoves = new WeakSet<Animation>()
 
 /**
+ * An open row's title line, whose pressed fill reaches past its sides and top to the row's edges (`tab-css/rows.css`).
+ * Its height move clips only its bottom edge, so the fill stays drawn and takes presses while the line moves.
+ */
+const OPEN_TITLE_LINE = '.row.selected > .content > .line'
+const BOTTOM_EDGE_CLIP = 'inset(calc(-1 * var(--row-pad)) -100vw 0 -100vw)'
+
+function clipWhileMoving(el: HTMLElement) {
+  if (el.matches(OPEN_TITLE_LINE)) el.style.clipPath = BOTTOM_EDGE_CLIP
+  else el.style.overflow = 'clip'
+}
+
+/**
  * Plays an animation on `el`. A size move clips the element while it plays. A fade does not, so strokes drawn past
  * the element's box, such as a tree's lines left of a row's panel, fade with it rather than vanish.
  */
 function play(el: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOptions, isSize = false): Animation {
-  if (isSize) el.style.overflow = 'clip'
+  if (isSize) clipWhileMoving(el)
   const a = el.animate(frames, timing)
   animations.add(a)
   if (isSize) sizeMoves.add(a)
   const done = () => {
     animations.delete(a)
     if (tabState.isDisposed) return
-    if (!el.getAnimations().some(b => sizeMoves.has(b))) el.style.overflow = ''
+    if (el.getAnimations().some(b => sizeMoves.has(b))) return
+    el.style.overflow = ''
+    el.style.clipPath = ''
   }
   a.onfinish = done
   a.oncancel = done

@@ -223,9 +223,28 @@
   background-color: var(--row-pressed);
   transition: none;
 }
-.row.selected > .content > .line:active {
-  border-radius: 5px;
+/* An open row's title takes a press over the row's top padding and its whole width, so its pressed fill meets the row's
+   edges as a closed row's does. The fill is the title's own layer, sized from the row, which is a size container, and
+   drawn under the row's text. The mark and the age let a press through to it. */
+.row.selected {
+  container-type: inline-size;
+  isolation: isolate;
+}
+.row.selected > .content > .line::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: calc(-1 * var(--row-pad));
+  bottom: 0;
+  left: calc(var(--pill-pad-x) - var(--text-x));
+  width: calc(100cqw + var(--mark-x) + var(--edge));
+}
+.row.selected > .content > .line:active::before {
   background-color: var(--row-pressed);
+}
+.row.selected > .mark,
+.row.selected > .side {
+  pointer-events: none;
 }
 .still .row.collapsed:not(:active):hover {
   background-color: transparent;

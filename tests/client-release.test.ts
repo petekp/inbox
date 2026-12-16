@@ -49,12 +49,15 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
     module: Title as Module,
     at: { x: 3, y: 0 },
     props: {
+      markCells: 1,
+      sideCells: 5,
       title: 'Ship the build',
       titleColor: null,
       after: '',
       isAfterUnder: false,
-      pad: 1,
-      colors: { muted: null, hover: HOVER, hoverText: null, pressed: PRESSED },
+      side: '2m',
+      padTop: 0.5,
+      colors: { muted: null, side: null, hover: HOVER, hoverText: null, pressed: PRESSED },
     },
   },
   {
