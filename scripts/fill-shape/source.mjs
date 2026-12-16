@@ -81,4 +81,51 @@ export function splitTop(text, sep) {
   return parts.filter(p => p !== '')
 }
 
+/** The bracket that holds index `at` in a scanned `src`, or -1. */
+export function holderOf(src, at) {
+  for (let i = at - 1; i >= 0; i--) if (src.match[i] > at && '([{'.includes(src.code[i])) return i
+  return -1
+}
+
+/** The value of the const or let `name` nearest before `use` in a scanned `src`, or else the first after it. */
+export function constValue(src, name, use) {
+  const { code } = src
+  const all = [...code.matchAll(new RegExp(`\\b(?:const|let)\\s+${name}\\s*(?::[^=]+)?=\\s*`, 'g'))]
+  const decl = all.findLast(m => m.index < use) ?? all[0]
+  if (!decl) return null
+  const from = decl.index + decl[0].length
+  let to = from
+  for (let depth = 0; to < code.length; to++) {
+    const ch = code[to]
+    if ('([{'.includes(ch)) depth++
+    else if (')]}'.includes(ch)) depth--
+    STATEMENT_END.lastIndex = to
+    if (depth < 0 || (depth === 0 && (ch === '\n' || ch === ';') && STATEMENT_END.test(code))) break
+  }
+  return { at: from, text: code.slice(from, to) }
+}
+
+const STATEMENT_END = /\n\s*(?:const|let|if|return|export|function)\b|;/y
+
+/** `[test, then, otherwise]` of a top-level `test ? then : otherwise` in `code`, or null. */
+export function ternaryOf(code) {
+  let depth = 0
+  let question = -1
+  let nested = 0
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i]
+    if ('([{'.includes(ch)) depth++
+    else if (')]}'.includes(ch)) depth--
+    else if (depth > 0) continue
+    else if (ch === '?' && code[i + 1] !== '.' && code[i + 1] !== '?' && code[i - 1] !== '?') {
+      if (question < 0) question = i
+      else nested++
+    } else if (ch === ':' && question >= 0) {
+      if (nested > 0) nested--
+      else return [code.slice(0, question), code.slice(question + 1, i), code.slice(i + 1)]
+    }
+  }
+  return null
+}
+
 export const squash = s => s.replace(/\s+/g, ' ').trim()

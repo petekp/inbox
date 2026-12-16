@@ -4,17 +4,19 @@
 // bordered button. "The shape of a hover or press fill" in docs/looks/differences-pressed.md gives the shape in each
 // look. The check reads three looks:
 //
-//   - Codex tab: each rule in codex/src/tab-css that sets a background while the element, or an element it sits in, is
-//     :hover, :active, .held or .pressed. The element must get `border-radius: var(--fill-radius)` or a pill radius
-//     from the cascade, as scripts/fill-shape/codex.mjs works it out.
+//   - Codex tab: each rule in codex/src/tab-css that sets a background, or a custom property a background reads, while
+//     the element, or an element it sits in, is :hover, :active, .held or .pressed. The element, and each variant of it
+//     that sets its own radius, must get `border-radius: var(--fill-radius)` or a pill radius in that state, or sit in
+//     an element with one that clips it, as scripts/fill-shape/codex.mjs works it out.
 //   - Herdr look: each .hover(...) or .active(...) in herdr/src whose style calls .bg(...). Its element chain must call
 //     .rounded(FILL_RADIUS) or a pill radius, as scripts/fill-shape/herdr.mjs follows it.
 //   - Desktop pane: each backgroundColor a Client draws in hooks/pane/*-client.tsx. Its Box must carry the `single`
-//     border the Claude app rounds a fill inside, as scripts/fill-shape/desktop.mjs reads it.
+//     border the Claude app rounds a fill inside whenever the fill is drawn, as scripts/fill-shape/desktop.mjs reads it.
 //
-// The terminal and omp's panel draw no fill. It does not check the inset, only the corners, and does not read
-// codex/src/tab.html's own markup, inline styles set from script, or the Exact looks. EXCEPTIONS lists the fills that
-// keep another shape, each with its reason, and the check fails on an entry that matches no fill.
+// A fill or radius the readers cannot follow fails as unread, never passes. The terminal and omp's panel draw no fill.
+// It does not check the inset, only the corners, and does not read codex/src/tab.html's own markup, inline styles set
+// from script, or the Exact looks. EXCEPTIONS lists the fills that keep another shape or cannot be read, each with its
+// reason, and the check fails on an entry that matches no fill.
 //
 // Usage: node scripts/check-fill-shape.mjs
 
@@ -22,7 +24,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { codexFills } from './fill-shape/codex.mjs'
 import { desktopFills } from './fill-shape/desktop.mjs'
-import { herdrFills } from './fill-shape/herdr.mjs'
+import { herdrFills, isUnread } from './fill-shape/herdr.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -32,16 +34,10 @@ const CODEX_RADII = new Set(['var(--fill-radius)', 'calc(3.5 * var(--unit))'])
 const HERDR_RADII = new Set(['FILL_RADIUS', 'BUTTON_H / 2', 'full'])
 
 /**
- * Fills that keep another shape. `element` is the Codex selector, or the text of the Herdr or desktop line, as the
- * failure message names it.
+ * Fills that keep another shape, or that the check cannot read, each `{ file, element, why }`. `element` is the Codex
+ * selector, or the text of the Herdr or desktop line, as the failure message names it.
  */
-const EXCEPTIONS = [
-  {
-    file: 'codex/src/tab-css/closed-rows.css',
-    element: '.key.undo:not(:disabled):hover .time-left',
-    why: "Undo's time-left bar fills its button, which clips it to the button's pill (`.key.undo` sets `overflow: clip`)",
-  },
-]
+const EXCEPTIONS = []
 
 const failures = []
 const matched = new Set()
@@ -51,33 +47,44 @@ const excepted = fill => {
   return i >= 0
 }
 
-for (const fill of codexFills(ROOT)) {
-  if (fill.radius !== null && CODEX_RADII.has(fill.radius)) continue
-  if (excepted(fill)) continue
+const unread = []
+const codex = codexFills(ROOT)
+unread.push(...codex.unread)
+for (const fill of codex.fills) {
+  if (CODEX_RADII.has(fill.radius) || CODEX_RADII.has(fill.clip) || excepted(fill)) continue
   const shape = fill.radius === null ? 'no border-radius' : `border-radius ${fill.radius}`
   failures.push(
     `${fill.where} \`${fill.element}\` fills an element that has ${shape}. Give it \`border-radius: var(--fill-radius)\`.`,
   )
 }
 
-for (const fill of herdrFills(ROOT)) {
-  const odd = [...new Set(fill.radii)].filter(r => !HERDR_RADII.has(r))
-  if (odd.length === 0) continue
-  if (excepted(fill)) continue
-  const shape = odd.map(r => (r === null ? 'no .rounded(...)' : `.rounded(${r})`)).join(' or ')
+const herdr = herdrFills(ROOT)
+unread.push(...herdr.unread)
+for (const fill of herdr.fills) {
+  const radii = [...new Set(fill.radii)]
+  const cannot = radii.find(isUnread)
+  if (cannot) unread.push({ ...fill, why: cannot.unread })
+  const odd = radii.filter(r => !isUnread(r) && !HERDR_RADII.has(r))
+  if (odd.length === 0 || excepted(fill)) continue
+  const shape = odd.map(r => (r === null ? 'no .rounded(...)' : r.startsWith('.') ? r : `.rounded(${r})`)).join(' or ')
   failures.push(
     `${fill.where} \`${fill.element}\` fills an element that can have ${shape}. Give its chain .rounded(FILL_RADIUS).`,
   )
 }
 
 for (const fill of desktopFills(ROOT)) {
-  if (fill.shape === 'single' || excepted(fill)) continue
-  failures.push(
-    fill.shape === 'unread'
-      ? `${fill.where} \`${fill.element}\` sets backgroundColor outside a Box({...}) the check reads. Draw it in Box({...}).`
-      : `${fill.where} \`${fill.element}\` fills a Box with no single border, so its corners are square. Spread roundedFill(pad) into it.`,
-  )
+  if (fill.shape === 'unread') unread.push(fill)
+  else if (fill.shape === 'none' && !excepted(fill))
+    failures.push(
+      `${fill.where} \`${fill.element}\` ${fill.why ?? 'fills a Box with no single border'}, so its corners are square. Draw it in a Box with roundedFill(pad).`,
+    )
 }
+
+for (const u of unread)
+  if (!excepted(u))
+    failures.push(
+      `${u.where} \`${u.element}\` ${u.why}, so the check cannot read the shape of its fill. Write it in a form scripts/fill-shape reads, or add it to EXCEPTIONS with its reason.`,
+    )
 
 for (const [i, entry] of EXCEPTIONS.entries())
   if (!matched.has(i)) failures.push(`EXCEPTIONS[${i}] (${entry.file}: ${entry.element}) matched no fill; remove it.`)
