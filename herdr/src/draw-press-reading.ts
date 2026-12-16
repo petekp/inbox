@@ -9,6 +9,7 @@ import type { Block, Does } from './blocks'
 import { button } from './blocks'
 import type { CachedSession } from './herdr-provider'
 import { resultLine } from './out'
+import type { HeldRead } from './reads'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
@@ -36,7 +37,7 @@ export class CommandCopies {
   }
 
   /** Forgets the Copy result of the session `read` shows when its host takes presses, so its next banner has none. */
-  took(read: ReadSession | null): void {
+  took(read: HeldRead | null): void {
     if (read?.is === 'read' && !read.isNotTakingPresses) this.results.delete(read.envelope.sessionId)
   }
 

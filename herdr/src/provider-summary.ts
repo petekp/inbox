@@ -4,7 +4,7 @@ import { sessionSummaryOf } from '../../core/remote/summary'
 import type { SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { CachedSession } from './herdr-provider'
-import type { Unreachable } from './reads'
+import type { HeldRead, Unreachable } from './reads'
 import { readView } from './screen'
 import { withReadShown } from './shown-press'
 
@@ -108,7 +108,8 @@ export function heldSummary(entry: Omit<CachedSession, 'summary'>, now: number):
  * Why the session's latest file could not be used, or null when it could, or holds no inbox yet. `readSessionFile` gives
  * a torn read only after reading the file again, so the file stays torn.
  */
-export function unreadableWhy(read: ReadSession | null): string | null {
+export function unreadableWhy(read: HeldRead | null): string | null {
+  if (read?.is === 'unsupported') return read.why
   if (read?.is === 'newer') return `Its inbox file is in format ${read.format}.`
   if (read?.is === 'refused') return `Its inbox file has ${read.reason}.`
   if (read?.is === 'torn') return 'Its inbox file is not valid JSON.'

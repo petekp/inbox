@@ -5,17 +5,18 @@ import type { PathProbe } from '../../core/domain/open-targets'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
 import type { RanPart } from '../../core/remote/herdr-press-file'
-import { isAbsolutePath } from '../../core/domain/local-paths'
+import { isAbsolutePathOn } from '../../core/domain/local-paths'
 
 /** An open or a copy, the effects the look can run itself. */
 export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
 /**
  * Whether the look opens a target itself: a link, a path from the root or home, or a relative path when the session
- * names its project folder. Without one, a relative path goes to the host.
+ * names its project folder. Without one, a relative path goes to the host. `appHome` is the session's app home on this
+ * computer, which tells whether a Windows path is absolute here.
  */
-const isOpenedHere = (target: string, projectFolder: string | null) =>
-  /^https?:\/\//.test(target) || isAbsolutePath(target) || target.startsWith('~/') || projectFolder !== null
+const isOpenedHere = (target: string, projectFolder: string | null, appHome: string | null) =>
+  /^https?:\/\//.test(target) || isAbsolutePathOn(appHome, target) || target.startsWith('~/') || projectFolder !== null
 
 /**
  * Whether the look runs a press's effects itself: it has some, and each is a copy or an open it can do. For a session
@@ -25,11 +26,14 @@ export function isRunHere(
   effects: readonly Effect[],
   projectFolder: string | null,
   machine: string | null = null,
+  appHome: string | null = null,
 ): effects is HereEffect[] {
   return (
     effects.length > 0 &&
     effects.every(
-      e => e.kind === 'copy' || (e.kind === 'open' && (machine !== null || isOpenedHere(e.target, projectFolder))),
+      e =>
+        e.kind === 'copy' ||
+        (e.kind === 'open' && (machine !== null || isOpenedHere(e.target, projectFolder, appHome))),
     )
   )
 }

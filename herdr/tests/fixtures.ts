@@ -9,7 +9,7 @@ import { applyPrPress } from '../../core/view/pr-tab'
 import { tabBlocks } from '../src/draw'
 import type { LookScreen, LookUi } from '../src/draw'
 import type { Block } from '../src/blocks'
-import type { ReadSession } from '../../core/remote/herdr-read'
+import type { HeldRead } from '../src/reads'
 import { readView } from '../src/screen'
 import { drawOuts } from '../src/out'
 import { CommandCopies } from '../src/draw-press-reading'
@@ -54,7 +54,7 @@ export function demoScreen(sample = readSample()): LookScreen {
   }
 }
 
-export const lookPresses = (read: ReadSession | null, holds: Holds = { ...NO_HOLDS, shownSince: NOW }, now = NOW) => ({
+export const lookPresses = (read: HeldRead | null, holds: Holds = { ...NO_HOLDS, shownSince: NOW }, now = NOW) => ({
   now,
   view: read?.is === 'read' ? readView(read, now, holds, {}, null) : null,
   shownSince: holds.shownSince,

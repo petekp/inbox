@@ -5,7 +5,7 @@ import { WATCH_SLICE_MS, startBackground } from '../src/background'
 import { CodexDaemonAnswers } from '../src/codex-daemon'
 import type { Place } from '../src/place'
 import { READ_LEASE_MS, ReadGate, loadSession } from '../src/reads'
-import type { Held } from '../src/reads'
+import type { Held, HeldRead } from '../src/reads'
 import { REREAD_MS } from '../src/status-look'
 import { ScopeController } from '../src/scope-controller'
 import { HerdrProvider } from '../src/herdr-provider'
@@ -129,7 +129,7 @@ test('a session read Herdr stops holds the session only for the read lease, and 
     sessionId: 's1',
     place,
     reads: new ReadGate(),
-    read: null as ReadSession | null,
+    read: null as HeldRead | null,
     unreachable: null,
     took: async (held: Held) => {
       look.read = held.read

@@ -17,21 +17,16 @@ export function addressOn(machine: string | null, terminal: string): string {
   return machine === null || terminal.includes('/') ? terminal : `${machine}/${terminal}`
 }
 
+/** The app home a terminal's label names, or null when it names none or a relative one. */
+export function appHomeOf(label: string | undefined): string | null {
+  return label !== undefined && isAbsolutePath(label) ? label : null
+}
+
 /**
  * Prints the app home a host on another machine publishes to, as `herdrAppHome` in `core/remote/herdr.ts` picks it,
  * for a host too old to name it in its terminal's `inbox.home` label. Herdr runs it in its own environment on that
  * machine, which has no `HERDR_APP_HOME` a host's terminal was started with.
  */
-/**
- * The app home a terminal's label names, or null. A Windows path counts only on this machine, since another machine is
- * written through `sh` with `REMOTE_WRITE`, which takes only a `/` path.
- */
-export function appHomeOf(label: string | undefined, machine: string | null): string | null {
-  if (label === undefined) return null
-
-  return (machine === null ? isAbsolutePath(label) : label.startsWith('/')) ? label : null
-}
-
 export const REMOTE_APP_HOME = ['sh', '-c', 'printf %s "${HERDR_APP_HOME:-$HOME/.config/herdr-app}"']
 
 /**

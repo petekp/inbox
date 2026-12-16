@@ -80,6 +80,32 @@ function calls() {
   }
 }
 
+test('a Windows app home a terminal names is kept here and on another machine, where its session reads as not supported', async () => {
+  const labels = { [SESSION_LABEL]: 's4', [HOME_LABEL]: 'D:\\herdr' }
+  const where = (tab: string, address: string) => ({
+    focused: { tab, terminal: address },
+    panes: [{ tab, terminal: address }],
+    terminals: [
+      {
+        address,
+        labels,
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
+    ],
+  })
+  expect(follow(where('tab1', 't4'), 'tab1', null)).toMatchObject({ machine: null, appHome: 'D:\\herdr' })
+  expect(follow(where('box/tab1', 'box/t4'), 'box/tab1', null)).toMatchObject({ machine: 'box', appHome: 'D:\\herdr' })
+  const c = calls()
+  expect(await herdrIo(c.calls).placeOn('box', 'D:\\herdr').read('s4', NO_WAIT)).toEqual({
+    is: 'unsupported',
+    why: 'Reading an inbox on a Windows machine from another machine is not supported yet.',
+  })
+  expect(c.ran).toEqual([])
+  expect(c.reads).toEqual([])
+})
+
 test('on another machine, the press queue writes, reads, claims and wakes there', async () => {
   const c = calls()
   const io = queueIoOn(c.calls, 'box')

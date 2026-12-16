@@ -73,6 +73,12 @@ describe('herdrTarget', () => {
       appHome: '\\\\server\\share\\herdr',
     })
     expect(herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'Users\\x' })).toMatchObject({ appHome: null })
+    const gitBashHome = { HC_TERMINAL_ID: 't1', HOME: '/c/Users/x', USERPROFILE: 'C:\\Users\\x' }
+    expect(herdrTarget(gitBashHome)).toMatchObject({ appHome: 'C:\\Users\\x\\.config\\herdr-app' })
+    expect(herdrTarget({ ...gitBashHome, HERDR_APP_HOME: 'D:\\herdr' })).toMatchObject({ appHome: 'D:\\herdr' })
+    expect(herdrTarget({ ...gitBashHome, HOME: 'x', HERDR_APP_HOME: 'D:\\herdr' })).toMatchObject({
+      appHome: 'D:\\herdr',
+    })
     expect(publishedSessionPath('C:\\Users\\x\\.config\\herdr-app', 's1')).toBe(
       'C:\\Users\\x\\.config\\herdr-app\\inbox\\sessions\\s1.json',
     )

@@ -1,4 +1,4 @@
-import { isAbsolutePath, joinPath } from './local-paths'
+import { isAbsolutePathOn, joinPath } from './local-paths'
 
 /**
  * The Herdr machine a session runs on, when a look on another computer shows it, the folder its relative paths
@@ -22,7 +22,7 @@ export function isLoopbackLink(url: string): boolean {
 
 /** A path as the session's machine reads it from anywhere: a relative one starts from the project folder, when known. */
 function pathThere(path: string, folder: string | null): string {
-  const isFromAnywhere = isAbsolutePath(path) || path.startsWith('~/') || folder === null
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith('~/') || folder === null
 
   return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ''))
 }

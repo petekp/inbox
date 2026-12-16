@@ -180,7 +180,7 @@ export class HerdrProvider {
     for (const t of labeled) {
       const sessionId = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
-      const appHome = appHomeOf(t.labels?.[HOME_LABEL], machine)
+      const appHome = appHomeOf(t.labels?.[HOME_LABEL])
       const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
       const tabId = t.labels?.['herdr.tab']
       const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1)

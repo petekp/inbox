@@ -16,7 +16,7 @@ import type { LookUi, TabCell } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed } from './follow'
 import { drawOuts } from './out'
-import type { Unreachable } from './reads'
+import type { HeldRead, Unreachable } from './reads'
 import { stopScreenOf } from './draw-stop'
 import { pressReadingOf } from './draw-press-reading'
 import { isHooksTrust } from '../../core/view/hooks-trust'
@@ -71,7 +71,7 @@ function noInboxHint(followed: Extract<Followed, { is: 'no-inbox' }>): string {
 }
 
 /** The message for a terminal that shows no inbox, or for a session file the look could not use. */
-function messageOf(followed: Followed, read: ReadSession | null, unreachable: Unreachable | null): Screen | null {
+function messageOf(followed: Followed, read: HeldRead | null, unreachable: Unreachable | null): Screen | null {
   if (followed.is === 'no-terminal')
     return message('No terminal in this tab', 'Open an agent with the inbox in this tab to see it here.')
   if (followed.is === 'no-inbox' && followed.isCodexOnSharedDaemon === null) return message(READING_TEXT, null)
@@ -90,6 +90,7 @@ function messageOf(followed: Followed, read: ReadSession | null, unreachable: Un
       true,
     )
   if (read.is === 'refused') return message("Can't read this inbox", `Its file has ${read.reason}.`, true)
+  if (read.is === 'unsupported') return message("Can't read this inbox from here", read.why)
 
   return null
 }
@@ -148,7 +149,7 @@ type LookPresses = {
 /** What the look draws now for the terminal it follows, with the session it read for it. */
 export function screenOf(
   followed: Followed,
-  read: ReadSession | null,
+  read: HeldRead | null,
   ui: LookUi,
   o: { now: number } & LookPresses,
 ): Screen {

@@ -52,7 +52,7 @@ function shownOf(where: Where, address: string, isOnSharedDaemon: IsOnSharedDaem
   }
 
   const machine = machineOf(address)
-  const appHome = appHomeOf(t?.labels?.[HOME_LABEL], machine)
+  const appHome = appHomeOf(t?.labels?.[HOME_LABEL])
 
   return t?.program?.shell
     ? { is: 'ended', terminal: address }
