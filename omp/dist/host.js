@@ -20245,6 +20245,32 @@ function dueSends(s, now, applied) {
   const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a));
   return areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
 }
+var releasing = new Map;
+var deliveryIdOf = (last) => last?.delivery && ("id" in last.delivery) ? last.delivery.id : undefined;
+function isReleasing(last) {
+  const id = deliveryIdOf(last);
+  return id !== undefined && releasing.has(id);
+}
+async function tracked(release) {
+  let current = null;
+  const track = (deliveryId) => {
+    if (current) {
+      releasing.delete(current.id);
+      current.reached();
+    }
+    current = null;
+    if (deliveryId === null)
+      return;
+    let reached = () => {};
+    releasing.set(deliveryId, new Promise((resolve) => reached = resolve));
+    current = { id: deliveryId, reached };
+  };
+  try {
+    await release(track);
+  } finally {
+    track(null);
+  }
+}
 async function releaseHeldSends(host, current) {
   const s = current ?? await host.read();
   const due = dueSends(s, await host.now(), await appliedIn(host, s));
@@ -20253,6 +20279,9 @@ async function releaseHeldSends(host, current) {
 }
 async function releaseHeldSendEarly(host, id) {
   await releaseRows(host, [id], true);
+  const sending = deliveryIdOf((await host.read()).lastActions[id]);
+  if (sending !== undefined)
+    await releasing.get(sending);
 }
 function refusedHeld(s, id, reason) {
   const last = s.lastActions[id];
@@ -20265,11 +20294,15 @@ function refusedHeld(s, id, reason) {
   };
 }
 async function releaseRows(host, ids, isEarly) {
+  await tracked((track) => releaseTracked(host, ids, isEarly, track));
+}
+async function releaseTracked(host, ids, isEarly, track) {
   let attempt = null;
   const attemptId = host.newId();
   const applied = await appliedIn(host, await host.read());
   const started = await host.update(async (s) => {
     attempt = null;
+    track(null);
     const now = await host.now();
     const rows = ids.flatMap((id) => {
       const last = s.lastActions[id];
@@ -20289,6 +20322,7 @@ async function releaseRows(host, ids, isEarly) {
     const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
     const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
     attempt = { kind: "held", rows: rows.map((row) => ({ id: row.id, at: row.last.at })), deliveryId, text };
+    track(deliveryId);
     const delivery = {
       state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
       message: text,
@@ -20324,6 +20358,9 @@ async function releaseRows(host, ids, isEarly) {
     await sendDeferred(host, started, attempt);
 }
 async function wakeForDone(host) {
+  await tracked((track) => wakeTracked(host, track));
+}
+async function wakeTracked(host, track) {
   const first = await host.read();
   const applied = await appliedIn(host, first);
   const check = async (s) => doneWake({ ...s.ledger, closed: s.ledger.closed.filter((c) => !c.commandId || applied.has(c.commandId)) }, {
@@ -20337,12 +20374,14 @@ async function wakeForDone(host) {
   const deliveryId = host.newId();
   const startedState = await host.update(async (s) => {
     attempt = null;
+    track(null);
     const wake = await check(s);
     const firstRow = wake?.ids[0];
     if (!wake || firstRow === undefined)
       return s;
     await host.prepare?.(s);
     attempt = { kind: "done", deliveryId, text: wake.text };
+    track(deliveryId);
     const lastActions = { ...s.lastActions };
     const sentAt = await host.now();
     for (const closed of s.ledger.closed) {
@@ -20485,7 +20524,8 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
   if (early)
     return refusedPress(early);
   const rowId = pressRowId(p);
-  const isSecondPressOnHeld = !isPrPress(p) && p.action !== "undo" && isHeldSend((await host.read()).lastActions[rowId]);
+  const rowLast = (await host.read()).lastActions[rowId];
+  const isSecondPressOnHeld = !isPrPress(p) && p.action !== "undo" && (isHeldSend(rowLast) || isReleasing(rowLast));
   if (isSecondPressOnHeld && !isStale)
     await releaseHeldSendEarly(host, rowId);
   const localPressId = commandId ?? host.newId();
@@ -20641,9 +20681,11 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       effects: null,
       finish: async () => ({ copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: false })
     };
+  const isRowUndo = !isPrPress(p) && p.action === "undo";
   return {
     effects: r.effects,
     ...pressed.deliveryId === undefined ? {} : { deliveryId: pressed.deliveryId },
+    pressedAt: at,
     finish: async () => {
       try {
         const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at);
@@ -20661,6 +20703,14 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
         host.fetchPrsInBackground();
       const isDone = !isPrPress(p) && p.action === "done";
       const isHeld = Object.values(r.lasts).some(isHeldSend);
+      if (isRowUndo) {
+        await releaseHeldSends(host).catch(() => {
+          return;
+        });
+        await wakeForDone(host).catch(() => {
+          return;
+        });
+      }
       return { copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: isDone || isHeld };
     }
   };
