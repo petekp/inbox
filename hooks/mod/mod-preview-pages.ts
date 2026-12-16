@@ -1,6 +1,6 @@
 import { previewFailure, previewPlace, writePreviewPages } from '../../core/runtime/preview-pages'
-import type { PreviewFiles, PreviewPlace } from '../../core/runtime/preview-pages'
-import type { Session } from '../../types'
+import type { PreviewFiles, PreviewPlace, SessionPreviews } from '../../core/runtime/preview-pages'
+import type { Ledger } from '../../types'
 import { comparePagePath } from './mod-plugin-files'
 import type { Mod } from './mod-ports'
 
@@ -35,9 +35,16 @@ export async function modPreviewPlace(m: PreviewCalls, id: string): Promise<Prev
   return previewPlace(await m.history.stateEnv(), 'claude-code', id)
 }
 
-/** Writes the previews pages `s` names and removes its others. A failure is logged. */
-export async function writeModPreviewPages(m: PreviewCalls, place: PreviewPlace, s: Session): Promise<void> {
-  await writePreviewPages(previewFiles(m), place, s.ledger, comparePagePath(m.pluginRoot), Date.now()).catch(
+/** Writes the previews pages `ledger` names and removes its others. A failure is logged. */
+export async function writeModPreviewPages(m: PreviewCalls, place: PreviewPlace, ledger: Ledger): Promise<void> {
+  await writePreviewPages(previewFiles(m), place, ledger, comparePagePath(m.pluginRoot), Date.now()).catch(
     (error: unknown) => m.herdr.log(previewFailure(error)),
   )
+}
+
+/** The previews pages of conversation `id`, or none when no state folder is known. */
+export async function modSessionPreviews(m: PreviewCalls, id: string): Promise<SessionPreviews | undefined> {
+  const place = await modPreviewPlace(m, id).catch(() => null)
+
+  return place ? { place, write: ledger => writeModPreviewPages(m, place, ledger) } : undefined
 }

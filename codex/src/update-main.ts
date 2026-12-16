@@ -20,6 +20,10 @@ import { herdrTarget } from '../../core/remote/herdr'
 import { codexAsk, refreshStatus, runUpdates } from './update'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { STATUS_REFRESH } from '../../node-host/detached-update'
+import { nodePreviewPages } from '../../node-host/preview-pages'
+import { herdrLog } from '../../node-host/herdr-log'
+import { sessionPreviews } from '../../core/runtime/preview-pages'
+import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 
 async function main() {
   const sessionId = process.argv[2] ?? ''
@@ -51,7 +55,14 @@ async function main() {
       summaryFiles(() => undefined),
       localStateFolder(process.env),
     )
-    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), asksBelow)
+    const pages = nodePreviewPages(
+      process.env,
+      'codex',
+      join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
+      herdrLog(dir),
+    )
+    const previews = sessionPreviews(pages, sessionId)
+    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), asksBelow, previews)
   }
 }
 

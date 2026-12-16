@@ -66,6 +66,16 @@ export type PreviewPages = {
   write(place: PreviewPlace, ledger: Ledger): Promise<void>
 }
 
+/** One session's previews pages: where they go, and the write that fills them. */
+export type SessionPreviews = { place: PreviewPlace; write(ledger: Ledger): Promise<void> }
+
+/** Session `sessionId`'s previews pages through `pages`, or none when no state folder is known. */
+export function sessionPreviews(pages: PreviewPages, sessionId: string): SessionPreviews | undefined {
+  const place = pages.placeOf(sessionId)
+
+  return place ? { place, write: ledger => pages.write(place, ledger) } : undefined
+}
+
 /** The previews pages of a host whose state folder `env` names, from the comparison page template at `template`. */
 export function previewPages(
   files: PreviewFiles,

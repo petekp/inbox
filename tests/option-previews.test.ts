@@ -8,12 +8,16 @@ import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { PREVIEW_PAGE_KEEP_MS, previewPlace, withPreviewPages, writePreviewPages } from '../core/runtime/preview-pages'
 import type { PreviewFiles } from '../core/runtime/preview-pages'
+import type { Ledger } from '../types'
 import { recordItem } from '../core/runtime/record-tool'
 import { rowKeyPlan } from '../core/view/action-plan'
 import { applyPress } from '../core/view/press-reducer'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
+import { runUpdates } from '../core/runtime/session-host'
+import { fakeHost } from './session-fake-host'
+import { finishTurn } from './session-helpers'
 
 const glass = {
   kind: 'question',
@@ -127,6 +131,22 @@ test('the host writes a question’s previews page from the comparison template,
   const unplaced = withPreviewPages(s, null)
   const plain = sessionView(unplaced, 2000, SETTLED_MS).needsYou.questions[0]
   expect(plain?.actions.some(a => a.press.action === 'previews')).toBe(false)
+})
+
+test("a model answer that changes a question's options names and writes its previews page at once", async () => {
+  const place = previewPlace({ XDG_STATE_HOME: '/state' }, 'claude-code', 'abc')
+  if (!place) throw new Error('a state folder gives a place for previews pages')
+  const { files, saved } = memoryFiles({ '/plugin/compare-page.html': '<template>' })
+  const write = (ledger: Ledger) => writePreviewPages(files, place, ledger, '/plugin/compare-page.html', 3000)
+  const { host } = fakeHost(async () => 'UPDATE: i1 | Clear / Smoked | -')
+  await host.update(s => finishTurn(withPreviewPages({ ...s, ledger: recorded().ledger }, place), 'Pick Clear or Smoked.'))
+  await runUpdates({ ...host, previews: { place, write } })
+
+  const page = '/state/inbox/previews/claude-code-abc-i1.html'
+  const item = (await host.read()).ledger.items[0]
+  expect([item?.options, item?.previewPage]).toEqual([['Clear', 'Smoked'], page])
+  const shown = JSON.parse((saved.get(page) ?? '').slice('<template>'.length)) as { choices: { name: string }[] }
+  expect(shown.choices.map(c => c.name)).toEqual(['Clear', 'Smoked'])
 })
 
 test('a closed question keeps its page for Undo until it ages out, a page no session changed in that time is removed, and overlapping writes keep each page', async () => {
