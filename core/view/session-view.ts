@@ -132,7 +132,9 @@ export function sessionView(
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
-  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, 'session']
+  const { closed } = inbox.needsYou
+  const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map(c => c.id)
+  const rowIds = [...allRows(inbox).map(r => r.id), ...closedIds, GOAL_KEYS_ID, 'session']
   const view: SessionView = {
     ...inbox,
     lastActions,

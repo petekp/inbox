@@ -14,6 +14,11 @@ import {
 import { submissionId, legacySubmissionId } from '../submission-id'
 import type { Storage } from '../app.contract'
 
+const unconfirmed =
+  (...ids: string[]) =>
+  async (id: string) =>
+    ids.includes(id)
+
 function diskStorage(root: string): Storage {
   const path = (uri: string) => {
     if (!uri.startsWith('app:/data/') || uri.includes('..')) throw new Error('Unexpected storage path')
@@ -100,6 +105,94 @@ test('an uncertain PR action blocks a replacement action after its view changes'
   }
 })
 
+test('a new press replaces its row’s action whose delivery is unconfirmed, while an action still awaited blocks it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-replace-recovery-'))
+  try {
+    const storage = diskStorage(root)
+    const resume = { session: 'a'.repeat(64), key: 'b'.repeat(64), row: 'session', draft: '', text: '' }
+    const first = await prepareSubmission(storage, resume)
+    if (first.kind !== 'send') throw new Error('Missing intent')
+    const again = { ...resume, key: 'c'.repeat(64) }
+    await expect(prepareSubmission(storage, again)).rejects.toThrow('awaiting confirmation')
+    await expect(prepareSubmission(storage, again, unconfirmed('f'.repeat(32)))).rejects.toThrow(
+      'awaiting confirmation',
+    )
+
+    const second = await prepareSubmission(storage, again, unconfirmed(first.action.id))
+    if (second.kind !== 'send') throw new Error('Missing replacement intent')
+
+    expect(second.action.id).not.toBe(first.action.id)
+    expect((await readPending(storage)).map(p => p.id)).toEqual([second.action.id])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a replaced unconfirmed reply does not come back as a saved reply once its replacement is confirmed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-replace-draft-'))
+  try {
+    const storage = diskStorage(root)
+    const draft = {
+      ...{ id: 'draft-i1', row: 'i1', session: 'a'.repeat(64), title: 'Question' },
+      ...{ key: 'b'.repeat(64), version: '', text: 'old' },
+    }
+    await storeDrafts(storage, [draft])
+    const reply = { session: draft.session, key: draft.key, row: draft.row, draft: draft.id }
+    const first = await prepareSubmission(storage, { ...reply, text: 'old' })
+    if (first.kind !== 'send') throw new Error('Missing intent')
+    await storeDrafts(storage, [{ ...draft, text: 'new' }])
+
+    const second = await prepareSubmission(storage, { ...reply, text: 'new' }, unconfirmed(first.action.id))
+    if (second.kind !== 'send') throw new Error('Missing replacement intent')
+    await settlePending(storage, second.action.id, true)
+    await storeDrafts(storage, [])
+
+    expect(await loadSavedDrafts(diskStorage(root), async () => ({ entries: [] }))).toEqual([])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('pressing the same unconfirmed action again reuses it and says nothing new is sent', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-repeat-recovery-'))
+  try {
+    const storage = diskStorage(root)
+    const resume = { session: 'a'.repeat(64), key: 'b'.repeat(64), row: 'session', draft: '', text: '' }
+    const first = await prepareSubmission(storage, resume)
+    if (first.kind !== 'send') throw new Error('Missing intent')
+    const plainRetry = await prepareSubmission(storage, resume)
+    if (plainRetry.kind !== 'send') throw new Error('Missing retry intent')
+
+    const again = await prepareSubmission(storage, resume, unconfirmed(first.action.id))
+    if (again.kind !== 'send') throw new Error('Missing repeat intent')
+
+    expect(plainRetry.repeatNotice).toBe('')
+    expect(again.action.id).toBe(first.action.id)
+    expect(again.repeatNotice).toContain('already sent')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('an unconfirmed action on one row is replaced while another row’s unconfirmed action is the one in view', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-two-rows-'))
+  try {
+    const storage = diskStorage(root)
+    const press = { session: 'a'.repeat(64), draft: '', text: '' }
+    const onFirst = await prepareSubmission(storage, { ...press, row: 'i1', key: 'b'.repeat(64) })
+    const onSecond = await prepareSubmission(storage, { ...press, row: 'i2', key: 'c'.repeat(64) })
+    if (onFirst.kind !== 'send' || onSecond.kind !== 'send') throw new Error('Missing intents')
+    const both = unconfirmed(onFirst.action.id, onSecond.action.id)
+
+    const again = await prepareSubmission(storage, { ...press, row: 'i1', key: 'd'.repeat(64) }, both)
+    if (again.kind !== 'send') throw new Error('Missing replacement intent')
+
+    expect((await readPending(storage)).map(p => p.id).sort()).toEqual([again.action.id, onSecond.action.id].sort())
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('Undo can cancel an unresolved action without allowing another ordinary action', async () => {
   const root = await mkdtemp(join(tmpdir(), 'inbox-undo-recovery-'))
   try {
@@ -121,7 +214,10 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
   const root = await mkdtemp(join(tmpdir(), 'inbox-draft-projection-'))
   try {
     const storage = diskStorage(root)
-    const old = { id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', title: 'Question', text: 'Earlier text' }
+    const old = {
+      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '' },
+      ...{ title: 'Question', text: 'Earlier text' },
+    }
     await storeDrafts(storage, [old])
     await expect(
       loadSavedDrafts(storage, async () => {
@@ -185,6 +281,7 @@ test('discarded pending text stays discarded after reload and final refusal', as
       session: 'a'.repeat(64),
       title: 'Question',
       key: 'b'.repeat(64),
+      version: '',
       text: 'Discard this pending reply',
     }
     await storeDrafts(storage, [draft])

@@ -11,6 +11,7 @@ import type { CompanionRequest, CompanionView } from '../../core/remote/companio
 import type { ViewPreferences } from './collapse-view'
 import type { CurrentView } from './view'
 import type { Result } from '../app.contract'
+import { entryAttention } from './local-sessions'
 
 export type DesktopBinding = { source: 'codex'; socket: string; profile: string; session: string }
 type Endpoint = { socket: string; profile: string; name: string }
@@ -219,13 +220,7 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
               state: row.working ? 'working' : 'active',
               reason: '',
               asks: row.asks,
-              attention: [
-                row.asks ? `Asks ${row.asks}` : '',
-                row.findings ? `Finds ${row.findings}` : '',
-                row.prs ? `PRs ${row.prs}` : '',
-              ]
-                .filter(Boolean)
-                .join(' · '),
+              attention: entryAttention({ asks: row.asks, findings: row.findings, prs: row.prs }),
               fresh: row.fresh,
               readOnly: process.env.INBOX_EXPERIMENTAL_PROTOCOL !== '2',
               duplicate: false,

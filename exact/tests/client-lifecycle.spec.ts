@@ -34,6 +34,20 @@ test('an Antigravity session that runs agy and published its inbox lists as acti
   }
 })
 
+test('a stopped Herdr session’s label counts the stop in its asks, as its ask count does', async () => {
+  const fixture = await startFixture({ stopped: true })
+  try {
+    const data = (await (await fetch(fixture.origin + '/api/sessions')).json()) as {
+      entries: { id: string; asks: number; attention: string }[]
+    }
+    const entry = data.entries.find(e => e.id === fixture.session)
+    if (!entry) throw new Error('the stopped session is not listed')
+    expect(entry.attention).toStartWith(`Asks ${entry.asks}`)
+  } finally {
+    await fixture.stop()
+  }
+})
+
 test('saved views survive restart as read-only and never cross host or session boundaries', async () => {
   const cacheFile = join(root, 'client-views.json')
   const storage = () =>

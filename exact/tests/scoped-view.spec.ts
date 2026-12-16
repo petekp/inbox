@@ -357,7 +357,7 @@ test('projectScopedSnapshot passes isSnapshot, orders mobile Tier 1->2->3, dedup
   expect(view.asksEmptyTitle.toLowerCase()).not.toContain('nothing needed')
 })
 
-test('viewer heartbeat on scope:all returns disabled no-op and drafts preserve scope:all', async () => {
+test('viewer heartbeat on scope:all returns disabled no-op, and drafts saved without a row version keep scope:all', async () => {
   expect(await heartbeat({ session: SCOPE_ALL_ID })).toEqual({
     enabled: false,
     generation: -1,
@@ -389,7 +389,7 @@ test('viewer heartbeat on scope:all returns disabled no-op and drafts preserve s
   const drafts = await loadSavedDrafts(storage as never, async () => {
     throw new Error('directory should not be fetched for scope drafts')
   })
-  expect(drafts).toEqual(saved)
+  expect(drafts).toEqual(saved.map(d => ({ ...d, version: '' })))
 })
 
 test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, support Open PR, and guard dialog/options/status', async () => {

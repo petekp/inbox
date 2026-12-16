@@ -91,6 +91,8 @@ export type ScopedActionTarget = {
   rowId: string
   version: string
   rowVersion: string | null
+  /** The drawn row's time, as its summary gives it: a stop's, an ask's or a finding's. */
+  drawnAt?: number
   expectedDigest?: string
   readOnly?: boolean
   label: string
@@ -134,6 +136,7 @@ function makeScopedButton(o: {
   rowId: string
   version: string
   rowVersion: string | null
+  drawnAt: number
   expectedDigest?: string
   press: RowPress
   label: string
@@ -160,6 +163,7 @@ function makeScopedButton(o: {
       rowId: o.rowId,
       version: o.version,
       rowVersion: o.rowVersion,
+      drawnAt: o.drawnAt,
       expectedDigest: o.expectedDigest,
       readOnly: o.readOnly,
       label: o.label,
@@ -223,6 +227,7 @@ export function askRowToInboxRow(
       rowId: planned.is === 'press' && planned.press.action === 'resume' ? 'session' : ask.id,
       version,
       rowVersion,
+      drawnAt: ask.at,
       expectedDigest,
       press: planned.is === 'press' ? planned.press : { action: 'type', id: ask.id, text: '' },
       label: planned.label,
@@ -334,6 +339,7 @@ export function findingRowToInboxRow(
       rowId,
       version,
       rowVersion,
+      drawnAt: f.finding.at,
       expectedDigest,
       press: planned.is === 'press' ? planned.press : { action: 'type', id: rowId, text: '' },
       label: planned.label,

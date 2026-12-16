@@ -29,6 +29,28 @@ function entrySortRank(entry: Pick<DirectoryEntry, 'state' | 'asks'>): number {
   return 3
 }
 
+const standInRank = (state: DirectoryEntry['state']): number =>
+  state === 'ended' ? 2 : state === 'disconnected' || state === 'unavailable' || state === 'unsupported' ? 1 : 0
+
+/**
+ * One entry per session key. A catalog id includes the terminal, so a session resumed in a new terminal also keeps its
+ * ended entry in the old one. The entry that can still answer stands for the session: a live one before an unreachable
+ * one before an ended one, and the first listed among equals.
+ */
+export function onePerSession<E>(
+  entries: Iterable<E>,
+  keyOf: (entry: E) => SessionKey,
+  stateOf: (entry: E) => DirectoryEntry['state'],
+): E[] {
+  const kept = new Map<SessionKey, E>()
+  for (const entry of entries) {
+    const key = keyOf(entry)
+    const held = kept.get(key)
+    if (held === undefined || standInRank(stateOf(entry)) < standInRank(stateOf(held))) kept.set(key, entry)
+  }
+  return [...kept.values()]
+}
+
 /** Attention-first directory sort: open asks, waiting, working, idle/other, ended. */
 export function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): number {
   const rankDiff = entrySortRank(a) - entrySortRank(b)
@@ -139,6 +161,29 @@ export function parentFinder<K>(candidates: readonly ParentCandidate<K>[]) {
   }
 }
 
+/**
+ * The running Herdr coordinators that name a `fleet.domain`, by session key, in the order Herdr lists their terminals
+ * in `terminals`. The Herdr look takes them in that order, and `domainCoordinatorFinder` picks the last one, so the
+ * Fleet picker and the opened Fleet pass the same list and agree on a domain's coordinator.
+ */
+export function herdrDomainCoordinators(
+  herdr: readonly { catalogId: string; binding: SessionBinding; hasEnded: boolean }[],
+  metaById: ReadonlyMap<string, HerdrMeta>,
+  terminals: readonly Terminal[],
+): { key: SessionKey; machine: string; domain: string }[] {
+  const position = new Map(terminals.map((t, i) => [t.address, i]))
+  const listed = (binding: SessionBinding) => position.get(binding.terminal) ?? terminals.length
+  return [...herdr]
+    .sort((a, b) => listed(a.binding) - listed(b.binding))
+    .flatMap(({ catalogId, binding, hasEnded }) => {
+      const meta = metaById.get(catalogId)
+      const machine = binding.machine ?? 'local'
+      return !hasEnded && meta?.role === 'coordinator' && meta.domain !== null
+        ? [{ key: sessionKeyOf('herdr', machine, binding.session), machine, domain: meta.domain }]
+        : []
+    })
+}
+
 export async function federatedScopedView(opts: {
   scopeId: string
   mode: 'mobile' | 'desktop'
@@ -149,6 +194,11 @@ export async function federatedScopedView(opts: {
   now?: number
 }): Promise<Result<'loadInbox'>> {
   const now = opts.now ?? Date.now()
+  const herdrEntries = onePerSession(
+    opts.herdrEntries,
+    ([, { binding }]) => sessionKeyOf('herdr', binding.machine ?? 'local', binding.session),
+    ([, { entry }]) => entry.state,
+  )
   const summaries: SessionSummary[] = []
   const idByKey = new Map<SessionKey, string>()
   const knownSessionIds = new Set<string>()
@@ -161,20 +211,15 @@ export async function federatedScopedView(opts: {
   >()
 
   const herdrCandidates: ParentCandidate<SessionKey>[] = []
-  const coordinators: { key: SessionKey; machine: string; domain: string }[] = []
-  for (const [catalogId, { binding, entry }] of opts.herdrEntries) {
+  for (const [, { binding, entry }] of herdrEntries) {
     knownSessionIds.add(entry.session)
-    const candidate = herdrCandidate(
-      sessionKeyOf('herdr', binding.machine ?? 'local', binding.session),
-      binding,
-      entry.state === 'ended',
-    )
-    herdrCandidates.push(candidate)
-    const meta = opts.metaById.get(catalogId)
-    if (entry.state !== 'ended' && meta?.role === 'coordinator' && meta.domain !== null)
-      coordinators.push({ key: candidate.key, machine: binding.machine ?? 'local', domain: meta.domain })
+    const key = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
+    herdrCandidates.push(herdrCandidate(key, binding, entry.state === 'ended'))
   }
-  const domainCoordinator = domainCoordinatorFinder(coordinators)
+  const herdrList = herdrEntries.map(([catalogId, { binding, entry }]) => {
+    return { catalogId, binding, hasEnded: entry.state === 'ended' }
+  })
+  const domainCoordinator = domainCoordinatorFinder(herdrDomainCoordinators(herdrList, opts.metaById, opts.terminals))
   const herdrClaims = new Map<SessionKey, { claims: ParentClaims; machine: string | undefined }>()
   const findHerdrParent = parentFinder(herdrCandidates)
 
@@ -188,7 +233,7 @@ export async function federatedScopedView(opts: {
 
   const localSummaries: SessionSummary[] = []
   await Promise.all([
-    ...[...opts.herdrEntries.entries()].map(async ([catalogId, { binding, entry }]) => {
+    ...herdrEntries.map(async ([catalogId, { binding, entry }]) => {
       const sessionKey = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
       const meta = opts.metaById.get(catalogId)
       const claims = meta ?? parentClaims(null)
