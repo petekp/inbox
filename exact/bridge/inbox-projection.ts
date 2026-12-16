@@ -104,6 +104,7 @@ export async function projectInbox(
     snapshot: {
       banners: await projectBanners(
         state,
+        source.published,
         source.signInHost,
         view.status.error,
         binding,

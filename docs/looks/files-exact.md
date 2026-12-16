@@ -40,7 +40,7 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/bridge/inbox-projection.ts` | Exact helper host. Calls `core/view/session-view.ts:sessionView` and `emptyTab`, computes row digests from the session as its host published it, and assembles the full view snapshot (`projectInbox`). |
 | `exact/bridge/collapse-view.ts` | Exact helper host. Normalizes saved collapse records through `settledCollapses` and captures pre-serialized collapse offers for toggling. |
 | `exact/bridge/fold-view.ts` | Exact helper host. Builds `foldPlans` and collapse captures per tab from `tabFolds` (`projectFolds`). |
-| `exact/bridge/banner-view.ts` | Exact helper host. Projects shared stop and failure banners plus authorized `Resume` actions (`projectBanners`). |
+| `exact/bridge/banner-view.ts` | Exact helper host. Projects shared stop and failure banners plus authorized `Resume` actions (`projectBanners`). Resume's version hashes the session as its host published it. |
 | `exact/bridge/row-view.ts` | Exact helper host. Projects Asks and Finds groups, inline spans, trees, option descriptions, settled rows and ordered `RowActions` (`projectRowGroups`). |
 | `exact/bridge/status-view.ts` | Exact helper host. Projects the Status goal, milestones, subjects, children, spacing pads and connector joints (`projectStatus`). |
 | `exact/bridge/pr-view.ts` | Exact helper host. Projects PR blocks, review threads, checks, order sections, readiness and PR actions (`projectPrs`). |

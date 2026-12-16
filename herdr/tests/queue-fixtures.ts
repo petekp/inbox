@@ -1,5 +1,8 @@
 import { NO_HOLDS } from '../../core/view/timing'
 import type { PressKind } from '../../types'
+import { sendingFeedback } from '../../core/view/unshown-press'
+import { rowSignature } from '../src/out'
+import type { Out } from '../src/out'
 import type { PressTarget, QueueIo } from '../src/press-queue'
 import { AGENT, NOW, demoScreen } from './fixtures'
 
@@ -44,3 +47,25 @@ export const opts = (label: string, kind: PressKind | null, uiPressId: number) =
 })
 
 export const NEVER = { after: () => ({ cancel: () => undefined }) }
+
+export function outOn(onRow: string, overrides: Partial<Out> = {}): Out {
+  return {
+    pressId: 'p5',
+    uiPressId: 5,
+    rowId: onRow,
+    path: '/x',
+    action: 'discuss',
+    kind: 'talk',
+    label: 'Discuss',
+    pending: sendingFeedback(NOW),
+    result: null,
+    machine: null,
+    before: rowSignature(view, onRow),
+    isWritten: true,
+    waitingSince: NOW,
+    isTaken: false,
+    shown: null,
+    behind: null,
+    ...overrides,
+  }
+}

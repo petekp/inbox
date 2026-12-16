@@ -19,15 +19,15 @@ import { HERDR_LOOK, applyEvents } from '../src/controller'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { SessionView } from '../../core/view/session-view'
-import { SENDING, sendingFeedback } from '../../core/view/unshown-press'
-import { GIVE_UP_MS, drawOuts, notAppliedText, rowSignature, settleOuts } from '../src/out'
-import type { Out } from '../src/out'
+import { SENDING } from '../../core/view/unshown-press'
+import { drawOuts, notAppliedText } from '../src/out'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { readSession } from '../../core/remote/herdr-read'
 import { screenOf } from '../src/screen'
 import { timeLeftDraws, timeLeftShare } from '../src/time-left'
 import { SpentLeaves } from '../src/spent-leaves'
 import { AGENT, NOW, demoScreen, dismissedPr, lookPresses, uiOn } from './fixtures'
+import { outOn } from './queue-fixtures'
 
 const rowsOf = (blocks: Block[]) => blocks.filter((b): b is RowBlock => b.kind === 'row')
 
@@ -43,68 +43,6 @@ test('a press file the look writes reads as a press in the hosts’ format, with
   expect(read.ok && isPressFile(read.file) && 'undoShown' in read.file.holds).toBe(false)
   const sent = pressFile(pressFileText('p2', NOW, { action: 'pr-refresh' }, NO_HOLDS))
   expect(sent.ok && 'result' in sent.file).toBe(false)
-})
-
-function outOn(rowId: string, overrides: Partial<Out> = {}): Out {
-  const { view } = demoScreen()
-  return {
-    pressId: 'p5',
-    uiPressId: 5,
-    rowId,
-    path: '/x',
-    action: 'discuss',
-    kind: 'talk',
-    label: 'Discuss',
-    pending: sendingFeedback(NOW),
-    result: null,
-    machine: null,
-    before: rowSignature(view, rowId),
-    isWritten: true,
-    waitingSince: NOW,
-    isTaken: false,
-    shown: null,
-    behind: null,
-    ...overrides,
-  }
-}
-
-test('a press waits for a host to take its file, even once its row changed, and by the give-up time reads not confirmed if taken, else goes back', () => {
-  const { view } = demoScreen()
-  const rowId = view.needsYou.questions[0]!.id
-  const changed = outOn(rowId, { before: 'other' })
-  expect(settleOuts([changed], view, null, NOW + 100)).toMatchObject({ outs: [changed], ended: [] })
-  const changedTaken = settleOuts([outOn(rowId, { before: 'other', isTaken: true })], view, null, NOW + GIVE_UP_MS)
-  expect(changedTaken.ended.map(e => e.outcome.isUnconfirmed)).toEqual([false])
-  const unwritten = outOn(rowId, { isWritten: false, waitingSince: null, isTaken: true })
-  expect(settleOuts([unwritten], view, null, NOW + GIVE_UP_MS * 2).outs).toEqual([unwritten])
-  expect(settleOuts([outOn(rowId, { isTaken: true })], view, null, NOW + 100).outs.length).toBe(1)
-  const taken = settleOuts([outOn(rowId, { isTaken: true })], view, null, NOW + GIVE_UP_MS)
-  expect(taken.lines[rowId]?.text).toBe('Not confirmed: Discuss')
-  expect(taken.ended).toEqual([{ uiPressId: 5, outcome: { error: null, note: null, isUnconfirmed: true } }])
-  const lost = settleOuts([outOn(rowId)], view, null, NOW + GIVE_UP_MS)
-  expect(lost.outs).toEqual([])
-  expect(lost.toClaim.map(o => o.rowId)).toEqual([rowId])
-})
-
-test('the host’s last press ends the press it names, and a taken press older than it reads not confirmed at once', () => {
-  const { view } = demoScreen()
-  const rowId = view.needsYou.questions[0]!.id
-  const out = outOn(rowId)
-  const applied = settleOuts([out], view, { id: out.pressId, outcome: 'applied' }, NOW + 100)
-  expect(applied).toEqual({
-    outs: [],
-    lines: {},
-    ended: [{ uiPressId: 5, outcome: { error: null, note: null, isUnconfirmed: false } }],
-    toClaim: [],
-  })
-  const stale = settleOuts([out], view, { id: out.pressId, outcome: 'stale' }, NOW + 100)
-  expect(stale.ended.map(e => e.outcome.note)).toEqual(['stale'])
-  expect(settleOuts([out], view, { id: 'p6', outcome: 'applied' }, NOW + 100).outs).toEqual([out])
-  const taken = outOn(rowId, { isTaken: true, reply: 'Call it hello' })
-  expect(settleOuts([taken], view, { id: 'p4', outcome: 'applied' }, NOW + 100).outs).toEqual([taken])
-  const passed = settleOuts([taken], view, { id: 'p6', outcome: 'applied' }, NOW + 100)
-  expect(passed.outs).toEqual([])
-  expect(passed.lines[rowId]?.text).toBe('Reply not confirmed: Call it hello')
 })
 
 test('only the pressed button draws out, and its row reads Sending… or the look’s own result, in the error color or in the done color of its ✓', () => {

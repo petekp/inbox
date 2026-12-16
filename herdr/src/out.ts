@@ -31,6 +31,8 @@ export const GIVE_UP_MS = 15_000
  * file gone, which means a host took it to apply. `shown` is the press as the look draws it applied before its host
  * does, or null for a press the look draws out. `behind` is the id of the newest press on its row that was still out
  * when it was pressed, which its host applies first; its row's signature then counts from once that press ends.
+ * `lastAtPress` is set for a press that saves its row a last action, as `savesLastAction` says: when the row's last
+ * action at the press was saved, or null for a row that had none.
  */
 export type Out = {
   pressId: string
@@ -51,6 +53,7 @@ export type Out = {
   isTaken: boolean
   shown: ShownPress | null
   behind: string | null
+  lastAtPress?: number | null
 }
 
 /** A line the look draws on a row in place of the one the publish gave, and the press result it reads. */
@@ -138,13 +141,22 @@ function appliedOutcome(view: SessionView, rowId: string): SettledOutcome {
   }
 }
 
+/** Whether `out`'s row holds what applying it saves: for a press that saves a last action, a new one named for it. */
+function isSavedOnRow(out: Out, view: SessionView): boolean {
+  if (out.lastAtPress === undefined) return true
+  const last = view.lastActions[out.rowId]
+
+  return last !== undefined && last.action === out.action && last.at !== out.lastAtPress
+}
+
 /**
  * The presses still out after a read of the session, and how the others ended. A press ends only once a host has
  * handled it. The host's `lastPress` ends the press it names: applied, stale when its row had already changed, or
- * refused, with why on its row. A host applies presses oldest first and press ids sort by time, so a press older than
- * `lastPress` whose file a host took was handled too, unreported. It ends applied when `lastPress` applied a press that
- * waited behind it, since that press's condition reads its row as the press before it leaves it. It also ends applied
- * when its row changed and it waits `behind` no other press, and else reads as not confirmed. By `GIVE_UP_MS` after its
+ * refused, with why on its row. A press ends applied when `lastPress` applied a press that waited behind it, since that
+ * press's condition reads its row as the press before it leaves it. A host applies presses oldest first and press ids
+ * sort by time, so a press older than `lastPress` whose file a host took was handled too, unreported. It ends applied
+ * when its row changed, it waits `behind` no other press, and a press that saves a last action finds a new one on its
+ * row named for it. It reads as not confirmed otherwise, since the host may have refused it. By `GIVE_UP_MS` after its
  * write, a taken press ends the same way. A press still in its folder by then goes to `toClaim` for the look to take
  * back. A row that changed while the press's file still waits ends nothing, since another look or the agent can change
  * it first and the host can still refuse the press. A press whose opens still run here by `GIVE_UP_MS` has no file
@@ -163,10 +175,16 @@ export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: L
       end(out, lastPress.outcome === 'stale' ? STALE : appliedOutcome(view, out.rowId))
       continue
     }
+    const isAppliedAfter =
+      lastPress?.outcome === 'applied' && outs.some(o => o.pressId === lastPress.id && o.behind === out.pressId)
+    if (isAppliedAfter) {
+      end(out, APPLIED)
+      continue
+    }
     const isPassed = lastPress !== null && lastPress.id > out.pressId
     const isGivenUp = out.waitingSince !== null && now - out.waitingSince >= GIVE_UP_MS
     const isHandled = out.isWritten && out.isTaken && (isPassed || isGivenUp)
-    const isOpenOverdue = !out.isWritten && isGivenUp
+    const isOpenOverdue = !out.isWritten && out.result === null && isGivenUp
     if (isOpenOverdue && out.behind === null && rowSignature(view, out.rowId) !== out.before) {
       end(out, STALE)
       continue
@@ -176,13 +194,8 @@ export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: L
       else settled.toClaim.push(out)
       continue
     }
-    const isAppliedAfter =
-      lastPress?.outcome === 'applied' && outs.some(o => o.pressId === lastPress.id && o.behind === out.pressId)
-    if (isAppliedAfter) {
-      end(out, APPLIED)
-      continue
-    }
-    if (out.behind === null && rowSignature(view, out.rowId) !== out.before) {
+    const isRowChanged = out.behind === null && rowSignature(view, out.rowId) !== out.before
+    if (isRowChanged && isSavedOnRow(out, view)) {
       end(out, appliedOutcome(view, out.rowId))
       continue
     }

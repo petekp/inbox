@@ -1,5 +1,6 @@
 import type { Effect } from '../../core/view/press-reducer'
-import { pressRowId } from '../../core/view/pr-press'
+import { isPrPress, pressRowId } from '../../core/view/pr-press'
+import { savesLastAction } from '../../core/view/pressed'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
@@ -179,6 +180,9 @@ export class PressQueue {
       isTaken: false,
       shown: isShownAtPress(press, kind) ? { press, at: now } : null,
       behind: onRow.at(-1)?.pressId ?? null,
+      ...(!isPrPress(press) && savesLastAction(press)
+        ? { lastAtPress: target.view.lastActions[rowId]?.at ?? null }
+        : {}),
     }
     this.keep([...this.outs, out])
     delete this.lines[rowId]

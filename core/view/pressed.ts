@@ -141,6 +141,22 @@ export function isHeldSend(last: LastAction | undefined): boolean {
   return last?.delivery?.state === 'held'
 }
 
+const SAVES_LAST_ACTION: ReadonlySet<RowPress['action']> = new Set([
+  'answer',
+  'type',
+  'explain',
+  'compare',
+  'discuss',
+  'address',
+  'issue',
+])
+
+/**
+ * Whether `pressed` applies `p` by saving its row a last action named for `p` at the press's time: a press that sends
+ * the agent a message or holds one. A press on the goal saves none.
+ */
+export const savesLastAction = (p: RowPress): boolean => p.id !== GOAL_KEYS_ID && SAVES_LAST_ACTION.has(p.action)
+
 export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPress, ctx: PressContext): PressResult {
   const stale = { stale: true as const }
   const answerMessage = ctx.answerMessage ?? messages.answer

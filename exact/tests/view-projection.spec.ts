@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from 'bun:test'
 import { closeItem } from '../../core/domain/ledger-close'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS, remoteRowDigest } from '../../core/remote/remote-commands'
 import { NEEDS_YOU_MARKS } from '../../core/view/help'
 import { feedbackTone } from '../../core/view/feedback'
 import { HEAD_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
@@ -21,6 +21,7 @@ import type { AllowedAction } from '../bridge/row-view'
 import { projectStatus } from '../bridge/status-view'
 import { isSnapshot } from '../client-view'
 import { fixtureSession } from '../tools/fixture-state'
+import type { Session } from '../../types'
 
 const binding = {
   source: 'demo' as const,
@@ -30,14 +31,13 @@ const binding = {
   terminal: 't1',
 }
 
-async function makeFullSnapshot(now: number) {
-  const state = fixtureSession(now)
-  const projected = await projectInbox(
+async function projectFrom(state: Session, published: Session, now: number) {
+  return projectInbox(
     binding,
     state,
     {
       sessionId: binding.session,
-      published: state,
+      published,
       agent: 'Claude',
       signInHost: 'claude-code',
       name: 'Fixture',
@@ -54,6 +54,11 @@ async function makeFullSnapshot(now: number) {
     NO_HOLDS,
     NO_VIEW_PREFERENCES,
   )
+}
+
+async function makeFullSnapshot(now: number) {
+  const state = fixtureSession(now)
+  const projected = await projectFrom(state, state, now)
   const full: Result<'loadInbox'> = {
     ...projected.snapshot,
     connectionState: 'connected',
@@ -373,4 +378,27 @@ describe('schema=2 view projections', () => {
     expect(v1.questionCount).toBe(full.questionCount)
     expect(v1.taskCount).toBe(full.taskCount)
   })
+})
+
+test('row and Resume versions hash the session as its host published it, not as this build converted it', async () => {
+  const now = 1_700_000_000_000
+  const state = fixtureSession(now)
+  state.stop = {
+    kind: 'api-error',
+    apiError: { cause: 'overloaded', text: null },
+    detail: 'overloaded',
+    resets: null,
+    at: now - 1,
+  }
+  state.presence.isTurnRunning = false
+  const rowId = state.ledger.items[0]?.id
+  if (rowId === undefined) throw new Error('the fixture has no item')
+  const published: Session = {
+    ...state,
+    stop: { ...state.stop, apiError: null },
+    lastActions: { ...state.lastActions, [rowId]: { kind: 'talk', action: 'explain', text: 'Explain', at: now - 2 } },
+  }
+  const { versions } = await projectFrom(state, published, now)
+  expect(versions.get('session')).toBe(await remoteRowDigest(published, 'session'))
+  expect(versions.get(rowId)).toBe(await remoteRowDigest(published, rowId))
 })
