@@ -195,7 +195,7 @@ test('a click on a closing row’s title turns it back and fades its panel to fu
   try {
     panel.measure(() => ({ width: 300, height: 40 }))
     const rowId = openRow([...panel.panel.tracks.rows.values()].map(r => r.block))
-    const title = () => allOf(panel.paint()).find(n => n.id === `title ${rowId}`)!
+    const title = () => allOf(panel.paint()).find(n => n.id === `title press ${rowId}`)!
     tick()
     panel.click(title())
     panel.paint()

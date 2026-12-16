@@ -12,7 +12,7 @@ import {
   LIST_GAP,
   MARK_W,
   SEP,
-  TAB_RADIUS,
+  FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
@@ -173,7 +173,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         .items_start()
         .px(TEXT_PILL_PAD_X)
         .mx(-TEXT_PILL_PAD_X)
-        .rounded(TAB_RADIUS)
+        .rounded(FILL_RADIUS)
         .when(linePress !== undefined && !isInert, e =>
           e
             .active(s => s.bg(pressedFillOf(t)))

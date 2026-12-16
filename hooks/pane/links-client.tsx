@@ -1,6 +1,6 @@
 import type { ClientElements, ClientModule } from 'claude-code'
 
-import type { OverCopy } from './client-copy'
+import type { FillBox, OverCopy } from './client-copy'
 
 /** `isOut`: its press is out, so it draws dim and does not highlight under the pointer. */
 type ClientLink = { key: string; label: string; width: number; isOut?: boolean }
@@ -12,6 +12,8 @@ export type LinksProps = {
   gap: number
   /** Cells a link's fill and hit area reach past its label on each side. The region starts this far before the first label. */
   pad: number
+  /** Each link's rounded fill's Box props, `roundedFill(pad)`. */
+  fill: FillBox
   /** Cells a line keeps free past its links' estimated widths when it decides where to wrap. */
   slack: number
   /** The region's width before its first layout, when `surface.columns` is still 0. */
@@ -82,6 +84,7 @@ export function linksTree(
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
   { hover, pressed }: { hover: string | null; pressed: string | null },
   columns: number,
+  fill = props.fill,
 ) {
   return Box({
     flexDirection: 'column',
@@ -99,8 +102,7 @@ export function linksTree(
           return Box({
             key: link.key,
             flexShrink: 0,
-            paddingLeft: props.pad,
-            paddingRight: props.pad,
+            ...fill,
             ...(isPressed && props.colors.pressed ? { backgroundColor: props.colors.pressed } : {}),
             children: Text({
               ...(color ? { color } : {}),

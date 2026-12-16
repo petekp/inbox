@@ -25,6 +25,8 @@ import {
   SECTION_GAP_PT,
   SPACE_UNIT,
   TEXT_PILL_PAD_X_PT,
+  FILL_INSET_PT,
+  FILL_RADIUS_PT,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
@@ -217,6 +219,10 @@ export const BUTTON_PAD_X = BUTTON_PAD_X_PT
 export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
 /** A text button's side padding, which its left margin takes back so its label sits where the text would. */
 export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
+/** How far a row's fill sits in from the panel's edges. */
+export const FILL_INSET = FILL_INSET_PT
+/** The corner of every hover and press fill. */
+export const FILL_RADIUS = FILL_RADIUS_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
 export const END_SPACE = 2 * EDGE
 
@@ -246,7 +252,6 @@ export const BUTTON_H = 7 * SPACE_UNIT
 /** A pill's label, down from its border, so one line of it fills `BUTTON_H` and each wrapped line adds a line's height. */
 export const BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT
 export const BOX_RADIUS = 10
-export const TAB_RADIUS = 6
 /** Help's keys and marks sit one nesting step under their section titles, as a nested Status item's marks do. */
 export const HELP_INDENT = NEST
 /** The widest key Help draws, "← →", is about 28 px wide, and 4 px more leave room for a font that draws it wider. */

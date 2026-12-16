@@ -27,6 +27,8 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--button-pad-x', layout.BUTTON_PAD_X_PT],
   ['--button-border', layout.BUTTON_BORDER_PT],
   ['--pill-pad-x', layout.TEXT_PILL_PAD_X_PT],
+  ['--fill-inset', layout.FILL_INSET_PT],
+  ['--fill-radius', layout.FILL_RADIUS_PT],
 ]
 
 export function applyPageVariables() {

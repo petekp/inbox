@@ -1,6 +1,6 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { DESKTOP_FRAME_BORDER_CELLS, DESKTOP_MARK_CELLS } from '../hooks/pane/pane-sizes'
+import { DESKTOP_MARK_CELLS } from '../hooks/pane/pane-sizes'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
@@ -199,9 +199,7 @@ test('a desktop reply field’s line takes the row’s whole width less its mark
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 26 } })
   await pane.press({ key: 'typekey-i1' })
   await clock.settle()
-  expect((await cellsBesideField('i1')).toFixed(6)).toBe(
-    (DESKTOP_MARK_CELLS - 2 * DESKTOP_FRAME_BORDER_CELLS).toFixed(6),
-  )
+  expect(await cellsBesideField('i1')).toBe(DESKTOP_MARK_CELLS)
 
   const { tabs, gap } = (await pane.find({ key: 'tabs' }))?.props.props as TabsProps
   const findingsAt = tabs
@@ -214,9 +212,7 @@ test('a desktop reply field’s line takes the row’s whole width less its mark
   await clock.settle()
   await pane.press({ key: 'typekey-f3' })
   await clock.settle()
-  expect((await cellsBesideField('f3')).toFixed(6)).toBe(
-    (DESKTOP_MARK_CELLS - 2 * DESKTOP_FRAME_BORDER_CELLS).toFixed(6),
-  )
+  expect(await cellsBesideField('f3')).toBe(DESKTOP_MARK_CELLS)
 })
 
 test('a press on a question Claude closed since the draw sends nothing and says so', async ($, on) => {

@@ -4,6 +4,7 @@ import { v_flex } from 'gpui-base'
 import { isOpenRow } from './blocks'
 import type { Block, RowBlock } from './blocks'
 import type { RowMotion } from './motion'
+import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { padOf, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
@@ -56,7 +57,10 @@ export const sizeEl = (key: string, p: Paint, el: Element, name = key): Element 
 export function fitEl(key: string, p: Paint, el: Element, isPaneSized = false): Element {
   const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key)
 
-  return springBox(`fit ${key}`, height).child(sizeEl(key, p, el))
+  return springBox(`fit ${key}`, height)
+    .mx(-TEXT_PILL_PAD_X)
+    .px(TEXT_PILL_PAD_X)
+    .child(sizeEl(key, p, el))
 }
 
 /**
@@ -74,7 +78,8 @@ const titleHeightOf = (r: RowBlock, p: Paint): number | undefined => {
 }
 
 /**
- * A row's title in a box whose height springs to `titleHeightOf`. The box clips. An opening title fades to its wrapped
+ * A row's title in a box whose height springs to `titleHeightOf`. The box clips, `TEXT_PILL_PAD_X` past the line on each
+ * side so the open title's pill is whole when nothing follows the title on its line. An opening title fades to its wrapped
  * form once its box comes to rest, and a closing title fades to its closed form while its box holds, before the box shrinks
  * (`stepTitle`). In a draw that takes heights at once, the title box takes its content's height, as the row's box
  * does, unless the title of a row that is not open is moving between its forms, whose box holds the move's height.
@@ -85,7 +90,10 @@ export function titleEl(r: RowBlock, p: Paint, el: Element): Element {
   const isTakenAtOnce = p.isAtOnce(key) && (isOpenRow(r) || !isTitleMoving)
   const height = isTakenAtOnce ? undefined : titleHeightOf(r, p)
 
-  return springBox(`fit ${key}`, height).child(sizeEl(key, p, el))
+  return springBox(`fit ${key}`, height)
+    .mx(-TEXT_PILL_PAD_X)
+    .px(TEXT_PILL_PAD_X)
+    .child(sizeEl(key, p, el))
 }
 
 /**

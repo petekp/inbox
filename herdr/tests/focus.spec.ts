@@ -152,7 +152,7 @@ test('a click on an open row’s title collapses it and closes its reply field, 
   pressReply()
   typeIn(panel.panel.input!.state, 'Ran it and it passed')
   pastGuard()
-  panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title '))!)
+  panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title press '))!)
   expect(panel.panel.ui.typing).toBeNull()
   expect(allOf(byId(panel.paint(), rowId)!).some(n => n.label === 'Reply')).toBe(false)
   panel.click(byId(panel.paint(), rowId)!)

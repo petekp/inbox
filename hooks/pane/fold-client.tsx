@@ -1,6 +1,6 @@
 import type { ClientElements, ClientModule } from 'claude-code'
 
-import type { OverCopy } from './client-copy'
+import type { FillBox, OverCopy } from './client-copy'
 
 export type FoldProps = {
   markCells: number
@@ -12,6 +12,14 @@ export type FoldProps = {
   chevron: string
   /** Lines of padding above and below the text. */
   padY: number
+  /** The label and its chevron's estimated width in cells, never narrower than drawn, which sets where a click lands. */
+  labelCells: number
+  /** Cells the pill and its hit area reach past the label on each side. */
+  pad: number
+  /** The pill's Box props, `roundedFill(pad)`. */
+  fill: FillBox
+  /** Cells from the region's edge to the line's content: its transparent frame's border and the side padding it gets. */
+  frameInsetCells: number
   /** A null color is the theme's own. */
   colors: { rest: string | null; text: string | null; hoverText: string | null; pressed: string | null }
   /**
@@ -22,6 +30,8 @@ export type FoldProps = {
 
 /** A no-break space, so a chevron never wraps onto a line of its own. */
 const NO_BREAK = '\u00a0'
+
+const markColumnCells = (props: FoldProps) => (props.status ? props.markCells + 1 : props.markCells)
 
 /** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
 type State = { hover: boolean; isDown: boolean; isAll: boolean }
@@ -35,19 +45,39 @@ export function foldTree(
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
   { hover, pressed }: { hover: boolean; pressed: boolean },
   padScale = 1,
+  fill = props.fill,
 ) {
-  const background = pressed ? props.colors.pressed : props.colors.rest
   const color = (hover || pressed) && props.colors.hoverText ? props.colors.hoverText : props.colors.text
+  const label = props.units
+    ? Box({
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        children: props.units.map((unit, n) =>
+          Box({
+            flexDirection: 'row',
+            flexShrink: 0,
+            children: [
+              ...unit.map(part =>
+                Text({ ...((part.color ?? color) ? { color: part.color ?? color! } : {}), children: part.text }),
+              ),
+              ...(n === props.units!.length - 1
+                ? [Text({ ...(color ? { color } : {}), children: `${NO_BREAK}${props.chevron}` })]
+                : []),
+            ],
+          }),
+        ),
+      })
+    : Text({ ...(color ? { color } : {}), children: `${props.label}${NO_BREAK}${props.chevron}` })
 
   return Box({
     flexDirection: 'row',
     borderStyle: 'single',
     borderColor: '#0000',
     paddingY: props.padY * padScale,
-    ...(background ? { backgroundColor: background } : {}),
+    ...(props.colors.rest ? { backgroundColor: props.colors.rest } : {}),
     children: [
       Box({
-        width: props.status ? props.markCells + 1 : props.markCells,
+        width: markColumnCells(props),
         flexShrink: 0,
         children: props.status?.mark
           ? Text({
@@ -56,26 +86,13 @@ export function foldTree(
             })
           : [],
       }),
-      props.units
-        ? Box({
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            children: props.units.map((unit, n) =>
-              Box({
-                flexDirection: 'row',
-                flexShrink: 0,
-                children: [
-                  ...unit.map(part =>
-                    Text({ ...((part.color ?? color) ? { color: part.color ?? color! } : {}), children: part.text }),
-                  ),
-                  ...(n === props.units!.length - 1
-                    ? [Text({ ...(color ? { color } : {}), children: `${NO_BREAK}${props.chevron}` })]
-                    : []),
-                ],
-              }),
-            ),
-          })
-        : Text({ ...(color ? { color } : {}), children: `${props.label}${NO_BREAK}${props.chevron}` }),
+      Box({
+        ...fill,
+        marginLeft: -props.pad,
+        flexShrink: 1,
+        ...(pressed && props.colors.pressed ? { backgroundColor: props.colors.pressed } : {}),
+        children: label,
+      }),
     ],
   })
 }
@@ -96,10 +113,14 @@ const Fold: ClientModule<FoldProps & OverCopy, State> = (props, surface) => {
   surface.onPointer(e => {
     if (e.type === 'leave') return set({ hover: false, isDown: false, isAll: false })
     // While a button is held, moves arrive past the region's edges too. `surface.rows` rounds the
-    // padded height down, so the padding is added back.
-    const inside = e.x >= 0 && e.x < surface.columns && e.y >= 0 && e.y < surface.rows + 2 * props.padY
+    // padded height down, so the padding is added back. A pointer position is a whole cell, so the pill takes every cell
+    // it overlaps.
+    const pillLeft = props.frameInsetCells + markColumnCells(props) - props.pad
+    const pillRight = Math.min(pillLeft + props.labelCells + 2 * props.pad, surface.columns - props.frameInsetCells)
+    const inside = e.x + 1 > pillLeft && e.x < pillRight && e.y >= 0 && e.y < surface.rows + 2 * props.padY
     const was = { isDown: surface.state?.isDown ?? false, isAll: surface.state?.isAll ?? false }
-    if (e.type === 'down' && e.button === 'left') set({ hover: true, isDown: true, isAll: e.alt === true })
+    if (e.type === 'down' && e.button === 'left')
+      set({ hover: inside, isDown: inside, isAll: inside && e.alt === true })
     else if (e.type === 'up') {
       set({ hover: inside, isDown: false, isAll: false })
       // The target comes from the drawn props, so a second click before the redraw asks for the same state.

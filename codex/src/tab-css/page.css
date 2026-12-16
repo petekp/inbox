@@ -43,7 +43,7 @@ footer {
 }
 .demo-toggle {
   padding: 0 var(--pill-pad-x);
-  border-radius: 5px;
+  border-radius: var(--fill-radius);
   color: var(--muted);
 }
 .help-icon text {
@@ -105,6 +105,6 @@ footer {
 .help-marks .mark {
   padding-right: 0;
 }
-.earlier {
-  padding: var(--row-pad) var(--edge) var(--row-pad) var(--text-x);
+.earlier-line {
+  padding: var(--row-pad) var(--edge) var(--row-pad) calc(var(--text-x) - var(--pill-pad-x));
 }

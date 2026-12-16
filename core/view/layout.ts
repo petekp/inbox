@@ -1,7 +1,7 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
  * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
- * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT` and `QUIET_BUTTON_GAP_PT`, and the gaps rise in this order, so space shows what belongs
+ * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT` and `FILL_RADIUS_PT`, and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `SECTION_GAP_PT`.
  */
 export const SPACE_UNIT = 4
@@ -58,6 +58,16 @@ export const BUTTON_BORDER_PT = 1
  * `SPACE_UNIT` of padding.
  */
 export const TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT
+
+/**
+ * How far a list row's fill sits in from the panel's edges. A row's hover, its press and an open row's own fill are one
+ * rounded box this far in, and the row's padding takes it back, so its text sits where it would. A click in the strip
+ * outside the box misses the row, as it misses every other fill.
+ */
+export const FILL_INSET_PT = 2 * SPACE_UNIT
+
+/** The corner of every hover and press fill: a row's, a text button's, a fold's, a tab's, an open row's title. */
+export const FILL_RADIUS_PT = 1.5 * SPACE_UNIT
 
 /**
  * Between one text-only button's label and the next's: `CONTROL_GAP_PT` between the buttons' fills, plus each side's

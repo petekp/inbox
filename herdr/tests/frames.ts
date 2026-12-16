@@ -377,7 +377,9 @@ export class Frames {
     }
     for (const { node } of sized) {
       const id = node.id?.match(/^title (.+)$/)?.[1]
-      const text = node.kids.find(k => k.kids.some(c => c.id === `copy whole title ${id}`))
+      const text = [...node.kids, ...node.kids.flatMap(k => k.kids)].find(k =>
+        k.kids.some(c => c.id === `copy whole title ${id}`),
+      )
       if (id === undefined || !text) continue
       const box = `fit title ${id}`
       const formShown = (form: string) => {

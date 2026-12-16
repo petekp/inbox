@@ -7,10 +7,10 @@ export const DESKTOP_CLIP_CHARS_PER_CELL = 1.1
 // The widest character in each group, in points, in the pane's 13 pt system font as AppKit measures it. Any other
 // character counts as the widest group, so an estimate is never narrower than the text.
 const DESKTOP_CHAR_GROUPS: [chars: string, pt: number][] = [
-  ["ijl|I ',.:;/\\!", 4],
+  ["ijl|I ',.:;/\\!\u00a0", 4],
   ['ftr()[]{}', 4.9],
   ['aceksvxyz-*"`?1J', 7.4],
-  ['bdghnopqu_EFL27', 7.95],
+  ['bdghnopqu_EFL27›', 7.95],
   ['ABKPRSTVXYZ0345689#$+<=>^~', 8.8],
   ['CDGHNOQUw&', 10],
 ]

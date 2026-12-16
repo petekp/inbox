@@ -1,5 +1,6 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { roundedFill } from '../hooks/pane/client-copy'
 import Fold from '../hooks/pane/fold-client'
 import Links from '../hooks/pane/links-client'
 import Parent from '../hooks/pane/parent-client'
@@ -15,7 +16,9 @@ const HOVER = '#111111'
 const PRESSED = '#222222'
 const COLUMNS = 30
 
-const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y: number } }[] = [
+type Point = { x: number; y: number }
+
+const CLIENTS: { name: string; module: Module; props: object; at: Point; past?: Point }[] = [
   {
     name: 'row',
     module: Row as Module,
@@ -49,27 +52,30 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
     module: Title as Module,
     at: { x: 3, y: 0 },
     props: {
-      markCells: 1,
-      sideCells: 5,
       title: 'Ship the build',
       titleColor: null,
       after: '',
       isAfterUnder: false,
-      side: '2m',
-      padTop: 0.5,
-      colors: { muted: null, side: null, hover: HOVER, hoverText: null, pressed: PRESSED },
+      pad: 1,
+      fill: roundedFill(1),
+      colors: { muted: null, hover: HOVER, hoverText: null, pressed: PRESSED },
     },
   },
   {
     name: 'fold',
     module: Fold as Module,
     at: { x: 3, y: 0 },
+    past: { x: 12, y: 0 },
     props: {
       markCells: 2,
       label: '3 done',
       isUnfolded: false,
       chevron: '›',
       padY: 0,
+      labelCells: 8,
+      pad: 1,
+      fill: roundedFill(1),
+      frameInsetCells: 0,
       colors: { rest: null, text: null, hoverText: null, pressed: PRESSED },
     },
   },
@@ -80,6 +86,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
     props: {
       parts: [{ text: 'Release', tone: 'plain', bold: true }],
       pad: 1,
+      fill: roundedFill(1),
       colors: { muted: null, faint: null, needsYou: null, hoverText: null, pressed: PRESSED },
     },
   },
@@ -93,6 +100,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
     name: 'follow-up links',
     module: Links as Module,
     at: { x: 2, y: 0 },
+    past: { x: 24, y: 0 },
     props: {
       links: [
         { key: 'explain', label: 'Explain', width: 7 },
@@ -100,6 +108,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
       ],
       gap: 4,
       pad: 1,
+      fill: roundedFill(1),
       slack: 0,
       fallbackColumns: COLUMNS,
       isGuarded: false,
@@ -157,13 +166,23 @@ function mount(module: Module, props: object) {
   }
   const presses = () => posts.filter(p => !(p as { isPointer?: boolean }).isPointer)
   const isHeld = () => JSON.stringify(drawn).includes(PRESSED)
+  const heldBoxes = () => boxesFilled(drawn, PRESSED)
 
-  return { send, presses, isHeld }
+  return { send, presses, isHeld, heldBoxes }
+}
+
+type DrawnBox = { backgroundColor?: unknown; borderStyle?: unknown; children?: unknown }
+
+function boxesFilled(tree: unknown, color: string): DrawnBox[] {
+  if (Array.isArray(tree)) return tree.flatMap(t => boxesFilled(t, color))
+  if (tree === null || typeof tree !== 'object') return []
+  const box = tree as DrawnBox
+  return [...(box.backgroundColor === color ? [box] : []), ...boxesFilled(box.children, color)]
 }
 
 const OFF = { x: COLUMNS + 5, y: 4 }
 
-for (const { name, module, props, at } of CLIENTS) {
+for (const { name, module, props, at, past } of CLIENTS) {
   test(`a ${name} press acts when the button comes up over it, and its held fill shows only while the pointer is on it`, () => {
     const c = mount(module, props)
     c.send({ type: 'down', ...at, button: 'left' })
@@ -177,6 +196,24 @@ for (const { name, module, props, at } of CLIENTS) {
     expect(c.presses()).toHaveLength(1)
     expect(c.isHeld()).toBe(false)
   })
+
+  test(`a ${name}'s held fill is rounded`, () => {
+    const c = mount(module, props)
+    c.send({ type: 'down', ...at, button: 'left' })
+    const held = c.heldBoxes()
+    expect(held.length).toBeGreaterThan(0)
+    for (const box of held) expect(box.borderStyle).toBe('single')
+  })
+
+  if (past)
+    test(`a ${name} takes no hover or press past its pill`, () => {
+      const c = mount(module, props)
+      c.send({ type: 'move', ...past })
+      c.send({ type: 'down', ...past, button: 'left' })
+      expect(c.isHeld()).toBe(false)
+      c.send({ type: 'up', ...past, button: 'left' })
+      expect(c.presses()).toEqual([])
+    })
 
   test(`a ${name} press released off it does nothing and clears its held fill`, () => {
     const c = mount(module, props)

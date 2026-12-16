@@ -1,6 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { countsText, countsUnits } from '../core/view/status-folds'
+import { roundedFill } from '../hooks/pane/client-copy'
 import Fold, { type FoldProps } from '../hooks/pane/fold-client'
 
 type Node = { texts?: string[]; width?: number; children?: unknown }
@@ -38,7 +39,15 @@ function firstWidth(node: unknown): number | undefined {
   return n.width ?? firstWidth(n.children)
 }
 
-const BASE = { markCells: 2, padY: 0, colors: { rest: null, text: null, hoverText: null, pressed: null } }
+const BASE = {
+  markCells: 2,
+  padY: 0,
+  labelCells: 10,
+  pad: 0.5,
+  fill: roundedFill(0.5),
+  frameInsetCells: 0,
+  colors: { rest: null, text: null, hoverText: null, pressed: null },
+}
 
 test('a fold draws its chevron after a no-break space, so a narrow pane wraps the chevron with the word before it', () => {
   const done = textsOf({ ...BASE, label: '107 done', isUnfolded: false, chevron: '›' })
