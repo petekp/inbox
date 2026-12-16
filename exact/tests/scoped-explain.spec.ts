@@ -14,11 +14,14 @@ const herdrBindings = (list: readonly { id: string; session: string }[]) => (id:
   const found = list.find(e => e.id === id)
   return (
     found && {
-      source: 'herdr' as const,
-      socket: 's',
-      appHome: '/app',
-      session: found.session,
-      terminal: `t-${found.session}`,
+      binding: {
+        source: 'herdr' as const,
+        socket: 's',
+        appHome: '/app',
+        session: found.session,
+        terminal: `t-${found.session}`,
+      },
+      discoveryOrder: list.indexOf(found),
     }
   )
 }
