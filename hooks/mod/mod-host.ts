@@ -12,7 +12,7 @@ import { prSharedStore } from './mod-pr-shared'
 import { readDurableSession, readSettledSession } from './mod-saves'
 import { changeSession } from './mod-session-write'
 import { isCurrent, type Owner, updating } from './mod-sessions'
-import { liftSendHold, rowsOfDelivery, takeConsent } from './mod-consent'
+import { liftSendHold, pressesOfDelivery, takeConsent } from './mod-consent'
 import { sessionState } from './mod-state'
 import { openTarget } from '../../core/domain/open-targets'
 import { COPY_FAILURES } from '../pane/pane-keys'
@@ -107,7 +107,7 @@ async function deliver(
   if (!isCurrent(owner)) return { state: 'rejected', reason: 'the conversation changed first' }
   const since = stored.count
   type Submitted = { entered: string } | { notSent: string }
-  const act = takeConsent(deliveryId, rowsOfDelivery(s, deliveryId))
+  const act = takeConsent(deliveryId, pressesOfDelivery(s, deliveryId))
   const sent = await m.conversation.submit(text, act?.words).then(
     (r): Submitted => (r.drop === undefined ? { entered: r.text } : { notSent: r.drop }),
     (err: unknown): Submitted =>
