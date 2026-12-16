@@ -134,7 +134,7 @@ function GroupEnd({
             )
           })}
           {(earlier ?? []).map(e => (
-            <div key="earlier" {...lineMotion(earlierMotion(group))}>
+            <div key="earlier" class="earlier-line" {...lineMotion(earlierMotion(group))}>
               <button type="button" class="earlier" onClick={() => dispatch([{ type: 'earlier', fold: group }])}>
                 {e.label}
               </button>

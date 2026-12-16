@@ -19,6 +19,7 @@ import type { Out } from './out'
 import { foldClickOpens } from './fold-all'
 import type { PressQueue, PressTarget } from './press-queue'
 import { readTarget } from './press-queue'
+import type { HeldRead } from './reads'
 
 /** The Herdr look pulses running marks on the GPU, steps title tints, and times Undo from the session's close. */
 export const HERDR_LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'steps', undoClock: 'session' }
@@ -210,7 +211,7 @@ export type LastDraw = { tab: ShownTab; rows: RowWait[] | null; outs: DrawnOut[]
 export const NO_DRAW: LastDraw = { tab: 'needsYou', rows: null, outs: [], lastPressId: null }
 
 /** What a draw of the inbox shows of the presses: its tab and rows, the presses out, and the host's last press. */
-export const drawOf = (tab: ShownTab, rows: RowWait[], outs: readonly Out[], read: ReadSession | null): LastDraw => ({
+export const drawOf = (tab: ShownTab, rows: RowWait[], outs: readonly Out[], read: HeldRead | null): LastDraw => ({
   tab,
   rows,
   outs: outs.map(o => ({ pressId: o.pressId, rowId: o.rowId, before: o.before, hasRun: o.result !== null })),

@@ -17,6 +17,7 @@ import { childPos } from './pane-row-lines'
 import { settledScrollKey } from './pane-selection'
 import type { ClosedLineView } from '../../core/view/closed-line'
 import {
+  DESKTOP_BUTTON_PAD_CELLS,
   DESKTOP_CELL_PT,
   DESKTOP_HAIR_LINES,
   DESKTOP_LINE_PT,
@@ -396,7 +397,7 @@ export function paneRowParts(
                       indent: DESKTOP_MARK_CELLS,
                       isMarkHung: false,
                       padY: space.rowPad / 2,
-                      children: earlierButton(kind, earlier),
+                      children: <Box marginLeft={-DESKTOP_BUTTON_PAD_CELLS}>{earlierButton(kind, earlier)}</Box>,
                     })
                   : treeRow(
                       childPos(closed.length, closed.length + 1),

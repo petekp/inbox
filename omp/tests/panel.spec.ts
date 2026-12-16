@@ -355,7 +355,7 @@ test('a row keeps its age at a narrow width and beside a long outcome, and its t
 })
 
 test('the Herdr install question is a banner under the tab bar on every tab, and y and q answer it from any of them', () => {
-  const asking = herdrAskOf('/app', undefined, null)
+  const asking = herdrAskOf('/app', null, null)
   const screen = screenOf({ herdrAsk: asking })
 
   for (const tab of ['needsYou', 'findings', 'prs', 'overview'] as const) {

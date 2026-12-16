@@ -123,7 +123,7 @@ test('the desktop pane draws each action as one button and the tabs as one click
   const closedItem = { text: /^Closed by Claude: fixed$/ } as const
   expect((await pane.find({ key: 'fold-issue' }))?.type).toBe('Client')
   expect(await pane.find(closedItem)).toBeUndefined()
-  await click(pane, { x: 30, y: 0, in: 'fold-issue' })
+  await click(pane, { x: 3, y: 0, in: 'fold-issue' })
   await clock.settle()
   expect((await fold()).isUnfolded).toBe(true)
   expect(await pane.find(closedItem)).toBeDefined()

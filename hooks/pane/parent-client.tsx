@@ -1,12 +1,14 @@
 import type { ClientElements, ClientModule } from 'claude-code'
 
-import type { OverCopy } from './client-copy'
+import type { FillBox, OverCopy } from './client-copy'
 
 export type ParentProps = {
   /** The name line in order: the name, the stall word, then the fold's chevron and count. */
   parts: { text: string; tone: PartTone; bold: boolean }[]
   /** Cells the fill and hit area reach past the text on each side. The Client's region starts this far before the text. */
   pad: number
+  /** The rounded fill's Box props, `roundedFill(pad)`. */
+  fill: FillBox
   /** A null color is the theme's own. */
   colors: {
     muted: string | null
@@ -27,6 +29,7 @@ export function parentTree(
   props: ParentProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
   { hover, pressed }: { hover: boolean; pressed: boolean },
+  fill = props.fill,
 ) {
   const colorOf = (tone: PartTone, isChevron: boolean) => {
     if ((hover || pressed) && isChevron && props.colors.hoverText) return props.colors.hoverText
@@ -35,8 +38,7 @@ export function parentTree(
   }
 
   return Box({
-    paddingLeft: props.pad,
-    paddingRight: props.pad,
+    ...fill,
     ...(pressed && props.colors.pressed ? { backgroundColor: props.colors.pressed } : {}),
     children: Text({
       wrap: 'wrap',

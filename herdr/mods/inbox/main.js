@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-16T05:52:58.488Z. 746100 characters follow.
+// Built at 2026-12-16T17:54:29.354Z. 747772 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -557,6 +557,27 @@ function commandStepForm(help) {
   }
 }
 
+// ../core/domain/local-paths.ts
+var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
+var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
+function isAbsolutePath(path) {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+function isWindowsPath(path) {
+  return WINDOWS_ROOT.test(path);
+}
+function isAbsolutePathOn(hostPath, path) {
+  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
+}
+function pathSeparator(path) {
+  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
+}
+function joinPath(base, ...names) {
+  const separator = pathSeparator(base);
+  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
+  return [folder, ...names].join(separator);
+}
+
 // ../core/domain/open-targets.ts
 function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -564,9 +585,9 @@ function baseName(path) {
 function localPath(raw, root, home) {
   if (raw.startsWith("~/"))
     return home + raw.slice(1);
-  if (raw.startsWith("/"))
+  if (isAbsolutePathOn(root, raw))
     return raw;
-  return `${root.replace(/\/$/, "")}/${raw.replace(/^\.\//, "")}`;
+  return joinPath(root, raw.replace(/^\.\//, ""));
 }
 var LAUNCHES = /\.(app|command|tool|terminal|workflow|scpt|scptd|applescript|pkg|mpkg|dmg|webloc|inetloc|fileloc|prefpane|kext)$/i;
 function openCommands(path, isFile, isExecutable) {
@@ -958,8 +979,8 @@ function isLoopbackLink(url) {
   return host !== undefined && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
 }
 function pathThere(path, folder) {
-  const isFromAnywhere = path.startsWith("/") || path.startsWith("~/") || folder === null;
-  return isFromAnywhere ? path : `${folder.replace(/\/$/, "")}/${path.replace(/^\.\//, "")}`;
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
 }
 var pathCopy = (path, name, there) => ({
   text: pathThere(path, there.projectFolder),
@@ -7517,18 +7538,18 @@ var CLEARED_TOKENS = Object.fromEntries([STATUS_TOKEN, STOP_TOKEN, FOCUS_TOKEN, 
 var HERDR_CHECK_MS = 30000;
 var HERDR_FORMAT = 1;
 function publishedSessionsFolder(appHome) {
-  return `${appHome}/inbox/sessions`;
+  return joinPath(appHome, "inbox", "sessions");
 }
 function publishedSessionPath(appHome, sessionId) {
-  return `${publishedSessionsFolder(appHome)}/${sessionFile(sessionId)}`;
+  return joinPath(publishedSessionsFolder(appHome), sessionFile(sessionId));
 }
 function pressFolder(appHome, sessionId) {
   sessionFile(sessionId);
-  return `${appHome}/inbox/presses/${sessionId}`;
+  return joinPath(appHome, "inbox", "presses", sessionId);
 }
 
 // src/press-file.ts
-var pressPath = (appHome, sessionId, pressId) => `${pressFolder(appHome, sessionId)}/${pressId}.json`;
+var pressPath = (appHome, sessionId, pressId) => joinPath(pressFolder(appHome, sessionId), `${pressId}.json`);
 var newPressId = (now, random) => `${now.toString(36)}-${Math.floor(random * 36 ** 6).toString(36)}`;
 
 // src/reads.ts
@@ -7643,9 +7664,9 @@ function pressFileText(id, pressedAt, press, holds, result = null, when = []) {
 }
 
 // src/run-here.ts
-var isOpenedHere = (target, projectFolder) => /^https?:\/\//.test(target) || target.startsWith("/") || target.startsWith("~/") || projectFolder !== null;
-function isRunHere(effects, projectFolder, machine = null) {
-  return effects.length > 0 && effects.every((e) => e.kind === "copy" || e.kind === "open" && (machine !== null || isOpenedHere(e.target, projectFolder)));
+var isOpenedHere = (target, projectFolder, appHome) => /^https?:\/\//.test(target) || isAbsolutePathOn(appHome, target) || target.startsWith("~/") || projectFolder !== null;
+function isRunHere(effects, projectFolder, machine = null, appHome = null) {
+  return effects.length > 0 && effects.every((e) => e.kind === "copy" || e.kind === "open" && (machine !== null || isOpenedHere(e.target, projectFolder, appHome)));
 }
 var isOnlyThere = (target) => !/^https?:\/\//i.test(target) || isLoopbackLink(target);
 async function runHere(effects, pending, io) {
@@ -7915,7 +7936,7 @@ class PressQueue {
     };
     if (target === null)
       return refuse("this terminal has no inbox to send to.");
-    const isRunHereOnly = kind === "local" && isRunHere(effects, target.projectFolder, target.machine);
+    const isRunHereOnly = kind === "local" && isRunHere(effects, target.projectFolder, target.machine, target.appHome);
     if (target.isNotTakingPresses && !isRunHereOnly)
       return refuse(notTakingPressesReason(target.agent));
     const onRow = this.outs.filter((o) => o.rowId === rowId);
@@ -7956,7 +7977,7 @@ class PressQueue {
     const pending = out.pending?.is === "local" ? out.pending.result : null;
     let failed;
     try {
-      if (pending && isRunHere(effects, target.projectFolder, target.machine)) {
+      if (pending && isRunHere(effects, target.projectFolder, target.machine, target.appHome)) {
         out.waitingSince = this.io.now();
         out.result = await runHere(effects, pending);
         ran();
@@ -8261,6 +8282,9 @@ function machineOf(address) {
 function addressOn(machine, terminal) {
   return machine === null || terminal.includes("/") ? terminal : `${machine}/${terminal}`;
 }
+function appHomeOf(label) {
+  return label !== undefined && isAbsolutePath(label) ? label : null;
+}
 var REMOTE_APP_HOME = ["sh", "-c", 'printf %s "${HERDR_APP_HOME:-$HOME/.config/herdr-app}"'];
 var REMOTE_WRITE = [
   "sh",
@@ -8285,9 +8309,9 @@ function shownOf(where, address, isOnSharedDaemon) {
     const isCodexOnSharedDaemon = codex === null ? false : isOnSharedDaemon(codex);
     return { is: "no-inbox", terminal: address, program: t?.program?.name ?? null, isCodexOnSharedDaemon };
   }
-  const home = t?.labels?.[HOME_LABEL];
-  const appHome = home?.startsWith("/") ? home : null;
-  return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine: machineOf(address), appHome };
+  const machine = machineOf(address);
+  const appHome = appHomeOf(t?.labels?.[HOME_LABEL]);
+  return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine, appHome };
 }
 var BESIDE_PANES_KEY = "inbox.beside-panes";
 function besidePanesOf(stored, panes, ownPane) {
@@ -9848,6 +9872,8 @@ var CONTROL_GAP_PT = 2 * SPACE_UNIT;
 var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
 var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
 var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
 var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
@@ -10059,6 +10085,8 @@ var INSET = 3 * SPACE_UNIT;
 var BUTTON_PAD_X = BUTTON_PAD_X_PT;
 var BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X;
 var TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT;
+var FILL_INSET = FILL_INSET_PT;
+var FILL_RADIUS = FILL_RADIUS_PT;
 var END_SPACE = 2 * EDGE;
 var MARK_W = MARK_PT;
 var TEXT_X = EDGE + MARK_W;
@@ -10068,7 +10096,6 @@ var SOURCE_SHARE = 1 / 3;
 var BUTTON_H = 7 * SPACE_UNIT;
 var BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT;
 var BOX_RADIUS = 10;
-var TAB_RADIUS = 6;
 var HELP_INDENT = NEST;
 var HELP_KEY_W = 32;
 var HELP_COLUMN = HELP_KEY_W + CONTROL_GAP;
@@ -10113,7 +10140,7 @@ function timeLeftEl(id, left, runsOutAt, now, t) {
 }
 var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
 function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
-  const fill = div2().id(`time left ${id}`).absolute().top(0).left(0).h(BUTTON_H).rounded(TAB_RADIUS).bg(timeLeftFillOf(t));
+  const fill = div2().id(`time left ${id}`).absolute().top(0).left(0).h(BUTTON_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
   return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
 }
 
@@ -10132,7 +10159,7 @@ function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
     const at = runsOutAt ?? 0;
     return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
   }).child(isWrapping ? div3().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
-  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.border_1();
+  const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.border_1();
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true);
     if (b.leftAt === undefined)
@@ -10224,7 +10251,7 @@ var helpIconEl = (t, isSelected) => h_flex2().w(HELP_ICON).h(HELP_ICON).flex_non
 function footerTabEl(tab, isHelpShown, p) {
   const { t } = p;
   const isTabSelected = tab.isSelected && !isHelpShown;
-  return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).accessibility_label(tab.badge ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => tab.onPick(cx)).child(tab.label).when(tab.badge !== null, (e) => e.child(div4().pl(SMALL_GAP).font_normal().text_color(colorOf(t, "needsYou")).child(tab.badge ?? "")));
+  return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => tab.onPick(cx)).child(tab.label).when(tab.badge !== null, (e) => e.child(div4().pl(SMALL_GAP).font_normal().text_color(colorOf(t, "needsYou")).child(tab.badge ?? "")));
 }
 function tabsEl(tabs, isHelpShown, p) {
   const { t } = p;
@@ -10234,30 +10261,30 @@ function tabsEl(tabs, isHelpShown, p) {
   return h_flex2().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(EDGE).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
     const isTabSelected = tab.isSelected && !isHelpShown;
     const isCountGone = tab.count === "fading" || tab.count === "closing";
-    return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, p)));
+    return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, p)));
   })).child(tabWordsEl(tabs, p));
 }
 function footerEl(tabs, isHelpShown, p, ancestors = [], extra = {}) {
   const { t } = p;
   const left = ancestors.length > 0 && tabs.length === 0 ? h_flex2().flex_1().min_w(0).items_center().gap_x(SMALL_GAP).children(ancestors.flatMap((a, i) => [
     ...i > 0 ? [div4().flex_none().text_color(faintOf(t, t.background)).child("›")] : [],
-    h_flex2().id(`ancestor ${a.sessionKey}`).h(BUTTON_H).px(SMALL_GAP).min_w(0).items_center().rounded(TAB_RADIUS).accessibility_label(`Go to ${a.name}`).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => a.onPick(cx)).child(div4().min_w(0).truncate().child(i === 0 ? `↑ ${a.name}` : a.name))
+    h_flex2().id(`ancestor ${a.sessionKey}`).h(BUTTON_H).px(SMALL_GAP).min_w(0).items_center().rounded(FILL_RADIUS).accessibility_label(`Go to ${a.name}`).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => a.onPick(cx)).child(div4().min_w(0).truncate().child(i === 0 ? `↑ ${a.name}` : a.name))
   ])) : null;
   return h_flex2().id("inbox-footer").flex_none().px(EDGE).py(SMALL_GAP).gap_x(SMALL_GAP).items_center().border_t(1).border_color(t.border).when(left !== null, (e) => left ? e.child(left) : e).when(left === null, (e) => e.children(tabs.map((tab) => footerTabEl(tab, isHelpShown, p))).when(Boolean(extra.exitAll), (e2) => {
     const link = extra.exitAll;
     if (!link)
       return e2;
-    return e2.child(h_flex2().id("footer-exit-all").h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => link.onPick(cx)).child(link.label));
+    return e2.child(h_flex2().id("footer-exit-all").h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => link.onPick(cx)).child(link.label));
   }).when(Boolean(extra.elsewhere), (e2) => {
     const link = extra.elsewhere;
     if (!link)
       return e2;
-    return e2.child(h_flex2().id("footer-elsewhere").h(BUTTON_H).px(SMALL_GAP).items_center().rounded(TAB_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => link.onPick(cx)).child(`+${link.asks} elsewhere`));
-  }).child(div4().flex_1())).child(h_flex2().id("help").h(BUTTON_H).px(INSET).items_center().rounded(TAB_RADIUS).accessibility_label(helpButton.label).when(isHelpShown, (e) => e.bg(t.raised).text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => p.press(helpButton, cx)).child(helpIconEl(t, isHelpShown)));
+    return e2.child(h_flex2().id("footer-elsewhere").h(BUTTON_H).px(SMALL_GAP).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => link.onPick(cx)).child(`+${link.asks} elsewhere`));
+  }).child(div4().flex_1())).child(h_flex2().id("help").h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(helpButton.label).when(isHelpShown, (e) => e.bg(t.raised).text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => p.press(helpButton, cx)).child(helpIconEl(t, isHelpShown)));
 }
 function zoomedHeaderEl(header, onEscape, onJump, p) {
   const { t } = p;
-  return v_flex2().id("zoomed-header").flex_none().px(EDGE).pt(EDGE).pb(SMALL_GAP).gap_y(SMALL_GAP).border_b(1).border_color(t.border).child(h_flex2().items_center().gap_x(SMALL_GAP).child(div4().id("zoomed-title").flex_1().min_w(0).truncate().font_semibold().child(header.title)).when(header.canEscapeToSession && onEscape !== null, (e) => e.child(h_flex2().id("this-session-escape").h(BUTTON_H).px(SMALL_GAP).flex_none().items_center().rounded(TAB_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onEscape?.(cx)).child("This session")))).when(header.subtitle !== null, (e) => e.child(div4().id("zoomed-subtitle").min_w(0).truncate().text_color(t.muted).child(header.subtitle ?? ""))).when(header.jumps.length > 0, (e) => e.child(h_flex2().id("zoomed-jumps").flex_wrap().items_center().gap_x(SMALL_GAP).children(header.jumps.flatMap((jump, i) => [
+  return v_flex2().id("zoomed-header").flex_none().px(EDGE).pt(EDGE).pb(SMALL_GAP).gap_y(SMALL_GAP).border_b(1).border_color(t.border).child(h_flex2().items_center().gap_x(SMALL_GAP).child(div4().id("zoomed-title").flex_1().min_w(0).truncate().font_semibold().child(header.title)).when(header.canEscapeToSession && onEscape !== null, (e) => e.child(h_flex2().id("this-session-escape").h(BUTTON_H).px(SMALL_GAP).flex_none().items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onEscape?.(cx)).child("This session")))).when(header.subtitle !== null, (e) => e.child(div4().id("zoomed-subtitle").min_w(0).truncate().text_color(t.muted).child(header.subtitle ?? ""))).when(header.jumps.length > 0, (e) => e.child(h_flex2().id("zoomed-jumps").flex_wrap().items_center().gap_x(SMALL_GAP).children(header.jumps.flatMap((jump, i) => [
     ...i > 0 ? [div4().text_color(faintOf(t, t.background)).child("·")] : [],
     div4().id(jump.id).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onJump(jump, cx)).child(`${jump.label} ${jump.count}`)
   ]))));
@@ -11223,10 +11250,10 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
     p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
   const isGoing = b.kind === "row" && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
   const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
-  const layer = () => div6().id(id).absolute().inset_0();
+  const layer = () => div6().id(id).absolute().top_0().bottom_0().left(FILL_INSET).right(FILL_INSET).rounded(FILL_RADIUS);
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
-  const layers = isHeld && isGliding ? [fade(highlighted(layer()), id)] : isGoing ? [goingLayer()] : [];
-  return { box: (e) => isHeld && !isGliding ? highlighted(e) : e, layers };
+  const layers = isHeld ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())] : isGoing ? [goingLayer()] : [];
+  return { box: (e) => e, layers };
 }
 
 // src/paint-space.ts
@@ -11235,7 +11262,7 @@ var springBox = (id, height) => springHeight(v_flex3().id(id).flex_none().overfl
 var sizeEl = (key, p, el, name = key) => div7().id(`size ${name}`).flex_none().on_size_change((size, cx) => p.measure(key, size, cx)).child(el);
 function fitEl(key, p, el, isPaneSized = false) {
   const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key);
-  return springBox(`fit ${key}`, height).child(sizeEl(key, p, el));
+  return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
 }
 var titleHeightOf = (r, p) => {
   const m = p.motion.get(r.id);
@@ -11250,7 +11277,7 @@ function titleEl(r, p, el) {
   const isTitleMoving = (p.motion.get(r.id)?.title ?? null) !== null;
   const isTakenAtOnce = p.isAtOnce(key) && (isOpenRow(r) || !isTitleMoving);
   const height = isTakenAtOnce ? undefined : titleHeightOf(r, p);
-  return springBox(`fit ${key}`, height).child(sizeEl(key, p, el));
+  return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
 }
 function fitHeight(b, m, p) {
   const id = b.id;
@@ -12602,6 +12629,8 @@ function messageOf(followed, read, unreachable) {
     return message("This panel is out of date", `The agent writes its inbox in format ${read.format}. Update the inbox to read it.`, true);
   if (read.is === "refused")
     return message("Can't read this inbox", `Its file has ${read.reason}.`, true);
+  if (read.is === "unsupported")
+    return message("Can't read this inbox from here", read.why);
   return null;
 }
 var readView = (read, now, holds, notes, machine) => withRowVersionsOf(withDialogRow(sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
@@ -13811,7 +13840,7 @@ function statusEl(s, p, isInert) {
       ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
   ] : foldLeftEls(s.id, left, p);
-  return nestedEl(v_flex8(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(TAB_RADIUS).when(linePress !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined).when(toggle === undefined && s.click !== undefined, (x) => s.click ? x.tooltip(s.click.label) : x)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))));
+  return nestedEl(v_flex8(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(linePress !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined).when(toggle === undefined && s.click !== undefined, (x) => s.click ? x.tooltip(s.click.label) : x)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))));
 }
 
 // src/paint-row.ts
@@ -14213,7 +14242,7 @@ function rowEl(r, p) {
   const trunkFadeEl = (el) => isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
   const isSourceUnder = p.isNarrow && shown.source !== undefined;
-  const line = h_flex12().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleTextEl(r, p, titleColorOf(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false)));
+  const line = h_flex12().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titlePillEl(r, p, isPressable && isOpen, titleTextEl(r, p, titleColorOf(r, p)))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false)));
   const sourceLine = isSourceUnder ? h_flex12().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n) => {
     const line = r.isAtEdge ? { ...l, isAtEdge: true } : l;
@@ -14221,12 +14250,10 @@ function rowEl(r, p) {
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
-  return v_flex10().id(`row ${r.id}`).pl(EDGE + r.depth * NEST).pr(EDGE).py(padOf(r)).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titlePressEl(r, p, isPressable && isOpen, titleEl(r, p, line), sourceLine)).child(sizeEl(restId(r.id), p, v_flex10().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd))));
+  return v_flex10().id(`row ${r.id}`).mx(FILL_INSET).pl(EDGE - FILL_INSET + r.depth * NEST).pr(EDGE - FILL_INSET).py(padOf(r)).rounded(FILL_RADIUS).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex10().children(sourceLine ? [sourceLine] : []).child(v_flex10().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
 }
-function titlePressEl(r, p, isPressable, title, sourceLine) {
-  const left = EDGE + r.depth * NEST;
-  const top = padOf(r);
-  return div22().id(`title press ${r.id}`).flex_none().ml(-left).pl(left).mr(-EDGE).pr(EDGE).mt(-top).pt(top).when(isPressable, (e) => e.active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).child(title).children(sourceLine ? [sourceLine] : []);
+function titlePillEl(r, p, isPressable, text) {
+  return h_flex12().id(`title press ${r.id}`).flex_1().min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(isPressable, (e) => e.active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).child(text);
 }
 function sourceAgeEls(r, shown, swap, p, faint, isUnderTitle) {
   const swapped = (el) => swap?.isAgeSwapped ? swapFadeEl(swap, el) : el;
@@ -14391,7 +14418,8 @@ function foldEl(b, p, isInert) {
   };
   const fold = b.kind === "fold" ? b : null;
   const mark = fold?.mark;
-  return nestedEl(h_flex13(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div23().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
+  const line = h_flex13().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div23().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
+  return nestedEl(h_flex13(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -15994,6 +16022,8 @@ function heldSummary(entry, now) {
   return emptySummary({ ...entry, unreachable: entry.held.unreachable, now });
 }
 function unreadableWhy(read) {
+  if (read?.is === "unsupported")
+    return read.why;
   if (read?.is === "newer")
     return `Its inbox file is in format ${read.format}.`;
   if (read?.is === "refused")
@@ -16097,8 +16127,7 @@ class HerdrProvider {
     for (const t of labeled) {
       const sessionId = t.labels[SESSION_LABEL];
       const machine = machineOf(t.address);
-      const rawHome = t.labels?.[HOME_LABEL];
-      const appHome = rawHome?.startsWith("/") ? rawHome : null;
+      const appHome = appHomeOf(t.labels?.[HOME_LABEL]);
       const sessionKey = sessionKeyOf2("herdr", machine ?? "local", sessionId);
       const tabId = t.labels?.["herdr.tab"];
       const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1);
@@ -17251,7 +17280,7 @@ function readSession(text) {
     savesCollapses: "collapsed" in file.session,
     recordsLookCopies: file.recordsLookCopies === true,
     lastPress: lastPressOf2(file.lastPress),
-    projectFolder: typeof file.projectFolder === "string" && file.projectFolder.startsWith("/") ? file.projectFolder : null,
+    projectFolder: typeof file.projectFolder === "string" && isAbsolutePath(file.projectFolder) ? file.projectFolder : null,
     isFetchingPrs: file.isFetchingPrs === true,
     isReadFailed: file.isReadFailed === true,
     isSendHeld: file.isSendHeld === true,
@@ -17273,6 +17302,10 @@ async function readSessionFile(read, path, sleep) {
 }
 
 // src/place.ts
+var WINDOWS_MACHINE = {
+  is: "unsupported",
+  why: "Reading an inbox on a Windows machine from another machine is not supported yet."
+};
 var UNKNOWN_HOME = "app-home-not-read";
 var REMOTE_TIMEOUT_MS = 1e4;
 var READ_TIMEOUT_MS = 30000;
@@ -17320,6 +17353,8 @@ function placesOn(calls, local, ioOn) {
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
       async read(sessionId, clock, isCheck = false) {
+        if (labelledHome !== null && isWindowsPath(labelledHome))
+          return WINDOWS_MACHINE;
         const home = await homeOf(clock);
         if (typeof home !== "string")
           return home;
@@ -17579,7 +17614,7 @@ class LookReports {
 function isSessionChange(changed, appHome, sessionId) {
   const folder = publishedSessionsFolder(appHome);
   const file = publishedSessionPath(appHome, sessionId);
-  return changed.some((p) => p === file || p === folder || p === `${folder}/`);
+  return changed.some((p) => p === file || p === folder || p === joinPath(folder, ""));
 }
 
 // src/background.ts

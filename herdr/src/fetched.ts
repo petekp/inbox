@@ -7,7 +7,7 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed } from './follow'
-import type { Unreachable } from './reads'
+import type { Unreachable, HeldRead } from './reads'
 import type { PressQueue } from './press-queue'
 import { readView, screenOf } from './screen'
 import { withReadShown } from './shown-press'
@@ -23,13 +23,7 @@ type Look = {
 }
 
 /** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
-export function screenAt(
-  look: Look,
-  read: ReadSession | null,
-  ui: UiState,
-  sessionView: SessionView | null,
-  now: number,
-) {
+export function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: SessionView | null, now: number) {
   const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut)
   const collapsed = (v: SessionView) => collapsedOf(ui, v)
   const presses = {

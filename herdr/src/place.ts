@@ -3,13 +3,26 @@ import { readSessionFile } from '../../core/remote/herdr-read'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { HerdrCalls } from './io'
 import { REMOTE_APP_HOME, REMOTE_SUM } from './machine'
+import { isWindowsPath } from '../../core/domain/local-paths'
 import type { QueueIo } from './press-queue'
+
+/** A session the look cannot read where it is, with why. */
+export type Unsupported = { is: 'unsupported'; why: string }
 
 /**
  * What reading the session gave: its file as read, `unchanged` when a check found the file as the last read left it,
- * or `unreachable` when Herdr could not reach the session's machine, with why.
+ * `unreachable` when Herdr could not reach the session's machine, with why, or `unsupported`.
  */
-export type PlaceRead = ReadSession | { is: 'unchanged' } | { is: 'unreachable'; why: string }
+export type PlaceRead = ReadSession | Unsupported | { is: 'unchanged' } | { is: 'unreachable'; why: string }
+
+/**
+ * Why a session on another machine whose app home is a Windows path is not read: a read there runs `cksum`, and a
+ * press is written through `sh`, which a Windows machine may not have.
+ */
+const WINDOWS_MACHINE: Unsupported = {
+  is: 'unsupported',
+  why: 'Reading an inbox on a Windows machine from another machine is not supported yet.',
+}
 
 /** What a read waits with: `sleep` for a pause, and `timer.after` for a deadline it cancels once its answer comes. */
 export type ReadClock = {
@@ -97,6 +110,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
       async read(sessionId, clock, isCheck = false) {
+        if (labelledHome !== null && isWindowsPath(labelledHome)) return WINDOWS_MACHINE
         const home = await homeOf(clock)
         if (typeof home !== 'string') return home
         const path = publishedSessionPath(home, sessionId)

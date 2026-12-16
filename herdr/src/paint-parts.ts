@@ -19,7 +19,7 @@ import {
   LINE_HEIGHT,
   MARK_W,
   NEST,
-  TAB_RADIUS,
+  FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
   filledHoverOf,
@@ -86,7 +86,7 @@ export function buttonEl(
     })
     .child(isWrapping ? div().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }))
   const shaped = !isPill
-    ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(TAB_RADIUS)
+    ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS)
     : runsOutAt === undefined
       ? base
           .px(BUTTON_PAD_X)

@@ -22,7 +22,7 @@ import {
   HELP_ICON_TEXT,
   INSET,
   SMALL_GAP,
-  TAB_RADIUS,
+  FILL_RADIUS,
   colorOf,
   faintOf,
   pressedFillOf,
@@ -83,7 +83,7 @@ function footerTabEl(tab: FooterTabCell, isHelpShown: boolean, p: Paint): Elemen
     .h(BUTTON_H)
     .px(INSET)
     .items_center()
-    .rounded(TAB_RADIUS)
+    .rounded(FILL_RADIUS)
     .accessibility_label(tab.badge ? `${tab.label}, ${tab.badge}` : tab.label)
     .when(isTabSelected, e => e.bg(t.raised).text_color(t.foreground).font_semibold())
     .when(!isTabSelected, e =>
@@ -138,7 +138,7 @@ export function tabsEl(tabs: DrawnTab[], isHelpShown: boolean, p: Paint): Elemen
           .h(BUTTON_H)
           .px(INSET)
           .items_center()
-          .rounded(TAB_RADIUS)
+          .rounded(FILL_RADIUS)
           .accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label)
           .when(isTabSelected, e => e.bg(t.raised).text_color(t.foreground).font_semibold())
           .when(!isTabSelected, e =>
@@ -181,7 +181,7 @@ export function footerEl(
                 .px(SMALL_GAP)
                 .min_w(0)
                 .items_center()
-                .rounded(TAB_RADIUS)
+                .rounded(FILL_RADIUS)
                 .accessibility_label(`Go to ${a.name}`)
                 .text_color(t.muted)
                 .hover(s => s.text_color(t.foreground))
@@ -219,7 +219,7 @@ export function footerEl(
               .h(BUTTON_H)
               .px(INSET)
               .items_center()
-              .rounded(TAB_RADIUS)
+              .rounded(FILL_RADIUS)
               .text_color(t.muted)
               .hover(s => s.text_color(t.foreground))
               .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
@@ -236,7 +236,7 @@ export function footerEl(
               .h(BUTTON_H)
               .px(SMALL_GAP)
               .items_center()
-              .rounded(TAB_RADIUS)
+              .rounded(FILL_RADIUS)
               .text_color(t.muted)
               .hover(s => s.text_color(t.foreground))
               .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
@@ -252,7 +252,7 @@ export function footerEl(
         .h(BUTTON_H)
         .px(INSET)
         .items_center()
-        .rounded(TAB_RADIUS)
+        .rounded(FILL_RADIUS)
         .accessibility_label(helpButton.label)
         .when(isHelpShown, e => e.bg(t.raised).text_color(t.foreground))
         .when(!isHelpShown, e =>
@@ -295,7 +295,7 @@ export function zoomedHeaderEl(
               .px(SMALL_GAP)
               .flex_none()
               .items_center()
-              .rounded(TAB_RADIUS)
+              .rounded(FILL_RADIUS)
               .text_color(t.muted)
               .hover(s => s.text_color(t.foreground))
               .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))

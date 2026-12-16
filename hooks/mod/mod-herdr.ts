@@ -13,6 +13,7 @@ import {
   pressFolder,
 } from '../../core/remote/herdr'
 import type { HerdrAgent, HerdrTarget } from '../../core/remote/herdr'
+import { homeFolder, joinPath } from '../../core/domain/local-paths'
 import type { EnvelopeSource } from '../../core/remote/herdr-envelope'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import {
@@ -54,7 +55,7 @@ type DrawnForHerdr = {
 
 /**
  * The engine calls the mod's Herdr code needs. `env` reads `HERDR_PANE_ID`, `HC_TERMINAL_ID`, `HERDR_APP_HOME`,
- * `HOME`, `INBOX_PARENT` and `INBOX_ROLE`, in that order, because the engine takes only a literal name. `stat` follows a link and says whether the
+ * `HOME`, `INBOX_PARENT`, `INBOX_ROLE` and `USERPROFILE`, in that order, because the engine takes only a literal name. `stat` follows a link and says whether the
  * path is one. `spawn` streams a command's output, and the stream's `return` ends the command. `pluginRoot` is the
  * mod's install folder, which holds the Herdr mod at `herdr/mods/inbox`.
  */
@@ -98,18 +99,20 @@ const openCalls = (calls: HerdrCalls) => ({
  * whether the Herdr look can open.
  */
 let appTerminal: { target: Extract<HerdrTarget, { kind: 'terminal' }>; hasMod: boolean } | null | undefined
-let home: string | undefined
+let home: string | null = null
 const openHerdrPanel = herdrPanelOpener()
 
 export async function currentTarget(calls: HerdrCalls) {
-  const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME] = await calls.env()
+  const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, , , USERPROFILE] = await calls.env()
+  const env = { HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, USERPROFILE }
 
-  return { target: herdrTarget({ HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME }), HOME }
+  return { target: herdrTarget(env), home: homeFolder(env) }
 }
 
 async function targetOf(calls: HerdrCalls) {
-  const { target, HOME } = await currentTarget(calls)
-  home = HOME
+  const current = await currentTarget(calls)
+  const { target } = current
+  home = current.home
   appTerminal =
     target?.kind === 'terminal' ? { target, hasMod: await hasHerdrMod(openCalls(calls).isFile, target) } : null
 
@@ -168,7 +171,7 @@ export async function startInHerdr(calls: HerdrCalls, redraw: () => unknown): Pr
   await readHasMod(calls)
 }
 
-const bundledMod = (calls: HerdrCalls) => `${calls.pluginRoot}/herdr/mods/inbox`
+const bundledMod = (calls: HerdrCalls) => joinPath(calls.pluginRoot, 'herdr', 'mods', 'inbox')
 
 /** The calls the install question runs its presses with, and the pane's redraw, from the turn-on. */
 let askHost: { calls: HerdrCalls; redraw: () => unknown } | null = null

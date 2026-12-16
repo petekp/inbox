@@ -15,7 +15,7 @@ nav {
   position: relative;
   white-space: nowrap;
   padding: calc(var(--item-gap) / 2) calc(3 * var(--unit));
-  border-radius: 6px;
+  border-radius: var(--fill-radius);
   color: var(--muted);
 }
 .tab:hover {

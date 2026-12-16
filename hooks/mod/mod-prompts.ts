@@ -90,8 +90,20 @@ async function closeTasksRunBy(m: Mod, command: string) {
   )
 }
 
-/** A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's. */
+/**
+ * A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's.
+ * Counted in `promptHooksRunning` while it runs.
+ */
 export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
+  sessionState.promptHooksRunning++
+  try {
+    return await promptNotes(m, e)
+  } finally {
+    sessionState.promptHooksRunning--
+  }
+}
+
+async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   if (!mod.isOn) return []
   void recheckAgentTools(m)
   // The engine skips a session.load hook that fails and swaps anyway, so the first prompt after /clear, /resume or

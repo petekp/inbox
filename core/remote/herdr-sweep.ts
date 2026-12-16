@@ -7,6 +7,7 @@ import { modTemporaryWrittenAt } from './herdr-install'
 import type { PublishFiles } from './herdr-app'
 import type { ClientId } from '../domain/client-features'
 import { isSessionFile } from '../view/session-files'
+import { joinPath } from '../domain/local-paths'
 
 /** How old a published session must be before a sweep may remove it. */
 export const SWEEP_AFTER_MS = 24 * 60 * 60 * 1000
@@ -76,7 +77,7 @@ export async function sweepPublished(
   for (const name of names) {
     const id = name.slice(0, -'.json'.length)
     if (labelled.has(id)) continue
-    const session = published(await files.read(`${folder}/${name}`).catch(() => null), id)
+    const session = published(await files.read(joinPath(folder, name)).catch(() => null), id)
     if (!session || session.terminal === ownTerminal || now - session.writtenAt < SWEEP_AFTER_MS) continue
     await unpublishSession(files, appHome, id)
     removed.push(id)
@@ -111,14 +112,14 @@ export async function unpublishOthersHere(
  * `SWEEP_AFTER_MS` before `now`, as when its host stopped mid-write. Resolves with how many it removed.
  */
 export async function sweepModTemporaries(files: SweepFiles, appHome: string, now: number): Promise<number> {
-  const folder = `${appHome}/inbox`
+  const folder = joinPath(appHome, 'inbox')
   const names = await files.list(folder).catch(() => [])
   const stale = names.filter(name => {
     const at = modTemporaryWrittenAt(name)
 
     return at !== null && now - at >= SWEEP_AFTER_MS
   })
-  for (const name of stale) await files.removeFolder(`${folder}/${name}`)
+  for (const name of stale) await files.removeFolder(joinPath(folder, name))
 
   return stale.length
 }

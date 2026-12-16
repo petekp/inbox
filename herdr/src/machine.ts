@@ -1,3 +1,5 @@
+import { isAbsolutePath } from '../../core/domain/local-paths'
+
 /**
  * Herdr names a terminal on another machine `machine/t7`, and a terminal on this computer `t7`. A host on that
  * machine labels and publishes under its own names, so its session file names the bare `t7`.
@@ -13,6 +15,11 @@ export function machineOf(address: string): string | null {
 /** The address Herdr reaches a terminal by from this computer: a bare name on `machine` gets its prefix. */
 export function addressOn(machine: string | null, terminal: string): string {
   return machine === null || terminal.includes('/') ? terminal : `${machine}/${terminal}`
+}
+
+/** The app home a terminal's label names, or null when it names none or a relative one. */
+export function appHomeOf(label: string | undefined): string | null {
+  return label !== undefined && isAbsolutePath(label) ? label : null
 }
 
 /**

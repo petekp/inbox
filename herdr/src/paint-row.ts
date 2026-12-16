@@ -9,11 +9,14 @@ import { isOpenRow } from './blocks'
 import type { BodyLine, RowBlock } from './blocks'
 import {
   EDGE,
+  FILL_INSET,
+  FILL_RADIUS,
   INSET,
   LINE_HEIGHT,
   MARK_W,
   NEST,
   SOURCE_SHARE,
+  TEXT_PILL_PAD_X,
   faintOf,
   pressedFillOf,
   pressedOverOf,
@@ -62,7 +65,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .items_start()
     .when(hasTree, e => e.relative().child(trunkFadeEl(trunk)))
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
-    .child(titleTextEl(r, p, titleColorOf(r, p)))
+    .child(titlePillEl(r, p, isPressable && isOpen, titleTextEl(r, p, titleColorOf(r, p))))
     .when(!isSourceUnder, e => e.children(sourceAgeEls(r, shown, swap, p, faint, false)))
   const sourceLine = isSourceUnder
     ? h_flex()
@@ -90,60 +93,54 @@ export function rowEl(r: RowBlock, p: Paint): Element {
 
   return v_flex()
     .id(`row ${r.id}`)
-    .pl(EDGE + r.depth * NEST)
-    .pr(EDGE)
+    .mx(FILL_INSET)
+    .pl(EDGE - FILL_INSET + r.depth * NEST)
+    .pr(EDGE - FILL_INSET)
     .py(padOf(r))
+    .rounded(FILL_RADIUS)
     .when(isRowHoverable(r, m), e =>
       e
         .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => (r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))),
     )
-    .child(titlePressEl(r, p, isPressable && isOpen, titleEl(r, p, line), sourceLine))
+    .child(titleEl(r, p, line))
     .child(
       sizeEl(
         restId(r.id),
         p,
         v_flex()
-          .id(`form ${r.id}`)
-          .when(swap !== null, e => swapFadeEl(swap, e))
-          .children(lines)
-          .children(over)
-          .children(panelEl(r, shown, m, p, isInert, titleEnd)),
+          .children(sourceLine ? [sourceLine] : [])
+          .child(
+            v_flex()
+              .id(`form ${r.id}`)
+              .when(swap !== null, e => swapFadeEl(swap, e))
+              .children(lines)
+              .children(over)
+              .children(panelEl(r, shown, m, p, isInert, titleEnd)),
+          ),
       ),
     )
 }
 
 /**
- * The area an open row's title takes a press over: the title, the source line a narrow pane draws under it, and the
- * row's padding around them, out to the row's edges and its top, so its pressed fill meets the row's edges as a closed
- * row's does. It reaches into the padding with negative margins, so the title stays where it is drawn. A closed row
- * takes the press on its whole box instead.
+ * An open row's title text, which folds the row. Its fill reaches `TEXT_PILL_PAD_X` past the text on each side, with an
+ * equal negative margin, so the text sits where it would, and its hit area is the fill. The mark and the age stay
+ * outside it, as in the other looks.
  */
-function titlePressEl(
-  r: RowBlock,
-  p: Paint,
-  isPressable: boolean,
-  title: Element,
-  sourceLine: Element | null,
-): Element {
-  const left = EDGE + r.depth * NEST
-  const top = padOf(r)
-
-  return div()
+function titlePillEl(r: RowBlock, p: Paint, isPressable: boolean, text: Element): Element {
+  return h_flex()
     .id(`title press ${r.id}`)
-    .flex_none()
-    .ml(-left)
-    .pl(left)
-    .mr(-EDGE)
-    .pr(EDGE)
-    .mt(-top)
-    .pt(top)
+    .flex_1()
+    .min_w(0)
+    .items_start()
+    .px(TEXT_PILL_PAD_X)
+    .mx(-TEXT_PILL_PAD_X)
+    .rounded(FILL_RADIUS)
     .when(isPressable, e =>
       e.active(s => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
     )
-    .child(title)
-    .children(sourceLine ? [sourceLine] : [])
+    .child(text)
 }
 
 /**

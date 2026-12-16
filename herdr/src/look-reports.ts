@@ -1,9 +1,9 @@
 import { HERDR_CHECK_MS, HERDR_FORMAT } from '../../core/remote/herdr'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
-import type { ReadSession } from '../../core/remote/herdr-read'
 import { newPressId, pressPath } from './press-file'
 import type { QueueIo } from './press-queue'
 import { StatusLook, writeLook } from './status-look'
+import type { HeldRead } from './reads'
 
 /**
  * How often the look tells the host each tab it reports is still shown. The host reads PRs at most every two minutes.
@@ -25,7 +25,7 @@ function shownTarget(
   isPaneShown: boolean,
   tab: string,
   sessionId: string | null,
-  read: ReadSession | null,
+  read: HeldRead | null,
 ): ShownTarget | null {
   if (!isPaneShown || (tab !== 'prs' && tab !== 'overview') || sessionId === null || read?.is !== 'read') return null
 
@@ -80,7 +80,7 @@ export class LookReports {
     io: Pick<QueueIo, 'random' | 'write' | 'wake'>,
     appHome: string,
     isPaneShown: boolean,
-    page: { tab: string; sessionId: string | null; read: ReadSession | null },
+    page: { tab: string; sessionId: string | null; read: HeldRead | null },
     now: number,
     scrollY = 0,
   ): Promise<void> {

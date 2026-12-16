@@ -1,6 +1,7 @@
 /* A line of parts joined by ` · ` (`Sep`). Each part after the first leads with its separator, and a part that does not
    fit beside the one before it moves whole to the next line. The line reaches --sep-w left of the text edge and clips
-   that strip, so a separator that starts a line is not drawn. The first part, and each later line of a part that wraps,
+   that strip up to --pill-pad-x short of the text edge, so a separator that starts a line is not drawn and a pill in the
+   first part, such as a link's held fill, is whole. The first part, and each later line of a part that wraps,
    starts at the text edge. */
 /* The separator's slot: its dot is centred in about the width ` · ` takes in the tab's font. */
 :root {
@@ -11,7 +12,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   margin-left: calc(-1 * var(--sep-w));
-  clip-path: inset(0 0 0 var(--sep-w));
+  clip-path: inset(0 0 0 calc(var(--sep-w) - var(--pill-pad-x)));
 }
 .parted > .part {
   min-width: 0;

@@ -1,5 +1,6 @@
 import type { Run } from './gh'
 import { isAppLink } from './step-forms'
+import { isAbsolutePathOn, joinPath } from './local-paths'
 
 export function baseName(path: string): string {
   return path.replace(/\/+$/, '').split('/').pop() ?? path
@@ -7,9 +8,9 @@ export function baseName(path: string): string {
 
 function localPath(raw: string, root: string, home: string): string {
   if (raw.startsWith('~/')) return home + raw.slice(1)
-  if (raw.startsWith('/')) return raw
+  if (isAbsolutePathOn(root, raw)) return raw
 
-  return `${root.replace(/\/$/, '')}/${raw.replace(/^\.\//, '')}`
+  return joinPath(root, raw.replace(/^\.\//, ''))
 }
 
 // Files macOS `open` would run or install instead of showing.

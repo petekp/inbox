@@ -6,6 +6,7 @@ import type { HerdrEnvelope } from './herdr-envelope'
 import type { OpenDialog } from '../view/dialog-row'
 import { asSaved, upgradeSession } from '../view/session-files'
 import type { SavedSession } from '../view/session-files'
+import { isAbsolutePath } from '../domain/local-paths'
 
 /**
  * A published session file, read. `missing`: no file, as before the host's first write or after the session ended.
@@ -102,7 +103,7 @@ export function readSession(text: string | null): ReadSession {
     recordsLookCopies: file.recordsLookCopies === true,
     lastPress: lastPressOf(file.lastPress),
     projectFolder:
-      typeof file.projectFolder === 'string' && file.projectFolder.startsWith('/') ? file.projectFolder : null,
+      typeof file.projectFolder === 'string' && isAbsolutePath(file.projectFolder) ? file.projectFolder : null,
     isFetchingPrs: file.isFetchingPrs === true,
     isReadFailed: file.isReadFailed === true,
     isSendHeld: file.isSendHeld === true,

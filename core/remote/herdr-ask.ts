@@ -1,6 +1,7 @@
 import type { BannerView } from '../view/banners'
 import { answerHerdrMod, herdrModNow, NEWER_ANSWER_TEXT, savedAnswer } from './herdr-install'
 import type { ModFiles } from './herdr-install'
+import { joinPath } from '../domain/local-paths'
 
 /** Where the question asks about: the app home, the mod's folder as shown, and when the answer it found was saved. */
 type AskPlace = { appHome: string; folder: string; answeredAt: number | null }
@@ -31,9 +32,10 @@ export const HERDR_ASK_BUTTONS = [
 ] as const
 
 /** The question in a host that found the mod missing, with the home folder written `~` in the folder it names. */
-export function herdrAskOf(appHome: string, home: string | undefined, answeredAt: number | null): OpenHerdrAsk {
-  const folder = `${appHome}/mods/inbox`
-  const shown = home && folder.startsWith(`${home}/`) ? `~${folder.slice(home.length)}` : folder
+export function herdrAskOf(appHome: string, home: string | null, answeredAt: number | null): OpenHerdrAsk {
+  const folder = joinPath(appHome, 'mods', 'inbox')
+  const underHome = home === null ? null : joinPath(home, '')
+  const shown = underHome && folder.startsWith(underHome) ? `~${folder.slice(underHome.length - 1)}` : folder
 
   return { is: 'asking', appHome, folder: shown, answeredAt }
 }
@@ -81,12 +83,12 @@ export async function answerHerdrAsk(
 export async function herdrAskInApp(
   files: ModFiles,
   appHome: string,
-  home: string | undefined,
+  home: string | null,
 ): Promise<OpenHerdrAsk | null> {
   if ((await savedAnswer(files, appHome)) !== null) return null
-  if ((await files.kind(`${appHome}/.`)) !== 'folder') return null
+  if ((await files.kind(joinPath(appHome, '.'))) !== 'folder') return null
 
-  return (await files.kind(`${appHome}/mods/inbox`)) === null ? herdrAskOf(appHome, home, null) : null
+  return (await files.kind(joinPath(appHome, 'mods', 'inbox'))) === null ? herdrAskOf(appHome, home, null) : null
 }
 
 /** Whether the question still waits: the mod is still missing, and no session has saved an answer since it asked. */
@@ -105,7 +107,7 @@ export async function isHerdrAskOpen(files: ModFiles, ask: OpenHerdrAsk): Promis
 export async function askHerdrAgain(
   files: ModFiles,
   appHome: string | null,
-  home: string | undefined,
+  home: string | null,
 ): Promise<OpenHerdrAsk | string> {
   if (!appHome) return 'Run /inbox herdr in a Herdr app terminal to install the inbox mod there.'
   const state = await herdrModNow(files, appHome).catch((err: unknown) =>
