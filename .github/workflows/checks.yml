@@ -84,6 +84,12 @@ jobs:
         run: node scripts/check-exports.mjs
       - name: versions
         run: node scripts/check-versions.mjs
+      - name: tick waits
+        run: node scripts/check-tick-waits.mjs
+      - name: finally locks
+        run: node scripts/check-finally-locks.mjs
+      - name: fill shape
+        run: node scripts/check-fill-shape.mjs
       - name: compare page
         run: node scripts/build-compare-page.mjs --check
       - name: types parts

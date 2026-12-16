@@ -13799,11 +13799,14 @@ function askTreeLines(line, at, width, s, cell, labelCells) {
 // src/panel-lines.ts
 var AGENT = "omp";
 var LEAD_CELLS = 3;
+var LEAD_AT = 3;
+var OFF_TREE_LEAD_AT = LEAD_AT + 1;
 var STOP_ID = "stop";
+var BLANK_LEAD = { text: "", tone: null };
 var blankLine = (id) => ({
   id,
   depth: 0,
-  lead: { text: "", tone: null },
+  lead: BLANK_LEAD,
   mark: null,
   title: "",
   isDim: false,
@@ -13950,7 +13953,7 @@ function groupEntries(g, { unfolded, closedAll, optionsShown }) {
   ];
   out.push(...onTree(g.rows.map((row) => ({ kind: "row", line: lineOfRow(row, optionsShown.includes(row.id)) }))));
   if (g.rows.length === 0)
-    out.push({ kind: "note", text: groupEmptyText(g.title), indent: 4 });
+    out.push({ kind: "note", text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + (g.isRowLed ? LEAD_CELLS : 0) });
   return [...out, ...closedFoldEntries(g.kind, g.closed, settled, g.isRowLed, { unfolded, closedAll })];
 }
 function closedFoldEntries(kind, closed, settled, isRowLed, { unfolded, closedAll }) {
@@ -13958,12 +13961,13 @@ function closedFoldEntries(kind, closed, settled, isRowLed, { unfolded, closedAl
   if (total === 0)
     return [];
   const isUnfolded = unfolded.includes(kind);
+  const tree = kind === "pr" ? undefined : "off";
   const fold = {
     kind: "row",
     line: {
       ...blankLine(foldId(kind)),
-      tree: "off",
-      lead: isRowLed ? { text: "", tone: null } : null,
+      tree,
+      lead: isRowLed ? BLANK_LEAD : null,
       title: `${foldLabel(total)} ${foldGlyph(isUnfolded)}`,
       isDim: true,
       fold: kind,
@@ -13974,13 +13978,15 @@ function closedFoldEntries(kind, closed, settled, isRowLed, { unfolded, closedAl
     return [fold];
   const shown = closedShown(closed, settled, earlierPresses(closedAll, kind));
   const earlier = earlierLabel(total, shown.length);
+  const underLead = isRowLed ? BLANK_LEAD : null;
   const earlierLine = earlier ? [
     {
       kind: "row",
       line: {
         ...blankLine(`earlier ${kind}`),
         depth: 1,
-        tree: "off",
+        tree,
+        lead: underLead,
         title: earlier,
         isDim: true,
         earlierOf: kind,
@@ -13988,7 +13994,11 @@ function closedFoldEntries(kind, closed, settled, isRowLed, { unfolded, closedAl
       }
     }
   ] : [];
-  return [fold, ...shown.map((d) => ({ kind: "row", line: { ...closedLines(d), tree: "off" } })), ...earlierLine];
+  return [
+    fold,
+    ...shown.map((d) => ({ kind: "row", line: { ...closedLines(d), tree, lead: underLead } })),
+    ...earlierLine
+  ];
 }
 function pressFeedback(screen, id, now, isMarkDone = false) {
   const f = feedbackOf(id, screen.view.lastActions[id], undefined, screen.view.turns, now);
@@ -14190,7 +14200,7 @@ function drawLine(line, isSelected, d) {
   };
   const gutter = line.tree === "mid" ? ` ${s.dim("\u2502")} ` : line.tree === "last" ? "   " : "";
   const room = width - visibleLength(gutter);
-  const leadAt = (isOnTree ? 4 : line.tree === "off" ? 4 + pad : 3 + pad) - visibleLength(gutter);
+  const leadAt = (isOnTree ? 4 : line.tree === "off" ? OFF_TREE_LEAD_AT + pad : LEAD_AT + pad) - visibleLength(gutter);
   const indent = leadAt + (line.lead === null ? 0 : LEAD_CELLS);
   const titleRoom = besideAge - visibleLength(head);
   const isRowLine = line.row !== null && line.settled === null && status === "";
@@ -14681,6 +14691,7 @@ function stopEntries(screen, ui) {
     }
   ];
 }
+var PR_SECTION_AT = LEAD_AT - 1;
 function emptyEntries(empty, now, under = []) {
   const mark = empty.titleMark ? nothingMark(empty.titleMark.isRunning, now) : "";
   return [
@@ -14859,16 +14870,16 @@ function prEntries(screen, ui, now) {
     ];
     for (const { title, entries } of groups) {
       if (entries.length > 0)
-        out.push({ kind: "heading", text: title, count: entries.length });
-      out.push(...onTree(entries));
+        out.push({ kind: "heading", text: title, count: entries.length, at: PR_SECTION_AT });
+      out.push(...onTree(entries).map((e) => e.kind === "row" ? { ...e, at: PR_SECTION_AT } : e));
     }
   }
   if (prs.olderText)
-    out.push({ kind: "note", text: prs.olderText });
+    out.push({ kind: "note", text: prs.olderText, indent: LEAD_AT });
   const closed = prs.closed.map((d) => closedLineView(d));
   const fold = closedFoldEntries("pr", closed, drawnPrIds(shown), false, ui);
   if (shown.length === 0 && fold.length > 0)
-    out.push({ kind: "note", text: noOpenPrsText(screen.isFetchingPrs), indent: 1 });
+    out.push({ kind: "note", text: noOpenPrsText(screen.isFetchingPrs), indent: LEAD_AT });
   if (fold.length > 0)
     out.push({ kind: "note", text: "" }, ...fold);
   return out;
@@ -15341,7 +15352,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   const subjectAt = [];
   for (const e of entries) {
     if (e.kind === "heading") {
-      const title = ` ${e.mark ? `${leadPaint(e.mark, e.mark.text, style)} ` : ""}${style.bold(e.text)}${e.count ? style.dim(` \xB7 ${e.count}`) : ""}`;
+      const title = `${" ".repeat(1 + (e.at ?? 0))}${e.mark ? `${leadPaint(e.mark, e.mark.text, style)} ` : ""}${style.bold(e.text)}${e.count ? style.dim(` \xB7 ${e.count}`) : ""}`;
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title);
     } else if (e.kind === "page" || e.kind === "goal") {
       const start = body.length;
@@ -15369,6 +15380,8 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
       const start = body.length;
       if (e.line.id === STOP_ID && screen.stop)
         body.push(...boxed(drawLine(e.line, isSelected, { ...d, width: width - 4 }), stopBanner(screen.stop, "omp").tone, width, style));
+      else if (e.at)
+        body.push(...drawLine(e.line, isSelected, { ...d, width: width - e.at }).map((l) => " ".repeat(e.at ?? 0) + l));
       else
         body.push(...drawLine(e.line, isSelected, d));
       if (isSelected)
