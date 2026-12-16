@@ -208,6 +208,7 @@ test('Set a goal opens an empty goal field, as the primary button of the empty S
 test('Undo of a removed goal comes before Set a goal', () => {
   const removed = removeGoal(
     after(null, `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`, 20 * MIN),
+    21 * MIN,
   )
   expect(goalKeyPlan(page(removed, 22 * MIN)).map(k => k.label)).toEqual(['Undo', 'Set a goal'])
 })
