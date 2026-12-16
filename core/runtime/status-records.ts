@@ -215,10 +215,10 @@ export async function askAndWriteStatus<S extends Session>(
     before = x.ledger.overview
     isWritten = isStatusCallCurrent(x, appliedAfter)
     const readSetAt = input.last?.goal?.setAt ?? null
-    const readRemovedSetAt = input.last?.goalRemoved?.goal.setAt ?? null
+    const readRemovedAt = input.last?.goalRemoved?.removedAt ?? null
     if (answer === null) return failedStatus(x, last.text, appliedAfter, now, call.exchange.kind === 'catch-up')
     const isCatchUp = call.exchange.kind === 'catch-up' || call.isCatchUpImpossible === true
-    const applied = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now, readRemovedSetAt)
+    const applied = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now, readRemovedAt)
     if (!isWritten) return applied
     const overview = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now)
 

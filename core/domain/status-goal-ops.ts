@@ -349,12 +349,12 @@ function withoutGoal(o: SessionStatus): SessionStatus {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, [])
 }
 
-/** Remove goal: the goal goes, the call is told not to set it again, and Undo can bring it back. */
-export function removeGoal(o: SessionStatus): SessionStatus {
+/** Remove goal at `now`: the goal goes, the call is told not to set it again, and Undo can bring it back. */
+export function removeGoal(o: SessionStatus, now: number): SessionStatus {
   const g = o.goal
   if (g === null) return o
   const removedGoals = [...o.removedGoals.filter(k => k !== nameKey(g.text)), nameKey(g.text)]
-  const goalRemoved = { goal: g, milestones: o.milestones, serves: o.serves, askSubjects: o.askSubjects }
+  const goalRemoved = { goal: g, removedAt: now, milestones: o.milestones, serves: o.serves, askSubjects: o.askSubjects }
 
   return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved }
 }

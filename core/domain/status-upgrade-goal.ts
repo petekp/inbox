@@ -97,6 +97,7 @@ function goalRemovedOf(saved: unknown): GoalRemoved | null {
 
   return {
     goal,
+    removedAt: typeof r.removedAt === 'number' ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks),

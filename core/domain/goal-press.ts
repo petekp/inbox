@@ -28,7 +28,7 @@ export function goalPressed(
   if (p.action === 'remove-goal') {
     if (o.goal === null) return { stale: true }
 
-    return changed(withNoGoalFor(removeGoal(o), new Set(ledger.items.map(i => i.id))))
+    return changed(withNoGoalFor(removeGoal(o, now), new Set(ledger.items.map(i => i.id))))
   }
   if (p.action === 'restore-goal') {
     const restored = restoreGoal(o)

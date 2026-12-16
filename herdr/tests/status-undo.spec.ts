@@ -32,7 +32,7 @@ const SHOWN_EARLIER = 0.05
 test('after Undo just after Remove on the Status goal, the path from a subject down to the next milestone shows as soon as both of them do', () => {
   const kept = statusOf(o => o)
   const removed = statusOf(removeGoal)
-  const restored = statusOf(o => restoreGoal(removeGoal(o)))
+  const restored = statusOf(o => restoreGoal(removeGoal(o, 1)))
   for (const undoAt of [150, 220, 450]) {
     const { fading, strokes } = framesOf(
       [
@@ -58,8 +58,8 @@ test('after Undo long after Remove on the Status goal of a page with a dropped m
   if (answer === null) throw new Error('the DROP answer does not parse')
   const askIds = new Set(demoSession(NOW, AGENT).ledger.items.map(i => i.id))
   const drop = (o: Overview) => applyStatus(o, answer, NOW, askIds) ?? o
-  const removed = statusOf(o => removeGoal(drop(o)))
-  const restored = statusOf(o => restoreGoal(removeGoal(drop(o))))
+  const removed = statusOf(o => removeGoal(drop(o), 1))
+  const restored = statusOf(o => restoreGoal(removeGoal(drop(o), 1)))
   const undoneAt = 10161
   const { fading, strokes } = framesOf(
     [
@@ -89,7 +89,7 @@ const COLUMN_FROM_SUBJECT_TO_CHILD = ['stroke s1 column 0 bottom', 'space column
 
 test('a Status answer while lines still glide after Undo on the Status goal leaves the column between two lines that stay in place drawn', () => {
   const restoredWithChild = (o: Overview): Overview => {
-    const restored = restoreGoal(removeGoal(o))
+    const restored = restoreGoal(removeGoal(o, 1))
     const [child] = restored.children
     if (!child) throw new Error('the demo Status has no children')
     const added = {
@@ -108,7 +108,7 @@ test('a Status answer while lines still glide after Undo on the Status goal leav
     [
       [0, statusOf(o => o)],
       [0, statusOf(removeGoal), 'input'],
-      [450, statusOf(o => restoreGoal(removeGoal(o))), 'input'],
+      [450, statusOf(o => restoreGoal(removeGoal(o, 1))), 'input'],
       [answerAt, statusOf(restoredWithChild)],
     ],
     answerAt + 1500,
