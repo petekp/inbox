@@ -99,31 +99,34 @@ export function rowEl(r: RowBlock, p: Paint): Element {
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => (r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))),
     )
-    .child(titlePressEl(r, p, isPressable && isOpen, titleEl(r, p, line)))
+    .child(titlePressEl(r, p, isPressable && isOpen, titleEl(r, p, line), sourceLine))
     .child(
       sizeEl(
         restId(r.id),
         p,
         v_flex()
-          .children(sourceLine ? [sourceLine] : [])
-          .child(
-            v_flex()
-              .id(`form ${r.id}`)
-              .when(swap !== null, e => swapFadeEl(swap, e))
-              .children(lines)
-              .children(over)
-              .children(panelEl(r, shown, m, p, isInert, titleEnd)),
-          ),
+          .id(`form ${r.id}`)
+          .when(swap !== null, e => swapFadeEl(swap, e))
+          .children(lines)
+          .children(over)
+          .children(panelEl(r, shown, m, p, isInert, titleEnd)),
       ),
     )
 }
 
 /**
- * The area an open row's title takes a press over: the title and the row's padding around it, out to the row's edges
- * and its top, so its pressed fill meets the row's edges as a closed row's does. It reaches into the padding with
- * negative margins, so the title stays where it is drawn. A closed row takes the press on its whole box instead.
+ * The area an open row's title takes a press over: the title, the source line a narrow pane draws under it, and the
+ * row's padding around them, out to the row's edges and its top, so its pressed fill meets the row's edges as a closed
+ * row's does. It reaches into the padding with negative margins, so the title stays where it is drawn. A closed row
+ * takes the press on its whole box instead.
  */
-function titlePressEl(r: RowBlock, p: Paint, isPressable: boolean, title: Element): Element {
+function titlePressEl(
+  r: RowBlock,
+  p: Paint,
+  isPressable: boolean,
+  title: Element,
+  sourceLine: Element | null,
+): Element {
   const left = EDGE + r.depth * NEST
   const top = padOf(r)
 
@@ -140,6 +143,7 @@ function titlePressEl(r: RowBlock, p: Paint, isPressable: boolean, title: Elemen
       e.active(s => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
     )
     .child(title)
+    .children(sourceLine ? [sourceLine] : [])
 }
 
 /**
