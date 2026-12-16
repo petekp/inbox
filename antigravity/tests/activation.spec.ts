@@ -95,7 +95,7 @@ test('missing Herdr look, non-foreground process, or non-agy parent stay out', (
   expect(why({ ...facts, args: agyArgs('node ./hook.mjs') })).toBe('the parent process is not agy')
 })
 
-test('hostActivation saves process and agyPath per pid and start time, uses C/UTC ps, prunes dead pids, and checks the Herdr look', async () => {
+test('hostActivation saves process and agyPath per pid and start time, uses C/UTC ps, prunes dead pids, and checks the Herdr look, which a saved yes counts as to be installed', async () => {
   const root = mkdtempSync(join(tmpdir(), 'inbox-agy-activation-'))
   const dir = join(root, 'activation')
   const appHome = join(root, 'herdr-app')
@@ -162,6 +162,20 @@ test('hostActivation saves process and agyPath per pid and start time, uses C/UT
       isRunning: () => true,
     })
     expect(withoutLook).toEqual({ isHost: false, why: 'the Herdr inbox look is not installed' })
+
+    const yesAppHome = join(root, 'yes-app-home')
+    mkdirSync(join(yesAppHome, 'inbox'), { recursive: true })
+    writeFileSync(join(yesAppHome, 'inbox', 'herdr-mod.json'), JSON.stringify({ format: 1, answer: 'yes', at: 1 }))
+    startedAt = 'Thu Dec 10 22:00:00 2026'
+    const toInstall = await hostActivation({
+      run,
+      hc: ['hc'],
+      agyPid: AGY_PID,
+      env: { HC_TERMINAL_ID: 't31', HERDR_APP_HOME: yesAppHome },
+      dir,
+      isRunning: () => true,
+    })
+    expect(toInstall).toMatchObject({ isHost: true, terminal: 't31' })
 
     const inPane = await hostActivation({
       run,

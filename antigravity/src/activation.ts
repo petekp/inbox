@@ -57,7 +57,10 @@ export type ActivationFacts = {
   terminal: string | null
   /** The pid of the program in that terminal's foreground, as `hc get` reports it, or null when it could not say. */
   foregroundPid: number | null
-  /** Whether the Herdr look is installed, from `herdrModNow` in `core/remote/herdr-install.ts`. */
+  /**
+   * Whether the Herdr look is installed, or missing with a saved yes, which the server's start then installs, from
+   * `herdrModNow` in `core/remote/herdr-install.ts`.
+   */
   hasHerdrLook: boolean
   /** The `<pid>-<start>` stem identifying this agy process, used as its tracker file name. */
   process: string
@@ -277,7 +280,7 @@ export async function hostActivation({
   const hasHerdrLook =
     appHome !== null &&
     (await herdrModNow(startFiles, appHome).then(
-      mod => mod.installed !== 'missing',
+      mod => mod.installed !== 'missing' || mod.answer === 'yes',
       () => false,
     ))
 
