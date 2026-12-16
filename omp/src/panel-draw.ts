@@ -96,7 +96,7 @@ function buttonCell(b: ButtonFace, isFocused: boolean, s: Style, mark = ''): str
 
 /** A button's cell as lines no wider than `room`. A label too long for one line wraps, each line after the first starting under the first. */
 function buttonCellLines(b: ButtonFace, isFocused: boolean, s: Style, mark: string, room: number): string[] {
-  const head = isFocused ? ' ↵ ' : b.key ? ` ${b.key} ` : ' '
+  const head = isFocused ? (b.isOut ? '   ' : ' ↵ ') : b.key ? ` ${b.key} ` : ' '
   const isQuiet = !isFocused && (b.isFollowUp || b.isQuiet)
   const text = isQuiet ? b.label : `${b.label}${mark}`
   const labelRoom = room - head.length - 1
@@ -121,7 +121,7 @@ function buttonCellLines(b: ButtonFace, isFocused: boolean, s: Style, mark: stri
 function labelMark(b: ButtonFace, room: number, s: Style): string {
   const fits = (label: string) => visibleLength(buttonCell({ ...b, label }, true, s)) <= room
 
-  return actionLabel({ label: b.label, isPrimary: b.isRecommended }, fits).slice(b.label.length)
+  return actionLabel({ label: b.label, isPrimary: b.isRecommended, isOut: b.isOut }, fits).slice(b.label.length)
 }
 
 /** The buttons under the tree: all but the answers, which the tree draws. */
