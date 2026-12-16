@@ -9,6 +9,7 @@ import {
   DESKTOP_ANSWER_BUTTON_PT,
   DESKTOP_ANSWER_LABEL_CELLS,
   DESKTOP_ARM_GAP,
+  DESKTOP_FRAME_BORDER_SPACE,
   DESKTOP_HAIR_PT,
   DESKTOP_MARK_CELLS,
   DESKTOP_ROW_PT,
@@ -34,9 +35,10 @@ export function paneDesktopCard({
   pal,
   space,
   desktopFrame,
+  openTitleLine,
+  openCardBody,
   desktopTreeLine,
   gutterMark,
-  sideAge,
   keyedButton,
   partSpace,
   restColor,
@@ -46,9 +48,9 @@ export function paneDesktopCard({
   /** The color of an entry's text after its label, from `paneAskTree`. */
   restColor: (en: AskEntry) => string | undefined
 } & Pick<PaneRowKeys, 'keyedButton'> &
-  Pick<PaneRowFrame, 'desktopFrame'> &
+  Pick<PaneRowFrame, 'desktopFrame' | 'openTitleLine' | 'openCardBody'> &
   Pick<ReturnType<typeof paneDesktopTree>, 'desktopTreeLine'> &
-  Pick<PaneRowLines, 'gutterMark' | 'sideAge'>) {
+  Pick<PaneRowLines, 'gutterMark'>) {
   const hungMarkCenter = DESKTOP_TREE_AT - 1
   const text = (en: AskEntry) => (
     <Text wrap="wrap">
@@ -105,6 +107,7 @@ export function paneDesktopCard({
   }: {
     row: Row
     entries: AskEntry[]
+    /** The title line's Client, which spans the card and draws the age. */
     title: JSX.Element
     /** The row's body under its title, and the part it ends with. */
     body: { node: JSX.Element; end: RowPart } | null
@@ -127,77 +130,86 @@ export function paneDesktopCard({
         marginY={gapY}
         borderStyle="single"
         borderColor="#0000"
-        paddingTop={space.rowPad}
-        paddingBottom={space.rowPad}
+        paddingTop={0}
+        paddingLeft={0}
+        paddingRight={0}
+        paddingBottom={space.rowPad - DESKTOP_FRAME_BORDER_SPACE}
         {...(pal.selection ? { backgroundColor: pal.selection } : {})}
       >
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} position="relative">
           <Box key={`view-${row.id}`} position="absolute" top={0} bottom={0} left={0} width={1} />
-          {desktopFrame({
+          {openTitleLine({
             key: `row-${row.id}-title`,
-            markCells: DESKTOP_MARK_CELLS,
-            isBordered: false,
-            padY: 0,
-            padBelow: 0,
+            title,
             mark: gutterMark(row),
-            side: <Text color={pal.selectionFaint ?? pal.faint}>{sideAge(row)}</Text>,
             tree: treeBox(`row-${row.id}-trunk`, 'down', 0),
-            children: [
-              title,
-              row.subtitle ?? null,
-              body ? (
-                <Box key="detail" marginTop={partSpace('title', 'detail')}>
-                  {body.node}
-                </Box>
-              ) : null,
-            ],
           })}
-          {groups.map((group, n) => {
-            // Two frames split the space between them, so the tree's piece in each reaches the other's.
-            const above = spaceAbove(groups[n - 1], group, top)
-            const padY = n > 0 ? above / 2 : above
-            const padBelow = n < groups.length - 1 ? spaceAbove(group, groups[n + 1]!, top) / 2 : 0
-            const { pos } = group[0]!
-            const shape = pos === 'mid' || pos === 'last' || pos === 'pass' ? pos : null
+          {openCardBody(`row-${row.id}-body`, [
+            row.subtitle || body
+              ? desktopFrame({
+                  key: `row-${row.id}-detail`,
+                  markCells: DESKTOP_MARK_CELLS,
+                  isBordered: false,
+                  padY: 0,
+                  padBelow: 0,
+                  tree: treeBox(`row-${row.id}-detail-tree`, 'pass', 0),
+                  children: [
+                    row.subtitle ?? null,
+                    body ? (
+                      <Box key="detail" marginTop={partSpace('title', 'detail')}>
+                        {body.node}
+                      </Box>
+                    ) : null,
+                  ],
+                })
+              : null,
+            ...groups.map((group, n) => {
+              // Two frames split the space between them, so the tree's piece in each reaches the other's.
+              const above = spaceAbove(groups[n - 1], group, top)
+              const padY = n > 0 ? above / 2 : above
+              const padBelow = n < groups.length - 1 ? spaceAbove(group, groups[n + 1]!, top) / 2 : 0
+              const { pos } = group[0]!
+              const shape = pos === 'mid' || pos === 'last' || pos === 'pass' ? pos : null
 
-            return desktopFrame({
-              key: `row-${row.id}-${group[0]!.key}`,
+              return desktopFrame({
+                key: `row-${row.id}-${group[0]!.key}`,
+                markCells: DESKTOP_MARK_CELLS,
+                isBordered: false,
+                padY,
+                padBelow,
+                tree: shape
+                  ? treeBox(
+                      `row-${row.id}-${group[0]!.key}-tree`,
+                      shape,
+                      padY,
+                      padBelow,
+                      isAnswer(group[0]) ? ANSWER_ARM_AT : undefined,
+                    )
+                  : null,
+                children: group.map((en, k) => line(row.id, en, group[k - 1])),
+              })
+            }),
+            desktopFrame({
+              key: `row-${row.id}-keys`,
               markCells: DESKTOP_MARK_CELLS,
               isBordered: false,
-              padY,
-              padBelow,
-              tree: shape
-                ? treeBox(
-                    `row-${row.id}-${group[0]!.key}-tree`,
-                    shape,
-                    padY,
-                    padBelow,
-                    isAnswer(group[0]) ? ANSWER_ARM_AT : undefined,
-                  )
-                : null,
-              children: group.map((en, k) => line(row.id, en, group[k - 1])),
-            })
-          })}
-          {desktopFrame({
-            key: `row-${row.id}-keys`,
-            markCells: DESKTOP_MARK_CELLS,
-            isBordered: false,
-            padY: 0,
-            padBelow: 0,
-            children: [
-              status.length > 0 ? (
-                <Box key="status" flexDirection="column" marginTop={partSpace(entries.at(-1)?.part ?? top, 'status')}>
-                  {status.map(st => (
-                    <Text color={st.color} wrap="wrap">
-                      {st.text}
-                    </Text>
-                  ))}
-                </Box>
-              ) : null,
-              isKeysBelow ? null : keys,
-            ],
-            below: isKeysBelow ? keys : null,
-          })}
+              padY: 0,
+              padBelow: 0,
+              children: [
+                status.length > 0 ? (
+                  <Box key="status" flexDirection="column" marginTop={partSpace(entries.at(-1)?.part ?? top, 'status')}>
+                    {status.map(st => (
+                      <Text color={st.color} wrap="wrap">
+                        {st.text}
+                      </Text>
+                    ))}
+                  </Box>
+                ) : null,
+                isKeysBelow ? null : keys,
+              ],
+              below: isKeysBelow ? keys : null,
+            }),
+          ])}
         </Box>
       </Box>
     )

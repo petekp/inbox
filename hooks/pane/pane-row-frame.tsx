@@ -1,5 +1,10 @@
 import type { PaneBase } from './pane-context'
-import { DESKTOP_MARK_CELLS, DESKTOP_SIDE_CELLS } from './pane-sizes'
+import {
+  DESKTOP_FRAME_BORDER_CELLS,
+  DESKTOP_FRAME_BORDER_SPACE,
+  DESKTOP_MARK_CELLS,
+  DESKTOP_SIDE_CELLS,
+} from './pane-sizes'
 
 export function paneRowFrame({ space, Box }: Pick<PaneBase, 'space' | 'Box'>) {
   const desktopFrame = ({
@@ -106,7 +111,66 @@ export function paneRowFrame({ space, Box }: Pick<PaneBase, 'space' | 'Box'>) {
     )
   }
 
-  return { desktopFrame }
+  /**
+   * An open row's title line inside its card, whose border has no padding at the sides or top. The line reaches over
+   * the card's 1 pt border at the sides and top, so the title's Client spans the whole card and its fill meets the
+   * card's edges, as a closed row's Client does. The mark and the tree's piece from it lie in a frame laid out as the
+   * Client's, drawn over its empty mark column. `tree` is a `desktopTreeLine` piece.
+   */
+  const openTitleLine = ({
+    key,
+    title,
+    mark,
+    tree = null,
+  }: {
+    key: string
+    title: JSX.Element
+    mark: JSX.Element | null
+    tree?: JSX.Element | null
+  }) => (
+    <Box
+      key={key}
+      flexDirection="row"
+      position="relative"
+      marginX={-DESKTOP_FRAME_BORDER_CELLS}
+      marginTop={-DESKTOP_FRAME_BORDER_SPACE}
+    >
+      {mark || tree ? (
+        <Box position="absolute" top={0} bottom={0} left={0} right={0} flexDirection="row" alignItems="stretch">
+          {desktopFrame({
+            key: 'mark',
+            mark,
+            tree,
+            padY: space.rowPad,
+            padBelow: 0,
+            hasSide: false,
+            children: [],
+          })}
+        </Box>
+      ) : null}
+      <Box position="relative" width="100%">
+        {title}
+      </Box>
+    </Box>
+  )
+  /**
+   * The rest of an open row's card under its title line. Its own border gives it the frame inset the card's border
+   * leaves out, and it reaches over the card's border so that inset starts where a closed row's does.
+   */
+  const openCardBody = (key: string, children: (JSX.Element | null)[]) => (
+    <Box
+      key={key}
+      flexDirection="column"
+      marginX={-DESKTOP_FRAME_BORDER_CELLS}
+      marginTop={-2 * DESKTOP_FRAME_BORDER_SPACE}
+    >
+      <Box flexDirection="column" borderStyle="single" borderColor="#0000" paddingY={0}>
+        {children}
+      </Box>
+    </Box>
+  )
+
+  return { desktopFrame, openTitleLine, openCardBody }
 }
 
 export type PaneRowFrame = ReturnType<typeof paneRowFrame>

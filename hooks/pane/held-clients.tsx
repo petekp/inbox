@@ -24,8 +24,8 @@ export function isComingBack(ui: UiState, id: string): boolean {
  * The open row's title and links Clients, kept running at zero height while the row is settled with Undo and while it
  * comes back collapsed (`isComingBack`), so Undo shows them again without the pane's copy under them. The Claude app
  * keeps a zero-height Client running with its state, draws nothing for it and gives it no pointer input, and on the
- * next drawing that shows it draws it at once with its last render (drawing-limits.md). They lie in a frame laid out as
- * the open row's, so that render has the open row's width.
+ * next drawing that shows it draws it at once with its last render (drawing-limits.md). The title spans the row, as an
+ * open row's does, and the links lie in a frame laid out as the open row's, so each render has the open row's width.
  */
 export function heldClients(elements: Elements, desktopFrame: PaneRowFrame['desktopFrame'], rowId: string) {
   const { Box } = elements
@@ -37,20 +37,20 @@ export function heldClients(elements: Elements, desktopFrame: PaneRowFrame['desk
 
   return (
     <Box key={`held-${rowId}`} position="absolute" top={0} left={0} width="100%" height={0} overflow="hidden">
+      {title?.kind === 'title' ? (
+        <Box key="title">
+          <elements.Client
+            key={titleKey}
+            module="./title-client.tsx"
+            width="100%"
+            props={{ ...title.props, isOverCopy: isClientNew(titleKey) }}
+          />
+        </Box>
+      ) : null}
       {desktopFrame({
         key: `held-frame-${rowId}`,
         padY: 0,
         children: [
-          title?.kind === 'title' ? (
-            <Box key="title" marginLeft={-title.props.pad} marginRight={-title.props.pad}>
-              <elements.Client
-                key={titleKey}
-                module="./title-client.tsx"
-                width="100%"
-                props={{ ...title.props, isOverCopy: isClientNew(titleKey) }}
-              />
-            </Box>
-          ) : null,
           links?.kind === 'links' ? (
             <Box key="links" flexDirection="row">
               <Box
