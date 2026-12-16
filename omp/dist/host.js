@@ -3603,12 +3603,18 @@ var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
 function withoutGoal(o) {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
 }
-function removeGoal(o) {
+function removeGoal(o, now) {
   const g = o.goal;
   if (g === null)
     return o;
   const removedGoals = [...o.removedGoals.filter((k) => k !== nameKey(g.text)), nameKey(g.text)];
-  const goalRemoved = { goal: g, milestones: o.milestones, serves: o.serves, askSubjects: o.askSubjects };
+  const goalRemoved = {
+    goal: g,
+    removedAt: now,
+    milestones: o.milestones,
+    serves: o.serves,
+    askSubjects: o.askSubjects
+  };
   return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
 }
 function restoreGoal(o) {
@@ -3677,7 +3683,7 @@ function goalPressed(ledger, p, record, now) {
   if (p.action === "remove-goal") {
     if (o.goal === null)
       return { stale: true };
-    return changed(withNoGoalFor(removeGoal(o), new Set(ledger.items.map((i) => i.id))));
+    return changed(withNoGoalFor(removeGoal(o, now), new Set(ledger.items.map((i) => i.id))));
   }
   if (p.action === "restore-goal") {
     const restored = restoreGoal(o);
@@ -6735,6 +6741,7 @@ function goalRemovedOf(saved) {
   const asks = Object.entries(r.askSubjects).filter((e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string"));
   return {
     goal,
+    removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks)
@@ -7379,7 +7386,7 @@ function replyHint(row, agent) {
   return row.replyKind === "answer" ? "Your answer" : `Your reply to ${agent}`;
 }
 function actionLabel(action, fits) {
-  if (!action.isPrimary)
+  if (!action.isPrimary || action.isOut === true)
     return action.label;
   const marked = `${action.label} (recommended)`;
   return fits && !fits(marked) ? action.label : marked;
@@ -8703,6 +8710,11 @@ function withPreviewPages(s, place) {
 }
 var PREVIEW_PAGE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
 var PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1000;
+var PREVIEW_PAGE_NEW_MS = 60 * 1000;
+function sessionPreviews(pages, sessionId) {
+  const place = pages.placeOf(sessionId);
+  return place ? { place, write: (ledger) => pages.write(place, ledger) } : undefined;
+}
 function previewPages(files, env, host, template, log) {
   return {
     placeOf: (sessionId) => previewPlace(env, host, sessionId),
@@ -8727,10 +8739,10 @@ async function syncPages(files, place, ledger, template, now) {
   const kept = new Set([...pages.map((p) => p.path), ...recentlyClosed]);
   const shown = await files.list(place.folder);
   const changedAt = new Map(shown.map((f) => [`${place.folder}/${f.name}`, f.mtimeMs]));
-  const isStale = (path) => now - (changedAt.get(path) ?? now) >= PREVIEW_PAGE_KEEP_MS;
+  const unchangedFor = (path) => now - (changedAt.get(path) ?? now);
   const left = [...changedAt.keys()].filter((path) => {
     const isThisSession = path.startsWith(`${place.folder}/${place.prefix}`);
-    return !kept.has(path) && (isThisSession || isStale(path));
+    return !kept.has(path) && unchangedFor(path) >= (isThisSession ? PREVIEW_PAGE_NEW_MS : PREVIEW_PAGE_KEEP_MS);
   });
   const text = pages.length > 0 ? await files.read(template) : null;
   if (pages.length > 0 && text === null)
@@ -11968,9 +11980,40 @@ function pressOn(s, p, at, drawn, texts, localPressId) {
     ...r.reopenedId ? { reopenedId: r.reopenedId } : {}
   };
 }
-function withAttemptsUncertain(s) {
-  const isCutOff = (x) => x.phase === "attempting" && !x.commandIds?.length;
-  return s.sent.some(isCutOff) ? { ...s, sent: s.sent.map((x) => isCutOff(x) ? { ...x, phase: "uncertain" } : x) } : s;
+function withAttemptsUncertain(s, isQuit = () => true) {
+  const isCutOff = (x) => x.phase === "attempting" && !x.commandIds?.length && isQuit(x);
+  if (!s.sent.some(isCutOff))
+    return s;
+  const cutOffIds = new Set(s.sent.flatMap((x) => isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : []));
+  const lastActions = Object.fromEntries(Object.entries(s.lastActions).map(([id, last]) => {
+    const delivery = last.delivery;
+    const isCutOffRow = delivery?.state === "queued" && delivery.id !== undefined && cutOffIds.has(delivery.id);
+    return [id, isCutOffRow ? { ...last, delivery: { ...delivery, state: "unconfirmed" } } : last];
+  }));
+  return { ...s, lastActions, sent: s.sent.map((x) => isCutOff(x) ? { ...x, phase: "uncertain" } : x) };
+}
+var attemptRunner = (commands) => commands ? { runner: commands.runner } : {};
+async function recoverStrandedAttempts(host) {
+  const store = host.commands;
+  if (!store)
+    return;
+  const keyOf = (r) => `${r.id}:${r.startedAt}`;
+  const runners = new Map;
+  let hasUnnamed = false;
+  for (const x of (await host.read()).sent) {
+    if (x.phase !== "attempting" || x.commandIds?.length)
+      continue;
+    if (x.runner)
+      runners.set(keyOf(x.runner), x.runner);
+    else
+      hasUnnamed = true;
+  }
+  const quit = new Set;
+  for (const [key, runner] of runners)
+    if (!await store.isRunning(runner))
+      quit.add(key);
+  if (quit.size > 0 || hasUnnamed)
+    await host.update((s) => withAttemptsUncertain(s, (x) => !x.runner || quit.has(keyOf(x.runner))));
 }
 async function recordDelivery(host, deliveryId, outcome, updateRows) {
   let carried = { ids: [], arrived: false };
@@ -13982,7 +14025,7 @@ function buttonCell(b, isFocused, s, mark = "") {
   return buttonCellLines(b, isFocused, s, mark, Infinity)[0];
 }
 function buttonCellLines(b, isFocused, s, mark, room) {
-  const head = isFocused ? " \u21B5 " : b.key ? ` ${b.key} ` : " ";
+  const head = isFocused ? b.isOut ? "   " : " \u21B5 " : b.key ? ` ${b.key} ` : " ";
   const isQuiet = !isFocused && (b.isFollowUp || b.isQuiet);
   const text = isQuiet ? b.label : `${b.label}${mark}`;
   const labelRoom = room - head.length - 1;
@@ -14004,7 +14047,7 @@ function buttonCellLines(b, isFocused, s, mark, room) {
 }
 function labelMark(b, room, s) {
   const fits = (label) => visibleLength(buttonCell({ ...b, label }, true, s)) <= room;
-  return actionLabel({ label: b.label, isPrimary: b.isRecommended }, fits).slice(b.label.length);
+  return actionLabel({ label: b.label, isPrimary: b.isRecommended, isOut: b.isOut }, fits).slice(b.label.length);
 }
 function buttonLines(line, ui, indent, width, s) {
   const answers = line.buttons.filter((b) => b.option).length;
@@ -14556,12 +14599,14 @@ function stopEntries(screen, ui) {
   const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted, screen.sent);
   const isPressedHere = ui.resuming?.stopAt === stop.at;
   const note = isPressedHere ? null : resumeNote(stop.at, resumed, ui.resumeFailure);
+  const isResumeOut = isPressedHere || resumed.isSent;
   const resume = {
-    label: resumeLabel(isPressedHere || resumed.isSent),
+    label: resumeLabel(isResumeOut),
     key: null,
     press: { action: "resume" },
     isRecommended: true,
-    isFollowUp: false
+    isFollowUp: false,
+    isOut: isResumeOut
   };
   return [
     {
@@ -16401,6 +16446,19 @@ function herdrLog(dir) {
 }
 
 // ../node-host/pid.ts
+import { execFile } from "child_process";
+
+// ../core/remote/ps-etime.ts
+function etimeSeconds(etime) {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+  if (!m)
+    return null;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = m;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
+
+// ../node-host/pid.ts
+var PS_TIMEOUT_MS = 2000;
 function isPidRunning(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0)
     return false;
@@ -16411,10 +16469,27 @@ function isPidRunning(pid) {
     return err.code !== "ESRCH";
   }
 }
+function processStartedAt(pid) {
+  if (pid === process.pid)
+    return Promise.resolve(Date.now() - process.uptime() * 1000);
+  return new Promise((resolve) => {
+    execFile("ps", ["-o", "etime=", "-p", String(pid)], { timeout: PS_TIMEOUT_MS }, (err, stdout) => {
+      const seconds = err ? null : etimeSeconds(stdout);
+      resolve(seconds === null ? null : Date.now() - seconds * 1000);
+    });
+  });
+}
 
 // ../node-host/command-log.ts
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
-var isRunning = async (runner) => isPidRunning(Number(runner.id));
+var START_SLACK_MS = 2000;
+async function isRunning(runner) {
+  const pid = Number(runner.id);
+  if (!isPidRunning(pid))
+    return false;
+  const startedAt = await processStartedAt(pid);
+  return startedAt === null || startedAt <= runner.startedAt + START_SLACK_MS;
+}
 function commandsPath(dir, sessionId) {
   return commandLogPath(join2(dir, "sessions"), sessionId);
 }
@@ -16742,7 +16817,7 @@ var OP_ORDER = {
   next: 4,
   "no-goal": 4
 };
-function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedSetAt = last?.goalRemoved?.goal.setAt ?? null) {
+function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null) {
   let o = {
     ...last ?? EMPTY_SESSION_STATUS,
     subjects: (last?.subjects ?? []).map((s) => ({ ...s })),
@@ -16795,7 +16870,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
   const linkLines = ops.flatMap((op) => op.kind === "link" && askIds.has(op.ref) ? [op] : []);
   const replacedMilestones = new Map;
-  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readSetAt, readRemovedSetAt);
+  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt);
   const judged = isGoalRemovedSinceRead ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
@@ -16905,13 +16980,10 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   const settled = settleGoal(o, now, readSetAt, named, askIds, last ?? o);
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now);
 }
-function isRemovedSinceRead(o, readSetAt, readRemovedSetAt) {
-  const removedSetAt = o.goalRemoved?.goal.setAt;
-  if (removedSetAt === undefined)
-    return false;
-  return removedSetAt === readSetAt || removedSetAt !== readRemovedSetAt;
+function isRemovedSinceRead(o, readRemovedAt) {
+  return o.goalRemoved !== null && o.goalRemoved.removedAt !== readRemovedAt;
 }
-function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedSetAt = last?.goalRemoved?.goal.setAt ?? null) {
+function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null) {
   const isNoGoalOnly = answer.kind === "ops" && answer.ops.every((op) => op.kind === "no-goal");
   const changes = answer.kind === "ops" && !isNoGoalOnly ? answer.ops : null;
   const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some((ask) => !askIds.has(ask));
@@ -16920,11 +16992,11 @@ function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ??
     goalRefused: null,
     ...hasDeadLinks ? { askSubjects: Object.fromEntries(Object.entries(last.askSubjects).filter(([ask]) => askIds.has(ask))) } : {}
   } : last;
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedSetAt) : pruned;
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt) : pruned;
   if (o === null)
     return null;
   const settled = changes ? o : settleGoal(o, now, readSetAt, new Map, askIds, o);
-  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readSetAt, readRemovedSetAt);
+  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt);
   const kept = isUndoKept ? settled : { ...settled, goalRemoved: null };
   return withNoGoalNoted(kept, answer, askIds);
 }
@@ -16933,11 +17005,11 @@ function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ??
 function isStatusCallCurrent(s, appliedAfter) {
   return s.presence.turnsApplied >= appliedAfter && s.overviewTurn <= appliedAfter;
 }
-function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedSetAt = s.ledger.overview?.goalRemoved?.goal.setAt ?? null) {
+function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedAt = s.ledger.overview?.goalRemoved?.removedAt ?? null) {
   if (!isStatusCallCurrent(s, appliedAfter))
     return s;
   const askIds = new Set(s.ledger.items.map((i) => i.id));
-  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedSetAt);
+  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt);
   return {
     ...s,
     ledger: { ...s.ledger, overview: applied && { ...applied, lastCallReadAt: readAt } },
@@ -17765,11 +17837,11 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
     before = x.ledger.overview;
     isWritten = isStatusCallCurrent(x, appliedAfter);
     const readSetAt = input.last?.goal?.setAt ?? null;
-    const readRemovedSetAt = input.last?.goalRemoved?.goal.setAt ?? null;
+    const readRemovedAt = input.last?.goalRemoved?.removedAt ?? null;
     if (answer === null)
       return failedStatus(x, last.text, appliedAfter, now, call.exchange.kind === "catch-up");
     const isCatchUp = call.exchange.kind === "catch-up" || call.isCatchUpImpossible === true;
-    const applied = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now, readRemovedSetAt);
+    const applied = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now, readRemovedAt);
     if (!isWritten)
       return applied;
     const overview = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now);
@@ -17887,6 +17959,7 @@ async function runUpdates(host) {
     else
       writing.push(settled);
   };
+  const paged = (s) => host.previews ? withPreviewPages(s, host.previews.place) : s;
   const isDelegate = await host.delegate().catch(() => null) !== null;
   const readBelow = async () => isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => []);
   try {
@@ -17920,10 +17993,11 @@ async function runUpdates(host) {
                   conversation: reply.kind === "reply" ? reply.conversation : null,
                   askedAt
                 };
-                return appliedCatchUp(noted(x), s, answer, at, isDelegate, below);
+                return paged(appliedCatchUp(noted(x), s, answer, at, isDelegate, below));
               });
               if (!isApplied || !parsed)
                 return "stop";
+              await host.previews?.write(after.ledger);
               if (reply.kind === "reply" && reply.statusCall)
                 followUp(writeStatus(after, reply.statusCall, s.hostTasks));
               continue;
@@ -17943,10 +18017,12 @@ async function runUpdates(host) {
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn)
                 return x;
               isApplied = parsed !== null;
-              return applied(x, parsed, at, promptAt, isDelegate, below);
+              return paged(applied(x, parsed, at, promptAt, isDelegate, below));
             });
-            if (isApplied)
+            if (isApplied) {
+              await host.previews?.write(after.ledger);
               followUp(writeStatus(after, { exchange: { kind: "reply", exchange: next.ex }, ask: host.ask }, next.ex.tasks));
+            }
             if (after.pending[0]?.failed && !next.failed)
               return "stop";
           }
@@ -20216,7 +20292,8 @@ async function releaseRows(host, ids, isEarly) {
           pressedAt: first.last.at,
           deliveryId,
           phase: "attempting",
-          commandIds
+          commandIds,
+          ...attemptRunner(host.commands)
         }
       ]
     };
@@ -20284,7 +20361,8 @@ async function wakeForDone(host) {
           commandIds: wake.ids.flatMap((id) => {
             const commandId = lastActions[id]?.commandId;
             return commandId ? [commandId] : [];
-          })
+          }),
+          ...attemptRunner(host.commands)
         }
       ]
     };
@@ -20367,6 +20445,7 @@ async function checkPrFirst(host, p, rowId, pressId, holds) {
 
 // ../core/runtime/host-press.ts
 async function wakeAfterSettle(host, current) {
+  await recoverStrandedAttempts(host);
   if (hasCommandRows(current ?? await host.read()))
     await recoverStrandedCommands(host);
   await releaseHeldSends(host, current);
@@ -20522,7 +20601,8 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
           pressedAt: at,
           deliveryId,
           phase: "attempting",
-          commandIds: commandId ? [commandId] : []
+          commandIds: commandId ? [commandId] : [],
+          ...attemptRunner(host.commands)
         }
       ]
     };
@@ -20545,6 +20625,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     };
   return {
     effects: r.effects,
+    ...pressed.deliveryId === undefined ? {} : { deliveryId: pressed.deliveryId },
     finish: async () => {
       try {
         const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at);
@@ -22039,6 +22120,7 @@ function sessionCalls(context) {
       asksBelow,
       background: (results) => deps.background(results),
       ...deps.isNextBuild ? { records: nodeStatusRecords("omp", dir, id) } : {},
+      ...withSessionPreviews(id),
       catchUp: (s) => askOverConversation(host, OMP2, s, screenText(OMP2, openPanels.has(id), panelScreenTab(id)), conversationText(ctx))
     };
   }
@@ -22101,6 +22183,10 @@ function sessionCalls(context) {
     ctx.setTimeout(() => deps.background(wakeAfterSettle(hostFor(ctx))), deps.settleWindowMs + WAKE_MARGIN_MS);
   }
   const previews = deps.previewPages?.(context.logHerdr);
+  const withSessionPreviews = (id) => {
+    const session = previews && sessionPreviews(previews, id);
+    return session ? { previews: session } : {};
+  };
   async function changeByTool(id, fn) {
     const place = previews?.placeOf(id) ?? null;
     const saved = await change(id, (s) => withPreviewPages(fn(s), place));

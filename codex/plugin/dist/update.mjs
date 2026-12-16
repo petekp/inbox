@@ -112,9 +112,31 @@ var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
 var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+function hasPreviews(item) {
+  return item.options.some((o) => item.optionPreviews?.[o] !== void 0);
+}
 function previewEffects(item, there = null) {
   if (!item.previewPage) return [];
   return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+}
+function previewPageData(item) {
+  const isRec = (o) => o === item.rec;
+  const options = [...item.options.filter(isRec), ...item.options.filter((o) => !isRec(o))];
+  return {
+    question: item.ask,
+    context: item.context ?? "",
+    pick: item.rec ?? "",
+    reason: item.recReason ?? "",
+    choices: options.map((name) => ({
+      name,
+      summary: item.optionDescriptions?.[name] ?? "",
+      preview: item.optionPreviews?.[name] ?? ""
+    }))
+  };
+}
+function previewPageText(template, item) {
+  return `${template}${JSON.stringify(previewPageData(item), null, 2)}
+`;
 }
 
 // ../core/domain/press-labels.ts
@@ -935,8 +957,8 @@ function upgradeHistoryFile(raw) {
   if (f.version !== HISTORY_VERSION || !Array.isArray(f.questions) || typeof f.session !== "string") return null;
   return f;
 }
-function historyDocs(files, now) {
-  return files.flatMap(
+function historyDocs(files2, now) {
+  return files2.flatMap(
     (f) => f.questions.filter((q) => now - q.answeredAt <= HISTORY_KEEP_MS).map((q) => ({
       key: answerKey(f.host, f.session, q.id),
       ask: q.ask,
@@ -949,8 +971,8 @@ function historyDocs(files, now) {
 function answerKey(host, session, id) {
   return `${host}:${session}:${id}`;
 }
-function historyStart(files, now) {
-  return files.reduce((start, f) => Math.min(start, f.created), now);
+function historyStart(files2, now) {
+  return files2.reduce((start, f) => Math.min(start, f.created), now);
 }
 function isEarlierShown(start, now) {
   return now - start >= BASELINE_MS;
@@ -1097,6 +1119,7 @@ function findingBody(finding) {
   ];
 }
 var EXPLAIN_REPLY_FORM = "Keep it under 80 words of plain language, not counting a diagram: no jargon, and name each thing by what it does. Call each choice by its name as listed. When a small ASCII diagram would show it faster than words, such as steps in order or a before-and-after, put one in a code block in your reply.";
+var COMPARE_PAGE_FILE = "compare-page.html";
 var COMPARE_IN_BACKGROUND = "Compare the choices in this question you asked me by trying them against the code, not from memory. If you can run a subagent in the background, hand it this work and tell me in one line that it started, so we can keep talking. Otherwise do it now.";
 var COMPARE_IN_TURN = "Compare the choices in this question you asked me by trying them against the code, not from memory. Do it now, and reply with the result before this turn ends, because a background subagent's report after your turn ends may not reach this chat.";
 var compareRequest = (texts) => [
@@ -3589,6 +3612,7 @@ function goalRemovedOf(saved) {
   );
   return {
     goal,
+    removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks)
@@ -4145,8 +4169,8 @@ function missingAsNull(err) {
   if (err.code === "ENOENT") return null;
   throw err;
 }
-function staleSessionFiles(files, keep) {
-  const ranked = [...files].sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
+function staleSessionFiles(files2, keep) {
+  const ranked = [...files2].sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
   return ranked.filter((f) => f.name !== `${keep}.json`).slice(0, Math.max(0, ranked.length - KEPT_SESSIONS));
 }
 function savedToolFields(saved) {
@@ -4722,9 +4746,9 @@ function isSummary(raw) {
     (v) => v !== null && typeof v === "object" && !Array.isArray(v) && (v.outcome === "applied" || v.outcome === "stale" || v.outcome === "refused" || v.outcome === "expired") && typeof v.at === "number"
   ));
 }
-async function writeLocalSummary(files, stateFolder, summary) {
+async function writeLocalSummary(files2, stateFolder, summary) {
   const path = localSummaryPath(stateFolder, summary.client, summary.sessionId);
-  const existingText = await files.read(path).catch(() => null);
+  const existingText = await files2.read(path).catch(() => null);
   if (existingText !== null) {
     try {
       const existing = JSON.parse(existingText);
@@ -4739,10 +4763,10 @@ async function writeLocalSummary(files, stateFolder, summary) {
   const nonce = Math.random().toString(36).slice(2, 10);
   const tmp = `${path}.${summary.writtenAt}.${nonce}.tmp`;
   try {
-    await files.write(tmp, JSON.stringify(summary));
-    await files.move(tmp, path);
+    await files2.write(tmp, JSON.stringify(summary));
+    await files2.move(tmp, path);
   } catch (error) {
-    if (files.remove) await files.remove(tmp).catch(() => void 0);
+    if (files2.remove) await files2.remove(tmp).catch(() => void 0);
     throw error;
   }
   return true;
@@ -4752,29 +4776,29 @@ function isWrittenBefore(first, second) {
   const [firstAt, secondAt] = [first, second].map((text3) => readLocalSummary(text3 ?? null)?.writtenAt);
   return firstAt !== void 0 && secondAt !== void 0 && firstAt < secondAt;
 }
-async function removeSummaryIfUnchanged(files, path, text3, now) {
+async function removeSummaryIfUnchanged(files2, path, text3, now) {
   const takeAside = async () => {
     const aside = `${path}.${now}.${Math.random().toString(36).slice(2, 10)}.tmp`;
-    const isMoved = await files.move(path, aside).then(
+    const isMoved = await files2.move(path, aside).then(
       () => true,
       () => false
     );
-    const moved = isMoved ? await files.read(aside).catch(() => void 0) : null;
+    const moved = isMoved ? await files2.read(aside).catch(() => void 0) : null;
     return moved === null ? null : { aside, moved };
   };
   let held = await takeAside();
   if (!held) return;
-  if (held.moved === text3) return files.remove(held.aside);
+  if (held.moved === text3) return files2.remove(held.aside);
   for (let tries = 0; ; tries++) {
-    if (await files.moveNoReplace(held.aside, path)) return;
-    if (tries === PUT_BACK_TRIES) return files.remove(held.aside);
-    const current = await files.read(path).catch(() => void 0);
+    if (await files2.moveNoReplace(held.aside, path)) return;
+    if (tries === PUT_BACK_TRIES) return files2.remove(held.aside);
+    const current = await files2.read(path).catch(() => void 0);
     if (current === null) continue;
-    if (!isWrittenBefore(current, held.moved)) return files.remove(held.aside);
+    if (!isWrittenBefore(current, held.moved)) return files2.remove(held.aside);
     const other = await takeAside();
     if (!other) continue;
     const isOtherOlder = isWrittenBefore(other.moved, held.moved);
-    await files.remove(isOtherOlder ? other.aside : held.aside);
+    await files2.remove(isOtherOlder ? other.aside : held.aside);
     if (!isOtherOlder) held = other;
   }
 }
@@ -6541,22 +6565,22 @@ function pressTime(name) {
   const at = Number(/^(\d{1,15})-/.exec(name)?.[1]);
   return Number.isSafeInteger(at) ? at : null;
 }
-async function isPressUnsettled(files, stateFolder, sessionId, outcomes, now) {
-  const names2 = await files.list(localPressFolder(stateFolder, sessionId));
+async function isPressUnsettled(files2, stateFolder, sessionId, outcomes, now) {
+  const names2 = await files2.list(localPressFolder(stateFolder, sessionId));
   return names2.some((name) => {
     const id = name.slice(0, Math.max(0, name.indexOf(".json")));
     const at = pressTime(name);
     return name.endsWith(".taken") && at !== null && now - at < REMOTE_PRESS_EXPIRY_MS && !Object.hasOwn(outcomes, id);
   });
 }
-async function writeSessionSummary(files, stateFolder, source, s, view, now, pid, outcomes = {}) {
+async function writeSessionSummary(files2, stateFolder, source, s, view, now, pid, outcomes = {}) {
   try {
     const path = localSummaryPath(stateFolder, source.client, source.sessionId);
-    const kept = readLocalSummary(await files.read(path));
+    const kept = readLocalSummary(await files2.read(path));
     const owner = pid ?? kept?.pid ?? null;
     if (owner === null) return false;
     const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
-    if (await isPressUnsettled(files, stateFolder, source.sessionId, pressOutcomes, now)) return false;
+    if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return false;
     const { role, explicitParentKey } = topologyFromEnv(source.env);
     const summary = sessionSummaryOf({
       sessionKey: sessionKeyOf("local", "local", source.sessionId),
@@ -6580,24 +6604,24 @@ async function writeSessionSummary(files, stateFolder, source, s, view, now, pid
       pressOutcomes
     });
     const isWritten2 = await writeLocalSummary(
-      { ...files, remove: (path2) => files.removeFiles([path2]) },
+      { ...files2, remove: (path2) => files2.removeFiles([path2]) },
       stateFolder,
       summary
     );
     if (!isWritten2) return false;
-    await pruneEnded(files, stateFolder, source.client, path, now);
+    await pruneEnded(files2, stateFolder, source.client, path, now);
     return kept?.pid !== owner;
   } catch (error) {
-    files.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
+    files2.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
     return false;
   }
 }
-async function summariesOf(files, stateFolder, client, own) {
+async function summariesOf(files2, stateFolder, client, own) {
   const folder = localSummariesFolder(stateFolder);
-  const paths = (await files.list(folder)).filter((name) => name.startsWith(`${client}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
+  const paths = (await files2.list(folder)).filter((name) => name.startsWith(`${client}-`) && name.endsWith(".json")).map((name) => `${folder}/${name}`).filter((path) => path !== own);
   const read = await Promise.all(
     paths.map(async (path) => {
-      const text3 = await files.read(path);
+      const text3 = await files2.read(path);
       return { path, text: text3, kept: readLocalSummary(text3) };
     })
   );
@@ -6605,25 +6629,25 @@ async function summariesOf(files, stateFolder, client, own) {
     ({ path, text: text3, kept }) => kept && text3 !== null ? [{ path, text: text3, sessionId: kept.sessionId, pid: kept.pid }] : []
   );
 }
-async function pruneEnded(files, stateFolder, client, own, now) {
-  const owned = (await summariesOf(files, stateFolder, client, own)).flatMap(
+async function pruneEnded(files2, stateFolder, client, own, now) {
+  const owned = (await summariesOf(files2, stateFolder, client, own)).flatMap(
     (e) => e.pid === null ? [] : [{ path: e.path, text: e.text, pid: e.pid }]
   );
   if (owned.length === 0) return;
-  const live = await files.livePids([...new Set(owned.map((e) => e.pid))]);
+  const live = await files2.livePids([...new Set(owned.map((e) => e.pid))]);
   if (!live) return;
-  const remove = (path) => files.removeFiles([path]);
+  const remove = (path) => files2.removeFiles([path]);
   for (const e of owned.filter((x) => !live.has(x.pid)))
-    await removeSummaryIfUnchanged({ ...files, remove }, e.path, e.text, now);
+    await removeSummaryIfUnchanged({ ...files2, remove }, e.path, e.text, now);
 }
-async function removeSessionSummary(files, stateFolder, client, sessionId, pid) {
+async function removeSessionSummary(files2, stateFolder, client, sessionId, pid) {
   try {
     const path = localSummaryPath(stateFolder, client, sessionId);
-    const kept = readLocalSummary(await files.read(path));
+    const kept = readLocalSummary(await files2.read(path));
     const isOwned = pid === void 0 || kept?.pid === pid;
-    if (isOwned) await files.removeFiles([path, `${stateFolder}/registry/${client}-${sessionFile(sessionId)}`]);
+    if (isOwned) await files2.removeFiles([path, `${stateFolder}/registry/${client}-${sessionFile(sessionId)}`]);
   } catch (error) {
-    files.log(`inbox: the session summary could not be removed: ${error instanceof Error ? error.message : error}`);
+    files2.log(`inbox: the session summary could not be removed: ${error instanceof Error ? error.message : error}`);
   }
 }
 var PRESS_FOLDER_AGE_MS = 5 * REMOTE_PRESS_EXPIRY_MS;
@@ -6685,6 +6709,18 @@ import { constants } from "node:fs";
 import { copyFile, link, readdir, readFile, rename as rename2, rmdir, unlink as unlink2 } from "node:fs/promises";
 
 // ../node-host/pid.ts
+import { execFile } from "node:child_process";
+
+// ../core/remote/ps-etime.ts
+function etimeSeconds(etime) {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+  if (!m) return null;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = m;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
+
+// ../node-host/pid.ts
+var PS_TIMEOUT_MS = 2e3;
 function isPidRunning(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
@@ -6693,6 +6729,15 @@ function isPidRunning(pid) {
   } catch (err) {
     return err.code !== "ESRCH";
   }
+}
+function processStartedAt(pid) {
+  if (pid === process.pid) return Promise.resolve(Date.now() - process.uptime() * 1e3);
+  return new Promise((resolve3) => {
+    execFile("ps", ["-o", "etime=", "-p", String(pid)], { timeout: PS_TIMEOUT_MS }, (err, stdout) => {
+      const seconds = err ? null : etimeSeconds(stdout);
+      resolve3(seconds === null ? null : Date.now() - seconds * 1e3);
+    });
+  });
 }
 
 // ../node-host/summary-files.ts
@@ -6770,8 +6815,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat7 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat7.slice(stat7.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat8 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat8.slice(stat8.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -6902,18 +6947,18 @@ function parsedLog(text3, now) {
   return isLog(value) ? { log: value, isUnreadable: false } : { log: { ...EMPTY_LOG, floor: now }, isUnreadable: true };
 }
 var tmpCount2 = 0;
-function fileCommandStore(files, path, process2, opts) {
+function fileCommandStore(files2, path, process2, opts) {
   return {
     runner: process2.runner,
     isRunning: (runner) => process2.isRunning(runner),
-    read: async () => parsedLog(await files.read(path), await opts.now()).log,
+    read: async () => parsedLog(await files2.read(path), await opts.now()).log,
     update: async (change) => {
-      const result = await files.lock(path, async () => {
+      const result = await files2.lock(path, async () => {
         const now = await opts.now();
-        const { log, isUnreadable } = parsedLog(await files.read(path), now);
+        const { log, isUnreadable } = parsedLog(await files2.read(path), now);
         if (isUnreadable) {
           const aside = `${path}.unreadable-${now}`;
-          await files.move(path, aside);
+          await files2.move(path, aside);
           opts.log(`inbox: moved an unreadable command log aside to ${aside}`);
         }
         const next = await change(log);
@@ -6922,13 +6967,13 @@ function fileCommandStore(files, path, process2, opts) {
         const text3 = JSON.stringify(saved);
         const tmp = `${path}.${now.toString(36)}-${++tmpCount2}.tmp`;
         try {
-          await files.write(tmp, text3);
-          await files.move(tmp, path);
+          await files2.write(tmp, text3);
+          await files2.move(tmp, path);
         } catch (err) {
-          await files.remove?.(tmp).catch(() => void 0);
+          await files2.remove?.(tmp).catch(() => void 0);
           throw err;
         }
-        if (await files.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
+        if (await files2.read(path) !== text3) throw new Error("The command log could not be confirmed saved.");
         return { log: saved, isChanged: true };
       });
       if (result.isChanged) await Promise.resolve(opts.onChange?.()).catch(() => void 0);
@@ -6997,12 +7042,12 @@ async function readHistory(place) {
   return [...cache.files.values()].flatMap((x) => x.file ? [x.file] : []);
 }
 var DAY_MS4 = 24 * 60 * 6e4;
-function indexOf(place, files, now) {
+function indexOf(place, files2, now) {
   const cache = cacheOf(place.folder);
   const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`);
   const said = [Math.floor(now / DAY_MS4), ...fileTimes].join("|");
   if (cache.index?.said === said) return cache.index.index;
-  const index = answerIndex(historyDocs(files, now));
+  const index = answerIndex(historyDocs(files2, now));
   cache.index = { said, index };
   return index;
 }
@@ -7079,9 +7124,9 @@ async function historyStep(place, id, before, after, now) {
   return tagged;
 }
 async function withEarlier(place, id, s, added, now) {
-  const files = await readHistory(place);
-  const index = indexOf(place, files, now);
-  const isShown = isEarlierShown(historyStart(files, now), now);
+  const files2 = await readHistory(place);
+  const index = indexOf(place, files2, now);
+  const isShown = isEarlierShown(historyStart(files2, now), now);
   const matches = new Map(
     added.flatMap((item) => {
       const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
@@ -7098,9 +7143,9 @@ async function recordMatches(place, input, now) {
   if (!place || input.kind !== "question" || ask === "") return [];
   const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
   try {
-    const files = await readHistory(place);
-    if (now - historyStart(files, now) < ROW_MEASUREMENT_MS) return [];
-    return rankedEarlier(indexOf(place, files, now), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
+    const files2 = await readHistory(place);
+    if (now - historyStart(files2, now) < ROW_MEASUREMENT_MS) return [];
+    return rankedEarlier(indexOf(place, files2, now), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
   } catch {
     return [];
   }
@@ -7213,7 +7258,7 @@ var OP_ORDER = {
   next: 4,
   "no-goal": 4
 };
-function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedSetAt = last?.goalRemoved?.goal.setAt ?? null) {
+function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null) {
   let o = {
     ...last ?? EMPTY_SESSION_STATUS,
     subjects: (last?.subjects ?? []).map((s) => ({ ...s })),
@@ -7266,7 +7311,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
   const linkLines = ops.flatMap((op) => op.kind === "link" && askIds.has(op.ref) ? [op] : []);
   const replacedMilestones = /* @__PURE__ */ new Map();
-  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readSetAt, readRemovedSetAt);
+  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt);
   const judged = isGoalRemovedSinceRead ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
@@ -7361,12 +7406,10 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   const settled = settleGoal(o, now, readSetAt, named, askIds, last ?? o);
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now);
 }
-function isRemovedSinceRead(o, readSetAt, readRemovedSetAt) {
-  const removedSetAt = o.goalRemoved?.goal.setAt;
-  if (removedSetAt === void 0) return false;
-  return removedSetAt === readSetAt || removedSetAt !== readRemovedSetAt;
+function isRemovedSinceRead(o, readRemovedAt) {
+  return o.goalRemoved !== null && o.goalRemoved.removedAt !== readRemovedAt;
 }
-function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedSetAt = last?.goalRemoved?.goal.setAt ?? null) {
+function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null) {
   const isNoGoalOnly = answer.kind === "ops" && answer.ops.every((op) => op.kind === "no-goal");
   const changes = answer.kind === "ops" && !isNoGoalOnly ? answer.ops : null;
   const hasDeadLinks = last !== null && Object.keys(last.askSubjects).some((ask) => !askIds.has(ask));
@@ -7375,10 +7418,10 @@ function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ??
     goalRefused: null,
     ...hasDeadLinks ? { askSubjects: Object.fromEntries(Object.entries(last.askSubjects).filter(([ask]) => askIds.has(ask))) } : {}
   } : last;
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedSetAt) : pruned2;
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt) : pruned2;
   if (o === null) return null;
   const settled = changes ? o : settleGoal(o, now, readSetAt, /* @__PURE__ */ new Map(), askIds, o);
-  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readSetAt, readRemovedSetAt);
+  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt);
   const kept = isUndoKept ? settled : { ...settled, goalRemoved: null };
   return withNoGoalNoted(kept, answer, askIds);
 }
@@ -7387,10 +7430,10 @@ function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ??
 function isStatusCallCurrent(s, appliedAfter) {
   return s.presence.turnsApplied >= appliedAfter && s.overviewTurn <= appliedAfter;
 }
-function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedSetAt = s.ledger.overview?.goalRemoved?.goal.setAt ?? null) {
+function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedAt = s.ledger.overview?.goalRemoved?.removedAt ?? null) {
   if (!isStatusCallCurrent(s, appliedAfter)) return s;
   const askIds = new Set(s.ledger.items.map((i) => i.id));
-  const applied2 = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedSetAt);
+  const applied2 = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt);
   return {
     ...s,
     ledger: { ...s.ledger, overview: applied2 && { ...applied2, lastCallReadAt: readAt } },
@@ -8078,23 +8121,23 @@ function recordFileName(at, kind) {
   return `${String(at).padStart(13, "0")}-${kind}.jsonl`;
 }
 async function writeStatusRecord(records, record2) {
-  const { files, folder } = records;
+  const { files: files2, folder } = records;
   const own = `${folder}/${recordsFolderName(records.session)}`;
-  await files.write(`${own}/${recordFileName(record2.at, record2.exchange.kind)}`, `${JSON.stringify(record2)}
+  await files2.write(`${own}/${recordFileName(record2.at, record2.exchange.kind)}`, `${JSON.stringify(record2)}
 `);
-  const names2 = (await files.list(own)).filter((n) => RECORD_NAME.test(n)).sort();
+  const names2 = (await files2.list(own)).filter((n) => RECORD_NAME.test(n)).sort();
   const past = names2.slice(0, Math.max(0, names2.length - RECORDS_PER_SESSION));
-  if (past.length > 0) await files.removeFiles(past.map((n) => `${own}/${n}`));
+  if (past.length > 0) await files2.removeFiles(past.map((n) => `${own}/${n}`));
   if (record2.at - (sweptAt.get(folder) ?? -Infinity) < RECORDS_SWEEP_MS) return;
   sweptAt.set(folder, record2.at);
-  for (const session of await files.list(folder)) {
+  for (const session of await files2.list(folder)) {
     const theirs = `${folder}/${session}`;
     if (theirs === own) continue;
-    const kept = (await files.list(theirs)).filter((n) => RECORD_NAME.test(n));
+    const kept = (await files2.list(theirs)).filter((n) => RECORD_NAME.test(n));
     const lastAt = Math.max(...kept.map((n) => Number(RECORD_NAME.exec(n)[1])));
     if (record2.at - lastAt < RECORDS_KEPT_MS) continue;
-    if (kept.length > 0) await files.removeFiles(kept.map((n) => `${theirs}/${n}`));
-    await files.removeFolder(theirs).catch(() => void 0);
+    if (kept.length > 0) await files2.removeFiles(kept.map((n) => `${theirs}/${n}`));
+    await files2.removeFolder(theirs).catch(() => void 0);
   }
 }
 function attemptOf({ text: text3, report, thrown, ms }, prompt) {
@@ -8146,10 +8189,10 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
     before = x.ledger.overview;
     isWritten2 = isStatusCallCurrent(x, appliedAfter);
     const readSetAt = input.last?.goal?.setAt ?? null;
-    const readRemovedSetAt = input.last?.goalRemoved?.goal.setAt ?? null;
+    const readRemovedAt = input.last?.goalRemoved?.removedAt ?? null;
     if (answer === null) return failedStatus(x, last.text, appliedAfter, now, call.exchange.kind === "catch-up");
     const isCatchUp = call.exchange.kind === "catch-up" || call.isCatchUpImpossible === true;
-    const applied2 = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now, readRemovedSetAt);
+    const applied2 = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now, readRemovedAt);
     if (!isWritten2) return applied2;
     const overview = withChangeNoted(before, applied2.ledger.overview, isActiveReply(call.exchange), now);
     return { ...applied2, ledger: { ...applied2.ledger, overview } };
@@ -8181,6 +8224,78 @@ function refreshStatus(host) {
     const call = { exchange: { kind: "mid-turn", turn: { person, trigger, activity } }, ask: host.ask };
     await askAndWriteStatus(host, read, call, s.hostTasks, s.presence.turnsApplied);
   });
+}
+
+// ../core/runtime/preview-pages.ts
+function previewPlace(env, host, sessionId) {
+  const inbox = inboxStateFolder(env);
+  return inbox ? { folder: `${inbox}/previews`, prefix: `${host}-${sessionId.replace(/[^\w.-]/g, "_")}-` } : null;
+}
+var pagePath = (place, itemId) => `${place.folder}/${place.prefix}${itemId}.html`;
+function withPreviewPages(s, place) {
+  const pageOf = (item) => place && hasPreviews(item) ? pagePath(place, item.id) : void 0;
+  if (s.ledger.items.every((item) => item.previewPage === pageOf(item))) return s;
+  const items = s.ledger.items.map((item) => {
+    const previewPage = pageOf(item);
+    if (previewPage === item.previewPage) return item;
+    if (previewPage) return { ...item, previewPage };
+    const unpaged = { ...item };
+    delete unpaged.previewPage;
+    return unpaged;
+  });
+  return { ...s, ledger: { ...s.ledger, items } };
+}
+var PREVIEW_PAGE_KEEP_MS = 14 * 24 * 60 * 60 * 1e3;
+var PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1e3;
+var PREVIEW_PAGE_NEW_MS = 60 * 1e3;
+function sessionPreviews(pages, sessionId) {
+  const place = pages.placeOf(sessionId);
+  return place ? { place, write: (ledger) => pages.write(place, ledger) } : void 0;
+}
+function previewPages(files2, env, host, template, log) {
+  return {
+    placeOf: (sessionId) => previewPlace(env, host, sessionId),
+    write: (place, ledger) => writePreviewPages(files2, place, ledger, template, Date.now()).catch(
+      (error) => log(previewFailure(error))
+    )
+  };
+}
+function previewFailure(error) {
+  return `inbox: a previews page could not be written: ${error instanceof Error ? error.message : error}`;
+}
+var queues = /* @__PURE__ */ new Map();
+function writePreviewPages(files2, place, ledger, template, now) {
+  const key = place.folder + "/" + place.prefix;
+  const run2 = (queues.get(key) ?? Promise.resolve()).then(() => syncPages(files2, place, ledger, template, now));
+  const settled = run2.catch(() => {
+  });
+  queues.set(key, settled);
+  void settled.then(() => queues.get(key) === settled && queues.delete(key));
+  return run2;
+}
+async function syncPages(files2, place, ledger, template, now) {
+  const pages = ledger.items.flatMap((item) => item.previewPage ? [{ item, path: item.previewPage }] : []);
+  const recentlyClosed = ledger.closed.flatMap(
+    (c) => c.item?.previewPage && now - closedAt(c) < PREVIEW_PAGE_KEEP_MS ? [c.item.previewPage] : []
+  );
+  const kept = /* @__PURE__ */ new Set([...pages.map((p) => p.path), ...recentlyClosed]);
+  const shown = await files2.list(place.folder);
+  const changedAt = new Map(shown.map((f) => [`${place.folder}/${f.name}`, f.mtimeMs]));
+  const unchangedFor = (path) => now - (changedAt.get(path) ?? now);
+  const left = [...changedAt.keys()].filter((path) => {
+    const isThisSession = path.startsWith(`${place.folder}/${place.prefix}`);
+    return !kept.has(path) && unchangedFor(path) >= (isThisSession ? PREVIEW_PAGE_NEW_MS : PREVIEW_PAGE_KEEP_MS);
+  });
+  const text3 = pages.length > 0 ? await files2.read(template) : null;
+  if (pages.length > 0 && text3 === null) throw new Error(`The comparison page template is missing: ${template}`);
+  await Promise.all([
+    ...pages.map(async ({ item, path }) => {
+      const page = previewPageText(text3 ?? "", item);
+      const isDue = now - (changedAt.get(path) ?? 0) >= PREVIEW_PAGE_REFRESH_MS;
+      if (isDue || await files2.read(path) !== page) await files2.write(path, page);
+    }),
+    ...left.map((path) => files2.remove(path))
+  ]);
 }
 
 // ../core/runtime/session-host.ts
@@ -8232,6 +8347,7 @@ async function runUpdates(host) {
     if (host.background) host.background(settled);
     else writing.push(settled);
   };
+  const paged = (s) => host.previews ? withPreviewPages(s, host.previews.place) : s;
   const isDelegate = await host.delegate().catch(() => null) !== null;
   const readBelow = async () => isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => []);
   try {
@@ -8275,9 +8391,10 @@ async function runUpdates(host) {
                   conversation: reply.kind === "reply" ? reply.conversation : null,
                   askedAt
                 };
-                return appliedCatchUp(noted(x), s, answer, at, isDelegate, below2);
+                return paged(appliedCatchUp(noted(x), s, answer, at, isDelegate, below2));
               });
               if (!isApplied2 || !parsed4) return "stop";
+              await host.previews?.write(after2.ledger);
               if (reply.kind === "reply" && reply.statusCall)
                 followUp(writeStatus(after2, reply.statusCall, s.hostTasks));
               continue;
@@ -8307,12 +8424,14 @@ async function runUpdates(host) {
               isApplied = false;
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x;
               isApplied = parsed3 !== null;
-              return applied(x, parsed3, at, promptAt, isDelegate, below);
+              return paged(applied(x, parsed3, at, promptAt, isDelegate, below));
             });
-            if (isApplied)
+            if (isApplied) {
+              await host.previews?.write(after.ledger);
               followUp(
                 writeStatus(after, { exchange: { kind: "reply", exchange: next.ex }, ask: host.ask }, next.ex.tasks)
               );
+            }
             if (after.pending[0]?.failed && !next.failed) return "stop";
           }
         } finally {
@@ -8330,7 +8449,13 @@ async function runUpdates(host) {
 import { readFile as readFile2, rename as rename4 } from "node:fs/promises";
 import { join as join4 } from "node:path";
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
-var isRunning = async (runner) => isPidRunning(Number(runner.id));
+var START_SLACK_MS = 2e3;
+async function isRunning(runner) {
+  const pid = Number(runner.id);
+  if (!isPidRunning(pid)) return false;
+  const startedAt = await processStartedAt(pid);
+  return startedAt === null || startedAt <= runner.startedAt + START_SLACK_MS;
+}
 function commandsPath(dir, sessionId) {
   return commandLogPath(join4(dir, "sessions"), sessionId);
 }
@@ -8338,7 +8463,7 @@ function commandsLockPath(dir, sessionId) {
   return `${commandsPath(dir, sessionId)}.lock`;
 }
 function nodeCommandStore(dir, sessionId, now, lock, onChange) {
-  const files = {
+  const files2 = {
     read: (path) => readFile2(path, "utf8").catch(missingAsNull),
     write: writePrivateFile,
     move: (from, to) => rename4(from, to),
@@ -8346,7 +8471,7 @@ function nodeCommandStore(dir, sessionId, now, lock, onChange) {
     lock
   };
   return fileCommandStore(
-    files,
+    files2,
     commandsPath(dir, sessionId),
     { runner: RUNNER, isRunning },
     {
@@ -8498,7 +8623,7 @@ var summaryLock = (dir, sessionId) => `${statePath(dir, sessionId)}.summary`;
 function summaryPublisher(env, dir, now, host, pid, outcomes = null, log = herdrLog(dir)) {
   const folder = localStateFolder(env);
   if (!folder) return void 0;
-  const files = summaryFiles(log);
+  const files2 = summaryFiles(log);
   return async (written) => {
     const id = written.sessionId;
     await withLock(summaryLock(dir, id), async () => {
@@ -8514,10 +8639,10 @@ function summaryPublisher(env, dir, now, host, pid, outcomes = null, log = herdr
           openDialog: host.openDialog(s),
           env
         };
-        await writeSessionSummary(files, folder, source, s, host.view(s, at), at, await pid, outcomes?.of(id) ?? {});
+        await writeSessionSummary(files2, folder, source, s, host.view(s, at), at, await pid, outcomes?.of(id) ?? {});
       }
       const isEnded = s.endedAt !== null || (await host.read(id)).endedAt !== null;
-      if (isEnded) await removeSessionSummary(files, folder, host.client, id);
+      if (isEnded) await removeSessionSummary(files2, folder, host.client, id);
     });
   };
 }
@@ -8811,20 +8936,20 @@ function publishedText(source, session, log) {
     log(`Herdr publish is over ${PUBLISH_LIMIT_BYTES} bytes after trimming, so the look cannot read it`);
   return trimmed2;
 }
-async function publishSession(files, appHome, source, session, log) {
+async function publishSession(files2, appHome, source, session, log) {
   const path = publishedSessionPath(appHome, source.sessionId);
   const temporary = `${path}.${source.writtenAt}-${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    await files.write(temporary, publishedText(source, session, log));
-    await files.move(temporary, path);
+    await files2.write(temporary, publishedText(source, session, log));
+    await files2.move(temporary, path);
   } catch (err) {
-    await files.remove(temporary).catch(() => void 0);
+    await files2.remove(temporary).catch(() => void 0);
     throw err;
   }
 }
-function publishedSession(files, appHome, source, session, log) {
+function publishedSession(files2, appHome, source, session, log) {
   if (!appHome) return Promise.resolve(false);
-  return publishSession(files, appHome, source, session, log).then(
+  return publishSession(files2, appHome, source, session, log).then(
     () => true,
     (err) => {
       log(`Herdr publish failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -8832,10 +8957,10 @@ function publishedSession(files, appHome, source, session, log) {
     }
   );
 }
-async function unpublishSession(files, appHome, sessionId) {
+async function unpublishSession(files2, appHome, sessionId) {
   await Promise.all([
-    files.remove(publishedSessionPath(appHome, sessionId)),
-    files.removeFolder(pressFolder(appHome, sessionId))
+    files2.remove(publishedSessionPath(appHome, sessionId)),
+    files2.removeFolder(pressFolder(appHome, sessionId))
   ]);
 }
 var PRESS_POLL_MS = 1e4;
@@ -9005,11 +9130,11 @@ function questionHistoryPlace(env, dir, host, readState2) {
 }
 
 // ../node-host/run.ts
-import { execFile } from "node:child_process";
+import { execFile as execFile2 } from "node:child_process";
 var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve3) => {
   const [file = "", ...rest] = args;
   try {
-    const child = execFile(
+    const child = execFile2(
       file,
       rest,
       {
@@ -9101,10 +9226,10 @@ function terminalsBelow(listed, own) {
   }
   return below.filter(isAgentRunning);
 }
-async function runningOnly(read, files) {
+async function runningOnly(read, files2) {
   const summaries = read.flatMap((s) => s ? [s] : []);
   const pids = summaries.flatMap((s) => s.pid === null ? [] : [s.pid]);
-  const live = pids.length > 0 ? await files.livePids(pids).catch(() => null) : null;
+  const live = pids.length > 0 ? await files2.livePids(pids).catch(() => null) : null;
   return summaries.filter((s) => live === null || s.pid === null || live.has(s.pid));
 }
 function tabOf(t, address) {
@@ -9116,22 +9241,22 @@ function tabOf(t, address) {
     fallback: address
   });
 }
-async function asksBelow(target2, run2, files, stateFolder) {
+async function asksBelow(target2, run2, files2, stateFolder) {
   if (target2?.kind !== "terminal" || stateFolder === null) return [];
   const listed = await terminalList(run2, target2.hc, target2.terminal);
   const below = listed ? terminalsBelow(listed, target2.terminal) : [];
   if (below.length === 0) return [];
   const folder = localSummariesFolder(stateFolder);
-  const names2 = await files.list(folder);
+  const names2 = await files2.list(folder);
   const asks = await Promise.all(
     below.map(async (t) => {
       const sessionId = textOf(t.labels[SESSION_LABEL]);
       if (sessionId === null || !isSessionFile(`${sessionId}.json`)) return [];
       const ending = `-${sessionFile(sessionId)}`;
       const read = await Promise.all(
-        names2.filter((n) => n.endsWith(ending)).map(async (n) => readLocalSummary(await files.read(`${folder}/${n}`)))
+        names2.filter((n) => n.endsWith(ending)).map(async (n) => readLocalSummary(await files2.read(`${folder}/${n}`)))
       );
-      const summaries = await runningOnly(read, files);
+      const summaries = await runningOnly(read, files2);
       const address = t.address;
       const tab = tabOf(t, address);
       return summaries.flatMap(
@@ -9143,8 +9268,8 @@ async function asksBelow(target2, run2, files, stateFolder) {
   );
   return asks.flat();
 }
-function asksBelowReads(target2, run2, files, stateFolder) {
-  return () => asksBelow(target2, run2, files, stateFolder).catch(() => []);
+function asksBelowReads(target2, run2, files2, stateFolder) {
+  return () => asksBelow(target2, run2, files2, stateFolder).catch(() => []);
 }
 
 // src/update.ts
@@ -9803,7 +9928,7 @@ var refreshStatus2 = (dir, sessionId, ask, now, onWrite, records) => refreshStat
   inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
   records
 });
-var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async () => null, asksBelow2) => {
+var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async () => null, asksBelow2, previews) => {
   const store2 = sessionStore(dir, sessionId, now, onWrite);
   return runUpdates({
     ...store2,
@@ -9813,6 +9938,7 @@ var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async 
     records,
     delegate,
     ...asksBelow2 ? { asksBelow: asksBelow2 } : {},
+    ...previews ? { previews } : {},
     catchUp: async (s) => {
       const isMoved = await withCurrentRollout(s) !== s;
       const path = isMoved ? (await store2.update(withCurrentRollout)).transcriptPath : s.transcriptPath;
@@ -9846,6 +9972,29 @@ var nodeStatusRecords = (host, dir, sessionId) => ({
 // ../node-host/detached-update.ts
 var STATUS_REFRESH = "status-refresh";
 
+// ../node-host/preview-pages.ts
+import { readdir as readdir8, readFile as readFile9, stat as stat7 } from "node:fs/promises";
+var files = {
+  list: async (folder) => {
+    const names2 = await readdir8(folder).catch(() => []);
+    const found = await Promise.all(
+      names2.map(
+        (name) => stat7(`${folder}/${name}`).then(
+          (s) => [{ name, mtimeMs: s.mtimeMs }],
+          () => []
+        )
+      )
+    );
+    return found.flat();
+  },
+  read: (path) => readFile9(path, "utf8").catch(missingAsNull),
+  write: writePrivateFile,
+  remove: removeFile
+};
+function nodePreviewPages(env, host, template, log) {
+  return previewPages(files, env, host, template, log);
+}
+
 // src/update-main.ts
 async function main() {
   const sessionId = process.argv[2] ?? "";
@@ -9877,7 +10026,14 @@ async function main() {
       summaryFiles(() => void 0),
       localStateFolder(process.env)
     );
-    await runUpdates2(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), asksBelow2);
+    const pages = nodePreviewPages(
+      process.env,
+      "codex",
+      join14(dirname5(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE),
+      herdrLog(dir)
+    );
+    const previews = sessionPreviews(pages, sessionId);
+    await runUpdates2(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), asksBelow2, previews);
   }
 }
 main().catch(() => process.exit(0));

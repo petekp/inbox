@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-16T01:25:03.139Z. 743005 characters follow.
+// Built at 2026-12-16T01:27:55.950Z. 743213 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1218,12 +1218,18 @@ function hasSameWords(a, b) {
 function withoutGoal(o) {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
 }
-function removeGoal(o) {
+function removeGoal(o, now) {
   const g = o.goal;
   if (g === null)
     return o;
   const removedGoals = [...o.removedGoals.filter((k) => k !== nameKey(g.text)), nameKey(g.text)];
-  const goalRemoved = { goal: g, milestones: o.milestones, serves: o.serves, askSubjects: o.askSubjects };
+  const goalRemoved = {
+    goal: g,
+    removedAt: now,
+    milestones: o.milestones,
+    serves: o.serves,
+    askSubjects: o.askSubjects
+  };
   return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
 }
 function restoreGoal(o) {
@@ -1284,7 +1290,7 @@ function goalPressed(ledger, p, record, now) {
   if (p.action === "remove-goal") {
     if (o.goal === null)
       return { stale: true };
-    return changed(withNoGoalFor(removeGoal(o), new Set(ledger.items.map((i) => i.id))));
+    return changed(withNoGoalFor(removeGoal(o, now), new Set(ledger.items.map((i) => i.id))));
   }
   if (p.action === "restore-goal") {
     const restored = restoreGoal(o);
@@ -2513,7 +2519,7 @@ function replyHint(row, agent) {
   return row.replyKind === "answer" ? "Your answer" : `Your reply to ${agent}`;
 }
 function actionLabel(action, fits) {
-  if (!action.isPrimary)
+  if (!action.isPrimary || action.isOut === true)
     return action.label;
   const marked = `${action.label} (recommended)`;
   return fits && !fits(marked) ? action.label : marked;
@@ -6883,6 +6889,7 @@ function goalRemovedOf(saved) {
   const asks = Object.entries(r.askSubjects).filter((e) => Array.isArray(e[1]) && e[1].every((x) => typeof x === "string"));
   return {
     goal,
+    removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks)
@@ -8275,6 +8282,15 @@ function follow2(where, tab, last, isOnSharedDaemon = NOT_ASKED) {
   return address === null ? { is: "no-terminal" } : shownOf(where, address, isOnSharedDaemon);
 }
 
+// ../core/remote/ps-etime.ts
+function etimeSeconds(etime) {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+  if (!m)
+    return null;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = m;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
+
 // ../core/remote/codex-daemon.ts
 var PS_TIMEOUT_MS = 5000;
 var OWN_DAEMON_START_SECONDS = 30;
@@ -8369,18 +8385,11 @@ function joinsSharedDaemon(argv) {
   const isOwnServer = args.some(isOwnServerOption);
   return !isPrintOnly && !isOwnServer && !(command !== undefined && NO_CONVERSATION_COMMANDS.has(command));
 }
-function secondsOf(etime) {
-  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime);
-  if (!m)
-    return null;
-  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = m;
-  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
-}
 function processesOf(stdout) {
   return stdout.split(`
 `).flatMap((line) => {
     const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
-    const elapsedSeconds = m ? secondsOf(m[3] ?? "") : null;
+    const elapsedSeconds = m ? etimeSeconds(m[3] ?? "") : null;
     return m && elapsedSeconds !== null ? [{ pid: Number(m[1]), parent: Number(m[2]), elapsedSeconds, command: m[4] ?? "" }] : [];
   });
 }
@@ -10100,7 +10109,7 @@ function shownLabel(b, p, room) {
   if (b.unmarkedLabel === undefined || room === undefined)
     return b.label;
   const width = p.heights.widthOf(markedKey(b));
-  return actionLabel({ label: b.unmarkedLabel, isPrimary: true }, () => width !== undefined && width <= room);
+  return actionLabel({ label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut }, () => width !== undefined && width <= room);
 }
 var labelEl = (b) => b.labels ? v_flex().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div3().invisible().h(0).child(l))) : b.label;
 var CLEAR = "#00000000";

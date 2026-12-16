@@ -2505,6 +2505,7 @@ function goalRemovedOf(saved) {
   );
   return {
     goal,
+    removedAt: typeof r.removedAt === "number" ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks)
@@ -5880,6 +5881,18 @@ import { constants } from "node:fs";
 import { copyFile, link, readdir, readFile, rename as rename2, rmdir, unlink as unlink2 } from "node:fs/promises";
 
 // ../node-host/pid.ts
+import { execFile } from "node:child_process";
+
+// ../core/remote/ps-etime.ts
+function etimeSeconds(etime) {
+  const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+  if (!m) return null;
+  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = m;
+  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
+
+// ../node-host/pid.ts
+var PS_TIMEOUT_MS = 2e3;
 function isPidRunning(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
@@ -5888,6 +5901,15 @@ function isPidRunning(pid) {
   } catch (err) {
     return err.code !== "ESRCH";
   }
+}
+function processStartedAt(pid) {
+  if (pid === process.pid) return Promise.resolve(Date.now() - process.uptime() * 1e3);
+  return new Promise((resolve4) => {
+    execFile("ps", ["-o", "etime=", "-p", String(pid)], { timeout: PS_TIMEOUT_MS }, (err, stdout) => {
+      const seconds = err ? null : etimeSeconds(stdout);
+      resolve4(seconds === null ? null : Date.now() - seconds * 1e3);
+    });
+  });
 }
 
 // ../node-host/summary-files.ts
@@ -6695,6 +6717,11 @@ var PARTS_STATUS_SYSTEM = statusSystem([], {
 var RECORDS_KEPT_MS = 14 * 24 * 60 * 6e4;
 var RECORDS_SWEEP_MS = 60 * 6e4;
 
+// ../core/runtime/preview-pages.ts
+var PREVIEW_PAGE_KEEP_MS = 14 * 24 * 60 * 60 * 1e3;
+var PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1e3;
+var PREVIEW_PAGE_NEW_MS = 60 * 1e3;
+
 // ../core/runtime/session-host.ts
 function orderedKeys() {
   const tails2 = /* @__PURE__ */ new Map();
@@ -6716,7 +6743,13 @@ function orderedKeys() {
 import { readFile as readFile2, rename as rename4 } from "node:fs/promises";
 import { join as join3 } from "node:path";
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
-var isRunning = async (runner) => isPidRunning(Number(runner.id));
+var START_SLACK_MS = 2e3;
+async function isRunning(runner) {
+  const pid = Number(runner.id);
+  if (!isPidRunning(pid)) return false;
+  const startedAt = await processStartedAt(pid);
+  return startedAt === null || startedAt <= runner.startedAt + START_SLACK_MS;
+}
 function commandsPath(dir, sessionId) {
   return commandLogPath(join3(dir, "sessions"), sessionId);
 }
@@ -7455,13 +7488,13 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
 var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
 
 // src/shared-daemon.ts
-var PS_TIMEOUT_MS = 5e3;
+var PS_TIMEOUT_MS2 = 5e3;
 var INIT_PID = 1;
 var MAX_ANCESTORS2 = 6;
 async function isUnderSharedDaemon(pid, run2) {
   let current = pid;
   for (let level = 0; level < MAX_ANCESTORS2 && current > INIT_PID; level++) {
-    const r = await run2(["ps", "-o", "ppid=,command=", "-p", String(current)], { cwd: "/", timeoutMs: PS_TIMEOUT_MS });
+    const r = await run2(["ps", "-o", "ppid=,command=", "-p", String(current)], { cwd: "/", timeoutMs: PS_TIMEOUT_MS2 });
     const match = r.code === 0 ? /^\s*(\d+)\s+(.*)$/.exec(r.stdout.trim()) : null;
     if (!match) return false;
     const [, parent, command] = match;
@@ -8429,11 +8462,11 @@ function dataDir(env, pluginRoot) {
 }
 
 // ../node-host/run.ts
-import { execFile } from "node:child_process";
+import { execFile as execFile2 } from "node:child_process";
 var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve4) => {
   const [file = "", ...rest] = args;
   try {
-    const child = execFile(
+    const child = execFile2(
       file,
       rest,
       {
