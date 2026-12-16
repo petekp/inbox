@@ -7,10 +7,12 @@ import {
   BUTTON_H,
   CONTROL_GAP,
   EDGE,
+  FILL_RADIUS,
   INSET,
   INSIDE_GAP,
   LIST_GAP,
   SEP,
+  TEXT_PILL_PAD_X,
   TEXT_X,
   colorOf,
   faintOf,
@@ -195,10 +197,13 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
   const fold = b.kind === 'fold' ? b : null
   const mark = fold?.mark
 
-  return nestedEl(h_flex(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p)
-    .pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE)
-    .py(padOf(b))
+  const line = h_flex()
+    .id(`fold press ${b.id}`)
+    .min_w(0)
     .items_start()
+    .px(TEXT_PILL_PAD_X)
+    .mx(-TEXT_PILL_PAD_X)
+    .rounded(FILL_RADIUS)
     .text_color(fold?.level === 'faint' ? faintOf(t) : t.muted)
     .accessibility_label(b.text)
     .when(!isInert, e => e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt)))
@@ -207,6 +212,12 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .when(fold !== null, e =>
       e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? 'muted' })),
     )
+
+  return nestedEl(h_flex(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p)
+    .pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE)
+    .py(padOf(b))
+    .items_start()
+    .child(line)
 }
 
 /**

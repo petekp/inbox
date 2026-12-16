@@ -20,6 +20,7 @@ import { actionLabel, fieldExit, ROW_COPY } from '../../core/view/rows'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { wrapped } from './terminal-text'
 import { cellWidth, cutLine } from '../../core/domain/text'
+import { roundedFill } from './client-copy'
 
 export const HOTKEY_SEPARATOR = ': '
 
@@ -143,6 +144,7 @@ export function paneRowKeys(
       }),
       gap: DESKTOP_LINK_GAP_CELLS,
       pad: DESKTOP_PILL_PAD_CELLS,
+      fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
       slack: DESKTOP_LINK_SLACK_CELLS,
       fallbackColumns: desktopTextColumns(DESKTOP_MARK_CELLS),
       isGuarded: isRowGuarded(rowId),

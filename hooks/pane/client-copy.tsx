@@ -1,5 +1,6 @@
 import type { PaneBase } from './pane-context'
 import { paneState } from '../mod/mod-state'
+import { DESKTOP_FRAME_BORDER_CELLS, DESKTOP_FRAME_BORDER_LINES } from './pane-sizes'
 
 /**
  * The desktop app draws a new Client only after the pane's own elements, 20 to 580 ms late, and each close and open
@@ -13,6 +14,33 @@ export type OverCopy = { isOverCopy: boolean }
 
 /** A Client's vertical padding in the pane's padding units: in the pane a padding of 1 is half a line, in a Client a whole line. */
 export const PANE_PAD_PER_CLIENT_PAD = 2
+
+/**
+ * The Box props of a rounded fill on desktop, in a Client's units. The Claude app rounds a Box's fill only inside a
+ * `single` border, which is 1 pt wide. The fill takes the border out of its padding at the sides and gives it back with
+ * a negative margin above and below, so its text and its height stay where they would.
+ */
+export type FillBox = ReturnType<typeof roundedFill>
+
+/** A rounded fill that reaches `pad` cells past its text on each side. */
+export function roundedFill(pad: number) {
+  return {
+    borderStyle: 'single' as const,
+    borderColor: '#0000',
+    paddingLeft: pad - DESKTOP_FRAME_BORDER_CELLS,
+    paddingRight: pad - DESKTOP_FRAME_BORDER_CELLS,
+    paddingY: 0,
+    marginTop: -DESKTOP_FRAME_BORDER_LINES,
+    marginBottom: -DESKTOP_FRAME_BORDER_LINES,
+  }
+}
+
+/** `fill` in the pane's own units, for the copy the pane draws until the Client posts. */
+export const inPaneUnits = (fill: FillBox): FillBox => ({
+  ...fill,
+  marginTop: fill.marginTop * PANE_PAD_PER_CLIENT_PAD,
+  marginBottom: fill.marginBottom * PANE_PAD_PER_CLIENT_PAD,
+})
 
 /** The Clients the desktop drawing being built names, or null outside one. */
 let drawnClients: Set<string> | null = null

@@ -305,7 +305,7 @@ test('a click on a collapsed row’s title fades its panel in once its space is 
     panel.measure(() => ({ width: 300, height: 40 }))
     const rowId = openRow([...panel.panel.tracks.rows.values()].map(r => r.block))
     for (const move of ['collapse', 'expand']) {
-      const title = allOf(panel.paint()).find(n => n.id === `title ${rowId}`)!
+      const title = allOf(panel.paint()).find(n => n.id === `title press ${rowId}`)!
       tick()
       panel.click(title)
       if (move !== 'collapse') continue

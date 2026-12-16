@@ -4,7 +4,7 @@ import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block } from './blocks'
 import type { RowMotion } from './motion'
-import { pressedOverOf } from './paint-theme'
+import { FILL_INSET, FILL_RADIUS, pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadeEl } from './paint-parts'
 
@@ -13,10 +13,11 @@ export const isRowHoverable = (b: Block, m: RowMotion | undefined): boolean =>
   b.kind === 'row' && b.isSelectable && m?.state !== 'leaving' && m?.blockSwap?.isOut !== true && !isOpenRow(b)
 
 /**
- * How a block's content box, `box`, draws a selected row's highlight. At rest the box fills itself, so the highlight
- * glides with the box. While the block enters or moves, the highlight is a layer under the row that fills the box and
- * fades as the row does (`fade`), so it never runs ahead of the box when the row's height changes. The box draws the
- * row's hover too, in place of the highlight, since both colors are translucent. When the selection leaves the row, or
+ * How a block's content box, `box`, draws a selected row's highlight. The highlight is a layer under the row, a rounded
+ * box `FILL_INSET` in from the panel's edges as the row's own fill is, that fills the content box's height, so it
+ * glides with the box. While the block enters or moves, the layer fades as the row does (`fade`), so it never runs ahead
+ * of the box when the row's height changes. The layer draws the row's hover too, in place of the highlight, since both
+ * colors are translucent. When the selection leaves the row, or
  * the row leaves, and no other row takes the selection, as when Dismiss settles the row or x closes it, the highlight
  * is a layer that fades out over `LEAVE_FADE_MS` from where it shows, as the row's lines do, so the row never looks
  * unselected before they go. A row whose layer shows nothing, as while its content waits to enter, draws no layer. A
@@ -48,9 +49,13 @@ export function highlightOf(
       .when(isRowHoverable(b, m), h =>
         h.hover(s => s.bg(p.t.hover)).active(s => s.bg(pressedOverOf(p.t, p.t.selected))),
       )
-  const layer = () => div().id(id).absolute().inset_0()
+  const layer = () => div().id(id).absolute().top_0().bottom_0().left(FILL_INSET).right(FILL_INSET).rounded(FILL_RADIUS)
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id)
-  const layers = isHeld && isGliding ? [fade(highlighted(layer()), id)] : isGoing ? [goingLayer()] : []
+  const layers = isHeld
+    ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())]
+    : isGoing
+      ? [goingLayer()]
+      : []
 
-  return { box: e => (isHeld && !isGliding ? highlighted(e) : e), layers }
+  return { box: e => e, layers }
 }

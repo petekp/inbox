@@ -1,4 +1,4 @@
-import { isClientNew, PANE_PAD_PER_CLIENT_PAD, withCopy } from './client-copy'
+import { inPaneUnits, isClientNew, PANE_PAD_PER_CLIENT_PAD, withCopy } from './client-copy'
 import { foldTree, type FoldProps } from './fold-client'
 import { noteShown } from './held-clients'
 import { linksTree, type LinksProps } from './links-client'
@@ -24,17 +24,21 @@ export function rowClient(elements: Elements, key: string, props: RowProps) {
   )
 }
 
-/** An open row's title line, which collapses the row on a click. */
+/** An open row's title, which collapses the row on a click. */
 export function titleClient(elements: Elements, key: string, props: TitleProps) {
   const isNew = isClientNew(key)
   noteShown(key, { kind: 'title', props })
   const { Box, Text } = elements
 
-  return withCopy(
-    Box,
-    isNew,
-    <elements.Client key={key} module="./title-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => titleTree(props, { Box, Text }, AT_REST, PANE_PAD_PER_CLIENT_PAD),
+  return (
+    <Box key={`${key}-pad`} marginLeft={-props.pad} marginRight={-props.pad}>
+      {withCopy(
+        Box,
+        isNew,
+        <elements.Client key={key} module="./title-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
+        () => titleTree(props, { Box, Text }, AT_REST, inPaneUnits(props.fill)),
+      )}
+    </Box>
   )
 }
 
@@ -61,7 +65,8 @@ export function linksClient(elements: Elements, key: string, props: LinksProps) 
     Box,
     isNew,
     <elements.Client key={key} module="./links-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => linksTree(props, { Box, Text }, { hover: null, pressed: null }, props.fallbackColumns),
+    () =>
+      linksTree(props, { Box, Text }, { hover: null, pressed: null }, props.fallbackColumns, inPaneUnits(props.fill)),
   )
 }
 
@@ -76,7 +81,7 @@ export function parentClient(elements: Elements, key: string, props: ParentProps
         Box,
         isNew,
         <elements.Client key={key} module="./parent-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-        () => parentTree(props, { Box, Text }, AT_REST),
+        () => parentTree(props, { Box, Text }, AT_REST, inPaneUnits(props.fill)),
       )}
     </Box>
   )

@@ -10,16 +10,13 @@ import type { PaneHandlers, PaneRowsCtx, Row } from './pane-context'
 import { fieldKey, openFields } from './pane-keys'
 import { settledScrollKey } from './pane-selection'
 import { rowClient, titleClient } from './pane-row-clients'
-import { PANE_PAD_PER_CLIENT_PAD } from './client-copy'
-import { titleTree, type TitleProps } from './title-client'
 import { heldClients, isComingBack } from './held-clients'
 import { DESKTOP_NO_SUBMIT, desktopFieldPt, fieldOverButtons } from './pane-field'
 import {
   DESKTOP_CELL_PT,
-  DESKTOP_FRAME_BORDER_SPACE,
   DESKTOP_LINE_PT,
   DESKTOP_MARK_CELLS,
-  DESKTOP_ROW_PAD,
+  DESKTOP_PILL_PAD_CELLS,
   DESKTOP_SIDE_CELLS,
   desktopFieldRows,
   FRAME_INSET_PT,
@@ -32,6 +29,7 @@ import type { RowPart } from '../../core/view/row-parts'
 import { DOT, ROW_COPY } from '../../core/view/rows'
 import { lineCount, partedLines, SELECTION_BAR, statusAfterTitle, type TreePos } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
+import { roundedFill } from './client-copy'
 
 export function paneRows(
   ctx: PaneRowsCtx,
@@ -83,8 +81,6 @@ export function paneRows(
     keyedButton,
     answersFit,
     desktopFrame,
-    openTitleLine,
-    openCardBody,
   } = ctx
   const newTitleColor = newTitleTint({ look, pal, now, ui, shownTab })
   const handleTint = (row: Row) => newTitleColor(row.id, row.handleTone ? pal.mark[row.handleTone] : pal.muted)
@@ -104,10 +100,9 @@ export function paneRows(
     partSpace: spaceBetween,
     restColor,
     desktopFrame,
-    openTitleLine,
-    openCardBody,
     desktopTreeLine,
     gutterMark,
+    sideAge,
     keyedButton,
   })
   /** Whether the row draws open: the cursor rests on it and it is not collapsed. */
@@ -268,26 +263,36 @@ export function paneRows(
     // once that row has redrawn expanded.
     const desktopAfter =
       f?.isAfterTitle && !isStatusUnder ? statusAfterTitle(`${DOT}${f.text}`, row.title, fitsTitleLine) : null
-    const titleProps: TitleProps = {
-      markCells: DESKTOP_MARK_CELLS,
-      sideCells: DESKTOP_SIDE_CELLS,
-      title: row.title,
-      titleColor: newTitleColor(row.id) ?? null,
-      after: desktopAfter?.text ?? '',
-      isAfterUnder: desktopAfter?.isUnder ?? false,
-      side: sideAge(row),
-      padTop: DESKTOP_ROW_PAD,
-      colors: {
-        muted: pal.muted,
-        side: pal.selectionFaint ?? pal.faint,
-        hover: pal.raised,
-        hoverText: pal.raisedText ?? null,
-        pressed: pal.pressed ?? pal.raised,
-      },
-    }
-    const desktopTitle = hasClient
-      ? titleClient(elements, `collapse-${row.id}`, titleProps)
-      : titleTree(titleProps, { Box, Text }, { hover: false, pressed: false }, PANE_PAD_PER_CLIENT_PAD)
+    const desktopTitle = hasClient ? (
+      titleClient(elements, `collapse-${row.id}`, {
+        title: row.title,
+        titleColor: newTitleColor(row.id) ?? null,
+        after: desktopAfter?.text ?? '',
+        isAfterUnder: desktopAfter?.isUnder ?? false,
+        pad: DESKTOP_PILL_PAD_CELLS,
+        fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
+        colors: {
+          muted: pal.muted,
+          hover: pal.raised,
+          hoverText: pal.raisedText ?? null,
+          pressed: pal.pressed ?? pal.raised,
+        },
+      })
+    ) : (
+      <Box flexDirection="column">
+        <Text wrap="wrap">
+          <Text bold color={newTitleColor(row.id)}>
+            {row.title}
+          </Text>
+          {desktopAfter && !desktopAfter.isUnder ? <Text color={pal.muted}>{desktopAfter.text}</Text> : null}
+        </Text>
+        {desktopAfter?.isUnder ? (
+          <Text wrap="wrap" color={pal.muted}>
+            {desktopAfter.text}
+          </Text>
+        ) : null}
+      </Box>
+    )
     const selectedGapY = (2 * SELECTED_GAP_PT) / DESKTOP_LINE_PT
     if (isDesktopTree)
       return desktopCard({
@@ -303,58 +308,39 @@ export function paneRows(
     if (look === 'desktop' && isSelected)
       return (
         <Box key={`row-${row.id}`} flexDirection="column">
-          <Box
-            key={`card-${row.id}`}
-            flexDirection="column"
-            position="relative"
-            marginY={selectedGapY}
-            borderStyle="single"
-            borderColor="#0000"
-            paddingTop={0}
-            paddingLeft={0}
-            paddingRight={0}
-            paddingBottom={space.rowPad - DESKTOP_FRAME_BORDER_SPACE}
-            {...(pal.selection ? { backgroundColor: pal.selection } : {})}
-          >
-            <Box key={`view-${row.id}`} position="absolute" top={0} bottom={0} left={0} width={1} />
-            {openTitleLine({
-              key: `row-${row.id}-title`,
-              title: desktopTitle,
-              mark: row.view
-                ? gutterMark(row)
-                : (toned(row, handleTint(row)) ??
-                  (row.handleTone ? (
-                    <Text color={handleTint(row) ?? pal.mark[row.handleTone]}>{row.handle}</Text>
-                  ) : (
-                    <Text>{row.handle}</Text>
-                  ))),
-            })}
-            {openCardBody(`row-${row.id}-body`, [
-              desktopFrame({
-                key: `frame-${row.id}`,
-                markCells: DESKTOP_MARK_CELLS,
-                isBordered: false,
-                padY: 0,
-                padBelow: 0,
-                children: [
-                  row.subtitle ?? null,
-                  bodyBlock,
-                  descriptionsBlock,
-                  status.length > 0 ? (
-                    <Box key="status" flexDirection="column" marginTop={spaceBetween(treeEnd, 'status')}>
-                      {status.map(st => (
-                        <Text color={st.color} wrap="wrap">
-                          {st.text}
-                        </Text>
-                      ))}
-                    </Box>
-                  ) : null,
-                  isDesktopFieldLine ? null : keysBlock,
-                ],
-                below: isDesktopFieldLine ? keysBlock : null,
-              }),
-            ])}
-          </Box>
+          {desktopFrame({
+            key: `frame-${row.id}`,
+            markCells: DESKTOP_MARK_CELLS,
+            mark: row.view
+              ? gutterMark(row)
+              : (toned(row, handleTint(row)) ??
+                (row.handleTone ? (
+                  <Text color={handleTint(row) ?? pal.mark[row.handleTone]}>{row.handle}</Text>
+                ) : (
+                  <Text>{row.handle}</Text>
+                ))),
+            side: <Text color={pal.selectionFaint ?? pal.faint}>{sideAge(row)}</Text>,
+            fill: pal.selection,
+            gapY: selectedGapY,
+            children: [
+              <Box key={`view-${row.id}`} position="absolute" top={0} bottom={0} left={0} width={1} />,
+              desktopTitle,
+              row.subtitle ?? null,
+              bodyBlock,
+              descriptionsBlock,
+              status.length > 0 ? (
+                <Box key="status" flexDirection="column" marginTop={spaceBetween(treeEnd, 'status')}>
+                  {status.map(st => (
+                    <Text color={st.color} wrap="wrap">
+                      {st.text}
+                    </Text>
+                  ))}
+                </Box>
+              ) : null,
+              isDesktopFieldLine ? null : keysBlock,
+            ],
+            below: isDesktopFieldLine ? keysBlock : null,
+          })}
         </Box>
       )
 

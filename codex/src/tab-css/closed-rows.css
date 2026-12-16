@@ -26,7 +26,7 @@
   display: block;
   margin: var(--list-margin) 0 0 calc(var(--text-x) - var(--pill-pad-x));
   padding: 0 var(--pill-pad-x);
-  border-radius: 5px;
+  border-radius: var(--fill-radius);
   color: var(--muted);
 }
 .fold:hover {
@@ -169,7 +169,7 @@ button.earlier:hover {
   color: var(--text);
 }
 button.earlier:active {
-  border-radius: 5px;
+  border-radius: var(--fill-radius);
   background: var(--row-pressed);
   color: var(--text);
 }

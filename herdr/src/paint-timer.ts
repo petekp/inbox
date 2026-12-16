@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
-import { BUTTON_H, TAB_RADIUS, timeLeftFillOf } from './paint-theme'
+import { BUTTON_H, FILL_RADIUS, timeLeftFillOf } from './paint-theme'
 import type { Theme } from './paint-theme'
 import { TIME_LEFT_STEP_MS, timeLeftShare } from './time-left'
 import type { TimeLeft } from './time-left'
@@ -79,7 +79,7 @@ export function quietTimeLeftEl(
     .top(0)
     .left(0)
     .h(BUTTON_H)
-    .rounded(TAB_RADIUS)
+    .rounded(FILL_RADIUS)
     .bg(timeLeftFillOf(t))
 
   return withShare(fill, share => (buttonW === undefined ? `${share * 100}%` : share * buttonW), left, runsOutAt, now)

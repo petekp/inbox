@@ -3,7 +3,7 @@ import type { Item, LastAction, Ledger } from '../types'
 import { test } from './test-with-timeout'
 import { rowKeyPlan } from '../core/view/action-plan'
 import { demoView } from '../core/view/demo'
-import { DESKTOP_FRAME_BORDER_LINES, DESKTOP_LINE_PT } from '../hooks/pane/pane-sizes'
+import { DESKTOP_LINE_PT } from '../hooks/pane/pane-sizes'
 import { emptySession } from '../core/view/session-files'
 import { SESSION_VERSION } from '../core/domain/session-version'
 import { partPairs, partPt, partRows, rowParts } from '../core/view/row-parts'
@@ -174,9 +174,8 @@ const isRow = (n: Node) => n.type === 'Box' && n.props?.flexDirection === 'row'
 const num = (v: unknown) => Number(v ?? 0)
 const above = (n: Node) => num(n.props?.marginTop ?? n.props?.marginY ?? n.props?.margin)
 const below = (n: Node) => num(n.props?.marginBottom ?? n.props?.marginY ?? n.props?.margin)
-const border = (n: Node) => (n.props?.borderStyle ? 2 * DESKTOP_FRAME_BORDER_LINES : 0)
-const padTop = (n: Node) => border(n) + num(n.props?.paddingTop ?? n.props?.paddingY ?? n.props?.padding)
-const padBottom = (n: Node) => border(n) + num(n.props?.paddingBottom ?? n.props?.paddingY ?? n.props?.padding)
+const padTop = (n: Node) => num(n.props?.paddingTop ?? n.props?.paddingY ?? n.props?.padding)
+const padBottom = (n: Node) => num(n.props?.paddingBottom ?? n.props?.paddingY ?? n.props?.padding)
 const textOf = (n: Node): string =>
   (n.children ?? [])
     .map(k => (typeof k === 'string' ? k : typeof k === 'object' && k ? textOf(k as Node) : ''))
@@ -238,7 +237,6 @@ function drawnSpaces(row: Node, title: string, typing: boolean, unit: number): s
       space += padBottom(n)
     }
     space += below(n)
-    if (n.type === 'Client' && keyOf(n) === title) space += 2 * DESKTOP_FRAME_BORDER_LINES
     if (isNewPart) parts.pop()
   }
   visit(row)

@@ -469,7 +469,7 @@
 .status-page .parent-name {
   margin: 0 calc(-1 * var(--pill-pad-x));
   padding: 0 var(--pill-pad-x);
-  border-radius: 5px;
+  border-radius: var(--fill-radius);
 }
 .status-page .parent-name:hover .parent-chevron {
   color: var(--text);

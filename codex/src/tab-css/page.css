@@ -43,7 +43,7 @@ footer {
 }
 .demo-toggle {
   padding: 0 var(--pill-pad-x);
-  border-radius: 5px;
+  border-radius: var(--fill-radius);
   color: var(--muted);
 }
 .help-icon text {
