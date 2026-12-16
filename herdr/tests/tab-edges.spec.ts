@@ -5,6 +5,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { SessionView } from '../../core/view/session-view'
 import type { Painted } from './gpui-stand-in'
 import { demoScreen, uiOn } from './fixtures'
+import type { FoldKind } from '../../types'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
@@ -36,6 +37,8 @@ const withPrs = (hasOpenPr: boolean) => (view: SessionView) => ({
   ...view,
   prs: { ...view.prs, drawn: hasOpenPr ? view.prs.drawn.slice(0, 1) : [], olderText: OLDER },
 })
+
+const AGE = /^(\d+[smhd]|just now)$/
 
 const closedCount = () => demoScreen().view.prs.closed.length
 
@@ -78,4 +81,27 @@ test('an empty Asks or Finds group’s note starts at the left edge of its Close
     if (!fold) throw new Error(`no Closed fold under "${note}"`)
     expect(startOf(lines, note), tab).toBe(fold.x)
   }
+})
+
+test('an unfolded Closed list’s marks start at its fold, and its outcomes and Show earlier one mark further in, in every tab', () => {
+  const unfolded: FoldKind[] = ['question', 'task', 'issue', 'opportunity', 'pr']
+  const steps = (['needsYou', 'findings', 'prs'] as const).map(tab => {
+    const screen = demoScreen()
+    const { placed } = layoutAtRest(tabBlocks(screen, uiOn(tab, { unfolded })))
+    const lines = [...placed.keys()].flatMap(node => (node.text === null ? [] : [{ text: node.text, x: xOf(node) }]))
+    const foldAt = lines.findIndex(l => /^\d+ closed/.test(l.text))
+    const fold = lines[foldAt]
+    const first = lines[foldAt + 1]
+    if (!fold || !first) throw new Error(`no unfolded Closed list on ${tab}`)
+    expect(first.x, tab).toBe(fold.x)
+    const inner = lines.slice(foldAt + 1).find(l => l.x > fold.x && !AGE.test(l.text))
+    if (!inner) throw new Error(`no Closed line on ${tab} draws past its mark`)
+    const earlier = lines.find(l => /^Show \d+ earlier/.test(l.text))
+    if (earlier) expect(earlier.x, tab).toBe(inner.x)
+
+    return inner.x - fold.x
+  })
+
+  expect(Math.min(...steps)).toBeGreaterThan(0)
+  expect(new Set(steps).size).toBe(1)
 })

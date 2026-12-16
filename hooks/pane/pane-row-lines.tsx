@@ -155,6 +155,7 @@ export function paneRowLines({
     key?: string,
     depth = 0,
     lead = markColumns.handleAt + markWidth * depth,
+    lineAt = TREE_LINE_AT + markWidth * depth,
   ) => (
     <Box key={key} flexDirection="row" alignItems="flex-start" overflow="hidden">
       <Box width={lead} flexShrink={0} />
@@ -166,7 +167,7 @@ export function paneRowLines({
       <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1}>
         {content}
       </Box>
-      {pos ? branch(pos, 0, TREE_LINE_AT + markWidth * depth) : null}
+      {pos ? branch(pos, 0, lineAt) : null}
     </Box>
   )
   const rule = (inset: number) => (

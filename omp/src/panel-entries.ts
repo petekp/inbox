@@ -104,6 +104,9 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   ]
 }
 
+/** The cells a PR's sections draw in, so their headings start at the PR's number, as a heading's text starts at 1. */
+const PR_SECTION_AT = LEAD_AT - 1
+
 /** A tab's empty state from `emptyTab`: its title, its hint, and `under`, the drawn parts its `under` names. */
 function emptyEntries(empty: EmptyTab, now: number, under: Entry[] = []): Entry[] {
   const mark = empty.titleMark ? nothingMark(empty.titleMark.isRunning, now) : ''
@@ -193,7 +196,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
     const { pr, state } = d
     const markId = prMarkId(pr.ref)
     const lead: Lead = { text: prNumberText(pr.ref, pr.number), tone: 'prs' }
-    if (d === othersStart) out.push({ kind: 'note', text: '' }, { kind: 'note', text: OTHER_PRS_TEXT, indent: LEAD_AT })
+    if (d === othersStart) out.push({ kind: 'note', text: '' }, { kind: 'note', text: OTHER_PRS_TEXT })
     if (state.is === 'settled') {
       out.push({
         kind: 'row',
@@ -288,8 +291,8 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
       { title: PR_GROUP_TITLES.cancelled, entries: rows.cancelled },
     ]
     for (const { title, entries } of groups) {
-      if (entries.length > 0) out.push({ kind: 'heading', text: title, count: entries.length })
-      out.push(...onTree(entries))
+      if (entries.length > 0) out.push({ kind: 'heading', text: title, count: entries.length, at: PR_SECTION_AT })
+      out.push(...onTree(entries).map(e => (e.kind === 'row' ? { ...e, at: PR_SECTION_AT } : e)))
     }
   }
   if (prs.olderText) out.push({ kind: 'note', text: prs.olderText, indent: LEAD_AT })

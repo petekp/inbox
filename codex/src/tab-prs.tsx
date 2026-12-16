@@ -368,7 +368,7 @@ export function Prs({ v, prs, fold, now }: { v: View; prs: DrawnPrs; fold: Drawn
         <PrEntry key={prMarkId(b.pr.ref)} b={b} v={v} prs={prs} now={now} />,
       ])}
       {v.prs.olderText ? (
-        <section>
+        <section class="older-prs">
           <div class="group-title unmarked muted">{v.prs.olderText}</div>
         </section>
       ) : null}

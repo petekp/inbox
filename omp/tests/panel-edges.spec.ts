@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test'
+import { sessionView } from '../../core/view/session-view'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { demoState } from '../src/demo'
 import { INITIAL_UI } from '../src/panel'
 import type { PanelScreen } from '../src/panel'
-import { screenOf, text } from './panel-harness'
+import { NOW, screenOf, text } from './panel-harness'
+import type { FoldKind } from '../../types'
 
 const OLDER = 'Older PRs from before this session are not listed.'
 
@@ -55,4 +59,45 @@ test('with open PRs, the older PRs line and the Closed fold start at the column 
 
   expect(columnOf(lines, /\d+ closed/)).toBe(numberAt)
   expect(columnOf(lines, /Older PRs/)).toBe(numberAt)
+})
+
+const textAt = (line: string) => line.search(/[^ │❯]/)
+
+test('an unfolded Closed list’s lines and Show earlier start one step in from its fold, the same step in every tab', () => {
+  const unfolded: FoldKind[] = ['question', 'task', 'issue', 'opportunity', 'pr']
+  const steps = (['needsYou', 'findings', 'prs'] as const).map(tab => {
+    const lines = text(screenOf(), { ...INITIAL_UI, tab, unfolded }, 100).split('\n')
+    const foldAt = lines.findIndex(l => /\d+ closed/.test(l))
+    const fold = lines[foldAt]
+    const first = lines[foldAt + 1]
+    if (fold === undefined || first === undefined) throw new Error(`no unfolded Closed list on ${tab}`)
+    const earlier = lines.find(l => /Show \d+ earlier/.test(l))
+    if (earlier !== undefined) expect(earlier.search(/Show/), tab).toBe(textAt(first))
+
+    return textAt(first) - fold.search(/\d+ closed/)
+  })
+
+  expect(Math.min(...steps)).toBeGreaterThan(0)
+  expect(new Set(steps).size).toBe(1)
+})
+
+test('a PR’s section headings start at its number, and Other PRs starts where the order’s title does', () => {
+  const s = demoState(NOW)
+  const prOrder = {
+    refs: ['acme/visor#29', 'acme/visor#33'],
+    label: 'Merge in this order',
+    why: '#33 builds on #29.',
+    statuses: null,
+    dismissed: [],
+    by: 'omp',
+    at: NOW - 120_000,
+  }
+  const view = sessionView({ ...s, ledger: { ...s.ledger, prOrder } }, NOW, SETTLED_MS, NO_HOLDS)
+  const lines = prTab(screenOf({ view }))
+  const headingAt = lines.findIndex(l => /Review threads/.test(l))
+  const owner = lines.slice(0, headingAt).findLast(l => /#\d+ /.test(l))
+  if (owner === undefined) throw new Error('no PR above its Review threads')
+
+  expect(lines[headingAt]?.search(/Review threads/)).toBe(owner.search(/#\d+ /))
+  expect(columnOf(lines, /Other PRs/)).toBe(columnOf(lines, /Merge in this order/))
 })

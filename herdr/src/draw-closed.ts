@@ -9,14 +9,14 @@ import type { LookUi } from './draw'
 
 const markOf = (m: ResultMark): Mark => ({ text: m.text, tone: m.tone ?? 'muted', isRunning: m.isRunning })
 
-function closedBlock(d: ClosedLineView, now: number): RowBlock {
+function closedBlock(d: ClosedLineView, now: number, depth: number): RowBlock {
   const { action, sessionKey } = d
   const closedDoes: Does = action ? { is: 'press', press: action.press, effects: [], kind: null } : { is: 'nothing' }
 
   return {
     kind: 'row',
     id: `closed ${d.id}`,
-    depth: 1,
+    depth,
     mark: markOf(d.mark),
     title: d.title,
     age: shortAgo(now - d.at),
@@ -48,25 +48,28 @@ export function closedFoldBlocks(
   const total = closedTotal(closed, settled)
   if (total === 0) return []
   const isOpen = ui.unfolded.includes(kind)
+  const isAtEdge = kind === 'pr'
   const fold: Block = {
     kind: 'fold',
     id: `fold ${kind}`,
     depth: 0,
     text: foldLabel(total),
     total,
-    isAtEdge: kind === 'pr',
+    isAtEdge,
     isOpen,
     change: { closedFold: kind },
   }
   if (!isOpen) return [fold]
   const shown = closedShown(closed, settled, earlierPresses(ui.closedAll, kind))
   const earlier = earlierLabel(total, shown.length)
+  // A line's mark starts under the fold's label, so the lines under a fold at the edge take no extra depth.
+  const depth = isAtEdge ? 0 : 1
 
   return [
     fold,
-    ...shown.map(d => closedBlock(d, now)),
+    ...shown.map(d => closedBlock(d, now, depth)),
     ...(earlier
-      ? [{ kind: 'more', id: `earlier ${kind}`, depth: 1, text: earlier, change: { earlier: kind } } as const]
+      ? [{ kind: 'more', id: `earlier ${kind}`, depth, text: earlier, change: { earlier: kind } } as const]
       : []),
   ]
 }

@@ -129,11 +129,14 @@ export type Line = {
 }
 
 export type Entry =
-  /** A Finds group's heading leads with its kind's mark, since its rows draw none. */
-  | { kind: 'heading'; text: string; count?: number; mark?: Lead; aside?: string }
+  /**
+   * A Finds group's heading leads with its kind's mark, since its rows draw none. A heading and a row with `at` draw that
+   * many cells in, as a PR's sections do under its number.
+   */
+  | { kind: 'heading'; text: string; count?: number; mark?: Lead; aside?: string; at?: number }
   /** A note stops at 3 lines. One with `isWhole`, such as an empty page's hint, is the page's content and wraps in full. */
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
-  | { kind: 'row'; line: Line }
+  | { kind: 'row'; line: Line; at?: number }
   /**
    * A Status row, with the goal's path line beside it while it is the work of a milestone the path runs on from. A met
    * goal's milestones and their work are `isAtText`: they draw one mark in, so they start at the goal's text column.
@@ -146,10 +149,13 @@ export type Entry =
   /** A mark Help lists, at cell `at`, its words starting at cell `textAt`, where the keys' words start. */
   | { kind: 'legend'; entry: LegendEntry; at: number; textAt: number }
 
+/** A lead with no text, which still takes the lead's cells, so a line's text starts where its neighbours' does. */
+const BLANK_LEAD: Lead = { text: '', tone: null }
+
 export const blankLine = (id: string): Line => ({
   id,
   depth: 0,
-  lead: { text: '', tone: null },
+  lead: BLANK_LEAD,
   mark: null,
   title: '',
   isDim: false,
@@ -362,7 +368,7 @@ export function closedFoldEntries(
     line: {
       ...blankLine(foldId(kind)),
       tree,
-      lead: isRowLed ? { text: '', tone: null } : null,
+      lead: isRowLed ? BLANK_LEAD : null,
       title: `${foldLabel(total)} ${foldGlyph(isUnfolded)}`,
       isDim: true,
       fold: kind,
@@ -372,6 +378,8 @@ export function closedFoldEntries(
   if (!isUnfolded) return [fold]
   const shown = closedShown(closed, settled, earlierPresses(closedAll, kind))
   const earlier = earlierLabel(total, shown.length)
+  // The fold's lines and Show earlier start one step in from the fold's label.
+  const underLead = isRowLed ? BLANK_LEAD : null
   const earlierLine: Entry[] = earlier
     ? [
         {
@@ -380,6 +388,7 @@ export function closedFoldEntries(
             ...blankLine(`earlier ${kind}`),
             depth: 1,
             tree,
+            lead: underLead,
             title: earlier,
             isDim: true,
             earlierOf: kind,
@@ -389,7 +398,11 @@ export function closedFoldEntries(
       ]
     : []
 
-  return [fold, ...shown.map((d): Entry => ({ kind: 'row', line: { ...closedLines(d), tree } })), ...earlierLine]
+  return [
+    fold,
+    ...shown.map((d): Entry => ({ kind: 'row', line: { ...closedLines(d), tree, lead: underLead } })),
+    ...earlierLine,
+  ]
 }
 
 export function pressFeedback(screen: PanelScreen, id: string, now: number, isMarkDone = false): Line['feedback'] {

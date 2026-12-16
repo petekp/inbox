@@ -201,7 +201,7 @@ export function drawPanel(
   const subjectAt: [string, number][] = []
   for (const e of entries) {
     if (e.kind === 'heading') {
-      const title = ` ${e.mark ? `${leadPaint(e.mark, e.mark.text, style)} ` : ''}${style.bold(e.text)}${e.count ? style.dim(` · ${e.count}`) : ''}`
+      const title = `${' '.repeat(1 + (e.at ?? 0))}${e.mark ? `${leadPaint(e.mark, e.mark.text, style)} ` : ''}${style.bold(e.text)}${e.count ? style.dim(` · ${e.count}`) : ''}`
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title)
     } else if (e.kind === 'page' || e.kind === 'goal') {
       const start = body.length
@@ -256,6 +256,8 @@ export function drawPanel(
             style,
           ),
         )
+      else if (e.at)
+        body.push(...drawLine(e.line, isSelected, { ...d, width: width - e.at }).map(l => ' '.repeat(e.at ?? 0) + l))
       else body.push(...drawLine(e.line, isSelected, d))
       if (isSelected) selectedAt = [start, body.length - 1]
     }

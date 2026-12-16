@@ -16,7 +16,9 @@ import { dispatch, pressRow } from './tab-ui'
 import { ResultMarkView, GroupTitle, EmptyState } from './tab-parts'
 import { Entries } from './tab-list'
 import { lineMotion } from './tab-line-steps'
+import { prBlockMotion } from './tab-pr-steps'
 import type { DrawnPrs } from './tab-pr-steps'
+import { prMarkId } from '../../core/view/pr-rows'
 import { closedLineMotion, earlierMotion, NO_FOLD, staying } from './tab-closed-steps'
 import type { DrawnFold, DrawnFolds } from './tab-closed-steps'
 
@@ -49,18 +51,20 @@ function ItemGroup({
 type GroupEmpty = { text: string; isLeaving: boolean }
 
 /**
- * A group's empty note, and whether it leaves: it stays in its place, fading out, until the group's first rows have
- * waited `LEAVE_FADE_MS` to arrive, and then its space closes as theirs opens.
+ * An empty note, and whether it leaves: it stays in its place, fading out, until the first rows it stood for, drawn
+ * under the motion keys `arriving`, have waited `LEAVE_FADE_MS` to arrive, and then its space closes as theirs opens.
  */
-function groupEmpty(title: string, rest: Entry[]): GroupEmpty | null {
+function emptyNote(text: string, arriving: string[]): GroupEmpty | null {
   const now = Date.now()
-  const isArriving = rest.every(x => {
-    const track = drawnRows.get(entryId(x))?.track
+  const isArriving = arriving.every(key => {
+    const track = drawnRows.get(key)?.track
     return track?.state === 'entering' && now - track.since < LEAVE_FADE_MS
   })
 
-  return rest.length === 0 || isArriving ? { text: groupEmptyText(title), isLeaving: rest.length > 0 } : null
+  return arriving.length === 0 || isArriving ? { text, isLeaving: arriving.length > 0 } : null
 }
+
+const groupEmpty = (title: string, rest: Entry[]) => emptyNote(groupEmptyText(title), rest.map(entryId))
 
 /**
  * A group's empty note and Closed fold, and its Closed list while `stepFolds` draws it, with each line's own motion and
@@ -142,19 +146,17 @@ function GroupEnd({
   )
 }
 
-/** The PRs tab's Closed fold, after every PR. While the tab draws no PR, a note leads it, so the tab never reads empty. */
+/**
+ * The PRs tab's Closed fold, after every PR. While the tab draws no PR, a note leads it, so the tab never reads empty,
+ * and it fades out in its place as the first PR arrives, as a group's empty note does.
+ */
 export function PrClosed({ v, prs, fold, now }: { v: View; prs: DrawnPrs; fold: DrawnFold; now: number }) {
   if (fold.total === 0) return null
-  const hasNoPr = prs.blocks.length === 0
+  const blockKeys = prs.blocks.map(b => prBlockMotion(prMarkId(b.pr.ref)))
 
   return (
     <section>
-      <GroupEnd
-        group="pr"
-        empty={hasNoPr ? { text: noOpenPrsText(v.isFetchingPrs), isLeaving: false } : null}
-        fold={fold}
-        now={now}
-      />
+      <GroupEnd group="pr" empty={emptyNote(noOpenPrsText(v.isFetchingPrs), blockKeys)} fold={fold} now={now} />
     </section>
   )
 }

@@ -237,7 +237,8 @@ export function paneRowParts(
       </Box>
     )
   }
-  const closedRow = (d: ClosedLineView, pos: TreePos) =>
+  /** A Closed list's line, its branch at `lineAt` under the fold's label and its text one mark in. */
+  const closedRow = (d: ClosedLineView, pos: TreePos, lineAt: number) =>
     look === 'desktop'
       ? desktopFrame({
           key: `closed-${d.id}`,
@@ -280,6 +281,8 @@ export function paneRowParts(
           </Box>,
           `closed-${d.id}`,
           1,
+          lineAt + markWidth,
+          lineAt,
         )
   /** The terminal's fold control: `label`, a space and the chevron, one Button. */
   const foldButton = (key: string, label: string, isUnfolded: boolean, toggle: () => void, units?: CountsUnits) => (
@@ -377,12 +380,14 @@ export function paneRowParts(
           ),
           ...(isUnfolded && look !== 'desktop' && !isInline
             ? [
-                <Box key={`fold-gap-${kind}`} paddingLeft={TREE_LINE_AT + markWidth}>
+                <Box key={`fold-gap-${kind}`} paddingLeft={textAt}>
                   <Text color={pal.line}>│</Text>
                 </Box>,
               ]
             : []),
-          ...(isUnfolded ? closed.map((d, n) => closedRow(d, childPos(n, closed.length + (earlier ? 1 : 0)))) : []),
+          ...(isUnfolded
+            ? closed.map((d, n) => closedRow(d, childPos(n, closed.length + (earlier ? 1 : 0)), textAt))
+            : []),
           ...(isUnfolded && earlier
             ? [
                 look === 'desktop'
@@ -399,6 +404,8 @@ export function paneRowParts(
                       earlierButton(kind, earlier),
                       `earlier-${kind}`,
                       1,
+                      textAt + markWidth,
+                      textAt,
                     ),
               ]
             : []),
