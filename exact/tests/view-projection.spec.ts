@@ -37,6 +37,7 @@ async function makeFullSnapshot(now: number) {
     state,
     {
       sessionId: binding.session,
+      published: state,
       agent: 'Claude',
       signInHost: 'claude-code',
       name: 'Fixture',

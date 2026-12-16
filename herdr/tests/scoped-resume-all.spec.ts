@@ -34,6 +34,11 @@ function stopped(at: number, last: LastAction | null = null, isStopped = true): 
   }
 }
 
+const handled = (s: Session, pressId: string): Session => ({
+  ...s,
+  lastHerdrPress: { id: pressId, outcome: 'applied' },
+})
+
 const resumed = (delivery: LastAction['delivery']): LastAction => ({
   kind: 'handoff',
   action: 'resume',
@@ -139,7 +144,14 @@ test('Resume all resumes every stopped session in the All scope and reports each
   const presses = writes.flatMap(w => {
     const parsed = pressFile(w.text)
     return parsed.ok && 'press' in parsed.file
-      ? [{ path: w.path, press: parsed.file.press, when: 'when' in parsed.file ? parsed.file.when : undefined }]
+      ? [
+          {
+            id: parsed.file.id,
+            path: w.path,
+            press: parsed.file.press,
+            when: 'when' in parsed.file ? parsed.file.when : undefined,
+          },
+        ]
       : []
   })
   expect(presses.map(p => p.path.split('/').at(-2))).toEqual(['s-a', 's-b'])
@@ -150,10 +162,18 @@ test('Resume all resumes every stopped session in the All scope and reports each
   ])
   expect(headingOf(controller.drawZoomed(null, now).blocks).buttons.map(b => b.label)).toEqual(['Resuming 2…'])
 
-  files.set('/app/inbox/sessions/s-a.json', envelope('s-a', stopped(now - 3000, resumed({ state: 'arrived' }), false)))
+  const [pressA, pressB] = presses
+  if (!pressA || !pressB) throw new Error('expected a Resume press for each session')
+  files.set(
+    '/app/inbox/sessions/s-a.json',
+    envelope('s-a', handled(stopped(now - 3000, resumed({ state: 'arrived' }), false), pressA.id)),
+  )
   files.set(
     '/app/inbox/sessions/s-b.json',
-    envelope('s-b', stopped(now - 2000, resumed({ state: 'failed', reason: 'The terminal closed.' }))),
+    envelope(
+      's-b',
+      handled(stopped(now - 2000, resumed({ state: 'failed', reason: 'The terminal closed.' })), pressB.id),
+    ),
   )
   const later = now + 2000
   await controller.provider.refresh(NO_WAIT, false, later)
@@ -180,7 +200,12 @@ test('Resume all resumes every stopped session in the All scope and reports each
   if (!again) throw new Error('expected Resume all again')
   controller.handleButton(again, cx)
   await Promise.all(tasks)
-  files.set('/app/inbox/sessions/s-b.json', envelope('s-b', stopped(now - 2000, resumed({ state: 'arrived' }), false)))
+  const pressAgain = pressFile(writes.at(-1)?.text ?? '')
+  if (!pressAgain.ok) throw new Error('expected the second Resume’s press file')
+  files.set(
+    '/app/inbox/sessions/s-b.json',
+    envelope('s-b', handled(stopped(now - 2000, resumed({ state: 'arrived' }), false), pressAgain.file.id)),
+  )
   files.set('/app/inbox/sessions/s-old.json', envelope('s-old', stopped(now - 1000, null, false), false))
   const last = later + SETTLED_MS + 1000
   await controller.provider.refresh(NO_WAIT, false, last)

@@ -414,7 +414,11 @@ export const appModules = {
       ),
     writeTextFile: (path: string, text: string) => tasks.call(async () => (writtenFiles.push({ path, text }), null)),
     watchFolder: () => tasks.call(() => new Promise(() => {})),
-    exec: () => tasks.call(async () => ({ code: 0, stdout: '', stderr: '' })),
+    exec: (command: string, args: readonly string[]) =>
+      tasks.call(async () => {
+        const isTakenCheck = command === 'test' && args[0] === '-e' && takenFiles.has(args[1] ?? '')
+        return { code: isTakenCheck ? 1 : 0, stdout: '', stderr: '' }
+      }),
     hc: () => tasks.call(async () => null),
     run() {},
   },

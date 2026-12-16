@@ -68,6 +68,7 @@ export async function currentView(
     read.session,
     {
       sessionId: session,
+      published: read.published,
       agent: read.envelope.agent,
       signInHost: read.signInHost,
       notTakingPresses: read.isNotTakingPresses

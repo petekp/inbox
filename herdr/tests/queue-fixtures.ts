@@ -1,0 +1,46 @@
+import { NO_HOLDS } from '../../core/view/timing'
+import type { PressKind } from '../../types'
+import type { PressTarget, QueueIo } from '../src/press-queue'
+import { AGENT, NOW, demoScreen } from './fixtures'
+
+export function fakeIo(overrides: Partial<QueueIo> = {}) {
+  const files = new Map<string, string>()
+  const woken: [string, string][] = []
+  const clock = { now: NOW }
+  const io: QueueIo = {
+    now: () => clock.now,
+    random: () => 0.5,
+    write: async (path, text) => (files.set(path, text), null),
+    isGone: async path => !files.has(path),
+    claim: async path => files.delete(path),
+    wake: async (terminal, pressId) => void woken.push([terminal, pressId]),
+    ...overrides,
+  }
+  return { io, files, woken, clock }
+}
+
+export const { view } = demoScreen()
+const firstQuestion = view.needsYou.questions[0]
+if (firstQuestion === undefined) throw new Error('the demo has no question')
+export const rowId = firstQuestion.id
+export const target: PressTarget = {
+  appHome: '/app',
+  sessionId: 's1',
+  terminal: 't9',
+  view,
+  holds: NO_HOLDS,
+  projectFolder: '/w',
+  machine: null,
+  when: [],
+  agent: AGENT,
+  isNotTakingPresses: false,
+}
+export const open = [{ kind: 'open' as const, target: '/w/plan.md', name: 'plan.md' }]
+export const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({
+  effects: [],
+  label,
+  kind,
+  uiPressId,
+})
+
+export const NEVER = { after: () => ({ cancel: () => undefined }) }

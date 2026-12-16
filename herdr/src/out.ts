@@ -139,12 +139,16 @@ function appliedOutcome(view: SessionView, rowId: string): SettledOutcome {
 }
 
 /**
- * The presses still out after a read of the session, and how the others ended. The host's `lastPress` ends the press
- * it names: applied, stale when its row had already changed, or refused, with why on its row. Another press ends when
- * its row changed, unless it waits `behind` another press. A press ends applied when `lastPress` applied a press
- * that waited behind it, since that press's condition reads its row as the press before it leaves it. A host applies presses oldest first and press ids sort by
- * time, so a taken press older than `lastPress` will not be reported, and reads as not confirmed. By `GIVE_UP_MS` after its write, a taken press reads the same, and one still
- * in its folder goes to `toClaim` for the look to take back.
+ * The presses still out after a read of the session, and how the others ended. A press ends only once a host has
+ * handled it. The host's `lastPress` ends the press it names: applied, stale when its row had already changed, or
+ * refused, with why on its row. A host applies presses oldest first and press ids sort by time, so a press older than
+ * `lastPress` whose file a host took was handled too, unreported. It ends applied when `lastPress` applied a press that
+ * waited behind it, since that press's condition reads its row as the press before it leaves it. It also ends applied
+ * when its row changed and it waits `behind` no other press, and else reads as not confirmed. By `GIVE_UP_MS` after its
+ * write, a taken press ends the same way. A press still in its folder by then goes to `toClaim` for the look to take
+ * back. A row that changed while the press's file still waits ends nothing, since another look or the agent can change
+ * it first and the host can still refuse the press. A press whose opens still run here by `GIVE_UP_MS` has no file
+ * yet: once its row changed it ends stale, and its file is never written.
  */
 export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: LastPress | null, now: number): Settled {
   const settled: Settled = { outs: [], lines: {}, ended: [], toClaim: [] }
@@ -159,8 +163,17 @@ export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: L
       end(out, lastPress.outcome === 'stale' ? STALE : appliedOutcome(view, out.rowId))
       continue
     }
-    if (out.behind === null && rowSignature(view, out.rowId) !== out.before) {
-      end(out, appliedOutcome(view, out.rowId))
+    const isPassed = lastPress !== null && lastPress.id > out.pressId
+    const isGivenUp = out.waitingSince !== null && now - out.waitingSince >= GIVE_UP_MS
+    const isHandled = out.isWritten && out.isTaken && (isPassed || isGivenUp)
+    const isOpenOverdue = !out.isWritten && isGivenUp
+    if (isOpenOverdue && out.behind === null && rowSignature(view, out.rowId) !== out.before) {
+      end(out, STALE)
+      continue
+    }
+    if (!isHandled) {
+      if (!out.isWritten || !isGivenUp) settled.outs.push(out)
+      else settled.toClaim.push(out)
       continue
     }
     const isAppliedAfter =
@@ -169,13 +182,12 @@ export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: L
       end(out, APPLIED)
       continue
     }
-    const isPassed = lastPress !== null && lastPress.id > out.pressId
-    const isGivenUp = out.waitingSince !== null && now - out.waitingSince >= GIVE_UP_MS
-    if (out.isWritten && out.isTaken && (isPassed || isGivenUp)) {
-      settled.lines[out.rowId] = unconfirmedLine(out, now)
-      end(out, UNCONFIRMED)
-    } else if (!out.isWritten || !isGivenUp) settled.outs.push(out)
-    else settled.toClaim.push(out)
+    if (out.behind === null && rowSignature(view, out.rowId) !== out.before) {
+      end(out, appliedOutcome(view, out.rowId))
+      continue
+    }
+    settled.lines[out.rowId] = unconfirmedLine(out, now)
+    end(out, UNCONFIRMED)
   }
 
   return settled

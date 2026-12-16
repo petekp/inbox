@@ -68,10 +68,13 @@ function outOn(rowId: string, overrides: Partial<Out> = {}): Out {
   }
 }
 
-test('a press waits until its file is written, and by the give-up time reads not confirmed if taken, else goes back', () => {
+test('a press waits for a host to take its file, even once its row changed, and by the give-up time reads not confirmed if taken, else goes back', () => {
   const { view } = demoScreen()
   const rowId = view.needsYou.questions[0]!.id
-  expect(settleOuts([outOn(rowId, { before: 'other' })], view, null, NOW).outs).toEqual([])
+  const changed = outOn(rowId, { before: 'other' })
+  expect(settleOuts([changed], view, null, NOW + 100)).toMatchObject({ outs: [changed], ended: [] })
+  const changedTaken = settleOuts([outOn(rowId, { before: 'other', isTaken: true })], view, null, NOW + GIVE_UP_MS)
+  expect(changedTaken.ended.map(e => e.outcome.isUnconfirmed)).toEqual([false])
   const unwritten = outOn(rowId, { isWritten: false, waitingSince: null, isTaken: true })
   expect(settleOuts([unwritten], view, null, NOW + GIVE_UP_MS * 2).outs).toEqual([unwritten])
   expect(settleOuts([outOn(rowId, { isTaken: true })], view, null, NOW + 100).outs.length).toBe(1)

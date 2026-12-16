@@ -2,6 +2,7 @@ import type { BannerView } from '../../core/view/banners'
 import { READING_TEXT, signInBanner } from '../../core/view/banners'
 import { helpVersionText } from '../../core/view/help'
 import { sessionView } from '../../core/view/session-view'
+import { withRowVersionsOf } from '../../core/view/press-preconditions'
 import { withDialogRow } from '../../core/view/dialog-row'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { SessionView } from '../../core/view/session-view'
@@ -104,26 +105,29 @@ export const readView = (
   notes: Record<string, RowNote>,
   machine: string | null,
 ): SessionView =>
-  withDialogRow(
-    sessionView(
-      read.session,
-      now,
-      SETTLED_MS,
-      holds,
-      notes,
-      false,
-      {
-        ...NO_SYNC_INPUTS,
-        isReadFailed: read.isReadFailed,
-        isFetchingPrs: read.isFetchingPrs,
-        turnReadFailedAt: read.turnReadFailedAt,
-      },
-      machine === null
-        ? null
-        : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies },
+  withRowVersionsOf(
+    withDialogRow(
+      sessionView(
+        read.session,
+        now,
+        SETTLED_MS,
+        holds,
+        notes,
+        false,
+        {
+          ...NO_SYNC_INPUTS,
+          isReadFailed: read.isReadFailed,
+          isFetchingPrs: read.isFetchingPrs,
+          turnReadFailedAt: read.turnReadFailedAt,
+        },
+        machine === null
+          ? null
+          : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies },
+      ),
+      read.openDialog,
+      read.envelope.agent,
     ),
-    read.openDialog,
-    read.envelope.agent,
+    read.published,
   )
 
 /**
