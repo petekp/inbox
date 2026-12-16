@@ -269,13 +269,14 @@ function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected:
   ]
 }
 
+/** A muted line of the PRs tab, at the edge where a PR's title and the Closed fold start. */
 const note = (id: string, text: string, tone: Tone): Block => ({
   kind: 'note',
   id,
   text,
   tone,
   isHead: true,
-  isAtEdge: false,
+  isAtEdge: true,
   isStrong: false,
   depth: 0,
 })
@@ -375,7 +376,9 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected' | 'u
     ...clearLine(screen),
     ...orderLines(screen, presses),
     ...prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
-    ...(prs.olderText ? [ruleBetween('older prs'), note('older prs', prs.olderText, 'muted')] : []),
+    ...(prs.olderText
+      ? [...(prs.drawn.length > 0 ? [ruleBetween('older prs')] : []), note('older prs', prs.olderText, 'muted')]
+      : []),
     ...(prs.drawn.length === 0 ? [note('no open prs', noOpenPrsText(screen.isFetchingPrs), 'muted')] : []),
     ...closedFoldBlocks(
       'pr',

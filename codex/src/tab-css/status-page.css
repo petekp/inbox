@@ -462,7 +462,7 @@
   display: block;
 }
 .status-page .fold-row .fold {
-  margin: 0 0 0 calc(var(--text-x) - var(--mark-x) - var(--unit));
+  margin: 0 0 0 calc(var(--text-x) - var(--mark-x) - var(--pill-pad-x));
 }
 /* A parent's name line takes the click that folds its rows. Its chevron and count sit after the name, at the name's level
    (muted, or faint once the row is done), and brighten while the line is hovered. */

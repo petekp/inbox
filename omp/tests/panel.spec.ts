@@ -253,26 +253,29 @@ test('the rows of an Asks, Finds or PR group hang from the mark of its heading, 
   ]
   for (const { ui, groups } of tabs) {
     const lines = text(screen, ui, 120).split('\n')
-    const isArm = (l: string | undefined) => l?.[1] === '├' || l?.[1] === '└'
-    const headings = lines.flatMap((l, n) => (/^ [^ ├└│]/.test(l) && isArm(lines[n + 1]) ? [n] : []))
+    const isArm = (l: string | undefined, at: number) => l?.[at] === '├' || l?.[at] === '└'
+    const headings = lines.flatMap((l, n) => {
+      const at = l.search(/[^ ]/)
+      return at > 0 && !'├└│❯'.includes(l.charAt(at)) && isArm(lines[n + 1], at) ? [{ n, at }] : []
+    })
     expect(headings.length, ui.tab).toBe(groups)
-    for (const [k, heading] of headings.entries()) {
-      const last = lines.findIndex((l, n) => n > heading && l[1] === '└')
-      const end = headings[k + 1] ?? lines.length
+    for (const [k, { n: heading, at }] of headings.entries()) {
+      const last = lines.findIndex((l, n) => n > heading && l[at] === '└')
+      const end = headings[k + 1]?.n ?? lines.length
       expect(
-        lines.slice(heading + 1, last).every(l => l[1] === '├' || l[1] === '│'),
+        lines.slice(heading + 1, last).every(l => l[at] === '├' || l[at] === '│'),
         lines[heading],
       ).toBe(true)
       expect(
-        lines.slice(last + 1, end).some(l => isArm(l) || l[1] === '│'),
+        lines.slice(last + 1, end).some(l => isArm(l, at) || l[at] === '│'),
         lines[heading],
       ).toBe(false)
     }
     expect(
-      lines.some(l => /^❯[├└]─ /.test(l)),
+      lines.some(l => /^ *❯[├└]─ /.test(l)),
       ui.tab,
     ).toBe(true)
-    expect(lines.filter(l => l.startsWith(' │ ')).length, ui.tab).toBeGreaterThan(1)
+    expect(lines.filter(l => /^ +│ /.test(l)).length, ui.tab).toBeGreaterThan(1)
   }
 })
 

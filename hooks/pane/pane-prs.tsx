@@ -364,11 +364,14 @@ export function panePrBlocks({
       ...(isRefreshInBanner ? [] : prRefreshLines()),
       ...prClearLines(),
       ...prOrderLines(),
-      ...noOpenPrs(),
     ]
     const trims = [0, ...above.map(() => 0), ...prGroups.map(prPadBelow)]
 
-    return sections([...above, ...prGroups.map(prBlockIn), ...olderPrs(), ...closedPrLines()], [], trims)
+    return sections(
+      [...above, ...prGroups.map(prBlockIn), ...olderPrs(), ...noOpenPrs(), ...closedPrLines()],
+      [],
+      trims,
+    )
   }
   const prsView = () =>
     emptyPrs ? (

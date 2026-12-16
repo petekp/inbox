@@ -1,7 +1,7 @@
 import type { UiPressArgument } from 'claude-code'
 import type { FoldKind } from '../../types'
 import { groupEmptyText } from '../../core/view/banners'
-import { RESULT_MARK_CELLS, toneSvg, undoSvg } from './desktop-svg'
+import { RESULT_MARK_CELLS, toneSvg } from './desktop-svg'
 import { closedTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import type { CountsUnits } from '../../core/view/status-folds'
@@ -11,8 +11,6 @@ import { heldClients } from './held-clients'
 import { LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
 import type { Tone } from './palettes'
 import type { Entry, PaneHandlers, PaneRowPartsCtx } from './pane-context'
-import { followUpPresses } from './pane-keys'
-import { UNDO_KEY } from '../../core/view/help'
 import { childPos } from './pane-row-lines'
 import { settledScrollKey } from './pane-selection'
 import type { ClosedLineView } from '../../core/view/closed-line'
@@ -23,7 +21,6 @@ import {
   DESKTOP_LINE_PT,
   DESKTOP_ROW_PT,
   DESKTOP_MARK_CELLS,
-  UNDO_CELLS,
   DESKTOP_LIST_MARGIN,
   DESKTOP_ROW_PAD,
   DESKTOP_SECTION_SPACE,
@@ -33,7 +30,6 @@ import {
   ROW_COLUMNS,
   TERMINAL_SIDE_CELLS,
   TREE_LINE_AT,
-  UNDO_HEIGHT_PT,
 } from './pane-sizes'
 import { exactly, type Lines } from './pane-status-tops'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
@@ -41,7 +37,6 @@ import type { RowPress } from '../../core/domain/presses'
 import { foldGapRows } from '../../core/view/row-parts'
 import {
   DOT,
-  ROW_COPY,
   type ResultMark,
   rowTitle,
   type RowView,
@@ -54,22 +49,19 @@ import {
 import { earlierLabel, foldLabel } from '../../core/view/closed-fold'
 import {
   SETTLED_LINE_GAP,
-  TERMINAL_UNDO_LABEL,
   desktopSettledLine,
   terminalSettledCells,
   terminalSettledLabel,
   terminalSettledTitle,
   type TreePos,
 } from './terminal-text'
-import { SETTLED_MS } from '../../core/view/timing'
-import type { PressAreaProps } from './press-client'
-import { pressedOf } from '../../core/view/tones'
-
-/** Undo's fill under the pointer. One alpha serves both of the app's themes. */
-const UNDO_HOVER = 'rgba(128, 128, 128, 0.12)'
+import { paneUndo } from './pane-undo'
 
 export function paneRowParts(
-  {
+  ctx: PaneRowPartsCtx,
+  { setFold, showEarlier, runPress }: Pick<PaneHandlers, 'setFold' | 'showEarlier' | 'runPress'>,
+) {
+  const {
     hasClient,
     elements,
     look,
@@ -90,16 +82,15 @@ export function paneRowParts(
     desktopHairline,
     markGlyph,
     markWidth,
-  }: PaneRowPartsCtx,
-  { setFold, showEarlier, runPress }: Pick<PaneHandlers, 'setFold' | 'showEarlier' | 'runPress'>,
-) {
-  const groupEmpty = (title: string) =>
+  } = ctx
+  /** An empty group's note, starting at `textAt`, the column its Closed fold starts at. */
+  const groupEmpty = (title: string, textAt: number = ROW_COLUMNS.tree.textAt) =>
     look === 'desktop'
       ? desktopFrame({
           key: `empty-${title}`,
           children: <Text color={pal.muted}>{groupEmptyText(title)}</Text>,
         })
-      : treeRow('last', null, <Text color={pal.muted}>{`  ${groupEmptyText(title)}`}</Text>, `empty-${title}`)
+      : treeRow('last', null, <Text color={pal.muted}>{groupEmptyText(title)}</Text>, `empty-${title}`, 0, textAt)
   /**
    * A Finds group's title leads with its kind's mark, since its rows draw none. `aside` is muted text at the title's right end. A title with no mark starts at the edge on desktop,
    * except under a PR, whose title starts at the text column.
@@ -237,7 +228,8 @@ export function paneRowParts(
       </Box>
     )
   }
-  const closedRow = (d: ClosedLineView, pos: TreePos) =>
+  /** A Closed list's line, its branch at `lineAt` under the fold's label and its text one mark in. */
+  const closedRow = (d: ClosedLineView, pos: TreePos, lineAt: number) =>
     look === 'desktop'
       ? desktopFrame({
           key: `closed-${d.id}`,
@@ -280,6 +272,8 @@ export function paneRowParts(
           </Box>,
           `closed-${d.id}`,
           1,
+          lineAt + markWidth,
+          lineAt,
         )
   /** The terminal's fold control: `label`, a space and the chevron, one Button. */
   const foldButton = (key: string, label: string, isUnfolded: boolean, toggle: () => void, units?: CountsUnits) => (
@@ -377,12 +371,14 @@ export function paneRowParts(
           ),
           ...(isUnfolded && look !== 'desktop' && !isInline
             ? [
-                <Box key={`fold-gap-${kind}`} paddingLeft={TREE_LINE_AT + markWidth}>
+                <Box key={`fold-gap-${kind}`} paddingLeft={textAt}>
                   <Text color={pal.line}>│</Text>
                 </Box>,
               ]
             : []),
-          ...(isUnfolded ? closed.map((d, n) => closedRow(d, childPos(n, closed.length + (earlier ? 1 : 0)))) : []),
+          ...(isUnfolded
+            ? closed.map((d, n) => closedRow(d, childPos(n, closed.length + (earlier ? 1 : 0)), textAt))
+            : []),
           ...(isUnfolded && earlier
             ? [
                 look === 'desktop'
@@ -399,67 +395,14 @@ export function paneRowParts(
                       earlierButton(kind, earlier),
                       `earlier-${kind}`,
                       1,
+                      textAt + markWidth,
+                      textAt,
                     ),
               ]
             : []),
         ]
   }
-  const svgClientElements = hasClient && 'Svg' in elements ? elements : null
-  const undoButton = (undo: RowPress | PrPress, at: number | null) => {
-    const key = `undo-${pressRowId(undo)}`
-    const label = TERMINAL_UNDO_LABEL
-    const onPress = (press: UiPressArgument) => runPress(undo, press)
-    if (svgClientElements) {
-      followUpPresses.set(key, onPress)
-      const leftMs = at === null ? 0 : Math.max(0, SETTLED_MS - (now - at))
-      return (
-        <Box key={`${key}-${at}`} width={UNDO_CELLS} height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}>
-          <svgClientElements.Svg
-            source={undoSvg(leftMs / SETTLED_MS, leftMs)}
-            alt={ROW_COPY.undo}
-            width={UNDO_CELLS * DESKTOP_CELL_PT}
-            height={UNDO_HEIGHT_PT}
-          />
-          <Box position="absolute" top={0} left={0}>
-            <svgClientElements.Client
-              key={key}
-              module="./press-client.tsx"
-              width={UNDO_CELLS}
-              height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
-              props={{ pressKey: key, hover: UNDO_HOVER, pressed: pressedOf(UNDO_HOVER) } satisfies PressAreaProps}
-            />
-          </Box>
-        </Box>
-      )
-    }
-    if (look !== 'terminal' || at === null) return <Button key={key} label="↺ Undo" onPress={onPress} />
-    const cells = [...label]
-    const keyAt = cells.indexOf(UNDO_KEY)
-    const filled = Math.ceil((Math.max(0, SETTLED_MS - (now - at)) / SETTLED_MS) * cells.length)
-
-    return (
-      <Button key={key} onPress={onPress}>
-        {cells.map((cell, n) => (
-          <Text
-            key={`${key}-${n}`}
-            {...(n < filled ? { backgroundColor: pal.divider } : {})}
-            {...(n === keyAt ? { color: pal.key } : {})}
-          >
-            {cell}
-          </Text>
-        ))}
-      </Button>
-    )
-  }
-  // A desktop title wraps beside Undo, so Undo's place keeps its size after Undo ends and the title keeps its wrap.
-  const undoPlace = (id: string, undo: RowPress | PrPress | null, at: number, offersUndo: boolean) =>
-    svgClientElements && offersUndo ? (
-      <Box key={`undo-place-${id}`} width={UNDO_CELLS} height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}>
-        {undo ? undoButton(undo, at) : null}
-      </Box>
-    ) : undo ? (
-      undoButton(undo, at)
-    ) : null
+  const { undoButton, undoPlace } = paneUndo(ctx, { runPress })
   const settledContent = (
     what: string,
     { label, at, delivery, closedAs, reply }: SettledState,
