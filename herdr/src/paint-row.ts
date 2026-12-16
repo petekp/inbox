@@ -14,8 +14,6 @@ import {
   MARK_W,
   NEST,
   SOURCE_SHARE,
-  TAB_RADIUS,
-  TEXT_PILL_PAD_X,
   faintOf,
   pressedFillOf,
   pressedOverOf,
@@ -57,17 +55,11 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const faint = faintOf(t, r.isSelected ? t.selected : t.background)
   const trunkFadeEl = (el: Element) =>
     isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el)
-  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).ml(TEXT_PILL_PAD_X).id(`trunk ${r.id}`)
+  const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
   const isSourceUnder = p.isNarrow && shown.source !== undefined
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
-    .px(TEXT_PILL_PAD_X)
-    .mx(-TEXT_PILL_PAD_X)
-    .rounded(TAB_RADIUS)
-    .when(isPressable && isOpen, e =>
-      e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
-    )
     .when(hasTree, e => e.relative().child(trunkFadeEl(trunk)))
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
     .child(titleTextEl(r, p, titleColorOf(r, p)))
@@ -107,7 +99,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => (r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))),
     )
-    .child(titleEl(r, p, line))
+    .child(titlePressEl(r, p, isPressable && isOpen, titleEl(r, p, line)))
     .child(
       sizeEl(
         restId(r.id),
@@ -124,6 +116,30 @@ export function rowEl(r: RowBlock, p: Paint): Element {
           ),
       ),
     )
+}
+
+/**
+ * The area an open row's title takes a press over: the title and the row's padding around it, out to the row's edges
+ * and its top, so its pressed fill meets the row's edges as a closed row's does. It reaches into the padding with
+ * negative margins, so the title stays where it is drawn. A closed row takes the press on its whole box instead.
+ */
+function titlePressEl(r: RowBlock, p: Paint, isPressable: boolean, title: Element): Element {
+  const left = EDGE + r.depth * NEST
+  const top = padOf(r)
+
+  return div()
+    .id(`title press ${r.id}`)
+    .flex_none()
+    .ml(-left)
+    .pl(left)
+    .mr(-EDGE)
+    .pr(EDGE)
+    .mt(-top)
+    .pt(top)
+    .when(isPressable, e =>
+      e.active(s => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
+    )
+    .child(title)
 }
 
 /**
