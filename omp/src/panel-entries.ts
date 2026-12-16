@@ -58,6 +58,7 @@ import {
   groupEntries,
   onTree,
   isGroupEmpty,
+  LEAD_AT,
   prButtons,
   pressFeedback,
   withUnshownPress,
@@ -192,7 +193,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
     const { pr, state } = d
     const markId = prMarkId(pr.ref)
     const lead: Lead = { text: prNumberText(pr.ref, pr.number), tone: 'prs' }
-    if (d === othersStart) out.push({ kind: 'note', text: '' }, { kind: 'note', text: OTHER_PRS_TEXT })
+    if (d === othersStart) out.push({ kind: 'note', text: '' }, { kind: 'note', text: OTHER_PRS_TEXT, indent: LEAD_AT })
     if (state.is === 'settled') {
       out.push({
         kind: 'row',
@@ -291,11 +292,11 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
       out.push(...onTree(entries))
     }
   }
-  if (prs.olderText) out.push({ kind: 'note', text: prs.olderText })
+  if (prs.olderText) out.push({ kind: 'note', text: prs.olderText, indent: LEAD_AT })
   const closed = prs.closed.map(d => closedLineView(d))
   const fold = closedFoldEntries('pr', closed, drawnPrIds(shown), false, ui)
   if (shown.length === 0 && fold.length > 0)
-    out.push({ kind: 'note', text: noOpenPrsText(screen.isFetchingPrs), indent: 1 })
+    out.push({ kind: 'note', text: noOpenPrsText(screen.isFetchingPrs), indent: LEAD_AT })
   if (fold.length > 0) out.push({ kind: 'note', text: '' }, ...fold)
 
   return out

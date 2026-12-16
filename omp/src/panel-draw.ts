@@ -14,7 +14,7 @@ import type { BannerView } from '../../core/view/banners'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import type { ResultMark } from '../../core/view/rows'
 import { askTreeLines } from './panel-ask-tree'
-import { AGENT, LEAD_CELLS, focusOf, isShut } from './panel-lines'
+import { AGENT, LEAD_AT, LEAD_CELLS, OFF_TREE_LEAD_AT, focusOf, isShut } from './panel-lines'
 import type { ButtonFace, Lead, Line } from './panel-lines'
 import {
   cutSettledLabel,
@@ -277,7 +277,7 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   // The lines under a row on the tree draw in the room right of its trunk, or of the space left of a last row's arm.
   const gutter = line.tree === 'mid' ? ` ${s.dim('│')} ` : line.tree === 'last' ? '   ' : ''
   const room = width - visibleLength(gutter)
-  const leadAt = (isOnTree ? 4 : line.tree === 'off' ? 4 + pad : 3 + pad) - visibleLength(gutter)
+  const leadAt = (isOnTree ? 4 : line.tree === 'off' ? OFF_TREE_LEAD_AT + pad : LEAD_AT + pad) - visibleLength(gutter)
   const indent = leadAt + (line.lead === null ? 0 : LEAD_CELLS)
   const titleRoom = besideAge - visibleLength(head)
   const isRowLine = line.row !== null && line.settled === null && status === ''

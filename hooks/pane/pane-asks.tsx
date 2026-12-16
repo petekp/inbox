@@ -336,7 +336,7 @@ export function paneAskTabs(
       const el = section([
         groupTitle(g.title, waitingCount(rowsIn(g.entries).map(r => r.view)), FINDING_GROUPS[g.kind]),
         ...titleGap(),
-        ...(g.entries.length === 0 ? [groupEmpty(g.title)] : []),
+        ...(g.entries.length === 0 ? [groupEmpty(g.title, ROW_COLUMNS.tree.handleAt)] : []),
         ...divided(
           g.entries.map((x, n) =>
             'row' in x ? listRow(x.row, childPos(n, g.entries.length)) : settledRow(x, childPos(n, g.entries.length)),

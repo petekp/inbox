@@ -92,13 +92,14 @@ export function paneRowParts(
   }: PaneRowPartsCtx,
   { setFold, showEarlier, runPress }: Pick<PaneHandlers, 'setFold' | 'showEarlier' | 'runPress'>,
 ) {
-  const groupEmpty = (title: string) =>
+  /** An empty group's note, starting at `textAt`, the column its Closed fold starts at. */
+  const groupEmpty = (title: string, textAt: number = ROW_COLUMNS.tree.textAt) =>
     look === 'desktop'
       ? desktopFrame({
           key: `empty-${title}`,
           children: <Text color={pal.muted}>{groupEmptyText(title)}</Text>,
         })
-      : treeRow('last', null, <Text color={pal.muted}>{`  ${groupEmptyText(title)}`}</Text>, `empty-${title}`)
+      : treeRow('last', null, <Text color={pal.muted}>{groupEmptyText(title)}</Text>, `empty-${title}`, 0, textAt)
   /**
    * A Finds group's title leads with its kind's mark, since its rows draw none. `aside` is muted text at the title's right end. A title with no mark starts at the edge on desktop,
    * except under a PR, whose title starts at the text column.

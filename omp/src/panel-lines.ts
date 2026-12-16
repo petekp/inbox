@@ -37,6 +37,10 @@ import type { PanelPress, PanelScreen, PanelUi, Tone } from './panel'
 export const AGENT = 'omp'
 /** Cells a lead and the space after it take before a led line's title. */
 export const LEAD_CELLS = 3
+/** The column after the cursor where a line on no tree, such as a PR's heading, starts. */
+export const LEAD_AT = 3
+/** The column where a group's line off its tree, such as its Closed fold, starts: under the titles of the tree's rows. */
+export const OFF_TREE_LEAD_AT = LEAD_AT + 1
 export const STOP_ID = 'stop'
 
 export type Button = {
@@ -331,7 +335,8 @@ export function groupEntries(
   out.push(
     ...onTree(g.rows.map((row): Entry => ({ kind: 'row', line: lineOfRow(row, optionsShown.includes(row.id)) }))),
   )
-  if (g.rows.length === 0) out.push({ kind: 'note', text: groupEmptyText(g.title), indent: 4 })
+  if (g.rows.length === 0)
+    out.push({ kind: 'note', text: groupEmptyText(g.title), indent: OFF_TREE_LEAD_AT + (g.isRowLed ? LEAD_CELLS : 0) })
 
   return [...out, ...closedFoldEntries(g.kind, g.closed, settled, g.isRowLed, { unfolded, closedAll })]
 }
@@ -350,11 +355,13 @@ export function closedFoldEntries(
   const total = closedTotal(closed, settled)
   if (total === 0) return []
   const isUnfolded = unfolded.includes(kind)
+  // The PRs tab's fold sits among the PR headings, which hang on no tree.
+  const tree = kind === 'pr' ? undefined : 'off'
   const fold: Entry = {
     kind: 'row',
     line: {
       ...blankLine(foldId(kind)),
-      tree: 'off',
+      tree,
       lead: isRowLed ? { text: '', tone: null } : null,
       title: `${foldLabel(total)} ${foldGlyph(isUnfolded)}`,
       isDim: true,
@@ -372,7 +379,7 @@ export function closedFoldEntries(
           line: {
             ...blankLine(`earlier ${kind}`),
             depth: 1,
-            tree: 'off',
+            tree,
             title: earlier,
             isDim: true,
             earlierOf: kind,
@@ -382,7 +389,7 @@ export function closedFoldEntries(
       ]
     : []
 
-  return [fold, ...shown.map((d): Entry => ({ kind: 'row', line: { ...closedLines(d), tree: 'off' } })), ...earlierLine]
+  return [fold, ...shown.map((d): Entry => ({ kind: 'row', line: { ...closedLines(d), tree } })), ...earlierLine]
 }
 
 export function pressFeedback(screen: PanelScreen, id: string, now: number, isMarkDone = false): Line['feedback'] {

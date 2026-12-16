@@ -269,13 +269,14 @@ function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected:
   ]
 }
 
+/** A muted line of the PRs tab, at the edge where a PR's title and the Closed fold start. */
 const note = (id: string, text: string, tone: Tone): Block => ({
   kind: 'note',
   id,
   text,
   tone,
   isHead: true,
-  isAtEdge: false,
+  isAtEdge: true,
   isStrong: false,
   depth: 0,
 })
