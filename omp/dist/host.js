@@ -11857,7 +11857,9 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
+  const { closed } = inbox.needsYou;
+  const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map((c) => c.id);
+  const rowIds = [...allRows(inbox).map((r) => r.id), ...closedIds, GOAL_KEYS_ID, "session"];
   const view = {
     ...inbox,
     lastActions,
@@ -18741,10 +18743,14 @@ function toSummaryDelegates(s) {
     summary: c.summary ? cutSummaryText(c.summary, 100) : null
   }));
 }
+function withOpenDialog(view, openDialog, agent) {
+  const hasDialogRow = view.needsYou.questions.some((r) => r.type === "dialog");
+  return openDialog && !hasDialogRow ? withDialogRow(view, openDialog, agent) : view;
+}
+var openAskRows = (view) => [...view.needsYou.questions, ...view.needsYou.tasks].filter((r) => r.state.is === "open");
 function sessionSummaryOf(input) {
   const { session: s } = input;
-  const hasDialogRow = input.view.needsYou.questions.some((r) => r.type === "dialog");
-  const view = input.openDialog && !hasDialogRow ? withDialogRow(input.view, input.openDialog, input.agent) : input.view;
+  const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent);
   const asks = [];
   if (s.stop) {
     const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent);
@@ -18771,14 +18777,8 @@ function sessionSummaryOf(input) {
       } : null
     });
   }
-  for (const r of view.needsYou.questions) {
-    if (r.state.is === "open")
-      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
-  }
-  for (const r of view.needsYou.tasks) {
-    if (r.state.is === "open")
-      asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
-  }
+  for (const r of openAskRows(view))
+    asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
   const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
   const delegates = toSummaryDelegates(s);
