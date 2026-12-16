@@ -82,7 +82,7 @@ export const NO_LINES_ABOVE: LinesAbove = {
 const HELD_LEAVE_MS = HOLD_MS + HEIGHT_SETTLE_MS
 
 /** Undo takes the place of a settled row's buttons, so a settled row holds nothing from its open form. */
-const heldKey = (r: RowBlock): string => (r.settled ? `settled ${r.id}` : r.id)
+export const heldKey = (r: RowBlock): string => (r.settled ? `settled ${r.id}` : r.id)
 
 /** Whether a row's status goes under its buttons: where `isStatusUnderActions` places it, or held there. */
 export const isStatusUnder = (r: RowBlock): boolean =>

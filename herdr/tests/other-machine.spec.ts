@@ -5,6 +5,7 @@ import { localEffects, NO_SESSION_PRS } from '../../core/domain/help-steps'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { readSession } from '../../core/remote/herdr-read'
 import { demoSession } from '../../core/view/demo'
+import { rowVersion } from '../../core/domain/preconditions'
 import { finishedResult } from '../../core/runtime/press-effects'
 import { applyPress } from '../../core/view/press-reducer'
 import { allRows } from '../../core/view/rows'
@@ -148,4 +149,20 @@ test('a command copied for a session on another machine says to run it on that m
   expect(rowFeedbackText(rowOn('box', copied), 'herdr')).toBe('✓ Copied npm login. Run it on box.')
   expect(rowFeedbackText(rowOn(null, copied), 'herdr')).toBe('✓ Copied npm login. Run it in Terminal.')
   expect(resultLine(result, 'box').text).toBe('✓ Copied npm login. Run it on box.')
+})
+
+test('a row’s version is the one its host hashes from the session as it saved it, in a form this build converts', () => {
+  const s = demoSession(NOW, AGENT)
+  const oldStep = { kind: 'terminal' as const, command: 'On Mac B: npm login', name: 'Sign in' }
+  const saved = {
+    ...s,
+    ledger: { ...s.ledger, items: s.ledger.items.map(i => (i.id === 'd11' ? { ...i, helps: [oldStep] } : i)) },
+  }
+  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
+  const text = JSON.stringify(herdrEnvelope(source, saved))
+  const read = readSession(text)
+  if (read.is !== 'read') throw new Error('the envelope did not read')
+  const hostSession = (JSON.parse(text) as { session: Session }).session
+
+  expect(readView(read, NOW, NO_HOLDS, {}, null).drawnVersions.rows.d11).toBe(rowVersion(hostSession, 'd11'))
 })

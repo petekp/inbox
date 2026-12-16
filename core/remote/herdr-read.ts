@@ -4,7 +4,7 @@ import type { SignInHost } from '../view/banners'
 import { HERDR_FORMAT } from './herdr'
 import type { HerdrEnvelope } from './herdr-envelope'
 import type { OpenDialog } from '../view/dialog-row'
-import { upgradeSession } from '../view/session-files'
+import { asSaved, upgradeSession } from '../view/session-files'
 import type { SavedSession } from '../view/session-files'
 
 /**
@@ -12,6 +12,8 @@ import type { SavedSession } from '../view/session-files'
  * `torn`: not JSON, which a read mid-write can give, so the look reads again. `newer`: a format from a newer host.
  * `signInHost`: the host the look names in a sign-in step, or the host's agent when the look does not know its id.
  * `isTrimmed`: the host left out older closed items to keep the file under the 1 MiB Herdr's `readTextFile` reads.
+ * `published`: the session as its host holds it, which a look hashes a row's version from, as `asSaved` says. `session`
+ * is in this build's shape, so a look newer than the host draws it.
  * `lastPress`: the last press file the host handled, and whether it applied, found its row already changed, or was
  * refused, with why.
  * `projectFolder`: the absolute folder the host opens a relative path against, or null when the host gave none.
@@ -35,6 +37,7 @@ export type ReadSession =
       envelope: ReadEnvelope
       signInHost: SignInHost
       session: Session
+      published: Session
       isTrimmed: boolean
       savesCollapses: boolean
       recordsLookCopies: boolean
@@ -85,12 +88,15 @@ export function readSession(text: string | null): ReadSession {
   if (typeof file.writtenAt !== 'number') return { is: 'refused', reason: 'no writtenAt' }
   if (!isRecord(file.session)) return { is: 'refused', reason: 'no session' }
   const envelope = file as ReadEnvelope
+  const saved = file.session as SavedSession
+  const session = upgradeSession(saved)
 
   return {
     is: 'read',
     envelope,
     signInHost: isClientId(envelope.host) ? envelope.host : { agent: envelope.agent },
-    session: upgradeSession(file.session as SavedSession),
+    session,
+    published: asSaved(saved, session),
     isTrimmed: file.trimmed === true,
     savesCollapses: 'collapsed' in file.session,
     recordsLookCopies: file.recordsLookCopies === true,

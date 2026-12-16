@@ -10,8 +10,13 @@ import type { Result } from '../app.contract'
 
 type Banner = Result<'loadInbox'>['banners'][number]
 
+/**
+ * The banners `state` draws. Resume's version hashes `published`, the session as its host saved it, since that host
+ * checks the version against its own copy.
+ */
 export async function projectBanners(
   state: Session,
+  published: Session,
   client: SignInHost,
   failure: string | null,
   binding: ViewIdentity,
@@ -39,7 +44,7 @@ export async function projectBanners(
     if (resume.failure !== null) banner.body += ` ${resume.failure}`
     if (resume.isUnconfirmed) banner.body += ` ${deliveryLabel('unconfirmed', resumeLabel(false))}.`
     if (actions.includes('resume')) {
-      const version = await remoteRowDigest(state, 'session')
+      const version = await remoteRowDigest(published, 'session')
       const press = { action: 'resume', id: 'session' } as const
       banner.key = createHash('sha256')
         .update(JSON.stringify([binding, version, press]))

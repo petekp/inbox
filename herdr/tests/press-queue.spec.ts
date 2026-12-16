@@ -1,51 +1,16 @@
 import { expect, test } from 'bun:test'
 
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
-import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { SETTLED_MS } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
-import type { Delivery, LocalResult, PressKind } from '../../types'
+import type { Delivery, LocalResult } from '../../types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import { GIVE_UP_MS } from '../src/out'
 import { PressQueue } from '../src/press-queue'
 import { READ_LEASE_MS } from '../src/reads'
-import type { PressTarget, QueueIo } from '../src/press-queue'
-import { AGENT, NOW, demoScreen } from './fixtures'
-
-function fakeIo(overrides: Partial<QueueIo> = {}) {
-  const files = new Map<string, string>()
-  const woken: [string, string][] = []
-  const clock = { now: NOW }
-  const io: QueueIo = {
-    now: () => clock.now,
-    random: () => 0.5,
-    write: async (path, text) => (files.set(path, text), null),
-    isGone: async path => !files.has(path),
-    claim: async path => files.delete(path),
-    wake: async (terminal, pressId) => void woken.push([terminal, pressId]),
-    ...overrides,
-  }
-  return { io, files, woken, clock }
-}
-
-const { view } = demoScreen()
-const rowId = view.needsYou.questions[0]!.id
-const target: PressTarget = {
-  appHome: '/app',
-  sessionId: 's1',
-  terminal: 't9',
-  view,
-  holds: NO_HOLDS,
-  projectFolder: '/w',
-  machine: null,
-  when: [],
-  agent: AGENT,
-  isNotTakingPresses: false,
-}
-const open = [{ kind: 'open' as const, target: '/w/plan.md', name: 'plan.md' }]
-const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({ effects: [], label, kind, uiPressId })
-
-const NEVER = { after: () => ({ cancel: () => undefined }) }
+import { AGENT, NOW } from './fixtures'
+import { NEVER, fakeIo, open, opts, rowId, target, view } from './queue-fixtures'
 
 test('a press is refused, with the reason on its row, when its own button has a press out or there is no session', () => {
   const queue = new PressQueue(fakeIo().io)
@@ -171,7 +136,9 @@ test('a press whose end no one will take keeps none, while other presses keep th
   queue.forget(1)
   files.clear()
   const answered = { ...view, needsYou: { ...view.needsYou, questions: view.needsYou.questions.slice(2) } }
-  await queue.settle(answered, null, AGENT, NEVER)
+  const last = queue.outs.find(o => o.uiPressId === 2)
+  if (last === undefined) throw new Error('the second press is not out')
+  await queue.settle(answered, { id: last.pressId, outcome: 'applied' }, AGENT, NEVER)
   expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([2])
 })
 
@@ -249,6 +216,37 @@ test('a settle that never ends holds the next one back only until its lease ends
   await stuck
   expect(queue.outs).toEqual([])
   expect(queue.takeEnded()).toEqual([])
+})
+
+test('a claim that returns after a newer read ended its press ends nothing more', async () => {
+  const lost = fakeIo()
+  let finishClaim: (isClaimed: boolean) => void = () => undefined
+  let claims = 0
+  const queue = new PressQueue({
+    ...lost.io,
+    claim: path => ((claims += 1) > 1 ? lost.io.claim(path) : new Promise(done => (finishClaim = done))),
+  })
+  const bounds: { fire: () => void }[] = []
+  const timer = { after: (_ms: number, fire: () => void) => (bounds.push({ fire }), { cancel: () => undefined }) }
+  const sent = queue.send(target, { action: 'done', id: rowId }, opts('Done', 'mark', 1))
+  if (sent.is !== 'sent') throw new Error('refused')
+  await sent.finish(
+    async (_e, pending) => pending,
+    () => undefined,
+  )
+  lost.clock.now = NOW + GIVE_UP_MS
+  const slow = queue.settle(view, null, AGENT, NEVER)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  lost.files.clear()
+  lost.clock.now = NOW + GIVE_UP_MS + READ_LEASE_MS
+  const next = queue.settle(view, null, AGENT, timer)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  bounds.forEach(b => b.fire())
+  await next
+  finishClaim(true)
+  await slow
+  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([1])
+  expect(queue.lines[rowId]?.text).toBe('Not confirmed: Done')
 })
 
 test('a press whose file is not yet written is not taken and does not give up', async () => {

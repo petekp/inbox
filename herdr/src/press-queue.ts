@@ -1,5 +1,6 @@
 import type { Effect } from '../../core/view/press-reducer'
-import { pressRowId } from '../../core/view/pr-press'
+import { isPrPress, pressRowId } from '../../core/view/pr-press'
+import { savesLastAction } from '../../core/view/pressed'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
@@ -179,6 +180,9 @@ export class PressQueue {
       isTaken: false,
       shown: isShownAtPress(press, kind) ? { press, at: now } : null,
       behind: onRow.at(-1)?.pressId ?? null,
+      ...(!isPrPress(press) && savesLastAction(press)
+        ? { lastAtPress: target.view.lastActions[rowId]?.at ?? null }
+        : {}),
     }
     this.keep([...this.outs, out])
     delete this.lines[rowId]
@@ -212,9 +216,9 @@ export class PressQueue {
         const line = out.result
           ? resultLine(out.result, out.machine)
           : notSentLine(notTakingPressesReason(target.agent))
-        this.keep(this.outs.filter(o => o !== out))
-        this.endWith(out, line)
-        if (out.result && firstError(out.result) === null) this.fadesAtOf.set(line, this.io.now() + SETTLED_MS)
+        const isEnded = this.end(out, line)
+        if (isEnded && out.result && firstError(out.result) === null)
+          this.fadesAtOf.set(line, this.io.now() + SETTLED_MS)
         return
       }
       const local = out.result ? { error: firstError(out.result), parts: ranParts(out.result) } : null
@@ -235,21 +239,24 @@ export class PressQueue {
 
   /** Takes back `out`, whose file was never written, and ends it as refused for `why`. */
   private drop(out: Out, why: string): void {
-    this.keep(this.outs.filter(o => o !== out))
-    this.endWith(out, notAppliedText(why))
+    this.end(out, notAppliedText(why))
   }
 
   /**
-   * Ends `out`, which no host applied, with `line` on its row unless a newer press on that row is still out. A line
+   * Ends `out`, which no host applied, with `line` on its row unless a newer press on that row is still out, and gives
+   * whether it ended. A press ends once: one no longer out, as one a read already ended, ends nothing more. A line
    * that says the press was not sent ends it refused. One that says how the look's own opens went ends it with the
    * error of an open that failed, and with none when they all ran.
    */
-  private endWith(out: Out, line: RowLine): void {
+  private end(out: Out, line: RowLine): boolean {
+    if (!this.outs.includes(out)) return false
+    this.keep(this.outs.filter(o => o !== out))
     if (!this.outs.some(o => o.rowId === out.rowId)) this.lines[out.rowId] = line
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
     this.pushEnded([{ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
+    return true
   }
 
   /** When the next line of opens that ran with no host to tell leaves its row, or null when none waits. */
@@ -362,15 +369,15 @@ export class PressQueue {
       this.pushEnded(settled.ended)
       for (const out of settled.toClaim) {
         try {
-          if (await this.io.claim(out.path)) {
-            const next = this.outs.filter(o => o !== out)
-            for (const o of next) {
+          const isClaimed = await this.io.claim(out.path)
+          if (!this.outs.includes(out)) continue
+          if (isClaimed) {
+            for (const o of this.outs) {
               if (o.behind !== out.pressId) continue
               o.behind = null
               o.before = rowSignature(view, o.rowId)
             }
-            this.keep(next)
-            this.endWith(out, notAppliedLine(out, agent))
+            this.end(out, notAppliedLine(out, agent))
             continue
           }
           out.isTaken = true

@@ -1,4 +1,5 @@
 import type { Block } from './blocks'
+import { heldKey } from './held-line'
 import type { LinesAbove } from './held-line'
 import type { RowMotion } from './motion'
 
@@ -6,7 +7,9 @@ import type { RowMotion } from './motion'
  * The lines to hold at the next draw, after `held` gave the lines and blocks for this draw from `last`, and motion
  * drew `moved`. A row that motion drew in its last form, as one that waits for a closing panel to open, keeps what it
  * held in that form. So does a closing row while its panel holds, as `titleLineEls` then draws the lines of the form it
- * closes from. So a line that lets go as the row's form changes starts to fade in the draw its new form shows.
+ * closes from. So a line that lets go as the row's form changes starts to fade in the draw its new form shows. A row
+ * whose last form still draws in place of its new one never drew the status after its new form's title, so it holds
+ * none there, and a status that turns it takes its place with nothing to let go.
  */
 export function heldAsDrawn(
   held: { blocks: Block[]; held: LinesAbove },
@@ -14,13 +17,17 @@ export function heldAsDrawn(
   moved: { blocks: Block[]; motion: ReadonlyMap<string, RowMotion> },
 ): LinesAbove {
   const given = new Map(held.blocks.map(b => [b.id, b]))
+  const unseen = moved.blocks.flatMap(b =>
+    b.kind === 'row' && moved.motion.get(b.id)?.swap?.from != null ? [heldKey(b)] : [],
+  )
+  const drawn = unseen.length === 0 ? held.held : { ...held.held, afterTitle: without(held.held.afterTitle, unseen) }
   const isClosingHeld = (m: RowMotion | undefined) => m !== undefined && m.closing !== null && !m.isPanelLeftOut
   const isKept = (b: Block) => given.get(b.id) !== b || isClosingHeld(moved.motion.get(b.id))
   const keys = moved.blocks.flatMap(b =>
     b.kind === 'row' && given.has(b.id) && isKept(b) ? [b.id, `settled ${b.id}`] : [],
   )
-  if (keys.length === 0) return held.held
-  const now = held.held
+  if (keys.length === 0) return drawn
+  const now = drawn
   const pick = <V>(to: ReadonlyMap<string, V>, from: ReadonlyMap<string, V>): Map<string, V> => {
     const out = new Map(to)
     for (const k of keys) {
@@ -49,4 +56,10 @@ export function heldAsDrawn(
     added: pick(now.added, last.added),
     dropped: pick(now.dropped, last.dropped),
   }
+}
+
+const without = <V>(map: ReadonlyMap<string, V>, keys: readonly string[]): Map<string, V> => {
+  const out = new Map(map)
+  for (const k of keys) out.delete(k)
+  return out
 }

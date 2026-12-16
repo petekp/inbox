@@ -222,7 +222,9 @@ const formWithoutOpen = (b: Block | undefined) =>
  * judged. An answer that lands in the draw of a person's input that opened or closed the block, and changed nothing
  * else in it, is not judged, since the input changed the block, as a click on another row closes this one. Nor is an
  * answer that lands in the draw of another press on the same block, since that press draws its own form there, or in a
- * draw that also brings an event of the agent's, such as its close of the row.
+ * draw that also brings an event of the agent's, such as its close of the row. Nor is a press whose block an event of
+ * the agent's changed from the press's own draw until its answer, as a close in the same moment, since the host then
+ * answers a row the agent changed, and may refuse the press there.
  */
 export function handOffFailures(run: HerdrRun, at: At): Failure[] {
   const out: Failure[] = []
@@ -245,6 +247,12 @@ export function handOffFailures(run: HerdrRun, at: At): Failure[] {
     )
     const lastAt = run.draws[host.draw - 1]?.at ?? -Infinity
     const isDrawnWithAgent = draw !== undefined && run.agentAt.some(t => t > lastAt && t <= draw.at)
+    const isAgentDraw = (i: number) =>
+      run.agentAt.some(t => t > (run.draws[i - 1]?.at ?? -Infinity) && t <= (run.draws[i]?.at ?? -Infinity))
+    const drawsBetween = Array.from({ length: host.draw - person.draw }, (_, k) => person.draw + k)
+    const isChangedByAgent = drawsBetween.some(
+      i => isAgentDraw(i) && drawnForm(blockIn(i - 1, host.block)) !== drawnForm(blockIn(i, host.block)),
+    )
     const isOnlyOpenedOrClosedByInput =
       draw !== undefined &&
       run.inputAt.includes(draw.at) &&
@@ -255,6 +263,7 @@ export function handOffFailures(run: HerdrRun, at: At): Failure[] {
       !after ||
       isDrawnWithPress ||
       isDrawnWithAgent ||
+      isChangedByAgent ||
       isOnlyOpenedOrClosedByInput ||
       isRowFormSwap(before, after) ||
       drawnForm(before) === drawnForm(after)

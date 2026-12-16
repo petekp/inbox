@@ -10,6 +10,7 @@ import { emptyTab } from '../../core/view/empty-tab'
 import { projectRowGroups } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import { sessionView } from '../../core/view/session-view'
+import { withRowVersionsOf } from '../../core/view/press-preconditions'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -35,6 +36,8 @@ type ProjectionSource = {
   actions: readonly string[]
   /** The banner of a host that stopped reading its press folder, with how to fix it. */
   notTakingPresses?: BannerView | null
+  /** The session as its host holds it, which a press's row versions are hashed from, as `asSaved` says. */
+  published: Session
 }
 
 export async function projectInbox(
@@ -46,22 +49,23 @@ export async function projectInbox(
   preferences: ViewPreferences,
 ) {
   const collapsedView = collapseProjection(state, preferences, now)
-  const view = sessionView(collapsedView.state, now, SETTLED_MS, holds, {}, false, {
+  const drawn = sessionView(collapsedView.state, now, SETTLED_MS, holds, {}, false, {
     isReadFailed: false,
     isFetchingPrs: source.fetching,
     turnReadFailedAt: null,
     isDemo: false,
   })
+  const view = withRowVersionsOf(drawn, source.published)
   const allowed = new Map<string, AllowedAction>()
   const versions = new Map(
     await Promise.all(
       [...state.ledger.items, ...state.ledger.findings, ...state.ledger.closed, ...state.ledger.closedFindings].map(
-        async row => [row.id, await remoteRowDigest(state, row.id)] as const,
+        async row => [row.id, await remoteRowDigest(source.published, row.id)] as const,
       ),
     ),
   )
-  versions.set('goal', await remoteRowDigest(state, 'goal'))
-  const prVersion = await remoteRowDigest(state, 'pr:remote')
+  versions.set('goal', await remoteRowDigest(source.published, 'goal'))
+  const prVersion = await remoteRowDigest(source.published, 'pr:remote')
   const remoteActions = source.actions
   const foldPlans = projectFolds(view, collapsedView.offer)
   const foldVersion = createHash('sha256')
@@ -100,6 +104,7 @@ export async function projectInbox(
     snapshot: {
       banners: await projectBanners(
         state,
+        source.published,
         source.signInHost,
         view.status.error,
         binding,

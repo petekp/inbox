@@ -139,6 +139,25 @@ export function upgradeSession(saved: SavedSession): Session {
   return withCheckKeys(sessionFields(saved, views), views)
 }
 
+/**
+ * Saved session `saved` as its host holds it, to hash a row's version from and never to draw: what a version reads,
+ * `ledger`, `stop`, `presence`, `lastActions` and `prViews`, stays as saved, with only missing fields filled, and the
+ * rest is `upgraded`. A host checks a press against its own session, and an older host never made this build's
+ * conversions. So its `stop` may lack `apiError`, as an earlier build saved it.
+ */
+export function asSaved(saved: SavedSession, upgraded: Session): Session {
+  const base = emptySession()
+
+  return {
+    ...upgraded,
+    ledger: { ...base.ledger, ...saved.ledger, items: saved.ledger?.items ?? [] },
+    stop: (saved.stop ?? null) as Session['stop'],
+    presence: { ...base.presence, ...saved.presence },
+    lastActions: saved.lastActions ?? {},
+    prViews: { ...NO_PRS, ...saved.prViews },
+  }
+}
+
 function sessionFields(saved: SavedSession, views: Record<string, PrView>): Session {
   const base = emptySession()
 
