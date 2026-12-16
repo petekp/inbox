@@ -10,7 +10,8 @@
 # scripts/build-types.mjs, that the inbox tools' input types match their
 # schemas, with scripts/build-tool-inputs.mjs, that no Codex server test waits on ticks, with
 # scripts/check-tick-waits.mjs, that the Herdr look resets no lock only in a finally block, with
-# scripts/check-finally-locks.mjs, its types with tsc, and its tests with
+# scripts/check-finally-locks.mjs, that every hover and press fill in the Codex tab, the Herdr look and the desktop
+# pane is a rounded box, with scripts/check-fill-shape.mjs, its types with tsc, and its tests with
 # `claude plugin test`. Then the Codex plugin in codex/, the omp extension in
 # omp/, the Herdr look in herdr/ (each built into the working tree), the Exact
 # client tests in exact/tests, and, when the Herdr app is installed, a load of
@@ -86,6 +87,7 @@ check "types parts" node "$DIR/scripts/build-types.mjs" --check
 check "tool inputs" node "$DIR/scripts/build-tool-inputs.mjs" --check
 check "tick waits" node "$DIR/scripts/check-tick-waits.mjs"
 check "finally locks" node "$DIR/scripts/check-finally-locks.mjs"
+check "fill shape" node "$DIR/scripts/check-fill-shape.mjs"
 # Claude Code writes these types into this folder when a session loads the mod
 # from it, through --plugin-dir or CLAUDE_CODE_PLUGIN_DIRS, with or without -p.
 # A session that only starts here writes none. The types name no paths, so a

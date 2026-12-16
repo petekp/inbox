@@ -72,7 +72,7 @@ export function buttonEl(
     .when(isPill, e => e.justify_center())
     .accessibility_label(b.label)
     .when(runsOutAt !== undefined, e => e.relative())
-    .when(runsOutAt !== undefined && isPill, e => e.w(TIMED_W).rounded(BUTTON_H / 2))
+    .when(runsOutAt !== undefined && isPill, e => e.w(TIMED_W))
     .when(isQuietTimed, e => e.on_size_change((size, cx) => p.measure(quietTimedKey(b.id), size, cx, true)))
     .when(left !== undefined, e => {
       if (!left) return e
@@ -92,7 +92,7 @@ export function buttonEl(
           .px(BUTTON_PAD_X)
           .rounded(BUTTON_H / 2)
           .border_1()
-      : base.border_1()
+      : base.rounded(BUTTON_H / 2).border_1()
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true)
     if (b.leftAt === undefined) return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p)

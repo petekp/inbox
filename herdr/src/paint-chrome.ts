@@ -23,6 +23,7 @@ import {
   INSET,
   SMALL_GAP,
   FILL_RADIUS,
+  TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
   pressedFillOf,
@@ -326,6 +327,9 @@ export function zoomedHeaderEl(
               ...(i > 0 ? [div().text_color(faintOf(t, t.background)).child('·')] : []),
               div()
                 .id(jump.id)
+                .px(TEXT_PILL_PAD_X)
+                .mx(-TEXT_PILL_PAD_X)
+                .rounded(FILL_RADIUS)
                 .text_color(t.muted)
                 .hover(s => s.text_color(t.foreground))
                 .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
