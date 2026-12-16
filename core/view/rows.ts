@@ -260,13 +260,14 @@ export function replyHint(row: RowView, agent: string): string {
 
 /**
  * A look that fills the recommended answer's button passes `fits`, its own measure of whether a label fits that
- * button. Where "(recommended)" would not fit, the fill alone marks the recommended answer.
+ * button. Where "(recommended)" would not fit, the fill alone marks the recommended answer. A button whose press is
+ * out recommends nothing, since it takes no press.
  */
 export function actionLabel(
-  action: Pick<ActionView, 'label' | 'isPrimary'>,
+  action: Pick<ActionView, 'label' | 'isPrimary'> & { isOut?: boolean },
   fits?: (label: string) => boolean,
 ): string {
-  if (!action.isPrimary) return action.label
+  if (!action.isPrimary || action.isOut === true) return action.label
   const marked = `${action.label} (recommended)`
 
   return fits && !fits(marked) ? action.label : marked

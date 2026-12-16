@@ -9,6 +9,9 @@ import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { STATUS_REFRESH } from '../../node-host/detached-update'
+import { nodePreviewPages } from '../../node-host/preview-pages'
+import { sessionPreviews } from '../../core/runtime/preview-pages'
+import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
@@ -49,7 +52,25 @@ async function main() {
       localFiles: summaryFiles(versioned),
     })
     const asksBelow = asksBelowReads(target, run, summaryFiles(versioned), stateFolder)
-    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), versioned, asksBelow)
+    const pages = nodePreviewPages(
+      process.env,
+      'antigravity',
+      join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
+      versioned,
+    )
+    const previews = sessionPreviews(pages, sessionId)
+    await runUpdates(
+      dir,
+      sessionId,
+      ask,
+      Date.now,
+      onWrite,
+      records,
+      () => delegate(sessionId),
+      versioned,
+      asksBelow,
+      previews,
+    )
   }
 }
 

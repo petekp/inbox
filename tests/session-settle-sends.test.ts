@@ -8,6 +8,7 @@ import { rowKeyPlan } from '../core/view/action-plan'
 import { press, startPress, wakeAfterSettle, type PressHost } from '../core/runtime/host-press'
 import { NO_HOLDS, QUEUED_AFTER_MS } from '../core/view/timing'
 import { fakeHost } from './session-fake-host'
+import { memoryCommandStore } from './memory-command-store'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { notePrompt, withSentArrived } from '../core/runtime/session-turns'
 import { emptySession } from '../core/view/session-files'
@@ -91,6 +92,37 @@ test('an Explain message whose send throws in its deliver ends its sent record a
 
   expect(outcome.isUnconfirmed).toBe(true)
   expect(after.sent.map(x => x.phase)).toEqual(['uncertain'])
+})
+
+test('a wake marks uncertain an attempt whose sending process quit, and its queued row unconfirmed, and leaves one whose process still runs', async () => {
+  const scripted = fakeHost(async () => null).host
+  const quitting = { ...scripted, now: () => 1_000_000, commands: memoryCommandStore(), isDeliveryHeldUntilRun: true }
+  await quitting.update(s => recorded(CLAUDE_CODE, s, 'record', QUESTION, 1_000_000, TOOL_FIELDS, null).state)
+  const [item] = (await quitting.read()).ledger.items
+  if (!item) throw new Error('the question was not recorded')
+  await startPress(quitting, { action: 'explain', id: item.id }, false, NO_HOLDS)
+  const phases = async (isSenderRunning: boolean) => {
+    const commands = memoryCommandStore(runner => isSenderRunning && runner.id === 'this-process')
+    await wakeAfterSettle({ ...quitting, commands })
+    const s = await quitting.read()
+    return { sent: s.sent.map(x => x.phase), row: s.lastActions[item.id]?.delivery?.state }
+  }
+
+  expect(await phases(true)).toEqual({ sent: ['attempting'], row: 'queued' })
+  expect(await phases(false)).toEqual({ sent: ['uncertain'], row: 'unconfirmed' })
+})
+
+test('a wake marks uncertain an attempt an earlier build saved without naming its sending process', async () => {
+  const scripted = fakeHost(async () => null).host
+  const host = { ...scripted, now: () => 1_000_000, commands: memoryCommandStore(() => true) }
+  await host.update(s => recorded(CLAUDE_CODE, s, 'record', QUESTION, 1_000_000, TOOL_FIELDS, null).state)
+  const [item] = (await host.read()).ledger.items
+  if (!item) throw new Error('the question was not recorded')
+  await startPress({ ...host, commands: undefined }, { action: 'explain', id: item.id }, false, NO_HOLDS)
+
+  await wakeAfterSettle(host)
+
+  expect((await host.read()).sent.map(x => x.phase)).toEqual(['uncertain'])
 })
 
 test('an Explain message whose session cannot be read before its send reads Not sent, and leaves no sent record', async () => {

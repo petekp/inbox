@@ -60,10 +60,26 @@ export function withPreviewPages<S extends Session>(s: S, place: PreviewPlace | 
 export const PREVIEW_PAGE_KEEP_MS = 14 * 24 * 60 * 60 * 1000
 const PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1000
 
+/**
+ * How long a write leaves a session's page its ledger does not name. Another process of the same host may have just
+ * written it from a newer ledger, and a later write removes it if it is still unnamed.
+ */
+const PREVIEW_PAGE_NEW_MS = 60 * 1000
+
 /** A host's previews pages: where a session's go, and the write that fills them, which logs a failure. */
 export type PreviewPages = {
   placeOf(sessionId: string): PreviewPlace | null
   write(place: PreviewPlace, ledger: Ledger): Promise<void>
+}
+
+/** One session's previews pages: where they go, and the write that fills them. */
+export type SessionPreviews = { place: PreviewPlace; write(ledger: Ledger): Promise<void> }
+
+/** Session `sessionId`'s previews pages through `pages`, or none when no state folder is known. */
+export function sessionPreviews(pages: PreviewPages, sessionId: string): SessionPreviews | undefined {
+  const place = pages.placeOf(sessionId)
+
+  return place ? { place, write: ledger => pages.write(place, ledger) } : undefined
 }
 
 /** The previews pages of a host whose state folder `env` names, from the comparison page template at `template`. */
@@ -93,8 +109,8 @@ const queues = new Map<string, Promise<void>>()
 /**
  * Writes the page of each open item in `ledger` that names one, from the comparison page template at `template`, and
  * removes the session's pages that neither an open item nor a question closed in the last `PREVIEW_PAGE_KEEP_MS`
- * names, and any page in the folder unchanged that long. Writes for one session run in the order they were called, so
- * a write from an older ledger never removes a page a newer one wrote.
+ * names, once unchanged for `PREVIEW_PAGE_NEW_MS`, and any page in the folder unchanged for `PREVIEW_PAGE_KEEP_MS`.
+ * Writes for one session in one process run in the order they were called.
  */
 export function writePreviewPages(
   files: PreviewFiles,
@@ -120,10 +136,10 @@ async function syncPages(files: PreviewFiles, place: PreviewPlace, ledger: Ledge
   const kept = new Set([...pages.map(p => p.path), ...recentlyClosed])
   const shown = await files.list(place.folder)
   const changedAt = new Map(shown.map(f => [`${place.folder}/${f.name}`, f.mtimeMs]))
-  const isStale = (path: string) => now - (changedAt.get(path) ?? now) >= PREVIEW_PAGE_KEEP_MS
+  const unchangedFor = (path: string) => now - (changedAt.get(path) ?? now)
   const left = [...changedAt.keys()].filter(path => {
     const isThisSession = path.startsWith(`${place.folder}/${place.prefix}`)
-    return !kept.has(path) && (isThisSession || isStale(path))
+    return !kept.has(path) && unchangedFor(path) >= (isThisSession ? PREVIEW_PAGE_NEW_MS : PREVIEW_PAGE_KEEP_MS)
   })
   const text = pages.length > 0 ? await files.read(template) : null
   if (pages.length > 0 && text === null) throw new Error(`The comparison page template is missing: ${template}`)

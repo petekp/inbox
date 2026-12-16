@@ -8,12 +8,16 @@ import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { PREVIEW_PAGE_KEEP_MS, previewPlace, withPreviewPages, writePreviewPages } from '../core/runtime/preview-pages'
 import type { PreviewFiles } from '../core/runtime/preview-pages'
+import type { Ledger } from '../types'
 import { recordItem } from '../core/runtime/record-tool'
 import { rowKeyPlan } from '../core/view/action-plan'
 import { applyPress } from '../core/view/press-reducer'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
+import { runUpdates } from '../core/runtime/session-host'
+import { fakeHost } from './session-fake-host'
+import { finishTurn } from './session-helpers'
 
 const glass = {
   kind: 'question',
@@ -83,7 +87,7 @@ test('the host writes a question’s previews page from the comparison template,
   const stale = '/state/inbox/previews/claude-code-abc-123-i9.html'
   const otherSession = '/state/inbox/previews/claude-code-other-i1.html'
   const { files, saved } = memoryFiles({ '/plugin/compare-page.html': '<template>', [stale]: 'x', [otherSession]: 'y' })
-  await writePreviewPages(files, place, s.ledger, '/plugin/compare-page.html', 3000)
+  await writePreviewPages(files, place, s.ledger, '/plugin/compare-page.html', 100_000)
   const text = saved.get(page) ?? ''
   expect(text.startsWith('<template>')).toBe(true)
   expect(JSON.parse(text.slice('<template>'.length))).toEqual({
@@ -129,6 +133,24 @@ test('the host writes a question’s previews page from the comparison template,
   expect(plain?.actions.some(a => a.press.action === 'previews')).toBe(false)
 })
 
+test("a model answer that changes a question's options names and writes its previews page at once", async () => {
+  const place = previewPlace({ XDG_STATE_HOME: '/state' }, 'claude-code', 'abc')
+  if (!place) throw new Error('a state folder gives a place for previews pages')
+  const { files, saved } = memoryFiles({ '/plugin/compare-page.html': '<template>' })
+  const write = (ledger: Ledger) => writePreviewPages(files, place, ledger, '/plugin/compare-page.html', 3000)
+  const { host } = fakeHost(async () => 'UPDATE: i1 | Clear / Smoked | -')
+  await host.update(s =>
+    finishTurn(withPreviewPages({ ...s, ledger: recorded().ledger }, place), 'Pick Clear or Smoked.'),
+  )
+  await runUpdates({ ...host, previews: { place, write } })
+
+  const page = '/state/inbox/previews/claude-code-abc-i1.html'
+  const item = (await host.read()).ledger.items[0]
+  expect([item?.options, item?.previewPage]).toEqual([['Clear', 'Smoked'], page])
+  const shown = JSON.parse((saved.get(page) ?? '').slice('<template>'.length)) as { choices: { name: string }[] }
+  expect(shown.choices.map(c => c.name)).toEqual(['Clear', 'Smoked'])
+})
+
 test('a closed question keeps its page for Undo until it ages out, a page no session changed in that time is removed, and overlapping writes keep each page', async () => {
   const place = previewPlace({ XDG_STATE_HOME: '/state' }, 'codex', 's1')
   if (!place) throw new Error('a state folder gives a place for previews pages')
@@ -159,6 +181,20 @@ test('a closed question keeps its page for Undo until it ages out, a page no ses
     writePreviewPages(racing.files, place, both, template, 7000),
   ])
   expect([racing.saved.has(page), racing.saved.has(secondPage)]).toEqual([true, true])
+})
+
+test('a write from an older ledger leaves the page another process just wrote for a newer question, and a later write removes it once it is old enough', async () => {
+  const place = previewPlace({ XDG_STATE_HOME: '/state' }, 'codex', 's1')
+  if (!place) throw new Error('a state folder gives a place for previews pages')
+  const older = withPreviewPages({ ...emptySession(), ledger: recorded().ledger }, place).ledger
+  const template = '/plugin/compare-page.html'
+  const newer = '/state/inbox/previews/codex-s1-i5.html'
+  const { files, saved } = memoryFiles({ [template]: '<template>', [newer]: 'x' }, { [newer]: 100_000 })
+
+  await writePreviewPages(files, place, older, template, 101_000)
+  expect(saved.has(newer)).toBe(true)
+  await writePreviewPages(files, place, older, template, 100_000 + 10 * 60_000)
+  expect(saved.has(newer)).toBe(false)
 })
 
 test('an approval whose options have previews is not asked for a screenshot step', () => {

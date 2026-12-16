@@ -159,8 +159,8 @@ const OP_ORDER: Record<Op['kind'], number> = {
  * go. A line that names an id or a name the list does not hold, or an ask that is not open, changes nothing. A GOAL
  * line that restates a goal just set gives its milestones, so the SERVES lines that name them link. A GOAL or RETIRE
  * line from a call that read the Status before the person removed the goal changes nothing: the call judged a goal
- * that is gone, and the next call reads the removal. `readRemovedSetAt` is when the removed goal the call read was
- * set, or null when it read none.
+ * that is gone, and the next call reads the removal. `readRemovedAt` is when the person removed the goal of the
+ * removal the call read, or null when it read none.
  */
 export function applyOps(
   last: SessionStatus | null,
@@ -168,7 +168,7 @@ export function applyOps(
   now: number,
   askIds: ReadonlySet<string>,
   readSetAt: number | null = last?.goal?.setAt ?? null,
-  readRemovedSetAt: number | null = last?.goalRemoved?.goal.setAt ?? null,
+  readRemovedAt: number | null = last?.goalRemoved?.removedAt ?? null,
 ): SessionStatus {
   let o: SessionStatus = {
     ...(last ?? EMPTY_SESSION_STATUS),
@@ -239,7 +239,7 @@ export function applyOps(
   const linkLines = ops.flatMap(op => (op.kind === 'link' && askIds.has(op.ref) ? [op] : []))
   /** The name of each milestone an applied GOAL line replaced, by the id the call read, so a later SERVES, NEXT, LINK or WAS line that names the kept milestone by id still finds it. */
   const replacedMilestones = new Map<string, string>()
-  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readSetAt, readRemovedSetAt)
+  const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt)
   const judged = isGoalRemovedSinceRead ? ops.filter(op => op.kind !== 'goal' && op.kind !== 'retire') : ops
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt)
     .map((op, n) => ({ op, n }))
@@ -344,15 +344,9 @@ export function applyOps(
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now)
 }
 
-/**
- * Whether the person removed the goal after the call read the Status: the removed goal is the goal the call read, or
- * it is not the removed goal the call read.
- */
-function isRemovedSinceRead(o: SessionStatus, readSetAt: number | null, readRemovedSetAt: number | null): boolean {
-  const removedSetAt = o.goalRemoved?.goal.setAt
-  if (removedSetAt === undefined) return false
-
-  return removedSetAt === readSetAt || removedSetAt !== readRemovedSetAt
+/** Whether the person removed the goal after the call read the Status: the removal is not the one the call read. */
+function isRemovedSinceRead(o: SessionStatus, readRemovedAt: number | null): boolean {
+  return o.goalRemoved !== null && o.goalRemoved.removedAt !== readRemovedAt
 }
 
 /**
@@ -367,7 +361,7 @@ export function applyStatus(
   now: number,
   askIds: ReadonlySet<string>,
   readSetAt: number | null = last?.goal?.setAt ?? null,
-  readRemovedSetAt: number | null = last?.goalRemoved?.goal.setAt ?? null,
+  readRemovedAt: number | null = last?.goalRemoved?.removedAt ?? null,
 ): SessionStatus | null {
   const isNoGoalOnly = answer.kind === 'ops' && answer.ops.every(op => op.kind === 'no-goal')
   const changes = answer.kind === 'ops' && !isNoGoalOnly ? answer.ops : null
@@ -382,10 +376,10 @@ export function applyStatus(
             : {}),
         }
       : last
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedSetAt) : pruned
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt) : pruned
   if (o === null) return null
   const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o)
-  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readSetAt, readRemovedSetAt)
+  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt)
   const kept = isUndoKept ? settled : { ...settled, goalRemoved: null }
 
   return withNoGoalNoted(kept, answer, askIds)

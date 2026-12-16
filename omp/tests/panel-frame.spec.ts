@@ -123,6 +123,8 @@ test('an API error stop opens on Resume, which reads Resuming… and presses onc
   const pressed = keyed(screen, INITIAL_UI, 'enter', NOW)
   expect(pressed.press).toEqual({ action: 'resume' })
   expect(text(screen, pressed.ui)).toContain('Resuming…')
+  expect(text(screen, pressed.ui)).not.toContain('Resuming… (recommended)')
+  expect(text(screen, pressed.ui)).not.toContain('↵ Resuming…')
   expect(keyed(screen, pressed.ui, 'enter', NOW).press).toBeUndefined()
 
   const { view } = screen

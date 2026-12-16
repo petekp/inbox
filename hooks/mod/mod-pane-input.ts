@@ -31,34 +31,45 @@ type PaneInputCalls = Pick<
 >
 
 /**
- * Send's press, which gives whether it started a press. The Claude app spins its Button while the press is out, then
- * draws its label again, and the draw without the field can come later. So on desktop a press that started lasts
- * until that draw, and Send never reads as not sent.
+ * Send's press, which gives whether it started a press and calls `onStarted` with its id as soon as it did. The Claude
+ * app spins its Button while the press is out, then draws its label again, and the draw without the field can come
+ * later. So on desktop a press that started lasts until that draw, and Send never reads as not sent.
  */
-export async function sendDraft(m: PaneInputCalls, id: string, surface: UiPressArgument['surface']) {
+export async function sendDraft(
+  m: PaneInputCalls,
+  id: string,
+  surface: UiPressArgument['surface'],
+  onStarted: (pressId: number) => void = () => {},
+) {
   const text = (await readUi(m)).drafts[id]?.text ?? ''
   const left = surface === 'desktop' && text.trim() ? fieldLeft(m, id) : null
-  const hasStartedPress = await sendTyped(m, id, text, surface)
+  const hasStartedPress = await sendTyped(m, id, text, surface, onStarted)
   if (hasStartedPress) await left
   else left?.cancel()
 
   return hasStartedPress
 }
 
-/** Sends `text` as row `id`'s reply, or focuses its field when it has no words. Gives whether it started a press. */
+/**
+ * Sends `text` as row `id`'s reply, or focuses its field when it has no words. Gives whether it started a press, and
+ * calls `onStarted` with the press's id when it did.
+ */
 export async function sendTyped(
   m: PaneInputCalls,
   id: string,
   text: string,
   surface: UiPressArgument['surface'],
+  onStarted: (pressId: number) => void = () => {},
 ): Promise<boolean> {
   if (!text.trim()) {
     await focusField(m, id)
     return false
   }
   const started = await m.sendUi([{ type: 'press', press: { action: 'type', id, text }, by: 'click' }], surface)
+  const pressed = started.find(c => c.kind === 'press')
+  if (pressed) onStarted(pressed.pressId)
 
-  return started.some(c => c.kind === 'press')
+  return pressed !== undefined
 }
 
 /** Longest a desktop Send waits for the draw without its field, as when the pane closes first. */

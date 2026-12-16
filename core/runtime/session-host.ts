@@ -17,6 +17,8 @@ import { withSignInStop } from '../domain/stops'
 import { askedCall, heardCall, withAnswer, withCall } from './call-record'
 import type { HeardCall } from './call-record'
 import type { StatusCall, StatusRecords } from './status-records'
+import { withPreviewPages } from './preview-pages'
+import type { SessionPreviews } from './preview-pages'
 
 type Exclusive<T> = { acquired: true; value: T } | { acquired: false }
 
@@ -217,6 +219,8 @@ export type UpdateHost<S extends Session> = Pick<SessionHost<S>, 'now' | 'read' 
   background?(statuses: Promise<void>): void
   /** Where a next build keeps a record of each Status call. A release build passes none, and records nothing. */
   records?: StatusRecords
+  /** The session's previews pages, which an applied answer names and writes, as a tool call does. Absent: none. */
+  previews?: SessionPreviews
 }
 
 /**
@@ -304,6 +308,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
     if (host.background) host.background(settled)
     else writing.push(settled)
   }
+  const paged = (s: S) => (host.previews ? withPreviewPages(s, host.previews.place) : s)
   const isDelegate = (await host.delegate().catch(() => null)) !== null
   const readBelow = async (): Promise<readonly AskBelow[]> =>
     isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => [])
@@ -351,9 +356,10 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
                   conversation: reply.kind === 'reply' ? reply.conversation : null,
                   askedAt,
                 }
-                return appliedCatchUp(noted(x), s, answer, at, isDelegate, below)
+                return paged(appliedCatchUp(noted(x), s, answer, at, isDelegate, below))
               })
               if (!isApplied || !parsed) return 'stop' as const
+              await host.previews?.write(after.ledger)
               if (reply.kind === 'reply' && reply.statusCall)
                 followUp(writeStatus(after, reply.statusCall, s.hostTasks))
               continue
@@ -384,12 +390,14 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x
               isApplied = parsed !== null
 
-              return applied(x, parsed, at, promptAt, isDelegate, below)
+              return paged(applied(x, parsed, at, promptAt, isDelegate, below))
             })
-            if (isApplied)
+            if (isApplied) {
+              await host.previews?.write(after.ledger)
               followUp(
                 writeStatus(after, { exchange: { kind: 'reply', exchange: next.ex }, ask: host.ask }, next.ex.tasks),
               )
+            }
             if (after.pending[0]?.failed && !next.failed) return 'stop' as const
           }
         } finally {

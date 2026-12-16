@@ -5,7 +5,7 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `node-host/atomic-write.ts` | Shared Node adapter. Private directory (`0o700`) and file (`0o600`) helpers, atomic temp-write + rename with temp cleanup on failure (`atomicWritePrivateFile`), and `nodePublishFiles`. |
-| `node-host/pid.ts` | Shared Node adapter. `isPidRunning`, which checks whether a local OS process is running. |
+| `node-host/pid.ts` | Shared Node adapter. `isPidRunning`, which checks whether a local OS process is running, and `processStartedAt`, when it started, from `ps`. |
 | `node-host/herdr-log.ts` | Shared Node adapter. `herdrLog`, writing bounded diagnostics to `herdr.log` in the state folder with private file modes. |
 | `node-host/command-log.ts` | Shared Node adapter. `nodeCommandStore`, `commandsPath` and `removeCommands`, backing Codex, omp and agy session command logs over `core/runtime/command-store.ts`. |
 | `node-host/herdr-publish.ts` | Shared Node adapter. `herdrPublisher`: publishes each saved state of a Node host whose hooks, updates and server run as separate processes, under the session's Herdr lock and from the newest saved state, and labels the Herdr terminal or pane. Codex and the Antigravity host call it with their own envelope fields. |

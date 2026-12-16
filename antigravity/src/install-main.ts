@@ -1,5 +1,5 @@
-import { copyFile, mkdir, rename, rm } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { copyFile, rm } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { herdrAppHome } from '../../core/remote/herdr'
@@ -8,6 +8,7 @@ import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { startFiles } from '../../node-host/press-files'
 import { hooksJson } from './hooks-registration'
+import { copyBuilt } from './install-copy'
 
 declare const VERSION: string
 declare const NODE_MAJOR: number
@@ -71,15 +72,7 @@ async function main() {
   const root = pluginFolder(resolve(home))
   const built = dirname(fileURLToPath(import.meta.url))
   const dist = join(root, 'dist')
-  await mkdir(join(dist, 'herdr-mod'), { recursive: true })
-  // Each file is replaced by a rename, so a hook agy runs during an install finds the old file or the new one.
-  // The Herdr mod goes first, so a server that starts during an install finds the mod it carries.
-  const files = ['herdr-mod/mod.json', 'herdr-mod/main.js', 'hook.mjs', 'approve.mjs', 'server.mjs', 'update.mjs']
-  for (const name of [...files, 'run-node.sh', 'compare-page.html']) {
-    const temporary = join(dist, dirname(name), `.${basename(name)}.${process.pid}.tmp`)
-    await copyFile(join(built, name), temporary)
-    await rename(temporary, join(dist, name))
-  }
+  await copyBuilt(built, dist)
   await atomicWritePrivateFile(join(dist, 'node-path'), `${process.execPath}\n`)
   // A build from the next branch carries the mark beside dist, and the version label reads it from the installed folder.
   await copyFile(join(dirname(built), NEXT_BUILD_MARK), join(root, NEXT_BUILD_MARK)).catch(() =>

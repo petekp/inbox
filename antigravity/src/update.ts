@@ -2,6 +2,7 @@ import { flattenConversation } from '../../core/domain/conversation'
 import { screenText } from '../../core/domain/inbox-text'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AskBelow } from '../../core/domain/ask-match'
+import type { SessionPreviews } from '../../core/runtime/preview-pages'
 import { viewedTab } from '../../core/runtime/remote-viewers'
 import { askOverConversation, runUpdates as runSessionUpdates } from '../../core/runtime/session-host'
 import type { Ask } from '../../core/runtime/session-host'
@@ -58,6 +59,7 @@ export const runUpdates = (
   delegate: () => Promise<DelegateSession | null> = async () => null,
   log: (text: string) => void = () => undefined,
   asksBelow?: () => Promise<readonly AskBelow[]>,
+  previews?: SessionPreviews,
 ): Promise<void> => {
   const store = agyStore.sessionStore(dir, sessionId, now, onWrite)
 
@@ -69,6 +71,7 @@ export const runUpdates = (
     records,
     delegate,
     ...(asksBelow ? { asksBelow } : {}),
+    ...(previews ? { previews } : {}),
     catchUp: async s => {
       const steps = await readTranscriptSteps(s.transcriptPath, CATCH_UP_BYTES, log)
 

@@ -73,12 +73,14 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted, screen.sent)
   const isPressedHere = ui.resuming?.stopAt === stop.at
   const note = isPressedHere ? null : resumeNote(stop.at, resumed, ui.resumeFailure)
+  const isResumeOut = isPressedHere || resumed.isSent
   const resume: Button = {
-    label: resumeLabel(isPressedHere || resumed.isSent),
+    label: resumeLabel(isResumeOut),
     key: null,
     press: { action: 'resume' },
     isRecommended: true,
     isFollowUp: false,
+    isOut: isResumeOut,
   }
 
   return [

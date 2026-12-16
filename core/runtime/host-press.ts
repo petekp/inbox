@@ -16,7 +16,14 @@ import type { EffectHost } from './press-effects'
 import { isHeldSend, withLasts } from '../view/pressed'
 import { releaseHeldSendEarly, releaseHeldSends, wakeForDone, type WakeHost } from './held-sends'
 import type { RowPress } from '../domain/presses'
-import { recordDelivery, isRepeatWhileOut, pressOn, withHolds } from './session-presses'
+import {
+  attemptRunner,
+  recordDelivery,
+  isRepeatWhileOut,
+  pressOn,
+  recoverStrandedAttempts,
+  withHolds,
+} from './session-presses'
 import type { Pressed, SendOutcome } from './session-presses'
 import type { Holds } from '../view/timing'
 import { refusal, type Precondition } from '../domain/preconditions'
@@ -30,6 +37,7 @@ import { checkPrFirst, withoutCheck } from './host-press-checks'
  * `current` is the session when the host has just read it.
  */
 export async function wakeAfterSettle<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
+  await recoverStrandedAttempts(host)
   if (hasCommandRows(current ?? (await host.read()))) await recoverStrandedCommands(host)
   await releaseHeldSends(host, current)
   await wakeForDone(host)
@@ -77,6 +85,8 @@ export type PressHost<S extends Session> = Pick<
 type StartedPress = {
   /** The effects the press runs. Null when it was stale or could not be saved, so it runs nothing. */
   effects: Effect[] | null
+  /** The delivery id of the message `finish` sends, or later sends once its Undo runs out, when the press sends one. */
+  deliveryId?: string
   /** Delivers the press's message, outside the session's lock, then runs its opens and copies. */
   finish(): Promise<PressOutcome>
 }
@@ -277,6 +287,7 @@ export async function startPress<S extends Session>(
             deliveryId,
             phase: 'attempting',
             commandIds: commandId ? [commandId] : [],
+            ...attemptRunner(host.commands),
           },
         ],
       }
@@ -301,6 +312,7 @@ export async function startPress<S extends Session>(
 
   return {
     effects: r.effects,
+    ...(pressed.deliveryId === undefined ? {} : { deliveryId: pressed.deliveryId }),
     finish: async () => {
       try {
         const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at)

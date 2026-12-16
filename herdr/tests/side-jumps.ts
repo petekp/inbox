@@ -3,13 +3,19 @@ import type { Painted } from './gpui-stand-in'
 
 type Start = { x: number; text: string; opacity: number }
 
-const textOf = (n: Painted): string => n.label ?? (n.text ?? '') + n.kids.map(textOf).join('')
-
 const ownOffsetOf = (n: Painted): number =>
   (n.style.ml ?? 0) + (n.style.pl ?? 0) + (n.springs.has('left') ? 0 : (n.style.left ?? 0))
 
 function startsOf(tree: Painted, opacityOf: (n: Painted) => number): Map<string, Start> {
   const starts = new Map<string, Start>()
+  const texts = new Map<Painted, string>()
+  const textOf = (n: Painted): string => {
+    const known = texts.get(n)
+    if (known !== undefined) return known
+    const text = n.label ?? (n.text ?? '') + n.kids.map(textOf).join('')
+    texts.set(n, text)
+    return text
+  }
   const walk = (n: Painted, parentX: number) => {
     if (n.style.isAbsolute) return
     const x = parentX + ownOffsetOf(n)

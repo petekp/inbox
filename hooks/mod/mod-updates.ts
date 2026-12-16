@@ -16,6 +16,7 @@ import { type Ask, CATCH_UP_CALL, type CatchUpReply, runUpdates } from '../../co
 import { claimedStatusRefresh } from '../../core/runtime/session-status'
 import { noteActivity as noteTurnActivity } from '../../core/runtime/session-turns'
 import { refreshStatus, type StatusCall, type StatusRecords } from '../../core/runtime/status-records'
+import { modSessionPreviews } from './mod-preview-pages'
 
 type UpdateCalls = Pick<
   Mod,
@@ -140,8 +141,10 @@ export function updateLedger(m: UpdateCalls) {
   const owner = currentOwner()
   mod.queue = mod.queue.then(async () => {
     if (!isCurrent(owner)) return
+    const previews = await modSessionPreviews(m, owner.id)
     await runUpdates({
       ...m.hostOf(owner),
+      ...(previews ? { previews } : {}),
       names: CLAUDE_CODE,
       delegate: () => modDelegate(m.herdr, m, owner.id),
       asksBelow: () => modAsksBelow(m),

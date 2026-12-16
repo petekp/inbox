@@ -129,6 +129,8 @@ export type GoalRefusal = {
 /** A goal the person removed, with its milestones and the links to them, so Undo can bring it back. */
 export type GoalRemoved = {
   goal: StatusGoal
+  /** When the person removed it. Undo and a second Remove of the same goal make a removal with a new time. */
+  removedAt: number
   milestones: Milestone[]
   serves: Record<string, Serves>
   askSubjects: Record<string, string[]>
@@ -147,7 +149,10 @@ export type SessionStatus = {
   goal: StatusGoal | null
   /** The name keys of goals the person removed, newest last, so the call does not set them again. */
   removedGoals: string[]
-  /** The goal the person last removed, while Undo can bring it back: until a goal is set or a Status call applies. */
+  /**
+   * The goal the person last removed, while Undo can bring it back: until a goal is set or the answer of a Status call
+   * that read this removal applies.
+   */
   goalRemoved: GoalRemoved | null
   milestones: Milestone[]
   nextMilestoneId: number

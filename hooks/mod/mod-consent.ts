@@ -17,9 +17,16 @@ const CONSENT_WAIT_MS = SETTLED_MS + 2000
 /** The kinds of press that may send a message to the agent, at once or once their Undo runs out. */
 const SENDING_KINDS: readonly PressKind[] = ['talk', 'handoff', 'mark']
 
-type OpenAct = { rowId: string; isTaken: boolean; end: () => void }
+/** A pane press kept open for its message. `pressId` is the controller's id for it, once the press learns it. */
+type OpenAct = { rowId: string; pressId: number | null; isTaken: boolean; end: () => void }
 
 const openActs: OpenAct[] = []
+
+/** The message each open press sends, by the press's id, with its row. */
+const deliveries = new Map<number, { deliveryId: string; rowId: string }>()
+
+/** Presses that sent no message before their act learned its press id. */
+const unsentPresses = new Set<number>()
 
 /**
  * Whether Claude Code may hold the message a press on row `rowId` sends: the mod saw the stop, or Claude Code refused
@@ -38,55 +45,81 @@ async function mayBeHeld(m: Pick<Mod, 'atoms'>, rowId: string): Promise<boolean>
 
 /**
  * Runs a press of `kind` on row `rowId` in the pane. While Claude Code may hold its message, a press that may send
- * stays open until its message went, it turned out to send none, the hold lifted or `CONSENT_WAIT_MS` passed, so its
- * message can carry the person's act. `run` gives whether it started a row press: one that started none, as a blank
- * Send or a repeat the controller dropped, ends once `run` returns.
+ * stays open until its own message went, it turned out to send none, the hold lifted or `CONSENT_WAIT_MS` passed, so
+ * its message can carry the person's act. `run` calls `started` with the id of the row press it started, as soon as it
+ * knows it, and gives whether it started one: one that started none, as a blank Send or a repeat the controller
+ * dropped, ends once `run` returns.
  */
 export async function pressSending(
   m: Pick<Mod, 'atoms' | 'clock'>,
   press: { kind: PressKind | undefined; rowId: string },
-  run: () => Promise<boolean>,
+  run: (started: (pressId: number) => void) => Promise<boolean>,
 ) {
   const maySend = press.kind !== undefined && SENDING_KINDS.includes(press.kind)
-  if (!maySend || !(await mayBeHeld(m, press.rowId))) return void (await run())
+  if (!maySend || !(await mayBeHeld(m, press.rowId))) return void (await run(() => {}))
   let end = () => {}
   const ended = new Promise<void>(resolve => {
     end = resolve
   })
-  const act: OpenAct = { rowId: press.rowId, isTaken: false, end }
+  const act: OpenAct = { rowId: press.rowId, pressId: null, isTaken: false, end }
   openActs.push(act)
   try {
-    const hasStartedPress = await run()
+    const hasStartedPress = await run(pressId => {
+      act.pressId = pressId
+      if (unsentPresses.delete(pressId)) end()
+    })
     if (hasStartedPress) await Promise.race([ended, m.clock.sleep(CONSENT_WAIT_MS)])
   } finally {
     openActs.splice(openActs.indexOf(act), 1)
+    if (act.pressId !== null) deliveries.delete(act.pressId)
+    if (openActs.length === 0) {
+      deliveries.clear()
+      unsentPresses.clear()
+    }
   }
 }
 
-/** The rows whose message the delivery `deliveryId` carries, as the session saved them before the send. */
-export function rowsOfDelivery(s: Session, deliveryId: string): string[] {
-  const sentRows = s.sent.flatMap(sent => (sent.deliveryId === deliveryId && sent.row !== null ? [sent.row] : []))
-  const heldRows = Object.entries(s.lastActions).flatMap(([id, last]) =>
-    last.delivery && 'id' in last.delivery && last.delivery.id === deliveryId ? [id] : [],
-  )
+/** An open act that press `pressId` on row `rowId` may belong to: its own, or one that has not learned its id yet. */
+const mayBeActOf = (a: OpenAct, pressId: number, rowId: string) =>
+  a.pressId === pressId || (a.pressId === null && a.rowId === rowId)
 
-  return [...sentRows, ...heldRows]
+/** Notes that press `pressId` on row `rowId` sends its message as the delivery `deliveryId`, at once or after its Undo. */
+export function noteDelivery(pressId: number, rowId: string, deliveryId: string) {
+  if (openActs.some(a => mayBeActOf(a, pressId, rowId))) deliveries.set(pressId, { deliveryId, rowId })
+}
+
+/** The rows whose message is the delivery `deliveryId` in `s`: a message held for its Undo takes its id as it goes. */
+export function rowsOfDelivery(s: Session, deliveryId: string): string[] {
+  return s.sent.flatMap(sent => (sent.deliveryId === deliveryId && sent.row !== null ? [sent.row] : []))
 }
 
 /**
- * The act of an open press on one of `rows` that no message carries yet, for that rows' message the mod sends now.
- * Call `settled` once Claude Code answered the message, which ends the press.
+ * The act of the open press whose message is the delivery `deliveryId`, which the mod sends now for `rows`. A press
+ * that sent its message at once noted its delivery. A message held for its Undo takes the act of a press on one of its
+ * rows that sent none at once. Call `settled` once Claude Code answered the message, which ends the press. A message
+ * no pane press sent carries no act.
  */
-export function takeConsent(rows: readonly string[]): { words: string; settled: () => void } | null {
-  const act = openActs.find(a => !a.isTaken && rows.includes(a.rowId))
+export function takeConsent(
+  deliveryId: string,
+  rows: readonly string[],
+): { words: string; settled: () => void } | null {
+  const sent = [...deliveries].find(([, d]) => d.deliveryId === deliveryId)
+  const isHeldPress = (a: OpenAct) => rows.includes(a.rowId) && a.pressId !== null && !deliveries.has(a.pressId)
+  const act = sent
+    ? (openActs.find(a => !a.isTaken && a.pressId === sent[0]) ??
+      openActs.find(a => !a.isTaken && mayBeActOf(a, sent[0], sent[1].rowId)))
+    : openActs.find(a => !a.isTaken && isHeldPress(a))
   if (!act) return null
   act.isTaken = true
   return { words: CONSENT_WORDS, settled: act.end }
 }
 
-/** Ends the open presses on row `rowId` once its press sent no message and holds none. */
-export function endUnsentActs(rowId: string) {
-  for (const act of openActs) if (act.rowId === rowId && !act.isTaken) act.end()
+/** Ends the open press `pressId` on row `rowId` once it sent no message and holds none. */
+export function endUnsentActs(pressId: number, rowId: string) {
+  deliveries.delete(pressId)
+  const act = openActs.find(a => a.pressId === pressId)
+  if (act) return void (act.isTaken || act.end())
+  if (openActs.some(a => mayBeActOf(a, pressId, rowId))) unsentPresses.add(pressId)
 }
 
 /** Notes that Claude Code takes the mod's messages again, and ends every press kept open for its message. */

@@ -61,7 +61,7 @@ test('a GOAL line sets an inferred goal with its milestones, and none with under
 
 test('a GOAL line that restates the goal, names its milestones or restates a removed goal changes nothing, and a next goal that shares a few words is set', () => {
   const done = after(withGoal(), 'SERVES: s1 | m2\nSERVES: s2 | -\nDONE: s1 | shipped', 30)
-  const removed = after(removeGoal(withGoal()), 'NEW: working | Search | index drafted', 40)
+  const removed = after(removeGoal(withGoal(), 30), 'NEW: working | Search | index drafted', 40)
 
   expect(after(done, 'GOAL: Import, ready to demo | queued A; queued B', 40).goal?.setAt).toBe(20)
   expect(
@@ -167,14 +167,14 @@ test('code closes a milestone once its linked work closed with one done, also wh
 
 test('Remove goal clears the goal, its milestones and links, and the call does not set it again, until Undo brings them back', () => {
   const linked = after(withGoal(), 'SERVES: s1 | m2\nLINK: i1 | m2', 30, new Set(['i1']))
-  const removed = removeGoal(linked)
+  const removed = removeGoal(linked, 30)
   const noChange = parseStatus('NO CHANGE')!
 
   expect(removed).toMatchObject({ goal: null, milestones: [], serves: {}, askSubjects: {} })
   expect(removed.removedGoals).toEqual(['demo import ready'])
-  expect(removeGoal(removed)).toBe(removed)
+  expect(removeGoal(removed, 31)).toBe(removed)
   expect(restoreGoal(removed)).toEqual({ ...linked, goalRemoved: null })
-  expect(applyStatus(removed, noChange, 40, NO_ASKS, linked.goal!.setAt)?.goalRemoved).not.toBeNull()
+  expect(applyStatus(removed, noChange, 40, NO_ASKS, linked.goal!.setAt, null)?.goalRemoved).not.toBeNull()
   expect(applyStatus(removed, noChange, 40, NO_ASKS, null)?.goalRemoved).toBeNull()
   expect(setTypedGoal(removed, 'Ship 2.6', 40).goalRemoved).toBeNull()
 })

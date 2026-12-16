@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -25,13 +25,14 @@ function plugin(major = 22) {
   )
   const bin = join(dist, 'bin')
   mkdirSync(bin)
-  const run = (path: string, ...args: string[]) => {
-    const r = Bun.spawnSync(['/bin/sh', join(dist, 'run-node.sh'), ...args], { env: { PATH: path } })
+  const runIn = (env: Record<string, string>, ...args: string[]) => {
+    const r = Bun.spawnSync(['/bin/sh', join(dist, 'run-node.sh'), ...args], { env })
     return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() }
   }
-  const nodePath = () => readFileSync(join(dist, 'node-path'), 'utf8').trim()
+  const run = (path: string, ...args: string[]) => runIn({ PATH: path }, ...args)
+  const nodePath = () => readFileSync(join(dist, 'node-path'), 'utf8').split('\n')[0]
 
-  return { dist, bin, run, nodePath, program: join(dist, 'program.mjs') }
+  return { dist, bin, run, runIn, nodePath, program: join(dist, 'program.mjs') }
 }
 
 test('runs the program with the Node in node-path, which stays a direct child of the caller', () => {
@@ -68,4 +69,26 @@ test('without a new enough Node, says why: a hook prints {} and exits 0, anythin
   expect(hook.stderr).toContain(`is ${realVersion}`)
   expect(server).toMatchObject({ code: 1, stdout: '' })
   expect(p.nodePath()).toBe(join(p.dist, 'removed', 'node'))
+})
+
+test("checks the saved Node's version again once its file changed, and a hook then says why in herdr.log", () => {
+  const p = plugin(realMajor + 1)
+  const saved = join(p.bin, 'node')
+  writeFileSync(saved, `#!/bin/sh\nexec '${realNode}' "$@"\n`)
+  chmodSync(saved, 0o755)
+  const fileLine = Bun.spawnSync(['ls', '-lnL', saved]).stdout.toString().trim()
+  writeFileSync(join(p.dist, 'node-path'), `${saved}\n${fileLine}\n`)
+  const data = join(p.dist, 'data')
+  mkdirSync(data)
+
+  const unchanged = p.run('/usr/bin:/bin', p.program)
+  appendFileSync(saved, '# replaced by an older Node\n')
+  const hook = p.runIn({ PATH: '/usr/bin:/bin', PLUGIN_DATA: data }, '--hook', p.program)
+
+  expect(JSON.parse(unchanged.stdout)).toMatchObject({ node: realNode })
+  expect(hook).toMatchObject({ code: 0, stdout: '{}' })
+  expect(hook.stderr).toContain(`The Node the inbox was installed with, ${saved}, is ${realVersion}`)
+  expect(readFileSync(join(data, 'herdr.log'), 'utf8')).toContain(
+    `agy: Could not start program.mjs: it needs Node.js ${realMajor + 1} or later.`,
+  )
 })

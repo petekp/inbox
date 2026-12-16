@@ -163,7 +163,10 @@ function shownLabel(b: Button, p: Paint, room: number | undefined): string {
   if (b.unmarkedLabel === undefined || room === undefined) return b.label
   const width = p.heights.widthOf(markedKey(b))
 
-  return actionLabel({ label: b.unmarkedLabel, isPrimary: true }, () => width !== undefined && width <= room)
+  return actionLabel(
+    { label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut },
+    () => width !== undefined && width <= room,
+  )
 }
 
 /** The label, over hidden copies of the button's other labels, which hold the width of the widest. */

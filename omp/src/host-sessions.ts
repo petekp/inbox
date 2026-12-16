@@ -5,7 +5,7 @@ import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-st
 import { ompCommandStore } from './command-log'
 import { nodePublishFiles } from '../../node-host/atomic-write'
 import { summaryFiles } from '../../node-host/summary-files'
-import { withPreviewPages } from '../../core/runtime/preview-pages'
+import { sessionPreviews, withPreviewPages } from '../../core/runtime/preview-pages'
 import { removeSessionSummary, sweepLocalState, writeSessionSummary } from '../../core/remote/session-summary'
 import { isNotTakingPresses } from '../../core/remote/press-reads'
 
@@ -334,6 +334,7 @@ export function sessionCalls(context: HostContext) {
       asksBelow,
       background: results => deps.background(results),
       ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
+      ...withSessionPreviews(id),
       catchUp: s =>
         askOverConversation(
           host,
@@ -418,6 +419,10 @@ export function sessionCalls(context: HostContext) {
   }
 
   const previews = deps.previewPages?.(context.logHerdr)
+  const withSessionPreviews = (id: string) => {
+    const session = previews && sessionPreviews(previews, id)
+    return session ? { previews: session } : {}
+  }
 
   /** `change` for an agent tool call, which also writes the session's previews pages. */
   async function changeByTool(id: string, fn: (s: OmpState) => OmpState) {

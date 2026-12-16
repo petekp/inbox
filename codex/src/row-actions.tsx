@@ -84,13 +84,14 @@ export function ledgerActions(
       return { label: k.label, emphasis: k.emphasis, icon: k.icon, run: by => on.press(k.press, k.kind, by) }
     if (k.slot === 'allOptions') return { label: k.label, emphasis: k.emphasis, run: on.showOptions }
     const a = k.action
+    const isOut = a.isOut || actionId(a.press) === pressing
     return {
-      label: actionLabel(a),
+      label: actionLabel({ ...a, isOut }),
       emphasis: a.emphasis,
       ...(k.hotkey ? { hotkey: k.hotkey } : {}),
       ...(a.icon ? { icon: ACTION_ICONS[a.icon] } : {}),
       ...(a.press.action === 'dismiss' ? { isDismiss: true } : {}),
-      ...(a.isOut || actionId(a.press) === pressing ? { isOut: true } : {}),
+      ...(isOut ? { isOut: true } : {}),
       run:
         a.press.action === 'type'
           ? on.reply

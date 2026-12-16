@@ -1,7 +1,7 @@
 import type { UiPressArgument } from 'claude-code'
 
 import { startPress, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
-import { endUnsentActs } from './mod-consent'
+import { endUnsentActs, noteDelivery } from './mod-consent'
 import { runDemoPress } from './mod-demo'
 import { drawnState, later } from './mod-drawn'
 import { keepUndoVisible } from './mod-pane-scroll'
@@ -42,7 +42,7 @@ export async function runPress(
   when: Precondition[] = [],
 ) {
   const outcome = await pressOutcome(m, pressId, p, holds, surface, when).catch((err: unknown): SettledOutcome => {
-    endUnsentActs(pressRowId(p))
+    endUnsentActs(pressId, pressRowId(p))
     return { error: errorText(err), note: null, isUnconfirmed: false }
   })
   await m.sendUi(['read', { type: 'press-settled', pressId, outcome }], surface)
@@ -65,6 +65,7 @@ async function pressOutcome(
   const now = await m.clock.now()
   const isDemo = (await m.atoms.demo.read()) !== null
   const started = isDemo ? null : await startPress(m.hostOf(currentOwner(), surface), p, false, holds, undefined, when)
+  if (started?.deliveryId !== undefined) noteDelivery(pressId, pressRowId(p), started.deliveryId)
   const demo = isDemo ? await runDemoPress(m, pressId, p, holds, now) : null
   const effects = started?.effects ?? (demo?.hasEffects ? [] : null)
   if (effects) {
@@ -76,7 +77,7 @@ async function pressOutcome(
   const outcome = started ? await started.finish() : null
   // A send that went took its act as it went, so only a message held for its Undo keeps the act open.
   const isMessageHeld = outcome ? outcome.wakesAfterSettle : (effects ?? []).some(effect => effect.kind === 'send')
-  if (!isMessageHeld) endUnsentActs(pressRowId(p))
+  if (!isMessageHeld) endUnsentActs(pressId, pressRowId(p))
   if (outcome?.wakesAfterSettle) later(m, SETTLED_MS, () => wakeAfterSettle(m))
   if (outcome?.isRowFailed) void m.publishStatus()
 

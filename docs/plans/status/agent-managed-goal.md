@@ -116,7 +116,7 @@ A typed goal can stall when a milestone has no linked work. The `no open work` m
 
 The person removes a goal with a new Remove button beside Edit. The goal and its milestones go, every link goes, and the goal's key words join `removedGoals`, the last 10. `<removed>` lists them, and code drops a GOAL that restates one. The call may still infer a different goal later.
 
-Remove offers Undo in its place, beside Set a goal. Undo brings back the goal, its milestones and their links, and takes the goal out of `removedGoals`. `goalRemoved` holds them until a goal is set or the answer of a Status call that did not read the removed goal applies. Row Undos last a few seconds. This one lasts until the call moves on, so no look needs a timer, and a slip of the `r` key is never final before the person sees it.
+Remove offers Undo in its place, beside Set a goal. Undo brings back the goal, its milestones and their links, and takes the goal out of `removedGoals`. `goalRemoved` holds them, with the time of the removal, until a goal is set or the answer of a Status call that read this removal applies. A Remove after an Undo is a new removal, even of the same goal. Row Undos last a few seconds. This one lasts until the call moves on, so no look needs a timer, and a slip of the `r` key is never final before the person sees it.
 
 Saving the field empty does not work as a removal. In every look an empty field refuses to submit today: `sendTyped` in `hooks/mod/mod-pane-input.ts` (terminal and desktop) refocuses the field, the Codex tab's form returns, and `handleKey` in `omp/src/panel-keys.ts` ignores enter. Changing that in four looks also makes an accidental empty enter delete the goal.
 

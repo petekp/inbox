@@ -68,36 +68,36 @@ export function paneRowKeys(
     closeField,
   }: Pick<PaneHandlers, 'unlessGuarded' | 'sendDraft' | 'discardReply' | 'closeField'>,
 ) {
-  const shownLabel = (a: Pick<KeyAction, 'label' | 'variant'>) =>
-    actionLabel({ label: a.label, isPrimary: a.variant === 'primary' })
+  const shownLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'isOut'>) =>
+    actionLabel({ label: a.label, isPrimary: a.variant === 'primary', isOut: a.isOut })
   const desktopTextColumns = (markCells: number) => listColumns - markCells - DESKTOP_SIDE_CELLS
   const desktopColumnPt = (markCells: number) => desktopTextColumns(markCells) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
   const desktopRowTextPt = desktopColumnPt(DESKTOP_MARK_CELLS)
-  const desktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon'>) =>
+  const desktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>) =>
     a.icon ? `${a.icon} ${shownLabel(a)}` : shownLabel(a)
   /** A native Button grows to its whole label and widens its row with it, so a label wider than the row is cut here. */
-  const fittedDesktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon'>) => {
+  const fittedDesktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>) => {
     const icon = a.icon ? `${a.icon} ` : ''
     const fits = (label: string) => desktopButtonPt(icon + label, a.variant === 'primary') <= desktopRowTextPt
-    const label = actionLabel({ label: a.label, isPrimary: a.variant === 'primary' }, fits)
+    const label = actionLabel({ label: a.label, isPrimary: a.variant === 'primary', isOut: a.isOut }, fits)
 
     return icon + cutLine(label, fits)
   }
   /** A terminal button's label, wrapped to `width` cells when it is given and the label is wider. */
-  const terminalLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'hotkey'>, width = Infinity) =>
+  const terminalLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'hotkey' | 'isOut'>, width = Infinity) =>
     terminalLabelLines(shownLabel(a), a, width).join(`\n${' '.repeat(terminalLabelCells(a))}`)
   const keyedButton =
     (rowId: string, isFollowUp = false, width = Infinity, isPrimaryBold = false) =>
     ({ hotkey, kind: _kind, emphasis, icon, isOut = false, note: _note, ...action }: KeyAction) => {
       const { label: _label, ...unlabeled } = action
       const isDim = isRowGuarded(rowId) || isOut
-      const label = terminalLabel({ ...action, ...(hotkey ? { hotkey } : {}) }, width)
+      const label = terminalLabel({ ...action, isOut, ...(hotkey ? { hotkey } : {}) }, width)
 
       return look === 'desktop' ? (
         <Button
           {...action}
           {...(isFollowUp ? { plain: true } : emphasis === 'primary' ? { variant: 'primary' as const } : {})}
-          label={fittedDesktopLabel({ ...action, ...(icon ? { icon } : {}) })}
+          label={fittedDesktopLabel({ ...action, isOut, ...(icon ? { icon } : {}) })}
           {...(isDim || isFollowUp ? { dimColor: true } : {})}
           onPress={press => unlessGuarded(rowId, press, action.onPress)}
         />
