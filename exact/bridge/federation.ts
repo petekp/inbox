@@ -29,6 +29,28 @@ function entrySortRank(entry: Pick<DirectoryEntry, 'state' | 'asks'>): number {
   return 3
 }
 
+const standInRank = (state: DirectoryEntry['state']): number =>
+  state === 'ended' ? 2 : state === 'disconnected' || state === 'unavailable' || state === 'unsupported' ? 1 : 0
+
+/**
+ * One entry per session key. A catalog id includes the terminal, so a session resumed in a new terminal also keeps its
+ * ended entry in the old one. The entry that can still answer stands for the session: a live one before an unreachable
+ * one before an ended one, and the first listed among equals.
+ */
+export function onePerSession<E>(
+  entries: Iterable<E>,
+  keyOf: (entry: E) => SessionKey,
+  stateOf: (entry: E) => DirectoryEntry['state'],
+): E[] {
+  const kept = new Map<SessionKey, E>()
+  for (const entry of entries) {
+    const key = keyOf(entry)
+    const held = kept.get(key)
+    if (held === undefined || standInRank(stateOf(entry)) < standInRank(stateOf(held))) kept.set(key, entry)
+  }
+  return [...kept.values()]
+}
+
 /** Attention-first directory sort: open asks, waiting, working, idle/other, ended. */
 export function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): number {
   const rankDiff = entrySortRank(a) - entrySortRank(b)
@@ -172,6 +194,11 @@ export async function federatedScopedView(opts: {
   now?: number
 }): Promise<Result<'loadInbox'>> {
   const now = opts.now ?? Date.now()
+  const herdrEntries = onePerSession(
+    opts.herdrEntries,
+    ([, { binding }]) => sessionKeyOf('herdr', binding.machine ?? 'local', binding.session),
+    ([, { entry }]) => entry.state,
+  )
   const summaries: SessionSummary[] = []
   const idByKey = new Map<SessionKey, string>()
   const knownSessionIds = new Set<string>()
@@ -184,12 +211,12 @@ export async function federatedScopedView(opts: {
   >()
 
   const herdrCandidates: ParentCandidate<SessionKey>[] = []
-  for (const { binding, entry } of opts.herdrEntries.values()) {
+  for (const [, { binding, entry }] of herdrEntries) {
     knownSessionIds.add(entry.session)
     const key = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
     herdrCandidates.push(herdrCandidate(key, binding, entry.state === 'ended'))
   }
-  const herdrList = [...opts.herdrEntries].map(([catalogId, { binding, entry }]) => {
+  const herdrList = herdrEntries.map(([catalogId, { binding, entry }]) => {
     return { catalogId, binding, hasEnded: entry.state === 'ended' }
   })
   const domainCoordinator = domainCoordinatorFinder(herdrDomainCoordinators(herdrList, opts.metaById, opts.terminals))
@@ -206,7 +233,7 @@ export async function federatedScopedView(opts: {
 
   const localSummaries: SessionSummary[] = []
   await Promise.all([
-    ...[...opts.herdrEntries.entries()].map(async ([catalogId, { binding, entry }]) => {
+    ...herdrEntries.map(async ([catalogId, { binding, entry }]) => {
       const sessionKey = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
       const meta = opts.metaById.get(catalogId)
       const claims = meta ?? parentClaims(null)

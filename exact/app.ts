@@ -341,20 +341,14 @@ const sources: Sources = {
     if (value.connected && shownSince === 0) viewingTimes.set(session, value.serverNow)
     return value
   },
-  press: async ([session, key, text, row, draft, previousId, undo, replacesId], _store, storage) => {
+  press: async ([session, key, text, row, draft, previousId, undo], _store, storage) => {
     let prepared: Awaited<ReturnType<typeof prepareSubmission>>
     try {
-      prepared = await prepareSubmission(storage, {
-        session,
-        key,
-        text,
-        row,
-        draft,
-        previousId,
-        undo,
-        replacesId: replacesId || undefined,
-        viewer: viewers.get(session)?.id,
-      })
+      prepared = await prepareSubmission(
+        storage,
+        { session, key, text, row, draft, previousId, undo, viewer: viewers.get(session)?.id },
+        isUnconfirmedReceipt,
+      )
     } catch (error) {
       if (!(error instanceof SubmissionRefusedError)) throw error
       return { ok: false, id: '', state: 'refused', error: error.message }
@@ -376,7 +370,9 @@ const sources: Sources = {
               }),
             })
       if (!isReceipt(value) || value.id !== id) throw new Error('The local Inbox helper returned an invalid receipt.')
-      return value
+      const repeatNotice = prepared.kind === 'send' ? prepared.repeatNotice : ''
+      const isUnsentRepeat = repeatNotice !== '' && value.state === 'unconfirmed'
+      return isUnsentRepeat ? { ...value, error: repeatNotice } : value
     } catch {
       return { ok: false, id, state: 'unconfirmed', error: 'Delivery is not confirmed. Your reply is kept.' }
     }
@@ -386,6 +382,11 @@ const sources: Sources = {
     if (!isReceipt(value)) throw new Error('The local Inbox helper returned an invalid receipt.')
     return value
   },
+}
+
+async function isUnconfirmedReceipt(id: string): Promise<boolean> {
+  const value = await request(`/api/receipt?id=${encodeURIComponent(id)}`).catch(() => null)
+  return isReceipt(value) && value.id === id && value.state === 'unconfirmed'
 }
 
 export const answer: Answer = (source, args, store, storage, native) => sources[source](args, store, storage, native)

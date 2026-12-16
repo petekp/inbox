@@ -140,17 +140,25 @@ export async function discardSavedDraft(storage: Storage, draft: string, drafts:
 
 export class SubmissionRefusedError extends Error {}
 
+const REPEAT_NOTICE = 'This was already sent and isn’t confirmed yet. Inbox won’t send it twice. Refresh to check it.'
+
 type SubmissionInput = Pick<Pending, 'session' | 'key' | 'text' | 'row' | 'draft' | 'viewer' | 'undo'> & {
   previousId?: string
-  replacesId?: string
 }
 
+/**
+ * The action to send for a press, from the pending journal. A press repeating an unsettled action reuses its operation,
+ * so the helper and host apply it once. A new press on a row replaces the row's actions whose delivery
+ * `isUnconfirmed` reports, and any other unsettled action there refuses it.
+ */
 export async function prepareSubmission(
   storage: Storage,
   input: SubmissionInput,
-): Promise<{ kind: 'send'; action: Pending } | { kind: 'receipt'; id: string }> {
+  isUnconfirmed: (id: string) => Promise<boolean> = async () => false,
+): Promise<{ kind: 'send'; action: Pending; repeatNotice: string } | { kind: 'receipt'; id: string }> {
   if (input.text.length > MAX_REPLY_LENGTH) throw new SubmissionRefusedError('Reply must be at most 8,000 characters.')
   const all = await readAll(storage)
+  const repeatNoticeOf = async (action: Pending) => ((await isUnconfirmed(action.id)) ? REPEAT_NOTICE : '')
   if (input.previousId) {
     const previous = all.find(action => action.id === input.previousId)
     if (!previous) return { kind: 'receipt', id: input.previousId }
@@ -161,7 +169,7 @@ export async function prepareSubmission(
       previous.draft === input.draft
     if (!sameIntent) throw new Error('The previous request belongs to another reply.')
     if (previous.settled) return { kind: 'receipt', id: input.previousId }
-    return { kind: 'send', action: previous }
+    return { kind: 'send', action: previous, repeatNotice: await repeatNoticeOf(previous) }
   }
   const existing = all.find(
     action =>
@@ -172,14 +180,19 @@ export async function prepareSubmission(
         (input.draft !== '' && action.draft === input.draft && action.row === input.row) ||
         (input.undo === true && action.undo === true && action.row === input.row)),
   )
-  if (existing) return { kind: 'send', action: existing }
+  if (existing) return { kind: 'send', action: existing, repeatNotice: await repeatNoticeOf(existing) }
   const onRow = all.filter(action => !action.settled && action.session === input.session && action.row === input.row)
-  const replaced = onRow.find(action => input.replacesId !== undefined && action.id === input.replacesId)
-  if (onRow.some(action => action !== replaced) && !input.undo)
+  const replaced: Pending[] = []
+  const awaited: Pending[] = []
+  for (const action of onRow) ((await isUnconfirmed(action.id)) ? replaced : awaited).push(action)
+  if (awaited.length > 0 && !input.undo)
     throw new SubmissionRefusedError('An earlier action on this row is awaiting confirmation. Refresh to check it.')
-  if (replaced) await settlePending(storage, replaced.id, false)
-  const { previousId: _previousId, replacesId: _replacesId, ...fields } = input
-  return { kind: 'send', action: await keepPending(storage, { ...fields, protocol: 2, id: '' }) }
+  for (const action of replaced) {
+    await storage.fs.atomicWriteFile(`${PENDING}/${action.journal}.discarded`, new Uint8Array())
+    await settlePending(storage, action.id, false)
+  }
+  const { previousId: _previousId, ...fields } = input
+  return { kind: 'send', action: await keepPending(storage, { ...fields, protocol: 2, id: '' }), repeatNotice: '' }
 }
 
 export async function loadSavedDrafts(

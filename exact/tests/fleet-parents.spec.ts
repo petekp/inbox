@@ -447,3 +447,37 @@ test('the Fleet picker and the opened Fleet give a domain’s delegate to the co
   expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[late.id, 1]])
   expect(fleet.statusRows.map(r => r.title)).toContain('s-worker')
 })
+
+test('a session listed twice, ended in its old terminal and live in a new one, is the live entry in the picker and the opened Fleet', async () => {
+  const live = { ...entry('s-coord', 'active'), id: 'herdr-coord-t2' }
+  const ended = { ...entry('s-coord', 'ended'), id: 'herdr-coord-t1' }
+  const child = entry('s-child', 'waiting', 1)
+  const binding = (session: string, terminal: string) => ({
+    ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal },
+  })
+  const bindings = new Map([
+    [live.id, binding('s-coord', 't2')],
+    [ended.id, binding('s-coord', 't1')],
+    [child.id, binding('s-child', 't3')],
+  ])
+  const metaById = new Map([
+    [live.id, claims('coordinator')],
+    [ended.id, claims('coordinator')],
+    [child.id, claims(null, ['s-coord'])],
+  ])
+  const herdrEntries = new Map(
+    [live, child, ended].flatMap(e => {
+      const found = bindings.get(e.id)
+      return found ? [[e.id, { binding: found, entry: e }] as const] : []
+    }),
+  )
+
+  const roots = findCoordinatorRoots([child, live, ended], metaById, id => bindings.get(id))
+  const fleet = await federatedScopedView({
+    ...{ scopeId: fleetScopeId(live.id), mode: 'desktop', herdrEntries, metaById, terminals: [] },
+    now: 20_000,
+  })
+
+  expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[live.id, 1]])
+  expect(fleet.statusRows.map(r => r.title)).toContain('s-child')
+})

@@ -9,7 +9,13 @@ import {
 import type { Result } from '../app.contract'
 import type { SessionBinding } from './binding'
 import type { Terminal } from './core'
-import { emptyFederatedSummary, herdrCandidate, herdrDomainCoordinators, parentFinder } from './federation'
+import {
+  emptyFederatedSummary,
+  herdrCandidate,
+  herdrDomainCoordinators,
+  onePerSession,
+  parentFinder,
+} from './federation'
 import type { ParentCandidate } from './federation'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
@@ -38,7 +44,7 @@ const isReadable = (entry: DirectoryEntry): boolean => {
  * `localSummaryById` a local session's summary; any other entry is a Codex desktop session.
  */
 export function findCoordinatorRoots(
-  combined: readonly DirectoryEntry[],
+  listed: readonly DirectoryEntry[],
   metaById: ReadonlyMap<string, ParentClaims>,
   herdrBindingOf: (catalogId: string) => SessionBinding | undefined,
   localSummaryById?: (catalogId: string) => SessionSummary | undefined,
@@ -49,6 +55,7 @@ export function findCoordinatorRoots(
     if (binding) return sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
     return localSummaryById?.(entry.id)?.sessionKey ?? sessionKeyOf('codex-desktop', entry.host, entry.session)
   }
+  const combined = onePerSession(listed, keyOf, entry => entry.state)
   const entryByKey = new Map(combined.map(e => [keyOf(e), e]))
   const candidateOf = (entry: DirectoryEntry): ParentCandidate<SessionKey> => {
     const binding = herdrBindingOf(entry.id)
