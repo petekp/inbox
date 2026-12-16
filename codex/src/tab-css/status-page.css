@@ -508,7 +508,5 @@
 
 /* Show earlier at the end of a done fold starts where its rows' names start, as a more line does. */
 .status-page button.earlier {
-  width: calc(100% + 2 * var(--pill-pad-x));
   margin-inline: calc(-1 * var(--pill-pad-x));
-  padding: 0 var(--pill-pad-x);
 }

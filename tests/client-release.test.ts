@@ -1,5 +1,6 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { roundedFill } from '../hooks/pane/client-copy'
 import Fold from '../hooks/pane/fold-client'
 import Links from '../hooks/pane/links-client'
 import Parent from '../hooks/pane/parent-client'
@@ -54,6 +55,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
       after: '',
       isAfterUnder: false,
       pad: 1,
+      fill: roundedFill(1),
       colors: { muted: null, hover: HOVER, hoverText: null, pressed: PRESSED },
     },
   },
@@ -77,6 +79,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
     props: {
       parts: [{ text: 'Release', tone: 'plain', bold: true }],
       pad: 1,
+      fill: roundedFill(1),
       colors: { muted: null, faint: null, needsYou: null, hoverText: null, pressed: PRESSED },
     },
   },
@@ -97,6 +100,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: { x: number; y
       ],
       gap: 4,
       pad: 1,
+      fill: roundedFill(1),
       slack: 0,
       fallbackColumns: COLUMNS,
       isGuarded: false,
@@ -154,8 +158,18 @@ function mount(module: Module, props: object) {
   }
   const presses = () => posts.filter(p => !(p as { isPointer?: boolean }).isPointer)
   const isHeld = () => JSON.stringify(drawn).includes(PRESSED)
+  const heldBoxes = () => boxesFilled(drawn, PRESSED)
 
-  return { send, presses, isHeld }
+  return { send, presses, isHeld, heldBoxes }
+}
+
+type DrawnBox = { backgroundColor?: unknown; borderStyle?: unknown; children?: unknown }
+
+function boxesFilled(tree: unknown, color: string): DrawnBox[] {
+  if (Array.isArray(tree)) return tree.flatMap(t => boxesFilled(t, color))
+  if (tree === null || typeof tree !== 'object') return []
+  const box = tree as DrawnBox
+  return [...(box.backgroundColor === color ? [box] : []), ...boxesFilled(box.children, color)]
 }
 
 const OFF = { x: COLUMNS + 5, y: 4 }
@@ -173,6 +187,14 @@ for (const { name, module, props, at } of CLIENTS) {
     c.send({ type: 'up', ...at, button: 'left' })
     expect(c.presses()).toHaveLength(1)
     expect(c.isHeld()).toBe(false)
+  })
+
+  test(`a ${name}'s held fill is rounded`, () => {
+    const c = mount(module, props)
+    c.send({ type: 'down', ...at, button: 'left' })
+    const held = c.heldBoxes()
+    expect(held.length).toBeGreaterThan(0)
+    for (const box of held) expect(box.borderStyle).toBe('single')
   })
 
   test(`a ${name} press released off it does nothing and clears its held fill`, () => {
