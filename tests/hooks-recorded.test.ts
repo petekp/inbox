@@ -95,7 +95,7 @@ test('a finding Claude records while the pane shows an empty tab brings the pane
     path: 'src/api.ts',
   })
   expect(r.result).toBe(
-    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the inbox tools. Never write one in a reply. Unless it is a workaround or a part of your change you could not check, name it in your reply in one line at most. Its detail holds the rest.',
+    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the inbox tools. Never write one in a reply. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer. Its detail holds the rest.',
   )
   await clock.settle()
   expect(await pane.find({ text: /Retry loop never backs off/ })).toBeDefined()

@@ -79,7 +79,7 @@ export const messages = {
       how === 'address'
         ? 'Please address this finding you recorded:'
         : how === 'issue'
-          ? "Please file an issue for this finding you recorded, in the issue tracker you have tools for. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If you have no tools for an issue tracker, say so and leave the finding open."
+          ? "Please file an issue for this finding you recorded, in this project's issue tracker. Use any tool that reaches it, such as an issue tracker's tools or a command-line tool like gh. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If no tool you have reaches the project's issue tracker, say so and leave the finding open."
           : how === 'explain'
             ? `Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${EXPLAIN_REPLY_FORM} Don't act on it yet.`
             : how === 'discuss'

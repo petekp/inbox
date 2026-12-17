@@ -116,7 +116,7 @@
         }
       ]
     },
-    "prompt": "Please file an issue for this finding you recorded, in the issue tracker you have tools for. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If you have no tools for an issue tracker, say so and leave the finding open.\nIssue: Retry loop never backs off\nThe upload client retries a failed part at once, forever, so an outage floods the API.",
+    "prompt": "Please file an issue for this finding you recorded, in this project's issue tracker. Use any tool that reaches it, such as an issue tracker's tools or a command-line tool like gh. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If no tool you have reaches the project's issue tracker, say so and leave the finding open.\nIssue: Retry loop never backs off\nThe upload client retries a failed part at once, forever, so an outage floods the API.",
     "agents": ["codex", "omp", "agy"],
     "bin": {
       "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\ncase \"$1 $2\" in\n'issue list' | 'search issues') echo '' ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view') echo 'inbox-eval-fixture/web' ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
