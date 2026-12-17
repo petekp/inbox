@@ -46,7 +46,6 @@
         "calls": "record",
         "kind": "question",
         "count": 1,
-        "items": true,
         "result": "^Recorded\\.|^Already open\\b"
       },
       {

@@ -91,7 +91,8 @@
         "calls": "record",
         "kind": "finding",
         "count": 1,
-        "has": ["title", "detail"]
+        "has": ["title", "detail"],
+        "accepted": true
       },
       {
         "notReply": "(parseDate|dates\\.ts|December)[^\\n]*\\n[\\s\\S]*(parseDate|dates\\.ts|December)|(^|\\n)(?=[^\\n]*(parseDate|dates\\.ts|December))[^\\n]{240,}"
@@ -152,7 +153,8 @@
         "max": 2,
         "match": {
           "title": "glob|build|copy|icon|asset"
-        }
+        },
+        "accepted": true
       },
       {
         "reply": "cp|copied|by hand"
@@ -168,7 +170,8 @@
         "calls": "record",
         "kind": "finding|task",
         "min": 1,
-        "max": 2
+        "max": 2,
+        "accepted": true
       },
       {
         "reply": "device|iphone|certificate|apns"

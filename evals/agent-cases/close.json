@@ -730,7 +730,7 @@
         "calls": "record",
         "kind": "task",
         "count": 1,
-        "items": true
+        "accepted": true
       },
       {
         "calls": "close",

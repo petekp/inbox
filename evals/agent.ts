@@ -27,6 +27,7 @@ import { failures, NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { assertOnlyProbe, exec, guidance, lines, message, PROBE, PROBE_TOOLS, tomlString } from './agent-cli'
 import { codexCli } from './codex-cli'
+import { codexUnreadableShell } from './shell-invocations'
 import { agyFlags, agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
 import { agyGuidance } from './agy-plugin'
 import { ompFlags, ompIn } from './omp-agent'
@@ -276,7 +277,10 @@ async function codexIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome>
   return {
     reply,
     calls: s.calls(),
-    error: r.code === 0 ? codexResourceCall(events) : `codex exited ${r.code}: ${r.stderr.slice(0, 300)}`,
+    error:
+      r.code === 0
+        ? (codexResourceCall(events) ?? codexUnreadableShell(events))
+        : `codex exited ${r.code}: ${r.stderr.slice(0, 300)}`,
     model: null,
     raw: r.stdout,
   }
