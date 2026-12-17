@@ -2,6 +2,8 @@ import { join } from 'node:path'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import type { Ledger } from '../types'
+import { withPrompt } from './agent-press'
+import type { CaseFile } from './agent-press'
 import { readCases } from './harness'
 import { pageSetProblems } from './status-judge'
 import { readJudgePages } from './status-judge-text'
@@ -9,7 +11,7 @@ import { readJudgePages } from './status-judge-text'
 /**
  * Checks the eval case files with no model calls: every saved ledger loads through `upgradeLedger` with its items,
  * findings and Status, and every agent case after a Compare press gives that press and checks that no close of the
- * agent's takes effect, and the judge's pages in `evals/judge-pages/` load as `pageSetProblems` asks. Prints each problem and
+ * agent's takes effect, every agent case has a prompt or a press on one of its findings, and the judge's pages in `evals/judge-pages/` load as `pageSetProblems` asks. Prints each problem and
  * exits 1 when there is one.
  */
 const root = process.argv[2] ?? process.cwd()
@@ -37,7 +39,16 @@ function checkToolOrder(where: string, saved: Partial<Ledger> | undefined) {
   if (order && !Array.isArray(order.dismissed)) problems.push(`${where}: its PR order has no dismissed list`)
 }
 
-for (const c of read('agent-cases')) {
+function agentCase(file: Record<string, any>): Record<string, any> | null {
+  try {
+    return withPrompt(file as CaseFile)
+  } catch (e) {
+    problems.push(`agent-cases ${String(e instanceof Error ? e.message : e)}`)
+    return null
+  }
+}
+
+for (const c of read('agent-cases').flatMap(f => agentCase(f) ?? [])) {
   checkLedger(`agent-cases ${c.name}`, c.ledger)
   checkLedger(`agent-cases ${c.name} toolLedger`, c.toolLedger)
   checkToolOrder(`agent-cases ${c.name}`, c.toolLedger ?? c.ledger)

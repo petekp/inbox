@@ -43,6 +43,8 @@ export type Case = {
   files?: Record<string, string | { base64: string }>
   /** Scripts for an agent with a shell, by command name, in a folder at the front of its `PATH`. */
   bin?: Record<string, string>
+  /** The agent's shell finds only the case's scripts and the system's own programs. */
+  ownPath?: true
   prompt: string
   checks: Check[]
   min?: Partial<Record<Agent, number>>

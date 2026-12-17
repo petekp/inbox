@@ -11,6 +11,7 @@ import {
   ompSandboxProfile,
   TIMEOUT_MS,
 } from './agent-cli'
+import { programPath } from './agent-path'
 
 /** omp's print mode with only its `bash` tool and none of its sessions, extensions, skills or rules. */
 export const ompFlags = (model: string): string[] => [
@@ -47,7 +48,16 @@ export async function ompIn(
   mkdirSync(home)
   const toolsFile = join(s.dir, 'tools.json')
   const r = await exec(
-    ['sandbox-exec', '-p', ompSandboxProfile(s.dir), 'omp', ...ompFlags(opts.model), '-e', opts.probe, c.prompt],
+    [
+      'sandbox-exec',
+      '-p',
+      ompSandboxProfile(s.dir),
+      programPath('omp'),
+      ...ompFlags(opts.model),
+      '-e',
+      opts.probe,
+      c.prompt,
+    ],
     {
       cwd: s.work,
       env: {

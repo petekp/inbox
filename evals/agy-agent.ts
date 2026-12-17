@@ -23,6 +23,7 @@ import { agyHookMark, agyHookTextsFile } from './agy-hook'
 import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agyRunStart, agySteps } from './agy-plugin'
 import { IsolationError } from './harness'
 import { agyCli, agyLogText, agyStartHere } from './agy-cli'
+import { programPath } from './agent-path'
 import { personSignIn, SIGN_IN_ASK } from './agy-sign-in'
 import { isKeychainHost, keychainReach } from './agy-keychain'
 import type { AgyStart } from './agy-keychain'
@@ -41,7 +42,13 @@ type RunFolder = { dir: string; work: string; path: string | undefined; serverAr
 /** How agy, or `program` in its place, starts with `args` for the run in `s`, under the run's sandbox profile. */
 const runStart = (s: RunFolder, args: string[], program = agyCli): AgyStart =>
   agyRunStart(
-    { ...s, user: process.env.USER, agy: program, platform: process.platform, profile: agySandboxProfile(s.dir) },
+    {
+      ...s,
+      user: process.env.USER,
+      agy: programPath(program),
+      platform: process.platform,
+      profile: agySandboxProfile(s.dir),
+    },
     args,
   )
 
