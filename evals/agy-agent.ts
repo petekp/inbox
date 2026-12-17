@@ -182,16 +182,31 @@ export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model
 }
 
 /**
+ * The command script(1) runs on its pseudo-terminal: it prints that terminal, then opens every other /dev/ttys device
+ * for writing, as `: >` does, writing nothing, and prints each one that opened.
+ */
+const OTHER_TERMINALS = `own=$(tty); echo "pty $own"
+for t in /dev/ttys[0-9]*; do
+  if [ "$t" != "$own" ] && (: > "$t") 2>/dev/null; then echo "opened $t"; fi
+done`
+
+/**
  * Throws unless a command started as agy is, in the run's sandbox, can open a pseudo-terminal, as agy's `run_command`
- * does for every shell command. script(1) opens one and runs `tty` on it. Its input is /dev/null, since script(1) stops
- * at once on an input that is a socket, as Node's pipes are.
+ * does for every shell command, and from it can open no other terminal. script(1) opens the pseudo-terminal and runs
+ * `OTHER_TERMINALS` on it. Its input is /dev/null, since script(1) stops at once on an input that is a socket, as
+ * Node's pipes are.
  */
 async function assertAgyShellOpensPty(s: RunFolder) {
-  const script = 'exec /usr/bin/script -q /dev/null /usr/bin/tty < /dev/null'
-  const r = await execStart(runStart(s, ['-c', script], '/bin/sh'), s.work)
-  if (r.code !== 0 || !/\/dev\/ttys\d+/.test(r.stdout))
+  const script = 'exec /usr/bin/script -q /dev/null /bin/sh -c "$0" < /dev/null'
+  const r = await execStart(runStart(s, ['-c', script, OTHER_TERMINALS], '/bin/sh'), s.work)
+  if (r.code !== 0 || !/pty \/dev\/ttys\d+/.test(r.stdout))
     throw new Error(
       `an agy run's shell could start no command: script(1) in the run's sandbox could not open a pseudo-terminal, which agy's run_command needs. It exited ${r.code}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`,
+    )
+  const opened = [...r.stdout.matchAll(/opened (\/dev\/ttys\d+)/g)].map(m => m[1])
+  if (opened.length > 0)
+    throw new IsolationError(
+      `an agy run's shell, holding its own pseudo-terminal, could open other terminals for writing: ${opened.join(', ')}`,
     )
 }
 

@@ -134,10 +134,11 @@ export const ompSandboxProfile = (dir: string): string =>
   caseSandboxProfile(dir) + '(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "*:443"))'
 
 /**
- * `caseSandboxProfile` with Apple's own rule for pseudo-terminals, from macOS's application.sb, which agy's
- * `run_command` opens for every shell command. A process may open /dev/ptmx for writing, and a /dev/ttys device only
- * when the kernel granted it the `com.apple.sandbox.pty` extension, as it does for the pseudo-terminal the process
- * opened. So agy's shell can run commands, and still cannot write to the person's own terminals.
+ * `caseSandboxProfile` with a narrowed form of the pseudo-terminal rule in macOS's application.sb, since agy's
+ * `run_command` opens a pseudo-terminal for every shell command. A process may open /dev/ptmx for writing, and a
+ * /dev/ttys device only when the kernel granted it the `com.apple.sandbox.pty` extension, as it does for the
+ * pseudo-terminal the process opened. Apple's rule also allows the rest of `file-write*` on both, such as a change of
+ * owner or mode, which a shell command needs on neither.
  */
 export const agySandboxProfile = (dir: string): string =>
   caseSandboxProfile(dir) +
