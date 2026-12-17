@@ -217,7 +217,7 @@ function recordFinding(
     result:
       `Recorded. The user sees it in ${host.findingsIn}.` +
       closeIdText(r.id) +
-      ' Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "I noted a finding outside this task: log rotation never deletes old files." Leave its cause and fix to its detail.' +
+      ' Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files." Say nothing else about it, not even that you left it alone: its detail holds the rest.' +
       (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : '') +
       ignored,
     personLine: `${kind === 'opportunity' ? 'Opportunity' : 'Issue'}: ${title}`,

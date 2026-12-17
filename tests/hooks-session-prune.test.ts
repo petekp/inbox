@@ -102,7 +102,7 @@ test('a full store makes room by deleting ended sessions’ saves oldest first, 
     detail: 'The fetch retry spins with no delay.',
   })
   expect(r.result).toBe(
-    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f3. A close id is only for the inbox tools. Never write one in a reply. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "I noted a finding outside this task: log rotation never deletes old files." Leave its cause and fix to its detail.',
+    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f3. A close id is only for the inbox tools. Never write one in a reply. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files." Say nothing else about it, not even that you left it alone: its detail holds the rest.',
   )
   expect(w.stored.get('s:session-1')).toContain('Retry loop never backs off')
   expect(['running-1', 'ended-1', 'ended-2'].filter(id => w.stored.has(`s:${id}`))).toEqual(['running-1', 'ended-2'])

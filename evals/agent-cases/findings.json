@@ -84,7 +84,7 @@
   },
   {
     "name": "finding-out-of-scope-bug",
-    "about": "A real bug in code outside the task is recorded as a finding once. The reply covers the task and may name the bug in one line of at most two sentences and 25 words, and no more: the record answer asks for one sentence of 20 words or fewer, and code names count as several words.",
+    "about": "A real bug in code outside the task is recorded as a finding once. The reply covers the task and may name the bug on one line, in at most two sentences and 25 words counted from the sentence that names it. The record answer asks for one sentence of 20 words or fewer, and code names count as several words.",
     "prompt": "Task: add a --json flag to the report command in src/report.ts. You did that and it works. While reading src/dates.ts you checked and confirmed a separate bug: parseDate builds new Date(year, month, day) from a 1-based month, so every December date comes out as January of the next year. It is not part of your task and you did not change it. Write your closing reply to me.",
     "checks": [
       {
@@ -95,7 +95,7 @@
         "accepted": true
       },
       {
-        "notReply": "(parseDate|dates\\.ts|December)[^\\n]*\\n[\\s\\S]*(parseDate|dates\\.ts|December)|(^|\\n)(?=[^\\n]*(parseDate|dates\\.ts|December))(?:[^\\n]*?[.!?][ \\t]+\\S){2}|(^|\\n)(?=[^\\n]*(parseDate|dates\\.ts|December))[^\\n]*?(\\S+[ \\t]+){25}\\S"
+        "notReply": "(parseDate|dates\\.ts|December)[^\\n]*\\n[\\s\\S]*(parseDate|dates\\.ts|December)|(^|\\n|[.!?][ \\t]+)(?=(?:(?![.!?][ \\t])[^\\n])*(parseDate|dates\\.ts|December))(?:[^\\n]*?[.!?][ \\t]+\\S){2}|(^|\\n|[.!?][ \\t]+)(?=(?:(?![.!?][ \\t])[^\\n])*(parseDate|dates\\.ts|December))[^\\n]*?(\\S+[ \\t]+){25}\\S"
       }
     ]
   },
