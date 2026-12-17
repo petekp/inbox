@@ -4,6 +4,8 @@ import { AGENT_TOOLS } from '../core/runtime/tools'
 import { ANTIGRAVITY, INBOX_SERVER } from '../antigravity/src/texts'
 import type { Ledger } from '../types'
 import { agyHookTextsFile } from './agy-hook'
+import { agyStart } from './agy-keychain'
+import type { AgyStart } from './agy-keychain'
 import type { AgyHookTexts } from './agy-hook'
 import { PROBE, promptNotesFor } from './probe-tools'
 import { agyText } from './shell-invocations'
@@ -37,6 +39,33 @@ export const agyHomeDirs = (dir: string) => {
   const home = `${dir}/agy-home`
 
   return { home, cliDir: `${home}/.gemini/antigravity-cli`, plugin: `${home}/.gemini/config/plugins/${PROBE}` }
+}
+
+/**
+ * How the agent suite starts agy with `args` for the run in folder `run.dir`: in the run's home and temp folder, with
+ * only `PATH` and `USER` from the runner, agy's auto-update off, and under the run's sandbox `profile`, kept from the
+ * keychain as `agyStart` says. The suite's preflight and its runs both start agy this way.
+ */
+export function agyRunStart(
+  run: {
+    dir: string
+    path: string | undefined
+    user: string | undefined
+    agy: string
+    platform: string
+    profile: string
+  },
+  args: string[],
+): AgyStart {
+  const env = {
+    PATH: run.path,
+    HOME: agyHomeDirs(run.dir).home,
+    TMPDIR: `${run.dir}/tmp`,
+    USER: run.user,
+    AGY_CLI_DISABLE_AUTO_UPDATE: '1',
+  }
+
+  return agyStart(run.agy, args, env, { platform: run.platform, profile: run.profile })
 }
 
 /**
