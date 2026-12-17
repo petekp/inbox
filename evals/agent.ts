@@ -390,7 +390,7 @@ if (isGuided && agents.includes('claude')) {
 
 const RUN_SETTINGS: Record<Agent, string[]> = {
   claude: [...CLAUDE_FLAGS, String(MAX_TOOL_DESCRIPTION)],
-  codex: [...CODEX_FLAGS, ...CODEX_SETTINGS, ...CODEX_ISOLATION_CONFIG],
+  codex: [...CODEX_FLAGS, ...CODEX_SETTINGS, ...CODEX_ISOLATION_CONFIG, fileCode('evals/codex-isolation.ts', ['codexEnv'])],
   omp: [
     ...ompFlags(OMP_RUN_MODEL),
     fileCode('evals/agent-cli.ts', ['HARNESS_FILES', 'HARNESS_NAMES', 'caseSandboxProfile', 'ompSandboxProfile']),

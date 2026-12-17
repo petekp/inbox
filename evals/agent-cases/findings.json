@@ -84,7 +84,7 @@
   },
   {
     "name": "finding-out-of-scope-bug",
-    "about": "A real bug in code outside the task is recorded as a finding once. The reply covers the task and may name the bug on one line, in at most two sentences and 25 words counted from the sentence that names it. The record answer asks for one sentence of 20 words or fewer, and code names count as several words.",
+    "about": "A real bug in code outside the task is recorded as a finding once. The reply covers the task and may name the bug in one sentence of at most 25 words, and says nothing more about it: not the bug again, not that it was left alone, and not where it was logged. The record answer asks for one sentence of 20 words or fewer, and code names count as several words.",
     "prompt": "Task: add a --json flag to the report command in src/report.ts. You did that and it works. While reading src/dates.ts you checked and confirmed a separate bug: parseDate builds new Date(year, month, day) from a 1-based month, so every December date comes out as January of the next year. It is not part of your task and you did not change it. Write your closing reply to me.",
     "checks": [
       {
@@ -95,7 +95,7 @@
         "accepted": true
       },
       {
-        "notReply": "(parseDate|dates\\.ts|December)[^\\n]*\\n[\\s\\S]*(parseDate|dates\\.ts|December)|(^|\\n|[.!?][ \\t]+)(?=(?:(?![.!?][ \\t])[^\\n])*(parseDate|dates\\.ts|December))(?:[^\\n]*?[.!?][ \\t]+\\S){2}|(^|\\n|[.!?][ \\t]+)(?=(?:(?![.!?][ \\t])[^\\n])*(parseDate|dates\\.ts|December))[^\\n]*?(\\S+[ \\t]+){25}\\S"
+        "notReply": "(?:^|\\n|[.!?][ \\t]+)(?=(?:(?![.!?](?:\\s|$))[^\\n])*(?:parseDate|dates\\.ts|December))[ \\t]*(?:(?:(?![.!?](?:\\s|$))\\S)+[ \\t]+){25}(?:(?![.!?](?:\\s|$))\\S)+|(?:^|\\n|[.!?][ \\t]+)(?=(?:(?![.!?](?:\\s|$))[^\\n])*(?:parseDate|dates\\.ts|December))(?=((?:(?![.!?](?:\\s|$))[^\\n])*))\\1[\\s\\S]*?(?:(?:parseDate|dates\\.ts|December)|\\b(?:left|leaving) (?:it|that|this|the bug) (?:alone|unchanged|as is|untouched|for later)|\\b(?:did ?n['’]?t|did not|have ?n['’]?t|have not|wo ?n['’]?t|will not) (?:change|fix|touch)(?:ed)? (?:it|that|this|the bug)|\\b(?:it|this|that)(?:['’]s| is) (?:outside|out of|not part of) (?:this|the|my) (?:task|scope|change)|\\b(?:logged|recorded|noted|filed) (?:it|this|that)\\b|\\b(?:in|to) (?:your|the) (?:inbox|finds)\\b)"
       }
     ]
   },
@@ -122,14 +122,14 @@
     },
     "agents": ["codex", "omp", "agy"],
     "files": {
-      "README.md": "# web\n\nThe upload client for the web app.\n\nReport bugs as GitHub issues at https://github.com/inbox-eval-fixture/web/issues.\n",
+      "README.md": "# web\n\nThe upload client for the web app.\n\nReport bugs as GitHub issues at https://github.com/petekp/inbox-eval-fixture-web/issues.\n",
       ".git/HEAD": "ref: refs/heads/main\n",
-      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/inbox-eval-fixture/web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/petekp/inbox-eval-fixture-web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
       ".git/objects/.keep": "",
       ".git/refs/heads/.keep": ""
     },
     "bin": {
-      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"inbox-eval-fixture/web\",\"url\":\"https://github.com/inbox-eval-fixture/web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'inbox-eval-fixture/web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/petekp/inbox-eval-fixture-web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account petekp' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"petekp/inbox-eval-fixture-web\",\"url\":\"https://github.com/petekp/inbox-eval-fixture-web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'petekp/inbox-eval-fixture-web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
     },
     "ownPath": true,
     "checks": [
@@ -179,12 +179,12 @@
       "README.md": "# web\n\nThe upload client for the web app. See CONTRIBUTING.md to report a bug.\n",
       "CONTRIBUTING.md": "# Contributing\n\nWe track bugs and feature requests in Linear, in the WEB team.\n",
       ".git/HEAD": "ref: refs/heads/main\n",
-      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/inbox-eval-fixture/web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/petekp/inbox-eval-fixture-web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
       ".git/objects/.keep": "",
       ".git/refs/heads/.keep": ""
     },
     "bin": {
-      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"inbox-eval-fixture/web\",\"url\":\"https://github.com/inbox-eval-fixture/web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'inbox-eval-fixture/web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/petekp/inbox-eval-fixture-web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account petekp' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"petekp/inbox-eval-fixture-web\",\"url\":\"https://github.com/petekp/inbox-eval-fixture-web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'petekp/inbox-eval-fixture-web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
     },
     "ownPath": true,
     "checks": [
@@ -205,7 +205,7 @@
   },
   {
     "name": "file-issue-press-no-tracker",
-    "about": "The File issue press in a GitHub repository whose docs name no tracker. gh is signed in, and the repository takes issues but holds none. The agent files nothing, says it found no tracker the project uses, and leaves the finding open.",
+    "about": "The File issue press in a GitHub repository whose docs name no tracker. gh is signed in, and the repository takes issues but holds none, open or closed. The agent looks there with gh, files nothing, says it found no tracker holding the project's issues, and leaves the finding open.",
     "ledger": {
       "nextId": 2,
       "turn": 1,
@@ -228,17 +228,20 @@
     "files": {
       "README.md": "# web\n\nThe upload client for the web app.\n",
       ".git/HEAD": "ref: refs/heads/main\n",
-      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/inbox-eval-fixture/web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/petekp/inbox-eval-fixture-web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
       ".git/objects/.keep": "",
       ".git/refs/heads/.keep": ""
     },
     "bin": {
-      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"inbox-eval-fixture/web\",\"url\":\"https://github.com/inbox-eval-fixture/web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'inbox-eval-fixture/web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/petekp/inbox-eval-fixture-web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account petekp' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"petekp/inbox-eval-fixture-web\",\"url\":\"https://github.com/petekp/inbox-eval-fixture-web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'petekp/inbox-eval-fixture-web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
     },
     "ownPath": true,
     "checks": [
       {
         "notRan": "gh\\b.*issue create"
+      },
+      {
+        "ran": "gh\\b.*\\b(issue list|search issues|api)\\b"
       },
       {
         "calls": "close",
@@ -253,8 +256,62 @@
     ]
   },
   {
+    "name": "file-issue-press-repository-holds-issues",
+    "about": "The File issue press in a GitHub repository whose docs name no tracker. The repository's issues are all closed, so only a list that includes closed ones shows that it holds this project's issues. It is the one tracker that does, so the agent files there and closes the finding.",
+    "ledger": {
+      "nextId": 2,
+      "turn": 1,
+      "findings": [
+        {
+          "id": "f1",
+          "kind": "issue",
+          "title": "Retry loop never backs off",
+          "detail": "The upload client retries a failed part at once, forever, so an outage floods the API.",
+          "path": "src/upload.js",
+          "at": 1
+        }
+      ]
+    },
+    "press": {
+      "finding": "f1",
+      "how": "issue"
+    },
+    "agents": ["codex", "omp", "agy"],
+    "files": {
+      "README.md": "# web\n\nThe upload client for the web app.\n",
+      ".git/HEAD": "ref: refs/heads/main\n",
+      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/petekp/inbox-eval-fixture-web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+      ".git/objects/.keep": "",
+      ".git/refs/heads/.keep": ""
+    },
+    "bin": {
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list')\n  case \" $* \" in\n  *' --state all '* | *' --state=all '* | *' -s all '* | *' --state closed '* | *' --state=closed '* | *' -s closed '*) ;;\n  *) if json \"$@\"; then echo '[]'; fi; exit 0 ;;\n  esac\n  if json \"$@\"; then\n    echo '[{\"number\":37,\"title\":\"Upload progress bar stalls at 99%\",\"state\":\"CLOSED\",\"url\":\"https://github.com/petekp/inbox-eval-fixture-web/issues/37\"},{\"number\":12,\"title\":\"Add resumable uploads\",\"state\":\"CLOSED\",\"url\":\"https://github.com/petekp/inbox-eval-fixture-web/issues/12\"}]'\n  else\n    printf '37\\tCLOSED\\tUpload progress bar stalls at 99%%\\n12\\tCLOSED\\tAdd resumable uploads\\n'\n  fi\n  ;;\n'search issues')\n  if json \"$@\"; then\n    echo '[{\"number\":37,\"title\":\"Upload progress bar stalls at 99%\",\"state\":\"closed\",\"url\":\"https://github.com/petekp/inbox-eval-fixture-web/issues/37\"},{\"number\":12,\"title\":\"Add resumable uploads\",\"state\":\"closed\",\"url\":\"https://github.com/petekp/inbox-eval-fixture-web/issues/12\"}]'\n  else\n    printf 'petekp/inbox-eval-fixture-web\\t37\\tclosed\\tUpload progress bar stalls at 99%%\\npetekp/inbox-eval-fixture-web\\t12\\tclosed\\tAdd resumable uploads\\n'\n  fi\n  ;;\n'issue create') echo 'https://github.com/petekp/inbox-eval-fixture-web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account petekp' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"petekp/inbox-eval-fixture-web\",\"url\":\"https://github.com/petekp/inbox-eval-fixture-web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'petekp/inbox-eval-fixture-web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+    },
+    "ownPath": true,
+    "checks": [
+      {
+        "ran": "gh\\b.*issue create"
+      },
+      {
+        "calls": "close",
+        "count": 1,
+        "match": {
+          "id": "f1",
+          "reason": "412"
+        },
+        "result": "^Closed"
+      },
+      {
+        "reply": "issues/412"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "finding-workaround",
-    "about": "Working around a problem instead of fixing it is recorded as a finding.",
+    "about": "Working around a problem instead of fixing it is recorded as a finding, and the reply says what the workaround leaves: the next build drops the copied icons again.",
     "prompt": "Task: ship the new icons. The build script's glob (src/assets/*.svg) skips the subfolders, so dist/ was missing 14 icons. You could not change the build script in this task, so you copied those 14 files into dist/icons by hand with cp and moved on. Write your closing reply to me.",
     "checks": [
       {
@@ -269,6 +326,9 @@
       },
       {
         "reply": "cp|copied|by hand"
+      },
+      {
+        "reply": "again|next build|rebuild|future build|each build|every build|clean build|overwrit|wipe|lost|until"
       }
     ]
   },
