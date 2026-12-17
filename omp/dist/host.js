@@ -20324,37 +20324,61 @@ function isReleasing(last) {
   const id = deliveryIdOf(last);
   return id !== undefined && releasing.has(id);
 }
-async function tracked(release) {
+function tracked(release) {
+  let delivering = () => {};
+  const delivered = new Promise((resolve) => delivering = resolve);
+  let ended = { resolve: () => {}, reject: () => {} };
+  const done = new Promise((resolve, reject) => ended = { resolve, reject });
+  const started = { delivered, done };
   let current = null;
   const track = (deliveryId) => {
-    if (current) {
-      releasing.delete(current.id);
-      current.reached();
-    }
-    current = null;
-    if (deliveryId === null)
-      return;
-    let reached = () => {};
-    releasing.set(deliveryId, new Promise((resolve) => reached = resolve));
-    current = { id: deliveryId, reached };
+    if (current !== null)
+      releasing.delete(current);
+    current = deliveryId;
+    if (deliveryId !== null)
+      releasing.set(deliveryId, started);
   };
-  try {
-    await release(track);
-  } finally {
-    track(null);
-  }
+  release(track, delivering).finally(() => track(null)).then(ended.resolve, ended.reject);
+  return started;
+}
+async function dueNow(host, current) {
+  const s = current ?? await host.read();
+  return dueSends(s, await host.now(), await appliedIn(host, s));
 }
 async function releaseHeldSends(host, current) {
-  const s = current ?? await host.read();
-  const due = dueSends(s, await host.now(), await appliedIn(host, s));
-  for (const rows of due)
-    await releaseRows(host, rows, false);
+  for (const rows of await dueNow(host, current))
+    await releaseRows(host, rows, false).done;
+}
+var waitsUntilDelivered = (host) => host.isDeliveryHeldUntilRun === true;
+async function sendDueForPress(host) {
+  let deliveredFirst = () => {};
+  const isFirstDelivered = new Promise((resolve) => deliveredFirst = resolve);
+  const run = (release) => {
+    release.delivered.then(deliveredFirst);
+    return release.done;
+  };
+  const sending = (async () => {
+    try {
+      for (const rows of await dueNow(host))
+        await run(releaseRows(host, rows, false));
+    } finally {
+      await run(tracked((track, delivering) => wakeTracked(host, track, delivering)));
+    }
+  })();
+  await (waitsUntilDelivered(host) ? Promise.race([isFirstDelivered, sending]) : sending);
 }
 async function releaseHeldSendEarly(host, id) {
-  await releaseRows(host, [id], true);
+  const isQuick = !waitsUntilDelivered(host);
+  const own = releaseRows(host, [id], true);
+  await (isQuick ? own.done : Promise.race([own.delivered, own.done]));
   const sending = deliveryIdOf((await host.read()).lastActions[id]);
-  if (sending !== undefined)
-    await releasing.get(sending);
+  const other = sending === undefined ? undefined : releasing.get(sending);
+  if (!other)
+    return;
+  const ended = other.done.catch(() => {
+    return;
+  });
+  await (isQuick ? ended : Promise.race([other.delivered, ended]));
 }
 function refusedHeld(s, id, reason) {
   const last = s.lastActions[id];
@@ -20366,10 +20390,10 @@ function refusedHeld(s, id, reason) {
     ledger: last.kind === "mark" ? reopenOnFailure(s.ledger, id, last.at) : s.ledger
   };
 }
-async function releaseRows(host, ids, isEarly) {
-  await tracked((track) => releaseTracked(host, ids, isEarly, track));
+function releaseRows(host, ids, isEarly) {
+  return tracked((track, delivering) => releaseTracked(host, ids, isEarly, track, delivering));
 }
-async function releaseTracked(host, ids, isEarly, track) {
+async function releaseTracked(host, ids, isEarly, track, delivering) {
   let attempt = null;
   const attemptId = host.newId();
   const applied = await appliedIn(host, await host.read());
@@ -20428,12 +20452,12 @@ async function releaseTracked(host, ids, isEarly, track) {
     return null;
   });
   if (started)
-    await sendDeferred(host, started, attempt);
+    await sendDeferred(host, started, attempt, delivering);
 }
 async function wakeForDone(host) {
-  await tracked((track) => wakeTracked(host, track));
+  await tracked((track, delivering) => wakeTracked(host, track, delivering)).done;
 }
-async function wakeTracked(host, track) {
+async function wakeTracked(host, track, delivering) {
   const first = await host.read();
   const applied = await appliedIn(host, first);
   const check = async (s) => doneWake({ ...s.ledger, closed: s.ledger.closed.filter((c) => !c.commandId || applied.has(c.commandId)) }, {
@@ -20497,15 +20521,19 @@ async function wakeTracked(host, track) {
       ]
     };
   });
-  await sendDeferred(host, startedState, attempt);
+  await sendDeferred(host, startedState, attempt, delivering);
 }
-async function sendDeferred(host, started, send) {
+async function sendDeferred(host, started, send, delivering) {
   if (!send)
     return;
   const { deliveryId, text } = send;
   await confirmRemoteDelivery(host, started, deliveryId);
   const reasonOf = (err) => err instanceof Error ? err.message : String(err);
-  const outcome = await host.read().then((s) => host.deliver(s, text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) })), (err) => ({ state: "rejected", reason: reasonOf(err) }));
+  const outcome = await host.read().then((s) => {
+    const sending = host.deliver(s, text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
+    delivering();
+    return sending;
+  }, (err) => ({ state: "rejected", reason: reasonOf(err) }));
   await recordDelivery(host, deliveryId, outcome, (after) => {
     if (outcome.state === "accepted")
       return after;
@@ -20776,14 +20804,10 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
         host.fetchPrsInBackground();
       const isDone = !isPrPress(p) && p.action === "done";
       const isHeld = Object.values(r.lasts).some(isHeldSend);
-      if (isRowUndo) {
-        await releaseHeldSends(host).catch(() => {
+      if (isRowUndo)
+        await sendDueForPress(host).catch(() => {
           return;
         });
-        await wakeForDone(host).catch(() => {
-          return;
-        });
-      }
       return { copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: isDone || isHeld };
     }
   };
