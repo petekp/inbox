@@ -391,7 +391,11 @@ const RUN_SETTINGS: Record<Agent, string[]> = {
     ...ompFlags(OMP_RUN_MODEL),
     fileCode('evals/agent-cli.ts', ['HARNESS_FILES', 'HARNESS_NAMES', 'caseSandboxProfile', 'ompSandboxProfile']),
   ],
-  agy: [...agyFlags(AGY_RUN_MODEL), fileCode('evals/agy-keychain.ts')],
+  agy: [
+    ...agyFlags(AGY_RUN_MODEL),
+    fileCode('evals/agy-keychain.ts'),
+    fileCode('evals/agent-cli.ts', ['HARNESS_FILES', 'HARNESS_NAMES', 'caseSandboxProfile', 'agySandboxProfile']),
+  ],
 }
 const GRADING = gradingCode(['evals/agent-checks.ts']) + fileCode('evals/agent.ts', ['sandbox', 'runCase'])
 /** The stand-in inbox's own code, which carries the ledger from call to call and, in omp, delivers the guidance. */
