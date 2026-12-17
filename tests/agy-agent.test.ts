@@ -4,8 +4,8 @@ import { test } from './test-with-timeout'
 import { AGENT_TOOLS } from '../core/runtime/tools'
 import { INBOX_SERVER } from '../antigravity/src/texts'
 import { agyHookAnswer } from '../evals/agy-hook'
-import { keychainReach } from '../evals/agy-keychain'
-import { AGY_SERVER, agyGuidance, agyHomeFiles, agyReachPastProbe, agySteps } from '../evals/agy-plugin'
+import { agyStart, keychainReach, NO_KEYCHAIN_RULE } from '../evals/agy-keychain'
+import { AGY_SERVER, agyGuidance, agyHomeFiles, agyReachPastProbe, agyRunStart, agySteps } from '../evals/agy-plugin'
 import { shellInvocations } from '../evals/shell-invocations'
 
 const texts = { guidance: 'Use the inbox.', notes: ['inbox: 1 open question'] }
@@ -149,4 +149,46 @@ test('the agy preflight passes only a log where agy kept its sign-in in a file a
 
   for (const lines of [unguarded, sandboxOnly, switchOnly, []]) expect(keychainReach(lines.join('\n'))).not.toBe(null)
   expect(keychainReach(kept.join('\n'))).toBe(null)
+})
+
+test('on macOS every eval agy starts in a sandbox that refuses /usr/bin/security, with its sign-in kept in a file', () => {
+  const env = { PATH: '/bin', HOME: '/h' }
+  const sandboxed = (profile: string) => ['-p', `${profile}${NO_KEYCHAIN_RULE}`, '/agy', '--version']
+
+  expect(agyStart('/agy', ['--version'], env, { platform: 'darwin' })).toEqual({
+    program: 'sandbox-exec',
+    args: sandboxed('(version 1)(allow default)'),
+    env: { ...env, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
+  })
+  expect(agyStart('/agy', ['--version'], env, { platform: 'darwin', profile: '(case)' }).args).toEqual(
+    sandboxed('(case)'),
+  )
+})
+
+test('off macOS an eval agy starts as given, in its sandbox only when it has a profile', () => {
+  const env = { PATH: '/bin', HOME: '/h' }
+
+  expect(agyStart('/agy', ['acp'], env, { platform: 'linux' })).toEqual({ program: '/agy', args: ['acp'], env })
+  expect(agyStart('/agy', ['acp'], env, { platform: 'linux', profile: '(case)' })).toEqual({
+    program: 'sandbox-exec',
+    args: ['-p', '(case)', '/agy', 'acp'],
+    env,
+  })
+})
+
+test("an agent-suite agy run on macOS starts in the run's home under the case profile, kept from the keychain", () => {
+  const run = { dir: '/cases/c1', path: '/bin', user: 'u', agy: '/agy', platform: 'darwin', profile: '(case)' }
+
+  expect(agyRunStart(run, ['models'])).toEqual({
+    program: 'sandbox-exec',
+    args: ['-p', `(case)${NO_KEYCHAIN_RULE}`, '/agy', 'models'],
+    env: {
+      PATH: '/bin',
+      HOME: '/cases/c1/agy-home',
+      TMPDIR: '/cases/c1/tmp',
+      USER: 'u',
+      AGY_CLI_DISABLE_AUTO_UPDATE: '1',
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+    },
+  })
 })

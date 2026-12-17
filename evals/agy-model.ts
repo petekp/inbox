@@ -9,8 +9,8 @@ import { acpAsk, acpCheck, INBOX_MODEL, INBOX_THOUGHT_LEVEL } from '../antigravi
 import type { AcpSettings } from '../antigravity/src/inbox-model'
 import type { CallKind } from '../types'
 import { personSignIn } from './agy-sign-in'
-import { agyCli, agyLogText, keptFromKeychain } from './agy-cli'
-import { FILE_SIGN_IN_ENV, keychainReach } from './agy-keychain'
+import { agyCli, agyLogText, agyStartHere } from './agy-cli'
+import { isKeychainHost, keychainReach } from './agy-keychain'
 import { agyRouteFailure } from './model-agents'
 import type { Agent } from './model-agents'
 
@@ -31,9 +31,10 @@ type AgyRoute = {
 /**
  * Starts the agy route: a scratch folder whose home holds only a copy of the person's sign-in file, and the host's own
  * `acpAsk` and `acpCheck` over it. Each call's agy folder links the copy, and the call reads nothing else of the
- * person's agy. Every agy start is kept from the keychain and writes its own log in the folder. Before any model call,
- * it opens one session with no prompt, as each call opens its own, with `checkSystem` as its agent's text, and reads
- * agy's log of it to check that agy kept its sign-in from the keychain. It never throws.
+ * person's agy. Every agy start is kept from the keychain on macOS, as `agyStart` says, and writes its own log in the
+ * folder. Before any model call, it opens one session with no prompt, as each call opens its own, with `checkSystem` as
+ * its agent's text. On macOS it reads agy's log of that session to check that agy kept its sign-in from the keychain.
+ * It never throws.
  */
 export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   const signIn = personSignIn()
@@ -59,18 +60,17 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
     TMPDIR: tmp,
     USER: process.env.USER,
     AGY_CLI_DISABLE_AUTO_UPDATE: '1',
-    ...FILE_SIGN_IN_ENV,
   }
   const spawnAgy = (args: string[], opts: { cwd: string; env: Record<string, string> }) => {
-    const kept = keptFromKeychain([...args, '--log-file', join(logs, `${randomUUID()}.log`)])
-    return spawn(kept.command, kept.args, opts)
+    const start = agyStartHere([...args, '--log-file', join(logs, `${randomUUID()}.log`)], opts.env)
+    return spawn(start.program, start.args, { ...opts, env: start.env })
   }
   const config = { agy: agyCli, dir, personCliDir: cliDir, env, spawn: spawnAgy }
   const why = { error: 'agy gave no answer' }
   const settings = await acpCheck(config)(checkSystem, r => {
     if (r.error) why.error = r.cause === 'sign-in' ? `${r.error}. Run agy and sign in.` : r.error
   })
-  const reach = settings === null ? null : keychainReach(agyLogText(logs))
+  const reach = settings !== null && isKeychainHost(process.platform) ? keychainReach(agyLogText(logs)) : null
   const failure =
     agyRouteFailure(settings, { model: INBOX_MODEL, thoughtLevel: INBOX_THOUGHT_LEVEL }, why.error) ??
     (reach && `an agy call could reach the keychain: ${reach}`)

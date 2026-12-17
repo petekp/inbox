@@ -7,7 +7,36 @@
 export const NO_KEYCHAIN_RULE = '(deny process-exec (literal "/usr/bin/security"))'
 
 /** agy's own switch that keeps its sign-in store in the sign-in file, so that store never tries the keychain. */
-export const FILE_SIGN_IN_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' } as const
+const FILE_SIGN_IN_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' } as const
+
+/** Whether agy keeps its sign-in in the macOS keychain on `platform`, a value of `process.platform`. */
+export const isKeychainHost = (platform: string): boolean => platform === 'darwin'
+
+/** The command and environment that start agy. */
+export type AgyStart = { program: string; args: string[]; env: Record<string, string | undefined> }
+
+/**
+ * How the evals start the agy program `agy` with `args` in `env` on `platform`, under the sandbox `profile` when one is
+ * given. Where agy uses the macOS keychain, agy always runs in a sandbox, `profile` or one that allows the rest, with
+ * `NO_KEYCHAIN_RULE` and `FILE_SIGN_IN_ENV`. Elsewhere it runs with `args` and `env` alone.
+ */
+export function agyStart(
+  agy: string,
+  args: string[],
+  env: AgyStart['env'],
+  opts: { platform: string; profile?: string },
+): AgyStart {
+  if (!isKeychainHost(opts.platform))
+    return opts.profile === undefined
+      ? { program: agy, args, env }
+      : { program: 'sandbox-exec', args: ['-p', opts.profile, agy, ...args], env }
+
+  return {
+    program: 'sandbox-exec',
+    args: ['-p', (opts.profile ?? '(version 1)(allow default)') + NO_KEYCHAIN_RULE, agy, ...args],
+    env: { ...env, ...FILE_SIGN_IN_ENV },
+  }
+}
 
 const FILE_SIGN_IN_LINE = 'Using file-based token storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set'
 const REFUSED = '/usr/bin/security: operation not permitted'
