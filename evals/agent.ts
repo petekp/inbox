@@ -269,7 +269,7 @@ async function codexIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome>
   const home = codexHome(s)
   const r = await exec([programPath(codexCli), ...CODEX_FLAGS, '-C', s.work, message(c, CODEX)], {
     cwd: s.work,
-    env: { ...codexEnv(s.dir, home), PATH: s.path },
+    env: codexEnv(s.dir, home, s.path),
   })
   const events = lines(r.stdout)
   assertCodexUsedOnlyProbe(events)
