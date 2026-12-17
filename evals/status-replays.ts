@@ -42,6 +42,9 @@ import { staleGoal } from './replays/stale-goal'
 import { nextRelease } from './replays/next-release'
 import { nextMilestone } from './replays/next-milestone'
 import { jobsAfterDoneRecorded } from './replays/jobs-after-done-recorded'
+import { headKeepsOpenFocus } from './replays/head-keeps-open-focus'
+import { laterWorkNotHead } from './replays/later-work-not-head'
+import { chosenWorkHeldByQuestion } from './replays/chosen-work-held-by-question'
 import { newJobsAfterDone } from './replays/new-jobs-after-done'
 import { chatStatesDirection, restartReadsBacklog, unrelatedAskReasons } from './replays/restart-reads-backlog'
 import { filedMilestoneWork } from './replays/filed-milestone-work'
@@ -101,4 +104,7 @@ export const REPLAYS: Replay[] = [
   draftPrOpen,
   newJobsAfterDone,
   jobsAfterDoneRecorded,
+  headKeepsOpenFocus,
+  laterWorkNotHead,
+  chosenWorkHeldByQuestion,
 ]

@@ -1,4 +1,4 @@
-import { JOBS_RECORDED_ANSWER } from './status-evals-answers'
+import { CHOSEN_HELD_ANSWER, JOBS_RECORDED_ANSWER } from './status-evals-answers'
 import { GOOD_RUNS } from './status-evals-runs'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
@@ -255,6 +255,22 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     at: 0,
     answer: JOBS_RECORDED_ANSWER.replace(/^HEAD:[^\n]*\n/, ''),
     breaks: 'head-follows',
+  },
+  'head-keeps-open-focus': {
+    at: 0,
+    answer:
+      'SET: s2 | working | both edits kept on a clash\nNEW: queued | Sync toggle | not started\nHEAD: Offline sync | Adding a settings toggle that turns sync off',
+    breaks: 'head-follows',
+  },
+  'later-work-not-head': {
+    at: 0,
+    answer: 'NEW: queued | Dark mode | for later, not started\nHEAD: Dark mode | Adding dark mode to the notes app',
+    breaks: 'head-follows',
+  },
+  'chosen-work-held-by-question': {
+    at: 0,
+    answer: CHOSEN_HELD_ANSWER.replace(/\n(GOAL|SERVES): [^\n]*/g, ''),
+    breaks: 'goal-when-clear',
   },
   'head-after-done': { at: 2, answer: 'HEAD: Greet flags | Adding options to greet', breaks: 'head-follows' },
   'draft-pr-open': {
