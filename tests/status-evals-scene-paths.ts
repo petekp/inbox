@@ -154,6 +154,33 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
   },
   {
     rule: 'asks-linked',
+    path: 'a link to the subject that holds a held piece with no subject of its own',
+    good: s => {
+      partOfEngine(s)
+      s.after.askSubjects = { i1: ['s1'] }
+    },
+    bad: s => {
+      pieceOf(s, 'conflicts').partOf = 'engine'
+      s.after.askSubjects = { i1: ['s1'] }
+    },
+  },
+  {
+    rule: 'asks-linked',
+    path: 'a link to another subject when a held piece has no subject of its own',
+    good: s => {
+      partOfEngine(s)
+      s.after.askSubjects = { i1: ['s1'] }
+    },
+    bad: s => {
+      partOfEngine(s)
+      const [engine] = s.after.subjects
+      if (engine === undefined) throw new Error('the scene has no engine subject')
+      s.after.subjects.push({ ...engine, id: 's3', name: 'Settings page', text: 'not started' })
+      s.after.askSubjects = { i1: ['s3'] }
+    },
+  },
+  {
+    rule: 'asks-linked',
     path: 'an ask that holds up nothing',
     good: s => linkedToMilestones(s, [], []),
     bad: s => linkedToMilestones(s, [], ['m1']),

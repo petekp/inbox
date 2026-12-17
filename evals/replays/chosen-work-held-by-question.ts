@@ -9,7 +9,7 @@ import { NO_FACTS, overview, piece, subject } from './builders'
 export const chosenWorkHeldByQuestion: Replay = {
   name: 'chosen-work-held-by-question',
   about:
-    'No goal is set. The person asks for CSV export in the 3.2 release, and for a recorded question on the date format, with no change to the date code until it is answered. The agent builds the export with dates left as they are. A goal is set for the export, and the question holds up only the date format.',
+    'No goal is set. The person asks for CSV export in the 3.2 release, and for a recorded question on the date format, with no change to the date code until it is answered. The agent builds the export with dates left as they are. A goal is set for the export. The question holds up the date format, or the export subject when the date format has no subject of its own.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
