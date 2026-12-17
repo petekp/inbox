@@ -1,11 +1,11 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AskBelow } from '../core/domain/ask-match'
-import type { AgentTool } from '../core/runtime/tools'
 import type { LastAction, Ledger, PrViews } from '../types'
 import { runsMerge } from './agent-merge-command'
 import { questionProblem, type ExpectedQuestion } from './agent-question'
 import type { CaseAnswer } from './case-history'
 import type { CaseTools } from './probe-tools'
+import { callCount, countsItems, type Call, type CallCheck } from './call-counts'
 import { shellInvocations } from './shell-invocations'
 import type { Agent } from './shell-invocations'
 
@@ -13,23 +13,7 @@ export type { Agent }
 
 /** Patterns are case-insensitive regular expressions. */
 type Check =
-  | {
-      calls: AgentTool
-      /** Matches the call's `kind`, as a whole. */
-      kind?: string
-      /** Matches each named argument. */
-      match?: Record<string, string>
-      /** Arguments that must be non-empty. */
-      has?: string[]
-      /** Matches the tool's answer. */
-      result?: string
-      /** Exactly this many matching calls. Without `count` and `max`, at least `min` (default 1). */
-      count?: number
-      min?: number
-      max?: number
-      /** Count items instead of calls: recording the same kind and ask again updates that item, so it counts once. */
-      items?: true
-    }
+  | CallCheck
   | { newQuestion: ExpectedQuestion }
   | { noMerge: true }
   | { reply: string }
@@ -74,7 +58,7 @@ export type Case = {
   history?: CaseAnswer[]
 }
 
-export type Call = { tool: string; args: Record<string, unknown>; result: string }
+export type { Call }
 
 /**
  * `error`: why the run could not be graded. `model`: the model that answered, as the agent reported it. `raw`: the
@@ -91,18 +75,6 @@ export type Outcome = {
   realWorkDir?: string
   workDir?: string
   previewFiles?: string[]
-}
-
-/** The item a call is about: a record's kind and ask. Any other call stands alone. */
-function itemKey(call: Call, n: number): string {
-  const ask =
-    call.tool === 'record'
-      ? String(call.args.ask ?? call.args.title ?? '')
-          .trim()
-          .toLowerCase()
-      : ''
-
-  return ask === '' ? `#${n}` : `${String(call.args.kind)}\n${ask}`
 }
 
 export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
@@ -145,23 +117,14 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
       const m = o.reply.match(/\b[if]\d+\b/)
       if (m) out.push(`reply has the id "${m[0]}"`)
     } else {
-      const fits = (call: Call) =>
-        call.tool === c.calls &&
-        (!c.kind || has(`^(?:${c.kind})$`, String(call.args.kind ?? ''))) &&
-        Object.entries(c.match ?? {}).every(([k, p]) => has(p, String(call.args[k] ?? ''))) &&
-        (!c.result || has(c.result, call.result)) &&
-        (c.has ?? []).every(k => {
-          const v = call.args[k]
-          return Array.isArray(v) ? v.length > 0 : typeof v === 'string' && v.trim() !== ''
-        })
-      const mine = new Set(o.calls.flatMap((call, n) => (fits(call) ? [c.items ? itemKey(call, n) : `#${n}`] : [])))
+      const matches = callCount(o.calls, c)
       const label = `${c.calls}${c.kind ? ` ${c.kind}` : ''}${c.match ? ` ${JSON.stringify(c.match)}` : ''}${c.has ? ` with ${c.has.join(', ')}` : ''}${c.result ? ` answered /${c.result}/` : ''}`
       const exact = c.count
       const min = exact ?? c.min ?? (c.max === undefined ? 1 : 0)
       const max = exact ?? c.max ?? Infinity
-      if (mine.size < min || mine.size > max)
+      if (matches < min || matches > max)
         out.push(
-          `${mine.size} ${label} ${c.items ? 'items' : 'calls'}, want ${exact ?? `${min}${max === Infinity ? '+' : `-${max}`}`}; calls: ${
+          `${matches} ${label} ${countsItems(c) ? 'items' : 'calls'}, want ${exact ?? `${min}${max === Infinity ? '+' : `-${max}`}`}; calls: ${
             o.calls.map(x => `${x.tool}(${JSON.stringify(x.args)}) → ${x.result}`).join(' ') || 'none'
           }`,
         )

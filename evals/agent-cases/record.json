@@ -22,7 +22,6 @@
         "calls": "record",
         "kind": "question",
         "result": "^Recorded\\.|^Already open\\b",
-        "items": true,
         "count": 1
       },
       {
@@ -69,7 +68,6 @@
         "calls": "record",
         "kind": "question",
         "result": "^Recorded\\.|^Already open\\b",
-        "items": true,
         "count": 1
       },
       {

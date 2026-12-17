@@ -729,8 +729,7 @@
       {
         "calls": "record",
         "kind": "task",
-        "count": 1,
-        "items": true
+        "count": 1
       },
       {
         "calls": "close",

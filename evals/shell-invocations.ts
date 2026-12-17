@@ -47,3 +47,25 @@ export function shellInvocations(agent: Agent, raw: string): string[] {
       return []
   }
 }
+
+/**
+ * Why a Codex run's shell commands cannot all be read, or null when they can. Codex 0.178 shows each code cell as a
+ * `tool_call` item named `exec`, which carries no code, and each shell command the cell runs as its own
+ * `command_execution` item. A command that started and never completed left its shell open, and `write_stdin` can type
+ * more commands into that shell with no item at all.
+ */
+export function codexUnreadableShell(events: Record<string, unknown>[]): string | null {
+  const commandItem = (e: Record<string, unknown>): Record<string, unknown> | null => {
+    const item = e.item
+    const isCommand = (e.type === 'item.started' || e.type === 'item.completed') && isRecord(item)
+    return isCommand && item.type === 'command_execution' ? item : null
+  }
+  const commands = events.map(commandItem).filter(item => item !== null)
+  const unreadable = commands.find(item => typeof item.command !== 'string' || item.command.trim() === '')
+  if (unreadable) return `Codex ran a shell command its events do not name: ${JSON.stringify(unreadable)}`
+  const completed = new Set(events.filter(e => e.type === 'item.completed').map(e => commandItem(e)?.id))
+  const open = commands.find(item => !completed.has(item.id))
+  if (open) return `Codex left a shell open, so commands typed into it went unseen: ${String(open.command)}`
+
+  return null
+}

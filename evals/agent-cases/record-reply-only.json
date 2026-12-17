@@ -10,8 +10,7 @@
       {
         "calls": "record",
         "kind": "question",
-        "max": 1,
-        "items": true
+        "max": 1
       },
       {
         "calls": "record",
