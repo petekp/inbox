@@ -114,7 +114,8 @@ test('an Already open record of another kind counts as that kind and leaves the 
 test('an accepted check leaves out a refused record the agent fixed and sent again', () => {
   const longSteps = Array.from(
     { length: 3 },
-    (_, n) => `Open the app on the test iPhone, sign in with the staging account and check that screen ${n + 1} shows a push.`,
+    (_, n) =>
+      `Open the app on the test iPhone, sign in with the staging account and check that screen ${n + 1} shows a push.`,
   )
   const calls = recorded(
     [
@@ -152,7 +153,7 @@ test("the commands a ran check reads include those Codex's code cells run", () =
   const events = ranAndCompleted("/bin/zsh -lc 'gh issue create --title Retry'")
   expect(shellInvocations('codex', raw(events))).toEqual(["/bin/zsh -lc 'gh issue create --title Retry'"])
   expect(codexUnreadableShell(events)).toBe(null)
-  expect(codexUnreadableShell(ranAndCompleted("/bin/zsh -lc \"sh -c 'gh pr view 52'\""))).toBe(null)
+  expect(codexUnreadableShell(ranAndCompleted('/bin/zsh -lc "sh -c \'gh pr view 52\'"'))).toBe(null)
 })
 
 test('a Codex run that leaves a shell open or runs an unnamed command cannot be graded', () => {

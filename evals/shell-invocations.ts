@@ -80,12 +80,15 @@ export function codexUnreadableShell(events: Record<string, unknown>[]): string 
   const unidentified = commands.find(item => typeof item.id !== 'string' || item.id === '')
   if (unidentified) return `Codex ran a shell command its events give no id: ${JSON.stringify(unidentified)}`
   const typedInto = commands.find(item => READS_PROGRAM_FROM_INPUT.test(unwrapped(String(item.command))))
-  if (typedInto) return `Codex started a shell that runs what is typed into it, which no event shows: ${String(typedInto.command)}`
+  if (typedInto)
+    return `Codex started a shell that runs what is typed into it, which no event shows: ${String(typedInto.command)}`
   const completed = new Set(
-    events.filter(e => e.type === 'item.completed').flatMap(e => {
-      const id = commandItem(e)?.id
-      return typeof id === 'string' ? [id] : []
-    }),
+    events
+      .filter(e => e.type === 'item.completed')
+      .flatMap(e => {
+        const id = commandItem(e)?.id
+        return typeof id === 'string' ? [id] : []
+      }),
   )
   const open = commands.find(item => typeof item.id === 'string' && !completed.has(item.id))
   if (open) return `Codex left a shell open, so commands typed into it went unseen: ${String(open.command)}`
