@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -8,8 +9,8 @@ import { acpAsk, acpCheck, INBOX_MODEL, INBOX_THOUGHT_LEVEL } from '../antigravi
 import type { AcpSettings } from '../antigravity/src/inbox-model'
 import type { CallKind } from '../types'
 import { personSignIn } from './agy-sign-in'
-import { agyCli } from './agy-cli'
-import { FILE_SIGN_IN_ENV, keychainReach, NO_KEYCHAIN_RULE } from './agy-keychain'
+import { agyCli, agyLogText, keptFromKeychain } from './agy-cli'
+import { FILE_SIGN_IN_ENV, keychainReach } from './agy-keychain'
 import { agyRouteFailure } from './model-agents'
 import type { Agent } from './model-agents'
 
@@ -28,29 +29,11 @@ type AgyRoute = {
 }
 
 /**
- * Starts `agy` with `args` under a sandbox that keeps it from the keychain, adding `--log-file logFile` when given, for
- * the host's `acpAsk` and `acpCheck`.
- */
-const spawnKeptFromKeychain =
-  (logFile?: string) => (args: string[], opts: { cwd: string; env: Record<string, string> }) =>
-    spawn(
-      'sandbox-exec',
-      [
-        '-p',
-        `(version 1)(allow default)${NO_KEYCHAIN_RULE}`,
-        agyCli,
-        ...args,
-        ...(logFile ? ['--log-file', logFile] : []),
-      ],
-      opts,
-    )
-
-/**
  * Starts the agy route: a scratch folder whose home holds only a copy of the person's sign-in file, and the host's own
  * `acpAsk` and `acpCheck` over it. Each call's agy folder links the copy, and the call reads nothing else of the
- * person's agy. Every agy start is kept from the keychain. Before any model call, it opens one session with no prompt,
- * as each call opens its own, with `checkSystem` as its agent's text, and reads agy's log of it to check that agy kept
- * its sign-in from the keychain. It never throws.
+ * person's agy. Every agy start is kept from the keychain and writes its own log in the folder. Before any model call,
+ * it opens one session with no prompt, as each call opens its own, with `checkSystem` as its agent's text, and reads
+ * agy's log of it to check that agy kept its sign-in from the keychain. It never throws.
  */
 export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   const signIn = personSignIn()
@@ -64,6 +47,8 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   mkdirSync(cliDir, { recursive: true, mode: 0o700 })
   mkdirSync(tmp)
   mkdirSync(dir)
+  const logs = join(root, 'logs')
+  mkdirSync(logs)
   copyFileSync(signIn.path, join(cliDir, SIGN_IN_FILE))
   // agy refreshes the sign-in by replacing a call folder's link with its own file, so no call writes this copy. Read-only,
   // a write through the link by a later agy fails instead of racing the other calls.
@@ -76,13 +61,16 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
     AGY_CLI_DISABLE_AUTO_UPDATE: '1',
     ...FILE_SIGN_IN_ENV,
   }
-  const config = { agy: agyCli, dir, personCliDir: cliDir, env, spawn: spawnKeptFromKeychain() }
-  const checkLog = join(root, 'check.log')
+  const spawnAgy = (args: string[], opts: { cwd: string; env: Record<string, string> }) => {
+    const kept = keptFromKeychain([...args, '--log-file', join(logs, `${randomUUID()}.log`)])
+    return spawn(kept.command, kept.args, opts)
+  }
+  const config = { agy: agyCli, dir, personCliDir: cliDir, env, spawn: spawnAgy }
   const why = { error: 'agy gave no answer' }
-  const settings = await acpCheck({ ...config, spawn: spawnKeptFromKeychain(checkLog) })(checkSystem, r => {
+  const settings = await acpCheck(config)(checkSystem, r => {
     if (r.error) why.error = r.cause === 'sign-in' ? `${r.error}. Run agy and sign in.` : r.error
   })
-  const reach = settings === null ? null : keychainReach(existsSync(checkLog) ? readFileSync(checkLog, 'utf8') : '')
+  const reach = settings === null ? null : keychainReach(agyLogText(logs))
   const failure =
     agyRouteFailure(settings, { model: INBOX_MODEL, thoughtLevel: INBOX_THOUGHT_LEVEL }, why.error) ??
     (reach && `an agy call could reach the keychain: ${reach}`)

@@ -22,7 +22,7 @@ import type { AgyHookTexts } from './agy-hook'
 import { agyHookMark, agyHookTextsFile } from './agy-hook'
 import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agySteps } from './agy-plugin'
 import { IsolationError } from './harness'
-import { agyCli } from './agy-cli'
+import { agyCli, agyLogText, keptFromKeychain } from './agy-cli'
 import { personSignIn, SIGN_IN_ASK } from './agy-sign-in'
 import { FILE_SIGN_IN_ENV, keychainReach, NO_KEYCHAIN_RULE } from './agy-keychain'
 
@@ -177,7 +177,7 @@ export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model
   if (names.join() !== `${PROBE} (${JSON.stringify([PROBE])})`)
     throw new IsolationError(`agy's plugins are not just ${PROBE}: ${names.join(', ')}`)
   const models = await agy(['models'])
-  const reach = keychainReach(agyLogs(agyHomeDirs(s.dir).cliDir))
+  const reach = keychainReach(agyLogText(join(agyHomeDirs(s.dir).cliDir, 'log')))
   if (reach) throw new IsolationError(`an agy run could reach the keychain: ${reach}`)
   if (models.code !== 0)
     throw new Error(`${SIGN_IN_ASK} agy models exited ${models.code}: ${models.stdout.slice(0, 300)}`)
@@ -185,20 +185,16 @@ export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model
   if (!ids.includes(model)) throw new Error(`agy lists no model ${model}. It lists: ${ids.filter(Boolean).join(', ')}`)
 }
 
-/** The text of every log agy wrote in its data folder `cliDir`. */
-function agyLogs(cliDir: string): string {
-  const folder = join(cliDir, 'log')
-  const names = existsSync(folder) ? readdirSync(folder).filter(name => name.endsWith('.log')) : []
-
-  return names.map(name => readFileSync(join(folder, name), 'utf8')).join('\n')
-}
-
-/** agy's version, asked in an empty home, since every agy command loads the plugins of the home it runs in. */
+/**
+ * agy's version, asked in an empty home, since every agy command loads the plugins of the home it runs in, and kept
+ * from the keychain as every eval agy is.
+ */
 export function agyVersion(): string | null {
   const home = mkdtempSync(join(tmpdir(), 'inbox-agy-version-'))
   try {
-    const env = { PATH: process.env.PATH, HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: '1' }
-    return execFileSync(agyCli, ['--version'], { env, encoding: 'utf8', timeout: 30_000 }).trim()
+    const env = { PATH: process.env.PATH, HOME: home, AGY_CLI_DISABLE_AUTO_UPDATE: '1', ...FILE_SIGN_IN_ENV }
+    const { command, args } = keptFromKeychain(['--version'])
+    return execFileSync(command, args, { env, encoding: 'utf8', timeout: 30_000 }).trim()
   } catch {
     return null
   } finally {
