@@ -1,6 +1,8 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { pressDrainer, startedFile, startHerdrFile } from '../core/remote/herdr-app'
+import { press } from '../core/runtime/host-press'
+import { NO_HOLDS } from '../core/view/timing'
 import type { PressFiles } from '../core/remote/herdr-app'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { recorded } from '../core/runtime/session-presses'
@@ -305,6 +307,66 @@ describe('pressDrainer', () => {
     turn.endTurn()
     await draining
     expect([await turn.lastPress(), turn.files]).toEqual(['p1', {}])
+  })
+
+  test('an Undo that leaves an earlier answer due while the agent works holds up no press behind it', async () => {
+    let clock = 1_000_000
+    let endTurn = () => {}
+    const turnEnds = new Promise<void>(resolve => (endTurn = resolve))
+    const delivered: string[] = []
+    const base = fakeHost(async () => null).host
+    const host = {
+      ...base,
+      now: () => clock,
+      viewers: memoryViewerStores().of('s1', () => undefined),
+      commands: memoryCommandStore(),
+      readDurable: () => base.read(),
+      isDeliveryHeldUntilRun: true,
+      deliver: async (s: Session, text: string, deliveryId: string) => {
+        const isOnRow = Object.values(s.lastActions).some(
+          a => a.delivery && 'id' in a.delivery && a.delivery.id === deliveryId,
+        )
+        delivered.push(`${text.startsWith('Re ') ? 'answer' : 'explain'} ${isOnRow ? 'with' : 'without'} its row`)
+        await turnEnds
+        return { state: 'accepted' as const, queuedId: null }
+      },
+    }
+    for (const input of [
+      { kind: 'question', ask: 'Use Node?', options: ['Yes', 'No'] },
+      { kind: 'question', ask: 'Use Postgres?', options: ['Yes', 'No'] },
+      { kind: 'task', ask: 'Sign in to npm' },
+    ])
+      await host.update(s => recorded(CLAUDE_CODE, s, 'record', input, clock, TOOL_FIELDS, null).state)
+    const [node, postgres, task] = (await host.read()).ledger.items.map(i => i.id)
+    if (!node || !postgres || !task) throw new Error('the rows were not recorded')
+    const gap = (host.settleWindowMs * 3) / 5
+    await press(host, { action: 'answer', id: node, option: 'Yes' }, false, NO_HOLDS)
+    clock += gap
+    await press(host, { action: 'answer', id: postgres, option: 'Yes' }, false, NO_HOLDS)
+    clock += gap
+    const pressFile = (id: string, at: number, p: Record<string, unknown>) =>
+      JSON.stringify({ format: 1, id, pressedAt: at, press: p, holds: HOLDS })
+    const files: Record<string, string> = {
+      [`${dir}/p1.json`]: pressFile('p1', clock, { action: 'undo', id: postgres }),
+      [`${dir}/p2.json`]: pressFile('p2', clock + 1, { action: 'explain', id: task }),
+    }
+    const drain = pressDrainer(
+      folder(files),
+      owned,
+      async (id, file) => startedFile(await startHerdrFile(host, file, id), () => undefined),
+      () => undefined,
+    )
+
+    const draining = drain(dir, 's1')
+
+    expect(await Promise.race([draining.then(() => true), settled().then(() => false)])).toBe(true)
+    expect([(await host.read()).lastHerdrPress?.id, files, delivered]).toEqual([
+      'p2',
+      {},
+      ['answer with its row', 'explain with its row'],
+    ])
+    endTurn()
+    await settled()
   })
 
   test('a folder whose session this process does not run is left as it is', async () => {

@@ -14,7 +14,14 @@ import { opensTrackedPr, rerunRun } from './host-prs'
 import { refreshProblem } from '../view/pr-refresh'
 import type { EffectHost } from './press-effects'
 import { isHeldSend, withLasts } from '../view/pressed'
-import { isReleasing, releaseHeldSendEarly, releaseHeldSends, wakeForDone, type WakeHost } from './held-sends'
+import {
+  isReleasing,
+  releaseHeldSendEarly,
+  releaseHeldSends,
+  sendDueForPress,
+  wakeForDone,
+  type WakeHost,
+} from './held-sends'
 import type { RowPress } from '../domain/presses'
 import {
   attemptRunner,
@@ -90,9 +97,10 @@ type StartedPress = {
   /** The time the press was saved at, which its row's last press carries. */
   pressedAt?: number
   /**
-   * Delivers the press's message, outside the session's lock, then runs its opens and copies. An Undo then sends the
-   * held messages and Done notices it left due, so a host whose agent takes a message only with a press can back them
-   * with the Undo press. A release that fails leaves the Undo done, and the next wake tries again.
+   * Delivers the press's message, outside the session's lock, then runs its opens and copies. An Undo then starts
+   * sending the held messages and Done notices it left due, so a host whose agent takes a message only with a press
+   * can back them with the Undo press, and waits for them as `sendDueForPress` says. A release that fails leaves the
+   * Undo done, and the next wake tries again.
    */
   finish(): Promise<PressOutcome>
 }
@@ -339,10 +347,7 @@ export async function startPress<S extends Session>(
 
       const isDone = !isPrPress(p) && p.action === 'done'
       const isHeld = Object.values(r.lasts).some(isHeldSend)
-      if (isRowUndo) {
-        await releaseHeldSends(host).catch(() => undefined)
-        await wakeForDone(host).catch(() => undefined)
-      }
+      if (isRowUndo) await sendDueForPress(host).catch(() => undefined)
 
       return { copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: isDone || isHeld }
     },
