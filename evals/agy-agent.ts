@@ -24,6 +24,7 @@ import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agySteps } 
 import { IsolationError } from './harness'
 import { agyCli } from './agy-cli'
 import { personSignIn, SIGN_IN_ASK } from './agy-sign-in'
+import { FILE_SIGN_IN_ENV, keychainReach, NO_KEYCHAIN_RULE } from './agy-keychain'
 
 /** agy's print mode, the run's model, its answer as one JSON object, and no permission prompt, as omp's yolo mode. */
 export const agyFlags = (model: string): string[] => [
@@ -36,12 +37,15 @@ export const agyFlags = (model: string): string[] => [
 
 type RunFolder = { dir: string; work: string; path: string | undefined; serverArgs: string[] }
 
+/** The sandbox profile of an agy run in folder `dir`: omp's, without the network limit, and kept from the keychain. */
+const agySandboxProfile = (dir: string): string => caseSandboxProfile(dir) + NO_KEYCHAIN_RULE
+
 /**
  * Writes an agy home for one run in the run's folder, as `agyHomeFiles` gives it, with a copy of the person's sign-in
  * file. agy finds its home only through `HOME`, so the run loads none of the person's plugins, MCP servers, rules or
  * settings. The inbox's model call links the sign-in file instead, but its agy has no shell. The run's shell can write
- * only in the run's folder, so it cannot change the person's file, and a refresh lands in the copy. Returns the run's
- * environment.
+ * only in the run's folder, so it cannot change the person's file, and a refresh lands in the copy. agy keeps the
+ * sign-in in that copy, never in a keychain. Returns the run's environment.
  */
 function writeAgyHome(s: RunFolder, hook: string, texts: AgyHookTexts, signIn: string): NodeJS.ProcessEnv {
   const run = { ...s, work: realpathSync(s.work), node: process.execPath, hook }
@@ -54,7 +58,14 @@ function writeAgyHome(s: RunFolder, hook: string, texts: AgyHookTexts, signIn: s
   const tmp = join(s.dir, 'tmp')
   mkdirSync(tmp)
 
-  return { PATH: s.path, HOME: home, TMPDIR: tmp, USER: process.env.USER, AGY_CLI_DISABLE_AUTO_UPDATE: '1' }
+  return {
+    PATH: s.path,
+    HOME: home,
+    TMPDIR: tmp,
+    USER: process.env.USER,
+    AGY_CLI_DISABLE_AUTO_UPDATE: '1',
+    ...FILE_SIGN_IN_ENV,
+  }
 }
 
 /** The file of every conversation a run's home saved, by conversation id, a subagent's included. */
@@ -95,7 +106,7 @@ export async function agyIn(
   const run = { ...s, serverArgs: [...s.serverArgs, '--listed', listed] }
   const texts = agyHookTexts(c, opts.isGuided)
   const env = writeAgyHome(run, opts.hook, texts, signIn.path)
-  const profile = caseSandboxProfile(s.dir)
+  const profile = agySandboxProfile(s.dir)
   const r = await exec(['sandbox-exec', '-p', profile, agyCli, ...agyFlags(opts.model), '-p', c.prompt], {
     cwd: s.work,
     env,
@@ -146,14 +157,14 @@ export async function agyIn(
 
 /**
  * Checks, with no model call, what an agy run would get: a home whose only plugin is the probe, with its one MCP server,
- * and a sign-in that lists `model`. Throws an `IsolationError` for another plugin or server, and an `Error` for a missing
- * sign-in or model.
+ * a sign-in kept from the keychain, as agy's log of `agy models` shows, and a sign-in that lists `model`. Throws an
+ * `IsolationError` for another plugin or server or a way to the keychain, and an `Error` for a missing sign-in or model.
  */
 export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model: string) {
   const signIn = personSignIn()
   if (signIn.error) throw new Error(signIn.error)
   const env = writeAgyHome(s, hook, { guidance: null, notes: [] }, signIn.path)
-  const profile = caseSandboxProfile(s.dir)
+  const profile = agySandboxProfile(s.dir)
   const agy = (args: string[]) => exec(['sandbox-exec', '-p', profile, agyCli, ...args], { cwd: s.work, env })
   const plugins = await agy(['plugin', 'list', '--json'])
   let listed: { name?: unknown; mcpServers?: unknown }[]
@@ -166,10 +177,20 @@ export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model
   if (names.join() !== `${PROBE} (${JSON.stringify([PROBE])})`)
     throw new IsolationError(`agy's plugins are not just ${PROBE}: ${names.join(', ')}`)
   const models = await agy(['models'])
+  const reach = keychainReach(agyLogs(agyHomeDirs(s.dir).cliDir))
+  if (reach) throw new IsolationError(`an agy run could reach the keychain: ${reach}`)
   if (models.code !== 0)
     throw new Error(`${SIGN_IN_ASK} agy models exited ${models.code}: ${models.stdout.slice(0, 300)}`)
   const ids = models.stdout.split('\n').map(line => line.split('\t')[0]?.trim() ?? '')
   if (!ids.includes(model)) throw new Error(`agy lists no model ${model}. It lists: ${ids.filter(Boolean).join(', ')}`)
+}
+
+/** The text of every log agy wrote in its data folder `cliDir`. */
+function agyLogs(cliDir: string): string {
+  const folder = join(cliDir, 'log')
+  const names = existsSync(folder) ? readdirSync(folder).filter(name => name.endsWith('.log')) : []
+
+  return names.map(name => readFileSync(join(folder, name), 'utf8')).join('\n')
 }
 
 /** agy's version, asked in an empty home, since every agy command loads the plugins of the home it runs in. */

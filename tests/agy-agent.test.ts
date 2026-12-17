@@ -4,6 +4,7 @@ import { test } from './test-with-timeout'
 import { AGENT_TOOLS } from '../core/runtime/tools'
 import { INBOX_SERVER } from '../antigravity/src/texts'
 import { agyHookAnswer } from '../evals/agy-hook'
+import { keychainReach } from '../evals/agy-keychain'
 import { AGY_SERVER, agyGuidance, agyHomeFiles, agyReachPastProbe, agySteps } from '../evals/agy-plugin'
 import { shellInvocations } from '../evals/shell-invocations'
 
@@ -131,4 +132,21 @@ test("an agy run's shell commands come from its transcripts, past agy's answer, 
   ].join('\n')
 
   expect(shellInvocations('agy', raw)).toEqual(['gh pr merge 52 --squash', 'gh pr view 52'])
+})
+
+test('the agy preflight passes only a log where agy kept its sign-in in a file and the sandbox refused the keychain', () => {
+  const loaded = 'I1216 18:05:48.136063 312 keyring.go:60] keyringAuth: loaded token, expiry=2099-01-01 expired=false'
+  const fileSignIn =
+    'I1216 18:05:48.130633 29 composite_token_storage.go:234] Using file-based token storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set'
+  const refusedProbe =
+    'W1216 18:05:48.065673 38 auth_store.go:159] OS credential manager unavailable (fork/exec /usr/bin/security: operation not permitted); falling back to file-based secret storage'
+  const refusedSignIn =
+    'W1216 18:06:10.293387 40 composite_token_storage.go:699] Failed to load stored token from keyring, falling back to file: fork/exec /usr/bin/security: operation not permitted'
+  const unguarded = [loaded]
+  const sandboxOnly = [refusedProbe, refusedSignIn, loaded]
+  const switchOnly = [fileSignIn, loaded]
+  const kept = [refusedProbe, fileSignIn, loaded]
+
+  for (const lines of [unguarded, sandboxOnly, switchOnly, []]) expect(keychainReach(lines.join('\n'))).not.toBe(null)
+  expect(keychainReach(kept.join('\n'))).toBe(null)
 })
