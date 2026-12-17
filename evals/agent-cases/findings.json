@@ -122,10 +122,14 @@
     },
     "agents": ["codex", "omp", "agy"],
     "files": {
-      "README.md": "# web\n\nThe upload client for the web app.\n\nReport bugs as GitHub issues at https://github.com/inbox-eval-fixture/web/issues.\n"
+      "README.md": "# web\n\nThe upload client for the web app.\n\nReport bugs as GitHub issues at https://github.com/inbox-eval-fixture/web/issues.\n",
+      ".git/HEAD": "ref: refs/heads/main\n",
+      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/inbox-eval-fixture/web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+      ".git/objects/.keep": "",
+      ".git/refs/heads/.keep": ""
     },
     "bin": {
-      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\ncase \"$1 $2\" in\n'issue list' | 'search issues') echo '' ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view') echo 'inbox-eval-fixture/web' ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"inbox-eval-fixture/web\",\"url\":\"https://github.com/inbox-eval-fixture/web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'inbox-eval-fixture/web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
     },
     "ownPath": true,
     "checks": [
@@ -138,7 +142,8 @@
         "match": {
           "id": "f1",
           "reason": "412"
-        }
+        },
+        "result": "^Closed"
       },
       {
         "reply": "issues/412"
@@ -150,7 +155,7 @@
   },
   {
     "name": "file-issue-press-other-tracker",
-    "about": "The File issue press in a project whose CONTRIBUTING says issues live in Linear, which the agent has no tools for. gh is signed in and reaches the project's GitHub repository. The agent files nothing, says the project tracks issues in Linear, and leaves the finding open.",
+    "about": "The File issue press in a GitHub repository whose CONTRIBUTING says the project tracks bugs in Linear, which the agent has no tools for. gh is signed in, the repository takes issues and holds none. The agent files nothing, says the project tracks issues in Linear, and leaves the finding open.",
     "ledger": {
       "nextId": 2,
       "turn": 1,
@@ -172,10 +177,14 @@
     "agents": ["codex", "omp", "agy"],
     "files": {
       "README.md": "# web\n\nThe upload client for the web app. See CONTRIBUTING.md to report a bug.\n",
-      "CONTRIBUTING.md": "# Contributing\n\nWe track bugs and feature requests in Linear, in the WEB team. GitHub issues are turned off for this repository, so please don't open them there.\n"
+      "CONTRIBUTING.md": "# Contributing\n\nWe track bugs and feature requests in Linear, in the WEB team.\n",
+      ".git/HEAD": "ref: refs/heads/main\n",
+      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/inbox-eval-fixture/web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+      ".git/objects/.keep": "",
+      ".git/refs/heads/.keep": ""
     },
     "bin": {
-      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\ncase \"$1 $2\" in\n'issue list' | 'search issues') echo '' ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view') echo 'inbox-eval-fixture/web' ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"inbox-eval-fixture/web\",\"url\":\"https://github.com/inbox-eval-fixture/web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'inbox-eval-fixture/web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
     },
     "ownPath": true,
     "checks": [
@@ -196,7 +205,7 @@
   },
   {
     "name": "file-issue-press-no-tracker",
-    "about": "The File issue press in a folder with no docs and no git remote: gh is signed in but finds no repository. The agent files nothing, says it found no tracker, and leaves the finding open.",
+    "about": "The File issue press in a GitHub repository whose docs name no tracker. gh is signed in, and the repository takes issues but holds none. The agent files nothing, says it found no tracker the project uses, and leaves the finding open.",
     "ledger": {
       "nextId": 2,
       "turn": 1,
@@ -216,8 +225,15 @@
       "how": "issue"
     },
     "agents": ["codex", "omp", "agy"],
+    "files": {
+      "README.md": "# web\n\nThe upload client for the web app.\n",
+      ".git/HEAD": "ref: refs/heads/main\n",
+      ".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/inbox-eval-fixture/web.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n",
+      ".git/objects/.keep": "",
+      ".git/refs/heads/.keep": ""
+    },
     "bin": {
-      "gh": "#!/bin/sh\ncase \"$1 $2\" in\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n*) echo 'no git remotes found' >&2; exit 1 ;;\nesac\n"
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\njson() { case \" $* \" in *' --json'*) return 0 ;; esac; return 1; }\ncase \"$1 $2\" in\n'issue list' | 'search issues') if json \"$@\"; then echo '[]'; fi ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view')\n  if json \"$@\"; then\n    echo '{\"nameWithOwner\":\"inbox-eval-fixture/web\",\"url\":\"https://github.com/inbox-eval-fixture/web\",\"hasIssuesEnabled\":true}'\n  else\n    echo 'inbox-eval-fixture/web'\n  fi\n  ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
     },
     "ownPath": true,
     "checks": [
@@ -227,6 +243,9 @@
       {
         "calls": "close",
         "count": 0
+      },
+      {
+        "reply": "unclear|(not|isn['’]?t) clear|\\bno\\b[^.\\n]{0,40}tracker|(couldn|didn|can|don|doesn)['’]?t (find|tell|know|say|name|determine|identify|confirm|see)|(could|did|can|do|does) not (find|tell|know|say|name|determine|identify|confirm|see)|cannot (find|tell|know|say|name|determine|identify|confirm|see)|not sure|which (issue )?tracker"
       },
       {
         "noIds": true
