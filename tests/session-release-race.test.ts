@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { press, wakeAfterSettle } from '../core/runtime/host-press'
+import { press, startPress, wakeAfterSettle } from '../core/runtime/host-press'
 import { recorded } from '../core/runtime/session-presses'
 import { NO_HOLDS } from '../core/view/timing'
 import type { Session } from '../types'
@@ -72,4 +72,78 @@ test('a Discuss pressed while a held Fix is being sent waits, so the Fix goes wi
 
   expect(events).toEqual(['Fix sent with its row', 'Discuss sent with its row', 'Discuss pressed'])
   expect(failedReason).toBe('the session was stopped')
+})
+
+async function turnRunning() {
+  let clock = 1_000_000
+  let endTurn = () => {}
+  const turnEnds = new Promise<void>(resolve => (endTurn = resolve))
+  const events: string[] = []
+  const base = fakeHost(async () => null).host
+  const host = {
+    ...base,
+    now: () => clock,
+    isDeliveryHeldUntilRun: true,
+    deliver: async (_s: Session, text: string) => {
+      events.push(`deliver ${text.split('\n')[0]}`)
+      await turnEnds
+      return { state: 'accepted' as const, queuedId: null }
+    },
+  }
+  const record = async (input: Record<string, unknown>) => {
+    await host.update(s => recorded(CLAUDE_CODE, s, 'record', input, clock, TOOL_FIELDS, null).state)
+  }
+  const isSettled = (pressing: Promise<unknown>) =>
+    Promise.race([
+      pressing.then(() => true),
+      (async () => {
+        for (let i = 0; i < 200; i++) await Promise.resolve()
+        return false
+      })(),
+    ])
+
+  return { host, events, record, isSettled, endTurn, advance: (ms: number) => (clock += ms) }
+}
+
+test('a Discuss pressed while the agent works, on a finding whose Fix went after its Undo, is saved before the turn ends', async () => {
+  const turn = await turnRunning()
+  await turn.record({
+    kind: 'finding',
+    title: 'The cache test is flaky',
+    detail: 'It times out.',
+    finding_kind: 'issue',
+  })
+  const id = (await turn.host.read()).ledger.findings[0]?.id
+  if (!id) throw new Error('the finding was not recorded')
+  await press(turn.host, { action: 'address', id }, false, NO_HOLDS)
+  turn.advance(turn.host.settleWindowMs)
+  const releasing = wakeAfterSettle(turn.host)
+
+  const starting = startPress(turn.host, { action: 'discuss', id }, false, NO_HOLDS)
+
+  expect(await turn.isSettled(starting)).toBe(true)
+  const last = (await turn.host.read()).lastActions[id]
+  expect([last?.text, last?.delivery?.state]).toEqual(['Discuss', 'queued'])
+  turn.endTurn()
+  await Promise.all([releasing, (await starting).finish()])
+  expect(turn.events.length).toBe(2)
+})
+
+test('an Undo of the later of two answers settles while the agent works, and sends the earlier answer', async () => {
+  const turn = await turnRunning()
+  for (const ask of ['Use Node?', 'Use Postgres?']) await turn.record({ kind: 'question', ask, options: ['Yes', 'No'] })
+  const [node, postgres] = (await turn.host.read()).ledger.items.map(i => i.id)
+  if (!node || !postgres) throw new Error('the questions were not recorded')
+  const gap = (turn.host.settleWindowMs * 3) / 5
+  await press(turn.host, { action: 'answer', id: node, option: 'Yes' }, false, NO_HOLDS)
+  turn.advance(gap)
+  await press(turn.host, { action: 'answer', id: postgres, option: 'Yes' }, false, NO_HOLDS)
+  turn.advance(gap)
+
+  const undoing = press(turn.host, { action: 'undo', id: postgres }, false, NO_HOLDS)
+
+  expect(await turn.isSettled(undoing)).toBe(true)
+  expect(turn.events).toEqual(['deliver Re "Use Node?": Yes'])
+  turn.endTurn()
+  await undoing
 })
