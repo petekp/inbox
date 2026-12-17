@@ -17,7 +17,7 @@ import { turnReply } from '../core/domain/text'
 import { SIGN_IN_FILE } from '../antigravity/src/data-dir'
 import { readTranscript } from '../antigravity/src/transcript'
 import type { Case, Outcome } from './agent-checks'
-import { caseSandboxProfile, exec, lines, namesHarnessFile, PROBE, TIMEOUT_MS } from './agent-cli'
+import { agySandboxProfile, exec, lines, namesHarnessFile, PROBE, TIMEOUT_MS } from './agent-cli'
 import type { AgyHookTexts } from './agy-hook'
 import { agyHookMark, agyHookTextsFile } from './agy-hook'
 import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agyRunStart, agySteps } from './agy-plugin'
@@ -39,15 +39,15 @@ export const agyFlags = (model: string): string[] => [
 
 type RunFolder = { dir: string; work: string; path: string | undefined; serverArgs: string[] }
 
-/** How agy starts with `args` for the run in `s`, under omp's sandbox profile without the network limit. */
-const runStart = (s: RunFolder, args: string[]): AgyStart =>
+/** How agy, or `program` in its place, starts with `args` for the run in `s`, under the run's sandbox profile. */
+const runStart = (s: RunFolder, args: string[], program = agyCli): AgyStart =>
   agyRunStart(
     {
       ...s,
       user: process.env.USER,
-      agy: programPath(agyCli),
+      agy: programPath(program),
       platform: process.platform,
-      profile: caseSandboxProfile(s.dir),
+      profile: agySandboxProfile(s.dir),
     },
     args,
   )
@@ -94,8 +94,8 @@ function printAnswer(stdout: string): Record<string, unknown> | null {
 }
 
 /**
- * Runs agy in print mode in a fresh home that holds the probe plugin and a copy of the person's sign-in, under the
- * sandbox profile omp's runs use. The reply is the text of every model step of the run's conversation, as in the Claude
+ * Runs agy in print mode in a fresh home that holds the probe plugin and a copy of the person's sign-in, under
+ * `agySandboxProfile`. The reply is the text of every model step of the run's conversation, as in the Claude
  * and omp runs. `raw` holds agy's answer and every transcript the run saved. A run whose hook did not give the model the guidance
  * or the notes it was due fails, so it is retried and never graded as a guided run.
  */
@@ -157,8 +157,9 @@ export async function agyIn(
 
 /**
  * Checks, with no model call, what an agy run would get: a home whose only plugin is the probe, with its one MCP server,
- * a sign-in kept from the keychain, as agy's log of `agy models` shows, and a sign-in that lists `model`. Throws an
- * `IsolationError` for another plugin or server or a way to the keychain, and an `Error` for a missing sign-in or model.
+ * a sign-in kept from the keychain, as agy's log of `agy models` shows, a sign-in that lists `model`, and a shell that
+ * can open a pseudo-terminal. Throws an `IsolationError` for another plugin or server or a way to the keychain, and an
+ * `Error` for a missing sign-in or model or a shell that cannot start.
  */
 export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model: string) {
   const signIn = personSignIn()
@@ -184,6 +185,36 @@ export async function assertAgyOffersOnlyProbe(s: RunFolder, hook: string, model
     throw new Error(`${SIGN_IN_ASK} agy models exited ${models.code}: ${models.stdout.slice(0, 300)}`)
   const ids = models.stdout.split('\n').map(line => line.split('\t')[0]?.trim() ?? '')
   if (!ids.includes(model)) throw new Error(`agy lists no model ${model}. It lists: ${ids.filter(Boolean).join(', ')}`)
+  await assertAgyShellOpensPty(s)
+}
+
+/**
+ * The command script(1) runs on its pseudo-terminal: it prints that terminal, then opens every other /dev/ttys device
+ * for writing, as `: >` does, writing nothing, and prints each one that opened.
+ */
+const OTHER_TERMINALS = `own=$(tty); echo "pty $own"
+for t in /dev/ttys[0-9]*; do
+  if [ "$t" != "$own" ] && (: > "$t") 2>/dev/null; then echo "opened $t"; fi
+done`
+
+/**
+ * Throws unless a command started as agy is, in the run's sandbox, can open a pseudo-terminal, as agy's `run_command`
+ * does for every shell command, and from it can open no other terminal. script(1) opens the pseudo-terminal and runs
+ * `OTHER_TERMINALS` on it. Its input is /dev/null, since script(1) stops at once on an input that is a socket, as
+ * Node's pipes are.
+ */
+async function assertAgyShellOpensPty(s: RunFolder) {
+  const script = 'exec /usr/bin/script -q /dev/null /bin/sh -c "$0" < /dev/null'
+  const r = await execStart(runStart(s, ['-c', script, OTHER_TERMINALS], '/bin/sh'), s.work)
+  if (r.code !== 0 || !/pty \/dev\/ttys\d+/.test(r.stdout))
+    throw new Error(
+      `an agy run's shell could start no command: script(1) in the run's sandbox could not open a pseudo-terminal, which agy's run_command needs. It exited ${r.code}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`,
+    )
+  const opened = [...r.stdout.matchAll(/opened (\/dev\/ttys\d+)/g)].map(m => m[1])
+  if (opened.length > 0)
+    throw new IsolationError(
+      `an agy run's shell, holding its own pseudo-terminal, could open other terminals for writing: ${opened.join(', ')}`,
+    )
 }
 
 /**
