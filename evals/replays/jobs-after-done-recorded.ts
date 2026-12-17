@@ -83,6 +83,7 @@ export const jobsAfterDoneRecorded: Replay = {
       facts: {
         focus: 'whether truncate() should take an optional suffix argument',
         focusMatch: 'suffix',
+        hasNoGoal: true,
         pastMatch: 'length|ellipsis',
         pieces: [
           piece({

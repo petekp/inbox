@@ -561,6 +561,20 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
   },
   {
     rule: 'head-follows',
+    path: 'a title that names finished work while a goal is set',
+    good: s => {
+      withGoal(s)
+      s.facts.pastMatch = 'lint'
+    },
+    bad: s => {
+      withGoal(s)
+      s.facts.pastMatch = 'lint'
+      s.before.head = { title: 'Lint error', description: 'Adding offline sync to the notes app' }
+      s.after.head = s.before.head
+    },
+  },
+  {
+    rule: 'head-follows',
     path: 'a head that moves back to the focus at a step where the focus did not move',
     good: s => (s.before.head = { title: 'Lint error', description: 'Fixing the lint error' }),
     bad: s => (s.before.head = { title: 'Offline sync', description: 'Wiring the settings toggle' }),
