@@ -322,8 +322,11 @@ describe('pressDrainer', () => {
       commands: memoryCommandStore(),
       readDurable: () => base.read(),
       isDeliveryHeldUntilRun: true,
-      deliver: async (_s: Session, text: string) => {
-        delivered.push(text)
+      deliver: async (s: Session, text: string, deliveryId: string) => {
+        const isOnRow = Object.values(s.lastActions).some(
+          a => a.delivery && 'id' in a.delivery && a.delivery.id === deliveryId,
+        )
+        delivered.push(`${text.startsWith('Re ') ? 'answer' : 'explain'} ${isOnRow ? 'with' : 'without'} its row`)
         await turnEnds
         return { state: 'accepted' as const, queuedId: null }
       },
@@ -357,10 +360,10 @@ describe('pressDrainer', () => {
     const draining = drain(dir, 's1')
 
     expect(await Promise.race([draining.then(() => true), settled().then(() => false)])).toBe(true)
-    expect([(await host.read()).lastHerdrPress?.id, files, delivered.map(text => text.startsWith('Re '))]).toEqual([
+    expect([(await host.read()).lastHerdrPress?.id, files, delivered]).toEqual([
       'p2',
       {},
-      [true, false],
+      ['answer with its row', 'explain with its row'],
     ])
     endTurn()
     await settled()

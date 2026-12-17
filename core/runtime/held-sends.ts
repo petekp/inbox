@@ -58,7 +58,8 @@ function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string
 
 /**
  * Releases whose message has a delivery id on its rows and whose outcome is not recorded yet, by that id. A second
- * press on one of those rows waits for it, as `pressWait` says, so `deliver` reads the rows the message carries.
+ * press on one of those rows waits for it, as `releaseHeldSendEarly` says, so `deliver` reads the rows the message
+ * carries.
  */
 const releasing = new Map<string, Release>()
 
@@ -75,32 +76,38 @@ export function isReleasing(last: LastAction | undefined): boolean {
 type Track = (deliveryId: string | null) => void
 
 /**
- * A running release. `reached` waits until its message reached `deliver`, which can wait a whole turn to return, or
- * until it turned out to send none. `done` settles once its outcome is recorded.
+ * A running release. `delivered` resolves once its message reached `deliver`, which can wait a whole turn to return,
+ * and never if it sends none. `done` settles once its outcome is recorded.
  */
-type Release = { reached: () => Promise<void>; done: Promise<void> }
+type Release = { delivered: Promise<void>; done: Promise<void> }
 
 /**
  * Starts `release`, which names its delivery through `track` before its rows carry it, and calls `delivering` once it
  * has called `deliver`.
  */
 function tracked(release: (track: Track, delivering: () => void) => Promise<void>): Release {
-  let delivered = () => {}
-  const isDelivering = new Promise<void>(resolve => (delivered = resolve))
+  let delivering = () => {}
+  const delivered = new Promise<void>(resolve => (delivering = resolve))
   let ended: { resolve: () => void; reject: (err: unknown) => void } = { resolve: () => {}, reject: () => {} }
   const done = new Promise<void>((resolve, reject) => (ended = { resolve, reject }))
-  const started: Release = { reached: () => Promise.race([isDelivering, done]), done }
+  const started: Release = { delivered, done }
   let current: string | null = null
   const track: Track = deliveryId => {
     if (current !== null) releasing.delete(current)
     current = deliveryId
     if (deliveryId !== null) releasing.set(deliveryId, started)
   }
-  release(track, delivered)
+  release(track, delivering)
     .finally(() => track(null))
     .then(ended.resolve, ended.reject)
 
   return started
+}
+
+/** The held messages that are due in the saved session, each as the rows that share it. */
+async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promise<string[][]> {
+  const s = current ?? (await host.read())
+  return dueSends(s, await host.now(), await appliedIn(host, s))
 }
 
 /**
@@ -108,43 +115,56 @@ function tracked(release: (track: Track, delivering: () => void) => Promise<void
  * before this runs, so it sends nothing. A refused answer reopens its question, as a refused press does.
  */
 export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current?: S): Promise<void> {
-  const s = current ?? (await host.read())
-  const due = dueSends(s, await host.now(), await appliedIn(host, s))
-  for (const rows of due) await releaseRows(host, rows, false).done
+  for (const rows of await dueNow(host, current)) await releaseRows(host, rows, false).done
 }
 
 /**
- * What a press waits for of a release it starts or finds: its outcome, or when the host's `deliver` returns only once
- * the message runs, a whole turn later, only until it reached `deliver`, so the press settles while a turn runs.
+ * Whether a press waits for a release only until its message reached `deliver`: on a host whose `deliver` returns
+ * only once the message runs, a whole turn later, so the press settles while a turn runs. Elsewhere it waits for the
+ * outcome.
  */
-const pressWait = (host: Pick<WakeHost<Session>, 'isDeliveryHeldUntilRun'>, release: Release) =>
-  host.isDeliveryHeldUntilRun ? release.reached() : release.done
+const waitsUntilDelivered = (host: Pick<WakeHost<Session>, 'isDeliveryHeldUntilRun'>) =>
+  host.isDeliveryHeldUntilRun === true
 
 /**
  * Sends the answers and Fixes whose Undo window has passed, then the Done notice that is due, as `releaseHeldSends`
- * and `wakeForDone` do, for a press: it waits for each as `pressWait` says.
+ * and `wakeForDone` do, for an Undo press. Each starts once the one before it recorded its outcome, and a failed
+ * answer or Fix still lets the Done notice go. Returns once they all ended, or, as `waitsUntilDelivered` says, once the
+ * first message reached `deliver`, while the rest go on.
  */
 export async function sendDueForPress<S extends Session>(host: WakeHost<S>): Promise<void> {
-  const s = await host.read()
-  const due = dueSends(s, await host.now(), await appliedIn(host, s))
-  for (const rows of due) await pressWait(host, releaseRows(host, rows, false))
-  await pressWait(
-    host,
-    tracked((track, delivering) => wakeTracked(host, track, delivering)),
-  )
+  let deliveredFirst = () => {}
+  const isFirstDelivered = new Promise<void>(resolve => (deliveredFirst = resolve))
+  const run = (release: Release) => {
+    void release.delivered.then(deliveredFirst)
+    return release.done
+  }
+  const sending = (async () => {
+    try {
+      for (const rows of await dueNow(host)) await run(releaseRows(host, rows, false))
+    } finally {
+      await run(tracked((track, delivering) => wakeTracked(host, track, delivering)))
+    }
+  })()
+  await (waitsUntilDelivered(host) ? Promise.race([isFirstDelivered, sending]) : sending)
 }
 
 /**
  * Sends row `id`'s held message now, before Undo's window ends, or waits for the release already sending it. A second
  * press on the row replaces its last press, so the held message goes first, with its row, or it would never go.
- * `deliver` reads the row, since a host finds the act of the message's press there. It waits as `pressWait` says: on a
- * host whose `deliver` returns at once, a refusal still finds the row and marks it Not sent.
+ * `deliver` reads the row, since a host finds the act of the message's press there. It waits as `waitsUntilDelivered`
+ * says: on a host whose `deliver` returns at once, a refusal still finds the row and marks it Not sent. A failure of
+ * the release it starts fails the press, as it did before the press saved anything; one of a release it finds does not.
  */
 export async function releaseHeldSendEarly<S extends Session>(host: WakeHost<S>, id: string): Promise<void> {
-  await pressWait(host, releaseRows(host, [id], true))
+  const isQuick = !waitsUntilDelivered(host)
+  const own = releaseRows(host, [id], true)
+  await (isQuick ? own.done : Promise.race([own.delivered, own.done]))
   const sending = deliveryIdOf((await host.read()).lastActions[id])
   const other = sending === undefined ? undefined : releasing.get(sending)
-  if (other) await pressWait(host, other)
+  if (!other) return
+  const ended = other.done.catch(() => undefined)
+  await (isQuick ? ended : Promise.race([other.delivered, ended]))
 }
 
 /** Marks a held row Not sent with `reason`, and reopens an answer it closed, as a refused send does. */
