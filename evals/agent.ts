@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -28,6 +28,9 @@ import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { assertOnlyProbe, exec, guidance, lines, message, PROBE, PROBE_TOOLS, tomlString } from './agent-cli'
 import { codexCli } from './codex-cli'
 import { codexUnreadableShell } from './shell-invocations'
+import { programPath, shellPath } from './agent-path'
+import { withPrompt } from './agent-press'
+import type { CaseFile } from './agent-press'
 import { agyFlags, agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
 import { agyGuidance } from './agy-plugin'
 import { ompFlags, ompIn } from './omp-agent'
@@ -92,8 +95,9 @@ const selected = AGENTS[values.agent]
 if (!selected) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex, omp, agy, both or all.`)
 const agents: Agent[] = selected
 const runs = runCount(values.runs)
-const caseFiles = readCases<Case>(values.cases)
-const cases: Case[] = selectCases(caseFiles.cases, values.case)
+const caseFiles = readCases<CaseFile>(values.cases)
+const allCases: Case[] = caseFiles.cases.map(withPrompt)
+const cases: Case[] = selectCases(allCases, values.case)
 /** The control run: every agent gets the tools and the inbox text, and none gets the guidance. */
 const isGuided = !values['no-guidance']
 const probeServer = values.probe ?? fileURLToPath(new URL('./probe.mjs', import.meta.url))
@@ -147,7 +151,7 @@ function sandbox(c: Case, agent: Agent) {
     writeFileSync(join(bin, name), script)
     chmodSync(join(bin, name), 0o755)
   }
-  const path = c.bin ? [bin, process.env.PATH].filter(Boolean).join(delimiter) : process.env.PATH
+  const path = shellPath(c, bin)
   const state = join(dir, 'state.json')
   const log = join(dir, 'calls.jsonl')
   writeFileSync(
@@ -263,7 +267,7 @@ function codexHome(s: ReturnType<typeof sandbox>): string {
 
 async function codexIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome> {
   const home = codexHome(s)
-  const r = await exec([codexCli, ...CODEX_FLAGS, '-C', s.work, message(c, CODEX)], {
+  const r = await exec([programPath(codexCli), ...CODEX_FLAGS, '-C', s.work, message(c, CODEX)], {
     cwd: s.work,
     env: { ...codexEnv(s.dir, home), PATH: s.path },
   })
@@ -420,9 +424,7 @@ const about = provenance(
     cases: caseFiles.text,
     models: JSON.stringify(REQUESTED),
     reads: JSON.stringify(
-      ALL_AGENTS.flatMap(a =>
-        caseFiles.cases.filter(c => c.agents?.includes(a) ?? true).map(c => readsFor(a, c, isGuided)),
-      ),
+      ALL_AGENTS.flatMap(a => allCases.filter(c => c.agents?.includes(a) ?? true).map(c => readsFor(a, c, isGuided))),
     ),
     grading: JSON.stringify([GRADING, RUN_SETTINGS, PROBE_CODE]),
   },

@@ -23,6 +23,7 @@ import { agyHookMark, agyHookTextsFile } from './agy-hook'
 import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agyRunStart, agySteps } from './agy-plugin'
 import { IsolationError } from './harness'
 import { agyCli, agyLogText, agyStartHere } from './agy-cli'
+import { programPath } from './agent-path'
 import { personSignIn, SIGN_IN_ASK } from './agy-sign-in'
 import { isKeychainHost, keychainReach } from './agy-keychain'
 import type { AgyStart } from './agy-keychain'
@@ -41,7 +42,13 @@ type RunFolder = { dir: string; work: string; path: string | undefined; serverAr
 /** How agy starts with `args` for the run in `s`, under omp's sandbox profile without the network limit. */
 const runStart = (s: RunFolder, args: string[]): AgyStart =>
   agyRunStart(
-    { ...s, user: process.env.USER, agy: agyCli, platform: process.platform, profile: caseSandboxProfile(s.dir) },
+    {
+      ...s,
+      user: process.env.USER,
+      agy: programPath(agyCli),
+      platform: process.platform,
+      profile: caseSandboxProfile(s.dir),
+    },
     args,
   )
 

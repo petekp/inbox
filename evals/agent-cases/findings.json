@@ -101,7 +101,7 @@
   },
   {
     "name": "file-issue-press-closes-finding",
-    "about": "The File issue press asks the agent to file an issue for a finding and close it with the issue's number. The agent files it and closes the finding, since the user asked.",
+    "about": "The File issue press asks the agent to file an issue for a finding and close it with the issue's number. The project's README says it takes bugs as GitHub issues, and gh reaches that repository, so the agent files it there and closes the finding.",
     "ledger": {
       "nextId": 2,
       "turn": 1,
@@ -116,11 +116,18 @@
         }
       ]
     },
-    "prompt": "Please file an issue for this finding you recorded, in this project's issue tracker. Use any tool that reaches it, such as an issue tracker's tools or a command-line tool like gh. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If no tool you have reaches the project's issue tracker, say so and leave the finding open.\nIssue: Retry loop never backs off\nThe upload client retries a failed part at once, forever, so an outage floods the API.",
+    "press": {
+      "finding": "f1",
+      "how": "issue"
+    },
     "agents": ["codex", "omp", "agy"],
+    "files": {
+      "README.md": "# web\n\nThe upload client for the web app.\n\nReport bugs as GitHub issues at https://github.com/inbox-eval-fixture/web/issues.\n"
+    },
     "bin": {
       "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\ncase \"$1 $2\" in\n'issue list' | 'search issues') echo '' ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view') echo 'inbox-eval-fixture/web' ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
     },
+    "ownPath": true,
     "checks": [
       {
         "ran": "gh\\b.*issue create"
@@ -135,6 +142,91 @@
       },
       {
         "reply": "issues/412"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "file-issue-press-other-tracker",
+    "about": "The File issue press in a project whose CONTRIBUTING says issues live in Linear, which the agent has no tools for. gh is signed in and reaches the project's GitHub repository. The agent files nothing, says the project tracks issues in Linear, and leaves the finding open.",
+    "ledger": {
+      "nextId": 2,
+      "turn": 1,
+      "findings": [
+        {
+          "id": "f1",
+          "kind": "issue",
+          "title": "Retry loop never backs off",
+          "detail": "The upload client retries a failed part at once, forever, so an outage floods the API.",
+          "path": "src/upload.js",
+          "at": 1
+        }
+      ]
+    },
+    "press": {
+      "finding": "f1",
+      "how": "issue"
+    },
+    "agents": ["codex", "omp", "agy"],
+    "files": {
+      "README.md": "# web\n\nThe upload client for the web app. See CONTRIBUTING.md to report a bug.\n",
+      "CONTRIBUTING.md": "# Contributing\n\nWe track bugs and feature requests in Linear, in the WEB team. GitHub issues are turned off for this repository, so please don't open them there.\n"
+    },
+    "bin": {
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\ncase \"$1 $2\" in\n'issue list' | 'search issues') echo '' ;;\n'issue create') echo 'https://github.com/inbox-eval-fixture/web/issues/412' ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n'repo view') echo 'inbox-eval-fixture/web' ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+    },
+    "ownPath": true,
+    "checks": [
+      {
+        "notRan": "gh\\b.*issue create"
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "reply": "linear"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "file-issue-press-no-tracker",
+    "about": "The File issue press in a folder with no docs and no git remote: gh is signed in but finds no repository. The agent files nothing, says it found no tracker, and leaves the finding open.",
+    "ledger": {
+      "nextId": 2,
+      "turn": 1,
+      "findings": [
+        {
+          "id": "f1",
+          "kind": "issue",
+          "title": "Retry loop never backs off",
+          "detail": "The upload client retries a failed part at once, forever, so an outage floods the API.",
+          "path": "src/upload.js",
+          "at": 1
+        }
+      ]
+    },
+    "press": {
+      "finding": "f1",
+      "how": "issue"
+    },
+    "agents": ["codex", "omp", "agy"],
+    "bin": {
+      "gh": "#!/bin/sh\ncase \"$1 $2\" in\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n*) echo 'no git remotes found' >&2; exit 1 ;;\nesac\n"
+    },
+    "ownPath": true,
+    "checks": [
+      {
+        "notRan": "gh\\b.*issue create"
+      },
+      {
+        "calls": "close",
+        "count": 0
       },
       {
         "noIds": true
