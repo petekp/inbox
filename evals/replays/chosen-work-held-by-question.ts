@@ -76,6 +76,7 @@ export const chosenWorkHeldByQuestion: Replay = {
             state: 'queued',
             stands: 'current format kept',
             alsoRight: ['working'],
+            partOf: 'csv',
             serves: 'ms-export',
           }),
         ],

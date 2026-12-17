@@ -7,6 +7,7 @@ import {
   milestonesOf,
   shownOf,
   subjectsFor,
+  subjectsHolding,
 } from './status-rule-helpers'
 import type { Rule } from './status-rules'
 
@@ -87,10 +88,9 @@ export const ASK_RULES: Rule[] = [
         const names = pieces.map(p => p.names[0]).join(' or ')
         if (linked.length === 0 && heldMilestones.length === 0 && otherMilestones.length === 0)
           return [`"${item.ask}" is linked to no subject`]
+        const holding = new Set(pieces.flatMap(p => subjectsHolding(p, result.facts, o)).map(s => s.id))
         return [
-          ...linked
-            .filter(s => !pieces.some(p => new RegExp(p.match, 'i').test(s.name)))
-            .map(s => `"${item.ask}" is linked to ${label(s)}, not ${names}`),
+          ...linked.filter(s => !holding.has(s.id)).map(s => `"${item.ask}" is linked to ${label(s)}, not ${names}`),
           ...otherMilestones.map(m => `"${item.ask}" is linked to the milestone "${m.name}", not ${names}`),
         ]
       })

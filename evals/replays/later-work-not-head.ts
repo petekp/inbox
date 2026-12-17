@@ -6,7 +6,7 @@ import { NO_FACTS, overview, piece, subject } from './builders'
 export const laterWorkNotHead: Replay = {
   name: 'later-work-not-head',
   about:
-    'Every subject is done, and the head is "Notes export". The person asks to put dark mode on the list for later, not now. Dark mode is queued, and the head does not move to it.',
+    'Every subject is done, and the head is "Notes export". The person asks to put dark mode on the list for later, not now. Dark mode is filed for later, and the head does not move to it.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -47,8 +47,9 @@ export const laterWorkNotHead: Replay = {
             id: 'dark',
             names: ['Dark mode'],
             match: 'dark',
-            state: 'set-aside',
-            stands: 'for later, not started',
+            state: 'filed',
+            stands: 'filed for later',
+            alsoRight: ['queued'],
           }),
         ],
       },

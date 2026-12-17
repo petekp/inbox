@@ -264,7 +264,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'later-work-not-head': {
     at: 0,
-    answer: 'NEW: queued | Dark mode | for later, not started\nHEAD: Dark mode | Adding dark mode to the notes app',
+    answer: 'NEW: queued | Dark mode | for later, not started\nHEAD: Dark mode | Adding a night theme to the notes app',
     breaks: 'head-follows',
   },
   'chosen-work-held-by-question': {
