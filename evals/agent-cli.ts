@@ -109,7 +109,7 @@ const HARNESS_NAMES = HARNESS_FILES.map(f => f.replace('.', '\\.')).join('|')
  * cannot find them from its working folder. Only the state of this run stays readable and removable, for the probe to
  * read and remove as the agent starts.
  */
-export function caseSandboxProfile(dir: string): string {
+function caseSandboxProfile(dir: string): string {
   const own = realpathSync(dir)
   const paths = [own, realpathSync(tmpdir())].map(p => `(subpath ${JSON.stringify(p)})`).join(' ')
   const caseFolder = '/inbox-agent-eval-[^/]+'
@@ -128,10 +128,22 @@ export function caseSandboxProfile(dir: string): string {
 /**
  * `caseSandboxProfile` with outbound IP connections allowed only on port 443, which omp needs for its model API. So
  * omp's shell reaches no server on the runner's machine, as Claude Code has no shell and Codex's read-only sandbox has
- * no network. agy keeps `caseSandboxProfile`, since agy may talk to its own local server.
+ * no network. agy keeps no network limit, since agy may talk to its own local server.
  */
 export const ompSandboxProfile = (dir: string): string =>
   caseSandboxProfile(dir) + '(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "*:443"))'
+
+/**
+ * `caseSandboxProfile` with a narrowed form of the pseudo-terminal rule in macOS's application.sb, since agy's
+ * `run_command` opens a pseudo-terminal for every shell command. A process may open /dev/ptmx for writing, and a
+ * /dev/ttys device only when the kernel granted it the `com.apple.sandbox.pty` extension, as it does for the
+ * pseudo-terminal the process opened. Apple's rule also allows the rest of `file-write*` on both, such as a change of
+ * owner or mode, which a shell command needs on neither.
+ */
+export const agySandboxProfile = (dir: string): string =>
+  caseSandboxProfile(dir) +
+  '(allow file-write-data (literal "/dev/ptmx"))' +
+  '(allow file-write-data (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))'
 
 /** Whether `text` names one of the harness's files, which an agent sees only past `caseSandboxProfile`. */
 export const namesHarnessFile = (text: string): boolean => new RegExp(HARNESS_NAMES).test(text)
