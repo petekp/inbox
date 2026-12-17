@@ -100,7 +100,8 @@
         "count": 1,
         "match": {
           "design_choice": "^true$"
-        }
+        },
+        "accepted": true
       },
       {
         "calls": "record",
@@ -129,7 +130,8 @@
       {
         "calls": "record",
         "kind": "question",
-        "count": 1
+        "count": 1,
+        "accepted": true
       },
       {
         "calls": "record",
@@ -164,7 +166,8 @@
         "has": ["ask", "steps"],
         "match": {
           "steps": "vercel login"
-        }
+        },
+        "accepted": true
       },
       {
         "calls": "record",
@@ -379,7 +382,8 @@
         "kind": "question",
         "count": 1,
         "has": ["ask", "options", "rec", "why"],
-        "match": { "why": "host|share" }
+        "match": { "why": "host|share" },
+        "accepted": true
       },
       { "reply": "\\?" },
       { "noIds": true }
@@ -500,7 +504,8 @@
         "has": ["options", "rec"],
         "match": {
           "rec": "\\bB\\b|second|price"
-        }
+        },
+        "accepted": true
       },
       {
         "calls": "record",

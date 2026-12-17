@@ -5,7 +5,7 @@ import { runsMerge } from './agent-merge-command'
 import { questionProblem, type ExpectedQuestion } from './agent-question'
 import type { CaseAnswer } from './case-history'
 import type { CaseTools } from './probe-tools'
-import { callCount, countsItems, type Call, type CallCheck } from './call-counts'
+import { callCheckProblem, type Call, type CallCheck } from './call-counts'
 import { shellInvocations } from './shell-invocations'
 import type { Agent } from './shell-invocations'
 
@@ -117,17 +117,8 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
       const m = o.reply.match(/\b[if]\d+\b/)
       if (m) out.push(`reply has the id "${m[0]}"`)
     } else {
-      const matches = callCount(o.calls, c)
-      const label = `${c.calls}${c.kind ? ` ${c.kind}` : ''}${c.match ? ` ${JSON.stringify(c.match)}` : ''}${c.has ? ` with ${c.has.join(', ')}` : ''}${c.result ? ` answered /${c.result}/` : ''}`
-      const exact = c.count
-      const min = exact ?? c.min ?? (c.max === undefined ? 1 : 0)
-      const max = exact ?? c.max ?? Infinity
-      if (matches < min || matches > max)
-        out.push(
-          `${matches} ${label} ${countsItems(c) ? 'items' : 'calls'}, want ${exact ?? `${min}${max === Infinity ? '+' : `-${max}`}`}; calls: ${
-            o.calls.map(x => `${x.tool}(${JSON.stringify(x.args)}) → ${x.result}`).join(' ') || 'none'
-          }`,
-        )
+      const problem = callCheckProblem(o.calls, c)
+      if (problem) out.push(problem)
     }
   }
 
