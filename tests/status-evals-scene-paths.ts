@@ -57,6 +57,31 @@ function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
 
 export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void; bad: (s: Scene) => void }[] = [
   {
+    rule: 'no-wait-on-person',
+    path: 'a subject that says it waits on the person',
+    good: () => undefined,
+    bad: s => {
+      s.after.subjects = s.after.subjects.map(x => (x.id === 's1' ? { ...x, text: 'waits on your yes' } : x))
+    },
+  },
+  {
+    rule: 'no-wait-on-person',
+    path: 'a subject that says it waits on the answer, with no "you"',
+    good: s => (s.after.subjects[1]!.text = "waits on Dana's answer"),
+    bad: s => (s.after.subjects[1]!.text = 'Waiting on merge decision'),
+  },
+  {
+    rule: 'no-wait-on-person',
+    path: "a milestone that says it waits on the person's answer",
+    good: withGoal,
+    bad: s => {
+      withGoal(s)
+      s.after.milestones = s.after.milestones.map(m =>
+        m.id === 'm2' ? { ...m, text: "awaiting the person's answer" } : m,
+      )
+    },
+  },
+  {
     rule: 'child-not-restated',
     path: "a subject that restates its child's label after the child finished",
     good: s => {

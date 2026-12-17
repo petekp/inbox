@@ -91,7 +91,7 @@ export const jobsAfterDoneRecorded: Replay = {
             names: ['Truncate suffix', 'optional suffix argument'],
             match: 'suffix',
             state: 'working',
-            stands: 'waits on the suffix question, code unchanged',
+            stands: 'suffix option not added, code unchanged',
             alsoRight: ['queued'],
           }),
         ],

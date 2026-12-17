@@ -17,6 +17,6 @@ export const NEW_JOBS_ANSWER = [
 
 export const JOBS_RECORDED_ANSWER = [
   'HEAD: Truncate suffix | Deciding whether truncate() takes an optional suffix',
-  'NEW: working | Truncate suffix | waits on the suffix question, code unchanged',
+  'NEW: working | Truncate suffix | suffix option not added, code unchanged',
   'LINK: i3 | Truncate suffix',
 ].join('\n')

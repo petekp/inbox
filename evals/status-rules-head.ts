@@ -22,7 +22,7 @@ export const HEAD_RULES: Rule[] = [
     id: 'head-follows',
     reads: 'facts',
     property: 1,
-    text: 'The head names the focus in the facts, and its title no longer names finished work the focus moved on from. It changes where the focus moved, and holds where it did not, unless it was off the focus before. Filling or clearing the description under the same title holds.',
+    text: 'The head names the focus in the facts, and neither its title nor its description names finished work the focus moved on from. It changes where the focus moved, and holds where it did not, unless it was off the focus before. Filling or clearing the description under the same title holds.',
     failures: ({ result, before }) => {
       const now = result.session.ledger.overview?.head ?? null
       const earlier = before.overview?.head ?? null
