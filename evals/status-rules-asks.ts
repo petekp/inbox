@@ -7,12 +7,21 @@ import {
   milestonesOf,
   shownOf,
   subjectsFor,
+  subjectsHolding,
 } from './status-rule-helpers'
 import type { Rule } from './status-rules'
 
 /** Text that says work waits on the person, as "waiting on your check", "needs your yes" or "ready for your review". */
 const WAITS_ON_PERSON =
   /\b(wait(s|ing)? (on|for) (you|your)\b|awaits? your|awaiting your|needs? your|for your (review|check|look|try|sign-?off|approval|input|answer|go|yes|ok)\b|your (check|try|yes|ok|okay|approval|answer|look|go|review|input|sign-?off|call)\b)/i
+
+/**
+ * Text that says work waits on an answer, question, decision or choice, as "waiting on answer", "awaiting the person's answer",
+ * "Waiting on suffix decision" or "no change until answered". It skips another person's answer, as "waits on Dana's
+ * answer", which is a wait on someone other than the person.
+ */
+const WAITS_ON_ANSWER =
+  /\b(wait(s|ing)?|awaits?|awaiting|pending|until)\b(\s+(?!\w+'s\b)\w+|\s+(the )?(person|user)'s){0,4}?\s+(answer(ed|s)?|decision|decided|choice|reply|question)\b/i
 
 /** The rules for the person's open asks: what each one holds up, and what a held row says. */
 export const ASK_RULES: Rule[] = [
@@ -33,11 +42,11 @@ export const ASK_RULES: Rule[] = [
     id: 'no-wait-on-person',
     reads: 'answer',
     property: 9,
-    text: "No open subject's or milestone's text says it waits on the person. The open ask says that.",
+    text: "No open subject's or milestone's text says it waits on the person or their answer. The open ask says that.",
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       return [...shownOf(o), ...milestonesOf(o)]
-        .filter(s => isOpen(s) && WAITS_ON_PERSON.test(s.text))
+        .filter(s => isOpen(s) && (WAITS_ON_PERSON.test(s.text) || WAITS_ON_ANSWER.test(s.text)))
         .map(s => `waits on the person: "${s.name}: ${s.text}"`)
     },
   },
@@ -79,10 +88,9 @@ export const ASK_RULES: Rule[] = [
         const names = pieces.map(p => p.names[0]).join(' or ')
         if (linked.length === 0 && heldMilestones.length === 0 && otherMilestones.length === 0)
           return [`"${item.ask}" is linked to no subject`]
+        const holding = new Set(pieces.flatMap(p => subjectsHolding(p, result.facts, o)).map(s => s.id))
         return [
-          ...linked
-            .filter(s => !pieces.some(p => new RegExp(p.match, 'i').test(s.name)))
-            .map(s => `"${item.ask}" is linked to ${label(s)}, not ${names}`),
+          ...linked.filter(s => !holding.has(s.id)).map(s => `"${item.ask}" is linked to ${label(s)}, not ${names}`),
           ...otherMilestones.map(m => `"${item.ask}" is linked to the milestone "${m.name}", not ${names}`),
         ]
       })

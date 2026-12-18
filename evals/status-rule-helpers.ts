@@ -68,16 +68,18 @@ export function headWords(o: SessionStatus | null): string {
 }
 
 /**
- * Why the head is off the focus in `facts`: it is not about the focus, or the part the page shows names finished work
- * the focus moved on from. While a goal is set, the page shows the description. Null when the head is on the focus.
+ * Why the head is off the focus in `facts`: it is not about the focus, or its title or description names finished work
+ * the focus moved on from. Both are judged whatever the page draws: a goal hides the title until it is met or removed,
+ * the page hides a title that repeats a row's name, and the agent's summary reads both. Null when the head is on the
+ * focus.
  */
 export function headOffFocus(o: SessionStatus | null, { focusMatch, pastMatch }: Facts): string | null {
   const head = headWords(o)
   if (!new RegExp(focusMatch, 'i').test(head)) return `the head "${head}" is not about /${focusMatch}/`
-  const shown = o?.goal ? o.head?.description || o.head?.title || '' : (o?.head?.title ?? '')
-  const isPastShown = !!pastMatch && !!o?.head && new RegExp(pastMatch, 'i').test(shown)
+  if (!pastMatch || !o?.head) return null
+  const past = [o.head.title, o.head.description].find(text => text && new RegExp(pastMatch, 'i').test(text))
 
-  return isPastShown ? `the head "${shown}" still names /${pastMatch}/` : null
+  return past === undefined ? null : `the head "${past}" still names /${pastMatch}/`
 }
 
 /** Whether the Status answer the host applied at this step wrote a change. */

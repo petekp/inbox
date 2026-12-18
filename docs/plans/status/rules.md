@@ -17,7 +17,7 @@ These run after every step of every replay, on the saved Status, the page `statu
 - Each piece's mark matches its state in the fact list. Where two marks are both right, as for work just set aside, the fact list allows both.
 - No subject matches an ask, a finding, a task for the person or a standing rule in the fact list. No text restates an open ask or finding.
 - Each open ask is linked to every subject the fact list says it holds up, and to no other. A held subject's text names no decision, such as "needs your decision" or "your call".
-- No open subject's or milestone's text says it waits on the person, as in "waiting on your check". The open ask says that.
+- No open subject's or milestone's text says it waits on the person or their answer, as in "waiting on your check", "waiting on answer" or "Waiting on suffix decision". The open ask says that.
 - Each running child is linked to the subject the fact list names.
 - An open subject with a running child row says in where it stands what the child's label does not. Where the fact list gives a pattern for text that says only what the child is doing, the text does not match it.
 - A working subject whose child rows have all finished, and that no ask holds up, names in where it stands the step left in this session, as the fact list gives it.
@@ -26,7 +26,7 @@ These run after every step of every replay, on the saved Status, the page `statu
 - On a step the fact list marks as a change, each changed piece's last-changed time moves.
 - On a reversal step, the right subject has a Prev line, and on a step of plain progress no new Prev line appears.
 - No Prev line on the drawn page ends cut with "…".
-- The head follows the fact list: it changes where the work moved, and holds where it did not, unless it was already off the focus before the step. Its title no longer names finished work the focus moved on from. While a goal is set, the check reads the head's description, which the page draws as "Now:". Filling or clearing the description under the same title counts as holding.
+- The head follows the fact list: it changes where the work moved, and holds where it did not, unless it was already off the focus before the step. Neither its title nor its description names finished work the focus moved on from. The check reads both whatever the page draws, since a goal hides the title until it is met or removed, and the page hides a title that repeats a row's name. Filling or clearing the description under the same title counts as holding.
 - Once no piece is working or waiting, the head's description names no finished piece.
 - A head title that the fact list marks as naming the whole focus keeps naming it while the fact list keeps that title, so it is never retitled to a piece of the work.
 - While a call has failed and none has written since, the status line shows the failure.

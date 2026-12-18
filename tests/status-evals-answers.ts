@@ -17,6 +17,16 @@ export const NEW_JOBS_ANSWER = [
 
 export const JOBS_RECORDED_ANSWER = [
   'HEAD: Truncate suffix | Deciding whether truncate() takes an optional suffix',
-  'NEW: working | Truncate suffix | waits on the suffix question, code unchanged',
+  'NEW: working | Truncate suffix | suffix option not added, code unchanged',
   'LINK: i3 | Truncate suffix',
+].join('\n')
+
+export const CHOSEN_HELD_ANSWER = [
+  'HEAD: CSV export | Adding CSV export for the 3.2 release',
+  'NEW: working | CSV export | title and tags export',
+  'NEW: queued | Date format | current format kept',
+  'LINK: i1 | Date format',
+  'GOAL: CSV export shipped in 3.2 | working Export built; queued Export settings added',
+  'SERVES: CSV export | Export built',
+  'SERVES: Date format | Export built',
 ].join('\n')

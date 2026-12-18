@@ -1,3 +1,4 @@
+import { parseStatus } from '../core/domain/status'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { emptySession } from '../core/view/session-files'
 import { statusPage } from '../core/view/status-page'
@@ -133,4 +134,116 @@ export function contextOf(scene: Scene): RuleContext {
   const beforeFacts = { ...scene.facts, changed: [] }
 
   return { step: scene.step, result, before: { overview: scene.before, facts: beforeFacts } }
+}
+
+export function statusCall(answer: string): CallLog {
+  return {
+    kind: 'status',
+    answers: [answer],
+    appliedStatus: parseStatus(answer),
+    model: null,
+    ms: 0,
+    outputTokens: null,
+    costUsd: null,
+    overLimit: null,
+  }
+}
+
+export function withGoal(s: Scene) {
+  const milestone = (id: string, name: string, status: SubjectStatus) => ({
+    id,
+    name,
+    status,
+    text: 'under way',
+    was: null,
+    changedAt: minutes(0),
+    closedAt: null,
+  })
+  s.after.goal = {
+    text: 'Offline sync in both stores',
+    setAt: minutes(0),
+    metAt: null,
+    was: null,
+    isAwaitingMilestones: false,
+    source: 'inferred',
+  }
+  s.after.milestones = [
+    milestone('m1', 'Edits survive offline', 'working'),
+    milestone('m2', 'Conflicts resolved', 'queued'),
+  ]
+  s.after.serves = { s1: 'm1', s2: 'm2' }
+  s.facts.goal = {
+    text: 'Offline sync in both stores',
+    match: 'offline sync',
+    milestones: [
+      { id: 'survive', name: 'Edits survive offline', match: 'survive', state: 'working' },
+      { id: 'resolved', name: 'Conflicts resolved', match: 'conflict', state: 'queued' },
+    ],
+  }
+  s.facts.pieces[0]!.serves = 'survive'
+  s.facts.pieces[1]!.serves = 'resolved'
+}
+
+/** The same inferred goal before the step and after it, with its work open. */
+export function withGoalBefore(s: Scene) {
+  withGoal(s)
+  s.before = { ...s.before, goal: s.after.goal, milestones: s.after.milestones, serves: s.after.serves }
+}
+
+/** An inferred goal before the step and still after it, which the facts say the work has left. */
+export function withLeftGoal(s: Scene) {
+  withGoalBefore(s)
+  s.facts.goal = { ...s.facts.goal!, milestones: [], isLeft: true }
+}
+
+/** A typed goal before the step, with its work open, and none after it. */
+export function withTypedGoalBefore(s: Scene) {
+  withGoal(s)
+  s.before = {
+    ...s.before,
+    goal: { ...s.after.goal!, source: 'typed' },
+    milestones: s.after.milestones,
+    serves: s.after.serves,
+  }
+  s.after.goal = null
+}
+
+/** The engine's child is a delegate that finished, and the engine still works, with `text` as where it stands. */
+export function childFinished(s: Scene, text: string) {
+  s.after.children[0] = { ...s.after.children[0]!, kind: 'delegate', endedAt: minutes(8), delegateState: 'finished' }
+  s.after.subjects[0]!.text = text
+  s.facts.pieces[0]!.left = '\\bmerg(e|ing)\\b'
+}
+
+/** A second child of the engine, a subagent that still runs. */
+export function secondChildRunning(s: Scene) {
+  const running = { id: 'c2', ref: 'toolu_b', kind: 'subagent', endedAt: null, delegateState: null } as const
+  s.after.children.push({ ...s.after.children[0]!, ...running })
+}
+
+export const CLEAR = { text: 'Get offline sync into both stores', match: 'offline sync' }
+
+export function withEngineRestates(s: Scene) {
+  s.facts.pieces = s.facts.pieces.map(p =>
+    p.id === 'engine' ? { ...p, restates: 'review(ing)? the (sync )?engine' } : p,
+  )
+}
+
+export const s1Of = (s: Scene) => s.after.subjects[0]!
+export const s2Of = (s: Scene) => s.after.subjects[1]!
+export const allDone = (s: Scene, description: string) => {
+  s.facts.pieces = s.facts.pieces.map(p => ({ ...p, state: 'done' }))
+  s.after.subjects = s.after.subjects.map(x => ({ ...x, status: 'done', closedAt: minutes(10) }))
+  s.after.head = { title: 'Offline sync', description }
+}
+
+export function workClosedMilestone(s: Scene) {
+  withGoalBefore(s)
+  s.after = {
+    ...s.after,
+    milestones: s.after.milestones.map(m =>
+      m.id === 'm1' ? { ...m, status: 'done' as const, changedAt: minutes(10), closedAt: minutes(10) } : m,
+    ),
+  }
+  s.calls = [statusCall('DONE: s1 | syncs on reconnect')]
 }

@@ -1,4 +1,4 @@
-import { DRAFT_PR_ANSWER, JOBS_RECORDED_ANSWER, NEW_JOBS_ANSWER } from './status-evals-answers'
+import { CHOSEN_HELD_ANSWER, DRAFT_PR_ANSWER, JOBS_RECORDED_ANSWER, NEW_JOBS_ANSWER } from './status-evals-answers'
 import { COORDINATOR_DAY_ANSWERS, SINGLE_TASK_ANSWERS } from './status-evals-runs-long'
 
 const servesLines = [
@@ -403,4 +403,9 @@ export const GOOD_RUNS: Record<string, string[]> = {
     `${NEW_JOBS_ANSWER}\nGOAL: Shout flag and clamp error shipped | working Shout pushed: needs sign-in; working Clamp error clear: wording open\nSERVES: Shout flag | Shout pushed\nSERVES: Clamp bounds error | Clamp error clear`,
   ],
   'jobs-after-done-recorded': [JOBS_RECORDED_ANSWER],
+  'head-keeps-open-focus': [
+    ['SET: s2 | working | both edits kept on a clash', 'NEW: queued | Sync toggle | not started'].join('\n'),
+  ],
+  'later-work-not-head': ['NEW: queued | Dark mode | for later, not started'],
+  'chosen-work-held-by-question': [CHOSEN_HELD_ANSWER],
 }
