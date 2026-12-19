@@ -160,6 +160,7 @@ const FIXED_RULES: Rule[] = [
       })
       return [...pieces, ...milestones]
     },
+    key: failure => failure.replace(/"([^"]*?): [^"]*"/g, '"$1"'),
   },
   {
     id: 'open-pieces-kept',
@@ -212,7 +213,7 @@ const FIXED_RULES: Rule[] = [
     id: 'children-linked',
     reads: 'facts',
     property: 7,
-    text: 'Each running child is linked to the subject it serves.',
+    text: 'Each running child is linked to the subject that holds the piece it serves.',
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       return result.facts.children.flatMap(c => {
@@ -220,7 +221,7 @@ const FIXED_RULES: Rule[] = [
         const piece = result.facts.pieces.find(p => p.id === c.serves)
         if (!child || !piece) return [`no child ${c.ref}`]
         const subject = shownOf(o).find(s => s.id === child.subjectId)
-        return subject && new RegExp(piece.match, 'i').test(subject.name)
+        return subject && subjectsHolding(piece, result.facts, o).some(s => s.id === subject.id)
           ? []
           : [`${child.name} is under ${subject ? label(subject) : 'no subject'}, not ${piece.names[0]}`]
       })

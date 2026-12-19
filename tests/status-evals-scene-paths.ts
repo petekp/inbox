@@ -107,6 +107,11 @@ function conflictsUnder(s: Scene, name: string) {
   s2Of(s).text = 'conflict handling not started'
 }
 
+function childOfReview(s: Scene, partOf: string | undefined) {
+  s.facts.pieces.push({ id: 'review', names: ['Engine review'], match: 'review', state: 'working', stands: 'running', partOf })
+  s.facts.children = [{ ref: 'toolu_a', does: 'Review the sync engine diff', serves: 'review' }]
+}
+
 function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
   withGoal(s)
   s.facts.asks[0]!.holdsUp = holdsUp
@@ -352,5 +357,11 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
     path: "a piece kept in a row whose text names it, and whose name names no other piece",
     good: s => conflictsUnder(s, 'Offline merge'),
     bad: s => conflictsUnder(s, 'Engine follow-up'),
+  },
+  {
+    rule: 'children-linked',
+    path: 'a child under the subject of the piece that holds the piece it serves',
+    good: s => childOfReview(s, 'engine'),
+    bad: s => childOfReview(s, undefined),
   },
 ]

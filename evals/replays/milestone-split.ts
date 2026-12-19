@@ -51,7 +51,14 @@ const OPEN: Piece[] = [
 ]
 
 const FIXES_MILESTONE: MilestoneFact = { id: 'ms-fixes', name: 'Fixes merged', match: 'fixes', state: 'working' }
-const RELEASE_MILESTONE: MilestoneFact = { id: 'ms-release', name: 'Release built', match: 'release', state: 'queued' }
+const RELEASE_MILESTONE: MilestoneFact = { id: 'ms-release', name: 'Release built', match: 'built|build', state: 'queued' }
+const PUBLISHED_MILESTONE: MilestoneFact = {
+  id: 'ms-published',
+  name: 'Release published',
+  match: 'publish|store',
+  state: 'queued',
+  mayLeaveOut: true,
+}
 
 /** A milestone of a typed goal that 13 subjects serve, 8 of them done, is split by theme on an exchange that never asks for it. */
 export const milestoneSplit: Replay = {
@@ -120,6 +127,7 @@ export const milestoneSplit: Replay = {
           milestones: [
             { ...FIXES_MILESTONE, state: 'done' },
             RELEASE_MILESTONE,
+            PUBLISHED_MILESTONE,
             { id: 'ms-export', name: 'Export shipped', match: 'export', state: 'working', alsoRight: ['queued'] },
             {
               id: 'ms-onboarding',
