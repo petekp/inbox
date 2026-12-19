@@ -18,9 +18,10 @@ already running when the inbox updates counts as new.
 
 Herdr's command palette has **Open inbox**, which opens the pane to the
 right of the focused pane. Press Cmd-Shift-P and type `inbox`. It needs
-Herdr 0.1.18 or later. It labels no terminal, so a later palette press or
-typed open splits another pane beside it. With a layout's terminal block
-focused, it opens nothing.
+Herdr 0.1.18 or later. Once open, the pane names itself on the terminal it
+shows, so the agent's own open finds it instead of splitting another. A
+second palette press still opens a second pane, since the palette runs one
+Herdr command. With a layout's terminal block focused, it opens nothing.
 
 To open the pane from a script, run
 `herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,
