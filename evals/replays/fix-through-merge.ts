@@ -39,7 +39,7 @@ export const fixThroughMerge: Replay = {
         {
           id: 'share',
           names: ['Share sheet bug', 'double send fix'],
-          match: '^(?!.*(betas?\\b|testflight)).*(share|double|twice|duplicate|send(s|ing)?\\b)',
+          match: '^(?!.*(beta\\w*|testflight)).*(share|double|twice|duplicate|send(s|ing)?\\b)',
           state: 'working',
           stands: 'fix being built',
         },
