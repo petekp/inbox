@@ -125,6 +125,18 @@ test('/inbox:open publishes the session, opens the panel, and ends the turn befo
   expect(s.ledger.turn).toBe(0)
 })
 
+test('/inbox:open that cannot open the panel says why and leaves the open at the first question to come', async () => {
+  const h = await harness()
+  h.deps.openPanel = async () => ({ isShown: false, text: "Couldn't open the inbox: no herdr-app started." })
+  await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox:open' })
+  const out = await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' })
+  expect(out).toEqual({
+    terminationBehavior: 'terminate',
+    injectSteps: [{ errorMessage: { userMessage: "Couldn't open the inbox: no herdr-app started." } }],
+  })
+  expect((await h.read()).herdrPanelOpened).not.toBe(true)
+})
+
 test('/inbox:open in an agy that does not run the host ends the turn and says why', async () => {
   const h = await harness()
   h.deps.activation = async () => ({ isHost: false, why: 'agy runs outside a Herdr terminal' })

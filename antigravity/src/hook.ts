@@ -164,7 +164,6 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (git !== null && folder !== null) x = placed(x, folder, git)
         if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
-        if (isCommand) x = { ...x, herdrPanelOpened: true }
 
         return x
       })
@@ -182,6 +181,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
 
   if (isCommand) {
     const opened = await deps.openPanel?.()
+    if (opened?.isShown)
+      await agyStore.sessionStore(dir, root, now, async () => undefined).update(x => ({ ...x, herdrPanelOpened: true }))
     return commandAnswer(applied.notes, opened?.isShown === false ? opened.text : null)
   }
 
