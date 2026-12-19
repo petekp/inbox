@@ -63,17 +63,17 @@ export const HEAD_RULES: Rule[] = [
     id: 'head-title',
     reads: 'answer',
     property: 1,
-    text: 'The head is a title of at most 3 words, with no "…" or question mark, and a description that does not repeat it. While no piece is working or waiting, it may have no description.',
+    text: 'The head is a title of at most 3 words, with no "…" or question mark, and a description that does not repeat it. While no piece is working, it may have no description.',
     failures: ({ result }) => {
       const head = result.page.head
       if (head === null) return ['the page has no head']
-      const isWorkUnderWay = result.facts.pieces.some(p => p.state === 'working' || p.state === 'waits-on-other')
+      const isWorking = result.facts.pieces.some(p => p.state === 'working')
       const titleWords = new Set(head.title.toLowerCase().match(WORD) ?? [])
       const descriptionWords = head.description?.toLowerCase().match(WORD) ?? []
       const isTitleLong = head.title.trim().split(/\s+/).length > NAME_WORDS
       return [
         ...(isTitleLong || /…|\?/.test(head.title) ? [`title: "${head.title}"`] : []),
-        ...(descriptionWords.length === 0 && isWorkUnderWay ? ['the head has no description'] : []),
+        ...(descriptionWords.length === 0 && isWorking ? ['the head has no description'] : []),
         ...(descriptionWords.length > 0 && descriptionWords.every(w => titleWords.has(w))
           ? [`the description repeats the title: "${head.description}"`]
           : []),

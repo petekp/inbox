@@ -196,6 +196,29 @@ test('once the last open work closes, or work the head names starts and finishes
   expect(inReview.head).toEqual({ title: '2.5 release', description: 'Getting 2.5 through store review' })
 })
 
+test('once the head’s work finishes while work the head does not name waits, the head keeps its title and loses its description', () => {
+  const releasing = after(
+    null,
+    [
+      'HEAD: 2.5 release | Getting the release candidate ready for the store',
+      'NEW: working | 2.5 release | release candidate building',
+      'NEW: waits-on-other | Vendor font | waits on the license',
+      'NEW: queued | Export button | not started',
+    ].join('\n'),
+    100,
+  )
+  const published = applyOps(releasing, opsOf('DONE: s1 | live in both stores'), 200, NO_ASKS)
+  const retitled = applyOps(
+    releasing,
+    opsOf('DONE: s1 | live in both stores\nHEAD: Open work | Export and font work remain'),
+    200,
+    NO_ASKS,
+  )
+
+  expect(published.head).toEqual({ title: '2.5 release', description: '' })
+  expect(retitled.head).toEqual({ title: '2.5 release', description: '' })
+})
+
 test('while nothing is under way, a HEAD that keeps the title corrects a description the head still has, and a description that names finished work clears', () => {
   const answered = applyOps(
     after(

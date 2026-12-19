@@ -37,6 +37,8 @@ type AnswerWork = {
   isWorkUnderWay: boolean
   /** No subject is working, waiting, held up by an open ask or worked on by a running child after the answer. */
   isNothingUnderWay: boolean
+  /** A running child works on an open subject after the answer. */
+  isChildWorking: boolean
   /** The answer closed a subject that was open before it. */
   isOpenWorkClosed: boolean
   /** The answer closed a subject that was working or waiting before it. */
@@ -47,6 +49,8 @@ type AnswerWork = {
   namesClosed(description: string): boolean
   /** Whether `description` names any closed subject, by every content word of its name. */
   namesFinished(description: string): boolean
+  /** Whether `text` names a subject still working, waiting or held up after the answer, by every content word of its name. */
+  namesUnderWay(text: string): boolean
 }
 
 function namesAny(subjects: readonly Subject[], description: string): boolean {
@@ -72,14 +76,15 @@ function answerWork(before: readonly Subject[], o: SessionStatus, now: number): 
   const asked = new Set(Object.values(o.askSubjects).flat())
   const isWorkedOn = (s: Subject) => o.children.some(c => c.subjectId === s.id && isChildRunning(c, now))
   const isHeld = (s: Subject) => isOpen(s) && (asked.has(s.id) || isWorkedOn(s))
-  const isNothingUnderWay = !o.subjects.some(s => isUnderWay(s) || isHeld(s))
+  const underWay = o.subjects.filter(s => isUnderWay(s) || isHeld(s))
 
   return {
     isEarlierWorkFinished: isUnderWayWorkClosed && !isClosedWorkNew,
     isWorkUnderWay: o.subjects.some(
       s => s.status === 'working' || (s.status === 'waits-on-other' && s.changedAt === now),
     ),
-    isNothingUnderWay,
+    isNothingUnderWay: underWay.length === 0,
+    isChildWorking: o.subjects.some(s => isOpen(s) && isWorkedOn(s)),
     isOpenWorkClosed: closed.some(s => was.has(s.id)),
     isUnderWayWorkClosed,
     isClosedWorkNew,
@@ -89,19 +94,28 @@ function answerWork(before: readonly Subject[], o: SessionStatus, now: number): 
         o.subjects.filter(s => !isOpen(s)),
         description,
       ),
+    namesUnderWay: text => namesAny(underWay, text),
   }
 }
 
 /**
- * Whether a head's description no longer says what the session is doing. While other work goes on, a head that kept
- * its title names work the answer finished, as "Fixing the sync bug, then shipping 2.5" once the sync bug is done and
- * 2.5 is under way. Once nothing is under way, it is stale when it names any finished work, or when the answer finished
- * the work it was about: under a kept title, any work that was open before the answer, and under a new title, work that
- * was under way before it or that it started. A side fix that started and finished while the head's work waits queued
- * leaves the description.
+ * Whether a head's description no longer says what the session is doing. It is stale once the head's work is done,
+ * whatever else waits: the answer finished work that was under way before it, finished none that it started, and left
+ * none working, newly waiting or worked on by a running child, and the head names none of the work still waiting or
+ * held up. While other work goes on, a head that kept its title names work the answer finished, as
+ * "Fixing the sync bug, then shipping 2.5" once the sync bug is done and 2.5 is under way. Once nothing is under way,
+ * it is stale when it names any finished work, or when the answer finished the work it was about: under a kept title,
+ * any work that was open before the answer, and under a new title, work that was under way before it or that it
+ * started. A side fix that started and finished while the head's work waits queued leaves the description.
  */
 function isDescriptionStale(head: StatusHead | null, isTitleKept: boolean, work: AnswerWork): boolean {
   if (head === null || head.description === '') return false
+  const isHeadWorkDone =
+    work.isEarlierWorkFinished &&
+    !work.isWorkUnderWay &&
+    !work.isChildWorking &&
+    !work.namesUnderWay(`${head.title} ${head.description}`)
+  if (isHeadWorkDone) return true
   if (!work.isNothingUnderWay) return isTitleKept && work.namesClosed(head.description)
   const isHeadWorkClosed = isTitleKept ? work.isOpenWorkClosed : work.isUnderWayWorkClosed || work.isClosedWorkNew
 
