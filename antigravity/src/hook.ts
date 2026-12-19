@@ -172,8 +172,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   if (applied.update === 'status-refresh') deps.startUpdate(root, STATUS_REFRESH)
 
   if (isCommand) {
-    const opened = await deps.openPanel?.()
-    return commandAnswer(applied.notes, opened?.isShown === false ? opened.text : null)
+    return commandAnswer(applied.notes, await deps.openPanel?.())
   }
 
   return NOTE_HOOKS.includes(e.kind) ? injectedSteps(applied.notes) : {}

@@ -52,5 +52,5 @@ export async function answerOutsideHost(stdin: string, dir: string, why: string)
   if (!isCommandTurn || (await readPhase(path)) === 'after-pause') return {}
   await writePhase(path, 'answered')
 
-  return commandAnswer([], `Couldn't open the inbox: ${why}.`)
+  return commandAnswer([], { isShown: false, text: `Couldn't open the inbox: ${why}.` })
 }

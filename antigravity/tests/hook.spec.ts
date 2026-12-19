@@ -117,7 +117,16 @@ test('/inbox:open publishes the session, opens the panel, and ends the turn befo
   }
   await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox:open' })
   const out = await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' })
-  expect(out).toEqual({ terminationBehavior: 'terminate' })
+  expect(out).toEqual({
+    terminationBehavior: 'terminate',
+    injectSteps: [
+      {
+        systemMessage: {
+          systemMessage: 'The person typed /inbox:open. Opened the inbox in Herdr, to the right of this terminal.',
+        },
+      },
+    ],
+  })
   expect(opened).toEqual([`claim ${ROOT}, publish, publish`])
   const s = await h.read()
   expect(s.presence.isTurnRunning).toBe(false)

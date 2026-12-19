@@ -1,3 +1,4 @@
+import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { isSessionFile } from '../../core/view/session-files'
 
 /** SessionStart, PreInvocation, PostToolUse and Stop. The PreToolUse permission hook runs its own small program and never reaches parseHook. */
@@ -151,12 +152,17 @@ export const isInboxCommand = (text: string) => text.trim() === INBOX_COMMAND
 /**
  * What the hook prints for the person's `/inbox:open`: it ends the turn before the model call. agy shows an error
  * message as one line with a warning sign, and shows nothing for a system message, so only a failure shows a line.
+ * agy keeps its spinner after a turn the hook ends without adding a step, so an open that shows the panel adds its
+ * line as a system message.
  */
-export function commandAnswer(notes: readonly string[], failure: string | null) {
-  const steps = [
-    ...(injectedSteps(notes).injectSteps ?? []),
-    ...(failure === null ? [] : [{ errorMessage: { userMessage: failure } }]),
-  ]
+export function commandAnswer(notes: readonly string[], opened: HerdrOpened | undefined) {
+  const outcome =
+    opened === undefined
+      ? []
+      : opened.isShown
+        ? [{ systemMessage: { systemMessage: `The person typed ${INBOX_COMMAND}. ${opened.text}` } }]
+        : [{ errorMessage: { userMessage: opened.text } }]
+  const steps = [...(injectedSteps(notes).injectSteps ?? []), ...outcome]
 
   return { terminationBehavior: 'terminate', ...(steps.length > 0 && { injectSteps: steps }) }
 }

@@ -331,10 +331,16 @@ test('/inbox:open whose hook did not end the turn runs as a turn the person type
 })
 
 test('/inbox:open ends its turn with a warning line only when the open failed', () => {
-  expect(commandAnswer([], null)).toEqual({ terminationBehavior: 'terminate' })
-  expect(commandAnswer(['note'], 'why')).toEqual({
+  expect(commandAnswer(['note'], { isShown: false, text: 'why' })).toEqual({
     terminationBehavior: 'terminate',
     injectSteps: [{ systemMessage: { systemMessage: 'note' } }, { errorMessage: { userMessage: 'why' } }],
+  })
+})
+
+test('/inbox:open that shows the panel adds a step, so agy ends its spinner', () => {
+  expect(commandAnswer([], { isShown: true, text: 'Opened.' })).toEqual({
+    terminationBehavior: 'terminate',
+    injectSteps: [{ systemMessage: { systemMessage: 'The person typed /inbox:open. Opened.' } }],
   })
 })
 

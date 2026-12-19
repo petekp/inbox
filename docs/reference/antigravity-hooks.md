@@ -33,6 +33,7 @@ Checked with agy 1.6.1 on 2026-12-19, headless in tmux, with a probe plugin whos
 
 - `PreInvocation` can answer `{"terminationBehavior":"terminate"}`. The turn then stops before the model call, and its Stop has `terminationReason` `TERMINAL_CUSTOM_HOOK` [live 1.6.1]. The transcript held no model reply [live 1.6.1].
 - With `terminate`, `injectSteps` entry `{"errorMessage":{"userMessage":"…"}}` shows as one line, `⚠ <text>` [live 1.6.1]. A `systemMessage` with `metadata.user_markdown` showed nothing in the TUI, and `userMessage` shows as `> <text>`, as the person's own message does [live 1.6.1].
+- A `terminate` with no `injectSteps` ends the turn, but the TUI keeps its spinner and reports `working` until Esc. The first turn of a conversation avoided it only because it carried the SessionStart note. One `systemMessage` step ends the spinner [live 1.6.1].
 - A hook that times out or crashes fails open, and the model gets the turn [doc]. The inbox registers its hooks with a 30 s limit (`antigravity/src/hooks-registration.ts`).
 - A plugin's skill shows in the `/` menu as `/<plugin>:<skill>` with its description. Enter on a match completes it into the prompt box, and a second Enter sends it [live 1.6.1].
 - agy refuses a `/` word that names no command or skill. It shows "Unknown command: /<word>", runs no hook and starts no turn [live 1.6.1].
