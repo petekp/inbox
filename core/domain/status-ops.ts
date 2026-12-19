@@ -26,7 +26,7 @@ import {
   moveMilestone,
   withRestatedGoalAsMilestones,
 } from './status-goal-ops'
-import { settleGoal } from './status-milestone-work'
+import { settleGoal, withKeptOpenMilestones } from './status-milestone-work'
 import { withNoGoalNoted } from './status-next-goal'
 
 /** What an answer did to the work, read once its subject changes have applied at `now`. */
@@ -231,6 +231,7 @@ export function applyOps(
   }
   /** Each milestone the answer names in a line that keeps it, with the first such line. A DONE line closes a milestone of the goal before a goal awaiting its milestones without keeping it. */
   const named = new Map<string, number>()
+  const setOpen = new Set<string>()
   let nextRef: string | null = null
   const markNamed = (m: Milestone | null, line: number) => {
     if (m) named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity))
@@ -300,6 +301,7 @@ export function applyOps(
       const s = find(op.ref)
       const milestone = s ? null : findMilestone(o, op.ref)
       if (milestone) moveMilestone(o, milestone, op, now)
+      if (milestone && op.kind === 'set') setOpen.add(milestone.id)
       if (op.kind !== 'done') markNamed(milestone, n)
       if (!s) continue
       if (op.kind === 'set') set(s, op.status, op.text)
@@ -339,7 +341,7 @@ export function applyOps(
   if (o.head && isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now)))
     o = { ...o, head: { ...o.head, description: '' } }
 
-  const settled = settleGoal(o, now, readSetAt, named, askIds, last ?? o)
+  const settled = settleGoal(withKeptOpenMilestones(o, last, setOpen, now), now, readSetAt, named, askIds, last ?? o)
 
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now)
 }

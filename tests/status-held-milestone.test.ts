@@ -1,9 +1,10 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { askStatus } from '../core/domain/status'
+import { askStatus, parseStatus } from '../core/domain/status'
 import { applyStatus } from '../core/domain/status-ops'
 import { statusRetry } from '../core/domain/status-retry'
+import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goal, milestone, overview, subject } from '../evals/replays/builders'
 import { minutes } from '../evals/status-replay'
 import type { SessionStatus } from '../types'
@@ -90,4 +91,43 @@ test('no retry asks while the milestone holds work the answer left alone, or whe
   expect(untouched.prompts).toHaveLength(1)
   expect(judged.prompts).toHaveLength(1)
   expect(noneFinished.prompts).toHaveLength(1)
+})
+
+function applied(last: SessionStatus, text: string, at: number): SessionStatus {
+  const answer = parseStatus(text)
+  const o = answer && applyStatus(last, answer, minutes(at), new Set())
+  if (!o) throw new Error(`the answer applied to nothing: ${text}`)
+  return o
+}
+
+test('a SET that leaves the milestone open while it moves some of its open work away keeps it open past the work it finished, in later answers and after a reload too', () => {
+  const kept = applied(
+    landing(),
+    'DONE: Export API | on main\nSET: m1 | working | still to publish\nSERVES: Editor speedups | -',
+    0,
+  )
+  const reloaded = upgradeStatus(JSON.parse(JSON.stringify(kept)))
+  if (!reloaded) throw new Error('the saved Status did not load')
+  const later = applied(reloaded, 'NO CHANGE', 5)
+
+  expect(kept.milestones[0]?.status).toBe('working')
+  expect(kept.goal?.metAt).toBeNull()
+  expect(later.milestones[0]?.status).toBe('working')
+  expect(later.milestones[0]?.text).toBe('still to publish')
+})
+
+test('a SET beside the DONE for the last linked work of the milestone still closes it, and so does work linked to a kept milestone that closes later', () => {
+  const beside = applied(landing(), `${LANDED}\nSET: m1 | working | both landing`, 0)
+  const kept = applied(
+    landing(),
+    'DONE: Export API | on main\nSET: m1 | working | still to publish\nSERVES: Editor speedups | -',
+    0,
+  )
+  const published = applied(kept, 'NEW: working | Store release | uploading\nSERVES: Store release | m1', 5)
+  const closed = applied(published, 'DONE: Store release | live in the store', 10)
+
+  expect(beside.milestones[0]?.status).toBe('done')
+  expect(published.milestones[0]?.status).toBe('working')
+  expect(closed.milestones[0]?.status).toBe('done')
+  expect(closed.goal?.metAt).toBe(minutes(10))
 })
