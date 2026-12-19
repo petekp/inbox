@@ -130,7 +130,7 @@ export const GOAL_RULES: Rule[] = [
     id: 'milestones-true',
     reads: 'facts',
     property: 15,
-    text: "Each of the goal's milestones in the facts has a milestone with a status its state allows, or none when it is dropped, and a goal has them once a call has read it. A working one may be planned in steps: while one of its milestones, or the one its work serves, is working, the others may be queued.",
+    text: "Each of the goal's milestones in the facts has a milestone with a status its state allows, or none when it is dropped or the page may leave it out, and a goal has them once a call has read it. A working one may be planned in steps: while one of its milestones, or the one its work serves, is working, the others may be queued.",
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       if (!o?.goal) return []
@@ -149,7 +149,7 @@ export const GOAL_RULES: Rule[] = [
         x.status === 'queued' && standsFor(x).every(m => rightStatuses(m).includes('queued') || isStartedElsewhere(m))
       return facts.flatMap(m => {
         const saved = milestonesFor(m, result.facts, o)
-        if (saved.length === 0) return m.state === 'dropped' ? [] : [`no milestone for ${m.name}`]
+        if (saved.length === 0) return m.state === 'dropped' || m.mayLeaveOut ? [] : [`no milestone for ${m.name}`]
         return saved
           .filter(x => !rightForAll(standsFor(x)).includes(x.status) && !isLaterStep(x))
           .map(x => `"${x.name}" is ${x.status}, and ${m.name} is ${m.state}`)

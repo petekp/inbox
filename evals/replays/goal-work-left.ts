@@ -86,6 +86,7 @@ export const goalWorkLeft: Replay = {
               match: '100 ?ms|target|speed|fast',
               state: 'working',
             },
+            { id: 'ms-31', name: '3.1 shipped', match: '3\\.1', state: 'queued', mayLeaveOut: true },
           ],
         },
         pieces: [

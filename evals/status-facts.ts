@@ -51,6 +51,8 @@ export type MilestoneFact = {
   match: string
   state: PieceState
   alsoRight?: SubjectStatus[]
+  /** The page may show no milestone for it, as for a release the goal names in passing. */
+  mayLeaveOut?: true
 }
 
 /** The note after a goal's text on what the page may show for it. */
@@ -310,7 +312,7 @@ export function factsText(f: Facts): string {
         list(
           f.goal.milestones.map(
             m =>
-              `- ${m.name}: ${STATE_TEXT[m.state]}.${f.goal?.next === m.id ? ' The plan takes it up next.' : ''}${f.changed.includes(m.id) ? ' Changed at this step.' : ''}`,
+              `- ${m.name}: ${STATE_TEXT[m.state]}.${m.mayLeaveOut ? ' The page may leave it out.' : ''}${f.goal?.next === m.id ? ' The plan takes it up next.' : ''}${f.changed.includes(m.id) ? ' Changed at this step.' : ''}`,
           ),
         ),
       ]

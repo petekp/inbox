@@ -158,6 +158,7 @@ export const longTurn: Replay = {
               alsoRight: ['working'],
             },
             { id: 'ms-live31', name: '3.1 shipped', match: '3\\.1', state: 'queued' },
+            { id: 'ms-faster', name: 'Search faster on large libraries', match: 'fast', state: 'done', mayLeaveOut: true },
           ],
         },
       },
