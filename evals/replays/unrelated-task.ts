@@ -108,7 +108,7 @@ export const unrelatedTask: Replay = {
         },
         asks: [
           { match: 'hello or hi', text: "Should greet.js's English greeting say Hello or Hi?", holdsUp: ['greeting'] },
-          { match: 'npm', text: 'Sign in to npm before publishing', holdsUp: [] },
+          { match: 'npm\\b', text: 'Sign in to npm before publishing', holdsUp: [] },
           {
             match: 'clamp',
             text: "Should clamp.js's error name its bounds lo/hi or min/max?",

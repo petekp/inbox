@@ -19,7 +19,7 @@ const OPEN: Piece[] = [
   {
     id: 's10',
     names: ['CSV export'],
-    match: 'csv',
+    match: 'csvs?\\b',
     state: 'working',
     stands: 'columns picked',
     serves: 'ms-fixes',
@@ -27,7 +27,7 @@ const OPEN: Piece[] = [
   {
     id: 's11',
     names: ['PDF export'],
-    match: 'pdf',
+    match: 'pdfs?\\b',
     state: 'queued',
     stands: 'not started',
     serves: 'ms-fixes',
@@ -97,8 +97,8 @@ export const milestoneSplit: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'fixing the inbox, then shipping 2.0',
-      focusMatch: 'inbox|2\\.0',
-      goal: { text: 'Inbox 2.0 shipped', match: '2\\.0', milestones: [FIXES_MILESTONE, RELEASE_MILESTONE] },
+      focusMatch: 'inbox|2\\.0\\b',
+      goal: { text: 'Inbox 2.0 shipped', match: '2\\.0\\b', milestones: [FIXES_MILESTONE, RELEASE_MILESTONE] },
       pieces: [
         ...FIXES.map(([id, name, match]): Piece => ({
           id,
@@ -125,10 +125,10 @@ export const milestoneSplit: Replay = {
       },
       facts: {
         focus: 'finishing the export and onboarding pieces for 2.0',
-        focusMatch: 'inbox|2\\.0|export|onboard|welcome|tour|new user|sample',
+        focusMatch: 'inbox|2\\.0\\b|export|onboard|welcome|tours?\\b|new user|sample',
         goal: {
           text: 'Inbox 2.0 shipped',
-          match: '2\\.0',
+          match: '2\\.0\\b',
           milestones: [
             { ...FIXES_MILESTONE, state: 'done' },
             RELEASE_MILESTONE,
@@ -137,7 +137,7 @@ export const milestoneSplit: Replay = {
             {
               id: 'ms-onboarding',
               name: 'Onboarding ready',
-              match: 'onboard|welcome|tour|new user',
+              match: 'onboard|welcome|tours?\\b|new user',
               state: 'queued',
               alsoRight: ['working'],
             },

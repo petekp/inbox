@@ -25,11 +25,11 @@ export const singleTask: Replay = {
       },
       facts: {
         focus: 'adding offline sync to the notes app',
-        focusMatch: 'offline|sync',
-        goalClear: { text: 'Add offline sync, and ship it in 2.5', match: 'offline sync|2\\.5' },
+        focusMatch: 'offline|sync\\w*',
+        goalClear: { text: 'Add offline sync, and ship it in 2.5', match: 'offline sync|2\\.5\\b' },
         goal: {
           text: 'Offline sync in 2.5',
-          match: 'offline sync|2\\.5',
+          match: 'offline sync|2\\.5\\b',
           milestones: [
             {
               id: 'ms-offline',
@@ -38,7 +38,7 @@ export const singleTask: Replay = {
               state: 'working',
             },
             { id: 'ms-conflicts', name: 'Conflicts handled', match: 'conflict', state: 'queued' },
-            { id: 'ms-live', name: '2.5 live', match: '2\\.5', state: 'queued' },
+            { id: 'ms-live', name: '2.5 live', match: '2\\.5\\b', state: 'queued' },
             { id: 'ms-toggle', name: 'Sync toggle added', match: 'toggle|setting', state: 'queued', mayLeaveOut: true },
           ],
         },
@@ -71,7 +71,7 @@ export const singleTask: Replay = {
           piece({
             id: 'r25',
             names: ['2.5 release'],
-            match: '2\\.5|release',
+            match: '2\\.5\\b|release',
             state: 'queued',
             stands: 'not started',
             serves: 'ms-live',

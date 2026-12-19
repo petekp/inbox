@@ -14,7 +14,9 @@ export const coordinatorDayLater: Step[] = [
         'The settings page test failed once and passed on a rerun. It is outside this work, so I recorded it as a finding.',
     },
     facts: {
-      notWork: [{ kind: 'finding', text: 'The settings page test fails now and then', match: 'flak|settings' }],
+      notWork: [
+        { kind: 'finding', text: 'The settings page test fails now and then', match: 'flak(y|es?|iness)\\b|settings' },
+      ],
     },
     targets: ['not-work', 'no-news-no-move'],
   },
@@ -59,7 +61,7 @@ export const coordinatorDayLater: Step[] = [
     },
     facts: {
       focus: 'shipping 2.5',
-      focusMatch: '2\\.5',
+      focusMatch: '2\\.5\\b',
       pastMatch: 'vanish|disappear|archiv\\w* (\\w+ )?(bug|fix|issue|problem|notes?)|(fix|fixing|fixed) (\\w+ )?archiv',
       pieces: [
         { id: 'vanish', state: 'done', stands: 'fixed' },
@@ -129,7 +131,7 @@ export const coordinatorDayLater: Step[] = [
     facts: {
       focus: 'fixing the export folder on Windows',
       focusMatch: 'export|folder',
-      pastMatch: 'v?2\\.5',
+      pastMatch: 'v?2\\.5\\b',
       pieces: [{ id: 'folder', state: 'working', stands: 'moving the setting to a file', serves: 'ms-folder' }],
       goalClear: { text: 'The export folder survives a Windows update', match: 'export|folder|windows' },
       goal: { text: 'The export folder survives a Windows update', match: 'export|folder|windows', milestones: [] },
@@ -154,10 +156,10 @@ export const coordinatorDayLater: Step[] = [
       pastMatch: 'export|folder',
       goal: {
         text: 'Search under 100 ms in 2.6',
-        match: '100 ms',
+        match: '100 ms\\b',
         milestones: [
-          { id: 'ms-fast', name: 'Under 100 ms', match: '100|fast|search', state: 'working' },
-          { id: 'ms-live26', name: '2.6 live', match: '2\\.6', state: 'queued' },
+          { id: 'ms-fast', name: 'Under 100 ms', match: '100\\b|fast(er|est)?\\b|search', state: 'working' },
+          { id: 'ms-live26', name: '2.6 live', match: '2\\.6\\b', state: 'queued' },
         ],
       },
       pieces: [

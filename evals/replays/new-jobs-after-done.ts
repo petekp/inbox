@@ -80,7 +80,7 @@ export const newJobsAfterDone: Replay = {
           piece({
             id: 'shout',
             names: ['Shout flag', '--shout'],
-            match: 'shout|capital|upper|caps',
+            match: 'shout|capital|upper|caps\\b',
             state: 'working',
             stands: 'flag works, not pushed yet',
           }),

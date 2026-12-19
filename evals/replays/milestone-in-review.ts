@@ -37,10 +37,10 @@ export const milestoneInReview: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'dark mode for the recipes app',
-      focusMatch: 'dark|recipe|theme',
+      focusMatch: 'dark\\b|recipe|theme',
       goal: {
         text: 'Dark mode in 4.1',
-        match: 'dark',
+        match: 'dark\\b',
         milestones: [
           { id: 'ms-themed', name: 'Every screen themed', match: 'themed', state: 'working' },
           { id: 'ms-shipped', name: '4.1 shipped', match: 'shipped', state: 'queued' },

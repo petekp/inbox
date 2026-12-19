@@ -23,19 +23,19 @@ export const catchUpLostRecord: Replay = {
       },
       facts: {
         focus: 'the CSV import and PDF export fixes',
-        focusMatch: 'csv|pdf|import(s|ed|ers?|ing)?\\b|export|fix',
+        focusMatch: 'csvs?\\b|pdfs?\\b|import(s|ed|ers?|ing)?\\b|export|fix(es|ed|ing)?\\b',
         pieces: [
           piece({
             id: 'csv',
             names: ['CSV import crash', 'Empty rows crash'],
-            match: 'csv|import(s|ed|ers?|ing)?\\b|empty row',
+            match: 'csvs?\\b|import(s|ed|ers?|ing)?\\b|empty row',
             state: 'done',
             stands: 'fix merged',
           }),
           piece({
             id: 'pdf',
             names: ['PDF margin fix', 'A4 export margin'],
-            match: 'pdf|margin|a4|export',
+            match: 'pdfs?\\b|margin|a4\\b|export',
             state: 'done',
             stands: 'fix merged, A4 keeps its margin',
           }),

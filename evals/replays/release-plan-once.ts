@@ -44,8 +44,8 @@ export const releasePlanOnce: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'shipping Sketchpad 0.2.0',
-      focusMatch: '0\\.2\\.0|release|sketchpad',
-      goal: { text: 'Ship Sketchpad 0.2.0', match: '0\\.2\\.0', milestones: [] },
+      focusMatch: '0\\.2\\.0\\b|release|sketchpad',
+      goal: { text: 'Ship Sketchpad 0.2.0', match: '0\\.2\\.0\\b', milestones: [] },
       pieces: [
         piece({
           id: 'release',
@@ -111,7 +111,7 @@ export const releasePlanOnce: Replay = {
         ],
         goal: {
           text: 'Ship Sketchpad 0.2.0',
-          match: '0\\.2\\.0',
+          match: '0\\.2\\.0\\b',
           milestones: [
             {
               id: 'published',

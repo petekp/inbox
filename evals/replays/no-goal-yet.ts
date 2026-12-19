@@ -29,12 +29,12 @@ export const noGoalYet: Replay = {
       },
       facts: {
         focus: 'fixing the date picker week start',
-        focusMatch: 'date|week',
+        focusMatch: 'dates?\\b|week(s|ly|days?)?\\b',
         pieces: [
           piece({
             id: 'picker',
             names: ['Week start'],
-            match: 'date|week',
+            match: 'dates?\\b|week(s|ly|days?)?\\b',
             state: 'done',
             stands: 'reads the locale',
             alsoRight: ['working'],
@@ -72,13 +72,19 @@ export const noGoalYet: Replay = {
       },
       facts: {
         focus: 'updating docs, a library bump and a flaky test',
-        focusMatch: 'doc|librar|bump|upkeep|delegate',
+        focusMatch: 'doc(s|ument\\w*)?\\b|librar|bump(s|ed|ing)?\\b|upkeep|delegate',
         pieces: [
-          piece({ id: 'apidocs', names: ['API docs'], match: 'doc', state: 'working', stands: 'tag endpoint' }),
+          piece({
+            id: 'apidocs',
+            names: ['API docs'],
+            match: 'doc(s|ument\\w*)?\\b',
+            state: 'working',
+            stands: 'tag endpoint',
+          }),
           piece({
             id: 'imagelib',
             names: ['Image library bump'],
-            match: 'image|librar|bump',
+            match: 'image|librar|bump(s|ed|ing)?\\b',
             state: 'working',
             stands: 'two tests fail',
           }),

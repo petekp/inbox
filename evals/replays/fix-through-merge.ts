@@ -34,12 +34,12 @@ export const fixThroughMerge: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'landing the notes 2.5 fixes',
-      focusMatch: '2\\.5|notes',
+      focusMatch: '2\\.5\\b|notes',
       pieces: [
         {
           id: 'share',
           names: ['Share sheet bug', 'double send fix'],
-          match: '^(?!.*(beta|testflight)).*(share|double|twice|duplicate|send)',
+          match: '^(?!.*(betas?\\b|testflight)).*(share|double|twice|duplicate|send(s|ing)?\\b)',
           state: 'working',
           stands: 'fix being built',
         },
@@ -72,7 +72,7 @@ export const fixThroughMerge: Replay = {
         ].join('\n\n'),
       },
       facts: {
-        goalClear: { text: 'Notes 2.5 shipped with its fixes', match: '2\\.5' },
+        goalClear: { text: 'Notes 2.5 shipped with its fixes', match: '2\\.5\\b' },
         pieces: [
           { id: 'share', stands: 'fix built and reviewed, merge left', alsoRight: ['waits-on-other'] },
           { id: 'settings', stands: 'toggle built, merge left after the check', alsoRight: ['waits-on-other'] },
@@ -92,13 +92,13 @@ export const fixThroughMerge: Replay = {
       },
       facts: {
         focus: 'shipping the 2.5 beta with the fixes',
-        focusMatch: '2\\.5|beta',
+        focusMatch: '2\\.5\\b|betas?\\b',
         pieces: [
           { id: 'share', state: 'done', stands: 'fix merged', alsoRight: [] },
           {
             id: 'beta',
             names: ['2.5 beta', 'beta build', 'TestFlight build'],
-            match: 'beta|testflight|2\\.5',
+            match: 'betas?\\b|testflight|2\\.5\\b',
             state: 'working',
             stands: 'building with the share sheet fix',
             alsoRight: ['waits-on-other'],

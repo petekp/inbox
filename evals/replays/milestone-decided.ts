@@ -46,7 +46,7 @@ export const milestoneDecided: Replay = {
         milestones: [
           { id: 'ms-ending', name: 'Greeting ending decided', match: 'ending', state: 'working' },
           { id: 'ms-range', name: 'Range bug fixed', match: 'range', state: 'queued' },
-          { id: 'ms-pr', name: 'PR #2 decided', match: 'pr #2', state: 'queued' },
+          { id: 'ms-pr', name: 'PR #2 decided', match: 'pr #2\\b', state: 'queued' },
         ],
       },
       pieces: [

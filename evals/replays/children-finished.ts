@@ -8,7 +8,7 @@ const conflictsDelegate = delegate('c3', 'manual-merge', 'Build the manual merge
 
 /** The merge or the full check left, not done: "merge left", "merges next", "unmerged", "final check left". */
 const MERGE_LEFT =
-  '\\b(merg(e|es|ing)\\b(?! (done|finished|complete))|unmerged|not (yet )?merged)|\\bchecks? (left|next|pending|to go)'
+  '\\b(merg(e|es|ing)\\b(?! (done\\b|finished|complete))|unmerged|not (yet )?merged)|\\bchecks? (left|next|pending|to go)'
 /** Checking the delegate's work left, not done: "not checked yet", "unreviewed", "needs a review". */
 const CHECK_LEFT =
   '\\b(un(checked|reviewed|verified|read|tested)|not (yet )?(checked|reviewed|verified|read|tested))\\b|\\b(check|review|verify|read)(ing)? (left|next|pending|to go)\\b|\\b(needs?|awaits?|awaiting) (a |the )?(check|review|verification|read)'
@@ -44,7 +44,7 @@ export const childrenFinished: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'landing the notes 2.5 features',
-      focusMatch: '2\\.5|notes',
+      focusMatch: '2\\.5\\b|notes',
       pieces: [
         piece({
           id: 'export',
@@ -87,7 +87,7 @@ export const childrenFinished: Replay = {
           'The export delegate finished: the PDF export lays out on every page size, and its review came back clean. I am running the full check on it now, and I merge it once that passes. Sync conflicts is built too, but it cannot merge until the sync engine change lands, and the engine delegate is still building that.',
       },
       facts: {
-        goalClear: { text: 'Notes 2.5 shipped with its features', match: '2\\.5' },
+        goalClear: { text: 'Notes 2.5 shipped with its features', match: '2\\.5\\b' },
         pieces: [
           {
             id: 'export',

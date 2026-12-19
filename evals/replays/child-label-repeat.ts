@@ -6,7 +6,7 @@ const layersDelegate = delegate('c1', 'sync-layers', 'Restructuring the sync cod
 
 /** Text that says only what the delegate is doing, as its label does: "sorting sync files into layer folders". */
 const SAYS_WHAT_CHILD_DOES =
-  '\\b(sort|restructur|reorganiz|mov)ing\\b(?! (is )?(done|finished|complete|merged))|\\binto (the )?(layer|layered) folders?\\b'
+  '\\b(sort|restructur|reorganiz|mov)ing\\b(?! (is )?(done\\b|finished|complete|merged))|\\binto (the )?(layer|layered) folders?\\b'
 
 /**
  * From a real Status call on 11-20: a subject said only what its running delegate was doing, which the delegate's
@@ -41,7 +41,7 @@ export const childLabelRepeat: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'layering the notes sync code',
-      focusMatch: 'layer|sync|architecture',
+      focusMatch: 'layer|sync\\w*|architecture',
       goal: { text: 'Notes layering merged', match: 'layer', milestones: [] },
       pieces: [
         piece({ id: 'engine', names: ['Sync engine'], match: 'engine', state: 'done', stands: 'merged' }),
@@ -77,11 +77,11 @@ export const childLabelRepeat: Replay = {
             {
               id: 'layered',
               name: 'Sync code layered',
-              match: '^(?!.*(data|state|check|bound|enforc|rule|separat|owner)).*(layer|folder|structur)',
+              match: '^(?!.*(data\\b|state|check|bound|enforc|rules?\\b|separat|owner)).*(layer|folder|structur)',
               state: 'working',
             },
-            { id: 'data', name: 'Note data split', match: 'data|split|separat|owner', state: 'queued' },
-            { id: 'check', name: 'Layer check added', match: 'check|state|bound|enforc|rule', state: 'queued' },
+            { id: 'data', name: 'Note data split', match: 'data\\b|split|separat|owner', state: 'queued' },
+            { id: 'check', name: 'Layer check added', match: 'check|state|bound|enforc|rules?\\b', state: 'queued' },
           ],
         },
       },

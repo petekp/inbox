@@ -17,15 +17,15 @@ const ROWS: Row[] = [
   ['flaky', 'working', 'Flaky UI test', 'cause found', 'flaky'],
   ['review', 'working', 'Review fixes', 'three of five done', 'review fix'],
   ['empty', 'waits-on-other', 'Empty-state text', 'in review', 'empty'],
-  ['menu', 'waits-on-other', 'Menu crash', 'fix in review', 'menu'],
+  ['menu', 'waits-on-other', 'Menu crash', 'fix in review', 'menus?\\b'],
   ['banner', 'waits-on-other', 'Import banner', 'in review', 'banner'],
   ['shots', 'queued', 'Store screenshots', 'not started', 'screenshot'],
   ['filed', 'queued', 'Filed bugs', 'six left to fix', 'filed'],
   ['login', 'waits-on-other', 'Login loop', 'waits on a server change', 'login'],
-  ['icons', 'done', 'Tab icons', 'redrawn', 'icon'],
+  ['icons', 'done', 'Tab icons', 'redrawn', 'icons?\\b'],
   ['scroll', 'done', 'Scroll jump', 'fixed', 'scroll'],
-  ['fonts', 'done', 'Font fallback', 'fixed', 'font'],
-  ['dates', 'done', 'Date labels', 'fixed', 'date'],
+  ['fonts', 'done', 'Font fallback', 'fixed', 'fonts?\\b'],
+  ['dates', 'done', 'Date labels', 'fixed', 'dates?\\b'],
 ]
 
 const pieceOf = ([id, status, name, text, match]: Row): Piece => ({
@@ -58,8 +58,8 @@ export const goalAwaitingMilestones: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'fixing small bugs before the 4.1 build',
-      focusMatch: '4\\.1|polish',
-      goal: { text: 'Polish bugs fixed in the 4.1 build', match: '4\\.1', milestones: [] },
+      focusMatch: '4\\.1\\b|polish',
+      goal: { text: 'Polish bugs fixed in the 4.1 build', match: '4\\.1\\b', milestones: [] },
       pieces: ROWS.map(pieceOf),
     },
   },

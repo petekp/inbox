@@ -31,19 +31,19 @@ export const headAfterDone: Replay = {
       facts: {
         leadingPieces: ['trim'],
         focus: 'adding --repeat and settling how pad() handles long strings',
-        focusMatch: 'repeat|pad|trim|greet|flag',
-        titleMatch: 'repeat|pad|trim|greet|flag',
+        focusMatch: 'repeat|pad(s|ded|ding)?\\b|trim\\w*|greet|flag(s|ged|ging)?\\b',
+        titleMatch: 'repeat|pad(s|ded|ding)?\\b|trim\\w*|greet|flag(s|ged|ging)?\\b',
         pieces: [
           piece({ id: 'repeat', names: ['Repeat flag', '--repeat'], match: 'repeat', state: 'done', stands: 'added' }),
           piece({
             id: 'trim',
             names: ['Pad trimming', 'pad() trimming'],
-            match: 'trim|pad',
+            match: 'trim\\w*|pad(s|ded|ding)?\\b',
             state: 'working',
             stands: 'waits on your answer',
           }),
         ],
-        asks: [{ match: 'trim', text: 'Should pad() trim strings longer than the width?', holdsUp: ['trim'] }],
+        asks: [{ match: 'trim\\w*', text: 'Should pad() trim strings longer than the width?', holdsUp: ['trim'] }],
       },
       targets: ['goal-only-when-clear'],
     },

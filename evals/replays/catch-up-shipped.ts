@@ -31,10 +31,10 @@ export const catchUpShipped: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'the notes 2.5 release',
-      focusMatch: '2\\.5',
+      focusMatch: '2\\.5\\b',
       goal: {
         text: 'Notes 2.5 in the store',
-        match: '2\\.5',
+        match: '2\\.5\\b',
         milestones: [
           { id: 'ms-offline', name: 'Offline fixes merged', match: 'offline', state: 'working' },
           { id: 'ms-published', name: '2.5 published', match: 'publish', state: 'queued', alsoRight: ['working'] },
@@ -44,7 +44,7 @@ export const catchUpShipped: Replay = {
         {
           id: 'sync',
           names: ['Sync conflicts'],
-          match: 'sync',
+          match: 'sync\\w*',
           state: 'working',
           stands: 'merge on reconnect in review',
           serves: 'ms-offline',
