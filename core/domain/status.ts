@@ -115,8 +115,9 @@ function opOf(key: string, f: string[]): Op | null {
 }
 
 /**
- * A line's operations. `NEW: done | name | text` is read as a NEW and a DONE for that name, which is how the prompt
- * asks for work that started and finished in one exchange.
+ * A line's operations. The prompt asks for a NEW line, then a DONE line, for work that started and finished in one
+ * exchange, and the model sometimes writes `NEW: done | name | text` in place of the pair. The parser accepts both,
+ * and reads that line as a working NEW and a DONE for that name.
  */
 function lineOps(key: string, f: string[]): Op[] {
   const [status, name, text = ''] = f
