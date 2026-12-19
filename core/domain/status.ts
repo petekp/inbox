@@ -169,12 +169,12 @@ export function parseStatus(text: string | null): StatusAnswer | null {
 /**
  * The prompt that asks the Status call once more about what its answer left out, and which lines of the second answer
  * to add: `keeps` reads each line with the whole second answer. `dropFromFirst`, when given, drops ops from the first
- * answer (such as a refused GOAL line before retrying).
+ * answer, reading each with the whole second answer, such as a refused GOAL line the second answer writes again.
  */
 export type StatusRetry = {
   prompt: string
   keeps: (op: Op, answer: readonly Op[]) => boolean
-  dropFromFirst?: (op: Op) => boolean
+  dropFromFirst?: (op: Op, retried: readonly Op[]) => boolean
 }
 
 /**
@@ -185,10 +185,12 @@ export function withRetryLines(
   first: StatusAnswer,
   retry: StatusAnswer | null,
   keeps: (op: Op, answer: readonly Op[]) => boolean,
-  dropFromFirst?: (op: Op) => boolean,
+  dropFromFirst?: (op: Op, retried: readonly Op[]) => boolean,
 ): StatusAnswer {
-  const added = retry?.kind === 'ops' ? retry.ops.filter(op => keeps(op, retry.ops)) : []
-  const keptFirst = first.kind === 'ops' ? (dropFromFirst ? first.ops.filter(op => !dropFromFirst(op)) : first.ops) : []
+  const retried = retry?.kind === 'ops' ? retry.ops : []
+  const added = retried.filter(op => keeps(op, retried))
+  const keptFirst =
+    first.kind === 'ops' ? (dropFromFirst ? first.ops.filter(op => !dropFromFirst(op, retried)) : first.ops) : []
   const droppedAny = first.kind === 'ops' && keptFirst.length < first.ops.length
   if (added.length === 0 && !droppedAny) return first
   const ops = [...keptFirst, ...added]
@@ -231,10 +233,11 @@ export async function askStatus<T extends { text: string | null }>(
   })
 
   const merged = withRetryLines(answer, retried, retry.keeps, retry.dropFromFirst)
+  const retriedOps = retried?.kind === 'ops' ? retried.ops : []
   const firstLines = first.text.split(NL).filter(line => {
     if (!retry.dropFromFirst) return true
     const one = parseStatus(line)
-    return !(one?.kind === 'ops' && one.ops.every(retry.dropFromFirst))
+    return !(one?.kind === 'ops' && one.ops.every(op => retry.dropFromFirst?.(op, retriedOps) ?? false))
   })
   while (kept.length > 0 && firstLines.length > 0 && CORRECTION.test(firstLines.at(-1)!)) firstLines.pop()
   const mergedLines = [...firstLines, ...kept]

@@ -74,7 +74,7 @@ function answerOf(record: StatusRecord): StatusAnswer | null {
   const input = record.input ? { ...record.input, last: upgradeStatus(record.input.last) } : null
   const asked = input ? statusRetry(input, record.prompt, record.exchange.kind)(firstAnswer, first.answer) : null
 
-  return withRetryLines(firstAnswer, parseStatus(retry.answer), asked?.keeps ?? isGoalLine)
+  return withRetryLines(firstAnswer, parseStatus(retry.answer), asked?.keeps ?? isGoalLine, asked?.dropFromFirst)
 }
 
 function replay(session: number, record: StatusRecord, previous: SessionStatus | null): Replayed {

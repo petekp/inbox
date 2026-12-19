@@ -117,6 +117,46 @@ test('a GOAL refused for adding a milestone with no work is asked once more for 
   expect((await asked(`${added}\n${tour}`, 'NO CHANGE')).prompts).toHaveLength(1)
 })
 
+test('a GOAL refused for renaming every milestone that holds open work while it adds one is asked to name them again, and the second GOAL replaces the first only when it applies', async () => {
+  const o = linked()
+  const at = 25 * MIN
+  const renames = 'done Sync fixed; working Crash fixed; queued Widgets shipped'
+  const moved = 'SERVES: s1 | Crash fixed\nSERVES: s2 | Widgets shipped'
+  const renamed = `GOAL: Notes 2.5 on the web | ${renames}; queued Web release live\n${moved}`
+  const onlyRenamed = `GOAL: Notes 2.5 crash-free | ${renames}; queued 2.5 published\n${moved}`
+  const again = [
+    'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; queued Widgets in; queued Web release live',
+    'NEW: queued | Web build | not started',
+    'SERVES: Web build | Web release live',
+  ].join('\n')
+  const asked = async (first: string, retry: string) => {
+    const prompts: string[] = []
+    const answers = [first, retry]
+    const { answer } = await askStatus(
+      async prompt => {
+        prompts.push(prompt ?? '<prompt>')
+        return { text: answers.shift() ?? null }
+      },
+      statusRetry({ last: o, asks: [], tasks: [], now: at }, '<prompt>', 'reply'),
+    )
+    return { prompts, o: answer && applyStatus(o, answer, at, new Set()) }
+  }
+  const revised = await asked(renamed, again)
+  const kept = await asked(renamed, 'NO CHANGE')
+  const unasked = await asked(onlyRenamed, again)
+
+  expect(revised.prompts[1]).toContain(
+    'it leaves out "Cleanup done", "Widgets in", which still hold open work: Launch crash, Widget polish',
+  )
+  expect(revised.prompts[1]).toContain('It adds "Web release live" with no work')
+  expect(revised.o?.goal).toMatchObject({ text: 'Notes 2.5 on the web', setAt: at })
+  expect(revised.o?.milestones.map(m => m.name)).not.toContain('Crash fixed')
+  expect(kept.o?.goal?.text).toBe('Notes 2.5 in the store')
+  expect(kept.o?.goalRefused).toEqual(after(o, renamed, at).goalRefused)
+  expect(unasked.prompts).toHaveLength(1)
+  expect(unasked.o?.goal?.text).toBe('Notes 2.5 in the store')
+})
+
 test('a GOAL that adds a milestone with work revises an inferred goal whose last open work the same answer finished, and a GOAL that only renames a queued milestone does not', () => {
   const o = linked()
   const at = 25 * MIN
