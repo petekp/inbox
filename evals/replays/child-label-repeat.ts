@@ -2,7 +2,7 @@ import type { Replay } from '../status-replay'
 import { minutes } from '../status-replay'
 import { delegate, goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
-const layersDelegate = delegate('c1', 'Restructuring the sync code into layers', 's2', -40)
+const layersDelegate = delegate('c1', 'sync-layers', 'Restructuring the sync code into layers', 's2', -40)
 
 /** Text that says only what the delegate is doing, as its label does: "sorting sync files into layer folders". */
 const SAYS_WHAT_CHILD_DOES =

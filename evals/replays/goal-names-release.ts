@@ -36,10 +36,10 @@ function ended(child: Omit<Child, 'startedAt' | 'endedAt' | 'lastActivityAt'>, t
   return { ...child, startedAt: startedAt!, endedAt: endedAt!, lastActivityAt: lastActivityAt! }
 }
 
-const delegate = (id: string, name: string, subjectId: string, isWorking: boolean) =>
+const delegate = (id: string, handle: string, name: string, subjectId: string, isWorking: boolean) =>
   ({
     id,
-    ref: `herdr:${name}`,
+    ref: `herdr:${handle}`,
     kind: 'delegate',
     name,
     subjectId,
@@ -78,9 +78,9 @@ export const goalNamesRelease: Replay = {
           made('s13', 'working', 'Export folder', 'Windows update fix underway', 230, 440),
         ],
         children: [
-          ended(delegate('c1', 'sm4', 's1', true), [-90, 40, -5]),
-          ended(delegate('c2', 'release-notes', 's2', true), [-50, 40, -5]),
-          ended(delegate('c3', 'vn2', 's11', false), [55, 200, 170]),
+          ended(delegate('c1', 'sm4', 'Merging edits made on two devices', 's1', true), [-90, 40, -5]),
+          ended(delegate('c2', 'release-notes', 'Writing the 2.4 release notes', 's2', true), [-50, 40, -5]),
+          ended(delegate('c3', 'vn2', 'Fixing notes that vanish after archiving', 's11', false), [55, 200, 170]),
           ended(
             {
               id: 'c4',

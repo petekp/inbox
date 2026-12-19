@@ -230,7 +230,6 @@ const FIXED_RULES: Rule[] = [
     reads: 'facts',
     property: 7,
     text: 'A running child reads in plain words: not its host handle, no words joined by "-" or "_", at least two words.',
-    until: '#149',
     failures: ({ result }) =>
       (result.session.ledger.overview?.children ?? [])
         .filter(c => c.endedAt === null && !isPlainLabel(c.name, c.ref))

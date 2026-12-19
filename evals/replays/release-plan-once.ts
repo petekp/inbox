@@ -2,8 +2,8 @@ import type { Replay } from '../status-replay'
 import { minutes } from '../status-replay'
 import { delegate, goal, NO_FACTS, overview, piece, question, subject } from './builders'
 
-const clickDelegate = delegate('c1', 'Give outside clicks one owner', 's4', -50)
-const updateDelegate = delegate('c2', 'Run the app update test', 's1', -30)
+const clickDelegate = delegate('c1', 'outside-clicks', 'Give outside clicks one owner', 's4', -50)
+const updateDelegate = delegate('c2', 'update-test', 'Run the app update test', 's1', -30)
 
 const ASKS = [
   question('i1', 'Allow the terminal to control Finder, for the release disk image', -90),

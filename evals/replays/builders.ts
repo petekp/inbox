@@ -39,10 +39,11 @@ export function goal(text: string, setAt: number, source: GoalSource = 'inferred
   return { text, setAt: minutes(setAt), metAt: null, was: null, isAwaitingMilestones: false, source }
 }
 
-export function delegate(id: string, name: string, subjectId: string, startedAt: number): Child {
+/** A delegate Herdr runs as `handle`, named `name` from its session's focus. */
+export function delegate(id: string, handle: string, name: string, subjectId: string, startedAt: number): Child {
   return {
     id,
-    ref: `herdr:${name}`,
+    ref: `herdr:${handle}`,
     kind: 'delegate',
     name,
     subjectId,

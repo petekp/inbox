@@ -58,7 +58,7 @@ export const milestoneHeldByAsk: Replay = {
           subject('s3', 'working', 'Offline queue cap', 'cap picked, wiring it', -20),
           subject('s4', 'queued', 'Upload script', 'not started', -30),
         ],
-        children: [delegate('c1', 'queue-cap', 's3', -18)],
+        children: [delegate('c1', 'queue-cap', 'Wiring the offline queue cap', 's3', -18)],
         askSubjects: { i1: ['s2'], i2: ['s3'] },
         lastLookAt: minutes(-10),
         goal: goal('Notes 2.6 on TestFlight', -60),

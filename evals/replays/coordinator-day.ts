@@ -65,7 +65,10 @@ export const coordinatorDay: Replay = {
       label:
         'The person files dark mode and widgets for later, and asks for a bug fix and 2.5. A delegate starts on the bug.',
       at: 55,
-      events: [{ child: 'start', ref: 'herdr:vn2', kind: 'delegate', name: 'vn2' }],
+      events: [
+        { child: 'start', ref: 'herdr:vn2', kind: 'delegate', name: 'vn2' },
+        { child: 'focus', ref: 'herdr:vn2', focus: 'Fixing notes that vanish after archiving' },
+      ],
       call: {
         kind: 'reply',
         person:

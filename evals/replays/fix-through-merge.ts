@@ -2,8 +2,8 @@ import type { Replay } from '../status-replay'
 import { minutes } from '../status-replay'
 import { delegate, NO_FACTS, overview, subject } from './builders'
 
-const shareDelegate = delegate('c1', 'Send a shared note once', 's1', -20)
-const settingsDelegate = delegate('c2', 'Build the settings toggle', 's2', -60)
+const shareDelegate = delegate('c1', 'share-once', 'Send a shared note once', 's1', -20)
+const settingsDelegate = delegate('c2', 'settings-toggle', 'Build the settings toggle', 's2', -60)
 
 /**
  * A coordinator's bug fix, from the finding to the merge. A catch-up reads a conversation that calls the work by the
