@@ -127,6 +127,6 @@ These make no model calls.
 | Part | Status calls | Ledger calls | Judge calls |
 | --- | --- | --- | --- |
 | Generated replays on both providers | 606 | 54 | 74 with `--judge` |
-| Calibration on the 48 development pages and 24 blind pages | 0 | 0 | 72 |
+| Calibration on the 49 development pages and 24 blind pages | 0 | 0 | 73 |
 
 An answer with no operation is asked once more. So is an answer that leaves a subject in `<idle>` with no line, or leaves no goal running with no GOAL line, as `core/domain/status-retry.ts` asks. A call that fails outside the model is tried again. [The Status replays](../../status-replays.md) describes each case. Each provider's Status call limit is the planned calls for the selected replays plus 25% (rounded up), or ten extra calls when that is more. `STATUS_CALLS_MAX` in `evals/status-run.ts` sets it.
