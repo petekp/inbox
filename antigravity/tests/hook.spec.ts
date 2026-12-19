@@ -107,3 +107,31 @@ test("a subagent's Stop that ends the paused turn reads the reply from the sessi
   expect(JSON.stringify(s)).toContain('The workspace holds two files.')
   expect(JSON.stringify(s)).not.toContain('Reported workspace contents')
 })
+
+test('/inbox:open publishes the session, opens the panel, and ends the turn before the model call', async () => {
+  const h = await harness()
+  const opened: string[] = []
+  h.deps.openPanel = async () => {
+    opened.push(h.order.join(', '))
+    return { isShown: true, text: 'Opened the inbox in Herdr, to the right of this terminal.' }
+  }
+  await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox:open' })
+  const out = await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' })
+  expect(out).toEqual({ terminationBehavior: 'terminate' })
+  expect(opened).toEqual([`claim ${ROOT}, publish, publish`])
+  const s = await h.read()
+  expect(s.herdrPanelOpened).toBe(true)
+  expect(s.presence.isTurnRunning).toBe(false)
+  expect(s.ledger.turn).toBe(0)
+})
+
+test('/inbox:open in an agy that does not run the host ends the turn and says why', async () => {
+  const h = await harness()
+  h.deps.activation = async () => ({ isHost: false, why: 'agy runs outside a Herdr terminal' })
+  const payload = { hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' }
+  expect(await h.hook(payload)).toEqual({
+    terminationBehavior: 'terminate',
+    injectSteps: [{ errorMessage: { userMessage: "Couldn't open the inbox: agy runs outside a Herdr terminal." } }],
+  })
+  expect(await h.hook({ ...payload, lastUserInput: 'hello' })).toEqual({})
+})

@@ -45,6 +45,8 @@ writeFileSync(join(here, 'plugin', 'dist', 'run-node.sh'), runNode)
 // install.mjs installs the Herdr mod from this copy, since agy shows the inbox only in it. It also copies it into the
 // plugin, where the server keeps the mod current from it, as the other hosts do from theirs.
 cpSync(join(here, '..', 'herdr', 'mods', 'inbox'), join(here, 'plugin', 'dist', 'herdr-mod'), { recursive: true })
+// install.mjs copies the skills to the plugin's root, where agy's `/` menu lists each as `/inbox:<skill>`.
+cpSync(join(here, 'skills'), join(here, 'plugin', 'dist', 'skills'), { recursive: true })
 // A checkout that follows next holds .next-build in its root; the build carries it, and install.mjs copies it.
 const checkoutMark = join(here, '..', '.next-build')
 const builtMark = join(here, 'plugin', '.next-build')

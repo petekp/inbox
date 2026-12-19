@@ -102,10 +102,12 @@ export const CODEX: Client = {
         "Codex's MCP server cannot tell which session it serves, so the hooks save which session runs in the terminal. Codex runs SessionStart at a session's first prompt, so a session that ended without its SessionEnd hook stays in the look until then, and none of its presses apply.",
     },
     'herdr-open': {
-      kind: 'unsupported',
+      kind: 'different',
       reason:
-        'The Codex CLI has no action that opens the inbox. A Codex plugin adds skills, MCP servers and hooks but no slash command, and the Inbox tab shows only in the Codex app. A `$inbox` skill that has the model call an MCP tool could open the Herdr look, but only after a model turn, so the press could not show what it did at once. It is left as an option.',
+        "A Codex plugin adds no slash command, so the person sends the plugin's skill mention `$inbox:open` alone. Its UserPromptSubmit hook opens the look and blocks the prompt before the model call, with what it did as the reason. A Codex CLI in the shared daemon hides its terminal, so only `codex --no-daemon` opens it. The Codex app shows the inbox in its Inbox tab.",
     },
+    'herdr-palette-open': { kind: 'full' },
+    'herdr-first-ask-open': { kind: 'full' },
     'herdr-install': {
       kind: 'different',
       reason:

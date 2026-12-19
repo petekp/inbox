@@ -5,6 +5,7 @@ import { herdrTarget } from '../../core/remote/herdr'
 import { detachedUpdate } from '../../node-host/detached-update'
 import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
+import { openPanelIn } from '../../node-host/herdr-panel'
 import { isPidRunning } from '../../node-host/pid'
 import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
@@ -44,6 +45,7 @@ async function main() {
       summaryOnWrite(env, dir, Date.now, agyPid, null),
     ),
     herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
+    openPanel: () => openPanelIn(run, target, "Couldn't open the inbox: agy runs outside a Herdr app terminal."),
     removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
     log: text => log(`agy ${VERSION}: ${text}`),
   }).catch((err: unknown) => {

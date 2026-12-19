@@ -39,6 +39,8 @@ import type { HerdrTerminal } from '../../node-host/herdr-terminal'
 import { statePath, updateState } from './state'
 import type { SessionState } from './state'
 import { CODEX } from './texts'
+import type { HerdrOpened } from '../../core/remote/herdr-open'
+import { commandAnswer, isInboxCommand, OUTSIDE_HERDR } from './inbox-command'
 import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
 import { rolloutMeta, subagentTaskName } from './rollout-rows'
 import { turnOf } from './rollout-turns'
@@ -97,6 +99,8 @@ export type HookDeps = {
   onWrite?: OnWrite
   /** What the session's start and end do to the Herdr app terminal it runs in. Undefined outside one. */
   herdrTerminal?: HerdrTerminal
+  /** Opens the inbox panel beside the Codex CLI's Herdr app terminal, or focuses the one there, for the person's mention. */
+  openPanel?: () => Promise<HerdrOpened>
   /** Removes the session's summary, which scoped inboxes list. Undefined when there is no state folder. */
   removeSummary?: (sessionId: string) => Promise<void>
 }
@@ -197,6 +201,12 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       return context ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } } : null
     }
     case 'UserPromptSubmit': {
+      if (!input.agent_id && isInboxCommand(input.prompt ?? '')) {
+        const opened = (await deps.openPanel?.()) ?? { isShown: false, text: OUTSIDE_HERDR }
+        if (opened.isShown) await write(s => ({ ...s, herdrPanelOpened: true }))
+
+        return commandAnswer(opened)
+      }
       let notes: string[] = []
       let arrival: string | null | undefined
       const withHistory = await readHistoryAhead(read)

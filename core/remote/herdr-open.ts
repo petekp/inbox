@@ -25,7 +25,7 @@ type HerdrOpen = { is: 'opened' | 'focused' | 'shown'; pane: string } | { is: 'n
  * What opening the panel needs from its host. `isFile` says whether a path names a file, following links, and writes
  * nothing, since a person's `mods/inbox` can be a link to a build they keep elsewhere.
  */
-type HerdrOpenCalls = { run: Run; isFile: (path: string) => Promise<boolean> }
+export type HerdrOpenCalls = { run: Run; isFile: (path: string) => Promise<boolean> }
 
 export type HerdrOpened = { isShown: boolean; text: string }
 
@@ -151,11 +151,17 @@ async function openHerdrPanel(
   return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`)
 }
 
-/** The one line a host shows for what its open action did. */
-function herdrOpenText(open: HerdrOpen): string {
-  if (open.is === 'not-opened') return `Opened the inbox here, since ${open.why}.`
+/**
+ * The one line a host shows for what its open action did. A host with an inbox of its own opens it when the panel does
+ * not show, and a host without one, such as agy or the Codex CLI, only says why.
+ */
+function herdrOpenText(open: HerdrOpen, hasOwnInbox = true): string {
+  if (open.is === 'not-opened')
+    return hasOwnInbox ? `Opened the inbox here, since ${open.why}.` : `Couldn't open the inbox: ${open.why}.`
   if (open.is === 'unsure')
-    return `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open.why}.`
+    return hasOwnInbox
+      ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open.why}.`
+      : `Herdr's split may have opened the inbox to the right of this terminal, but ${open.why}.`
   if (open.is === 'opened') return 'Opened the inbox in Herdr, to the right of this terminal.'
 
   return open.is === 'focused'
@@ -169,10 +175,13 @@ export const noHerdrModText = (target: AppTerminal) => herdrOpenText({ is: 'not-
 /**
  * A host's open action in a Herdr app terminal. Each call opens the Herdr look to the right of the terminal, or
  * focuses the panel already there. It resolves with whether the panel shows, and the line that says what happened.
- * When the panel does not show, the host opens its own inbox and shows that line. A call made while another runs gets
- * that call's result, so two quick presses open one panel.
+ * When the panel does not show, a host with its own inbox opens it and shows that line, and a host without one shows
+ * why. A call made while another runs gets that call's result, so two quick presses open one panel.
  */
-export function herdrPanelOpener(): (calls: HerdrOpenCalls, target: AppTerminal) => Promise<HerdrOpened> {
+export function herdrPanelOpener({ hasOwnInbox = true }: { hasOwnInbox?: boolean } = {}): (
+  calls: HerdrOpenCalls,
+  target: AppTerminal,
+) => Promise<HerdrOpened> {
   let remembered: string | null = null
   let pending: Promise<HerdrOpened> | null = null
 
@@ -183,7 +192,7 @@ export function herdrPanelOpener(): (calls: HerdrOpenCalls, target: AppTerminal)
     }))
     if ('pane' in opened) remembered = opened.pane
 
-    return { isShown: 'pane' in opened, text: herdrOpenText(opened) }
+    return { isShown: 'pane' in opened, text: herdrOpenText(opened, hasOwnInbox) }
   }
 
   return (calls, target) =>

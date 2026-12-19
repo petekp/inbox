@@ -107,6 +107,11 @@ export type SessionState = Session & {
    */
   herdrReport?: { key: string; seq: number }
   /**
+   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's `$inbox` or at the first
+   * question or task, so it opens on its own at most once per session.
+   */
+  herdrPanelOpened?: boolean
+  /**
    * The process id of the Inbox tab's server while it runs a PR fetch for this chat. The hooks and updates publish the
    * chat for the Herdr look from their own processes, so the server saves it for them. Codex only.
    */

@@ -6,6 +6,7 @@ import { gitPlaceIn } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
+import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
 import { statusChanged } from '../../core/runtime/session-status'
@@ -20,7 +21,15 @@ import { lockedCommandStore } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
 import type { Activation } from './activation'
 import { LEFT_REASON } from './deliver'
-import { injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from './hook-events'
+import {
+  commandAnswer,
+  injectedSteps,
+  isCommandPayload,
+  isTracker,
+  NO_TRACKER,
+  parseHook,
+  turnEvents,
+} from './hook-events'
 import type { HookEventName, Tracker, TurnEvent } from './hook-events'
 import type { OnWrite } from './host'
 import { applyTurnEvent } from './session'
@@ -48,6 +57,8 @@ export type HookDeps = {
   herdrTerminal?: HerdrTerminal
   /** The Herdr terminal agy runs in, where a turn's end reads how its delegates stand. */
   herdrTarget?: HerdrTarget | null
+  /** Opens the inbox panel beside agy's Herdr app terminal, or focuses the one there, for the person's `/inbox:open`. */
+  openPanel?: () => Promise<HerdrOpened>
   /** Removes a session's summary, which scoped inboxes list. */
   removeSummary?: (sessionId: string) => Promise<void>
   /** Whether a process runs, so the first hook of a process can delete the trackers of processes that ended. */
@@ -80,10 +91,13 @@ const unreported = ({ herdrReport: _, ...s }: AgyState): AgyState => s
  * One hook. Prints `{}` when the process is not the host or the payload is unreadable, which it logs. The hooks of one
  * agy process run under its tracker's lock, so their events apply in the order agy ran them, and each hook's events
  * apply to its session in one save. The reads that can be slow run before the lock, and the publishing after it.
+ * The person's `/inbox:open` ends its turn before the model call, in any process: the host opens the panel once the
+ * session is published, and a process that does not run the host says why it cannot.
  */
 export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<string, unknown>> {
   const activation = await deps.activation()
-  if (!activation.isHost) return {}
+  if (!activation.isHost)
+    return isCommandPayload(stdin) ? commandAnswer([], `Couldn't open the inbox: ${activation.why}.`) : {}
   const e = parseHook(stdin)
   if (e.kind === 'unreadable') {
     deps.log(`agy hook not read: ${e.why}`)
@@ -112,6 +126,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const trackerPath = join(processes, `${activation.process}.json`)
   const applied: Applied = { notes: [], arrivals: [], update: 'none' }
   const left: { id: string; before: AgyState }[] = []
+  let isCommand = false
   await withLock(`${trackerPath}.lock`, async () => {
     const known = await readTracker(trackerPath)
     if (known === null && deps.isRunning) await pruneTrackers(processes, deps.isRunning)
@@ -135,6 +150,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
       .update(s => {
         const r = turnEvents(tracker, e, s.presence.isTurnRunning)
         next = r.tracker
+        isCommand = e.kind === 'PreInvocation' && e.invocationNum === 0 && r.tracker.running?.isCommand === true
         const events = r.events.filter((event): event is Exclude<TurnEvent, { kind: 'left' }> => event.kind !== 'left')
         let x = isStart ? unreported(s) : s
         for (const event of events) {
@@ -148,6 +164,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (git !== null && folder !== null) x = placed(x, folder, git)
         if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
+        if (isCommand) x = { ...x, herdrPanelOpened: true }
 
         return x
       })
@@ -162,6 +179,11 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   for (const id of applied.arrivals) await markArrived(commands, id)
   if (applied.update === 'exchange') deps.startUpdate(root)
   if (applied.update === 'status-refresh') deps.startUpdate(root, STATUS_REFRESH)
+
+  if (isCommand) {
+    const opened = await deps.openPanel?.()
+    return commandAnswer(applied.notes, opened?.isShown === false ? opened.text : null)
+  }
 
   return NOTE_HOOKS.includes(e.kind) ? injectedSteps(applied.notes) : {}
 }

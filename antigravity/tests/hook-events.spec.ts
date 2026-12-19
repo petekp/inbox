@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 
-import { injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
+import {
+  commandAnswer,
+  injectedSteps,
+  isCommandPayload,
+  isTracker,
+  NO_TRACKER,
+  parseHook,
+  turnEvents,
+} from '../src/hook-events'
 import { payloadsOf, replay, summary } from './replay'
 
 const turn = (id: string, probe: string, ...middle: string[]) => [
@@ -260,6 +268,40 @@ test('parseHook reads cwd, transcriptPath, and initialNumSteps, and explains unr
   expect(why({ ...start, transcriptPath: 42 })).toBe('SessionStart has no text transcriptPath')
   expect(why({ ...stop, fullyIdle: undefined })).toBe('Stop has no boolean fullyIdle')
   expect(why({ ...start, rootConversationId: '' })).toBe('SessionStart has no text rootConversationId')
+})
+
+test('/inbox:open starts and ends no turn, and the next prompt runs as usual', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+  const ran = replay([
+    { ...root, hookEventName: 'SessionStart' },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
+    { ...root, hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: true },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'next' },
+  ])
+  expect(ran.events.map(summary)).toEqual(['r started', 'r prompt next', 'r turn-start'])
+})
+
+test('a turn agy starts on its own after /inbox:open while a background task runs continues as a turn', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+  const ran = replay([
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
+    { ...root, hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: false },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
+  ])
+  expect(ran.events.map(summary)).toEqual(['r started', 'r continuation', 'r turn-start'])
+})
+
+test('/inbox:open ends its turn with a warning line only when the open failed', () => {
+  expect(commandAnswer([], null)).toEqual({ terminationBehavior: 'terminate' })
+  expect(commandAnswer(['note'], 'why')).toEqual({
+    terminationBehavior: 'terminate',
+    injectSteps: [{ systemMessage: { systemMessage: 'note' } }, { errorMessage: { userMessage: 'why' } }],
+  })
+  const payload = (fields: Record<string, unknown>) =>
+    JSON.stringify({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: ' /inbox:open ', ...fields })
+  expect(isCommandPayload(payload({}))).toBe(true)
+  expect(isCommandPayload(payload({ invocationNum: 1 }))).toBe(false)
+  expect(isCommandPayload(payload({ lastUserInput: '/inbox:open now' }))).toBe(false)
 })
 
 test('a Stop on an unseen conversation ends its turn without emitting resumed', () => {

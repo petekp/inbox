@@ -80,10 +80,12 @@ export const ANTIGRAVITY: Client = {
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
     'herdr-open': {
-      kind: 'unsupported',
+      kind: 'different',
       reason:
-        'An agy plugin adds skills, rules, hooks and MCP servers, and no command. A skill runs through the model, so a typed word cannot open the look without a model call.',
+        "agy has no plugin command, so the person types `/inbox` and picks the plugin's skill `/inbox:open`. Its PreInvocation hook opens the look and ends the turn before the model call. agy shows a hook's line only as a warning, so only a failure shows one, and agy has no inbox of its own to open instead.",
     },
+    'herdr-palette-open': { kind: 'full' },
+    'herdr-first-ask-open': { kind: 'full' },
     'herdr-install': {
       kind: 'different',
       reason:

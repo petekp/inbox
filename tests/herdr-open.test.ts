@@ -68,6 +68,15 @@ describe('herdrPanelOpener', () => {
     ])
   })
 
+  test('a host with no inbox of its own says why the panel did not open, and never says it opened one here', async () => {
+    const app = herdrApp({ 'herdr-app ls': { code: 0, stdout: '{"spaces":[]}' } })
+
+    expect(await herdrPanelOpener({ hasOwnInbox: false })(app, TARGET)).toEqual({
+      isShown: false,
+      text: "Couldn't open the inbox: herdr-app ls lists no pane for terminal t1.",
+    })
+  })
+
   test('a fresh opener focuses the panel the terminal label names, and a focus that fails for another reason leaves that panel and splits nothing', async () => {
     const app = herdrApp({
       'herdr-app ls': { code: 0, stdout: LS },

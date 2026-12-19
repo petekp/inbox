@@ -143,16 +143,54 @@ export function injectedSteps(texts: readonly string[]): {
   return texts.length === 0 ? {} : { injectSteps: texts.map(systemMessage => ({ systemMessage: { systemMessage } })) }
 }
 
+/** What the person types to open the inbox: agy's `/` menu names the plugin's skill `open` this way. */
+const INBOX_COMMAND = '/inbox:open'
+
+const isInboxCommand = (text: string) => text.trim() === INBOX_COMMAND
+
+/**
+ * What the hook prints for the person's `/inbox:open`: it ends the turn before the model call. agy shows an error
+ * message as one line with a warning sign, and shows nothing for a system message, so only a failure shows a line.
+ */
+export function commandAnswer(notes: readonly string[], failure: string | null) {
+  const steps = [
+    ...(injectedSteps(notes).injectSteps ?? []),
+    ...(failure === null ? [] : [{ errorMessage: { userMessage: failure } }]),
+  ]
+
+  return { terminationBehavior: 'terminate', ...(steps.length > 0 && { injectSteps: steps }) }
+}
+
+/**
+ * Whether a payload is the PreInvocation of a turn whose input is `/inbox:open`. A process that does not run the host
+ * keeps no tracker, so it answers each such turn.
+ */
+export function isCommandPayload(stdin: string): boolean {
+  try {
+    const p: unknown = JSON.parse(stdin)
+    return (
+      isRecord(p) &&
+      p.hookEventName === 'PreInvocation' &&
+      p.invocationNum === 0 &&
+      typeof p.lastUserInput === 'string' &&
+      isInboxCommand(p.lastUserInput)
+    )
+  } catch {
+    return false
+  }
+}
+
 type PausedTurn = { prompt: string; terminationReason?: string; error?: string }
 
 /**
  * Where one agy process stands, saved between hooks in `<data>/processes/`. `paused` keeps the Stop's reason and error
  * in case the subagent's Stop lands after the root's and ends the turn. `afterPause` remembers the paused prompt after
- * the turn ends so a later system continuation repeating it reads unknown.
+ * the turn ends so a later system continuation repeating it reads unknown. `isCommand` marks the person's `/inbox:open`,
+ * whose turn the hook ends before the model call, so it starts and ends no turn of the session.
  */
 export type Tracker = {
   root: string | null
-  running: { prompt: string; wasPaused?: boolean } | null
+  running: { prompt: string; wasPaused?: boolean; isCommand?: boolean } | null
   paused: PausedTurn | null
   afterPause?: string | null
 }
@@ -166,7 +204,10 @@ export function isTracker(x: unknown): x is Tracker {
   const { root, running, paused, afterPause } = x
   const isRunning =
     running === null ||
-    (isRecord(running) && typeof running.prompt === 'string' && isOptional(running.wasPaused, 'boolean'))
+    (isRecord(running) &&
+      typeof running.prompt === 'string' &&
+      isOptional(running.wasPaused, 'boolean') &&
+      isOptional(running.isCommand, 'boolean'))
   const isPaused =
     paused === null ||
     (isRecord(paused) &&
@@ -305,6 +346,11 @@ export function turnEvents(
           ],
         )
       const cutOff: TurnEvent[] = isTurnRunning ? [{ kind: 'turn-cut-off', session }] : []
+      if (isInboxCommand(e.lastUserInput))
+        return result(
+          { ...current, running: { prompt: e.lastUserInput, isCommand: true }, paused: null, afterPause: null },
+          [...entry, ...cutOff],
+        )
 
       return result({ ...current, running: { prompt: e.lastUserInput }, paused: null, afterPause: null }, [
         ...entry,
@@ -335,6 +381,12 @@ export function turnEvents(
       ])
     }
     case 'Stop': {
+      // A turn agy starts on its own while a background task runs repeats `/inbox:open`, and continues as any turn.
+      if (current.running?.isCommand)
+        return result(
+          { ...current, running: null, paused: null, afterPause: e.fullyIdle ? null : current.running.prompt },
+          [],
+        )
       if (e.fullyIdle) {
         const afterPause = current.paused?.prompt ?? (current.running?.wasPaused ? current.running.prompt : null)
 

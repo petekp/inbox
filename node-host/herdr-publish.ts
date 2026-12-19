@@ -8,12 +8,14 @@ import type { EnvelopeSource } from '../core/remote/herdr-envelope'
 import { isNotTakingPresses } from '../core/remote/press-reads'
 import { commandsOf, remoteReceipts } from '../core/runtime/remote-command-state'
 import type { CommandStore } from '../core/runtime/remote-command-state'
-import { remoteViewerReceipts } from '../core/runtime/remote-viewers'
+import { remoteViewerReceipts, viewedTab } from '../core/runtime/remote-viewers'
 import { NEXT_BUILD_MARK } from '../core/view/banners'
+import { isWaitingRow } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import type { Dialog, Session } from '../types'
 import { nodePublishFiles } from './atomic-write'
 import { herdrLog } from './herdr-log'
+import { openPanelIn } from './herdr-panel'
 import { mayReport, readClaim } from './herdr-terminal'
 import { withLock } from './lock'
 import { isPidRunning } from './pid'
@@ -27,6 +29,11 @@ type ReportedSession = Session & {
   endedAt: number | null
   writtenAt?: number
   herdrReport?: { key: string; seq: number }
+  /**
+   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's command or at the first
+   * question or task, so it opens on its own at most once per session.
+   */
+  herdrPanelOpened?: boolean
 }
 
 /** What a Node host gives the publisher about one of its sessions. */
@@ -54,6 +61,12 @@ type PublishingHost<S extends ReportedSession> = {
   settleWindowMs: number
   /** The plugin's folder, which holds `NEXT_BUILD_MARK` on a next build. */
   pluginRoot: string
+  /**
+   * Whether the host opens the inbox panel beside its app terminal at the session's first question or task that waits on
+   * the person. A host that shows no count of its own, such as agy or the Codex CLI, does, since nothing else shows what
+   * waits until the panel opens.
+   */
+  opensPanelAtFirstAsk?: boolean
 }
 
 /**
@@ -64,7 +77,9 @@ type PublishingHost<S extends ReportedSession> = {
  * session for the Herdr look, and only while the session's claim on the terminal lets it report. A session whose saved
  * state has ended reports nothing, since a later session's end frees the terminal's claim for any session. The session
  * keeps the newest report Herdr took, and a report that would match it sends none. A report that fails to send is not
- * kept, so the next write sends it again.
+ * kept, so the next write sends it again. For a host that `opensPanelAtFirstAsk`, the first published state with a
+ * question or task that waits on the person opens the panel, unless a look shows the session already. The session saves
+ * that it did under the lock, and opens after it, so each session opens the panel on its own once.
  */
 export function herdrPublisher<S extends ReportedSession>(
   env: NodeJS.ProcessEnv,
@@ -81,6 +96,7 @@ export function herdrPublisher<S extends ReportedSession>(
 
   return async written => {
     const id = written.sessionId
+    let isPanelDue = false
     await withLock(`${statePath(dir, id)}.herdr`, async () => {
       const isReported = async () =>
         target.kind === 'pane' || mayReport(await readClaim(dir, target.terminal), id, isPidRunning)
@@ -120,6 +136,10 @@ export function herdrPublisher<S extends ReportedSession>(
         return
       }
       const view = sessionView(s, at, host.settleWindowMs)
+      const hasWaitingAsk = [...view.needsYou.questions, ...view.needsYou.tasks].some(isWaitingRow)
+      const isShown = viewedTab(viewers.leases, at) !== null
+      isPanelDue = host.opensPanelAtFirstAsk === true && isPublished && !s.herdrPanelOpened && hasWaitingAsk && !isShown
+      if (isPanelDue) await host.save(id, saved => ({ ...saved, herdrPanelOpened: true }))
       const tokens = herdrTokens(s.ledger, s.stop, view, host.dialogs(s))
       const r = { target, tokens, session: isPublished ? id : null, seq }
       const key = herdrReportKey(r)
@@ -127,5 +147,6 @@ export function herdrPublisher<S extends ReportedSession>(
       if (!(await report(run, async () => r))) return
       await host.save(id, saved => ({ ...saved, herdrReport: { key, seq } }))
     }).catch(() => undefined)
+    if (isPanelDue) log(`opened at the first ask: ${(await openPanelIn(run, target, '')).text}`)
   }
 }

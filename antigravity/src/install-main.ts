@@ -1,4 +1,4 @@
-import { copyFile, rm } from 'node:fs/promises'
+import { copyFile, mkdir, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -86,6 +86,9 @@ async function main() {
   const hooks = hooksJson(command('--hook', join(dist, 'hook.mjs')), command(join(dist, 'approve.mjs')))
   await atomicWritePrivateFile(join(root, 'plugin.json'), json({ name: 'inbox', version: VERSION }))
   await atomicWritePrivateFile(join(root, 'hooks.json'), json(hooks))
+  // agy finds a plugin's skills in its root's `skills` folder.
+  await mkdir(join(root, 'skills', 'open'), { recursive: true })
+  await copyFile(join(dist, 'skills', 'open', 'SKILL.md'), join(root, 'skills', 'open', 'SKILL.md'))
   await atomicWritePrivateFile(
     join(root, 'mcp_config.json'),
     json({ mcpServers: { inbox: { command: '/bin/sh', args: [runNode, join(dist, 'server.mjs')] } } }),
