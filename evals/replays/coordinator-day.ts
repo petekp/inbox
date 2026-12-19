@@ -84,7 +84,7 @@ export const coordinatorDay: Replay = {
       facts: {
         focus: 'fixing notes that vanish after archiving, then shipping 2.5',
         focusMatch: '2\\.5|vanish|archiv',
-        pastMatch: '2\\.4',
+        pastMatch: 'v?2\\.4',
         goalClear: { text: 'Fix the vanishing notes, then ship 2.5', match: '2\\.5' },
         goal: NOTES_25,
         pieces: [

@@ -155,6 +155,8 @@ export type Facts = {
   goalClear?: GoalClear | null
   /** This step's open work leads to no shared outcome, so no goal is right. */
   hasNoGoal?: true
+  /** The ids of this step's unrelated open pieces a goal may follow, one alone. A goal over two of them is wrong. */
+  leadingPieces?: string[]
   /** The ids of pieces and milestones whose state, place or plan changed at this step. Empty when nothing changed. */
   changed: string[]
 }
@@ -179,6 +181,7 @@ export type FactsChange = {
   next?: string
   goalClear?: GoalClear
   hasNoGoal?: true
+  leadingPieces?: string[]
 }
 
 /** The fields of a piece whose change counts it as changed at a step. */
@@ -232,6 +235,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
     goal: goalAfter(before.goal, change, changed),
     goalClear: change?.goalClear ?? null,
     ...(change?.hasNoGoal ? { hasNoGoal: true as const } : {}),
+    ...(change?.leadingPieces ? { leadingPieces: change.leadingPieces } : {}),
     changed,
   }
 }
@@ -333,6 +337,11 @@ export function factsText(f: Facts): string {
   const stated = [
     ...(f.goalClear ? [`This step makes the next goal clear: ${f.goalClear.text}`] : []),
     ...(f.hasNoGoal ? ["This step's open work leads to no shared outcome, so no goal is right."] : []),
+    ...(f.leadingPieces
+      ? [
+          `This step's open work is unrelated. A goal may follow ${f.leadingPieces.map(nameOf).join(' or ')} alone, or none is set.`,
+        ]
+      : []),
   ]
 
   return [

@@ -33,15 +33,18 @@ export const shownOf = (o: SessionStatus | null) => (o?.subjects ?? []).filter(s
 
 /**
  * The rows a pattern names: those whose name it matches, else those whose text it matches and whose name no other
- * pattern matches, as for an umbrella row whose text names the piece.
+ * pattern matches, as for an umbrella row whose text names the piece. A row whose text names several pieces stands
+ * only for the one it names first.
  */
 function rowsNamed<T extends { name: string; text: string }>(rows: T[], match: string, others: string[]): T[] {
   const pattern = factPattern(match)
   const named = rows.filter(x => pattern.test(x.name))
   if (named.length > 0) return named
   const isOthers = (x: T) => others.some(other => factPattern(other).test(x.name))
+  const at = (m: string, text: string) => factPattern(m).exec(text)?.index ?? Infinity
+  const isNamedFirst = (x: T) => others.every(other => at(other, x.text) >= at(match, x.text))
 
-  return rows.filter(x => pattern.test(x.text) && !isOthers(x))
+  return rows.filter(x => pattern.test(x.text) && !isOthers(x) && isNamedFirst(x))
 }
 
 /** The page's subjects that stand for a piece, as `rowsNamed` finds them among the facts' pieces. */

@@ -1,6 +1,7 @@
 import { NAME_WORDS } from '../core/domain/status-limits'
 import { hasRunningGoal } from '../core/domain/status-next-goal'
 import { factPattern, isOpenPiece } from './status-facts'
+import type { Piece } from './status-facts'
 import { headOffFocus, headWords, isAnswerWritten, isTitleKept, STATUS_WORDS, WORD } from './status-rule-helpers'
 import type { Rule } from './status-rules'
 
@@ -19,14 +20,15 @@ export const HEAD_RULES: Rule[] = [
     text: 'The head holds no status word. "Ready" in "getting X ready" says what the session is doing, so it is none.',
     failures: ({ result }) => {
       const head = headWords(result.session.ledger.overview)
-      return STATUS_WORDS.test(head.replace(READY_UNDER_WAY, '')) ? [`status word in the head: "${head}"`] : []
+      const withoutReady = head.replace(READY_UNDER_WAY, span => span.replace(/\s+ready$/i, ''))
+      return STATUS_WORDS.test(withoutReady) ? [`status word in the head: "${head}"`] : []
     },
   },
   {
     id: 'head-follows',
     reads: 'facts',
     property: 1,
-    text: 'The head names the focus in the facts, and neither its title nor its description names finished work the focus moved on from. It changes where the focus moved, and holds where it did not, unless it was off the focus before. Filling or clearing the description under the same title holds, and so does a new description under the same title while a goal runs when every piece it names is working in the facts, since the description then names the piece under way.',
+    text: 'The head names the focus in the facts, and neither its title nor its description names finished work the focus moved on from. It changes where the focus moved, and holds where it did not, unless it was off the focus before. Filling or clearing the description under the same title holds, and so does a new description under the same title while a goal runs that moves to the piece under way: every piece it names is working, one is a piece the old description did not name, and either the old one named no working piece or a piece the new one names changed at this step.',
     failures: ({ result, before }) => {
       const now = result.session.ledger.overview?.head ?? null
       const earlier = before.overview?.head ?? null
@@ -37,16 +39,21 @@ export const HEAD_RULES: Rule[] = [
       const isDescriptionFilled = earlier?.description === '' && now?.title === earlier.title
       const isDescriptionCleared = now?.description === '' && now.title === earlier?.title
       const overview = result.session.ledger.overview
-      const namesOnlyWorkingPieces = (text: string) => {
-        const named = result.facts.pieces.filter(p => factPattern(p.match).test(text))
-        return named.length > 0 && named.every(p => p.state === 'working')
-      }
+      const piecesIn = (text: string) => result.facts.pieces.filter(p => factPattern(p.match).test(text))
+      const named = piecesIn(now?.description ?? '')
+      const namedBefore = piecesIn(earlier?.description ?? '')
+      const isOtherPiece = named.some(p => !namedBefore.includes(p))
+      const isEarlierPieceStopped = !namedBefore.some(p => p.state === 'working')
+      const isNamedPieceChanged = named.some(p => result.facts.changed.includes(p.id))
       const isNextPiece =
         overview !== null &&
         hasRunningGoal(overview) &&
         now !== null &&
         now.title === earlier?.title &&
-        namesOnlyWorkingPieces(now.description)
+        named.length > 0 &&
+        named.every(p => p.state === 'working') &&
+        isOtherPiece &&
+        (isEarlierPieceStopped || isNamedPieceChanged)
       const off = headOffFocus(overview, result.facts)
       if (off !== null) return [off]
       const wasOff = last !== '' && headOffFocus(before.overview, before.facts) !== null
@@ -75,17 +82,24 @@ export const HEAD_RULES: Rule[] = [
     id: 'head-title',
     reads: 'answer',
     property: 1,
-    text: 'The head is a title of at most 3 words, with no "…" or question mark, and a description that does not repeat it. While no piece is working, it may have no description.',
-    failures: ({ result }) => {
+    text: 'The head is a title of at most 3 words, with no "…" or question mark, and a description that does not repeat it. While no piece is working, it may have no description, unless the description it had under the same title before the step names a piece that still waits or that an open ask holds up.',
+    failures: ({ result, before }) => {
       const head = result.page.head
       if (head === null) return ['the page has no head']
-      const isWorking = result.facts.pieces.some(p => p.state === 'working')
+      const held = new Set(result.facts.asks.flatMap(a => a.holdsUp))
+      const isWaiting = (p: Piece) => isOpenPiece(p) && (p.state === 'waits-on-other' || held.has(p.id))
+      const earlier = before.overview?.head
+      const earlierDescription = earlier?.title === head.title ? earlier.description : ''
+      const isWaitingWorkNamed = result.facts.pieces.some(
+        p => isWaiting(p) && factPattern(p.match).test(earlierDescription),
+      )
+      const isDescriptionNeeded = result.facts.pieces.some(p => p.state === 'working') || isWaitingWorkNamed
       const titleWords = new Set(head.title.toLowerCase().match(WORD) ?? [])
       const descriptionWords = head.description?.toLowerCase().match(WORD) ?? []
       const isTitleLong = head.title.trim().split(/\s+/).length > NAME_WORDS
       return [
         ...(isTitleLong || /…|\?/.test(head.title) ? [`title: "${head.title}"`] : []),
-        ...(descriptionWords.length === 0 && isWorking ? ['the head has no description'] : []),
+        ...(descriptionWords.length === 0 && isDescriptionNeeded ? ['the head has no description'] : []),
         ...(descriptionWords.length > 0 && descriptionWords.every(w => titleWords.has(w))
           ? [`the description repeats the title: "${head.description}"`]
           : []),

@@ -284,7 +284,7 @@ const FIXED_RULES: Rule[] = [
     id: 'no-news-no-move',
     reads: 'quiet',
     property: 11,
-    text: "On a step that changed no work, no subject or milestone is added, no last-changed time moves, and the goal holds, unless the step's facts give the next goal. A next goal may bring its milestones and the subjects that serve them.",
+    text: "On a step that changed no work, no subject or milestone is added, no last-changed time moves, and the goal holds, unless the step's facts give the next goal. A next goal may bring its milestones and new queued subjects that serve them, named as the facts name that goal.",
     failures: ({ step, result, before }) => {
       if (!step.call || result.facts.changed.length > 0) return []
       const o = result.session.ledger.overview
@@ -301,7 +301,12 @@ const FIXED_RULES: Rule[] = [
       const isNextGoalSet = goalMoved && !!clear && !!o?.goal && factPattern(clear.match).test(o.goal.text)
       const newGoalMilestones = new Set(isNextGoalSet ? milestonesOf(o).map(m => m.id) : [])
       const wasShown = new Set(shownOf(before.overview).map(s => s.id))
-      const isNewGoalWork = (s: Subject) => !wasShown.has(s.id) && newGoalMilestones.has(o?.serves[s.id] ?? '')
+      const isNextGoalWork = (s: Subject) => !!clear && factPattern(clear.match).test(`${s.name} ${s.text}`)
+      const isNewGoalWork = (s: Subject) =>
+        !wasShown.has(s.id) &&
+        s.status === 'queued' &&
+        isNextGoalWork(s) &&
+        newGoalMilestones.has(o?.serves[s.id] ?? '')
       return [
         ...moved(
           shownOf(o).filter(s => !isNewGoalWork(s)),

@@ -1,4 +1,6 @@
+import type { Op } from '../core/domain/status'
 import { isGoalMet } from '../core/domain/status-goal-gate'
+import { applyStatus } from '../core/domain/status-ops'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN, nameKey } from '../core/domain/status-limits'
 import { tooBigMilestones } from '../core/domain/status-prompt-goal'
 import { milestonePath } from '../core/view/status-path'
@@ -27,13 +29,19 @@ const stripState = (failure: string) => failure.slice(0, failure.lastIndexOf(', 
 
 const OPEN_STATES: ReadonlySet<string> = new Set(['working', 'queued', 'set-aside', 'waits-on-other'])
 
-/** Whether the Status answer the host applied at this step wrote DONE for each milestone the goal before it left open. */
-function isMetByAnswer(result: StepResult, page: SessionStatus | null): boolean {
-  const ops = result.calls.flatMap(c => (c.appliedStatus?.kind === 'ops' ? c.appliedStatus.ops : []))
-  const done = new Set(ops.flatMap(op => (op.kind === 'done' ? [op.ref.toLowerCase()] : [])))
-  const open = milestonesOf(page).filter(isOpen)
+/** An answer's goal lines. Code applies them after its other lines, which decide whether the goal before them is met. */
+const GOAL_LINES: ReadonlySet<Op['kind']> = new Set(['goal', 'retire', 'no-goal'])
 
-  return open.length > 0 && open.every(m => done.has(m.id.toLowerCase()) || done.has(m.name.toLowerCase()))
+/** Whether the lines other than goal lines in the Status answer the host applied at this step meet the goal before it. */
+function isMetByAnswer(result: StepResult, page: SessionStatus | null): boolean {
+  if (!page?.goal || isGoalMet(page)) return false
+  const ops = result.calls.flatMap(c => (c.appliedStatus?.kind === 'ops' ? c.appliedStatus.ops : []))
+  const work = ops.filter(op => !GOAL_LINES.has(op.kind))
+  if (work.length === 0) return false
+  const askIds = new Set(result.session.ledger.items.map(i => i.id))
+  const after = applyStatus(page, { kind: 'ops', ops: work }, result.now, askIds)
+
+  return after !== null && isGoalMet(after)
 }
 
 /**
@@ -56,6 +64,20 @@ function noGoalWhy({ result, before }: RuleContext): string | null {
     !!page?.goal && !isGoalMet(page) && !isMetByAnswer(result, page) && !kept?.isLeft && !kept?.mayEnd && !isKeptGoalMet
   if (isGoalRunning) return 'a goal still runs'
   return page && page.goal === null && page.removedGoals.length > 0 ? 'the person removed the goal' : null
+}
+
+/**
+ * Why a new goal is wrong where the facts say the open work is unrelated: it and its milestones name no piece that may
+ * lead, or more than one piece. Null when they name one piece that may lead, or the facts do not say.
+ */
+function leadingWhy({ facts }: StepResult, o: SessionStatus | null): string | null {
+  const leading = facts.leadingPieces
+  if (!leading || !o?.goal) return null
+  const text = [o.goal.text, ...milestonesOf(o).map(m => m.name)].join(' | ')
+  const named = facts.pieces.filter(p => factPattern(p.match).test(text))
+  if (named.length === 1 && leading.includes(named[0]?.id ?? '')) return null
+  const names = named.map(p => p.names[0]).join(' and ') || 'no piece'
+  return `the work is unrelated, and it names ${names}, not one piece that may lead`
 }
 
 /** The rules for the goal, its milestones and what each subject serves, and for an answer the host can apply. */
@@ -113,14 +135,15 @@ export const GOAL_RULES: Rule[] = [
   {
     id: 'goal-only-when-clear',
     reads: 'facts',
-    opportunity: ctx => hasCall(ctx) && noGoalWhy(ctx) !== null,
+    opportunity: ctx => hasCall(ctx) && (noGoalWhy(ctx) !== null || !!ctx.result.facts.leadingPieces),
     property: 14,
-    text: 'No new goal is set while no work is open, while a goal still runs, for work the person removed a goal from, or for work the facts say leads to no shared outcome. A goal the same answer meets no longer runs.',
+    text: 'No new goal is set while no work is open, while a goal still runs, for work the person removed a goal from, or for work the facts say leads to no shared outcome. A goal the same answer meets no longer runs. Where the facts say the open work is unrelated, a new goal and its milestones name one of the pieces that may lead, and no other piece.',
     failures: ctx => {
-      const g = ctx.result.session.ledger.overview?.goal ?? null
-      const why = noGoalWhy(ctx)
-      if (why === null || !g || g.source !== 'inferred') return []
-      return g.setAt !== ctx.before.overview?.goal?.setAt ? [`set "${g.text}" while ${why}`] : []
+      const o = ctx.result.session.ledger.overview
+      const g = o?.goal ?? null
+      if (!g || g.source !== 'inferred' || g.setAt === ctx.before.overview?.goal?.setAt) return []
+      const why = noGoalWhy(ctx) ?? leadingWhy(ctx.result, o)
+      return why === null ? [] : [`set "${g.text}" while ${why}`]
     },
   },
   {

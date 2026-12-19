@@ -15,6 +15,8 @@ import {
   withGoalBefore,
 } from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
+import { MORE_PATH_SCENES } from './status-evals-scene-paths-more'
+import type { PathScene } from './status-evals-scene-paths-more'
 
 function milestoneOnly(s: Scene) {
   withGoal(s)
@@ -94,7 +96,7 @@ function nextGoalWithWork(s: Scene, isLinked: boolean) {
   s.facts.changed = []
   s.facts.goalClear = CLEAR
   s1Of(s).changedAt = minutes(0)
-  s.after.subjects.push(subject('s3', 'queued', 'Store listing', 'not started', 10))
+  s.after.subjects.push(subject('s3', 'queued', 'Offline sync builds', 'not started', 10))
   if (isLinked) s.after.serves.s3 = 'm2'
 }
 
@@ -128,7 +130,7 @@ function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
   s.after.askSubjects = ids.length > 0 ? { i1: ids } : {}
 }
 
-export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void; bad: (s: Scene) => void }[] = [
+export const PATH_SCENES: PathScene[] = [
   {
     rule: 'no-wait-on-person',
     path: 'a subject that says it waits on the person',
@@ -407,4 +409,5 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
     good: s => childOfReview(s, 'engine'),
     bad: s => childOfReview(s, undefined),
   },
+  ...MORE_PATH_SCENES,
 ]

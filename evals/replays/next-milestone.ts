@@ -126,7 +126,7 @@ export const nextMilestone: Replay = {
         ],
         next: SHIPPED.id,
         focus: 'migrating old notes for 2.4',
-        focusMatch: 'migrat|old notes|2\\.4',
+        focusMatch: 'migrat|old notes',
         pastMatch: 'conflict',
         pieces: [
           { id: 'conflicts', state: 'done', stands: 'edits and deletes merge' },

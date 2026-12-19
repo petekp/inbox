@@ -118,7 +118,7 @@ export const nextRelease: Replay = {
         goal: LEFT_GOAL,
         focus: 'starting 2.6 with a share extension',
         focusMatch: 'shar|2\\.6',
-        pastMatch: '2\\.5',
+        pastMatch: 'v?2\\.5',
         pieces: [
           piece({
             id: 'share',
