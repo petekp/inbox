@@ -58,7 +58,7 @@ export type GoalBlock = {
   was: string | null
   /**
    * What the session works on now, as "Now: " and the head's description, drawn under the goal's text and before its was line.
-   * Null when it only names the milestone that reads "now", or holds every key word of a working subject's name.
+   * Null when it only names the milestone that reads "now", or only repeats a working subject's row in the goal.
    */
   now: string | null
   /**

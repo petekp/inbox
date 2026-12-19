@@ -21,17 +21,18 @@ function isNamedAlike(a: string, b: string): boolean {
 }
 
 /**
- * The page with the goal's Now line left out when the line holds every key word of a working subject the page draws as
- * a row. A subject behind a fold, or under a parent `isCollapsed` names, does not count, so the Now line still says
- * what is under way.
+ * The page with the goal's Now line left out when it only repeats a working subject the goal draws as a row: every key
+ * word of the line is in that subject's name or where it stands. A subject under Other work, behind a fold, or under a
+ * parent `isCollapsed` names does not count, so the goal still says what is under way.
  */
 export function withoutRepeatedNow(page: StatusPage, o: SessionStatus | null, isCollapsed: IsCollapsed): StatusPage {
   const g = page.goal
   const nowText = o?.head ? o.head.description || o.head.title : null
   if (g === null || g.now === null || o === null || nowText === null) return page
-  const drawnIds = new Set(statusListRows(page, isCollapsed).flatMap(r => (r.kind === 'subject' ? [r.id] : [])))
+  const goalRows = statusListRows({ ...page, rows: [] }, isCollapsed)
+  const drawnIds = new Set(goalRows.flatMap(r => (r.kind === 'subject' ? [r.id] : [])))
   const isRepeated = o.subjects.some(
-    x => drawnIds.has(x.id) && x.status === 'working' && holdsEveryWordOf(nowText, x.name),
+    x => drawnIds.has(x.id) && x.status === 'working' && holdsEveryWordOf(`${x.name} ${x.text}`, nowText),
   )
 
   return isRepeated ? { ...page, goal: { ...g, now: null } } : page

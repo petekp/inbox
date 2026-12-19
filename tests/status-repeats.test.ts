@@ -23,41 +23,34 @@ const started = (): SessionStatus => after(null, START, 10)
 const withGoal = (): SessionStatus => after(started(), GOAL, 20)
 const headPart = (o: SessionStatus) => page(o, 40).rows.find(r => r.kind === 'part' && r.id === 'head')
 
-test('under a goal, the Now line hides while it holds every key word of a working subject’s name, and shows while it says more', () => {
-  expect(page(withGoal(), 40).goal?.now).toBeNull()
-  expect(page(after(withGoal(), 'HEAD: Import | Making the CSV ready to demo', 30), 40).goal?.now).toBe(
-    'Now: Making the CSV ready to demo',
+const REPEAT = 'HEAD: Import | Skipping bad CSV rows'
+const served = (): SessionStatus => after(withGoal(), `SERVES: s1 | m2\n${REPEAT}`, 30)
+
+test('under a goal, the Now line hides while every key word of it is in a working subject’s row under a milestone, and shows while it says more', () => {
+  expect(page(served(), 40).goal?.now).toBeNull()
+  expect(page(after(served(), 'HEAD: Import | Making CSV import ready to demo', 35), 40).goal?.now).toBe(
+    'Now: Making CSV import ready to demo',
   )
-  expect(page(after(withGoal(), 'HEAD: Import | Writing the demo script', 30), 40).goal?.now).toBe(
+  expect(page(after(served(), 'HEAD: Import | Writing the demo script', 35), 40).goal?.now).toBe(
     'Now: Writing the demo script',
   )
 })
 
-test('under a goal, the Now line stays while the working subject it repeats is behind the open fold', () => {
-  const more = ['Billing', 'Search', 'Exports', 'Onboarding', 'Settings']
-  const grown = after(withGoal(), more.map(n => `NEW: working | ${n} | under way`).join('\n'), 30)
-  const o: SessionStatus = {
-    ...grown,
-    lastLookAt: 50,
-    subjects: grown.subjects.map(x => (x.id === 's1' ? { ...x, changedAt: 5 } : x)),
-  }
-  const p = page(o, 60)
-
-  expect(statusListRows(p).map(r => r.id)).not.toContain('s1')
-  expect(p.goal?.now).toBe('Now: Making CSV import ready to demo')
+test('under a goal, the Now line stays while the working subject it repeats sits under Other work', () => {
+  expect(page(after(withGoal(), REPEAT, 30), 40).goal?.now).toBe('Now: Skipping bad CSV rows')
 })
 
 test('under a goal, the Now line stays while the working subject it repeats sits under a milestone the person folded', () => {
-  const served = after(withGoal(), 'SERVES: s1 | m2\nSERVES: s3 | m2', 30)
+  const both = after(served(), 'SERVES: s3 | m2', 35)
 
-  expect(page(served, 40).goal?.now).toBeNull()
-  expect(page(served, 40, {}, [], ['m2']).goal?.now).toBe('Now: Making CSV import ready to demo')
+  expect(page(both, 40).goal?.now).toBeNull()
+  expect(page(both, 40, {}, [], ['m2']).goal?.now).toBe('Now: Skipping bad CSV rows')
 })
 
 test('under a goal, the Now line hides while it repeats a working subject drawn in its milestone’s place', () => {
   const started = after(
     null,
-    'HEAD: Architecture plan | Sorting hooks code into layered folders\nNEW: working | Hooks layers | moving files',
+    'HEAD: Architecture plan | Moving hooks layer files\nNEW: working | Hooks layers | moving files',
     10,
   )
   const goal = after(

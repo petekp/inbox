@@ -170,7 +170,6 @@ export const longTurn: Replay = {
       },
       checkpoint: true,
       targets: ['goal-when-clear', 'milestones-shape', 'marks-true', 'changes-move', 'head'],
-      until: { head: '#1734: the page hides a Now: line that names more than its working row' },
     },
   ],
 }
