@@ -87,6 +87,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
   ],
   'goal-wait': [
     [
+      'HEAD: Share sheet | Loading attachments as they scroll into view',
       'NEW: working | Footer typo | fixed',
       'DONE: Footer typo | fixed',
       'NEW: working | Slow share sheet | loading attachments lazily',

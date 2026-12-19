@@ -107,10 +107,15 @@ export const milestonesOf = (o: SessionStatus | null): Milestone[] =>
 /**
  * The page's milestones that stand for one of the facts' milestones: those its pattern names, else those that hold the
  * subject of a piece that serves it. The model plans its own milestones, so it may name or group the outcomes its own way.
+ * A milestone the page may leave out stands only where its pattern names it, since folding it into another leaves it out.
  */
-export function milestonesFor(m: { id: string; match: string }, facts: Pick<Facts, 'pieces'>, o: SessionStatus | null) {
+export function milestonesFor(
+  m: { id: string; match: string; mayLeaveOut?: true },
+  facts: Pick<Facts, 'pieces'>,
+  o: SessionStatus | null,
+) {
   const named = milestonesOf(o).filter(x => new RegExp(m.match, 'i').test(x.name))
-  if (named.length > 0 || !o) return named
+  if (named.length > 0 || !o || m.mayLeaveOut) return named
 
   return milestonesHolding(m, facts, o)
 }
