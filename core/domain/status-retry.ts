@@ -26,7 +26,7 @@ function isLineFor(op: Op, s: Subject, last: SessionStatus | null, askIds: Reado
 }
 
 const MET_BY_ANSWER_ASK =
-  "Your answer met the goal, and it has no GOAL line. Does this exchange name the work that comes next, as a next step the reply recommends or the person asks for? If it does, write GOAL for that outcome, with a finish line. If it names no next work, as when it only finishes the met goal's work, write GOAL: -. The met goal then stays. Open work the met goal never held is no reason for a goal, and a goal never only groups unrelated work."
+  "Your answer met the goal, and it has no GOAL line. Does this exchange name the work that comes next, as a next step the agent recommends or the person asks for? A check the agent says it will make on finished work, such as looking at crash reports after a release, is not next work. If it names next work, write GOAL for that outcome, with a finish line. If it names no next work, as when it only finishes the met goal's work, write GOAL: -. The met goal then stays. Open work the met goal never held is no reason for a goal, and a goal never only groups unrelated work."
 
 const SERVES_WITH_GOAL_ASK =
   'When you write a new GOAL, write SERVES for every open subject: the milestone its work is part of, or - when the goal does not need it.'
