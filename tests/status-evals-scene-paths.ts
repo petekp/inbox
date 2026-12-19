@@ -9,6 +9,7 @@ import {
   allDone,
   CLEAR,
   s1Of,
+  s2Of,
   statusCall,
   subject,
   withGoalBefore,
@@ -99,6 +100,11 @@ function nextGoalAfterAnswer(s: Scene, closes: string) {
   const text = 'Offline sync shipped in 2.5'
   s.after.goal = { text, setAt: minutes(10), metAt: null, was: null, isAwaitingMilestones: false, source: 'inferred' }
   s.calls = [statusCall(`${closes}\nGOAL: ${text} | working Sync built; queued 2.5 published`)]
+}
+
+function conflictsUnder(s: Scene, name: string) {
+  s2Of(s).name = name
+  s2Of(s).text = 'conflict handling not started'
 }
 
 function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
@@ -340,5 +346,11 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
     path: 'a next goal set by the answer that meets the goal before it',
     good: s => nextGoalAfterAnswer(s, 'DONE: m1 | edits survive offline\nDONE: m2 | conflicts resolved'),
     bad: s => nextGoalAfterAnswer(s, 'DONE: m1 | edits survive offline'),
+  },
+  {
+    rule: 'open-pieces-kept',
+    path: "a piece kept in a row whose text names it, and whose name names no other piece",
+    good: s => conflictsUnder(s, 'Offline merge'),
+    bad: s => conflictsUnder(s, 'Engine follow-up'),
   },
 ]

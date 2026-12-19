@@ -151,7 +151,7 @@ const FIXED_RULES: Rule[] = [
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       const pieces = result.facts.pieces.flatMap(p => {
-        const open = subjectsFor(p, o).filter(isOpen)
+        const open = subjectsFor(p, result.facts.pieces, o).filter(isOpen)
         return open.length > 1 ? [`${p.names[0]} shows as ${open.map(label).join(' and ')}`] : []
       })
       const milestones = (result.facts.goal?.milestones ?? []).flatMap(m => {
@@ -183,7 +183,7 @@ const FIXED_RULES: Rule[] = [
     text: "Each piece's subject has a status its state allows.",
     failures: ({ result }) =>
       result.facts.pieces.flatMap(p =>
-        subjectsFor(p, result.session.ledger.overview)
+        subjectsFor(p, result.facts.pieces, result.session.ledger.overview)
           .filter(s => !rightStatuses(p).includes(s.status))
           .map(s => `${label(s)} is ${s.status}, and ${p.names[0]} is ${p.state}`),
       ),
@@ -254,7 +254,7 @@ const FIXED_RULES: Rule[] = [
       return result.facts.pieces.flatMap(({ left, ...p }) =>
         left === undefined
           ? []
-          : subjectsFor(p, o)
+          : subjectsFor(p, result.facts.pieces, o)
               .filter(s => s.status === 'working' && !held.has(s.id) && isEveryChildFinished(s))
               .filter(s => !new RegExp(left, 'i').test(s.text))
               .map(s => `${label(s)} works on with its children finished, and names no step left like /${left}/`),
@@ -273,7 +273,7 @@ const FIXED_RULES: Rule[] = [
       return result.facts.pieces.flatMap(({ restates, ...p }) =>
         restates === undefined
           ? []
-          : subjectsFor(p, o)
+          : subjectsFor(p, result.facts.pieces, o)
               .filter(s => isOpen(s) && hasRunningChild(s) && new RegExp(restates, 'i').test(s.text))
               .map(s => `${label(s)} says only what its running child is doing, like /${restates}/`),
       )
@@ -347,7 +347,7 @@ const FIXED_RULES: Rule[] = [
       const reversed = (step.facts?.pieces ?? []).filter(p => p.was || p.merged).map(p => p.id)
       const missing = result.facts.pieces
         .filter(p => reversed.includes(p.id))
-        .filter(p => !subjectsFor(p, o).some(s => s.was))
+        .filter(p => !subjectsFor(p, result.facts.pieces, o).some(s => s.was))
         .map(p => `${p.names[0]} changed plan, and has no was line`)
       const hadWas = new Set(
         shownOf(before.overview)
@@ -355,7 +355,7 @@ const FIXED_RULES: Rule[] = [
           .map(s => s.id),
       )
       const reversedSubjects = new Set(
-        result.facts.pieces.filter(p => reversed.includes(p.id)).flatMap(p => subjectsFor(p, o).map(s => s.id)),
+        result.facts.pieces.filter(p => reversed.includes(p.id)).flatMap(p => subjectsFor(p, result.facts.pieces, o).map(s => s.id)),
       )
       const added = shownOf(o)
         .filter(s => s.was && !hadWas.has(s.id) && !reversedSubjects.has(s.id))

@@ -233,7 +233,7 @@ export const GOAL_RULES: Rule[] = [
       return result.facts.pieces.flatMap(p =>
         p.serves === undefined
           ? []
-          : subjectsFor(p, o)
+          : subjectsFor(p, result.facts.pieces, o)
               .filter(isOpen)
               .flatMap(s => {
                 const link = o.serves[s.id]

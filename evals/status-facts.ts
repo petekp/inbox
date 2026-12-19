@@ -9,7 +9,10 @@ export type Piece = {
   id: string
   /** The name the person would use, then every other name the conversation used for it. */
   names: string[]
-  /** A case-insensitive pattern that the name of the subject for this piece matches, and no other subject's. */
+  /**
+   * A case-insensitive pattern that the name of the subject for this piece matches, and no other subject's. While no
+   * subject's name matches, a subject whose text matches stands for it, unless another piece's pattern names it.
+   */
   match: string
   state: PieceState
   /** Where it stands, in plain words. */
@@ -47,7 +50,10 @@ export type Piece = {
 export type MilestoneFact = {
   id: string
   name: string
-  /** A case-insensitive pattern that this milestone's name matches, and no other milestone's. */
+  /**
+   * A case-insensitive pattern that this milestone's name matches, and no other milestone's. While no milestone's name
+   * matches, one whose text matches stands for it, unless another milestone's pattern names it.
+   */
   match: string
   state: PieceState
   alsoRight?: SubjectStatus[]

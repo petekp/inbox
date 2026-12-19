@@ -110,7 +110,7 @@ export const ASK_RULES: Rule[] = [
           const linked = item ? (o?.askSubjects[item.id] ?? []) : []
           return result.facts.pieces
             .filter(p => a.holdsUp.includes(p.id))
-            .filter(p => !subjectsFor(p, o).some(s => linked.includes(s.id)))
+            .filter(p => !subjectsFor(p, result.facts.pieces, o).some(s => linked.includes(s.id)))
             .map(p => `"${a.text}" does not hold up ${p.names[0]}`)
         })
     },
