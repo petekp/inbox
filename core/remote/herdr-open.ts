@@ -113,12 +113,14 @@ const noModWhy = (target: AppTerminal) =>
  * fails with `no such pane` means the panel is gone, so it splits. Any other failure leaves the panel as it is.
  * A Herdr app older than `pane.split`'s `props` refuses the split and names `props` as an unknown argument. Only then
  * does it split again without them, and that panel finds its tab as a panel opened with no props does. When that split
- * fails too, it reports why the first one did.
+ * fails too, it reports why the first one did. Unless `takesFocus`, it then focuses the pane that had the keys before, which
+ * `herdr-app status` names, so an open the person did not ask for leaves their keys and tab where they were.
  */
 async function openHerdrPanel(
   calls: HerdrOpenCalls,
   target: AppTerminal,
   remembered: string | null,
+  takesFocus: boolean,
 ): Promise<HerdrOpen> {
   const notOpened = (why: string): HerdrOpen => ({ is: 'not-opened', why })
   if (!(await hasHerdrMod(calls.isFile, target))) return notOpened(noModWhy(target))
@@ -129,6 +131,24 @@ async function openHerdrPanel(
   if (!pane) return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`)
   const doCommand = (command: string, args: Record<string, unknown>) =>
     runFor(calls, [ls.command, 'do', command, JSON.stringify(args)])
+  const status = takesFocus ? null : await runFor(calls, [ls.command, 'status'])
+  const focusedBefore = status?.code === 0 ? printedText(status, 'focused_pane') : null
+  const opened = await placePanel(calls, target, remembered, pane, doCommand)
+  if (focusedBefore && 'pane' in opened && opened.pane !== focusedBefore)
+    await doCommand('pane.focus', { pane: focusedBefore })
+
+  return opened
+}
+
+/** Focuses the panel `openHerdrPanel` knows of, or splits `pane` to open one. */
+async function placePanel(
+  calls: HerdrOpenCalls,
+  target: AppTerminal,
+  remembered: string | null,
+  pane: string,
+  doCommand: (command: string, args: Record<string, unknown>) => Promise<Ran>,
+): Promise<HerdrOpen> {
+  const notOpened = (why: string): HerdrOpen => ({ is: 'not-opened', why })
   const known = (await labelledPanel(calls, target)) ?? remembered
   if (known) {
     const focus = await doCommand('pane.focus', { pane: known })
@@ -176,17 +196,19 @@ export const noHerdrModText = (target: AppTerminal) => herdrOpenText({ is: 'not-
  * A host's open action in a Herdr app terminal. Each call opens the Herdr look to the right of the terminal, or
  * focuses the panel already there. It resolves with whether the panel shows, and the line that says what happened.
  * When the panel does not show, a host with its own inbox opens it and shows that line, and a host without one shows
- * why. A call made while another runs gets that call's result, so two quick presses open one panel.
+ * why. A call made while another runs gets that call's result, so two quick presses open one panel. A call with
+ * `takesFocus` false, for an open the person did not ask for, gives the keys back to the pane that had them.
  */
 export function herdrPanelOpener({ hasOwnInbox = true }: { hasOwnInbox?: boolean } = {}): (
   calls: HerdrOpenCalls,
   target: AppTerminal,
+  takesFocus?: boolean,
 ) => Promise<HerdrOpened> {
   let remembered: string | null = null
   let pending: Promise<HerdrOpened> | null = null
 
-  const open = async (calls: HerdrOpenCalls, target: AppTerminal): Promise<HerdrOpened> => {
-    const opened = await openHerdrPanel(calls, target, remembered).catch((err: unknown): HerdrOpen => ({
+  const open = async (calls: HerdrOpenCalls, target: AppTerminal, takesFocus: boolean): Promise<HerdrOpened> => {
+    const opened = await openHerdrPanel(calls, target, remembered, takesFocus).catch((err: unknown): HerdrOpen => ({
       is: 'not-opened',
       why: err instanceof Error ? err.message : String(err),
     }))
@@ -195,8 +217,8 @@ export function herdrPanelOpener({ hasOwnInbox = true }: { hasOwnInbox?: boolean
     return { isShown: 'pane' in opened, text: herdrOpenText(opened, hasOwnInbox) }
   }
 
-  return (calls, target) =>
-    (pending ??= open(calls, target).finally(() => {
+  return (calls, target, takesFocus = true) =>
+    (pending ??= open(calls, target, takesFocus).finally(() => {
       pending = null
     }))
 }

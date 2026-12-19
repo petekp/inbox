@@ -10,7 +10,7 @@ in Codex's shared daemon it cannot tell which terminal it runs in.
 
 agy and the Codex CLI draw no counts of their own. So each opens the pane on
 its own the first time a session has a question or task for you. It skips
-that when a pane already shows the session. It opens it only once per
+that when a pane already shows the session, and it leaves the keys where they were. It opens it only once per
 session, so a pane you close stays closed until the next session. Two
 sessions in one tab each open their own pane.
 

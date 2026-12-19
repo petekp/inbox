@@ -147,6 +147,6 @@ export function herdrPublisher<S extends ReportedSession>(
       if (!(await report(run, async () => r))) return
       await host.save(id, saved => ({ ...saved, herdrReport: { key, seq } }))
     }).catch(() => undefined)
-    if (isPanelDue) log(`opened at the first ask: ${(await openPanelIn(run, target, '')).text}`)
+    if (isPanelDue) log(`opened at the first ask: ${(await openPanelIn(run, target, '', false)).text}`)
   }
 }

@@ -20,11 +20,17 @@ const nodeCalls = (run: Run): HerdrOpenCalls => ({
 /**
  * Opens the Herdr look to the right of the app terminal `target` names, or focuses the panel already there, for a host
  * with no inbox of its own, such as agy or the Codex CLI. Outside an app terminal it opens nothing and answers `outside`.
+ * With `takesFocus` false, the pane that had the keys keeps them.
  */
-export function openPanelIn(run: Run, target: HerdrTarget | null, outside: string): Promise<HerdrOpened> {
+export function openPanelIn(
+  run: Run,
+  target: HerdrTarget | null,
+  outside: string,
+  takesFocus = true,
+): Promise<HerdrOpened> {
   if (target?.kind !== 'terminal') return Promise.resolve({ isShown: false, text: outside })
 
-  return openPanel(nodeCalls(run), target)
+  return openPanel(nodeCalls(run), target, takesFocus)
 }
 
 /** `openPanelIn` for the app terminal the host's environment names. */

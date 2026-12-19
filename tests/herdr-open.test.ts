@@ -68,6 +68,21 @@ describe('herdrPanelOpener', () => {
     ])
   })
 
+  test('an open the person did not ask for gives the keys back to the pane that had them', async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'herdr-app status': { code: 0, stdout: '{"focused_pane":"p2"}' },
+      'herdr-app do pane.split': { code: 0, stdout: '{"pane":"p9"}' },
+    })
+
+    expect((await herdrPanelOpener({ hasOwnInbox: false })(app, TARGET, false)).isShown).toBe(true)
+    expect(app.ran.slice(-3).map(argv => argv.slice(1).join(' '))).toEqual([
+      'do pane.split {"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
+      'label t1 inbox.panel=p9',
+      'do pane.focus {"pane":"p2"}',
+    ])
+  })
+
   test('a host with no inbox of its own says why the panel did not open, and never says it opened one here', async () => {
     const app = herdrApp({ 'herdr-app ls': { code: 0, stdout: '{"spaces":[]}' } })
 
