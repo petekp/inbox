@@ -11,9 +11,10 @@ import { codexAsk, MODEL } from '../codex/src/update'
 import { INBOX_MODEL } from '../antigravity/src/inbox-model'
 import { agyVersion } from './agy-agent'
 import { preflightLine, startAgyRoute } from './agy-model'
+import { requestShapes, shapeLine } from './request-shape'
 import { HOSTS, LIMITS } from './model-agents'
 import type { Agent } from './model-agents'
-import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
+import { claude, claudeAsInboxModel, CLAUDE_MODEL, INBOX_MODEL_SETTINGS } from './claude-model'
 import { codexCli } from './codex-cli'
 import { provenance, resultsPath, runJobs, writeResults } from './harness'
 import type { Job, Run } from './harness'
@@ -76,6 +77,17 @@ if (isJudging && !isJudgeWritten)
 
 const isAgyCalled = agents.includes('agy') && judgePages === null
 const agy = isAgyCalled ? await startAgyRoute(statusSystemTexts.agy) : null
+const isClaudeCalled = agents.includes('claude') || isJudging
+const shapes = isClaudeCalled ? await requestShapes() : null
+const isStandInCalled = agents.includes('claude') && judgePages === null
+const claudeCall =
+  shapes === null
+    ? null
+    : {
+        ...INBOX_MODEL_SETTINGS,
+        request: isStandInCalled ? shapes.inboxModel : null,
+        judge: isJudging ? { model: JUDGE_MODEL, effort: JUDGE_EFFORT, request: shapes.cliOwn } : null,
+      }
 const about = {
   ...provenance(
     values['judge-pages'] !== undefined ? 'status-judge' : 'status',
@@ -90,17 +102,22 @@ const about = {
       judge: judgeSystem,
       ...(judgePages === null ? {} : { 'judge pages': JSON.stringify(judgePages) }),
       models: JSON.stringify({ ...REQUESTED, judge: JUDGE_MODEL, judgeEffort: JUDGE_EFFORT }),
+      'claude call': JSON.stringify(claudeCall),
       runner: readFileSync(process.argv[1]!, 'utf8'),
     },
   ),
   agySession: agy?.settings ?? null,
+  claudeCall,
 }
 const path = resultsPath(values.out, about)
-if (values.preflight || agy?.failure) {
+const shapeFailure = isStandInCalled ? shapes?.problems.join('; ') : null
+const preflightFailure = agy?.failure || shapeFailure
+if (values.preflight || preflightFailure) {
   agy?.remove()
   console.log(preflightLine(agents, agy))
-  if (agy?.failure) writeResults(path, about, [], `preflight: ${agy.failure}`)
-  process.exit(agy?.failure ? 3 : 0)
+  if (shapes && isStandInCalled) console.log(shapeLine(shapes))
+  if (preflightFailure) writeResults(path, about, [], `preflight: ${preflightFailure}`)
+  process.exit(preflightFailure ? 3 : 0)
 }
 
 async function judge(
@@ -177,7 +194,11 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  * drop. Each Status call, a re-ask or a retry included, counts toward its model's `STATUS_CALLS_MAX`.
  */
 function modelCall(agent: Agent): ModelCall {
-  const ask = async (prompt: string, system: string, kind: CallKind): Promise<CallAnswer & { error?: string }> => {
+  const ask = async (
+    prompt: string,
+    system: string,
+    kind: CallKind,
+  ): Promise<CallAnswer & { error?: string | null }> => {
     if (agent === 'claude') return claudeAsInboxModel(prompt, system)
     if (agent === 'codex') return { text: await askCodex(prompt, system, kind), model: null, outputTokens: null }
     if (!agy?.ask) throw new Error('the agy route did not start')

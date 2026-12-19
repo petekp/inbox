@@ -14,11 +14,12 @@ import type { Exchange, Ledger } from '../types'
 import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
 import { INBOX_MODEL } from '../antigravity/src/inbox-model'
-import { claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
+import { claudeAsInboxModel, CLAUDE_MODEL, INBOX_MODEL_SETTINGS } from './claude-model'
 import type { Answer } from './claude-model'
 import { codexCli } from './codex-cli'
 import { agyVersion } from './agy-agent'
 import { preflightLine, startAgyRoute } from './agy-model'
+import { requestShapes, shapeLine } from './request-shape'
 import { HOSTS, LIMITS, selectAgents } from './model-agents'
 import type { Agent } from './model-agents'
 import {
@@ -90,6 +91,8 @@ const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
 /** Each agent's CLI, as `provenance` takes it. A run records only the CLIs it calls, so `--with` compares only those. */
 const CLIS: Record<Agent, string | (() => string | null)> = { claude: 'claude', codex: codexCli, agy: agyVersion }
 const agy = agents.includes('agy') ? await startAgyRoute(systemText(HOSTS.agy)) : null
+const shapes = agents.includes('claude') ? await requestShapes() : null
+const claudeCall = shapes === null ? null : { ...INBOX_MODEL_SETTINGS, request: shapes.inboxModel }
 const about = {
   ...provenance('model', Object.fromEntries(agents.map(a => [a, CLIS[a]])), {
     'systemText claude': systemText(HOSTS.claude),
@@ -98,16 +101,20 @@ const about = {
     prompts: JSON.stringify(caseFiles.cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))),
     cases: caseFiles.text,
     models: JSON.stringify(REQUESTED),
+    'claude call': JSON.stringify(claudeCall),
     grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
   }),
   agySession: agy?.settings ?? null,
+  claudeCall,
 }
 const path = resultsPath(values.out, about)
-if (values.preflight || agy?.failure) {
+const preflightFailure = agy?.failure || shapes?.problems.join('; ')
+if (values.preflight || preflightFailure) {
   agy?.remove()
   console.log(preflightLine(agents, agy))
-  if (agy?.failure) writeResults(path, about, [], `preflight: ${agy.failure}`)
-  process.exit(agy?.failure ? 3 : 0)
+  if (shapes) console.log(shapeLine(shapes))
+  if (preflightFailure) writeResults(path, about, [], `preflight: ${preflightFailure}`)
+  process.exit(preflightFailure ? 3 : 0)
 }
 const firstRuns = earlierRuns<Result>(values.with, about, path)
 
@@ -227,7 +234,9 @@ const stamps: Stamps = Object.fromEntries(
   agents.flatMap(a =>
     cases.map(c => {
       const { prompt, system } = inputs(a, c)
-      return [`${a} ${c.name}`, stamp(c, [system, prompt], [GRADING, CALL[a]])]
+      const settings = a === 'claude' ? [JSON.stringify(claudeCall)] : []
+
+      return [`${a} ${c.name}`, stamp(c, [system, prompt], [GRADING, CALL[a], ...settings])]
     }),
   ),
 )

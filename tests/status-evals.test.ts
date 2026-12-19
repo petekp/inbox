@@ -289,12 +289,12 @@ test('an answer past the host limit is dropped as the host drops it, and the pag
   let t = 0
   const [step] = await runReplay(
     { ...r, steps: r.steps.slice(0, 1) },
-    { agent: 'claude', ask: async () => ({ text: 'UNCHANGED', outputTokens: 2000 }), clock: () => (t += 1000) },
+    { agent: 'claude', ask: async () => ({ text: 'UNCHANGED', outputTokens: 4000 }), clock: () => (t += 1000) },
   )
 
   expect(step!.isStatusFailed).toBe(true)
   expect(step!.page.syncText).not.toBeNull()
-  expect(step!.calls[0]!.overLimit).toMatch(/2000 tokens/)
+  expect(step!.calls[0]!.overLimit).toMatch(/4000 tokens/)
 })
 
 test('the judge answer parser reads one verdict per check and refuses a missing or doubled one', () => {

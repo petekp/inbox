@@ -3,10 +3,13 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { INBOX_MODEL_MAX_TOKENS } from './inbox-model-cap'
+
 export const CLAUDE_MODEL = 'sonnet'
 
 export type Answer = {
   text: string | null
+  /** The model or models that answered, from the CLI's `modelUsage`. */
   model: string | null
   outputTokens: number | null
   /** Input tokens the call read, cached ones included, and how many of them came from the cache. Codex and agy report none. */
@@ -14,50 +17,110 @@ export type Answer = {
   cachedTokens?: number | null
   /** What the call cost in US dollars, from the CLI's `total_cost_usd`. */
   costUsd?: number | null
+  /** Why `text` is null, when the call can say. */
+  error?: string | null
 }
 
 const INBOX_MODEL_EFFORT = 'low'
+const MESSAGE_MAX = 300
 
 /**
  * Settings that bring the request of `claude -p` closer to the mod's inbox-model call (`askInboxModel` in
- * `hooks/mod/mod-host.ts`). A capture of the mod's call on CLI 2.1.353 shows `max_tokens` 3648 for the 1,600 it asks,
- * no `thinking` field and no environment message. `claude -p` alone sends adaptive thinking, 128,000 tokens and an
- * environment message. The request still differs by an identity line, streaming, an empty tool list and a cache mark
- * on the user message.
+ * `hooks/mod/mod-host.ts`). A capture of the mod's call shows `max_tokens` 3648 for the 1,600 it asks, no `thinking`
+ * field and no environment message. `claude -p` alone sends adaptive thinking, 128,000 tokens and an environment
+ * message. The request still differs by an identity line, streaming, an empty tool list, a cache mark on the user
+ * message, `cc_entrypoint=sdk-cli` where the mod sends `cli`, and 3 of the mod's 5 betas: it lacks `context-management`
+ * and `redact-thinking`.
  */
 const INBOX_MODEL_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_THINKING: '1',
-  CLAUDE_CODE_MAX_OUTPUT_TOKENS: '3648',
+  CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(INBOX_MODEL_MAX_TOKENS),
   CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO: '1',
   CLAUDE_CODE_DISABLE_CURRENT_DATE: '1',
   CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
 }
 
-/** Variables that change the request of any call when the runner's own shell sets them. */
-const INHERITED_REQUEST_ENV = ['CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_EXTRA_BODY', 'ANTHROPIC_BETAS']
+/** The settings of the stand-in's request, for a results file to state. */
+export const INBOX_MODEL_SETTINGS = {
+  effort: INBOX_MODEL_EFFORT,
+  maxTokens: INBOX_MODEL_MAX_TOKENS,
+  env: INBOX_MODEL_ENV,
+}
+
+/**
+ * The only variables of the runner's own that reach the CLI: its path, home, sign-in, API address, certificates and
+ * proxies. No other variable does, so `CLAUDE_CODE_EFFORT_LEVEL`, `CLAUDE_CODE_EXTRA_BODY` or `ANTHROPIC_BETAS` set in
+ * the runner's shell cannot change the request, as each does when the CLI inherits it. A runner that signs in another
+ * way needs its variables added.
+ */
+const PASSED_ENV = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'TMPDIR',
+  'TERM',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'CLAUDE_CONFIG_DIR',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_BASE_URL',
+  'SSL_CERT_FILE',
+  'NODE_EXTRA_CA_CERTS',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'no_proxy',
+]
+
+type Environment = Record<string, string | undefined>
 
 /**
  * `model` through `claude -p` with the CLI's own request, at `effort`, for a call that does not stand in for the
- * mod's, such as the judge. It runs with no settings or MCP servers, so neither the runner's own CLAUDE.md nor its
- * account's connectors reach it.
+ * mod's, such as the judge. It runs with no settings or MCP servers, and a CLAUDE.md in the runner's config or home
+ * folder did not reach its request.
  */
-export function claude(prompt: string, system: string, model: string, effort: string): Promise<Answer> {
-  return ask(prompt, system, model, effort, {})
+export function claude(
+  prompt: string,
+  system: string,
+  model: string,
+  effort: string,
+  source: Environment = process.env,
+): Promise<Answer> {
+  return ask(prompt, system, model, effort, {}, source)
 }
 
 /**
  * Sonnet, or `model`, at low effort with `INBOX_MODEL_ENV`'s settings. The ledger and Status calls that stand in for
- * the mod use it.
+ * the mod use it. `source` is the environment the CLI's variables come from, the runner's own unless a check gives it
+ * another.
  */
-export function claudeAsInboxModel(prompt: string, system: string, model = CLAUDE_MODEL): Promise<Answer> {
-  return ask(prompt, system, model, INBOX_MODEL_EFFORT, INBOX_MODEL_ENV)
+export function claudeAsInboxModel(
+  prompt: string,
+  system: string,
+  model = CLAUDE_MODEL,
+  source: Environment = process.env,
+): Promise<Answer> {
+  return ask(prompt, system, model, INBOX_MODEL_EFFORT, INBOX_MODEL_ENV, source)
 }
 
-function ask(prompt: string, system: string, model: string, effort: string, request: Record<string, string>) {
+function ask(
+  prompt: string,
+  system: string,
+  model: string,
+  effort: string,
+  request: Record<string, string>,
+  source: Environment,
+) {
   const cwd = mkdtempSync(join(tmpdir(), 'inbox-eval-claude-'))
-  const env = { ...process.env }
-  for (const name of [...Object.keys(INBOX_MODEL_ENV), ...INHERITED_REQUEST_ENV]) delete env[name]
-  Object.assign(env, request)
+  const passed = PASSED_ENV.flatMap(name => (source[name] === undefined ? [] : [[name, source[name]]]))
+  const env = { ...Object.fromEntries(passed), ...request }
 
   return new Promise<Answer>(resolve => {
     const child = execFile(
@@ -80,29 +143,41 @@ function ask(prompt: string, system: string, model: string, effort: string, requ
         system,
       ],
       { maxBuffer: 1 << 22, timeout: 300_000, cwd, env },
-      (err, out) => {
-        if (err) return resolve({ text: null, model: null, outputTokens: null })
+      (err, out, stderr) => {
+        const failed: Answer = { text: null, model: null, outputTokens: null }
+        const exitError = `claude exited ${err?.code ?? 'with no answer'}: ${stderr.trim().slice(0, MESSAGE_MAX)}`
         try {
           const parsed: unknown = JSON.parse(out)
           const events = (Array.isArray(parsed) ? parsed : [parsed]) as Record<string, any>[]
           const result = events.find(e => e.type === 'result')
-          const model = events.find(e => e.type === 'system' && e.subtype === 'init')?.model ?? null
+          const answered = Object.keys(result?.modelUsage ?? {})
+          const model = answered.length > 0 ? answered.join(', ') : null
           const usage = result?.usage
           const outputTokens = usage?.output_tokens ?? null
           const cachedTokens = usage ? (usage.cache_read_input_tokens ?? 0) : null
           const inputTokens = usage
             ? (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (cachedTokens ?? 0)
             : null
+          const costUsd = typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null
+          const turns = typeof result?.num_turns === 'number' ? result.num_turns : 1
+          if (turns > 1) {
+            const error = `claude -p made ${turns} requests for one prompt, as it does when a reply is cut at the ${INBOX_MODEL_MAX_TOKENS}-token cap. The mod applies a cut reply. claude -p returns none.`
+
+            return resolve({ ...failed, model, outputTokens, costUsd, error })
+          }
+          const cliError = result?.is_error ? String(result.result).slice(0, MESSAGE_MAX) : null
+          if (err) return resolve({ ...failed, error: cliError ?? exitError })
           resolve({
-            text: result && !result.is_error ? String(result.result) : null,
+            text: result && cliError === null ? String(result.result) : null,
             model,
             outputTokens,
             inputTokens,
             cachedTokens,
-            costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
+            costUsd,
+            ...(cliError === null ? {} : { error: cliError }),
           })
         } catch {
-          resolve({ text: null, model: null, outputTokens: null })
+          resolve({ ...failed, error: exitError })
         }
       },
     )

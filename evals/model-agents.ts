@@ -3,8 +3,9 @@ import type { Host } from '../core/domain/model-text'
 import { CODEX } from '../codex/src/texts'
 import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { CALL_TIMEOUT_MS } from '../antigravity/src/call-timeout'
+import { INBOX_MODEL_MAX_TOKENS } from './inbox-model-cap'
 
-/** An agent whose inbox model the ledger and Status suites call: Sonnet as the mod calls it, Codex, or agy. */
+/** An agent whose inbox model the ledger and Status suites call: Sonnet through `claude -p` with settings close to the mod's, Codex, or agy. */
 export type Agent = 'claude' | 'codex' | 'agy'
 
 /** Each agent's host, whose texts its inbox model reads. */
@@ -48,11 +49,14 @@ export function agyRouteFailure(
   return null
 }
 
-/** A host's limits on an inbox model call. An answer past them is dropped, as the host drops it. */
+/**
+ * A host's limits on an inbox model call. An answer past them is dropped, as the host drops it. Claude's tokens are
+ * the request's cap: the API stops the reply there, and the mod applies the cut reply.
+ */
 type Limits = { ms: number; outputTokens: number | null }
 
 export const LIMITS: Record<Agent, Limits> = {
-  claude: { ms: 45_000, outputTokens: 1600 },
+  claude: { ms: 45_000, outputTokens: INBOX_MODEL_MAX_TOKENS },
   codex: { ms: 120_000, outputTokens: null },
   agy: { ms: CALL_TIMEOUT_MS, outputTokens: null },
 }

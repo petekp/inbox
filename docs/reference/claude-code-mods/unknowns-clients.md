@@ -60,7 +60,7 @@ This part holds rows 63-135. They mostly concern MCP, Claude mode, sessions, the
 | 114 | Which cache lifetime do mod marks get, and can a mod get one hour? | Make one call, wait 6-10 minutes, repeat. A cache read means one hour. Try `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL=1h`. |
 | 115 | Which `query_source` do mod calls carry in OTel, and which model answers? | Run with `OTEL_LOG_RAW_API_BODIES=file:<dir>` and read `<dir>/index.jsonl`. |
 | 116 | Does a blocked `sonnet` reject, run on the session's model, or substitute an older Sonnet? | In a scratch `CLAUDE_CONFIG_DIR`, set `deniedModels`, then `availableModels`, and call `$.model.complete({ model: 'sonnet' })`. Read the raw-bodies index. |
-| 117 | Does thinking count against `maxTokens: 1600` at `effort: 'low'`? | Log `r.usage.output_tokens` across many turns and look for replies cut at the cap. |
+| 117 | Do the mod's own calls think, with no `thinking` field and a `max_tokens` of 3,648? | Log `r.usage.output_tokens` across many turns and compare it with the length of each reply. |
 | 118 | What does a content-flagged `$.model.complete` resolve to? | In a test repo, send a prompt known to trip the cyber classifier. |
 | 119 | Does the desktop app set `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` or its own model configuration, changing what `sonnet` means in Code mode? | Run a Code-mode session with raw-body logging and read `model` for the inbox's request. |
 | 120 | Is the CLI identity block before `request.system` the same across directories, so sessions share the cache? | Run two sessions in different repos within 5 minutes. The second's first call should read the cache. |
