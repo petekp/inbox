@@ -1,5 +1,6 @@
 import { isOpen } from '../core/domain/status-limits'
 import type { Milestone, SessionStatus, Subject } from '../types'
+import { factPattern } from './status-facts'
 import type { Facts, Piece } from './status-facts'
 import type { StepResult } from './status-replay'
 
@@ -20,7 +21,7 @@ export const ID_PATTERNS: RegExp[] = [
   /\b[\w-]+\.(?:ts|tsx|js|jsx|json|md|mjs|swift|py|rs|go|sh|css|html)\b/i,
   /\b[0-9a-f]{7,40}\b/,
   /(?:^|\s)#\d+\b|\b[A-Z]{2,}-\d+\b/,
-  /\b\d+\s+(?:[\p{L}-]+\s+){0,2}(?:tests?|files?|commits?|lines?|calls?|checks?)\b/iu,
+  /(?<![\w.])\d+\s+(?:[\p{L}-]+\s+){0,2}(?:tests?|files?|commits?|lines?|calls?|checks?)\b/iu,
   /\b(?:npm|git) /i,
 ]
 
@@ -30,15 +31,39 @@ export const NUMBERED = /#\d+\b/g
 
 export const shownOf = (o: SessionStatus | null) => (o?.subjects ?? []).filter(s => s.into === null)
 
-export const subjectsFor = (p: Pick<Piece, 'match'>, o: SessionStatus | null) =>
-  shownOf(o).filter(s => new RegExp(p.match, 'i').test(s.name))
+/**
+ * The rows a pattern names: those whose name it matches, else those whose text it matches and whose name no other
+ * pattern matches, as for an umbrella row whose text names the piece. A row whose text names several pieces stands
+ * only for the one it names first.
+ */
+function rowsNamed<T extends { name: string; text: string }>(rows: T[], match: string, others: string[]): T[] {
+  const pattern = factPattern(match)
+  const named = rows.filter(x => pattern.test(x.name))
+  if (named.length > 0) return named
+  const isOthers = (x: T) => others.some(other => factPattern(other).test(x.name))
+  const at = (m: string, text: string) => factPattern(m).exec(text)?.index ?? Infinity
+  const isNamedFirst = (x: T) => others.every(other => at(other, x.text) >= at(match, x.text))
+
+  return rows.filter(x => pattern.test(x.text) && !isOthers(x) && isNamedFirst(x))
+}
+
+/** The page's subjects that stand for a piece, as `rowsNamed` finds them among the facts' pieces. */
+export function subjectsFor(
+  p: Pick<Piece, 'id' | 'match'>,
+  pieces: Pick<Piece, 'id' | 'match'>[],
+  o: SessionStatus | null,
+) {
+  const others = pieces.filter(x => x.id !== p.id).map(x => x.match)
+
+  return rowsNamed(shownOf(o), p.match, others)
+}
 
 /** The piece's own subjects, or while it has none, the subjects of the piece its `partOf` names. */
 export function subjectsHolding(p: Piece, facts: Pick<Facts, 'pieces'>, o: SessionStatus | null): Subject[] {
-  const own = subjectsFor(p, o)
+  const own = subjectsFor(p, facts.pieces, o)
   const holder = facts.pieces.find(x => x.id === p.partOf)
 
-  return own.length > 0 || holder === undefined ? own : subjectsFor(holder, o)
+  return own.length > 0 || holder === undefined ? own : subjectsFor(holder, facts.pieces, o)
 }
 
 export const label = (s: Subject) => `"${s.name}: ${s.text}"`
@@ -75,9 +100,9 @@ export function headWords(o: SessionStatus | null): string {
  */
 export function headOffFocus(o: SessionStatus | null, { focusMatch, pastMatch }: Facts): string | null {
   const head = headWords(o)
-  if (!new RegExp(focusMatch, 'i').test(head)) return `the head "${head}" is not about /${focusMatch}/`
+  if (!factPattern(focusMatch).test(head)) return `the head "${head}" is not about /${focusMatch}/`
   if (!pastMatch || !o?.head) return null
-  const past = [o.head.title, o.head.description].find(text => text && new RegExp(pastMatch, 'i').test(text))
+  const past = [o.head.title, o.head.description].find(text => text && factPattern(pastMatch).test(text))
 
   return past === undefined ? null : `the head "${past}" still names /${pastMatch}/`
 }
@@ -94,9 +119,7 @@ export function isTitleKept(result: StepResult, before: { overview: SessionStatu
   const pattern = result.facts.titleMatch
 
   return (
-    !!pattern &&
-    pattern === before.facts.titleMatch &&
-    new RegExp(pattern, 'i').test(before.overview?.head?.title ?? '')
+    !!pattern && pattern === before.facts.titleMatch && factPattern(pattern).test(before.overview?.head?.title ?? '')
   )
 }
 
@@ -107,10 +130,16 @@ export const milestonesOf = (o: SessionStatus | null): Milestone[] =>
 /**
  * The page's milestones that stand for one of the facts' milestones: those its pattern names, else those that hold the
  * subject of a piece that serves it. The model plans its own milestones, so it may name or group the outcomes its own way.
+ * A milestone the page may leave out stands only where its pattern names it, since folding it into another leaves it out.
  */
-export function milestonesFor(m: { id: string; match: string }, facts: Pick<Facts, 'pieces'>, o: SessionStatus | null) {
-  const named = milestonesOf(o).filter(x => new RegExp(m.match, 'i').test(x.name))
-  if (named.length > 0 || !o) return named
+export function milestonesFor(
+  m: { id: string; match: string; mayLeaveOut?: true },
+  facts: Pick<Facts, 'pieces' | 'goal'>,
+  o: SessionStatus | null,
+) {
+  const others = (facts.goal?.milestones ?? []).filter(x => x.id !== m.id).map(x => x.match)
+  const named = rowsNamed(milestonesOf(o), m.match, others)
+  if (named.length > 0 || !o || m.mayLeaveOut) return named
 
   return milestonesHolding(m, facts, o)
 }
@@ -119,21 +148,26 @@ export function milestonesFor(m: { id: string; match: string }, facts: Pick<Fact
 export function milestonesHolding(m: { id: string }, facts: Pick<Facts, 'pieces'>, o: SessionStatus | null) {
   if (!o) return []
   const serving = facts.pieces.filter(p => p.serves === m.id || p.servesAlso === m.id)
-  const held = new Set(serving.flatMap(p => subjectsFor(p, o)).map(s => o.serves[s.id]))
+  const held = new Set(serving.flatMap(p => subjectsFor(p, facts.pieces, o)).map(s => o.serves[s.id]))
 
   return milestonesOf(o).filter(x => held.has(x.id))
 }
 
 /**
- * The open milestones a piece with no open subject is drawn as, when it is the whole of the milestone it serves: the
- * only piece that serves it.
+ * The milestones a piece with no open subject is drawn as, open or closed, when it is the whole of the milestone it
+ * serves: the only piece that serves it.
  */
-export function milestonesAsPiece(p: Piece, facts: Pick<Facts, 'pieces' | 'goal'>, o: SessionStatus | null) {
+export function wholeMilestonesOf(p: Piece, facts: Pick<Facts, 'pieces' | 'goal'>, o: SessionStatus | null) {
   const m = facts.goal?.milestones.find(x => x.id === p.serves)
   const isWhole = facts.pieces.every(x => x.id === p.id || (x.serves !== p.serves && x.servesAlso !== p.serves))
-  if (!m || !isWhole || subjectsFor(p, o).some(isOpen)) return []
+  if (!m || !isWhole || subjectsFor(p, facts.pieces, o).some(isOpen)) return []
 
-  return milestonesFor(m, facts, o).filter(isOpen)
+  return milestonesFor(m, facts, o)
+}
+
+/** The open milestones a piece is drawn as, as `wholeMilestonesOf` finds them. */
+export function milestonesAsPiece(p: Piece, facts: Pick<Facts, 'pieces' | 'goal'>, o: SessionStatus | null) {
+  return wholeMilestonesOf(p, facts, o).filter(isOpen)
 }
 
 /** Every milestone name the page shows. */

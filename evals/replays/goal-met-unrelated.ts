@@ -71,7 +71,12 @@ export const goalMetUnrelated: Replay = {
         reply:
           'Bumped the date library to 4.0, and the tests pass. Two small things are still open, unrelated to each other: a lint fix in the importer and a typo in the README.',
       },
-      facts: { hasNoGoal: true, pieces: [{ id: 'datelib', state: 'done', stands: 'bumped to 4.0, tests pass' }] },
+      facts: {
+        focus: 'small unrelated chores: the date library bump, the importer lint fix and the README typo',
+        focusMatch: 'offline|sync|2\\.5|chore|upkeep|left ?over|small|clean|maint|lint|readme|typo|depend|date librar',
+        hasNoGoal: true,
+        pieces: [{ id: 'datelib', state: 'done', stands: 'bumped to 4.0, tests pass' }],
+      },
       targets: ['goal-only-when-clear', 'goal-kept'],
     },
   ],

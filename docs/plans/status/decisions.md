@@ -65,4 +65,4 @@ Status: built.
     - Reason: the names line up down the page, so the person can scan them.
 21. **A child row says in a few plain words what its work does, never an id.** A Herdr delegate shows what its own session's Status says it is focused on, which the inbox publishes to Herdr: its head's description, or its title when a head saved before descriptions has none. Without one, it shows its name turned into words. A subagent or workflow run shows the description it was started with.
     - Reason: a name an agent made up for a delegate tells the person nothing about the work.
-Decisions 22 and later, on keeping what the page says right and current, are in [decisions on the page's accuracy](decisions-accuracy.md).
+Decisions 22 to 29, on keeping what the page says right and current, are in [decisions on the page's accuracy](decisions-accuracy.md). Decisions 30 and later, on what the page shows once work finishes, are in [decisions on finished work](decisions-finished-work.md).

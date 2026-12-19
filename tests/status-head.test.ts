@@ -196,6 +196,29 @@ test('once the last open work closes, or work the head names starts and finishes
   expect(inReview.head).toEqual({ title: '2.5 release', description: 'Getting 2.5 through store review' })
 })
 
+test('once the head’s work finishes while work the head does not name waits, the head keeps its title and loses its description', () => {
+  const releasing = after(
+    null,
+    [
+      'HEAD: 2.5 release | Getting the release candidate ready for the store',
+      'NEW: working | 2.5 release | release candidate building',
+      'NEW: waits-on-other | Vendor font | waits on the license',
+      'NEW: queued | Export button | not started',
+    ].join('\n'),
+    100,
+  )
+  const published = applyOps(releasing, opsOf('DONE: s1 | live in both stores'), 200, NO_ASKS)
+  const retitled = applyOps(
+    releasing,
+    opsOf('DONE: s1 | live in both stores\nHEAD: Open work | Export and font work remain'),
+    200,
+    NO_ASKS,
+  )
+
+  expect(published.head).toEqual({ title: '2.5 release', description: '' })
+  expect(retitled.head).toEqual({ title: '2.5 release', description: '' })
+})
+
 test('while nothing is under way, a HEAD that keeps the title corrects a description the head still has, and a description that names finished work clears', () => {
   const answered = applyOps(
     after(
@@ -226,7 +249,7 @@ test('while nothing is under way, a HEAD that keeps the title corrects a descrip
   expect(paused.head).toEqual({ title: '3.1 search', description: 'Search index rebuild on hold' })
 })
 
-test('a queued subject that an open ask holds up or a running child works on counts as work under way for the head', () => {
+test('a queued subject that an open ask holds up or a running child works on counts as work under way for the head, even when the head does not name it', () => {
   const asking = [
     'HEAD: Greet and pad | Adding --repeat, deciding pad() trimming',
     'NEW: working | Repeat flag | added',
@@ -253,11 +276,18 @@ test('a queued subject that an open ask holds up or a running child works on cou
   }
   const delegated = applyOps({ ...guide, children: [child] }, opsOf('DONE: s2 | fixed'), 200, NO_ASKS)
   const notDelegated = applyOps(guide, opsOf('DONE: s2 | fixed'), 200, NO_ASKS)
+  const landingPage = after(
+    null,
+    'HEAD: Docs site | Polishing the landing page\nNEW: queued | Setup guide | handed off\nNEW: working | Logo fix | found',
+    100,
+  )
+  const unnamedDelegated = applyOps({ ...landingPage, children: [child] }, opsOf('DONE: s2 | fixed'), 200, NO_ASKS)
 
   expect(asked.head).toEqual({ title: 'Greet and pad', description: 'Adding --repeat, deciding pad() trimming' })
   expect(unasked.head).toEqual({ title: 'Greet and pad', description: '' })
   expect(delegated.head).toEqual({ title: 'Docs site', description: 'Writing the setup guide' })
   expect(notDelegated.head).toEqual({ title: 'Docs site', description: '' })
+  expect(unnamedDelegated.head).toEqual({ title: 'Docs site', description: 'Polishing the landing page' })
 })
 
 test('a HEAD that keeps the title corrects a description that names work an earlier answer finished', () => {

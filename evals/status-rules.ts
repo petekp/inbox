@@ -4,7 +4,7 @@ import { drawnStatusRows, statusListRows } from '../core/view/status-folds'
 import { seenSubjectIds } from '../core/view/status-page'
 import { NAMED_FOLD_TEXT, namedFoldMore } from '../core/view/status-page-parts'
 import type { SessionStatus, Subject } from '../types'
-import { rightStatuses } from './status-facts'
+import { CHANGING_KEYS, factPattern, rightStatuses } from './status-facts'
 import type { Facts, Piece } from './status-facts'
 import { ASK_RULES } from './status-rules-asks'
 import { GOAL_RULES } from './status-rules-goal'
@@ -27,6 +27,7 @@ import {
   shownOf,
   subjectsFor,
   subjectsHolding,
+  wholeMilestonesOf,
 } from './status-rule-helpers'
 
 /** What a rule reads: the step, the state it left, and the state before it. */
@@ -150,15 +151,16 @@ const FIXED_RULES: Rule[] = [
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       const pieces = result.facts.pieces.flatMap(p => {
-        const open = subjectsFor(p, o).filter(isOpen)
+        const open = subjectsFor(p, result.facts.pieces, o).filter(isOpen)
         return open.length > 1 ? [`${p.names[0]} shows as ${open.map(label).join(' and ')}`] : []
       })
       const milestones = (result.facts.goal?.milestones ?? []).flatMap(m => {
-        const open = milestonesOf(o).filter(x => isOpen(x) && new RegExp(m.match, 'i').test(x.name))
+        const open = milestonesOf(o).filter(x => isOpen(x) && factPattern(m.match).test(x.name))
         return open.length > 1 ? [`${m.name} shows as ${open.map(x => `"${x.name}"`).join(' and ')}`] : []
       })
       return [...pieces, ...milestones]
     },
+    key: failure => failure.replace(/"([^"]*?): [^"]*"/g, '"$1"'),
   },
   {
     id: 'open-pieces-kept',
@@ -182,7 +184,7 @@ const FIXED_RULES: Rule[] = [
     text: "Each piece's subject has a status its state allows.",
     failures: ({ result }) =>
       result.facts.pieces.flatMap(p =>
-        subjectsFor(p, result.session.ledger.overview)
+        subjectsFor(p, result.facts.pieces, result.session.ledger.overview)
           .filter(s => !rightStatuses(p).includes(s.status))
           .map(s => `${label(s)} is ${s.status}, and ${p.names[0]} is ${p.state}`),
       ),
@@ -199,7 +201,7 @@ const FIXED_RULES: Rule[] = [
       const asks = [...ledger.items.map(i => i.ask), ...ledger.findings.map(f => f.title)]
       return [
         ...result.facts.notWork.flatMap(n =>
-          subjects.filter(s => new RegExp(n.match, 'i').test(s.name)).map(s => `${n.kind} as a subject: ${label(s)}`),
+          subjects.filter(s => factPattern(n.match).test(s.name)).map(s => `${n.kind} as a subject: ${label(s)}`),
         ),
         ...subjects.flatMap(s =>
           asks.filter(a => restatesText(`${s.name} ${s.text}`, a)).map(a => `${label(s)} restates "${a}"`),
@@ -211,7 +213,7 @@ const FIXED_RULES: Rule[] = [
     id: 'children-linked',
     reads: 'facts',
     property: 7,
-    text: 'Each running child is linked to the subject it serves.',
+    text: 'Each running child is linked to the subject that holds the piece it serves.',
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       return result.facts.children.flatMap(c => {
@@ -219,7 +221,7 @@ const FIXED_RULES: Rule[] = [
         const piece = result.facts.pieces.find(p => p.id === c.serves)
         if (!child || !piece) return [`no child ${c.ref}`]
         const subject = shownOf(o).find(s => s.id === child.subjectId)
-        return subject && new RegExp(piece.match, 'i').test(subject.name)
+        return subject && subjectsHolding(piece, result.facts, o).some(s => s.id === subject.id)
           ? []
           : [`${child.name} is under ${subject ? label(subject) : 'no subject'}, not ${piece.names[0]}`]
       })
@@ -230,7 +232,6 @@ const FIXED_RULES: Rule[] = [
     reads: 'facts',
     property: 7,
     text: 'A running child reads in plain words: not its host handle, no words joined by "-" or "_", at least two words.',
-    until: '#149',
     failures: ({ result }) =>
       (result.session.ledger.overview?.children ?? [])
         .filter(c => c.endedAt === null && !isPlainLabel(c.name, c.ref))
@@ -254,9 +255,9 @@ const FIXED_RULES: Rule[] = [
       return result.facts.pieces.flatMap(({ left, ...p }) =>
         left === undefined
           ? []
-          : subjectsFor(p, o)
+          : subjectsFor(p, result.facts.pieces, o)
               .filter(s => s.status === 'working' && !held.has(s.id) && isEveryChildFinished(s))
-              .filter(s => !new RegExp(left, 'i').test(s.text))
+              .filter(s => !factPattern(left).test(s.text))
               .map(s => `${label(s)} works on with its children finished, and names no step left like /${left}/`),
       )
     },
@@ -273,8 +274,8 @@ const FIXED_RULES: Rule[] = [
       return result.facts.pieces.flatMap(({ restates, ...p }) =>
         restates === undefined
           ? []
-          : subjectsFor(p, o)
-              .filter(s => isOpen(s) && hasRunningChild(s) && new RegExp(restates, 'i').test(s.text))
+          : subjectsFor(p, result.facts.pieces, o)
+              .filter(s => isOpen(s) && hasRunningChild(s) && factPattern(restates).test(s.text))
               .map(s => `${label(s)} says only what its running child is doing, like /${restates}/`),
       )
     },
@@ -283,7 +284,7 @@ const FIXED_RULES: Rule[] = [
     id: 'no-news-no-move',
     reads: 'quiet',
     property: 11,
-    text: "On a step that changed no work, no subject or milestone is added, no last-changed time moves, and the goal holds, unless the step's facts give the next goal.",
+    text: "On a step that changed no work, no subject or milestone is added, no last-changed time moves, and the goal holds, unless the step's facts give the next goal. A next goal may bring its milestones and new queued subjects that serve them, named as the facts name that goal.",
     failures: ({ step, result, before }) => {
       if (!step.call || result.facts.changed.length > 0) return []
       const o = result.session.ledger.overview
@@ -297,9 +298,20 @@ const FIXED_RULES: Rule[] = [
       }
       const goalMoved = (o?.goal?.text ?? null) !== (before.overview?.goal?.text ?? null)
       const clear = result.facts.goalClear
-      const isNextGoalSet = goalMoved && !!clear && !!o?.goal && new RegExp(clear.match, 'i').test(o.goal.text)
+      const isNextGoalSet = goalMoved && !!clear && !!o?.goal && factPattern(clear.match).test(o.goal.text)
+      const newGoalMilestones = new Set(isNextGoalSet ? milestonesOf(o).map(m => m.id) : [])
+      const wasShown = new Set(shownOf(before.overview).map(s => s.id))
+      const isNextGoalWork = (s: Subject) => !!clear && factPattern(clear.match).test(`${s.name} ${s.text}`)
+      const isNewGoalWork = (s: Subject) =>
+        !wasShown.has(s.id) &&
+        s.status === 'queued' &&
+        isNextGoalWork(s) &&
+        newGoalMilestones.has(o?.serves[s.id] ?? '')
       return [
-        ...moved(shownOf(o), shownOf(before.overview)),
+        ...moved(
+          shownOf(o).filter(s => !isNewGoalWork(s)),
+          shownOf(before.overview),
+        ),
         ...(isNextGoalSet ? [] : moved(milestonesOf(o), milestonesOf(before.overview))),
         ...(goalMoved && !isNextGoalSet ? ['the goal block changed'] : []),
       ]
@@ -309,8 +321,8 @@ const FIXED_RULES: Rule[] = [
     id: 'changes-move',
     reads: 'facts',
     property: 10,
-    text: "On a step that changed work, each changed piece's last-changed time moves. A new link alone moves nothing.",
-    failures: ({ step, result }) => {
+    text: "On a step that changed work, each changed piece's last-changed time moves, on its subject or on the milestone it is the whole of. A new link alone moves nothing, nor does a piece that enters filed, or a new state the row's mark already shows.",
+    failures: ({ step, result, before }) => {
       if (!step.call) return []
       const isLinkOnly = (id: string) => {
         const change = step.facts?.pieces?.find(p => p.id === id)
@@ -319,8 +331,17 @@ const FIXED_RULES: Rule[] = [
       return result.facts.changed.flatMap(id => {
         const piece = result.facts.pieces.find(p => p.id === id)
         if (piece === undefined || isLinkOnly(id)) return []
+        const was = before.facts.pieces.find(p => p.id === id)
+        if (was === undefined && piece.state === 'filed') return []
         const o = result.session.ledger.overview
-        const rows = [...subjectsHolding(piece, result.facts, o), ...milestonesAsPiece(piece, result.facts, o)]
+        const rows = [...subjectsHolding(piece, result.facts, o), ...wholeMilestonesOf(piece, result.facts, o)]
+        const changedKeys = was ? CHANGING_KEYS.filter(k => JSON.stringify(piece[k]) !== JSON.stringify(was[k])) : []
+        const isMarkShown =
+          changedKeys.length === 1 &&
+          changedKeys[0] === 'state' &&
+          rows.length > 0 &&
+          rows.every(s => rightStatuses(piece).includes(s.status))
+        if (isMarkShown) return []
         return rows.some(s => s.changedAt === result.now) ? [] : [`${piece.names[0]} changed, and no row moved`]
       })
     },
@@ -335,7 +356,7 @@ const FIXED_RULES: Rule[] = [
       const reversed = (step.facts?.pieces ?? []).filter(p => p.was || p.merged).map(p => p.id)
       const missing = result.facts.pieces
         .filter(p => reversed.includes(p.id))
-        .filter(p => !subjectsFor(p, o).some(s => s.was))
+        .filter(p => !subjectsFor(p, result.facts.pieces, o).some(s => s.was))
         .map(p => `${p.names[0]} changed plan, and has no was line`)
       const hadWas = new Set(
         shownOf(before.overview)
@@ -343,7 +364,9 @@ const FIXED_RULES: Rule[] = [
           .map(s => s.id),
       )
       const reversedSubjects = new Set(
-        result.facts.pieces.filter(p => reversed.includes(p.id)).flatMap(p => subjectsFor(p, o).map(s => s.id)),
+        result.facts.pieces
+          .filter(p => reversed.includes(p.id))
+          .flatMap(p => subjectsFor(p, result.facts.pieces, o).map(s => s.id)),
       )
       const added = shownOf(o)
         .filter(s => s.was && !hadWas.has(s.id) && !reversedSubjects.has(s.id))

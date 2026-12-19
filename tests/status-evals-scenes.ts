@@ -123,6 +123,10 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
       s.after.milestones[1]!.status = 'done'
     },
   },
+  'old-milestones-go': {
+    good: s => withOldGoalBefore(s, false),
+    bad: s => withOldGoalBefore(s, true),
+  },
   'milestones-shape': {
     good: withGoal,
     bad: s => {
@@ -270,4 +274,27 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
       s1Of(s).name = 'PR 3655'
     },
   },
+}
+
+function withOldGoalBefore(s: Scene, isKept: boolean) {
+  withGoal(s)
+  const old = {
+    id: 'm0',
+    name: '2.4 published',
+    status: 'done' as const,
+    text: 'live in both stores',
+    was: null,
+    changedAt: minutes(-30),
+    closedAt: minutes(-30),
+  }
+  const oldGoal = {
+    text: 'Notes 2.4 in the store',
+    setAt: minutes(-60),
+    metAt: minutes(-30),
+    was: null,
+    isAwaitingMilestones: false,
+    source: 'inferred' as const,
+  }
+  s.before = { ...s.before, goal: oldGoal, milestones: [old] }
+  if (isKept) s.after.milestones = [old, ...s.after.milestones]
 }

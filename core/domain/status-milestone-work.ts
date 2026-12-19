@@ -8,8 +8,10 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 
 /**
  * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed, none was
- * filed for later, one is done, and one closed no earlier than the milestone last changed and after any answer kept it
- * open, as `withKeptOpenMilestones` says. A SET in the answer that closes the work does not hold it open. Filed work
+ * filed for later, one is done, and one that was open before this answer closed no earlier than the milestone last
+ * changed and after any answer kept it open, as `withKeptOpenMilestones` says. Work that started and finished in this
+ * answer never closes a milestone alone, so a side fix linked to a queued milestone leaves its outcome to the Status
+ * call. A SET in the answer that closes the work does not hold it open. Filed work
  * leaves part of the outcome undone, so the Status call decides that milestone. A milestone an earlier answer opened
  * again after its work closed stays open until another linked subject closes. A milestone this closes drops its text,
  * which said what was left.
@@ -21,7 +23,8 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
     const linked = o.subjects.filter(s => o.serves[s.id] === m.id)
     const isClosedSinceJudged = (s: Subject) => {
       const closedAt = s.closedAt ?? -Infinity
-      return closedAt >= m.changedAt && closedAt > (m.keptOpenAt ?? -Infinity)
+      const isOpenedHere = s.createdAt === now
+      return !isOpenedHere && closedAt >= m.changedAt && closedAt > (m.keptOpenAt ?? -Infinity)
     }
     const isWorkDone =
       linked.length > 0 &&
@@ -158,8 +161,8 @@ export function settleGoal(
   const g = saved.goal
   if (g === null) return saved
   const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt
-  const worked = g.isAwaitingMilestones ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
   const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal
+  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
   const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before])
   const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt
   const milestones = isAnswerForNewGoal

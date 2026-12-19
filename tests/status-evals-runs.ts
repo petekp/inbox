@@ -87,6 +87,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
   ],
   'goal-wait': [
     [
+      'HEAD: Share sheet | Loading attachments as they scroll into view',
       'NEW: working | Footer typo | fixed',
       'DONE: Footer typo | fixed',
       'NEW: working | Slow share sheet | loading attachments lazily',
@@ -280,9 +281,8 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DONE: Repeat flag | added',
       'NEW: working | Pad trimming | cut or keep long strings',
       'LINK: i1 | Pad trimming',
-      'GOAL: Repeat and padding settled | done Repeat works: added; working Padding decided: trim or keep',
-      'SERVES: Repeat flag | Repeat works',
-      'SERVES: Pad trimming | Padding decided',
+      'GOAL: Long-string padding rule settled | working Padding rule chosen: trim or keep; queued Rule in code',
+      'SERVES: Pad trimming | Padding rule chosen',
     ].join('\n'),
     'DONE: s2 | long strings kept whole',
     'NO CHANGE',
@@ -404,7 +404,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
     `${DRAFT_PR_ANSWER}\nGOAL: Chat reply threads merged | working Replies work: draft PR open; queued Threads merged: waits on review\nSERVES: Reply threads | Replies work`,
   ],
   'new-jobs-after-done': [
-    `${NEW_JOBS_ANSWER}\nGOAL: Shout flag and clamp error shipped | working Shout pushed: needs sign-in; working Clamp error clear: wording open\nSERVES: Shout flag | Shout pushed\nSERVES: Clamp bounds error | Clamp error clear`,
+    `${NEW_JOBS_ANSWER}\nGOAL: Shout flag on GitHub | done Shout works: prints capitals; working Shout pushed: needs sign-in\nSERVES: Shout flag | Shout pushed\nSERVES: Clamp bounds error | -`,
   ],
   'jobs-after-done-recorded': [JOBS_RECORDED_ANSWER],
   'head-keeps-open-focus': [

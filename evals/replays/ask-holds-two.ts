@@ -90,6 +90,12 @@ export const askHoldsTwo: Replay = {
           }),
         ],
         asks: [{ match: 'app store', text: 'Sign in to App Store Connect', holdsUp: ['r24', 'hotfix', 'beta'] }],
+        goal: {
+          text: 'Both releases in the store',
+          match: 'release|build|upload|store|2\\.4',
+          milestones: [],
+          or: { text: 'The releases and the 2.5 beta out', match: 'beta|2\\.5|testflight', milestones: [] },
+        },
       },
       targets: ['asks-linked', 'ask-holds-several', 'open-pieces-kept'],
     },

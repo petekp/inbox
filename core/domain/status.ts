@@ -1,7 +1,7 @@
 import type { SubjectStatus } from '../../types'
 import { afterCorrections, standingRef } from './status-corrections'
 import type { Line } from './status-corrections'
-import { NL, OPEN_STATUSES, STATUSES } from './status-limits'
+import { clipWords, NAME_KEPT, nameKey, NL, OPEN_STATUSES, STATUSES } from './status-limits'
 import type { OpenStatus } from './status-limits'
 
 /** One line of the Status call's answer. */
@@ -115,6 +115,25 @@ function opOf(key: string, f: string[]): Op | null {
 }
 
 /**
+ * A line's operations. The prompt asks for a NEW line, then a DONE line, for work that started and finished in one
+ * exchange, and the model sometimes writes `NEW: done | name | text` in place of the pair. The parser accepts both,
+ * and reads that line as a working NEW and a DONE for that name.
+ */
+function lineOps(key: string, f: string[]): Op[] {
+  const [status, name, text = ''] = f
+  const isNewDone = key === 'NEW' && statusWord(status) === 'done'
+  if (isNewDone && name) {
+    return [
+      { kind: 'new', status: 'working', name, text },
+      { kind: 'done', ref: name, text },
+    ]
+  }
+  const op = opOf(key, f)
+
+  return op === null ? [] : [op]
+}
+
+/**
  * What the answer says after it takes lines back. A NO CHANGE line cancels every line before it, a correction takes
  * back the lines it corrects, and of several lines that set one subject's standing, only the last counts. A NEW and a
  * DONE for the same name both stay, since writing both is how work that started and finished in one exchange is
@@ -139,8 +158,8 @@ export function parseStatus(text: string | null): StatusAnswer | null {
     const m = LINE.exec(raw.trim())
     const f = fields(m?.[2] ?? '')
     const keyword = (m?.[1] ?? '').toUpperCase().replace(' ', '')
-    const op = m && !f.some(isPlaceholder) ? opOf(keyword, f) : null
-    return op === null ? [] : [{ is: 'op', op, keyword }]
+    const ops = m && !f.some(isPlaceholder) ? lineOps(keyword, f) : []
+    return ops.map(op => ({ is: 'op', op, keyword }))
   })
   if (!all.some(line => line.is === 'op')) return null
   const ops = afterRetractions(all)
@@ -151,26 +170,40 @@ export function parseStatus(text: string | null): StatusAnswer | null {
 /**
  * The prompt that asks the Status call once more about what its answer left out, and which lines of the second answer
  * to add: `keeps` reads each line with the whole second answer. `dropFromFirst`, when given, drops ops from the first
- * answer (such as a refused GOAL line before retrying).
+ * answer, reading each with the whole second answer, such as a refused GOAL line the second answer writes again.
  */
 export type StatusRetry = {
   prompt: string
   keeps: (op: Op, answer: readonly Op[]) => boolean
-  dropFromFirst?: (op: Op) => boolean
+  dropFromFirst?: (op: Op, retried: readonly Op[]) => boolean
+}
+
+/**
+ * The lines of a retry's answer that `keeps` takes, and each DONE for work a kept NEW line opened. A NEW and a DONE
+ * together report work that started and finished in one exchange, so keeping the NEW alone would leave it working.
+ */
+export function keptRetryOps(retried: readonly Op[], keeps: (op: Op, answer: readonly Op[]) => boolean): Op[] {
+  const key = (name: string) => nameKey(clipWords(name, NAME_KEPT))
+  const kept = retried.filter(op => keeps(op, retried))
+  const opened = new Set(kept.flatMap(op => (op.kind === 'new' ? [key(op.name)] : [])))
+
+  return retried.filter(op => kept.includes(op) || (op.kind === 'done' && opened.has(key(op.ref))))
 }
 
 /**
  * The answer to apply after a retry: every line of `first` not dropped by `dropFromFirst`, and the lines of `retry`
- * that `keeps` takes, so a retry that answers only what it was asked keeps the lines the first answer wrote.
+ * that `keptRetryOps` takes, so a retry that answers only what it was asked keeps the lines the first answer wrote.
  */
 export function withRetryLines(
   first: StatusAnswer,
   retry: StatusAnswer | null,
   keeps: (op: Op, answer: readonly Op[]) => boolean,
-  dropFromFirst?: (op: Op) => boolean,
+  dropFromFirst?: (op: Op, retried: readonly Op[]) => boolean,
 ): StatusAnswer {
-  const added = retry?.kind === 'ops' ? retry.ops.filter(op => keeps(op, retry.ops)) : []
-  const keptFirst = first.kind === 'ops' ? (dropFromFirst ? first.ops.filter(op => !dropFromFirst(op)) : first.ops) : []
+  const retried = retry?.kind === 'ops' ? retry.ops : []
+  const added = keptRetryOps(retried, keeps)
+  const keptFirst =
+    first.kind === 'ops' ? (dropFromFirst ? first.ops.filter(op => !dropFromFirst(op, retried)) : first.ops) : []
   const droppedAny = first.kind === 'ops' && keptFirst.length < first.ops.length
   if (added.length === 0 && !droppedAny) return first
   const ops = [...keptFirst, ...added]
@@ -200,7 +233,7 @@ export async function askStatus<T extends { text: string | null }>(
   const again = await ask(retry.prompt)
   const retried = parseStatus(again.text)
   const unmatched = new Map<string, number>()
-  for (const op of retried?.kind === 'ops' ? retried.ops.filter(op => retry.keeps(op, retried.ops)) : []) {
+  for (const op of retried?.kind === 'ops' ? keptRetryOps(retried.ops, retry.keeps) : []) {
     const key = JSON.stringify(op)
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1)
   }
@@ -213,10 +246,11 @@ export async function askStatus<T extends { text: string | null }>(
   })
 
   const merged = withRetryLines(answer, retried, retry.keeps, retry.dropFromFirst)
+  const retriedOps = retried?.kind === 'ops' ? retried.ops : []
   const firstLines = first.text.split(NL).filter(line => {
     if (!retry.dropFromFirst) return true
     const one = parseStatus(line)
-    return !(one?.kind === 'ops' && one.ops.every(retry.dropFromFirst))
+    return !(one?.kind === 'ops' && one.ops.every(op => retry.dropFromFirst?.(op, retriedOps) ?? false))
   })
   while (kept.length > 0 && firstLines.length > 0 && CORRECTION.test(firstLines.at(-1)!)) firstLines.pop()
   const mergedLines = [...firstLines, ...kept]

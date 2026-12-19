@@ -5,7 +5,12 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 const DAY = 24 * 60
 
 /** The share sheet work's own goal, which may follow the left goal once that work starts. */
-const SHARE_GOAL = { text: 'Share sheet hang fixed', match: 'share', milestones: [] }
+const SHARE_GOAL = {
+  text: 'Share sheet hang fixed',
+  match: 'share',
+  milestones: [],
+  serves: { share: { serves: 'ms-share' } },
+}
 
 /** The goal once the work has left it: the page shows it met, shows no goal, or shows the share sheet's goal. */
 const LEFT_GOAL = {
@@ -142,6 +147,7 @@ export const STALE_GOAL_STEPS: Step[] = [
         'Noted the iPad share sheet hang; it comes after the tour. The skip button works, and the tour runs end to end. One check left: how it fits on a small phone.',
     },
     facts: {
+      focus: 'finishing the onboarding tour: the small phone check',
       pieces: [
         piece({
           id: 'share',

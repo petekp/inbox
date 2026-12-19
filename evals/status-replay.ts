@@ -34,6 +34,8 @@ type HostEvent =
   | { child: 'end'; ref: string }
   /** The delegate with `ref` finishes: Herdr shows it done, and every other running delegate still working. */
   | { child: 'finish'; ref: string }
+  /** Herdr shows the delegate with `ref` working, with `focus` as its session's focus. */
+  | { child: 'focus'; ref: string; focus: string }
   /** The person shows the Status tab for this many seconds. */
   | { look: number }
   /** An ask opens or closes, in a replay that runs no ledger call. */
@@ -159,9 +161,10 @@ function itemOf(e: Extract<HostEvent, { askOpens: unknown }>['askOpens'], turn: 
   }
 }
 
-function delegateFinished(o: Ledger['overview'], ref: string, now: number): Ledger['overview'] {
+/** What Herdr shows at `now`: every running delegate working, but the one with `ref` as `shown` says. */
+function herdrShows(o: Ledger['overview'], ref: string, shown: HerdrAgent, now: number): Ledger['overview'] {
   const running = (o?.children ?? []).filter(c => c.kind === 'delegate' && c.endedAt === null)
-  const agent = (r: string): HerdrAgent => ({ status: r === ref ? 'done' : 'working', focus: null })
+  const agent = (r: string): HerdrAgent => (r === ref ? shown : { status: 'working', focus: null })
 
   return delegatesSettled(o, new Map(running.map(c => [c.ref.replace(/^herdr:/, ''), agent(c.ref)])), now)
 }
@@ -171,7 +174,8 @@ function withEvent(s: Session, e: HostEvent, now: number): Session {
   const withStatus = (overview: Ledger['overview']) => ({ ...s, ledger: { ...s.ledger, overview } })
   if ('child' in e) {
     if (e.child === 'start') return withStatus(childStarted(o, e, now))
-    if (e.child === 'finish') return withStatus(delegateFinished(o, e.ref, now))
+    if (e.child === 'finish') return withStatus(herdrShows(o, e.ref, { status: 'done', focus: null }, now))
+    if (e.child === 'focus') return withStatus(herdrShows(o, e.ref, { status: 'working', focus: e.focus }, now))
     return withStatus(e.child === 'act' ? childWorked(o, e.ref, now) : childEnded(o, e.ref, now))
   }
   if ('look' in e) return withStatus(lookEnded(lookStarted(o, now), now + e.look * 1000, 'all'))

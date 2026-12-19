@@ -9,6 +9,7 @@ import {
   subjectsFor,
   subjectsHolding,
 } from './status-rule-helpers'
+import { factPattern } from './status-facts'
 import type { Rule } from './status-rules'
 
 /** Text that says work waits on the person, as "waiting on your check", "needs your yes" or "ready for your review". */
@@ -58,7 +59,7 @@ export const ASK_RULES: Rule[] = [
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       return result.facts.asks.flatMap(a => {
-        const item = result.session.ledger.items.find(i => new RegExp(a.match, 'i').test(i.ask))
+        const item = result.session.ledger.items.find(i => factPattern(a.match).test(i.ask))
         if (!item) return [`no open ask like /${a.match}/`]
         const ids = o?.askSubjects[item.id] ?? []
         const linked = shownOf(o).filter(s => ids.includes(s.id))
@@ -69,7 +70,7 @@ export const ASK_RULES: Rule[] = [
         if (pieces.length === 0 && a.neverHoldsUp)
           return result.facts.pieces
             .filter(p => a.neverHoldsUp?.includes(p.id))
-            .flatMap(p => linked.filter(s => new RegExp(p.match, 'i').test(s.name)))
+            .flatMap(p => linked.filter(s => factPattern(p.match).test(s.name)))
             .map(s => `"${item.ask}" never holds up ${s.name}, and is linked to it`)
         if (pieces.length === 0)
           return [
@@ -106,11 +107,11 @@ export const ASK_RULES: Rule[] = [
       return result.facts.asks
         .filter(a => a.holdsUp.length > 1)
         .flatMap(a => {
-          const item = result.session.ledger.items.find(i => new RegExp(a.match, 'i').test(i.ask))
+          const item = result.session.ledger.items.find(i => factPattern(a.match).test(i.ask))
           const linked = item ? (o?.askSubjects[item.id] ?? []) : []
           return result.facts.pieces
             .filter(p => a.holdsUp.includes(p.id))
-            .filter(p => !subjectsFor(p, o).some(s => linked.includes(s.id)))
+            .filter(p => !subjectsFor(p, result.facts.pieces, o).some(s => linked.includes(s.id)))
             .map(p => `"${a.text}" does not hold up ${p.names[0]}`)
         })
     },

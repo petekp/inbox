@@ -29,7 +29,7 @@ export const headAfterDone: Replay = {
           'greet now takes --repeat N and prints the greeting N times. Tests pass. For pad(), I asked in the inbox whether strings longer than the width should be cut or kept whole.',
       },
       facts: {
-        goalClear: { text: 'The --repeat flag and the pad() trimming rule done', match: 'pad|repeat|greet|trim' },
+        leadingPieces: ['trim'],
         focus: 'adding --repeat and settling how pad() handles long strings',
         focusMatch: 'repeat|pad|trim|greet|flag',
         titleMatch: 'repeat|pad|trim|greet|flag',
@@ -45,6 +45,7 @@ export const headAfterDone: Replay = {
         ],
         asks: [{ match: 'trim', text: 'Should pad() trim strings longer than the width?', holdsUp: ['trim'] }],
       },
+      targets: ['goal-only-when-clear'],
     },
     {
       label: 'The person answers, and the agent settles pad(): nothing is working any more',

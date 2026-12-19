@@ -1,6 +1,12 @@
 import { IDLE_MARK, SUBJECT_MARKS } from '../core/view/help'
 import type { SubjectStatus } from '../types'
 
+/**
+ * A case-insensitive pattern from the facts, matched only where a word starts, so "date" never matches "update". Every
+ * rule reads the facts' patterns through it.
+ */
+export const factPattern = (match: string): RegExp => new RegExp(`(?<!\\w)(?:${match})`, 'i')
+
 /** What really happened to a piece of work at a step, as the case's author knows it. */
 type PieceState = 'working' | 'queued' | 'set-aside' | 'waits-on-other' | 'done' | 'dropped' | 'filed'
 
@@ -9,7 +15,10 @@ export type Piece = {
   id: string
   /** The name the person would use, then every other name the conversation used for it. */
   names: string[]
-  /** A case-insensitive pattern that the name of the subject for this piece matches, and no other subject's. */
+  /**
+   * A case-insensitive pattern that the name of the subject for this piece matches, and no other subject's. While no
+   * subject's name matches, a subject whose text matches stands for it, unless another piece's pattern names it.
+   */
   match: string
   state: PieceState
   /** Where it stands, in plain words. */
@@ -47,10 +56,15 @@ export type Piece = {
 export type MilestoneFact = {
   id: string
   name: string
-  /** A case-insensitive pattern that this milestone's name matches, and no other milestone's. */
+  /**
+   * A case-insensitive pattern that this milestone's name matches, and no other milestone's. While no milestone's name
+   * matches, one whose text matches stands for it, unless another milestone's pattern names it.
+   */
   match: string
   state: PieceState
   alsoRight?: SubjectStatus[]
+  /** The page may show no milestone for it, as for a release the goal names in passing. */
+  mayLeaveOut?: true
 }
 
 /** The note after a goal's text on what the page may show for it. */
@@ -69,7 +83,10 @@ type GoalFact = {
   text: string
   match: string
   milestones: MilestoneFact[]
-  /** The text of the goal this one replaced, which its was line may name. `factsAfter` sets it. */
+  /**
+   * The text of the goal this one replaced, which its was line may name. `factsAfter` sets it, except for a goal the
+   * page set from an earlier step's `goalClear`, which the goal's own facts give.
+   */
   replaced?: string
   /** The work has left it: the page shows it met, or shows no goal. */
   isLeft?: true
@@ -84,6 +101,8 @@ type GoalFact = {
    * goal picks which one the step is graded on, in `factsForPage`.
    */
   or?: GoalFact
+  /** By piece id, the links each piece takes in place of its own while the page shows this goal. */
+  serves?: Record<string, Pick<Piece, 'serves' | 'servesAlso'>>
 }
 
 /** An outcome with a finish line that a step makes clear, from the person's words or the work, which a goal set there should match. */
@@ -136,6 +155,8 @@ export type Facts = {
   goalClear?: GoalClear | null
   /** This step's open work leads to no shared outcome, so no goal is right. */
   hasNoGoal?: true
+  /** The ids of this step's unrelated open pieces a goal may follow, one alone. A goal over two of them is wrong. */
+  leadingPieces?: string[]
   /** The ids of pieces and milestones whose state, place or plan changed at this step. Empty when nothing changed. */
   changed: string[]
 }
@@ -160,9 +181,11 @@ export type FactsChange = {
   next?: string
   goalClear?: GoalClear
   hasNoGoal?: true
+  leadingPieces?: string[]
 }
 
-const CHANGING_KEYS = ['state', 'stands', 'parts', 'was', 'merged', 'serves'] as const
+/** The fields of a piece whose change counts it as changed at a step. */
+export const CHANGING_KEYS = ['state', 'stands', 'parts', 'was', 'merged', 'serves'] as const
 
 /** The goal after `change`, adding to `changed` each milestone whose state changed or that the goal gained. */
 function goalAfter(before: Facts['goal'], change: FactsChange | undefined, changed: string[]): GoalFact | null {
@@ -212,23 +235,29 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
     goal: goalAfter(before.goal, change, changed),
     goalClear: change?.goalClear ?? null,
     ...(change?.hasNoGoal ? { hasNoGoal: true as const } : {}),
+    ...(change?.leadingPieces ? { leadingPieces: change.leadingPieces } : {}),
     changed,
   }
 }
 
 /**
  * The facts for the goal the page shows, when they allow two. Once the page's goal matches the `or` goal's pattern,
- * that goal holds, replaces the facts' own goal, and is the next goal this step made clear. Otherwise the facts' own
- * goal holds. Either way later steps follow the goal this run chose.
+ * that goal holds, replaces the facts' own goal, gives the pieces it lists their links, and is the next goal this step
+ * made clear. Otherwise the facts' own goal holds. Either way later steps follow the goal this run chose.
  */
 export function factsForPage(f: Facts, shown: string | null): Facts {
   if (!f.goal?.or) return f
   const { or, ...own } = f.goal
-  const isOr = shown !== null && new RegExp(or.match, 'i').test(shown)
+  const isOr = shown !== null && factPattern(or.match).test(shown)
 
-  return isOr
-    ? { ...f, goal: { ...or, replaced: own.text }, goalClear: { text: or.text, match: or.match } }
-    : { ...f, goal: own }
+  if (!isOr) return { ...f, goal: own }
+  const { serves, ...chosen } = or
+  const pieces = f.pieces.map(p => {
+    const links = serves?.[p.id]
+    return links === undefined ? p : { ...p, serves: links.serves, servesAlso: links.servesAlso }
+  })
+
+  return { ...f, pieces, goal: { ...chosen, replaced: own.text }, goalClear: { text: or.text, match: or.match } }
 }
 
 /** The statuses a subject for `p` may have. */
@@ -300,7 +329,7 @@ export function factsText(f: Facts): string {
         list(
           f.goal.milestones.map(
             m =>
-              `- ${m.name}: ${STATE_TEXT[m.state]}.${f.goal?.next === m.id ? ' The plan takes it up next.' : ''}${f.changed.includes(m.id) ? ' Changed at this step.' : ''}`,
+              `- ${m.name}: ${STATE_TEXT[m.state]}.${m.mayLeaveOut ? ' The page may leave it out.' : ''}${f.goal?.next === m.id ? ' The plan takes it up next.' : ''}${f.changed.includes(m.id) ? ' Changed at this step.' : ''}`,
           ),
         ),
       ]
@@ -308,6 +337,11 @@ export function factsText(f: Facts): string {
   const stated = [
     ...(f.goalClear ? [`This step makes the next goal clear: ${f.goalClear.text}`] : []),
     ...(f.hasNoGoal ? ["This step's open work leads to no shared outcome, so no goal is right."] : []),
+    ...(f.leadingPieces
+      ? [
+          `This step's open work is unrelated. A goal may follow ${f.leadingPieces.map(nameOf).join(' or ')} alone, or none is set.`,
+        ]
+      : []),
   ]
 
   return [

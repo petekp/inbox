@@ -55,6 +55,7 @@ export const nextMilestone: Replay = {
           'Plan for 2.4: sync conflicts first, then the export button, then the release to the store. I am still on the conflicts: the merge rule handles edits on both devices, and deletes are next.',
       },
       facts: {
+        focus: 'getting 2.4 out, starting with the sync conflicts',
         goalClear: RELEASE,
         goal: {
           ...RELEASE,

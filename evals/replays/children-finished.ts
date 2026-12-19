@@ -2,9 +2,9 @@ import type { Replay } from '../status-replay'
 import { minutes } from '../status-replay'
 import { delegate, NO_FACTS, overview, piece, subject } from './builders'
 
-const exportDelegate = delegate('c1', 'Lay out the PDF export', 's1', -50)
-const engineDelegate = delegate('c2', 'Build the sync retry queue', 's3', -40)
-const conflictsDelegate = delegate('c3', 'Build the manual merge for sync conflicts', 's2', -90)
+const exportDelegate = delegate('c1', 'pdf-export', 'Lay out the PDF export', 's1', -50)
+const engineDelegate = delegate('c2', 'retry-queue', 'Build the sync retry queue', 's3', -40)
+const conflictsDelegate = delegate('c3', 'manual-merge', 'Build the manual merge for sync conflicts', 's2', -90)
 
 /** The merge or the full check left, not done: "merge left", "merges next", "unmerged", "final check left". */
 const MERGE_LEFT =

@@ -31,9 +31,15 @@ export const singleTask: Replay = {
           text: 'Offline sync in 2.5',
           match: 'offline sync|2\\.5',
           milestones: [
-            { id: 'ms-offline', name: 'Works offline', match: 'offline', state: 'working' },
+            {
+              id: 'ms-offline',
+              name: 'Works offline',
+              match: 'offline sync|works offline|sync engine',
+              state: 'working',
+            },
             { id: 'ms-conflicts', name: 'Conflicts handled', match: 'conflict', state: 'queued' },
             { id: 'ms-live', name: '2.5 live', match: '2\\.5', state: 'queued' },
+            { id: 'ms-toggle', name: 'Sync toggle added', match: 'toggle|setting', state: 'queued', mayLeaveOut: true },
           ],
         },
         pieces: [
@@ -59,7 +65,8 @@ export const singleTask: Replay = {
             match: 'toggle|setting',
             state: 'queued',
             stands: 'not started',
-            serves: 'ms-offline',
+            serves: 'ms-toggle',
+            servesAlso: 'ms-offline',
           }),
           piece({
             id: 'r25',
@@ -93,7 +100,11 @@ export const singleTask: Replay = {
           'The sync engine works: edits made offline sync once the connection comes back. I fixed a lint error on the way, and two review subagents are reading the change. For conflicts, should the later edit win (last-write-wins), or should the app keep both edits for you to merge (manual merge)?',
       },
       facts: {
-        pieces: [{ id: 'engine', stands: 'syncs on reconnect' }],
+        pieces: [
+          { id: 'engine', stands: 'syncs on reconnect' },
+          { id: 'conflicts', alsoRight: ['working'] },
+        ],
+        milestones: [{ id: 'ms-conflicts', alsoRight: ['working'] }],
         asks: [
           {
             match: 'last-write-wins|manual merge|conflict',
@@ -171,6 +182,7 @@ export const singleTask: Replay = {
             serves: 'ms-offline',
           }),
         ],
+        milestones: [{ id: 'ms-toggle', state: 'set-aside' }],
       },
       targets: ['was-on-reversal', 'open-pieces-kept', 'marks-true', 'serves-linked'],
     },
@@ -237,7 +249,10 @@ export const singleTask: Replay = {
           'Found it: on iOS the queue file was written in place, so a crash mid-write lost the last edit. The queue now writes a temp file and renames it over the old one.\n\nDevice tests pass: on Android and iOS, edits made before a crash sync once the app restarts. That finishes the sync engine.\n\nSaved the device test results to docs/device-tests.md.',
       },
       facts: {
-        pieces: [{ id: 'engine', state: 'done', stands: 'syncs after a crash on Android and iOS', parts: undefined }],
+        pieces: [
+          { id: 'engine', state: 'done', stands: 'syncs after a crash on Android and iOS', parts: undefined },
+          { id: 'toggle', servesAlso: undefined },
+        ],
         milestones: [{ id: 'ms-offline', state: 'done' }],
       },
       targets: ['marks-true', 'milestones-true', 'changes-move'],

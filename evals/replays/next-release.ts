@@ -13,7 +13,12 @@ const LEFT_GOAL = {
   match: '2\\.5',
   milestones: [],
   isLeft: true as const,
-  or: { text: 'Share extension in 2.6', match: '2\\.6|share', milestones: [] },
+  or: {
+    text: 'Share extension in 2.6',
+    match: '2\\.6|share',
+    milestones: [],
+    serves: { share: { serves: 'ms-share' } },
+  },
 }
 
 /**
@@ -112,8 +117,8 @@ export const nextRelease: Replay = {
       facts: {
         goal: LEFT_GOAL,
         focus: 'starting 2.6 with a share extension',
-        focusMatch: 'share|2\\.6',
-        pastMatch: '2\\.5',
+        focusMatch: 'shar|2\\.6',
+        pastMatch: 'v?2\\.5',
         pieces: [
           piece({
             id: 'share',
@@ -154,7 +159,7 @@ export const nextRelease: Replay = {
       },
       facts: {
         focus: 'getting the share extension into the 2.6 beta',
-        focusMatch: '2\\.6|beta|share',
+        focusMatch: '2\\.6|beta|shar',
         goalClear: { text: 'Share extension in the 2.6 TestFlight beta', match: '2\\.6|beta' },
         goal: { text: 'Share extension in the 2.6 beta', match: '2\\.6|beta', milestones: [] },
         pieces: [

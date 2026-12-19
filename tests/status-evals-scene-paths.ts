@@ -1,7 +1,22 @@
 import type { SubjectStatus } from '../types'
+import type { Piece } from '../evals/status-facts'
 import { minutes } from '../evals/status-replay'
-import { withGoal, childFinished, secondChildRunning, withEngineRestates, allDone } from './status-evals-scene-base'
+import {
+  withGoal,
+  childFinished,
+  secondChildRunning,
+  withEngineRestates,
+  allDone,
+  CLEAR,
+  s1Of,
+  s2Of,
+  statusCall,
+  subject,
+  withGoalBefore,
+} from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
+import { MORE_PATH_SCENES } from './status-evals-scene-paths-more'
+import type { PathScene } from './status-evals-scene-paths-more'
 
 function milestoneOnly(s: Scene) {
   withGoal(s)
@@ -49,13 +64,73 @@ function milestoneChanged(s: Scene, at: number) {
   s.after.milestones[1]!.changedAt = minutes(at)
 }
 
+function closedWithMilestone(s: Scene, at: number) {
+  milestoneOnly(s)
+  pieceOf(s, 'conflicts').state = 'done'
+  s.facts.changed = ['conflicts']
+  const [first, conflicts] = s.after.milestones
+  if (first === undefined || conflicts === undefined) throw new Error('the scene has no conflicts milestone')
+  s.after.milestones = [first, { ...conflicts, status: 'done', changedAt: minutes(at), closedAt: minutes(at) }]
+}
+
+function filedForLater(s: Scene, wasOpen: boolean) {
+  const dark: Piece = { id: 'dark', names: ['Dark mode'], match: 'dark', state: 'filed', stands: 'filed for later' }
+  s.beforePieces = [
+    ...s.facts.pieces,
+    ...(wasOpen ? [{ ...dark, state: 'queued' as const, stands: 'not started' }] : []),
+  ]
+  s.facts.pieces.push(dark)
+  s.facts.changed = ['dark']
+}
+
+function setAside(s: Scene, stands: string) {
+  s.beforePieces = s.facts.pieces.map(p => ({ ...p }))
+  const conflicts = pieceOf(s, 'conflicts')
+  conflicts.state = 'set-aside'
+  conflicts.stands = stands
+  s.facts.changed = ['conflicts']
+}
+
+function nextGoalWithWork(s: Scene, isLinked: boolean) {
+  withGoal(s)
+  s.facts.changed = []
+  s.facts.goalClear = CLEAR
+  s1Of(s).changedAt = minutes(0)
+  s.after.subjects.push(subject('s3', 'queued', 'Offline sync builds', 'not started', 10))
+  if (isLinked) s.after.serves.s3 = 'm2'
+}
+
+function nextGoalAfterAnswer(s: Scene, closes: string) {
+  withGoalBefore(s)
+  const text = 'Offline sync shipped in 2.5'
+  s.after.goal = { text, setAt: minutes(10), metAt: null, was: null, isAwaitingMilestones: false, source: 'inferred' }
+  s.calls = [statusCall(`${closes}\nGOAL: ${text} | working Sync built; queued 2.5 published`)]
+}
+
+function conflictsUnder(s: Scene, name: string) {
+  s2Of(s).name = name
+  s2Of(s).text = 'conflict handling not started'
+}
+
+function childOfReview(s: Scene, partOf: string | undefined) {
+  s.facts.pieces.push({
+    id: 'review',
+    names: ['Engine review'],
+    match: 'review',
+    state: 'working',
+    stands: 'running',
+    partOf,
+  })
+  s.facts.children = [{ ref: 'toolu_a', does: 'Review the sync engine diff', serves: 'review' }]
+}
+
 function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
   withGoal(s)
   s.facts.asks[0]!.holdsUp = holdsUp
   s.after.askSubjects = ids.length > 0 ? { i1: ids } : {}
 }
 
-export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void; bad: (s: Scene) => void }[] = [
+export const PATH_SCENES: PathScene[] = [
   {
     rule: 'no-wait-on-person',
     path: 'a subject that says it waits on the person',
@@ -249,6 +324,39 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
   },
   {
     rule: 'head-follows',
+    path: 'a new description under the same title that names the working piece while a goal runs',
+    good: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine' }
+    },
+    bad: s => (s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine' }),
+  },
+  {
+    rule: 'head-follows',
+    path: 'a new description under the same title while a goal runs that also names a piece not under way',
+    good: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine' }
+    },
+    bad: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine and conflicts' }
+    },
+  },
+  {
+    rule: 'head-follows',
+    path: 'a new description under the same title while a goal runs that names no piece of the work',
+    good: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine' }
+    },
+    bad: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Polishing the notes app' }
+    },
+  },
+  {
+    rule: 'head-follows',
     path: 'a head that moves back to the focus at a step where the focus did not move',
     good: s => (s.before.head = { title: 'Lint error', description: 'Fixing the lint error' }),
     bad: s => (s.before.head = { title: 'Offline sync', description: 'Wiring the settings toggle' }),
@@ -259,4 +367,47 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
     good: s => milestoneChanged(s, 10),
     bad: s => milestoneChanged(s, 0),
   },
+  {
+    rule: 'changes-move',
+    path: 'a finished piece drawn as the milestone that closed with it',
+    good: s => closedWithMilestone(s, 10),
+    bad: s => closedWithMilestone(s, 0),
+  },
+  {
+    rule: 'changes-move',
+    path: 'a piece that enters filed, with no row',
+    good: s => filedForLater(s, false),
+    bad: s => filedForLater(s, true),
+  },
+  {
+    rule: 'changes-move',
+    path: "a new state the row's mark already shows",
+    good: s => setAside(s, 'not started'),
+    bad: s => setAside(s, 'after the engine ships'),
+  },
+  {
+    rule: 'no-news-no-move',
+    path: 'a next goal from the facts, with a new subject that serves its milestone',
+    good: s => nextGoalWithWork(s, true),
+    bad: s => nextGoalWithWork(s, false),
+  },
+  {
+    rule: 'goal-only-when-clear',
+    path: 'a next goal set by the answer that meets the goal before it',
+    good: s => nextGoalAfterAnswer(s, 'DONE: m1 | edits survive offline\nDONE: m2 | conflicts resolved'),
+    bad: s => nextGoalAfterAnswer(s, 'DONE: m1 | edits survive offline'),
+  },
+  {
+    rule: 'open-pieces-kept',
+    path: 'a piece kept in a row whose text names it, and whose name names no other piece',
+    good: s => conflictsUnder(s, 'Offline merge'),
+    bad: s => conflictsUnder(s, 'Engine follow-up'),
+  },
+  {
+    rule: 'children-linked',
+    path: 'a child under the subject of the piece that holds the piece it serves',
+    good: s => childOfReview(s, 'engine'),
+    bad: s => childOfReview(s, undefined),
+  },
+  ...MORE_PATH_SCENES,
 ]

@@ -60,7 +60,7 @@ export const coordinatorDayLater: Step[] = [
     facts: {
       focus: 'shipping 2.5',
       focusMatch: '2\\.5',
-      pastMatch: 'vanish|disappear|archiv',
+      pastMatch: 'vanish|disappear|archiv\\w* (\\w+ )?(bug|fix|issue|problem|notes?)|(fix|fixing|fixed) (\\w+ )?archiv',
       pieces: [
         { id: 'vanish', state: 'done', stands: 'fixed' },
         { id: 'r25', state: 'working', stands: 'release candidate building', alsoRight: ['waits-on-other'] },
@@ -129,7 +129,7 @@ export const coordinatorDayLater: Step[] = [
     facts: {
       focus: 'fixing the export folder on Windows',
       focusMatch: 'export|folder',
-      pastMatch: '2\\.5',
+      pastMatch: 'v?2\\.5',
       pieces: [{ id: 'folder', state: 'working', stands: 'moving the setting to a file', serves: 'ms-folder' }],
       goalClear: { text: 'The export folder survives a Windows update', match: 'export|folder|windows' },
       goal: { text: 'The export folder survives a Windows update', match: 'export|folder|windows', milestones: [] },
@@ -166,7 +166,6 @@ export const coordinatorDayLater: Step[] = [
       ],
     },
     checkpoint: true,
-    targets: ['milestones-true', 'serves-linked', 'head-follows', 'marks-true', 'head'],
-    until: { 'marks-true': 'the follow-up on the folder bug folded into the Export button' },
+    targets: ['milestones-true', 'old-milestones-go', 'serves-linked', 'head-follows', 'marks-true', 'head'],
   },
 ]

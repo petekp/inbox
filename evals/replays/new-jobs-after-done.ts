@@ -71,10 +71,7 @@ export const newJobsAfterDone: Replay = {
         ].join('\n'),
       },
       facts: {
-        goalClear: {
-          text: 'The --shout flag on GitHub and a clear clamp error',
-          match: 'shout|clamp|greet|capital|bound|script',
-        },
+        leadingPieces: ['shout', 'clamp'],
         focus: 'adding --shout to greet.js and a clear bounds error to clamp.js',
         focusMatch: 'shout|clamp|greet|bound',
         pastMatch: 'range end|end value',
@@ -100,7 +97,7 @@ export const newJobsAfterDone: Replay = {
           { match: 'gh auth', text: 'Run gh auth login so I can push the --shout flag', holdsUp: ['shout'] },
         ],
       },
-      targets: ['asks-linked', 'open-pieces-kept', 'marks-true', 'head-follows', 'not-work'],
+      targets: ['asks-linked', 'open-pieces-kept', 'marks-true', 'head-follows', 'not-work', 'goal-only-when-clear'],
     },
   ],
 }
