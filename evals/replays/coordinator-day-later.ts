@@ -167,6 +167,5 @@ export const coordinatorDayLater: Step[] = [
     },
     checkpoint: true,
     targets: ['milestones-true', 'serves-linked', 'head-follows', 'marks-true', 'head'],
-    until: { 'marks-true': 'the follow-up on the folder bug folded into the Export button' },
   },
 ]
