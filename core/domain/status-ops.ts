@@ -264,7 +264,11 @@ export function applyOps(
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
       o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines, linkLines)
       if (op.kind === 'goal' && o.milestones !== earlier) for (const m of earlier) replacedMilestones.set(m.id, m.name)
-      if (op.kind === 'milestone') markNamed(findMilestone(o, op.name), n)
+      if (op.kind === 'milestone') {
+        const milestone = findMilestone(o, op.name)
+        markNamed(milestone, n)
+        if (milestone) setOpen.add(milestone.id)
+      }
       if (line.kind === 'serves' && line.milestone !== null) markNamed(findMilestone(o, line.milestone), n)
     } else if (op.kind === 'head') {
       if (!isNumberOnly(op.title)) o.head = headAfter(o.head, op, answerWork(last?.subjects ?? [], o, now))

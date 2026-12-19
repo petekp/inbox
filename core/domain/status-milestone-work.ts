@@ -37,10 +37,11 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
 }
 
 /**
- * Marks as kept open at `now` each milestone in `setOpen`, those the answer's SET lines left open, when the answer also
- * moved some of its open work in `last` to another milestone or off the goal. That answer judged the milestone after
- * its other work closed, as a later answer that sets it open again does, so work closed by now does not close it. A SET
- * beside the DONE for its last linked work moves nothing, and that work still closes it.
+ * Marks as kept open at `now` each milestone in `setOpen`, those the answer's SET or MILESTONE lines named, when it is
+ * open and the answer also moved some of its open work in `last` to another milestone or off the goal, itself or by a
+ * DROP into a subject that serves elsewhere. That answer judged the milestone after its other work closed, as a later
+ * answer that sets it open again does, so work closed by now does not close it. A SET beside the DONE for its last
+ * linked work moves nothing, and that work still closes it.
  */
 export function withKeptOpenMilestones(
   o: SessionStatus,
@@ -49,8 +50,12 @@ export function withKeptOpenMilestones(
   now: number,
 ): SessionStatus {
   if (last === null || setOpen.size === 0) return o
+  const servesNow = (s: Subject) => {
+    const into = o.subjects.find(x => x.id === s.id)?.into ?? null
+    return o.serves[into ?? s.id]
+  }
   const isWorkMoved = (id: string) =>
-    last.subjects.some(s => isOpen(s) && last.serves[s.id] === id && o.serves[s.id] !== id)
+    last.subjects.some(s => isOpen(s) && last.serves[s.id] === id && servesNow(s) !== id)
   const isKept = (m: Milestone) => setOpen.has(m.id) && isOpen(m) && isWorkMoved(m.id)
   if (!o.milestones.some(isKept)) return o
 

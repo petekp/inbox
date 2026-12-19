@@ -79,7 +79,7 @@ function heldAsk({ milestone: m, finished, holding, linked }: HeldMilestone): st
 
 /**
  * Whether the retry keeps `op` for a milestone in `held`: DONE or SET for the milestone, and only beside DONE for it,
- * SERVES for the open work the answer linked to it and MILESTONE for a milestone such a SERVES names. The milestone's
+ * SERVES for the open work the answer linked to it and MILESTONE for a new milestone such a SERVES names. The milestone's
  * earlier work stays with it. The question asks for SET when the outcome still needs the work holding it open, so a
  * SERVES beside SET would contradict it.
  */
@@ -99,7 +99,7 @@ function isHeldLine(
     return s !== null && closed.some(h => h.linked.some(w => w.id === s.id))
   }
   if (op.kind === 'serves') return servesClosedWork(op)
-  if (op.kind !== 'milestone') return false
+  if (op.kind !== 'milestone' || findMilestone(after, op.name) !== null) return false
   const name = op.name.toLowerCase()
 
   return retried.some(r => servesClosedWork(r) && r.kind === 'serves' && r.milestone?.toLowerCase() === name)

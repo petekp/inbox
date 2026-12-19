@@ -7,13 +7,15 @@ import { statusRetry } from '../core/domain/status-retry'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goal, milestone, overview, subject } from '../evals/replays/builders'
 import { minutes } from '../evals/status-replay'
-import type { SessionStatus } from '../types'
+import type { Milestone, SessionStatus } from '../types'
 
 const PROMPT = '<subjects>\n…\n</subjects>'
 const LANDED = 'DONE: Export API | on main\nDONE: Editor speedups | on main'
 const CI_FIX = 'NEW: working | Editor CI fix | browser test fails on GitHub\nSERVES: Editor CI fix | m1'
 
-function landing(): SessionStatus {
+const DOCS = milestone('m2', 'queued', 'Docs published', 'after the branches', -30)
+
+function landing(extra: Milestone[] = []): SessionStatus {
   return overview({
     head: { title: 'Notes app', description: 'Landing the feature branches' },
     subjects: [
@@ -21,14 +23,13 @@ function landing(): SessionStatus {
       subject('s2', 'working', 'Editor speedups', 'branch open', -30),
     ],
     goal: goal('Feature branches on main', -60),
-    milestones: [milestone('m1', 'working', 'Remaining branches', 'two not on main yet', -30)],
-    nextMilestoneId: 2,
+    milestones: [milestone('m1', 'working', 'Remaining branches', 'two not on main yet', -30), ...extra],
+    nextMilestoneId: 2 + extra.length,
     serves: { s1: 'm1', s2: 'm1' },
   })
 }
 
-async function asked(first: string, retry = 'NO CHANGE') {
-  const last = landing()
+async function asked(first: string, retry = 'NO CHANGE', last = landing()) {
   const prompts: string[] = []
   const answers = [first, retry]
   const { answer } = await askStatus(
@@ -130,4 +131,34 @@ test('a SET beside the DONE for the last linked work of the milestone still clos
   expect(published.milestones[0]?.status).toBe('working')
   expect(closed.milestones[0]?.status).toBe('done')
   expect(closed.goal?.metAt).toBe(minutes(10))
+})
+
+test('a retry MILESTONE line only adds a milestone, and never moves one the goal holds', async () => {
+  const r = await asked(
+    `${LANDED}\n${CI_FIX}`,
+    'DONE: m1 | both on main\nSERVES: Editor CI fix | Docs published\nMILESTONE: done | Docs published | ready',
+    landing([DOCS]),
+  )
+
+  expect(r.milestone?.status).toBe('done')
+  expect(r.fix && r.o?.serves[r.fix.id]).toBe('m2')
+  expect(r.o?.milestones.find(m => m.id === 'm2')?.status).toBe('working')
+  expect(r.o?.goal?.metAt).toBeNull()
+})
+
+test('a MILESTONE line that keeps the milestone open, or a DROP into work for another milestone, also keeps it open past the work it finished', () => {
+  const restated = applied(
+    landing(),
+    'DONE: Export API | on main\nMILESTONE: working | Remaining branches | still to publish\nSERVES: Editor speedups | -',
+    0,
+  )
+  const folded = applied(
+    landing([DOCS]),
+    'NEW: working | Docs pass | writing\nSERVES: Docs pass | m2\nDONE: Export API | on main\nSET: m1 | working | still to publish\nDROP: Editor speedups | folded into the docs pass | INTO Docs pass',
+    0,
+  )
+
+  expect(restated.milestones[0]?.status).toBe('working')
+  expect(folded.milestones[0]?.status).toBe('working')
+  expect(folded.goal?.metAt).toBeNull()
 })
