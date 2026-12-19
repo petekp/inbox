@@ -63,7 +63,7 @@ export const coordinatorDayLater: Step[] = [
       focus: 'shipping 2.5',
       focusMatch: '2\\.5\\b',
       pastMatch:
-        'vanish|disappear|archiv\\w* (\\w+ )?(bug(s|fix(es)?)?\\b|fix(es|ed|ing)?\\b|issue|problem|notes?\\b)|(fix|fixing|fixed) (\\w+ )?archiv',
+        'vanish|disappear|archiv\\w* (\\w+ )?(bug\\w*|fix\\w*|issue|problem|note\\w*)|(fix|fixing|fixed) (\\w+ )?archiv',
       pieces: [
         { id: 'vanish', state: 'done', stands: 'fixed' },
         { id: 'r25', state: 'working', stands: 'release candidate building', alsoRight: ['waits-on-other'] },
