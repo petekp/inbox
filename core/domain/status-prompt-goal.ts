@@ -25,7 +25,7 @@ export function nextGoalAsk(o: SessionStatus | null): string {
 }
 
 export const GOAL_LINE_EXAMPLE =
-  'GOAL: 5.2 available to everyone | done Alarm glitch gone: rings once; working Version 5.2 packaged: package signed; queued Approval granted: after the package'
+  'GOAL: 5.2 available to everyone | done Alarm repaired: rings once; working Package ready: package signed; queued Approval granted: after the package'
 
 /** The lines the Status call writes for the goal, after the lines it writes for subjects. */
 export const GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
@@ -44,7 +44,7 @@ export const GOAL_INPUT = `- <goal>: the outcome the session's work is for, when
 - While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`
 
 const milestonesAreOutcomes = (doneRule: string) =>
-  `A milestone is an outcome the goal needs, never a task or a step: "Agenda view added", not "Add the agenda view". The milestones cover every outcome the goal names, a release or version included, and nothing it does not need: "Agenda view in 5.3" needs one for the agenda view and one for 5.3 published. Work the goal does not need gets no milestone. Subjects that only together reach one of those outcomes serve one milestone, as a calendar view and its reminders both serve "Calendar works" in "Calendar in 5.2": never write a milestone for each. Never give a milestone the bare name of a subject: its name says what is true once all its work is done, as "Agenda cached" for the subject "Agenda caching". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`
+  `A milestone is an outcome the goal needs, never a task or a step: "Agenda added", not "Add the agenda". The milestones cover every outcome the goal names, a release or version included, and nothing it does not need: "Agenda view in 5.3" needs one for the agenda view and one for 5.3 published. Work the goal does not need gets no milestone. Subjects that only together reach one of those outcomes serve one milestone, as a calendar view and its reminders both serve "Calendar works" in "Calendar in 5.2": never write a milestone for each. Never give a milestone the bare name of a subject: its name says what is true once all its work is done, as "Agenda cached" for the subject "Agenda caching". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`
 
 const FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(
   `When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`,
