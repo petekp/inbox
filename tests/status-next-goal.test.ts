@@ -29,7 +29,7 @@ async function asked(last: SessionStatus | null, answers: string[]) {
       prompts.push(retry ?? PROMPT)
       return { text: answers.shift() ?? null }
     },
-    statusRetry({ last, asks: [], tasks: [], now: 30 * MIN }, PROMPT),
+    statusRetry({ last, asks: [], tasks: [], now: 30 * MIN }, PROMPT, 'reply'),
   )
 
   return { prompts, applied }

@@ -118,7 +118,8 @@ test('a bad run of each replay fails the rule it breaks at the step it breaks, a
     const answerStep = (() => {
       let seen = -1
       for (const [n, step] of r.steps.entries()) {
-        const calls = step.call ? (r.hasLedgerCalls && step.call.kind === 'reply' ? 2 : 1) : 0
+        const isStatusFixed = step.call?.kind === 'reply' && step.call.answer !== undefined
+        const calls = step.call ? (r.hasLedgerCalls && step.call.kind === 'reply' ? 2 : 1) - (isStatusFixed ? 1 : 0) : 0
         seen += calls
         if (seen >= bad.at) return n
       }

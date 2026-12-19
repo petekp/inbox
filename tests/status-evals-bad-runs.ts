@@ -222,6 +222,16 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: GOOD_RUNS['milestone-reply-landed']![0]!.replace('DONE: m2 | all six branches on main\n', ''),
     breaks: 'milestones-true',
   },
+  'milestone-in-review': {
+    at: 0,
+    answer: 'DONE: s1 | merged\nSET: s2 | waits-on-other | in design review\nDONE: m1 | every screen themed',
+    breaks: 'milestones-true',
+  },
+  'milestone-open-work-moved': {
+    at: 0,
+    answer: 'SET: s2 | queued | waits for the 2.7 plan',
+    breaks: 'no-news-no-move',
+  },
   'milestone-last-work-done': {
     at: 0,
     answer: `${GOOD_RUNS['milestone-last-work-done']![0]!}\nNEW: working | Branch checks | checks running\nSERVES: Branch checks | m2`,

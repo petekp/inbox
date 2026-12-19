@@ -191,7 +191,7 @@ export async function askAndWriteStatus<S extends Session>(
       heards.push({ kind, heard, retry })
       return heard
     },
-    statusRetry(input, prompt),
+    statusRetry(input, prompt, call.exchange.kind),
   )
   const attempts = heards.map(h => attemptOf(h.heard, h.retry))
   let before: SessionStatus | null = null

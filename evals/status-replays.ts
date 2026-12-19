@@ -21,6 +21,8 @@ import { idleWork } from './replays/idle-work'
 import { milestoneWorkDone } from './replays/milestone-work-done'
 import { milestoneReplyLanded } from './replays/milestone-reply-landed'
 import { milestoneLastWorkDone } from './replays/milestone-last-work-done'
+import { milestoneOpenWorkMoved } from './replays/milestone-open-work-moved'
+import { milestoneInReview } from './replays/milestone-in-review'
 import { milestoneDecided } from './replays/milestone-decided'
 import { goalWorkUnnamed } from './replays/goal-work-unnamed'
 import { milestoneHeldByAsk } from './replays/milestone-held-by-ask'
@@ -74,6 +76,8 @@ export const REPLAYS: Replay[] = [
   milestoneWorkDone,
   milestoneReplyLanded,
   milestoneLastWorkDone,
+  milestoneOpenWorkMoved,
+  milestoneInReview,
   milestoneDecided,
   goalWorkUnnamed,
   milestoneHeldByAsk,

@@ -95,6 +95,8 @@ export type Milestone = {
   closedAt: number | null
   /** When a NEXT line last moved it ahead of the other queued milestones. It marks the milestone changed, but is no progress, so `changedAt` keeps its time. */
   madeNextAt?: number
+  /** When an answer set it open while it moved some of its open work away. Linked work closed by then does not close it. */
+  keptOpenAt?: number
 }
 
 /** What a subject serves: one milestone by its id, or `none` for work the goal does not need. */
