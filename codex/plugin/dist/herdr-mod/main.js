@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-19T08:31:08.421Z. 748984 characters follow.
+// Built at 2026-12-19T18:16:52.932Z. 749045 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4977,8 +4977,9 @@ function withoutRepeatedNow(page, o, isCollapsed) {
   const nowText = o?.head ? o.head.description || o.head.title : null;
   if (g === null || g.now === null || o === null || nowText === null)
     return page;
-  const drawnIds = new Set(statusListRows(page, isCollapsed).flatMap((r) => r.kind === "subject" ? [r.id] : []));
-  const isRepeated = o.subjects.some((x) => drawnIds.has(x.id) && x.status === "working" && holdsEveryWordOf(nowText, x.name));
+  const goalRows = statusListRows({ ...page, rows: [] }, isCollapsed);
+  const drawnIds = new Set(goalRows.flatMap((r) => r.kind === "subject" ? [r.id] : []));
+  const isRepeated = o.subjects.some((x) => drawnIds.has(x.id) && x.status === "working" && holdsEveryWordOf(`${x.name} ${x.text}`, nowText));
   return isRepeated ? { ...page, goal: { ...g, now: null } } : page;
 }
 function subjectInPlaceOf(o, m, items) {
