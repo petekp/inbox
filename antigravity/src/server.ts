@@ -25,7 +25,7 @@ import { agyStore } from './state'
 import type { AgyState } from './state'
 import type { TerminalStatus } from './terminal-status'
 import { readHcGet } from './terminal-status'
-import { ALWAYS_LOAD_META, ANTIGRAVITY } from './texts'
+import { ANTIGRAVITY } from './texts'
 import { NO_FOUND_PATHS } from '../../core/domain/record-input'
 import { nodeFoundPaths } from '../../node-host/found-paths'
 
@@ -38,8 +38,11 @@ const ACTIVATION_RETRY_MAX_MS = 30_000
 /** How long the session's end waits for saves, fetches and publishes in flight before the process exits. */
 const END_WAIT_MS = 1_500
 
-/** The tools agy lists, each marked always loaded, so the model is given them by name with their descriptions. */
-const TOOLS = agentTools(ANTIGRAVITY).map(tool => ({ ...tool, _meta: ALWAYS_LOAD_META }))
+/**
+ * The tools agy lists. None is marked always loaded: past agy's customization budget, agy drops always-loaded plugin
+ * tools without saying so, and keeps tools it loads on demand.
+ */
+const TOOLS = agentTools(ANTIGRAVITY)
 
 export type ServerDeps = HostDeps & {
   version: string

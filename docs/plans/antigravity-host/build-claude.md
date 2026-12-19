@@ -59,12 +59,12 @@ function handleHook(stdin: string, deps: HookDeps): Promise<Record<string, unkno
 
 ## The permission hook
 
-Pete chose this route on 12-11. `hooks.json` has one PreToolUse entry per inbox tool, each matched to its exact name, `mcp_inbox_inbox_<tool>`. It runs `dist/approve.mjs`, which prints `{"decision":"auto_approve"}` and nothing else. It never prints `{}`, which denies the call. The install writes no allow rules into the person's agy settings. `hooksJson(hookCommand, approveCommand)` builds the file. agy does not document the decision values, so the release pass records an inbox tool call on each new agy version.
+Pete chose this route on 12-11. `hooks.json` has one PreToolUse entry, matched to `call_mcp_tool`, since agy loads the inbox's tools on demand. It runs `dist/approve.mjs`, which reads the call and prints `{"decision":"auto_approve"}` for a call whose `ServerName` is `inbox_inbox`, and `{"decision":"ask"}` for any other call, which leaves agy's own prompt. It never prints `{}`, which denied the call on agy 1.5.27. The install writes no allow rules into the person's agy settings. `hooksJson(hookCommand, approveCommand)` builds the file. agy does not document the decision values, so the release pass records an inbox tool call on each new agy version.
 
 ## server.ts and server-main.ts
 
 ```ts
-/** Answers one JSON-RPC message. `server/discover` gets method-not-found. Tools carry `_meta: {"antigravity/alwaysLoad": true}`. */
+/** Answers one JSON-RPC message. `server/discover` gets method-not-found. Tools carry no `_meta`, so agy loads them on demand. */
 function makeServer(deps: ServerDeps): (m: Message) => Promise<Record<string, unknown> | null>
 /** The session a call belongs to: `_meta['antigravity.google/root_conversation_id']`. */
 function sessionOf(params: unknown): string | null

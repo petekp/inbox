@@ -1,24 +1,18 @@
 import { EMPTY } from '../core/domain/ledger'
 import { guidanceText } from '../core/domain/model-text'
-import { AGENT_TOOLS } from '../core/runtime/tools'
 import { ANTIGRAVITY, INBOX_SERVER } from '../antigravity/src/texts'
 import type { Ledger } from '../types'
-import { agyHookTextsFile } from './agy-hook'
+import { AGY_SERVER, agyHookTextsFile } from './agy-hook'
+import { CALL_MCP_TOOL } from '../antigravity/src/hooks-registration'
 import { agyStart } from './agy-keychain'
 import type { AgyStart } from './agy-keychain'
 import type { AgyHookTexts } from './agy-hook'
 import { PROBE, promptNotesFor } from './probe-tools'
 import { agyText } from './shell-invocations'
 
-/** The name agy gives the probe plugin's MCP server, `<plugin>_<server>`, as `call_mcp_tool` names it. */
-export const AGY_SERVER = `${PROBE}_${PROBE}`
-
-/** The name agy declares an always-loaded probe tool to the model by, as `inboxToolName` gives the inbox's. */
-const probeToolName = (tool: string) => `mcp_${AGY_SERVER}_${tool}`
-
 /** The guidance agy's model reads, with the inbox's tool names mapped to the probe's. */
 export function agyGuidance(): string {
-  const text = guidanceText(ANTIGRAVITY).replaceAll(`mcp_${INBOX_SERVER}_`, `mcp_${AGY_SERVER}_`)
+  const text = guidanceText(ANTIGRAVITY).replaceAll(`ServerName ${INBOX_SERVER}`, `ServerName ${AGY_SERVER}`)
   if (text.includes(INBOX_SERVER))
     throw new Error('guidanceText names an inbox tool this eval does not map to the probe')
 
@@ -88,7 +82,7 @@ export function agyHomeFiles(
   const hooks = {
     SessionStart: [command],
     PreInvocation: [command],
-    PreToolUse: AGENT_TOOLS.map(tool => ({ matcher: probeToolName(tool), hooks: [command] })),
+    PreToolUse: [{ matcher: CALL_MCP_TOOL, hooks: [command] }],
   }
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
 
