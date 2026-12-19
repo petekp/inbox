@@ -3,12 +3,11 @@ import { NL } from './ledger-prompt'
 import { keptRetryOps } from './status'
 import type { Op, StatusAnswer, StatusRetry } from './status'
 import { idleSubjects, isChildRunning } from './status-children'
-import { findMilestone } from './status-goal-ops'
+import { findMilestone, isRefusedGoalPart } from './status-goal-ops'
 import { clipWords, findSubject, isFiledForLater, isOpen, NAME_KEPT, nameKey } from './status-limits'
 import { activityAsk, activityRows, hasActivityRows, isActivityLine } from './status-retry-activity'
 import {
   isGoalAgainLine,
-  isRefusedGoalPart,
   leftOutAsk,
   leftOutMilestones,
   milestoneKey,

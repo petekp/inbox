@@ -177,8 +177,10 @@ test('a GOAL that adds a milestone with work revises an inferred goal whose last
   if (!o.goal) throw new Error('the fixture has no goal')
   const typed = { ...o, goal: { ...o.goal, source: 'typed' as const } }
 
+  const milestoneId = (name: string) => revised.milestones.find(m => m.name === name)?.id
+
   expect(revised.goal).toMatchObject({ text: 'Notes 2.5 with a tour, published', setAt: at })
-  expect(revised.serves).toEqual({ s3: tourBuilt.id })
+  expect(revised.serves).toEqual({ s1: milestoneId('Cleanup done'), s2: milestoneId('Widgets in'), s3: tourBuilt.id })
   expect(after(o, `${finished}\n${added}`, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
   expect(after(o, `${finished}\n${keepsNoOpenMilestone}\n${tour}`, at).goalRefused).toEqual({
     line: 'goal',
@@ -189,6 +191,32 @@ test('a GOAL that adds a milestone with work revises an inferred goal whose last
     why: 'moved',
   })
   expect(after(typed, `${finished}\n${added}\n${tour}`, at).goalRefused).toEqual({ line: 'goal', why: 'typed' })
+})
+
+test('a GOAL that revises an inferred goal keeps each done subject under the done milestone it names again, and a goal after a met one takes no done work', () => {
+  const o = after(linked(), 'DONE: s1 | merged', 22 * MIN)
+  const at = 25 * MIN
+  const cut =
+    'GOAL: Notes 2.5 on the web | done Sync fixed; done Cleanup done; queued Widgets in; queued Web release live'
+  const revised = after(o, cut, at)
+  const before = o.milestones.find(m => m.name === 'Cleanup done')
+  const cleanup = revised.milestones.find(m => m.name === 'Cleanup done')
+  const widgets = revised.milestones.find(m => m.name === 'Widgets in')
+  if (!before || !cleanup || !widgets) throw new Error('a goal lost a milestone it names')
+  const met = after(linked(), 'DONE: s1 | merged\nDONE: s2 | merged\nDONE: m4 | published', 22 * MIN)
+  const nextGoal = after(
+    met,
+    `${NEW_WORK}\nGOAL: Notes 2.6 on TestFlight | done Cleanup done; working Share extension in; queued 2.6 beta up`,
+    30 * MIN,
+  )
+
+  expect(before).toMatchObject({ status: 'done', closedAt: 22 * MIN })
+  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 on the web', setAt: at })
+  expect(revised.serves).toEqual({ s1: cleanup.id, s2: widgets.id })
+  expect(cleanup).toMatchObject({ status: 'done', closedAt: 22 * MIN })
+  expect(met.goal?.metAt).not.toBeNull()
+  expect(nextGoal.goal?.text).toBe('Notes 2.6 on TestFlight')
+  expect(nextGoal.serves).toEqual({})
 })
 
 test('a GOAL that cuts and adds nothing or names none of the open work does not replace a goal with open work, and one that renames a milestone must send its work to Other work', () => {

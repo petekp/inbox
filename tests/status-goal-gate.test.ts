@@ -213,6 +213,35 @@ test('each refused GOAL or RETIRE line is saved with why, the next call reads it
   expect(after(stuck(), `DONE: m4 | live\n${NEW_WORK}\n${NEXT}`, 35 * MIN).goalRefused).toBeNull()
 })
 
+test('beside a refused GOAL line, MILESTONE and SERVES lines for milestones the goal lacks change nothing, and lines for its own milestones apply', () => {
+  const o = linked()
+  const at = 25 * MIN
+  const refused = after(
+    o,
+    [
+      NEW_WORK,
+      NEXT,
+      'MILESTONE: working | Share extension in | links make notes',
+      'MILESTONE: working | Widgets in | polish started',
+      'SERVES: s3 | Share extension in',
+    ].join('\n'),
+    at,
+  )
+  const typed = after(
+    setTypedGoal(o, 'Ship 2.5 with sync', at),
+    `${NEXT}\nMILESTONE: queued | 2.5 live | not started\nMILESTONE: queued | Store review | not started`,
+    at + MIN,
+  )
+
+  expect(refused.goalRefused).toEqual({ line: 'goal', why: 'work-open' })
+  expect(refused.goal?.text).toBe('Notes 2.5 in the store')
+  expect(refused.milestones.map(m => m.name)).toEqual(['Sync fixed', 'Cleanup done', 'Widgets in', '2.5 published'])
+  expect(refused.milestones[2]).toMatchObject({ status: 'working', text: 'polish started' })
+  expect(refused.serves).toEqual({ s1: 'm2', s2: 'm3' })
+  expect(typed.goalRefused).toEqual({ line: 'goal', why: 'typed' })
+  expect(typed.milestones.map(m => m.name)).toEqual(['2.5 live', 'Store review'])
+})
+
 test('a GOAL line does not replace a goal the person typed after a met goal, whichever goal its call read', () => {
   const at = 25 * MIN
   const met = after(

@@ -188,22 +188,26 @@ export function withRestatedGoalAsMilestones(o: SessionStatus | null, ops: Op[],
 /**
  * The goal a GOAL line sets, with its milestones as it wrote them, each with where it stands when the line gives it.
  * Each open milestone of the goal before it that the line names again with an open status carries on into the new one
- * of that name: its open subjects and asks stay linked to it, and while its status is the same and the line gives it no
- * text, it keeps where it stands. Every other link goes.
+ * of that name: its open subjects and asks stay linked to it. A line that revises the goal, as `goalRevision` says,
+ * also carries a done milestone it names again, and one it names again as done, with every subject linked to it, so
+ * finished work stays under its milestone. While a carried milestone's status is the same and the line gives it no
+ * text, it keeps where it stands and when it closed. Every other link goes.
  */
 function inferredGoal(
   o: SessionStatus,
   text: string,
   named: readonly { name: string; status: Milestone['status']; text: string }[],
   now: number,
+  isRevision: boolean,
 ): SessionStatus {
-  const earlier = (name: string) => o.milestones.find(m => isOpen(m) && nameKey(m.name) === nameKey(name))
+  const isCarriedFrom = (m: Pick<Milestone, 'status'>) => (isRevision ? m.status !== 'dropped' : isOpen(m))
+  const earlier = (name: string) => o.milestones.find(m => isCarriedFrom(m) && nameKey(m.name) === nameKey(name))
   const carried = new Map<string, string>()
   const milestones: Milestone[] = named.map((m, n) => {
     const id = `m${o.nextMilestoneId + n}`
-    const was = earlier(m.name)
+    const was = isCarriedFrom(m) ? earlier(m.name) : undefined
     const isSame = was !== undefined && was.status === m.status
-    if (was && isOpen(m)) carried.set(was.id, id)
+    if (was) carried.set(was.id, id)
     return {
       id,
       name: m.name,
@@ -211,7 +215,7 @@ function inferredGoal(
       text: m.text || (isSame ? was.text : ''),
       was: null,
       changedAt: now,
-      closedAt: isOpen(m) ? null : now,
+      closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
     }
   })
   const goal: StatusGoal = {
@@ -223,7 +227,7 @@ function inferredGoal(
     source: 'inferred',
   }
   const serves = o.subjects.flatMap(s => {
-    const to = isOpen(s) ? carried.get(o.serves[s.id] ?? '') : undefined
+    const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? '') : undefined
     return to ? [[s.id, to] as const] : []
   })
   const askSubjects = Object.entries(o.askSubjects).map(([ask, ids]) => [ask, ids.map(id => carried.get(id) ?? id)])
@@ -329,7 +333,7 @@ export function applyGoalOp(
     if (why !== null) return { ...o, goalRefused: { line: op.kind, why, ...(ids.length > 0 ? { unplaced: ids } : {}) } }
     if (op.kind === 'retire') return withoutGoal(o)
 
-    return inferredGoal(o, clipWords(op.text, DESCRIPTION_KEPT), milestones, now)
+    return inferredGoal(o, clipWords(op.text, DESCRIPTION_KEPT), milestones, now, unplaced !== null)
   }
   if (o.goal === null) return o
   if (op.kind === 'milestone') return addMilestone(o, op, now)
@@ -339,6 +343,16 @@ export function applyGoalOp(
   const isOtherVersion = milestone !== null && namesOtherVersion(subject.name, milestone.name)
 
   return { ...o, serves: { ...o.serves, [subject.id]: milestone === null || isOtherVersion ? 'none' : milestone.id } }
+}
+
+/**
+ * Whether `op` belongs to a refused GOAL line, as the Status `last` stands without it: the line, or a MILESTONE or
+ * SERVES line for a milestone `last` lacks.
+ */
+export function isRefusedGoalPart(last: SessionStatus, op: Op): boolean {
+  if (op.kind === 'goal') return true
+  if (op.kind === 'milestone') return findMilestone(last, op.name) === null
+  return op.kind === 'serves' && op.milestone !== null && findMilestone(last, op.milestone) === null
 }
 
 /** An ask's links with `id` added after the others, once. */

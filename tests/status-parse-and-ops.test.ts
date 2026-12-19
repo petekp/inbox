@@ -86,6 +86,28 @@ test('reads each operation, tolerating bullets, and takes SET with done as DONE'
   expect(opsOf('HEAD: Work offline |')).toEqual([{ kind: 'head', title: 'Work offline', description: '' }])
 })
 
+test('a GOAL line with ; in place of the | after its text is read as its text and milestones, and one whose parts are no milestones keeps its text', () => {
+  const malformed = 'GOAL: Search under 100 ms in 3.1; working Index rebuilt: rebuild under way; queued Ranking tuned'
+
+  expect(opsOf(`RETIRE: demo is off\n${malformed}`)).toEqual([
+    { kind: 'retire', why: 'demo is off' },
+    {
+      kind: 'goal',
+      text: 'Search under 100 ms in 3.1',
+      milestones: [
+        { status: 'working', name: 'Index rebuilt', text: 'rebuild under way' },
+        { status: 'queued', name: 'Ranking tuned', text: '' },
+      ],
+    },
+  ])
+  expect(opsOf('GOAL: Notes; images and PDFs')).toEqual([
+    { kind: 'goal', text: 'Notes; images and PDFs', milestones: [] },
+  ])
+  expect(after(null, `NEW: working | Search index | rebuilding\n${malformed}`, 10).goal?.text).toBe(
+    'Search under 100 ms in 3.1',
+  )
+})
+
 test('code dates each change, and a NEW for an open subject changes that subject instead', () => {
   const one = after(
     null,

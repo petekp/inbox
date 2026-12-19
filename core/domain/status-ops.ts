@@ -20,6 +20,7 @@ import {
   applyGoalOp,
   findMilestone,
   hasSameWords,
+  isRefusedGoalPart,
   linkableMilestone,
   withNextMilestone,
   linksWith,
@@ -174,7 +175,9 @@ const OP_ORDER: Record<Op['kind'], number> = {
  * line that restates a goal just set gives its milestones, so the SERVES lines that name them link. A GOAL or RETIRE
  * line from a call that read the Status before the person removed the goal changes nothing: the call judged a goal
  * that is gone, and the next call reads the removal. `readRemovedAt` is when the person removed the goal of the
- * removal the call read, or null when it read none.
+ * removal the call read, or null when it read none. Beside a GOAL line code refused, a MILESTONE or SERVES line for a
+ * milestone the goal lacks changes nothing, since it belongs to the refused goal, unless the goal waits for its
+ * milestones, which MILESTONE lines give it.
  */
 export function applyOps(
   last: SessionStatus | null,
@@ -283,6 +286,12 @@ export function applyOps(
       continue
     }
     if (op.kind === 'goal' || op.kind === 'retire' || op.kind === 'milestone' || op.kind === 'serves') {
+      const isOfRefusedGoal =
+        op.kind !== 'goal' &&
+        o.goalRefused?.line === 'goal' &&
+        !o.goal?.isAwaitingMilestones &&
+        isRefusedGoalPart(o, op)
+      if (isOfRefusedGoal) continue
       const earlier = o.milestones
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
       if (op.kind === 'goal' || op.kind === 'retire') o = withKeptOpenMilestones(o, last, setOpen, now)
