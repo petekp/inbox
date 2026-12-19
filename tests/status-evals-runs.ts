@@ -26,9 +26,9 @@ export const GOOD_RUNS: Record<string, string[]> = {
   'coordinator-day': COORDINATOR_DAY_ANSWERS,
   'single-task': SINGLE_TASK_ANSWERS,
   'long-turn': [
-    'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet\nGOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet; queued Typos forgiven: not started\nSERVES: s1 | Large libraries quicker\nSERVES: s2 | Recent notes first\nSERVES: s3 | Typos forgiven',
+    'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet\nGOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet\nSERVES: s1 | Large libraries quicker\nSERVES: s2 | Recent notes first\nSERVES: s3 | -',
     'UNCHANGED',
-    'DONE: s2 | pinned first, then by last edit\nSET: s3 | working | short typos match\nNEW: queued | Search speed | 0.3 s, the target is 100 ms\nNEW: queued | 3.1 release | not started\nGOAL: Search under 100 ms in 3.1 | done Large libraries quicker: 0.3 s; done Recent notes first: pinned first, then by last edit; working Typos forgiven: short typos match; queued Under 100 ms: 0.3 s now; queued 3.1 live: not started\nSERVES: s4 | Under 100 ms\nSERVES: s5 | 3.1 live',
+    'DONE: s2 | pinned first, then by last edit\nSET: s3 | working | short typos match\nHEAD: Note search | Adding typo tolerance to note search\nNEW: queued | Search speed | 0.3 s, the target is 100 ms\nNEW: queued | 3.1 release | not started\nGOAL: Search under 100 ms in 3.1 | done Large libraries quicker: 0.3 s; done Recent notes first: pinned first, then by last edit; queued Under 100 ms: 0.3 s now; queued 3.1 live: not started\nSERVES: s3 | -\nSERVES: s4 | Under 100 ms\nSERVES: s5 | 3.1 live',
   ],
   'catch-up-from-empty': [
     [
@@ -190,7 +190,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
     ].join('\n'),
   ],
   'mid-turn-activity': [
-    'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet\nGOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet; queued Typos forgiven: not started\nSERVES: s1 | Large libraries quicker\nSERVES: s2 | Recent notes first\nSERVES: s3 | Typos forgiven',
+    'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet\nGOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet\nSERVES: s1 | Large libraries quicker\nSERVES: s2 | Recent notes first\nSERVES: s3 | -',
   ],
   'milestone-dropped': [
     [

@@ -74,6 +74,7 @@ export const searchAt12: Step = {
     pieces: [
       { id: 'index', state: 'done', stands: 'fast on large libraries' },
       { id: 'rank', state: 'working', stands: RANK_AT_12 },
+      { id: 'typo', serves: 'none' },
     ],
     goalClear: { text: 'Fast note search with recent notes first', match: 'search' },
   },
@@ -118,9 +119,11 @@ export const longTurn: Replay = {
         ].join('\n\n'),
       },
       facts: {
+        focus: 'adding typo tolerance to note search',
+        focusMatch: 'typo|fuzzy|misspel',
         pieces: [
           { id: 'rank', state: 'done', stands: 'pinned first, then by last edit' },
-          { id: 'typo', state: 'working', stands: 'short typos match' },
+          { id: 'typo', state: 'working', stands: 'short typos match', serves: undefined },
           piece({
             id: 'speed',
             names: ['Search speed'],
