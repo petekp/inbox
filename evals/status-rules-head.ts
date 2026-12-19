@@ -31,7 +31,8 @@ export const HEAD_RULES: Rule[] = [
       const earlier = before.overview?.head ?? null
       const head = headWords(result.session.ledger.overview)
       const last = headWords(before.overview)
-      const isFocusSame = result.facts.focus === before.facts.focus && result.facts.focusMatch === before.facts.focusMatch
+      const isFocusSame =
+        result.facts.focus === before.facts.focus && result.facts.focusMatch === before.facts.focusMatch
       const isDescriptionFilled = earlier?.description === '' && now?.title === earlier.title
       const isDescriptionCleared = now?.description === '' && now.title === earlier?.title
       const off = headOffFocus(result.session.ledger.overview, result.facts)

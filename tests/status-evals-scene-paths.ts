@@ -73,7 +73,10 @@ function closedWithMilestone(s: Scene, at: number) {
 
 function filedForLater(s: Scene, wasOpen: boolean) {
   const dark: Piece = { id: 'dark', names: ['Dark mode'], match: 'dark', state: 'filed', stands: 'filed for later' }
-  s.beforePieces = [...s.facts.pieces, ...(wasOpen ? [{ ...dark, state: 'queued' as const, stands: 'not started' }] : [])]
+  s.beforePieces = [
+    ...s.facts.pieces,
+    ...(wasOpen ? [{ ...dark, state: 'queued' as const, stands: 'not started' }] : []),
+  ]
   s.facts.pieces.push(dark)
   s.facts.changed = ['dark']
 }
@@ -108,7 +111,14 @@ function conflictsUnder(s: Scene, name: string) {
 }
 
 function childOfReview(s: Scene, partOf: string | undefined) {
-  s.facts.pieces.push({ id: 'review', names: ['Engine review'], match: 'review', state: 'working', stands: 'running', partOf })
+  s.facts.pieces.push({
+    id: 'review',
+    names: ['Engine review'],
+    match: 'review',
+    state: 'working',
+    stands: 'running',
+    partOf,
+  })
   s.facts.children = [{ ref: 'toolu_a', does: 'Review the sync engine diff', serves: 'review' }]
 }
 
@@ -354,7 +364,7 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
   },
   {
     rule: 'open-pieces-kept',
-    path: "a piece kept in a row whose text names it, and whose name names no other piece",
+    path: 'a piece kept in a row whose text names it, and whose name names no other piece',
     good: s => conflictsUnder(s, 'Offline merge'),
     bad: s => conflictsUnder(s, 'Engine follow-up'),
   },

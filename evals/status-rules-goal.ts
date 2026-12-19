@@ -236,9 +236,7 @@ export const GOAL_RULES: Rule[] = [
       if (!o?.goal || o.goal.isAwaitingMilestones || fact === undefined) return []
       const next = milestonePath(milestonesOf(o)).find(s => s.place === 'next')?.milestone
       if (next === undefined) return [`no milestone reads next, and ${fact.name} comes next`]
-      return factPattern(fact.match).test(next.name)
-        ? []
-        : [`"${next.name}" reads next, and ${fact.name} comes next`]
+      return factPattern(fact.match).test(next.name) ? [] : [`"${next.name}" reads next, and ${fact.name} comes next`]
     },
     key: failure => failure.slice(failure.lastIndexOf(', and ')),
   },

@@ -303,7 +303,10 @@ const FIXED_RULES: Rule[] = [
       const wasShown = new Set(shownOf(before.overview).map(s => s.id))
       const isNewGoalWork = (s: Subject) => !wasShown.has(s.id) && newGoalMilestones.has(o?.serves[s.id] ?? '')
       return [
-        ...moved(shownOf(o).filter(s => !isNewGoalWork(s)), shownOf(before.overview)),
+        ...moved(
+          shownOf(o).filter(s => !isNewGoalWork(s)),
+          shownOf(before.overview),
+        ),
         ...(isNextGoalSet ? [] : moved(milestonesOf(o), milestonesOf(before.overview))),
         ...(goalMoved && !isNextGoalSet ? ['the goal block changed'] : []),
       ]
@@ -356,7 +359,9 @@ const FIXED_RULES: Rule[] = [
           .map(s => s.id),
       )
       const reversedSubjects = new Set(
-        result.facts.pieces.filter(p => reversed.includes(p.id)).flatMap(p => subjectsFor(p, result.facts.pieces, o).map(s => s.id)),
+        result.facts.pieces
+          .filter(p => reversed.includes(p.id))
+          .flatMap(p => subjectsFor(p, result.facts.pieces, o).map(s => s.id)),
       )
       const added = shownOf(o)
         .filter(s => s.was && !hadWas.has(s.id) && !reversedSubjects.has(s.id))

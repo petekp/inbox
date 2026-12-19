@@ -45,7 +45,11 @@ function rowsNamed<T extends { name: string; text: string }>(rows: T[], match: s
 }
 
 /** The page's subjects that stand for a piece, as `rowsNamed` finds them among the facts' pieces. */
-export function subjectsFor(p: Pick<Piece, 'id' | 'match'>, pieces: Pick<Piece, 'id' | 'match'>[], o: SessionStatus | null) {
+export function subjectsFor(
+  p: Pick<Piece, 'id' | 'match'>,
+  pieces: Pick<Piece, 'id' | 'match'>[],
+  o: SessionStatus | null,
+) {
   const others = pieces.filter(x => x.id !== p.id).map(x => x.match)
 
   return rowsNamed(shownOf(o), p.match, others)
@@ -112,9 +116,7 @@ export function isTitleKept(result: StepResult, before: { overview: SessionStatu
   const pattern = result.facts.titleMatch
 
   return (
-    !!pattern &&
-    pattern === before.facts.titleMatch &&
-    factPattern(pattern).test(before.overview?.head?.title ?? '')
+    !!pattern && pattern === before.facts.titleMatch && factPattern(pattern).test(before.overview?.head?.title ?? '')
   )
 }
 

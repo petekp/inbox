@@ -51,7 +51,12 @@ const OPEN: Piece[] = [
 ]
 
 const FIXES_MILESTONE: MilestoneFact = { id: 'ms-fixes', name: 'Fixes merged', match: 'fixes', state: 'working' }
-const RELEASE_MILESTONE: MilestoneFact = { id: 'ms-release', name: 'Release built', match: 'built|build', state: 'queued' }
+const RELEASE_MILESTONE: MilestoneFact = {
+  id: 'ms-release',
+  name: 'Release built',
+  match: 'built|build',
+  state: 'queued',
+}
 const PUBLISHED_MILESTONE: MilestoneFact = {
   id: 'ms-published',
   name: 'Release published',
