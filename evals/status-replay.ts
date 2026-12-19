@@ -200,12 +200,7 @@ async function timed(
   const ms = clock() - started
   const limits = LIMITS[deps.agent]
   const tokens = answer.outputTokens ?? null
-  const overLimit =
-    ms > limits.ms
-      ? `took ${Math.round(ms / 1000)} s, past the host's ${limits.ms / 1000} s`
-      : limits.outputTokens !== null && tokens !== null && tokens > limits.outputTokens
-        ? `wrote ${tokens} tokens, past the host's ${limits.outputTokens}`
-        : null
+  const overLimit = ms > limits.ms ? `took ${Math.round(ms / 1000)} s, past the host's ${limits.ms / 1000} s` : null
   const text = overLimit === null ? answer.text : null
   const log = {
     kind: kind.call,

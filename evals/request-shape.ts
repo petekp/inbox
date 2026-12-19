@@ -4,8 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
-import { INBOX_MODEL_MAX_TOKENS } from './inbox-model-cap'
+import { claude, claudeAsInboxModel, CLAUDE_MODEL, INBOX_MODEL_MAX_TOKENS, INBOX_MODEL_SETTINGS } from './claude-model'
 
 /** The fields of a Messages API request that the stand-in's settings change, read from what the CLI sends. */
 type RequestShape = {
@@ -17,7 +16,11 @@ type RequestShape = {
   isStreamed: boolean
   toolCount: number
   messageCount: number
+  /** The text of the first message when it is a user message made only of text, else null. */
+  userText: string | null
   systemBlockCount: number
+  /** The text of the last system block, which holds `--system-prompt`. */
+  systemTail: string | null
   betas: string[]
   entrypoint: string | null
 }
@@ -26,9 +29,31 @@ type RequestShapes = { inboxModel: RequestShape | null; cliOwn: RequestShape | n
 
 const INBOX_MARKER = 'REQUEST-SHAPE-INBOX-MODEL'
 const CLI_MARKER = 'REQUEST-SHAPE-CLI-OWN'
+const PROMPT = 'shape'
 const CAPTURE_LIMIT_MS = 90_000
 
+/**
+ * What the stand-in sends where it differs from the mod, as `docs/reference/claude-code-mods/costs.md` lists it: 3 of
+ * the mod's 5 betas, and the CLI's own two system blocks ahead of `--system-prompt`. The check fails on any other set,
+ * so a CLI update that changes either gets that page read again.
+ */
+const STAND_IN_BETAS = ['claude-code-20250219', 'effort-2025-11-24', 'interleaved-thinking-2025-05-14']
+const STAND_IN_SYSTEM_BLOCKS = 3
+
+/** How the request was captured, for a results file to state. A subscription sign-in may send other headers or betas. */
+const CAPTURED_WITH = 'a throwaway API key, an empty home folder and a local server that answers "ok"'
+
 type Captured = { beta: string; body: Record<string, any> }
+
+function userTextOf(body: Record<string, any>): string | null {
+  const first: unknown = Array.isArray(body.messages) ? body.messages[0] : undefined
+  if (typeof first !== 'object' || first === null || !('role' in first) || first.role !== 'user') return null
+  const content: unknown = 'content' in first ? first.content : undefined
+  if (typeof content === 'string') return content
+  const isAllText = Array.isArray(content) && content.every(block => block?.type === 'text')
+
+  return isAllText ? content.map(block => String(block.text ?? '')).join('') : null
+}
 
 function shapeOf({ beta, body }: Captured): RequestShape {
   const entrypoint: unknown = (() => {
@@ -38,6 +63,8 @@ function shapeOf({ beta, body }: Captured): RequestShape {
       return null
     }
   })()
+  const system: unknown[] = Array.isArray(body.system) ? body.system : []
+  const tail: any = system[system.length - 1]
 
   return {
     model: typeof body.model === 'string' ? body.model : null,
@@ -48,7 +75,9 @@ function shapeOf({ beta, body }: Captured): RequestShape {
     isStreamed: body.stream === true,
     toolCount: Array.isArray(body.tools) ? body.tools.length : 0,
     messageCount: Array.isArray(body.messages) ? body.messages.length : 0,
-    systemBlockCount: Array.isArray(body.system) ? body.system.length : 0,
+    userText: userTextOf(body),
+    systemBlockCount: system.length,
+    systemTail: typeof tail?.text === 'string' ? tail.text : null,
     betas: beta
       .split(',')
       .map(b => b.trim())
@@ -103,8 +132,8 @@ function reply(request: IncomingMessage, response: ServerResponse, captured: Cap
   })
 }
 
-function problemsOf(shape: RequestShape | null): string[] {
-  if (shape === null) return ['the CLI sent no request for the stand-in call']
+function problemsOf(shape: RequestShape | null, whyMissing: string): string[] {
+  if (shape === null) return [`the CLI sent no request for the stand-in call (${whyMissing})`]
   const problems: string[] = []
   if (shape.maxTokens !== INBOX_MODEL_MAX_TOKENS)
     problems.push(`max_tokens is ${shape.maxTokens}, not the mod's ${INBOX_MODEL_MAX_TOKENS}`)
@@ -112,24 +141,44 @@ function problemsOf(shape: RequestShape | null): string[] {
   if (shape.hasContextManagement) problems.push('the request has context_management, which the mod does not send')
   if (shape.effort !== 'low') problems.push(`the effort is ${shape.effort}, not low`)
   if (shape.messageCount !== 1) problems.push(`the request has ${shape.messageCount} messages, not the mod's 1`)
+  if (shape.userText !== PROMPT) problems.push('the first message is not a user message that holds only the prompt')
+  if (shape.systemBlockCount !== STAND_IN_SYSTEM_BLOCKS)
+    problems.push(`the request has ${shape.systemBlockCount} system blocks, not the expected ${STAND_IN_SYSTEM_BLOCKS}`)
+  if (shape.systemTail !== INBOX_MARKER) problems.push('the last system block is not the --system-prompt text')
+  if (shape.betas.join(',') !== STAND_IN_BETAS.join(','))
+    problems.push(`the betas are ${shape.betas.join(', ')}, not the expected ${STAND_IN_BETAS.join(', ')}`)
 
   return problems
 }
 
 /**
  * Sends the stand-in's call and the CLI's own call to a local server that answers "ok", and reads the first request of
- * each. No model is reached. A problem means a CLI update ignores a setting `INBOX_MODEL_ENV` relies on. The server is
- * reached with a throwaway API key and an empty home, so the runner's sign-in is not used.
+ * each. No model is reached. A problem means a CLI update ignores a setting `INBOX_MODEL_ENV` relies on, or changes
+ * what the stand-in sends beyond it. The server is reached with a throwaway API key and an empty home, so the runner's
+ * sign-in is not used. Both CLI processes stop when the check ends or passes `CAPTURE_LIMIT_MS`.
  */
 export async function requestShapes(): Promise<RequestShapes> {
   const home = mkdtempSync(join(tmpdir(), 'inbox-eval-shape-'))
   const captured: Captured[] = []
   const server: Server = createServer((request, response) => reply(request, response, captured))
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), CAPTURE_LIMIT_MS)
   try {
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const listenError = await new Promise<string | null>(resolve => {
+      server.once('error', error => resolve(error.message))
+      server.listen(0, '127.0.0.1', () => resolve(null))
+    })
     const address = server.address()
     const port = typeof address === 'object' && address !== null ? address.port : null
-    if (port === null) return { inboxModel: null, cliOwn: null, problems: ['the local server has no port'] }
+    if (listenError !== null || port === null) {
+      const why = listenError ?? 'it has no port'
+
+      return {
+        inboxModel: null,
+        cliOwn: null,
+        problems: [`the local server for the request check did not start: ${why}`],
+      }
+    }
     const source = {
       PATH: process.env.PATH,
       TERM: process.env.TERM,
@@ -137,24 +186,47 @@ export async function requestShapes(): Promise<RequestShapes> {
       ANTHROPIC_API_KEY: 'sk-ant-shape-check',
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
     }
-    const limit = new Promise<null>(resolve => setTimeout(() => resolve(null), CAPTURE_LIMIT_MS).unref())
-    await Promise.race([
-      Promise.all([
-        claudeAsInboxModel('shape', INBOX_MARKER, CLAUDE_MODEL, source),
-        claude('shape', CLI_MARKER, CLAUDE_MODEL, 'high', source),
-      ]),
-      limit,
+    const options = { source, signal: controller.signal }
+    const [inboxAnswer] = await Promise.all([
+      claudeAsInboxModel(PROMPT, INBOX_MARKER, CLAUDE_MODEL, options),
+      claude(PROMPT, CLI_MARKER, CLAUDE_MODEL, 'high', options),
     ])
     const firstOf = (marker: string) => captured.find(c => systemText(c.body).includes(marker))
     const inbox = firstOf(INBOX_MARKER)
     const own = firstOf(CLI_MARKER)
     const inboxModel = inbox === undefined ? null : shapeOf(inbox)
+    const whyMissing = inboxAnswer.error ?? 'it answered without reaching the server'
 
-    return { inboxModel, cliOwn: own === undefined ? null : shapeOf(own), problems: problemsOf(inboxModel) }
+    return {
+      inboxModel,
+      cliOwn: own === undefined ? null : shapeOf(own),
+      problems: problemsOf(inboxModel, whyMissing),
+    }
   } finally {
+    clearTimeout(timer)
+    controller.abort()
     server.close()
     server.closeAllConnections()
     rmSync(home, { recursive: true, force: true })
+  }
+}
+
+/**
+ * What a results file states about the Claude calls it ran: the stand-in's settings and request when `isStandIn`, the
+ * judge's model, effort and request when `judge` is given, and how the requests were captured. Null when no request
+ * was captured.
+ */
+export function claudeCallRecord(
+  shapes: RequestShapes | null,
+  isStandIn: boolean,
+  judge: { model: string; effort: string } | null,
+) {
+  if (shapes === null) return null
+
+  return {
+    capturedWith: CAPTURED_WITH,
+    standIn: isStandIn ? { ...INBOX_MODEL_SETTINGS, request: shapes.inboxModel } : null,
+    judge: judge === null ? null : { ...judge, request: shapes.cliOwn },
   }
 }
 

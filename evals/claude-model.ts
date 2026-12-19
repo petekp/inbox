@@ -3,9 +3,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { INBOX_MODEL_MAX_TOKENS } from './inbox-model-cap'
-
 export const CLAUDE_MODEL = 'sonnet'
+
+/** The `max_tokens` that a capture of the mod's inbox-model call shows on CLI 2.1.353, for the 1,600 the mod asks. */
+export const INBOX_MODEL_MAX_TOKENS = 3648
 
 export type Answer = {
   text: string | null
@@ -19,6 +20,8 @@ export type Answer = {
   costUsd?: number | null
   /** Why `text` is null, when the call can say. */
   error?: string | null
+  /** The reply ran into the call's output-token cap. The mod applies such a reply and `claude -p` returns none, so asking again fails the same way. */
+  isCut?: boolean
 }
 
 const INBOX_MODEL_EFFORT = 'low'
@@ -80,6 +83,12 @@ const PASSED_ENV = [
 ]
 
 type Environment = Record<string, string | undefined>
+type CallOptions = {
+  /** Where the CLI's variables come from: the runner's own unless a check gives it another. */
+  source?: Environment
+  /** Stops the call and its CLI process. */
+  signal?: AbortSignal
+}
 
 /**
  * `model` through `claude -p` with the CLI's own request, at `effort`, for a call that does not stand in for the
@@ -91,23 +100,22 @@ export function claude(
   system: string,
   model: string,
   effort: string,
-  source: Environment = process.env,
+  options: CallOptions = {},
 ): Promise<Answer> {
-  return ask(prompt, system, model, effort, {}, source)
+  return ask(prompt, system, model, effort, {}, options)
 }
 
 /**
  * Sonnet, or `model`, at low effort with `INBOX_MODEL_ENV`'s settings. The ledger and Status calls that stand in for
- * the mod use it. `source` is the environment the CLI's variables come from, the runner's own unless a check gives it
- * another.
+ * the mod use it.
  */
 export function claudeAsInboxModel(
   prompt: string,
   system: string,
   model = CLAUDE_MODEL,
-  source: Environment = process.env,
+  options: CallOptions = {},
 ): Promise<Answer> {
-  return ask(prompt, system, model, INBOX_MODEL_EFFORT, INBOX_MODEL_ENV, source)
+  return ask(prompt, system, model, INBOX_MODEL_EFFORT, INBOX_MODEL_ENV, options)
 }
 
 function ask(
@@ -116,11 +124,16 @@ function ask(
   model: string,
   effort: string,
   request: Record<string, string>,
-  source: Environment,
+  { source = process.env, signal }: CallOptions,
 ) {
   const cwd = mkdtempSync(join(tmpdir(), 'inbox-eval-claude-'))
-  const passed = PASSED_ENV.flatMap(name => (source[name] === undefined ? [] : [[name, source[name]]]))
+  const passed = PASSED_ENV.flatMap((name): [string, string][] => {
+    const value = source[name]
+
+    return value === undefined ? [] : [[name, value]]
+  })
   const env = { ...Object.fromEntries(passed), ...request }
+  const hasCap = 'CLAUDE_CODE_MAX_OUTPUT_TOKENS' in request
 
   return new Promise<Answer>(resolve => {
     const child = execFile(
@@ -142,7 +155,7 @@ function ask(
         '--system-prompt',
         system,
       ],
-      { maxBuffer: 1 << 22, timeout: 300_000, cwd, env },
+      { maxBuffer: 1 << 22, timeout: 300_000, cwd, env, signal },
       (err, out, stderr) => {
         const failed: Answer = { text: null, model: null, outputTokens: null }
         const exitError = `claude exited ${err?.code ?? 'with no answer'}: ${stderr.trim().slice(0, MESSAGE_MAX)}`
@@ -160,10 +173,12 @@ function ask(
             : null
           const costUsd = typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null
           const turns = typeof result?.num_turns === 'number' ? result.num_turns : 1
-          if (turns > 1) {
-            const error = `claude -p made ${turns} requests for one prompt, as it does when a reply is cut at the ${INBOX_MODEL_MAX_TOKENS}-token cap. The mod applies a cut reply. claude -p returns none.`
+          if (hasCap && turns > 1) {
+            const cost = costUsd === null ? 'unknown cost' : `$${costUsd.toFixed(3)}`
+            const spent = `${outputTokens ?? 'unknown'} output tokens, ${cost}`
+            const error = `claude -p made ${turns} requests for one prompt (${spent}), as it does when a reply is cut at the ${INBOX_MODEL_MAX_TOKENS}-token cap. The mod applies a cut reply. claude -p returns none.`
 
-            return resolve({ ...failed, model, outputTokens, costUsd, error })
+            return resolve({ ...failed, model, outputTokens, costUsd, error, isCut: true })
           }
           const cliError = result?.is_error ? String(result.result).slice(0, MESSAGE_MAX) : null
           if (err) return resolve({ ...failed, error: cliError ?? exitError })

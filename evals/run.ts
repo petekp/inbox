@@ -14,12 +14,12 @@ import type { Exchange, Ledger } from '../types'
 import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
 import { INBOX_MODEL } from '../antigravity/src/inbox-model'
-import { claudeAsInboxModel, CLAUDE_MODEL, INBOX_MODEL_SETTINGS } from './claude-model'
+import { claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import type { Answer } from './claude-model'
 import { codexCli } from './codex-cli'
 import { agyVersion } from './agy-agent'
 import { preflightLine, startAgyRoute } from './agy-model'
-import { requestShapes, shapeLine } from './request-shape'
+import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
 import { HOSTS, LIMITS, selectAgents } from './model-agents'
 import type { Agent } from './model-agents'
 import {
@@ -92,7 +92,7 @@ const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
 const CLIS: Record<Agent, string | (() => string | null)> = { claude: 'claude', codex: codexCli, agy: agyVersion }
 const agy = agents.includes('agy') ? await startAgyRoute(systemText(HOSTS.agy)) : null
 const shapes = agents.includes('claude') ? await requestShapes() : null
-const claudeCall = shapes === null ? null : { ...INBOX_MODEL_SETTINGS, request: shapes.inboxModel }
+const claudeCall = claudeCallRecord(shapes, true, null)
 const about = {
   ...provenance('model', Object.fromEntries(agents.map(a => [a, CLIS[a]])), {
     'systemText claude': systemText(HOSTS.claude),
@@ -101,7 +101,7 @@ const about = {
     prompts: JSON.stringify(caseFiles.cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))),
     cases: caseFiles.text,
     models: JSON.stringify(REQUESTED),
-    'claude call': JSON.stringify(claudeCall),
+    ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
     grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
   }),
   agySession: agy?.settings ?? null,
@@ -170,7 +170,7 @@ function inputs(agent: Agent, c: Case) {
 async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   const { ledger, ex, prompt, system } = inputs(agent, c)
   const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
-  const ask = async (input: string, system: string): Promise<Answer & { error?: string | null }> => {
+  const ask = async (input: string, system: string): Promise<Answer> => {
     if (agent === 'claude') return claudeAsInboxModel(input, system)
     if (agent === 'codex') return { text: await askCodex(input, system, kind), model: null, outputTokens: null }
     if (!agy?.ask) throw new Error('the agy route did not start')
@@ -192,7 +192,11 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
     costUsd: ledgerCall.costUsd ?? null,
     ledgerMs,
   }
-  if (answer === null) return { ...base, error: ledgerCall.error ?? `${agent} gave no answer`, failed: [], masked: [] }
+  if (answer === null) {
+    const error = ledgerCall.error ?? `${agent} gave no answer`
+
+    return { ...base, error, failed: [], masked: [], ...(ledgerCall.isCut ? { repeatsOnRetry: true } : {}) }
+  }
   const parsed = parseReply(answer, c.catchUp ?? ex)
   if (parsed === null) return { ...base, error: null, failed: ['no answer the mod can read'], masked: [] }
   const applied =
@@ -246,13 +250,10 @@ const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.sui
   const agent = agents.find(a => a === name)
   if (agent === undefined) throw new Error(`the report named an agent this run did not select: ${name}`)
   const limits = LIMITS[agent]
-  const maxTokens = limits.outputTokens
   const slow = runs.filter(r => (r.ledgerMs ?? r.durationMs) > limits.ms).length
-  const long = maxTokens === null ? 0 : runs.filter(r => (r.outputTokens ?? 0) > maxTokens).length
   const notes = [
     masked > 0 ? `${masked} NEW lines dropped by the code` : '',
     slow > 0 ? `${slow} slower than the host's ${limits.ms / 1000} s limit` : '',
-    long > 0 ? `${long} longer than the host's ${limits.outputTokens} tokens` : '',
   ].filter(Boolean)
 
   return notes.length > 0 ? `, ${notes.join(', ')}` : ''
