@@ -1,0 +1,331 @@
+<!doctype html><meta charset="utf-8" /><style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #0d0e10;
+    font:
+      13px/20px -apple-system,
+      BlinkMacSystemFont,
+      'SF Pro Text',
+      'Inter',
+      sans-serif;
+    color: #e6e7e9;
+    -webkit-font-smoothing: antialiased;
+  }
+  .win {
+    display: flex;
+    gap: 10px;
+    padding: 10px;
+    background: #141518;
+    width: 900px;
+  }
+  .pane {
+    border: 1px solid #34363a;
+    border-radius: 10px;
+    background: #1a1b1e;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .term {
+    flex: 0 0 330px;
+  }
+  .inbox {
+    flex: 1;
+    min-width: 0;
+  }
+  .head {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    border-bottom: 1px solid #2b2d31;
+    color: #e6e7e9;
+  }
+  .head .dim {
+    color: #8e9095;
+  }
+  .term .body {
+    padding: 12px;
+    color: #c9cbcf;
+    font:
+      12px/18px Menlo,
+      monospace;
+    white-space: pre;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 14px 16px 6px;
+    align-items: center;
+  }
+  .tab {
+    padding: 3px 12px;
+    border-radius: 8px;
+    color: #9b9da1;
+  }
+  .tab.on {
+    background: #2b2d31;
+    color: #f3f3f3;
+  }
+  .tab .n {
+    margin-left: 4px;
+    color: #9b9da1;
+  }
+  .tab.on .n {
+    color: #c9cbcf;
+  }
+  .help {
+    margin-left: auto;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid #9b9da1;
+    border-radius: 50%;
+    font-size: 11px;
+    line-height: 15px;
+    text-align: center;
+    color: #9b9da1;
+  }
+  .sum {
+    padding: 12px 16px 4px;
+    color: #8e9095;
+  }
+  .sum b {
+    color: #e6e7e9;
+    font-weight: 600;
+  }
+  .list {
+    padding: 4px 16px 16px;
+  }
+  .sess {
+    margin-top: 20px;
+  }
+  .sess:first-child {
+    margin-top: 8px;
+  }
+  .sh {
+    display: grid;
+    grid-template-columns: 24px 1fr auto;
+    align-items: baseline;
+    padding: 6px 0;
+    border-radius: 6px;
+  }
+  .sh .nm {
+    font-weight: 600;
+    color: #f2f3f5;
+  }
+  .sh .meta {
+    color: #8e9095;
+  }
+  .sh .st {
+    color: #8e9095;
+    font-size: 12px;
+    text-align: right;
+  }
+  .sh .go {
+    color: #8e9095;
+    font-size: 12px;
+    margin-left: 10px;
+  }
+  .sh .hm {
+    color: #8e9095;
+    font-size: 12px;
+  }
+  .goal {
+    grid-column: 2/4;
+    color: #8e9095;
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 24px 1fr auto;
+    padding: 6px 0;
+    align-items: baseline;
+  }
+  .row .m {
+    font-size: 12px;
+  }
+  .row .t {
+    color: #e6e7e9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row .a {
+    color: #8e9095;
+    font-size: 12px;
+    padding-left: 10px;
+  }
+  .row .sub {
+    grid-column: 2/4;
+    color: #8e9095;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .row.open {
+    background: #26272b;
+    margin: 4px -16px;
+    padding: 8px 16px 12px;
+  }
+  .row.open .t {
+    white-space: normal;
+  }
+  .ctx {
+    grid-column: 2/4;
+    color: #c9cbcf;
+    margin-top: 6px;
+  }
+  .btns {
+    grid-column: 1/4;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-top: 10px;
+    padding-left: 24px;
+  }
+  .pill {
+    border: 1px solid #4a4c51;
+    border-radius: 999px;
+    padding: 3px 12px;
+    color: #e6e7e9;
+  }
+  .pill.rec {
+    background: #ececec;
+    color: #141414;
+    border-color: #ececec;
+  }
+  .q {
+    color: #9b9da1;
+    margin-left: 6px;
+  }
+  .fold {
+    padding: 6px 0 6px 24px;
+    color: #8e9095;
+  }
+  .note {
+    grid-column: 2/4;
+    font-size: 12px;
+    line-height: 18px;
+    margin-top: 2px;
+  }
+  .dimrows .row .t {
+    color: #9b9da1;
+  }
+  .group {
+    margin-top: 22px;
+    display: grid;
+    grid-template-columns: 24px 1fr;
+    padding: 2px 0 4px;
+  }
+  .group:first-child {
+    margin-top: 8px;
+  }
+  .group .gt {
+    font-weight: 600;
+  }
+  .group .gt .c {
+    color: #8e9095;
+    font-weight: 400;
+  }
+  .banner {
+    margin: 10px 16px 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #2a2326;
+    color: #ffa3b0;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .rule {
+    height: 1px;
+    background: #2b2d31;
+    margin: 14px 0 4px;
+  }
+  .cap {
+    color: #6b6d72;
+    font-size: 11px;
+    padding: 6px 16px 10px;
+  }
+</style>
+<div class="win">
+  <div class="pane term">
+    <div class="head">
+      <span>t9a <span class="dim">m2:~/code/search-index</span></span>
+    </div>
+    <div class="body">❯ claude Indexing the new fields…</div>
+  </div>
+  <div class="pane inbox">
+    <div class="head">All sessions</div>
+    <div class="list">
+      <div class="group">
+        <span><span class="m" style="color: #ffae42">?</span></span
+        ><span class="gt">Questions and tasks <span class="c">· 5</span></span>
+      </div>
+      <div class="row open">
+        <span class="m" style="color: #ffae42">?</span
+        ><span class="t">Dismiss a glance with a pinch, or a flick of the wrist?</span><span class="a">14m</span
+        ><span class="sub">glasses-app · Claude · This Mac</span
+        ><span class="ctx"
+          >A glance stays up until it times out, and testers asked for a way to clear it sooner. Recommended: a flick
+          fires by accident while walking.</span
+        >
+        <div class="btns">
+          <span class="pill rec">Pinch (recommended)</span><span class="pill">Flick</span
+          ><span class="q">Reply&nbsp;&nbsp; Explain&nbsp;&nbsp; Compare&nbsp;&nbsp; Dismiss&nbsp;&nbsp; Go to ›</span>
+        </div>
+      </div>
+      <div class="row">
+        <span class="m" style="color: #ffae42">?</span
+        ><span class="t">Retry a failed sync 3 times, or until midnight?</span><span class="a">6m</span
+        ><span class="sub">billing-sync · m2</span>
+      </div>
+      <div class="row">
+        <span class="m" style="color: #ffae42">?</span><span class="t">Show glances while you are walking?</span
+        ><span class="a">22m</span><span class="sub">glasses-app · This Mac</span>
+      </div>
+      <div class="row">
+        <span class="m" style="color: #b48cff">□</span><span class="t">Pair the test glasses over Bluetooth</span
+        ><span class="a">31m</span><span class="sub">glasses-app · This Mac</span>
+      </div>
+      <div class="row">
+        <span class="m" style="color: #b48cff">□</span><span class="t">Approve the DNS change at the registrar</span
+        ><span class="a">1h</span><span class="sub">docs-site · devvm-3</span>
+      </div>
+      <div class="group">
+        <span><span class="m" style="color: #cab0ff">▲</span></span
+        ><span class="gt">Findings <span class="c">· 2</span></span>
+      </div>
+      <div class="row">
+        <span class="m" style="color: #ff6b80">▲</span
+        ><span class="t">Glance timeout ignores the reduced-motion setting</span><span class="a">1h</span
+        ><span class="sub">glasses-app · This Mac</span>
+      </div>
+      <div class="row">
+        <span class="m" style="color: #7ecd8f">✦</span
+        ><span class="t">Every page repeats one header; one component would do</span><span class="a">2h</span
+        ><span class="sub">docs-site · devvm-3</span>
+      </div>
+      <div class="group">
+        <span><span class="m" style="color: #8cc8c0">◆</span></span
+        ><span class="gt">PRs <span class="c">· 1</span></span>
+      </div>
+      <div class="row">
+        <span class="m" style="color: #ffae42">◆</span
+        ><span class="t">#212 Retry invoice syncs · a review thread waits on you</span><span class="a">40m</span
+        ><span class="sub">billing-sync · m2</span>
+      </div>
+      <div class="row">
+        <span class="m" style="color: #ff6b80">▲</span><span class="t">#212 · CI / test failed</span
+        ><span class="a">12m</span><span class="sub">billing-sync · m2</span>
+      </div>
+    </div>
+  </div>
+</div>
