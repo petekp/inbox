@@ -31,7 +31,7 @@ export const singleTask: Replay = {
           text: 'Offline sync in 2.5',
           match: 'offline sync|2\\.5',
           milestones: [
-            { id: 'ms-offline', name: 'Works offline', match: 'offline', state: 'working' },
+            { id: 'ms-offline', name: 'Works offline', match: 'offline sync|works offline|sync engine', state: 'working' },
             { id: 'ms-conflicts', name: 'Conflicts handled', match: 'conflict', state: 'queued' },
             { id: 'ms-live', name: '2.5 live', match: '2\\.5', state: 'queued' },
             { id: 'ms-toggle', name: 'Sync toggle added', match: 'toggle|setting', state: 'queued', mayLeaveOut: true },
