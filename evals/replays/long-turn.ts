@@ -150,7 +150,7 @@ export const longTurn: Replay = {
             {
               id: 'ms-fast',
               name: 'Under 100 ms',
-              match: '100 ms|speed|fast',
+              match: '100 ?ms|target|speed',
               state: 'queued',
               alsoRight: ['working'],
             },

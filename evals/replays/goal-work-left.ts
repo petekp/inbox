@@ -83,7 +83,7 @@ export const goalWorkLeft: Replay = {
             {
               id: 'ms-search',
               name: 'Search under 100 ms',
-              match: '100 ms|speed|fast|search',
+              match: '100 ?ms|target|speed|fast',
               state: 'working',
             },
           ],
