@@ -56,10 +56,12 @@ export function unservedMilestones(
   return names.length > 0 && setsGoal(found.last, [...ops, ...newWorkFor(names)], now, askIds) ? names : []
 }
 
+const NAME_NEW_WORK = `A new subject names its work, never its milestone: "Search caching" serves "Search cached".`
+
 export function unservedAsk(names: readonly string[]): string {
   const list = names.map(n => `"${n}"`).join(', ')
 
-  return `Code refused your GOAL line: it adds ${list} to the goal, and no SERVES line gives ${names.length === 1 ? 'it' : 'them'} work. A GOAL line that revises the goal adds a milestone only with SERVES for the work toward it. For each, write SERVES: subject | milestone for the work toward it, with NEW before it for work that has no subject yet, queued when it has not started. Your GOAL line then applies, so do not write it again. When the exchange shows no work toward it, write NO CHANGE.`
+  return `Code refused your GOAL line: it adds ${list} to the goal, and no SERVES line gives ${names.length === 1 ? 'it' : 'them'} work. A GOAL line that revises the goal adds a milestone only with SERVES for the work toward it. For each, write SERVES: subject | milestone for the work toward it, with NEW before it for work that has no subject yet, queued when it has not started. ${NAME_NEW_WORK} Your GOAL line then applies, so do not write it again. When the exchange shows no work toward it, write NO CHANGE.`
 }
 
 /** The refusals a GOAL line gets when it renames every milestone that holds open work, so it is no revision. */
@@ -131,7 +133,7 @@ export function leftOutAsk({ milestones, work, unserved }: LeftOut): string {
   const adds =
     unserved.length === 0
       ? ''
-      : ` It adds ${unserved.map(n => `"${n}"`).join(', ')} with no work: write NEW for the work toward ${unserved.length === 1 ? 'it' : 'each'}, queued when it has not started, and SERVES: subject | milestone.`
+      : ` It adds ${unserved.map(n => `"${n}"`).join(', ')} with no work: write NEW for the work toward ${unserved.length === 1 ? 'it' : 'each'}, queued when it has not started, and SERVES: subject | milestone. ${NAME_NEW_WORK}`
 
   return `Code refused your GOAL line: it leaves out ${list}, which still ${holds} open work: ${work.map(s => s.name).join(', ')}. A GOAL line changes a goal that holds open work only when it names again, in the same words and with an open status, a milestone that holds some of that work, and gives each milestone it adds work. A milestone named in other words counts as left out. If the person revised this goal, as by naming its finish line, write the GOAL line again with ${list} in the same words and where ${stands} now, and write SERVES for the work toward each milestone it adds.${adds} If the person set a new goal while this work goes on, write NO CHANGE.`
 }
