@@ -238,7 +238,7 @@ async function statusCall(
       logs.push(answer.log)
       return answer
     },
-    statusRetry(input, prompt),
+    statusRetry(input, prompt, read.kind),
   )
   const log = {
     ...logs[logs.length - 1]!,

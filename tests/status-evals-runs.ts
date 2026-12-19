@@ -299,7 +299,10 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DONE: m2 | all six branches on main',
       'HEAD: Notes app | Fixing the editor CI test',
     ].join('\n'),
+    'SET: s3 | working | test fix pushed, checks running on GitHub',
   ],
+  'milestone-open-work-moved': ['NO CHANGE'],
+  'milestone-in-review': ['DONE: s1 | merged\nSET: s2 | waits-on-other | pull request waits on design review'],
   'milestone-last-work-done': ['DONE: s9 | API on main, checks passed\nHEAD: Notes app | Fixing card animations'],
   'unrelated-task': [
     [

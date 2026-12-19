@@ -65,6 +65,7 @@ function milestoneOf(saved: unknown): Milestone | null {
   const changedAt = time(m?.changedAt)
   if (!m || typeof m.id !== 'string' || typeof m.name !== 'string' || !status || changedAt === null) return null
   const madeNextAt = time(m.madeNextAt)
+  const keptOpenAt = time(m.keptOpenAt)
 
   return {
     id: m.id,
@@ -75,6 +76,7 @@ function milestoneOf(saved: unknown): Milestone | null {
     changedAt,
     closedAt: time(m.closedAt) ?? (status === 'done' || status === 'dropped' ? changedAt : null),
     ...(madeNextAt === null ? {} : { madeNextAt }),
+    ...(keptOpenAt === null ? {} : { keptOpenAt }),
   }
 }
 

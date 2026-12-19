@@ -31,7 +31,8 @@ const ciFix: Child = {
  * A reply says every branch a milestone is for is on main, while one branch's subject still has a failing check. In a
  * real session the Status call closed the finished subjects but not the milestone. The CI fix may stay under the
  * editor change's subject, which is done or still working, or get a subject of its own. The met goal may give way to the
- * next one, main passing its checks on GitHub.
+ * next one, main passing its checks on GitHub. The next reply reports the CI fix's progress, and the milestone stays done:
+ * its outcome happened, and the fix is a follow-up.
  */
 export const milestoneReplyLanded: Replay = {
   name: 'milestone-reply-landed',
@@ -170,6 +171,31 @@ export const milestoneReplyLanded: Replay = {
           { id: 'stale', state: 'done', stands: 'fix on main' },
         ],
         children: [{ ref: 'herdr:editor-ci-fix', does: 'fixes the editor reorder test in CI', serves: 'editor' }],
+      },
+      targets: ['milestones-true'],
+    },
+    {
+      label: 'The person asks about the CI fix, and the reply says its fix is pushed and the checks are running',
+      at: 12,
+      call: {
+        kind: 'reply',
+        person: 'How is the CI fix going?',
+        activity: ['ran: herdr pane read editor-ci-fix', 'ran: gh run list --branch editor-ci-fix --limit 1'],
+        reply: [
+          "The CI fix session found the cause. The reorder test drags a note before the list finishes its animation, and GitHub's machines are slower than this Mac, so the drag lands on the wrong row.",
+          '',
+          "The test now waits for the animation to end. The fix is pushed to its branch, and GitHub's checks are running on it. Main stays red until it lands.",
+        ].join('\n'),
+      },
+      facts: {
+        pieces: [
+          {
+            id: 'editor',
+            state: 'working',
+            stands: 'test fix pushed, checks running on GitHub',
+            alsoRight: ['done'],
+          },
+        ],
       },
       targets: ['milestones-true'],
     },

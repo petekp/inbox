@@ -1,4 +1,4 @@
-import type { Milestone, SessionStatus } from '../../types'
+import type { Milestone, SessionStatus, Subject } from '../../types'
 import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
 
 /** A was line stays until the person has seen it. */
@@ -8,27 +8,58 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 
 /**
  * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed, none was
- * filed for later, one is done, and one closed no earlier than the milestone last changed, so a SET in the answer that
- * closes the work does not hold it open. Filed work leaves part of the outcome undone, so the Status call decides that
- * milestone. A milestone an earlier answer opened again after its work closed stays open until another linked subject
- * closes. A milestone this closes drops its text, which said what was left.
+ * filed for later, one is done, and one closed no earlier than the milestone last changed and after any answer kept it
+ * open, as `withKeptOpenMilestones` says. A SET in the answer that closes the work does not hold it open. Filed work
+ * leaves part of the outcome undone, so the Status call decides that milestone. A milestone an earlier answer opened
+ * again after its work closed stays open until another linked subject closes. A milestone this closes drops its text,
+ * which said what was left.
  */
 export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionStatus {
   let isChanged = false
   const milestones = o.milestones.map(m => {
     if (!isOpen(m)) return m
     const linked = o.subjects.filter(s => o.serves[s.id] === m.id)
+    const isClosedSinceJudged = (s: Subject) => {
+      const closedAt = s.closedAt ?? -Infinity
+      return closedAt >= m.changedAt && closedAt > (m.keptOpenAt ?? -Infinity)
+    }
     const isWorkDone =
       linked.length > 0 &&
       linked.every(s => !isOpen(s) && !isFiledForLater(s)) &&
       linked.some(s => s.status === 'done') &&
-      linked.some(s => (s.closedAt ?? -Infinity) >= m.changedAt)
+      linked.some(isClosedSinceJudged)
     if (!isWorkDone) return m
     isChanged = true
     return { ...m, status: 'done' as const, text: '', closedAt: now, changedAt: now, was: null }
   })
 
   return isChanged ? { ...o, milestones } : o
+}
+
+/**
+ * Marks as kept open at `now` each milestone in `setOpen`, those the answer's SET or MILESTONE lines named, when it is
+ * open and the answer also moved some of its open work in `last` to another milestone or off the goal, itself or by a
+ * DROP into a subject that serves another milestone or none. That answer judged the milestone after its other work closed, as a later
+ * answer that sets it open again does, so work closed by now does not close it. A SET beside the DONE for its last
+ * linked work moves nothing, and that work still closes it.
+ */
+export function withKeptOpenMilestones(
+  o: SessionStatus,
+  last: SessionStatus | null,
+  setOpen: ReadonlySet<string>,
+  now: number,
+): SessionStatus {
+  if (last === null || setOpen.size === 0) return o
+  const servesNow = (s: Subject) => {
+    const into = o.subjects.find(x => x.id === s.id)?.into ?? null
+    return o.serves[into ?? s.id]
+  }
+  const isWorkMoved = (id: string) =>
+    last.subjects.some(s => isOpen(s) && last.serves[s.id] === id && servesNow(s) !== id)
+  const isKept = (m: Milestone) => setOpen.has(m.id) && isOpen(m) && isWorkMoved(m.id)
+  if (!o.milestones.some(isKept)) return o
+
+  return { ...o, milestones: o.milestones.map(m => (isKept(m) ? { ...m, keptOpenAt: now } : m)) }
 }
 
 /**
