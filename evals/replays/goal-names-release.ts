@@ -10,6 +10,15 @@ const TYPED_GOAL_STEP = coordinatorDay.steps.findIndex(s => s.events?.some(e => 
 /** The step's `until` waits on a folded folder row, which this page does not have. */
 const { until, ...typedGoalStep } = coordinatorDay.steps[TYPED_GOAL_STEP]!
 
+const factsBefore = (end: number) =>
+  coordinatorDay.steps.slice(0, end).reduce((facts, step) => factsAfter(facts, step.facts), coordinatorDay.start.facts)
+
+const replayFacts = factsBefore(TYPED_GOAL_STEP)
+const releaseGoal = factsBefore(TYPED_GOAL_STEP - 1).goal
+if (!releaseGoal || !/2\.5/.test(releaseGoal.text)) {
+  throw new Error('coordinator-day no longer sets the export folder goal at the step before the typed goal')
+}
+
 function made(
   id: string,
   status: SubjectStatus,
@@ -39,7 +48,8 @@ const delegate = (id: string, name: string, subjectId: string, isWorking: boolea
 
 /**
  * `coordinator-day` from the page a recorded Codex run left before the person typed the goal, so each model's runs of
- * that one call are judged apart.
+ * that one call are judged apart. That run kept the met 2.5 goal and set none for the export folder fix, so the facts
+ * keep it too.
  */
 export const goalNamesRelease: Replay = {
   name: 'goal-names-release',
@@ -94,9 +104,12 @@ export const goalNamesRelease: Replay = {
         serves: { s3: 'none', s4: 'none', s5: 'none', s11: 'm4', s12: 'm5', s13: 'none' },
       }),
     },
-    facts: coordinatorDay.steps
-      .slice(0, TYPED_GOAL_STEP)
-      .reduce((facts, step) => factsAfter(facts, step.facts), coordinatorDay.start.facts),
+    facts: {
+      ...replayFacts,
+      goal: { ...releaseGoal, text: 'Notes 2.5 shipped' },
+      goalClear: null,
+      pieces: replayFacts.pieces.map(p => (p.id === 'folder' ? { ...p, serves: 'none' } : p)),
+    },
   },
   steps: [{ ...typedGoalStep, targets: ['milestones-true'] }],
 }
