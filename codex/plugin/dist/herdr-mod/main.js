@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-19T18:16:52.932Z. 749045 characters follow.
+// Built at 2026-12-19T19:18:27.206Z. 750245 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -17861,6 +17861,27 @@ function startPanelRequests(calls, isChecking, cx) {
   cx.timer.every(REQUEST_TICK_MS, (cx) => cx.spawn(() => answerPanelRequests(calls, Date.now())));
 }
 
+// src/own-panel-label.ts
+function ownPanelLabel(placement, ownPane, tab, panes, terminals, followed) {
+  const hasProps = placement.pane !== undefined || placement.beside !== undefined || placement.isOverlay;
+  const tabPanes = panes.filter((p) => p.tab === tab);
+  const tabTerminals = new Set(tabPanes.flatMap((p) => p.terminal ?? []));
+  const isFollowedHere = followed !== null && tabTerminals.has(followed) && machineOf(followed) === null;
+  if (hasProps || ownPane === undefined || !isFollowedHere)
+    return null;
+  const panels = new Set(tabPanes.flatMap((p) => p.mod === "inbox" ? [p.pane] : []));
+  const isNamed = terminals.some((t) => {
+    const pane = tabTerminals.has(t.address) ? t.labels?.[PANEL_LABEL] : undefined;
+    return pane !== undefined && panels.has(addressOn(machineOf(t.address), pane));
+  });
+  return isNamed ? null : { terminal: followed, pair: `${PANEL_LABEL}=${ownPane}` };
+}
+function labelOwnPanel(calls, cx, ...args) {
+  const label = ownPanelLabel(...args);
+  if (label)
+    cx.spawn(() => calls.hc(["label", label.terminal, label.pair]).catch(() => null));
+}
+
 // src/main.ts
 var { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome });
 var isChecking = () => herdr.checking?.() ?? false;
@@ -18125,6 +18146,7 @@ class Inbox extends View {
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last);
+    labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last);
     this.shownView = this.settledView();
     if (isPinnedScope(this.shownView.scope)) {
       this.isReadPaused = true;

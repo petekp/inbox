@@ -2281,7 +2281,7 @@ var ANTIGRAVITY = {
     },
     "band-and-stop-rows": {
       kind: "different",
-      reason: "Draws no band, since the Herdr sidebar shows the counts. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status."
+      reason: "Draws no band: agy's terminal has no room for one, and the Herdr look shows the counts. Herdr's app does not draw the `inbox.` labels in its sidebar yet, so the counts show only once the person opens the look. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status."
     },
     "exchange-trigger": {
       kind: "different",
@@ -2321,9 +2321,10 @@ var ANTIGRAVITY = {
     "herdr-sidebar": { kind: "full" },
     "herdr-look": { kind: "full" },
     "herdr-open": {
-      kind: "unsupported",
-      reason: "An agy plugin adds skills, rules, hooks and MCP servers, and no command. A skill runs through the model, so a typed word cannot open the look without a model call."
+      kind: "different",
+      reason: "agy has no plugin command, so the person types `/inbox` and picks the plugin's skill `/inbox:open`. Its PreInvocation hook opens the look and ends the turn before the model call. agy shows a hook's line only as a warning, so only a failure shows one, and agy has no inbox of its own to open instead."
     },
+    "herdr-palette-open": { kind: "full" },
     "herdr-install": {
       kind: "different",
       reason: "agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. Running the agy installer is the yes: it installs the mod, but keeps a no another host saved, or a mod the person removed, unless run with `--herdr-mod`."
@@ -2481,6 +2482,7 @@ var CLAUDE_CODE = {
     "herdr-sidebar": { kind: "full" },
     "herdr-look": { kind: "full" },
     "herdr-open": { kind: "full" },
+    "herdr-palette-open": { kind: "full" },
     "herdr-install": { kind: "full" },
     "herdr-other-machines": { kind: "full" },
     "status-children": { kind: "full" },
@@ -2649,9 +2651,10 @@ var CODEX = {
       reason: "Codex's MCP server cannot tell which session it serves, so the hooks save which session runs in the terminal. Codex runs SessionStart at a session's first prompt, so a session that ended without its SessionEnd hook stays in the look until then, and none of its presses apply."
     },
     "herdr-open": {
-      kind: "unsupported",
-      reason: "The Codex CLI has no action that opens the inbox. A Codex plugin adds skills, MCP servers and hooks but no slash command, and the Inbox tab shows only in the Codex app. A `$inbox` skill that has the model call an MCP tool could open the Herdr look, but only after a model turn, so the press could not show what it did at once. It is left as an option."
+      kind: "different",
+      reason: "A Codex plugin adds no slash command, so the person sends the plugin's skill mention `$inbox:open` alone. Its UserPromptSubmit hook opens the look and blocks the prompt before the model call, with what it did as the reason. A Codex CLI in the shared daemon hides its terminal, so only `codex --no-daemon` opens it. The Codex app shows the inbox in its Inbox tab."
     },
+    "herdr-palette-open": { kind: "full" },
     "herdr-install": {
       kind: "different",
       reason: "The Codex CLI shows no inbox where the install question could show: a Codex plugin adds no slash command, and the Inbox tab shows only in the Codex app. So the app's tab asks when the Herdr app's settings folder exists, and Codex has no `/inbox herdr`. At start, Codex updates an installed inbox build, installs after a saved yes, and logs a failure only."
@@ -2820,6 +2823,7 @@ var OMP = {
     "herdr-sidebar": { kind: "full" },
     "herdr-look": { kind: "full" },
     "herdr-open": { kind: "full" },
+    "herdr-palette-open": { kind: "full" },
     "herdr-install": { kind: "full" },
     "herdr-other-machines": { kind: "full" },
     "status-children": {
@@ -8445,6 +8449,8 @@ function pressFolder(appHome, sessionId) {
 
 // ../core/remote/herdr-open.ts
 var HERDR_APP_TIMEOUT_MS = 5000;
+var BEFORE_SPLIT_BUDGET_MS = 8000;
+var AFTER_SPLIT_BUDGET_MS = 6000;
 var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
 var NO_SUCH_PANE = "no such pane";
 function paneOf(ls, terminal) {
@@ -8477,6 +8483,18 @@ function failure(r) {
 `)[0].trim();
 }
 var runFor = (calls, argv) => calls.run(argv, { cwd: "/", timeoutMs: HERDR_APP_TIMEOUT_MS });
+function withinBudget(calls, budgetMs) {
+  const until = Date.now() + budgetMs;
+  return {
+    ...calls,
+    run: (argv, opts) => {
+      const left = until - Date.now();
+      if (left <= 0)
+        return Promise.resolve({ code: UNSTARTABLE_CODE, stdout: "", stderr: "the open ran out of time" });
+      return calls.run(argv, { ...opts, timeoutMs: Math.min(opts.timeoutMs, left) });
+    }
+  };
+}
 async function firstStarted(calls, commands, args) {
   for (const command of commands) {
     const r = await runFor(calls, [command, ...args]);
@@ -8497,8 +8515,9 @@ function hasHerdrMod(isFile, target) {
   return appHome ? isFile(joinPath(appHome, "mods", "inbox", "main.js")).catch(() => false) : Promise.resolve(false);
 }
 var noModWhy = (target) => `the Herdr app has no inbox mod in ${target.appHome ? joinPath(target.appHome, "mods") : "its settings folder/mods"}`;
-async function openHerdrPanel(calls, target, remembered) {
+async function openHerdrPanel(allCalls, target, remembered) {
   const notOpened = (why) => ({ is: "not-opened", why });
+  const calls = withinBudget(allCalls, BEFORE_SPLIT_BUDGET_MS);
   if (!await hasHerdrMod(calls.isFile, target))
     return notOpened(noModWhy(target));
   const ls = await firstStarted(calls, target.herdrApp, ["ls"]);
@@ -8525,7 +8544,7 @@ async function openHerdrPanel(calls, target, remembered) {
   const split = isPropsRefused ? await doCommand("pane.split", splitArgs) : splitBeside;
   const panel = split.code === 0 ? printedText(split, "pane") : null;
   if (panel) {
-    await labelPanel(calls, target, panel);
+    await labelPanel(withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS), target, panel);
     return { is: "opened", pane: panel };
   }
   if (split.code === 0)
@@ -8534,16 +8553,16 @@ async function openHerdrPanel(calls, target, remembered) {
     return { is: "unsure", why: failure(split) };
   return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`);
 }
-function herdrOpenText(open) {
+function herdrOpenText(open, hasOwnInbox = true) {
   if (open.is === "not-opened")
-    return `Opened the inbox here, since ${open.why}.`;
+    return hasOwnInbox ? `Opened the inbox here, since ${open.why}.` : `Couldn't open the inbox: ${open.why}.`;
   if (open.is === "unsure")
-    return `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open.why}.`;
+    return hasOwnInbox ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open.why}.` : `Herdr's split may have opened the inbox to the right of this terminal, but ${open.why}.`;
   if (open.is === "opened")
     return "Opened the inbox in Herdr, to the right of this terminal.";
   return open.is === "focused" ? "The inbox is already open in Herdr. Focused it." : "The inbox is already open in Herdr, to the right of this terminal.";
 }
-function herdrPanelOpener() {
+function herdrPanelOpener({ hasOwnInbox = true } = {}) {
   let remembered = null;
   let pending = null;
   const open = async (calls, target) => {
@@ -8553,7 +8572,7 @@ function herdrPanelOpener() {
     }));
     if ("pane" in opened)
       remembered = opened.pane;
-    return { isShown: "pane" in opened, text: herdrOpenText(opened) };
+    return { isShown: "pane" in opened, text: herdrOpenText(opened, hasOwnInbox) };
   };
   return (calls, target) => pending ??= open(calls, target).finally(() => {
     pending = null;

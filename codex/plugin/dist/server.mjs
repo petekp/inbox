@@ -1020,8 +1020,8 @@ async function isUnderSharedDaemon(pid, run2) {
 }
 async function withoutSharedTerminal(env, run2, pid, log) {
   const where = env.HERDR_PANE_ID ?? env.HC_TERMINAL_ID;
-  if (!where && !env.INBOX_PARENT && !env.INBOX_ROLE) return;
-  if (!await isUnderSharedDaemon(pid, run2).catch(() => false)) return;
+  if (!where && !env.INBOX_PARENT && !env.INBOX_ROLE) return false;
+  if (!await isUnderSharedDaemon(pid, run2).catch(() => false)) return false;
   if (where)
     log(
       `Herdr ${where} ignored: Codex runs this thread in a daemon shared by every Codex CLI, so ${where} is where the daemon started, not necessarily where this thread runs. The inbox reports to no terminal.`
@@ -1030,6 +1030,7 @@ async function withoutSharedTerminal(env, run2, pid, log) {
   delete env.HC_TERMINAL_ID;
   delete env.INBOX_PARENT;
   delete env.INBOX_ROLE;
+  return true;
 }
 
 // src/server-main.ts

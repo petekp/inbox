@@ -1,7 +1,7 @@
 // Built by codex/build.mjs from codex/src and core/. Do not edit.
 
 // src/hook-main.ts
-import { dirname as dirname5, join as join12 } from "node:path";
+import { dirname as dirname5, join as join13 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // ../node-host/detached-update.ts
@@ -2051,10 +2051,10 @@ done
 `;
 var hostKey = (h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
 var unquoted = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
-function glabHostsOf(printed) {
+function glabHostsOf(printed2) {
   const hosts = /* @__PURE__ */ new Set(["gitlab.com"]);
   const ssh = /* @__PURE__ */ new Map();
-  const lines = printed.split("\n");
+  const lines = printed2.split("\n");
   for (const line of lines) if (line.startsWith("env ")) hosts.add(hostKey(line.slice(4)));
   const start = lines.findIndex((line) => /^hosts:\s*$/.test(line));
   if (start === -1) return { hosts, ssh };
@@ -3488,6 +3488,7 @@ function childrenCutOff(o, at) {
 
 // ../core/remote/herdr-labels.ts
 var SESSION_LABEL = "inbox.session";
+var PANEL_LABEL = "inbox.panel";
 var HOME_LABEL = "inbox.home";
 
 // ../core/remote/session-parent.ts
@@ -4551,12 +4552,12 @@ function closedPrOf(ref, last, prState, links) {
       closedAt: last.dismissedAt ?? last.at,
       canRestore: false
     };
-  const failure = reopenFailure(last, prState, links, ref);
-  if (failure !== null)
+  const failure2 = reopenFailure(last, prState, links, ref);
+  if (failure2 !== null)
     return {
       ...line,
       how: "dismissed",
-      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure2}`,
       isFailed: true,
       mark: closedMark("dismissed", null),
       title: lineTitle(ref, last.prTitle),
@@ -5109,12 +5110,12 @@ function ghSync(prViews) {
   if (prViews.isGlabMissing) return { is: "unavailable", why: "glab-missing" };
   if (prViews.isGhSignedOut) return { is: "unavailable", why: "gh-signed-out" };
   if (prViews.isGlabSignedOut) return { is: "unavailable", why: "glab-signed-out" };
-  const { failure } = prViews;
-  return failure ? { is: "stale", since: failure.at, why: { kind: "fetch-failed", failure } } : FRESH;
+  const { failure: failure2 } = prViews;
+  return failure2 ? { is: "stale", since: failure2.at, why: { kind: "fetch-failed", failure: failure2 } } : FRESH;
 }
-function prSync(view, failure, isFetching, now) {
+function prSync(view, failure2, isFetching, now) {
   const readAt = view.fetchedAt ?? null;
-  const isFailedSince = failure != null && (readAt === null || failure.at > readAt);
+  const isFailedSince = failure2 != null && (readAt === null || failure2.at > readAt);
   const why = view.error ? "error" : isFailedSince ? "fetch-failed" : readAt === null || now - readAt >= PR_FRESH_MS ? "old" : null;
   if (why === null) return FRESH;
   return isFetching ? { is: "checking" } : { is: "stale", since: readAt, why };
@@ -6048,8 +6049,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat6 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat6.slice(stat6.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat7 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat7.slice(stat7.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -6136,7 +6137,7 @@ async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
     await removeOwnedLock(path, target, owner, owner);
   }
 }
-async function tryWithLock(path, fn) {
+async function tryWithLock(path, fn, waitMs = 0) {
   let acquired = false;
   try {
     return {
@@ -6147,7 +6148,7 @@ async function tryWithLock(path, fn) {
           acquired = true;
           return fn();
         },
-        0
+        waitMs
       )
     };
   } catch (err) {
@@ -7561,6 +7562,163 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
   );
 }
 
+// ../node-host/herdr-panel.ts
+import { stat as stat3 } from "node:fs/promises";
+import { join as join9 } from "node:path";
+
+// ../core/remote/herdr-open.ts
+var HERDR_APP_TIMEOUT_MS = 5e3;
+var BEFORE_SPLIT_BUDGET_MS = 8e3;
+var AFTER_SPLIT_BUDGET_MS = 6e3;
+var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
+var NO_SUCH_PANE = "no such pane";
+function paneOf(ls, terminal) {
+  const list = (value) => Array.isArray(value) ? value : [];
+  try {
+    const spaces = list(JSON.parse(ls)?.spaces);
+    const rows = spaces.filter((space) => space?.machine == null).flatMap((space) => list(space.tabs)).flatMap((tab) => list(tab?.terminals));
+    const pane = rows.find((row) => row?.terminal === terminal)?.pane;
+    return typeof pane === "string" && pane ? pane : null;
+  } catch {
+    return null;
+  }
+}
+function printed(r, field) {
+  try {
+    return JSON.parse(r.stdout)?.[field] ?? null;
+  } catch {
+    return null;
+  }
+}
+function printedText(r, field) {
+  const value = printed(r, field);
+  return typeof value === "string" && value ? value : null;
+}
+function failure(r) {
+  if (r.code === TIMED_OUT_CODE) return `it did not answer within ${HERDR_APP_TIMEOUT_MS / 1e3} s`;
+  const why = printedText(r, "error") ?? (r.stderr.trim() || `exit ${r.code}`);
+  return why.split("\n")[0].trim();
+}
+var runFor = (calls, argv) => calls.run(argv, { cwd: "/", timeoutMs: HERDR_APP_TIMEOUT_MS });
+function withinBudget(calls, budgetMs) {
+  const until = Date.now() + budgetMs;
+  return {
+    ...calls,
+    run: (argv, opts) => {
+      const left = until - Date.now();
+      if (left <= 0) return Promise.resolve({ code: UNSTARTABLE_CODE, stdout: "", stderr: "the open ran out of time" });
+      return calls.run(argv, { ...opts, timeoutMs: Math.min(opts.timeoutMs, left) });
+    }
+  };
+}
+async function firstStarted(calls, commands, args) {
+  for (const command of commands) {
+    const r = await runFor(calls, [command, ...args]);
+    if (r.code !== UNSTARTABLE_CODE) return { command, r };
+  }
+  return null;
+}
+async function labelledPanel(calls, target) {
+  const got = await firstStarted(calls, target.hc, ["get", target.terminal, "--json"]);
+  const labels = got?.r.code === 0 ? printed(got.r, "labels") : null;
+  const pane = labels && typeof labels === "object" ? labels[PANEL_LABEL] : null;
+  return typeof pane === "string" && pane ? pane : null;
+}
+var labelPanel = (calls, target, pane) => firstStarted(calls, target.hc, ["label", target.terminal, `${PANEL_LABEL}=${pane}`]);
+function hasHerdrMod(isFile, target) {
+  const { appHome } = target;
+  return appHome ? isFile(joinPath(appHome, "mods", "inbox", "main.js")).catch(() => false) : Promise.resolve(false);
+}
+var noModWhy = (target) => `the Herdr app has no inbox mod in ${target.appHome ? joinPath(target.appHome, "mods") : "its settings folder/mods"}`;
+async function openHerdrPanel(allCalls, target, remembered) {
+  const notOpened = (why) => ({ is: "not-opened", why });
+  const calls = withinBudget(allCalls, BEFORE_SPLIT_BUDGET_MS);
+  if (!await hasHerdrMod(calls.isFile, target)) return notOpened(noModWhy(target));
+  const ls = await firstStarted(calls, target.herdrApp, ["ls"]);
+  if (!ls) return notOpened(`no herdr-app started. Tried ${target.herdrApp.join(", then ")}`);
+  if (ls.r.code !== 0) return notOpened(`herdr-app ls failed: ${failure(ls.r)}`);
+  const pane = paneOf(ls.r.stdout, target.terminal);
+  if (!pane) return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`);
+  const doCommand = (command, args) => runFor(calls, [ls.command, "do", command, JSON.stringify(args)]);
+  const known = await labelledPanel(calls, target) ?? remembered;
+  if (known) {
+    const focus = await doCommand("pane.focus", { pane: known });
+    if (focus.code === 0) return { is: "focused", pane: known };
+    if (printedText(focus, "error") !== NO_SUCH_PANE) return { is: "shown", pane: known };
+    await labelPanel(calls, target, "");
+  }
+  const splitArgs = { direction: "right", pane, mod: "inbox" };
+  const splitBeside = await doCommand("pane.split", { ...splitArgs, props: { beside: target.terminal } });
+  const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside));
+  const split = isPropsRefused ? await doCommand("pane.split", splitArgs) : splitBeside;
+  const panel = split.code === 0 ? printedText(split, "pane") : null;
+  if (panel) {
+    await labelPanel(withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS), target, panel);
+    return { is: "opened", pane: panel };
+  }
+  if (split.code === 0) return { is: "unsure", why: "it named no new pane" };
+  if (split.code === TIMED_OUT_CODE) return { is: "unsure", why: failure(split) };
+  return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`);
+}
+function herdrOpenText(open2, hasOwnInbox = true) {
+  if (open2.is === "not-opened")
+    return hasOwnInbox ? `Opened the inbox here, since ${open2.why}.` : `Couldn't open the inbox: ${open2.why}.`;
+  if (open2.is === "unsure")
+    return hasOwnInbox ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open2.why}.` : `Herdr's split may have opened the inbox to the right of this terminal, but ${open2.why}.`;
+  if (open2.is === "opened") return "Opened the inbox in Herdr, to the right of this terminal.";
+  return open2.is === "focused" ? "The inbox is already open in Herdr. Focused it." : "The inbox is already open in Herdr, to the right of this terminal.";
+}
+function herdrPanelOpener({ hasOwnInbox = true } = {}) {
+  let remembered = null;
+  let pending = null;
+  const open2 = async (calls, target) => {
+    const opened = await openHerdrPanel(calls, target, remembered).catch((err) => ({
+      is: "not-opened",
+      why: err instanceof Error ? err.message : String(err)
+    }));
+    if ("pane" in opened) remembered = opened.pane;
+    return { isShown: "pane" in opened, text: herdrOpenText(opened, hasOwnInbox) };
+  };
+  return (calls, target) => pending ??= open2(calls, target).finally(() => {
+    pending = null;
+  });
+}
+
+// ../node-host/herdr-panel.ts
+var openPanel = herdrPanelOpener({ hasOwnInbox: false });
+var OPEN_LOCK_WAIT_MS = 4e3;
+var OPENING_ELSEWHERE = {
+  isShown: false,
+  text: "Another open of the inbox beside this terminal is still running."
+};
+var nodeCalls = (run2) => ({
+  run: run2,
+  isFile: (path) => stat3(path).then(
+    (s) => s.isFile(),
+    () => false
+  )
+});
+function openPanelIn(run2, target, outside) {
+  if (target?.kind !== "terminal") return Promise.resolve({ isShown: false, text: outside });
+  const open2 = () => openPanel(nodeCalls(run2), target);
+  if (target.appHome === null) return open2();
+  return tryWithLock(join9(target.appHome, "inbox", `open-${target.terminal}`), open2, OPEN_LOCK_WAIT_MS).then(
+    (held) => held.acquired ? held.value : OPENING_ELSEWHERE,
+    (e) => ({
+      isShown: false,
+      text: `Couldn't open the inbox: ${e instanceof Error ? e.message : String(e)}.`
+    })
+  );
+}
+var openPanelBeside = (env, run2, outside) => openPanelIn(run2, herdrTarget(env), outside);
+
+// src/inbox-command.ts
+var INBOX_MENTIONS = ["$inbox:open", "$inbox"];
+var isInboxCommand = (prompt) => INBOX_MENTIONS.includes(prompt.trim());
+var OUTSIDE_HERDR = "Couldn't open the inbox: the Codex CLI runs outside a Herdr app terminal. In the Codex app, the inbox is the Inbox tab.";
+var IN_SHARED_DAEMON = "Couldn't open the inbox: this Codex CLI runs in Codex's shared daemon, which hides its terminal. Start Codex with `codex --no-daemon` to open the inbox beside it.";
+var commandAnswer = (opened) => ({ decision: "block", reason: opened.text });
+
 // ../core/remote/codex-daemon.ts
 var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
 
@@ -7582,8 +7740,8 @@ async function isUnderSharedDaemon(pid, run2) {
 }
 async function withoutSharedTerminal(env, run2, pid, log) {
   const where = env.HERDR_PANE_ID ?? env.HC_TERMINAL_ID;
-  if (!where && !env.INBOX_PARENT && !env.INBOX_ROLE) return;
-  if (!await isUnderSharedDaemon(pid, run2).catch(() => false)) return;
+  if (!where && !env.INBOX_PARENT && !env.INBOX_ROLE) return false;
+  if (!await isUnderSharedDaemon(pid, run2).catch(() => false)) return false;
   if (where)
     log(
       `Herdr ${where} ignored: Codex runs this thread in a daemon shared by every Codex CLI, so ${where} is where the daemon started, not necessarily where this thread runs. The inbox reports to no terminal.`
@@ -7592,6 +7750,7 @@ async function withoutSharedTerminal(env, run2, pid, log) {
   delete env.HC_TERMINAL_ID;
   delete env.INBOX_PARENT;
   delete env.INBOX_ROLE;
+  return true;
 }
 
 // src/hook.ts
@@ -7685,7 +7844,7 @@ function unranDelegatesTakenBack(s, refs) {
 
 // src/rollout-file.ts
 import { createReadStream } from "node:fs";
-import { open, stat as stat3 } from "node:fs/promises";
+import { open, stat as stat4 } from "node:fs/promises";
 import * as zlib from "node:zlib";
 var canReadZstd = typeof zlib.createZstdDecompress === "function";
 var isCompressed = (path) => path.endsWith(".zst");
@@ -7732,7 +7891,7 @@ var TAIL_KEPT_BYTES = 8 * 1024 * 1024;
 async function bytesBefore(path, bytes, end = Infinity) {
   if (!isCompressed(path)) return plainBytesBefore(path, bytes, end);
   if (end !== Infinity || bytes > TAIL_KEPT_BYTES) return compressedBytesBefore(path, bytes, end);
-  const info = await stat3(path);
+  const info = await stat4(path);
   const version = `${info.size}:${info.mtimeMs}`;
   let known = tails.get(path);
   if (known?.version !== version) {
@@ -8198,8 +8357,8 @@ function rolloutOfLines(lines, cwd, currentTurnId) {
 }
 
 // src/transcript.ts
-import { readdir as readdir5, stat as stat4 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, join as join9 } from "node:path";
+import { readdir as readdir5, stat as stat5 } from "node:fs/promises";
+import { basename as basename2, dirname as dirname4, join as join10 } from "node:path";
 async function namesIn(dir, pattern) {
   const names = await readdir5(dir).catch(() => []);
   return names.filter((n) => pattern.test(n)).sort().reverse();
@@ -8212,17 +8371,17 @@ async function rolloutsIn(folder, isWanted) {
   return names.sort(byNewest);
 }
 async function newestRollout(codexHome, isWanted) {
-  const sessions = join9(codexHome, "sessions");
+  const sessions = join10(codexHome, "sessions");
   for (const year of await namesIn(sessions, /^\d{4}$/))
-    for (const month of await namesIn(join9(sessions, year), /^\d{2}$/))
-      for (const day of await namesIn(join9(sessions, year, month), /^\d{2}$/)) {
-        const folder = join9(sessions, year, month, day);
+    for (const month of await namesIn(join10(sessions, year), /^\d{2}$/))
+      for (const day of await namesIn(join10(sessions, year, month), /^\d{2}$/)) {
+        const folder = join10(sessions, year, month, day);
         const [name] = await rolloutsIn(folder, isWanted);
-        if (name !== void 0) return join9(folder, name);
+        if (name !== void 0) return join10(folder, name);
       }
-  const archive = join9(codexHome, "archived_sessions");
+  const archive = join10(codexHome, "archived_sessions");
   const [archived] = await rolloutsIn(archive, isWanted);
-  return archived === void 0 ? null : join9(archive, archived);
+  return archived === void 0 ? null : join10(archive, archived);
 }
 function codexHomeOf(path) {
   const folder = dirname4(path);
@@ -8407,6 +8566,9 @@ async function handleHook(input, deps) {
       return context ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } } : null;
     }
     case "UserPromptSubmit": {
+      if (!input.agent_id && isInboxCommand(input.prompt ?? "")) {
+        return commandAnswer(await deps.openPanel?.() ?? { isShown: false, text: OUTSIDE_HERDR });
+      }
       let notes = [];
       let arrival;
       const withHistory = await readHistoryAhead(read);
@@ -8529,13 +8691,13 @@ async function handleHook(input, deps) {
 
 // src/data-dir.ts
 import { homedir as homedir2 } from "node:os";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 function dataDir(env, pluginRoot) {
   const fromEnv = env.INBOX_DATA || env.PLUGIN_DATA;
   if (fromEnv) return fromEnv;
   const m = pluginRoot.match(/^(.*)\/plugins\/cache\/([^/]+)\/([^/]+)\/[^/]+$/);
   if (m) return `${m[1]}/plugins/data/${m[3]}-${m[2]}`;
-  return join10(homedir2(), ".codex", "inbox-dev");
+  return join11(homedir2(), ".codex", "inbox-dev");
 }
 
 // ../node-host/run.ts
@@ -8587,14 +8749,14 @@ function exitCodeOf(err) {
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir6, readFile as readFile7, stat as stat5 } from "node:fs/promises";
-import { join as join11 } from "node:path";
+import { readdir as readdir6, readFile as readFile7, stat as stat6 } from "node:fs/promises";
+import { join as join12 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
     const names = await readdir6(folder).catch(() => []);
     const listed = await Promise.all(
       names.map(async (name) => {
-        const info = await stat5(join11(folder, name)).catch(() => null);
+        const info = await stat6(join12(folder, name)).catch(() => null);
         return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
       })
     );
@@ -8611,7 +8773,7 @@ function questionHistoryPlace(env, dir, host, readState2) {
     folder,
     host,
     keptSessions: async () => {
-      const names = (await readdir6(join11(dir, "sessions")).catch(() => [])).filter(isSessionFile);
+      const names = (await readdir6(join12(dir, "sessions")).catch(() => [])).filter(isSessionFile);
       const read = await Promise.all(
         names.map(async (name) => {
           const id = name.slice(0, -".json".length);
@@ -8630,9 +8792,9 @@ async function main() {
   for await (const chunk of process.stdin) raw += chunk;
   const dist = dirname5(fileURLToPath2(import.meta.url));
   const dir = dataDir(process.env, dirname5(dist));
-  await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir));
+  const isInSharedDaemon = await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir));
   useQuestionHistory(questionHistoryPlace(process.env, dir, "codex", readState));
-  const startUpdate = detachedUpdate(dir, process.env, join12(dist, "update.mjs"));
+  const startUpdate = detachedUpdate(dir, process.env, join13(dist, "update.mjs"));
   const input = JSON.parse(raw);
   const codexPid = input.hook_event_name === "SessionStart" ? (await ancestorCodex(run, process.ppid))?.pid ?? null : null;
   const out = await handleHook(input, {
@@ -8646,6 +8808,10 @@ async function main() {
       summaryOnWrite(process.env, dir, Date.now, codexPid)
     ),
     herdrTerminal: herdrTerminal(process.env, "codex", run, dir, codexPid, herdrLog(dir)),
+    openPanel: async () => {
+      const isInDaemon = isInSharedDaemon || herdrTarget(process.env) === null && await isUnderSharedDaemon(process.ppid, run).catch(() => false);
+      return openPanelBeside(process.env, run, isInDaemon ? IN_SHARED_DAEMON : OUTSIDE_HERDR);
+    },
     removeSummary: (id) => removeEndedSummary(process.env, dir, "codex", id),
     run,
     parentPid: process.ppid

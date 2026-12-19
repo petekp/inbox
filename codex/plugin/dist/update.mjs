@@ -6968,7 +6968,7 @@ async function withLock(path, fn, waitMs = LOCK_WAIT_MS) {
     await removeOwnedLock(path, target2, owner, owner);
   }
 }
-async function tryWithLock(path, fn) {
+async function tryWithLock(path, fn, waitMs = 0) {
   let acquired = false;
   try {
     return {
@@ -6979,7 +6979,7 @@ async function tryWithLock(path, fn) {
           acquired = true;
           return fn();
         },
-        0
+        waitMs
       )
     };
   } catch (err) {
