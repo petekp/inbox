@@ -55,16 +55,15 @@ without asking you. Other tools ask as before.
    message. agy loads plugins when it starts, so a session that started
    before the install runs without the inbox. The inbox publishes the
    session at its first message.
-2. agy has no `/inbox`. In another terminal, split a pane for the inbox:
+2. Type `/inbox`, pick `/inbox:open` from agy's list, and send it. The
+   inbox opens in a pane to the right of agy's terminal, and agy makes no
+   model call. When the pane is already open, it is focused instead. When
+   the inbox cannot open, agy shows why as a warning.
 
-   ```sh
-   herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'
-   ```
-
-   Take the pane and terminal ids from agy's row in `herdr-app ls`. When
-   `herdr-app` is not on your `PATH`, run `~/.local/bin/herdr-app`. An inbox
-   pane that is already open in the same tab works too. It shows the inbox
-   of the terminal you focused last in its tab.
+Herdr's command palette has **Open inbox**
+too: press Cmd-Shift-P and type `inbox`. An inbox pane that is already open
+in the same tab works as well. It shows the inbox of the terminal you
+focused last in its tab.
 
 The inbox stays off for an agy that:
 

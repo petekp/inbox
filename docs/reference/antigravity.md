@@ -49,28 +49,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 
 ## Hooks
 
-- A hook gets one JSON payload on stdin and must print JSON on stdout [doc]. agy runs it as a child process with `PLUGIN_ROOT` and `PLUGIN_DATA` set [live].
-- Events: SessionStart, PreInvocation, PostInvocation, PreToolUse, PostToolUse and Stop [doc; live]. There is no SessionEnd, UserPromptSubmit or dialog event [doc; live].
-- Every payload carries `conversationId`, `rootConversationId`, `workspacePaths`, `transcriptPath`, `artifactDirectoryPath`, `modelName`, `lastUserInput`, `hookEventName` and `cwd` [live]. The docs omit `rootConversationId` [doc].
-- `transcriptPath` points at `transcript_full.jsonl` [live]. The docs' example names `transcript.jsonl` [doc].
-- PreInvocation and PostInvocation add `invocationNum` and `initialNumSteps` [live].
-- PreToolUse and PostToolUse add `toolCall{id,name,args}` and `stepIdx`; PostToolUse adds `error` [live].
-- Stop adds `executionNum`, `terminationReason`, `error`, `fullyIdle` and `continuationActive` [live].
-- `fullyIdle` is false while a background task still runs [live].
-- SessionStart fires with the first prompt, never at the idle start [live] (#2365). A conversation resumed with `agy -r` fires no SessionStart: its first hook is PreInvocation 0 with `initialNumSteps` above 1 [live 1.5.28].
-- `/clear` starts a new `conversationId` in the same process, and SessionStart fires again at the next message [live 1.5.28].
-- agy holds `presence/<conversationId>.lock` in its data folder open for the conversation its terminal shows. `/clear` creates the new conversation's lock about 50 ms after Enter and holds it instead. The old lock file stays on disk [live 1.5.30]. `lsof -p <agy pid>` lists the held lock [live 1.5.30 on macOS].
-- From idle, typing a draft, clearing it with Ctrl-U, or typing `/clear` without Enter fires no hook, reports no status and changes no file [live 1.5.30].
-- A subagent fires every hook in the same agy process, with its own `conversationId` and its parent's id as `rootConversationId`. While it runs, the parent gets Stop with `fullyIdle` false, then PreInvocation 0 with the same `lastUserInput`, then a final Stop [live 1.5.28].
-- Every hook's parent process is the agy process [live 1.5.28]. agy runs a hook's command with `sh -c` on Unix and `cmd /c` on Windows, in the folder that holds `hooks.json` [doc 1.5.31]. Debian's `dash` stays the parent of a lone `-c` command unless the command starts with `exec`, and macOS `sh` replaces itself with it [inference].
-- SessionStart and PreInvocation accept `{"injectSteps":[{"systemMessage":{"systemMessage":"…"}}]}`, and both reached the model [live 1.5.28]. An unknown top-level key voids the whole output [doc].
-- After Esc, neither PostInvocation nor Stop runs [live] (#1348). The same holds after the person denies a permission prompt: agy shows "Interrupted" [live 1.5.28].
-- On exit no hook runs [live].
-- While a permission prompt waits, no hook runs. PostToolUse runs after the prompt is answered and the call runs [live] (#2001).
-- `lastUserInput` is the raw prompt text. A turn agy starts on its own, after a background task ends, repeats the previous `lastUserInput` [live].
-- On 1.5.27 a plugin PreToolUse hook printing `{}` denied the call, despite the docs saying user and workspace hooks fail open [live; doc] (#2427). On 1.5.30, checked 2026-12-14, a `-p` run with `--dangerously-skip-permissions` had a user hook and a plugin hook on `PreToolUse`, each matched to `*` and printing `{}`. Both ran on the `run_command` call, and the command ran [live 1.5.30]. That run made no MCP call. Whether `{}` leaves a call to the TUI's permission prompt is not checked [unknown].
-- Hooks saw the launching terminal's `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE`, and agy's `ANTIGRAVITY_CONVERSATION_ID` [live 1.5.28].
-- A plugin's MCP server gets `PLUGIN_ROOT`, `PLUGIN_DATA`, `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HC_SCOPE`, and runs with `PLUGIN_ROOT` as its working folder [live 1.5.28]. `PLUGIN_DATA` is `~/.gemini/antigravity-cli/plugin_data/<plugin name>` [live 1.5.28].
+[Hooks](antigravity-hooks.md) holds the hook events, their payloads and outputs, and how a hook ends a turn.
 
 ## Transcript
 

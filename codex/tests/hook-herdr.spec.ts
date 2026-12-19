@@ -6,7 +6,7 @@ import { test } from 'node:test'
 
 import { handleHook } from '../src/hook'
 import { herdrOnWrite } from '../src/host'
-import { sessionStore } from '../src/state'
+import { readState, sessionStore } from '../src/state'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { hookDeps, input, tempDir } from './helpers'
 
@@ -170,4 +170,20 @@ test('a session that starts in a terminal does not publish the late press reads 
   lastReadAt(1000)
   await withoutPid.start('third')
   assert.equal(await isNotTakingPresses('third'), false)
+})
+
+test('$inbox:open alone opens the panel and blocks the prompt, and any other prompt runs', async () => {
+  const dir = tempDir()
+  const deps = {
+    ...hookDeps(dir),
+    openPanel: async () => ({ isShown: true, text: 'Opened the inbox in Herdr.' }),
+  }
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
+
+  const out = await handleHook(input('UserPromptSubmit', { prompt: ' $inbox:open ', turn_id: 'u1' }), deps)
+  assert.deepEqual(out, { decision: 'block', reason: 'Opened the inbox in Herdr.' })
+  assert.equal((await readState(dir, 's1')).presence.isTurnRunning, false)
+
+  const typed = await handleHook(input('UserPromptSubmit', { prompt: '$inbox:open the PR', turn_id: 'u2' }), deps)
+  assert.notEqual(typed?.decision, 'block')
 })

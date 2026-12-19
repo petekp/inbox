@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { PANEL_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { besidePanesOf, follow, placementOf, tabOf } from '../src/follow'
 import type { Placement, Where } from '../src/follow'
+import { ownPanelLabel } from '../src/own-panel-label'
 
 const claude = { name: 'Claude Code', shell: false }
 const zsh = { name: 'zsh', shell: true }
@@ -145,4 +146,28 @@ test('props place the look by the pane they name, the terminal a panel was split
   expect(placementOf({ pane: 'p2', terminal: 't1' })).toMatchObject({ pane: 'p2', isOverlay: false })
   expect(placementOf({ overlay: 'o1' })).toMatchObject({ isOverlay: true })
   expect(placementOf(undefined)).toEqual({ pane: undefined, beside: undefined, isOverlay: false })
+})
+
+test('a panel opened with no props names itself on the terminal it follows, until a terminal of its tab names a panel', () => {
+  const noProps: Placement = { isOverlay: false }
+  const panes = [
+    { pane: 'p1', tab: 'tab1', terminal: 't1' },
+    { pane: 'p2', tab: 'tab1', terminal: 't2' },
+    { pane: 'p9', tab: 'tab1', mod: 'inbox' },
+    { pane: 'p3', tab: 'tab2', terminal: 't3' },
+  ]
+  const unlabelled = [{ address: 't1' }, { address: 't2' }, { address: 't3' }]
+
+  expect(ownPanelLabel(noProps, 'p9', 'tab1', panes, unlabelled, 't1')).toEqual({
+    terminal: 't1',
+    pair: `${PANEL_LABEL}=p9`,
+  })
+  const named = [{ address: 't1' }, { address: 't2', labels: { [PANEL_LABEL]: 'p9' } }]
+  expect(ownPanelLabel(noProps, 'p9', 'tab1', panes, named, 't1')).toBeNull()
+  const namesGone = [{ address: 't2', labels: { [PANEL_LABEL]: 'p8' } }]
+  expect(ownPanelLabel(noProps, 'p9', 'tab1', panes, namesGone, 't1')).not.toBeNull()
+  expect(ownPanelLabel({ beside: 't1', isOverlay: false }, 'p9', 'tab1', panes, unlabelled, 't1')).toBeNull()
+  expect(ownPanelLabel({ isOverlay: true }, 'p9', 'tab1', panes, unlabelled, 't1')).toBeNull()
+  expect(ownPanelLabel(noProps, undefined, 'tab1', panes, unlabelled, 't1')).toBeNull()
+  expect(ownPanelLabel(noProps, 'p9', 'tab1', panes, unlabelled, 't3')).toBeNull()
 })

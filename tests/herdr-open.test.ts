@@ -55,7 +55,10 @@ describe('herdrPanelOpener', () => {
     ])
     expect(app.ran.at(-1)).toEqual(['hc', 'label', 't1', 'inbox.panel=p9'])
 
-    expect(await open(app, TARGET)).toEqual({ isShown: true, text: 'The inbox is already open in Herdr. Focused it.' })
+    expect(await open(app, TARGET)).toEqual({
+      isShown: true,
+      text: 'The inbox is already open in Herdr. Focused it.',
+    })
     expect(app.ran.at(-1)).toEqual(['herdr-app', 'do', 'pane.focus', '{"pane":"p9"}'])
 
     app.answers['herdr-app do pane.focus'] = { code: 1, stdout: '{"error":"no such pane"}' }
@@ -66,6 +69,15 @@ describe('herdrPanelOpener', () => {
       'do pane.split {"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
       'label t1 inbox.panel=p10',
     ])
+  })
+
+  test('a host with no inbox of its own says why the panel did not open, and never says it opened one here', async () => {
+    const app = herdrApp({ 'herdr-app ls': { code: 0, stdout: '{"spaces":[]}' } })
+
+    expect(await herdrPanelOpener({ hasOwnInbox: false })(app, TARGET)).toEqual({
+      isShown: false,
+      text: "Couldn't open the inbox: herdr-app ls lists no pane for terminal t1.",
+    })
   })
 
   test('a fresh opener focuses the panel the terminal label names, and a focus that fails for another reason leaves that panel and splits nothing', async () => {

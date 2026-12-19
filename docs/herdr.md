@@ -1,8 +1,21 @@
 # The inbox in the Herdr app
 
-## A pane for the Codex CLI or agy
+## Opening the pane
 
-The Codex CLI and agy have no `/inbox`. Open the pane for either with
+In Claude Code and omp, type `/inbox`. In agy, type `/inbox:open`. In the
+Codex CLI, send `$inbox:open` alone. Each opens the pane to the right of its
+terminal, or focuses the pane it opened before. agy and the Codex CLI make
+no model call for it. A Codex CLI must run with `codex --no-daemon`, since
+in Codex's shared daemon it cannot tell which terminal it runs in.
+
+Herdr's command palette has **Open inbox**, which opens the pane to the
+right of the focused pane. Press Cmd-Shift-P and type `inbox`. It needs
+Herdr 0.1.18 or later. Once open, the pane names itself on the terminal it
+shows, so the agent's own open finds it instead of splitting another. A
+second palette press still opens a second pane, since the palette runs one
+Herdr command. With a layout's terminal block focused, it opens nothing.
+
+To open the pane from a script, run
 `herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,
 taking the pane and terminal ids from the terminal's row in `herdr-app ls`.
 

@@ -79,6 +79,7 @@ import { LookReports } from './look-reports'
 import { isPaneShown, ownPaneId } from './status-look'
 import { startBackground } from './background'
 import { startPanelRequests } from './panel-requests'
+import { labelOwnPanel } from './own-panel-label'
 
 const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
 
@@ -375,6 +376,7 @@ export default class Inbox extends View {
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
+    labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last)
     this.shownView = this.settledView()
     if (isPinnedScope(this.shownView.scope)) {
       this.isReadPaused = true

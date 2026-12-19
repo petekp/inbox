@@ -37,7 +37,7 @@ export const ANTIGRAVITY: Client = {
     'band-and-stop-rows': {
       kind: 'different',
       reason:
-        "Draws no band, since the Herdr sidebar shows the counts. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status.",
+        "Draws no band: agy's terminal has no room for one, and the Herdr look shows the counts. Herdr's app does not draw the `inbox.` labels in its sidebar yet, so the counts show only once the person opens the look. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status.",
     },
     'exchange-trigger': {
       kind: 'different',
@@ -80,10 +80,11 @@ export const ANTIGRAVITY: Client = {
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
     'herdr-open': {
-      kind: 'unsupported',
+      kind: 'different',
       reason:
-        'An agy plugin adds skills, rules, hooks and MCP servers, and no command. A skill runs through the model, so a typed word cannot open the look without a model call.',
+        "agy has no plugin command, so the person types `/inbox` and picks the plugin's skill `/inbox:open`. Its PreInvocation hook opens the look and ends the turn before the model call. agy shows a hook's line only as a warning, so only a failure shows one, and agy has no inbox of its own to open instead.",
     },
+    'herdr-palette-open': { kind: 'full' },
     'herdr-install': {
       kind: 'different',
       reason:

@@ -69,6 +69,7 @@ export const EXACT_IOS: LookTable = {
     'herdr-sidebar': { kind: 'host' },
     'herdr-look': { kind: 'host' },
     'herdr-open': { kind: 'host' },
+    'herdr-palette-open': { kind: 'host' },
     'herdr-install': { kind: 'host' },
     'herdr-other-machines': { kind: 'host' },
     'status-children': { kind: 'host' },

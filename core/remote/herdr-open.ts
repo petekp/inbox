@@ -6,6 +6,13 @@ import { joinPath } from '../domain/local-paths'
 
 const HERDR_APP_TIMEOUT_MS = 5000
 
+/**
+ * The longest an open's commands may take up to its split, and after it, so a host's hook, which agy stops at 30 s,
+ * never waits on it. The time after the split is its own, so a slow start still leaves time to label the new panel.
+ */
+const BEFORE_SPLIT_BUDGET_MS = 8000
+const AFTER_SPLIT_BUDGET_MS = 6000
+
 /** What `herdr-app do pane.split` prints, after its command name, for arguments the app does not know. */
 const PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/
 
@@ -25,7 +32,7 @@ type HerdrOpen = { is: 'opened' | 'focused' | 'shown'; pane: string } | { is: 'n
  * What opening the panel needs from its host. `isFile` says whether a path names a file, following links, and writes
  * nothing, since a person's `mods/inbox` can be a link to a build they keep elsewhere.
  */
-type HerdrOpenCalls = { run: Run; isFile: (path: string) => Promise<boolean> }
+export type HerdrOpenCalls = { run: Run; isFile: (path: string) => Promise<boolean> }
 
 export type HerdrOpened = { isShown: boolean; text: string }
 
@@ -73,6 +80,20 @@ function failure(r: Ran): string {
 
 const runFor = (calls: HerdrOpenCalls, argv: string[]) => calls.run(argv, { cwd: '/', timeoutMs: HERDR_APP_TIMEOUT_MS })
 
+/** `calls` whose commands share `budgetMs`: each gets what is left, and one past it fails unrun, as unstartable. */
+function withinBudget(calls: HerdrOpenCalls, budgetMs: number): HerdrOpenCalls {
+  const until = Date.now() + budgetMs
+
+  return {
+    ...calls,
+    run: (argv, opts) => {
+      const left = until - Date.now()
+      if (left <= 0) return Promise.resolve({ code: UNSTARTABLE_CODE, stdout: '', stderr: 'the open ran out of time' })
+      return calls.run(argv, { ...opts, timeoutMs: Math.min(opts.timeoutMs, left) })
+    },
+  }
+}
+
 /** Runs `args` with the first of `commands` that starts, or resolves null when none does. */
 async function firstStarted(calls: HerdrOpenCalls, commands: readonly string[], args: string[]) {
   for (const command of commands) {
@@ -83,7 +104,7 @@ async function firstStarted(calls: HerdrOpenCalls, commands: readonly string[], 
   return null
 }
 
-/** The pane the terminal's `inbox.panel` label names, read with `hc get --json`, or null. */
+/** The pane the `inbox.panel` label of `terminal` names, read with `hc get --json`, or null. */
 async function labelledPanel(calls: HerdrOpenCalls, target: AppTerminal): Promise<string | null> {
   const got = await firstStarted(calls, target.hc, ['get', target.terminal, '--json'])
   const labels = got?.r.code === 0 ? printed(got.r, 'labels') : null
@@ -113,14 +134,16 @@ const noModWhy = (target: AppTerminal) =>
  * fails with `no such pane` means the panel is gone, so it splits. Any other failure leaves the panel as it is.
  * A Herdr app older than `pane.split`'s `props` refuses the split and names `props` as an unknown argument. Only then
  * does it split again without them, and that panel finds its tab as a panel opened with no props does. When that split
- * fails too, it reports why the first one did.
+ * fails too, it reports why the first one did. The commands up to the split and those after it each share a time
+ * budget, and a split the budget left no time for did not run.
  */
 async function openHerdrPanel(
-  calls: HerdrOpenCalls,
+  allCalls: HerdrOpenCalls,
   target: AppTerminal,
   remembered: string | null,
 ): Promise<HerdrOpen> {
   const notOpened = (why: string): HerdrOpen => ({ is: 'not-opened', why })
+  const calls = withinBudget(allCalls, BEFORE_SPLIT_BUDGET_MS)
   if (!(await hasHerdrMod(calls.isFile, target))) return notOpened(noModWhy(target))
   const ls = await firstStarted(calls, target.herdrApp, ['ls'])
   if (!ls) return notOpened(`no herdr-app started. Tried ${target.herdrApp.join(', then ')}`)
@@ -142,7 +165,7 @@ async function openHerdrPanel(
   const split = isPropsRefused ? await doCommand('pane.split', splitArgs) : splitBeside
   const panel = split.code === 0 ? printedText(split, 'pane') : null
   if (panel) {
-    await labelPanel(calls, target, panel)
+    await labelPanel(withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS), target, panel)
     return { is: 'opened', pane: panel }
   }
   if (split.code === 0) return { is: 'unsure', why: 'it named no new pane' }
@@ -151,11 +174,17 @@ async function openHerdrPanel(
   return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`)
 }
 
-/** The one line a host shows for what its open action did. */
-function herdrOpenText(open: HerdrOpen): string {
-  if (open.is === 'not-opened') return `Opened the inbox here, since ${open.why}.`
+/**
+ * The one line a host shows for what its open action did. A host with an inbox of its own opens it when the panel does
+ * not show, and a host without one, such as agy or the Codex CLI, only says why.
+ */
+function herdrOpenText(open: HerdrOpen, hasOwnInbox = true): string {
+  if (open.is === 'not-opened')
+    return hasOwnInbox ? `Opened the inbox here, since ${open.why}.` : `Couldn't open the inbox: ${open.why}.`
   if (open.is === 'unsure')
-    return `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open.why}.`
+    return hasOwnInbox
+      ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open.why}.`
+      : `Herdr's split may have opened the inbox to the right of this terminal, but ${open.why}.`
   if (open.is === 'opened') return 'Opened the inbox in Herdr, to the right of this terminal.'
 
   return open.is === 'focused'
@@ -169,10 +198,13 @@ export const noHerdrModText = (target: AppTerminal) => herdrOpenText({ is: 'not-
 /**
  * A host's open action in a Herdr app terminal. Each call opens the Herdr look to the right of the terminal, or
  * focuses the panel already there. It resolves with whether the panel shows, and the line that says what happened.
- * When the panel does not show, the host opens its own inbox and shows that line. A call made while another runs gets
- * that call's result, so two quick presses open one panel.
+ * When the panel does not show, a host with its own inbox opens it and shows that line, and a host without one shows
+ * why. A call made while another runs gets that call's result, so two quick presses open one panel.
  */
-export function herdrPanelOpener(): (calls: HerdrOpenCalls, target: AppTerminal) => Promise<HerdrOpened> {
+export function herdrPanelOpener({ hasOwnInbox = true }: { hasOwnInbox?: boolean } = {}): (
+  calls: HerdrOpenCalls,
+  target: AppTerminal,
+) => Promise<HerdrOpened> {
   let remembered: string | null = null
   let pending: Promise<HerdrOpened> | null = null
 
@@ -183,7 +215,7 @@ export function herdrPanelOpener(): (calls: HerdrOpenCalls, target: AppTerminal)
     }))
     if ('pane' in opened) remembered = opened.pane
 
-    return { isShown: 'pane' in opened, text: herdrOpenText(opened) }
+    return { isShown: 'pane' in opened, text: herdrOpenText(opened, hasOwnInbox) }
   }
 
   return (calls, target) =>

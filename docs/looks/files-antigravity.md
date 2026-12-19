@@ -8,6 +8,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | --- | --- |
 | `antigravity/src/activation.ts` | Antigravity host. `hostActivation`: whether an agy process runs the host, decided once per process from its arguments, its Herdr terminal and that terminal's foreground program. |
 | `antigravity/src/hook-events.ts` | Antigravity host. `parseHook` reads a hook's payload, and `turnEvents` turns it into turn events with the process's tracker. `injectedSteps` builds the notes agy reads. |
+| `antigravity/src/outside-command.ts` | Antigravity host. `answerOutsideHost` answers a hook in an agy process that does not run the host: it ends the person's `/inbox:open` turn with why the inbox cannot open, and keeps a marker per conversation so agy's own turn after background work runs. |
 | `antigravity/src/hook.ts` | Antigravity host. `handleHook`: applies one hook's events to its session in one save under the process's tracker lock, after the reads that can be slow. It claims the Herdr terminal on a start, then publishes, marks arrivals and starts the update. |
 | `antigravity/src/hook-main.ts` | Antigravity host. `hook.mjs`, which agy runs for each hook. Prints `{}` and logs why when the hook fails. |
 | `antigravity/src/approve-main.ts` | Antigravity host. `approve.mjs`, the PreToolUse hook for the inbox's own tools, which prints `{"decision":"auto_approve"}`. |

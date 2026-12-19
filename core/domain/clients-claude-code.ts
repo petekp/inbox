@@ -65,6 +65,7 @@ export const CLAUDE_CODE: Client = {
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
     'herdr-open': { kind: 'full' },
+    'herdr-palette-open': { kind: 'full' },
     'herdr-install': { kind: 'full' },
     'herdr-other-machines': { kind: 'full' },
     'status-children': { kind: 'full' },

@@ -43,6 +43,7 @@ export type FeatureId =
   | 'herdr-sidebar'
   | 'herdr-look'
   | 'herdr-open'
+  | 'herdr-palette-open'
   | 'herdr-install'
   | 'herdr-other-machines'
   | 'status-children'

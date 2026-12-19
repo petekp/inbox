@@ -151,9 +151,11 @@ export async function withLock<T>(path: string, fn: () => Promise<T>, waitMs = L
   }
 }
 
+/** Runs `fn` under the lock if it frees within `waitMs`, and otherwise answers that it was not acquired. */
 export async function tryWithLock<T>(
   path: string,
   fn: () => Promise<T>,
+  waitMs = 0,
 ): Promise<{ acquired: true; value: T } | { acquired: false }> {
   let acquired = false
   try {
@@ -165,7 +167,7 @@ export async function tryWithLock<T>(
           acquired = true
           return fn()
         },
-        0,
+        waitMs,
       ),
     }
   } catch (err) {

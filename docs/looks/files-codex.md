@@ -27,6 +27,7 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/diagnostics.ts` | Codex host. Keeps only the diagnostic lines of a `codex exec` call's stderr, its errors and warnings. |
 | `codex/src/update-main.ts` | Codex host. Entry point for the update process. |
 | `codex/src/hook.ts` | Codex host. The hook logic that changes session state. |
+| `codex/src/inbox-command.ts` | Codex host. The skill mentions that open the inbox from UserPromptSubmit, the lines for a CLI outside Herdr or in the shared daemon, and the block that answers them. |
 | `codex/src/hook-main.ts` | Codex host. Entry point for the hooks. |
 | `codex/src/demo.ts` | Codex host. Turns the shared demo data into a session. |
 | `codex/src/transcript.ts` | Codex host. Reads the Codex session transcript, which Codex calls the rollout. Finds a chat's rollout and reads its tail and history. |

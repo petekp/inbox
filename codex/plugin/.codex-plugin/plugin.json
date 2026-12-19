@@ -7,6 +7,7 @@
   "license": "MIT",
   "mcpServers": "./.mcp.json",
   "hooks": "./hooks/hooks.json",
+  "skills": "./skills/",
   "interface": {
     "displayName": "Inbox",
     "shortDescription": "What waits on you in this conversation",

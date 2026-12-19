@@ -25,7 +25,17 @@ const here = dirname(fileURLToPath(import.meta.url))
 const out = join(here, 'mods', 'inbox')
 const isCheck = process.argv[2] === '--check'
 const APP_MODULES = ['gpui-kit', 'gpui-base', 'herdr']
-const MOD_JSON = `${JSON.stringify({ place: 'none' })}\n`
+/**
+ * The mod lives in no layout. Its palette entry splits the focused pane and opens the inbox to its right, for any agent;
+ * the panel shows the focused terminal of its tab, as every inbox panel does.
+ */
+const OPEN_INBOX = {
+  title: 'Open inbox',
+  command: 'pane.split',
+  args: { direction: 'right', mod: 'inbox' },
+  words: 'agent questions tasks findings',
+}
+const MOD_JSON = `${JSON.stringify({ place: 'none', palette: [OPEN_INBOX] })}\n`
 const COPIES = [join(here, '..', 'codex', 'plugin', 'dist', 'herdr-mod'), join(here, '..', 'omp', 'dist', 'herdr-mod')]
 
 const { devDependencies } = (await Bun.file(join(here, 'package.json')).json()) as {

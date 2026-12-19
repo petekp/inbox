@@ -1,3 +1,4 @@
+import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { isSessionFile } from '../../core/view/session-files'
 
 /** SessionStart, PreInvocation, PostToolUse and Stop. The PreToolUse permission hook runs its own small program and never reaches parseHook. */
@@ -143,16 +144,43 @@ export function injectedSteps(texts: readonly string[]): {
   return texts.length === 0 ? {} : { injectSteps: texts.map(systemMessage => ({ systemMessage: { systemMessage } })) }
 }
 
+/** What the person types to open the inbox: agy's `/` menu names the plugin's skill `open` this way. */
+const INBOX_COMMAND = '/inbox:open'
+
+export const isInboxCommand = (text: string) => text.trim() === INBOX_COMMAND
+
+/**
+ * What the hook prints for the person's `/inbox:open`: it ends the turn before the model call. agy shows an error
+ * message as one line with a warning sign, and shows nothing for a system message, so only a failure shows a line.
+ * agy keeps its spinner after a turn the hook ends without adding a step, so an open that shows the panel adds its
+ * line as a system message.
+ */
+export function commandAnswer(notes: readonly string[], opened: HerdrOpened | undefined) {
+  const outcome =
+    opened === undefined
+      ? []
+      : opened.isShown
+        ? [{ systemMessage: { systemMessage: `The person typed ${INBOX_COMMAND}. ${opened.text}` } }]
+        : [{ errorMessage: { userMessage: opened.text } }]
+  const steps = [...(injectedSteps(notes).injectSteps ?? []), ...outcome]
+
+  return { terminationBehavior: 'terminate', ...(steps.length > 0 && { injectSteps: steps }) }
+}
+
 type PausedTurn = { prompt: string; terminationReason?: string; error?: string }
+
+/** The `terminationReason` of agy's Stop for a turn a hook ended with `terminationBehavior: 'terminate'`. */
+const HOOK_ENDED_TURN = 'TERMINAL_CUSTOM_HOOK'
 
 /**
  * Where one agy process stands, saved between hooks in `<data>/processes/`. `paused` keeps the Stop's reason and error
  * in case the subagent's Stop lands after the root's and ends the turn. `afterPause` remembers the paused prompt after
- * the turn ends so a later system continuation repeating it reads unknown.
+ * the turn ends so a later system continuation repeating it reads unknown. `isCommand` marks the person's `/inbox:open`,
+ * whose turn the hook ends before the model call, so it starts and ends no turn of the session.
  */
 export type Tracker = {
   root: string | null
-  running: { prompt: string; wasPaused?: boolean } | null
+  running: { prompt: string; wasPaused?: boolean; isCommand?: boolean } | null
   paused: PausedTurn | null
   afterPause?: string | null
 }
@@ -166,7 +194,10 @@ export function isTracker(x: unknown): x is Tracker {
   const { root, running, paused, afterPause } = x
   const isRunning =
     running === null ||
-    (isRecord(running) && typeof running.prompt === 'string' && isOptional(running.wasPaused, 'boolean'))
+    (isRecord(running) &&
+      typeof running.prompt === 'string' &&
+      isOptional(running.wasPaused, 'boolean') &&
+      isOptional(running.isCommand, 'boolean'))
   const isPaused =
     paused === null ||
     (isRecord(paused) &&
@@ -305,6 +336,17 @@ export function turnEvents(
           ],
         )
       const cutOff: TurnEvent[] = isTurnRunning ? [{ kind: 'turn-cut-off', session }] : []
+      // The command leaves a paused turn running. Its prompt becomes the command's, which agy's own next turn repeats.
+      if (isInboxCommand(e.lastUserInput))
+        return result(
+          {
+            ...current,
+            running: { prompt: e.lastUserInput, isCommand: true },
+            paused: current.paused === null ? null : { ...current.paused, prompt: e.lastUserInput },
+            afterPause: null,
+          },
+          current.paused === null ? [...entry, ...cutOff] : entry,
+        )
 
       return result({ ...current, running: { prompt: e.lastUserInput }, paused: null, afterPause: null }, [
         ...entry,
@@ -335,6 +377,33 @@ export function turnEvents(
       ])
     }
     case 'Stop': {
+      const command = current.running?.isCommand ? current.running : null
+      // A turn agy starts on its own while a background task runs repeats `/inbox:open`, and continues as any turn.
+      if (command && e.terminationReason === HOOK_ENDED_TURN) {
+        const { paused } = current
+        if (paused === null)
+          return result({ ...current, running: null, afterPause: e.fullyIdle ? null : command.prompt }, [])
+        if (!e.fullyIdle) return result({ ...current, running: null }, [])
+        const pausedEnd: TurnEvent = {
+          kind: 'turn-end',
+          session,
+          terminationReason: paused.terminationReason ?? 'NO_TOOL_CALL',
+          error: paused.error ?? '',
+        }
+
+        return result({ ...current, running: null, paused: null, afterPause: paused.prompt }, [pausedEnd])
+      }
+      // A hook that did not end the command's turn, such as one past its time limit, let the model run it.
+      if (command) {
+        const ran = turnEvents({ ...current, running: { prompt: command.prompt }, paused: null }, e, isTurnRunning)
+        const cutOff: TurnEvent[] = current.paused === null ? [] : [{ kind: 'turn-cut-off', session }]
+        const started: TurnEvent[] = [
+          { kind: 'prompt', session, text: command.prompt, ...meta, initialNumSteps: null },
+          { kind: 'turn-start', session },
+        ]
+
+        return result(ran.tracker, [...cutOff, ...started, ...ran.events])
+      }
       if (e.fullyIdle) {
         const afterPause = current.paused?.prompt ?? (current.running?.wasPaused ? current.running.prompt : null)
 
