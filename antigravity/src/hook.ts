@@ -78,7 +78,8 @@ async function pruneTrackers(folder: string, isRunning: (pid: number) => boolean
   await Promise.all(names.filter(isEnded).map(name => rm(join(folder, name), { force: true })))
 }
 
-const unreported = ({ herdrReport: _, ...s }: AgyState): AgyState => s
+/** A session as a start or resume leaves it: Herdr's newest report is unknown, and the panel may open on its own again. */
+const unreported = ({ herdrReport: _, herdrPanelOpened: __, herdrPanelFailedAt: ___, ...s }: AgyState): AgyState => s
 
 /**
  * One hook. Prints `{}` when the process is not the host or the payload is unreadable, which it logs. The hooks of one
@@ -119,6 +120,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const applied: Applied = { notes: [], arrivals: [], update: 'none' }
   const left: { id: string; before: AgyState }[] = []
   let isCommand = false
+  let isClaimedByCommand = false
   await withLock(`${trackerPath}.lock`, async () => {
     const known = await readTracker(trackerPath)
     if (known === null && deps.isRunning) await pruneTrackers(processes, deps.isRunning)
@@ -156,6 +158,11 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (git !== null && folder !== null) x = placed(x, folder, git)
         if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
+        // Claimed before the publish below, so the open at the first ask never runs in the command's hook too.
+        if (isCommand && !x.herdrPanelOpened) {
+          x = { ...x, herdrPanelOpened: true }
+          isClaimedByCommand = true
+        }
 
         return x
       })
@@ -172,7 +179,12 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   if (applied.update === 'status-refresh') deps.startUpdate(root, STATUS_REFRESH)
 
   if (isCommand) {
-    return commandAnswer(applied.notes, await deps.openPanel?.())
+    const opened = await deps.openPanel?.()
+    if (isClaimedByCommand && opened?.mayBeShown !== true)
+      await agyStore
+        .sessionStore(dir, root, now, async () => undefined)
+        .update(x => ({ ...x, herdrPanelOpened: false }))
+    return commandAnswer(applied.notes, opened)
   }
 
   return NOTE_HOOKS.includes(e.kind) ? injectedSteps(applied.notes) : {}
