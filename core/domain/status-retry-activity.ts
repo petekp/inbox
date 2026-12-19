@@ -34,7 +34,7 @@ export function activityAsk({ subjects, milestones }: ActivityRows): string {
   const list = (kind: string, rows: readonly (Subject | Milestone)[]) => rows.map(r => `${kind} ${r.name}: "${r.text}"`)
   const rows = [...list('subject', subjects), ...list('milestone', milestones)].join('; ')
 
-  return `Where it stands says what is under way here, not the state of the work: ${rows}. Where it stands says what works so far and what is left, never what the agent or a child is doing: "CSV works, PDF left", not "export in progress", and "works offline, not reviewed", not "review running". When a piece has started and nothing in it works yet, say that: "fix started, not working". Write SET for each subject here and MILESTONE for each milestone, with its status and where it stands.`
+  return `Where it stands says what is under way here, not the state of the work: ${rows}. Where it stands says what works so far and what is left, never what the agent or a child is doing: "Email works, SMS next", not "SMS alerts underway", and "tablets work, not approved", not "approval underway". When a piece has started and nothing in it works yet, say that: "rewrite started, not working". Write SET for each subject here and MILESTONE for each milestone, with its status and where it stands.`
 }
 
 /**

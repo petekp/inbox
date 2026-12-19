@@ -56,7 +56,7 @@ export function unservedMilestones(
   return names.length > 0 && setsGoal(found.last, [...ops, ...newWorkFor(names)], now, askIds) ? names : []
 }
 
-const NAME_NEW_WORK = `A new subject names its work, never its milestone: "Search caching" serves "Search cached".`
+const NAME_NEW_WORK = `A new subject names its work, never its milestone: "Agenda caching" serves "Agenda cached".`
 
 export function unservedAsk(names: readonly string[]): string {
   const list = names.map(n => `"${n}"`).join(', ')

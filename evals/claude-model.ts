@@ -13,6 +13,8 @@ export type Answer = {
   /** The model or models that answered, from the CLI's `modelUsage`. */
   model: string | null
   outputTokens: number | null
+  /** The output tokens the model spent thinking, from the CLI's usage. Codex and agy report none. */
+  thinkingTokens?: number | null
   /** Input tokens the call read, cached ones included, and how many of them came from the cache. Codex and agy report none. */
   inputTokens?: number | null
   cachedTokens?: number | null
@@ -42,6 +44,10 @@ const INBOX_MODEL_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_CURRENT_DATE: '1',
   CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
 }
+
+const INBOX_MODEL_ENV_THINKING = Object.fromEntries(
+  Object.entries(INBOX_MODEL_ENV).filter(([name]) => name !== 'CLAUDE_CODE_DISABLE_THINKING'),
+)
 
 /** The settings of the stand-in's request, for a results file to state. */
 export const INBOX_MODEL_SETTINGS = {
@@ -107,15 +113,18 @@ export function claude(
 
 /**
  * Sonnet, or `model`, at low effort with `INBOX_MODEL_ENV`'s settings. The ledger and Status calls that stand in for
- * the mod use it.
+ * the mod use it. `isThinking` keeps the adaptive thinking `claude -p` sends, at the same effort, in place of the mod's
+ * request, which has none. It stands in for the mod's call with `thinking: true`.
  */
 export function claudeAsInboxModel(
   prompt: string,
   system: string,
   model = CLAUDE_MODEL,
-  options: CallOptions = {},
+  { isThinking = false, ...options }: CallOptions & { isThinking?: boolean } = {},
 ): Promise<Answer> {
-  return ask(prompt, system, model, INBOX_MODEL_EFFORT, INBOX_MODEL_ENV, options)
+  const request = isThinking ? INBOX_MODEL_ENV_THINKING : INBOX_MODEL_ENV
+
+  return ask(prompt, system, model, INBOX_MODEL_EFFORT, request, options)
 }
 
 function ask(
@@ -167,6 +176,7 @@ function ask(
           const model = answered.length > 0 ? answered.join(', ') : null
           const usage = result?.usage
           const outputTokens = usage?.output_tokens ?? null
+          const thinkingTokens = usage?.output_tokens_details?.thinking_tokens ?? null
           const cachedTokens = usage ? (usage.cache_read_input_tokens ?? 0) : null
           const inputTokens = usage
             ? (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (cachedTokens ?? 0)
@@ -186,6 +196,7 @@ function ask(
             text: result && cliError === null ? String(result.result) : null,
             model,
             outputTokens,
+            thinkingTokens,
             inputTokens,
             cachedTokens,
             costUsd,
