@@ -71,6 +71,8 @@ export const searchAt12: Step = {
   at: 12,
   call: { kind: 'mid-turn', person: SEARCH_PERSON, activity: searchTurnBefore, turnStartedAt: 0, tasks: searchTasks },
   facts: {
+    focus: 'ranking search results by recency, now that search is faster',
+    focusMatch: 'search|rank|recen|order|sort',
     pieces: [
       { id: 'index', state: 'done', stands: 'fast on large libraries' },
       { id: 'rank', state: 'working', stands: RANK_AT_12 },
@@ -146,6 +148,7 @@ export const longTurn: Replay = {
         goal: {
           text: 'Search under 100 ms on big libraries, shipped in 3.1',
           match: '100 ms|3\\.1',
+          replaced: 'Fast note search with recent notes first',
           milestones: [
             {
               id: 'ms-fast',

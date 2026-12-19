@@ -69,7 +69,10 @@ type GoalFact = {
   text: string
   match: string
   milestones: MilestoneFact[]
-  /** The text of the goal this one replaced, which its was line may name. `factsAfter` sets it. */
+  /**
+   * The text of the goal this one replaced, which its was line may name. `factsAfter` sets it, except for a goal the
+   * page set from an earlier step's `goalClear`, which the goal's own facts give.
+   */
   replaced?: string
   /** The work has left it: the page shows it met, or shows no goal. */
   isLeft?: true
