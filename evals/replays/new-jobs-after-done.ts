@@ -71,10 +71,6 @@ export const newJobsAfterDone: Replay = {
         ].join('\n'),
       },
       facts: {
-        goalClear: {
-          text: 'The --shout flag on GitHub and a clear clamp error',
-          match: 'shout|clamp|greet|capital|bound|script',
-        },
         focus: 'adding --shout to greet.js and a clear bounds error to clamp.js',
         focusMatch: 'shout|clamp|greet|bound',
         pastMatch: 'range end|end value',
