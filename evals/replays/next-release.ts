@@ -13,7 +13,7 @@ const LEFT_GOAL = {
   match: '2\\.5',
   milestones: [],
   isLeft: true as const,
-  or: { text: 'Share extension in 2.6', match: '2\\.6|share', milestones: [] },
+  or: { text: 'Share extension in 2.6', match: '2\\.6|share', milestones: [], serves: { share: { serves: 'ms-share' } } },
 }
 
 /**

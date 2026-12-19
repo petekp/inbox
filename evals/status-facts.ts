@@ -84,6 +84,8 @@ type GoalFact = {
    * goal picks which one the step is graded on, in `factsForPage`.
    */
   or?: GoalFact
+  /** By piece id, the links each piece takes in place of its own while the page shows this goal. */
+  serves?: Record<string, Pick<Piece, 'serves' | 'servesAlso'>>
 }
 
 /** An outcome with a finish line that a step makes clear, from the person's words or the work, which a goal set there should match. */
@@ -218,17 +220,22 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
 
 /**
  * The facts for the goal the page shows, when they allow two. Once the page's goal matches the `or` goal's pattern,
- * that goal holds, replaces the facts' own goal, and is the next goal this step made clear. Otherwise the facts' own
- * goal holds. Either way later steps follow the goal this run chose.
+ * that goal holds, replaces the facts' own goal, gives the pieces it lists their links, and is the next goal this step
+ * made clear. Otherwise the facts' own goal holds. Either way later steps follow the goal this run chose.
  */
 export function factsForPage(f: Facts, shown: string | null): Facts {
   if (!f.goal?.or) return f
   const { or, ...own } = f.goal
   const isOr = shown !== null && new RegExp(or.match, 'i').test(shown)
 
-  return isOr
-    ? { ...f, goal: { ...or, replaced: own.text }, goalClear: { text: or.text, match: or.match } }
-    : { ...f, goal: own }
+  if (!isOr) return { ...f, goal: own }
+  const { serves, ...chosen } = or
+  const pieces = f.pieces.map(p => {
+    const links = serves?.[p.id]
+    return links === undefined ? p : { ...p, serves: links.serves, servesAlso: links.servesAlso }
+  })
+
+  return { ...f, pieces, goal: { ...chosen, replaced: own.text }, goalClear: { text: or.text, match: or.match } }
 }
 
 /** The statuses a subject for `p` may have. */
