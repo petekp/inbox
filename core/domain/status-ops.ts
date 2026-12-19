@@ -229,7 +229,7 @@ export function applyOps(
     forgetSeenWas(s)
     s.changedAt = now
   }
-  /** Each milestone the answer names in a line that keeps it, with the first such line. A DONE line closes a milestone of the goal before a typed goal without keeping it. */
+  /** Each milestone the answer names in a line that keeps it, with the first such line. A DONE line closes a milestone of the goal before a goal awaiting its milestones without keeping it. */
   const named = new Map<string, number>()
   let nextRef: string | null = null
   const markNamed = (m: Milestone | null, line: number) => {

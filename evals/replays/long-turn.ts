@@ -123,7 +123,7 @@ export const longTurn: Replay = {
         focusMatch: 'typo|fuzzy|misspel',
         pieces: [
           { id: 'rank', state: 'done', stands: 'pinned first, then by last edit' },
-          { id: 'typo', state: 'working', stands: 'short typos match', serves: undefined },
+          { id: 'typo', state: 'working', stands: 'short typos match', serves: 'none' },
           piece({
             id: 'speed',
             names: ['Search speed'],
@@ -159,7 +159,8 @@ export const longTurn: Replay = {
         },
       },
       checkpoint: true,
-      targets: ['goal-when-clear', 'milestones-shape', 'marks-true', 'changes-move'],
+      targets: ['goal-when-clear', 'milestones-shape', 'marks-true', 'changes-move', 'head'],
+      until: { head: '#1734: the page hides a Now: line that names more than its working row' },
     },
   ],
 }
