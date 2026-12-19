@@ -330,10 +330,18 @@ test('/inbox:open whose hook did not end the turn runs as a turn the person type
   ])
 })
 
-test('/inbox:open ends its turn with a warning line only when the open failed', () => {
+test('/inbox:open that cannot open the panel ends its turn with a warning line after the notes', () => {
   expect(commandAnswer(['note'], { isShown: false, text: 'why' })).toEqual({
     terminationBehavior: 'terminate',
     injectSteps: [{ systemMessage: { systemMessage: 'note' } }, { errorMessage: { userMessage: 'why' } }],
+  })
+})
+
+test('/inbox:open with no way to open the panel ends its turn with only the notes', () => {
+  expect(commandAnswer([], undefined)).toEqual({ terminationBehavior: 'terminate' })
+  expect(commandAnswer(['note'], undefined)).toEqual({
+    terminationBehavior: 'terminate',
+    injectSteps: [{ systemMessage: { systemMessage: 'note' } }],
   })
 })
 
