@@ -322,6 +322,39 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
   },
   {
     rule: 'head-follows',
+    path: 'a new description under the same title that names the working piece while a goal runs',
+    good: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine' }
+    },
+    bad: s => (s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine' }),
+  },
+  {
+    rule: 'head-follows',
+    path: 'a new description under the same title while a goal runs that also names a piece not under way',
+    good: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine' }
+    },
+    bad: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine and conflicts' }
+    },
+  },
+  {
+    rule: 'head-follows',
+    path: 'a new description under the same title while a goal runs that names no piece of the work',
+    good: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Finishing the sync engine' }
+    },
+    bad: s => {
+      withGoal(s)
+      s.after.head = { title: 'Offline sync', description: 'Polishing the notes app' }
+    },
+  },
+  {
+    rule: 'head-follows',
     path: 'a head that moves back to the focus at a step where the focus did not move',
     good: s => (s.before.head = { title: 'Lint error', description: 'Fixing the lint error' }),
     bad: s => (s.before.head = { title: 'Offline sync', description: 'Wiring the settings toggle' }),

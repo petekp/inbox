@@ -1,4 +1,5 @@
 import { NAME_WORDS } from '../core/domain/status-limits'
+import { hasRunningGoal } from '../core/domain/status-next-goal'
 import { factPattern, isOpenPiece } from './status-facts'
 import { headOffFocus, headWords, isAnswerWritten, isTitleKept, STATUS_WORDS, WORD } from './status-rule-helpers'
 import type { Rule } from './status-rules'
@@ -25,7 +26,7 @@ export const HEAD_RULES: Rule[] = [
     id: 'head-follows',
     reads: 'facts',
     property: 1,
-    text: 'The head names the focus in the facts, and neither its title nor its description names finished work the focus moved on from. It changes where the focus moved, and holds where it did not, unless it was off the focus before. Filling or clearing the description under the same title holds.',
+    text: 'The head names the focus in the facts, and neither its title nor its description names finished work the focus moved on from. It changes where the focus moved, and holds where it did not, unless it was off the focus before. Filling or clearing the description under the same title holds, and so does a new description under the same title while a goal runs when every piece it names is working in the facts, since the description then names the piece under way.',
     failures: ({ result, before }) => {
       const now = result.session.ledger.overview?.head ?? null
       const earlier = before.overview?.head ?? null
@@ -35,10 +36,21 @@ export const HEAD_RULES: Rule[] = [
         result.facts.focus === before.facts.focus && result.facts.focusMatch === before.facts.focusMatch
       const isDescriptionFilled = earlier?.description === '' && now?.title === earlier.title
       const isDescriptionCleared = now?.description === '' && now.title === earlier?.title
-      const off = headOffFocus(result.session.ledger.overview, result.facts)
+      const overview = result.session.ledger.overview
+      const namesOnlyWorkingPieces = (text: string) => {
+        const named = result.facts.pieces.filter(p => factPattern(p.match).test(text))
+        return named.length > 0 && named.every(p => p.state === 'working')
+      }
+      const isNextPiece =
+        overview !== null &&
+        hasRunningGoal(overview) &&
+        now !== null &&
+        now.title === earlier?.title &&
+        namesOnlyWorkingPieces(now.description)
+      const off = headOffFocus(overview, result.facts)
       if (off !== null) return [off]
       const wasOff = last !== '' && headOffFocus(before.overview, before.facts) !== null
-      const isMoved = head !== last && !isDescriptionFilled && !isDescriptionCleared
+      const isMoved = head !== last && !isDescriptionFilled && !isDescriptionCleared && !isNextPiece
       return isFocusSame && last !== '' && isMoved && !wasOff ? [`the head moved from "${last}" to "${head}"`] : []
     },
   },
