@@ -196,6 +196,15 @@ export function applyOps(
   const closedHere = new Set<string>()
   const find = (ref: string) => findSubject(o.subjects, ref)
   /**
+   * A subject as `find` reads it, or by name among the subjects this answer closed. Goal lines apply after the subject
+   * lines, so a SERVES line can then still place work that started and finished in this exchange, which has no id yet.
+   */
+  const findPlaced = (ref: string) => {
+    const key = nameKey(clipWords(ref, NAME_KEPT))
+
+    return find(ref) ?? o.subjects.findLast(s => closedHere.has(s.id) && nameKey(s.name) === key) ?? null
+  }
+  /**
    * The subject that closed since the person last looked whose name `name` repeats word for word, the latest first. A
    * NEW for it reopens it, so the page shows one row for the piece, not one for each time it finished. A longer name,
    * as "Retry button release" after "Retry button", is other work. A subject this answer closed is not reopened by it,
@@ -275,7 +284,7 @@ export function applyOps(
     if (op.kind === 'goal' || op.kind === 'retire' || op.kind === 'milestone' || op.kind === 'serves') {
       const earlier = o.milestones
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
-      o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines, linkLines)
+      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines)
       if (op.kind === 'goal' && o.milestones !== earlier) for (const m of earlier) replacedMilestones.set(m.id, m.name)
       if (op.kind === 'milestone') markNamed(findMilestone(o, op.name), n)
       if (line.kind === 'serves' && line.milestone !== null) markNamed(findMilestone(o, line.milestone), n)

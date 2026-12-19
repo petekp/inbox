@@ -144,6 +144,38 @@ test('a DONE may name a subject the same answer adds, even a name longer than th
   expect(done.subjects[0]).toMatchObject({ status: 'done', closedAt: 100 })
 })
 
+test('a NEW written as done adds the subject and closes it, alone or before its own DONE', () => {
+  expect(opsOf('NEW: done | Footer typo | fixed in settings footer')).toEqual([
+    { kind: 'new', status: 'working', name: 'Footer typo', text: 'fixed in settings footer' },
+    { kind: 'done', ref: 'Footer typo', text: 'fixed in settings footer' },
+  ])
+  const answer = [
+    'NEW: done | Footer typo | fixed in settings footer',
+    'DONE: Footer typo | fixed',
+    'NEW: working | Share sheet speed | loading attachments as they scroll',
+  ].join('\n')
+  const applied = applyOps(null, opsOf(answer), 100, NO_ASKS)
+
+  expect(applied.subjects).toMatchObject([
+    { name: 'Footer typo', status: 'done', closedAt: 100 },
+    { name: 'Share sheet speed', status: 'working' },
+  ])
+})
+
+test('a SERVES line places work the same answer started and finished under its milestone', () => {
+  const answer = [
+    'GOAL: Notes support images and PDFs | done Images usable; working PDFs usable',
+    'NEW: working | Image attachments | photos display inline',
+    'SERVES: Image attachments | Images usable',
+    'DONE: Image attachments | photos display inline',
+    'NEW: working | PDF attachments | opening unfinished',
+    'SERVES: PDF attachments | PDFs usable',
+  ].join('\n')
+  const applied = applyOps(null, opsOf(answer), 100, NO_ASKS)
+
+  expect(applied.serves).toEqual({ s1: 'm1', s2: 'm2' })
+})
+
 test('a DROP INTO folds a subject into another, which names it, and a WAS keeps the replaced plan until the person has seen it', () => {
   const three = after(
     null,

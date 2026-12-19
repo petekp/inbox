@@ -115,6 +115,24 @@ function opOf(key: string, f: string[]): Op | null {
 }
 
 /**
+ * A line's operations. `NEW: done | name | text` is read as a NEW and a DONE for that name, which is how the prompt
+ * asks for work that started and finished in one exchange.
+ */
+function lineOps(key: string, f: string[]): Op[] {
+  const [status, name, text = ''] = f
+  const isNewDone = key === 'NEW' && statusWord(status) === 'done'
+  if (isNewDone && name) {
+    return [
+      { kind: 'new', status: 'working', name, text },
+      { kind: 'done', ref: name, text },
+    ]
+  }
+  const op = opOf(key, f)
+
+  return op === null ? [] : [op]
+}
+
+/**
  * What the answer says after it takes lines back. A NO CHANGE line cancels every line before it, a correction takes
  * back the lines it corrects, and of several lines that set one subject's standing, only the last counts. A NEW and a
  * DONE for the same name both stay, since writing both is how work that started and finished in one exchange is
@@ -139,8 +157,8 @@ export function parseStatus(text: string | null): StatusAnswer | null {
     const m = LINE.exec(raw.trim())
     const f = fields(m?.[2] ?? '')
     const keyword = (m?.[1] ?? '').toUpperCase().replace(' ', '')
-    const op = m && !f.some(isPlaceholder) ? opOf(keyword, f) : null
-    return op === null ? [] : [{ is: 'op', op, keyword }]
+    const ops = m && !f.some(isPlaceholder) ? lineOps(keyword, f) : []
+    return ops.map(op => ({ is: 'op', op, keyword }))
   })
   if (!all.some(line => line.is === 'op')) return null
   const ops = afterRetractions(all)
