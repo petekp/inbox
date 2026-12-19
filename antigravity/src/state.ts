@@ -50,6 +50,8 @@ export type AgyState = Session & {
    * question or task, so it opens on its own at most once per session.
    */
   herdrPanelOpened?: boolean
+  /** When the session's last open at the first ask failed. Only a question or task that came after it tries again. */
+  herdrPanelFailedAt?: number
   /** The process fetching the session's PRs, while one does. */
   prFetchPid?: number
 }

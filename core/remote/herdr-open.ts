@@ -6,11 +6,21 @@ import { joinPath } from '../domain/local-paths'
 
 const HERDR_APP_TIMEOUT_MS = 5000
 
+/**
+ * The longest an open's commands may take up to its split, and after it, so a host's hook, which agy stops at 30 s,
+ * never waits on it. The time after the split is its own, so a slow start still leaves time to give the keys back.
+ */
+const BEFORE_SPLIT_BUDGET_MS = 8000
+const AFTER_SPLIT_BUDGET_MS = 6000
+
 /** What `herdr-app do pane.split` prints, after its command name, for arguments the app does not know. */
 const PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/
 
 /** What `herdr-app do pane.focus` prints for a pane id the app no longer has. */
 const NO_SUCH_PANE = 'no such pane'
+
+/** What `herdr-app do pane.resize` prints for a pane id the app no longer has. */
+const NO_PANE = /^no pane "/
 
 type AppTerminal = Extract<HerdrTarget, { kind: 'terminal' }>
 
@@ -27,22 +37,41 @@ type HerdrOpen = { is: 'opened' | 'focused' | 'shown'; pane: string } | { is: 'n
  */
 export type HerdrOpenCalls = { run: Run; isFile: (path: string) => Promise<boolean> }
 
-export type HerdrOpened = { isShown: boolean; text: string }
+/**
+ * What an open did. `isShown`: the panel shows. `mayBeShown`: it shows, or a split that named no pane may have opened
+ * it, so a host that opens the panel once does not open it again.
+ */
+export type HerdrOpened = { isShown: boolean; mayBeShown: boolean; text: string }
 
 type Ran = Awaited<ReturnType<Run>>
 
-/** The terminal's pane in `herdr-app ls`, which lists each space's tabs and their terminals. Remote spaces name a machine. */
-function paneOf(ls: string, terminal: string): string | null {
+/**
+ * Where the terminal sits in `herdr-app ls`, which lists each space's tabs and their terminals: its pane, the other
+ * terminals of its tab, and every terminal's pane. Remote spaces name a machine.
+ */
+function placeOf(
+  ls: string,
+  terminal: string,
+): { pane: string; tabTerminals: string[]; terminalPanes: string[] } | null {
   const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : [])
   try {
     const spaces = list<{ machine?: unknown; tabs?: unknown }>((JSON.parse(ls) as { spaces?: unknown })?.spaces)
-    const rows = spaces
+    const tabs = spaces
       .filter(space => space?.machine == null)
       .flatMap(space => list<{ terminals?: unknown }>(space.tabs))
-      .flatMap(tab => list<{ terminal?: unknown; pane?: unknown }>(tab?.terminals))
+      .map(tab => list<{ terminal?: unknown; pane?: unknown }>(tab?.terminals))
+    const rows = tabs.find(tab => tab.some(row => row?.terminal === terminal)) ?? []
     const pane = rows.find(row => row?.terminal === terminal)?.pane
+    const others = rows.filter(row => row?.terminal !== terminal)
+    const texts = (values: unknown[]) => values.filter((v): v is string => typeof v === 'string' && v !== '')
 
-    return typeof pane === 'string' && pane ? pane : null
+    return typeof pane === 'string' && pane
+      ? {
+          pane,
+          tabTerminals: texts(others.map(row => row?.terminal)),
+          terminalPanes: texts(tabs.flat().map(row => row?.pane)),
+        }
+      : null
   } catch {
     return null
   }
@@ -73,6 +102,20 @@ function failure(r: Ran): string {
 
 const runFor = (calls: HerdrOpenCalls, argv: string[]) => calls.run(argv, { cwd: '/', timeoutMs: HERDR_APP_TIMEOUT_MS })
 
+/** `calls` whose commands share `budgetMs`: each gets what is left, and one past it fails unrun, as unstartable. */
+function withinBudget(calls: HerdrOpenCalls, budgetMs: number): HerdrOpenCalls {
+  const until = Date.now() + budgetMs
+
+  return {
+    ...calls,
+    run: (argv, opts) => {
+      const left = until - Date.now()
+      if (left <= 0) return Promise.resolve({ code: UNSTARTABLE_CODE, stdout: '', stderr: 'the open ran out of time' })
+      return calls.run(argv, { ...opts, timeoutMs: Math.min(opts.timeoutMs, left) })
+    },
+  }
+}
+
 /** Runs `args` with the first of `commands` that starts, or resolves null when none does. */
 async function firstStarted(calls: HerdrOpenCalls, commands: readonly string[], args: string[]) {
   for (const command of commands) {
@@ -83,9 +126,13 @@ async function firstStarted(calls: HerdrOpenCalls, commands: readonly string[], 
   return null
 }
 
-/** The pane the terminal's `inbox.panel` label names, read with `hc get --json`, or null. */
-async function labelledPanel(calls: HerdrOpenCalls, target: AppTerminal): Promise<string | null> {
-  const got = await firstStarted(calls, target.hc, ['get', target.terminal, '--json'])
+/** The pane the `inbox.panel` label of `terminal` names, read with `hc get --json`, or null. */
+async function labelledPanel(
+  calls: HerdrOpenCalls,
+  target: AppTerminal,
+  terminal = target.terminal,
+): Promise<string | null> {
+  const got = await firstStarted(calls, target.hc, ['get', terminal, '--json'])
   const labels = got?.r.code === 0 ? printed(got.r, 'labels') : null
   const pane = labels && typeof labels === 'object' ? (labels as Record<string, unknown>)[PANEL_LABEL] : null
 
@@ -106,6 +153,18 @@ export function hasHerdrMod(isFile: HerdrOpenCalls['isFile'], target: AppTermina
 const noModWhy = (target: AppTerminal) =>
   `the Herdr app has no inbox mod in ${target.appHome ? joinPath(target.appHome, 'mods') : 'its settings folder/mods'}`
 
+type DoCommand = (command: string, args: Record<string, unknown>) => Promise<Ran>
+
+/**
+ * Whether a pane is still in the window, read with a resize by 0 px, which moves nothing and leaves focus alone.
+ * Only `no pane` says it is gone, so a failure for any other reason, such as a pane in a tab not shown, counts as there.
+ */
+async function isPaneThere(doCommand: DoCommand, pane: string): Promise<boolean> {
+  const r = await doCommand('pane.resize', { pane, direction: 'right', px: 0 })
+
+  return r.code === 0 || !NO_PANE.test(printedText(r, 'error') ?? '')
+}
+
 /**
  * Opens the Herdr look to the right of the host's app terminal, with `pane.split` and the `inbox` mod, whose `beside`
  * prop names the terminal so the look can find its own pane by the terminal's `inbox.panel` label. When the
@@ -113,56 +172,71 @@ const noModWhy = (target: AppTerminal) =>
  * fails with `no such pane` means the panel is gone, so it splits. Any other failure leaves the panel as it is.
  * A Herdr app older than `pane.split`'s `props` refuses the split and names `props` as an unknown argument. Only then
  * does it split again without them, and that panel finds its tab as a panel opened with no props does. When that split
- * fails too, it reports why the first one did. Unless `takesFocus`, it then focuses the pane that had the keys before, which
- * `herdr-app status` names, so an open the person did not ask for leaves their keys and tab where they were.
+ * fails too, it reports why the first one did.
+ *
+ * An open with `takesFocus` false is one the person did not ask for. It focuses nothing it finds, and checks a known
+ * panel with `isPaneThere` instead. It splits nothing when another terminal of the tab has a panel, which shows the
+ * tab's focused terminal, this one included. Herdr's split focuses the new panel when its tab is shown, and has no
+ * argument that keeps focus. So right after the split, when `herdr-app status` names the new panel focused, or, for a
+ * split that named no pane, a new pane that is no terminal's, it focuses the pane status named before the split, or
+ * else the terminal's own pane. A person who moved to another tab meanwhile stays there. The commands up to the split
+ * and those after it each share a time budget, and a split the budget left no time for did not run.
  */
 async function openHerdrPanel(
-  calls: HerdrOpenCalls,
+  allCalls: HerdrOpenCalls,
   target: AppTerminal,
   remembered: string | null,
   takesFocus: boolean,
 ): Promise<HerdrOpen> {
   const notOpened = (why: string): HerdrOpen => ({ is: 'not-opened', why })
+  const calls = withinBudget(allCalls, BEFORE_SPLIT_BUDGET_MS)
   if (!(await hasHerdrMod(calls.isFile, target))) return notOpened(noModWhy(target))
   const ls = await firstStarted(calls, target.herdrApp, ['ls'])
   if (!ls) return notOpened(`no herdr-app started. Tried ${target.herdrApp.join(', then ')}`)
   if (ls.r.code !== 0) return notOpened(`herdr-app ls failed: ${failure(ls.r)}`)
-  const pane = paneOf(ls.r.stdout, target.terminal)
-  if (!pane) return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`)
-  const doCommand = (command: string, args: Record<string, unknown>) =>
-    runFor(calls, [ls.command, 'do', command, JSON.stringify(args)])
-  const status = takesFocus ? null : await runFor(calls, [ls.command, 'status'])
-  const focusedBefore = status?.code === 0 ? printedText(status, 'focused_pane') : null
-  const opened = await placePanel(calls, target, remembered, pane, doCommand)
-  if (focusedBefore && 'pane' in opened && opened.pane !== focusedBefore)
-    await doCommand('pane.focus', { pane: focusedBefore })
-
-  return opened
-}
-
-/** Focuses the panel `openHerdrPanel` knows of, or splits `pane` to open one. */
-async function placePanel(
-  calls: HerdrOpenCalls,
-  target: AppTerminal,
-  remembered: string | null,
-  pane: string,
-  doCommand: (command: string, args: Record<string, unknown>) => Promise<Ran>,
-): Promise<HerdrOpen> {
-  const notOpened = (why: string): HerdrOpen => ({ is: 'not-opened', why })
+  const place = placeOf(ls.r.stdout, target.terminal)
+  if (!place) return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`)
+  const doIn =
+    (within: HerdrOpenCalls): DoCommand =>
+    (command, args) =>
+      runFor(within, [ls.command, 'do', command, JSON.stringify(args)])
+  const doCommand = doIn(calls)
+  const focusedPane = async (within: HerdrOpenCalls) => {
+    const status = await runFor(within, [ls.command, 'status'])
+    return status.code === 0 ? printedText(status, 'focused_pane') : null
+  }
   const known = (await labelledPanel(calls, target)) ?? remembered
-  if (known) {
+  if (known && takesFocus) {
     const focus = await doCommand('pane.focus', { pane: known })
     if (focus.code === 0) return { is: 'focused', pane: known }
     if (printedText(focus, 'error') !== NO_SUCH_PANE) return { is: 'shown', pane: known }
     await labelPanel(calls, target, '')
   }
-  const splitArgs = { direction: 'right', pane, mod: 'inbox' }
+  if (known && !takesFocus) {
+    if (await isPaneThere(doCommand, known)) return { is: 'shown', pane: known }
+    await labelPanel(calls, target, '')
+  }
+  if (!takesFocus)
+    for (const other of place.tabTerminals) {
+      const panel = await labelledPanel(calls, target, other)
+      if (panel && (await isPaneThere(doCommand, panel))) return { is: 'shown', pane: panel }
+    }
+  const focusedBefore = takesFocus ? null : await focusedPane(calls)
+  const splitArgs = { direction: 'right', pane: place.pane, mod: 'inbox' }
   const splitBeside = await doCommand('pane.split', { ...splitArgs, props: { beside: target.terminal } })
   const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside))
   const split = isPropsRefused ? await doCommand('pane.split', splitArgs) : splitBeside
   const panel = split.code === 0 ? printedText(split, 'pane') : null
+  const mayHaveSplit = split.code === 0 || split.code === TIMED_OUT_CODE
+  const after = withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS)
+  if (!takesFocus && mayHaveSplit) {
+    const focused = await focusedPane(after)
+    const isNewFocus = focused !== null && focused !== focusedBefore
+    const isTakenByPanel = panel ? focused === panel : isNewFocus && !place.terminalPanes.includes(focused)
+    if (isTakenByPanel) await doIn(after)('pane.focus', { pane: focusedBefore ?? place.pane })
+  }
   if (panel) {
-    await labelPanel(calls, target, panel)
+    await labelPanel(after, target, panel)
     return { is: 'opened', pane: panel }
   }
   if (split.code === 0) return { is: 'unsure', why: 'it named no new pane' }
@@ -196,8 +270,9 @@ export const noHerdrModText = (target: AppTerminal) => herdrOpenText({ is: 'not-
  * A host's open action in a Herdr app terminal. Each call opens the Herdr look to the right of the terminal, or
  * focuses the panel already there. It resolves with whether the panel shows, and the line that says what happened.
  * When the panel does not show, a host with its own inbox opens it and shows that line, and a host without one shows
- * why. A call made while another runs gets that call's result, so two quick presses open one panel. A call with
- * `takesFocus` false, for an open the person did not ask for, gives the keys back to the pane that had them.
+ * why. A call made while another runs gets that call's result, so two quick presses open one panel, except that a call
+ * with `takesFocus` made while one without it runs starts again once that one ends, and then focuses the panel. A call
+ * with `takesFocus` false, for an open the person did not ask for, leaves the keys where they were.
  */
 export function herdrPanelOpener({ hasOwnInbox = true }: { hasOwnInbox?: boolean } = {}): (
   calls: HerdrOpenCalls,
@@ -214,11 +289,26 @@ export function herdrPanelOpener({ hasOwnInbox = true }: { hasOwnInbox?: boolean
     }))
     if ('pane' in opened) remembered = opened.pane
 
-    return { isShown: 'pane' in opened, text: herdrOpenText(opened, hasOwnInbox) }
+    return {
+      isShown: 'pane' in opened,
+      mayBeShown: opened.is !== 'not-opened',
+      text: herdrOpenText(opened, hasOwnInbox),
+    }
   }
 
-  return (calls, target, takesFocus = true) =>
-    (pending ??= open(calls, target, takesFocus).finally(() => {
-      pending = null
-    }))
+  let pendingTakesFocus = false
+  const start = (calls: HerdrOpenCalls, target: AppTerminal, takesFocus: boolean) => {
+    pendingTakesFocus = takesFocus
+    const started = open(calls, target, takesFocus).finally(() => {
+      if (pending === started) pending = null
+    })
+    pending = started
+    return started
+  }
+
+  return (calls, target, takesFocus = true) => {
+    if (!pending) return start(calls, target, takesFocus)
+    if (pendingTakesFocus || !takesFocus) return pending
+    return pending.then(() => start(calls, target, true))
+  }
 }

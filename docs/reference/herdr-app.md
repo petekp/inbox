@@ -22,6 +22,18 @@ Checked live on 2026-11-26 with hc 0.1.22, on a terminal `hc run --bg` made, by 
 - Each label change is one line: `{"jsonrpc":"2.0","method":"event","params":{"data":{"labels":{…,"inbox.press":"press-1"}},"seq":…,"terminal":"t1mr","type":"labels"}}`. `hooks/mod/mod-herdr.ts:wakeLabelIn` reads this shape.
 - `--doc <NAME>` follows a document by name. It does not follow labels, so the mod still follows the terminal and keeps its 10-second poll for an event it missed.
 
+## Opening a mod pane beside a terminal
+
+Checked live on 2026-12-19 with Herdr app 0.1.21 on a second Mac, in a scratch app home, with `herdr-app commands`, `ls`, `status` and `do`.
+
+- `pane.split` takes `direction` (required), `pane`, `argv`, `mod` and `props`. It has no argument that keeps focus.
+- A `pane.split` with `mod: inbox` on the pane of a tab not on screen answered `{"pane":"<id>"}` and left the shown tab and its focused pane as they were. A split in the tab on screen moved focus to the new pane.
+- `herdr-app status` prints `zoom`, `font_size`, `ui_font_size`, `space`, `tab`, `focused_pane`, `layout`, `agent`, `floats`, `overlays` and `errors`. `focused_pane` and `tab` are null with no space open.
+- `herdr-app ls` lists spaces, their tabs and each tab's terminals, with `terminal`, `pane`, `status`, `app`, `name` and `sub_agents`. It lists no mod pane.
+- `pane.resize` with `px: 0` on a pane of the tab on screen exits 0 and changes no pixel of the window or its focus. On a pane in a tab not on screen it fails with "that pane isn't on screen". On a pane id the app does not have it fails with `no pane "<id>"`. So it tells whether a pane exists without focusing it.
+- `pane.focus` on a pane id the app does not have fails with "no such pane".
+- A mod's `mod.json` can list `palette` entries, each an app command with fixed `args` (doc, added in Herdr 0.1.18). The args are fixed, so an entry cannot name the focused terminal. With no `pane`, `pane.split` splits the focused pane, and it fails while a layout's terminal block has focus (doc).
+
 ## The globals a mod gets
 
 Herdr's mod runtime is gpui-shell 0.7.1, built into the Herdr app. It runs a mod on QuickJS, through the `rquickjs` crate. The app's binary names its engine files under `vendor/gpui-kit/crates/shell/src/engine/quickjs/`. The source of the app and of gpui-kit was not available, so this list comes from the runtime, not from source. Herdr's own repository, the terminal multiplexer, holds no gpui-kit or app code.

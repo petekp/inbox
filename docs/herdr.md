@@ -9,13 +9,18 @@ no model call for it. A Codex CLI must run with `codex --no-daemon`, since
 in Codex's shared daemon it cannot tell which terminal it runs in.
 
 agy and the Codex CLI draw no counts of their own. So each opens the pane on
-its own the first time a session has a question or task for you. It skips
-that when a pane already shows the session, and it leaves the keys where they were. It opens it only once per
-session, so a pane you close stays closed until the next session. Two
-sessions in one tab each open their own pane.
+its own the first time a session has a question or task for you, and leaves
+the keys where they were. It skips that when a pane already shows the
+session, or when another terminal in the tab has one, since a pane shows the
+tab's focused terminal. Only that first question or task can open it, so a
+pane you close stays closed until you start or resume a session. A session
+already running when the inbox updates counts as new.
 
 Herdr's command palette has **Open inbox**, which opens the pane to the
-right of the focused pane. Press Cmd-Shift-P and type `inbox`.
+right of the focused pane. Press Cmd-Shift-P and type `inbox`. It needs
+Herdr 0.1.18 or later. It labels no terminal, so a later palette press or
+typed open splits another pane beside it. With a layout's terminal block
+focused, it opens nothing.
 
 To open the pane from a script, run
 `herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,

@@ -9,7 +9,7 @@ const INIT_PID = 1
 const MAX_ANCESTORS = 6
 
 /** Whether `pid` runs under the shared daemon, whichever process started it. */
-async function isUnderSharedDaemon(pid: number, run: Run): Promise<boolean> {
+export async function isUnderSharedDaemon(pid: number, run: Run): Promise<boolean> {
   let current = pid
   for (let level = 0; level < MAX_ANCESTORS && current > INIT_PID; level++) {
     const r = await run(['ps', '-o', 'ppid=,command=', '-p', String(current)], { cwd: '/', timeoutMs: PS_TIMEOUT_MS })

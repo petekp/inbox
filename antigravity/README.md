@@ -61,8 +61,9 @@ without asking you. Other tools ask as before.
    the inbox cannot open, agy shows why as a warning.
 
 The inbox also opens on its own the first time a session has a question or
-task for you. It does that once per session, so a pane you close stays
-closed until the next session. Herdr's command palette has **Open inbox**
+task for you, unless a pane in the tab shows it already. Only that first
+one opens it, so a pane you close stays closed until you start or resume a
+session. Herdr's command palette has **Open inbox**
 too: press Cmd-Shift-P and type `inbox`. An inbox pane that is already open
 in the same tab works as well. It shows the inbox of the terminal you
 focused last in its tab.

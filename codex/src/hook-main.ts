@@ -8,9 +8,10 @@ import { summaryOnWrite } from './summary'
 import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
 import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
+import { herdrTarget } from '../../core/remote/herdr'
 import { openPanelBeside } from '../../node-host/herdr-panel'
 import { IN_SHARED_DAEMON, OUTSIDE_HERDR } from './inbox-command'
-import { withoutSharedTerminal } from './shared-daemon'
+import { isUnderSharedDaemon, withoutSharedTerminal } from './shared-daemon'
 import { handleHook } from './hook'
 import type { HookInput } from './hook'
 import { dataDir } from './data-dir'
@@ -40,7 +41,13 @@ async function main() {
       summaryOnWrite(process.env, dir, Date.now, codexPid),
     ),
     herdrTerminal: herdrTerminal(process.env, 'codex', run, dir, codexPid, herdrLog(dir)),
-    openPanel: () => openPanelBeside(process.env, run, isInSharedDaemon ? IN_SHARED_DAEMON : OUTSIDE_HERDR),
+    openPanel: async () => {
+      // A daemon started outside Herdr has no terminal to strip, and still runs threads typed in Herdr.
+      const isInDaemon =
+        isInSharedDaemon ||
+        (herdrTarget(process.env) === null && (await isUnderSharedDaemon(process.ppid, run).catch(() => false)))
+      return openPanelBeside(process.env, run, isInDaemon ? IN_SHARED_DAEMON : OUTSIDE_HERDR)
+    },
     removeSummary: id => removeEndedSummary(process.env, dir, 'codex', id),
     run,
     parentPid: process.ppid,

@@ -11,6 +11,7 @@ import type { CommandStore } from '../core/runtime/remote-command-state'
 import { remoteViewerReceipts, viewedTab } from '../core/runtime/remote-viewers'
 import { NEXT_BUILD_MARK } from '../core/view/banners'
 import { isWaitingRow } from '../core/view/rows'
+import type { RowView } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import type { Dialog, Session } from '../types'
 import { nodePublishFiles } from './atomic-write'
@@ -30,10 +31,13 @@ type ReportedSession = Session & {
   writtenAt?: number
   herdrReport?: { key: string; seq: number }
   /**
-   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's command or at the first
-   * question or task, so it opens on its own at most once per session.
+   * Whether the session reached its first question or task that waits on the person, or opened the inbox panel beside
+   * its Herdr app terminal at the person's command, so the panel opens on its own at most once per session. A start or
+   * resume clears it.
    */
   herdrPanelOpened?: boolean
+  /** When the session's last open at the first ask failed. Only a question or task that came after it tries again. */
+  herdrPanelFailedAt?: number
 }
 
 /** What a Node host gives the publisher about one of its sessions. */
@@ -79,7 +83,9 @@ type PublishingHost<S extends ReportedSession> = {
  * keeps the newest report Herdr took, and a report that would match it sends none. A report that fails to send is not
  * kept, so the next write sends it again. For a host that `opensPanelAtFirstAsk`, the first published state with a
  * question or task that waits on the person opens the panel, unless a look shows the session already. The session saves
- * that it did under the lock, and opens after it, so each session opens the panel on its own once.
+ * that first ask under the lock, whether or not a look shows it, and opens after the lock, so each session opens the
+ * panel on its own at most once, and a panel the person closed stays closed. An open that fails clears what it saved,
+ * and saves when it failed, so a question or task that comes after it tries again.
  */
 export function herdrPublisher<S extends ReportedSession>(
   env: NodeJS.ProcessEnv,
@@ -136,10 +142,13 @@ export function herdrPublisher<S extends ReportedSession>(
         return
       }
       const view = sessionView(s, at, host.settleWindowMs)
-      const hasWaitingAsk = [...view.needsYou.questions, ...view.needsYou.tasks].some(isWaitingRow)
+      const failedAt = s.herdrPanelFailedAt ?? null
+      const isAskToOpenAt = (row: RowView) => isWaitingRow(row) && (failedAt === null || (row.at ?? 0) > failedAt)
+      const hasWaitingAsk = [...view.needsYou.questions, ...view.needsYou.tasks].some(isAskToOpenAt)
       const isShown = viewedTab(viewers.leases, at) !== null
-      isPanelDue = host.opensPanelAtFirstAsk === true && isPublished && !s.herdrPanelOpened && hasWaitingAsk && !isShown
-      if (isPanelDue) await host.save(id, saved => ({ ...saved, herdrPanelOpened: true }))
+      const isFirstAsk = host.opensPanelAtFirstAsk === true && isPublished && !s.herdrPanelOpened && hasWaitingAsk
+      if (isFirstAsk) await host.save(id, saved => ({ ...saved, herdrPanelOpened: true }))
+      isPanelDue = isFirstAsk && !isShown
       const tokens = herdrTokens(s.ledger, s.stop, view, host.dialogs(s))
       const r = { target, tokens, session: isPublished ? id : null, seq }
       const key = herdrReportKey(r)
@@ -147,6 +156,12 @@ export function herdrPublisher<S extends ReportedSession>(
       if (!(await report(run, async () => r))) return
       await host.save(id, saved => ({ ...saved, herdrReport: { key, seq } }))
     }).catch(() => undefined)
-    if (isPanelDue) log(`opened at the first ask: ${(await openPanelIn(run, target, '', false)).text}`)
+    if (!isPanelDue) return
+    const opened = await openPanelIn(run, target, '', false)
+    log(`opened at the first ask: ${opened.text}`)
+    if (!opened.mayBeShown)
+      await withLock(`${statePath(dir, id)}.herdr`, () =>
+        host.save(id, s => ({ ...s, herdrPanelOpened: false, herdrPanelFailedAt: now() })),
+      ).catch(() => undefined)
   }
 }

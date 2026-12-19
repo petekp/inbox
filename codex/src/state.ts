@@ -111,6 +111,8 @@ export type SessionState = Session & {
    * question or task, so it opens on its own at most once per session.
    */
   herdrPanelOpened?: boolean
+  /** When the session's last open at the first ask failed. Only a question or task that came after it tries again. */
+  herdrPanelFailedAt?: number
   /**
    * The process id of the Inbox tab's server while it runs a PR fetch for this chat. The hooks and updates publish the
    * chat for the Herdr look from their own processes, so the server saves it for them. Codex only.

@@ -130,7 +130,8 @@ export function openInHerdr(calls: HerdrCalls): Promise<HerdrOpened> | HerdrOpen
     if (!opened.isShown) calls.log(opened.text)
     return opened
   }
-  if (!appTerminal.hasMod) return logged({ isShown: false, text: noHerdrModText(appTerminal.target) })
+  if (!appTerminal.hasMod)
+    return logged({ isShown: false, mayBeShown: false, text: noHerdrModText(appTerminal.target) })
 
   return openHerdrPanel(openCalls(calls), appTerminal.target).then(logged)
 }

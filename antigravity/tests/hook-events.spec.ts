@@ -1,14 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import {
-  commandAnswer,
-  injectedSteps,
-  isCommandPayload,
-  isTracker,
-  NO_TRACKER,
-  parseHook,
-  turnEvents,
-} from '../src/hook-events'
+import { commandAnswer, injectedSteps, isTracker, NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
 import { payloadsOf, replay, summary } from './replay'
 
 const turn = (id: string, probe: string, ...middle: string[]) => [
@@ -291,17 +283,59 @@ test('a turn agy starts on its own after /inbox:open while a background task run
   expect(ran.events.map(summary)).toEqual(['r started', 'r continuation', 'r turn-start'])
 })
 
+test('/inbox:open typed while a turn waits on background work leaves that turn running, and it ends at the idle Stop', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: 'first' }
+  const paused = replay([
+    { ...root, hookEventName: 'SessionStart' },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
+    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false },
+  ])
+  const command = { ...root, lastUserInput: '/inbox:open' }
+  const opened = replay(
+    [
+      { ...command, hookEventName: 'PreInvocation', invocationNum: 0 },
+      { ...command, hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: false },
+      { ...command, hookEventName: 'PreInvocation', invocationNum: 0 },
+      { ...command, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
+    ],
+    paused.tracker,
+    true,
+  )
+  expect(opened.events.map(summary)).toEqual(['r turn-end NO_TOOL_CALL'])
+
+  const idle = replay(
+    [
+      { ...command, hookEventName: 'PreInvocation', invocationNum: 0 },
+      { ...command, hookEventName: 'Stop', terminationReason: 'TERMINAL_CUSTOM_HOOK', error: '', fullyIdle: true },
+    ],
+    paused.tracker,
+    true,
+  )
+  expect(idle.events.map(summary)).toEqual(['r turn-end NO_TOOL_CALL'])
+  expect(idle.isTurnRunning).toBe(false)
+})
+
+test('/inbox:open whose hook did not end the turn runs as a turn the person typed', () => {
+  const root = { conversationId: 'r', rootConversationId: 'r', lastUserInput: '/inbox:open' }
+  const ran = replay([
+    { ...root, hookEventName: 'SessionStart' },
+    { ...root, hookEventName: 'PreInvocation', invocationNum: 0 },
+    { ...root, hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
+  ])
+  expect(ran.events.map(summary)).toEqual([
+    'r started',
+    'r prompt /inbox:open',
+    'r turn-start',
+    'r turn-end NO_TOOL_CALL',
+  ])
+})
+
 test('/inbox:open ends its turn with a warning line only when the open failed', () => {
   expect(commandAnswer([], null)).toEqual({ terminationBehavior: 'terminate' })
   expect(commandAnswer(['note'], 'why')).toEqual({
     terminationBehavior: 'terminate',
     injectSteps: [{ systemMessage: { systemMessage: 'note' } }, { errorMessage: { userMessage: 'why' } }],
   })
-  const payload = (fields: Record<string, unknown>) =>
-    JSON.stringify({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: ' /inbox:open ', ...fields })
-  expect(isCommandPayload(payload({}))).toBe(true)
-  expect(isCommandPayload(payload({ invocationNum: 1 }))).toBe(false)
-  expect(isCommandPayload(payload({ lastUserInput: '/inbox:open now' }))).toBe(false)
 })
 
 test('a Stop on an unseen conversation ends its turn without emitting resumed', () => {

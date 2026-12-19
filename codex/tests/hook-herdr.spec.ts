@@ -175,7 +175,10 @@ test('a session that starts in a terminal does not publish the late press reads 
 
 test('$inbox:open alone opens the panel and blocks the prompt, and any other prompt runs', async () => {
   const dir = tempDir()
-  const deps = { ...hookDeps(dir), openPanel: async () => ({ isShown: true, text: 'Opened the inbox in Herdr.' }) }
+  const deps = {
+    ...hookDeps(dir),
+    openPanel: async () => ({ isShown: true, mayBeShown: true, text: 'Opened the inbox in Herdr.' }),
+  }
   await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
 
   const out = await handleHook(input('UserPromptSubmit', { prompt: ' $inbox:open ', turn_id: 'u1' }), deps)
@@ -220,4 +223,65 @@ test('a Codex CLI in a Herdr terminal opens the panel at its first waiting quest
 
   await ask('And the docs?')
   assert.equal(splits.length, 1)
+})
+
+test('the first waiting question spends the open even when a look shows the session, a resume opens again, and a failed open waits for the next question', async () => {
+  const dir = tempDir()
+  const appHome = tempDir()
+  mkdirSync(join(appHome, 'mods/inbox'), { recursive: true })
+  writeFileSync(join(appHome, 'mods/inbox/main.js'), '')
+  const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person', CODEX_CLI_PATH: '/apps/codex' }
+  const splits: string[] = []
+  let splitAnswer = { code: 1, stdout: '{"error":"no window"}', stderr: '' }
+  const run = async (argv: string[]) => {
+    const ls = JSON.stringify({ spaces: [{ tabs: [{ terminals: [{ terminal: 't1', pane: 'p1' }] }] }] })
+    if (argv[1] === 'ls') return { code: 0, stdout: ls, stderr: '' }
+    if (argv[2] === 'pane.resize') return { code: 1, stdout: '{"error":"no pane \\"p9\\""}', stderr: '' }
+    if (argv[2] !== 'pane.split') return { code: 1, stdout: '', stderr: '' }
+    splits.push(argv[3] ?? '')
+    return splitAnswer
+  }
+  let clock = 1000
+  const onWrite = herdrOnWrite(env, run, dir, () => clock, quiet)
+  const deps = { ...hookDeps(dir), env, run, onWrite }
+  const ask = (text: string) =>
+    updateState(dir, 's1', s => ({
+      ...s,
+      ledger: addAgentItem(s.ledger, { kind: 'question', ask: text, options: [], rec: null, helps: [] }, ++clock)
+        .ledger,
+    })).then(s => onWrite?.(s))
+  const viewers = join(dir, 'sessions', 's1.viewers.json')
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
+  const lease = {
+    generation: 1,
+    sequence: 1,
+    expiresAt: 60_000,
+    released: false,
+    replies: {},
+    shownSince: 1000,
+    tab: 'needs-you',
+    shownRows: {},
+    listActiveAt: null,
+  }
+  writeFileSync(viewers, JSON.stringify({ writtenAt: 1000, leases: { v1: lease } }))
+
+  await ask('Ship it?')
+  assert.equal(splits.length, 0)
+  assert.equal((await readState(dir, 's1')).herdrPanelOpened, true)
+
+  writeFileSync(viewers, JSON.stringify({ writtenAt: 1001, leases: {} }))
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'compact' }), deps)
+  await ask('And the docs?')
+  assert.equal(splits.length, 0)
+
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'resume' }), deps)
+  assert.equal(splits.length, 1)
+  assert.notEqual((await readState(dir, 's1')).herdrPanelOpened, true)
+
+  splitAnswer = { code: 0, stdout: '{"pane":"p9"}', stderr: '' }
+  await onWrite?.(await readState(dir, 's1'))
+  assert.equal(splits.length, 1)
+  await ask('And the tests?')
+  assert.equal(splits.length, 2)
+  assert.equal((await readState(dir, 's1')).herdrPanelOpened, true)
 })
