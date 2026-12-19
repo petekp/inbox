@@ -20,7 +20,7 @@ const ROWS: Row[] = [
   ['menu', 'waits-on-other', 'Menu crash', 'fix in review', 'menu'],
   ['banner', 'waits-on-other', 'Import banner', 'in review', 'banner'],
   ['shots', 'queued', 'Store screenshots', 'not started', 'screenshot'],
-  ['filed', 'queued', 'Filed bugs', 'six bugs filed', 'filed'],
+  ['filed', 'queued', 'Filed bugs', 'six left to fix', 'filed'],
   ['login', 'waits-on-other', 'Login loop', 'waits on a server change', 'login'],
   ['icons', 'done', 'Tab icons', 'redrawn', 'icon'],
   ['scroll', 'done', 'Scroll jump', 'fixed', 'scroll'],
