@@ -149,17 +149,3 @@ export function isRefusedGoalPart(last: SessionStatus, op: Op): boolean {
 /** The lines of a retry that write the goal again: GOAL, MILESTONE, SERVES and NEW. */
 export const isGoalAgainLine = (op: Op) =>
   op.kind === 'goal' || op.kind === 'milestone' || op.kind === 'serves' || op.kind === 'new'
-
-/** Whether the retry's goal lines, in place of the first answer's refused GOAL line and its parts, set the goal. */
-export function setsGoalAgain(
-  last: SessionStatus,
-  first: readonly Op[],
-  retried: readonly Op[],
-  now: number,
-  askIds: ReadonlySet<string>,
-): boolean {
-  const again = retried.filter(isGoalAgainLine)
-  if (!again.some(op => op.kind === 'goal')) return false
-
-  return setsGoal(last, [...first.filter(op => !isRefusedGoalPart(last, op)), ...again], now, askIds)
-}

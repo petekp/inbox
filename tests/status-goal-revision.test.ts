@@ -8,6 +8,7 @@ import { statusRetry } from '../core/domain/status-retry'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
 import { after } from './status-helpers'
+import type { SessionStatus } from '../types'
 
 test('a GOAL that cuts part of an inferred goal replaces it while its work is open, and the kept milestones keep their work', () => {
   const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
@@ -251,4 +252,60 @@ test('the answer that reads a typed goal keeps a milestone of the goal before th
     ['Cleanup done', 'done'],
     ['2.6 beta up', 'queued'],
   ])
+})
+
+async function askedTwice(o: SessionStatus, first: string, retry: string, at: number) {
+  const prompts: string[] = []
+  const answers = [first, retry]
+  const { answer, text } = await askStatus(
+    async prompt => {
+      prompts.push(prompt ?? '<prompt>')
+      return { text: answers.shift() ?? null }
+    },
+    statusRetry({ last: o, asks: [], tasks: [], now: at }, '<prompt>', 'reply'),
+  )
+  return { prompts, text, o: answer && applyStatus(o, answer, at, new Set()) }
+}
+
+test('the unserved ask keeps work its second answer started and finished as done, and keeps its lines only when the goal then applies', async () => {
+  const o = linked()
+  const at = 25 * MIN
+  const added =
+    'GOAL: Notes 2.5 with a tour in the store | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published; queued Tour built'
+  const copy = 'NEW: done | Tour copy | written'
+  const served = await askedTwice(
+    o,
+    added,
+    `NEW: queued | Onboarding tour | not started\nSERVES: Onboarding tour | Tour built\n${copy}\nSERVES: Tour copy | Tour built`,
+    at,
+  )
+  const onlyFinished = await askedTwice(
+    o,
+    added,
+    'NEW: done | Onboarding tour | built\nSERVES: Onboarding tour | Tour built',
+    at,
+  )
+
+  expect(served.o?.goal).toMatchObject({ text: 'Notes 2.5 with a tour in the store', setAt: at })
+  expect(served.o?.subjects.find(s => s.name === 'Tour copy')?.status).toBe('done')
+  expect(served.text).toContain(copy)
+  expect(onlyFinished.prompts).toHaveLength(2)
+  expect(onlyFinished.o?.goal?.text).toBe('Notes 2.5 in the store')
+  expect(onlyFinished.o?.subjects.map(s => s.name)).not.toContain('Onboarding tour')
+  expect(onlyFinished.text).toBe(added)
+})
+
+test('a milestone the left-out ask names is not also asked whether its outcome came true', async () => {
+  const o = after(linked(), 'NEW: working | Crash report | logs collected\nSERVES: Crash report | m2', 22 * MIN)
+  const first = [
+    'DONE: s1 | fix merged',
+    'SET: s3 | working | logs read',
+    'GOAL: Notes 2.5 on the web | done Sync fixed; queued Web release live',
+    'NEW: queued | Web build | not started',
+    'SERVES: Web build | Web release live',
+  ].join('\n')
+  const { prompts } = await askedTwice(o, first, 'NO CHANGE', 25 * MIN)
+
+  expect(prompts[1]).toContain('it leaves out "Cleanup done", "Widgets in"')
+  expect(prompts[1]).not.toContain('Did the exchange show that outcome came true?')
 })

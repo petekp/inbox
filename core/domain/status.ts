@@ -1,7 +1,7 @@
 import type { SubjectStatus } from '../../types'
 import { afterCorrections, standingRef } from './status-corrections'
 import type { Line } from './status-corrections'
-import { NL, OPEN_STATUSES, STATUSES } from './status-limits'
+import { clipWords, NAME_KEPT, nameKey, NL, OPEN_STATUSES, STATUSES } from './status-limits'
 import type { OpenStatus } from './status-limits'
 
 /** One line of the Status call's answer. */
@@ -179,8 +179,20 @@ export type StatusRetry = {
 }
 
 /**
+ * The lines of a retry's answer that `keeps` takes, and each DONE for work a kept NEW line opened. A NEW and a DONE
+ * together report work that started and finished in one exchange, so keeping the NEW alone would leave it working.
+ */
+export function keptRetryOps(retried: readonly Op[], keeps: (op: Op, answer: readonly Op[]) => boolean): Op[] {
+  const key = (name: string) => nameKey(clipWords(name, NAME_KEPT))
+  const kept = retried.filter(op => keeps(op, retried))
+  const opened = new Set(kept.flatMap(op => (op.kind === 'new' ? [key(op.name)] : [])))
+
+  return retried.filter(op => kept.includes(op) || (op.kind === 'done' && opened.has(key(op.ref))))
+}
+
+/**
  * The answer to apply after a retry: every line of `first` not dropped by `dropFromFirst`, and the lines of `retry`
- * that `keeps` takes, so a retry that answers only what it was asked keeps the lines the first answer wrote.
+ * that `keptRetryOps` takes, so a retry that answers only what it was asked keeps the lines the first answer wrote.
  */
 export function withRetryLines(
   first: StatusAnswer,
@@ -189,7 +201,7 @@ export function withRetryLines(
   dropFromFirst?: (op: Op, retried: readonly Op[]) => boolean,
 ): StatusAnswer {
   const retried = retry?.kind === 'ops' ? retry.ops : []
-  const added = retried.filter(op => keeps(op, retried))
+  const added = keptRetryOps(retried, keeps)
   const keptFirst =
     first.kind === 'ops' ? (dropFromFirst ? first.ops.filter(op => !dropFromFirst(op, retried)) : first.ops) : []
   const droppedAny = first.kind === 'ops' && keptFirst.length < first.ops.length
@@ -221,7 +233,7 @@ export async function askStatus<T extends { text: string | null }>(
   const again = await ask(retry.prompt)
   const retried = parseStatus(again.text)
   const unmatched = new Map<string, number>()
-  for (const op of retried?.kind === 'ops' ? retried.ops.filter(op => retry.keeps(op, retried.ops)) : []) {
+  for (const op of retried?.kind === 'ops' ? keptRetryOps(retried.ops, retry.keeps) : []) {
     const key = JSON.stringify(op)
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1)
   }
