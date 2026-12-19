@@ -44,6 +44,7 @@ export type FeatureId =
   | 'herdr-look'
   | 'herdr-open'
   | 'herdr-palette-open'
+  | 'herdr-first-ask-open'
   | 'herdr-install'
   | 'herdr-other-machines'
   | 'status-children'

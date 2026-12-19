@@ -155,7 +155,7 @@ export const isInboxCommand = (text: string) => text.trim() === INBOX_COMMAND
  * agy keeps its spinner after a turn the hook ends without adding a step, so an open that shows the panel adds its
  * line as a system message.
  */
-export function commandAnswer(notes: readonly string[], opened: HerdrOpened | undefined) {
+export function commandAnswer(notes: readonly string[], opened: Pick<HerdrOpened, 'isShown' | 'text'> | undefined) {
   const outcome =
     opened === undefined
       ? []

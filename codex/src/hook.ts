@@ -182,12 +182,21 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const withPlace = (s: SessionState) => (folder === null || git === null ? s : placed(s, folder, git))
       // Another session may have labelled this terminal since, so each start labels it again.
       const unreported = ({ herdrReport: _, ...s }: SessionState): SessionState => s
+      // A compact runs inside a turn, so only a start, resume or clear lets the panel open on its own again.
+      const reopenable = ({ herdrPanelOpened: _, herdrPanelFailedAt: __, ...s }: SessionState): SessionState => s
+      const isNewRun = input.source !== 'compact'
       await deps.herdrTerminal?.start(id)
       const s = await write(async s =>
         noteHook(
           withHost(
             await withHistory(
-              endsTurn(withPlace({ ...unreported(input.source === 'clear' ? cleared(s) : s), root, endedAt: null })),
+              endsTurn(
+                withPlace({
+                  ...unreported(isNewRun ? reopenable(input.source === 'clear' ? cleared(s) : s) : s),
+                  root,
+                  endedAt: null,
+                }),
+              ),
             ),
           ),
           'start',
@@ -202,7 +211,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
     }
     case 'UserPromptSubmit': {
       if (!input.agent_id && isInboxCommand(input.prompt ?? '')) {
-        return commandAnswer((await deps.openPanel?.()) ?? { isShown: false, text: OUTSIDE_HERDR })
+        const opened = (await deps.openPanel?.()) ?? { isShown: false, mayBeShown: false, text: OUTSIDE_HERDR }
+        if (opened.mayBeShown) await write(s => ({ ...s, herdrPanelOpened: true }))
+
+        return commandAnswer(opened)
       }
       let notes: string[] = []
       let arrival: string | null | undefined

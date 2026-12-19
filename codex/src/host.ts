@@ -49,6 +49,7 @@ export function herdrOnWrite(
       dialogs: () => [],
       settleWindowMs: SETTLE_WINDOW_MS,
       pluginRoot: dirname(dirname(fileURLToPath(import.meta.url))),
+      opensPanelAtFirstAsk: true,
     },
     log,
   )

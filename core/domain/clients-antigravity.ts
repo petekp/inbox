@@ -37,7 +37,7 @@ export const ANTIGRAVITY: Client = {
     'band-and-stop-rows': {
       kind: 'different',
       reason:
-        "Draws no band: agy's terminal has no room for one, and the Herdr look shows the counts. Herdr's app does not draw the `inbox.` labels in its sidebar yet, so the counts show only once the person opens the look. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status.",
+        "Draws no band: agy's terminal has no room for one, and the Herdr look shows the counts. Herdr's app does not draw the `inbox.` labels in its sidebar yet, so agy opens the look on its own at the session's first question or task. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status.",
     },
     'exchange-trigger': {
       kind: 'different',
@@ -85,6 +85,7 @@ export const ANTIGRAVITY: Client = {
         "agy has no plugin command, so the person types `/inbox` and picks the plugin's skill `/inbox:open`. Its PreInvocation hook opens the look and ends the turn before the model call. agy shows a hook's line only as a warning, so only a failure shows one, and agy has no inbox of its own to open instead.",
     },
     'herdr-palette-open': { kind: 'full' },
+    'herdr-first-ask-open': { kind: 'full' },
     'herdr-install': {
       kind: 'different',
       reason:

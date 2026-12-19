@@ -61,6 +61,7 @@ export const HERDR: LookTable = {
     'herdr-look': { kind: 'host' },
     'herdr-open': { kind: 'host' },
     'herdr-palette-open': { kind: 'full' },
+    'herdr-first-ask-open': { kind: 'host' },
     'herdr-other-machines': {
       kind: 'different',
       reason:
