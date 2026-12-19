@@ -29,7 +29,7 @@ function landing(extra: Milestone[] = []): SessionStatus {
   })
 }
 
-async function asked(first: string, retry = 'NO CHANGE', last = landing()) {
+async function asked(first: string, retry = 'NO CHANGE', last = landing(), reads: 'reply' | 'mid-turn' = 'reply') {
   const prompts: string[] = []
   const answers = [first, retry]
   const { answer } = await askStatus(
@@ -37,7 +37,7 @@ async function asked(first: string, retry = 'NO CHANGE', last = landing()) {
       prompts.push(prompt ?? PROMPT)
       return { text: answers.shift() ?? null }
     },
-    statusRetry({ last, asks: [], tasks: [], now: minutes(0) }, PROMPT),
+    statusRetry({ last, asks: [], tasks: [], now: minutes(0) }, PROMPT, reads),
   )
   const o = answer && applyStatus(last, answer, minutes(0), new Set())
 
@@ -52,26 +52,31 @@ async function asked(first: string, retry = 'NO CHANGE', last = landing()) {
 test('an answer that finishes the work of a milestone and links a follow-up fix to it is asked whether the outcome of the milestone came true, and its DONE and SERVES apply', async () => {
   const r = await asked(
     `${LANDED}\n${CI_FIX}`,
-    'DONE: m1 | both branches on main\nSERVES: Editor CI fix | -\nMILESTONE: queued | Docs updated | later',
+    'DONE: m1 | both branches on main\nSERVES: Editor CI fix | Docs updated.\nMILESTONE: queued | Docs updated | later\nMILESTONE: queued | Store release | later',
   )
+  const docs = r.o?.milestones.find(m => m.name === 'Docs updated')
 
   expect(r.prompts).toHaveLength(2)
   expect(r.prompts[1]).toContain('leaves m1 open only through Editor CI fix')
   expect(r.milestone?.status).toBe('done')
   expect(r.milestone?.text).toBe('both branches on main')
-  expect(r.fix && r.o?.serves[r.fix.id]).toBe('none')
-  expect(r.o?.milestones.map(m => m.name)).toEqual(['Remaining branches'])
+  expect(r.fix && r.o?.serves[r.fix.id]).toBe(docs?.id)
+  expect(r.o?.milestones.map(m => m.name)).toEqual(['Remaining branches', 'Docs updated'])
 })
 
-test('a SET for the milestone keeps it open, and a SERVES beside it cannot move the last open work of the milestone away', async () => {
+test('a retry with no line for the milestone, or a SET, keeps it open, and a SERVES without DONE cannot move its last open work away', async () => {
+  const silent = await asked(`${LANDED}\n${CI_FIX}`)
   const r = await asked(`${LANDED}\n${CI_FIX}`, 'SET: m1 | working | CI fix left\nSERVES: Editor CI fix | -')
 
+  expect(silent.prompts).toHaveLength(2)
+  expect(silent.milestone?.status).toBe('working')
+  expect(silent.milestone?.text).toBe('two not on main yet')
   expect(r.milestone?.status).toBe('working')
   expect(r.milestone?.text).toBe('CI fix left')
   expect(r.fix && r.o?.serves[r.fix.id]).toBe('m1')
 })
 
-test('a subject the answer keeps open for the follow-up fix asks too, and stays with the milestone it serves', async () => {
+test('a subject the answer keeps open for the follow-up fix asks too, and a SERVES beside DONE moves it off the done milestone', async () => {
   const r = await asked(
     'DONE: Export API | on main\nSET: Editor speedups | working | on main, browser test fails',
     'DONE: m1 | both on main\nSERVES: Editor speedups | -',
@@ -79,19 +84,37 @@ test('a subject the answer keeps open for the follow-up fix asks too, and stays 
   const speedups = r.o?.subjects.find(s => s.name === 'Editor speedups')
 
   expect(r.prompts).toHaveLength(2)
-  expect(r.prompts[1]).not.toContain('write SERVES')
+  expect(r.prompts[1]).toContain('write SERVES for Editor speedups if its work is not part of that outcome')
   expect(r.milestone?.status).toBe('done')
-  expect(speedups && r.o?.serves[speedups.id]).toBe('m1')
+  expect(speedups && r.o?.serves[speedups.id]).toBe('none')
 })
 
-test('no retry asks while the milestone holds work the answer left alone, or when the answer judged the milestone itself', async () => {
+test('no retry asks while the milestone holds work the answer left alone, when the answer judged the milestone itself, or during a turn', async () => {
   const untouched = await asked(`DONE: Export API | on main\n${CI_FIX}`)
   const judged = await asked(`${LANDED}\n${CI_FIX}\nSET: m1 | working | CI fix left`)
   const noneFinished = await asked(CI_FIX)
+  const midTurn = await asked(`${LANDED}\n${CI_FIX}`, 'DONE: m1 | both on main', landing(), 'mid-turn')
 
   expect(untouched.prompts).toHaveLength(1)
   expect(judged.prompts).toHaveLength(1)
   expect(noneFinished.prompts).toHaveLength(1)
+  expect(midTurn.prompts).toHaveLength(1)
+  expect(midTurn.milestone?.status).toBe('working')
+})
+
+test('a retry DONE that names an open subject closes that subject as code reads it, never the milestone of the same name', async () => {
+  const last = landing()
+  const named = overview({
+    ...last,
+    subjects: [...last.subjects, subject('s3', 'working', 'Remaining branches', 'tracking the list', -30)],
+    nextId: 4,
+    serves: { ...last.serves, s3: 'none' },
+  })
+  const r = await asked(`${LANDED}\n${CI_FIX}`, 'DONE: Remaining branches | both on main', named)
+
+  expect(r.prompts).toHaveLength(2)
+  expect(r.o?.subjects.find(s => s.id === 's3')?.status).toBe('working')
+  expect(r.milestone?.status).toBe('working')
 })
 
 function applied(last: SessionStatus, text: string, at: number): SessionStatus {
@@ -146,7 +169,7 @@ test('a retry MILESTONE line only adds a milestone, and never moves one the goal
   expect(r.o?.goal?.metAt).toBeNull()
 })
 
-test('a MILESTONE line that keeps the milestone open, or a DROP into work for another milestone, also keeps it open past the work it finished', () => {
+test('a MILESTONE line that keeps the milestone open, or a DROP into work for another milestone, also keeps it open past the work it finished, and a GOAL in that answer finds the goal unmet', () => {
   const restated = applied(
     landing(),
     'DONE: Export API | on main\nMILESTONE: working | Remaining branches | still to publish\nSERVES: Editor speedups | -',
@@ -158,7 +181,15 @@ test('a MILESTONE line that keeps the milestone open, or a DROP into work for an
     0,
   )
 
+  const withGoal = applied(
+    landing(),
+    'NEW: working | Docs pass | writing\nDONE: Export API | on main\nSET: m1 | working | still to publish\nDROP: Editor speedups | folded into the docs pass | INTO Docs pass\nGOAL: Notes 3.0 in the store | queued Search fast; queued Notes 3.0 published\nSERVES: Docs pass | -',
+    0,
+  )
+
   expect(restated.milestones[0]?.status).toBe('working')
   expect(folded.milestones[0]?.status).toBe('working')
   expect(folded.goal?.metAt).toBeNull()
+  expect(withGoal.goal?.text).toBe('Feature branches on main')
+  expect(withGoal.milestones[0]?.status).toBe('working')
 })

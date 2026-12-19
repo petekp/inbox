@@ -262,6 +262,7 @@ export function applyOps(
     if (op.kind === 'goal' || op.kind === 'retire' || op.kind === 'milestone' || op.kind === 'serves') {
       const earlier = o.milestones
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
+      if (op.kind === 'goal' || op.kind === 'retire') o = withKeptOpenMilestones(o, last, setOpen, now)
       o = applyGoalOp(o, line, now, find, askIds, last ?? o, servesLines, linkLines)
       if (op.kind === 'goal' && o.milestones !== earlier) for (const m of earlier) replacedMilestones.set(m.id, m.name)
       if (op.kind === 'milestone') {

@@ -307,7 +307,7 @@ test('an isGoalWithoutWork retry drops the first answer’s refused GOAL line fr
   const runRetry = async (secondText: string) => {
     const calls = [firstText, secondText]
     let n = 0
-    return askStatus(async () => ({ text: calls[n++] ?? null }), statusRetry(input, '<prompt>'))
+    return askStatus(async () => ({ text: calls[n++] ?? null }), statusRetry(input, '<prompt>', 'reply'))
   }
 
   const openNoGoal = await runRetry('NEW: working | Auth | adding login')

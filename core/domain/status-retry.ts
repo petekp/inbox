@@ -1,9 +1,9 @@
-import type { Milestone, SessionStatus, Subject } from '../../types'
+import type { CallKind, Milestone, SessionStatus, Subject } from '../../types'
 import { NL } from './ledger-prompt'
 import type { Op, StatusAnswer, StatusRetry } from './status'
 import { idleSubjects, isChildRunning } from './status-children'
 import { findMilestone } from './status-goal-ops'
-import { findSubject, isFiledForLater, isOpen } from './status-limits'
+import { clipWords, findSubject, isFiledForLater, isOpen, NAME_KEPT, nameKey } from './status-limits'
 import { applyStatus } from './status-ops'
 import type { StatusCallInput } from './status-prompt'
 import { nextGoalAsk } from './status-prompt-goal'
@@ -26,15 +26,22 @@ function isLineFor(op: Op, s: Subject, last: SessionStatus | null, askIds: Reado
   return false
 }
 
-/**
- * An open milestone, the work the answer finished for it, the open work that still holds it open, and those of them
- * the answer linked to it.
- */
-type HeldMilestone = { milestone: Milestone; finished: Subject[]; holding: Subject[]; linked: Subject[] }
+/** Which exchange a Status call reads. */
+type StatusReads = Extract<CallKind, { call: 'status' }>['reads']
+
+/** An open milestone, the work the answer finished for it, and the open work that still holds it open. */
+type HeldMilestone = { milestone: Milestone; finished: Subject[]; holding: Subject[] }
+
+/** The milestone `ref` names in a SET, DONE, DROP or WAS line, which names a subject first, as `applyOps` reads it. */
+function milestoneRef(last: SessionStatus, after: SessionStatus, ref: string): Milestone | null {
+  const isSubject = findSubject(last.subjects, ref) !== null || findSubject(after.subjects, ref) !== null
+
+  return isSubject ? null : findMilestone(last, ref)
+}
 
 /**
  * Each milestone open in `last` and in `after` for which the answer finished some of its work, and that stays open
- * only through subjects the answer linked to it or set itself. A milestone the answer names in its own line is left
+ * only through subjects the answer set, linked to it or opened again under it. A milestone the answer names in its own line is left
  * out: that line is the answer's judgment of it.
  */
 function heldMilestones(last: SessionStatus, after: SessionStatus, ops: readonly Op[]): HeldMilestone[] {
@@ -43,7 +50,7 @@ function heldMilestones(last: SessionStatus, after: SessionStatus, ops: readonly
       op.kind === 'milestone'
         ? findMilestone(last, op.name)?.id === m.id
         : (op.kind === 'set' || op.kind === 'done' || op.kind === 'drop' || op.kind === 'was') &&
-          findMilestone(last, op.ref)?.id === m.id,
+          milestoneRef(last, after, op.ref)?.id === m.id,
     )
   const isSetByAnswer = (s: Subject) =>
     ops.some(op => op.kind === 'set' && findSubject(last.subjects, op.ref)?.id === s.id)
@@ -57,31 +64,25 @@ function heldMilestones(last: SessionStatus, after: SessionStatus, ops: readonly
       .map(s => after.subjects.find(x => x.id === s.id) ?? s)
       .filter(s => s.status === 'done' && !isFiledForLater(s))
     const holding = servedIn(after, m)
-    const linked = holding.filter(s => !earlier.some(e => e.id === s.id))
-    const isHeldByAnswer = holding.every(s => linked.includes(s) || isSetByAnswer(s))
+    const isPlacedByAnswer = (s: Subject) => !earlier.some(e => e.id === s.id)
+    const isHeldByAnswer = holding.every(s => isPlacedByAnswer(s) || isSetByAnswer(s))
 
-    return finished.length > 0 && holding.length > 0 && isHeldByAnswer
-      ? [{ milestone: before, finished, holding, linked }]
-      : []
+    return finished.length > 0 && holding.length > 0 && isHeldByAnswer ? [{ milestone: before, finished, holding }] : []
   })
 }
 
-function heldAsk({ milestone: m, finished, holding, linked }: HeldMilestone): string {
+function heldAsk({ milestone: m, finished, holding }: HeldMilestone): string {
   const names = (subjects: Subject[]) => subjects.map(s => s.name).join(', ')
   const stood = m.text ? `, which stood at "${m.text}",` : ''
-  const moves =
-    linked.length > 0
-      ? ` Then write SERVES for any of these subjects whose work is not part of that outcome: ${names(linked)}. Give the milestone its work is part of, with MILESTONE when none names it, or - when the goal does not need it.`
-      : ''
 
-  return `Your answer finished ${names(finished)} for ${m.id} ${m.name}${stood} and leaves ${m.id} open only through ${names(holding)}. The outcome of a milestone is what its name and where it stood say will be true. Did the exchange show that outcome came true? If it did, write DONE for ${m.id} with what came true. It is done even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.${moves} If that outcome still needs that work, write SET for ${m.id} with where it stands now.`
+  return `Your answer finished ${names(finished)} for ${m.id} ${m.name}${stood} and leaves ${m.id} open only through ${names(holding)}. The outcome of a milestone is what its name and where it stood say will be true. Did the exchange show that outcome came true? If it did, write DONE for ${m.id} with what came true. It is done even while a subject stays open for a follow-up fix, such as a test that broke after its work landed. Then write SERVES for ${holding.length === 1 ? `${names(holding)} if its work is not part of that outcome` : `each of ${names(holding)} whose work is not part of that outcome`}: the milestone its work is part of, with MILESTONE when none names it, or - when the goal does not need it. If the outcome still needs that work, as when a branch is still in review or still rebasing before it lands, ${m.id} is not done: write no line for it, and NO CHANGE when nothing else here asks for a line.`
 }
 
 /**
  * Whether the retry keeps `op` for a milestone in `held`: DONE or SET for the milestone, and only beside DONE for it,
- * SERVES for the open work the answer linked to it and MILESTONE for a new milestone such a SERVES names. The milestone's
- * earlier work stays with it. The question asks for SET when the outcome still needs the work holding it open, so a
- * SERVES beside SET would contradict it.
+ * SERVES for the open work that held it open and MILESTONE for a new milestone such a SERVES names. Work left under a
+ * done milestone reads as work the milestone still needs. The question asks for no line when the outcome still needs
+ * the work holding it open, so a SERVES without DONE would move work the milestone needs.
  */
 function isHeldLine(
   op: Op,
@@ -90,19 +91,21 @@ function isHeldLine(
   last: SessionStatus,
   after: SessionStatus,
 ): boolean {
-  const heldBy = (ref: string) => held.find(h => findMilestone(last, ref)?.id === h.milestone.id)
+  const heldBy = (ref: string) => held.find(h => milestoneRef(last, after, ref)?.id === h.milestone.id)
   if (op.kind === 'set' || op.kind === 'done') return heldBy(op.ref) !== undefined
   const closed = held.filter(h => retried.some(r => r.kind === 'done' && heldBy(r.ref) === h))
   const servesClosedWork = (r: Op) => {
     if (r.kind !== 'serves') return false
     const s = findSubject(after.subjects, r.subject)
-    return s !== null && closed.some(h => h.linked.some(w => w.id === s.id))
+    return s !== null && closed.some(h => h.holding.some(w => w.id === s.id))
   }
   if (op.kind === 'serves') return servesClosedWork(op)
   if (op.kind !== 'milestone' || findMilestone(after, op.name) !== null) return false
-  const name = op.name.toLowerCase()
+  const key = (name: string) => nameKey(clipWords(name, NAME_KEPT))
 
-  return retried.some(r => servesClosedWork(r) && r.kind === 'serves' && r.milestone?.toLowerCase() === name)
+  return retried.some(
+    r => servesClosedWork(r) && r.kind === 'serves' && r.milestone !== null && key(r.milestone) === key(op.name),
+  )
 }
 
 const MET_BY_ANSWER_ASK =
@@ -123,11 +126,12 @@ const SERVES_WITH_GOAL_ASK =
  * When no goal runs, the answer wrote no NEW line, and code refused its GOAL line since no open subject was outside the
  * goal, it asks for the exchange's work: nothing else tells the call, since the next prompt names a refusal only while
  * a goal runs.
- * When the answer finished work for an open milestone and left it open only through work it linked to it or set, with
- * no line for the milestone, it asks whether the milestone's outcome came true: the call can leave it open by linking a
- * follow-up fix to it, and code then keeps it open.
+ * When a call that reads a reply, as `reads` says, finished work for an open milestone and left it open only through
+ * work it linked to it or set, with no line for the milestone, it asks whether the milestone's outcome came true: the
+ * call can leave it open by linking a follow-up fix to it, and code then keeps it open. A call during a turn or a
+ * catch-up has no reply that says what came true.
  */
-export function statusRetry(input: StatusCallInput, prompt: string) {
+export function statusRetry(input: StatusCallInput, prompt: string, reads: StatusReads) {
   return (answer: StatusAnswer, text: string): StatusRetry | null => {
     const ops = answer.kind === 'ops' ? answer.ops : []
     const askIds = new Set(input.asks.map(a => a.id))
@@ -146,7 +150,10 @@ export function statusRetry(input: StatusCallInput, prompt: string) {
       after.goalRefused?.line === 'goal' &&
       after.goalRefused.why === 'no-work' &&
       !ops.some(op => op.kind === 'new')
-    const held = input.last && after ? heldMilestones(input.last, after, judged.kind === 'ops' ? judged.ops : []) : []
+    const held =
+      reads === 'reply' && input.last && after
+        ? heldMilestones(input.last, after, judged.kind === 'ops' ? judged.ops : [])
+        : []
     if (unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork && held.length === 0) return null
     const idleAsk = `Your answer has no line for these subjects in <idle>: ${unanswered.map(s => `${s.id} ${s.name}`).join(', ')}. Write one line for each: DONE when its work is finished, DROP with why when it was left behind, or SET to keep it, working when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it still waits on outside the session.`
     const goalQuestion = isGoalMetByAnswer
