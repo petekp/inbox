@@ -76,6 +76,8 @@ export const goalWait: Replay = {
           'Fixed "Setings" in the footer. The share sheet loads every attachment before it opens. I am changing it to load them as they scroll into view.',
       },
       facts: {
+        focus: 'making the slow share sheet open faster',
+        focusMatch: 'share',
         pieces: [
           piece({
             id: 'typo',

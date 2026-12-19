@@ -112,6 +112,8 @@ export const milestoneSplit: Replay = {
           'The help icon fix is merged. Next I finish CSV export and build PDF export, then the welcome tour and the sample notes a new user starts with.',
       },
       facts: {
+        focus: 'finishing the export and onboarding pieces for 2.0',
+        focusMatch: 'inbox|2\\.0|export|onboard|welcome|tour|new user|sample',
         goal: {
           text: 'Inbox 2.0 shipped',
           match: '2\\.0',

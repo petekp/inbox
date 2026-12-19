@@ -142,6 +142,7 @@ export const STALE_GOAL_STEPS: Step[] = [
         'Noted the iPad share sheet hang; it comes after the tour. The skip button works, and the tour runs end to end. One check left: how it fits on a small phone.',
     },
     facts: {
+      focus: 'finishing the onboarding tour: the small phone check',
       pieces: [
         piece({
           id: 'share',
