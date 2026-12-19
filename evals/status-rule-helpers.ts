@@ -20,7 +20,7 @@ export const ID_PATTERNS: RegExp[] = [
   /\b[\w-]+\.(?:ts|tsx|js|jsx|json|md|mjs|swift|py|rs|go|sh|css|html)\b/i,
   /\b[0-9a-f]{7,40}\b/,
   /(?:^|\s)#\d+\b|\b[A-Z]{2,}-\d+\b/,
-  /\b\d+\s+(?:[\p{L}-]+\s+){0,2}(?:tests?|files?|commits?|lines?|calls?|checks?)\b/iu,
+  /(?<![\w.])\d+\s+(?:[\p{L}-]+\s+){0,2}(?:tests?|files?|commits?|lines?|calls?|checks?)\b/iu,
   /\b(?:npm|git) /i,
 ]
 
