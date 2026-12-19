@@ -23,6 +23,8 @@ export type Run = {
   requested: string
   /** Why the run could not be graded: the call failed, timed out, or answered with nothing. */
   error: string | null
+  /** The same call would fail the same way again, so `runJobs` does not retry the run. */
+  repeatsOnRetry?: boolean
   failed: string[]
   attempts: number
   /** Each earlier attempt that could not be graded, as its full record. */
@@ -145,7 +147,8 @@ export type Job<R extends Run> = { go: () => Promise<R>; unrun: (error: string) 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
- * Runs each job, `PARALLEL` at a time, and retries one whose call failed up to `retries` times. A job that throws
+ * Runs each job, `PARALLEL` at a time, and retries one whose call failed up to `retries` times, unless the run says
+ * a retry would fail the same way. A job that throws
  * becomes a run that could not be graded. An `IsolationError` is never retried: it starts no more
  * jobs, and its message is returned as `stopped`. `onResult` gets every result so far each time one lands, so a run cut short keeps them.
  */
@@ -173,7 +176,7 @@ export async function runJobs<R extends Run>(
         try {
           let r = await attempt(job)
           const earlier: object[] = []
-          for (let tries = 1; r.error && tries <= retries && stopped === null; tries++) {
+          for (let tries = 1; r.error && !r.repeatsOnRetry && tries <= retries && stopped === null; tries++) {
             await wait(RETRY_WAIT_MS * tries)
             if (stopped !== null) break
             earlier.push(r)
