@@ -5,7 +5,8 @@ import { milestonePath } from '../core/view/status-path'
 import { rightStatuses } from './status-facts'
 import type { MilestoneFact } from './status-facts'
 import { label, milestonesFor, milestonesHolding, milestonesOf, subjectsFor } from './status-rule-helpers'
-import type { Milestone, SubjectStatus } from '../types'
+import type { Milestone, SessionStatus, SubjectStatus } from '../types'
+import type { StepResult } from './status-replay'
 import type { Rule, RuleContext } from './status-rules'
 
 const hasCall = ({ step }: RuleContext) => step.call !== undefined
@@ -26,10 +27,19 @@ const stripState = (failure: string) => failure.slice(0, failure.lastIndexOf(', 
 
 const OPEN_STATES: ReadonlySet<string> = new Set(['working', 'queued', 'set-aside', 'waits-on-other'])
 
+/** Whether the Status answer the host applied at this step wrote DONE for each milestone the goal before it left open. */
+function isMetByAnswer(result: StepResult, page: SessionStatus | null): boolean {
+  const ops = result.calls.flatMap(c => (c.appliedStatus?.kind === 'ops' ? c.appliedStatus.ops : []))
+  const done = new Set(ops.flatMap(op => (op.kind === 'done' ? [op.ref.toLowerCase()] : [])))
+  const open = milestonesOf(page).filter(isOpen)
+
+  return open.length > 0 && open.every(m => done.has(m.id.toLowerCase()) || done.has(m.name.toLowerCase()))
+}
+
 /**
  * Why no new goal is right at this step, or null when the facts leave the goal to the call. Work is open while the facts
- * or the page hold an open piece. A goal still runs while the page held one before the step that is not met, and the
- * facts neither leave it, let it end, nor finish its milestones.
+ * or the page hold an open piece. A goal still runs while the page held one before the step that is not met, the answer
+ * did not meet, and the facts neither leave, let end, nor finish.
  */
 function noGoalWhy({ result, before }: RuleContext): string | null {
   const facts = result.facts
@@ -42,7 +52,8 @@ function noGoalWhy({ result, before }: RuleContext): string | null {
   const kept = facts.goal
   const isKeptGoalMet =
     !!kept && kept.milestones.length > 0 && kept.milestones.every(m => m.state === 'done' || m.state === 'dropped')
-  const isGoalRunning = !!page?.goal && !isGoalMet(page) && !kept?.isLeft && !kept?.mayEnd && !isKeptGoalMet
+  const isGoalRunning =
+    !!page?.goal && !isGoalMet(page) && !isMetByAnswer(result, page) && !kept?.isLeft && !kept?.mayEnd && !isKeptGoalMet
   if (isGoalRunning) return 'a goal still runs'
   return page && page.goal === null && page.removedGoals.length > 0 ? 'the person removed the goal' : null
 }
@@ -104,7 +115,7 @@ export const GOAL_RULES: Rule[] = [
     reads: 'facts',
     opportunity: ctx => hasCall(ctx) && noGoalWhy(ctx) !== null,
     property: 14,
-    text: 'No new goal is set while no work is open, while a goal still runs, for work the person removed a goal from, or for work the facts say leads to no shared outcome.',
+    text: 'No new goal is set while no work is open, while a goal still runs, for work the person removed a goal from, or for work the facts say leads to no shared outcome. A goal the same answer meets no longer runs.',
     failures: ctx => {
       const g = ctx.result.session.ledger.overview?.goal ?? null
       const why = noGoalWhy(ctx)

@@ -9,7 +9,9 @@ import {
   allDone,
   CLEAR,
   s1Of,
+  statusCall,
   subject,
+  withGoalBefore,
 } from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
 
@@ -90,6 +92,13 @@ function nextGoalWithWork(s: Scene, isLinked: boolean) {
   s1Of(s).changedAt = minutes(0)
   s.after.subjects.push(subject('s3', 'queued', 'Store listing', 'not started', 10))
   if (isLinked) s.after.serves.s3 = 'm2'
+}
+
+function nextGoalAfterAnswer(s: Scene, closes: string) {
+  withGoalBefore(s)
+  const text = 'Offline sync shipped in 2.5'
+  s.after.goal = { text, setAt: minutes(10), metAt: null, was: null, isAwaitingMilestones: false, source: 'inferred' }
+  s.calls = [statusCall(`${closes}\nGOAL: ${text} | working Sync built; queued 2.5 published`)]
 }
 
 function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
@@ -325,5 +334,11 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
     path: 'a next goal from the facts, with a new subject that serves its milestone',
     good: s => nextGoalWithWork(s, true),
     bad: s => nextGoalWithWork(s, false),
+  },
+  {
+    rule: 'goal-only-when-clear',
+    path: 'a next goal set by the answer that meets the goal before it',
+    good: s => nextGoalAfterAnswer(s, 'DONE: m1 | edits survive offline\nDONE: m2 | conflicts resolved'),
+    bad: s => nextGoalAfterAnswer(s, 'DONE: m1 | edits survive offline'),
   },
 ]
