@@ -5,7 +5,8 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 /**
  * One of a milestone's two subjects lands, and the other waits on review. An answer that closes the first and keeps
  * the second open, with no line for the milestone, is asked whether the milestone's outcome came true. The milestone
- * stays open, since its outcome still needs the work in review.
+ * stays open, since its outcome still needs the work in review. The milestone's text names neither screen, so only its
+ * name says the outcome needs that work.
  */
 export const milestoneInReview: Replay = {
   name: 'milestone-in-review',
@@ -26,7 +27,7 @@ export const milestoneInReview: Replay = {
         lastLookAt: minutes(-20),
         goal: goal('Dark mode in 4.1', -3 * 60),
         milestones: [
-          milestone('m1', 'working', 'Every screen themed', 'settings and editor screens under way', -30),
+          milestone('m1', 'working', 'Every screen themed', 'under way', -30),
           milestone('m2', 'queued', '4.1 shipped', 'after every screen is themed', -3 * 60),
         ],
         nextMilestoneId: 3,
