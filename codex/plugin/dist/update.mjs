@@ -3,7 +3,7 @@
 // src/update-main.ts
 import { existsSync as existsSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
-import { dirname as dirname5, join as join14 } from "node:path";
+import { dirname as dirname5, join as join15 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/cli.ts
@@ -4387,6 +4387,7 @@ function delegateRefs(command) {
 
 // ../core/remote/herdr-labels.ts
 var SESSION_LABEL = "inbox.session";
+var PANEL_LABEL = "inbox.panel";
 var HOME_LABEL = "inbox.home";
 
 // ../core/remote/session-parent.ts
@@ -5238,6 +5239,10 @@ function remoteHeldRows(leases, s, now) {
     return [...Object.keys(viewer.replies), ...viewed];
   });
 }
+function viewedTab(leases, now) {
+  const live = Object.values(leases).filter((viewer) => !viewer.released && viewer.expiresAt > now);
+  return live.sort((a, b) => b.expiresAt - a.expiresAt)[0]?.tab ?? null;
+}
 function remoteViewerReceipts(leases) {
   return Object.fromEntries(
     Object.entries(leases).map(([id, viewer]) => [
@@ -5383,12 +5388,12 @@ function closedPrOf(ref, last, prState, links) {
       closedAt: last.dismissedAt ?? last.at,
       canRestore: false
     };
-  const failure = reopenFailure(last, prState, links, ref);
-  if (failure !== null)
+  const failure2 = reopenFailure(last, prState, links, ref);
+  if (failure2 !== null)
     return {
       ...line,
       how: "dismissed",
-      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure}`,
+      outcomeLabel: `${PR_REOPEN_FAILED_LABEL}: ${failure2}`,
       isFailed: true,
       mark: closedMark("dismissed", null),
       title: lineTitle(ref, last.prTitle),
@@ -5941,12 +5946,12 @@ function ghSync(prViews) {
   if (prViews.isGlabMissing) return { is: "unavailable", why: "glab-missing" };
   if (prViews.isGhSignedOut) return { is: "unavailable", why: "gh-signed-out" };
   if (prViews.isGlabSignedOut) return { is: "unavailable", why: "glab-signed-out" };
-  const { failure } = prViews;
-  return failure ? { is: "stale", since: failure.at, why: { kind: "fetch-failed", failure } } : FRESH;
+  const { failure: failure2 } = prViews;
+  return failure2 ? { is: "stale", since: failure2.at, why: { kind: "fetch-failed", failure: failure2 } } : FRESH;
 }
-function prSync(view, failure, isFetching, now) {
+function prSync(view, failure2, isFetching, now) {
   const readAt = view.fetchedAt ?? null;
-  const isFailedSince = failure != null && (readAt === null || failure.at > readAt);
+  const isFailedSince = failure2 != null && (readAt === null || failure2.at > readAt);
   const why = view.error ? "error" : isFailedSince ? "fetch-failed" : readAt === null || now - readAt >= PR_FRESH_MS ? "old" : null;
   if (why === null) return FRESH;
   return isFetching ? { is: "checking" } : { is: "stale", since: readAt, why };
@@ -6172,8 +6177,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const isHeld = (x) => isOpen(x) && heldIds.has(x.id);
   const holdKindsOf = (x) => s.ledger.items.filter((i) => o?.askSubjects[i.id]?.includes(x.id)).map((i) => i.kind);
   const askSettingMarkOf = (x) => isHeld(x) ? askSettingMark(asksLinkedTo(s.ledger.items, o?.askSubjects ?? {}, x.id)) : null;
-  const placeOf = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
-  const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf(x)) - STATUS_PLACES.indexOf(placeOf(y)) || y.changedAt - x.changedAt;
+  const placeOf2 = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
+  const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf2(x)) - STATUS_PLACES.indexOf(placeOf2(y)) || y.changedAt - x.changedAt;
   const goalParts = goalPage(o, s.ledger.items);
   const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map((m) => m.id));
   const servedBy = (x) => o?.goal ? o.serves[x.id] : void 0;
@@ -6880,8 +6885,8 @@ function processIdentity(pid) {
   }
 }
 function linuxStartTime(pid) {
-  const stat8 = readFileSync(`/proc/${pid}/stat`, "utf8");
-  return stat8.slice(stat8.lastIndexOf(")") + 2).split(" ")[19] ?? "";
+  const stat9 = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return stat9.slice(stat9.lastIndexOf(")") + 2).split(" ")[19] ?? "";
 }
 function isLive(owner, generation, observedLiveAt) {
   if (!isPidRunning(owner.pid)) return false;
@@ -7542,15 +7547,15 @@ function failedStatus(s, text3, appliedAfter, now, isCatchUp = false) {
   if (!isStatusCallCurrent(s, appliedAfter)) return s;
   const before = s.overviewFailure;
   const tries = isCatchUp ? { catchUpsFailed: (before?.catchUpsFailed ?? 0) + 1, catchUpTurn: s.presence.turnsStarted } : before?.catchUpsFailed ? { catchUpsFailed: before.catchUpsFailed, catchUpTurn: before.catchUpTurn ?? 0 } : {};
-  const failure = text3 === null ? { at: now, cause: "no-answer", answer: null, ...tries } : { at: now, cause: "refused", answer: text3.slice(0, REFUSED_ANSWER_CHARS), ...tries };
-  return { ...s, overviewFailure: failure, lastOverviewCallAt: now, overviewTurn: appliedAfter };
+  const failure2 = text3 === null ? { at: now, cause: "no-answer", answer: null, ...tries } : { at: now, cause: "refused", answer: text3.slice(0, REFUSED_ANSWER_CHARS), ...tries };
+  return { ...s, overviewFailure: failure2, lastOverviewCallAt: now, overviewTurn: appliedAfter };
 }
 var STATUS_REFRESH_MS = 10 * 6e4;
 function needsCatchUp(s) {
   const { presence } = s;
   const hasUnappliedTurn = s.pending.length === 0 && s.turn.person === null && presence.turnsStarted > presence.turnsApplied;
-  const failure = s.overviewFailure;
-  const isStatusCatchUpDue = failure !== null && (!failure.catchUpsFailed || presence.turnsStarted - (failure.catchUpTurn ?? 0) >= 2 ** failure.catchUpsFailed);
+  const failure2 = s.overviewFailure;
+  const isStatusCatchUpDue = failure2 !== null && (!failure2.catchUpsFailed || presence.turnsStarted - (failure2.catchUpTurn ?? 0) >= 2 ** failure2.catchUpsFailed);
   const hasMissedStatus = isStatusCatchUpDue && (s.pending.length > 0 || hasUnappliedTurn);
   return presence.ledgerState !== "current" || hasUnappliedTurn || hasMissedStatus;
 }
@@ -8376,10 +8381,10 @@ function withAnswer(s, kind, heard, isParsed, at, turn) {
 }
 function withCall(s, kind, heard, isParsed, at) {
   const record2 = s.callFailures[kind.call];
-  const failure = failureOf(kind, heard, isParsed, at);
-  const isRecovery = !failure && record2.lastFailure !== null && record2.recoveredAt === null;
-  if (!failure && !isRecovery) return s;
-  const next = failure ? { lastFailure: failure, recoveredAt: null } : { ...record2, recoveredAt: at };
+  const failure2 = failureOf(kind, heard, isParsed, at);
+  const isRecovery = !failure2 && record2.lastFailure !== null && record2.recoveredAt === null;
+  if (!failure2 && !isRecovery) return s;
+  const next = failure2 ? { lastFailure: failure2, recoveredAt: null } : { ...record2, recoveredAt: at };
   return { ...s, callFailures: { ...s.callFailures, [kind.call]: next } };
 }
 
@@ -9155,7 +9160,7 @@ import { fileURLToPath } from "node:url";
 
 // ../node-host/herdr-publish.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { join as join9 } from "node:path";
+import { join as join10 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -9257,17 +9262,218 @@ function isNotTakingPresses(readAt, now) {
   return typeof readAt === "number" && now - readAt > PRESSES_LATE_MS;
 }
 
+// ../node-host/herdr-panel.ts
+import { stat as stat3 } from "node:fs/promises";
+import { join as join7 } from "node:path";
+
+// ../core/remote/herdr-open.ts
+var HERDR_APP_TIMEOUT_MS = 5e3;
+var BEFORE_SPLIT_BUDGET_MS = 8e3;
+var AFTER_SPLIT_BUDGET_MS = 6e3;
+var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
+var NO_SUCH_PANE = "no such pane";
+var NO_PANE = /^no pane "/;
+function placeOf(ls, terminal) {
+  const list = (value) => Array.isArray(value) ? value : [];
+  try {
+    const spaces = list(JSON.parse(ls)?.spaces);
+    const tabs = spaces.filter((space) => space?.machine == null).flatMap((space) => list(space.tabs)).map((tab) => list(tab?.terminals));
+    const rows = tabs.find((tab) => tab.some((row) => row?.terminal === terminal)) ?? [];
+    const pane = rows.find((row) => row?.terminal === terminal)?.pane;
+    const others = rows.filter((row) => row?.terminal !== terminal);
+    const texts = (values) => values.filter((v) => typeof v === "string" && v !== "");
+    return typeof pane === "string" && pane ? {
+      pane,
+      tabTerminals: texts(others.map((row) => row?.terminal)),
+      terminalPanes: texts(tabs.flat().map((row) => row?.pane))
+    } : null;
+  } catch {
+    return null;
+  }
+}
+function printed(r, field) {
+  try {
+    return JSON.parse(r.stdout)?.[field] ?? null;
+  } catch {
+    return null;
+  }
+}
+function printedText(r, field) {
+  const value = printed(r, field);
+  return typeof value === "string" && value ? value : null;
+}
+function failure(r) {
+  if (r.code === TIMED_OUT_CODE) return `it did not answer within ${HERDR_APP_TIMEOUT_MS / 1e3} s`;
+  const why = printedText(r, "error") ?? (r.stderr.trim() || `exit ${r.code}`);
+  return why.split("\n")[0].trim();
+}
+var runFor = (calls, argv) => calls.run(argv, { cwd: "/", timeoutMs: HERDR_APP_TIMEOUT_MS });
+function withinBudget(calls, budgetMs) {
+  const until = Date.now() + budgetMs;
+  return {
+    ...calls,
+    run: (argv, opts) => {
+      const left = until - Date.now();
+      if (left <= 0) return Promise.resolve({ code: UNSTARTABLE_CODE, stdout: "", stderr: "the open ran out of time" });
+      return calls.run(argv, { ...opts, timeoutMs: Math.min(opts.timeoutMs, left) });
+    }
+  };
+}
+async function firstStarted(calls, commands, args) {
+  for (const command of commands) {
+    const r = await runFor(calls, [command, ...args]);
+    if (r.code !== UNSTARTABLE_CODE) return { command, r };
+  }
+  return null;
+}
+async function labelledPanel(calls, target2, terminal = target2.terminal) {
+  const got = await firstStarted(calls, target2.hc, ["get", terminal, "--json"]);
+  const labels = got?.r.code === 0 ? printed(got.r, "labels") : null;
+  const pane = labels && typeof labels === "object" ? labels[PANEL_LABEL] : null;
+  return typeof pane === "string" && pane ? pane : null;
+}
+var labelPanel = (calls, target2, pane) => firstStarted(calls, target2.hc, ["label", target2.terminal, `${PANEL_LABEL}=${pane}`]);
+function hasHerdrMod(isFile, target2) {
+  const { appHome } = target2;
+  return appHome ? isFile(joinPath(appHome, "mods", "inbox", "main.js")).catch(() => false) : Promise.resolve(false);
+}
+var noModWhy = (target2) => `the Herdr app has no inbox mod in ${target2.appHome ? joinPath(target2.appHome, "mods") : "its settings folder/mods"}`;
+async function isPaneThere(doCommand, pane) {
+  const r = await doCommand("pane.resize", { pane, direction: "right", px: 0 });
+  return r.code === 0 || !NO_PANE.test(printedText(r, "error") ?? "");
+}
+async function openHerdrPanel(allCalls, target2, remembered, takesFocus) {
+  const notOpened = (why) => ({ is: "not-opened", why });
+  const calls = withinBudget(allCalls, BEFORE_SPLIT_BUDGET_MS);
+  if (!await hasHerdrMod(calls.isFile, target2)) return notOpened(noModWhy(target2));
+  const ls = await firstStarted(calls, target2.herdrApp, ["ls"]);
+  if (!ls) return notOpened(`no herdr-app started. Tried ${target2.herdrApp.join(", then ")}`);
+  if (ls.r.code !== 0) return notOpened(`herdr-app ls failed: ${failure(ls.r)}`);
+  const place = placeOf(ls.r.stdout, target2.terminal);
+  if (!place) return notOpened(`herdr-app ls lists no pane for terminal ${target2.terminal}`);
+  const doIn = (within) => (command, args) => runFor(within, [ls.command, "do", command, JSON.stringify(args)]);
+  const doCommand = doIn(calls);
+  const focusedPane = async (within) => {
+    const status = await runFor(within, [ls.command, "status"]);
+    return status.code === 0 ? printedText(status, "focused_pane") : null;
+  };
+  const known = await labelledPanel(calls, target2) ?? remembered;
+  if (known && takesFocus) {
+    const focus = await doCommand("pane.focus", { pane: known });
+    if (focus.code === 0) return { is: "focused", pane: known };
+    if (printedText(focus, "error") !== NO_SUCH_PANE) return { is: "shown", pane: known };
+    await labelPanel(calls, target2, "");
+  }
+  if (known && !takesFocus) {
+    if (await isPaneThere(doCommand, known)) return { is: "shown", pane: known };
+    await labelPanel(calls, target2, "");
+  }
+  if (!takesFocus)
+    for (const other of place.tabTerminals) {
+      const panel2 = await labelledPanel(calls, target2, other);
+      if (panel2 && await isPaneThere(doCommand, panel2)) return { is: "shown", pane: panel2 };
+    }
+  const focusedBefore = takesFocus ? null : await focusedPane(calls);
+  const splitArgs = { direction: "right", pane: place.pane, mod: "inbox" };
+  const splitBeside = await doCommand("pane.split", { ...splitArgs, props: { beside: target2.terminal } });
+  const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside));
+  const split = isPropsRefused ? await doCommand("pane.split", splitArgs) : splitBeside;
+  const panel = split.code === 0 ? printedText(split, "pane") : null;
+  const mayHaveSplit = split.code === 0 || split.code === TIMED_OUT_CODE;
+  const after = withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS);
+  if (!takesFocus && mayHaveSplit) {
+    const focused = await focusedPane(after);
+    const isNewFocus = focused !== null && focused !== focusedBefore;
+    const isTakenByPanel = panel ? focused === panel : isNewFocus && !place.terminalPanes.includes(focused);
+    if (isTakenByPanel) await doIn(after)("pane.focus", { pane: focusedBefore ?? place.pane });
+  }
+  if (panel) {
+    await labelPanel(after, target2, panel);
+    return { is: "opened", pane: panel };
+  }
+  if (split.code === 0) return { is: "unsure", why: "it named no new pane" };
+  if (split.code === TIMED_OUT_CODE) return { is: "unsure", why: failure(split) };
+  return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`);
+}
+function herdrOpenText(open2, hasOwnInbox = true) {
+  if (open2.is === "not-opened")
+    return hasOwnInbox ? `Opened the inbox here, since ${open2.why}.` : `Couldn't open the inbox: ${open2.why}.`;
+  if (open2.is === "unsure")
+    return hasOwnInbox ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open2.why}.` : `Herdr's split may have opened the inbox to the right of this terminal, but ${open2.why}.`;
+  if (open2.is === "opened") return "Opened the inbox in Herdr, to the right of this terminal.";
+  return open2.is === "focused" ? "The inbox is already open in Herdr. Focused it." : "The inbox is already open in Herdr, to the right of this terminal.";
+}
+function herdrPanelOpener({ hasOwnInbox = true } = {}) {
+  let remembered = null;
+  let pending = null;
+  const open2 = async (calls, target2, takesFocus) => {
+    const opened = await openHerdrPanel(calls, target2, remembered, takesFocus).catch((err) => ({
+      is: "not-opened",
+      why: err instanceof Error ? err.message : String(err)
+    }));
+    if ("pane" in opened) remembered = opened.pane;
+    return {
+      isShown: "pane" in opened,
+      mayBeShown: opened.is !== "not-opened",
+      text: herdrOpenText(opened, hasOwnInbox)
+    };
+  };
+  let pendingTakesFocus = false;
+  const start = (calls, target2, takesFocus) => {
+    pendingTakesFocus = takesFocus;
+    const started = open2(calls, target2, takesFocus).finally(() => {
+      if (pending === started) pending = null;
+    });
+    pending = started;
+    return started;
+  };
+  return (calls, target2, takesFocus = true) => {
+    if (!pending) return start(calls, target2, takesFocus);
+    if (pendingTakesFocus || !takesFocus) return pending;
+    return pending.then(() => start(calls, target2, true));
+  };
+}
+
+// ../node-host/herdr-panel.ts
+var openPanel = herdrPanelOpener({ hasOwnInbox: false });
+var OPEN_LOCK_WAIT_MS = 4e3;
+var OPENING_ELSEWHERE = {
+  isShown: false,
+  mayBeShown: true,
+  text: "Another open of the inbox beside this terminal is still running."
+};
+var nodeCalls = (run2) => ({
+  run: run2,
+  isFile: (path) => stat3(path).then(
+    (s) => s.isFile(),
+    () => false
+  )
+});
+function openPanelIn(run2, target2, outside, takesFocus = true) {
+  if (target2?.kind !== "terminal") return Promise.resolve({ isShown: false, mayBeShown: false, text: outside });
+  const open2 = () => openPanel(nodeCalls(run2), target2, takesFocus);
+  if (target2.appHome === null) return open2();
+  return tryWithLock(join7(target2.appHome, "inbox", `open-${target2.terminal}`), open2, OPEN_LOCK_WAIT_MS).then(
+    (held) => held.acquired ? held.value : OPENING_ELSEWHERE,
+    (e) => ({
+      isShown: false,
+      mayBeShown: false,
+      text: `Couldn't open the inbox: ${e instanceof Error ? e.message : String(e)}.`
+    })
+  );
+}
+
 // ../node-host/herdr-terminal.ts
 import { readdir as readdir4, readFile as readFile6, rm as rm3 } from "node:fs/promises";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
 
 // ../node-host/press-reads-file.ts
 import { readFile as readFile5 } from "node:fs/promises";
-import { join as join7 } from "node:path";
-var pressReadsPath = (dir, terminal) => join7(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
+import { join as join8 } from "node:path";
+var pressReadsPath = (dir, terminal) => join8(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
 async function savedPressReadAt(dir, terminal) {
   const text3 = await readFile5(pressReadsPath(dir, terminal), "utf8").catch(() => null);
   try {
@@ -9279,7 +9485,7 @@ async function savedPressReadAt(dir, terminal) {
 }
 
 // ../node-host/herdr-terminal.ts
-var claimPath = (dir, terminal) => join8(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
+var claimPath = (dir, terminal) => join9(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
   const text3 = await readFile6(claimPath(dir, terminal), "utf8").catch(() => null);
@@ -9299,9 +9505,10 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
   const target2 = herdrTarget(env);
   if (!target2) return void 0;
   const report = herdrReporter(log);
-  const isNextBuild = existsSync2(join9(host.pluginRoot, NEXT_BUILD_MARK));
+  const isNextBuild = existsSync2(join10(host.pluginRoot, NEXT_BUILD_MARK));
   return async (written) => {
     const id = written.sessionId;
+    let isPanelDue = false;
     await withLock(`${statePath(dir, id)}.herdr`, async () => {
       const isReported = async () => target2.kind === "pane" || mayReport(await readClaim(dir, target2.terminal), id, isPidRunning);
       if (!await isReported()) return;
@@ -9338,6 +9545,13 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
         return;
       }
       const view = sessionView(s, at, host.settleWindowMs);
+      const failedAt = s.herdrPanelFailedAt ?? null;
+      const isAskToOpenAt = (row) => isWaitingRow(row) && (failedAt === null || (row.at ?? 0) > failedAt);
+      const hasWaitingAsk = [...view.needsYou.questions, ...view.needsYou.tasks].some(isAskToOpenAt);
+      const isShown = viewedTab(viewers.leases, at) !== null;
+      const isFirstAsk = host.opensPanelAtFirstAsk === true && isPublished && !s.herdrPanelOpened && hasWaitingAsk;
+      if (isFirstAsk) await host.save(id, (saved) => ({ ...saved, herdrPanelOpened: true }));
+      isPanelDue = isFirstAsk && !isShown;
       const tokens = herdrTokens(s.ledger, s.stop, view, host.dialogs(s));
       const r = { target: target2, tokens, session: isPublished ? id : null, seq };
       const key = herdrReportKey(r);
@@ -9345,6 +9559,14 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
       if (!await report(run2, async () => r)) return;
       await host.save(id, (saved) => ({ ...saved, herdrReport: { key, seq } }));
     }).catch(() => void 0);
+    if (!isPanelDue) return;
+    const opened = await openPanelIn(run2, target2, "", false);
+    log(`opened at the first ask: ${opened.text}`);
+    if (!opened.mayBeShown)
+      await withLock(
+        `${statePath(dir, id)}.herdr`,
+        () => host.save(id, (s) => ({ ...s, herdrPanelOpened: false, herdrPanelFailedAt: now() }))
+      ).catch(() => void 0);
   };
 }
 
@@ -9371,21 +9593,22 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
       }),
       dialogs: () => [],
       settleWindowMs: SETTLE_WINDOW_MS,
-      pluginRoot: dirname3(dirname3(fileURLToPath(import.meta.url)))
+      pluginRoot: dirname3(dirname3(fileURLToPath(import.meta.url))),
+      opensPanelAtFirstAsk: true
     },
     log
   );
 }
 
 // ../node-host/question-history.ts
-import { readdir as readdir5, readFile as readFile7, stat as stat3 } from "node:fs/promises";
-import { join as join10 } from "node:path";
+import { readdir as readdir5, readFile as readFile7, stat as stat4 } from "node:fs/promises";
+import { join as join11 } from "node:path";
 var nodeFs = {
   list: async (folder) => {
     const names2 = await readdir5(folder).catch(() => []);
     const listed = await Promise.all(
       names2.map(async (name) => {
-        const info = await stat3(join10(folder, name)).catch(() => null);
+        const info = await stat4(join11(folder, name)).catch(() => null);
         return info?.isFile() ? { name, mtimeMs: info.mtimeMs } : null;
       })
     );
@@ -9402,7 +9625,7 @@ function questionHistoryPlace(env, dir, host, readState2) {
     folder,
     host,
     keptSessions: async () => {
-      const names2 = (await readdir5(join10(dir, "sessions")).catch(() => [])).filter(isSessionFile);
+      const names2 = (await readdir5(join11(dir, "sessions")).catch(() => [])).filter(isSessionFile);
       const read = await Promise.all(
         names2.map(async (name) => {
           const id = name.slice(0, -".json".length);
@@ -9569,19 +9792,19 @@ import {
   readlink as readlink2,
   rename as rename6,
   rm as rm4,
-  stat as stat6,
+  stat as stat7,
   symlink as symlink2,
   writeFile as writeFile4
 } from "node:fs/promises";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 
 // src/transcript.ts
-import { readdir as readdir6, stat as stat5 } from "node:fs/promises";
-import { basename as basename2, dirname as dirname4, join as join11 } from "node:path";
+import { readdir as readdir6, stat as stat6 } from "node:fs/promises";
+import { basename as basename2, dirname as dirname4, join as join12 } from "node:path";
 
 // src/rollout-file.ts
 import { createReadStream } from "node:fs";
-import { open, stat as stat4 } from "node:fs/promises";
+import { open, stat as stat5 } from "node:fs/promises";
 import * as zlib from "node:zlib";
 var canReadZstd = typeof zlib.createZstdDecompress === "function";
 var isCompressed = (path) => path.endsWith(".zst");
@@ -9628,7 +9851,7 @@ var TAIL_KEPT_BYTES = 8 * 1024 * 1024;
 async function bytesBefore(path, bytes, end = Infinity) {
   if (!isCompressed(path)) return plainBytesBefore(path, bytes, end);
   if (end !== Infinity || bytes > TAIL_KEPT_BYTES) return compressedBytesBefore(path, bytes, end);
-  const info = await stat4(path);
+  const info = await stat5(path);
   const version = `${info.size}:${info.mtimeMs}`;
   let known = tails.get(path);
   if (known?.version !== version) {
@@ -9989,17 +10212,17 @@ async function rolloutsIn(folder, isWanted) {
   return names2.sort(byNewest);
 }
 async function newestRollout(codexHome, isWanted) {
-  const sessions = join11(codexHome, "sessions");
+  const sessions = join12(codexHome, "sessions");
   for (const year of await namesIn(sessions, /^\d{4}$/))
-    for (const month of await namesIn(join11(sessions, year), /^\d{2}$/))
-      for (const day of await namesIn(join11(sessions, year, month), /^\d{2}$/)) {
-        const folder = join11(sessions, year, month, day);
+    for (const month of await namesIn(join12(sessions, year), /^\d{2}$/))
+      for (const day of await namesIn(join12(sessions, year, month), /^\d{2}$/)) {
+        const folder = join12(sessions, year, month, day);
         const [name] = await rolloutsIn(folder, isWanted);
-        if (name !== void 0) return join11(folder, name);
+        if (name !== void 0) return join12(folder, name);
       }
-  const archive = join11(codexHome, "archived_sessions");
+  const archive = join12(codexHome, "archived_sessions");
   const [archived] = await rolloutsIn(archive, isWanted);
-  return archived === void 0 ? null : join11(archive, archived);
+  return archived === void 0 ? null : join12(archive, archived);
 }
 function codexHomeOf(path) {
   const folder = dirname4(path);
@@ -10020,7 +10243,7 @@ async function rolloutFor(codexHome, threadId) {
 }
 async function withCurrentRollout(s) {
   const saved = s.transcriptPath;
-  if (saved === null || await stat5(saved).catch(() => null) !== null) return s;
+  if (saved === null || await stat6(saved).catch(() => null) !== null) return s;
   const codexHome = codexHomeOf(saved);
   const found = codexHome === null ? null : await rolloutFor(codexHome, s.sessionId);
   return found === null || found.path === saved ? s : { ...s, transcriptPath: found.path };
@@ -10099,14 +10322,14 @@ var OFF = [
   "personality"
 ];
 async function modelHome(dir, personHome) {
-  const auth = join12(personHome, "auth.json");
+  const auth = join13(personHome, "auth.json");
   const hasSignInFile = await access(auth).then(
     () => true,
     () => false
   );
   if (!hasSignInFile) return null;
-  const home = join12(dir, "model-home");
-  const link2 = join12(home, "auth.json");
+  const home = join13(dir, "model-home");
+  const link2 = join13(home, "auth.json");
   try {
     await mkdir3(home, { recursive: true });
     const isLinked = await readlink2(link2).catch(() => null) === auth;
@@ -10123,14 +10346,14 @@ async function modelHome(dir, personHome) {
 async function keepNewerSignIn(link2, auth) {
   const saved = await lstat2(link2).catch(() => null);
   if (!saved?.isFile()) return;
-  const theirs = await stat6(auth);
+  const theirs = await stat7(auth);
   if (saved.mtimeMs > theirs.mtimeMs) await copyFile2(link2, auth);
 }
 function codexAsk(exec, cli, dir, personHome) {
   return async (prompt, instructions, _kind, report) => {
-    const work = join12(dir, "exec");
-    const system = join12(dir, `inbox-system-${createHash2("sha256").update(instructions).digest("hex").slice(0, 12)}.md`);
-    const out = join12(work, `reply-${randomUUID2()}.txt`);
+    const work = join13(dir, "exec");
+    const system = join13(dir, `inbox-system-${createHash2("sha256").update(instructions).digest("hex").slice(0, 12)}.md`);
+    const out = join13(work, `reply-${randomUUID2()}.txt`);
     await mkdir3(work, { recursive: true });
     const home = await modelHome(dir, personHome);
     if (await readFile8(system, "utf8").catch(() => "") !== instructions) await writeFile4(system, instructions);
@@ -10241,7 +10464,7 @@ var runUpdates2 = (dir, sessionId, ask, now, onWrite, records, delegate = async 
 
 // ../node-host/status-record-files.ts
 import { readdir as readdir7, rmdir as rmdir3 } from "node:fs/promises";
-import { join as join13 } from "node:path";
+import { join as join14 } from "node:path";
 var nodeRecordFiles = {
   write: atomicWritePrivateFile,
   list: (folder) => readdir7(folder).catch(() => []),
@@ -10250,7 +10473,7 @@ var nodeRecordFiles = {
 };
 var nodeStatusRecords = (host, dir, sessionId) => ({
   host,
-  folder: join13(dir, "overview-calls"),
+  folder: join14(dir, "overview-calls"),
   session: sessionId,
   files: nodeRecordFiles
 });
@@ -10259,13 +10482,13 @@ var nodeStatusRecords = (host, dir, sessionId) => ({
 var STATUS_REFRESH = "status-refresh";
 
 // ../node-host/preview-pages.ts
-import { readdir as readdir8, readFile as readFile9, stat as stat7 } from "node:fs/promises";
+import { readdir as readdir8, readFile as readFile9, stat as stat8 } from "node:fs/promises";
 var files = {
   list: async (folder) => {
     const names2 = await readdir8(folder).catch(() => []);
     const found = await Promise.all(
       names2.map(
-        (name) => stat7(`${folder}/${name}`).then(
+        (name) => stat8(`${folder}/${name}`).then(
           (s) => [{ name, mtimeMs: s.mtimeMs }],
           () => []
         )
@@ -10290,13 +10513,13 @@ async function main() {
   useQuestionHistory(questionHistoryPlace(process.env, dir, "codex", readState));
   const { cliPath } = await readState(dir, sessionId);
   const cli = cliPath ?? await findCli(process.env, run, process.ppid);
-  const personHome = process.env.CODEX_HOME || join14(homedir3(), ".codex");
+  const personHome = process.env.CODEX_HOME || join15(homedir3(), ".codex");
   const ask = codexAsk(run, cli, dir, personHome);
   const onWrite = eachOnWrite(
     herdrOnWrite(process.env, run, dir, Date.now),
     summaryOnWrite(process.env, dir, Date.now, null)
   );
-  const records = existsSync3(join14(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords("codex", dir, sessionId) : void 0;
+  const records = existsSync3(join15(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords("codex", dir, sessionId) : void 0;
   if (isStatusRefresh) await refreshStatus2(dir, sessionId, ask, Date.now, onWrite, records);
   else {
     const delegate = resolveDelegateReader({
@@ -10315,7 +10538,7 @@ async function main() {
     const pages = nodePreviewPages(
       process.env,
       "codex",
-      join14(dirname5(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE),
+      join15(dirname5(fileURLToPath2(import.meta.url)), COMPARE_PAGE_FILE),
       herdrLog(dir)
     );
     const previews = sessionPreviews(pages, sessionId);

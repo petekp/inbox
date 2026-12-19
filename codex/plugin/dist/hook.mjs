@@ -4404,6 +4404,10 @@ function remoteHeldRows(leases, s, now) {
     return [...Object.keys(viewer.replies), ...viewed];
   });
 }
+function viewedTab(leases, now) {
+  const live = Object.values(leases).filter((viewer) => !viewer.released && viewer.expiresAt > now);
+  return live.sort((a, b) => b.expiresAt - a.expiresAt)[0]?.tab ?? null;
+}
 function remoteViewerReceipts(leases) {
   return Object.fromEntries(
     Object.entries(leases).map(([id, viewer]) => [
@@ -5341,8 +5345,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const isHeld = (x) => isOpen(x) && heldIds.has(x.id);
   const holdKindsOf = (x) => s.ledger.items.filter((i) => o?.askSubjects[i.id]?.includes(x.id)).map((i) => i.kind);
   const askSettingMarkOf = (x) => isHeld(x) ? askSettingMark(asksLinkedTo(s.ledger.items, o?.askSubjects ?? {}, x.id)) : null;
-  const placeOf = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
-  const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf(x)) - STATUS_PLACES.indexOf(placeOf(y)) || y.changedAt - x.changedAt;
+  const placeOf2 = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
+  const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf2(x)) - STATUS_PLACES.indexOf(placeOf2(y)) || y.changedAt - x.changedAt;
   const goalParts = goalPage(o, s.ledger.items);
   const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map((m) => m.id));
   const servedBy = (x) => o?.goal ? o.serves[x.id] : void 0;
@@ -7272,7 +7276,7 @@ import { fileURLToPath } from "node:url";
 
 // ../node-host/herdr-publish.ts
 import { existsSync } from "node:fs";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 
 // ../core/view/session-presentation.ts
 var SESSION_FIELDS = Object.keys(emptySession()).filter(
@@ -7382,9 +7386,211 @@ function isNotTakingPresses(readAt, now) {
   return typeof readAt === "number" && now - readAt > PRESSES_LATE_MS;
 }
 
+// ../node-host/herdr-panel.ts
+import { stat as stat3 } from "node:fs/promises";
+import { join as join6 } from "node:path";
+
+// ../core/remote/herdr-open.ts
+var HERDR_APP_TIMEOUT_MS = 5e3;
+var BEFORE_SPLIT_BUDGET_MS = 8e3;
+var AFTER_SPLIT_BUDGET_MS = 6e3;
+var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
+var NO_SUCH_PANE = "no such pane";
+var NO_PANE = /^no pane "/;
+function placeOf(ls, terminal) {
+  const list = (value) => Array.isArray(value) ? value : [];
+  try {
+    const spaces = list(JSON.parse(ls)?.spaces);
+    const tabs = spaces.filter((space) => space?.machine == null).flatMap((space) => list(space.tabs)).map((tab) => list(tab?.terminals));
+    const rows = tabs.find((tab) => tab.some((row) => row?.terminal === terminal)) ?? [];
+    const pane = rows.find((row) => row?.terminal === terminal)?.pane;
+    const others = rows.filter((row) => row?.terminal !== terminal);
+    const texts = (values) => values.filter((v) => typeof v === "string" && v !== "");
+    return typeof pane === "string" && pane ? {
+      pane,
+      tabTerminals: texts(others.map((row) => row?.terminal)),
+      terminalPanes: texts(tabs.flat().map((row) => row?.pane))
+    } : null;
+  } catch {
+    return null;
+  }
+}
+function printed(r, field) {
+  try {
+    return JSON.parse(r.stdout)?.[field] ?? null;
+  } catch {
+    return null;
+  }
+}
+function printedText(r, field) {
+  const value = printed(r, field);
+  return typeof value === "string" && value ? value : null;
+}
+function failure(r) {
+  if (r.code === TIMED_OUT_CODE) return `it did not answer within ${HERDR_APP_TIMEOUT_MS / 1e3} s`;
+  const why = printedText(r, "error") ?? (r.stderr.trim() || `exit ${r.code}`);
+  return why.split("\n")[0].trim();
+}
+var runFor = (calls, argv) => calls.run(argv, { cwd: "/", timeoutMs: HERDR_APP_TIMEOUT_MS });
+function withinBudget(calls, budgetMs) {
+  const until = Date.now() + budgetMs;
+  return {
+    ...calls,
+    run: (argv, opts) => {
+      const left = until - Date.now();
+      if (left <= 0) return Promise.resolve({ code: UNSTARTABLE_CODE, stdout: "", stderr: "the open ran out of time" });
+      return calls.run(argv, { ...opts, timeoutMs: Math.min(opts.timeoutMs, left) });
+    }
+  };
+}
+async function firstStarted(calls, commands, args) {
+  for (const command of commands) {
+    const r = await runFor(calls, [command, ...args]);
+    if (r.code !== UNSTARTABLE_CODE) return { command, r };
+  }
+  return null;
+}
+async function labelledPanel(calls, target, terminal = target.terminal) {
+  const got = await firstStarted(calls, target.hc, ["get", terminal, "--json"]);
+  const labels = got?.r.code === 0 ? printed(got.r, "labels") : null;
+  const pane = labels && typeof labels === "object" ? labels[PANEL_LABEL] : null;
+  return typeof pane === "string" && pane ? pane : null;
+}
+var labelPanel = (calls, target, pane) => firstStarted(calls, target.hc, ["label", target.terminal, `${PANEL_LABEL}=${pane}`]);
+function hasHerdrMod(isFile, target) {
+  const { appHome } = target;
+  return appHome ? isFile(joinPath(appHome, "mods", "inbox", "main.js")).catch(() => false) : Promise.resolve(false);
+}
+var noModWhy = (target) => `the Herdr app has no inbox mod in ${target.appHome ? joinPath(target.appHome, "mods") : "its settings folder/mods"}`;
+async function isPaneThere(doCommand, pane) {
+  const r = await doCommand("pane.resize", { pane, direction: "right", px: 0 });
+  return r.code === 0 || !NO_PANE.test(printedText(r, "error") ?? "");
+}
+async function openHerdrPanel(allCalls, target, remembered, takesFocus) {
+  const notOpened = (why) => ({ is: "not-opened", why });
+  const calls = withinBudget(allCalls, BEFORE_SPLIT_BUDGET_MS);
+  if (!await hasHerdrMod(calls.isFile, target)) return notOpened(noModWhy(target));
+  const ls = await firstStarted(calls, target.herdrApp, ["ls"]);
+  if (!ls) return notOpened(`no herdr-app started. Tried ${target.herdrApp.join(", then ")}`);
+  if (ls.r.code !== 0) return notOpened(`herdr-app ls failed: ${failure(ls.r)}`);
+  const place = placeOf(ls.r.stdout, target.terminal);
+  if (!place) return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`);
+  const doIn = (within) => (command, args) => runFor(within, [ls.command, "do", command, JSON.stringify(args)]);
+  const doCommand = doIn(calls);
+  const focusedPane = async (within) => {
+    const status = await runFor(within, [ls.command, "status"]);
+    return status.code === 0 ? printedText(status, "focused_pane") : null;
+  };
+  const known = await labelledPanel(calls, target) ?? remembered;
+  if (known && takesFocus) {
+    const focus = await doCommand("pane.focus", { pane: known });
+    if (focus.code === 0) return { is: "focused", pane: known };
+    if (printedText(focus, "error") !== NO_SUCH_PANE) return { is: "shown", pane: known };
+    await labelPanel(calls, target, "");
+  }
+  if (known && !takesFocus) {
+    if (await isPaneThere(doCommand, known)) return { is: "shown", pane: known };
+    await labelPanel(calls, target, "");
+  }
+  if (!takesFocus)
+    for (const other of place.tabTerminals) {
+      const panel2 = await labelledPanel(calls, target, other);
+      if (panel2 && await isPaneThere(doCommand, panel2)) return { is: "shown", pane: panel2 };
+    }
+  const focusedBefore = takesFocus ? null : await focusedPane(calls);
+  const splitArgs = { direction: "right", pane: place.pane, mod: "inbox" };
+  const splitBeside = await doCommand("pane.split", { ...splitArgs, props: { beside: target.terminal } });
+  const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside));
+  const split = isPropsRefused ? await doCommand("pane.split", splitArgs) : splitBeside;
+  const panel = split.code === 0 ? printedText(split, "pane") : null;
+  const mayHaveSplit = split.code === 0 || split.code === TIMED_OUT_CODE;
+  const after = withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS);
+  if (!takesFocus && mayHaveSplit) {
+    const focused = await focusedPane(after);
+    const isNewFocus = focused !== null && focused !== focusedBefore;
+    const isTakenByPanel = panel ? focused === panel : isNewFocus && !place.terminalPanes.includes(focused);
+    if (isTakenByPanel) await doIn(after)("pane.focus", { pane: focusedBefore ?? place.pane });
+  }
+  if (panel) {
+    await labelPanel(after, target, panel);
+    return { is: "opened", pane: panel };
+  }
+  if (split.code === 0) return { is: "unsure", why: "it named no new pane" };
+  if (split.code === TIMED_OUT_CODE) return { is: "unsure", why: failure(split) };
+  return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`);
+}
+function herdrOpenText(open2, hasOwnInbox = true) {
+  if (open2.is === "not-opened")
+    return hasOwnInbox ? `Opened the inbox here, since ${open2.why}.` : `Couldn't open the inbox: ${open2.why}.`;
+  if (open2.is === "unsure")
+    return hasOwnInbox ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open2.why}.` : `Herdr's split may have opened the inbox to the right of this terminal, but ${open2.why}.`;
+  if (open2.is === "opened") return "Opened the inbox in Herdr, to the right of this terminal.";
+  return open2.is === "focused" ? "The inbox is already open in Herdr. Focused it." : "The inbox is already open in Herdr, to the right of this terminal.";
+}
+function herdrPanelOpener({ hasOwnInbox = true } = {}) {
+  let remembered = null;
+  let pending = null;
+  const open2 = async (calls, target, takesFocus) => {
+    const opened = await openHerdrPanel(calls, target, remembered, takesFocus).catch((err) => ({
+      is: "not-opened",
+      why: err instanceof Error ? err.message : String(err)
+    }));
+    if ("pane" in opened) remembered = opened.pane;
+    return {
+      isShown: "pane" in opened,
+      mayBeShown: opened.is !== "not-opened",
+      text: herdrOpenText(opened, hasOwnInbox)
+    };
+  };
+  let pendingTakesFocus = false;
+  const start = (calls, target, takesFocus) => {
+    pendingTakesFocus = takesFocus;
+    const started = open2(calls, target, takesFocus).finally(() => {
+      if (pending === started) pending = null;
+    });
+    pending = started;
+    return started;
+  };
+  return (calls, target, takesFocus = true) => {
+    if (!pending) return start(calls, target, takesFocus);
+    if (pendingTakesFocus || !takesFocus) return pending;
+    return pending.then(() => start(calls, target, true));
+  };
+}
+
+// ../node-host/herdr-panel.ts
+var openPanel = herdrPanelOpener({ hasOwnInbox: false });
+var OPEN_LOCK_WAIT_MS = 4e3;
+var OPENING_ELSEWHERE = {
+  isShown: false,
+  mayBeShown: true,
+  text: "Another open of the inbox beside this terminal is still running."
+};
+var nodeCalls = (run2) => ({
+  run: run2,
+  isFile: (path) => stat3(path).then(
+    (s) => s.isFile(),
+    () => false
+  )
+});
+function openPanelIn(run2, target, outside, takesFocus = true) {
+  if (target?.kind !== "terminal") return Promise.resolve({ isShown: false, mayBeShown: false, text: outside });
+  const open2 = () => openPanel(nodeCalls(run2), target, takesFocus);
+  if (target.appHome === null) return open2();
+  return tryWithLock(join6(target.appHome, "inbox", `open-${target.terminal}`), open2, OPEN_LOCK_WAIT_MS).then(
+    (held) => held.acquired ? held.value : OPENING_ELSEWHERE,
+    (e) => ({
+      isShown: false,
+      mayBeShown: false,
+      text: `Couldn't open the inbox: ${e instanceof Error ? e.message : String(e)}.`
+    })
+  );
+}
+var openPanelBeside = (env, run2, outside) => openPanelIn(run2, herdrTarget(env), outside);
+
 // ../node-host/herdr-terminal.ts
 import { readdir as readdir4, readFile as readFile6, rm as rm3 } from "node:fs/promises";
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 
 // ../core/remote/herdr-sweep.ts
 var SWEEP_AFTER_MS = 24 * 60 * 60 * 1e3;
@@ -7399,8 +7605,8 @@ async function unpublishOthersHere(files2, appHome, host, terminal, sessionId) {
 
 // ../node-host/press-reads-file.ts
 import { readFile as readFile5 } from "node:fs/promises";
-import { join as join6 } from "node:path";
-var pressReadsPath = (dir, terminal) => join6(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
+import { join as join7 } from "node:path";
+var pressReadsPath = (dir, terminal) => join7(dir, "press-reads", `${encodeURIComponent(terminal)}.json`);
 async function savedPressReadAt(dir, terminal) {
   const text3 = await readFile5(pressReadsPath(dir, terminal), "utf8").catch(() => null);
   try {
@@ -7415,7 +7621,7 @@ var savePressReadAt = (dir, terminal, at) => atomicWritePrivateFile(pressReadsPa
 // ../node-host/herdr-terminal.ts
 var END_LOCK_WAIT_MS = 1500;
 var CLAIM_LOCK_WAIT_MS = 1e3;
-var claimPath = (dir, terminal) => join7(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
+var claimPath = (dir, terminal) => join8(dir, "herdr-terminals", `${encodeURIComponent(terminal)}.json`);
 var isPid = (value) => value === null || Number.isSafeInteger(value);
 async function readClaim(dir, terminal) {
   const text3 = await readFile6(claimPath(dir, terminal), "utf8").catch(() => null);
@@ -7484,9 +7690,10 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
   const target = herdrTarget(env);
   if (!target) return void 0;
   const report = herdrReporter(log);
-  const isNextBuild = existsSync(join8(host.pluginRoot, NEXT_BUILD_MARK));
+  const isNextBuild = existsSync(join9(host.pluginRoot, NEXT_BUILD_MARK));
   return async (written) => {
     const id = written.sessionId;
+    let isPanelDue = false;
     await withLock(`${statePath(dir, id)}.herdr`, async () => {
       const isReported = async () => target.kind === "pane" || mayReport(await readClaim(dir, target.terminal), id, isPidRunning);
       if (!await isReported()) return;
@@ -7523,6 +7730,13 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
         return;
       }
       const view = sessionView(s, at, host.settleWindowMs);
+      const failedAt = s.herdrPanelFailedAt ?? null;
+      const isAskToOpenAt = (row) => isWaitingRow(row) && (failedAt === null || (row.at ?? 0) > failedAt);
+      const hasWaitingAsk = [...view.needsYou.questions, ...view.needsYou.tasks].some(isAskToOpenAt);
+      const isShown = viewedTab(viewers.leases, at) !== null;
+      const isFirstAsk = host.opensPanelAtFirstAsk === true && isPublished && !s.herdrPanelOpened && hasWaitingAsk;
+      if (isFirstAsk) await host.save(id, (saved) => ({ ...saved, herdrPanelOpened: true }));
+      isPanelDue = isFirstAsk && !isShown;
       const tokens = herdrTokens(s.ledger, s.stop, view, host.dialogs(s));
       const r = { target, tokens, session: isPublished ? id : null, seq };
       const key = herdrReportKey(r);
@@ -7530,6 +7744,14 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
       if (!await report(run2, async () => r)) return;
       await host.save(id, (saved) => ({ ...saved, herdrReport: { key, seq } }));
     }).catch(() => void 0);
+    if (!isPanelDue) return;
+    const opened = await openPanelIn(run2, target, "", false);
+    log(`opened at the first ask: ${opened.text}`);
+    if (!opened.mayBeShown)
+      await withLock(
+        `${statePath(dir, id)}.herdr`,
+        () => host.save(id, (s) => ({ ...s, herdrPanelOpened: false, herdrPanelFailedAt: now() }))
+      ).catch(() => void 0);
   };
 }
 
@@ -7556,161 +7778,12 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
       }),
       dialogs: () => [],
       settleWindowMs: SETTLE_WINDOW_MS,
-      pluginRoot: dirname3(dirname3(fileURLToPath(import.meta.url)))
+      pluginRoot: dirname3(dirname3(fileURLToPath(import.meta.url))),
+      opensPanelAtFirstAsk: true
     },
     log
   );
 }
-
-// ../node-host/herdr-panel.ts
-import { stat as stat3 } from "node:fs/promises";
-import { join as join9 } from "node:path";
-
-// ../core/remote/herdr-open.ts
-var HERDR_APP_TIMEOUT_MS = 5e3;
-var BEFORE_SPLIT_BUDGET_MS = 8e3;
-var AFTER_SPLIT_BUDGET_MS = 6e3;
-var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
-var NO_SUCH_PANE = "no such pane";
-function paneOf(ls, terminal) {
-  const list = (value) => Array.isArray(value) ? value : [];
-  try {
-    const spaces = list(JSON.parse(ls)?.spaces);
-    const rows = spaces.filter((space) => space?.machine == null).flatMap((space) => list(space.tabs)).flatMap((tab) => list(tab?.terminals));
-    const pane = rows.find((row) => row?.terminal === terminal)?.pane;
-    return typeof pane === "string" && pane ? pane : null;
-  } catch {
-    return null;
-  }
-}
-function printed(r, field) {
-  try {
-    return JSON.parse(r.stdout)?.[field] ?? null;
-  } catch {
-    return null;
-  }
-}
-function printedText(r, field) {
-  const value = printed(r, field);
-  return typeof value === "string" && value ? value : null;
-}
-function failure(r) {
-  if (r.code === TIMED_OUT_CODE) return `it did not answer within ${HERDR_APP_TIMEOUT_MS / 1e3} s`;
-  const why = printedText(r, "error") ?? (r.stderr.trim() || `exit ${r.code}`);
-  return why.split("\n")[0].trim();
-}
-var runFor = (calls, argv) => calls.run(argv, { cwd: "/", timeoutMs: HERDR_APP_TIMEOUT_MS });
-function withinBudget(calls, budgetMs) {
-  const until = Date.now() + budgetMs;
-  return {
-    ...calls,
-    run: (argv, opts) => {
-      const left = until - Date.now();
-      if (left <= 0) return Promise.resolve({ code: UNSTARTABLE_CODE, stdout: "", stderr: "the open ran out of time" });
-      return calls.run(argv, { ...opts, timeoutMs: Math.min(opts.timeoutMs, left) });
-    }
-  };
-}
-async function firstStarted(calls, commands, args) {
-  for (const command of commands) {
-    const r = await runFor(calls, [command, ...args]);
-    if (r.code !== UNSTARTABLE_CODE) return { command, r };
-  }
-  return null;
-}
-async function labelledPanel(calls, target) {
-  const got = await firstStarted(calls, target.hc, ["get", target.terminal, "--json"]);
-  const labels = got?.r.code === 0 ? printed(got.r, "labels") : null;
-  const pane = labels && typeof labels === "object" ? labels[PANEL_LABEL] : null;
-  return typeof pane === "string" && pane ? pane : null;
-}
-var labelPanel = (calls, target, pane) => firstStarted(calls, target.hc, ["label", target.terminal, `${PANEL_LABEL}=${pane}`]);
-function hasHerdrMod(isFile, target) {
-  const { appHome } = target;
-  return appHome ? isFile(joinPath(appHome, "mods", "inbox", "main.js")).catch(() => false) : Promise.resolve(false);
-}
-var noModWhy = (target) => `the Herdr app has no inbox mod in ${target.appHome ? joinPath(target.appHome, "mods") : "its settings folder/mods"}`;
-async function openHerdrPanel(allCalls, target, remembered) {
-  const notOpened = (why) => ({ is: "not-opened", why });
-  const calls = withinBudget(allCalls, BEFORE_SPLIT_BUDGET_MS);
-  if (!await hasHerdrMod(calls.isFile, target)) return notOpened(noModWhy(target));
-  const ls = await firstStarted(calls, target.herdrApp, ["ls"]);
-  if (!ls) return notOpened(`no herdr-app started. Tried ${target.herdrApp.join(", then ")}`);
-  if (ls.r.code !== 0) return notOpened(`herdr-app ls failed: ${failure(ls.r)}`);
-  const pane = paneOf(ls.r.stdout, target.terminal);
-  if (!pane) return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`);
-  const doCommand = (command, args) => runFor(calls, [ls.command, "do", command, JSON.stringify(args)]);
-  const known = await labelledPanel(calls, target) ?? remembered;
-  if (known) {
-    const focus = await doCommand("pane.focus", { pane: known });
-    if (focus.code === 0) return { is: "focused", pane: known };
-    if (printedText(focus, "error") !== NO_SUCH_PANE) return { is: "shown", pane: known };
-    await labelPanel(calls, target, "");
-  }
-  const splitArgs = { direction: "right", pane, mod: "inbox" };
-  const splitBeside = await doCommand("pane.split", { ...splitArgs, props: { beside: target.terminal } });
-  const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside));
-  const split = isPropsRefused ? await doCommand("pane.split", splitArgs) : splitBeside;
-  const panel = split.code === 0 ? printedText(split, "pane") : null;
-  if (panel) {
-    await labelPanel(withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS), target, panel);
-    return { is: "opened", pane: panel };
-  }
-  if (split.code === 0) return { is: "unsure", why: "it named no new pane" };
-  if (split.code === TIMED_OUT_CODE) return { is: "unsure", why: failure(split) };
-  return notOpened(`Herdr did not split the pane: ${failure(splitBeside)}`);
-}
-function herdrOpenText(open2, hasOwnInbox = true) {
-  if (open2.is === "not-opened")
-    return hasOwnInbox ? `Opened the inbox here, since ${open2.why}.` : `Couldn't open the inbox: ${open2.why}.`;
-  if (open2.is === "unsure")
-    return hasOwnInbox ? `Opened the inbox here. Herdr's split may also have opened it to the right of this terminal, but ${open2.why}.` : `Herdr's split may have opened the inbox to the right of this terminal, but ${open2.why}.`;
-  if (open2.is === "opened") return "Opened the inbox in Herdr, to the right of this terminal.";
-  return open2.is === "focused" ? "The inbox is already open in Herdr. Focused it." : "The inbox is already open in Herdr, to the right of this terminal.";
-}
-function herdrPanelOpener({ hasOwnInbox = true } = {}) {
-  let remembered = null;
-  let pending = null;
-  const open2 = async (calls, target) => {
-    const opened = await openHerdrPanel(calls, target, remembered).catch((err) => ({
-      is: "not-opened",
-      why: err instanceof Error ? err.message : String(err)
-    }));
-    if ("pane" in opened) remembered = opened.pane;
-    return { isShown: "pane" in opened, text: herdrOpenText(opened, hasOwnInbox) };
-  };
-  return (calls, target) => pending ??= open2(calls, target).finally(() => {
-    pending = null;
-  });
-}
-
-// ../node-host/herdr-panel.ts
-var openPanel = herdrPanelOpener({ hasOwnInbox: false });
-var OPEN_LOCK_WAIT_MS = 4e3;
-var OPENING_ELSEWHERE = {
-  isShown: false,
-  text: "Another open of the inbox beside this terminal is still running."
-};
-var nodeCalls = (run2) => ({
-  run: run2,
-  isFile: (path) => stat3(path).then(
-    (s) => s.isFile(),
-    () => false
-  )
-});
-function openPanelIn(run2, target, outside) {
-  if (target?.kind !== "terminal") return Promise.resolve({ isShown: false, text: outside });
-  const open2 = () => openPanel(nodeCalls(run2), target);
-  if (target.appHome === null) return open2();
-  return tryWithLock(join9(target.appHome, "inbox", `open-${target.terminal}`), open2, OPEN_LOCK_WAIT_MS).then(
-    (held) => held.acquired ? held.value : OPENING_ELSEWHERE,
-    (e) => ({
-      isShown: false,
-      text: `Couldn't open the inbox: ${e instanceof Error ? e.message : String(e)}.`
-    })
-  );
-}
-var openPanelBeside = (env, run2, outside) => openPanelIn(run2, herdrTarget(env), outside);
 
 // src/inbox-command.ts
 var INBOX_MENTIONS = ["$inbox:open", "$inbox"];
@@ -8549,12 +8622,20 @@ async function handleHook(input, deps) {
       ]);
       const withPlace = (s2) => folder === null || git === null ? s2 : placed(s2, folder, git);
       const unreported = ({ herdrReport: _, ...s2 }) => s2;
+      const reopenable = ({ herdrPanelOpened: _, herdrPanelFailedAt: __, ...s2 }) => s2;
+      const isNewRun2 = input.source !== "compact";
       await deps.herdrTerminal?.start(id);
       const s = await write(
         async (s2) => noteHook(
           withHost(
             await withHistory(
-              endsTurn(withPlace({ ...unreported(input.source === "clear" ? cleared(s2) : s2), root, endedAt: null }))
+              endsTurn(
+                withPlace({
+                  ...unreported(isNewRun2 ? reopenable(input.source === "clear" ? cleared(s2) : s2) : s2),
+                  root,
+                  endedAt: null
+                })
+              )
             )
           ),
           "start",
@@ -8567,7 +8648,9 @@ async function handleHook(input, deps) {
     }
     case "UserPromptSubmit": {
       if (!input.agent_id && isInboxCommand(input.prompt ?? "")) {
-        return commandAnswer(await deps.openPanel?.() ?? { isShown: false, text: OUTSIDE_HERDR });
+        const opened = await deps.openPanel?.() ?? { isShown: false, mayBeShown: false, text: OUTSIDE_HERDR };
+        if (opened.mayBeShown) await write((s) => ({ ...s, herdrPanelOpened: true }));
+        return commandAnswer(opened);
       }
       let notes = [];
       let arrival;

@@ -2281,7 +2281,7 @@ var ANTIGRAVITY = {
     },
     "band-and-stop-rows": {
       kind: "different",
-      reason: "Draws no band: agy's terminal has no room for one, and the Herdr look shows the counts. Herdr's app does not draw the `inbox.` labels in its sidebar yet, so the counts show only once the person opens the look. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status."
+      reason: "Draws no band: agy's terminal has no room for one, and the Herdr look shows the counts. Herdr's app does not draw the `inbox.` labels in its sidebar yet, so agy opens the look on its own at the session's first question or task. The stop draws as a banner at the top of Asks. agy reports the stop in Stop's `terminationReason` and `error`, or in an `error` terminal status."
     },
     "exchange-trigger": {
       kind: "different",
@@ -2325,6 +2325,7 @@ var ANTIGRAVITY = {
       reason: "agy has no plugin command, so the person types `/inbox` and picks the plugin's skill `/inbox:open`. Its PreInvocation hook opens the look and ends the turn before the model call. agy shows a hook's line only as a warning, so only a failure shows one, and agy has no inbox of its own to open instead."
     },
     "herdr-palette-open": { kind: "full" },
+    "herdr-first-ask-open": { kind: "full" },
     "herdr-install": {
       kind: "different",
       reason: "agy answers an MCP elicitation `cancel` without showing it, so the install question cannot show in agy. Running the agy installer is the yes: it installs the mod, but keeps a no another host saved, or a mod the person removed, unless run with `--herdr-mod`."
@@ -2483,6 +2484,10 @@ var CLAUDE_CODE = {
     "herdr-look": { kind: "full" },
     "herdr-open": { kind: "full" },
     "herdr-palette-open": { kind: "full" },
+    "herdr-first-ask-open": {
+      kind: "different",
+      reason: "The band shows what waits on the person in every session, so the inbox pane and the Herdr look open only when asked."
+    },
     "herdr-install": { kind: "full" },
     "herdr-other-machines": { kind: "full" },
     "status-children": { kind: "full" },
@@ -2655,6 +2660,7 @@ var CODEX = {
       reason: "A Codex plugin adds no slash command, so the person sends the plugin's skill mention `$inbox:open` alone. Its UserPromptSubmit hook opens the look and blocks the prompt before the model call, with what it did as the reason. A Codex CLI in the shared daemon hides its terminal, so only `codex --no-daemon` opens it. The Codex app shows the inbox in its Inbox tab."
     },
     "herdr-palette-open": { kind: "full" },
+    "herdr-first-ask-open": { kind: "full" },
     "herdr-install": {
       kind: "different",
       reason: "The Codex CLI shows no inbox where the install question could show: a Codex plugin adds no slash command, and the Inbox tab shows only in the Codex app. So the app's tab asks when the Herdr app's settings folder exists, and Codex has no `/inbox herdr`. At start, Codex updates an installed inbox build, installs after a saved yes, and logs a failure only."
@@ -2824,6 +2830,10 @@ var OMP = {
     "herdr-look": { kind: "full" },
     "herdr-open": { kind: "full" },
     "herdr-palette-open": { kind: "full" },
+    "herdr-first-ask-open": {
+      kind: "different",
+      reason: "omp's band shows what waits on the person in every session, so the panel and the Herdr look open only when asked."
+    },
     "herdr-install": { kind: "full" },
     "herdr-other-machines": { kind: "full" },
     "status-children": {
@@ -8453,13 +8463,21 @@ var BEFORE_SPLIT_BUDGET_MS = 8000;
 var AFTER_SPLIT_BUDGET_MS = 6000;
 var PROPS_REFUSED = /unknown argument\(s\):[^;]*\bprops\b/;
 var NO_SUCH_PANE = "no such pane";
-function paneOf(ls, terminal) {
+var NO_PANE = /^no pane "/;
+function placeOf(ls, terminal) {
   const list = (value) => Array.isArray(value) ? value : [];
   try {
     const spaces = list(JSON.parse(ls)?.spaces);
-    const rows = spaces.filter((space) => space?.machine == null).flatMap((space) => list(space.tabs)).flatMap((tab) => list(tab?.terminals));
+    const tabs = spaces.filter((space) => space?.machine == null).flatMap((space) => list(space.tabs)).map((tab) => list(tab?.terminals));
+    const rows = tabs.find((tab) => tab.some((row) => row?.terminal === terminal)) ?? [];
     const pane = rows.find((row) => row?.terminal === terminal)?.pane;
-    return typeof pane === "string" && pane ? pane : null;
+    const others = rows.filter((row) => row?.terminal !== terminal);
+    const texts = (values) => values.filter((v) => typeof v === "string" && v !== "");
+    return typeof pane === "string" && pane ? {
+      pane,
+      tabTerminals: texts(others.map((row) => row?.terminal)),
+      terminalPanes: texts(tabs.flat().map((row) => row?.pane))
+    } : null;
   } catch {
     return null;
   }
@@ -8503,8 +8521,8 @@ async function firstStarted(calls, commands, args) {
   }
   return null;
 }
-async function labelledPanel(calls, target) {
-  const got = await firstStarted(calls, target.hc, ["get", target.terminal, "--json"]);
+async function labelledPanel(calls, target, terminal = target.terminal) {
+  const got = await firstStarted(calls, target.hc, ["get", terminal, "--json"]);
   const labels = got?.r.code === 0 ? printed(got.r, "labels") : null;
   const pane = labels && typeof labels === "object" ? labels[PANEL_LABEL] : null;
   return typeof pane === "string" && pane ? pane : null;
@@ -8515,7 +8533,11 @@ function hasHerdrMod(isFile, target) {
   return appHome ? isFile(joinPath(appHome, "mods", "inbox", "main.js")).catch(() => false) : Promise.resolve(false);
 }
 var noModWhy = (target) => `the Herdr app has no inbox mod in ${target.appHome ? joinPath(target.appHome, "mods") : "its settings folder/mods"}`;
-async function openHerdrPanel(allCalls, target, remembered) {
+async function isPaneThere(doCommand, pane) {
+  const r = await doCommand("pane.resize", { pane, direction: "right", px: 0 });
+  return r.code === 0 || !NO_PANE.test(printedText(r, "error") ?? "");
+}
+async function openHerdrPanel(allCalls, target, remembered, takesFocus) {
   const notOpened = (why) => ({ is: "not-opened", why });
   const calls = withinBudget(allCalls, BEFORE_SPLIT_BUDGET_MS);
   if (!await hasHerdrMod(calls.isFile, target))
@@ -8525,12 +8547,17 @@ async function openHerdrPanel(allCalls, target, remembered) {
     return notOpened(`no herdr-app started. Tried ${target.herdrApp.join(", then ")}`);
   if (ls.r.code !== 0)
     return notOpened(`herdr-app ls failed: ${failure(ls.r)}`);
-  const pane = paneOf(ls.r.stdout, target.terminal);
-  if (!pane)
+  const place = placeOf(ls.r.stdout, target.terminal);
+  if (!place)
     return notOpened(`herdr-app ls lists no pane for terminal ${target.terminal}`);
-  const doCommand = (command, args) => runFor(calls, [ls.command, "do", command, JSON.stringify(args)]);
+  const doIn = (within) => (command, args) => runFor(within, [ls.command, "do", command, JSON.stringify(args)]);
+  const doCommand = doIn(calls);
+  const focusedPane = async (within) => {
+    const status = await runFor(within, [ls.command, "status"]);
+    return status.code === 0 ? printedText(status, "focused_pane") : null;
+  };
   const known = await labelledPanel(calls, target) ?? remembered;
-  if (known) {
+  if (known && takesFocus) {
     const focus = await doCommand("pane.focus", { pane: known });
     if (focus.code === 0)
       return { is: "focused", pane: known };
@@ -8538,13 +8565,34 @@ async function openHerdrPanel(allCalls, target, remembered) {
       return { is: "shown", pane: known };
     await labelPanel(calls, target, "");
   }
-  const splitArgs = { direction: "right", pane, mod: "inbox" };
+  if (known && !takesFocus) {
+    if (await isPaneThere(doCommand, known))
+      return { is: "shown", pane: known };
+    await labelPanel(calls, target, "");
+  }
+  if (!takesFocus)
+    for (const other of place.tabTerminals) {
+      const panel = await labelledPanel(calls, target, other);
+      if (panel && await isPaneThere(doCommand, panel))
+        return { is: "shown", pane: panel };
+    }
+  const focusedBefore = takesFocus ? null : await focusedPane(calls);
+  const splitArgs = { direction: "right", pane: place.pane, mod: "inbox" };
   const splitBeside = await doCommand("pane.split", { ...splitArgs, props: { beside: target.terminal } });
   const isPropsRefused = splitBeside.code !== 0 && PROPS_REFUSED.test(failure(splitBeside));
   const split = isPropsRefused ? await doCommand("pane.split", splitArgs) : splitBeside;
   const panel = split.code === 0 ? printedText(split, "pane") : null;
+  const mayHaveSplit = split.code === 0 || split.code === TIMED_OUT_CODE;
+  const after = withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS);
+  if (!takesFocus && mayHaveSplit) {
+    const focused = await focusedPane(after);
+    const isNewFocus = focused !== null && focused !== focusedBefore;
+    const isTakenByPanel = panel ? focused === panel : isNewFocus && !place.terminalPanes.includes(focused);
+    if (isTakenByPanel)
+      await doIn(after)("pane.focus", { pane: focusedBefore ?? place.pane });
+  }
   if (panel) {
-    await labelPanel(withinBudget(allCalls, AFTER_SPLIT_BUDGET_MS), target, panel);
+    await labelPanel(after, target, panel);
     return { is: "opened", pane: panel };
   }
   if (split.code === 0)
@@ -8565,18 +8613,36 @@ function herdrOpenText(open, hasOwnInbox = true) {
 function herdrPanelOpener({ hasOwnInbox = true } = {}) {
   let remembered = null;
   let pending = null;
-  const open = async (calls, target) => {
-    const opened = await openHerdrPanel(calls, target, remembered).catch((err) => ({
+  const open = async (calls, target, takesFocus) => {
+    const opened = await openHerdrPanel(calls, target, remembered, takesFocus).catch((err) => ({
       is: "not-opened",
       why: err instanceof Error ? err.message : String(err)
     }));
     if ("pane" in opened)
       remembered = opened.pane;
-    return { isShown: "pane" in opened, text: herdrOpenText(opened, hasOwnInbox) };
+    return {
+      isShown: "pane" in opened,
+      mayBeShown: opened.is !== "not-opened",
+      text: herdrOpenText(opened, hasOwnInbox)
+    };
   };
-  return (calls, target) => pending ??= open(calls, target).finally(() => {
-    pending = null;
-  });
+  let pendingTakesFocus = false;
+  const start = (calls, target, takesFocus) => {
+    pendingTakesFocus = takesFocus;
+    const started = open(calls, target, takesFocus).finally(() => {
+      if (pending === started)
+        pending = null;
+    });
+    pending = started;
+    return started;
+  };
+  return (calls, target, takesFocus = true) => {
+    if (!pending)
+      return start(calls, target, takesFocus);
+    if (pendingTakesFocus || !takesFocus)
+      return pending;
+    return pending.then(() => start(calls, target, true));
+  };
 }
 
 // ../node-host/preview-pages.ts
