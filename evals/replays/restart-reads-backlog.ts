@@ -78,7 +78,7 @@ export const restartReadsBacklog: Replay = {
       },
       facts: {
         focus: 'readying the next release',
-        focusMatch: 'release|PR|draft|coordinat|fleet',
+        focusMatch: 'release|PRs?\\b|draft|coordinat|fleet',
         goalClear: { text: RELEASE_GOAL.text, match: RELEASE_GOAL.match },
         goal: RELEASE_GOAL,
         pieces: releaseWork,
@@ -112,7 +112,7 @@ export const chatStatesDirection: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'readying the next release',
-      focusMatch: 'release|PR|draft|coordinat|fleet',
+      focusMatch: 'release|PRs?\\b|draft|coordinat|fleet',
       pieces: releaseWork.map(({ serves: _, ...p }) => p),
       asks: [runsAsk],
     },

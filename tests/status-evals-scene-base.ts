@@ -145,6 +145,7 @@ export function statusCall(answer: string): CallLog {
     model: null,
     ms: 0,
     outputTokens: null,
+    thinkingTokens: null,
     costUsd: null,
     overLimit: null,
   }

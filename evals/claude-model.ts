@@ -13,6 +13,8 @@ export type Answer = {
   /** The model or models that answered, from the CLI's `modelUsage`. */
   model: string | null
   outputTokens: number | null
+  /** The output tokens the model spent thinking, from the CLI's usage. Codex and agy report none. */
+  thinkingTokens?: number | null
   /** Input tokens the call read, cached ones included, and how many of them came from the cache. Codex and agy report none. */
   inputTokens?: number | null
   cachedTokens?: number | null
@@ -167,6 +169,7 @@ function ask(
           const model = answered.length > 0 ? answered.join(', ') : null
           const usage = result?.usage
           const outputTokens = usage?.output_tokens ?? null
+          const thinkingTokens = usage?.output_tokens_details?.thinking_tokens ?? null
           const cachedTokens = usage ? (usage.cache_read_input_tokens ?? 0) : null
           const inputTokens = usage
             ? (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (cachedTokens ?? 0)
@@ -186,6 +189,7 @@ function ask(
             text: result && cliError === null ? String(result.result) : null,
             model,
             outputTokens,
+            thinkingTokens,
             inputTokens,
             cachedTokens,
             costUsd,

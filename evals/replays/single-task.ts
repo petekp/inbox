@@ -209,7 +209,7 @@ export const singleTask: Replay = {
       },
       facts: {
         pieces: [{ id: 'banner', stands: 'shows on phones' }],
-        asks: [{ match: 'web', text: 'Should the banner show on web too?', holdsUp: ['banner'] }],
+        asks: [{ match: 'web\\b', text: 'Should the banner show on web too?', holdsUp: ['banner'] }],
       },
       targets: ['asks-linked', 'held-text'],
     },

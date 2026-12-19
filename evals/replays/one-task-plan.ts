@@ -27,7 +27,7 @@ export const oneTaskPlan: Replay = {
           piece({
             id: 'tooltip',
             names: ['Export tooltip'],
-            match: 'tooltip|export|test|changelog',
+            match: 'tooltip|export|tests?\\b|testing|changelog',
             state: 'working',
             stands: 'shows the formats on hover',
           }),
