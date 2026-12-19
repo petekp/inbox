@@ -169,7 +169,8 @@ export type FactsChange = {
   hasNoGoal?: true
 }
 
-const CHANGING_KEYS = ['state', 'stands', 'parts', 'was', 'merged', 'serves'] as const
+/** The fields of a piece whose change counts it as changed at a step. */
+export const CHANGING_KEYS = ['state', 'stands', 'parts', 'was', 'merged', 'serves'] as const
 
 /** The goal after `change`, adding to `changed` each milestone whose state changed or that the goal gained. */
 function goalAfter(before: Facts['goal'], change: FactsChange | undefined, changed: string[]): GoalFact | null {

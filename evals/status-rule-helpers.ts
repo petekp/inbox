@@ -130,15 +130,20 @@ export function milestonesHolding(m: { id: string }, facts: Pick<Facts, 'pieces'
 }
 
 /**
- * The open milestones a piece with no open subject is drawn as, when it is the whole of the milestone it serves: the
- * only piece that serves it.
+ * The milestones a piece with no open subject is drawn as, open or closed, when it is the whole of the milestone it
+ * serves: the only piece that serves it.
  */
-export function milestonesAsPiece(p: Piece, facts: Pick<Facts, 'pieces' | 'goal'>, o: SessionStatus | null) {
+export function wholeMilestonesOf(p: Piece, facts: Pick<Facts, 'pieces' | 'goal'>, o: SessionStatus | null) {
   const m = facts.goal?.milestones.find(x => x.id === p.serves)
   const isWhole = facts.pieces.every(x => x.id === p.id || (x.serves !== p.serves && x.servesAlso !== p.serves))
   if (!m || !isWhole || subjectsFor(p, o).some(isOpen)) return []
 
-  return milestonesFor(m, facts, o).filter(isOpen)
+  return milestonesFor(m, facts, o)
+}
+
+/** The open milestones a piece is drawn as, as `wholeMilestonesOf` finds them. */
+export function milestonesAsPiece(p: Piece, facts: Pick<Facts, 'pieces' | 'goal'>, o: SessionStatus | null) {
+  return wholeMilestonesOf(p, facts, o).filter(isOpen)
 }
 
 /** Every milestone name the page shows. */

@@ -4,7 +4,7 @@ import { emptySession } from '../core/view/session-files'
 import { statusPage } from '../core/view/status-page'
 import type { StatusPage } from '../core/view/status-page'
 import type { Item, Session, SessionStatus, Subject, SubjectStatus } from '../types'
-import type { Facts } from '../evals/status-facts'
+import type { Facts, Piece } from '../evals/status-facts'
 import { minutes } from '../evals/status-replay'
 import type { CallLog, Step, StepResult } from '../evals/status-replay'
 import type { RuleContext } from '../evals/status-rules'
@@ -59,6 +59,7 @@ export type Scene = {
   after: SessionStatus
   items: Item[]
   facts: Facts
+  beforePieces?: Piece[]
   step: Step
   isStatusFailed: boolean
   calls?: CallLog[]
@@ -131,7 +132,7 @@ export function contextOf(scene: Scene): RuleContext {
     isStatusFailed: scene.isStatusFailed,
     readSetAt: scene.step.call ? (scene.before.goal?.setAt ?? null) : null,
   }
-  const beforeFacts = { ...scene.facts, changed: [] }
+  const beforeFacts = { ...scene.facts, pieces: scene.beforePieces ?? scene.facts.pieces, changed: [] }
 
   return { step: scene.step, result, before: { overview: scene.before, facts: beforeFacts } }
 }

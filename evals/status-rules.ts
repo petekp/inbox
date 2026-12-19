@@ -4,7 +4,7 @@ import { drawnStatusRows, statusListRows } from '../core/view/status-folds'
 import { seenSubjectIds } from '../core/view/status-page'
 import { NAMED_FOLD_TEXT, namedFoldMore } from '../core/view/status-page-parts'
 import type { SessionStatus, Subject } from '../types'
-import { rightStatuses } from './status-facts'
+import { CHANGING_KEYS, rightStatuses } from './status-facts'
 import type { Facts, Piece } from './status-facts'
 import { ASK_RULES } from './status-rules-asks'
 import { GOAL_RULES } from './status-rules-goal'
@@ -27,6 +27,7 @@ import {
   shownOf,
   subjectsFor,
   subjectsHolding,
+  wholeMilestonesOf,
 } from './status-rule-helpers'
 
 /** What a rule reads: the step, the state it left, and the state before it. */
@@ -308,8 +309,8 @@ const FIXED_RULES: Rule[] = [
     id: 'changes-move',
     reads: 'facts',
     property: 10,
-    text: "On a step that changed work, each changed piece's last-changed time moves. A new link alone moves nothing.",
-    failures: ({ step, result }) => {
+    text: "On a step that changed work, each changed piece's last-changed time moves, on its subject or on the milestone it is the whole of. A new link alone moves nothing, nor does a piece that enters filed, or a new state the row's mark already shows.",
+    failures: ({ step, result, before }) => {
       if (!step.call) return []
       const isLinkOnly = (id: string) => {
         const change = step.facts?.pieces?.find(p => p.id === id)
@@ -318,8 +319,17 @@ const FIXED_RULES: Rule[] = [
       return result.facts.changed.flatMap(id => {
         const piece = result.facts.pieces.find(p => p.id === id)
         if (piece === undefined || isLinkOnly(id)) return []
+        const was = before.facts.pieces.find(p => p.id === id)
+        if (was === undefined && piece.state === 'filed') return []
         const o = result.session.ledger.overview
-        const rows = [...subjectsHolding(piece, result.facts, o), ...milestonesAsPiece(piece, result.facts, o)]
+        const rows = [...subjectsHolding(piece, result.facts, o), ...wholeMilestonesOf(piece, result.facts, o)]
+        const changedKeys = was ? CHANGING_KEYS.filter(k => JSON.stringify(piece[k]) !== JSON.stringify(was[k])) : []
+        const isMarkShown =
+          changedKeys.length === 1 &&
+          changedKeys[0] === 'state' &&
+          rows.length > 0 &&
+          rows.every(s => rightStatuses(piece).includes(s.status))
+        if (isMarkShown) return []
         return rows.some(s => s.changedAt === result.now) ? [] : [`${piece.names[0]} changed, and no row moved`]
       })
     },

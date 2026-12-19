@@ -1,4 +1,5 @@
 import type { SubjectStatus } from '../types'
+import type { Piece } from '../evals/status-facts'
 import { minutes } from '../evals/status-replay'
 import { withGoal, childFinished, secondChildRunning, withEngineRestates, allDone } from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
@@ -47,6 +48,30 @@ function milestoneChanged(s: Scene, at: number) {
   milestoneOnly(s)
   s.facts.changed = ['conflicts']
   s.after.milestones[1]!.changedAt = minutes(at)
+}
+
+function closedWithMilestone(s: Scene, at: number) {
+  milestoneOnly(s)
+  pieceOf(s, 'conflicts').state = 'done'
+  s.facts.changed = ['conflicts']
+  const [first, conflicts] = s.after.milestones
+  if (first === undefined || conflicts === undefined) throw new Error('the scene has no conflicts milestone')
+  s.after.milestones = [first, { ...conflicts, status: 'done', changedAt: minutes(at), closedAt: minutes(at) }]
+}
+
+function filedForLater(s: Scene, wasOpen: boolean) {
+  const dark: Piece = { id: 'dark', names: ['Dark mode'], match: 'dark', state: 'filed', stands: 'filed for later' }
+  s.beforePieces = [...s.facts.pieces, ...(wasOpen ? [{ ...dark, state: 'queued' as const, stands: 'not started' }] : [])]
+  s.facts.pieces.push(dark)
+  s.facts.changed = ['dark']
+}
+
+function setAside(s: Scene, stands: string) {
+  s.beforePieces = s.facts.pieces.map(p => ({ ...p }))
+  const conflicts = pieceOf(s, 'conflicts')
+  conflicts.state = 'set-aside'
+  conflicts.stands = stands
+  s.facts.changed = ['conflicts']
 }
 
 function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
@@ -258,5 +283,23 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
     path: 'a changed piece drawn as its milestone',
     good: s => milestoneChanged(s, 10),
     bad: s => milestoneChanged(s, 0),
+  },
+  {
+    rule: 'changes-move',
+    path: 'a finished piece drawn as the milestone that closed with it',
+    good: s => closedWithMilestone(s, 10),
+    bad: s => closedWithMilestone(s, 0),
+  },
+  {
+    rule: 'changes-move',
+    path: 'a piece that enters filed, with no row',
+    good: s => filedForLater(s, false),
+    bad: s => filedForLater(s, true),
+  },
+  {
+    rule: 'changes-move',
+    path: "a new state the row's mark already shows",
+    good: s => setAside(s, 'not started'),
+    bad: s => setAside(s, 'after the engine ships'),
   },
 ]
