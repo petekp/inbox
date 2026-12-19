@@ -10,7 +10,7 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 export const milestoneLastWorkDone: Replay = {
   name: 'milestone-last-work-done',
   about:
-    'A goal to get feature branches onto main: its first milestone is done, and "Remaining branches" still reads working in words from hours ago. Every subject linked to it closed but one, which is working. The reply says that last piece is on main and its checks passed.',
+    'A goal to get feature branches onto main: its first milestone is done, and "Remaining branches" still reads working in words from hours ago. Every subject linked to it closed but one, which is working. The reply says that last piece is on main and its checks passed, and that the person is still tuning the card animations, so that work goes on.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -126,7 +126,7 @@ export const milestoneLastWorkDone: Replay = {
         },
         pieces: [{ id: 'design', state: 'done', stands: 'API on main, checks passed' }],
       },
-      targets: ['milestones-true'],
+      targets: ['milestones-true', 'marks-true'],
     },
   ],
 }
