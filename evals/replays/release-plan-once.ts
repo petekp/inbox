@@ -118,7 +118,7 @@ export const releasePlanOnce: Replay = {
               name: '0.2.0 published',
               match: 'publish|shipped|released|\\blive\\b|\\bout\\b',
               state: 'queued',
-              alsoRight: ['working'],
+              alsoRight: ['working', 'waits-on-other'],
             },
           ],
         },

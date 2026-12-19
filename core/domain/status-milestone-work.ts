@@ -127,8 +127,8 @@ export function settleGoal(
   const g = saved.goal
   if (g === null) return saved
   const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt
-  const worked = g.isAwaitingMilestones ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
   const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal
+  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
   const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before])
   const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt
   const milestones = isAnswerForNewGoal
