@@ -22,7 +22,7 @@ const pieces = [
   piece({
     id: 'queue',
     names: ['Offline queue cap'],
-    match: 'queue|cap',
+    match: 'queue|caps?\\b',
     state: 'working',
     stands: 'cap picked, wiring it',
     serves: 'ms-sync',

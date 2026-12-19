@@ -109,7 +109,7 @@ export const milestoneDropped: Replay = {
           ...STORE_GOAL,
           or: {
             text: 'Notes 2.5 out as a web beta',
-            match: 'web|beta|browser',
+            match: 'web\\b|beta|browser',
             milestones: [
               STORE_GOAL.milestones[0]!,
               { ...STORE_GOAL.milestones[1]!, state: 'dropped' },

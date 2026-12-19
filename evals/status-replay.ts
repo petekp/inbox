@@ -90,11 +90,15 @@ export type Replay = {
   steps: Step[]
 }
 
-/** `costUsd` is what the call cost in US dollars, as the claude CLI reports it. Codex and agy report none. */
+/**
+ * `costUsd` is what the call cost in US dollars, and `thinkingTokens` the output tokens it spent thinking, as the claude
+ * CLI reports them. Codex and agy report neither.
+ */
 export type CallAnswer = {
   text: string | null
   model?: string | null
   outputTokens?: number | null
+  thinkingTokens?: number | null
   costUsd?: number | null
 }
 
@@ -120,6 +124,8 @@ export type CallLog = {
   model: string | null
   ms: number
   outputTokens: number | null
+  /** The output tokens the call spent thinking, re-asks included. Null when the model reports none, as Codex and agy do. */
+  thinkingTokens: number | null
   /** What the call cost in US dollars, re-asks included. Null when the model reports no cost, as Codex and agy do. */
   costUsd: number | null
   /** Why the host dropped the last attempt, or null when it was within its limits. */
@@ -212,6 +218,7 @@ async function timed(
     model: answer.model ?? null,
     ms,
     outputTokens: tokens,
+    thinkingTokens: answer.thinkingTokens ?? null,
     costUsd: answer.costUsd ?? null,
     overLimit,
   }
@@ -250,6 +257,9 @@ async function statusCall(
     ...(logs.length > 1 ? { attemptLimits: logs.map(l => l.overLimit) } : {}),
     appliedStatus: answer,
     ms: logs.reduce((n, l) => n + l.ms, 0),
+    thinkingTokens: logs.some(l => l.thinkingTokens !== null)
+      ? logs.reduce((n, l) => n + (l.thinkingTokens ?? 0), 0)
+      : null,
     costUsd: logs.some(l => l.costUsd !== null) ? logs.reduce((n, l) => n + (l.costUsd ?? 0), 0) : null,
   }
   const turns = s.presence.turnsApplied

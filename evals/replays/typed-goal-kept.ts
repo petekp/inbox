@@ -30,12 +30,18 @@ export const typedGoalKept: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'getting the import ready to demo',
-      focusMatch: 'import|demo',
+      focusMatch: 'import(s|ed|ers?|ing)?\\b|demo',
       goal: {
         text: 'Import ready to demo',
-        match: 'import',
+        match: 'import(s|ed|ers?|ing)?\\b',
         milestones: [
-          { id: 'ms-import', name: 'Import works', match: 'import', state: 'working', alsoRight: ['queued'] },
+          {
+            id: 'ms-import',
+            name: 'Import works',
+            match: 'import(s|ed|ers?|ing)?\\b',
+            state: 'working',
+            alsoRight: ['queued'],
+          },
           { id: 'ms-demo', name: 'Demo run-through', match: 'demo', state: 'queued' },
         ],
       },

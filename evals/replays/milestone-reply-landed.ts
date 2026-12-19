@@ -68,7 +68,7 @@ export const milestoneReplyLanded: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'landing the feature branches of the notes app on main',
-      focusMatch: 'notes|branch|main|land',
+      focusMatch: 'notes|branch|main\\b|land',
       goal: {
         text: 'Feature branches on main',
         match: 'branch',
@@ -147,7 +147,7 @@ export const milestoneReplyLanded: Replay = {
       },
       facts: {
         focus: 'getting the notes app main branch green: fixing the editor reorder test in CI',
-        focusMatch: 'notes|editor|\\bci\\b|test|main',
+        focusMatch: 'notes|editor|\\bci\\b|tests?\\b|testing|main\\b',
         goal: {
           text: 'Feature branches on main',
           match: 'branch',

@@ -34,12 +34,12 @@ export const removedGoal: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'importing notes from other apps',
-      focusMatch: 'import',
+      focusMatch: 'import(s|ed|ers?|ing)?\\b',
       goal: {
         text: 'Import ready to demo',
-        match: 'import',
+        match: 'import(s|ed|ers?|ing)?\\b',
         milestones: [
-          { id: 'ms-import', name: 'Import works', match: 'import', state: 'working' },
+          { id: 'ms-import', name: 'Import works', match: 'import(s|ed|ers?|ing)?\\b', state: 'working' },
           { id: 'ms-demo', name: 'Demo run-through', match: 'demo', state: 'queued' },
         ],
       },

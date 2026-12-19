@@ -134,6 +134,8 @@ type Result = Run & {
   answer: string | null
   masked: string[]
   outputTokens: number | null
+  /** The output tokens the call spent thinking, as the claude CLI reports them. Codex and agy report none. */
+  thinkingTokens?: number | null
   inputTokens?: number | null
   cachedTokens?: number | null
   /** What the call cost in US dollars, as the claude CLI reports it. Codex and agy report none. */
@@ -187,6 +189,7 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
     model,
     answer,
     outputTokens,
+    thinkingTokens: ledgerCall.thinkingTokens ?? null,
     inputTokens: ledgerCall.inputTokens ?? null,
     cachedTokens: ledgerCall.cachedTokens ?? null,
     costUsd: ledgerCall.costUsd ?? null,

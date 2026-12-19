@@ -25,7 +25,7 @@ export function nextGoalAsk(o: SessionStatus | null): string {
 }
 
 export const GOAL_LINE_EXAMPLE =
-  'GOAL: 5.2 available to everyone | done Alarm repaired: rings once; working Package ready: package signed; queued Approval granted: after the package'
+  'GOAL: 5.2 available to everyone | done Alarm glitch gone: rings once; working Version 5.2 packaged: package signed; queued Approval granted: after the package'
 
 /** The lines the Status call writes for the goal, after the lines it writes for subjects. */
 export const GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
@@ -56,7 +56,7 @@ const FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(
  */
 export const GOAL_PARTS = {
   'goal-inferred': `Write GOAL when no goal is set, or <goal> says met, for the outcome the open work most likely leads to. The person may name it, or the open subjects, the agent's plan or an ask's reason lead to it. After a met goal it may be the next outcome the finished work leads to, such as shipping what the goal built, before that work starts. Write your best guess rather than wait: the person can edit or remove it, and a close guess serves them better than no goal. Check this on every exchange against <subjects> and <asks>, so an exchange that is only chat does not hide a goal the open work shows. When <next-goal> is there, answer it as it asks, even after NO CHANGE. Never write GOAL from a summary of finished work.`,
-  'goal-finish-line': `A goal has a finish line someone could check, such as "5.2 available to everyone" or "the agenda view ready to show". Give a direction one from the open work: "make the calendar quicker", with work on caching, becomes "Month view cached".`,
+  'goal-finish-line': `A goal has a finish line someone could check, such as "5.2 available to everyone" or "the agenda view ready to show". Give a direction one from the open work: "make the gallery quicker", with work on thumbnails, becomes "Thumbnails prefetched".`,
   'goal-no-work': `Write GOAL: - while no goal is set and no subject is open, as after chat, questions the reply answered or a fix the exchange finished. A met goal stays until the next is set: write GOAL after it only for an outcome still to come, never for the one it reached.`,
   'goal-not-again': `Never write the goal in <goal> or a goal in <removed> again, in any words. A goal in <removed> is one the person took off: set no goal for the work it covered, and set one only once the work clearly changes, as when new work starts that it did not cover.`,
   'goal-typed-kept': `A goal marked (typed) is the person's: never reword, replace or retire it before it is met. Never write the goal into the head, a subject or a milestone. New work outside a typed goal's outcome is no milestone of it: write SERVES to - for that work.`,

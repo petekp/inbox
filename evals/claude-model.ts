@@ -45,10 +45,6 @@ const INBOX_MODEL_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
 }
 
-const INBOX_MODEL_ENV_THINKING = Object.fromEntries(
-  Object.entries(INBOX_MODEL_ENV).filter(([name]) => name !== 'CLAUDE_CODE_DISABLE_THINKING'),
-)
-
 /** The settings of the stand-in's request, for a results file to state. */
 export const INBOX_MODEL_SETTINGS = {
   effort: INBOX_MODEL_EFFORT,
@@ -113,18 +109,15 @@ export function claude(
 
 /**
  * Sonnet, or `model`, at low effort with `INBOX_MODEL_ENV`'s settings. The ledger and Status calls that stand in for
- * the mod use it. `isThinking` keeps the adaptive thinking `claude -p` sends, at the same effort, in place of the mod's
- * request, which has none. It stands in for the mod's call with `thinking: true`.
+ * the mod use it.
  */
 export function claudeAsInboxModel(
   prompt: string,
   system: string,
   model = CLAUDE_MODEL,
-  { isThinking = false, ...options }: CallOptions & { isThinking?: boolean } = {},
+  options: CallOptions = {},
 ): Promise<Answer> {
-  const request = isThinking ? INBOX_MODEL_ENV_THINKING : INBOX_MODEL_ENV
-
-  return ask(prompt, system, model, INBOX_MODEL_EFFORT, request, options)
+  return ask(prompt, system, model, INBOX_MODEL_EFFORT, INBOX_MODEL_ENV, options)
 }
 
 function ask(

@@ -23,12 +23,12 @@ export const catchUpLostRecord: Replay = {
       },
       facts: {
         focus: 'the CSV import and PDF export fixes',
-        focusMatch: 'csv|pdf|import|export|fix',
+        focusMatch: 'csv|pdf|import(s|ed|ers?|ing)?\\b|export|fix',
         pieces: [
           piece({
             id: 'csv',
             names: ['CSV import crash', 'Empty rows crash'],
-            match: 'csv|import|empty row',
+            match: 'csv|import(s|ed|ers?|ing)?\\b|empty row',
             state: 'done',
             stands: 'fix merged',
           }),
