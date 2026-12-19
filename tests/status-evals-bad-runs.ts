@@ -91,6 +91,11 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: GOOD_RUNS['mid-turn-activity']![0]!.replace('ranks by match, recency not in yet', 'editing rank.ts'),
     breaks: 'text-no-ids',
   },
+  'mid-turn-pr-work': {
+    at: 0,
+    answer: 'SET: s1 | queued | export works, PR not opened',
+    breaks: 'marks-true',
+  },
   'milestone-dropped': {
     at: 0,
     answer: GOOD_RUNS['milestone-dropped']![0]!.replace('SERVES: s2 | -\nSERVES: s3 | -\n', ''),
