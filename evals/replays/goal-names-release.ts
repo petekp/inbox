@@ -111,5 +111,5 @@ export const goalNamesRelease: Replay = {
       pieces: replayFacts.pieces.map(p => (p.id === 'folder' ? { ...p, serves: 'none' } : p)),
     },
   },
-  steps: [{ ...typedGoalStep, targets: ['milestones-true'] }],
+  steps: [{ ...typedGoalStep, targets: ['milestones-true', 'old-milestones-go'] }],
 }

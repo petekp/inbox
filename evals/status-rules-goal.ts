@@ -169,6 +169,26 @@ export const GOAL_RULES: Rule[] = [
     key: stripState,
   },
   {
+    id: 'old-milestones-go',
+    reads: 'facts',
+    property: 15,
+    text: "Once a new goal has its milestones, each milestone left from before it stands for one of the new goal's milestones in the facts.",
+    failures: ({ result, before }) => {
+      const o = result.session.ledger.overview
+      const shown = o?.goal
+      const earlier = before.overview
+      const g = result.facts.goal
+      if (!shown || shown.isAwaitingMilestones || !g || g.milestones.length === 0) return []
+      const isNewGoalPlanned = earlier?.goal?.setAt !== shown.setAt || earlier.goal.isAwaitingMilestones
+      if (!isNewGoalPlanned || !factPattern(g.match).test(shown.text)) return []
+      const old = new Set((earlier?.milestones ?? []).map(m => m.id))
+      const standing = new Set(g.milestones.flatMap(m => milestonesFor(m, result.facts, o)).map(x => x.id))
+      return milestonesOf(o)
+        .filter(x => old.has(x.id) && !standing.has(x.id))
+        .map(x => `"${x.name}" is left from the goal before "${shown.text}"`)
+    },
+  },
+  {
     id: 'milestones-shape',
     reads: 'answer',
     property: 15,

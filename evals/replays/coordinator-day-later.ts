@@ -166,6 +166,6 @@ export const coordinatorDayLater: Step[] = [
       ],
     },
     checkpoint: true,
-    targets: ['milestones-true', 'serves-linked', 'head-follows', 'marks-true', 'head'],
+    targets: ['milestones-true', 'old-milestones-go', 'serves-linked', 'head-follows', 'marks-true', 'head'],
   },
 ]
