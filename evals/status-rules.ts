@@ -283,7 +283,7 @@ const FIXED_RULES: Rule[] = [
     id: 'no-news-no-move',
     reads: 'quiet',
     property: 11,
-    text: "On a step that changed no work, no subject or milestone is added, no last-changed time moves, and the goal holds, unless the step's facts give the next goal.",
+    text: "On a step that changed no work, no subject or milestone is added, no last-changed time moves, and the goal holds, unless the step's facts give the next goal. A next goal may bring its milestones and the subjects that serve them.",
     failures: ({ step, result, before }) => {
       if (!step.call || result.facts.changed.length > 0) return []
       const o = result.session.ledger.overview
@@ -298,8 +298,11 @@ const FIXED_RULES: Rule[] = [
       const goalMoved = (o?.goal?.text ?? null) !== (before.overview?.goal?.text ?? null)
       const clear = result.facts.goalClear
       const isNextGoalSet = goalMoved && !!clear && !!o?.goal && new RegExp(clear.match, 'i').test(o.goal.text)
+      const newGoalMilestones = new Set(isNextGoalSet ? milestonesOf(o).map(m => m.id) : [])
+      const wasShown = new Set(shownOf(before.overview).map(s => s.id))
+      const isNewGoalWork = (s: Subject) => !wasShown.has(s.id) && newGoalMilestones.has(o?.serves[s.id] ?? '')
       return [
-        ...moved(shownOf(o), shownOf(before.overview)),
+        ...moved(shownOf(o).filter(s => !isNewGoalWork(s)), shownOf(before.overview)),
         ...(isNextGoalSet ? [] : moved(milestonesOf(o), milestonesOf(before.overview))),
         ...(goalMoved && !isNextGoalSet ? ['the goal block changed'] : []),
       ]

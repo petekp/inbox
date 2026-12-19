@@ -1,7 +1,16 @@
 import type { SubjectStatus } from '../types'
 import type { Piece } from '../evals/status-facts'
 import { minutes } from '../evals/status-replay'
-import { withGoal, childFinished, secondChildRunning, withEngineRestates, allDone } from './status-evals-scene-base'
+import {
+  withGoal,
+  childFinished,
+  secondChildRunning,
+  withEngineRestates,
+  allDone,
+  CLEAR,
+  s1Of,
+  subject,
+} from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
 
 function milestoneOnly(s: Scene) {
@@ -72,6 +81,15 @@ function setAside(s: Scene, stands: string) {
   conflicts.state = 'set-aside'
   conflicts.stands = stands
   s.facts.changed = ['conflicts']
+}
+
+function nextGoalWithWork(s: Scene, isLinked: boolean) {
+  withGoal(s)
+  s.facts.changed = []
+  s.facts.goalClear = CLEAR
+  s1Of(s).changedAt = minutes(0)
+  s.after.subjects.push(subject('s3', 'queued', 'Store listing', 'not started', 10))
+  if (isLinked) s.after.serves.s3 = 'm2'
 }
 
 function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
@@ -301,5 +319,11 @@ export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void
     path: "a new state the row's mark already shows",
     good: s => setAside(s, 'not started'),
     bad: s => setAside(s, 'after the engine ships'),
+  },
+  {
+    rule: 'no-news-no-move',
+    path: 'a next goal from the facts, with a new subject that serves its milestone',
+    good: s => nextGoalWithWork(s, true),
+    bad: s => nextGoalWithWork(s, false),
   },
 ]
