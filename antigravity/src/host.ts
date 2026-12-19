@@ -47,7 +47,6 @@ export function herdrOnWrite(
     dialogs: dialogsOf,
     settleWindowMs: SETTLED_MS,
     pluginRoot,
-    opensPanelAtFirstAsk: true,
   })
 }
 

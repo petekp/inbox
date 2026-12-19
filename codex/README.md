@@ -37,10 +37,7 @@ In the Codex CLI, the inbox opens in a Herdr app terminal. Send
 a pane to the right of the terminal, or is focused when it is already open,
 and Codex makes no model call. Codex shows what happened as the reason it
 stopped the prompt. Start the CLI with `codex --no-daemon`: a CLI in Codex's
-shared daemon cannot tell which terminal it runs in. The inbox also opens on
-its own the first time a session has a question or task for you, unless a
-pane in the tab shows it already. Only that first one opens it, so a pane
-you close stays closed until you start or resume a session. See [the inbox in the Herdr app](../docs/herdr.md).
+shared daemon cannot tell which terminal it runs in. See [the inbox in the Herdr app](../docs/herdr.md).
 
 To update, run `codex plugin marketplace upgrade`, then
 `codex plugin add inbox@inbox`, and start a new chat. On Codex 0.164.0 and

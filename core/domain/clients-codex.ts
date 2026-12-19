@@ -107,7 +107,6 @@ export const CODEX: Client = {
         "A Codex plugin adds no slash command, so the person sends the plugin's skill mention `$inbox:open` alone. Its UserPromptSubmit hook opens the look and blocks the prompt before the model call, with what it did as the reason. A Codex CLI in the shared daemon hides its terminal, so only `codex --no-daemon` opens it. The Codex app shows the inbox in its Inbox tab.",
     },
     'herdr-palette-open': { kind: 'full' },
-    'herdr-first-ask-open': { kind: 'full' },
     'herdr-install': {
       kind: 'different',
       reason:

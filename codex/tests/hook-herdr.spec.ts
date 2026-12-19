@@ -6,9 +6,8 @@ import { test } from 'node:test'
 
 import { handleHook } from '../src/hook'
 import { herdrOnWrite } from '../src/host'
-import { readState, sessionStore, updateState } from '../src/state'
+import { readState, sessionStore } from '../src/state'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
-import { addAgentItem } from '../../core/domain/ledger-update'
 import { hookDeps, input, tempDir } from './helpers'
 
 const quiet = () => undefined
@@ -177,111 +176,14 @@ test('$inbox:open alone opens the panel and blocks the prompt, and any other pro
   const dir = tempDir()
   const deps = {
     ...hookDeps(dir),
-    openPanel: async () => ({ isShown: true, mayBeShown: true, text: 'Opened the inbox in Herdr.' }),
+    openPanel: async () => ({ isShown: true, text: 'Opened the inbox in Herdr.' }),
   }
   await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
 
   const out = await handleHook(input('UserPromptSubmit', { prompt: ' $inbox:open ', turn_id: 'u1' }), deps)
   assert.deepEqual(out, { decision: 'block', reason: 'Opened the inbox in Herdr.' })
-  const s = await readState(dir, 's1')
-  assert.equal(s.herdrPanelOpened, true)
-  assert.equal(s.presence.isTurnRunning, false)
+  assert.equal((await readState(dir, 's1')).presence.isTurnRunning, false)
 
   const typed = await handleHook(input('UserPromptSubmit', { prompt: '$inbox:open the PR', turn_id: 'u2' }), deps)
   assert.notEqual(typed?.decision, 'block')
-})
-
-test('a Codex CLI in a Herdr terminal opens the panel at its first waiting question, once per session', async () => {
-  const dir = tempDir()
-  const appHome = tempDir()
-  mkdirSync(join(appHome, 'mods/inbox'), { recursive: true })
-  writeFileSync(join(appHome, 'mods/inbox/main.js'), '')
-  const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person', CODEX_CLI_PATH: '/apps/codex' }
-  const splits: string[] = []
-  const run = async (argv: string[]) => {
-    if (argv[1] === 'ls')
-      return {
-        code: 0,
-        stdout: JSON.stringify({ spaces: [{ tabs: [{ terminals: [{ terminal: 't1', pane: 'p1' }] }] }] }),
-        stderr: '',
-      }
-    if (argv[2] === 'pane.split') splits.push(argv[3] ?? '')
-    return { code: argv[2] === 'pane.split' ? 0 : 1, stdout: '{"pane":"p9"}', stderr: '' }
-  }
-  const onWrite = herdrOnWrite(env, run, dir, () => 1000, quiet)
-  const ask = (text: string) =>
-    updateState(dir, 's1', s => ({
-      ...s,
-      ledger: addAgentItem(s.ledger, { kind: 'question', ask: text, options: [], rec: null, helps: [] }, 1000).ledger,
-    })).then(s => onWrite?.(s))
-  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), { ...hookDeps(dir), env, run, onWrite })
-  assert.equal(splits.length, 0)
-
-  await ask('Ship it?')
-  assert.deepEqual(splits, ['{"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}'])
-  assert.equal((await readState(dir, 's1')).herdrPanelOpened, true)
-
-  await ask('And the docs?')
-  assert.equal(splits.length, 1)
-})
-
-test('the first waiting question spends the open even when a look shows the session, a resume opens again, and a failed open waits for the next question', async () => {
-  const dir = tempDir()
-  const appHome = tempDir()
-  mkdirSync(join(appHome, 'mods/inbox'), { recursive: true })
-  writeFileSync(join(appHome, 'mods/inbox/main.js'), '')
-  const env = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: appHome, HOME: '/home/person', CODEX_CLI_PATH: '/apps/codex' }
-  const splits: string[] = []
-  let splitAnswer = { code: 1, stdout: '{"error":"no window"}', stderr: '' }
-  const run = async (argv: string[]) => {
-    const ls = JSON.stringify({ spaces: [{ tabs: [{ terminals: [{ terminal: 't1', pane: 'p1' }] }] }] })
-    if (argv[1] === 'ls') return { code: 0, stdout: ls, stderr: '' }
-    if (argv[2] === 'pane.resize') return { code: 1, stdout: '{"error":"no pane \\"p9\\""}', stderr: '' }
-    if (argv[2] !== 'pane.split') return { code: 1, stdout: '', stderr: '' }
-    splits.push(argv[3] ?? '')
-    return splitAnswer
-  }
-  let clock = 1000
-  const onWrite = herdrOnWrite(env, run, dir, () => clock, quiet)
-  const deps = { ...hookDeps(dir), env, run, onWrite }
-  const ask = (text: string) =>
-    updateState(dir, 's1', s => ({
-      ...s,
-      ledger: addAgentItem(s.ledger, { kind: 'question', ask: text, options: [], rec: null, helps: [] }, ++clock)
-        .ledger,
-    })).then(s => onWrite?.(s))
-  const viewers = join(dir, 'sessions', 's1.viewers.json')
-  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
-  const lease = {
-    generation: 1,
-    sequence: 1,
-    expiresAt: 60_000,
-    released: false,
-    replies: {},
-    shownSince: 1000,
-    tab: 'needs-you',
-    shownRows: {},
-    listActiveAt: null,
-  }
-  writeFileSync(viewers, JSON.stringify({ writtenAt: 1000, leases: { v1: lease } }))
-
-  await ask('Ship it?')
-  assert.equal(splits.length, 0)
-  assert.equal((await readState(dir, 's1')).herdrPanelOpened, true)
-
-  writeFileSync(viewers, JSON.stringify({ writtenAt: 1001, leases: {} }))
-  await handleHook(input('SessionStart', { cwd: '/repo', source: 'compact' }), deps)
-  await ask('And the docs?')
-  assert.equal(splits.length, 0)
-
-  await handleHook(input('SessionStart', { cwd: '/repo', source: 'resume' }), deps)
-  assert.equal(splits.length, 1)
-  assert.notEqual((await readState(dir, 's1')).herdrPanelOpened, true)
-
-  splitAnswer = { code: 0, stdout: '{"pane":"p9"}', stderr: '' }
-  await onWrite?.(await readState(dir, 's1'))
-  assert.equal(splits.length, 1)
-  await ask('And the tests?')
-  assert.equal(splits.length, 2)
-  assert.equal((await readState(dir, 's1')).herdrPanelOpened, true)
 })

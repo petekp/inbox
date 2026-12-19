@@ -48,19 +48,18 @@ async function harness() {
   return { dir, deps, hook, order, published, updates, read: (id = ROOT) => agyStore.readState(dir, id) }
 }
 
-test('a session start claims the terminal before publishing, publishes it unlabelled, and lets the panel open on its own again', async () => {
+test('a session start claims the terminal before publishing, and publishes it unlabelled', async () => {
   const h = await harness()
   await agyStore.updateState(
     h.dir,
     ROOT,
-    s => ({ ...s, herdrReport: { key: 'other', seq: 3 }, herdrPanelOpened: true }),
+    s => ({ ...s, herdrReport: { key: 'other', seq: 3 } }),
     () => NOW,
   )
   await h.hook({ hookEventName: 'SessionStart' })
 
   expect(h.order).toEqual([`claim ${ROOT}`, 'publish'])
   expect(h.published.at(-1)?.herdrReport).toBeUndefined()
-  expect(h.published.at(-1)?.herdrPanelOpened).toBeUndefined()
   expect((await h.read()).agyPath).toBe('/opt/agy/bin/agy')
 })
 
@@ -114,23 +113,21 @@ test('/inbox:open publishes the session, opens the panel, and ends the turn befo
   const opened: string[] = []
   h.deps.openPanel = async () => {
     opened.push(h.order.join(', '))
-    return { isShown: true, mayBeShown: true, text: 'Opened the inbox in Herdr, to the right of this terminal.' }
+    return { isShown: true, text: 'Opened the inbox in Herdr, to the right of this terminal.' }
   }
   await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox:open' })
   const out = await h.hook({ hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: '/inbox:open' })
   expect(out).toEqual({ terminationBehavior: 'terminate' })
   expect(opened).toEqual([`claim ${ROOT}, publish, publish`])
   const s = await h.read()
-  expect(s.herdrPanelOpened).toBe(true)
   expect(s.presence.isTurnRunning).toBe(false)
   expect(s.ledger.turn).toBe(0)
 })
 
-test('/inbox:open that cannot open the panel says why and leaves the open at the first question to come', async () => {
+test('/inbox:open that cannot open the panel says why', async () => {
   const h = await harness()
   h.deps.openPanel = async () => ({
     isShown: false,
-    mayBeShown: false,
     text: "Couldn't open the inbox: no herdr-app started.",
   })
   await h.hook({ hookEventName: 'SessionStart', lastUserInput: '/inbox:open' })
@@ -139,8 +136,6 @@ test('/inbox:open that cannot open the panel says why and leaves the open at the
     terminationBehavior: 'terminate',
     injectSteps: [{ errorMessage: { userMessage: "Couldn't open the inbox: no herdr-app started." } }],
   })
-  expect(h.published.at(-1)?.herdrPanelOpened).toBe(true)
-  expect((await h.read()).herdrPanelOpened).not.toBe(true)
 })
 
 test('/inbox:open in an agy that does not run the host ends the turn and says why', async () => {

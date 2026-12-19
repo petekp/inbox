@@ -45,13 +45,6 @@ export type AgyState = Session & {
   writtenAt?: number
   /** The last Herdr report's key and sequence, so a save with nothing new reports nothing. */
   herdrReport?: { key: string; seq: number }
-  /**
-   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's `/inbox:open` or at the first
-   * question or task, so it opens on its own at most once per session.
-   */
-  herdrPanelOpened?: boolean
-  /** When the session's last open at the first ask failed. Only a question or task that came after it tries again. */
-  herdrPanelFailedAt?: number
   /** The process fetching the session's PRs, while one does. */
   prFetchPid?: number
 }

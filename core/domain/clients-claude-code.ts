@@ -66,11 +66,6 @@ export const CLAUDE_CODE: Client = {
     'herdr-look': { kind: 'full' },
     'herdr-open': { kind: 'full' },
     'herdr-palette-open': { kind: 'full' },
-    'herdr-first-ask-open': {
-      kind: 'different',
-      reason:
-        'The band shows what waits on the person in every session, so the inbox pane and the Herdr look open only when asked.',
-    },
     'herdr-install': { kind: 'full' },
     'herdr-other-machines': { kind: 'full' },
     'status-children': { kind: 'full' },
