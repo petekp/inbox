@@ -57,6 +57,31 @@ test('a GOAL line refused since no open subject is on the list is asked once mor
   expect(o?.subjects.map(s => s.name)).toEqual(['Import'])
 })
 
+test('a GOAL line refused for too few milestones while no goal runs is asked once more, and the GOAL and SERVES lines of the second answer set the goal', async () => {
+  const short = 'NEW: working | Import | CSV works\nGOAL: Import ready to demo | working Import works'
+  const full = 'GOAL: Import ready to demo | working Import works; queued Error messages\nSERVES: Import | Import works'
+  const running = after(
+    null,
+    `${WORK}\nGOAL: Import ready to demo | working Import works; queued Error messages`,
+    20 * MIN,
+  )
+  const withGoal = await asked(running, ['GOAL: Export ready | working Export works', 'NO CHANGE'])
+  expect(withGoal.prompts).toHaveLength(1)
+
+  const refused = await asked(null, [short, full])
+  expect(refused.prompts).toHaveLength(2)
+  expect(refused.prompts[1]).toContain('code read 1 in it')
+  if (refused.applied === null) throw new Error('the refused answer and its retry applied nothing')
+  const o = applyStatus(null, refused.applied, 30 * MIN, new Set())
+  expect(o?.goal?.text).toBe('Import ready to demo')
+  expect(o?.milestones.map(m => m.name)).toEqual(['Import works', 'Error messages'])
+  expect(o?.subjects.map(s => s.name)).toEqual(['Import'])
+
+  const declined = await asked(null, [short, 'GOAL: -'])
+  if (declined.applied === null) throw new Error('the refused answer and its retry applied nothing')
+  expect(applyStatus(null, declined.applied, 30 * MIN, new Set())?.goal ?? null).toBeNull()
+})
+
 test('reads GOAL: - or GOAL: none as no goal', () => {
   expect(opsOf('GOAL: -\nGOAL: none')).toEqual([{ kind: 'no-goal' }, { kind: 'no-goal' }])
 })
