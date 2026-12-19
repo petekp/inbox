@@ -192,7 +192,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
   'mid-turn-activity': [
     'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet\nGOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet\nSERVES: s1 | Large libraries quicker\nSERVES: s2 | Recent notes first\nSERVES: s3 | -',
   ],
-  'mid-turn-pr-work': ['SET: s1 | working | export works, PR not opened'],
+  'mid-turn-pr-work': ['SET: s1 | working | saves the current search, PR not opened'],
   'milestone-dropped': [
     [
       'DROP: m2 | 2.5 ships as a web beta first',

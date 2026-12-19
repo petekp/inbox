@@ -93,7 +93,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'mid-turn-pr-work': {
     at: 0,
-    answer: 'SET: s1 | queued | export works, PR not opened',
+    answer: 'SET: s1 | queued | saves the current search, PR not opened',
     breaks: 'marks-true',
   },
   'milestone-dropped': {
