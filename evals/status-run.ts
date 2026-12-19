@@ -13,7 +13,7 @@ import { agyVersion } from './agy-agent'
 import { preflightLine, startAgyRoute } from './agy-model'
 import { HOSTS, LIMITS } from './model-agents'
 import type { Agent } from './model-agents'
-import { claude, CLAUDE_MODEL } from './claude-model'
+import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 import { provenance, resultsPath, runJobs, writeResults } from './harness'
 import type { Job, Run } from './harness'
@@ -178,7 +178,7 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  */
 function modelCall(agent: Agent): ModelCall {
   const ask = async (prompt: string, system: string, kind: CallKind): Promise<CallAnswer & { error?: string }> => {
-    if (agent === 'claude') return claude(prompt, system)
+    if (agent === 'claude') return claudeAsInboxModel(prompt, system)
     if (agent === 'codex') return { text: await askCodex(prompt, system, kind), model: null, outputTokens: null }
     if (!agy?.ask) throw new Error('the agy route did not start')
     const answer = await agy.ask(prompt, system, kind)

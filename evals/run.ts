@@ -14,7 +14,7 @@ import type { Exchange, Ledger } from '../types'
 import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
 import { INBOX_MODEL } from '../antigravity/src/inbox-model'
-import { claude, CLAUDE_MODEL } from './claude-model'
+import { claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import type { Answer } from './claude-model'
 import { codexCli } from './codex-cli'
 import { agyVersion } from './agy-agent'
@@ -164,7 +164,7 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   const { ledger, ex, prompt, system } = inputs(agent, c)
   const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
   const ask = async (input: string, system: string): Promise<Answer & { error?: string | null }> => {
-    if (agent === 'claude') return claude(input, system)
+    if (agent === 'claude') return claudeAsInboxModel(input, system)
     if (agent === 'codex') return { text: await askCodex(input, system, kind), model: null, outputTokens: null }
     if (!agy?.ask) throw new Error('the agy route did not start')
     const answer = await agy.ask(input, system, kind)

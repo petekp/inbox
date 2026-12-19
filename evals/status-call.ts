@@ -17,7 +17,7 @@ import type { StatusRecord } from '../core/runtime/status-records'
 import type { SessionStatus } from '../types'
 import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
-import { claude, CLAUDE_MODEL } from './claude-model'
+import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 
 const { values, positionals } = parseArgs({
@@ -113,7 +113,12 @@ function sender(): { model: string; send: (onError: (error: string) => void) => 
   const model = record.host === 'claude-code' ? CLAUDE_MODEL : asked?.match(/^anthropic\/(.+)$/)?.[1]
   if (!model) return `--run calls Claude models only, and this record asked for ${asked ?? 'no model'}`
 
-  return { model, send: async () => (await claude(record.prompt, record.system, model)).text }
+  const isModCall = record.host === 'claude-code'
+  const call = isModCall
+    ? () => claudeAsInboxModel(record.prompt, record.system, model)
+    : () => claude(record.prompt, record.system, model, 'low')
+
+  return { model, send: async () => (await call()).text }
 }
 
 if (values.run) {
