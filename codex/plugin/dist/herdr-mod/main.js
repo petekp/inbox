@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-17T10:20:33.345Z. 748893 characters follow.
+// Built at 2026-12-19T08:31:08.421Z. 748984 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -6928,6 +6928,7 @@ function milestoneOf(saved) {
   if (!m || typeof m.id !== "string" || typeof m.name !== "string" || !status || changedAt === null)
     return null;
   const madeNextAt = time(m.madeNextAt);
+  const keptOpenAt = time(m.keptOpenAt);
   return {
     id: m.id,
     name: m.name,
@@ -6936,7 +6937,8 @@ function milestoneOf(saved) {
     was: nonEmpty(m.was),
     changedAt,
     closedAt: time(m.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
-    ...madeNextAt === null ? {} : { madeNextAt }
+    ...madeNextAt === null ? {} : { madeNextAt },
+    ...keptOpenAt === null ? {} : { keptOpenAt }
   };
 }
 function milestonesOf(saved) {
