@@ -193,3 +193,26 @@ test('a MILESTONE line that keeps the milestone open, or a DROP into work for an
   expect(withGoal.goal?.text).toBe('Feature branches on main')
   expect(withGoal.milestones[0]?.status).toBe('working')
 })
+
+test('where it stands that says what is under way is asked for once more, and only the lines that then say where the work stands are added', async () => {
+  const first =
+    'SET: s1 | working | rebase in progress\nSET: s2 | waits-on-other | review running on GitHub\nMILESTONE: working | Remaining branches | merge under way'
+  const r = await asked(
+    first,
+    'SET: Export API | working | rebased, two conflicts left\nSET: s2 | working | not reviewed yet\nMILESTONE: working | Remaining branches | Export API rebased, Editor speedups in review',
+  )
+  const unchanged = await asked(first, 'SET: s1 | working | rebase still in progress')
+
+  expect(r.prompts).toHaveLength(2)
+  expect(r.prompts[1]).toContain(
+    'subject Export API: "rebase in progress"; milestone Remaining branches: "merge under way"',
+  )
+  expect(r.prompts[1]).not.toContain('Editor speedups')
+  expect(r.o?.subjects.map(s => [s.status, s.text])).toEqual([
+    ['working', 'rebased, two conflicts left'],
+    ['waits-on-other', 'review running on GitHub'],
+  ])
+  expect(r.milestone?.text).toBe('Export API rebased, Editor speedups in review')
+  expect(unchanged.o?.subjects.find(s => s.id === 's1')?.text).toBe('rebase in progress')
+  expect((await asked('SET: s1 | working | rebased, two conflicts left')).prompts).toHaveLength(1)
+})

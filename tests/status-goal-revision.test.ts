@@ -1,7 +1,10 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { askStatus } from '../core/domain/status'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
+import { applyStatus } from '../core/domain/status-ops'
+import { statusRetry } from '../core/domain/status-retry'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
 import { after } from './status-helpers'
@@ -79,6 +82,39 @@ test('a GOAL that adds an outcome to an inferred goal with open work revises it,
     after(o, 'GOAL: Notes 2.5 out | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published', at)
       .goal?.text,
   ).toBe('Notes 2.5 in the store')
+})
+
+test('a GOAL refused for adding a milestone with no work is asked once more for SERVES lines, and with them the first GOAL line revises the goal', async () => {
+  const o = linked()
+  const at = 25 * MIN
+  const added =
+    'GOAL: Notes 2.5 with a tour in the store | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published; queued Tour built'
+  const tour = 'NEW: queued | Onboarding tour | not started\nSERVES: Onboarding tour | Tour built'
+  const asked = async (first: string, retry: string) => {
+    const prompts: string[] = []
+    const answers = [first, retry]
+    const { answer } = await askStatus(
+      async prompt => {
+        prompts.push(prompt ?? '<prompt>')
+        return { text: answers.shift() ?? null }
+      },
+      statusRetry({ last: o, asks: [], tasks: [], now: at }, '<prompt>', 'reply'),
+    )
+    return { prompts, o: answer && applyStatus(o, answer, at, new Set()) }
+  }
+  const served = await asked(added, `${tour}\nGOAL: Notes 2.5 out | working Tour built\nSET: s2 | queued | later`)
+  const kept = await asked(added, 'NO CHANGE')
+  const tourBuilt = served.o?.milestones.find(m => m.name === 'Tour built')
+
+  expect(served.prompts).toHaveLength(2)
+  expect(served.prompts[1]).toContain('it adds "Tour built" to the goal')
+  expect(served.o?.goal).toMatchObject({ text: 'Notes 2.5 with a tour in the store', setAt: at })
+  expect(served.o?.subjects.find(s => s.name === 'Onboarding tour')?.id).toBe('s3')
+  expect(served.o?.serves.s3).toBe(tourBuilt?.id)
+  expect(served.o?.subjects.find(s => s.id === 's2')?.status).toBe('waits-on-other')
+  expect(kept.o?.goal?.text).toBe('Notes 2.5 in the store')
+  expect(kept.o?.goalRefused).toEqual({ line: 'goal', why: 'no-work' })
+  expect((await asked(`${added}\n${tour}`, 'NO CHANGE')).prompts).toHaveLength(1)
 })
 
 test('a GOAL that adds a milestone with work revises an inferred goal whose last open work the same answer finished, and a GOAL that only renames a queued milestone does not', () => {

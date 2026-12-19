@@ -1,4 +1,4 @@
-import type { CallKind, Milestone, SessionStatus, Subject } from '../../types'
+import type { CallKind, GoalRefusal, Milestone, SessionStatus, Subject } from '../../types'
 import { NL } from './ledger-prompt'
 import type { Op, StatusAnswer, StatusRetry } from './status'
 import { idleSubjects, isChildRunning } from './status-children'
@@ -108,6 +108,58 @@ function isHeldLine(
   )
 }
 
+/** The refusals a GOAL line that revises the goal gets when no SERVES line gives a milestone it adds work. */
+const SERVES_FIXES: ReadonlySet<GoalRefusal['why']> = new Set(['work-open', 'moved', 'no-work'])
+
+const milestoneKey = (name: string) => nameKey(clipWords(name, NAME_KEPT))
+
+/**
+ * The names of the open milestones a refused GOAL line adds to the running inferred goal with no SERVES line for the
+ * work toward them. `goalRevision` takes such a line as a revision only once a SERVES line gives each added milestone
+ * work, so with those lines it may apply.
+ */
+function unservedMilestones(last: SessionStatus | null, after: SessionStatus | null, ops: readonly Op[]): string[] {
+  const refusal = after?.goalRefused ?? null
+  const isServesRefusal =
+    refusal !== null && refusal.line === 'goal' && refusal.unplaced === undefined && SERVES_FIXES.has(refusal.why)
+  const g = last?.goal ?? null
+  const isRevisable = last !== null && g !== null && g.source === 'inferred' && !g.isAwaitingMilestones
+  if (!isServesRefusal || !isRevisable || !hasRunningGoal(last)) return []
+  const had = new Set(last.milestones.filter(m => m.status !== 'dropped').map(m => milestoneKey(m.name)))
+  const served = new Set(ops.flatMap(op => (op.kind === 'serves' && op.milestone ? [milestoneKey(op.milestone)] : [])))
+  const isUnserved = (m: { name: string; status: Subject['status'] }) =>
+    isOpen(m) && !had.has(milestoneKey(m.name)) && !served.has(milestoneKey(m.name))
+
+  return ops.flatMap(op => (op.kind === 'goal' ? op.milestones.filter(isUnserved).map(m => m.name) : []))
+}
+
+function unservedAsk(names: readonly string[]): string {
+  const list = names.map(n => `"${n}"`).join(', ')
+
+  return `Code refused your GOAL line: it adds ${list} to the goal, and no SERVES line gives ${names.length === 1 ? 'it' : 'them'} work. A GOAL line that revises the goal adds a milestone only with SERVES for the work toward it. For each, write SERVES: subject | milestone for the work toward it, with NEW before it for work that has no subject yet, queued when it has not started. Your GOAL line then applies, so do not write it again. When the exchange shows no work toward it, write NO CHANGE.`
+}
+
+/** Words that say what is under way in place of where the work stands, as "fix in progress" or "review running". */
+const ACTIVITY_WORDS = /\b(in progress|under ?way|review running)\b/i
+
+/**
+ * The open subjects and milestones the answer wrote at `now` whose where it stands says what is under way. Work that
+ * waits on something outside the session may name a review that runs there.
+ */
+function activityRows(after: SessionStatus | null, now: number): { subjects: Subject[]; milestones: Milestone[] } {
+  const isActivity = (x: Subject | Milestone) =>
+    isOpen(x) && x.status !== 'waits-on-other' && x.changedAt === now && ACTIVITY_WORDS.test(x.text)
+
+  return { subjects: after?.subjects.filter(isActivity) ?? [], milestones: after?.milestones.filter(isActivity) ?? [] }
+}
+
+function activityAsk({ subjects, milestones }: ReturnType<typeof activityRows>): string {
+  const list = (kind: string, rows: readonly (Subject | Milestone)[]) => rows.map(r => `${kind} ${r.name}: "${r.text}"`)
+  const rows = [...list('subject', subjects), ...list('milestone', milestones)].join('; ')
+
+  return `Where it stands says what is under way here, not the state of the work: ${rows}. Where it stands says what works so far and what is left, never what the agent or a child is doing: "CSV works, PDF not started", not "export in progress", and "works offline, not reviewed yet", not "review running". When a piece has started and nothing in it works yet, say that: "fix started, not working yet". Write SET for each subject here and MILESTONE for each milestone, with its status and where it stands.`
+}
+
 const MET_BY_ANSWER_ASK =
   "Your answer met the goal, and it has no GOAL line. Does this exchange name the work that comes next, as a next step the agent recommends or the person asks for? A check the agent says it will make on finished work, such as looking at crash reports after a release, is not next work. If it names next work, write GOAL for that outcome, with a finish line. If it names no next work, as when it only finishes the met goal's work, write GOAL: -. The met goal then stays. Open work the met goal never held is no reason for a goal, and a goal never only groups unrelated work."
 
@@ -130,6 +182,9 @@ const SERVES_WITH_GOAL_ASK =
  * work it linked to it or set, with no line for the milestone, it asks whether the milestone's outcome came true: the
  * call can leave it open by linking a follow-up fix to it, and code then keeps it open. A call during a turn or a
  * catch-up has no reply that says what came true.
+ * When code refused a GOAL line that adds milestones to the running goal with no work, it asks for SERVES lines for
+ * the work toward them, so the first answer's GOAL line applies with them. When where it stands on a subject or
+ * milestone the answer wrote says what is under way, it asks for that line again.
  */
 export function statusRetry(input: StatusCallInput, prompt: string, reads: StatusReads) {
   return (answer: StatusAnswer, text: string): StatusRetry | null => {
@@ -154,7 +209,12 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
       reads === 'reply' && input.last && after
         ? heldMilestones(input.last, after, judged.kind === 'ops' ? judged.ops : [])
         : []
-    if (unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork && held.length === 0) return null
+    const firstOps = judged.kind === 'ops' ? judged.ops : []
+    const unserved = unservedMilestones(input.last, after, firstOps)
+    const activity = activityRows(after, input.now)
+    const hasActivity = activity.subjects.length > 0 || activity.milestones.length > 0
+    const isComplete = unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork && held.length === 0
+    if (isComplete && unserved.length === 0 && !hasActivity) return null
     const idleAsk = `Your answer has no line for these subjects in <idle>: ${unanswered.map(s => `${s.id} ${s.name}`).join(', ')}. Write one line for each: DONE when its work is finished, DROP with why when it was left behind, or SET to keep it, working when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it still waits on outside the session.`
     const goalQuestion = isGoalMetByAnswer
       ? MET_BY_ANSWER_ASK
@@ -169,11 +229,26 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
       unanswered.some(s => isLineFor(op, s, input.last, askIds, input.now))
     const keepsHeld = (op: Op, retried: readonly Op[]) =>
       held.length > 0 && input.last !== null && after !== null && isHeldLine(op, retried, held, input.last, after)
+    const unservedKeys = new Set(unserved.map(milestoneKey))
+    const isToUnserved = (op: Op) =>
+      op.kind === 'serves' && !!op.milestone && unservedKeys.has(milestoneKey(op.milestone))
+    const keepsUnserved = (op: Op, retried: readonly Op[]) =>
+      isToUnserved(op) ||
+      (op.kind === 'new' &&
+        retried.some(r => isToUnserved(r) && r.kind === 'serves' && milestoneKey(r.subject) === milestoneKey(op.name)))
+    const isWrittenAgain = (text: string) => !ACTIVITY_WORDS.test(text)
+    const keepsActivity = (op: Op) =>
+      (op.kind === 'set' &&
+        isWrittenAgain(op.text) &&
+        activity.subjects.some(s => after !== null && findSubject(after.subjects, op.ref)?.id === s.id)) ||
+      (op.kind === 'milestone' &&
+        isOpen(op) &&
+        isWrittenAgain(op.text) &&
+        activity.milestones.some(m => after !== null && findMilestone(after, op.name)?.id === m.id))
     const setsGoal = (retried: readonly Op[]) => {
       const added = retried.filter(op => op.kind !== 'serves' && keepsOther(op))
       if (!added.some(op => op.kind === 'goal')) return false
-      const first = judged.kind === 'ops' ? judged.ops : []
-      const o = applyStatus(input.last, { kind: 'ops', ops: [...first, ...added] }, input.now, askIds)
+      const o = applyStatus(input.last, { kind: 'ops', ops: [...firstOps, ...added] }, input.now, askIds)
       return o?.goal?.setAt === input.now
     }
 
@@ -185,6 +260,8 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
         ...(isNextGoalMissing ? [goalAsk] : []),
         ...(isGoalWithoutWork ? [workAsk] : []),
         ...held.map(heldAsk),
+        ...(unserved.length > 0 ? [unservedAsk(unserved)] : []),
+        ...(hasActivity ? [activityAsk(activity)] : []),
         'Your other lines stand. Answer with only the lines asked for here.',
       ].join(NL),
       ...(isGoalWithoutWork || (isUnaskedNoGoal && isNextGoalMissing)
@@ -197,6 +274,8 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
       keeps: (op, retried) =>
         keepsOther(op) ||
         keepsHeld(op, retried) ||
+        keepsUnserved(op, retried) ||
+        keepsActivity(op) ||
         (op.kind === 'serves' && (isNextGoalMissing || isGoalWithoutWork) && setsGoal(retried)),
     }
   }
