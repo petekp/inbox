@@ -11,9 +11,10 @@ import { codexAsk, MODEL } from '../codex/src/update'
 import { INBOX_MODEL } from '../antigravity/src/inbox-model'
 import { agyVersion } from './agy-agent'
 import { preflightLine, startAgyRoute } from './agy-model'
+import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
 import { HOSTS, LIMITS } from './model-agents'
 import type { Agent } from './model-agents'
-import { claude, CLAUDE_MODEL } from './claude-model'
+import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 import { provenance, resultsPath, runJobs, writeResults } from './harness'
 import type { Job, Run } from './harness'
@@ -76,6 +77,16 @@ if (isJudging && !isJudgeWritten)
 
 const isAgyCalled = agents.includes('agy') && judgePages === null
 const agy = isAgyCalled ? await startAgyRoute(statusSystemTexts.agy) : null
+const isClaudeCalled = agents.includes('claude') || isJudging
+const shapes = isClaudeCalled ? await requestShapes() : null
+const isStandInCalled = agents.includes('claude') && judgePages === null
+const claudeCall = claudeCallRecord(
+  shapes,
+  isStandInCalled,
+  isJudging ? { model: JUDGE_MODEL, effort: JUDGE_EFFORT } : null,
+)
+if (isJudging && shapes !== null && shapes.cliOwn === null)
+  console.log("The judge's request was not captured, so the results file records it as null.")
 const about = {
   ...provenance(
     values['judge-pages'] !== undefined ? 'status-judge' : 'status',
@@ -90,17 +101,22 @@ const about = {
       judge: judgeSystem,
       ...(judgePages === null ? {} : { 'judge pages': JSON.stringify(judgePages) }),
       models: JSON.stringify({ ...REQUESTED, judge: JUDGE_MODEL, judgeEffort: JUDGE_EFFORT }),
+      ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
       runner: readFileSync(process.argv[1]!, 'utf8'),
     },
   ),
   agySession: agy?.settings ?? null,
+  claudeCall,
 }
 const path = resultsPath(values.out, about)
-if (values.preflight || agy?.failure) {
+const shapeFailure = isStandInCalled ? shapes?.problems.join('; ') : null
+const preflightFailure = agy?.failure || shapeFailure
+if (values.preflight || preflightFailure) {
   agy?.remove()
   console.log(preflightLine(agents, agy))
-  if (agy?.failure) writeResults(path, about, [], `preflight: ${agy.failure}`)
-  process.exit(agy?.failure ? 3 : 0)
+  if (shapes && isStandInCalled) console.log(shapeLine(shapes))
+  if (preflightFailure) writeResults(path, about, [], `preflight: ${preflightFailure}`)
+  process.exit(preflightFailure ? 3 : 0)
 }
 
 async function judge(
@@ -168,17 +184,25 @@ if (agents.includes('codex') && !existsSync(join(codexHome, 'auth.json')))
 const codexData = mkdtempSync(join(tmpdir(), 'inbox-eval-'))
 const askCodex = codexAsk(run, codexCli, codexData, codexHome)
 
+class CutReplyError extends Error {}
+
 const statusCalls: Record<Agent, number> = { claude: 0, codex: 0, agy: 0 }
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
  * The agent's model call. A call that gives nothing before the host's time limit failed outside the model, so it is
  * tried again from the same prompt, and then throws, so the run cannot be graded. One past the limit is the host's to
- * drop. Each Status call, a re-ask or a retry included, counts toward its model's `STATUS_CALLS_MAX`.
+ * drop. A reply cut at the output cap throws at once, with no retry and whatever the time, since the mod applies it and
+ * the stand-in cannot return it. Each Status call, a re-ask or a retry included, counts toward its model's
+ * `STATUS_CALLS_MAX`.
  */
 function modelCall(agent: Agent): ModelCall {
-  const ask = async (prompt: string, system: string, kind: CallKind): Promise<CallAnswer & { error?: string }> => {
-    if (agent === 'claude') return claude(prompt, system)
+  const ask = async (
+    prompt: string,
+    system: string,
+    kind: CallKind,
+  ): Promise<CallAnswer & { error?: string | null; isCut?: boolean }> => {
+    if (agent === 'claude') return claudeAsInboxModel(prompt, system)
     if (agent === 'codex') return { text: await askCodex(prompt, system, kind), model: null, outputTokens: null }
     if (!agy?.ask) throw new Error('the agy route did not start')
     const answer = await agy.ask(prompt, system, kind)
@@ -188,6 +212,7 @@ function modelCall(agent: Agent): ModelCall {
     const started = Date.now()
     const answer = await ask(prompt, system, kind)
     const isWithinTime = Date.now() - started <= LIMITS[agent].ms
+    if (answer.isCut) throw new CutReplyError(answer.error ?? `${agent}'s reply was cut at the output cap`)
     if (answer.text === null && isWithinTime) throw new Error(answer.error ?? `${agent} gave no answer`)
 
     return answer
@@ -199,7 +224,7 @@ function modelCall(agent: Agent): ModelCall {
       try {
         return await once(prompt, system, kind)
       } catch (e) {
-        if (tries >= CALL_RETRIES) throw e
+        if (e instanceof CutReplyError || tries >= CALL_RETRIES) throw e
         await wait(CALL_RETRY_WAIT_MS * (tries + 1))
       }
     }

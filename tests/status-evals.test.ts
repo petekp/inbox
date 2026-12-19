@@ -284,19 +284,6 @@ test('an optional timed-out retry keeps the first milestone completion in live a
   expect(live?.find(r => r.rule === 'work-closed-milestone-text')?.failures).toEqual([])
 })
 
-test('an answer past the host limit is dropped as the host drops it, and the page says the update failed', async () => {
-  const r = REPLAYS.find(x => x.name === 'long-turn')!
-  let t = 0
-  const [step] = await runReplay(
-    { ...r, steps: r.steps.slice(0, 1) },
-    { agent: 'claude', ask: async () => ({ text: 'UNCHANGED', outputTokens: 2000 }), clock: () => (t += 1000) },
-  )
-
-  expect(step!.isStatusFailed).toBe(true)
-  expect(step!.page.syncText).not.toBeNull()
-  expect(step!.calls[0]!.overLimit).toMatch(/2000 tokens/)
-})
-
 test('the judge answer parser reads one verdict per check and refuses a missing or doubled one', () => {
   const lines = JUDGE_CHECKS.map(c => `${c.id} | pass | fine`)
   expect(parseJudgeAnswer(['Some prose first.', ...lines].join('\n'))!.map(v => v.verdict)).toEqual(

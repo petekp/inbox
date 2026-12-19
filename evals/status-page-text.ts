@@ -65,6 +65,7 @@ function milestoneText(m: MilestoneRow): string[] {
     `${m.mark} ${nameLine(m.name, m.subject?.stall ?? null)}${fold}`,
     ...(m.text ? [`  ${m.text}`] : []),
     ...(m.subject?.merged ? [`  ${mergedLine(m.subject.merged, () => true)}`] : []),
+    ...(m.was ? [`  ${WAS_LABEL}${m.was}`] : []),
     ...milestoneRows(m, () => false).flatMap(rowText),
   ]
 }

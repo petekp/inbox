@@ -1,6 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { setTypedGoal } from '../core/domain/status-goal-ops'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
 import { after } from './status-helpers'
@@ -132,4 +133,24 @@ test('a GOAL that cuts and adds nothing or names none of the open work does not 
   expect(after(o, unrelated, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
   expect(after(typed, `${NEW_WORK}\n${cut}`, at).goalRefused).toEqual({ line: 'goal', why: 'typed' })
   expect(after(o, `${cut}\n${cut.replace('the web', 'the web and iPad')}`, at).goal?.text).toBe('Notes 2.5 on the web')
+})
+
+test('the answer that reads a typed goal keeps a milestone of the goal before through MILESTONE with its name, and a DONE line closes it without keeping it', () => {
+  const typed = setTypedGoal(linked(), 'Notes 2.6 on TestFlight', 25 * MIN)
+  const betaUp = 'MILESTONE: queued | 2.6 beta up | not started'
+  const closed = after(
+    typed,
+    `DONE: m2 | crash fix merged\nMILESTONE: working | Share extension in | links make notes\n${betaUp}`,
+    30 * MIN,
+  )
+  const onlyClosed = after(typed, 'DONE: m2 | crash fix merged', 30 * MIN)
+  const kept = after(typed, `MILESTONE: done | Cleanup done | crash fix merged\n${betaUp}`, 30 * MIN)
+
+  expect(closed.milestones.map(m => m.name)).toEqual(['Share extension in', '2.6 beta up'])
+  expect(onlyClosed.milestones).toEqual([])
+  expect(onlyClosed.goal).toMatchObject({ text: 'Notes 2.6 on TestFlight', isAwaitingMilestones: true, metAt: null })
+  expect(kept.milestones.map(m => [m.name, m.status])).toEqual([
+    ['Cleanup done', 'done'],
+    ['2.6 beta up', 'queued'],
+  ])
 })
