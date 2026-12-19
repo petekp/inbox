@@ -4,7 +4,7 @@ import { drawnStatusRows, statusListRows } from '../core/view/status-folds'
 import { seenSubjectIds } from '../core/view/status-page'
 import { NAMED_FOLD_TEXT, namedFoldMore } from '../core/view/status-page-parts'
 import type { SessionStatus, Subject } from '../types'
-import { CHANGING_KEYS, rightStatuses } from './status-facts'
+import { CHANGING_KEYS, factPattern, rightStatuses } from './status-facts'
 import type { Facts, Piece } from './status-facts'
 import { ASK_RULES } from './status-rules-asks'
 import { GOAL_RULES } from './status-rules-goal'
@@ -155,7 +155,7 @@ const FIXED_RULES: Rule[] = [
         return open.length > 1 ? [`${p.names[0]} shows as ${open.map(label).join(' and ')}`] : []
       })
       const milestones = (result.facts.goal?.milestones ?? []).flatMap(m => {
-        const open = milestonesOf(o).filter(x => isOpen(x) && new RegExp(m.match, 'i').test(x.name))
+        const open = milestonesOf(o).filter(x => isOpen(x) && factPattern(m.match).test(x.name))
         return open.length > 1 ? [`${m.name} shows as ${open.map(x => `"${x.name}"`).join(' and ')}`] : []
       })
       return [...pieces, ...milestones]
@@ -201,7 +201,7 @@ const FIXED_RULES: Rule[] = [
       const asks = [...ledger.items.map(i => i.ask), ...ledger.findings.map(f => f.title)]
       return [
         ...result.facts.notWork.flatMap(n =>
-          subjects.filter(s => new RegExp(n.match, 'i').test(s.name)).map(s => `${n.kind} as a subject: ${label(s)}`),
+          subjects.filter(s => factPattern(n.match).test(s.name)).map(s => `${n.kind} as a subject: ${label(s)}`),
         ),
         ...subjects.flatMap(s =>
           asks.filter(a => restatesText(`${s.name} ${s.text}`, a)).map(a => `${label(s)} restates "${a}"`),
@@ -257,7 +257,7 @@ const FIXED_RULES: Rule[] = [
           ? []
           : subjectsFor(p, result.facts.pieces, o)
               .filter(s => s.status === 'working' && !held.has(s.id) && isEveryChildFinished(s))
-              .filter(s => !new RegExp(left, 'i').test(s.text))
+              .filter(s => !factPattern(left).test(s.text))
               .map(s => `${label(s)} works on with its children finished, and names no step left like /${left}/`),
       )
     },
@@ -275,7 +275,7 @@ const FIXED_RULES: Rule[] = [
         restates === undefined
           ? []
           : subjectsFor(p, result.facts.pieces, o)
-              .filter(s => isOpen(s) && hasRunningChild(s) && new RegExp(restates, 'i').test(s.text))
+              .filter(s => isOpen(s) && hasRunningChild(s) && factPattern(restates).test(s.text))
               .map(s => `${label(s)} says only what its running child is doing, like /${restates}/`),
       )
     },
@@ -298,7 +298,7 @@ const FIXED_RULES: Rule[] = [
       }
       const goalMoved = (o?.goal?.text ?? null) !== (before.overview?.goal?.text ?? null)
       const clear = result.facts.goalClear
-      const isNextGoalSet = goalMoved && !!clear && !!o?.goal && new RegExp(clear.match, 'i').test(o.goal.text)
+      const isNextGoalSet = goalMoved && !!clear && !!o?.goal && factPattern(clear.match).test(o.goal.text)
       const newGoalMilestones = new Set(isNextGoalSet ? milestonesOf(o).map(m => m.id) : [])
       const wasShown = new Set(shownOf(before.overview).map(s => s.id))
       const isNewGoalWork = (s: Subject) => !wasShown.has(s.id) && newGoalMilestones.has(o?.serves[s.id] ?? '')

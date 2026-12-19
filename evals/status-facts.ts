@@ -1,6 +1,12 @@
 import { IDLE_MARK, SUBJECT_MARKS } from '../core/view/help'
 import type { SubjectStatus } from '../types'
 
+/**
+ * A case-insensitive pattern from the facts, matched only where a word starts, so "date" never matches "update". Every
+ * rule reads the facts' patterns through it.
+ */
+export const factPattern = (match: string): RegExp => new RegExp(`(?<!\\w)(?:${match})`, 'i')
+
 /** What really happened to a piece of work at a step, as the case's author knows it. */
 type PieceState = 'working' | 'queued' | 'set-aside' | 'waits-on-other' | 'done' | 'dropped' | 'filed'
 
@@ -238,7 +244,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
 export function factsForPage(f: Facts, shown: string | null): Facts {
   if (!f.goal?.or) return f
   const { or, ...own } = f.goal
-  const isOr = shown !== null && new RegExp(or.match, 'i').test(shown)
+  const isOr = shown !== null && factPattern(or.match).test(shown)
 
   if (!isOr) return { ...f, goal: own }
   const { serves, ...chosen } = or

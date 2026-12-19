@@ -4,14 +4,14 @@ Part of [how the Status is judged](judging.md).
 
 Status: built.
 
-These run after every step of every replay, on the saved Status, the page `statusPage` draws, and the fact list:
+These run after every step of every replay, on the saved Status, the page `statusPage` draws, and the fact list. A pattern in the fact list matches only where a word starts, so "date" never matches "update".
 
 - No text the model writes holds a time word or a date: the head, the goal, a milestone, a name, where it stands, or a Prev line.
 - A name has at most 3 words, no "…" and no question mark. So do the head's title and a milestone's name.
 - The head has a title and a one-line description, and the description does not repeat the title. While no piece in the fact list is working or waiting, it may have no description.
 - A text names no command, file, hash, ticket or PR number, or count of tests, files, commits, lines, calls or checks.
 - No name, where it stands, head, milestone or goal joins clipped phrases with a semicolon, as in "engine done; retries left".
-- The head holds no status word, such as "ready", "merged", "passes" or "waiting".
+- The head holds no status word, such as "ready", "merged", "passes" or "waiting". "Getting the build ready" says what the session is doing, so "ready" after "getting" or "making" is no status word.
 - No two open subjects or milestones share every key word of a name, numbers included, or the same issue or PR number. So "2.4 release" and "2.5 release" are two pieces.
 - Every open piece in the fact list matches a row or is in the "N more" fold. A row matches a piece when its name matches the piece's pattern. While no row's name does, a row matches when its text does and its name matches no other piece's pattern.
 - Each piece's mark matches its state in the fact list. Where two marks are both right, as for work just set aside, the fact list allows both.

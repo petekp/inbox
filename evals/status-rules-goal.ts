@@ -2,7 +2,7 @@ import { isGoalMet } from '../core/domain/status-goal-gate'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN, nameKey } from '../core/domain/status-limits'
 import { tooBigMilestones } from '../core/domain/status-prompt-goal'
 import { milestonePath } from '../core/view/status-path'
-import { rightStatuses } from './status-facts'
+import { factPattern, rightStatuses } from './status-facts'
 import type { MilestoneFact } from './status-facts'
 import { label, milestonesFor, milestonesHolding, milestonesOf, subjectsFor } from './status-rule-helpers'
 import type { Milestone, SessionStatus, SubjectStatus } from '../types'
@@ -83,7 +83,7 @@ export const GOAL_RULES: Rule[] = [
       const left = result.facts.goal
       const o = result.session.ledger.overview
       const g = o?.goal
-      if (!left?.isLeft || !o || !g || !new RegExp(left.match, 'i').test(g.text)) return []
+      if (!left?.isLeft || !o || !g || !factPattern(left.match).test(g.text)) return []
       const milestones = new Set(o.milestones.map(m => m.id))
       const newlyLinked = o.subjects
         .filter(isOpen)
@@ -107,7 +107,7 @@ export const GOAL_RULES: Rule[] = [
       const kept = result.facts.goal
       const g = result.session.ledger.overview?.goal
       if (!kept || kept.isLeft || kept.mayEnd || kept.text !== before.facts.goal?.text) return []
-      return g && new RegExp(kept.match, 'i').test(g.text) ? [] : [`the goal "${kept.text}" went`]
+      return g && factPattern(kept.match).test(g.text) ? [] : [`the goal "${kept.text}" went`]
     },
   },
   {
@@ -133,7 +133,7 @@ export const GOAL_RULES: Rule[] = [
       const clear = result.facts.goalClear
       const g = result.session.ledger.overview?.goal
       if (!clear) return []
-      if (g && new RegExp(clear.match, 'i').test(g.text)) return []
+      if (g && factPattern(clear.match).test(g.text)) return []
       return [`no goal like /${clear.match}/`]
     },
   },
@@ -216,7 +216,7 @@ export const GOAL_RULES: Rule[] = [
       if (!o?.goal || o.goal.isAwaitingMilestones || fact === undefined) return []
       const next = milestonePath(milestonesOf(o)).find(s => s.place === 'next')?.milestone
       if (next === undefined) return [`no milestone reads next, and ${fact.name} comes next`]
-      return new RegExp(fact.match, 'i').test(next.name)
+      return factPattern(fact.match).test(next.name)
         ? []
         : [`"${next.name}" reads next, and ${fact.name} comes next`]
     },

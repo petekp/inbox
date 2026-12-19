@@ -1,5 +1,6 @@
 import { isOpen } from '../core/domain/status-limits'
 import type { Milestone, SessionStatus, Subject } from '../types'
+import { factPattern } from './status-facts'
 import type { Facts, Piece } from './status-facts'
 import type { StepResult } from './status-replay'
 
@@ -35,10 +36,10 @@ export const shownOf = (o: SessionStatus | null) => (o?.subjects ?? []).filter(s
  * pattern matches, as for an umbrella row whose text names the piece.
  */
 function rowsNamed<T extends { name: string; text: string }>(rows: T[], match: string, others: string[]): T[] {
-  const pattern = new RegExp(match, 'i')
+  const pattern = factPattern(match)
   const named = rows.filter(x => pattern.test(x.name))
   if (named.length > 0) return named
-  const isOthers = (x: T) => others.some(other => new RegExp(other, 'i').test(x.name))
+  const isOthers = (x: T) => others.some(other => factPattern(other).test(x.name))
 
   return rows.filter(x => pattern.test(x.text) && !isOthers(x))
 }
@@ -92,9 +93,9 @@ export function headWords(o: SessionStatus | null): string {
  */
 export function headOffFocus(o: SessionStatus | null, { focusMatch, pastMatch }: Facts): string | null {
   const head = headWords(o)
-  if (!new RegExp(focusMatch, 'i').test(head)) return `the head "${head}" is not about /${focusMatch}/`
+  if (!factPattern(focusMatch).test(head)) return `the head "${head}" is not about /${focusMatch}/`
   if (!pastMatch || !o?.head) return null
-  const past = [o.head.title, o.head.description].find(text => text && new RegExp(pastMatch, 'i').test(text))
+  const past = [o.head.title, o.head.description].find(text => text && factPattern(pastMatch).test(text))
 
   return past === undefined ? null : `the head "${past}" still names /${pastMatch}/`
 }
@@ -113,7 +114,7 @@ export function isTitleKept(result: StepResult, before: { overview: SessionStatu
   return (
     !!pattern &&
     pattern === before.facts.titleMatch &&
-    new RegExp(pattern, 'i').test(before.overview?.head?.title ?? '')
+    factPattern(pattern).test(before.overview?.head?.title ?? '')
   )
 }
 

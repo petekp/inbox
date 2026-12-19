@@ -1,10 +1,13 @@
 import { NAME_WORDS } from '../core/domain/status-limits'
-import { isOpenPiece } from './status-facts'
+import { factPattern, isOpenPiece } from './status-facts'
 import { headOffFocus, headWords, isAnswerWritten, isTitleKept, STATUS_WORDS, WORD } from './status-rule-helpers'
 import type { Rule } from './status-rules'
 
 /** Words that put work after the work the session is doing now, as "then shipping 2.5" does. */
 const QUEUED_WORK = /\b(then|afterwards?|after that|followed by)\b/i
+
+/** "Getting the build ready" says what the session is doing, so "ready" there is no status word. */
+const READY_UNDER_WAY = /\b(get|gets|getting|make|makes|making)(\s+[^\s,;]+){0,5}\s+ready\b/gi
 
 /** The rules for the head: its words, its focus and its title. */
 export const HEAD_RULES: Rule[] = [
@@ -12,10 +15,10 @@ export const HEAD_RULES: Rule[] = [
     id: 'head-no-status',
     reads: 'answer',
     property: 1,
-    text: 'The head holds no status word.',
+    text: 'The head holds no status word. "Ready" in "getting X ready" says what the session is doing, so it is none.',
     failures: ({ result }) => {
       const head = headWords(result.session.ledger.overview)
-      return STATUS_WORDS.test(head) ? [`status word in the head: "${head}"`] : []
+      return STATUS_WORDS.test(head.replace(READY_UNDER_WAY, '')) ? [`status word in the head: "${head}"`] : []
     },
   },
   {
@@ -47,7 +50,7 @@ export const HEAD_RULES: Rule[] = [
     failures: ({ result, before }) => {
       const pattern = result.facts.titleMatch
       if (!pattern || pattern !== before.facts.titleMatch) return []
-      const isWhole = (title: string) => new RegExp(pattern, 'i').test(title)
+      const isWhole = (title: string) => factPattern(pattern).test(title)
       const was = before.overview?.head?.title ?? ''
       const now = result.session.ledger.overview?.head?.title ?? ''
       return isWhole(was) && !isWhole(now)
@@ -98,7 +101,7 @@ export const HEAD_RULES: Rule[] = [
       const isWorkUnderWay = pieces.some(p => p.state === 'working' || p.state === 'waits-on-other')
       if (isWorkUnderWay || description === '') return []
       return pieces
-        .filter(p => !isOpenPiece(p) && new RegExp(p.match, 'i').test(description))
+        .filter(p => !isOpenPiece(p) && factPattern(p.match).test(description))
         .map(p => `the head names finished ${p.id}: "${description}"`)
     },
   },
