@@ -91,8 +91,8 @@ const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
 /** Each agent's CLI, as `provenance` takes it. A run records only the CLIs it calls, so `--with` compares only those. */
 const CLIS: Record<Agent, string | (() => string | null)> = { claude: 'claude', codex: codexCli, agy: agyVersion }
 const agy = agents.includes('agy') ? await startAgyRoute(systemText(HOSTS.agy)) : null
-const shapes = agents.includes('claude') ? await requestShapes() : null
-const claudeCall = claudeCallRecord(shapes, true, null)
+const shapes = agents.includes('claude') ? await requestShapes(null) : null
+const claudeCall = claudeCallRecord(shapes, true)
 const about = {
   ...provenance('model', Object.fromEntries(agents.map(a => [a, CLIS[a]])), {
     'systemText claude': systemText(HOSTS.claude),

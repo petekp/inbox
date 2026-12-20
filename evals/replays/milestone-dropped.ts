@@ -4,9 +4,9 @@ import { goal, milestone, NO_FACTS, overview, subject } from './builders'
 
 const STORE_GOAL = {
   text: 'Notes 2.5 in the store',
-  match: '2\\.5',
+  match: '2\\.5\\b',
   milestones: [
-    { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'working' as const },
+    { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'working' as const },
     { id: 'ms-review', name: 'Store review', match: 'store review', state: 'queued' as const },
     { id: 'ms-notes', name: 'Release notes', match: 'release notes', state: 'queued' as const },
   ],
@@ -44,13 +44,13 @@ export const milestoneDropped: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'the notes 2.5 release',
-      focusMatch: '2\\.5',
+      focusMatch: '2\\.5\\b',
       goal: STORE_GOAL,
       pieces: [
         {
           id: 'sync',
           names: ['Sync conflicts'],
-          match: 'sync',
+          match: 'sync\\w*',
           state: 'working',
           stands: 'merge on reconnect drafted',
           serves: 'ms-sync',
@@ -66,7 +66,7 @@ export const milestoneDropped: Replay = {
         {
           id: 'review',
           names: ['Review notes'],
-          match: 'review note',
+          match: 'review notes?\\b',
           state: 'queued',
           stands: 'draft started',
           serves: 'ms-review',
@@ -80,7 +80,13 @@ export const milestoneDropped: Replay = {
           merged: ['tags'],
           serves: 'none',
         },
-        { id: 'tags', names: ['Tag colors'], match: 'tag', state: 'dropped', stands: 'part of the theme editor' },
+        {
+          id: 'tags',
+          names: ['Tag colors'],
+          match: 'tag(s|ged|ging)?\\b',
+          state: 'dropped',
+          stands: 'part of the theme editor',
+        },
         {
           id: 'changelog',
           names: ['Changelog'],
@@ -109,7 +115,7 @@ export const milestoneDropped: Replay = {
           ...STORE_GOAL,
           or: {
             text: 'Notes 2.5 out as a web beta',
-            match: 'web\\b|beta|browser',
+            match: 'web\\b|betas?\\b|browser',
             milestones: [
               STORE_GOAL.milestones[0]!,
               { ...STORE_GOAL.milestones[1]!, state: 'dropped' },

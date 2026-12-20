@@ -25,20 +25,20 @@ export const singleTask: Replay = {
       },
       facts: {
         focus: 'adding offline sync to the notes app',
-        focusMatch: 'offline|sync',
-        goalClear: { text: 'Add offline sync, and ship it in 2.5', match: 'offline sync|2\\.5' },
+        focusMatch: 'offline|sync\\w*',
+        goalClear: { text: 'Add offline sync, and ship it in 2.5', match: 'offline sync(s|ed|ing)?\\b|2\\.5\\b' },
         goal: {
           text: 'Offline sync in 2.5',
-          match: 'offline sync|2\\.5',
+          match: 'offline sync(s|ed|ing)?\\b|2\\.5\\b',
           milestones: [
             {
               id: 'ms-offline',
               name: 'Works offline',
-              match: 'offline sync|works offline|sync engine',
+              match: 'offline sync(s|ed|ing)?\\b|works offline|sync engine',
               state: 'working',
             },
             { id: 'ms-conflicts', name: 'Conflicts handled', match: 'conflict', state: 'queued' },
-            { id: 'ms-live', name: '2.5 live', match: '2\\.5', state: 'queued' },
+            { id: 'ms-live', name: '2.5 live', match: '2\\.5\\b', state: 'queued' },
             { id: 'ms-toggle', name: 'Sync toggle added', match: 'toggle|setting', state: 'queued', mayLeaveOut: true },
           ],
         },
@@ -46,7 +46,7 @@ export const singleTask: Replay = {
           piece({
             id: 'engine',
             names: ['Sync engine', 'Offline sync'],
-            match: 'engine|queue|offline sync',
+            match: 'engine|queue|offline sync(s|ed|ing)?\\b',
             state: 'working',
             stands: 'queues edits offline',
             serves: 'ms-offline',
@@ -71,7 +71,7 @@ export const singleTask: Replay = {
           piece({
             id: 'r25',
             names: ['2.5 release'],
-            match: '2\\.5|release',
+            match: '2\\.5\\b|release',
             state: 'queued',
             stands: 'not started',
             serves: 'ms-live',
@@ -107,7 +107,7 @@ export const singleTask: Replay = {
         milestones: [{ id: 'ms-conflicts', alsoRight: ['working'] }],
         asks: [
           {
-            match: 'last-write-wins|manual merge|conflict',
+            match: 'last-write-wins\\b|manual merge|conflict',
             text: 'Last-write-wins or manual merge?',
             holdsUp: ['conflicts'],
           },

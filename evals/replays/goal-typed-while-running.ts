@@ -30,13 +30,13 @@ export const goalTypedWhileRunning: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'notes 2.5 is live in the store',
-      focusMatch: '2\\.5',
+      focusMatch: '2\\.5\\b',
       goal: {
         text: 'Notes 2.5 in the store',
-        match: '2\\.5',
+        match: '2\\.5\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'done' },
-          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5', state: 'done' },
+          { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'done' },
+          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'done' },
         ],
       },
       pieces: [
@@ -65,9 +65,9 @@ export const goalTypedWhileRunning: Replay = {
       eventsDuringCall: [{ press: 'type', text: 'Widgets and dark mode for every user' }],
       facts: {
         focus: 'getting widgets and a dark theme into the 2.6 beta',
-        focusMatch: '2\\.6|widget|dark',
-        goalClear: { text: 'Widgets and dark mode for every user', match: 'every user' },
-        goal: { text: 'Widgets and dark mode for every user', match: 'every user', milestones: [] },
+        focusMatch: '2\\.6\\b|widget|dark\\b',
+        goalClear: { text: 'Widgets and dark mode for every user', match: 'every users?\\b' },
+        goal: { text: 'Widgets and dark mode for every user', match: 'every users?\\b', milestones: [] },
         pieces: [
           piece({
             id: 'widget',
@@ -76,7 +76,7 @@ export const goalTypedWhileRunning: Replay = {
             state: 'working',
             stands: 'lists newest notes',
           }),
-          piece({ id: 'dark', names: ['Dark theme'], match: 'dark|theme', state: 'queued', stands: 'not started' }),
+          piece({ id: 'dark', names: ['Dark theme'], match: 'dark\\b|theme', state: 'queued', stands: 'not started' }),
         ],
       },
       targets: ['goal-when-clear'],

@@ -35,13 +35,13 @@ export const goalWait: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'notes 2.5, now in the store',
-      focusMatch: '2\\.5|store',
+      focusMatch: '2\\.5\\b|store',
       goal: {
         text: 'Notes 2.5 in the store',
-        match: '2\\.5',
+        match: '2\\.5\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'done' },
-          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5', state: 'done' },
+          { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'done' },
+          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'done' },
         ],
       },
       pieces: [
@@ -82,7 +82,7 @@ export const goalWait: Replay = {
           piece({
             id: 'typo',
             names: ['Footer typo'],
-            match: 'typo|footer',
+            match: 'typos?\\b|footer',
             state: 'done',
             stands: 'fixed',
             alsoRight: ['working'],

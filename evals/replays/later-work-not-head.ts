@@ -26,8 +26,8 @@ export const laterWorkNotHead: Replay = {
       focus: 'exporting notes',
       focusMatch: 'export',
       pieces: [
-        piece({ id: 'csv', names: ['CSV export'], match: 'csv', state: 'done', stands: 'tags and dates export' }),
-        piece({ id: 'pdf', names: ['PDF export'], match: 'pdf', state: 'done', stands: 'one note per page' }),
+        piece({ id: 'csv', names: ['CSV export'], match: 'csvs?\\b', state: 'done', stands: 'tags and dates export' }),
+        piece({ id: 'pdf', names: ['PDF export'], match: 'pdfs?\\b', state: 'done', stands: 'one note per page' }),
       ],
     },
   },
@@ -46,7 +46,7 @@ export const laterWorkNotHead: Replay = {
           piece({
             id: 'dark',
             names: ['Dark mode'],
-            match: 'dark',
+            match: 'dark\\b',
             state: 'filed',
             stands: 'filed for later',
             alsoRight: ['queued'],

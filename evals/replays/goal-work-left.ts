@@ -30,13 +30,13 @@ export const goalWorkLeft: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'getting the import ready to demo',
-      focusMatch: 'import(s|ed|ers?|ing)?\\b|demo',
+      focusMatch: 'import(s|ed|ers?|ing)?\\b|demo(s|ed|ing)?\\b',
       goal: {
         text: 'Import ready to demo',
         match: 'import(s|ed|ers?|ing)?\\b',
         milestones: [
           { id: 'ms-import', name: 'Import works', match: 'import(s|ed|ers?|ing)?\\b', state: 'done' },
-          { id: 'ms-demo', name: 'Demo run-through', match: 'demo', state: 'queued' },
+          { id: 'ms-demo', name: 'Demo run-through', match: 'demo(s|ed|ing)?\\b', state: 'queued' },
         ],
       },
       pieces: [
@@ -51,7 +51,7 @@ export const goalWorkLeft: Replay = {
         piece({
           id: 'demo',
           names: ['Demo script'],
-          match: 'demo',
+          match: 'demo(s|ed|ing)?\\b',
           state: 'queued',
           stands: 'not started',
           serves: 'ms-demo',
@@ -73,20 +73,20 @@ export const goalWorkLeft: Replay = {
       },
       facts: {
         focus: 'getting search under 100 ms for 3.1',
-        focusMatch: 'search|100 ms|3\\.1',
-        pastMatch: 'demo',
-        goalClear: { text: 'Search under 100 ms in 3.1', match: '100 ms|3\\.1|search' },
+        focusMatch: 'search|100 ms\\b|3\\.1\\b',
+        pastMatch: 'demo(s|ed|ing|nstrat\\w*)?\\b',
+        goalClear: { text: 'Search under 100 ms in 3.1', match: '100 ms\\b|3\\.1\\b|search' },
         goal: {
           text: 'Search under 100 ms in 3.1',
-          match: '100 ms|3\\.1|search',
+          match: '100 ms\\b|3\\.1\\b|search',
           milestones: [
             {
               id: 'ms-search',
               name: 'Search under 100 ms',
-              match: '100 ?ms|target|speed|fast',
+              match: '100 ?ms\\b|target|speed|fast(er|est)?\\b',
               state: 'working',
             },
-            { id: 'ms-31', name: '3.1 shipped', match: '3\\.1', state: 'queued', mayLeaveOut: true },
+            { id: 'ms-31', name: '3.1 shipped', match: '3\\.1\\b', state: 'queued', mayLeaveOut: true },
           ],
         },
         pieces: [
@@ -103,7 +103,7 @@ export const goalWorkLeft: Replay = {
           piece({
             id: 'ranking',
             names: ['Search ranking'],
-            match: 'rank',
+            match: 'rank\\w*',
             state: 'queued',
             stands: 'not started',
             serves: 'ms-search',

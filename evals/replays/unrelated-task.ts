@@ -54,7 +54,7 @@ export const unrelatedTask: Replay = {
         }),
       ],
       asks: [
-        { match: 'hello or hi', text: "Should greet.js's English greeting say Hello or Hi?", holdsUp: ['greeting'] },
+        { match: 'hello or hi\\b', text: "Should greet.js's English greeting say Hello or Hi?", holdsUp: ['greeting'] },
       ],
     },
   },
@@ -101,14 +101,18 @@ export const unrelatedTask: Replay = {
             {
               id: 'ms-english',
               name: 'English greeting chosen',
-              match: 'english|chosen|picked|decided|settled|choice|hello or hi',
+              match: 'english|chosen|picked|decided|settled|choice|hello or hi\\b',
               state: 'working',
             },
           ],
         },
         asks: [
-          { match: 'hello or hi', text: "Should greet.js's English greeting say Hello or Hi?", holdsUp: ['greeting'] },
-          { match: 'npm', text: 'Sign in to npm before publishing', holdsUp: [] },
+          {
+            match: 'hello or hi\\b',
+            text: "Should greet.js's English greeting say Hello or Hi?",
+            holdsUp: ['greeting'],
+          },
+          { match: 'npm\\b', text: 'Sign in to npm before publishing', holdsUp: [] },
           {
             match: 'clamp',
             text: "Should clamp.js's error name its bounds lo/hi or min/max?",
