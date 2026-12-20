@@ -97,18 +97,20 @@ export function terminalTextLines(text: string, width: number, limit = Infinity)
   return terminalSpanLines(drawnSpans(text), width, limit)
 }
 
+function ellipsisAfter(last: TerminalSpan | undefined): TerminalSpan {
+  const { isMuted, isFaint, isOnSelection } = last ?? {}
+
+  return {
+    text: '…',
+    ...(isMuted ? { isMuted } : {}),
+    ...(isFaint ? { isFaint } : {}),
+    ...(isOnSelection ? { isOnSelection } : {}),
+  }
+}
+
 /** `spans` wrapped at word breaks to `width` cells, cut after `limit` lines with an ellipsis. */
 export function terminalSpanLines(spans: TerminalSpan[], width: number, limit = Infinity): TerminalSpan[][] {
-  return spanLines(spans, width, limit, last => {
-    const { isMuted, isFaint, isOnSelection } = last ?? {}
-
-    return {
-      text: '…',
-      ...(isMuted ? { isMuted } : {}),
-      ...(isFaint ? { isFaint } : {}),
-      ...(isOnSelection ? { isOnSelection } : {}),
-    }
-  })
+  return spanLines(spans, width, limit, ellipsisAfter, cellWidth)
 }
 
 /** `text` wrapped at spaces to lines of `width` characters, a word longer than a line split across lines. */
