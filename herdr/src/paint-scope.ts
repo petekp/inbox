@@ -10,7 +10,7 @@ import type { BoxAims } from './box-aims'
 import type { InsetWraps } from './inset-wraps'
 import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
 import type { LastDraw } from './controller'
-import { helpBlocks } from './draw-help'
+import { helpBlocks, scopeHelpOf } from './draw-help'
 import type { TabCell } from './draw'
 import { FetchedReads, screenAt } from './fetched'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
@@ -251,7 +251,7 @@ export function renderInboxView(
   const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown
   const inboxScreen = !isZoomed && screen?.is === 'inbox' ? screen : null
   const sourceBlocks = helpShown
-    ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null)
+    ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey))
     : scoped
       ? scoped.blocks
       : inboxScreen

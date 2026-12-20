@@ -258,6 +258,14 @@ export const HELP_INDENT = NEST
 const HELP_KEY_W = 32
 /** The width of Help's left column, which holds a key or a mark, so every line's words start at one x: the widest key and `CONTROL_GAP`. */
 export const HELP_COLUMN = HELP_KEY_W + CONTROL_GAP
+/** The key of the measured width of Help line `id`'s name, drawn on one line. */
+export const helpNameKey = (id: string): string => `help name ${id}`
+/**
+ * The width of a left column whose names are wider than a key, such as Group and This session: the widest name its
+ * lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
+ */
+export const helpColumnOf = (widths: (number | undefined)[]): number =>
+  Math.max(HELP_KEY_W, ...widths.map(w => w ?? 0)) + CONTROL_GAP
 /** The Help control's circle, about the size of the Codex tab's and the desktop pane's. */
 export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
