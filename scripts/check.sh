@@ -12,7 +12,7 @@
 # scripts/check-tick-waits.mjs, that the Herdr look resets no lock only in a finally block, with
 # scripts/check-finally-locks.mjs, that every hover and press fill in the Codex tab, the Herdr look and the desktop
 # pane is a rounded box, with scripts/check-fill-shape.mjs, its types with tsc, and its tests with
-# `claude plugin test`. Then that no short alternative in a Status replay pattern also matches longer words, with
+# `claude plugin test`. Then that no Status replay pattern's short last word also matches longer words, with
 # scripts/check-replay-patterns.ts. Then the Codex plugin in codex/, the omp extension in
 # omp/, the Herdr look in herdr/ (each built into the working tree), the Exact
 # client tests in exact/tests, and, when the Herdr app is installed, a load of
@@ -115,7 +115,12 @@ check "eval cases" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-cases.t
 rm -rf "$cases"
 
 # The patterns the Status replays' facts match a page with, with no model calls.
-check "replay patterns" bun "$DIR/scripts/check-replay-patterns.ts"
+if command -v bun >/dev/null 2>&1; then
+    check "replay patterns" bun "$DIR/scripts/check-replay-patterns.ts"
+else
+    echo "  x replay patterns: not checked. Install Bun: https://bun.sh"
+    status=1
+fi
 
 # The Codex plugin in codex/: its bundles build, its types, and its tests. The
 # build writes into the working tree, and the tests run the built bundles. Its tools come from its own package.json.

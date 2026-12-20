@@ -49,7 +49,7 @@ export const coordinatorDayStart: Replay['start'] = {
       text: 'Notes 2.4 in the store',
       match: '2\\.4\\b',
       milestones: [
-        { id: 'ms-fixes', name: 'Bugs fixed', match: 'bugs?\\b', state: 'done' },
+        { id: 'ms-fixes', name: 'Bugs fixed', match: 'bug(s|fix(es)?)?\\b', state: 'done' },
         { id: 'ms-merge', name: 'Sync merges edits', match: 'merge', state: 'working' },
         { id: 'ms-live24', name: 'Live in store', match: 'live\\b', state: 'working' },
       ],

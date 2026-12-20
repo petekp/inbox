@@ -28,7 +28,7 @@ export const catchUpLostRecord: Replay = {
           piece({
             id: 'csv',
             names: ['CSV import crash', 'Empty rows crash'],
-            match: 'csvs?\\b|import(s|ed|ers?|ing)?\\b|empty row',
+            match: 'csvs?\\b|import(s|ed|ers?|ing)?\\b|empty rows?\\b',
             state: 'done',
             stands: 'fix merged',
           }),

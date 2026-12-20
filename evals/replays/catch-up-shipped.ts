@@ -60,7 +60,7 @@ export const catchUpShipped: Replay = {
         {
           id: 'notes',
           names: ['Release notes'],
-          match: 'release note',
+          match: 'release notes?\\b',
           state: 'queued',
           stands: 'not started',
           serves: 'ms-published',

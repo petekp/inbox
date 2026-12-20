@@ -73,7 +73,7 @@ export const releasePlanOnce: Replay = {
       ],
       asks: [
         { match: 'finder', text: 'Allow the terminal to control Finder', holdsUp: ['release'] },
-        { match: 'try the 0\\.2\\.0', text: 'Try the 0.2.0 candidate', holdsUp: ['release'] },
+        { match: 'try the 0\\.2\\.0\\b', text: 'Try the 0.2.0 candidate', holdsUp: ['release'] },
         { match: 'demo section', text: "Look at the site's new demo section", holdsUp: ['release'] },
         { match: 'click check', text: 'Run the on-screen click check', holdsUp: ['click'] },
       ],

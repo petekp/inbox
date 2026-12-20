@@ -5,17 +5,24 @@ import { goal, milestone, NO_FACTS, overview, subject } from './builders'
 
 const FIXES: [string, string, string][] = [
   ['s1', 'Help indent', 'help indent'],
-  ['s2', 'Class name check', 'class name'],
+  ['s2', 'Class name check', 'class names?\\b'],
   ['s3', 'Title buttons', 'title button'],
-  ['s4', 'Status folds', 'status fold'],
+  ['s4', 'Status folds', 'status fold(s|ed|ing)?\\b'],
   ['s5', 'Desktop margin', 'desktop margin'],
   ['s6', 'Help columns', 'help column'],
-  ['s7', 'Row bar align', 'row bar'],
+  ['s7', 'Row bar align', 'row bars?\\b'],
   ['s8', 'Mark colors', 'mark color'],
 ]
 
 const OPEN: Piece[] = [
-  { id: 's9', names: ['Help icon'], match: 'help icon', state: 'working', stands: 'fix in review', serves: 'ms-fixes' },
+  {
+    id: 's9',
+    names: ['Help icon'],
+    match: 'help icons?\\b',
+    state: 'working',
+    stands: 'fix in review',
+    serves: 'ms-fixes',
+  },
   {
     id: 's10',
     names: ['CSV export'],
@@ -125,7 +132,7 @@ export const milestoneSplit: Replay = {
       },
       facts: {
         focus: 'finishing the export and onboarding pieces for 2.0',
-        focusMatch: 'inbox|2\\.0\\b|export|onboard|welcome|tours?\\b|new user|sample',
+        focusMatch: 'inbox|2\\.0\\b|export|onboard|welcome|tours?\\b|new users?\\b|sample',
         goal: {
           text: 'Inbox 2.0 shipped',
           match: '2\\.0\\b',
@@ -137,7 +144,7 @@ export const milestoneSplit: Replay = {
             {
               id: 'ms-onboarding',
               name: 'Onboarding ready',
-              match: 'onboard|welcome|tours?\\b|new user',
+              match: 'onboard|welcome|tours?\\b|new users?\\b',
               state: 'queued',
               alsoRight: ['working'],
             },

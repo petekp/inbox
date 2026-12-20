@@ -16,7 +16,7 @@ const NOTES_25 = {
     {
       id: 'ms-live25',
       name: '2.5 live',
-      match: '2\\.5 (live\\b|out\\b|publish|release|ship(s|ped|ping)?\\b)|live in|published',
+      match: '2\\.5 (live\\b|out\\b|publish|release|ship(s|ped|ping)?\\b)|live in\\b|published',
       state: 'queued' as const,
     },
   ],

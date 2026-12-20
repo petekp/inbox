@@ -43,7 +43,7 @@ export const filedMilestoneWork: Replay = {
         text: 'Offline sync in 2.5',
         match: 'offline|sync\\w*|2\\.5\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync works', match: 'sync work', state: 'done' },
+          { id: 'ms-sync', name: 'Sync works', match: 'sync work(s|ed|ing)?\\b', state: 'done' },
           { id: 'ms-conflicts', name: 'Conflicts shown', match: 'conflict', state: 'working' },
           { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'queued' },
         ],

@@ -36,7 +36,7 @@ const ROWS: Row[] = [
   ['search', 'queued', 'Search speed', 'slow on large libraries', 'search', 'none'],
   ['tags', 'queued', 'Tag colors', 'palette picked', 'tag(s|ged|ging)?\\b', 'none'],
   ['print', 'queued', 'Print layout', 'margins off on A4', 'print', 'none'],
-  ['sizes', 'queued', 'Font sizes', 'three sizes planned', 'font size', 'none'],
+  ['sizes', 'queued', 'Font sizes', 'three sizes planned', 'font sizes?\\b', 'none'],
   ['crashes', 'working', 'Crash reports', 'one crash on tablets', 'crash', 'none'],
 ]
 

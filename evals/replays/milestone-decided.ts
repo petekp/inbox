@@ -67,7 +67,7 @@ export const milestoneDecided: Replay = {
           serves: 'ms-range',
         }),
       ],
-      asks: [{ match: 'end with', text: 'Should the greeting end with "!" or "."?', holdsUp: ['ending'] }],
+      asks: [{ match: 'end with\\b', text: 'Should the greeting end with "!" or "."?', holdsUp: ['ending'] }],
     },
   },
   steps: [

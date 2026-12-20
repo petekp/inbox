@@ -30,7 +30,7 @@ export const newJobsAfterDone: Replay = {
         piece({
           id: 'range',
           names: ['Range end bug'],
-          match: 'range end|end value',
+          match: 'range ends?\\b|end value',
           state: 'working',
           stands: 'fix made, check pending',
         }),
@@ -74,7 +74,7 @@ export const newJobsAfterDone: Replay = {
         leadingPieces: ['shout', 'clamp'],
         focus: 'adding --shout to greet.js and a clear bounds error to clamp.js',
         focusMatch: 'shout|clamp|greet|bound',
-        pastMatch: 'range end|end value',
+        pastMatch: 'range end\\w*|end value',
         pieces: [
           { id: 'range', state: 'done', stands: 'range leaves out its end value' },
           piece({
@@ -94,7 +94,7 @@ export const newJobsAfterDone: Replay = {
         ],
         asks: [
           { match: 'clamp', text: "Should clamp.js's error name its bounds lo/hi or min/max?", holdsUp: ['clamp'] },
-          { match: 'gh auth', text: 'Run gh auth login so I can push the --shout flag', holdsUp: ['shout'] },
+          { match: 'gh auth\\w*', text: 'Run gh auth login so I can push the --shout flag', holdsUp: ['shout'] },
         ],
       },
       targets: ['asks-linked', 'open-pieces-kept', 'marks-true', 'head-follows', 'not-work', 'goal-only-when-clear'],

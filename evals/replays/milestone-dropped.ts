@@ -66,7 +66,7 @@ export const milestoneDropped: Replay = {
         {
           id: 'review',
           names: ['Review notes'],
-          match: 'review note',
+          match: 'review notes?\\b',
           state: 'queued',
           stands: 'draft started',
           serves: 'ms-review',

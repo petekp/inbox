@@ -74,7 +74,7 @@ export const goalWorkLeft: Replay = {
       facts: {
         focus: 'getting search under 100 ms for 3.1',
         focusMatch: 'search|100 ms\\b|3\\.1\\b',
-        pastMatch: 'demo(s|ed|ing)?\\b',
+        pastMatch: 'demo(s|ed|ing|nstrat\\w*)?\\b',
         goalClear: { text: 'Search under 100 ms in 3.1', match: '100 ms\\b|3\\.1\\b|search' },
         goal: {
           text: 'Search under 100 ms in 3.1',

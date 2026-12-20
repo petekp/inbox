@@ -80,7 +80,7 @@ export const childLabelRepeat: Replay = {
               match: '^(?!.*(data\\w*|state|check|bound|enforc|rule\\w*|separat|owner)).*(layer|folder|structur)',
               state: 'working',
             },
-            { id: 'data', name: 'Note data split', match: 'data\\b|split|separat|owner', state: 'queued' },
+            { id: 'data', name: 'Note data split', match: 'data\\w*|split|separat|owner', state: 'queued' },
             { id: 'check', name: 'Layer check added', match: 'check|state|bound|enforc|rules?\\b', state: 'queued' },
           ],
         },

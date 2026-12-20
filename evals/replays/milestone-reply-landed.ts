@@ -169,7 +169,7 @@ export const milestoneReplyLanded: Replay = {
           piece({
             id: 'ci',
             names: ['Editor CI fix', 'editor reorder test'],
-            match: '\\bci\\b|reorder|browser test',
+            match: '\\bci\\b|reorder|browser test(s|ed|ing)?\\b',
             state: 'working',
             stands: 'the editor reorder test fails on GitHub, a new session fixes it',
             partOf: 'editor',

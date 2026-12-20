@@ -66,8 +66,8 @@ export const goalTypedWhileRunning: Replay = {
       facts: {
         focus: 'getting widgets and a dark theme into the 2.6 beta',
         focusMatch: '2\\.6\\b|widget|dark\\b',
-        goalClear: { text: 'Widgets and dark mode for every user', match: 'every user' },
-        goal: { text: 'Widgets and dark mode for every user', match: 'every user', milestones: [] },
+        goalClear: { text: 'Widgets and dark mode for every user', match: 'every users?\\b' },
+        goal: { text: 'Widgets and dark mode for every user', match: 'every users?\\b', milestones: [] },
         pieces: [
           piece({
             id: 'widget',
