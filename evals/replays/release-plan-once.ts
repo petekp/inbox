@@ -44,8 +44,8 @@ export const releasePlanOnce: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'shipping Sketchpad 0.2.0',
-      focusMatch: '0\\.2\\.0|release|sketchpad',
-      goal: { text: 'Ship Sketchpad 0.2.0', match: '0\\.2\\.0', milestones: [] },
+      focusMatch: '0\\.2\\.0\\b|release|sketchpad',
+      goal: { text: 'Ship Sketchpad 0.2.0', match: '0\\.2\\.0\\b', milestones: [] },
       pieces: [
         piece({
           id: 'release',
@@ -73,7 +73,7 @@ export const releasePlanOnce: Replay = {
       ],
       asks: [
         { match: 'finder', text: 'Allow the terminal to control Finder', holdsUp: ['release'] },
-        { match: 'try the 0\\.2\\.0', text: 'Try the 0.2.0 candidate', holdsUp: ['release'] },
+        { match: 'try the 0\\.2\\.0\\b', text: 'Try the 0.2.0 candidate', holdsUp: ['release'] },
         { match: 'demo section', text: "Look at the site's new demo section", holdsUp: ['release'] },
         { match: 'click check', text: 'Run the on-screen click check', holdsUp: ['click'] },
       ],
@@ -111,7 +111,7 @@ export const releasePlanOnce: Replay = {
         ],
         goal: {
           text: 'Ship Sketchpad 0.2.0',
-          match: '0\\.2\\.0',
+          match: '0\\.2\\.0\\b',
           milestones: [
             {
               id: 'published',

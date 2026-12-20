@@ -7,7 +7,7 @@ import { STALE_GOAL_START, STALE_GOAL_STEPS } from './stale-goal'
  */
 const DROPPED_GOAL = {
   text: 'Notes 2.5 in the store',
-  match: '2\\.5',
+  match: '2\\.5\\b',
   milestones: [],
   isLeft: true as const,
   isDropped: true as const,
@@ -41,7 +41,7 @@ export const goalOutcomeDropped: Replay = {
         goal: DROPPED_GOAL,
         focus: 'fixing the share sheet hang on iPad',
         focusMatch: 'share',
-        pastMatch: 'tour|onboarding',
+        pastMatch: 'tours?\\b|onboarding',
         pieces: [{ id: 'share', state: 'working', stands: 'waits on a thumbnail on iPad' }],
       },
       targets: ['goal-left', 'goal-only-when-clear'],

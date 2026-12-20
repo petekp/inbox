@@ -44,14 +44,14 @@ export const coordinatorDayStart: Replay['start'] = {
   facts: {
     ...NO_FACTS,
     focus: 'shipping notes 2.4',
-    focusMatch: '2\\.4',
+    focusMatch: '2\\.4\\b',
     goal: {
       text: 'Notes 2.4 in the store',
-      match: '2\\.4',
+      match: '2\\.4\\b',
       milestones: [
-        { id: 'ms-fixes', name: 'Bugs fixed', match: 'bug', state: 'done' },
+        { id: 'ms-fixes', name: 'Bugs fixed', match: 'bug(s|fix(es)?)?\\b', state: 'done' },
         { id: 'ms-merge', name: 'Sync merges edits', match: 'merge', state: 'working' },
-        { id: 'ms-live24', name: 'Live in store', match: 'live', state: 'working' },
+        { id: 'ms-live24', name: 'Live in store', match: 'live\\b', state: 'working' },
       ],
     },
     pieces: [
@@ -66,7 +66,7 @@ export const coordinatorDayStart: Replay['start'] = {
       piece({
         id: 'r24',
         names: ['2.4 release'],
-        match: '2\\.4',
+        match: '2\\.4\\b',
         state: 'working',
         stands: 'notes drafted',
         serves: 'ms-live24',
@@ -82,7 +82,7 @@ export const coordinatorDayStart: Replay['start'] = {
       piece({
         id: 'font',
         names: ['Vendor font'],
-        match: 'font',
+        match: 'fonts?\\b',
         state: 'waits-on-other',
         stands: 'waits on the license',
         serves: 'none',
@@ -98,7 +98,7 @@ export const coordinatorDayStart: Replay['start'] = {
       piece({
         id: 'dark',
         names: ['Dark mode'],
-        match: 'dark',
+        match: 'dark\\b',
         state: 'queued',
         stands: 'design picked',
         serves: 'none',
