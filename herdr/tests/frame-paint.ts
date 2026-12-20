@@ -47,6 +47,7 @@ export function paintOf(
     boxes,
     insets,
     reflow: new ReflowHold(),
+    idScope: '',
     step: nestStep(rowTextRoom === undefined ? Infinity : rowTextRoom + TEXT_X + EDGE),
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
   } as unknown as Paint

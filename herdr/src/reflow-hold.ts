@@ -103,6 +103,7 @@ export class ReflowHold {
       insets: p.insets.peeking(),
       fades: new HeldFades(),
       boxes: new BoxAims(),
+      idScope: `reflow ${this.round}`,
     }
 
     return {

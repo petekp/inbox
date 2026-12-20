@@ -230,6 +230,7 @@ export function renderInboxView(
     boxes: host.boxes,
     insets: host.insets,
     reflow: host.reflow,
+    idScope: '',
   }
   const root = rootScreenEl(
     t,

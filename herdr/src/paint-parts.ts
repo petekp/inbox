@@ -26,6 +26,7 @@ import {
   pressedFillOf,
   supportingOf,
 } from './paint-theme'
+import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
 import { TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
@@ -256,13 +257,13 @@ export function nestedEl(
   el: Element,
   id: string,
   depth: number,
-  p: Pick<Paint, 'insets' | 'now' | 'step'>,
+  p: Pick<Paint, 'insets' | 'now' | 'step' | 'idScope'>,
   inset = 0,
 ): Element {
   const at = depth * p.step + inset
 
   return el
-    .id(id)
+    .id(scopedId(id, p))
     .relative()
     .left(at)
     .spring('left', HEIGHT_SPRING)
@@ -273,9 +274,9 @@ export function nestedEl(
  * `el` in a box named `id`, `x` in from where it starts. The box's left edge springs as `x` changes, so `el` slides, and
  * its right edge stays where it was, with `el` wrapping where `p.insets` says while it slides.
  */
-export const slidEl = (el: Element, id: string, x: number, p: Pick<Paint, 'insets' | 'now'>): Element =>
+export const slidEl = (el: Element, id: string, x: number, p: Pick<Paint, 'insets' | 'now' | 'idScope'>): Element =>
   div()
-    .id(id)
+    .id(scopedId(id, p))
     .relative()
     .left(x)
     .spring('left', HEIGHT_SPRING)

@@ -343,7 +343,16 @@ export type Paint = {
   insets: WrapsAt
   /** Holds the lines where they are while the boxes they rewrap into open. */
   reflow: ReflowHold
+  /**
+   * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
+   * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.
+   */
+  idScope: string
 }
+
+/** Element `id`'s name as paint `p` draws it (`Paint.idScope`). */
+export const scopedId = (id: string, p: Pick<Paint, 'idScope'>): string =>
+  p.idScope === '' ? id : `${p.idScope} ${id}`
 
 /**
  * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app

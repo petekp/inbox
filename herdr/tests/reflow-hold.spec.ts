@@ -2,7 +2,8 @@ import './gpui-stand-in'
 import { expect, test } from 'bun:test'
 import type { Block } from '../src/blocks'
 import { demoScreen, uiOn } from './fixtures'
-import { columnOf } from './gpui-stand-in'
+import { allOf, columnOf } from './gpui-stand-in'
+import type { Painted } from './gpui-stand-in'
 import { paintOf } from './frame-paint'
 import { layout } from './layout'
 import { Springs } from './test-springs'
@@ -59,6 +60,7 @@ function glide(frameAt: (at: number, placed: boolean[]) => Frame) {
   const restHeights: number[] = []
   const boxHeights: number[] = []
   const placed: boolean[] = []
+  const sharedIds = new Set<string>()
   for (let at = 0; at < END_AT; at += FRAME_MS) {
     const { page, pane, isAtOnce } = frameAt(at, placed)
     const now = 1_000_000 + at
@@ -74,6 +76,7 @@ function glide(frameAt: (at: number, placed: boolean[]) => Frame) {
       }),
       LINE,
     )
+    for (const id of sharedMotionIds(tree)) sharedIds.add(id)
     fades.drew()
     boxes.drew()
     insets.drew(now)
@@ -88,7 +91,16 @@ function glide(frameAt: (at: number, placed: boolean[]) => Frame) {
     springs.step(FRAME_MS)
   }
 
-  return { cuts, restHeights, boxHeights, placed }
+  return { cuts, restHeights, boxHeights, placed, sharedIds }
+}
+
+function sharedMotionIds(tree: Painted): string[] {
+  const copies = allOf(tree).filter(n => n.id?.startsWith('reflow ') === true)
+  const inCopies = new Set(copies.flatMap(c => allOf(c).slice(1)))
+  const shownIds = new Set(allOf(tree).flatMap(n => (inCopies.has(n) || n.id === null ? [] : [n.id])))
+  const hasMotion = (n: Painted) => n.springs.size > 0 || n.transitions.size > 0
+
+  return [...inCopies].flatMap(n => (n.id !== null && hasMotion(n) && shownIds.has(n.id) ? [n.id] : []))
 }
 
 const FLIP_FRAME = FLIP_AT / FRAME_MS
@@ -145,4 +157,11 @@ test('a width change soon after the milestones move lets their box go to the new
 
   expect(restHeights[widenFrame]).toBeLessThan(restHeights[widenFrame - 1] ?? 0)
   expect(boxHeights[widenFrame + 10]).toBeLessThan(boxHeights[widenFrame - 1] ?? 0)
+})
+
+test('a hidden copy names each moving part apart from the lines it measures for, so their springs never pull the held lines early', () => {
+  const met = glide(flipAt(openPage(), metPage()))
+  const reopened = glide(flipAt(metPage(), openPage()))
+
+  expect([...met.sharedIds, ...reopened.sharedIds]).toEqual([])
 })

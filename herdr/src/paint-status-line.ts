@@ -21,6 +21,7 @@ import {
   nestedButtonsX,
   pressedFillOf,
 } from './paint-theme'
+import { scopedId } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
@@ -112,7 +113,7 @@ function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint)
   const partEl = (part: StatusPart, el: Element): Element => {
     const name = `${prefix} ${part} ${id}`
     const fade = swap?.parts?.includes(part) && !(part === 'mark' && isMarkKept) ? swapPartFade(swap, inAt) : SHOWN_PART
-    return fadeEl(el.id(name), name, fade.opacity, fade, p)
+    return fadeEl(el.id(scopedId(name, p)), name, fade.opacity, fade, p)
   }
 
   return { partEl, areButtonsLeaving: swap?.isOut === true && swap.parts?.includes('buttons') === true }
