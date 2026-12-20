@@ -2,7 +2,7 @@ import { Icon } from './row-actions'
 import type { ParentChevron } from './tab-status-fold'
 import { STATUS_TEXT_LINES, WAS_LABEL, WAS_MARK } from '../../core/view/status-page'
 import { nameBeforeStall, nameLevelOf, STALL_GAP, WAS_LEVEL } from '../../core/view/status-page-parts'
-import type { NameLevel, TextLevel } from '../../core/view/status-page-parts'
+import type { NameLevel, StallPlace, TextLevel } from '../../core/view/status-page-parts'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import type { StatusStall } from '../../core/view/status-page'
 
@@ -45,26 +45,39 @@ function nameParts(name: string): { head: string; last: string } {
   return at < 0 ? { head: '', last: name } : { head: name.slice(0, at + 1), last: name.slice(at + 1) }
 }
 
-/** Writes into a name line the name `nameBeforeStall` cuts so the line takes at most `STATUS_TEXT_LINES` lines. */
+/**
+ * Writes into a name line the name `nameBeforeStall` cuts, and puts the stall word after it or on its own line, so the
+ * line takes at most `STATUS_TEXT_LINES` lines and no line runs past the column.
+ */
 function fitNameLine(el: HTMLElement | null, name: string) {
   const flowEl = el?.querySelector<HTMLElement>('.flow')
   const headEl = el?.querySelector<HTMLElement>('.head')
   const lastEl = el?.querySelector<HTMLElement>('.last')
-  if (!flowEl || !headEl || !lastEl) return
-  const write = (shown: string) => {
+  if (!el || !flowEl || !headEl || !lastEl) return
+  const gapEl = el.querySelector<HTMLElement>('.stall-gap')
+  const breakEl = el.querySelector<HTMLElement>('.stall-break')
+  const write = (shown: string, place: StallPlace) => {
     const { head, last } = nameParts(shown)
     headEl.textContent = head
     lastEl.textContent = last
+    const isOwnLine = place === 'own-line' && breakEl !== null
+    if (gapEl) gapEl.hidden = isOwnLine
+    if (breakEl) breakEl.hidden = !isOwnLine
   }
   const range = document.createRange()
   range.selectNodeContents(flowEl)
-  const lineCount = () => new Set([...range.getClientRects()].map(r => Math.round(r.top))).size
-  write(
-    nameBeforeStall(name, shown => {
-      write(shown)
-      return lineCount() <= STATUS_TEXT_LINES
-    }),
-  )
+  const fits = () => {
+    const rects = [...range.getClientRects()]
+    const right = el.getBoundingClientRect().right
+    const lineCount = new Set(rects.map(r => Math.round(r.top))).size
+
+    return lineCount <= STATUS_TEXT_LINES && rects.every(r => r.right <= right + 0.5)
+  }
+  const { shown, place } = nameBeforeStall(name, (x, at) => {
+    write(x, at)
+    return fits()
+  })
+  write(shown, place)
 }
 
 /**
@@ -96,7 +109,8 @@ export function NameLine({
           <span class="last">{last}</span>
           {stall ? (
             <>
-              <span class="muted stall">{STALL_GAP}</span>
+              <span class="muted stall stall-gap">{STALL_GAP}</span>
+              <br class="stall-break" hidden />
               <span class="muted stall">{stall.text}</span>
             </>
           ) : null}

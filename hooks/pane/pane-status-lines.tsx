@@ -13,7 +13,7 @@ import {
   TREE_LINE_AT,
 } from './pane-sizes'
 import { STATUS_TEXT_LINES, type StatusBranch, type StatusStall } from '../../core/view/status-page'
-import { nameBeforeStall, STALL_GAP } from '../../core/view/status-page-parts'
+import { nameBeforeStall, STALL_GAP, type StallPlace } from '../../core/view/status-page-parts'
 import { desktopSpanLines, type TerminalSpan, terminalSpanLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import { paneDesktopTree } from './pane-desktop-tree'
@@ -87,28 +87,37 @@ export function paneStatusLines({
   }
   /**
    * A row's name with its stall word after `STALL_GAP`, on the line of the name's last word, which a wrap never
-   * splits from them. `nameBeforeStall` cuts the name so the line fits `STATUS_TEXT_LINES`.
+   * splits from them, or on its own line below the name. `nameBeforeStall` cuts the name and places the stall word so
+   * the line fits `STATUS_TEXT_LINES` and its width.
    */
   const nameSpans = (name: TerminalSpan, stall: StatusStall, depth: number, reserve = 0) => {
     const width = statusTextWidth(depth) - reserve
-    const gap = look === 'desktop' ? STALL_GAP.replaceAll(' ', '\u00a0') : STALL_GAP
-    const spans = (shown: string): TerminalSpan[] => [
+    const unbroken = (text: string) => (look === 'desktop' ? text.replaceAll(' ', '\u00a0') : text)
+    const gap = unbroken(STALL_GAP)
+    const textWidth = (text: string) => (look === 'desktop' ? desktopTextPt(text) : cellWidth(text))
+    const spans = (shown: string, place: StallPlace): TerminalSpan[] => [
       { ...name, text: shown },
-      { text: gap, isMuted: true, isUnbroken: true },
+      place === 'after-name' ? { text: gap, isMuted: true, isUnbroken: true } : { text: '\n' },
       stallSpan(stall),
     ]
-    const lineCount = (shown: string) =>
+    const lineCount = (shown: string, place: StallPlace) =>
       look === 'desktop'
-        ? desktopLines(
-            spans(shown)
-              .map(s => s.text)
-              .join(''),
-            width,
-          ).length
-        : terminalSpanLines(spans(shown), width).length
-    const shown = nameBeforeStall(name.text, x => lineCount(x) <= STATUS_TEXT_LINES)
+        ? spans(shown, place)
+            .map(s => s.text)
+            .join('')
+            .split('\n')
+            .reduce((n, line) => n + desktopLines(line, width).length, 0)
+        : terminalSpanLines(spans(shown, place), width).length
+    const unbrokenWidth = (shown: string, place: StallPlace) =>
+      textWidth(
+        place === 'after-name' ? `${shown.split(' ').at(-1) ?? ''}${gap}${unbroken(stall.text)}` : unbroken(stall.text),
+      )
+    const { shown, place } = nameBeforeStall(
+      name.text,
+      (x, at) => unbrokenWidth(x, at) <= width && lineCount(x, at) <= STATUS_TEXT_LINES,
+    )
 
-    return { spans: spans(shown), width }
+    return { spans: spans(shown, place), width }
   }
   /** A name line's spans, with `reserve` of the line's width left free after them, and the width they wrap in. */
   const nameLineSpans = (name: TerminalSpan, stall: StatusStall | null, depth: number, reserve: number) =>
