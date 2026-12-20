@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-20T19:40:40.416Z. 756772 characters follow.
+// Built at 2026-12-20T22:09:08.946Z. 758234 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -14370,8 +14370,10 @@ function rowEl(r, p) {
   const faint = faintOf(t, r.isSelected ? t.selected : t.background);
   const trunkFadeEl = (el) => isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el);
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`);
-  const isSourceUnder = p.isNarrow && shown.source !== undefined;
-  const line = h_flex12().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titlePillEl(r, p, isPressable && isOpen, titleTextEl(r, p, titleColorOf(r, p)))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false)));
+  const ageFit = ageFitOf(r, shown, p);
+  const isSourceUnder = p.isNarrow && shown.source !== undefined || ageFit === "under";
+  const isMeasuring = ageFit === "measuring";
+  const line = h_flex12().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titlePillEl(r, p, isPressable && isOpen, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false).map((a) => unseenWhile(isMeasuring, a))));
   const sourceLine = isSourceUnder ? h_flex12().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n) => {
     const line = r.isAtEdge ? { ...l, isAtEdge: true } : l;
@@ -14384,13 +14386,35 @@ function rowEl(r, p) {
 function titlePillEl(r, p, isPressable, text) {
   return h_flex12().id(`title press ${r.id}`).flex_1().min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(isPressable, (e) => e.active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).child(text);
 }
+var widestAgeKey = (id) => `widest age ${id}`;
+var widestWordKey = (id) => `widest word ${id}`;
+var WIDEST_AGES = ["now", "00m"];
+var widthCopyEl = (id, key, text, p) => div22().id(id).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().on_size_change((size, cx) => p.measure(key, size, cx, true)).child(text);
+var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
+`), p);
+var widestAgeEl = (r, p) => widthCopyEl(`widest age ${r.id}`, widestAgeKey(r.id), WIDEST_AGES.join(`
+`), p);
+var unseenWhile = (isUnseen, el) => isUnseen ? el.opacity(0) : el;
+function ageFitOf(r, shown, p) {
+  if (shown.source !== undefined || shown.age === null)
+    return null;
+  const swapFrom = p.motion.get(r.id)?.swap?.from ?? null;
+  if (!isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine)
+    return null;
+  const word = p.heights.widthOf(widestWordKey(r.id));
+  const age = p.heights.widthOf(widestAgeKey(r.id));
+  if (word === undefined || age === undefined)
+    return "measuring";
+  const titleRoom = contentWidth(r, p) - (r.isAtEdge ? 0 : MARK_W);
+  return word > titleRoom - INSET - age + 0.5 ? "under" : "beside";
+}
 function sourceAgeEls(r, shown, swap, p, faint, isUnderTitle) {
   const swapped = (el) => swap?.isAgeSwapped ? swapFadeEl(swap, el) : el;
   const source = shown.source === undefined ? [] : [
     div22().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isUnderTitle, (e) => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET)).truncate().text_ellipsis_middle().text_color(faint).child(shown.source)
   ];
   const age = shown.age === null ? [] : [
-    div22().id(`age ${r.id}`).flex_none().when(shown.source === undefined, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`)
+    div22().id(`age ${r.id}`).flex_none().when(shown.source === undefined && !isUnderTitle, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`)
   ];
   return [...source, ...age].map(swapped);
 }
