@@ -87,6 +87,45 @@ export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 /** The width of the column marks hang in. Text after a mark starts at `EDGE_PT + MARK_PT`. */
 export const MARK_PT = 6 * SPACE_UNIT
 
+/** The narrowest a Status row's text gets, about a long word's width, before the indent steps shrink. */
+export const MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT
+
+/** The smallest indent step, which still sets a child's mark to the right of its parent's. */
+export const MIN_STEP_PT = 3 * SPACE_UNIT
+
+/** The deepest a Status row steps in: a child of a finished subject in a milestone's done fold. */
+export const STATUS_DEEPEST_DEPTH = 3
+
+/** What sets a nested list's indent step, in one unit: its side edges, its mark column, the step's floor, the text its deepest row keeps, and that row's depth. */
+export type IndentSizes = { edge: number; mark: number; minStep: number; minText: number; deepest: number }
+
+export const STATUS_INDENT_PT: IndentSizes = {
+  edge: EDGE_PT,
+  mark: MARK_PT,
+  minStep: MIN_STEP_PT,
+  minText: MIN_TEXT_COLUMN_PT,
+  deepest: STATUS_DEEPEST_DEPTH,
+}
+
+/**
+ * How far each depth of a nested list `width` wide steps in: the mark column's width, or less in a list too narrow for
+ * its deepest row to keep `minText` of text, down to `minStep`. Every step shrinks alike, so the tree keeps its shape,
+ * and the step changes with the width without a jump.
+ */
+export function indentStep(width: number, s: IndentSizes): number {
+  const room = (width - 2 * s.edge - s.mark - s.minText) / s.deepest
+
+  return Math.min(s.mark, Math.max(s.minStep, room))
+}
+
+/**
+ * How far a row's buttons start left of its text: none while the indent keeps its full step, and the mark column's width
+ * once the step has shrunk. A button's label then has the mark column too, so it breaks only at its spaces.
+ */
+export function actionsOutdent(step: number, s: IndentSizes): number {
+  return step < s.mark ? s.mark : 0
+}
+
 /**
  * How far the path's line stops from the middle of a milestone's mark, above it and below it. Each stretch between two
  * milestones then leaves the same gap at both marks, and is as long as the milestones are far apart.

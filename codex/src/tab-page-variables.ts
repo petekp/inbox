@@ -3,6 +3,7 @@ import * as layout from '../../core/view/layout'
 import { ENTER_FADE_MS, enterDelayMs, FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { FADE_EASING } from './tab-glide'
+import { tabState } from './tab-state'
 
 /** The shared spacing scale, as the CSS variables the tab's styles read. */
 const SPACING_VARIABLES: [string, number][] = [
@@ -42,4 +43,29 @@ export function applyPageVariables() {
   document.documentElement.style.setProperty('--page-fade', `${ENTER_FADE_MS}ms ${FADE_EASING}`)
   const lineWait = enterDelayMs(layout.LINE_PT)
   document.documentElement.style.setProperty('--enter-fade', `${ENTER_FADE_MS}ms ${FADE_EASING} ${lineWait}ms`)
+  watchStatusStep()
+}
+
+let stepWatch: ResizeObserver | null = null
+
+/**
+ * Sets `--status-step`, the Status list's indent step, and `--status-actions-outdent` from the page's width, and again
+ * whenever the width changes.
+ */
+function watchStatusStep() {
+  const setStep = (width: number) => {
+    const step = layout.indentStep(width, layout.STATUS_INDENT_PT)
+    document.documentElement.style.setProperty('--status-step', `${step}px`)
+    document.documentElement.style.setProperty(
+      '--status-actions-outdent',
+      `${layout.actionsOutdent(step, layout.STATUS_INDENT_PT)}px`,
+    )
+  }
+  setStep(document.body.clientWidth)
+  stepWatch ??= new ResizeObserver(entries => {
+    if (tabState.isDisposed) return stepWatch?.disconnect()
+    const width = entries.at(-1)?.contentRect.width
+    if (width !== undefined) setStep(width)
+  })
+  stepWatch.observe(document.body)
 }
