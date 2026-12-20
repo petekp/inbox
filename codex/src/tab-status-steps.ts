@@ -8,6 +8,8 @@ import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
 import { isParentFolded } from './tab-status-fold'
 import { stepLines } from './tab-line-steps'
 import type { TextLine } from './tab-line-steps'
+import { milestoneFold, rowFold, stepFolded } from './tab-done-fold-steps'
+import type { DrawnFolded } from './tab-done-fold-steps'
 
 /** A line of the goal's list: a milestone, or a row under one. A done milestone folded to its name keeps its rows in its fold. */
 type GoalLine = { id: string; milestone: MilestoneRow } | { id: string; row: StatusRow }
@@ -26,6 +28,7 @@ export type DrawnStatus = {
   goal: GoalLine[]
   later: LaterLine[]
   rows: StatusRow[]
+  folded: DrawnFolded
 }
 
 /** The Later label, keyed by the milestone it sits above. A label that moves to another milestone leaves and enters. */
@@ -73,18 +76,26 @@ export function stepStatus(page: StatusPage, now: number, changed: Set<string>, 
   const fold = page.goal?.milestonesFold ?? null
   const milestones = goalMilestones(page)
 
+  const goal = stepLines(milestoneLines(milestones), last?.goal, goalLineMotion, now, changed, kept)
+  const rows = stepLines(
+    unfoldedRows(page.rows, () => false, isParentFolded),
+    last?.rows,
+    statusRowMotion,
+    now,
+    changed,
+    kept,
+  )
+  const folds = [
+    ...goal.flatMap(l => ('milestone' in l ? milestoneFold(l.milestone) : rowFold(l.row))),
+    ...rows.flatMap(rowFold),
+  ]
+
   return {
     head: stepLines(goalHead(page), last?.head, goalHeadMotion, now, changed, kept),
     fold: stepLines(fold ? [{ id: 'milestones', fold }] : [], last?.fold, metFoldMotion, now, changed, kept),
-    goal: stepLines(milestoneLines(milestones), last?.goal, goalLineMotion, now, changed, kept),
+    goal,
     later: stepLines(laterLines(milestones), last?.later, laterMotion, now, changed, kept),
-    rows: stepLines(
-      unfoldedRows(page.rows, () => false, isParentFolded),
-      last?.rows,
-      statusRowMotion,
-      now,
-      changed,
-      kept,
-    ),
+    rows,
+    folded: stepFolded(folds, last?.folded, now, changed, kept),
   }
 }

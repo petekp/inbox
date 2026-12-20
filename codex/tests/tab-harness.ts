@@ -134,7 +134,8 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
     writable: true,
   })
   const media = window.matchMedia('(prefers-reduced-motion: reduce)')
-  Object.defineProperty(media, 'matches', { get: () => false })
+  let isReduced = false
+  Object.defineProperty(media, 'matches', { get: () => isReduced })
   const globals = {
     window,
     document: window.document,
@@ -205,6 +206,9 @@ export async function inTab(run: (tab: Harness) => Promise<void>, context: TestC
       fades,
       settle,
       answerPresses: error => heldPresses.splice(0).forEach(answer => answer(error)),
+      reduceMotion: () => {
+        isReduced = true
+      },
       after: async ms => {
         context.mock.timers.tick(ms)
         await settle()
@@ -229,5 +233,6 @@ type Harness = {
   fades: Fade[]
   settle: () => Promise<void>
   answerPresses: (error: string | null) => void
+  reduceMotion: () => void
   after: (ms: number) => Promise<void>
 }
