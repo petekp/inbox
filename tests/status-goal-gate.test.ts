@@ -329,3 +329,33 @@ test("a GOAL that adds a milestone only another version's work serves does not r
   expect(refused.goalRefused).toEqual({ line: 'goal', why: 'work-open' })
   expect(after(o, sameVersion, 25 * MIN).goal?.text).toBe('Notes 2.5 with a tour, published')
 })
+
+test('a NEW line written name first adds its work, so the SERVES lines after it link that work and the GOAL that needs it is taken', () => {
+  const before = [
+    'NEW: done | Search index | Large libraries search faster',
+    'GOAL: Fast note search with recency ranking and typo tolerance | done Large searches fast: Search takes 0.3 seconds; working Recent results first: Ranking not working yet; queued Typos handled: Not started',
+    'NEW: working | Recency ranking | Started, not working',
+    'NEW: queued | Typo tolerance | not started',
+    'SERVES: Recency ranking | Recent results first',
+    'SERVES: Typo tolerance | Typos handled',
+  ].join('\n')
+  const answer = [
+    'DONE: s2 | Pinned first, recent next',
+    'DONE: m2 | Pinned first, recent next',
+    'SET: s3 | working | Longer typos still miss',
+    'NEW: Search speed | queued | Under 100 ms needed',
+    'NEW: Version 3.1 | queued | Not published',
+    'HEAD: Note search | Adding typo tolerance',
+    'GOAL: Typo-tolerant search under 100 ms in 3.1 | done Large searches fast: Search takes 0.3 seconds; done Recent results first: Pinned first, recent next; working Typos handled: Longer typos still miss; queued Searches under 100 ms: Faster searches needed; queued Version 3.1 published: Not published',
+    'SERVES: s3 | Typos handled',
+    'SERVES: Search speed | Searches under 100 ms',
+    'SERVES: Version 3.1 | Version 3.1 published',
+    'NEXT: Searches under 100 ms',
+  ].join('\n')
+  const o = after(after(null, before, 0), answer, 10 * MIN)
+
+  expect(o.subjects.filter(s => s.status === 'queued').map(s => s.name)).toEqual(['Search speed', 'Version 3.1'])
+  expect(o.goalRefused).toBeNull()
+  expect(o.goal?.text).toBe('Typo-tolerant search under 100 ms in 3.1')
+  expect(o.milestones.map(m => `${m.status} ${m.name}`)).toContain('queued Searches under 100 ms')
+})

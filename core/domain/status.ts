@@ -134,11 +134,24 @@ function opOf(key: string, f: string[]): Op | null {
 }
 
 /**
+ * A NEW line's fields in the order the prompt asks for, `status | name | text`. The model sometimes writes the name
+ * first, as `NEW: name | status | text`. The fields are swapped only when the first is not a status and the second is,
+ * so a line in the asked-for order reads the same even when its name is a status word.
+ */
+function newFields(f: string[]): string[] {
+  const [first, second, ...rest] = f
+  const isNameFirst = anyStatus(first) === null && anyStatus(second) !== null
+
+  return isNameFirst ? [second ?? '', first ?? '', ...rest] : f
+}
+
+/**
  * A line's operations. The prompt asks for a NEW line, then a DONE line, for work that started and finished in one
  * exchange, and the model sometimes writes `NEW: done | name | text` in place of the pair. The parser accepts both,
  * and reads that line as a working NEW and a DONE for that name.
  */
-function lineOps(key: string, f: string[]): Op[] {
+function lineOps(key: string, given: string[]): Op[] {
+  const f = key === 'NEW' ? newFields(given) : given
   const [status, name, text = ''] = f
   const isNewDone = key === 'NEW' && statusWord(status) === 'done'
   if (isNewDone && name) {
