@@ -2,12 +2,7 @@ import { Icon, RowActions } from './row-actions'
 import { seenSubjectIds, STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
 import { GOAL_KEYS_ID, statusKeyPlan } from '../../core/view/status-keys'
-import {
-  COUNTS_GAP,
-  COUNTS_LABEL,
-  countWords,
-  hasTreeDown,
-} from '../../core/view/status-folds'
+import { COUNTS_GAP, COUNTS_LABEL, countWords, hasTreeDown } from '../../core/view/status-folds'
 import { statusRowPads } from '../../core/view/status-gaps'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
@@ -21,7 +16,8 @@ import { dispatch, pressRow } from './tab-ui'
 import { outOn } from './tab-press'
 import { pulseInStep, markClassOf, MarkGlyph } from './tab-parts'
 import { connectorClass, connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-line-steps'
-import { foldedRowMotion } from './tab-done-fold-steps'
+import { useContext } from 'preact/hooks'
+import { FoldedRows, foldedRowMotion, milestoneFoldKey } from './tab-done-fold-steps'
 import { padsWithoutLeaving } from '../../core/view/leave-hold'
 
 let measuring: CanvasRenderingContext2D | null | undefined
@@ -130,6 +126,7 @@ export function StatusLine({
   under?: string[]
   pad?: RowPad | undefined
 }) {
+  const drawnFolded = useContext(FoldedRows)
   const rowStyle = { ...depthStyle(row), ...pad }
   if (row.kind === 'subject') {
     const connector = subjectConnector(row, under)
@@ -219,7 +216,8 @@ export function StatusLine({
   if (row.kind === 'done-fold' || row.kind === 'counts') {
     const isUnfolded = tabState.ui.statusUnfolded.includes(row.id)
     const fold = foldMotion(row.id)
-    const folded = tabState.lastStatus?.folded[row.id]
+    const folded = drawnFolded[row.id]
+    const isTakenByMilestone = drawnFolded[milestoneFoldKey(row.id)] !== undefined
     const chevron = <Icon name={isUnfolded ? 'down' : 'right'} />
     const doneWords = row.kind === 'done-fold' ? row.text.split(' ') : []
 
@@ -266,7 +264,7 @@ export function StatusLine({
           </button>
         </div>
         {folded ? (
-          <div class="fold-rows" data-motion={`closed-${fold}`}>
+          <div class="fold-rows" data-motion={isTakenByMilestone ? `closed-${fold}-taken` : `closed-${fold}`}>
             <FoldRows rows={folded} />
           </div>
         ) : null}

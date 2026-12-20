@@ -29,7 +29,7 @@ test('a click on Show earlier at the end of an open done fold lists the rest of 
     await settle()
 
     assert.equal(oldestRow() === null, false)
-    assert.equal(earlier()?.closest('[inert]') === null, false)
+    assert.equal(Boolean(earlier()?.closest('[inert]')), true, 'Show earlier vanishes instead of leaving in place')
     for (let t = 0; t <= ROW_STATE_MS.leaving; t += 100) await after(100)
     assert.equal(earlier() === null, true)
   }, context)

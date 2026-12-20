@@ -1,3 +1,5 @@
+import { useContext } from 'preact/hooks'
+import { FoldedRows } from './tab-done-fold-steps'
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel } from '../../core/view/status-keys'
 import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { ROW_COPY } from '../../core/view/rows'
@@ -18,12 +20,7 @@ import { connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-lin
 import type { DrawnStatus } from './tab-status-steps'
 import { firstRowPad, Keys, rowPads, StatusLine } from './tab-status-line'
 import { statusRowPads } from '../../core/view/status-gaps'
-import {
-  milestoneGroups,
-  MilestoneList,
-  MilestonesFold,
-  padBelowStaying,
-} from './tab-status-milestones'
+import { milestoneGroups, MilestoneList, MilestonesFold, padBelowStaying } from './tab-status-milestones'
 
 /** The goal's text field, with its submit button and Cancel. Its draft stays until the goal arrives. */
 function GoalField({ page }: { page: StatusPage }) {
@@ -99,7 +96,8 @@ function GoalSection({
   const mark = g?.mark ?? null
   const milestoneLines = milestoneGroups(lines)
   const last = milestoneLines.at(-1)
-  const sectionStyle = last ? { '--last-row-pad': `${padBelowStaying(last)}px` } : {}
+  const drawnFolded = useContext(FoldedRows)
+  const sectionStyle = last ? { '--last-row-pad': `${padBelowStaying(last, drawnFolded)}px` } : {}
   const isEveryMilestoneLeaving = connectorMotion(milestoneLines.map(l => goalLineMotion(l.m.id))) === 'leaving'
 
   return (
@@ -179,23 +177,25 @@ export function StatusTab({ v, drawn }: { v: View; drawn: DrawnStatus }) {
   const listStyle = firstPad > 0 ? { '--first-row-pad': `${firstPad}px` } : {}
 
   return (
-    <main class="status-page">
-      <GoalSection page={page} head={drawn.head} fold={drawn.fold} lines={drawn.goal} later={drawn.later} />
-      {drawn.rows.length > 0 ? (
-        <section class={isUnruledAfterGoal ? 'unruled' : undefined} style={listStyle}>
-          <div class="list">
-            {drawn.rows.map((r, n) => (
-              <StatusLine
-                key={r.id}
-                row={r}
-                motion={statusRowMotion(r.id)}
-                under={rowsUnder(drawn.rows, n, statusRowMotion)}
-                pad={pads[n]}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </main>
+    <FoldedRows.Provider value={drawn.folded}>
+      <main class="status-page">
+        <GoalSection page={page} head={drawn.head} fold={drawn.fold} lines={drawn.goal} later={drawn.later} />
+        {drawn.rows.length > 0 ? (
+          <section class={isUnruledAfterGoal ? 'unruled' : undefined} style={listStyle}>
+            <div class="list">
+              {drawn.rows.map((r, n) => (
+                <StatusLine
+                  key={r.id}
+                  row={r}
+                  motion={statusRowMotion(r.id)}
+                  under={rowsUnder(drawn.rows, n, statusRowMotion)}
+                  pad={pads[n]}
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
+      </main>
+    </FoldedRows.Provider>
   )
 }

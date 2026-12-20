@@ -11,7 +11,9 @@ import { connectorClass, connectorMotion, isLeavingLine, lineMotion, rowsUnder }
 import type { ConnectorMotion } from './tab-line-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { rowPads, StatusLine } from './tab-status-line'
-import { foldedRowMotion } from './tab-done-fold-steps'
+import { useContext } from 'preact/hooks'
+import type { DrawnFolded } from './tab-done-fold-steps'
+import { FoldedRows, milestoneFoldKey, milestoneFoldedMotion } from './tab-done-fold-steps'
 import { MilestoneLine } from './tab-status-milestone'
 import type { RowPad } from './tab-status-line'
 import { isParentFolded } from './tab-status-fold'
@@ -105,10 +107,10 @@ function foldConnectorMotion(fold: string | null, motion: string): ConnectorMoti
 }
 
 /** A done milestone's fold: its motion key, and its rows while its list is drawn. Null and undefined for any other milestone. */
-function shownRows({ m }: MilestoneGroupLines) {
+function shownRows({ m }: MilestoneGroupLines, drawnFolded: DrawnFolded) {
   const fold = m.foldId
   const motion = fold === null ? null : foldMotion(fold)
-  const folded = fold === null ? undefined : tabState.lastStatus?.folded[fold]
+  const folded = fold === null ? undefined : drawnFolded[milestoneFoldKey(fold)]
 
   return { motion, folded }
 }
@@ -117,10 +119,10 @@ function shownRows({ m }: MilestoneGroupLines) {
  * The padding under a group once the rows that leave it have gone, so a space computed from it, such as the space above
  * the next milestone, moves as they leave rather than after they are dropped.
  */
-export function padBelowStaying(group: MilestoneGroupLines): number {
-  const { motion, folded } = shownRows(group)
+export function padBelowStaying(group: MilestoneGroupLines, drawnFolded: DrawnFolded): number {
+  const { motion, folded } = shownRows(group, drawnFolded)
   const isFoldShutting = motion !== null && closingFolds.has(motion)
-  const isFoldedLeaving = isLeavingLine(foldedRowMotion)
+  const isFoldedLeaving = isLeavingLine(milestoneFoldedMotion)
   const stayingFolded = isFoldShutting ? [] : (folded ?? []).filter(r => !isFoldedLeaving(r))
   const staying = [...group.rows.filter(r => !isLeavingLine(goalLineMotion)(r)), ...stayingFolded]
 
@@ -154,7 +156,7 @@ function MilestoneGroup({
   nextSpace: number | null
 }) {
   const { m, rows } = group
-  const { motion, folded } = shownRows(group)
+  const { motion, folded } = shownRows(group, useContext(FoldedRows))
   const joints = workJoints(rows, m.line)
   const columns = columnMotions(rows, joints)
   const isLeaving = isLeavingLine(goalLineMotion)
@@ -164,7 +166,7 @@ function MilestoneGroup({
     isLeaving,
   )
   const foldJoints = workJoints(folded ?? [], m.line)
-  const isFoldedLeaving = isLeavingLine(foldedRowMotion)
+  const isFoldedLeaving = isLeavingLine(milestoneFoldedMotion)
   const foldPads = folded
     ? rowPads(
         folded,
@@ -202,8 +204,8 @@ function MilestoneGroup({
                 key={r.id}
                 row={r}
                 joint={foldJoints[n]}
-                motion={foldedRowMotion(r.id)}
-                under={rowsUnder(folded, n, foldedRowMotion)}
+                motion={milestoneFoldedMotion(r.id)}
+                under={rowsUnder(folded, n, milestoneFoldedMotion)}
                 pad={foldPads[n]}
               />
             ))}
@@ -226,10 +228,10 @@ function MilestoneGroup({
 }
 
 /** The Later label's inline spacing: the padding of the group above it and of the milestone under it. */
-function laterStyle(above: MilestoneGroupLines | undefined, m: MilestoneRow) {
+function laterStyle(above: MilestoneGroupLines | undefined, m: MilestoneRow, drawnFolded: DrawnFolded) {
   return {
     '--row-below-pad': `${milestonePadPt(m)}px`,
-    ...(above ? { '--row-above-pad': `${padBelowStaying(above)}px` } : {}),
+    ...(above ? { '--row-above-pad': `${padBelowStaying(above, drawnFolded)}px` } : {}),
   }
 }
 
@@ -243,11 +245,12 @@ export function MilestoneList({
   isAtText: boolean
 }) {
   const isUnfolded = (id: string) => tabState.ui.statusUnfolded.includes(id)
+  const drawnFolded = useContext(FoldedRows)
   const groups = milestoneGroups(lines)
   const milestones = groups.map(g => g.m)
   const spaces = groups.map((g, n) => {
     const above = groups[n - 1]
-    return above ? milestoneSpacePt(padBelowStaying(above), g.m) : null
+    return above ? milestoneSpacePt(padBelowStaying(above, drawnFolded), g.m) : null
   })
 
   return (
@@ -258,7 +261,7 @@ export function MilestoneList({
               <div
                 key={laterMotion(group.m.id)}
                 class="row part-line"
-                style={laterStyle(groups[n - 1], group.m)}
+                style={laterStyle(groups[n - 1], group.m, drawnFolded)}
                 {...lineMotion(laterMotion(group.m.id))}
               >
                 <div class="part-rule">{LATER_TEXT}</div>
