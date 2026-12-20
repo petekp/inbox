@@ -8,7 +8,7 @@ import * as bridgeView from '../bridge/view'
 import type { CurrentView } from '../bridge/view'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { readSession } from '../../core/remote/herdr-read'
-import type { ParentClaims } from '../../core/remote/session-parent'
+import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
 import { SCOPE_ALL_ID, fleetScopeId } from '../view-limits'
@@ -54,7 +54,7 @@ function entry(session: string, state: State, asks = 0) {
   }
 }
 
-const claims = (role: ParentClaims['role'], labels: string[] = []): ParentClaims => ({
+const claims = (role: 'coordinator' | 'delegate', labels: string[] = []): ParentClaims => ({
   role,
   labels,
   herdr: null,
@@ -321,6 +321,7 @@ test('a delegate whose labelled terminal now holds only an ended session goes to
   const gone = entry('s-gone', 'ended')
   const live = entry('s-live', 'active')
   const worker = entry('s-worker', 'waiting', 1)
+  const lead = entry('s-lead', 'active')
   const binding = (session: string, terminal: string) => ({
     ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal },
   })
@@ -328,13 +329,15 @@ test('a delegate whose labelled terminal now holds only an ended session goes to
     [gone.id, binding('s-gone', 't1')],
     [live.id, binding('s-live', 't3')],
     [worker.id, binding('s-worker', 't2')],
+    [lead.id, binding('s-lead', 't4')],
   ])
   const metaById = new Map([
     [gone.id, { ...claims('coordinator'), domain: 'inbox' }],
     [live.id, { ...claims('coordinator'), domain: 'inbox' }],
-    [worker.id, { ...claims(null, ['t1']), domain: 'inbox' }],
+    [worker.id, parentClaims({ labels: { 'inbox.parent': 't1', 'fleet.domain': 'inbox' } })],
+    [lead.id, claims('coordinator', ['s-live'])],
   ])
-  const sessions = [gone, live, worker]
+  const sessions = [gone, live, worker, lead]
   const herdrEntries = new Map(
     sessions.flatMap(e => {
       const found = bindings.get(e.id)
@@ -356,6 +359,7 @@ test('a label on a connected machine names the session running at the bare addre
   const live = entry('s-live', 'active')
   const gone = entry('s-gone', 'ended')
   const worker = entry('s-worker', 'waiting', 1)
+  const lead = entry('s-lead', 'active')
   const binding = (session: string, terminal: string, machine?: string) => ({
     ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal, machine },
   })
@@ -363,13 +367,15 @@ test('a label on a connected machine names the session running at the bare addre
     [live.id, binding('s-live', 't0')],
     [gone.id, binding('s-gone', 'box/t0', 'box')],
     [worker.id, binding('s-worker', 'box/t2', 'box')],
+    [lead.id, binding('s-lead', 't4')],
   ])
   const metaById = new Map([
     [live.id, claims('coordinator')],
     [gone.id, claims('coordinator')],
-    [worker.id, { ...claims(null, ['t0']), herdr: 't0' }],
+    [worker.id, parentClaims({ labels: { 'inbox.parent': 't0' }, parent: 't0' })],
+    [lead.id, claims('coordinator', ['s-live'])],
   ])
-  const sessions = [live, gone, worker]
+  const sessions = [live, gone, worker, lead]
 
   const roots = findCoordinatorRoots(sessions, metaById, inDiscoveryOrder(bindings))
 
@@ -440,17 +446,24 @@ test('the Fleet picker and the opened Fleet give a domain’s delegate to the co
   const early = entry('s-early', 'active')
   const late = entry('s-late', 'active')
   const worker = entry('s-worker', 'waiting', 1)
+  const lead = entry('s-lead', 'active')
   const metaById = new Map([
     [early.id, { ...claims('coordinator'), domain: 'inbox' }],
     [late.id, { ...claims('coordinator'), domain: 'inbox' }],
-    [worker.id, { ...claims(null), domain: 'inbox' }],
+    [worker.id, parentClaims({ labels: { 'fleet.domain': 'inbox' } })],
+    [lead.id, claims('coordinator', ['t-s-late'])],
   ])
-  const terminals = terminalsFor([early, worker, late])
+  const terminals = terminalsFor([early, worker, late, lead])
 
-  const listed = [early, late, worker]
+  const listed = [early, late, worker, lead]
   const roots = findCoordinatorRoots(listed, metaById, herdrBindings(listed), undefined, terminals)
   const fleet = await federatedScopedView({
-    ...{ scopeId: fleetScopeId(late.id), mode: 'desktop', herdrEntries: herdrMap([late, worker, early]), metaById },
+    ...{
+      scopeId: fleetScopeId(late.id),
+      mode: 'desktop',
+      herdrEntries: herdrMap([late, worker, early, lead]),
+      metaById,
+    },
     ...{ terminals, now: 20_000 },
   })
 
