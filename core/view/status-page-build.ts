@@ -140,7 +140,7 @@ export function buildOtherRows(args: {
   ]
 }
 
-/** Attaches each milestone's linked rows, substitutes a matching solo subject in place, and folds met milestones. */
+/** Attaches each milestone's linked rows, draws a subject named alike in its milestone's place, and folds met milestones. */
 export function buildGoalWithRows(args: {
   o: Ledger['overview']
   items: readonly Item[]
@@ -173,8 +173,24 @@ export function buildGoalWithRows(args: {
   const withRows = (m: MilestoneRow, p: PartSplit): MilestoneRow => {
     const milestone = o?.milestones.find(x => x.id === m.id)
     const hasLooseWork = loose.some(l => l.milestoneId === m.id)
-    const inPlace = o && milestone && !hasLooseWork ? subjectInPlaceOf(o, milestone, items) : null
-    if (inPlace) return milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0))
+    const hasOwnAsk = m.rows.length > 0
+    const inPlace = o && milestone && !hasLooseWork && !hasOwnAsk ? subjectInPlaceOf(o, milestone, items) : null
+    if (inPlace) {
+      const isOther = (x: Subject) => x.id !== inPlace.id
+      const rest: PartSplit = {
+        shown: p.shown.filter(isOther),
+        newClosed: p.newClosed.filter(isOther),
+        named: p.named.filter(isOther),
+        foldedOpen: p.foldedOpen.filter(isOther),
+        foldedDone: p.foldedDone.filter(isOther),
+      }
+      return milestoneAsSubject(
+        m,
+        partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0),
+        foldedPartRows(`${m.id}-`, rest, ctx, foldCtx, 1),
+        workCount(rest),
+      )
+    }
     const rows = [...m.rows, ...looseRows(m.id, 1), ...foldedPartRows(`${m.id}-`, p, ctx, foldCtx, 1)]
     const changedAt = milestone?.changedAt ?? Infinity
     const isShrunk = m.place === 'done' && look !== null && changedAt <= look && isAllSeen(m, p)
