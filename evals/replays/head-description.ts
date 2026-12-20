@@ -36,7 +36,7 @@ export const headDescription: Replay = {
       ...NO_FACTS,
       focus: 'making shared lists work offline',
       focusMatch: 'offline',
-      pastMatch: 'checking|real',
+      pastMatch: 'checking|real\\b',
       titleMatch: 'shared lists',
       goal: {
         text: 'Shared lists on web and phone',

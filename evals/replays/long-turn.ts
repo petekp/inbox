@@ -59,8 +59,20 @@ export const searchStart: Replay['start'] = {
         state: 'working',
         stands: 'slow on large libraries',
       }),
-      piece({ id: 'rank', names: ['Recency ranking'], match: 'rank|recen', state: 'queued', stands: 'not started' }),
-      piece({ id: 'typo', names: ['Typo tolerance'], match: 'typo|fuzzy', state: 'queued', stands: 'not started' }),
+      piece({
+        id: 'rank',
+        names: ['Recency ranking'],
+        match: 'rank\\w*|recen',
+        state: 'queued',
+        stands: 'not started',
+      }),
+      piece({
+        id: 'typo',
+        names: ['Typo tolerance'],
+        match: 'typos?\\b|fuzzy',
+        state: 'queued',
+        stands: 'not started',
+      }),
     ],
   },
 }
@@ -72,7 +84,7 @@ export const searchAt12: Step = {
   call: { kind: 'mid-turn', person: SEARCH_PERSON, activity: searchTurnBefore, turnStartedAt: 0, tasks: searchTasks },
   facts: {
     focus: 'ranking search results by recency, now that search is faster',
-    focusMatch: 'search|rank|recen|order|sort',
+    focusMatch: 'search|rank\\w*|recen|order|sort(s|ed|ing)?\\b',
     pieces: [
       { id: 'index', state: 'done', stands: 'fast on large libraries' },
       { id: 'rank', state: 'working', stands: RANK_AT_12 },
@@ -122,14 +134,14 @@ export const longTurn: Replay = {
       },
       facts: {
         focus: 'adding typo tolerance to note search',
-        focusMatch: 'typo|fuzzy|misspel',
+        focusMatch: 'typos?\\b|fuzzy|misspel',
         pieces: [
           { id: 'rank', state: 'done', stands: 'pinned first, then by last edit' },
           { id: 'typo', state: 'working', stands: 'short typos match', serves: 'none' },
           piece({
             id: 'speed',
             names: ['Search speed'],
-            match: 'speed|100 ms',
+            match: 'speed|100 ms\\b',
             state: 'queued',
             stands: '0.3 s on large libraries, the target is 100 ms',
             alsoRight: ['working'],
@@ -138,30 +150,30 @@ export const longTurn: Replay = {
           piece({
             id: 'r31',
             names: ['3.1 release'],
-            match: '3\\.1',
+            match: '3\\.1\\b',
             state: 'queued',
             stands: 'not started',
             serves: 'ms-live31',
           }),
         ],
-        goalClear: { text: 'Search under 100 ms on big libraries, shipped in 3.1', match: '100 ms|3\\.1' },
+        goalClear: { text: 'Search under 100 ms on big libraries, shipped in 3.1', match: '100 ms\\b|3\\.1\\b' },
         goal: {
           text: 'Search under 100 ms on big libraries, shipped in 3.1',
-          match: '100 ms|3\\.1',
+          match: '100 ms\\b|3\\.1\\b',
           replaced: 'Fast note search with recent notes first',
           milestones: [
             {
               id: 'ms-fast',
               name: 'Under 100 ms',
-              match: '100 ?ms|target|speed',
+              match: '100 ?ms\\b|target|speed',
               state: 'queued',
               alsoRight: ['working'],
             },
-            { id: 'ms-live31', name: '3.1 shipped', match: '3\\.1', state: 'queued' },
+            { id: 'ms-live31', name: '3.1 shipped', match: '3\\.1\\b', state: 'queued' },
             {
               id: 'ms-faster',
               name: 'Search faster on large libraries',
-              match: 'fast',
+              match: 'fast(er|est)?\\b',
               state: 'done',
               mayLeaveOut: true,
             },

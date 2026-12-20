@@ -36,17 +36,23 @@ export const goalWorkUnnamed: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'getting the import ready to demo',
-      focusMatch: 'import(s|ed|ers?|ing)?\\b|demo',
+      focusMatch: 'import(s|ed|ers?|ing)?\\b|demo(s|ed|ing)?\\b',
       goal: {
         text: 'Import ready to demo',
-        match: 'import(s|ed|ers?|ing)?\\b|demo',
+        match: 'import(s|ed|ers?|ing)?\\b|demo(s|ed|ing)?\\b',
         milestones: [
-          { id: 'ms-csv', name: 'CSV import works', match: 'csv', state: 'done' },
+          { id: 'ms-csv', name: 'CSV import works', match: 'csvs?\\b', state: 'done' },
           { id: 'ms-script', name: 'Demo script written', match: 'script', state: 'working' },
         ],
       },
       pieces: [
-        piece({ id: 'csv', names: ['CSV import'], match: 'csv', state: 'done', stands: 'reads every sample file' }),
+        piece({
+          id: 'csv',
+          names: ['CSV import'],
+          match: 'csvs?\\b',
+          state: 'done',
+          stands: 'reads every sample file',
+        }),
         piece({
           id: 'script',
           names: ['Demo script'],

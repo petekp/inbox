@@ -22,14 +22,14 @@ export const catchUpFromEmpty: Replay = {
         ].join('\n\n'),
       },
       facts: {
-        goalClear: { text: 'Attachments usable in notes', match: 'attach|image|pdf' },
+        goalClear: { text: 'Attachments usable in notes', match: 'attach|image|pdfs?\\b' },
         focus: 'attaching images and PDFs to notes',
-        focusMatch: 'attach|image|pdf',
+        focusMatch: 'attach|image|pdfs?\\b',
         pieces: [
           piece({
             id: 'attachments',
             names: ['Note attachments', 'Image attachments', 'PDF attachments'],
-            match: 'attach|image|photo|pdf',
+            match: 'attach|image|photo|pdfs?\\b',
             state: 'working',
             stands: 'images show inline; PDFs attach as a file row',
             parts: { images: 'show inline', PDFs: 'attach as a file row; how they open is undecided' },
@@ -38,7 +38,7 @@ export const catchUpFromEmpty: Replay = {
         ],
         asks: [
           {
-            match: 'pdf',
+            match: 'pdfs?\\b',
             text: 'Should PDFs open inside the app or in the system viewer?',
             holdsUp: ['attachments'],
           },

@@ -161,3 +161,38 @@ test('/inbox demo recording shows the sample entries without the notices that ma
   expect(await pane.find({ text: /Sample entries\./ })).toBeDefined()
   expect(await band.find({ text: /^Demo: Asks 7/ })).toBeDefined()
 })
+
+test("/inbox demo shows none of the real session's failed updates, and [Hide demo] shows them again", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  w.statusReply = null
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Plan ready.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  w.ledgerReply = 'not a ledger'
+  await $.turn.complete({ answer: 'Using Node.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.settle()
+  w.paneState = { isShown: true, isFocused: true }
+  const pane = await $.ui.mount(PANE)
+  const ledgerFailed = /couldn't update from the agent's last reply/
+  const statusFailed = /couldn't update this page/
+  expect(await pane.find({ text: ledgerFailed })).toBeDefined()
+  await pane.press({ key: 'tab-key-overview' })
+  await clock.settle()
+  expect(await pane.find({ text: statusFailed })).toBeDefined()
+
+  expect((await $.command.run({ command: 'inbox', args: 'demo' } as never)).text).toContain('Showing sample entries')
+  await clock.settle()
+  expect(await pane.find({ text: 'Sample entries. Buttons here send nothing.' })).toBeDefined()
+  await pane.press({ key: 'tab-key-overview' })
+  await clock.settle()
+  expect(await pane.find({ text: 'Pinch ships in the beta' })).toBeDefined()
+  expect(await pane.find({ text: statusFailed })).toBeUndefined()
+  await pane.press({ key: 'tab-needsYou' })
+  expect(await pane.find({ text: ledgerFailed })).toBeUndefined()
+
+  await pane.press({ key: 'hide-demo' })
+  await clock.settle()
+  expect(await pane.find({ text: ledgerFailed })).toBeDefined()
+})

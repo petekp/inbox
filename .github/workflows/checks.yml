@@ -191,3 +191,5 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: exact tests
         run: bun test --cwd exact tests
+      - name: replay patterns
+        run: bun scripts/check-replay-patterns.ts

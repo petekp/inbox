@@ -27,8 +27,8 @@ export const headKeepsOpenFocus: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'adding offline sync to the notes app',
-      focusMatch: 'offline|sync|conflict',
-      titleMatch: 'offline sync',
+      focusMatch: 'offline|sync\\w*|conflict',
+      titleMatch: 'offline sync(s|ed|ing)?\\b',
       pieces: [
         piece({
           id: 'offline',
