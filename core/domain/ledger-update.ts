@@ -149,10 +149,8 @@ export function applyUpdate(
     if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now))
     else items.push(withUpdate({ ...item, helps }, updated))
   }
-  const recordedThisTurn = new Set(
-    [...ledger.items, ...ledger.closed.flatMap(c => c.item ?? [])]
-      .filter(i => i.from === 'record' && i.turn === turn)
-      .map(i => i.kind),
+  const closedForNew = closed.filter(
+    (c, index) => index < ledger.closed.length || (c.item?.from === 'record' && c.item.turn === turn),
   )
 
   let nextId = ledger.nextId
@@ -160,11 +158,11 @@ export function applyUpdate(
   const addedIds: (string | null)[] = []
   const created = new Set<string>()
   for (const [place, a] of u.added.entries()) {
-    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings) || repeatedBelow(below, a.ask)) {
+    if (repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn) || repeatedBelow(below, a.ask)) {
       addedIds.push(null)
       continue
     }
-    const at = matchOpen(items, a, created)
+    const at = matchOpen(items, a, created, turn)
     const restated = items[at]
     if (restated && recordedSince.has(restated.id)) {
       addedIds.push(restated.id)
@@ -182,7 +180,7 @@ export function applyUpdate(
       addedIds.push(restated.id)
       continue
     }
-    if (recordedThisTurn.has(a.kind) || !namesSubject(a.ask)) {
+    if (!namesSubject(a.ask)) {
       addedIds.push(null)
       continue
     }

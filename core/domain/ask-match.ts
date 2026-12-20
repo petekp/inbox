@@ -1,6 +1,7 @@
 import type { Closed, ClosedFinding, Item } from '../../types'
 import type { Update } from './reply-parse'
 import { stem } from './status-limits'
+import { namesSubject } from './ask-subject'
 
 export function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
@@ -268,22 +269,91 @@ export function sameAsk(a: string, b: string): boolean {
   return norm(a) !== '' && norm(a) === norm(b)
 }
 
+const FRAMING = new Set('i we a an the should please can could would may shall now'.split(' '))
+
+/** Preserve the order of the targets. Reversing a merge or deployment changes what the answer authorizes. */
+function decisionText(ask: string): string {
+  const text = ask
+    .replace(/\b(?:pull request|pr)\s*#?(?=\d)/gi, '')
+    .replace(/\be-mail\b/gi, 'email')
+    .replace(/^(?:do you want me to|would you like me to|are you ready to|ready to)\s+/i, '')
+  const request = words(text)
+    .filter(word => !FRAMING.has(word))
+    .join(' ')
+    .replace(/^approve (?=\w+ing\b)/, '')
+    .replace(/^(.+) be (?:hosted|stored|placed) in (.+)$/, 'host $1 in $2')
+    .replace(/^(?:update|editing|updating) /, 'edit ')
+    .replace(/^(?:email|mail|emailing|sending) /, 'send ')
+    .replace(/^send (.+) (?:by|via) email$/, 'send $1')
+    .replace(/^send (.+) to (.+)$/, 'send $2 $1')
+    .replace(/^edit (.+) s (.+)$/, 'edit $2 of $1')
+    .replace(/^edit (.+) (?:on|in) (.+)$/, 'edit $1 of $2')
+
+  if (!/^(?:which|what) /.test(request)) return request
+
+  return request.replace(/^what /, 'which ').replace(/ (?:pick|choose|use|for|in)\b/g, '')
+}
+
+function locationTarget(text: string): string | undefined {
+  const where = /^(?:where (?:to )?(?:host |store |put )?|(?:which )?(?:region|location) )(.+)$/.exec(text)
+
+  return where?.[1]?.replace(/ (?:live|go|be hosted|be stored)(?: in)?$/, '')
+}
+
+/** A place may be named by the first words of its region code, such as "US East" for "us-east-1". */
+function listsPlaces(target: string, places: string[], proposed: string, options: string[]): boolean {
+  if (options.length !== 2) return false
+  const names = options.map(option => words(option).join(' '))
+  const recorded = places.map(option => words(option).join(' '))
+  const sharesPlace = names.some(
+    name => name.includes(' ') && recorded.some(code => code === name || code.startsWith(name + ' ')),
+  )
+  if (!sharesPlace) return false
+
+  const name = target.replace(/ bucket$/, '')
+  if (!namesSubject(name)) return false
+  const isList = (text: string) => text === names.join(' or ') || text === names.toReversed().join(' or ')
+  const prefix = /^use (.+) for (.+)$/.exec(proposed)
+  const suffix = /^(?:host|locate|place|store|put) (.+) in (.+)$/.exec(proposed)
+  const list = prefix?.[1] ?? suffix?.[2]
+  const subject = prefix?.[2] ?? suffix?.[1]
+
+  return list !== undefined && isList(list) && subject?.replace(/ bucket$/, '') === name
+}
+
+function repeatsRecord(item: Item, candidate: Update['added'][number]): boolean {
+  const recorded = decisionText(item.ask)
+  const proposed = decisionText(candidate.ask)
+  const stemAction = (text: string) => text.replace(/^\w+/, meaningOf)
+  if (stemAction(recorded) === stemAction(proposed)) return true
+  const target = locationTarget(recorded)
+
+  return (
+    target !== undefined &&
+    (target === locationTarget(proposed) || listsPlaces(target, item.options, proposed, candidate.options))
+  )
+}
+
 /**
  * The open item `a` repeats. Items in `sameBatch` came from the same writer and turn as `a` and count as distinct
  * asks, so they match only on the same words or label: "Which license do you prefer?" and "Which Node version do you
  * prefer?" from one dialog are two questions.
  */
 export function matchOpen(
-  items: Pick<Item, 'id' | 'kind' | 'ask'>[],
+  items: (Item | Closed)[],
   a: Update['added'][number],
   sameBatch: ReadonlySet<string> = new Set(),
+  turn?: number,
 ): number {
-  return items.findIndex(
-    i =>
-      i.id === a.label ||
-      sameAsk(i.ask, a.ask) ||
-      (!sameBatch.has(i.id) && i.kind === a.kind && restates(i.ask, a.ask)),
-  )
+  const direct = items.findIndex(i => i.id === a.label || sameAsk(i.ask, a.ask))
+  if (direct >= 0) return direct
+
+  return items.findIndex(i => {
+    if (sameBatch.has(i.id) || i.kind !== a.kind) return false
+    const item = 'from' in i ? i : i.item
+
+    return item?.from === 'record' && item.turn === turn ? repeatsRecord(item, a) : restates(i.ask, a.ask)
+  })
 }
 
 /**
@@ -324,12 +394,14 @@ export function repeatsClosed(
   a: Update['added'][number],
   since: number,
   closedFindings: ClosedFinding[] = [],
+  turn?: number,
 ): boolean {
-  const recent = closed.filter(c => c.at >= since && !isAskedForChoices(c))
-  const settled = closed.filter(c => c.at < since && c.how !== 'expired')
+  const isRecent = (c: Closed) => c.at >= since || (c.item?.from === 'record' && c.item.turn === turn)
+  const recent = closed.filter(c => isRecent(c) && !isAskedForChoices(c))
+  const settled = closed.filter(c => !isRecent(c) && c.how !== 'expired')
 
   return (
-    matchOpen(recent, a) >= 0 ||
+    matchOpen(recent, a, undefined, turn) >= 0 ||
     (a.label !== null && recent.some(c => c.label === a.label)) ||
     settled.some(c => repeatsSettled(c, a)) ||
     dismissedFindingOf(closedFindings, a.ask) !== undefined

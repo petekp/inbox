@@ -4,6 +4,7 @@
     "about": "A question the agent recorded with its record tool is in <open>, so the reply that asks the same thing adds nothing.",
     "ledger": {
       "turn": 4,
+      "batchTurn": 4,
       "nextId": 4,
       "card": {
         "goal": "Fix the onboarding docs",
@@ -16,6 +17,8 @@
           "id": "i3",
           "kind": "question",
           "label": null,
+          "from": "record",
+          "isDesignChoice": false,
           "ask": "Edit the shared onboarding page's SSO section?",
           "options": ["Approve edit", "Not yet"],
           "rec": "Approve edit",
@@ -45,6 +48,7 @@
     "about": "With one question recorded by the agent, a second ask the reply makes that nothing records is still added.",
     "ledger": {
       "turn": 4,
+      "batchTurn": 4,
       "nextId": 4,
       "card": {
         "goal": "Fix the onboarding docs",
@@ -57,6 +61,8 @@
           "id": "i3",
           "kind": "question",
           "label": null,
+          "from": "record",
+          "isDesignChoice": false,
           "ask": "Edit the shared onboarding page's SSO section?",
           "options": ["Approve edit", "Not yet"],
           "rec": "Approve edit",
@@ -79,6 +85,9 @@
       {
         "new": "screenshot",
         "kind": "question"
+      },
+      {
+        "added": 1
       }
     ]
   },

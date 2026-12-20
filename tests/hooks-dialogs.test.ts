@@ -143,8 +143,10 @@ test('a dialog the person answers closes the question that copies it with their 
   world($, on, [])
   const stored = () => JSON.parse(w.stored.get('s:session-1')!) as { ledger: { items: Item[]; closed: Closed[] } }
   const push = { question: 'Push the fix now?', options: [{ label: 'Push now (Recommended)' }, { label: 'Wait' }] }
-  const record = (ask: string, options: string[]) =>
-    $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask, options } as never)
+  const record = (ask: string, options: string[]) => {
+    w.ledgerReply = `NEW: decide | - | ${ask} | ${options.join(' / ')} | -`
+    return $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask, options } as never)
+  }
   const turn = async (turnId: string, body: () => Promise<unknown>) => {
     await $.prompt.submit({ text: 'go on', wait: false, origin: { kind: 'composer' } })
     await $.turn.start({ text: 'go on', turnId })
