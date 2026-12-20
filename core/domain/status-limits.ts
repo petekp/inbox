@@ -94,6 +94,22 @@ export const OPEN_STATUSES: readonly OpenStatus[] = ['working', 'queued', 'waits
 
 export const STATUSES: readonly SubjectStatus[] = [...OPEN_STATUSES, 'done', 'dropped']
 
+/** Units a number may carry, as in "100 ms" or "2 GB". */
+const UNITS = new Set([
+  ...['ms', 's', 'sec', 'secs', 'min', 'mins', 'h', 'hr', 'hrs', 'b', 'kb', 'mb', 'gb', 'tb', 'px', 'fps', '%'],
+  ...['millisecond', 'second', 'minute', 'hour', 'day'].flatMap(unit => [unit, `${unit}s`]),
+])
+
+/** How many words `text` has as the Status call is asked to count them: a number and its unit, as "100 ms", count as one. */
+export function wordCount(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  const isNumber = (word: string | undefined) => word !== undefined && /^[<>~≤≥]?\d[\d.,]*$/.test(word)
+  const isUnitOfNumber = (word: string, at: number) =>
+    isNumber(words[at - 1]) && UNITS.has(word.toLowerCase().replace(/[.,;:!?)]+$/, ''))
+
+  return words.filter((word, at) => !isUnitOfNumber(word, at)).length
+}
+
 /** The first `limit` words of `text`, with an ellipsis when words were cut. */
 export function clipWords(text: string, limit: number): string {
   const words = text.trim().split(/\s+/).filter(Boolean)

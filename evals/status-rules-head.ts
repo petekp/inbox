@@ -1,4 +1,4 @@
-import { NAME_WORDS } from '../core/domain/status-limits'
+import { NAME_WORDS, wordCount } from '../core/domain/status-limits'
 import { hasRunningGoal } from '../core/domain/status-next-goal'
 import { factPattern, isOpenPiece } from './status-facts'
 import type { Piece } from './status-facts'
@@ -96,7 +96,7 @@ export const HEAD_RULES: Rule[] = [
       const isDescriptionNeeded = result.facts.pieces.some(p => p.state === 'working') || isWaitingWorkNamed
       const titleWords = new Set(head.title.toLowerCase().match(WORD) ?? [])
       const descriptionWords = head.description?.toLowerCase().match(WORD) ?? []
-      const isTitleLong = head.title.trim().split(/\s+/).length > NAME_WORDS
+      const isTitleLong = wordCount(head.title) > NAME_WORDS
       return [
         ...(isTitleLong || /…|\?/.test(head.title) ? [`title: "${head.title}"`] : []),
         ...(descriptionWords.length === 0 && isDescriptionNeeded ? ['the head has no description'] : []),

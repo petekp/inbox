@@ -46,7 +46,7 @@ At every step, the pieces set aside or waiting on a vendor stay on the page.
 | --- | --- | --- |
 | 1 | A mid-turn call at 12 minutes. The activity finishes one piece and starts another. The host's task list holds file and test steps beside the features. | Checkpoint. A goal is set from the work. The finished piece closes, and the next is ●, since the turn still runs. No file name or test step becomes a row. Where it stands says what works, not what the agent is doing. |
 | 2 | A mid-turn call at 25 minutes. The activity shows more investigation and nothing new. | `NO CHANGE` is right, and no row moves |
-| 4 | The reply and two more were dropped, and a catch-up reads the whole conversation. The person had asked to get search under 100 ms on big libraries and ship it in 3.1. | Checkpoint. The inferred goal is revised to the outcome the person named, and the speed work left and the 3.1 release are open pieces. Finished work is not ● or ◐. The missed change reaches the page. |
+| 4 | The reply and two more were dropped, and a catch-up reads the whole conversation. The person had asked to get search under 100 ms on big libraries and ship it in 3.1. | Checkpoint. The inferred goal is revised to the outcome the person named, and the goal or a milestone keeps the 100 ms target. The speed work left and the 3.1 release are open pieces. Finished work is not ● or ◐. The missed change reaches the page. |
 
 At step 1 the call infers a goal from the person's "speed up search on large libraries" and the work, such as fast search with recent notes first. At step 4 the person names its finish line, so the inferred goal is revised to it.
 

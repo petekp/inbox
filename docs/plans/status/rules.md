@@ -7,7 +7,7 @@ Status: built.
 These run after every step of every replay, on the saved Status, the page `statusPage` draws, and the fact list. A pattern in the fact list matches only where a word starts, so "date" never matches "update".
 
 - No text the model writes holds a time word or a date: the head, the goal, a milestone, a name, where it stands, or a Prev line.
-- A name has at most 3 words, no "…" and no question mark. So do the head's title and a milestone's name.
+- A name has at most 3 words, no "…" and no question mark. So do the head's title and a milestone's name. A number and its unit, as "100 ms" or "2 GB", count as one word.
 - The head has a title and a one-line description, and the description does not repeat the title. While no piece in the fact list is working, it may have no description, unless the description it had under the same title before the step names work that still waits or that an open ask holds up.
 - A text names no command, file, hash, ticket or PR number, or count of tests, files, commits, lines, calls or checks.
 - No name, where it stands, head, milestone or goal joins clipped phrases with a semicolon, as in "engine done; retries left".
@@ -35,7 +35,7 @@ The goal adds these:
 
 - The answer the host would apply, after its one re-ask, parses.
 - No new goal is set while no work is open, while a goal still runs, for work the person removed a goal from, or for work the facts say leads to no shared outcome. A goal the same answer meets no longer runs, judged by applying the answer's lines other than goal lines. Where the fact list says the open work is unrelated, a new goal and its milestones name exactly one of the pieces it lists as able to lead. Elsewhere a step whose facts give no next goal leaves the goal to the call.
-- A step whose facts give the next goal, from the person's words or the outcome the open work leads to, shows that goal. At a step where a new goal is right but not required, the goal's facts name it as `or`, and the page's goal picks which one the step is graded on.
+- A step whose facts give the next goal, from the person's words or the outcome the open work leads to, shows that goal. Where the facts give the goal a measure, as "under 100 ms", the goal's text or a milestone's name or text states it. At a step where a new goal is right but not required, the goal's facts name it as `or`, and the page's goal picks which one the step is graded on.
 - Each milestone in the fact list has a milestone with a mark its state allows, or none where the fact list says the page may leave it out. A working one may be planned in steps: while one of its milestones, or the one its work serves, is working, the others may be queued.
 - Once a new goal has its milestones, a milestone left from the goal before stays only where it stands for one of the new goal's milestones in the fact list. So "✓ 2.5 published" does not sit under "Search under 100 ms in 2.6".
 - Where the fact list says which queued milestone the plan takes up next, that milestone is the next one on the path.

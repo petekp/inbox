@@ -14,11 +14,10 @@ import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { systemText } from '../core/domain/ledger-prompt'
 import { hostStatusSystem } from '../core/domain/status-prompt'
 import { singleTask } from '../evals/replays/single-task'
-import type { ModelCall, Replay } from '../evals/status-replay'
 import { replayRecorded } from '../evals/status-recorded'
 import { goalMetNext } from '../evals/replays/goal-met-next'
 import { REPLAYS } from '../evals/status-replays'
-import { blockingFailures, gradeReplay, gradeStep, tally } from '../evals/status-grade'
+import { gradeReplay, gradeStep, tally } from '../evals/status-grade'
 import { RULES } from '../evals/status-rules'
 import { subject, statusOf, sessionOf, baseScene, contextOf } from './status-evals-scene-base'
 import { SCENES } from './status-evals-scenes'
@@ -26,6 +25,7 @@ import { PATH_SCENES } from './status-evals-scene-paths'
 import { GOOD_RUNS } from './status-evals-runs'
 import { OTHER_GOOD_RUNS } from './status-evals-other-runs'
 import { BAD_RUNS } from './status-evals-bad-runs'
+import { gradedRun, scripted } from './status-evals-graded'
 import type { Scene } from './status-evals-scene-base'
 
 function failuresOf(rule: string, change?: (s: Scene) => void): string[] {
@@ -48,25 +48,6 @@ test('each rule passes and fails a page on the paths beside its main one', () =>
     expect({ rule, path, fails: failuresOf(rule, bad).length > 0 }).toEqual({ rule, path, fails: true })
   }
 })
-
-function scripted(answers: string[]): ModelCall {
-  const queue = [...answers]
-  let last = ''
-  return async prompt => {
-    if (prompt.includes('<your-answer>')) return { text: `${last}\nGOAL: -` }
-    if (queue.length === 0) throw new Error('the script ran out of answers')
-    last = queue.shift()!
-    return { text: last }
-  }
-}
-
-async function gradedRun(replay: Replay, answers: string[]) {
-  const steps = await runReplay(replay, { agent: 'claude', ask: scripted(answers) })
-  return gradeReplay(replay, steps).map((results, n) => ({
-    step: n,
-    failed: blockingFailures(results).map(r => r.rule),
-  }))
-}
 
 test('goal-left also fails work newly linked to a left goal that reads met, and passes a link that was there before', () => {
   const scene = baseScene()
