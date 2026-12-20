@@ -5939,11 +5939,13 @@ function withBody(item, body) {
   const optionDescriptions = notes ? { ...item.optionDescriptions, ...notes } : item.optionDescriptions;
   const previews = body.optionPreviews ? descriptionsFor(item.options, body.optionPreviews) : null;
   const optionPreviews = previews ? { ...item.optionPreviews, ...previews } : item.optionPreviews;
+  const isPreviewedChoice = item.kind === "question" && item.options.length >= 2 && item.options.every((o) => optionPreviews?.[o] !== undefined);
   return {
     ...item,
     ...body.context ? { context: body.context } : {},
     ...optionDescriptions ? { optionDescriptions } : {},
-    ...optionPreviews ? { optionPreviews, helps: item.helps.filter((h) => !isPreviewStep(h, optionPreviews)) } : {}
+    ...optionPreviews ? { optionPreviews, helps: item.helps.filter((h) => !isPreviewStep(h, optionPreviews)) } : {},
+    ...isPreviewedChoice ? { isDesignChoice: true } : {}
   };
 }
 function bodyChanges(before, after) {

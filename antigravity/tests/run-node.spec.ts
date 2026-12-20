@@ -56,15 +56,17 @@ test("once node-path's Node is gone, runs the real Node behind a shim on PATH an
   expect(p.nodePath()).toBe(realNode)
 })
 
-test('without a new enough Node, says why: a hook prints {} and exits 0, anything else exits 1', () => {
+test('without a new enough Node, says why: a hook prints {}, the permission hook asks, and anything else exits 1', () => {
   const p = plugin(realMajor + 1)
   writeFileSync(join(p.dist, 'node-path'), `${join(p.dist, 'removed', 'node')}\n`)
   const path = `${join(realNode, '..')}:/usr/bin:/bin`
 
   const hook = p.run(path, '--hook', p.program)
+  const approve = p.run(path, '--approve', p.program)
   const server = p.run(path, p.program)
 
   expect(hook).toMatchObject({ code: 0, stdout: '{}' })
+  expect(approve).toMatchObject({ code: 0, stdout: '{"decision":"ask"}' })
   expect(hook.stderr).toContain(`it needs Node.js ${realMajor + 1} or later`)
   expect(hook.stderr).toContain(`is ${realVersion}`)
   expect(server).toMatchObject({ code: 1, stdout: '' })

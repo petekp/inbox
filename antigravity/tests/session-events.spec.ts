@@ -6,7 +6,7 @@ import { NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
 import { applyTurnEvent } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
-import { ANTIGRAVITY, inboxToolName } from '../src/texts'
+import { ANTIGRAVITY } from '../src/texts'
 import { payloadsOf } from './replay'
 
 const [, preInvocation] = payloadsOf('hooks-spike.json')
@@ -230,7 +230,7 @@ test('tool activity covers edits, MCP tools, PR links, delegates, subagent lifec
 
   runTool('edit_file', { Path: 'src/a.ts' })
   runTool('write_file', { Path: 'src/b.ts' })
-  runTool(inboxToolName('record'), { ask: 'skip' })
+  runTool('mcp_inbox_inbox_record', { ask: 'skip' })
   runTool('call_mcp_tool', { ServerName: 'inbox_inbox', ToolName: 'close', Arguments: {} })
   runTool('mcp_docs_srv_find', { q: 'hooks' })
   runTool('call_mcp_tool', { ServerName: 'other_srv', ToolName: 'ping', Arguments: {} })

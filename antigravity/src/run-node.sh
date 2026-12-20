@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs one of the plugin's programs with Node. agy runs every hook and the MCP server through this file:
 #
-#   /bin/sh <dist>/run-node.sh [--hook] <program> [arguments...]
+#   /bin/sh <dist>/run-node.sh [--hook | --approve] <program> [arguments...]
 #
 # It runs the Node named on the first line of <dist>/node-path, which the install writes. The second line is that
 # file's `ls -lnL` line from when its version was last checked, so the version is checked again, with one Node start,
@@ -9,17 +9,24 @@
 # PATH for its version and its real path, since a version manager's shim can stay between agy and Node, and agy's hooks
 # and server read agy's pid as their parent's. A Node @NODE_MAJOR@ or later replaces the one in node-path. Otherwise
 # it says why on stderr and in herdr.log, and exits 1. With --hook it then prints {} and exits 0, as hook.mjs does
-# when it fails, so a missing Node does not hold up agy.
+# when it fails, so a missing Node does not hold up agy. With --approve it prints {"decision":"ask"} and exits 0, as
+# approve.mjs does for a call it does not approve, so every server's calls keep agy's own permission check.
 #
 # `exec` keeps Node in this process: Node's parent stays agy, and agy's signals and stdin reach Node.
 
 umask 077
 dist=${0%/*}
-is_hook=false
-if [ "$1" = --hook ]; then
-    is_hook=true
+answer_without_node=
+case $1 in
+--hook)
+    answer_without_node='{}'
     shift
-fi
+    ;;
+--approve)
+    answer_without_node='{"decision":"ask"}'
+    shift
+    ;;
+esac
 program=$1
 runnable() { [ -f "$1" ] && [ -x "$1" ]; }
 
@@ -85,8 +92,8 @@ if [ -n "${PLUGIN_DATA:-}" ] && [ -d "$PLUGIN_DATA" ]; then
         printf '%s\n' "$line" >> "$log" 2> /dev/null
     fi
 fi
-if [ "$is_hook" = true ]; then
-    printf '{}'
+if [ -n "$answer_without_node" ]; then
+    printf '%s' "$answer_without_node"
     exit 0
 fi
 exit 1

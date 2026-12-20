@@ -43,7 +43,10 @@ its option's button. Stored as `Item.optionDescriptions`.
 **Design choice**:
 A question whose options the agent could try and show side by side, such as
 two layouts. The agent marks it when it records the question, and the inbox
-model marks a question it adds. Only these show Compare.
+model marks a question it adds. A recorded question whose two or more options
+each have a preview is a design choice too, even when the agent left it
+unmarked (`withBody` in `core/domain/question-checks.ts`). Only these show
+Compare.
 
 **Comparison page**:
 The page an agent makes after every Compare press. The agent writes the

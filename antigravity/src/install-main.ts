@@ -83,7 +83,7 @@ async function main() {
   // agy runs a hook with `sh -c`, and `exec` keeps that shell from staying between agy and Node, as Debian's dash does.
   const command = (...args: string[]) => `exec ${['/bin/sh', runNode, ...args].map(shellQuoted).join(' ')}`
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
-  const hooks = hooksJson(command('--hook', join(dist, 'hook.mjs')), command(join(dist, 'approve.mjs')))
+  const hooks = hooksJson(command('--hook', join(dist, 'hook.mjs')), command('--approve', join(dist, 'approve.mjs')))
   await atomicWritePrivateFile(join(root, 'plugin.json'), json({ name: 'inbox', version: VERSION }))
   await atomicWritePrivateFile(join(root, 'hooks.json'), json(hooks))
   // agy finds a plugin's skills in its root's `skills` folder.

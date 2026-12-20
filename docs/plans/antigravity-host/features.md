@@ -58,7 +58,7 @@ These are the 34 features `core/domain/clients-herdr.ts` marks `host`, and 5 tha
 | `question-back-stays-open` | full | Shared `close` tool. | Agent eval for agy |
 | `record-earlier-answers` | full | Shared `record` tool. | Agent eval for agy |
 
-The inbox's MCP server marks `record`, `close` and `order_prs` with `_meta: {"antigravity/alwaysLoad": true}`. agy then declares each one to the model as `mcp_inbox_inbox_<tool>`, with its description and each argument's description. Asked without a tool call, the model quoted both word for word [live 1.5.28 on m2]. Without that mark, agy loads a tool on demand. The model then sees neither description, and calls the tool through `call_mcp_tool` after reading its schema from a file [live]. The agent eval must show the model calls the tools right.
+agy loads `record`, `close` and `order_prs` on demand. Its prompt lists them by name under `inbox_inbox`, and the guidance names the call, `call_mcp_tool` with `ServerName` `inbox_inbox` and the tool's name as `ToolName`. The model reads the tool's schema, with its description and each argument's description, from `mcp/inbox_inbox/<tool>.json`, then calls it [live 1.6.1]. The tools are not marked always loaded: past agy's customization budget, agy drops always-loaded plugin tools without saying so ([#1752](https://github.com/petekp/inbox/issues/1752)). The agent eval must show the model calls the tools right.
 
 ## Herdr
 

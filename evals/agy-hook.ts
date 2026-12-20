@@ -1,5 +1,9 @@
 import { injectedSteps } from '../antigravity/src/hook-events'
-import { APPROVED } from '../antigravity/src/hooks-registration'
+import { approval } from '../antigravity/src/hooks-registration'
+import { PROBE } from './probe-tools'
+
+/** The name agy gives the probe plugin's MCP server, `<plugin>_<server>`, as `call_mcp_tool` names it. */
+export const AGY_SERVER = `${PROBE}_${PROBE}`
 
 /** What the probe plugin's hook puts before agy's model: the guidance, or null in the control run, and the inbox notes. */
 export type AgyHookTexts = { guidance: string | null; notes: string[] }
@@ -17,8 +21,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /**
  * The probe plugin's answer to one agy hook, as the inbox's own hooks answer: the guidance at the root conversation's
- * SessionStart, the inbox notes at its first PreInvocation, and `auto_approve` before a call that hooks.json matched,
- * which is only a probe tool's. A subagent's hooks get nothing, as the inbox gives a subagent no guidance or notes.
+ * SessionStart, the inbox notes at its first PreInvocation, and `auto_approve` before a call of a probe tool, as
+ * `approval` answers for the inbox's. A subagent's hooks get nothing, as the inbox gives a subagent no guidance or notes.
  * `isNotesSent` says whether an earlier hook of the run sent the notes, since a subagent's end starts its parent's
  * PreInvocation 0 again.
  */
@@ -32,7 +36,7 @@ export function agyHookAnswer(
   const isRoot = typeof p.conversationId === 'string' && p.conversationId === p.rootConversationId
   switch (p.hookEventName) {
     case 'PreToolUse':
-      return { output: APPROVED, gave: null }
+      return { output: approval(payload, AGY_SERVER), gave: null }
     case 'SessionStart':
       if (!isRoot || texts.guidance === null) return none
 

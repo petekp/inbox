@@ -139,12 +139,13 @@ agy asks the person before every MCP tool call, in Auto mode and in Default mode
 
 Route: a plugin PreToolUse hook that answers `{"decision": "auto_approve"}` for the inbox's own tools [live 1.5.28 on m2].
 
-- The inbox's MCP server marks `record`, `close` and `order_prs` with `_meta: {"antigravity/alwaysLoad": true}`. agy then declares each one to the model as `mcp_<plugin>_<server>_<tool>`, so `mcp_inbox_inbox_record` for the inbox.
-- The plugin's `hooks.json` has one PreToolUse entry per tool, each with that exact name as its `matcher`.
-- The hook ran with the tool's name and arguments, answered `auto_approve`, and the tool ran with no prompt in Auto mode and in Default mode. The server got the call 11 ms after the hook process started.
-- A call to an always-loaded tool the matcher did not name still prompted, and the hook did not run for it.
-- `{"decision": "allow"}`, which agy's hook docs give for this, did not skip the prompt. Neither did `allow` with `permissionOverrides: ["mcp(spike_srv/record)"]`.
-- A tool loaded on demand reaches hooks as `call_mcp_tool`. A hook matched to that name would see every server's calls. On agy 1.5.27 it had no neutral answer for the others, since `{}` denied them (#2427). On 1.5.30, checked 2026-12-14 in a `-p` run, hooks matched to `*` that printed `{}` let a built-in `run_command` call run [live 1.5.30]. A `call_mcp_tool` call under such a hook, and whether the TUI then still shows its permission prompt, are not checked. The route still keeps the tools always loaded, because only an always-loaded tool's description is in the model's context before it calls the tool.
+- agy loads the inbox's tools on demand, so each call reaches hooks as `call_mcp_tool`, with `ServerName` `inbox_inbox` and `ToolName` in its args. A `matcher` selects tools by name only, so a hook matched to `call_mcp_tool` runs before every server's on-demand calls.
+- The plugin's `hooks.json` has one PreToolUse entry, matched to `call_mcp_tool`. The hook reads the call and answers `auto_approve` when `ServerName` is `inbox_inbox`, and `ask` otherwise, or when it cannot read the payload.
+- An inbox `record` call ran with no prompt in Auto mode, and agy saved `auto_approve` on its step [live 1.6.1]. The hook answered 11 ms before the server got the call on 1.5.28 [live 1.5.28 on m2].
+- Another server's on-demand tool, under the same hook, still showed agy's six-choice prompt. After "always allow in this conversation", its next call ran with no prompt [live 1.6.1].
+- `{"decision": "allow"}`, which agy's hook docs give for this, did not skip the prompt. Neither did `allow` with `permissionOverrides: ["mcp(spike_srv/record)"]` [live 1.5.28].
+- On agy 1.5.27, `{}` denied the call (#2427), so the hook never answers `{}`.
+- The tools are not marked always loaded. Past agy's customization budget, agy drops always-loaded plugin tools without saying so, and `call_mcp_tool` then refuses them ([#1752](https://github.com/petekp/inbox/issues/1752)).
 
 Pete chose this route on 12-11. It changes no file the person owns and leaves nothing behind at uninstall. The install writes no allow rules into the person's agy settings. The hook never answers `{}`, which denied the call on agy 1.5.27 (#2427).
 
