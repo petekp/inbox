@@ -269,6 +269,19 @@ export function nestedEl(
     .pr(EDGE + p.insets.wrapOf(id, at, p.now))
 }
 
+/**
+ * `el` in a box named `id`, `x` in from where it starts. The box's left edge springs as `x` changes, so `el` slides, and
+ * its right edge stays where it was, with `el` wrapping where `p.insets` says while it slides.
+ */
+export const slidEl = (el: Element, id: string, x: number, p: Pick<Paint, 'insets' | 'now'>): Element =>
+  div()
+    .id(id)
+    .relative()
+    .left(x)
+    .spring('left', HEIGHT_SPRING)
+    .pr(p.insets.wrapOf(id, x, p.now))
+    .child(el)
+
 /** The transition that draws a fade `HeldFades` handed: eased in when the fade eases in, else eased out. */
 const handedFade = (handed: Handed) =>
   ({ duration: handed.ms, easing: handed.isEasedIn ? 'ease-in' : 'ease-out' }) as const

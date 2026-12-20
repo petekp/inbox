@@ -49,7 +49,7 @@ function pageText(text: string, room: number, maxLines: number, paint: (t: strin
   if (wrapped.length > lines.length)
     lines[lines.length - 1] = `${cutForEllipsis(lines.at(-1)!, t => cellWidth(t) <= room)}…`
 
-  return lines.map(paint)
+  return lines.map(l => paint(l))
 }
 
 /** Stands in for each space that joins a name's last word, `STALL_GAP` and the stall word, so a wrap never splits them. */
@@ -313,7 +313,7 @@ function countsFoldLines(
       return head + (isLast ? chevronPaint : '')
     })
   })
-  const lines = linesOf(COUNTS_LABEL.trimEnd(), isSelected ? s.bold : s.dim)
+  const lines = linesOf(COUNTS_LABEL.trimEnd(), line => (isSelected ? s.bold(line) : s.dim(line)))
   for (const [n, [first, ...rest]] of parts.entries()) {
     const line = lines.at(-1)
     const joiner = n === 0 ? { cells: 1, text: ' ' } : gap

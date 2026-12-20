@@ -13,6 +13,7 @@ import type { LastDraw } from './controller'
 import { helpBlocks, scopeHelpOf } from './draw-help'
 import type { TabCell } from './draw'
 import { FetchedReads, screenAt } from './fetched'
+import { showsMetGoal } from './screen'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import type { LinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
@@ -177,8 +178,7 @@ export function renderInboxView(
   const footerAncestors = buildFooterAncestors(host, footer)
   const footerExtra = buildFooterExtra(host, footer)
   const activeTab = isZoomed ? 'overview' : ui.tab
-  const isStatusGoalMet =
-    screen?.is === 'inbox' && activeTab === 'overview' && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true
+  const isStatusGoalMet = showsMetGoal(screen, ui)
   const tracksOf = isAll
     ? `scoped:all ${host.scopes.isHelpShown}`
     : isGroup

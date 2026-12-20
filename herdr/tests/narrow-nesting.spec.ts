@@ -1,7 +1,12 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
 import { EDGE_PT, MIN_STEP_PT, MIN_TEXT_COLUMN_PT, STATUS_DEEPEST_DEPTH } from '../../core/view/layout'
-import { demoScreen, uiOn } from './fixtures'
+import { demoSession } from '../../core/view/demo'
+import { sessionView } from '../../core/view/session-view'
+import { shownTabs } from '../../core/view/tabs'
+import { SETTLED_MS } from '../../core/view/timing'
+import { AGENT, NOW, demoScreen, uiOn } from './fixtures'
+import { showsMetGoal } from '../src/screen'
 import { EDGE, FILL_INSET, MARK_W, TEXT_X, paneFit } from '../src/paint-theme'
 
 const { layoutAtRest } = await import('./frames')
@@ -32,10 +37,10 @@ const NESTED_ASK = 's3-ask'
 function nestedAskButtonsAt(paneWidth: number): number {
   const blocks = tabBlocks(demoScreen(), uiOn('overview'))
   const { placed } = layoutAtRest(blocks, {}, paneWidth - TEXT_X - EDGE)
-  const buttons = [...placed.keys()].find(n => n.id === `status buttons ${NESTED_ASK}`)
-  if (buttons?.style.pl === undefined) throw new Error(`the Status line ${NESTED_ASK} has no buttons`)
+  const buttons = [...placed.keys()].find(n => n.id === `status buttons at ${NESTED_ASK}`)
+  if (buttons?.style.left === undefined) throw new Error(`the Status line ${NESTED_ASK} has no buttons`)
 
-  return buttons.style.pl
+  return buttons.style.left
 }
 
 test("a nested Status line's buttons start left of its text as the step shrinks, so a label keeps its words whole", () => {
@@ -88,4 +93,32 @@ test("in a narrow pane, a met goal's milestones step in less, so their deepest r
     MET_GOAL_PANE - 2 * EDGE_PT - MARK_W - inset - STATUS_DEEPEST_DEPTH * step
   expect(deepestText(stepOf(true), MARK_W)).toBe(MIN_TEXT_COLUMN_PT)
   expect(deepestText(stepOf(false), 0)).toBe(MIN_TEXT_COLUMN_PT)
+})
+
+test('only the Status tab with Help shut counts a met goal in the step, so tree rows on other tabs keep theirs', () => {
+  const s = demoSession(NOW, AGENT)
+  const o = s.ledger.overview
+  if (!o?.goal) throw new Error('the demo has no goal')
+  const met = {
+    ...o,
+    goal: { ...o.goal, metAt: NOW },
+    milestones: o.milestones.map(m => ({ ...m, status: 'done' as const })),
+  }
+  const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
+  const metView = sessionView({ ...s, ledger: { ...s.ledger, overview: met } }, NOW, SETTLED_MS, holds)
+  const metScreen = { is: 'inbox' as const, view: metView }
+  const openScreen = { is: 'inbox' as const, view: demoScreen().view }
+  const shown = (screen: Parameters<typeof showsMetGoal>[0], isHelpShown: boolean) =>
+    shownTabs().map(t => [t.id, showsMetGoal(screen, { tab: t.id, isHelpShown })])
+
+  expect(shown(metScreen, false)).toEqual([
+    ['overview', true],
+    ['needsYou', false],
+    ['findings', false],
+    ['prs', false],
+  ])
+  expect(shown(metScreen, true).every(([, isMet]) => isMet === false)).toBe(true)
+  expect(shown(openScreen, false).every(([, isMet]) => isMet === false)).toBe(true)
+  expect(showsMetGoal({ is: 'message' }, { tab: 'overview', isHelpShown: false })).toBe(false)
+  expect(showsMetGoal(null, { tab: 'overview', isHelpShown: false })).toBe(false)
 })

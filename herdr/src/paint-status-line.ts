@@ -22,7 +22,7 @@ import {
   pressedFillOf,
 } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
+import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
 import { countFade, leaveFade } from './count-left'
@@ -241,6 +241,18 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
     )
     .when(s.buttons.length > 0, e =>
-      e.child(partEl('buttons', buttonsEl(s.buttons, p, nestedButtonsX(p.step), isInert || areButtonsLeaving))),
+      e.child(
+        partEl(
+          'buttons',
+          div().child(
+            slidEl(
+              buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving),
+              `status buttons at ${s.id}`,
+              nestedButtonsX(p.step),
+              p,
+            ),
+          ),
+        ),
+      ),
     )
 }

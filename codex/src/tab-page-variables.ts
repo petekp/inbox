@@ -48,15 +48,26 @@ export function applyPageVariables() {
 
 let stepWatch: ResizeObserver | null = null
 let pageWidth: number | null = null
+let drawnGoalMet: boolean | null = null
 
 /**
- * Sets `--status-step`, the Status list's indent step, and `--status-actions-outdent` from the page's width and whether
- * the drawn Status's goal is met, whose milestones sit a mark further in. A draw calls it, as the goal can change.
+ * Sets the Status list's indent step for the drawn Status: a met goal's milestones sit a mark further in. When a draw
+ * meets or reopens the goal, the step glides with the milestones' slide (`status-step-glides`).
  */
 export function setStatusStep() {
+  const page = tabState.view?.statusPage
+  if (!page) return
+  const isGoalMet = page.goal?.isMet === true
+  if (drawnGoalMet !== null && drawnGoalMet !== isGoalMet) document.documentElement.classList.add('status-step-glides')
+  drawnGoalMet = isGoalMet
+  applyStatusStep()
+}
+
+/** Sets `--status-step` and `--status-actions-outdent` from the page's width and the drawn goal. */
+function applyStatusStep() {
   if (pageWidth === null) return
-  const isGoalMet = tabState.view?.statusPage?.goal?.isMet === true
-  const step = layout.indentStep(pageWidth, layout.STATUS_INDENT_PT, layout.statusRowsInsetPt(isGoalMet))
+  const inset = layout.statusRowsInsetPt(drawnGoalMet === true)
+  const step = layout.indentStep(pageWidth, layout.STATUS_INDENT_PT, inset)
   document.documentElement.style.setProperty('--status-step', `${step}px`)
   document.documentElement.style.setProperty(
     '--status-actions-outdent',
@@ -64,11 +75,12 @@ export function setStatusStep() {
   )
 }
 
-/** Sets the Status list's indent step from the page's width, and again whenever the width changes. */
+/** Sets the step from the page's width, and again at once whenever the width changes. */
 function watchStatusStep() {
   const setWidth = (width: number) => {
     pageWidth = width
-    setStatusStep()
+    document.documentElement.classList.remove('status-step-glides')
+    applyStatusStep()
   }
   setWidth(document.body.clientWidth)
   stepWatch ??= new ResizeObserver(entries => {

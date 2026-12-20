@@ -214,7 +214,7 @@ test('with a goal set, subjects that serve none of its milestones draw under the
   expect(lineAt(lines, '3 more done ›')).toBeGreaterThan(lineAt(lines, '✓ Fade-out'))
 })
 
-test('in a narrow panel, Other work’s counts and their chevron end a cell short of the edge', () => {
+test('in a narrow panel, Other work’s counts and their chevron end a cell short of the edge, wrap at whole words and keep the chevron on the last', () => {
   const s = demoState(NOW)
   const serves = Object.fromEntries(s.ledger.overview!.subjects.map(x => [x.id, 'none']))
   const screen = screenWith({
@@ -242,6 +242,13 @@ test('in a narrow panel, Other work’s counts and their chevron end a cell shor
         .map(l => `${w}: ${l}`),
     ),
   ).toEqual([])
+  const countsBlockAt = (width: number) => {
+    const lines = countsLinesAt(width)
+
+    return lines.slice(lineAt(lines, 'Also open:')).map(l => l.trim())
+  }
+  for (const width of [14, 15, 16]) expect(countsBlockAt(width)).toEqual(['Also open:', '◌ 1', 'waiting ›'])
+  expect(countsBlockAt(20)).toEqual(['Also open:', '◌ 1 waiting ›'])
 })
 
 test('in a short panel, after Remove its Set a goal shows, even from a page scrolled past it', () => {

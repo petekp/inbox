@@ -8,10 +8,12 @@ const NARROW_TAB = 202
 
 const statusStep = () => parseFloat(document.documentElement.style.getPropertyValue('--status-step'))
 
+const isStepGliding = () => document.documentElement.classList.contains('status-step-glides')
+
 const deepestTextAt = (step: number, inset: number) =>
   NARROW_TAB - 2 * EDGE_PT - MARK_PT - inset - STATUS_DEEPEST_DEPTH * step
 
-test("in a narrow tab, a met goal's milestones step in less, so their deepest row keeps a text column, and the step returns once the goal is open again", async context => {
+test("in a narrow tab, a met goal's milestones step in less, so their deepest row keeps a text column, and the step glides back once the goal is open again", async context => {
   await inTab(async ({ state, settle, after }) => {
     const now = Date.now()
     const overview = withSecondUnderFade(demoOverview(now), now)
@@ -37,10 +39,12 @@ test("in a narrow tab, a met goal's milestones step in less, so their deepest ro
     const reread = await openStatus({ statusUnfolded: [goal.milestonesFold.id, done.foldId] }, settle, after)
 
     assert.equal(deepestTextAt(statusStep(), MARK_PT), MIN_TEXT_COLUMN_PT)
+    assert.equal(isStepGliding(), false)
 
     setOverview(state, { ...overview, lastLookAt: now })
     await reread()
     assert.equal(goalOf(state).isMet, false)
     assert.equal(deepestTextAt(statusStep(), 0), MIN_TEXT_COLUMN_PT)
+    assert.equal(isStepGliding(), true)
   }, context)
 })
