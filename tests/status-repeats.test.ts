@@ -65,7 +65,7 @@ test('under a goal, the Now line hides while it repeats a working subject drawn 
   expect(p.goal?.now).toBeNull()
 })
 
-test('a milestone whose only subject is named alike, with no ask naming the milestone, draws the subject in its place with its name, text, ask and rows, and lists the subject among the page’s rows', () => {
+test('a milestone whose only subject is named alike, with no ask naming the milestone, draws the subject in its place with its name, text, ask and rows, and lists the subject among the page’s rows, where a fold saved on the subject’s own row hides none of them', () => {
   const linked = after(withGoal(), 'SERVES: s2 | m3\nLINK: i1 | s2', 30, new Set(['i1']))
   const child = {
     ref: 'draft',
@@ -94,6 +94,7 @@ test('a milestone whose only subject is named alike, with no ask naming the mile
     { kind: 'child', name: 'Draft script', branch: null },
   ])
   expect(statusListRows(p).map(r => r.id)).toContain('s2')
+  expect(statusListRows(p, id => id === 's2')).toEqual(statusListRows(p))
 })
 
 test('a milestone keeps its own row when an ask names it, when its one subject is named otherwise, when it is done while its subject is open, or when it is done beside a dropped subject', () => {
@@ -160,7 +161,7 @@ test('folding the merged row is saved by its id and hides its done fold, and the
   expect(collapsedRows(withCollapse(withStatus, 'm3', true, 50))).toEqual(['m3'])
 })
 
-test('an open milestone keeps the merged row beside a second open subject named otherwise, nested under it, and draws its own row again once its subject finishes, a second subject named alike opens, or its own ask hangs on it through done work', () => {
+test('an open milestone keeps the merged row beside a second open subject named otherwise, nested under it and with the tone of a question on it, and draws its own row again once its subject finishes, a second subject named alike opens, or its own ask hangs on it through done work', () => {
   const other = merged(beside('SERVES: s3 | m3'))
 
   expect(other?.rows).toMatchObject([
@@ -168,6 +169,9 @@ test('an open milestone keeps the merged row beside a second open subject named 
     { kind: 'done-fold', id: 'm3-done', depth: 1 },
   ])
   expect(other?.foldCount).toBe(3)
+  expect(other?.tone).toBeNull()
+  const asked = merged(after(beside('SERVES: s3 | m3'), 'LINK: i1 | s3', 45, new Set(['i1'])), ['i1'])
+  expect(asked).toMatchObject({ id: 'm3', tone: 'needsYou', subject: { id: 's2' } })
   expect(merged(beside('DONE: s2 | script recorded'))).toBeNull()
   expect(merged(beside('NEW: queued | Demo script review | not started\nSERVES: s6 | m3'))).toBeNull()
   expect(merged(after(beside(), 'LINK: i1 | s4', 45, new Set(['i1'])), ['i1'])).toBeNull()

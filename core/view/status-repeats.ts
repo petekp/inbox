@@ -1,6 +1,7 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isOpen, stems } from '../domain/status-limits'
 import { statusListRows, type IsCollapsed } from './status-folds'
+import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
 
@@ -89,11 +90,13 @@ export function headPart(
     : []
 }
 
+const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
+
 /**
  * A milestone drawn as the subject in its place, from the rows `partRows` gives that subject at depth 0: the
  * subject's row takes the milestone's place on the path, and its ask row and children sit one step in, joined to the milestone's
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
- * it holds, which its fold counts.
+ * it holds, which its fold counts. A milestone an open ask holds keeps its tone, which counts the asks on all its work.
  */
 export function milestoneAsSubject(
   m: MilestoneRow,
@@ -111,7 +114,7 @@ export function milestoneAsSubject(
   return {
     ...m,
     mark: row.mark,
-    tone: row.tone,
+    tone: isHeldTone(m.tone) ? m.tone : row.tone,
     name: row.name,
     foldId: null,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,

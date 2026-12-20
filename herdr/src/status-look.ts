@@ -86,7 +86,10 @@ export function statusPlaced(
   page: StatusPage,
   room: number,
 ): StatusPlaced | null {
-  const subjects = new Map(statusListRows(page).map(r => [r.id, seenSubjectIds(r)]))
+  const standIns = (page.goal?.milestones ?? []).flatMap(m =>
+    m.subject ? [[m.id, seenSubjectIds(m.subject)] as const] : [],
+  )
+  const subjects = new Map([...statusListRows(page).map(r => [r.id, seenSubjectIds(r)] as const), ...standIns])
   const rows: StatusPlaced['rows'] = []
   let y = 0
   for (const { block, above } of spacesOf(blocks, () => false)) {
