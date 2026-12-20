@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-20T16:15:01.619Z. 752006 characters follow.
+// Built at 2026-12-20T17:45:08.118Z. 752882 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -740,6 +740,27 @@ var UNIT_SYMBOLS = new Set([
 ]);
 var UNIT_WORDS = ["nanosecond", "microsecond", "millisecond", "second", "minute", "hour", "day", "week", "month"];
 var PLURAL_UNIT_WORDS = new Set([...UNIT_WORDS, "byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "pixel"].map((unit) => `${unit}s`));
+function isUnitOf(word, before) {
+  const number = /^[<>~≤≥]?(\d[\d.,]*)$/.exec(before)?.[1];
+  const unit = word.toLowerCase().replace(/[.,;:!?)]+$/, "");
+  if (number === undefined)
+    return false;
+  return UNIT_SYMBOLS.has(unit) || PLURAL_UNIT_WORDS.has(unit) || number === "1" && UNIT_WORDS.includes(unit);
+}
+function nameWords(text) {
+  const words = [];
+  let before = "";
+  for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+    const last = words.length - 1;
+    const isUnit = last >= 0 && isUnitOf(word, before);
+    if (isUnit)
+      words[last] = `${words[last]} ${word}`;
+    else
+      words.push(word);
+    before = word;
+  }
+  return words;
+}
 function clipWords(text, limit) {
   const words = text.trim().split(/\s+/).filter(Boolean);
   return words.length <= limit ? words.join(" ") : `${words.slice(0, limit).join(" ")}…`;
@@ -6076,9 +6097,11 @@ function normalizeSessionRole(raw) {
 }
 function inferTerminalRole(opts) {
   const explicit = normalizeSessionRole(opts.explicitRole ?? undefined);
-  if (explicit)
+  if (explicit === "coordinator")
     return explicit;
-  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? "delegate" : null;
+  if (opts.namesParent)
+    return "delegate";
+  return explicit ?? (opts.hasTask ? "delegate" : null);
 }
 function askUrgencyTier(ask) {
   if (ask.kind === "stop" || ask.kind === "permission" || ask.kind === "dialog")
@@ -7479,18 +7502,13 @@ function parentClaims(t) {
   const label = (name) => text2(t?.labels?.[name]);
   const herdr = text2(t?.parent);
   const domain = label("fleet.domain");
+  const labels = [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null);
   const role = inferTerminalRole({
     explicitRole: label("inbox.role") ?? label("fleet.role"),
-    hasNativeParent: herdr !== null,
-    hasDomain: domain !== null,
+    namesParent: labels.length > 0 || herdr !== null || domain !== null,
     hasTask: label("fleet.task") !== null
   });
-  return {
-    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
-    herdr,
-    role,
-    domain
-  };
+  return { labels, herdr, role, domain };
 }
 function isAgentRunning(t) {
   return t.state === "live" && reportedApp(t) !== null;
@@ -8778,11 +8796,12 @@ function footerSummaryOf(summaries, view, scope, focusedKey, lookupTerminal, opt
   const otherLiveCount = groupNode ? liveSummaries.filter((s) => !subtreeKeys.has(s.sessionKey)).length : activeTotal;
   const isDefaultGroup = scope.kind === "follow" && isSupervisor && !preferSingle;
   const isPlain = focusedKey === null;
-  const showAllTab = scope.kind === "all" || isPlain && activeTotal > 0 || (scope.kind === "fleet" || isSupervisor) && otherLiveCount > 0;
+  const exitAllLabel = scope.kind === "all" && focusedNode && !isSupervisor ? `← ${sessionDisplayName(focusedNode.summary.name)}` : null;
+  const isAllTabAlone = exitAllLabel !== null;
+  const showAllTab = !isAllTabAlone && (scope.kind === "all" || isPlain && activeTotal > 0 || (scope.kind === "fleet" || isSupervisor) && otherLiveCount > 0);
   const allAsks = view?.chips.find((c) => c.scope.kind === "all")?.asks ?? (scope.kind === "all" ? view?.counts.asks ?? totalLiveAsks : totalLiveAsks);
   const showSessionTab = scope.kind === "fleet" ? focusedKey !== null && (focusedKey !== scope.rootKey || preferSingle) : isSupervisor && preferSingle;
   const elsewhereAsks = scope.kind === "follow" && !isSupervisor && !isPlain ? Math.max(0, totalLiveAsks - sessionAsks) : 0;
-  const exitAllLabel = scope.kind === "all" && focusedNode && !isSupervisor ? `← ${sessionDisplayName(focusedNode.summary.name)}` : null;
   return {
     mode,
     ancestors: [],
@@ -13870,7 +13889,8 @@ function statusEl(s, p, isInert) {
   if (s.does !== undefined)
     return keyEl(s, s.does, t);
   const { partEl, areButtonsLeaving } = partsOf3("status", s.id, s.mark, p);
-  const name = statusPartEl(s.stall ? `${s.name}${STALL_GAP}` : s.name).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(s.nameLevel === "faint" ? faintOf(t) : t.muted)).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
+  const wholeName = nameWords(s.name).map((word) => word.replaceAll(" ", " ")).join(" ");
+  const name = statusPartEl(s.stall ? `${wholeName}${STALL_GAP}` : wholeName).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(s.nameLevel === "faint" ? faintOf(t) : t.muted)).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : [];
   const toggle = s.fold?.toggle;
   const linePress = toggle ?? s.click;

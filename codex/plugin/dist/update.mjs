@@ -1092,8 +1092,9 @@ function normalizeSessionRole(raw) {
 }
 function inferTerminalRole(opts) {
   const explicit = normalizeSessionRole(opts.explicitRole ?? void 0);
-  if (explicit) return explicit;
-  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? "delegate" : null;
+  if (explicit === "coordinator") return explicit;
+  if (opts.namesParent) return "delegate";
+  return explicit ?? (opts.hasTask ? "delegate" : null);
 }
 function topologyFromEnv(env) {
   const rawParent = env.INBOX_PARENT?.trim() ?? "";
@@ -4434,22 +4435,17 @@ function parentClaims(t) {
   const label = (name) => text2(t?.labels?.[name]);
   const herdr = text2(t?.parent);
   const domain = label("fleet.domain");
+  const labels = [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null);
   const role = inferTerminalRole({
     explicitRole: label("inbox.role") ?? label("fleet.role"),
-    hasNativeParent: herdr !== null,
-    hasDomain: domain !== null,
+    namesParent: labels.length > 0 || herdr !== null || domain !== null,
     hasTask: label("fleet.task") !== null
   });
-  return {
-    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
-    herdr,
-    role,
-    domain
-  };
+  return { labels, herdr, role, domain };
 }
 function isDelegateClaims(claims) {
   const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
-  return claims.role !== "coordinator" && namesParent;
+  return claims.role === "delegate" && namesParent;
 }
 function isAgentRunning(t) {
   return t.state === "live" && reportedApp(t) !== null;

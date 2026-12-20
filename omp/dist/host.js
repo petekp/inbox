@@ -4025,11 +4025,6 @@ var MERGED_PREFIX = "merged in: ";
 function mergedLine(merged, fits) {
   return `${MERGED_PREFIX}${cutAtPhrase(merged, (names) => fits(`${MERGED_PREFIX}${names}`))}`;
 }
-function nameBeforeStall(name, fits) {
-  const words = nameWords(name);
-  const cuts = words.map((_, n) => n === 0 ? name : `${words.slice(0, words.length - n).join(" ")}\u2026`);
-  return cuts.find(fits) ?? cuts[cuts.length - 1] ?? name;
-}
 var STALL_GAP = " \xB7 ";
 var DAY_MS = 24 * 60 * 60000;
 function subjectStall(x, isHeld, isWorkRunning, now) {
@@ -8049,9 +8044,11 @@ function normalizeSessionRole(raw) {
 }
 function inferTerminalRole(opts) {
   const explicit = normalizeSessionRole(opts.explicitRole ?? undefined);
-  if (explicit)
+  if (explicit === "coordinator")
     return explicit;
-  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? "delegate" : null;
+  if (opts.namesParent)
+    return "delegate";
+  return explicit ?? (opts.hasTask ? "delegate" : null);
 }
 function topologyFromEnv(env) {
   const rawParent = env.INBOX_PARENT?.trim() ?? "";
@@ -8069,22 +8066,17 @@ function parentClaims(t) {
   const label = (name) => text4(t?.labels?.[name]);
   const herdr = text4(t?.parent);
   const domain = label("fleet.domain");
+  const labels = [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null);
   const role = inferTerminalRole({
     explicitRole: label("inbox.role") ?? label("fleet.role"),
-    hasNativeParent: herdr !== null,
-    hasDomain: domain !== null,
+    namesParent: labels.length > 0 || herdr !== null || domain !== null,
     hasTask: label("fleet.task") !== null
   });
-  return {
-    labels: [label("inbox.parent"), label("fleet.parent")].filter((ref) => ref !== null),
-    herdr,
-    role,
-    domain
-  };
+  return { labels, herdr, role, domain };
 }
 function isDelegateClaims(claims) {
   const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null;
-  return claims.role !== "coordinator" && namesParent;
+  return claims.role === "delegate" && namesParent;
 }
 function isAgentRunning(t) {
   return t.state === "live" && reportedApp(t) !== null;
@@ -14500,6 +14492,26 @@ function emptyTab(view, look) {
   return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
 
+// ../core/view/status-name-line.ts
+function nameLineRuns(line, stall) {
+  const last = line.words.at(-1) ?? "";
+  if (stall === null)
+    return line.words;
+  return line.place === "after-name" ? [...line.words.slice(0, -1), `${last}${STALL_GAP}${stall}`] : [...line.words, ...line.stallWords];
+}
+function nameBeforeStall(name, stall, measure) {
+  const words = nameWords(name);
+  const stallWords = stall === null ? [] : measure.textWidth(stall) <= measure.width ? [stall] : stall.split(" ");
+  const places = stall === null ? ["after-name"] : ["after-name", "own-line"];
+  const fits = (line) => nameLineRuns(line, stall).every((run) => measure.textWidth(run) <= measure.width) && measure.lineCount(line) <= STATUS_TEXT_LINES;
+  const cuts = words.map((_, n) => {
+    const kept = words.slice(0, words.length - n);
+    return n === 0 ? kept : [...kept.slice(0, -1), `${kept.at(-1) ?? ""}\u2026`];
+  });
+  const lines = cuts.flatMap((cut) => places.map((place) => ({ words: cut, place, stallWords })));
+  return lines.find(fits) ?? { words: cuts.at(-1) ?? [name], place: places.at(-1) ?? "own-line", stallWords };
+}
+
 // src/panel-page.ts
 var PAGE_MARK_AT = 1;
 var PAGE_TEXT_AT = PAGE_MARK_AT + 2;
@@ -14536,11 +14548,24 @@ function pageLine(d, indent, mark, name, namePaint, {
   ];
 }
 function stalledName(name, stall, room, namePaint, s) {
-  const tail = `${STALL_GAP}${stall.text}`.replaceAll(" ", GLUE);
-  const wrapped = (shown) => wrapText(`${shown}${tail}`, room);
-  const lines = wrapped(nameBeforeStall(name, (shown) => wrapped(shown).length <= STATUS_TEXT_LINES));
-  const words = s.dim(stall.text);
-  return lines.map((l) => l.endsWith(tail) ? namePaint(l.slice(0, -tail.length)) + s.dim(STALL_GAP) + words : namePaint(l.replaceAll(GLUE, " ")));
+  const whole = (run) => run.replaceAll(" ", GLUE);
+  const tail = whole(`${STALL_GAP}${stall.text}`);
+  const wrapped = (line) => {
+    const names = line.words.map(whole).join(" ");
+    const paragraphs = line.place === "after-name" ? [`${names}${tail}`] : [names, line.stallWords.map(whole).join(" ")];
+    return paragraphs.map((p) => wrapText(p, room));
+  };
+  const line = nameBeforeStall(name, stall.text, {
+    width: room,
+    textWidth: cellWidth,
+    lineCount: (l) => wrapped(l).flat().length
+  });
+  const [nameLines = [], stallLines = []] = wrapped(line);
+  const plain = (l) => l.replaceAll(GLUE, " ");
+  return [
+    ...nameLines.map((l) => l.endsWith(tail) ? namePaint(plain(l.slice(0, -tail.length))) + s.dim(STALL_GAP) + s.dim(stall.text) : namePaint(plain(l))),
+    ...stallLines.map((l) => s.dim(plain(l)))
+  ];
 }
 var markAt = (depth) => PAGE_MARK_AT + (PAGE_TEXT_AT - PAGE_MARK_AT) * depth;
 var childAt = (subjectDepth) => markAt(subjectDepth) + (PAGE_CHILD_AT - PAGE_MARK_AT);
