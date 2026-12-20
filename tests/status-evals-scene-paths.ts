@@ -36,6 +36,13 @@ function partOfEngine(s: Scene) {
   s.after.subjects.pop()
 }
 
+function engineOpenOnlyForConflicts(s: Scene, engine: SubjectStatus) {
+  pieceOf(s, 'engine').openOnlyFor = 'conflicts'
+  s.after.subjects = s.after.subjects.map(x =>
+    x.id === 's1' ? subject('s1', engine, 'Sync engine', 'conflict handling left', 10) : x,
+  )
+}
+
 function oneMilestoneForBoth(s: Scene, survive: 'working' | 'done', status: SubjectStatus) {
   withGoal(s)
   s.after.milestones = [{ ...s.after.milestones[0]!, name: 'Offline sync built', status }]
@@ -408,6 +415,12 @@ export const PATH_SCENES: PathScene[] = [
     path: 'a child under the subject of the piece that holds the piece it serves',
     good: s => childOfReview(s, 'engine'),
     bad: s => childOfReview(s, undefined),
+  },
+  {
+    rule: 'piece-once',
+    path: "a piece kept open only for another piece's work, beside that piece's own open row",
+    good: s => engineOpenOnlyForConflicts(s, 'done'),
+    bad: s => engineOpenOnlyForConflicts(s, 'working'),
   },
   ...MORE_PATH_SCENES,
 ]

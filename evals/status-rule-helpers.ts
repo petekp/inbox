@@ -68,6 +68,19 @@ export function subjectsHolding(p: Piece, facts: Pick<Facts, 'pieces'>, o: Sessi
 
 export const label = (s: Subject) => `"${s.name}: ${s.text}"`
 
+/** Each piece kept open only for another piece's work whose open row stands beside that piece's own open row. */
+export function workShownTwice(facts: Pick<Facts, 'pieces'>, o: SessionStatus | null): string[] {
+  return facts.pieces.flatMap(p => {
+    const work = facts.pieces.find(x => x.id === p.openOnlyFor)
+    if (work === undefined) return []
+    const own = subjectsFor(p, facts.pieces, o).filter(isOpen)
+    const its = subjectsFor(work, facts.pieces, o).filter(s => isOpen(s) && !own.includes(s))
+    return own.length > 0 && its.length > 0
+      ? [`${p.names[0]} stays open only for ${work.names[0]} and shows as ${[...own, ...its].map(label).join(' and ')}`]
+      : []
+  })
+}
+
 const SMALL_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'its'])
 
 /** The words that tell two names apart: words of three letters or more but a few small ones, and every word with a number. */
