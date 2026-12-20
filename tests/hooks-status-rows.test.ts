@@ -176,3 +176,30 @@ test('on the Status, a parent folds its rows by its name or its f key and opens 
   await clock.settle()
   expect(await desktop.find({ key: 'status-c1' })).toBeDefined()
 })
+
+test('on the Status in the terminal, a name and text of wide characters wrap at the same words as ones of the same cell widths in narrow characters', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+  const narrow = 'abcdefghijkl abcdefghijkl abcdefghijkl abcdefghijkl'
+  const wide = '検索検索検索 検索検索検索 検索検索検索 検索検索検索'
+  w.statusReply = [
+    'HEAD: Searching | Adding search',
+    `NEW: working | ${narrow} | ${narrow}`,
+    `NEW: working | ${wide} | ${wide}`,
+  ].join('\n')
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add search', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Plan ready.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  const terminal = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 } })
+  await terminal.press({ key: 'tab-key-overview' })
+  await clock.settle()
+  const wordsPerLine = async (key: string) =>
+    (await terminal.find({ key }))?.text.split('\n').map(line => line.split(' ').length)
+
+  expect(await wordsPerLine('status-s2-name')).toEqual(await wordsPerLine('status-s1-name'))
+  expect(await wordsPerLine('status-s2-text')).toEqual(await wordsPerLine('status-s1-text'))
+  expect((await wordsPerLine('status-s1-name'))?.length).toBeGreaterThan(1)
+})
