@@ -41,18 +41,19 @@ export function withoutRepeatedNow(page: StatusPage, o: SessionStatus | null, is
 
 /**
  * The subject drawn in its milestone's place, or null. No open ask may link directly to the milestone, and a dropped
- * milestone has none. While the milestone is open, it is the one open subject serving it that is named alike, beside
- * any other work that serves it. Once the milestone is done, it is the milestone's only subject, dropped ones counted,
- * done and named alike.
+ * milestone has none. It is the one subject serving the milestone that is named alike and open while the milestone is
+ * open, or done once the milestone is done, beside any other work that serves it.
  */
 export function subjectInPlaceOf(o: SessionStatus, m: Milestone, items: readonly Item[]): Subject | null {
   if (m.status === 'dropped' || items.some(i => o.askSubjects[i.id]?.includes(m.id))) return null
-  const work = o.subjects.filter(x => x.into === null && o.serves[x.id] === m.id)
-  const alike = work.filter(x => isOpen(m) === isOpen(x) && isNamedAlike(m.name, x.name))
-  const [one] = alike
-  const isOnlyOne = isOpen(m) ? alike.length === 1 : work.length === 1 && one?.status === 'done'
+  const isInStep = (x: Subject) => (isOpen(m) ? isOpen(x) : x.status === 'done')
+  const alike = o.subjects.filter(
+    x => x.into === null && o.serves[x.id] === m.id && isInStep(x) && isNamedAlike(m.name, x.name),
+  )
 
-  return isOnlyOne && one ? one : null
+  const [one, ...others] = alike
+
+  return one && others.length === 0 ? one : null
 }
 
 /**
