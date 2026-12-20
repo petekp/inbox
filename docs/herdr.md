@@ -27,6 +27,45 @@ To open the pane from a script, run
 `herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,
 taking the pane and terminal ids from the terminal's row in `herdr-app ls`.
 
+## Several agents at once
+
+A coordinator is a session that starts other sessions, its delegates, to do
+parts of its work. Each session must run in a Herdr app terminal on the same
+machine. Run a Codex CLI session with `codex --no-daemon`.
+
+- A delegate's questions and tasks show in its coordinator's inbox, not its
+  own, while the coordinator runs. When none runs, they show in its own.
+- A coordinator keeps its own questions and tasks, even when another session
+  started it. Its Status lists its running delegates.
+- A supervisor is a session with no parent that has a coordinator running
+  under it. Its pane opens on **Group**, with the asks of every session
+  under it. **This session** shows its own tabs, and **All** adds sessions
+  outside the group.
+
+Group, This session and All show only in the Herdr app pane. Claude Code,
+the ChatGPT app and omp list a coordinator's Herdr delegates in its Status,
+but not its child coordinators.
+
+The inbox reads each session's place from its Herdr terminal's labels:
+
+| Label | Means |
+|---|---|
+| `inbox.parent` or `fleet.parent` | The terminal of the session that started this one |
+| `inbox.role` or `fleet.role` | `coordinator` makes the session a coordinator |
+| `fleet.domain` | The area of work, such as a repo. A session with no parent label belongs to the coordinator of its domain. |
+
+Herdr also records which terminal started each terminal. The inbox reads
+that as the parent when no parent label names one. A session with a parent
+or a `fleet.domain`, and no `coordinator` role, is a delegate. So an agent
+you start from another agent's terminal becomes its delegate.
+
+The inbox does not set these labels.
+[petekp/coordinator](https://github.com/petekp/coordinator) sets them. Its
+`/coordinator` skill starts delegates, and `/meta-coordinator` starts
+coordinators under a supervisor. To set them by hand, run
+`hc label <terminal> inbox.parent=<parent terminal>`, and add
+`inbox.role=coordinator` for a child coordinator.
+
 ## Herdr's sidebar
 
 Inside a Herdr pane, Claude Code, omp and the Codex CLI report to Herdr's

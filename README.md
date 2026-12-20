@@ -294,7 +294,7 @@ Help lists the keys and what each mark means.
 
 Claude Code and omp show counts above the prompt and explain why a turn
 stopped. A sign-in problem replaces the empty count line. Claude Code has
-an Open inbox button. In omp, type `/inbox`. The ChatGPT app has no band.
+an Open inbox button. The ChatGPT app has no band.
 
 ### Herdr app pane
 
@@ -305,27 +305,32 @@ In a Herdr app terminal, the inbox can open in a pane beside the terminal.
    Herdr mod?". Press Install. The ChatGPT app asks the same question on its
    Inbox tab.
 2. Type `/inbox` again. The inbox opens in a pane to the right of the
-   terminal. Claude Code's Open inbox button does the same.
-3. The pane follows the last terminal you focused in its tab. A supervisor
-   opens on **Group**, with the asks from its own session and its children.
-   Choose **This session** for its own tabs or **All** for other sessions.
-   Use ← and → to switch tabs, `j` and `k` to move between rows, and esc to
-   return to the terminal.
+   terminal.
+3. The pane follows the last terminal you focused in its tab. **All** adds
+   other sessions. Use ← and → to switch tabs, `j` and `k` to move between
+   rows, and esc to return to the terminal.
 
 Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
 asked again.
 
-In agy, type `/inbox:open`. In the Codex CLI, send `$inbox:open` alone.
-Herdr's command palette (Cmd-Shift-P) also has **Open inbox**.
-[docs/herdr.md](docs/herdr.md) says more, and how to show what waits on you
-in Herdr's sidebar.
+In agy, type `/inbox:open`, and in the Codex CLI send `$inbox:open`.
+[docs/herdr.md](docs/herdr.md) also says how to show what waits on you in
+Herdr's sidebar.
+
+### Several agents at once
+
+A coordinator is a session that starts others to do parts of its work. Their
+questions and tasks show in its inbox. A supervisor runs other coordinators,
+and its Herdr pane opens on **Group**, with the asks of every session under it.
+[petekp/coordinator](https://github.com/petekp/coordinator) sets this up, and
+[docs/herdr.md](docs/herdr.md#several-agents-at-once) says how.
 
 ## Cost
 
 The inbox makes two model calls after each reply, one for the rows and one
-for the Status tab. In Claude Code the first costs about half a cent, and the
-second less.
-[docs/cost.md](docs/cost.md) gives token counts measured in Claude Code and Codex.
+for the Status tab. In Claude Code each costs under half a cent on a short
+exchange.
+[docs/cost.md](docs/cost.md) gives the token counts.
 
 ## What it runs, sends and changes
 
