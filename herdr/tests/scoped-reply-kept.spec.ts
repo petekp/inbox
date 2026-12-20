@@ -97,7 +97,7 @@ async function groupReply(paneProps: { scope?: string } = { scope: 'fleet:herdr:
   controller.syncTerminals(
     [
       { address: 't-meta', labels: labels('s-meta', { 'fleet.role': 'coordinator' }), program, ...running },
-      { address: 't-wrk', labels: labels('s-wrk', { 'fleet.parent': 't-meta' }), program },
+      { address: 't-wrk', labels: labels('s-wrk', { 'fleet.parent': 't-meta', 'fleet.role': 'coordinator' }), program },
     ],
     true,
     cx,

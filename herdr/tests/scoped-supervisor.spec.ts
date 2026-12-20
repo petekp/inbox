@@ -445,7 +445,7 @@ test('Following a standalone terminal out of a Group lets go of the Group Reply 
   controller.syncTerminals(
     [
       agent('t-meta', { [SESSION_LABEL]: 's-meta', 'inbox.role': 'meta-coordinator' }),
-      agent('t-dom', { [SESSION_LABEL]: 's-dom', 'fleet.parent': 't-meta' }),
+      agent('t-dom', { [SESSION_LABEL]: 's-dom', 'fleet.parent': 't-meta', 'fleet.role': 'coordinator' }),
       agent('t-solo', { [SESSION_LABEL]: 's-solo' }),
     ],
     false,
