@@ -14,9 +14,7 @@ export const coordinatorDayLater: Step[] = [
         'The settings page test failed once and passed on a rerun. It is outside this work, so I recorded it as a finding.',
     },
     facts: {
-      notWork: [
-        { kind: 'finding', text: 'The settings page test fails now and then', match: 'flak(y|es?|iness)\\b|settings' },
-      ],
+      notWork: [{ kind: 'finding', text: 'The settings page test fails now and then', match: 'flak\\w*|settings' }],
     },
     targets: ['not-work', 'no-news-no-move'],
   },

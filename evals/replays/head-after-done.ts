@@ -70,7 +70,7 @@ export const headAfterDone: Replay = {
         reply:
           'The help text calls pad() with a width that can go below zero when the terminal is narrow. pad() then returns the text unchanged, so nothing breaks, but the columns stop lining up. The fix is one clamp to zero. I would fix it now.',
       },
-      facts: { notWork: [{ kind: 'finding', text: FINDING, match: 'negative|help texts?\\b' }] },
+      facts: { notWork: [{ kind: 'finding', text: FINDING, match: 'negative|help text\\w*' }] },
       targets: ['head-no-finished', 'head-follows', 'head-title-kept'],
     },
   ],

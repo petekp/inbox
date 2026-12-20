@@ -110,8 +110,9 @@ function openShortWord(spelling: string): string | undefined {
   const isStem = /\\w[*+]\??(\\b|\$)?$/.test(spelling.replace(LOOKAROUND, ''))
   if (letters > SHORT_LETTERS || isStem) return undefined
   const end = last.index + word.length
-  const more = /\p{N}$/u.test(word) ? '0' : 'z'
-  const isOpen = factPattern(spelling).test(sample.slice(0, end) + more + sample.slice(end))
+  // A sample holds nothing a lookaround asks for around it, so a spelling that asks is judged without its lookarounds.
+  const judged = factPattern(spelling).test(sample) ? spelling : spelling.replace(LOOKAROUND, '')
+  const isOpen = ['z', '0'].some(more => factPattern(judged).test(sample.slice(0, end) + more + sample.slice(end)))
 
   return isOpen ? word : undefined
 }
