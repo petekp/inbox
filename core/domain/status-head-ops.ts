@@ -20,12 +20,23 @@ type AnswerWork = {
   isUnderWayWorkClosed: boolean
   /** The answer closed a subject it added. */
   isClosedWorkNew: boolean
-  /** Whether `description` names a subject the answer closed, by every content word of its name. */
-  namesClosed(description: string): boolean
+  /** Whether the head's description names a subject the answer closed that existed when it was written, as `namesKnownClosed` says. */
+  namesClosed(head: StatusHead): boolean
   /** Whether `description` names any closed subject, by every content word of its name. */
   namesFinished(description: string): boolean
   /** Whether `text` names a subject still working, waiting or held up after the answer, by every content word of its name. */
   namesUnderWay(text: string): boolean
+}
+
+/**
+ * Whether the head's description names one of `subjects` by every content word of its name, counting only subjects
+ * created by the time the description was written. A head an earlier build saved has no time, so every subject counts.
+ */
+function namesKnownClosed(subjects: readonly Subject[], head: StatusHead): boolean {
+  const { describedAt } = head
+  const known = describedAt === undefined ? subjects : subjects.filter(s => s.createdAt <= describedAt)
+
+  return namesAny(known, head.description)
 }
 
 function namesAny(subjects: readonly Subject[], description: string): boolean {
@@ -63,7 +74,7 @@ function answerWork(before: readonly Subject[], o: SessionStatus, now: number): 
     isOpenWorkClosed: closed.some(s => was.has(s.id)),
     isUnderWayWorkClosed,
     isClosedWorkNew,
-    namesClosed: description => namesAny(closed, description),
+    namesClosed: head => namesKnownClosed(closed, head),
     namesFinished: description =>
       namesAny(
         o.subjects.filter(s => !isOpen(s)),
@@ -78,7 +89,9 @@ function answerWork(before: readonly Subject[], o: SessionStatus, now: number): 
  * whatever else waits: the answer finished work that was under way before it, finished none that it started, and left
  * none working, newly waiting or worked on by a running child, and the head names none of the work still waiting or
  * held up. While other work goes on, a head that kept its title names work the answer finished, as
- * "Fixing the sync bug, then shipping 2.5" once the sync bug is done and 2.5 is under way. Once nothing is under way,
+ * "Fixing the sync bug, then shipping 2.5" once the sync bug is done and 2.5 is under way. Only work that existed when
+ * the description was written counts then: a side fix that started later, as "TestFlight notes" beside "Getting notes
+ * 2.6 onto TestFlight", shares its words by chance, and the description still says what goes on. Once nothing is under way,
  * it is stale when it names any finished work, or when the answer finished the work it was about: under a kept title,
  * any work that was open before the answer, and under a new title, work that was under way before it or that it
  * started. A side fix that started and finished while the head's work waits queued leaves the description.
@@ -91,7 +104,7 @@ function isDescriptionStale(head: StatusHead | null, isTitleKept: boolean, work:
     !work.isChildWorking &&
     !work.namesUnderWay(`${head.title} ${head.description}`)
   if (isHeadWorkDone) return true
-  if (!work.isNothingUnderWay) return isTitleKept && work.namesClosed(head.description)
+  if (!work.isNothingUnderWay) return isTitleKept && work.namesClosed(head)
   const isHeadWorkClosed = isTitleKept ? work.isOpenWorkClosed : work.isUnderWayWorkClosed || work.isClosedWorkNew
 
   return isHeadWorkClosed || work.namesFinished(head.description)
@@ -106,8 +119,15 @@ function isDescriptionStale(head: StatusHead | null, isTitleKept: boolean, work:
  * the title's wording and takes the line's description, so a corrected description applies, and a line with another
  * title replaces the head.
  */
-function headAfter(last: StatusHead | null, op: Extract<Op, { kind: 'head' }>, work: AnswerWork): StatusHead {
-  const line = { title: clipWords(op.title, NAME_KEPT), description: clipWords(op.description, DESCRIPTION_KEPT) }
+function headAfter(
+  last: StatusHead | null,
+  op: Extract<Op, { kind: 'head' }>,
+  work: AnswerWork,
+  now: number,
+): StatusHead {
+  const title = clipWords(op.title, NAME_KEPT)
+  const description = clipWords(op.description, DESCRIPTION_KEPT)
+  const line: StatusHead = description === '' ? { title, description } : { title, description, describedAt: now }
   if (last === null) return line
   const isIdleSameTitle = work.isNothingUnderWay && hasSameWords(last.title, op.title)
   if (isIdleSameTitle && (last.description === '' || work.isOpenWorkClosed)) return last
@@ -117,7 +137,7 @@ function headAfter(last: StatusHead | null, op: Extract<Op, { kind: 'head' }>, w
   if (!hasSameWords(last.title, op.title)) return line
   const isSameDescription = line.description === '' || hasSameWords(last.description, line.description)
 
-  return isSameDescription ? last : { title: last.title, description: line.description }
+  return isSameDescription ? last : { ...line, title: last.title }
 }
 
 /** The head after a HEAD line in an answer that found the subjects `before`, read once its subject changes in `o` applied at `now`. */
@@ -127,7 +147,7 @@ export function headAfterLine(
   before: readonly Subject[],
   now: number,
 ): StatusHead {
-  return headAfter(o.head, op, answerWork(before, o, now))
+  return headAfter(o.head, op, answerWork(before, o, now), now)
 }
 
 /** `o` with the head's description cleared when it no longer says what the session is doing, as `isDescriptionStale` says. */
@@ -136,5 +156,5 @@ export function withStaleDescriptionCleared(o: SessionStatus, last: SessionStatu
   const isTitleKept = !!last?.head && o.head.title === last.head.title
   const isStale = isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now))
 
-  return isStale ? { ...o, head: { ...o.head, description: '' } } : o
+  return isStale ? { ...o, head: { title: o.head.title, description: '' } } : o
 }

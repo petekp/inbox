@@ -66,14 +66,18 @@ test('a Status saved before subjects keeps its open work, dated at the last look
   expect(upgradeStatus({ headline: 'x', lastLookAt: null })?.head?.title).toBe('x')
 })
 
-test('a goal string an earlier model wrote becomes the head with no description and never the goal, and a saved head keeps both lines', () => {
-  const head = { title: 'Offline sync', description: 'Adding offline sync to the notes app' }
+test('a goal string an earlier model wrote becomes the head with no description and never the goal, and a saved head keeps both lines and when its description was written', () => {
+  const head = { title: 'Offline sync', description: 'Adding offline sync to the notes app', describedAt: 100 }
   const old = upgradeStatus({ role: 'coordinator', goal: 'Ship notes 2.4', subjects: [] })
 
   expect(old?.head).toEqual({ title: 'Ship notes 2.4', description: '' })
   expect(old?.goal).toBeNull()
   expect(upgradeStatus({ goal: '', subjects: [] })?.head).toBeNull()
   expect(upgradeStatus({ head, subjects: [] })?.head).toEqual(head)
+  expect(upgradeStatus({ head: { ...head, describedAt: undefined }, subjects: [] })?.head).toEqual({
+    title: 'Offline sync',
+    description: 'Adding offline sync to the notes app',
+  })
 })
 
 test('a saved Status drops subjects and children it cannot read and the background children an earlier build made, reads a delegate state it does not know as none, and nothing else is a Status', () => {
