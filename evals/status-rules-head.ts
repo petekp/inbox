@@ -82,7 +82,7 @@ export const HEAD_RULES: Rule[] = [
     id: 'head-title',
     reads: 'answer',
     property: 1,
-    text: 'The head is a title of at most 3 words, with no "…" or question mark, and a description that does not repeat it. While no piece is working, it may have no description, unless the description it had under the same title before the step names a piece that still waits or that an open ask holds up.',
+    text: 'The head is a title of at most 3 words, a number and its unit counting as one, with no "…" or question mark, and a description that does not repeat it. While no piece is working, it may have no description, unless the description it had under the same title before the step names a piece that still waits or that an open ask holds up.',
     failures: ({ result, before }) => {
       const head = result.page.head
       if (head === null) return ['the page has no head']

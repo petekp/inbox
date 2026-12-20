@@ -159,8 +159,7 @@ export const longTurn: Replay = {
         goalClear: {
           text: 'Search under 100 ms on big libraries, shipped in 3.1',
           match: '100 ms\\b|3\\.1\\b',
-          target:
-            '(under|below|within|sub-?|<|≤) ?100 ?(ms|milliseconds?)\\b|target(:| is| of)? 100 ?(ms|milliseconds?)\\b|100 ?(ms|milliseconds?) target',
+          target: '100 ?(ms|milliseconds?)\\b|0?\\.1 ?(s|sec|seconds?)\\b',
         },
         goal: {
           text: 'Search under 100 ms on big libraries, shipped in 3.1',

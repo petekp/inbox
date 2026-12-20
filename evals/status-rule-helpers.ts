@@ -4,9 +4,9 @@ import { factPattern, orId, rightStatuses } from './status-facts'
 import type { Facts, Piece } from './status-facts'
 import type { StepResult } from './status-replay'
 
-/** A word that names a time, which code writes and the model never does. */
+/** A word that names a time, which code writes and the model never does. A duration after "under" or "at most" is a measure. */
 export const TIME_WORDS =
-  /\b(today|yesterday|tonight|tomorrow|this (morning|afternoon|evening|week)|last night|ago|just now|earlier today|\d+\s*(m|h|d|min|mins|minutes?|hours?|days?))\b/i
+  /\b(today|yesterday|tonight|tomorrow|this (morning|afternoon|evening|week)|last night|ago|just now|earlier today|(?<!\b(under|below|within|than|most)\s+[\d.,]*|[<≤]\s*[\d.,]*)\d+\s*(m|h|d|min|mins|minutes?|hours?|days?))\b/i
 
 /** A date: a month or weekday name, or a day of the month, as in "by the 14th". */
 export const DATE_WORDS =
