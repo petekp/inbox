@@ -4200,7 +4200,10 @@ function milestoneRows(m, isUnfolded, isCollapsed = NONE_COLLAPSED, presses = NO
   return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : unfoldedRows(m.rows, isUnfolded, isCollapsed, presses);
 }
 var listRows = (milestones, rows) => [
-  ...milestones.flatMap((m) => [...m.subject ? [m.subject] : [], ...m.foldId === null ? m.rows : []]),
+  ...milestones.flatMap((m) => [
+    ...m.subject ? [{ ...m.subject, foldCount: 0 }] : [],
+    ...m.foldId === null ? m.rows : []
+  ]),
   ...rows
 ];
 function statusListRows(page, isCollapsed = NONE_COLLAPSED) {
@@ -11720,14 +11723,13 @@ function withoutRepeatedNow(page, o, isCollapsed) {
   return isRepeated ? { ...page, goal: { ...g, now: null } } : page;
 }
 function subjectInPlaceOf(o, m, items) {
-  if (m.status === "dropped")
+  if (m.status === "dropped" || items.some((i) => o.askSubjects[i.id]?.includes(m.id)))
     return null;
   const work = o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
-  const [only] = work;
-  if (work.length !== 1 || !only || only.status === "dropped" || isOpen(m) !== isOpen(only))
-    return null;
-  const isAskedDirectly = items.some((i) => o.askSubjects[i.id]?.includes(m.id));
-  return !isAskedDirectly && isNamedAlike(m.name, only.name) ? only : null;
+  const alike = work.filter((x) => isOpen(m) === isOpen(x) && isNamedAlike(m.name, x.name));
+  const [one] = alike;
+  const isOnlyOne = isOpen(m) ? alike.length === 1 : work.length === 1 && one?.status === "done";
+  return isOnlyOne && one ? one : null;
 }
 function isTitleRepeated(title, subjects, rows) {
   const drawnIds = new Set(rows.flatMap((r) => r.kind === "subject" ? [r.id] : []));
@@ -11743,19 +11745,22 @@ function headPart(head, goal, subjects, rows) {
   const hasContentUnder = rows.length > 0 || goal === null && head.description !== null;
   return hasContentUnder && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description, isTitle: true }] : [];
 }
-function milestoneAsSubject(m, subjectRows) {
+var isHeldTone = (tone) => tone === "needsYou" || tone === "tasks";
+function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
   const [row, ...under] = subjectRows;
   if (row?.kind !== "subject")
     return m;
-  const work = under.map((r) => r.kind === "child" || r.kind === "more" || r.kind === "ask" ? { ...r, branch: null } : r);
+  const work = [
+    ...under.map((r) => r.kind === "child" || r.kind === "more" || r.kind === "ask" ? { ...r, branch: null } : r),
+    ...rest
+  ];
   return {
     ...m,
-    id: row.id,
     mark: row.mark,
-    tone: row.tone,
+    tone: isHeldTone(m.tone) ? m.tone : row.tone,
     name: row.name,
     foldId: null,
-    foldCount: work.length === 0 ? 0 : row.foldCount,
+    foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
     was: row.was,
     rows: work,
@@ -11838,9 +11843,19 @@ function buildGoalWithRows(args) {
   const withRows = (m, p) => {
     const milestone = o?.milestones.find((x) => x.id === m.id);
     const hasLooseWork = loose.some((l) => l.milestoneId === m.id);
-    const inPlace = o && milestone && !hasLooseWork ? subjectInPlaceOf(o, milestone, items) : null;
-    if (inPlace)
-      return milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0));
+    const hasOwnAsk = m.rows.length > 0;
+    const inPlace = o && milestone && !hasLooseWork && !hasOwnAsk ? subjectInPlaceOf(o, milestone, items) : null;
+    if (inPlace) {
+      const isOther = (x) => x.id !== inPlace.id;
+      const rest = {
+        shown: p.shown.filter(isOther),
+        newClosed: p.newClosed.filter(isOther),
+        named: p.named.filter(isOther),
+        foldedOpen: p.foldedOpen.filter(isOther),
+        foldedDone: p.foldedDone.filter(isOther)
+      };
+      return milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0), foldedPartRows(`${m.id}-`, rest, ctx, foldCtx, 1), workCount(rest));
+    }
     const rows = [...m.rows, ...looseRows(m.id, 1), ...foldedPartRows(`${m.id}-`, p, ctx, foldCtx, 1)];
     const changedAt = milestone?.changedAt ?? Infinity;
     const isShrunk = m.place === "done" && look !== null && changedAt <= look && isAllSeen(m, p);
