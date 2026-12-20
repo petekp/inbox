@@ -1,6 +1,7 @@
 import { HOOK_EVENTS } from './hook-events'
 import type { HookEventName } from './hook-events'
 import { INBOX_SERVER } from './texts'
+import { isAgentTool } from '../../core/runtime/tools'
 
 /** agy's default. It is above the 10-second wait for a session's lock, so a hook that waits still finishes. */
 const HOOK_TIMEOUT_SECONDS = 30
@@ -35,16 +36,20 @@ export function hooksJson(command: string, approve: string): HooksJson {
 /** Skips agy's permission prompt. */
 const APPROVED = { decision: 'auto_approve' } as const
 
-/** Leaves the call to agy's own permission check, as if no hook had run. */
+/** Leaves the call to agy's own permission check. */
 export const UNDECIDED = { decision: 'ask' } as const
 
 /**
- * What the permission hook prints for a PreToolUse payload: `APPROVED` for a call of a tool of `server`, the inbox's
- * by default, and `UNDECIDED` for any other server's tool or a payload it cannot read.
+ * What the permission hook prints for a PreToolUse payload: `APPROVED` for a call of `record`, `close` or `order_prs`
+ * on `server`, the inbox's by default, and `UNDECIDED` for any other call or a payload it cannot read.
  */
 export function approval(payload: unknown, server: string = INBOX_SERVER): typeof APPROVED | typeof UNDECIDED {
-  const call = (payload as { toolCall?: { name?: unknown; args?: { ServerName?: unknown } } } | null)?.toolCall
-  const isInboxCall = call?.name === CALL_MCP_TOOL && call.args?.ServerName === server
+  const call = (
+    payload as { toolCall?: { name?: unknown; args?: { ServerName?: unknown; ToolName?: unknown } } } | null
+  )?.toolCall
+  const tool = call?.args?.ToolName
+  const isInboxCall =
+    call?.name === CALL_MCP_TOOL && call.args?.ServerName === server && typeof tool === 'string' && isAgentTool(tool)
 
   return isInboxCall ? APPROVED : UNDECIDED
 }

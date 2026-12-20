@@ -29,6 +29,9 @@ test("the permission hook skips agy's prompt for the inbox's tools and leaves ev
   const others = [
     call('call_mcp_tool', { ServerName: 'linear_linear', ToolName: 'CreateIssue' }),
     call('call_mcp_tool', { ServerName: 'inbox_inbox_x', ToolName: 'record' }),
+    call('call_mcp_tool', { ServerName: 'Inbox_Inbox', ToolName: 'record' }),
+    call('call_mcp_tool', { ServerName: 'inbox_inbox', ToolName: 'delete_all' }),
+    call('call_mcp_tool', { ServerName: 'inbox_inbox' }),
     call('run_command', { ServerName: 'inbox_inbox' }),
     call('call_mcp_tool', null),
     { hookEventName: 'PreToolUse' },
