@@ -58,8 +58,8 @@ export const sessionKey = (id: string) => `s:${id}`
 export const updating = exclusiveKeys()
 
 /**
- * The session a look draws: `session`, with the ledger, PR views, presses and turn counts of the sample while it shows,
- * and the sample's place and presence.
+ * The session a look draws: `session`, or while the sample shows, an empty session with the sample's ledger, PR views,
+ * presses, turn counts, place and presence, so no failure or update state of the real session shows on the sample.
  */
 export function drawnSession(
   session: Session,
@@ -68,10 +68,14 @@ export function drawnSession(
   now: number,
 ): Session {
   const { ledger, stop, prViews, lastActions, turns } = drawn
-  const collapsed = isDemo ? (drawn.collapsed ?? {}) : session.collapsed
-  const s = { ...session, ledger, stop, prViews, lastActions, collapsed, presence: { ...session.presence, ...turns } }
+  if (!isDemo) return { ...session, ledger, stop, prViews, lastActions, presence: { ...session.presence, ...turns } }
+  const sample = emptySession()
+  const collapsed = drawn.collapsed ?? {}
 
-  return isDemo ? withDemoPresence(s, now) : s
+  return withDemoPresence(
+    { ...sample, ledger, stop, prViews, lastActions, collapsed, presence: { ...sample.presence, ...turns } },
+    now,
+  )
 }
 
 /** The `CLAUDE_CODE_ENTRYPOINT` values the desktop app gives the Claude Code sessions it starts. */
