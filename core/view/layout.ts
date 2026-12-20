@@ -118,6 +118,28 @@ export function indentStep(width: number, s: IndentSizes): number {
   return Math.min(s.mark, Math.max(s.minStep, room))
 }
 
+/** The fewest cells a Status row's text keeps in the terminal and omp, about a long word's width, before rows step in less. */
+export const MIN_TEXT_COLUMN_CELLS = 10
+
+/** The terminal and omp's indent steps, in cells: the full step, its arm and a space, and the narrow step, its arm alone. */
+export const STATUS_STEP_CELLS = { full: 3, narrow: 2 } as const
+
+/** How a whole-cell look steps its Status rows in: each depth's step, and whether an open done fold's rows sit level with it. */
+export type CellNesting = { step: number; isDoneFoldLevel: boolean }
+
+/**
+ * How the terminal and omp nest Status rows in `columns` cells, counted from the list's mark column to the last cell its
+ * text may take, after marks `markCells` wide. They lay out in whole cells, so the step drops from full to narrow
+ * when the deepest row would keep less than `MIN_TEXT_COLUMN_CELLS` of text. Past that, an open done fold's rows stop
+ * stepping in under its line, which draws no connector to them.
+ */
+export function cellNesting(columns: number, markCells: number): CellNesting {
+  const keepsText = (step: number) => columns - markCells - step * STATUS_DEEPEST_DEPTH >= MIN_TEXT_COLUMN_CELLS
+  if (keepsText(STATUS_STEP_CELLS.full)) return { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
+
+  return { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: !keepsText(STATUS_STEP_CELLS.narrow) }
+}
+
 /**
  * How far a row's buttons start left of its text: none at the full step, and the mark column's width at `minStep`, in
  * proportion between, so the buttons slide with the step. A button's label then has the mark column too at the

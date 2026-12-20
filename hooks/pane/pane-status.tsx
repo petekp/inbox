@@ -78,6 +78,7 @@ export function paneStatus(
     desktopBlockWidth,
     fitsStatusLine,
     statusTree,
+    statusStep,
     markWidth,
     markGlyph,
     desktopFrame,
@@ -169,7 +170,7 @@ export function paneStatus(
           overflow="hidden"
           backgroundColor={isSelected ? pal.selection : undefined}
         >
-          <Box width={statusMarkAt + markWidth * depth} flexShrink={0} />
+          <Box width={statusMarkAt + statusStep * depth} flexShrink={0} />
           <Box width={markWidth} flexShrink={0}>
             {mark}
           </Box>
@@ -269,7 +270,7 @@ export function paneStatus(
           Box,
           Text,
           pal,
-          markWidth,
+          statusStep,
           statusMarkAt,
           statusFrameEdge,
           statusTextWidth,

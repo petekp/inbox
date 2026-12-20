@@ -1,4 +1,5 @@
 import { cellWidth, cutForEllipsis } from '../../core/domain/text'
+import { cellNesting } from '../../core/view/layout'
 import { statusKeyPlan } from '../../core/view/status-keys'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
@@ -18,8 +19,8 @@ import type { Style } from './panel'
 /** Where a Status row's mark sits: in the head's column, so the list lines up with it. A subject's text starts at `PAGE_TEXT_AT`. */
 export const PAGE_MARK_AT = 1
 export const PAGE_TEXT_AT = PAGE_MARK_AT + 2
-/** Where the mark of a child under a subject sits: after the tree's arm, which starts under the subject's mark. */
-const PAGE_CHILD_AT = PAGE_MARK_AT + 3
+/** How the Status rows step in on a panel `width` cells wide, with the rows' text ending a cell short of its edge. */
+export const pageNesting = (width: number) => cellNesting(width - 1 - PAGE_MARK_AT, PAGE_TEXT_AT - PAGE_MARK_AT)
 
 const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
   mid: { first: '├─', rest: '│' },
@@ -120,8 +121,11 @@ function stalledName(
  */
 const markAt = (depth: number) => PAGE_MARK_AT + (PAGE_TEXT_AT - PAGE_MARK_AT) * depth
 
-/** Where a child under a subject at `depth` draws its mark: after the tree's arm, which starts under the subject's mark. */
-const childAt = (subjectDepth: number) => markAt(subjectDepth) + (PAGE_CHILD_AT - PAGE_MARK_AT)
+/**
+ * Where a child under a subject at `depth` draws its mark: one step past the subject's mark, after the tree's arm, which
+ * starts under the subject's mark.
+ */
+const childAt = (subjectDepth: number, d: Draw) => markAt(subjectDepth) + d.nesting.step
 
 /**
  * A row's lines with the tree line at column `at`: `first` on its first line when given, and `rest` on each line
@@ -220,7 +224,7 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
   }
   if (row.kind === 'ask') {
     const mark = paintMark({ ...row, isRunning: false }, now, s)
-    const askAt = row.branch ? childAt(row.depth - 1) : at
+    const askAt = row.branch ? childAt(row.depth - 1, d) : at
     const out = [
       ...pageLine(d, askAt, mark, row.text, t => s.tone(row.tone, t)),
       ...pageButtonLines({ id: row.id, keys: statusKeyPlan(row) }, d, isSelected, askAt + PAGE_TEXT_AT - PAGE_MARK_AT),
@@ -233,14 +237,14 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
   if (row.kind === 'child') {
     const mark = paintMark(row, now, s)
     if (!row.branch) return pageLine(d, at, mark, row.name, s.dim, { text: row.text })
-    const out = pageLine(d, childAt(row.depth - 1), mark, row.name, s.dim, { text: row.text })
+    const out = pageLine(d, childAt(row.depth - 1, d), mark, row.name, s.dim, { text: row.text })
 
     return withTree(out, markAt(row.depth - 1), TREE_ARMS[row.branch].first, TREE_ARMS[row.branch].rest, s)
   }
   if (row.kind === 'more') {
     if (!row.branch) return [' '.repeat(textAt) + s.dim(row.text)]
     const arm = TREE_ARMS[row.branch]
-    const line = ' '.repeat(childAt(row.depth - 1) + 2) + s.dim(row.text)
+    const line = ' '.repeat(childAt(row.depth - 1, d) + 2) + s.dim(row.text)
 
     return withTree([line], markAt(row.depth - 1), arm.first, arm.rest, s)
   }

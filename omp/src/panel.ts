@@ -24,7 +24,7 @@ import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { drawGoalPart, goalPartId, goalPartSubjects, workRowLines } from './panel-goal'
-import { drawPageRow, PAGE_MARK_AT, PAGE_TEXT_AT } from './panel-page'
+import { drawPageRow, PAGE_MARK_AT, PAGE_TEXT_AT, pageNesting } from './panel-page'
 import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
 import { collapsedIn, earlierPressesOf, fit, indented, spread } from './panel-text'
 
@@ -159,8 +159,8 @@ export function drawPanel(
   minHeight = 0,
 ): { lines: string[]; pageTop: number; isRevealed: boolean; shownSubjects: string[] } {
   screen = withUnshownChanges(screen, ui)
-  const d: Draw = { screen, ui, width, now, style }
-  const entries = entriesOf(screen, ui, ui.tab, now)
+  const d: Draw = { screen, ui, width, now, style, nesting: pageNesting(width) }
+  const entries = entriesOf(screen, ui, ui.tab, now, d.nesting.isDoneFoldLevel)
   const selected = selectedLine(linesOf(entries), ui)
   const rule = style.dim('─'.repeat(width))
   const error = footerError(ui.tab, screen.view.status, screen.view.statusPage)
@@ -279,8 +279,8 @@ export function drawPanel(
   const shown = !isOverflowing
     ? body
     : isPage
-      ? pageWindow(body, pageTop, room, style)
-      : scrolled(body, selectedAt, room, style)
+      ? pageWindow(body, pageTop, room, width, style)
+      : scrolled(body, selectedAt, room, width, style)
 
   const isStatusShown = ui.tab === 'overview' && !ui.isHelpShown
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length }

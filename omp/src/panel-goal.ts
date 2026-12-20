@@ -12,7 +12,8 @@ import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../co
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine } from '../../core/view/status-page-parts'
 import type { StatusPage } from '../../core/view/status-page'
-import { milestoneRows } from '../../core/view/status-folds'
+import { milestoneRows, withDoneFoldsLevel } from '../../core/view/status-folds'
+import { STATUS_STEP_CELLS } from '../../core/view/layout'
 import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import type { PathLine, WorkJoint } from '../../core/view/status-path'
@@ -78,6 +79,7 @@ export function goalSection(
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed,
   presses: EarlierPresses,
+  isDoneFoldLevel = false,
 ): Entry[] {
   const isTyping = typing === GOAL_KEYS_ID
   const g = page.goal
@@ -97,7 +99,8 @@ export function goalSection(
     goalEntry({ is: 'title', goal: g, isTyping }),
     ...(fold === null ? [] : [goalEntry({ is: 'fold', fold })]),
     ...milestones.flatMap((row, n) => {
-      const rows = milestoneRows(row, isUnfolded, isCollapsed, presses)
+      const unleveled = milestoneRows(row, isUnfolded, isCollapsed, presses)
+      const rows = isDoneFoldLevel ? withDoneFoldsLevel(unleveled) : unleveled
       const joints = workJoints(rows, row.line)
 
       return [
@@ -120,11 +123,15 @@ function withPathLine(lines: string[], line: PathLine, s: Style): string[] {
 const ARMS = { tee: '├─', elbow: '└─' } as const
 
 /**
- * A milestone's work row, drawn one cell narrower so it can sit a cell further in, where a subject's child sits after
- * its arm. Its joint then draws its arm and a space before its mark.
+ * A milestone's work row. At the full step it draws one cell narrower so it can sit a cell further in, where a
+ * subject's child sits after its arm, and its joint then draws its arm and a space before its mark. At the narrow step
+ * its mark follows the arm.
  */
 export function workRowLines(draw: (width: number) => string[], joint: WorkJoint, d: Draw): string[] {
-  const shifted = draw(d.width - 1).map(l => `${l.slice(0, PAGE_TEXT_AT - 1)} ${l.slice(PAGE_TEXT_AT - 1)}`)
+  const gap = ' '.repeat(d.nesting.step - STATUS_STEP_CELLS.narrow)
+  const shifted = draw(d.width - gap.length).map(
+    l => `${l.slice(0, PAGE_TEXT_AT - 1)}${gap}${l.slice(PAGE_TEXT_AT - 1)}`,
+  )
 
   return withJoint(shifted, joint, d.style)
 }

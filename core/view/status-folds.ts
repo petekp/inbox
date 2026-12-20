@@ -117,6 +117,20 @@ function withoutCollapsed(rows: StatusRow[], isCollapsed: IsCollapsed): StatusRo
   })
 }
 
+/**
+ * `rows` with each open done fold's rows one step in less, level with the fold's line, for a list too narrow for its
+ * deepest rows to keep their text. The fold's line draws no connector to its rows, so no connector moves.
+ */
+export function withDoneFoldsLevel(rows: StatusRow[]): StatusRow[] {
+  let foldAt: number | null = null
+
+  return rows.map(r => {
+    if (foldAt !== null && r.depth > foldAt) return { ...r, depth: r.depth - 1 }
+    foldAt = r.kind === 'done-fold' ? r.depth : null
+    return r
+  })
+}
+
 /** A milestone's own ask rows, one step in from it, which show while the person folded it. */
 const askRowsOf = (rows: StatusRow[]) => rows.filter(r => r.kind === 'ask' && r.depth === 1)
 

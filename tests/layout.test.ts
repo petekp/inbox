@@ -3,14 +3,17 @@ import { test } from './test-with-timeout'
 
 import {
   actionsOutdent,
+  cellNesting,
   CHILD_GAP_PT,
   EDGE_PT,
   indentStep,
   MARK_PT,
   MIN_STEP_PT,
+  MIN_TEXT_COLUMN_CELLS,
   MIN_TEXT_COLUMN_PT,
   STATUS_DEEPEST_DEPTH,
   STATUS_INDENT_PT,
+  STATUS_STEP_CELLS,
   HEAD_GAP_PT,
   INSIDE_GAP_PT,
   ITEM_GAP_PT,
@@ -42,6 +45,18 @@ test('a nested Status row keeps whole words in a narrow tab: every indent step s
   expect(indentStep(140, STATUS_INDENT_PT)).toBe(MIN_STEP_PT)
   const steps = Array.from({ length: 300 }, (_, n) => indentStep(100 + n, STATUS_INDENT_PT))
   expect(steps.every((step, n) => n === 0 || (step >= (steps[n - 1] ?? 0) && step - (steps[n - 1] ?? 0) <= 1))).toBe(
+    true,
+  )
+})
+
+test('in whole cells, a nested Status row takes the full step while its deepest row keeps a long word, then the narrow step, then levels an open done fold', () => {
+  const deepestText = (columns: number) => columns - 3 - STATUS_DEEPEST_DEPTH * cellNesting(columns, 3).step
+  const widths = Array.from({ length: 40 }, (_, n) => 10 + n)
+  const kept = widths.filter(c => cellNesting(c, 3).step === STATUS_STEP_CELLS.full)
+
+  expect(kept.every(c => deepestText(c) >= MIN_TEXT_COLUMN_CELLS)).toBe(true)
+  expect(cellNesting(Math.min(...kept) - 1, 3)).toEqual({ step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: false })
+  expect(widths.filter(c => cellNesting(c, 3).isDoneFoldLevel).every(c => deepestText(c) < MIN_TEXT_COLUMN_CELLS)).toBe(
     true,
   )
 })

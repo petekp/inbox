@@ -13,6 +13,9 @@ import type { Style } from '../src/panel'
 import { demoState } from '../src/demo'
 import { emptyState } from '../src/state'
 import { drawn, ESC, labelOf, NOW, onPage, screenOf, strip, style, text } from './panel-harness'
+import { emptySession } from '../../core/view/session-files'
+import { statusFoldIds } from '../../tests/view-contract'
+import { after } from '../../tests/status-helpers'
 
 const toneNamed: Style = { ...style, tone: (name, s) => `<${name}>${s}</${name}>` }
 
@@ -210,4 +213,41 @@ test('in a narrow panel, a nested Status row wraps its text inside the edge', ()
 
   expect(at).toBeGreaterThan(-1)
   expect(lines.slice(at, at + 3).every(l => l.length < width)).toBe(true)
+})
+
+test('in a panel too narrow for the full step, a child steps in two cells with its mark after its arm, and keeps whole words', () => {
+  const lines = text(screenOf(), onPage, 22).split('\n')
+  const at = lines.findIndex(l => l.includes('Review the'))
+
+  expect(lines[at]).toContain('├─◎ Review the')
+  expect(lines[at + 1]).toContain('│   gesture code')
+})
+
+test('in a panel too narrow for the narrow step, an open done fold’s rows hang from the milestone level with the fold', () => {
+  const started = after(
+    null,
+    'HEAD: Import | Making CSV import ready to demo\nNEW: working | CSV import | bad rows skipped\nNEW: queued | Demo script | outline not started',
+    10,
+  )
+  const withGoal = after(started, 'GOAL: Import ready to demo | done Parsing works; queued Demo script', 20)
+  const doneWork = [
+    'SERVES: s2 | m2',
+    'NEW: working | Script outline | drafting',
+    'NEW: working | Voice over | recording',
+    'SERVES: s3 | m2',
+    'SERVES: s4 | m2',
+    'DONE: s3 | outline written',
+    'DONE: s4 | voice recorded',
+  ].join('\n')
+  const overview = { ...after(withGoal, doneWork, 30), lastLookAt: 40 }
+  const session = emptySession()
+  const view = sessionView({ ...session, ledger: { ...session.ledger, overview } }, 50, SETTLED_MS, NO_HOLDS)
+  const screen = screenOf({ view })
+  const lines = text(screen, { ...onPage, statusUnfolded: statusFoldIds(view.statusPage) }, 19).split('\n')
+
+  expect(lines.filter(l => /^ [├└]─/.test(l)).map(l => l.slice(3).trim())).toEqual([
+    '2 done v',
+    '✓ Script',
+    '✓ Voice over',
+  ])
 })
