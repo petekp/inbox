@@ -10,16 +10,24 @@ between replies.
 
 | What the inbox adds | Input tokens | Output tokens | Estimated cost |
 |---|---|---|---|
-| A Sonnet call after each of Claude's replies, to update the inbox | About 2.5k of instructions, cached, and a prompt, not cached. The prompt is a few hundred tokens for a short exchange. It grows with the reply, up to about 5k plus the open rows. | 100–250 | Under 0.5¢ for a short exchange, up to about 1.5¢ for a long one. About 0.6¢ more after 5 idle minutes. |
-| A second Sonnet call, to write the Status tab | About 6.2k of instructions, cached, and a prompt, not cached. The prompt holds the same clipped exchange and the page as it was, so it is larger by the page. A catch-up over a whole conversation reads more. | Tens on a short exchange, more when the page changes a lot | Under 0.5¢ for a short exchange, up to about 1.5¢ for a long one. About 1.5¢ more after 5 idle minutes. |
-| Its instructions and tools, sent with every request Claude makes | About 2.9k, cached: about 1k of guidance and 1.9k of tool definitions | None | Under 0.1¢ per request |
+| A Sonnet call after each of Claude's replies, to update the inbox | 3,657 on a short exchange, about 3.4k of it instructions. The prompt grows with the reply, by up to about 6k more. | 183 on a short exchange, more when many rows change | About 0.3¢ on a short exchange, up to about 1.5¢ on a long one. About 0.8¢ more after 5 idle minutes. |
+| A second Sonnet call, to write the Status tab | 8,300 on a short exchange, about 7.9k of it instructions. The prompt holds the same clipped exchange and the page as it was, so it grows like the first call's and by the page. A catch-up over a whole conversation reads more. | 449 on a short exchange | About 0.6¢ on a short exchange, up to about 2¢ on a long one. About 2¢ more after 5 idle minutes. |
+| Its instructions and tools, sent with every request Claude makes | About 3.8k, cached: the guidance and three tool definitions | None | Under 0.1¢ per request |
 
-The instruction sizes are the text's length in bytes divided by 4, for the
-code as of December 20, 2026. The prompt sizes come from the eval cases'
-prompts and the limits the code clips each part of an exchange to.
-The costs use Claude Sonnet 5.5's list prices on that date: $2 per million
-input tokens, $2.50 to write the cache, $0.10 to read it, and $10 per
-million output tokens. No billed call measured them.
+The token counts in the first two rows were billed on December 20, 2026.
+Each call ran once on Sonnet 5.5 through `claudeAsInboxModel` in
+`evals/claude-model.ts`, with the shipped instructions and one eval case's
+short exchange. That stand-in sends a slightly different request from the
+mod, and writes its cache for an hour, so the two calls cost $0.054 in all.
+The split between instructions and prompt, the long-exchange sizes and the
+third row are estimates. They scale the text's length in bytes divided by 4
+by the measured ratio, about 1.3. The code clips an exchange's message,
+activity and reply to 18,500 characters in all.
+
+The costs use Claude Sonnet 5.5's list prices on that date, from
+[Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing):
+$2 per million input tokens, $2.50 to write the cache, $0.10 to read it,
+and $10 per million output tokens.
 
 On a Claude plan, these count toward your usage limits.
 

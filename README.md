@@ -328,7 +328,7 @@ and its Herdr pane opens on **Group**, with the asks of every session under it.
 ## Cost
 
 The inbox makes two model calls after each reply, one for the rows and one
-for the Status tab. In Claude Code each costs under half a cent on a short
+for the Status tab. In Claude Code the two cost about 1¢ on a short
 exchange.
 [docs/cost.md](docs/cost.md) gives the token counts.
 

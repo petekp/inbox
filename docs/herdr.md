@@ -56,8 +56,10 @@ The inbox reads each session's place from its Herdr terminal's labels:
 
 Herdr also records which terminal started each terminal. The inbox reads
 that as the parent when no parent label names one. A session with a parent
-or a `fleet.domain`, and no `coordinator` role, is a delegate. So an agent
-you start from another agent's terminal becomes its delegate.
+or a `fleet.domain`, and no `coordinator` role, is a delegate. A parent
+counts only while its terminal is live and runs an agent with the inbox.
+So an agent you start from the terminal of an agent that runs the inbox
+becomes its delegate.
 
 The inbox does not set these labels.
 [petekp/coordinator](https://github.com/petekp/coordinator) sets them. Its
