@@ -1,4 +1,4 @@
-import { Icon } from './row-actions'
+import { NameLine } from './tab-status-name'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import type { StatusRow } from '../../core/view/status-page'
 import { padsWithoutLeaving } from '../../core/view/leave-hold'
@@ -295,8 +295,11 @@ export function MilestonesFold({ line: { id, fold } }: { line: DrawnStatus['fold
         class="fold milestone-fold"
         onClick={e => clickFold(e, tabState.ui.statusUnfolded.includes(fold.id), () => toggleStatusFold(fold.id))}
       >
-        {fold.text}
-        <Icon name={tabState.ui.statusUnfolded.includes(fold.id) ? 'down' : 'right'} />
+        <NameLine
+          name={fold.text}
+          stall={null}
+          chevron={{ isFolded: !tabState.ui.statusUnfolded.includes(fold.id), count: null, level: 'muted' }}
+        />
       </button>
     </div>
   )
