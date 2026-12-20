@@ -80,7 +80,11 @@ test("a question's previews keep to their options, one that is not a path or htt
 })
 
 test('a question whose two or more options each have a preview is a design choice, and one with a single option is not', () => {
-  const previewed = { kind: 'question', ask: 'Which card corner looks right?', previews: ['/work/a.png', '/work/b.png'] }
+  const previewed = {
+    kind: 'question',
+    ask: 'Which card corner looks right?',
+    previews: ['/work/a.png', '/work/b.png'],
+  }
   const isDesignChoice = (options: string[]) =>
     recordItem(CLAUDE_CODE, { ...EMPTY, turn: 1 }, { ...previewed, options }, 1000, TOOL_FIELDS).ledger.items[0]
       ?.isDesignChoice
