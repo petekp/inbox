@@ -61,7 +61,7 @@ import { HeldFades } from './held-fades'
 import type { Tracks } from './tracks'
 import { Heights, zoomOf } from './heights'
 import type { TimeLeft } from './time-left'
-import { TAB_WORDS } from './paint-chrome'
+import { isPaneKey } from './paint-chrome'
 import { MessageLook } from './paint-message'
 import { ListScroll } from './paint-list'
 import { renderInboxView } from './paint-scope'
@@ -414,7 +414,7 @@ export default class Inbox extends View {
     this.wake?.timer.cancel()
     this.wake = null
     this.releaseField()
-    this.heights.clear([TAB_WORDS])
+    this.heights.clear(isPaneKey)
     this.scroll?.startAllOver()
     if (sessionId) this.load(sessionId, cx)
   }

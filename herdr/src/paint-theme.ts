@@ -268,6 +268,13 @@ const HELP_KEY_W = 32
 export const HELP_COLUMN = HELP_KEY_W + CONTROL_GAP
 /** The key of the measured width of Help line `id`'s name, drawn on one line. */
 export const helpNameKey = (id: string): string => `help name ${id}`
+/** The key of the measured width of Help line `id`'s widest word, on one line. */
+export const helpWordKey = (id: string): string => `help word ${id}`
+/**
+ * Whether `key` is a Help name's or word's width. Help's text is the same for every session, and its lines stay drawn
+ * while the look loads another session, so these widths outlive the sizes a session change forgets.
+ */
+export const isHelpKey = (key: string): boolean => key.startsWith('help name ') || key.startsWith('help word ')
 /**
  * The width of a left column whose names are wider than a key, such as Group and This session: the widest name its
  * lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.

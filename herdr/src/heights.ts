@@ -102,9 +102,12 @@ export class Heights {
     return this.formingSince !== null
   }
 
-  /** Forgets every size but those under `kept`, which belong to the pane rather than to a session's blocks. */
-  clear(kept: readonly string[] = []) {
-    for (const key of this.sizes.keys()) if (!kept.includes(key)) this.sizes.delete(key)
+  /**
+   * Forgets every size but those whose key `isKept`, which belong to the pane rather than to a session's blocks. gpui-kit
+   * reports a size again only when it changes, so a size an element still drawn would need must be kept.
+   */
+  clear(isKept: (key: string) => boolean = () => false) {
+    for (const key of this.sizes.keys()) if (!isKept(key)) this.sizes.delete(key)
     this.resized.clear()
   }
 }

@@ -2,13 +2,10 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import type { StatusLine } from './blocks'
-import { EDGE, HELP_COLUMN, HELP_INDENT, LIST_GAP, helpColumnOf, helpNameKey } from './paint-theme'
+import { EDGE, HELP_COLUMN, HELP_INDENT, LIST_GAP, helpColumnOf, helpNameKey, helpWordKey } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { markEl } from './paint-parts'
 import { widthCopyEl } from './paint-width-copy'
-
-/** The key of the measured width of Help line `id`'s widest word, on one line. */
-export const helpWordKey = (id: string): string => `help word ${id}`
 
 /**
  * Where a Help column's words go: `under` their keys, where they keep the whole line, when the column's widest word

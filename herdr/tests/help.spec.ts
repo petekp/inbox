@@ -73,7 +73,7 @@ const supervisorHelp = () =>
     scopeHelpOf(footerOf({ groupRootKey: ROOT, isGroupActive: true, isDefaultGroup: true, showAllTab: true }), ROOT),
   )
 
-const { helpWordKey } = await import('../src/paint-help-line')
+const { helpWordKey } = await import('../src/paint-theme')
 
 const wordWidthsOf = (blocks: Block[], width: number) =>
   Object.fromEntries(blocks.flatMap(b => (b.kind === 'status' ? [[helpWordKey(b.id), width]] : [])))
