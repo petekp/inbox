@@ -1708,14 +1708,16 @@ function withRestatedGoalAsMilestones(o, ops, readSetAt) {
     (op) => op.kind === "goal" && restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), g.text) ? op.milestones.map((m) => ({ kind: "milestone", status: m.status, name: m.name, text: m.text })) : [op]
   );
 }
-function inferredGoal(o, text3, named, now) {
-  const earlier = (name) => o.milestones.find((m) => isOpen(m) && nameKey(m.name) === nameKey(name));
+function inferredGoal(o, text3, named, now, isRevision) {
+  const isCarriedFrom = (m) => isRevision ? m.status !== "dropped" : isOpen(m);
+  const earlier = (name) => o.milestones.find((m) => isCarriedFrom(m) && nameKey(m.name) === nameKey(name));
   const carried = /* @__PURE__ */ new Map();
   const milestones = named.map((m, n) => {
     const id = `m${o.nextMilestoneId + n}`;
-    const was = earlier(m.name);
+    const was = isCarriedFrom(m) ? earlier(m.name) : void 0;
     const isSame = was !== void 0 && was.status === m.status;
-    if (was && isOpen(m)) carried.set(was.id, id);
+    const isKeptOpen = isRevision && was !== void 0 && isOpen(m);
+    if (was) carried.set(was.id, id);
     return {
       id,
       name: m.name,
@@ -1723,7 +1725,8 @@ function inferredGoal(o, text3, named, now) {
       text: m.text || (isSame ? was.text : ""),
       was: null,
       changedAt: now,
-      closedAt: isOpen(m) ? null : now
+      closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
+      ...isKeptOpen ? { keptOpenAt: now } : {}
     };
   });
   const goal = {
@@ -1735,7 +1738,7 @@ function inferredGoal(o, text3, named, now) {
     source: "inferred"
   };
   const serves = o.subjects.flatMap((s) => {
-    const to = isOpen(s) ? carried.get(o.serves[s.id] ?? "") : void 0;
+    const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? "") : void 0;
     return to ? [[s.id, to]] : [];
   });
   const askSubjects = Object.entries(o.askSubjects).map(([ask, ids]) => [ask, ids.map((id) => carried.get(id) ?? id)]);
@@ -1753,11 +1756,14 @@ function inferredGoal(o, text3, named, now) {
     milestones
   );
 }
+function namesGoal(o, op, held = o) {
+  const milestones = op.milestones.slice(0, MILESTONES_MAX).flatMap((m) => m.status === "dropped" ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]);
+  return o.goal !== null && (restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), o.goal.text) || hasGoalMilestones(held, milestones));
+}
 function goalLineRefusal(o, op, revisedFrom) {
   const text3 = clipWords(op.text, DESCRIPTION_KEPT);
-  const milestones = op.milestones.slice(0, MILESTONES_MAX).flatMap((m) => m.status === "dropped" ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]);
   const g = o.goal;
-  const isCurrent = g !== null && (restatesGoal(text3, g.text) || hasGoalMilestones(revisedFrom ?? o, milestones));
+  const isCurrent = namesGoal(o, op, revisedFrom ?? o);
   const isPrevious = g?.was != null && restatesGoal(text3, g.was);
   const isRemoved = o.removedGoals.some((key) => restatesGoal(text3, key));
   if (op.milestones.length < MILESTONES_MIN) return "few-milestones";
@@ -1791,7 +1797,7 @@ function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = 
     const ids = why === "work-open" && unplaced ? unplaced.map((s) => s.id) : [];
     if (why !== null) return { ...o, goalRefused: { line: op.kind, why, ...ids.length > 0 ? { unplaced: ids } : {} } };
     if (op.kind === "retire") return withoutGoal(o);
-    return inferredGoal(o, clipWords(op.text, DESCRIPTION_KEPT), milestones, now);
+    return inferredGoal(o, clipWords(op.text, DESCRIPTION_KEPT), milestones, now, unplaced !== null);
   }
   if (o.goal === null) return o;
   if (op.kind === "milestone") return addMilestone(o, op, now);
@@ -1801,6 +1807,12 @@ function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = 
   const isOtherVersion = milestone !== null && namesOtherVersion(subject.name, milestone.name);
   return { ...o, serves: { ...o.serves, [subject.id]: milestone === null || isOtherVersion ? "none" : milestone.id } };
 }
+function isRefusedGoalPart(last, op) {
+  if (op.kind === "goal") return true;
+  if (op.kind === "milestone") return findMilestone(last, op.name) === null;
+  return op.kind === "serves" && op.milestone !== null && findMilestone(last, op.milestone) === null;
+}
+var namesOtherGoal = (o, op) => !namesGoal(o, op);
 var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
 function withoutGoal(o) {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
@@ -7270,7 +7282,7 @@ function applied(s, parsed3, now, promptAt, isDelegate, below = []) {
   });
 }
 
-// ../core/domain/status-ops.ts
+// ../core/domain/status-head-ops.ts
 function namesAny(subjects, description) {
   const said = words(description);
   return subjects.some((s) => {
@@ -7331,6 +7343,17 @@ function headAfter(last, op, work) {
   const isSameDescription = line.description === "" || hasSameWords(last.description, line.description);
   return isSameDescription ? last : { title: last.title, description: line.description };
 }
+function headAfterLine(o, op, before, now) {
+  return headAfter(o.head, op, answerWork(before, o, now));
+}
+function withStaleDescriptionCleared(o, last, now) {
+  if (!o.head) return o;
+  const isTitleKept = !!last?.head && o.head.title === last.head.title;
+  const isStale = isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now));
+  return isStale ? { ...o, head: { ...o.head, description: "" } } : o;
+}
+
+// ../core/domain/status-ops.ts
 var OP_ORDER = {
   none: 0,
   new: 0,
@@ -7398,6 +7421,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   };
   const named = /* @__PURE__ */ new Map();
   const setOpen = /* @__PURE__ */ new Set();
+  let isOtherGoalRefused = false;
   let nextRef = null;
   const markNamed = (m, line) => {
     if (m) named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity));
@@ -7418,11 +7442,15 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       continue;
     }
     if (op.kind === "goal" || op.kind === "retire" || op.kind === "milestone" || op.kind === "serves") {
-      const earlier = o.milestones;
+      const isOfRefusedGoal = op.kind !== "goal" && isOtherGoalRefused && !o.goal?.isAwaitingMilestones && isRefusedGoalPart(o, op);
+      if (isOfRefusedGoal) continue;
+      const found = o;
       const line = op.kind === "serves" && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op;
       if (op.kind === "goal" || op.kind === "retire") o = withKeptOpenMilestones(o, last, setOpen, now);
       o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines);
-      if (op.kind === "goal" && o.milestones !== earlier) for (const m of earlier) replacedMilestones.set(m.id, m.name);
+      if (op.kind === "goal") isOtherGoalRefused = o.goalRefused?.line === "goal" && namesOtherGoal(found, op);
+      if (op.kind === "goal" && o.milestones !== found.milestones)
+        for (const m of found.milestones) replacedMilestones.set(m.id, m.name);
       if (op.kind === "milestone") {
         const milestone = findMilestone(o, op.name);
         markNamed(milestone, n);
@@ -7430,7 +7458,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       }
       if (line.kind === "serves" && line.milestone !== null) markNamed(findMilestone(o, line.milestone), n);
     } else if (op.kind === "head") {
-      if (!isNumberOnly(op.title)) o.head = headAfter(o.head, op, answerWork(last?.subjects ?? [], o, now));
+      if (!isNumberOnly(op.title)) o.head = headAfterLine(o, op, last?.subjects ?? [], now);
     } else if (op.kind === "link") {
       const child = o.children.find((c) => c.id === op.ref);
       const subject = find(op.subject);
@@ -7500,9 +7528,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       }
     }
   }
-  const isTitleKept = !!o.head && !!last?.head && o.head.title === last.head.title;
-  if (o.head && isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now)))
-    o = { ...o, head: { ...o.head, description: "" } };
+  o = withStaleDescriptionCleared(o, last, now);
   const settled = settleGoal(withKeptOpenMilestones(o, last, setOpen, now), now, readSetAt, named, askIds, last ?? o);
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now);
 }
@@ -7725,6 +7751,14 @@ function goalMilestones(value) {
     return status && m?.[2] ? [{ status, name: m[2], text: m[3] ?? "" }] : [];
   });
 }
+function goalFields2(f) {
+  const parts = (f[0] ?? "").split(";");
+  const isMilestone = (part) => goalMilestones(part).length > 0;
+  const first = f.length > 1 ? -1 : parts.findIndex((_, n) => n > 0 && parts.slice(n).every(isMilestone));
+  const isTextAlone = first > 0 && !parts.slice(1, first).some(isMilestone);
+  if (!isTextAlone) return { text: f[0] ?? "", milestones: f[1] };
+  return { text: parts.slice(0, first).join(";").trim(), milestones: parts.slice(first).join(";") };
+}
 function opOf(key, f) {
   if (key === "NOCHANGE" || key === "UNCHANGED") return { kind: "none" };
   if (key === "NEW") {
@@ -7746,7 +7780,10 @@ function opOf(key, f) {
   if (key === "HEAD") return f[0] ? { kind: "head", title: f[0], description: f[1] ?? "" } : null;
   if (key === "LINK") return f[0] && f[1] ? { kind: "link", ref: f[0], subject: f[1] } : null;
   if (key === "GOAL" && (f[0] === "-" || f[0]?.toLowerCase() === "none")) return { kind: "no-goal" };
-  if (key === "GOAL") return f[0] ? { kind: "goal", text: f[0], milestones: goalMilestones(f[1]) } : null;
+  if (key === "GOAL") {
+    const { text: text3, milestones } = goalFields2(f);
+    return text3 ? { kind: "goal", text: text3, milestones: goalMilestones(milestones) } : null;
+  }
   if (key === "RETIRE") return { kind: "retire", why: f[0] ?? "" };
   if (key === "MILESTONE") {
     const status = anyStatus(f[0]);
@@ -8043,7 +8080,7 @@ Rules:
 - When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "${FILED_FOR_LATER}". Filed work does not finish a milestone: when filing leaves a milestone with no open work, write DONE for it when the work delivered for it met its outcome, DROP with "${FILED_FOR_LATER}" when the goal no longer needs its outcome, else SET it queued. A piece the person sets aside to come back to in this session stays queued.
 - When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
 - Write LINK for each item in <asks> that has no subject yet, or when another subject's work also waits on it, one line for each subject whose work waits on it. An ask that holds up no subject or milestone gets no LINK. Link an ask only to a subject or milestone it holds up, never to one because it is the only one open or the head names it. When it holds up a piece of work the person asked for in this exchange that has no subject yet, write NEW for that piece, then LINK the ask to it. When the person has the agent record a question and says work depends on its answer, as in "change nothing until I answer", that work is open: write NEW for it, or LINK the question to the subject that already covers it, even when the reply recommends against the work. Its text says where the work stands, such as "not started", since code marks it as held. When the question asks whether to do the work at all, its answer is no goal: set none for that work alone. Work the person chose keeps its goal while a question holds up part of it. A recorded question that no work waits on holds up nothing: never link it to other open work. Never write an open ask or its options into a subject: code marks the subject while the ask is open, and the inbox shows the ask.
-- Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "Invoices work, receipts next", not "building the receipts" under "Receipt layout". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "Receipts work, refunds next", not "delegate building receipts" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is done and not checked yet. Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. A release still waits until it is published.
+- Write LINK for each item in <running> that has no subject yet, naming the subject whose work it does. Never write NEW for an item in <running>: code draws it under its subject, with its label. That label says what the item is doing, so the subject's text never says it again in other words. It says what the label does not, such as what works or what is left: "Invoices work, receipts next", not "building the receipts" under "Receipt layout". Check each subject that has a running item on every exchange, even one about something else, such as a question or the goal's milestones: when its text in <subjects> says only what that item is doing, in any words, write SET with what the label leaves out, such as what works, what is left or whether its PR merged. When its result comes back in the exchange, change its subject with SET or DONE if the result changed where the subject stands. When an item finished, as <running> or the exchange shows, and no other item in <running> still works for its subject, a subject that stays working says in where it stands what works and what is left, so the person sees why it still works: "Receipts work, refunds next", not "delegate building receipts" or "delegate finished". When neither the exchange nor where it stands says what came of the finished item, say its work is done and not checked yet. Keep where it stands when it already says what came of the item or what is left. When what is left is another subject's work, the subject waits on it: write waits-on-other. Once all of its own work has merged, it is DONE, even when another subject's work follows. Work the exchange says the person is still doing on it, such as testing or tuning it, is its own work: it stays working until that is done. A release still waits until it is published.
 - Check the head on every exchange against <subjects> and <finished>, not only against this exchange: work often moves on over many small exchanges with no one saying so. Write HEAD when <head> is empty, when it has no description while a subject is working, when the person asks for work that is not part of what the head names, or when a subject is working that is not part of what the head names, as when the work the head names finished and the session started on other work. Write HEAD too when its description says the session is doing work that <finished> shows done, or work it is no longer doing: when the title still names the focus, keep it word for word and write a new description.
 ${HEAD_FOCUS_RULES}
 
@@ -8206,12 +8243,42 @@ function leftOutAsk({ milestones, work, unserved }) {
   const adds = unserved.length === 0 ? "" : ` It adds ${unserved.map((n) => `"${n}"`).join(", ")} with no work: write NEW for the work toward ${unserved.length === 1 ? "it" : "each"}, queued when it has not started, and SERVES: subject | milestone. ${NAME_NEW_WORK}`;
   return `Code refused your GOAL line: it leaves out ${list}, which still ${holds} open work: ${work.map((s) => s.name).join(", ")}. A GOAL line changes a goal that holds open work only when it names again, in the same words and with an open status, a milestone that holds some of that work, and gives each milestone it adds work. A milestone named in other words counts as left out. If the person revised this goal, as by naming its finish line, write the GOAL line again with ${list} in the same words and where ${stands} now, and write SERVES for the work toward each milestone it adds.${adds} If the person set a new goal while this work goes on, write NO CHANGE.`;
 }
-function isRefusedGoalPart(last, op) {
-  if (op.kind === "goal") return true;
-  if (op.kind === "milestone") return findMilestone(last, op.name) === null;
-  return op.kind === "serves" && op.milestone !== null && findMilestone(last, op.milestone) === null;
-}
 var isGoalAgainLine = (op) => op.kind === "goal" || op.kind === "milestone" || op.kind === "serves" || op.kind === "new";
+
+// ../core/domain/status-retry-names.ts
+function subjectNamedMilestones(last, after) {
+  if (!after?.goal) return [];
+  const had = new Set((last?.milestones ?? []).filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
+  const subjects = new Set(after.subjects.map((s) => nameKey(s.name)));
+  return after.milestones.filter(
+    (m) => !had.has(nameKey(m.name)) && m.status !== "dropped" && subjects.has(nameKey(m.name))
+  );
+}
+function isNamingFixed(last, after, { bare, fixed }, named) {
+  if (!after?.goal || !fixed?.goal || fixed.goal.setAt !== after.goal.setAt) return false;
+  const kept = (o) => (o?.milestones ?? []).filter((m) => m.status !== "dropped");
+  const servedName = (o, s) => {
+    const m = kept(o).find((x) => x.id === o?.serves[s.id]);
+    return m && nameKey(m.name);
+  };
+  const bareNames = new Set(kept(bare).map((m) => nameKey(m.name)));
+  const isNameAdded = kept(fixed).some((m) => !bareNames.has(nameKey(m.name)));
+  const ids = new Set(named.map((m) => m.id));
+  const isWorkMoved = after.subjects.filter((s) => ids.has(after.serves[s.id] ?? "")).every((s) => servedName(fixed, s) !== void 0 && servedName(fixed, s) !== servedName(bare, s));
+  return isNameAdded && isWorkMoved && subjectNamedMilestones(last, fixed).length < named.length;
+}
+function subjectNameAsk(milestones) {
+  const list = milestones.map((m) => `"${m.name}"`).join(", ");
+  const each = milestones.length === 1 ? "it" : "each";
+  return `Your answer names the milestone${milestones.length === 1 ? "" : "s"} ${list} with the bare name of a subject. A milestone's name says what is true once all its work is done, as "Agenda cached" for the subject "Agenda caching". Write again the GOAL or MILESTONE line that names ${each}, with ${each} named for its outcome and the other milestones of a GOAL line as they were, and SERVES for the work toward ${each}.`;
+}
+var isNameAgainLine = (op) => op.kind === "goal" || op.kind === "milestone" || op.kind === "serves";
+function isSubjectNamedPart(milestones, op) {
+  const keys = new Set(milestones.map((m) => milestoneKey(m.name)));
+  if (op.kind === "goal") return op.milestones.some((m) => keys.has(milestoneKey(m.name)));
+  if (op.kind === "milestone") return keys.has(milestoneKey(op.name));
+  return op.kind === "serves" && op.milestone !== null && keys.has(milestoneKey(op.milestone));
+}
 
 // ../core/domain/status-retry.ts
 function isLineFor(op, s, last, askIds, now) {
@@ -8279,27 +8346,45 @@ function statusRetry(input, prompt, reads) {
     const isNextGoalMissing = after !== null && isNextGoalAsked(after) && !answersNextGoal(judged) && !isNextGoalDeclined(after, askIds);
     const isGoalWithoutWork = after?.goal === null && after.goalRefused?.line === "goal" && after.goalRefused.why === "no-work" && !ops.some((op) => op.kind === "new");
     const firstOps = judged.kind === "ops" ? judged.ops : [];
+    const refusedGoal = firstOps.find((op) => op.kind === "goal");
+    const isGoalShort = after?.goal === null && after.goalRefused?.line === "goal" && after.goalRefused.why === "few-milestones";
     const unserved = unservedMilestones(input.last, after, firstOps, input.now, askIds);
     const leftOut = unserved.length === 0 ? leftOutMilestones(input.last, after, firstOps, input.now, askIds) : null;
     const isLeftOut2 = (m) => leftOut?.milestones.some((x) => x.id === m.id) ?? false;
     const held = reads === "reply" && input.last && after ? heldMilestones(input.last, after, firstOps).filter((h) => !isLeftOut2(h.milestone)) : [];
+    const named = leftOut === null && unserved.length === 0 ? subjectNamedMilestones(input.last, after) : [];
     const activity = activityRows(input.last, after, input.now);
     const hasActivity = hasActivityRows(activity);
-    const isComplete = unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork && held.length === 0;
+    const isComplete = unanswered.length === 0 && !isNextGoalMissing && !isGoalWithoutWork && !isGoalShort && held.length === 0 && named.length === 0;
     if (isComplete && unserved.length === 0 && leftOut === null && !hasActivity) return null;
     const idleAsk = `Your answer has no line for these subjects in <idle>: ${unanswered.map((s) => `${s.id} ${s.name}`).join(", ")}. Write one line for each: DONE when its work is finished, DROP with why when it was left behind, or SET to keep it, working when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it still waits on outside the session.`;
     const goalQuestion = isGoalMetByAnswer ? MET_BY_ANSWER_ASK : `After your answer no goal runs, and your answer has no GOAL line. ${nextGoalAsk(after)}`;
     const goalAsk = `${goalQuestion} ${SERVES_WITH_GOAL_ASK}`;
     const workAsk = `Code refused your GOAL line: no open subject is outside the goal, so the goal has no work on the list. Write NEW for each piece of work the exchange shows, then DONE with its name for each finished piece. Write GOAL again only when work for it is still open. ${SERVES_WITH_GOAL_ASK}`;
-    const keepsOther = (op) => isNextGoalMissing && (op.kind === "goal" || op.kind === "no-goal") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now));
+    const given = refusedGoal?.kind === "goal" ? refusedGoal.milestones.length : 0;
+    const shortAsk = `Code refused your GOAL line: a goal needs ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, and code read ${given} in it. Write the GOAL line again with its milestones after a |, each as its status, its name, then where it stands: ${GOAL_LINE_EXAMPLE}. ${SERVES_WITH_GOAL_ASK}`;
+    const keepsOther = (op) => (isNextGoalMissing || isGoalShort) && (op.kind === "goal" || op.kind === "no-goal") || isGoalWithoutWork && (op.kind === "new" || op.kind === "done" || op.kind === "goal" || op.kind === "head" || op.kind === "link") || unanswered.some((s) => isLineFor(op, s, input.last, askIds, input.now));
     const keepsHeld = (op, retried) => held.length > 0 && input.last !== null && after !== null && isHeldLine(op, retried, held, input.last, after);
     const unservedKeys = new Set(unserved.map(milestoneKey));
     const isToUnserved = (op) => op.kind === "serves" && !!op.milestone && unservedKeys.has(milestoneKey(op.milestone));
     const keepsUnserved = (op, retried) => isToUnserved(op) || op.kind === "new" && retried.some((r) => isToUnserved(r) && r.kind === "serves" && milestoneKey(r.subject) === milestoneKey(op.name));
     const keepsPlain = (op, retried) => keepsOther(op) || keepsHeld(op, retried) || isActivityLine(op, activity, after);
-    const isGoalWork = (op, retried) => keepsUnserved(op, retried) || op.kind === "serves" && (isNextGoalMissing || isGoalWithoutWork) || leftOut !== null && isGoalAgainLine(op);
-    const isDropped = (op) => isGoalWithoutWork && op.kind === "goal" || isUnaskedNoGoal && isNextGoalMissing && op.kind === "no-goal";
+    const isGoalWork = (op, retried) => keepsUnserved(op, retried) || op.kind === "serves" && (isNextGoalMissing || isGoalWithoutWork || isGoalShort) || leftOut !== null && isGoalAgainLine(op);
+    const isDropped = (op) => (isGoalWithoutWork || isGoalShort) && op.kind === "goal" || isUnaskedNoGoal && isNextGoalMissing && op.kind === "no-goal";
     const isReplaced = (op) => leftOut !== null && isRefusedGoalPart(leftOut.last, op);
+    const isRenamed = (op) => named.length > 0 && isSubjectNamedPart(named, op);
+    const namesFixedBy = /* @__PURE__ */ new WeakMap();
+    const fixesNames = (retried) => {
+      const known = namesFixedBy.get(retried);
+      if (known !== void 0) return known;
+      const kept = ops.filter((op) => !isDropped(op) && !isRenamed(op));
+      const pageWith = (added) => applyStatus(input.last, { kind: "ops", ops: [...kept, ...added] }, input.now, askIds);
+      const bare = pageWith(keptRetryOps(retried, keepsPlain));
+      const fixed = pageWith(keptRetryOps(retried, (op, r) => keepsPlain(op, r) || isNameAgainLine(op)));
+      const isFixed = isNamingFixed(input.last, after, { bare, fixed }, named);
+      namesFixedBy.set(retried, isFixed);
+      return isFixed;
+    };
     const goalSetBy = /* @__PURE__ */ new WeakMap();
     const setsGoal2 = (retried) => {
       const known = goalSetBy.get(retried);
@@ -8317,16 +8402,18 @@ function statusRetry(input, prompt, reads) {
         ...unanswered.length > 0 ? [idleAsk] : [],
         ...isNextGoalMissing ? [goalAsk] : [],
         ...isGoalWithoutWork ? [workAsk] : [],
+        ...isGoalShort ? [shortAsk] : [],
         ...held.map(heldAsk),
         ...unserved.length > 0 ? [unservedAsk(unserved)] : [],
         ...leftOut !== null ? [`${leftOutAsk(leftOut)} ${SERVES_WITH_GOAL_ASK}`] : [],
         ...hasActivity ? [activityAsk(activity)] : [],
+        ...named.length > 0 ? [subjectNameAsk(named)] : [],
         "Your other lines stand. Answer with only the lines asked for here."
       ].join(NL5),
-      ...isGoalWithoutWork || isUnaskedNoGoal && isNextGoalMissing || leftOut !== null ? {
-        dropFromFirst: (op, retried) => isDropped(op) || isReplaced(op) && setsGoal2(retried)
+      ...isGoalWithoutWork || isGoalShort || isUnaskedNoGoal && isNextGoalMissing || leftOut !== null || named.length > 0 ? {
+        dropFromFirst: (op, retried) => isDropped(op) || isReplaced(op) && setsGoal2(retried) || isRenamed(op) && fixesNames(retried)
       } : {},
-      keeps: (op, retried) => keepsPlain(op, retried) || isGoalWork(op, retried) && setsGoal2(retried)
+      keeps: (op, retried) => keepsPlain(op, retried) || isGoalWork(op, retried) && setsGoal2(retried) || named.length > 0 && isNameAgainLine(op) && fixesNames(retried)
     };
   };
 }

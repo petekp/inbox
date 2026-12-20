@@ -1,10 +1,9 @@
-import type { Milestone, SessionStatus, StatusHead, Subject } from '../../types'
+import type { Milestone, SessionStatus, Subject } from '../../types'
 import type { Op, StatusAnswer } from './status'
-import { isChildRunning, isSubjectSeen } from './status-children'
+import { isSubjectSeen } from './status-children'
 import {
   clipWords,
   findSubject,
-  DESCRIPTION_KEPT,
   EMPTY_SESSION_STATUS,
   IDLE_AFTER_MS,
   isNumberOnly,
@@ -13,137 +12,23 @@ import {
   NAME_KEPT,
   nameKey,
   TEXT_KEPT,
-  words,
 } from './status-limits'
 import type { OpenStatus } from './status-limits'
 import {
   applyGoalOp,
   findMilestone,
   hasSameWords,
+  isRefusedGoalPart,
   linkableMilestone,
+  namesOtherGoal,
   withNextMilestone,
   linksWith,
   moveMilestone,
   withRestatedGoalAsMilestones,
 } from './status-goal-ops'
+import { headAfterLine, withStaleDescriptionCleared } from './status-head-ops'
 import { settleGoal, withKeptOpenMilestones } from './status-milestone-work'
 import { withNoGoalNoted } from './status-next-goal'
-
-/** What an answer did to the work, read once its subject changes have applied at `now`. */
-type AnswerWork = {
-  /** The answer finished work that was under way before it, and finished none that it started. */
-  isEarlierWorkFinished: boolean
-  /** Work is under way after the answer: a subject is working, or the answer set one waiting. */
-  isWorkUnderWay: boolean
-  /** No subject is working, waiting, held up by an open ask or worked on by a running child after the answer. */
-  isNothingUnderWay: boolean
-  /** A running child works on an open subject after the answer. */
-  isChildWorking: boolean
-  /** The answer closed a subject that was open before it. */
-  isOpenWorkClosed: boolean
-  /** The answer closed a subject that was working or waiting before it. */
-  isUnderWayWorkClosed: boolean
-  /** The answer closed a subject it added. */
-  isClosedWorkNew: boolean
-  /** Whether `description` names a subject the answer closed, by every content word of its name. */
-  namesClosed(description: string): boolean
-  /** Whether `description` names any closed subject, by every content word of its name. */
-  namesFinished(description: string): boolean
-  /** Whether `text` names a subject still working, waiting or held up after the answer, by every content word of its name. */
-  namesUnderWay(text: string): boolean
-}
-
-function namesAny(subjects: readonly Subject[], description: string): boolean {
-  const said = words(description)
-  return subjects.some(s => {
-    const name = [...words(s.name)]
-    return name.length > 0 && name.every(w => said.has(w))
-  })
-}
-
-function answerWork(before: readonly Subject[], o: SessionStatus, now: number): AnswerWork {
-  const was = new Map(before.map(s => [s.id, s]))
-  const closed = o.subjects.filter(s => {
-    const earlier = was.get(s.id)
-    return !isOpen(s) && s.closedAt === now && (earlier === undefined || isOpen(earlier))
-  })
-  const isClosedWorkNew = closed.some(s => !was.has(s.id))
-  const isUnderWayWorkClosed = closed.some(s => {
-    const earlier = was.get(s.id)
-    return earlier !== undefined && isUnderWay(earlier)
-  })
-
-  const asked = new Set(Object.values(o.askSubjects).flat())
-  const isWorkedOn = (s: Subject) => o.children.some(c => c.subjectId === s.id && isChildRunning(c, now))
-  const isHeld = (s: Subject) => isOpen(s) && (asked.has(s.id) || isWorkedOn(s))
-  const underWay = o.subjects.filter(s => isUnderWay(s) || isHeld(s))
-
-  return {
-    isEarlierWorkFinished: isUnderWayWorkClosed && !isClosedWorkNew,
-    isWorkUnderWay: o.subjects.some(
-      s => s.status === 'working' || (s.status === 'waits-on-other' && s.changedAt === now),
-    ),
-    isNothingUnderWay: underWay.length === 0,
-    isChildWorking: o.subjects.some(s => isOpen(s) && isWorkedOn(s)),
-    isOpenWorkClosed: closed.some(s => was.has(s.id)),
-    isUnderWayWorkClosed,
-    isClosedWorkNew,
-    namesClosed: description => namesAny(closed, description),
-    namesFinished: description =>
-      namesAny(
-        o.subjects.filter(s => !isOpen(s)),
-        description,
-      ),
-    namesUnderWay: text => namesAny(underWay, text),
-  }
-}
-
-/**
- * Whether a head's description no longer says what the session is doing. It is stale once the head's work is done,
- * whatever else waits: the answer finished work that was under way before it, finished none that it started, and left
- * none working, newly waiting or worked on by a running child, and the head names none of the work still waiting or
- * held up. While other work goes on, a head that kept its title names work the answer finished, as
- * "Fixing the sync bug, then shipping 2.5" once the sync bug is done and 2.5 is under way. Once nothing is under way,
- * it is stale when it names any finished work, or when the answer finished the work it was about: under a kept title,
- * any work that was open before the answer, and under a new title, work that was under way before it or that it
- * started. A side fix that started and finished while the head's work waits queued leaves the description.
- */
-function isDescriptionStale(head: StatusHead | null, isTitleKept: boolean, work: AnswerWork): boolean {
-  if (head === null || head.description === '') return false
-  const isHeadWorkDone =
-    work.isEarlierWorkFinished &&
-    !work.isWorkUnderWay &&
-    !work.isChildWorking &&
-    !work.namesUnderWay(`${head.title} ${head.description}`)
-  if (isHeadWorkDone) return true
-  if (!work.isNothingUnderWay) return isTitleKept && work.namesClosed(head.description)
-  const isHeadWorkClosed = isTitleKept ? work.isOpenWorkClosed : work.isUnderWayWorkClosed || work.isClosedWorkNew
-
-  return isHeadWorkClosed || work.namesFinished(head.description)
-}
-
-/**
- * The head after a HEAD line, read once the answer's subject changes have applied. While nothing is under way, a line
- * that keeps the title changes nothing when the head has no description or the answer closed work that was open before
- * it: then the call describes what comes after the work. A head with no description otherwise takes the line. A head
- * with a description holds when the answer finished work that was under way before it, started none it finished, and
- * left none under way, since the call reads queued work as the next focus. Otherwise a line that keeps the title keeps
- * the title's wording and takes the line's description, so a corrected description applies, and a line with another
- * title replaces the head.
- */
-function headAfter(last: StatusHead | null, op: Extract<Op, { kind: 'head' }>, work: AnswerWork): StatusHead {
-  const line = { title: clipWords(op.title, NAME_KEPT), description: clipWords(op.description, DESCRIPTION_KEPT) }
-  if (last === null) return line
-  const isIdleSameTitle = work.isNothingUnderWay && hasSameWords(last.title, op.title)
-  if (isIdleSameTitle && (last.description === '' || work.isOpenWorkClosed)) return last
-  if (last.description === '') return line
-  const isQueuedWorkNext = work.isEarlierWorkFinished && !work.isWorkUnderWay
-  if (isQueuedWorkNext) return last
-  if (!hasSameWords(last.title, op.title)) return line
-  const isSameDescription = line.description === '' || hasSameWords(last.description, line.description)
-
-  return isSameDescription ? last : { title: last.title, description: line.description }
-}
 
 /**
  * Subject changes first, then the goal, then milestones, then reversals and the head, then links. So the goal's guard
@@ -174,7 +59,9 @@ const OP_ORDER: Record<Op['kind'], number> = {
  * line that restates a goal just set gives its milestones, so the SERVES lines that name them link. A GOAL or RETIRE
  * line from a call that read the Status before the person removed the goal changes nothing: the call judged a goal
  * that is gone, and the next call reads the removal. `readRemovedAt` is when the person removed the goal of the
- * removal the call read, or null when it read none.
+ * removal the call read, or null when it read none. Beside a GOAL line code refused that names another goal, as
+ * `namesOtherGoal` says, a MILESTONE or SERVES line for a milestone the goal lacks changes nothing, since it belongs to
+ * the refused goal, unless the goal waits for its milestones, which MILESTONE lines give it.
  */
 export function applyOps(
   last: SessionStatus | null,
@@ -255,6 +142,7 @@ export function applyOps(
   /** Each milestone the answer names in a line that keeps it, with the first such line. A DONE line closes a milestone of the goal before a goal awaiting its milestones without keeping it. */
   const named = new Map<string, number>()
   const setOpen = new Set<string>()
+  let isOtherGoalRefused = false
   let nextRef: string | null = null
   const markNamed = (m: Milestone | null, line: number) => {
     if (m) named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity))
@@ -283,11 +171,16 @@ export function applyOps(
       continue
     }
     if (op.kind === 'goal' || op.kind === 'retire' || op.kind === 'milestone' || op.kind === 'serves') {
-      const earlier = o.milestones
+      const isOfRefusedGoal =
+        op.kind !== 'goal' && isOtherGoalRefused && !o.goal?.isAwaitingMilestones && isRefusedGoalPart(o, op)
+      if (isOfRefusedGoal) continue
+      const found = o
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
       if (op.kind === 'goal' || op.kind === 'retire') o = withKeptOpenMilestones(o, last, setOpen, now)
       o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines)
-      if (op.kind === 'goal' && o.milestones !== earlier) for (const m of earlier) replacedMilestones.set(m.id, m.name)
+      if (op.kind === 'goal') isOtherGoalRefused = o.goalRefused?.line === 'goal' && namesOtherGoal(found, op)
+      if (op.kind === 'goal' && o.milestones !== found.milestones)
+        for (const m of found.milestones) replacedMilestones.set(m.id, m.name)
       if (op.kind === 'milestone') {
         const milestone = findMilestone(o, op.name)
         markNamed(milestone, n)
@@ -295,7 +188,7 @@ export function applyOps(
       }
       if (line.kind === 'serves' && line.milestone !== null) markNamed(findMilestone(o, line.milestone), n)
     } else if (op.kind === 'head') {
-      if (!isNumberOnly(op.title)) o.head = headAfter(o.head, op, answerWork(last?.subjects ?? [], o, now))
+      if (!isNumberOnly(op.title)) o.head = headAfterLine(o, op, last?.subjects ?? [], now)
     } else if (op.kind === 'link') {
       const child = o.children.find(c => c.id === op.ref)
       const subject = find(op.subject)
@@ -365,10 +258,7 @@ export function applyOps(
       }
     }
   }
-  const isTitleKept = !!o.head && !!last?.head && o.head.title === last.head.title
-  if (o.head && isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now)))
-    o = { ...o, head: { ...o.head, description: '' } }
-
+  o = withStaleDescriptionCleared(o, last, now)
   const settled = settleGoal(withKeptOpenMilestones(o, last, setOpen, now), now, readSetAt, named, askIds, last ?? o)
 
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now)
