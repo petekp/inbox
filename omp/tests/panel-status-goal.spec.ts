@@ -52,7 +52,7 @@ const withGoal = () =>
     serves: { s5: 'm2' },
   })
 const lineAt = (lines: string[], s: string) => lines.findIndex(l => l.includes(s))
-const metGoal = () =>
+const metGoal = (names: readonly string[] = ['Fixes built', 'Announced']) =>
   screenWith({
     goal: {
       text: 'Pilot ready to announce',
@@ -62,7 +62,7 @@ const metGoal = () =>
       isAwaitingMilestones: false,
       source: 'inferred',
     },
-    milestones: (['Fixes built', 'Announced'] as const).map((name, n) => ({
+    milestones: names.map((name, n) => ({
       id: `m${n + 1}`,
       name,
       status: 'done' as const,
@@ -101,6 +101,15 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text at the text 
 
   const typing = text(screen, keys(screen, onPage, 's'), 60).split('\n')
   expect(typing[lineAt(typing, 'An outcome to work toward:')]!.indexOf('An outcome')).toBe(textColumn)
+})
+
+test("in a narrow panel, a met goal's folded milestones keep the chevron after the last name's last word, inside the edge", () => {
+  const width = 22
+  const lines = text(metGoal(['Fixes built', 'Announced to users']), onPage, width).split('\n')
+  const chevronLine = lines[lineAt(lines, '›')]
+
+  expect(chevronLine).toMatch(/ users ›$/)
+  expect(chevronLine!.length).toBeLessThan(width)
 })
 
 test('Remove presses the goal by its key and selects the goal’s place, where Undo and Set a goal then show', () => {

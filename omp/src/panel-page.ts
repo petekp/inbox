@@ -27,7 +27,7 @@ const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
 }
 
 /** The room for a Status text after a mark at `indent`. */
-export const pageRoom = (indent: number, width: number) => Math.max(10, width - indent - 2 - 1)
+export const pageRoom = (indent: number, width: number) => Math.max(1, width - indent - 2 - 1)
 
 /** `text` wrapped to `room` cells, at most `maxLines` lines and cut with an ellipsis past them, each line painted. */
 function pageText(text: string, room: number, maxLines: number, paint: (t: string) => string): string[] {
@@ -65,7 +65,7 @@ export function pageLine(
   const { width, style: s } = d
   const textAt = indent + 2
   const full = pageRoom(indent, width)
-  const room = chevron ? Math.max(10, full - cellWidth(chevron.text) - 1) : full
+  const room = chevron ? Math.max(1, full - cellWidth(chevron.text) - 1) : full
   const names = stall
     ? stalledName(name, stall, room, namePaint, s)
     : pageText(name, room, STATUS_TEXT_LINES, namePaint)

@@ -169,17 +169,15 @@ function fieldLines(d: Draw, at: number): string[] {
 }
 
 /**
- * A name dim with its fold's chevron after it, as a done milestone folded to its name and a met goal's folded
- * milestones draw. Selected, the name draws bold and the chevron in the accent.
+ * A name dim with its fold's chevron after its last word, as a done milestone folded to its name and a met goal's
+ * folded milestones draw. Selected, the name draws bold and the chevron in the accent.
  */
 function foldedNameLines(d: Draw, mark: string, name: string, foldId: string, isSelected: boolean): string[] {
   const s = d.style
-  const chevron = foldGlyph(d.ui.statusUnfolded.includes(foldId))
-  const [namePaint, chevronPaint] = isSelected ? [s.bold, (t: string) => s.tone('accent', t)] : [s.dim, s.dim]
+  const text = foldGlyph(d.ui.statusUnfolded.includes(foldId))
+  const [namePaint, paint] = isSelected ? [s.bold, (t: string) => s.tone('accent', t)] : [s.dim, s.dim]
 
-  return pageLine(d, PAGE_MARK_AT, mark, `${name} ${chevron}`, t =>
-    t.endsWith(chevron) ? namePaint(t.slice(0, -chevron.length)) + chevronPaint(chevron) : namePaint(t),
-  )
+  return pageLine(d, PAGE_MARK_AT, mark, name, namePaint, { chevron: { text, paint } })
 }
 
 /**

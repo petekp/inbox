@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit'
-import type { Element } from 'gpui-kit'
+import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
@@ -165,23 +165,50 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .child(buttons)
 }
 
-/** Other work's counts: the label, then each mark in its tone with its count, as parts so a count stays with its mark. */
-const countsEl = (counts: NonNullable<Extract<Block, { kind: 'fold' }>['counts']>, t: Theme): Element => {
-  const items = counts.items.map(c =>
+/**
+ * Other work's counts: the label, then each mark in its tone with its count, as parts so a count stays with its mark,
+ * and the fold's chevron in the last count's part, so it stays with that count.
+ */
+const countsEl = (
+  counts: NonNullable<Extract<Block, { kind: 'fold' }>['counts']>,
+  chevron: Element,
+  t: Theme,
+): Element => {
+  const items = counts.items.map((c, n) =>
     h_flex()
       .flex_none()
       .children([
         div().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
         statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted),
+        ...(n === counts.items.length - 1 ? [chevron] : []),
       ]),
   )
   const [first, ...rest] = items
   const head = h_flex()
     .flex_wrap()
     .min_w(0)
-    .children([...wordEls(counts.label, t.muted), ...(first ? [first] : [])])
+    .children([...wordEls(counts.label, t.muted), first ?? chevron])
 
   return partedEl([head, ...rest], t.muted)
+}
+
+/**
+ * A fold's name as the words of a wrapping row, its last word and the chevron one item, so the chevron follows the
+ * last word on that word's line.
+ */
+function namedFoldEl(text: string, chevron: Element, color: Color): Element {
+  const words = text.split(' ').filter(word => word)
+  const tail = h_flex()
+    .items_start()
+    .min_w(0)
+    .max_w_full()
+    .child(statusPartEl(words.at(-1) ?? '').text_color(color))
+    .child(chevron)
+
+  return h_flex()
+    .flex_wrap()
+    .min_w(0)
+    .children([...wordEls(words.slice(0, -1).join(' '), color), tail])
 }
 
 function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert: boolean): Element {
@@ -196,6 +223,15 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
   }
   const fold = b.kind === 'fold' ? b : null
   const mark = fold?.mark
+  const color = fold?.level === 'faint' ? faintOf(t) : t.muted
+  const chevronOf = (f: Extract<Block, { kind: 'fold' }>) =>
+    foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: f.level ?? 'muted' })
+  const text =
+    fold === null
+      ? div().min_w(0).whitespace_normal().child(b.text)
+      : fold.counts
+        ? countsEl(fold.counts, chevronOf(fold), t)
+        : namedFoldEl(b.text, chevronOf(fold), color)
 
   const line = h_flex()
     .id(`fold press ${b.id}`)
@@ -204,14 +240,11 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .px(TEXT_PILL_PAD_X)
     .mx(-TEXT_PILL_PAD_X)
     .rounded(FILL_RADIUS)
-    .text_color(fold?.level === 'faint' ? faintOf(t) : t.muted)
+    .text_color(color)
     .accessibility_label(b.text)
     .when(!isInert, e => e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt)))
     .when(mark !== undefined, e => e.child(markEl(mark ?? null, t)))
-    .child(fold?.counts ? countsEl(fold.counts, t) : div().min_w(0).whitespace_normal().child(b.text))
-    .when(fold !== null, e =>
-      e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? 'muted' })),
-    )
+    .child(text)
 
   return nestedEl(h_flex(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p)
     .pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE)

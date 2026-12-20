@@ -202,3 +202,12 @@ test('on the Status page, an idle subject’s stall word stays whole and no line
     expect(lines.some(l => /\b100$/.test(l))).toBe(false)
   }
 })
+
+test('in a narrow panel, a nested Status row wraps its text inside the edge', () => {
+  const width = 16
+  const lines = text(screenOf(), onPage, width).split('\n')
+  const at = lines.findIndex(l => l.includes('Revi'))
+
+  expect(at).toBeGreaterThan(-1)
+  expect(lines.slice(at, at + 3).every(l => l.length < width)).toBe(true)
+})
