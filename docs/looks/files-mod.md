@@ -56,6 +56,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-pr-rows.tsx` | Mod only. The PRs tab's thread and check rows and their key actions. |
 | `hooks/pane/pane-prs.tsx` | Mod only. The PRs tab: PR blocks and their settled form, the PR order lines, the tab's buttons, the gaps between its sections, and its empty state and gh notice. |
 | `hooks/pane/pane-status-lines.tsx` | Mod only. The lines a Status row is drawn from: the head, a subject's name line and its text width, and the tree beside a subject's children. |
+| `hooks/pane/status-name-spans.ts` | Mod only. A Status row's name line as spans, from `nameBeforeStall` with the terminal's cells or desktop's points. |
 | `hooks/pane/pane-status-shown.ts` | Mod only. Which Status subject rows a look had on screen: in the terminal, the rows whose first line is in the pane's window. On desktop, every subject. |
 | `hooks/pane/pane-status-tops.ts` | Mod only. `Drawn`: a part of the Status with the terminal lines it takes, which each Status drawing function returns with its element, and how parts stack into each subject row's first line. |
 | `hooks/pane/pane-status.tsx` | Mod only. The Status tab: each row and its buttons, Other work's rule, and the tab's page. |

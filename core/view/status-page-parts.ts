@@ -1,7 +1,7 @@
 import type { Child, Item, Subject } from '../../types'
 import { askMarkOf, heldToneOf, IDLE_MARK, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from './help'
 import type { StatusTone } from './help'
-import { IDLE_AFTER_MS, isOpen, nameWords } from '../domain/status-limits'
+import { IDLE_AFTER_MS, isOpen } from '../domain/status-limits'
 import { ago, cutAtPhrase, duration } from '../domain/text'
 import type { StatusBranch, StatusCount, StatusRow, StatusStall } from './status-page'
 
@@ -88,30 +88,6 @@ const MERGED_PREFIX = 'merged in: '
  */
 export function mergedLine(merged: string, fits: (text: string) => boolean): string {
   return `${MERGED_PREFIX}${cutAtPhrase(merged, names => fits(`${MERGED_PREFIX}${names}`))}`
-}
-
-/** Where a row's stall word sits: after the name's last word, or alone on the line below the name. */
-export type StallPlace = 'after-name' | 'own-line'
-
-/** A row's name as it shows before its stall word, and where the stall word sits. */
-type NameBeforeStall = { shown: string; place: StallPlace }
-
-/**
- * A row's name as it shows before its stall word, and where the stall word sits. `fits` says whether the name and the
- * stall word, placed so, take at most `STATUS_TEXT_LINES` lines with no line wider than the column. The stall word stays
- * on the line of the name's last word when the whole name, or a cut of it at a word with an ellipsis, fits. Otherwise it
- * takes its own line, and the name above it is cut the same way. A number keeps its unit, as "100 ms". The stall word
- * is never cut or split. When no cut fits, the name keeps its first word and the stall word takes its own line.
- */
-export function nameBeforeStall(name: string, fits: (shown: string, place: StallPlace) => boolean): NameBeforeStall {
-  const words = nameWords(name)
-  const cuts = words.map((_, n) => (n === 0 ? name : `${words.slice(0, words.length - n).join(' ')}…`))
-  const fitting = (place: StallPlace) => {
-    const shown = cuts.find(cut => fits(cut, place))
-    return shown === undefined ? null : { shown, place }
-  }
-
-  return fitting('after-name') ?? fitting('own-line') ?? { shown: cuts.at(-1) ?? name, place: 'own-line' }
 }
 
 /** What separates a row's name from its stall word. */
