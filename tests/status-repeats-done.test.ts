@@ -64,7 +64,10 @@ test('an open milestone’s new repeats keep each delegate row once, a third new
     ...linkedTo(after(withGoal(), 'SERVES: s2 | m3\nSERVES: s3 | m3\nDONE: s2 | Demo script', 35), [['a', 's2']]),
     lastLookAt: 20,
   }
-  expect(statusListRows(page(bare, 50)).map(r => r.id)).toEqual(expect.arrayContaining(['s2', 'c1']))
+  const bareRows = page(bare, 50).goal?.milestones.find(m => m.id === 'm3')?.rows ?? []
+  expect(bareRows.filter(r => r.id === 'c1')).toHaveLength(1)
+  expect(bareRows.find(r => r.kind === 'done-fold')).toMatchObject({ subjectIds: ['s2'] })
+  expect(bareRows.some(r => r.kind === 'subject' && r.id === 's2')).toBe(false)
 
   const three = {
     ...after(

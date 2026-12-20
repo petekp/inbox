@@ -63,6 +63,11 @@ export const earlierPresses = (id: string) => tabState.ui.statusEarlier[id] ?? 0
 
 /** A row's depth, which the Status CSS reads to step the row in and to place its tree line. */
 const depthStyle = (row: StatusRow) => ({ '--depth': row.depth })
+const subjectsAttribute = (row: StatusRow) => {
+  const subjects = seenSubjectIds(row)
+
+  return subjects.length > 0 ? { [SUBJECTS_ATTRIBUTE]: subjects.join(' ') } : {}
+}
 
 /** A row's padding as the Status CSS reads it. */
 export type RowPad = Record<string, string>
@@ -227,7 +232,7 @@ export function StatusLine({
 
     return (
       <>
-        <div class="row fold-row" style={rowStyle} {...lineMotion(motion)}>
+        <div class="row fold-row" style={rowStyle} {...subjectsAttribute(row)} {...lineMotion(motion)}>
           <button
             type="button"
             class="fold"
@@ -288,15 +293,8 @@ export function StatusLine({
         {row.description ? <div class="muted part-description">{row.description}</div> : null}
       </div>
     )
-  const subjects = seenSubjectIds(row)
-
   return (
-    <div
-      class="row"
-      style={rowStyle}
-      {...(subjects.length > 0 ? { [SUBJECTS_ATTRIBUTE]: subjects.join(' ') } : {})}
-      {...lineMotion(motion)}
-    >
+    <div class="row" style={rowStyle} {...subjectsAttribute(row)} {...lineMotion(motion)}>
       <span class={markClassOf(row.tone, false)}>
         <MarkGlyph text={row.mark} />
       </span>

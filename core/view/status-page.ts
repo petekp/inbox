@@ -210,7 +210,7 @@ export function statusPage(
   const folded = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open.length - foldable.length)))
   /** A part's split. Under a Later milestone, every open row that can fold does. `isRepeat` names its milestone's repeats. */
   const split = (part: Subject[], isLater = false, isRepeat: (x: Subject) => boolean = () => false): PartSplit => {
-    const places = doneRepeatPlaces(unseenClosedOf(part), isRepeat, hasChildRow, NEW_CLOSED_ROWS)
+    const places = doneRepeatPlaces(unseenClosedOf(part), isRepeat, NEW_CLOSED_ROWS)
     const isFoldedOpen = (x: Subject) => isOpen(x) && (folded.includes(x) || (isLater && canFold(x)))
     return {
       shown: [...part.filter(x => isOpen(x) && !isFoldedOpen(x)), ...places.rows].sort(pageOrder),

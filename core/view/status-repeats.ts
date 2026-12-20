@@ -70,23 +70,21 @@ export function doneRepeatOf(o: SessionStatus, m: Milestone): (x: Subject) => bo
  * Where a part's unseen closed work goes when some of it repeats the part's milestone. `rows` are the closed rows, at
  * most `rowCount`: repeats first, so the named fold never names one. `named` is the rest the named fold names. `folded`
  * goes into the done fold at once: a repeat with no line beyond its name, since its row would show nothing, and a
- * repeat past the rows. A repeat with a delegate row never folds, since a fold draws no delegate.
+ * repeat past the rows. A folded repeat's delegate rows draw under the milestone.
  */
 export function doneRepeatPlaces(
   unseen: Subject[],
   isRepeat: (x: Subject) => boolean,
-  hasChildRow: (x: Subject) => boolean,
   rowCount: number,
 ): { rows: Subject[]; named: Subject[]; folded: Subject[] } {
-  const keepsRow = (x: Subject) => textBeyondName(x.name, x.text) !== null || hasChildRow(x)
+  const keepsRow = (x: Subject) => textBeyondName(x.name, x.text) !== null
   const ordered = [...unseen.filter(x => isRepeat(x) && keepsRow(x)), ...unseen.filter(x => !isRepeat(x))]
   const past = ordered.slice(rowCount)
-  const foldsPast = (x: Subject) => isRepeat(x) && !hasChildRow(x)
 
   return {
     rows: ordered.slice(0, rowCount),
-    named: past.filter(x => !foldsPast(x)),
-    folded: [...unseen.filter(x => isRepeat(x) && !keepsRow(x)), ...past.filter(foldsPast)],
+    named: past.filter(x => !isRepeat(x)),
+    folded: [...unseen.filter(x => isRepeat(x) && !keepsRow(x)), ...past.filter(isRepeat)],
   }
 }
 
