@@ -82,6 +82,43 @@ test('a GOAL line refused for too few milestones while no goal runs is asked onc
   expect(applyStatus(null, declined.applied, 30 * MIN, new Set())?.goal ?? null).toBeNull()
 })
 
+test('a milestone an answer names after a subject is asked for once more, and the second answer names it only when its lines still set the goal', async () => {
+  const subjects =
+    'NEW: working | Search speed | 0.3 s on large libraries\nNEW: working | Recency ranking | sort started'
+  const goal = (name: string) =>
+    `GOAL: Fast search with recent notes first | working Search fast: 0.3 s now; working ${name}: sort started\nSERVES: Search speed | Search fast\nSERVES: Recency ranking | ${name}`
+  const outcome = await asked(null, [`${subjects}\n${goal('Search results')}`, 'NO CHANGE'])
+  expect(outcome.prompts).toHaveLength(1)
+
+  const renamed = await asked(null, [`${subjects}\n${goal('Recency ranking')}`, goal('Recent notes first')])
+  expect(renamed.prompts).toHaveLength(2)
+  expect(renamed.prompts[1]).toContain('"Recency ranking" with the bare name of a subject')
+  if (renamed.applied === null) throw new Error('the answer and its retry applied nothing')
+  const o = applyStatus(null, renamed.applied, 30 * MIN, new Set())
+  expect(o?.milestones.map(m => m.name)).toEqual(['Search fast', 'Recent notes first'])
+  const ranking = o?.subjects.find(s => s.name === 'Recency ranking')
+  expect(ranking && o?.milestones.find(m => m.id === o.serves[ranking.id])?.name).toBe('Recent notes first')
+
+  for (const second of ['NO CHANGE', 'GOAL: -', goal('Recency ranking')]) {
+    const kept = await asked(null, [`${subjects}\n${goal('Recency ranking')}`, second])
+    if (kept.applied === null) throw new Error('the answer and its retry applied nothing')
+    const k = applyStatus(null, kept.applied, 30 * MIN, new Set())
+    expect(k?.goal?.text).toBe('Fast search with recent notes first')
+    expect(k?.milestones.map(m => m.name)).toEqual(['Search fast', 'Recency ranking'])
+  }
+
+  const running = after(null, `${subjects}\n${goal('Search results')}`, 20 * MIN)
+  const typo = 'NEW: queued | Typo tolerance | not started'
+  const added = await asked(running, [
+    `${typo}\nMILESTONE: queued | Typo tolerance | not started\nSERVES: Typo tolerance | Typo tolerance`,
+    'MILESTONE: queued | Typos forgiven | not started\nSERVES: Typo tolerance | Typos forgiven',
+  ])
+  expect(added.prompts).toHaveLength(2)
+  if (added.applied === null) throw new Error('the answer and its retry applied nothing')
+  const a = applyStatus(running, added.applied, 30 * MIN, new Set())
+  expect(a?.milestones.map(m => m.name)).toEqual(['Search fast', 'Search results', 'Typos forgiven'])
+})
+
 test('reads GOAL: - or GOAL: none as no goal', () => {
   expect(opsOf('GOAL: -\nGOAL: none')).toEqual([{ kind: 'no-goal' }, { kind: 'no-goal' }])
 })
