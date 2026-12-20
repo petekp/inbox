@@ -73,10 +73,17 @@ const supervisorHelp = () =>
     scopeHelpOf(footerOf({ groupRootKey: ROOT, isGroupActive: true, isDefaultGroup: true, showAllTab: true }), ROOT),
   )
 
+const { helpWordKey } = await import('../src/paint-help-line')
+
+const wordWidthsOf = (blocks: Block[], width: number) =>
+  Object.fromEntries(blocks.flatMap(b => (b.kind === 'status' ? [[helpWordKey(b.id), width]] : [])))
+
 const paintHelp = (widths: Record<string, number>) => {
   const heights = new Heights()
   for (const [id, width] of Object.entries(widths))
     heights.measure(helpNameKey(id), { width, height: LINE_HEIGHT }, 1, true)
+  for (const [key, width] of Object.entries(wordWidthsOf(supervisorHelp(), 40)))
+    heights.measure(key, { width, height: LINE_HEIGHT }, 1, true)
   const paint = paintOf(new Map(), heights, () => true, 1_000_000, new Map(), 400, new HeldFades(), new BoxAims())
   const blocks = supervisorHelp()
   return allOf(
@@ -106,4 +113,38 @@ test('the Sessions words wait unseen until every name in the column has measured
     nodes.find(n => n.text === "This session's own tabs")?.style.opacity
   expect(words(paintHelp({ 'scope Group': 46, 'scope This session': 86 }))).toBe(0)
   expect(words(paintHelp({ 'scope Group': 46, 'scope This session': 86, 'scope All': 18 }))).toBeUndefined()
+})
+
+test('a Help column moves its words under its keys when its widest word would not fit beside them', async () => {
+  const { layoutAtRest } = await import('./frames')
+  const { EDGE, TEXT_X } = await import('../src/paint-theme')
+  const blocks = supervisorHelp()
+  const names = {
+    [helpNameKey('scope Group')]: 46,
+    [helpNameKey('scope This session')]: 86,
+    [helpNameKey('scope All')]: 18,
+  }
+  const sessionsColumn = 86 + CONTROL_GAP
+  const drawn = (paneWidth: number, wordWidth: number | null) => {
+    const words = wordWidth === null ? {} : wordWidthsOf(blocks, wordWidth)
+    const placed = [...layoutAtRest(blocks, { ...names, ...words }, paneWidth - TEXT_X - EDGE, true).placed]
+    const isCopy = (n: (typeof placed)[number][0]) => n.parent?.id?.startsWith('help word ') === true
+    const find = (text: string) => {
+      const found = placed.find(([n]) => n.text === text && !isCopy(n))
+      if (!found) throw new Error(`Help drew no ${text}`)
+      return { node: found[0], top: found[1].top }
+    }
+    const isUnder = (key: string, words: string) => find(words).top > find(key).top
+    return {
+      keys: isUnder('j k', 'Select the next or previous row'),
+      sessions: isUnder('This session', "This session's own tabs"),
+      opacity: find('Select the next or previous row').node.style.opacity,
+    }
+  }
+  const narrowRoom = 144 - TEXT_X - EDGE
+
+  expect(drawn(144, narrowRoom - HELP_COLUMN + 4)).toEqual({ keys: true, sessions: true, opacity: undefined })
+  expect(drawn(144, narrowRoom - HELP_COLUMN)).toEqual({ keys: false, sessions: true, opacity: undefined })
+  expect(drawn(300, 300 - TEXT_X - EDGE - sessionsColumn)).toEqual({ keys: false, sessions: false, opacity: undefined })
+  expect(drawn(144, null).opacity).toBe(0)
 })

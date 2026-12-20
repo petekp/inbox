@@ -8,11 +8,6 @@ import {
   CONTROL_GAP,
   EDGE,
   END_SPACE,
-  HELP_COLUMN,
-  helpColumnOf,
-  helpNameKey,
-  HELP_INDENT,
-  LIST_GAP,
   SEP,
   FILL_RADIUS,
   TEXT_PILL_PAD_X,
@@ -31,6 +26,7 @@ import type { StatusPart } from './block-swap'
 import { ruleLine } from './paint-notes'
 import { foldChevronEl } from './paint-chevron'
 import { contentBoxId } from './paint-space'
+import { helpLineEl } from './paint-help-line'
 
 /**
  * One part of a line built from parts, such as a PR's status line or a Status line's name and stall. gpui-kit has no
@@ -38,49 +34,6 @@ import { contentBoxId } from './paint-space'
  * starts at the left edge. A part wider than the line wraps inside it.
  */
 export const statusPartEl = (text: string): Element => div().min_w(0).max_w_full().whitespace_normal().child(text)
-
-/**
- * A Help line: a key or a mark in the left column, then its words. A line in a `helpColumn` draws its name on one line
- * and measures it, and the column takes the widest name its lines measured. Its words wait unseen until every name in
- * the column has measured, so they never show over a name the column is still too narrow for.
- */
-function keyEl(s: StatusLine, does: string, p: Paint): Element {
-  const { t } = p
-  const column = s.helpColumn
-  const widths = column?.map(id => p.heights.widthOf(helpNameKey(id))) ?? []
-  const isColumnMeasured = widths.every(w => w !== undefined)
-  const key = helpNameKey(s.id)
-  const name = column
-    ? div()
-        .id(key)
-        .flex_none()
-        .whitespace_nowrap()
-        .font_semibold()
-        .on_size_change((size, cx) => p.measure(key, size, cx, true))
-        .child(s.name)
-    : div().font_semibold().child(s.name)
-
-  return h_flex()
-    .items_start()
-    .pl(EDGE + HELP_INDENT)
-    .pr(EDGE)
-    .pb(LIST_GAP)
-    .child(
-      h_flex()
-        .flex_none()
-        .w(column ? helpColumnOf(widths) : HELP_COLUMN)
-        .child(s.mark ? markEl(s.mark, t) : name),
-    )
-    .child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .whitespace_normal()
-        .text_color(t.muted)
-        .when(!isColumnMeasured, e => e.opacity(0))
-        .child(does),
-    )
-}
 
 /** A part of a Status line that does not change. */
 const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
@@ -170,7 +123,7 @@ function foldLeftEls(id: string, left: CountLeft | null, p: Paint): Element[] {
  */
 export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const { t } = p
-  if (s.does !== undefined) return keyEl(s, s.does, p)
+  if (s.does !== undefined) return helpLineEl(s, s.does, p)
   const { partEl, areButtonsLeaving } = partsOf('status', s.id, s.mark, p)
   const wholeName = nameWords(s.name)
     .map(word => word.replaceAll(' ', '\u00a0'))
