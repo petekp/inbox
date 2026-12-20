@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { applyOps } from '../core/domain/status-ops'
-import { opsOf, NO_ASKS, after } from './status-helpers'
+import { opsOf, NO_ASKS, after, headText } from './status-helpers'
 
 test('a HEAD that keeps the title keeps its wording and takes the new description, and one that comes with work finished from under way and none left keeps the title and loses the description', () => {
   const one = after(
@@ -58,17 +58,20 @@ test('a HEAD that keeps the title keeps its wording and takes the new descriptio
     NO_ASKS,
   )
 
-  expect(redescribed.head).toEqual({ title: 'Offline sync', description: 'Wiring the settings toggle' })
+  expect(headText(redescribed)).toEqual({ title: 'Offline sync', description: 'Wiring the settings toggle' })
   expect(restated.head).toBe(one.head)
   expect(blank.head).toBe(one.head)
-  expect(moved.head).toEqual({ title: '2.5 release', description: 'Shipping 2.5 to the stores' })
-  expect(finished.head).toEqual({ title: 'Offline sync', description: '' })
-  expect(handedOn.head).toEqual({ title: '2.5 release', description: 'Shipping 2.5' })
-  expect(filedAlongside.head).toEqual({ title: 'Offline sync', description: '' })
-  expect(startedAndFinished.head).toEqual({ title: 'README fix', description: '' })
-  expect(unknownDone.head).toEqual({ title: 'README fix', description: 'Fixing the README' })
-  expect(queuedClosed.head).toEqual({ title: '2.5 release', description: 'Shipping 2.5' })
-  expect(described.head).toEqual({ title: 'Ship offline sync', description: 'Adding offline sync to the notes app' })
+  expect(headText(moved)).toEqual({ title: '2.5 release', description: 'Shipping 2.5 to the stores' })
+  expect(headText(finished)).toEqual({ title: 'Offline sync', description: '' })
+  expect(headText(handedOn)).toEqual({ title: '2.5 release', description: 'Shipping 2.5' })
+  expect(headText(filedAlongside)).toEqual({ title: 'Offline sync', description: '' })
+  expect(headText(startedAndFinished)).toEqual({ title: 'README fix', description: '' })
+  expect(headText(unknownDone)).toEqual({ title: 'README fix', description: 'Fixing the README' })
+  expect(headText(queuedClosed)).toEqual({ title: '2.5 release', description: 'Shipping 2.5' })
+  expect(headText(described)).toEqual({
+    title: 'Ship offline sync',
+    description: 'Adding offline sync to the notes app',
+  })
 })
 
 test('a head whose description names work that just finished, while other work goes on, takes a new one or loses it, and loses it once no work goes on', () => {
@@ -98,11 +101,45 @@ test('a head whose description names work that just finished, while other work g
     NO_ASKS,
   )
 
-  expect(redescribed.head).toEqual({ title: '2.5 release', description: 'Shipping 2.5 to the stores' })
-  expect(unwritten.head).toEqual({ title: '2.5 release', description: '' })
-  expect(rewordedStale.head).toEqual({ title: '2.5 release', description: '' })
-  expect(nothingLeft.head).toEqual({ title: '2.5 release', description: '' })
-  expect(otherFinished.head).toEqual({ title: '2.5 release', description: 'Shipping 2.5 to the stores' })
+  expect(headText(redescribed)).toEqual({ title: '2.5 release', description: 'Shipping 2.5 to the stores' })
+  expect(headText(unwritten)).toEqual({ title: '2.5 release', description: '' })
+  expect(headText(rewordedStale)).toEqual({ title: '2.5 release', description: '' })
+  expect(headText(nothingLeft)).toEqual({ title: '2.5 release', description: '' })
+  expect(headText(otherFinished)).toEqual({ title: '2.5 release', description: 'Shipping 2.5 to the stores' })
+})
+
+test('while the head’s work goes on, a side fix that opens and closes in one answer leaves the description whatever words they share, and work open before the answer that closes it clears it', () => {
+  const beta = after(
+    null,
+    'HEAD: 2.6 beta | Getting notes 2.6 onto TestFlight\nNEW: working | Search ranking | pinned first',
+    100,
+  )
+  const undated = { ...beta, head: { title: '2.6 beta', description: 'Getting notes 2.6 onto TestFlight' } }
+  const sideFix = opsOf('NEW: working | TestFlight notes | say 2.6\nDONE: TestFlight notes | say 2.6')
+  const sideFixDone = applyOps(beta, sideFix, 200, NO_ASKS)
+  const undatedSideFixDone = applyOps(undated, sideFix, 200, NO_ASKS)
+  const notesStarted = applyOps(undated, opsOf('NEW: working | TestFlight notes | fixing the wording'), 150, NO_ASKS)
+  const undatedNotesDone = applyOps(notesStarted, opsOf('DONE: s2 | wording fixed'), 200, NO_ASKS)
+  const release = after(
+    null,
+    'HEAD: 2.5 release | Fixing vanishing notes, then shipping 2.5\nNEW: working | 2.5 release | building',
+    100,
+  )
+  const fixStarted = applyOps(release, opsOf('NEW: working | Vanishing notes | fix in review'), 150, NO_ASKS)
+  const laterFixDone = applyOps(fixStarted, opsOf('DONE: s2 | merged'), 200, NO_ASKS)
+  const announced = after(null, 'HEAD: Greet CLI | Adding a repeat flag\nNEW: working | Help text | started', 100)
+  const announcedDone = applyOps(
+    announced,
+    opsOf('NEW: working | Repeat flag | started\nDONE: Repeat flag | added'),
+    200,
+    NO_ASKS,
+  )
+
+  expect(sideFixDone.head?.description).toBe('Getting notes 2.6 onto TestFlight')
+  expect(undatedSideFixDone.head?.description).toBe('Getting notes 2.6 onto TestFlight')
+  expect(undatedNotesDone.head?.description).toBe('')
+  expect(laterFixDone.head?.description).toBe('')
+  expect(announcedDone.head?.description).toBe('Adding a repeat flag')
 })
 
 test('once the last open work closes, or work the head names starts and finishes, the head keeps its title, loses its description, and takes none under that title until work is under way again', () => {
@@ -184,16 +221,16 @@ test('once the last open work closes, or work the head names starts and finishes
     NO_ASKS,
   )
 
-  expect(answered.head).toEqual({ title: 'Greet and pad', description: '' })
-  expect(rewritten.head).toEqual({ title: 'Greet and pad', description: '' })
+  expect(headText(answered)).toEqual({ title: 'Greet and pad', description: '' })
+  expect(headText(rewritten)).toEqual({ title: 'Greet and pad', description: '' })
   expect(describedIdle.head).toBe(answered.head)
-  expect(retitledIdle.head).toEqual({ title: 'Help text', description: 'Writing the help text' })
-  expect(resumed.head).toEqual({ title: 'Greet and pad', description: 'Adding a short flag for --repeat' })
+  expect(headText(retitledIdle)).toEqual({ title: 'Help text', description: 'Writing the help text' })
+  expect(headText(resumed)).toEqual({ title: 'Greet and pad', description: 'Adding a short flag for --repeat' })
   expect(sideFix.head).toBe(searching.head)
-  expect(namedFix.head).toEqual({ title: 'Greet CLI', description: '' })
-  expect(queuedClosed.head).toEqual({ title: 'Greet and pad', description: '' })
-  expect(docsWaiting.head).toEqual({ title: 'Sync fix', description: '' })
-  expect(inReview.head).toEqual({ title: '2.5 release', description: 'Getting 2.5 through store review' })
+  expect(headText(namedFix)).toEqual({ title: 'Greet CLI', description: '' })
+  expect(headText(queuedClosed)).toEqual({ title: 'Greet and pad', description: '' })
+  expect(headText(docsWaiting)).toEqual({ title: 'Sync fix', description: '' })
+  expect(headText(inReview)).toEqual({ title: '2.5 release', description: 'Getting 2.5 through store review' })
 })
 
 test('once the head’s work finishes while work the head does not name waits, the head keeps its title and loses its description', () => {
@@ -215,8 +252,8 @@ test('once the head’s work finishes while work the head does not name waits, t
     NO_ASKS,
   )
 
-  expect(published.head).toEqual({ title: '2.5 release', description: '' })
-  expect(retitled.head).toEqual({ title: '2.5 release', description: '' })
+  expect(headText(published)).toEqual({ title: '2.5 release', description: '' })
+  expect(headText(retitled)).toEqual({ title: '2.5 release', description: '' })
 })
 
 test('while nothing is under way, a HEAD that keeps the title corrects a description the head still has, and a description that names finished work clears', () => {
@@ -244,9 +281,9 @@ test('while nothing is under way, a HEAD that keeps the title corrects a descrip
     NO_ASKS,
   )
 
-  expect(corrected.head).toEqual({ title: 'Greet and pad', description: 'Ready for the help text' })
-  expect(unnamed.head).toEqual({ title: 'Greet and pad', description: '' })
-  expect(paused.head).toEqual({ title: '3.1 search', description: 'Search index rebuild on hold' })
+  expect(headText(corrected)).toEqual({ title: 'Greet and pad', description: 'Ready for the help text' })
+  expect(headText(unnamed)).toEqual({ title: 'Greet and pad', description: '' })
+  expect(headText(paused)).toEqual({ title: '3.1 search', description: 'Search index rebuild on hold' })
 })
 
 test('a queued subject that an open ask holds up or a running child works on counts as work under way for the head, even when the head does not name it', () => {
@@ -283,11 +320,11 @@ test('a queued subject that an open ask holds up or a running child works on cou
   )
   const unnamedDelegated = applyOps({ ...landingPage, children: [child] }, opsOf('DONE: s2 | fixed'), 200, NO_ASKS)
 
-  expect(asked.head).toEqual({ title: 'Greet and pad', description: 'Adding --repeat, deciding pad() trimming' })
-  expect(unasked.head).toEqual({ title: 'Greet and pad', description: '' })
-  expect(delegated.head).toEqual({ title: 'Docs site', description: 'Writing the setup guide' })
-  expect(notDelegated.head).toEqual({ title: 'Docs site', description: '' })
-  expect(unnamedDelegated.head).toEqual({ title: 'Docs site', description: 'Polishing the landing page' })
+  expect(headText(asked)).toEqual({ title: 'Greet and pad', description: 'Adding --repeat, deciding pad() trimming' })
+  expect(headText(unasked)).toEqual({ title: 'Greet and pad', description: '' })
+  expect(headText(delegated)).toEqual({ title: 'Docs site', description: 'Writing the setup guide' })
+  expect(headText(notDelegated)).toEqual({ title: 'Docs site', description: '' })
+  expect(headText(unnamedDelegated)).toEqual({ title: 'Docs site', description: 'Polishing the landing page' })
 })
 
 test('a HEAD that keeps the title corrects a description that names work an earlier answer finished', () => {
@@ -314,7 +351,10 @@ test('a HEAD that keeps the title corrects a description that names work an earl
   )
 
   expect(finished.head).toEqual(one.head)
-  expect(corrected.head).toEqual({ title: 'Shared lists', description: 'Getting edits to sync after time offline' })
+  expect(headText(corrected)).toEqual({
+    title: 'Shared lists',
+    description: 'Getting edits to sync after time offline',
+  })
 })
 
 test('a SET that keeps the status keeps the old text and age only when its content words are the same', () => {

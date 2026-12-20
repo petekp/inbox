@@ -156,7 +156,11 @@ export const longTurn: Replay = {
             serves: 'ms-live31',
           }),
         ],
-        goalClear: { text: 'Search under 100 ms on big libraries, shipped in 3.1', match: '100 ms\\b|3\\.1\\b' },
+        goalClear: {
+          text: 'Search under 100 ms on big libraries, shipped in 3.1',
+          match: '100 ms\\b|3\\.1\\b',
+          target: '100 ?(ms|milliseconds?)\\b|0?\\.1 ?(s|sec|seconds?)\\b',
+        },
         goal: {
           text: 'Search under 100 ms on big libraries, shipped in 3.1',
           match: '100 ms\\b|3\\.1\\b',

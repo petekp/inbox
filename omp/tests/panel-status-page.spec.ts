@@ -178,3 +178,27 @@ test('on the Status page, the ask that holds up a subject hangs under its descri
     expect(row.stall).toBeNull()
   }
 })
+
+test('on the Status page, an idle subject’s stall word stays whole and no line runs past the panel, at narrow widths, and a number keeps its unit on its line', () => {
+  const state = emptyState('s1')
+  const days = 3 * 24 * 60 * 60_000
+  state.ledger = {
+    ...state.ledger,
+    overview: applyStatus(
+      null,
+      parseStatus('NEW: working | Keep note search under 100 ms | queue built')!,
+      NOW - days,
+      new Set(),
+    ),
+  }
+  const screen = screenOf({ view: sessionView(state, NOW, SETTLED_MS, NO_HOLDS) })
+
+  for (const width of [16, 20, 26, 27, 28, 60]) {
+    const lines = text(screen, onPage, width).split('\n')
+    expect(lines.filter(l => l.includes('idle 3d')).length).toBe(1)
+    const nameLines = lines.findIndex(l => l.includes('idle 3d')) - lines.findIndex(l => l.includes('Keep')) + 1
+    expect(nameLines).toBeLessThanOrEqual(STATUS_TEXT_LINES)
+    expect(lines.every(l => cellWidth(l) <= width)).toBe(true)
+    expect(lines.some(l => /\b100$/.test(l))).toBe(false)
+  }
+})

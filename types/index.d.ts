@@ -20,6 +20,11 @@ export type Subject = {
   changedAt: number
   closedAt: number | null
   /**
+   * When a SET or NEW last opened it again after it closed, or the earlier opening of open work a DROP moved into it.
+   * Absent while neither happened, when `createdAt` is when it opened.
+   */
+  openedAt?: number
+  /**
    * When an unchanged SET last kept it working or waiting after it had gone a day without a change. The call's
    * <idle> block leaves it out for a day after. Absent in a Status an earlier build saved.
    */
@@ -62,6 +67,11 @@ export type StatusHead = {
   title: string
   /** One line on what the session is doing about it. Empty until the Status call writes one. */
   description: string
+  /**
+   * When the Status call wrote the description. A subject created after it is not what the description was written
+   * about. Absent in a head an earlier build saved, and in a head with no description.
+   */
+  describedAt?: number
 }
 
 export type DelegateState = 'working' | 'blocked' | 'finished'

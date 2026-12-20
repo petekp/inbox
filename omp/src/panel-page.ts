@@ -2,7 +2,9 @@ import { cellWidth, cutForEllipsis } from '../../core/domain/text'
 import { statusKeyPlan } from '../../core/view/status-keys'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
-import { mergedLine, nameBeforeStall, nameLevelOf, STALL_GAP } from '../../core/view/status-page-parts'
+import { mergedLine, nameLevelOf, STALL_GAP } from '../../core/view/status-page-parts'
+import { nameBeforeStall } from '../../core/view/status-name-line'
+import type { NameLine } from '../../core/view/status-name-line'
 import type { StatusBranch, StatusRow, StatusStall } from '../../core/view/status-page'
 import { faceLines, feedbackPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
@@ -76,7 +78,10 @@ export function pageLine(
   ]
 }
 
-/** A name and its stall word wrapped to `room` cells, the name cut by `nameBeforeStall`, each part painted. */
+/**
+ * A name and its stall word wrapped to `room` cells, each part painted, the name cut and the stall word placed by
+ * `nameBeforeStall`. `GLUE` holds the spaces inside a run that never breaks.
+ */
 function stalledName(
   name: string,
   stall: StatusStall,
@@ -84,16 +89,29 @@ function stalledName(
   namePaint: (t: string) => string,
   s: Style,
 ): string[] {
-  const tail = `${STALL_GAP}${stall.text}`.replaceAll(' ', GLUE)
-  const wrapped = (shown: string) => wrapText(`${shown}${tail}`, room)
-  const lines = wrapped(nameBeforeStall(name, shown => wrapped(shown).length <= STATUS_TEXT_LINES))
-  const words = s.dim(stall.text)
+  const whole = (run: string) => run.replaceAll(' ', GLUE)
+  const tail = whole(`${STALL_GAP}${stall.text}`)
+  const wrapped = (line: NameLine) => {
+    const names = line.words.map(whole).join(' ')
+    const paragraphs = line.place === 'after-name' ? [`${names}${tail}`] : [names, line.stallWords.map(whole).join(' ')]
+    return paragraphs.map(p => wrapText(p, room))
+  }
+  const line = nameBeforeStall(name, stall.text, {
+    width: room,
+    textWidth: cellWidth,
+    lineCount: l => wrapped(l).flat().length,
+  })
+  const [nameLines = [], stallLines = []] = wrapped(line)
+  const plain = (l: string) => l.replaceAll(GLUE, ' ')
 
-  return lines.map(l =>
-    l.endsWith(tail)
-      ? namePaint(l.slice(0, -tail.length)) + s.dim(STALL_GAP) + words
-      : namePaint(l.replaceAll(GLUE, ' ')),
-  )
+  return [
+    ...nameLines.map(l =>
+      l.endsWith(tail)
+        ? namePaint(plain(l.slice(0, -tail.length))) + s.dim(STALL_GAP) + s.dim(stall.text)
+        : namePaint(plain(l)),
+    ),
+    ...stallLines.map(l => s.dim(plain(l))),
+  ]
 }
 
 /**

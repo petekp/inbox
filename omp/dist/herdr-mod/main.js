@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-20T07:26:12.229Z. 751020 characters follow.
+// Built at 2026-12-20T16:15:01.619Z. 752006 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -733,6 +733,13 @@ var EMPTY_SESSION_STATUS = {
 };
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
 var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
+var UNIT_SYMBOLS = new Set([
+  ...["ns", "us", "µs", "μs", "ms", "s", "sec", "secs", "min", "mins", "h", "hr", "hrs"],
+  ...["", "k", "m", "g", "t"].flatMap((prefix) => [`${prefix}b`, `${prefix}b/s`, `${prefix}bps`, `${prefix}hz`]),
+  ...["kib", "mib", "gib", "tib", "px", "pt", "em", "rem", "dp", "dpi", "fps", "rpm", "%", "percent"]
+]);
+var UNIT_WORDS = ["nanosecond", "microsecond", "millisecond", "second", "minute", "hour", "day", "week", "month"];
+var PLURAL_UNIT_WORDS = new Set([...UNIT_WORDS, "byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "pixel"].map((unit) => `${unit}s`));
 function clipWords(text, limit) {
   const words = text.trim().split(/\s+/).filter(Boolean);
   return words.length <= limit ? words.join(" ") : `${words.slice(0, limit).join(" ")}…`;
@@ -7024,22 +7031,28 @@ function wasAndMerged(was, merged) {
     return { was: old[2] ?? null, merged: old[1] };
   return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
 }
+function createdBeforeClosing(closedAt) {
+  return closedAt - 1;
+}
 function subjectOf(saved) {
   const s = saved;
   const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
   const changedAt = time2(s?.changedAt);
   const keptAt = time2(s?.keptAt);
+  const openedAt = time2(s?.openedAt);
   if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null)
     return null;
+  const closedAt = time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null);
   return {
     id: s.id,
     name: s.name,
     status,
     text: text(s.text),
     ...wasAndMerged(s.was, s.merged),
-    createdAt: time2(s.createdAt) ?? changedAt,
+    createdAt: time2(s.createdAt) ?? (closedAt === null ? changedAt : createdBeforeClosing(closedAt)),
     changedAt,
-    closedAt: time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
+    closedAt,
+    ...openedAt === null ? {} : { openedAt },
     ...keptAt === null ? {} : { keptAt },
     into: typeof s.into === "string" ? s.into : null
   };
@@ -7080,7 +7093,11 @@ function headOfGoal(goal) {
 function headOf(saved) {
   const h = saved;
   const title = text(h?.title);
-  return title === "" ? null : { title, description: text(h?.description) };
+  const description = text(h?.description);
+  const describedAt = time2(h?.describedAt);
+  if (title === "")
+    return null;
+  return description !== "" && describedAt !== null ? { title, description, describedAt } : { title, description };
 }
 function fromLists(o) {
   const lastLookAt = time2(o.lastLookAt);

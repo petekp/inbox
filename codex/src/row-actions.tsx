@@ -222,7 +222,7 @@ export function ActionButton({ action, isBlocked }: { action: RowAction; isBlock
       }}
     >
       {action.icon ? <Icon name={action.icon} /> : null}
-      {action.label}
+      <span class="key-label">{action.label}</span>
     </button>
   )
 }
@@ -266,12 +266,12 @@ export function RowActions({
           <FieldKeys
             submit={
               <button type="submit" class={keyClass(FIELD_EMPHASIS.submit)}>
-                {ROW_COPY.send}
+                <span class="key-label">{ROW_COPY.send}</span>
               </button>
             }
             leave={
               <button type="button" class={keyClass(FIELD_EMPHASIS.leave)} onClick={reply.onExit}>
-                {ROW_COPY[reply.exit]}
+                <span class="key-label">{ROW_COPY[reply.exit]}</span>
               </button>
             }
           />

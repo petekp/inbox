@@ -578,6 +578,15 @@ var EMPTY_SESSION_STATUS = {
 };
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
 var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
+var UNIT_SYMBOLS = /* @__PURE__ */ new Set([
+  ...["ns", "us", "\xB5s", "\u03BCs", "ms", "s", "sec", "secs", "min", "mins", "h", "hr", "hrs"],
+  ...["", "k", "m", "g", "t"].flatMap((prefix) => [`${prefix}b`, `${prefix}b/s`, `${prefix}bps`, `${prefix}hz`]),
+  ...["kib", "mib", "gib", "tib", "px", "pt", "em", "rem", "dp", "dpi", "fps", "rpm", "%", "percent"]
+]);
+var UNIT_WORDS = ["nanosecond", "microsecond", "millisecond", "second", "minute", "hour", "day", "week", "month"];
+var PLURAL_UNIT_WORDS = new Set(
+  [...UNIT_WORDS, "byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "pixel"].map((unit) => `${unit}s`)
+);
 function clipWords(text3, limit) {
   const words3 = text3.trim().split(/\s+/).filter(Boolean);
   return words3.length <= limit ? words3.join(" ") : `${words3.slice(0, limit).join(" ")}\u2026`;
@@ -1502,6 +1511,9 @@ function goalRefusal(o, start, kind, now) {
 }
 
 // ../core/domain/status-milestone-work.ts
+function openedAtOf(s) {
+  return s.openedAt ?? s.createdAt;
+}
 function forgetSeenWas(m, lastLookAt) {
   if (lastLookAt !== null && m.changedAt <= lastLookAt) m.was = null;
 }
@@ -1512,8 +1524,8 @@ function withWorkDoneMilestones(o, now) {
     const linked = o.subjects.filter((s) => o.serves[s.id] === m.id);
     const isClosedSinceJudged = (s) => {
       const closedAt2 = s.closedAt ?? -Infinity;
-      const isOpenedHere = s.createdAt === now;
-      return !isOpenedHere && closedAt2 >= m.changedAt && closedAt2 > (m.keptOpenAt ?? -Infinity);
+      const isOpenBeforeClosing = openedAtOf(s) < closedAt2;
+      return isOpenBeforeClosing && closedAt2 >= m.changedAt && closedAt2 > (m.keptOpenAt ?? -Infinity);
     };
     const isWorkDone = linked.length > 0 && linked.every((s) => !isOpen(s) && !isFiledForLater(s)) && linked.some((s) => s.status === "done") && linked.some(isClosedSinceJudged);
     if (!isWorkDone) return m;
@@ -3737,21 +3749,27 @@ function wasAndMerged(was, merged) {
   if (old) return { was: old[2] ?? null, merged: old[1] };
   return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
 }
+function createdBeforeClosing(closedAt2) {
+  return closedAt2 - 1;
+}
 function subjectOf(saved) {
   const s = saved;
   const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
   const changedAt = time2(s?.changedAt);
   const keptAt = time2(s?.keptAt);
+  const openedAt = time2(s?.openedAt);
   if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null) return null;
+  const closedAt2 = time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null);
   return {
     id: s.id,
     name: s.name,
     status,
     text: text(s.text),
     ...wasAndMerged(s.was, s.merged),
-    createdAt: time2(s.createdAt) ?? changedAt,
+    createdAt: time2(s.createdAt) ?? (closedAt2 === null ? changedAt : createdBeforeClosing(closedAt2)),
     changedAt,
-    closedAt: time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
+    closedAt: closedAt2,
+    ...openedAt === null ? {} : { openedAt },
     ...keptAt === null ? {} : { keptAt },
     into: typeof s.into === "string" ? s.into : null
   };
@@ -3791,7 +3809,10 @@ function headOfGoal(goal) {
 function headOf(saved) {
   const h = saved;
   const title = text(h?.title);
-  return title === "" ? null : { title, description: text(h?.description) };
+  const description = text(h?.description);
+  const describedAt = time2(h?.describedAt);
+  if (title === "") return null;
+  return description !== "" && describedAt !== null ? { title, description, describedAt } : { title, description };
 }
 function fromLists(o) {
   const lastLookAt = time2(o.lastLookAt);
@@ -7303,6 +7324,11 @@ function applied(s, parsed3, now, promptAt, isDelegate, below = []) {
 }
 
 // ../core/domain/status-head-ops.ts
+function namesClosedWork(subjects, head) {
+  const { describedAt } = head;
+  const isAbout = (s) => describedAt !== void 0 && s.createdAt <= describedAt || s.closedAt !== null && openedAtOf(s) < s.closedAt;
+  return namesAny(subjects.filter(isAbout), head.description);
+}
 function namesAny(subjects, description) {
   const said = words(description);
   return subjects.some((s) => {
@@ -7335,7 +7361,7 @@ function answerWork(before, o, now) {
     isOpenWorkClosed: closed.some((s) => was.has(s.id)),
     isUnderWayWorkClosed,
     isClosedWorkNew,
-    namesClosed: (description) => namesAny(closed, description),
+    namesClosed: (head) => namesClosedWork(closed, head),
     namesFinished: (description) => namesAny(
       o.subjects.filter((s) => !isOpen(s)),
       description
@@ -7347,12 +7373,14 @@ function isDescriptionStale(head, isTitleKept, work) {
   if (head === null || head.description === "") return false;
   const isHeadWorkDone = work.isEarlierWorkFinished && !work.isWorkUnderWay && !work.isChildWorking && !work.namesUnderWay(`${head.title} ${head.description}`);
   if (isHeadWorkDone) return true;
-  if (!work.isNothingUnderWay) return isTitleKept && work.namesClosed(head.description);
+  if (!work.isNothingUnderWay) return isTitleKept && work.namesClosed(head);
   const isHeadWorkClosed = isTitleKept ? work.isOpenWorkClosed : work.isUnderWayWorkClosed || work.isClosedWorkNew;
   return isHeadWorkClosed || work.namesFinished(head.description);
 }
-function headAfter(last, op, work) {
-  const line = { title: clipWords(op.title, NAME_KEPT), description: clipWords(op.description, DESCRIPTION_KEPT) };
+function headAfter(last, op, work, now) {
+  const title = clipWords(op.title, NAME_KEPT);
+  const description = clipWords(op.description, DESCRIPTION_KEPT);
+  const line = description === "" ? { title, description } : { title, description, describedAt: now };
   if (last === null) return line;
   const isIdleSameTitle = work.isNothingUnderWay && hasSameWords(last.title, op.title);
   if (isIdleSameTitle && (last.description === "" || work.isOpenWorkClosed)) return last;
@@ -7361,16 +7389,16 @@ function headAfter(last, op, work) {
   if (isQueuedWorkNext) return last;
   if (!hasSameWords(last.title, op.title)) return line;
   const isSameDescription = line.description === "" || hasSameWords(last.description, line.description);
-  return isSameDescription ? last : { title: last.title, description: line.description };
+  return isSameDescription ? last : { ...line, title: last.title };
 }
 function headAfterLine(o, op, before, now) {
-  return headAfter(o.head, op, answerWork(before, o, now));
+  return headAfter(o.head, op, answerWork(before, o, now), now);
 }
 function withStaleDescriptionCleared(o, last, now) {
   if (!o.head) return o;
   const isTitleKept = !!last?.head && o.head.title === last.head.title;
   const isStale = isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now));
-  return isStale ? { ...o, head: { ...o.head, description: "" } } : o;
+  return isStale ? { ...o, head: { title: o.head.title, description: "" } } : o;
 }
 
 // ../core/domain/status-ops.ts
@@ -7432,6 +7460,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       if (isIdle && isUnderWay(s)) s.keptAt = now;
       return;
     }
+    if (s.closedAt !== null) s.openedAt = now;
     s.status = status;
     s.text = clipWords(text3, TEXT_KEPT);
     s.closedAt = null;
@@ -7518,19 +7547,21 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       if (op.kind === "set") set(s, op.status, op.text);
       else if (op.kind === "done") {
         if (s.status === "done") continue;
+        const isRealWorkDropped = s.closedAt !== null && openedAtOf(s) < s.closedAt;
+        if (isOpen(s) || isRealWorkDropped) s.closedAt = now;
         s.status = "done";
         unfold(s);
         if (op.text) s.text = clipWords(op.text, TEXT_KEPT);
         forgetSeenWas2(s);
-        s.closedAt = now;
         s.changedAt = now;
         closedHere.add(s.id);
       } else if (op.kind === "drop") {
         const target2 = op.into ? find(op.into) : null;
+        const wasOpen = isOpen(s);
+        if (wasOpen) s.closedAt = now;
         unfold(s);
         s.status = "dropped";
         s.text = clipWords(op.why, TEXT_KEPT);
-        s.closedAt = now;
         s.into = target2 && target2.id !== s.id ? target2.id : null;
         s.changedAt = now;
         closedHere.add(s.id);
@@ -7538,6 +7569,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
           forgetSeenWas2(target2);
           target2.merged = target2.merged ? `${target2.merged}, ${s.name}` : s.name;
           target2.changedAt = now;
+          if (wasOpen && openedAtOf(s) < openedAtOf(target2)) target2.openedAt = openedAtOf(s);
           for (const [ask, ids] of Object.entries(o.askSubjects))
             if (ids.includes(s.id)) o.askSubjects[ask] = linksWith(ids, target2.id).filter((id) => id !== s.id);
         }
@@ -7816,7 +7848,13 @@ function opOf(key, f) {
   if (key === "NEXT") return f[0] ? { kind: "next", ref: f[0] } : null;
   return null;
 }
-function lineOps(key, f) {
+function newFields(f) {
+  const [first, second, ...rest] = f;
+  const isNameFirst = anyStatus(first) === null && anyStatus(second) !== null;
+  return isNameFirst ? [second ?? "", first ?? "", ...rest] : f;
+}
+function lineOps(key, given) {
+  const f = key === "NEW" ? newFields(given) : given;
   const [status, name, text3 = ""] = f;
   const isNewDone = key === "NEW" && statusWord(status) === "done";
   if (isNewDone && name) {
@@ -8078,7 +8116,7 @@ ${GOAL_LINES}
 
 A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique points: 4 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those. A piece of work the person asked the agent to do in this exchange that no subject covers is its own subject, even when the agent stopped at once with a question or a task for the person about it.
 
-The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Agenda view", "Snooze glitch" or "Version 1.4.2". It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Map service", not "Choose which map service goes in first", and "Snooze timer glitch", not "A snoozed reminder rings again on the tablet app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. When parts of the work differ in state, where it stands names each, as "Android works, iOS fails". When they do not fit in ${TEXT_WORDS} words, each part gets its own subject. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
+The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Agenda view", "Snooze glitch" or "Version 1.4.2". A number and its unit, as "2 GB", count as one word. It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Map service", not "Choose which map service goes in first", and "Snooze timer glitch", not "A snoozed reminder rings again on the tablet app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. When parts of the work differ in state, where it stands names each, as "Android works, iOS fails". When they do not fit in ${TEXT_WORDS} words, each part gets its own subject. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
 
 The head says what the session is focused on now: the work the person would name if asked what this session is doing. It may cover several subjects. Its title is a label of at most ${NAME_WORDS} words, like a subject's name, such as "Month view" or "Version 5.2". Its description is at most ${DESCRIPTION_WORDS} words on what the session is doing about that focus, such as "Adding a month view to the planner app" or "Correcting the snooze glitch for version 5.2". It never adds work queued after the focus, as "then delivering 5.2" does. The description never repeats the title, and never says where one piece stands, such as "pull request awaiting approval". The head follows the same rules on time words as where it stands.
 

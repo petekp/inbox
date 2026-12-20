@@ -151,13 +151,17 @@ export const GOAL_RULES: Rule[] = [
     reads: 'facts',
     opportunity: ctx => hasCall(ctx) && !!ctx.result.facts.goalClear,
     property: 14,
-    text: "A step whose facts give the next goal, from the person's words or the outcome the open work leads to, shows that goal.",
+    text: "A step whose facts give the next goal, from the person's words or the outcome the open work leads to, shows that goal, and the measure the facts give it in the goal's text or a milestone's name or text.",
     failures: ({ result }) => {
       const clear = result.facts.goalClear
-      const g = result.session.ledger.overview?.goal
+      const o = result.session.ledger.overview
+      const g = o?.goal
       if (!clear) return []
-      if (g && factPattern(clear.match).test(g.text)) return []
-      return [`no goal like /${clear.match}/`]
+      if (!g || !factPattern(clear.match).test(g.text)) return [`no goal like /${clear.match}/`]
+      const target = clear.target
+      const stated = [g.text, ...milestonesOf(o).flatMap(m => (m.status === 'dropped' ? [] : [m.name, m.text]))]
+      const isTargetKept = target === undefined || stated.some(t => factPattern(target).test(t))
+      return isTargetKept ? [] : [`"${g.text}" and its milestones leave out /${target}/`]
     },
   },
   {

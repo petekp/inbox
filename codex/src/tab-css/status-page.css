@@ -1,7 +1,7 @@
 /* The head starts where the list's marks do. */
 .status-head {
   padding: 0 var(--edge) 0 var(--mark-x);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* Each row pads half the gap above it and half the gap below it, which the list sets from `statusRowPads` as
    `--status-row-pad` and `--status-row-pad-below`. A row with no neighbor pads half of `list`, or half of `item` when
@@ -30,7 +30,7 @@
   }
 }
 .status-page .content {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* A row `--depth` steps in. Each step is the mark column's width, so a row sits under the text of the row it hangs from. */
 .status-page .row {
@@ -47,6 +47,14 @@
 }
 .status-page .unbroken {
   white-space: nowrap;
+}
+/* A stall word too wide for the column wraps at its own space. Its words hold no-break spaces otherwise. */
+.status-page .unbroken .stall-words {
+  white-space: normal;
+}
+/* A last word wider than the column breaks inside itself rather than run past the edge. */
+.status-page .unbroken .last.wider-than-column {
+  white-space: normal;
 }
 /* The tree line runs under the middle of a subject's mark, and its arm reaches to a child's mark, a step in. Its color is
    opaque, the text's share mixed into the page's background, so where an arm meets a column no pixel draws twice as dark. */
@@ -182,11 +190,28 @@
   flex: 1 0 32px;
   border-top: 1px solid var(--soft);
 }
+/* Remove moves whole under Edit when the two do not fit on one line. Each button carries the dot after it, and the
+   buttons reach past the heading's text edge by one dot, which they clip, so no line ends in a dot. The clip leaves room
+   for a button's focus ring. */
 .status-page .goal-heading .goal-actions {
+  --goal-sep-w: calc(var(--control-gap) + 0.3em);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--control-gap);
   margin-left: auto;
+  margin-right: calc(-1 * var(--goal-sep-w));
+  clip-path: inset(-8px calc(var(--goal-sep-w) - 5px) -8px -8px);
+}
+.status-page .goal-heading .goal-action {
+  display: flex;
+  align-items: center;
+}
+.status-page .goal-heading .goal-sep {
+  flex: none;
+  width: var(--goal-sep-w);
+  padding-left: var(--control-gap);
 }
 .status-page .goal-heading .actions {
   margin: 0;
@@ -386,8 +411,13 @@
   display: inline-flex;
   align-items: center;
   gap: var(--unit);
+  max-width: 100%;
   margin: 0;
   padding: 0;
+}
+/* A one-word name wider than the column breaks inside the button rather than run past the edge. */
+.status-page .milestone-fold > span {
+  min-width: 0;
 }
 .status-page .milestone-fold .icon {
   margin-left: 0;

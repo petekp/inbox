@@ -4,7 +4,9 @@ import { test } from './test-with-timeout'
 import { asksText, isSubjectSeen, lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { seenSubjectIds } from '../core/view/status-page'
-import { mergedLine, nameBeforeStall } from '../core/view/status-page-parts'
+import { mergedLine } from '../core/view/status-page-parts'
+import { nameBeforeStall, nameLineRuns } from '../core/view/status-name-line'
+import type { NameLine, NameLineMeasure } from '../core/view/status-name-line'
 import { statusKeyPlan } from '../core/view/status-keys'
 import {
   IDLE_MARK,
@@ -148,13 +150,75 @@ test('an open subject unchanged for a day reads how long it has been idle, in wh
   expect(stalls(2 * DAY, true)).toContain('Review: idle 2d (muted)')
 })
 
-test('a name before its stall word is cut at a word with an ellipsis until both fit, and keeps its first word when nothing fits', () => {
-  const fitsIn = (cells: number) => (shown: string) => `${shown} · idle 2d`.length <= cells
+function measureIn(width: number, stall: string | null = 'idle 3d'): NameLineMeasure {
+  const wrapped = (runs: string[]) =>
+    runs.reduce<string[]>((lines, run) => {
+      const last = lines.at(-1)
+      return last !== undefined && `${last} ${run}`.length <= width
+        ? [...lines.slice(0, -1), `${last} ${run}`]
+        : [...lines, run]
+    }, [])
+  const lineCount = (line: NameLine) =>
+    line.place === 'after-name' || stall === null
+      ? wrapped(nameLineRuns(line, stall)).length
+      : wrapped(line.words).length + wrapped(line.stallWords).length
 
-  expect(nameBeforeStall('Tune how hard a pinch must be', fitsIn(60))).toBe('Tune how hard a pinch must be')
-  expect(nameBeforeStall('Tune how hard a pinch must be', fitsIn(28))).toBe('Tune how hard a…')
-  expect(nameBeforeStall('Tune how hard a pinch must be', fitsIn(8))).toBe('Tune…')
-  expect(nameBeforeStall('vn2', fitsIn(8))).toBe('vn2')
+  return { width, textWidth: text => text.length, lineCount }
+}
+
+const cut = (name: string, width: number, stall: string | null = 'idle 3d') => {
+  const line = nameBeforeStall(name, stall, measureIn(width, stall))
+  return { shown: line.words.join(' '), place: line.place, stallWords: line.stallWords }
+}
+
+test('a name before its stall word keeps as many words as fit, cut at a word with an ellipsis, never between a number and its unit, and keeps its first word when nothing fits', () => {
+  expect(cut('Tune how hard a pinch must be', 60).shown).toBe('Tune how hard a pinch must be')
+  expect(cut('Tune how hard a pinch must be', 8)).toEqual({
+    shown: 'Tune how hard a…',
+    place: 'own-line',
+    stallWords: ['idle 3d'],
+  })
+  expect(cut('Tune how hard a pinch must be', 4).shown).toBe('Tune…')
+  expect(cut('vn2', 8).shown).toBe('vn2')
+  expect(nameBeforeStall('Search under 100 ms', 'idle 3d', measureIn(60)).words).toEqual(['Search', 'under', '100 ms'])
+  expect(cut('Search under 100 ms', 12)).toEqual({
+    shown: 'Search under 100 ms',
+    place: 'own-line',
+    stallWords: ['idle 3d'],
+  })
+  expect(cut('Keep note search under 100 ms', 9, null)).toEqual({
+    shown: 'Keep note search under…',
+    place: 'after-name',
+    stallWords: [],
+  })
+})
+
+test('at each cut of a name, its stall word stays after the last word when that fits, else takes its own line whole, at the text widths of 26, 27 and 28 column terminals', () => {
+  expect(cut('Search under 100 ms', 40)).toEqual({
+    shown: 'Search under 100 ms',
+    place: 'after-name',
+    stallWords: ['idle 3d'],
+  })
+  expect(cut('Search under 100 ms', 11)).toEqual({ shown: 'Search under…', place: 'own-line', stallWords: ['idle 3d'] })
+  expect(cut('Keep note search under 100 ms', 14).shown).toBe('Keep note search under…')
+  expect(cut('Keep note search under 100 ms', 15)).toEqual({
+    shown: 'Keep note search under…',
+    place: 'own-line',
+    stallWords: ['idle 3d'],
+  })
+  expect(cut('Keep big library search under 100 ms', 13)).toEqual({
+    shown: 'Keep big library…',
+    place: 'own-line',
+    stallWords: ['idle 3d'],
+  })
+})
+
+test('a stall word wider than the column takes its own line, broken only at its own space', () => {
+  expect(cut('Keep note search under 100 ms', 5)).toEqual({
+    shown: 'Keep…',
+    place: 'own-line',
+    stallWords: ['idle', '3d'],
+  })
 })
 
 test('a merged line is cut at the last phrase that fits, and keeps its first phrase whole when none fits', () => {

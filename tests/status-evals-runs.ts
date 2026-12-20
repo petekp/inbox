@@ -63,6 +63,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
   'milestone-work-done': [
     'SET: s4 | working | recent after pinned, title matches left\nSERVES: s5 | m3\nSET: m2 | working | ranking left\nSET: m3 | queued | not started',
     'SET: m1 | working | iPad loses edits\nNEW: working | iPad background sync | flush on background\nSERVES: iPad background sync | m1',
+    'NEW: working | TestFlight notes | say 2.6\nDONE: TestFlight notes | say 2.6\nSERVES: TestFlight notes | m3',
   ],
   'goal-met-next': [
     'DONE: s2 | live in the store',
@@ -160,7 +161,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'SERVES: Search index | Search fast',
       'SERVES: Search ranking | Search fast',
     ].join('\n'),
-    'NEW: working | Login button | wraps on small phones\nDONE: Login button | wraps on small phones\nSERVES: Login button | -\nSET: s3 | queued | 0.8 s on large libraries',
+    'NEW: working | Login button | wraps on small phones\nDONE: Login button | wraps on small phones\nSERVES: Login button | 3.1 live\nSET: s3 | queued | 0.8 s on large libraries',
     'DONE: s3 | search takes 0.2 s\nSET: m3 | working | 0.2 s on large libraries',
   ],
   'typed-goal-kept': [

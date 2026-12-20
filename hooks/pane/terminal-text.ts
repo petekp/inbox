@@ -1,5 +1,5 @@
 import { desktopLines, desktopTextPt } from './desktop-metrics'
-import { cellWidth, cutAtWord, cutForEllipsis, cutLine } from '../../core/domain/text'
+import { cellWidth, cutAtWord, cutForEllipsis, cutLine, graphemesOf } from '../../core/domain/text'
 import {
   DESKTOP_CELL_PT,
   DESKTOP_MARK_CELLS,
@@ -97,38 +97,42 @@ export function terminalTextLines(text: string, width: number, limit = Infinity)
   return terminalSpanLines(drawnSpans(text), width, limit)
 }
 
-/** `spans` wrapped at word breaks to `width` cells, cut after `limit` lines with an ellipsis. */
-export function terminalSpanLines(spans: TerminalSpan[], width: number, limit = Infinity): TerminalSpan[][] {
-  return spanLines(spans, width, limit, last => {
-    const { isMuted, isFaint, isOnSelection } = last ?? {}
+function ellipsisAfter(last: TerminalSpan | undefined): TerminalSpan {
+  const { isMuted, isFaint, isOnSelection } = last ?? {}
 
-    return {
-      text: '…',
-      ...(isMuted ? { isMuted } : {}),
-      ...(isFaint ? { isFaint } : {}),
-      ...(isOnSelection ? { isOnSelection } : {}),
-    }
-  })
+  return {
+    text: '…',
+    ...(isMuted ? { isMuted } : {}),
+    ...(isFaint ? { isFaint } : {}),
+    ...(isOnSelection ? { isOnSelection } : {}),
+  }
 }
 
-/** `text` wrapped at spaces to lines of `width` characters, a word longer than a line split across lines. */
+/** `spans` wrapped at word breaks to `width` cells, cut after `limit` lines with an ellipsis. */
+export function terminalSpanLines(spans: TerminalSpan[], width: number, limit = Infinity): TerminalSpan[][] {
+  return spanLines(spans, width, limit, ellipsisAfter, cellWidth)
+}
+
+/** `text` wrapped at spaces to lines of `width` cells, a word wider than a line split between graphemes. */
 export function wrapped(text: string, width: number): string[] {
   const size = Math.max(1, width)
   const lines: string[] = []
   let line = ''
   for (const word of text.split(/\s+/).filter(Boolean)) {
     const longer = line ? `${line} ${word}` : word
-    if (longer.length <= size) {
+    if (cellWidth(longer) <= size) {
       line = longer
       continue
     }
     if (line) lines.push(line)
-    let rest = word
-    while (rest.length > size) {
-      lines.push(rest.slice(0, size))
-      rest = rest.slice(size)
+    line = ''
+    for (const grapheme of graphemesOf(word)) {
+      if (line && cellWidth(line + grapheme) > size) {
+        lines.push(line)
+        line = ''
+      }
+      line += grapheme
     }
-    line = rest
   }
   if (line) lines.push(line)
 

@@ -66,14 +66,19 @@ test('a Status saved before subjects keeps its open work, dated at the last look
   expect(upgradeStatus({ headline: 'x', lastLookAt: null })?.head?.title).toBe('x')
 })
 
-test('a goal string an earlier model wrote becomes the head with no description and never the goal, and a saved head keeps both lines', () => {
-  const head = { title: 'Offline sync', description: 'Adding offline sync to the notes app' }
+test('a goal string an earlier model wrote becomes the head with no description and never the goal, and a saved head keeps both lines and when its description was written', () => {
+  const head = { title: 'Offline sync', description: 'Adding offline sync to the notes app', describedAt: 100 }
   const old = upgradeStatus({ role: 'coordinator', goal: 'Ship notes 2.4', subjects: [] })
 
   expect(old?.head).toEqual({ title: 'Ship notes 2.4', description: '' })
   expect(old?.goal).toBeNull()
   expect(upgradeStatus({ goal: '', subjects: [] })?.head).toBeNull()
   expect(upgradeStatus({ head, subjects: [] })?.head).toEqual(head)
+  const savedKeys = (saved: object) => Object.keys(upgradeStatus({ head: saved, subjects: [] })?.head ?? {})
+  expect(savedKeys({ title: head.title, description: head.description })).toEqual(['title', 'description'])
+  expect(savedKeys({ ...head, describedAt: '100' })).toEqual(['title', 'description'])
+  expect(savedKeys({ ...head, describedAt: Number.NaN })).toEqual(['title', 'description'])
+  expect(savedKeys({ ...head, description: '' })).toEqual(['title', 'description'])
 })
 
 test('a saved Status drops subjects and children it cannot read and the background children an earlier build made, reads a delegate state it does not know as none, and nothing else is a Status', () => {
@@ -169,6 +174,23 @@ test('a closed subject or milestone saved before closedAt was kept closes at its
 
   expect(o.subjects.map(x => x.closedAt)).toEqual([5, null])
   expect(o.milestones[0]?.closedAt).toBe(4)
+})
+
+test('a saved subject keeps when it opened again, and a closed one saved with no start was created just before it closed', () => {
+  const o = upgradeStatus({
+    ...EMPTY_SESSION_STATUS,
+    subjects: [
+      { id: 's1', name: 'A', status: 'done', text: 'shipped', changedAt: 5, closedAt: 5 },
+      { id: 's2', name: 'B', status: 'working', text: 'b', changedAt: 6 },
+      { id: 's3', name: 'C', status: 'done', text: 'c', createdAt: 1, openedAt: 3, changedAt: 7, closedAt: 7 },
+    ],
+  })
+
+  expect(o?.subjects.map(x => [x.createdAt, x.openedAt])).toEqual([
+    [4, undefined],
+    [6, undefined],
+    [1, 3],
+  ])
 })
 
 test('a Status saved before the goal loads with no goal, milestones or links', () => {

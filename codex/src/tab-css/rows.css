@@ -245,7 +245,7 @@
   font-weight: 600;
 }
 .body {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .body p {
   margin-block: 0;
@@ -308,6 +308,10 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+}
+/* An answer and its note size to their text but stay within the column, so a word wider than it breaks. */
+.body .tree > p.option-choice > * {
+  max-width: 100%;
 }
 .body .tree > p.option-choice.tree-last::before {
   height: var(--above);
@@ -405,7 +409,11 @@ code {
   text-align: start;
   max-width: 100%;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+/* The button keeps room for its longest word, and the label breaks that word only when the column is narrower still. */
+.key-label {
+  min-width: 0;
 }
 .key:not(:disabled):hover {
   background: var(--soft);
@@ -471,8 +479,10 @@ form {
   gap: var(--control-gap);
   max-width: var(--text-field-max-width);
 }
+/* Cancel moves whole under Send when the two do not fit on one line. */
 .field-keys {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--control-gap);
 }

@@ -299,6 +299,9 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
 
   const exitAll = footerSummaryOf([sOther, sDom], null, { kind: 'all' }, sOther.sessionKey)
   expect(exitAll.exitAllLabel).toBe('← Other')
+  expect(exitAll.showAllTab).toBe(false)
+  expect(exitAll.groupRootKey).toBe(null)
+  expect(exitAll.showSessionTab).toBe(false)
 
   const stopAsk = {
     ...question,
@@ -445,7 +448,7 @@ test('Following a standalone terminal out of a Group lets go of the Group Reply 
   controller.syncTerminals(
     [
       agent('t-meta', { [SESSION_LABEL]: 's-meta', 'inbox.role': 'meta-coordinator' }),
-      agent('t-dom', { [SESSION_LABEL]: 's-dom', 'fleet.parent': 't-meta' }),
+      agent('t-dom', { [SESSION_LABEL]: 's-dom', 'fleet.parent': 't-meta', 'fleet.role': 'coordinator' }),
       agent('t-solo', { [SESSION_LABEL]: 's-solo' }),
     ],
     false,

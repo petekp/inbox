@@ -120,6 +120,8 @@ type GoalFact = {
 type GoalClear = {
   text: string
   match: string
+  /** A pattern for the measure the goal sets, as "100 ms", which the goal's text or a milestone's name or text states. */
+  target?: string
 }
 
 /** An open ask, and the pieces it holds up. */

@@ -4,7 +4,7 @@
 .pr-last,
 .pr-order > div {
   padding: 0 var(--edge) 0 var(--text-x);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .pr-order-changed {
   display: flex;
@@ -62,6 +62,7 @@
   padding-bottom: calc(var(--item-gap) / 2);
 }
 .link {
+  max-width: calc(100% + 2 * var(--pill-pad-x));
   margin: 0 calc(-1 * var(--pill-pad-x));
   padding: 0 var(--pill-pad-x);
   text-align: left;

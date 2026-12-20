@@ -21,6 +21,8 @@ export const NO_ASKS: ReadonlySet<string> = new Set()
 export const after = (last: SessionStatus | null, text: string, now: number, askIds = NO_ASKS) =>
   applyOps(last, opsOf(text), now, askIds)
 
+export const headText = (o: SessionStatus) => o.head && { title: o.head.title, description: o.head.description }
+
 export const askItem = (id: string): Item => ({
   id,
   kind: 'question',

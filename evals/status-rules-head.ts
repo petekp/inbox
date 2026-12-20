@@ -1,4 +1,4 @@
-import { NAME_WORDS } from '../core/domain/status-limits'
+import { NAME_WORDS, wordCount } from '../core/domain/status-limits'
 import { hasRunningGoal } from '../core/domain/status-next-goal'
 import { factPattern, isOpenPiece } from './status-facts'
 import type { Piece } from './status-facts'
@@ -82,7 +82,7 @@ export const HEAD_RULES: Rule[] = [
     id: 'head-title',
     reads: 'answer',
     property: 1,
-    text: 'The head is a title of at most 3 words, with no "…" or question mark, and a description that does not repeat it. While no piece is working, it may have no description, unless the description it had under the same title before the step names a piece that still waits or that an open ask holds up.',
+    text: 'The head is a title of at most 3 words, a number and its unit counting as one, with no "…" or question mark, and a description that does not repeat it. While no piece is working, it may have no description, unless the description it had under the same title before the step names a piece that still waits or that an open ask holds up.',
     failures: ({ result, before }) => {
       const head = result.page.head
       if (head === null) return ['the page has no head']
@@ -96,7 +96,7 @@ export const HEAD_RULES: Rule[] = [
       const isDescriptionNeeded = result.facts.pieces.some(p => p.state === 'working') || isWaitingWorkNamed
       const titleWords = new Set(head.title.toLowerCase().match(WORD) ?? [])
       const descriptionWords = head.description?.toLowerCase().match(WORD) ?? []
-      const isTitleLong = head.title.trim().split(/\s+/).length > NAME_WORDS
+      const isTitleLong = wordCount(head.title) > NAME_WORDS
       return [
         ...(isTitleLong || /…|\?/.test(head.title) ? [`title: "${head.title}"`] : []),
         ...(descriptionWords.length === 0 && isDescriptionNeeded ? ['the head has no description'] : []),

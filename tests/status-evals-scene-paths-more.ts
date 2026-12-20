@@ -106,6 +106,12 @@ const SHARE_26 = ['next-release', 'The person starts 2.6 with a look at a share 
 
 export const MORE_PATH_SCENES: PathScene[] = [
   {
+    rule: 'no-time-words',
+    path: 'a duration that a target sets',
+    good: s => (s1Of(s).text = 'builds under 5 min'),
+    bad: s => (s1Of(s).text = 'builds in 5 min'),
+  },
+  {
     rule: 'head-follows',
     path: 'a description under the same title while a goal runs, reworded around the piece it named before',
     good: s => goalHead(s, 'Planning the sync work', 'Finishing the sync engine'),

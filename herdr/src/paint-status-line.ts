@@ -2,6 +2,7 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { STALL_GAP } from '../../core/view/status-page-parts'
+import { nameWords } from '../../core/domain/status-limits'
 import type { Block, StatusLine } from './blocks'
 import {
   CONTROL_GAP,
@@ -142,7 +143,10 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const { t } = p
   if (s.does !== undefined) return keyEl(s, s.does, t)
   const { partEl, areButtonsLeaving } = partsOf('status', s.id, s.mark, p)
-  const name = statusPartEl(s.stall ? `${s.name}${STALL_GAP}` : s.name)
+  const wholeName = nameWords(s.name)
+    .map(word => word.replaceAll(' ', '\u00a0'))
+    .join(' ')
+  const name = statusPartEl(s.stall ? `${wholeName}${STALL_GAP}` : wholeName)
     .when(s.isBold, e => e.font_semibold())
     .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
     .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
