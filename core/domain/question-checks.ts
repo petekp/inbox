@@ -35,19 +35,23 @@ export function questionBody(input: Record<string, unknown>, options: string[]):
 /**
  * `item` with a record's body. A record of an open question may list its options in other words, so each note goes to
  * the item's option it names. A new context replaces the old, and a new note or preview replaces that option's old one.
- * A step that opens a preview leaves the steps, since the row shows it through Open previews.
+ * A step that opens a preview leaves the steps, since the row shows it through Open previews. A question whose two or
+ * more options each have a preview is a design choice, whether or not the record said so.
  */
 export function withBody(item: Item, body: QuestionBody): Item {
   const notes = body.optionDescriptions ? descriptionsFor(item.options, body.optionDescriptions) : null
   const optionDescriptions = notes ? { ...item.optionDescriptions, ...notes } : item.optionDescriptions
   const previews = body.optionPreviews ? descriptionsFor(item.options, body.optionPreviews) : null
   const optionPreviews = previews ? { ...item.optionPreviews, ...previews } : item.optionPreviews
+  const isPreviewedChoice =
+    item.kind === 'question' && item.options.length >= 2 && item.options.every(o => optionPreviews?.[o] !== undefined)
 
   return {
     ...item,
     ...(body.context ? { context: body.context } : {}),
     ...(optionDescriptions ? { optionDescriptions } : {}),
     ...(optionPreviews ? { optionPreviews, helps: item.helps.filter(h => !isPreviewStep(h, optionPreviews)) } : {}),
+    ...(isPreviewedChoice ? { isDesignChoice: true } : {}),
   }
 }
 
