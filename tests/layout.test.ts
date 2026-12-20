@@ -3,14 +3,19 @@ import { test } from './test-with-timeout'
 
 import {
   actionsOutdent,
+  cellNesting,
+  terminalDeepestAt,
   CHILD_GAP_PT,
   EDGE_PT,
   indentStep,
+  statusRowsInsetPt,
   MARK_PT,
   MIN_STEP_PT,
+  MIN_TEXT_COLUMN_CELLS,
   MIN_TEXT_COLUMN_PT,
   STATUS_DEEPEST_DEPTH,
   STATUS_INDENT_PT,
+  STATUS_STEP_CELLS,
   HEAD_GAP_PT,
   INSIDE_GAP_PT,
   ITEM_GAP_PT,
@@ -35,15 +40,29 @@ test('two rows’ padding fills the gap between them, and a list’s title and f
 })
 
 test('a nested Status row keeps whole words in a narrow tab: every indent step shrinks alike, never under its floor', () => {
-  const deepestText = (width: number) =>
-    width - 2 * EDGE_PT - MARK_PT - STATUS_DEEPEST_DEPTH * indentStep(width, STATUS_INDENT_PT)
+  const deepestText = (width: number, inset = 0) =>
+    width - 2 * EDGE_PT - MARK_PT - inset - STATUS_DEEPEST_DEPTH * indentStep(width, STATUS_INDENT_PT, inset)
   expect(indentStep(360, STATUS_INDENT_PT)).toBe(MARK_PT)
   expect(deepestText(220) >= MIN_TEXT_COLUMN_PT).toBe(true)
   expect(indentStep(140, STATUS_INDENT_PT)).toBe(MIN_STEP_PT)
+  expect(deepestText(202)).toBe(MIN_TEXT_COLUMN_PT)
+  expect(deepestText(202, statusRowsInsetPt(true))).toBe(MIN_TEXT_COLUMN_PT)
   const steps = Array.from({ length: 300 }, (_, n) => indentStep(100 + n, STATUS_INDENT_PT))
   expect(steps.every((step, n) => n === 0 || (step >= (steps[n - 1] ?? 0) && step - (steps[n - 1] ?? 0) <= 1))).toBe(
     true,
   )
+})
+
+test('in whole cells, a nested Status row takes the full step while its deepest row keeps a long word, then the narrow step, then levels an open done fold, one step sooner under a met goal', () => {
+  const full = { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
+  const narrow = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: false }
+  const level = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: true }
+  const nesting = (columns: number, isGoalMet: boolean) => cellNesting(columns, 3, terminalDeepestAt(isGoalMet))
+
+  expect([22, 21, 19, 18].map(c => nesting(c, false))).toEqual([full, narrow, narrow, level])
+  expect([25, 24, 21, 20].map(c => nesting(c, true))).toEqual([full, narrow, narrow, level])
+  expect(22 - 3 - STATUS_DEEPEST_DEPTH * STATUS_STEP_CELLS.full).toBe(MIN_TEXT_COLUMN_CELLS)
+  expect(19 - 3 - STATUS_DEEPEST_DEPTH * STATUS_STEP_CELLS.narrow).toBe(MIN_TEXT_COLUMN_CELLS)
 })
 
 test('a Status row’s buttons gain the mark column as the indent step shrinks, and slide with the width without a jump', () => {

@@ -197,6 +197,7 @@ export function contentStrokeEls(
       .spring('left', HEIGHT_SPRING)
       .top(armAt)
       .w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP)
+      .spring('width', HEIGHT_SPRING)
       .h(1)
       .border_t_1()
       .border_color(lineColor(p.t))

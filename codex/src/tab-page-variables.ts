@@ -47,25 +47,46 @@ export function applyPageVariables() {
 }
 
 let stepWatch: ResizeObserver | null = null
+let pageWidth: number | null = null
+let drawnGoalMet: boolean | null = null
 
 /**
- * Sets `--status-step`, the Status list's indent step, and `--status-actions-outdent` from the page's width, and again
- * whenever the width changes.
+ * Sets the Status list's indent step for the drawn Status: a met goal's milestones sit a mark further in. When a draw
+ * meets or reopens the goal, the step glides with the milestones' slide (`status-step-glides`).
  */
+export function setStatusStep() {
+  const page = tabState.view?.statusPage
+  if (!page) return
+  const isGoalMet = page.goal?.isMet === true
+  if (drawnGoalMet !== null && drawnGoalMet !== isGoalMet) document.documentElement.classList.add('status-step-glides')
+  drawnGoalMet = isGoalMet
+  applyStatusStep()
+}
+
+/** Sets `--status-step` and `--status-actions-outdent` from the page's width and the drawn goal. */
+function applyStatusStep() {
+  if (pageWidth === null) return
+  const inset = layout.statusRowsInsetPt(drawnGoalMet === true)
+  const step = layout.indentStep(pageWidth, layout.STATUS_INDENT_PT, inset)
+  document.documentElement.style.setProperty('--status-step', `${step}px`)
+  document.documentElement.style.setProperty(
+    '--status-actions-outdent',
+    `${layout.actionsOutdent(step, layout.STATUS_INDENT_PT)}px`,
+  )
+}
+
+/** Sets the step from the page's width, and again at once whenever the width changes. */
 function watchStatusStep() {
-  const setStep = (width: number) => {
-    const step = layout.indentStep(width, layout.STATUS_INDENT_PT)
-    document.documentElement.style.setProperty('--status-step', `${step}px`)
-    document.documentElement.style.setProperty(
-      '--status-actions-outdent',
-      `${layout.actionsOutdent(step, layout.STATUS_INDENT_PT)}px`,
-    )
+  const setWidth = (width: number) => {
+    pageWidth = width
+    document.documentElement.classList.remove('status-step-glides')
+    applyStatusStep()
   }
-  setStep(document.body.clientWidth)
+  setWidth(document.body.clientWidth)
   stepWatch ??= new ResizeObserver(entries => {
     if (tabState.isDisposed) return stepWatch?.disconnect()
     const width = entries.at(-1)?.contentRect.width
-    if (width !== undefined) setStep(width)
+    if (width !== undefined) setWidth(width)
   })
   stepWatch.observe(document.body)
 }

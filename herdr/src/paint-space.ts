@@ -151,6 +151,7 @@ function contentEl(
   strokes: Element[],
   fade: (e: Element, id?: string) => Element,
   isSelectionTaken: boolean,
+  copy: Element | null,
 ): Element {
   const id = b.id
   const isRow = b.kind === 'row'
@@ -160,23 +161,54 @@ function contentEl(
 
   return highlight
     .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, p)))
-    .when(strokes.length > 0 || highlight.layers.length > 0, e => e.relative())
+    .when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, e => e.relative())
     .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
     .children(strokes)
+    .children(copy === null ? [] : [copy])
+}
+
+/** Out of sight of the content box, which clips, so a copy there is never seen and takes no click. */
+const OUT_OF_SIGHT = -100_000
+
+/**
+ * Block `b`'s hidden copy while its lines hold (`ReflowHold`), drawn by `el` at the place they move to, in a box that
+ * wraps as the block's drawing, named `drawing`, will. It measures its height, which its content box opens to.
+ */
+function reflowCopyEl(b: Block, drawing: string, el: (b: Block, p: Paint) => Element, p: Paint): Element | null {
+  const copy = p.reflow.copyOf(b)
+  if (copy === null) return null
+
+  return div()
+    .id(copy.key)
+    .absolute()
+    .top(OUT_OF_SIGHT)
+    .left(0)
+    .w_full()
+    .on_size_change((size, cx) => p.measure(copy.key, size, cx))
+    .child(
+      v_flex()
+        .pr(copy.paint.insets.wrapOf(drawing, insetOf(b), p.now))
+        .child(el(b, copy.paint)),
+    )
 }
 
 /** The name of the box block `id`'s content sits in, whose height springs. */
 export const contentBoxId = (id: string, m: RowMotion | undefined): string => `fit ${m?.springId ?? id}`
 
-/** The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's. */
+/**
+ * The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's. It is
+ * never under the height its lines rewrap to as they move (`ReflowHold`).
+ */
 function contentBoxHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undefined {
   const isAtOnce = b.kind === 'row' ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id)
   const measured = fitHeight(b, m, p)
   const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
   const open = isAtOnce ? undefined : (measured ?? 0)
+  const height = m?.box === 'shut' ? 0 : m?.box === 'open' ? open : atRest
+  const floor = m?.box === 'shut' ? undefined : p.reflow.floorOf(b.id, p)
 
-  return m?.box === 'shut' ? 0 : m?.box === 'open' ? open : atRest
+  return height === undefined || floor === undefined ? height : Math.max(height, floor)
 }
 
 /**
@@ -222,7 +254,9 @@ function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint) {
  * box of fixed height, and a block that could shrink loses its space, or the end of its text, whenever the list
  * overflows.
  */
-export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element): Element[] {
+export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint) => Element): Element[] {
+  const { blocks, p } = paint.reflow.begin(shown, paint)
+  const targets = new Map(shown.map(b => [b.id, b]))
   const isShut = (b: Block) => p.motion.get(b.id)?.box === 'shut'
   const heldForm = (b: Block) => {
     const m = p.motion.get(b.id)
@@ -241,6 +275,13 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined
     return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now, start)
   })
+  p.reflow.settle(
+    drawn.map((b, i) => {
+      const m = p.motion.get(b.id)
+      return { block: b, fit: heights[i], box: contentBoxId(b.id, m), isShut: m?.box === 'shut' }
+    }),
+    p,
+  )
   const starts = drawn.map((b, i) => {
     const m = p.motion.get(b.id)
     const height = heights[i]
@@ -301,7 +342,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
       .left(inset)
       .spring('left', HEIGHT_SPRING)
       .pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now))
-      .child(el(b))
+      .child(el(b, p))
     const swap = m?.blockSwap ?? null
     const isKindFaded =
       m !== undefined && swap !== null && swap.parts === null && (!m.box || (m.isShown && m.state !== 'leaving'))
@@ -327,6 +368,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
           contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []),
           fade,
           isSelectionTaken,
+          reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p),
         ),
       )
   })

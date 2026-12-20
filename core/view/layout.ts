@@ -109,13 +109,48 @@ export const STATUS_INDENT_PT: IndentSizes = {
 
 /**
  * How far each depth of a nested list `width` wide steps in: the mark column's width, or less in a list too narrow for
- * its deepest row to keep `minText` of text, down to `minStep`. Every step shrinks alike, so the tree keeps its shape,
- * and the step changes with the width without a jump.
+ * its deepest row to keep `minText` of text, down to `minStep`. `inset` is how much further in the deepest row's mark
+ * sits than its depth's steps. Every step shrinks alike, so the tree keeps its shape, and the step changes with the
+ * width without a jump.
  */
-export function indentStep(width: number, s: IndentSizes): number {
-  const room = (width - 2 * s.edge - s.mark - s.minText) / s.deepest
+export function indentStep(width: number, s: IndentSizes, inset = 0): number {
+  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest
 
   return Math.min(s.mark, Math.max(s.minStep, room))
+}
+
+/** How much further in a Status page's rows sit in the point looks: a mark's width under a met goal, whose milestones start at its text. */
+export const statusRowsInsetPt = (isGoalMet: boolean): number => (isGoalMet ? MARK_PT : 0)
+
+/** The fewest cells a Status row's text keeps in the terminal and omp, about a long word's width, before rows step in less. */
+export const MIN_TEXT_COLUMN_CELLS = 10
+
+/** The terminal and omp's indent steps, in cells: the full step, its arm and a space, and the narrow step, its arm alone. */
+export const STATUS_STEP_CELLS = { full: 3, narrow: 2 } as const
+
+/** How a whole-cell look steps its Status rows in: each depth's step, and whether an open done fold's rows sit level with it. */
+export type CellNesting = { step: number; isDoneFoldLevel: boolean }
+
+/** Where a whole-cell look draws its deepest Status row's mark, in cells past the list's mark column, at each `step`. */
+export type DeepestMarkAt = (step: number) => number
+
+/** The terminal's deepest row: `STATUS_DEEPEST_DEPTH` steps in, and one step more under a met goal, whose milestones start at its text. */
+export const terminalDeepestAt =
+  (isGoalMet: boolean): DeepestMarkAt =>
+  step =>
+    step * (STATUS_DEEPEST_DEPTH + (isGoalMet ? 1 : 0))
+
+/**
+ * How the terminal and omp nest Status rows in `columns` cells, counted from the list's mark column to the last cell its
+ * text may take, after marks `markCells` wide, with the deepest row's mark at `deepestAt`. They lay out in whole cells,
+ * so the step drops from full to narrow when the deepest row would keep less than `MIN_TEXT_COLUMN_CELLS` of text. Past
+ * that, an open done fold's rows stop stepping in under its line.
+ */
+export function cellNesting(columns: number, markCells: number, deepestAt: DeepestMarkAt): CellNesting {
+  const keepsText = (step: number) => columns - markCells - deepestAt(step) >= MIN_TEXT_COLUMN_CELLS
+  if (keepsText(STATUS_STEP_CELLS.full)) return { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
+
+  return { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: !keepsText(STATUS_STEP_CELLS.narrow) }
 }
 
 /**
