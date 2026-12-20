@@ -97,7 +97,8 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
  * A milestone drawn as the subject in its place, from the rows `partRows` gives that subject at depth 0: the
  * subject's row takes the milestone's place on the path, and its ask row and children sit one step in, joined to the milestone's
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
- * it holds, which its fold counts. A milestone an open ask holds keeps its tone, which counts the asks on all its work.
+ * it holds, which its fold counts. A milestone an open ask holds keeps its tone, which counts the asks on all its work. The row draws whichever of the two
+ * names has more key words, and the milestone's on a tie.
  */
 export function milestoneAsSubject(
   m: MilestoneRow,
@@ -116,7 +117,7 @@ export function milestoneAsSubject(
     ...m,
     mark: row.mark,
     tone: isHeldTone(m.tone) ? m.tone : row.tone,
-    name: row.name,
+    name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
     foldId: null,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,

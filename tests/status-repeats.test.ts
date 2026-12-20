@@ -61,7 +61,7 @@ test('under a goal, the Now line hides while it repeats a working subject drawn 
   )
   const p = page(after(goal, 'SERVES: s1 | m1', 30), 40)
 
-  expect(p.goal?.milestones.find(m => m.subject !== null)).toMatchObject({ id: 'm1', name: 'Hooks layers' })
+  expect(p.goal?.milestones.find(m => m.subject !== null)).toMatchObject({ id: 'm1', name: 'Hooks layers moved' })
   expect(p.goal?.now).toBeNull()
 })
 
@@ -116,6 +116,26 @@ test('a milestone keeps its own row when an ask names it, when its one subject i
       ),
     ),
   ).toBe(true)
+})
+
+test('the merged row draws whichever of the milestone and subject names has more key words, and the milestone name on a tie, so a narrower subject name never heads the milestone', () => {
+  const named = (milestone: string, lines = 'SERVES: s2 | m3') =>
+    page(
+      after(after(started(), `${GOAL.replace(/Demo script$/, milestone)}`, 20), lines, 30),
+      40,
+    ).goal?.milestones.find(m => m.id === 'm3')
+  const finished = 'SERVES: s2 | m3\nDONE: s2 | recorded\nDONE: m3 | approved'
+
+  expect(named('Demo script recorded')).toMatchObject({
+    name: 'Demo script recorded',
+    subject: { name: 'Demo script' },
+  })
+  expect(named('Demo script recorded', finished)).toMatchObject({
+    name: 'Demo script recorded',
+    subject: { name: 'Demo script' },
+  })
+  expect(named('Script')).toMatchObject({ name: 'Demo script', subject: { id: 's2' } })
+  expect(named('Demo scripts')).toMatchObject({ name: 'Demo scripts', subject: { id: 's2' } })
 })
 
 const DONE_WORK = [
