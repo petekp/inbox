@@ -271,6 +271,11 @@ export type StatusLine = {
    */
   does?: string
   /**
+   * The ids of the Help lines whose names share this line's left column, this one's included, when the column fits its
+   * widest name in place of `HELP_COLUMN`. Each name then draws on one line.
+   */
+  helpColumn?: string[]
+  /**
    * A parent's fold: its chevron after its name and stall, and the count of rows it hides while folded, both at `level`,
    * and the press that folds its rows away or opens them, which the whole name line takes.
    */

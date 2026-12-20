@@ -40,7 +40,9 @@ export function helpBlocks(version: string | null, scopes: ScopeHelp[] = []): Bl
     isLabel: false,
     ...(aside === undefined ? {} : { aside }),
   })
-  const line = (id: string, name: string, does: string): Block => ({
+  const scopeIdOf = (s: ScopeHelp) => `scope ${s.label}`
+  const scopeIds = scopes.map(scopeIdOf)
+  const line = (id: string, name: string, does: string, helpColumn?: string[]): Block => ({
     kind: 'status',
     id,
     depth: 0,
@@ -52,6 +54,7 @@ export function helpBlocks(version: string | null, scopes: ScopeHelp[] = []): Bl
     does,
     under: [],
     buttons: [],
+    ...(helpColumn ? { helpColumn } : {}),
   })
 
   return [
@@ -59,7 +62,7 @@ export function helpBlocks(version: string | null, scopes: ScopeHelp[] = []): Bl
     ...keys.map(k => line(`key ${k.keys}`, k.keys, k.does)),
     ...(scopes.length === 0
       ? []
-      : [heading('help sessions', 'Sessions'), ...scopes.map(s => line(`scope ${s.label}`, s.label, s.shows))]),
+      : [heading('help sessions', 'Sessions'), ...scopes.map(s => line(scopeIdOf(s), s.label, s.shows, scopeIds))]),
     heading('help indicators', HELP_COPY.indicators),
     ...MARK_LEGEND.map((m): Block => ({
       kind: 'status',
