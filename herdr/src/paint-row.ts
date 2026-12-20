@@ -33,6 +33,7 @@ import { isRowHoverable } from './paint-highlight'
 import { panelId, restId } from './heights'
 import { markTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
+import { shortTitleOf } from './title-cut'
 import { addedLinesEls, titleLineEls } from './paint-row-lines'
 import { withDropped } from './body-lines'
 import { isSideBySide, trunkEl } from './paint-tree'
@@ -58,14 +59,19 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const trunkFadeEl = (el: Element) =>
     isTrunkFadingWithForm ? swapFadeEl(trunkSwapOf(swap, r, p), el) : panelFadeEl(r, m, p, el)
   const trunk = trunkEl(LINE_HEIGHT, null, t, r.isSelected).id(`trunk ${r.id}`)
-  const isSourceUnder = p.isNarrow && shown.source !== undefined
+  const ageFit = ageFitOf(r, shown, p)
+  const isSourceUnder = (p.isNarrow && shown.source !== undefined) || ageFit === 'under'
+  const isMeasuring = ageFit === 'measuring'
   const line = h_flex()
     .id(`title ${r.id}`)
     .items_start()
     .when(hasTree, e => e.relative().child(trunkFadeEl(trunk)))
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
-    .child(titlePillEl(r, p, isPressable && isOpen, titleTextEl(r, p, titleColorOf(r, p))))
-    .when(!isSourceUnder, e => e.children(sourceAgeEls(r, shown, swap, p, faint, false)))
+    .child(titlePillEl(r, p, isPressable && isOpen, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
+    .when(ageFit !== null, e => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p)))
+    .when(!isSourceUnder, e =>
+      e.children(sourceAgeEls(r, shown, swap, p, faint, false).map(a => unseenWhile(isMeasuring, a))),
+    )
   const sourceLine = isSourceUnder
     ? h_flex()
         .id(`source line ${r.id}`)
@@ -142,10 +148,70 @@ function titlePillEl(r: RowBlock, p: Paint, isPressable: boolean, text: Element)
     .child(text)
 }
 
+/** The key a row's widest age form measures its width under. It ends with the row's id, as a moved row's copy reads it. */
+export const widestAgeKey = (id: string): string => `widest age ${id}`
+
+/** The key a row's widest title word measures its width under, on one line. It ends with the row's id, as `widestAgeKey`. */
+export const widestWordKey = (id: string): string => `widest word ${id}`
+
 /**
- * A row's source and age, faint, beside its title or, in a narrow pane, on the line under it, where the title keeps its
- * whole line. Beside the title, the source takes at most `SOURCE_SHARE` of the line. The source is cut in its middle.
- * They fade with the row's form when its age or source changes (`isAgeSwapped`).
+ * The widest forms an age takes in its first 99 minutes, as `shortAgo` writes it: "now", and two digits before "m",
+ * the widest of its units. An hour or day age has at most two digits for 99 days.
+ */
+const WIDEST_AGES = ['now', '00m']
+
+/** A copy of `text`, drawn hidden and unwrapped, that reports its width under `key`: the width of its widest line. */
+const widthCopyEl = (id: string, key: string, text: string, p: Paint): Element =>
+  div()
+    .id(id)
+    .absolute()
+    .top(0)
+    .left(0)
+    .opacity(0)
+    .h(0)
+    .whitespace_nowrap()
+    .on_size_change((size, cx) => p.measure(key, size, cx, true))
+    .child(text)
+
+/** Each word of a row's title on a line of its own, so its width is the widest word's. */
+const widestWordEl = (r: RowBlock, p: Paint): Element =>
+  widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join('\n'), p)
+
+/**
+ * The widest age forms, so the age's place does not change as its digits do. Measuring the age shown would move it
+ * between beside and under the title as it grows a digit, and its first draw at a new width would use the old one.
+ */
+const widestAgeEl = (r: RowBlock, p: Paint): Element =>
+  widthCopyEl(`widest age ${r.id}`, widestAgeKey(r.id), WIDEST_AGES.join('\n'), p)
+
+/** `el` at no opacity while `isUnseen`. */
+const unseenWhile = (isUnseen: boolean, el: Element): Element => (isUnseen ? el.opacity(0) : el)
+
+/**
+ * Where a row's age goes when it sits alone beside its title: `under` the title, which keeps its whole line, when the
+ * title's column beside the age would be narrower than the title's widest word, so the text layout would break that
+ * word inside itself, else `beside` it. Before the row's first measure, `measuring`, and the title's words and the age
+ * draw hidden, so a broken word never shows. The mark and the tree's trunk still show. After that, a changed title
+ * uses the widths last measured until its own arrive, so a row on screen never hides its words. Null when the rule does not apply: a row with a
+ * source or no age, and a row whose title draws on one line, cut with an ellipsis, which breaks no word.
+ */
+function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 'measuring' | null {
+  if (shown.source !== undefined || shown.age === null) return null
+  const swapFrom = p.motion.get(r.id)?.swap?.from ?? null
+  if (!isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine) return null
+  const word = p.heights.widthOf(widestWordKey(r.id))
+  const age = p.heights.widthOf(widestAgeKey(r.id))
+  if (word === undefined || age === undefined) return 'measuring'
+  const titleRoom = contentWidth(r, p) - (r.isAtEdge ? 0 : MARK_W)
+
+  return word > titleRoom - INSET - age + 0.5 ? 'under' : 'beside'
+}
+
+/**
+ * A row's source and age, faint, beside its title or on the line under it, where the title keeps its whole line: in a
+ * narrow pane when the row has a source, and wherever the title's widest word would not fit beside the age
+ * (`ageFitOf`). Beside the title, the source takes at most `SOURCE_SHARE` of the line. The source is cut in
+ * its middle. They fade with the row's form when its age or source changes (`isAgeSwapped`).
  */
 function sourceAgeEls(
   r: RowBlock,
@@ -177,7 +243,7 @@ function sourceAgeEls(
           div()
             .id(`age ${r.id}`)
             .flex_none()
-            .when(shown.source === undefined, a => a.ml(INSET))
+            .when(shown.source === undefined && !isUnderTitle, a => a.ml(INSET))
             .text_color(faint)
             .child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`),
         ]

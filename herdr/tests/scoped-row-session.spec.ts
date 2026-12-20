@@ -243,3 +243,72 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
   expect(fadeOf(`trunk ${row.id}`)).toEqual({ shown: 0.3, ms: swap.fadeMs })
   expect(fadeOf(`trunk ${row.id} source`)).toEqual(fadeOf(`trunk ${row.id}`))
 })
+
+test('A row’s age goes under its title where the title’s widest word would not fit beside it, and stays beside where it fits', async () => {
+  const { layoutAtRest } = await import('./frames')
+  const { widestAgeKey, widestWordKey } = await import('../src/paint-row')
+  const { TEXT_X, EDGE, INSET, MARK_W } = await import('../src/paint-theme')
+  const title = 'Bring a dismissed glance back when you look at it?'
+  const row: RowBlock = {
+    kind: 'row',
+    id: 'q-glance',
+    depth: 0,
+    mark: { text: '●', tone: 'needsYou', isRunning: false },
+    title,
+    age: '15m',
+    feedback: null,
+    settled: null,
+    isDim: false,
+    body: [],
+    buttons: [],
+    field: null,
+    isSelectable: true,
+    isSelected: false,
+  }
+  const rowTextRoom = 144 - TEXT_X - EDGE
+  const drawn = (r: RowBlock, wordWidth: number | null) => {
+    const widths = wordWidth === null ? {} : { [widestWordKey(r.id)]: wordWidth, [widestAgeKey(r.id)]: 22 }
+    const placed = [...layoutAtRest([r], widths, rowTextRoom, true).placed]
+    const find = (match: (n: (typeof placed)[number][0]) => boolean) => placed.find(([n]) => match(n))
+    const isCopy = (n: (typeof placed)[number][0]) => {
+      for (let up: typeof n | null = n; up; up = up.parent) if (up.id?.startsWith('copy ')) return true
+      return false
+    }
+    const titleText = find(n => n.text === r.title && !isCopy(n))
+    const age = find(n => n.id === `age ${r.id}`)
+    const mark = find(n => n.id === `mark ${r.id}`)
+    if (!titleText || !age || !mark) throw new Error('Missing the title, its age or its mark')
+    const isUnseen = (n: (typeof placed)[number][0]) => {
+      for (let up: typeof n | null = n; up; up = up.parent) if (up.style.opacity === 0) return true
+      return false
+    }
+
+    const ageX = (age[0].style.ml ?? 0) + (age[0].parent?.style.pl ?? 0)
+
+    return {
+      title: titleText[1],
+      age: age[1],
+      ageX,
+      unseen: [titleText, age, mark].filter(([n]) => isUnseen(n)).map(([n]) => n.id ?? n.text),
+    }
+  }
+
+  const tooWide = drawn(row, 62)
+  expect(tooWide.age.top).toBeGreaterThan(tooWide.title.top)
+  expect(tooWide.ageX).toBe(MARK_W)
+  expect(tooWide.unseen).toEqual([])
+
+  const fits = drawn(row, 40)
+  expect(fits.age.top).toBe(fits.title.top)
+  expect(fits.ageX).toBe(INSET)
+
+  expect(drawn(row, null).unseen).toEqual([title, `age ${row.id}`])
+
+  const closedLine = drawn({ ...row, depth: 1, isSelectable: false }, 62)
+  expect(closedLine.age.top).toBe(closedLine.title.top)
+  expect(closedLine.unseen).toEqual([])
+
+  const changed = drawn({ ...row, title: 'Bring a dismissed glance back now?', age: '10m' }, 62)
+  expect(changed.unseen).toEqual([])
+  expect(changed.age.top).toBeGreaterThan(changed.title.top)
+})
