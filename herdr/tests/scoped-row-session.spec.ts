@@ -243,3 +243,41 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
   expect(fadeOf(`trunk ${row.id}`)).toEqual({ shown: 0.3, ms: swap.fadeMs })
   expect(fadeOf(`trunk ${row.id} source`)).toEqual(fadeOf(`trunk ${row.id}`))
 })
+
+test('A row’s age goes under its title where the title’s widest word would not fit beside it, and stays beside where it fits', async () => {
+  const { layoutAtRest } = await import('./frames')
+  const { ageWidthKey, widestWordKey } = await import('../src/paint-row')
+  const { TEXT_X, EDGE } = await import('../src/paint-theme')
+  const title = 'Bring a dismissed glance back when you look at it?'
+  const row: RowBlock = {
+    kind: 'row',
+    id: 'q-glance',
+    depth: 0,
+    mark: { text: '●', tone: 'needsYou', isRunning: false },
+    title,
+    age: '15m',
+    feedback: null,
+    settled: null,
+    isDim: false,
+    body: [],
+    buttons: [],
+    field: null,
+    isSelectable: true,
+    isSelected: false,
+  }
+  const rowTextRoom = 144 - TEXT_X - EDGE
+  const topsIn = (wordWidth: number) => {
+    const widths = { [widestWordKey(row.id)]: wordWidth, [ageWidthKey(row.id)]: 18 }
+    const placed = [...layoutAtRest([row], widths, rowTextRoom, true).placed]
+    const topOf = (match: (n: (typeof placed)[number][0]) => boolean) => placed.find(([n]) => match(n))?.[1].top
+    const titleTop = topOf(n => n.text === title)
+    if (titleTop === undefined) throw new Error('Missing the title')
+
+    return { titleTop, ageTop: topOf(n => n.id === `age ${row.id}`) }
+  }
+
+  const tooWide = topsIn(62)
+  expect(tooWide.ageTop).toBeGreaterThan(tooWide.titleTop)
+  const fits = topsIn(40)
+  expect(fits.ageTop).toBe(fits.titleTop)
+})
