@@ -33,13 +33,21 @@ const openPage = (): Page => {
   return { blocks: [{ ...ask, depth: 1, tree: [] }], step: nestStep(PANE, false) }
 }
 
-const metPage = (): Page => {
+const metPage = (pane = PANE): Page => {
   const open = openPage()
 
-  return { blocks: open.blocks.map(b => ({ ...b, isAtText: true as const })), step: nestStep(PANE, true) }
+  return { blocks: open.blocks.map(b => ({ ...b, isAtText: true as const })), step: nestStep(pane, true) }
 }
 
-function glide(before: Page, after: Page) {
+const WIDE = 300
+
+type Frame = { page: Page; pane: number; isAtOnce: boolean }
+
+const flipAt =
+  (before: Page, after: Page) =>
+  (at: number): Frame => ({ page: at < FLIP_AT ? before : after, pane: PANE, isAtOnce: at === 0 })
+
+function glide(frameAt: (at: number, placed: boolean[]) => Frame) {
   const heights = new Heights()
   const springs = new Springs()
   const fades = new HeldFades()
@@ -49,39 +57,92 @@ function glide(before: Page, after: Page) {
   let tracks = NO_TRACKS
   const cuts: { at: number; box: string; by: number }[] = []
   const restHeights: number[] = []
+  const boxHeights: number[] = []
+  const placed: boolean[] = []
   for (let at = 0; at < END_AT; at += FRAME_MS) {
-    const page = at < FLIP_AT ? before : after
+    const { page, pane, isAtOnce } = frameAt(at, placed)
     const now = 1_000_000 + at
-    const isFirst = at === 0
-    const moved = moveRows(page.blocks, tracks, now, isFirst, false, heights)
+    const moved = moveRows(page.blocks, tracks, now, isAtOnce, false, heights)
     tracks = moved.tracks
-    const base = paintOf(moved.motion, heights, () => isFirst, now, new Map(), PANE, fades, boxes, insets)
+    const base = paintOf(moved.motion, heights, () => isAtOnce, now, new Map(), pane, fades, boxes, insets)
     const paint = { ...base, step: page.step, reflow }
-    const tree = columnOf(spacedEls(moved.blocks, paint, blockEl), LINE)
+    const tree = columnOf(
+      spacedEls(moved.blocks, paint, (b, p) => {
+        const isShown = b.id === 's3-ask' && p.boxes === boxes
+        if (isShown) placed.push(p.step === page.step && b.isAtText === page.blocks[0]?.isAtText)
+        return blockEl(b, p)
+      }),
+      LINE,
+    )
     fades.drew()
     boxes.drew()
     insets.drew(now)
     springs.declare(tree)
-    const { sized, over, fits } = layout(tree, id => springs.shown().get(id), 0, PANE)
+    const { sized, over, fits } = layout(tree, id => springs.shown().get(id), 0, pane)
     for (const f of fits)
       if (f.id?.startsWith('fit ') && f.content > f.height + 0.5) cuts.push({ at, box: f.id, by: f.content - f.height })
-    for (const { node, height } of [...sized, ...over]) node.onSize?.({ width: PANE, height }, null)
-    restHeights.push(fits.find(f => f.id === 'fit s3-ask')?.content ?? NaN)
+    for (const { node, height } of [...sized, ...over]) node.onSize?.({ width: pane, height }, null)
+    const fit = fits.find(f => f.id === 'fit s3-ask')
+    restHeights.push(fit?.content ?? NaN)
+    boxHeights.push(fit?.height ?? NaN)
     springs.step(FRAME_MS)
   }
 
-  return { cuts, restHeights }
+  return { cuts, restHeights, boxHeights, placed }
 }
 
-test('a goal met moves its milestones in only once their boxes have opened to the height they wrap to, so no line is cut as it rewraps', () => {
-  const { cuts, restHeights } = glide(openPage(), metPage())
+const FLIP_FRAME = FLIP_AT / FRAME_MS
 
-  expect(restHeights.at(-1)).toBeGreaterThan(restHeights[FLIP_AT / FRAME_MS - 1] ?? Infinity)
+test('a goal met moves its milestones in only once their boxes have opened to the height they wrap to, so no line is cut as it rewraps', () => {
+  const { cuts, restHeights } = glide(flipAt(openPage(), metPage()))
+
+  expect(restHeights.at(-1)).toBeGreaterThan(restHeights[FLIP_FRAME - 1] ?? Infinity)
   expect(cuts).toEqual([])
 })
 
 test('a goal reopened moves its milestones out only once their boxes have opened to the height they wrap to while they slide, so no button is cut as it rewraps', () => {
-  const { cuts } = glide(metPage(), openPage())
+  const { cuts, restHeights } = glide(flipAt(metPage(), openPage()))
 
+  expect(Math.max(...restHeights.slice(FLIP_FRAME))).toBeGreaterThan(restHeights[FLIP_FRAME - 1] ?? Infinity)
   expect(cuts).toEqual([])
+})
+
+test('a page that first draws onto a met goal, as a tab switch does, places its milestones at once', () => {
+  const { placed } = glide(at => ({
+    page: at < FLIP_AT ? openPage() : metPage(),
+    pane: PANE,
+    isAtOnce: at === 0 || at === FLIP_AT,
+  }))
+
+  expect(placed[FLIP_FRAME]).toBe(true)
+})
+
+test('a width change while the milestones wait for their boxes moves them at once', () => {
+  const { placed } = glide(at => ({
+    page: at < FLIP_AT ? openPage() : at === FLIP_AT ? metPage() : metPage(WIDE),
+    pane: at <= FLIP_AT ? PANE : WIDE,
+    isAtOnce: at === 0,
+  }))
+
+  expect(placed.slice(FLIP_FRAME, FLIP_FRAME + 2)).toEqual([false, true])
+})
+
+test('a width change soon after the milestones move lets their box go to the new width height at once', () => {
+  let widenAt: number | null = null
+  const { boxHeights, restHeights } = glide((at, placed) => {
+    const isMoved = at > FLIP_AT && placed.at(-1) === true
+    if (isMoved && widenAt === null) widenAt = at + 2 * FRAME_MS
+    const isWide = widenAt !== null && at >= widenAt
+
+    return {
+      page: at < FLIP_AT ? openPage() : metPage(isWide ? WIDE : PANE),
+      pane: isWide ? WIDE : PANE,
+      isAtOnce: at === 0,
+    }
+  })
+  if (widenAt === null) throw new Error('the milestones never moved')
+  const widenFrame = widenAt / FRAME_MS
+
+  expect(restHeights[widenFrame]).toBeLessThan(restHeights[widenFrame - 1] ?? 0)
+  expect(boxHeights[widenFrame + 10]).toBeLessThan(boxHeights[widenFrame - 1] ?? 0)
 })

@@ -36,8 +36,11 @@ const geometryOf = (blocks: Block[], p: Paint): Geometry => ({
 const movesLines = (from: Geometry, to: Geometry): boolean =>
   Math.abs(from.step - to.step) >= STEP_EPSILON || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at)
 
-/** Whether a block's height can change with the step. A row's and a PR's text never nests. */
-const isReflowed = (b: Block): boolean => b.kind !== 'row' && b.kind !== 'pr'
+/**
+ * Whether a block's height can change with the step. A PR's text never nests, and a row steps in by the step only on a
+ * tree's arm (`rowStep` in `paint-row.ts`).
+ */
+const isReflowed = (b: Block): boolean => b.kind !== 'pr' && (b.kind !== 'row' || (b.tree !== undefined && b.depth > 0))
 
 /** `b` drawn at a met goal's text when `isAtText`, else at its own place. */
 function heldAt(b: Block, isAtText: boolean): Block {
@@ -84,7 +87,8 @@ export class ReflowHold {
     const w = this.waiting
     const isMovedAtOnce = shown === null || p.isAtOnce(PAGE_KEY) || shown.room !== to.room
     const isDue = w !== null && !movesLines(w.to, to) && w.movesAt !== null && p.now >= w.movesAt
-    if (isDue) this.floor = { heights: this.copyHeights(blocks, w.round, p), until: p.now + HEIGHT_SETTLE_MS }
+    if (isMovedAtOnce) this.floor = null
+    else if (isDue) this.floor = { heights: this.copyHeights(blocks, w.round, p), until: p.now + HEIGHT_SETTLE_MS }
     if (isMovedAtOnce || isDue || !movesLines(shown, to)) {
       this.shown = to
       this.waiting = null
