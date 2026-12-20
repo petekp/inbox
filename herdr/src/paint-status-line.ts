@@ -43,6 +43,13 @@ export const NO_BREAK_SPACE = '\u00a0'
 export const statusPartEl = (text: string): Element => div().min_w(0).max_w_full().whitespace_normal().child(text)
 
 /**
+ * A name's last word and what follows it, as a chevron, as one item of the name's wrapping row, so they share the word's
+ * line. The item wraps too: a word that fills its line by itself keeps whole, and what follows drops below it.
+ */
+export const lastWordEl = (word: Element, after: Element[]): Element =>
+  h_flex().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after)
+
+/**
  * A Help line: a key or a mark in the left column, then its words. A line in a `helpColumn` draws its name on one line
  * and measures it, and the column takes the widest name its lines measured. Its words wait unseen until every name in
  * the column has measured, so they never show over a name the column is still too narrow for.
@@ -226,13 +233,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
               .flex_wrap()
               .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
               .child(
-                h_flex()
-                  .items_start()
-                  .min_w(0)
-                  .max_w_full()
-                  .child(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`))
-                  .children(stall)
-                  .children(chevron),
+                lastWordEl(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`), [...stall, ...chevron]),
               ),
           ),
         ),

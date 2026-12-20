@@ -22,7 +22,7 @@ function wrappedItemsOf(fold: Block): Painted[] {
 const hasChevron = (n: Painted): boolean =>
   allOf(n).some(k => k.style.isAbsolute === true && k.kids.length === 0 && k.text === null)
 
-test("a done milestone's chevron is one item with its name's last word, so it follows that word when the name wraps", () => {
+test("a done milestone's chevron is one item with its name's last word, so it follows that word when the name wraps, and drops below a word that fills its line whole", () => {
   const items = wrappedItemsOf({
     kind: 'fold',
     id: 'm1',
@@ -39,6 +39,7 @@ test("a done milestone's chevron is one item with its name's last word, so it fo
   expect(items.slice(0, -1).some(hasChevron)).toBe(false)
   expect(textOf(tail)).toBe('fix')
   expect(hasChevron(tail)).toBe(true)
+  expect(tail.style.isWrapping).toBe(true)
 })
 
 test("Other work's chevron is one item with its last count, so it follows that count when the counts wrap", () => {
@@ -65,7 +66,7 @@ test("Other work's chevron is one item with its last count, so it follows that c
   expect(items.slice(0, -1).some(hasChevron)).toBe(false)
 })
 
-test("a Status parent's stall word and chevron are one item with its name's last word, so they follow that word when the name wraps", async () => {
+test("a Status parent's stall word and chevron are one item with its name's last word, so they follow that word when the name wraps, and drop below a word that fills its line whole", async () => {
   const { tabBlocks } = await import('../src/draw')
   const { demoScreen, uiOn } = await import('./fixtures')
   const parent = tabBlocks(demoScreen(), uiOn('overview')).find(b => b.kind === 'status' && b.fold !== undefined)
@@ -82,4 +83,5 @@ test("a Status parent's stall word and chevron are one item with its name's last
   expect(row.kids.slice(0, -1).map(textOf)).toEqual(['Tune\u00a0', 'the\u00a0', 'pinch\u00a0'])
   expect(textOf(tail)).toBe(`pressure${STALL_GAP}idle 2d`)
   expect(hasChevron(tail)).toBe(true)
+  expect(tail.style.isWrapping).toBe(true)
 })

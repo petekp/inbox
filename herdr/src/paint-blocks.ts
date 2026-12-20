@@ -22,7 +22,7 @@ import { fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
 import { foldChevronEl } from './paint-chevron'
-import { NO_BREAK_SPACE, labelEl, statusEl, statusPartEl } from './paint-status-line'
+import { NO_BREAK_SPACE, labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
 import { contentBoxId, sizeEl } from './paint-space'
 import { padOf } from './paint-gaps'
 import { rowEl } from './paint-row'
@@ -193,22 +193,19 @@ const countsEl = (
 }
 
 /**
- * A fold's name as the words of a wrapping row, its last word and the chevron one item, so the chevron follows the
- * last word on that word's line.
+ * A fold's name as the words of a wrapping row, its last word and the chevron one item (`lastWordEl`), so the chevron
+ * follows the last word on that word's line, or drops below a word that fills its line.
  */
 function namedFoldEl(text: string, chevron: Element, color: Color): Element {
   const words = text.split(' ').filter(word => word)
-  const tail = h_flex()
-    .items_start()
-    .min_w(0)
-    .max_w_full()
-    .child(statusPartEl(words.at(-1) ?? '').text_color(color))
-    .child(chevron)
 
   return h_flex()
     .flex_wrap()
     .min_w(0)
-    .children([...wordEls(words.slice(0, -1).join(' '), color), tail])
+    .children([
+      ...wordEls(words.slice(0, -1).join(' '), color),
+      lastWordEl(statusPartEl(words.at(-1) ?? '').text_color(color), [chevron]),
+    ])
 }
 
 function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert: boolean): Element {
