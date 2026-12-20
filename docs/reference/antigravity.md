@@ -10,8 +10,9 @@ Versions this file was checked against:
 | --- | --- |
 | `agy` on the test Mac | 1.5.27 and 1.5.28 (live), and 1.5.30 for the facts marked [live 1.5.30] |
 | `agy` on m2, for the agent eval's harness | 1.5.29 (live, no model call) |
+| `agy` on the test Mac, for the facts marked [live 1.6.1] | 1.6.1 |
 | Herdr's `hc`, on m2 | 0.1.23 (live) |
-| agy's built-in customization docs, shipped with the CLI under `antigravity-cli/builtin/skills/agy-customizations/docs/` | 1.5.27 |
+| agy's built-in customization docs, shipped with the CLI under `antigravity-cli/builtin/skills/agy-customizations/docs/` | 1.5.27, 1.5.28 for [doc 1.5.28] and 1.6.1 for [doc 1.6.1] |
 | Public CLI reference, settings and headless pages | read 2026-12-10 |
 
 ## The facts that most constrain the inbox
@@ -36,6 +37,8 @@ Each fact is one line. The labels are defined in "How to read the citations".
 | [live] | seen in a probe run on 1.5.27, as described in "How the live checks ran" |
 | [live 1.5.28] | seen in a probe run on 1.5.28, as described in `docs/plans/antigravity-host/spikes.md` |
 | [live 1.5.30] | seen in a run on 1.5.30 |
+| [live 1.6.1] | seen in a run on 1.6.1, in a scratch home with its own inbox data |
+| [doc 1.5.28] and [doc 1.6.1] | agy's built-in docs as shipped with that version |
 | [inference] | follows from [live] evidence but was not observed directly |
 | [unknown] | not checked |
 | #n | an issue in `google-antigravity/antigravity-cli` |
@@ -125,7 +128,7 @@ Each fact is one line. The labels are defined in "How to read the citations".
 - A message that starts with `/` runs as an agy command, such as `/help`, and fires no hook. One that starts with `!` runs as a shell command, with the usual hooks [live 1.5.28].
 - agy writes each MCP tool's schema to `mcp/<plugin>_<server>/<tool>.json` in its data folder. The file holds the tool's `name`, `description` and `parameters`, with each argument's description [live 1.5.30]. The model does not see tool descriptions in its context: it read that file before calling a tool, and when asked to quote a description without a tool call, it said it could not [live 1.5.28]. That holds for tools loaded on demand. A tool marked `_meta: {"antigravity/alwaysLoad": true}` in `tools/list` is declared to the model as `mcp_<plugin>_<server>_<tool>`, with its description and argument descriptions [live 1.5.28].
 - Skills, subagents and always-loaded MCP tools share one customization budget. Past it, agy names the skills it left out in the prompt, but drops always-loaded plugin MCP tools without a word. `/mcp` still lists those tools, and `call_mcp_tool` refuses them with "tool <name> is not enabled for server <server>". Tools loaded on demand stay listed by name and callable. In one home, agy kept the inbox's `close` and dropped `record` and `order_prs`. With the inbox's tools loaded on demand, one skill it had left out came back. A home with many marketplace plugins' skills reached the limit ([#1752](https://github.com/petekp/inbox/issues/1752)) [live 1.6.1].
-- A PreToolUse hook's docs list `allow`, `deny`, `ask` and `force_ask`, and its `matcher` selects tools by exact name [doc 1.5.28]. The `matcher` is a regex on the tool name, so it cannot select a server [doc 1.6.1]. For an MCP tool, `allow` still showed the permission prompt, and `auto_approve` skipped it, in Auto and Default modes [live 1.5.28]. A call to a tool loaded on demand reaches hooks as `call_mcp_tool`, with `ServerName` and `ToolName` in its args [live 1.5.28]. For such a call, `auto_approve` skipped the prompt, and `ask` showed agy's usual prompt and kept an "always allow in this conversation" choice [live 1.6.1].
+- A PreToolUse hook's docs list `allow`, `deny`, `ask` and `force_ask` [doc 1.5.28]. On 1.5.28 the docs said a `matcher` selects tools by exact name [doc 1.5.28]. On 1.6.1 they say it is a regex on the tool name, so it cannot select a server [doc 1.6.1]. For an MCP tool, `allow` still showed the permission prompt, and `auto_approve` skipped it, in Auto and Default modes [live 1.5.28]. A call to a tool loaded on demand reaches hooks as `call_mcp_tool`, with `ServerName` and `ToolName` in its args [live 1.5.28]. For such a call, `auto_approve` skipped the prompt, and `ask` showed agy's usual prompt and kept an "always allow in this conversation" choice [live 1.6.1].
 - An MCP server's `tools/call` carries only the declared arguments, plus `_meta` with `antigravity.google/conversation_id`, `antigravity.google/root_conversation_id` and `antigravity.google/artifacts_dir`. The hook payload's args also hold agy's `toolSummary`. agy sends `server/discover` before `initialize`, with protocol version `2025-11-25` [live 1.5.28].
 - New sessions start in Auto mode by default [live 1.5.28].
 - During a background command, Stop fires with `fullyIdle` false and the status stays `working`. The command's PostToolUse arrives after that Stop [live 1.5.28].

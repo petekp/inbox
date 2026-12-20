@@ -53,7 +53,7 @@ Each design point in this plan was seen in a disposable probe before it was writ
 | --- | --- |
 | The model call signs in through a link to the person's agy token file, and the host deletes each call's saved conversation. | An `agy acp` option that keeps the existing sign-in while loading no customizations and saving nothing. |
 | The model call is offered agy's `manage_task` tool, which the host refuses. | A custom agent setting that removes every built-in tool. |
-| A PreToolUse hook answers `auto_approve` for the inbox's own tools. It costs one process per call, and `auto_approve` is not in agy's hook docs. | A plugin manifest field that grants the plugin's own MCP tools. |
+| A PreToolUse hook answers `auto_approve` for the inbox's own tools. It matches every `call_mcp_tool` call, so it costs one process for each on-demand MCP call of any server, and `auto_approve` is not in agy's hook docs. | A plugin manifest field that grants the plugin's own MCP tools. |
 | The host ends turns from Herdr's status, since Esc and a denial fire no hook. | A hook for a turn that ends without Stop, which #1348 asks for. Herdr's status stays a sound route without it. |
 | Opening the Herdr look from agy is left out. Catching a typed word in PreInvocation would work but is a workaround. | Plugin commands that run without a model call. |
 | The install question is asked by the installer, not in agy. | MCP elicitation shown in the CLI. |
