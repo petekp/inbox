@@ -1,6 +1,11 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
 import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
 
+/** When the subject last opened: its NEW, or the SET or NEW that last opened it again, or open work dropped into it. */
+export function openedAtOf(s: Subject): number {
+  return s.openedAt ?? s.createdAt
+}
+
 /** A was line stays until the person has seen it. */
 export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
   if (lastLookAt !== null && m.changedAt <= lastLookAt) m.was = null
@@ -23,7 +28,7 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
     const linked = o.subjects.filter(s => o.serves[s.id] === m.id)
     const isClosedSinceJudged = (s: Subject) => {
       const closedAt = s.closedAt ?? -Infinity
-      const isOpenBeforeClosing = (s.openedAt ?? s.createdAt) < closedAt
+      const isOpenBeforeClosing = openedAtOf(s) < closedAt
       return isOpenBeforeClosing && closedAt >= m.changedAt && closedAt > (m.keptOpenAt ?? -Infinity)
     }
     const isWorkDone =

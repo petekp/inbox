@@ -171,6 +171,23 @@ test('a closed subject or milestone saved before closedAt was kept closes at its
   expect(o.milestones[0]?.closedAt).toBe(4)
 })
 
+test('a saved subject keeps when it opened again, and a closed one saved with no start was created just before it closed', () => {
+  const o = upgradeStatus({
+    ...EMPTY_SESSION_STATUS,
+    subjects: [
+      { id: 's1', name: 'A', status: 'done', text: 'shipped', changedAt: 5, closedAt: 5 },
+      { id: 's2', name: 'B', status: 'working', text: 'b', changedAt: 6 },
+      { id: 's3', name: 'C', status: 'done', text: 'c', createdAt: 1, openedAt: 3, changedAt: 7, closedAt: 7 },
+    ],
+  })
+
+  expect(o?.subjects.map(x => [x.createdAt, x.openedAt])).toEqual([
+    [4, undefined],
+    [6, undefined],
+    [1, 3],
+  ])
+})
+
 test('a Status saved before the goal loads with no goal, milestones or links', () => {
   const saved = upgradeStatus({ head: null, subjects: [], children: [], askSubjects: {}, nextId: 1, nextChildId: 1 })
 

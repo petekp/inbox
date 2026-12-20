@@ -1,11 +1,12 @@
 import type { Child, GoalSource, Item, Milestone, SessionStatus, Subject, SubjectStatus } from '../../types'
 import type { Facts, Piece } from '../status-facts'
+import { createdBeforeClosing } from '../../core/domain/status-upgrade'
 import { minutes } from '../status-replay'
 
 export function subject(id: string, status: SubjectStatus, name: string, text: string, changedAt: number): Subject {
   const isClosed = status === 'done' || status === 'dropped'
   const at = minutes(changedAt)
-  const createdAt = isClosed ? minutes(changedAt - 1) : at
+  const createdAt = isClosed ? createdBeforeClosing(at) : at
 
   return {
     id,

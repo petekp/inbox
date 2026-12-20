@@ -17,7 +17,10 @@ export type Subject = {
   /** When its status or where it stands last changed. Code sets it; the model never writes a time. */
   changedAt: number
   closedAt: number | null
-  /** When a SET or NEW last opened it again after it closed. Absent while it has stayed open since `createdAt`. */
+  /**
+   * When a SET or NEW last opened it again after it closed, or the earlier opening of open work a DROP moved into it.
+   * Absent while neither happened, when `createdAt` is when it opened.
+   */
   openedAt?: number
   /**
    * When an unchanged SET last kept it working or waiting after it had gone a day without a change. The call's

@@ -46,3 +46,51 @@ test('a SERVES line places work the same answer started and finished under its m
     expect(later?.goal?.metAt).toBeNull()
   }
 })
+
+const RUNNING_GOAL =
+  'GOAL: Notes show images, documented | working Images usable; queued Docs written\nNEW: working | Image attachments | photos load\nSERVES: Image attachments | Images usable'
+
+const docsWritten = (o: ReturnType<typeof after> | null) => o?.milestones.find(m => m.name === 'Docs written')?.status
+
+test('a DROP or DONE on a side fix that already closed keeps when it closed, so it still never closes its milestone', () => {
+  const twoFixes = after(
+    after(null, RUNNING_GOAL, 100),
+    'DONE: Image attachments | photos display inline\nNEW: done | Docs typo | fixed\nSERVES: Docs typo | Docs written\nNEW: done | Docs link | fixed\nSERVES: Docs link | Docs written',
+    200,
+  )
+  const folded = after(twoFixes, 'DROP: s3 | same fix | INTO s2', 300)
+  const doneAfterDrop = after(folded, 'DONE: s3 | fixed', 400)
+
+  expect(folded.subjects.find(s => s.id === 's3')).toMatchObject({ status: 'dropped', into: 's2', closedAt: 200 })
+  expect(doneAfterDrop.subjects.find(s => s.id === 's3')).toMatchObject({ status: 'done', closedAt: 200 })
+  for (const later of [folded, doneAfterDrop]) {
+    expect(docsWritten(later)).toBe('queued')
+    expect(later.goal?.metAt).toBeNull()
+  }
+})
+
+test('open work dropped into a subject gives it its earlier opening, so renamed work that finishes closes its milestone', () => {
+  const drafting = after(null, `${RUNNING_GOAL}\nNEW: working | Docs draft | outline\nSERVES: Docs draft | -`, 100)
+  const renamed = after(
+    drafting,
+    'NEW: working | Docs page | written\nDROP: Docs draft | renamed | INTO Docs page\nDONE: Docs page | published\nSERVES: Docs page | Docs written',
+    200,
+  )
+
+  expect(renamed.subjects.find(s => s.name === 'Docs page')).toMatchObject({ createdAt: 200, openedAt: 100 })
+  expect(docsWritten(renamed)).toBe('done')
+})
+
+test('a side fix opened again in one answer and finished in a later one closes its milestone', () => {
+  const sideFix = after(
+    after(null, RUNNING_GOAL, 100),
+    'NEW: done | Docs typo | fixed\nSERVES: Docs typo | Docs written',
+    200,
+  )
+  const reopened = after(sideFix, 'SET: s2 | working | another typo on the setup page', 300)
+  const finished = after(reopened, 'DONE: s2 | both typos fixed', 400)
+
+  expect(reopened.subjects.find(s => s.id === 's2')).toMatchObject({ status: 'working', openedAt: 300 })
+  expect(docsWritten(reopened)).toBe('working')
+  expect(docsWritten(finished)).toBe('done')
+})
