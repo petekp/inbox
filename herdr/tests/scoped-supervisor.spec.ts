@@ -299,6 +299,9 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
 
   const exitAll = footerSummaryOf([sOther, sDom], null, { kind: 'all' }, sOther.sessionKey)
   expect(exitAll.exitAllLabel).toBe('← Other')
+  expect(exitAll.showAllTab).toBe(false)
+  expect(exitAll.groupRootKey).toBe(null)
+  expect(exitAll.showSessionTab).toBe(false)
 
   const stopAsk = {
     ...question,
