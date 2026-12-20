@@ -28,7 +28,7 @@ export const HEAD_RULES: Rule[] = [
     id: 'head-follows',
     reads: 'facts',
     property: 1,
-    text: 'The head names the focus in the facts, and neither its title nor its description names finished work the focus moved on from. It changes where the focus moved, and holds where it did not, unless it was off the focus before. Filling or clearing the description under the same title holds, and so does a new description under the same title while a goal runs that moves to the piece under way: every piece it names is working, one is a piece the old description did not name, and either the old one named no working piece or a piece the new one names changed at this step.',
+    text: 'The head names the focus in the facts, and neither its title nor its description names finished work the focus moved on from. It changes where the focus moved, and holds where it did not, unless it was off the focus by the facts before or after the step, as when it names work the step made past. Filling or clearing the description under the same title holds, and so does a new description under the same title while a goal runs that moves to the piece under way: every piece it names is working, one is a piece the old description did not name, and either the old one named no working piece or a piece the new one names changed at this step.',
     failures: ({ result, before }) => {
       const now = result.session.ledger.overview?.head ?? null
       const earlier = before.overview?.head ?? null
@@ -56,7 +56,7 @@ export const HEAD_RULES: Rule[] = [
         (isEarlierPieceStopped || isNamedPieceChanged)
       const off = headOffFocus(overview, result.facts)
       if (off !== null) return [off]
-      const wasOff = last !== '' && headOffFocus(before.overview, before.facts) !== null
+      const wasOff = last !== '' && [before.facts, result.facts].some(f => headOffFocus(before.overview, f) !== null)
       const isMoved = head !== last && !isDescriptionFilled && !isDescriptionCleared && !isNextPiece
       return isFocusSame && last !== '' && isMoved && !wasOff ? [`the head moved from "${last}" to "${head}"`] : []
     },

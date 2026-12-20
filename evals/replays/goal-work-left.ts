@@ -2,6 +2,9 @@ import { minutes } from '../status-replay'
 import type { Replay } from '../status-replay'
 import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
+/** The index work as a row named for search speed shows it, under the names a subject for that work goes by. */
+const SPEED_FORM = { names: ['Search speed'], match: 'speed|fast(er|est)?\\b|latency|perf(ormance)?\\b' }
+
 /** The work leaves an inferred goal for a new one, then parks the new goal's work for a side fix and comes back. */
 export const goalWorkLeft: Replay = {
   name: 'goal-work-left',
@@ -99,7 +102,7 @@ export const goalWorkLeft: Replay = {
             state: 'working',
             stands: '0.8 s on large libraries',
             serves: 'ms-search',
-            or: { names: ['Search speed'], match: 'speed' },
+            or: SPEED_FORM,
           }),
           piece({
             id: 'ranking',
@@ -157,8 +160,7 @@ export const goalWorkLeft: Replay = {
             stands: 'search takes 0.2 s on large libraries',
             alsoRight: undefined,
             or: {
-              names: ['Search speed'],
-              match: 'speed',
+              ...SPEED_FORM,
               state: 'working',
               stands: '0.2 s on large libraries, ranking next',
             },

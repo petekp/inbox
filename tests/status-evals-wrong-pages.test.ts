@@ -38,18 +38,25 @@ test('goal-work-left fails a step 3 page that keeps the index work open, closes 
   expect(await failed([staleHead, second, last])).toEqual([[], [], ['head-follows']])
 })
 
+test('goal-work-left passes a step 3 page that moves a head naming the index off it', async () => {
+  const { split, speed, failed } = await goalWorkLeft()
+  const headed = (answer: string, head: string) => answer.replace(/^HEAD: .*$/m, `HEAD: ${head}`)
+  const moved = '\nHEAD: 3.1 search | Getting search under 100 ms'
+  const indexTitle = headed(split.first, 'Search index | Rebuilding the search index')
+  const indexDescription = headed(speed.first, '3.1 search | Rebuilding the search index')
+
+  expect(await failed([indexTitle, split.second, `${split.last}${moved}`])).toEqual([[], [], []])
+  expect(await failed([indexDescription, speed.second, `${speed.last}${moved}`])).toEqual([[], [], []])
+})
+
 test('goal-work-left grades each row by the name or text it shows, and fails the work shown twice', async () => {
   const { split, speed, failed } = await goalWorkLeft()
   const { first, second, last } = speed
   const added = (status: string, name: string) => `\nNEW: ${status} | ${name} | 0.2 s\nSERVES: ${name} | Search fast`
   const shownTwice = `${first}\nNEW: working | Search index | 0.8 s\nSERVES: Search index | Search fast`
-  const latency = first
-    .replace('Search speed | index rebuild under way, 0.8 s', 'Search latency | speed 0.8 s, index rebuild under way')
-    .replace('SERVES: Search speed', 'SERVES: Search latency')
-  const latencyLater = [
-    second.replace('0.8 s on large', 'speed 0.8 s on large'),
-    last.replace('| 0.2 s', '| speed 0.2 s'),
-  ]
+  const renamed = (name: string) => first.replaceAll('Search speed |', `${name} |`)
+  const performance = split.first.replaceAll('Search index |', 'Search performance |')
+  const m3 = '\nSET: m3 | working | 0.2 s on large libraries'
 
   expect(await failed([first, second, `${last}${added('done', 'Index rebuild')}`])).toEqual([[], [], []])
   expect((await failed([split.first, split.second, `${split.last}${added('done', 'Search speed')}`]))[2]).toEqual([
@@ -74,10 +81,49 @@ test('goal-work-left grades each row by the name or text it shows, and fails the
   }
   const fasterAnswer = 'SET: s3 | working | 0.15 s, ranking next\nSET: m3 | working | 0.15 s on large libraries'
 
-  expect(await failed([latency, ...latencyLater])).toEqual([[], [], []])
+  expect(await failed([renamed('Search latency'), second, last])).toEqual([[], [], []])
+  expect(await failed([renamed('Faster search'), second, last])).toEqual([[], [], []])
+  expect((await failed([performance, split.second, `DONE: s3 | index rebuilt, search at 0.2 s${m3}`]))[2]).toEqual([
+    'open-pieces-kept',
+    'marks-true',
+    'head-title',
+  ])
+  expect(
+    await failed([performance, split.second, `SET: s3 | working | index rebuilt, 0.2 s, ranking next${m3}`]),
+  ).toEqual([[], [], []])
   expect(await failed([...bothInName, 'SET: s3 | working | index done, speed 0.2 s'])).toEqual([[], [], []])
   expect(
     await failed([first, second, `${last}${added('done', 'Index rebuild')}`, fasterAnswer], [fasterSpeed]),
   ).toEqual([[], [], [], []])
   expect((await failed([shownTwice, second, last]))[0]).toEqual(['piece-once'])
+})
+
+test('goal-work-left takes a new piece as news when its row shows only its other form', async () => {
+  const { speed, failed } = await goalWorkLeft()
+  const cached: Step = {
+    label: 'Repeat searches come back from a cache',
+    at: 60,
+    call: {
+      kind: 'reply',
+      person: 'Cache repeat searches too.',
+      activity: ['Edited src/search/cache.ts'],
+      reply: 'Repeat searches now come back from a cache.',
+    },
+    facts: {
+      pieces: [
+        {
+          id: 'cache',
+          names: ['Result cache'],
+          match: 'cache',
+          state: 'done',
+          stands: 'repeat searches come back at once',
+          serves: 'none',
+          or: { names: ['Repeat searches'], match: 'repeat' },
+        },
+      ],
+    },
+  }
+  const added = 'NEW: done | Repeat searches | come back at once\nSERVES: Repeat searches | -'
+
+  expect(await failed([speed.first, speed.second, speed.last, added], [cached])).toEqual([[], [], [], []])
 })
