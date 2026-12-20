@@ -109,6 +109,21 @@ test('a second right run of a replay passes every rule that is built, at every s
   expect(steps[0]!.failed).toEqual(['milestones-true'])
 })
 
+test('milestone-reply-landed fails piece-once on a page that keeps the editor work open beside an editor CI fix row', async () => {
+  const replay = REPLAYS.find(r => r.name === 'milestone-reply-landed')
+  const [first, ...rest] = GOOD_RUNS['milestone-reply-landed'] ?? []
+  if (!replay || first === undefined) throw new Error('milestone-reply-landed has no replay or no good run')
+  const ciTwice = first
+    .replace(
+      'SET: s3 | working | on main, browser test failing in CI',
+      'SET: s3 | working | landed, CI reorder test failing\nNEW: working | Editor CI fix | browser reorder test failing on GitHub',
+    )
+    .replace('LINK: c2 | s3', 'LINK: c2 | Editor CI fix')
+  const steps = await gradedRun(replay, [ciTwice, ...rest])
+
+  expect(steps[0]?.failed).toEqual(['piece-once'])
+})
+
 test('a bad run of each replay fails the rule it breaks at the step it breaks, and nothing before', async () => {
   for (const r of REPLAYS) {
     const bad = BAD_RUNS[r.name]!
