@@ -365,7 +365,8 @@
 .status-page .milestone-fold .icon {
   margin-left: 0;
 }
-.status-page .name-fold {
+.status-page .name-fold,
+.still .status-page .name-fold:not(:active):hover {
   color: var(--faint);
 }
 /* "Other work" at the mark column, as the Goal heading is, then a solid rule to the tab's edge. The head's title takes its place, with its
