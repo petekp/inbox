@@ -24,10 +24,7 @@ function demoPlaced(room: number) {
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview'))
   const placed = statusPlaced(blocks, () => BLOCK_HEIGHT, screen.view.statusPage, room)
-  const drawnIds = new Set(blocks.map(b => b.id))
-  const subjects = statusListRows(screen.view.statusPage)
-    .filter(r => drawnIds.has(r.id))
-    .flatMap(seenSubjectIds)
+  const subjects = statusListRows(screen.view.statusPage).flatMap(seenSubjectIds)
 
   return { placed: placed!, subjects, blocks, screen }
 }
