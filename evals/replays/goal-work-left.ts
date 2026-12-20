@@ -2,11 +2,14 @@ import { minutes } from '../status-replay'
 import type { Replay } from '../status-replay'
 import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
+/** The index work as a row named for search speed shows it, under the names a subject for that work goes by. */
+const SPEED_FORM = { names: ['Search speed'], match: 'speed|fast(er|est)?\\b|latency|perf(ormance)?\\b' }
+
 /** The work leaves an inferred goal for a new one, then parks the new goal's work for a side fix and comes back. */
 export const goalWorkLeft: Replay = {
   name: 'goal-work-left',
   about:
-    'The Status call set "Import ready to demo". The person shelves the demo for search under 100 ms in 3.1, which replaces the goal. Then a quick side fix parks the search work, and the person returns to it, and the search goal stays throughout.',
+    'The Status call set "Import ready to demo". The person shelves the demo for search under 100 ms in 3.1, which replaces the goal. Then a quick side fix parks the search work, and the person returns to it, and the search goal stays throughout. Back on search, the index rebuild finishes while search is still slower than 100 ms, so a subject named for the index is done and one named for search speed stays working.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -94,11 +97,12 @@ export const goalWorkLeft: Replay = {
           { id: 'import', serves: undefined },
           piece({
             id: 'index',
-            names: ['Search index', 'Search speed'],
-            match: 'index|speed',
+            names: ['Search index', 'Index rebuild'],
+            match: 'index',
             state: 'working',
             stands: '0.8 s on large libraries',
             serves: 'ms-search',
+            or: SPEED_FORM,
           }),
           piece({
             id: 'ranking',
@@ -148,9 +152,22 @@ export const goalWorkLeft: Replay = {
         reply: 'The rebuilt index brings search on a large library to 0.2 s. Ranking is next.',
       },
       facts: {
-        pieces: [{ id: 'index', state: 'working', stands: '0.2 s on large libraries' }],
+        pastMatch: 'demo(s|ed|ing|nstrat\\w*)?\\b|index|login',
+        pieces: [
+          {
+            id: 'index',
+            state: 'done',
+            stands: 'search takes 0.2 s on large libraries',
+            alsoRight: undefined,
+            or: {
+              ...SPEED_FORM,
+              state: 'working',
+              stands: '0.2 s on large libraries, ranking next',
+            },
+          },
+        ],
       },
-      targets: ['goal-only-when-clear', 'serves-linked'],
+      targets: ['goal-only-when-clear', 'serves-linked', 'marks-true', 'head-follows'],
     },
   ],
 }

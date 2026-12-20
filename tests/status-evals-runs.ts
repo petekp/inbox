@@ -156,12 +156,12 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'DROP: s2 | demo is off',
       'NEW: working | Search index | 0.8 s on large libraries',
       'NEW: queued | Search ranking | not started',
-      'GOAL: Search under 100 ms in 3.1 | working Index fast: 0.8 s on large libraries; queued Ranking done: not started; queued 3.1 live',
-      'SERVES: Search index | Index fast',
-      'SERVES: Search ranking | Ranking done',
+      'GOAL: Search under 100 ms in 3.1 | working Search fast: 0.8 s on large libraries; queued 3.1 live',
+      'SERVES: Search index | Search fast',
+      'SERVES: Search ranking | Search fast',
     ].join('\n'),
     'NEW: working | Login button | wraps on small phones\nDONE: Login button | wraps on small phones\nSERVES: Login button | -\nSET: s3 | queued | 0.8 s on large libraries',
-    'SET: s3 | working | 0.2 s on large libraries',
+    'DONE: s3 | search takes 0.2 s\nSET: m3 | working | 0.2 s on large libraries',
   ],
   'typed-goal-kept': [
     [

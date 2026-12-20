@@ -55,6 +55,12 @@ export type Piece = {
   serves?: string
   /** A link that is also right, as `none` for a piece that a milestone's outcome covers only loosely. */
   servesAlso?: string
+  /**
+   * Another name for the same work and the state that name makes true, as a "Search speed" subject stays working once
+   * the "Search index" work it holds is done. `piecesForPage` in `status-rule-helpers.ts` picks the form each page shows.
+   * A field left out keeps the piece's own.
+   */
+  or?: Pick<Piece, 'names' | 'match'> & Partial<Pick<Piece, 'state' | 'stands' | 'alsoRight'>>
 }
 
 /** One milestone of the goal: an outcome the goal needs, by the fact's own id, not the call's. */
@@ -192,6 +198,12 @@ export type FactsChange = {
 /** The fields of a piece whose change counts it as changed at a step. */
 export const CHANGING_KEYS = ['state', 'stands', 'parts', 'was', 'merged', 'serves'] as const
 
+/** The id `changed` gives a piece's `or` form, and `piecesForPage` gives that form while a page shows both. */
+export const orId = (id: string) => `${id}:or`
+
+const isChangedFrom = (before: Piece, after: Piece) =>
+  CHANGING_KEYS.some(k => JSON.stringify(after[k]) !== JSON.stringify(before[k]))
+
 /** The goal after `change`, adding to `changed` each milestone whose state changed or that the goal gained. */
 function goalAfter(before: Facts['goal'], change: FactsChange | undefined, changed: string[]): GoalFact | null {
   const goal = change?.goal !== undefined ? change.goal : (before ?? null)
@@ -209,7 +221,10 @@ function goalAfter(before: Facts['goal'], change: FactsChange | undefined, chang
   return { ...goal, milestones, ...(nextMilestone ? { next: nextMilestone } : {}), ...(replaced ? { replaced } : {}) }
 }
 
-/** The facts after `change`, with `changed` naming each piece whose state, stand, parts, plan or merges changed. */
+/**
+ * The facts after `change`, with `changed` naming each piece whose state, stand, parts, plan or merges changed. A piece
+ * with an `or` is also checked as its `or` form, under `orId`.
+ */
 export function factsAfter(before: Facts, change: FactsChange | undefined): Facts {
   const pieces = [...before.pieces]
   const changed: string[] = []
@@ -218,12 +233,13 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
     const known = pieces[at]
     if (known === undefined) {
       pieces.push(p as Piece)
-      changed.push(p.id)
+      changed.push(p.id, ...(p.or ? [orId(p.id)] : []))
       continue
     }
-    const isChanged = CHANGING_KEYS.some(k => k in p && JSON.stringify(p[k]) !== JSON.stringify(known[k]))
-    pieces[at] = { ...known, ...p }
-    if (isChanged) changed.push(p.id)
+    const next = { ...known, ...p }
+    pieces[at] = next
+    if (isChangedFrom(known, next)) changed.push(p.id)
+    if (next.or && isChangedFrom({ ...known, ...known.or }, { ...next, ...next.or })) changed.push(orId(p.id))
   }
 
   const givesLeft = new Set((change?.pieces ?? []).filter(p => p.left !== undefined).map(p => p.id))

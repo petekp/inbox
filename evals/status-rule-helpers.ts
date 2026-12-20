@@ -1,6 +1,6 @@
 import { isOpen } from '../core/domain/status-limits'
 import type { Milestone, SessionStatus, Subject } from '../types'
-import { factPattern } from './status-facts'
+import { factPattern, orId, rightStatuses } from './status-facts'
 import type { Facts, Piece } from './status-facts'
 import type { StepResult } from './status-replay'
 
@@ -58,12 +58,52 @@ export function subjectsFor(
   return rowsNamed(shownOf(o), p.match, others)
 }
 
-/** The piece's own subjects, or while it has none, the subjects of the piece its `partOf` names. */
+/** The piece's own subjects, or while it has none, the subjects of the piece its `partOf` names, in either form. */
 export function subjectsHolding(p: Piece, facts: Pick<Facts, 'pieces'>, o: SessionStatus | null): Subject[] {
   const own = subjectsFor(p, facts.pieces, o)
-  const holder = facts.pieces.find(x => x.id === p.partOf)
+  const isHolder = (x: Piece) => p.partOf !== undefined && (x.id === p.partOf || x.id === orId(p.partOf))
 
-  return own.length > 0 || holder === undefined ? own : subjectsFor(holder, facts.pieces, o)
+  return own.length > 0 ? own : facts.pieces.filter(isHolder).flatMap(x => subjectsFor(x, facts.pieces, o))
+}
+
+/**
+ * The facts as the page grades them. A piece with an `or` takes its `or` fields while the page's rows show only that
+ * form, found as the rules find rows. A row whose name names both forms shows the form it names last, as an English
+ * name ends in its head noun: "Search index speed" shows the speed, and "Faster search index" the index. While other
+ * rows show both forms, and the forms allow no open status in common, each form is a piece, so each row is graded by
+ * the form it shows. Otherwise either form stands for the piece, so two open rows for it fail `piece-once`. Each form
+ * counts as changed when `factsAfter` found that form changed. A step carries the facts from before this, so the next
+ * page picks again.
+ */
+export function piecesForPage(f: Facts, o: SessionStatus | null): Facts {
+  const rows = shownOf(o)
+  const lastEnd = (match: string, name: string) =>
+    Math.max(-1, ...[...name.matchAll(new RegExp(factPattern(match).source, 'gi'))].map(m => m.index + m[0].length))
+  const formIds = new Set(f.pieces.flatMap(p => (p.or === undefined ? [] : [p.id, orId(p.id)])))
+  const isChanged = (id: string) => f.changed.includes(id)
+  const picked = f.pieces.flatMap(({ or, ...own }): { piece: Piece; isChanged: boolean }[] => {
+    if (or === undefined) return [{ piece: own, isChanged: false }]
+    const alt = { ...own, ...or, id: orId(own.id) }
+    const others = f.pieces.filter(x => x.id !== own.id).map(x => x.match)
+    const isOwnLast = (x: Subject) => lastEnd(own.match, x.name) > lastEnd(or.match, x.name)
+    const rowsForAlt = rows.filter(x => !isOwnLast(x))
+    const altRows = rowsNamed(rowsForAlt, or.match, [...others, own.match])
+    const isOwnShown = rowsNamed(rows, own.match, [...others, or.match]).some(x => !altRows.includes(x))
+    const sharesOpen = rightStatuses(own).some(s => isOpen({ status: s }) && rightStatuses(alt).includes(s))
+    if (altRows.length === 0) return [{ piece: own, isChanged: isChanged(own.id) }]
+    if (!isOwnShown) return [{ piece: { ...alt, id: own.id }, isChanged: isChanged(alt.id) }]
+    if (sharesOpen) {
+      const piece = { ...own, match: `${own.match}|${or.match}` }
+      return [{ piece, isChanged: isChanged(own.id) || isChanged(alt.id) }]
+    }
+    return [
+      { piece: own, isChanged: isChanged(own.id) },
+      { piece: alt, isChanged: isChanged(alt.id) },
+    ]
+  })
+  const changed = [...f.changed.filter(id => !formIds.has(id)), ...picked.filter(x => x.isChanged).map(x => x.piece.id)]
+
+  return { ...f, pieces: picked.map(x => x.piece), changed }
 }
 
 export const label = (s: Subject) => `"${s.name}: ${s.text}"`
