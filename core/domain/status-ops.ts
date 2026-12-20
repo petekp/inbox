@@ -229,7 +229,8 @@ export function applyOps(
       if (op.kind === 'set') set(s, op.status, op.text)
       else if (op.kind === 'done') {
         if (s.status === 'done') continue
-        if (isOpen(s)) s.closedAt = now
+        const isRealWorkDropped = s.closedAt !== null && openedAtOf(s) < s.closedAt
+        if (isOpen(s) || isRealWorkDropped) s.closedAt = now
         s.status = 'done'
         unfold(s)
         if (op.text) s.text = clipWords(op.text, TEXT_KEPT)

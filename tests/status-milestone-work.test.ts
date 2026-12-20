@@ -94,3 +94,18 @@ test('a side fix opened again in one answer and finished in a later one closes i
   expect(docsWritten(reopened)).toBe('working')
   expect(docsWritten(finished)).toBe('done')
 })
+
+test('a DONE on dropped work that was open before it was dropped closes it now, and closes its milestone after a SET on it', () => {
+  const drafting = after(
+    null,
+    `${RUNNING_GOAL}\nNEW: working | Docs page | drafting\nSERVES: Docs page | Docs written`,
+    100,
+  )
+  const dropped = after(drafting, 'DROP: s2 | not needed', 200)
+  const resumed = after(dropped, 'SET: Docs written | working | docs back on', 300)
+  const shipped = after(resumed, 'DONE: s2 | shipped after all', 400)
+
+  expect(shipped.subjects.find(s => s.id === 's2')).toMatchObject({ status: 'done', closedAt: 400 })
+  expect(docsWritten(resumed)).toBe('working')
+  expect(docsWritten(shipped)).toBe('done')
+})
