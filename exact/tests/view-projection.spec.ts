@@ -22,6 +22,7 @@ import { projectStatus } from '../bridge/status-view'
 import { isSnapshot } from '../client-view'
 import { fixtureSession } from '../tools/fixture-state'
 import type { Session } from '../../types'
+import { after, page } from '../../tests/status-helpers'
 
 const binding = {
   source: 'demo' as const,
@@ -401,4 +402,20 @@ test('row and Resume versions hash the session as its host published it, not as 
   const { versions } = await projectFrom(state, published, now)
   expect(versions.get('session')).toBe(await remoteRowDigest(published, 'session'))
   expect(versions.get(rowId)).toBe(await remoteRowDigest(published, rowId))
+})
+
+test('projectStatus gives a done fold the unseen subjects it holds as seen', () => {
+  const work = [
+    'NEW: working | CSV import | bad rows skipped',
+    'NEW: queued | Demo script | outline not started',
+    'NEW: working | Dark mode | toggle drawn',
+    'GOAL: Import ready to demo | done Parsing works; working Errors explained; queued Demo script',
+  ].join('\n')
+  const o = {
+    ...after(after(null, work, 10), 'SERVES: s2 | m3\nSERVES: s3 | m3\nDONE: s2 | Demo script', 30),
+    lastLookAt: 20,
+  }
+  const { statusRows } = projectStatus(page(o, 50))
+
+  expect(statusRows.find(r => r.kind === 'done-fold' && r.id === 'm3-done')?.seen).toEqual(['s2'])
 })
