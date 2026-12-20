@@ -19,7 +19,7 @@ export function MilestoneLine({
   connector,
 }: {
   m: MilestoneRow
-  motion: string
+  motion?: string
   connector: { motion: ConnectorMotion } | null
 }) {
   const fold = m.foldId

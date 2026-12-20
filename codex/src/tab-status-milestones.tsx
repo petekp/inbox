@@ -187,6 +187,7 @@ function MilestoneGroup({
   )
   const connectorState =
     motion === null ? connectorMotion(rows.map(r => goalLineMotion(r.id))) : foldConnectorMotion(fold, motion)
+  const connector = shown.length > 0 && m.line === null ? { motion: connectorState } : null
   const classes = [
     'milestone-group',
     isOneLineMilestone(m) ? '' : 'long',
@@ -202,30 +203,33 @@ function MilestoneGroup({
       style={groupStyle(next, space, nextSpace)}
       {...(groupMotion ? { 'data-step': groupMotion } : {})}
     >
-      <MilestoneLine
-        m={m}
-        motion={goalLineMotion(m.id)}
-        connector={shown.length > 0 && m.line === null ? { motion: connectorState } : null}
-      />
       {motion === null ? (
-        rows.map((r, n) => (
-          <JointedLine
-            key={r.id}
-            row={r}
-            joint={joints[n]}
-            motion={goalLineMotion(r.id)}
-            under={rowsUnder(rows, n, goalLineMotion)}
-            column={columns[n]}
-            pad={pads[n]}
-          />
-        ))
-      ) : isFoldShown ? (
-        <div class="fold-rows" data-motion={`closed-${motion}`}>
-          {shown.map((r, n) => (
-            <JointedLine key={r.id} row={r} joint={joints[n]} pad={pads[n]} />
+        <>
+          <MilestoneLine m={m} motion={goalLineMotion(m.id)} connector={connector} />
+          {rows.map((r, n) => (
+            <JointedLine
+              key={r.id}
+              row={r}
+              joint={joints[n]}
+              motion={goalLineMotion(r.id)}
+              under={rowsUnder(rows, n, goalLineMotion)}
+              column={columns[n]}
+              pad={pads[n]}
+            />
           ))}
+        </>
+      ) : (
+        <div class="fold-block" {...lineMotion(goalLineMotion(m.id))}>
+          <MilestoneLine m={m} connector={connector} />
+          {isFoldShown ? (
+            <div class="fold-rows" data-motion={`closed-${motion}`}>
+              {shown.map((r, n) => (
+                <JointedLine key={r.id} row={r} joint={joints[n]} pad={pads[n]} />
+              ))}
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      )}
     </div>
   )
 }

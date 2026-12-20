@@ -226,8 +226,8 @@ export function StatusLine({
     const doneWords = row.kind === 'done-fold' ? row.text.split(' ') : []
 
     return (
-      <>
-        <div class="row fold-row" style={rowStyle} {...lineMotion(motion)}>
+      <div class="fold-block" style={pad} {...lineMotion(motion)}>
+        <div class="row fold-row" style={rowStyle}>
           <button
             type="button"
             class="fold"
@@ -278,7 +278,7 @@ export function StatusLine({
             />
           </div>
         ) : null}
-      </>
+      </div>
     )
   }
   if (row.kind === 'part')
