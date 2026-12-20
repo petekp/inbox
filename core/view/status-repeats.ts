@@ -57,6 +57,15 @@ export function subjectInPlaceOf(o: SessionStatus, m: Milestone, items: readonly
 }
 
 /**
+ * Which subjects repeat open milestone `m`: done ones that serve it and are named alike. While new each draws without
+ * its name, and once seen each goes into the milestone's done fold, even alone, so the milestone's name draws once.
+ */
+export function doneRepeatOf(o: SessionStatus, m: Milestone): (x: Subject) => boolean {
+  return x =>
+    isOpen(m) && x.into === null && o.serves[x.id] === m.id && x.status === 'done' && isNamedAlike(m.name, x.name)
+}
+
+/**
  * Whether the head's title repeats a subject, while no goal is set, so its part draws no title: with at most one open
  * subject, the title is named alike with that subject, or holds every key word of a closed one `rows` draws. A title
  * broader than a finished part, such as the project's name, stays. Beside a second open subject the title stays.
