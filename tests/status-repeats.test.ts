@@ -11,17 +11,8 @@ import { milestoneRows, statusListRows } from '../core/view/status-folds'
 import { statusKeyRows } from '../core/view/status-keys'
 import type { SessionStatus } from '../types'
 import { after, askItem, MIN, page } from './status-helpers'
+import { DONE_WORK, GOAL, started, withGoal } from './status-repeats-fixtures'
 
-const START = [
-  'HEAD: Import | Making CSV import ready to demo',
-  'NEW: working | CSV import | bad rows skipped',
-  'NEW: queued | Demo script | outline not started',
-  'NEW: working | Dark mode | toggle drawn',
-].join('\n')
-const GOAL = 'GOAL: Import ready to demo | done Parsing works; working Errors explained; queued Demo script'
-
-const started = (): SessionStatus => after(null, START, 10)
-const withGoal = (): SessionStatus => after(started(), GOAL, 20)
 const headPart = (o: SessionStatus) => page(o, 40).rows.find(r => r.kind === 'part' && r.id === 'head')
 
 const REPEAT = 'HEAD: Import | Skipping bad CSV rows'
@@ -138,15 +129,6 @@ test('the merged row draws whichever of the milestone and subject names has more
   expect(named('Demo scripts')).toMatchObject({ name: 'Demo scripts', subject: { id: 's2' } })
 })
 
-const DONE_WORK = [
-  'SERVES: s2 | m3',
-  'NEW: working | Script outline | drafting',
-  'NEW: working | Voice over | recording',
-  'SERVES: s4 | m3',
-  'SERVES: s5 | m3',
-  'DONE: s4 | outline written',
-  'DONE: s5 | voice recorded',
-].join('\n')
 const beside = (lines = ''): SessionStatus => ({
   ...after(withGoal(), lines ? `${DONE_WORK}\n${lines}` : DONE_WORK, 30),
   lastLookAt: 40,
@@ -184,26 +166,6 @@ test('a done milestone draws its one done subject named alike in its place besid
       beside('NEW: done | Demo script review | reviewed\nSERVES: s6 | m3\nDONE: s2 | recorded\nDONE: m3 | approved'),
     ),
   ).toBeNull()
-})
-
-test('an open milestone over a done subject named alike draws that subject without its name while new, ahead of the named fold, and folds it into the done fold once seen, even alone', () => {
-  const finished = (lines: string, look: number) => ({
-    ...after(withGoal(), `SERVES: s2 | m3\nSERVES: s3 | m3\n${lines}`, 30),
-    lastLookAt: look,
-  })
-  const rowsOf = (o: SessionStatus) => page(o, 50).goal?.milestones.find(m => m.id === 'm3')?.rows ?? []
-  const fresh = page({ ...after(finished('DONE: s2 | script recorded', 20), DONE_WORK, 35), lastLookAt: 20 }, 50)
-  const m = fresh.goal?.milestones.find(x => x.id === 'm3')
-
-  expect(m).toMatchObject({ name: 'Demo script', subject: null })
-  expect(m?.rows.find(r => r.id === 's2')).toMatchObject({ kind: 'subject', name: 'script recorded', text: null })
-  expect(m?.rows.flatMap(r => (r.kind === 'fold' ? [r.text] : []))).toEqual(['Done: Voice over'])
-  expect(statusListRows(fresh).filter(r => r.kind === 'subject' && r.name === 'Demo script')).toHaveLength(0)
-  expect(rowsOf(finished('DONE: s2 | script recorded', 40))).toMatchObject([
-    { kind: 'subject', id: 's3' },
-    { kind: 'done-fold', id: 'm3-done', text: '1 done' },
-  ])
-  expect(rowsOf(finished('DONE: s2 | Demo script', 20)).map(r => r.id)).toEqual(['s3', 'm3-done'])
 })
 
 test('folding the merged row is saved by its id and hides its done fold, and the keys fold and unfold the row and reach the done fold while it shows', () => {

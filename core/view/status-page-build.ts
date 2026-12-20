@@ -12,7 +12,6 @@ import {
   isCounted,
   namedFolds,
   partRows,
-  textBeyondName,
 } from './status-page-parts'
 import type { ListContext, PartSplit } from './status-page-parts'
 import { doneRepeatOf, milestoneAsSubject, subjectInPlaceOf } from './status-repeats'
@@ -66,6 +65,7 @@ function doneFoldRows(
       depth,
       text: `${done.length + settled.length}${newClosed.some(x => x.status === 'done') ? ' more' : ''} done`,
       rows: finishedRows(done, settled, foldCtx, depth + 1),
+      subjectIds: done.filter(foldCtx.isNew).map(x => x.id),
     },
   ]
 }
@@ -145,27 +145,6 @@ export function buildOtherRows(args: {
   ]
 }
 
-/**
- * `p` with the done subjects `isRepeat` names placed so their milestone's name draws once. While new, each takes the
- * first closed rows, ahead of the named fold, which would name it. One with no line beyond its name goes into the done
- * fold at once, since its row would show nothing.
- */
-function withDoneRepeats(p: PartSplit, isRepeat: (x: Subject) => boolean): PartSplit {
-  const unseen = [...p.newClosed, ...p.named]
-  if (!unseen.some(isRepeat)) return p
-  const hasLine = (x: Subject) => textBeyondName(x.name, x.text) !== null
-  const rowsFirst = [...unseen.filter(x => isRepeat(x) && hasLine(x)), ...unseen.filter(x => !isRepeat(x))]
-  const newClosed = rowsFirst.slice(0, NEW_CLOSED_ROWS)
-
-  return {
-    shown: [...p.shown.filter(isOpen), ...[...newClosed].sort((x, y) => y.changedAt - x.changedAt)],
-    newClosed,
-    named: rowsFirst.slice(NEW_CLOSED_ROWS),
-    foldedOpen: p.foldedOpen,
-    foldedDone: [...unseen.filter(x => isRepeat(x) && !hasLine(x)), ...p.foldedDone],
-  }
-}
-
 /** A repeat's row drawn without its name: where it stands takes the name's place. */
 const withoutRepeatedNames = (rows: StatusRow[], isRepeat: (id: string) => boolean): StatusRow[] =>
   rows.map(r => (r.kind === 'subject' && isRepeat(r.id) && r.text ? { ...r, name: r.text, text: null } : r))
@@ -200,11 +179,10 @@ export function buildGoalWithRows(args: {
   const isAllSeen = (m: MilestoneRow, p: PartSplit) =>
     p.shown.length + p.named.length + p.foldedOpen.length === 0 && !loose.some(l => l.milestoneId === m.id)
 
-  const withRows = (m: MilestoneRow, split: PartSplit): MilestoneRow => {
+  const withRows = (m: MilestoneRow, p: PartSplit): MilestoneRow => {
     const milestone = o?.milestones.find(x => x.id === m.id)
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false
     const isRepeatId = (id: string) => o?.subjects.some(x => x.id === id && isRepeat(x)) ?? false
-    const p = withDoneRepeats(split, isRepeat)
     const partFoldRows = (q: PartSplit) =>
       withoutRepeatedNames(foldedPartRows(`${m.id}-`, q, ctx, foldCtx, 1, [], q.foldedDone.some(isRepeat)), isRepeatId)
     const hasLooseWork = loose.some(l => l.milestoneId === m.id)

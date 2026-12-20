@@ -9,7 +9,7 @@ import { askSettingMark, asksLinkedTo, goalPage } from './status-goal-page'
 import type { GoalParts } from './status-goal-page'
 import { childRow, textBeyondName, unplacedChildren } from './status-page-parts'
 import type { ListContext, PartSplit, StatusAskRow } from './status-page-parts'
-import { headPart, withoutRepeatedNow } from './status-repeats'
+import { doneRepeatOf, doneRepeatPlaces, headPart, withoutRepeatedNow } from './status-repeats'
 import { buildGoalWithRows, buildOtherRows, foldedPartRows, NEW_CLOSED_ROWS } from './status-page-build'
 
 /** Where a row under a subject sits in its tree: `last` ends the line that ties the rows to the subject. */
@@ -90,7 +90,14 @@ export type StatusRow = {
    * draws as the Closed fold does, with no mark. While the person has it unfolded, a look draws its `rows` after it, one
    * step in, as `unfoldedRows` gives them.
    */
-  | { kind: 'done-fold'; id: string; text: string; rows: StatusRow[] }
+  | {
+      kind: 'done-fold'
+      id: string
+      text: string
+      rows: StatusRow[]
+      /** The work it holds that closed since the last look, which a look that shows it counts as seen. */
+      subjectIds: string[]
+    }
   /** An open done fold's last row while it lists only some of its rows: "Show 30 earlier". */
   | { kind: 'earlier'; id: string; foldId: string; text: string }
   /**
@@ -201,26 +208,27 @@ export function statusPage(
   const open = needed.filter(x => isOpen(x) && !isFoldedUnderLater(x)).sort(pageOrder)
   const foldable = open.filter(canFold)
   const folded = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open.length - foldable.length)))
-  /** A part's split. Under a Later milestone, every open row that can fold does. */
-  const split = (part: Subject[], isLater = false): PartSplit => {
-    const unseenClosed = unseenClosedOf(part)
-    const newClosed = unseenClosed.slice(0, NEW_CLOSED_ROWS)
+  /** A part's split. Under a Later milestone, every open row that can fold does. `isRepeat` names its milestone's repeats. */
+  const split = (part: Subject[], isLater = false, isRepeat: (x: Subject) => boolean = () => false): PartSplit => {
+    const places = doneRepeatPlaces(unseenClosedOf(part), isRepeat, hasChildRow, NEW_CLOSED_ROWS)
     const isFoldedOpen = (x: Subject) => isOpen(x) && (folded.includes(x) || (isLater && canFold(x)))
     return {
-      shown: [...part.filter(x => isOpen(x) && !isFoldedOpen(x)), ...newClosed].sort(pageOrder),
-      newClosed,
-      named: unseenClosed.slice(NEW_CLOSED_ROWS),
+      shown: [...part.filter(x => isOpen(x) && !isFoldedOpen(x)), ...places.rows].sort(pageOrder),
+      newClosed: places.rows,
+      named: places.named,
       foldedOpen: part.filter(isFoldedOpen),
-      foldedDone: part.filter(x => x.status === 'done' && !isNew(x)),
+      foldedDone: [...places.folded, ...part.filter(x => x.status === 'done' && !isNew(x))],
     }
   }
   const top = split(main.filter(x => milestoneOf(x) === null))
-  const underMilestones = (goalParts.goal?.milestones ?? []).map(m =>
-    split(
+  const underMilestones = (goalParts.goal?.milestones ?? []).map(m => {
+    const milestone = o?.milestones.find(x => x.id === m.id)
+    return split(
       main.filter(x => milestoneOf(x) === m.id),
       m.place === 'later',
-    ),
-  )
+      o && milestone ? doneRepeatOf(o, milestone) : undefined,
+    )
+  })
   const otherUnseenClosed = unseenClosedOf(other)
   const otherNewClosed = otherUnseenClosed.slice(0, NEW_CLOSED_ROWS)
   /** Work the goal does not need folds once seen. Work not linked to a shown milestone folds as the open fold says. */
@@ -317,5 +325,5 @@ export function statusPage(
 
 /** The subjects a look counts as seen while `row` is on screen. */
 export function seenSubjectIds(row: StatusRow): string[] {
-  return row.kind === 'subject' ? [row.id] : row.kind === 'fold' ? row.subjectIds : []
+  return row.kind === 'subject' ? [row.id] : row.kind === 'fold' || row.kind === 'done-fold' ? row.subjectIds : []
 }

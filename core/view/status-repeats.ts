@@ -4,6 +4,7 @@ import { statusListRows, type IsCollapsed } from './status-folds'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
+import { textBeyondName } from './status-page-parts'
 
 /** Whether `text` holds every key word of `name`, as `stems` gives them. */
 function holdsEveryWordOf(text: string, name: string): boolean {
@@ -63,6 +64,30 @@ export function subjectInPlaceOf(o: SessionStatus, m: Milestone, items: readonly
 export function doneRepeatOf(o: SessionStatus, m: Milestone): (x: Subject) => boolean {
   return x =>
     isOpen(m) && x.into === null && o.serves[x.id] === m.id && x.status === 'done' && isNamedAlike(m.name, x.name)
+}
+
+/**
+ * Where a part's unseen closed work goes when some of it repeats the part's milestone. `rows` are the closed rows, at
+ * most `rowCount`: repeats first, so the named fold never names one. `named` is the rest the named fold names. `folded`
+ * goes into the done fold at once: a repeat with no line beyond its name, since its row would show nothing, and a
+ * repeat past the rows. A repeat with a delegate row never folds, since a fold draws no delegate.
+ */
+export function doneRepeatPlaces(
+  unseen: Subject[],
+  isRepeat: (x: Subject) => boolean,
+  hasChildRow: (x: Subject) => boolean,
+  rowCount: number,
+): { rows: Subject[]; named: Subject[]; folded: Subject[] } {
+  const keepsRow = (x: Subject) => textBeyondName(x.name, x.text) !== null || hasChildRow(x)
+  const ordered = [...unseen.filter(x => isRepeat(x) && keepsRow(x)), ...unseen.filter(x => !isRepeat(x))]
+  const past = ordered.slice(rowCount)
+  const foldsPast = (x: Subject) => isRepeat(x) && !hasChildRow(x)
+
+  return {
+    rows: ordered.slice(0, rowCount),
+    named: past.filter(x => !foldsPast(x)),
+    folded: [...unseen.filter(x => isRepeat(x) && !keepsRow(x)), ...past.filter(foldsPast)],
+  }
 }
 
 /**
