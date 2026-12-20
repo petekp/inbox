@@ -320,8 +320,8 @@ async function runStep(
   let readSetAt: number | null = null
   const call = step.call
   if (call?.kind === 'reply') {
-    const turn = session.ledger.turn + 1
-    const ex = exchangeOf(call, deps.agent, turn)
+    if (call.person !== null) session = { ...session, ledger: { ...session.ledger, turn: session.ledger.turn + 1 } }
+    const ex = exchangeOf(call, deps.agent, session.ledger.turn)
     let isLedgerApplied = true
     if (replay.hasLedgerCalls) {
       const host = HOSTS[deps.agent]
@@ -331,7 +331,7 @@ async function runStep(
       const parsed = ledgerAnswer.text === null ? null : parseReply(ledgerAnswer.text, ex)
       isLedgerApplied = parsed !== null
       if (parsed !== null) session = { ...session, ledger: applyExchangeUpdate(session.ledger, parsed, ex, now, now) }
-    } else session = { ...session, ledger: { ...session.ledger, turn } }
+    }
     session = {
       ...session,
       presence: { ...session.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt: now },
