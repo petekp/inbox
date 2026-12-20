@@ -54,7 +54,7 @@ function GoalField({ page }: { page: StatusPage }) {
         <FieldKeys
           submit={
             <button type="submit" class={`${keyClass(FIELD_EMPHASIS.submit)}${outClass}`} disabled={isOut}>
-              {goalSubmitLabel(page)}
+              <span class="key-label">{goalSubmitLabel(page)}</span>
             </button>
           }
           leave={
@@ -64,7 +64,7 @@ function GoalField({ page }: { page: StatusPage }) {
               disabled={isOut}
               onClick={() => dispatch([{ type: 'close-field', id: GOAL_KEYS_ID, isDiscard: false }])}
             >
-              {ROW_COPY.cancel}
+              <span class="key-label">{ROW_COPY.cancel}</span>
             </button>
           }
         />
@@ -116,10 +116,12 @@ function GoalSection({
         <span class="goal-rule" />
         {isTyping || keys.length === 0 ? null : (
           <span class="goal-actions">
-            {keys.flatMap((k, n) => [
-              ...(n > 0 ? [<span class="muted">·</span>] : []),
-              <Keys key={k.label} keys={[k]} />,
-            ])}
+            {keys.map((k, n) => (
+              <span key={k.label} class="goal-action">
+                <Keys keys={[k]} />
+                <span class="muted goal-sep">{n < keys.length - 1 ? '·' : ''}</span>
+              </span>
+            ))}
           </span>
         )}
       </div>

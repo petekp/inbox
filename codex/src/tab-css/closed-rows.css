@@ -96,7 +96,7 @@
 .settled-line {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* A settled row's title and its result each take one line, cut with an ellipsis, in every look, so the list does not
    jump when the row folds into the one-line Closed fold. */

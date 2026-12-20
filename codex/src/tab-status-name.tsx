@@ -66,10 +66,15 @@ function fitNameLine(el: HTMLElement | null, name: string, stall: string | null)
   const gapEl = el.querySelector<HTMLElement>('.stall-gap')
   const breakEl = el.querySelector<HTMLElement>('.stall-break')
   const stallEl = el.querySelector<HTMLElement>('.stall-words')
+  measuring ??= document.createElement('canvas').getContext('2d')
+  const measure = measuring
+  if (measure) measure.font = getComputedStyle(el).font
+  const textWidth = (text: string) => (measure ? measure.measureText(text).width : 0)
   const write = (line: NameLineParts) => {
     const { head, last } = nameParts(line.words)
     headEl.textContent = head
     lastEl.textContent = last
+    lastEl.classList.toggle('wider-than-column', textWidth(last) > el.clientWidth)
     const isOwnLine = line.place === 'own-line'
     if (gapEl) gapEl.hidden = isOwnLine
     if (breakEl) breakEl.hidden = !isOwnLine
@@ -85,10 +90,6 @@ function fitNameLine(el: HTMLElement | null, name: string, stall: string | null)
 
     return isPastColumn ? Infinity : new Set(rects.map(r => Math.round(r.top))).size
   }
-  measuring ??= document.createElement('canvas').getContext('2d')
-  const measure = measuring
-  if (measure) measure.font = getComputedStyle(el).font
-  const textWidth = (text: string) => (measure ? measure.measureText(text).width : 0)
   write(nameBeforeStall(name, stall, { width: el.clientWidth, textWidth, lineCount }))
 }
 
