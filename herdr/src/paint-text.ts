@@ -6,11 +6,9 @@ import { DOT } from '../../core/view/rows'
 import type { Aged, Tone } from './blocks'
 import { partedEl } from './paint-parted'
 import { lineEl } from './paint-parts'
-import { statusPartEl } from './paint-status-line'
+import { NO_BREAK_SPACE, statusPartEl } from './paint-status-line'
 import { CONTROL_GAP, INSIDE_GAP, colorOf, faintOf, tint } from './paint-theme'
 import type { Theme } from './paint-theme'
-
-export const NO_BREAK_SPACE = '\u00a0'
 
 /**
  * A paragraph of two colors. gpui-kit has no inline span, so each word is an item of a wrapping row, followed by a

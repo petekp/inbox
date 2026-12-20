@@ -25,7 +25,7 @@ import { WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, STALL_GAP, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
 import type { TextLevel } from '../../core/view/status-page-parts'
 import { levelSpan } from './terminal-text'
-import { isParentCollapsed, milestoneRows } from '../../core/view/status-folds'
+import { isParentCollapsed, milestoneRows, withDoneFoldsLevel } from '../../core/view/status-folds'
 import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import type { PaneStatusParent } from './pane-status-parent'
 import { workJoints } from '../../core/view/status-path'
@@ -57,6 +57,7 @@ export function paneStatusGoal(
     statusNameLine,
     statusPageText,
     statusTextWidth,
+    isDoneFoldLevel,
     desktopBlockWidth,
     fitsStatusLine,
     markGlyph,
@@ -225,7 +226,11 @@ export function paneStatusGoal(
    */
   const milestoneLines = (m: MilestoneRow, depth: number): Drawn[] => {
     const path = pathAt(depth)
-    const rows = milestoneRows(m, isUnfolded, isCollapsed, presses).map(r => ({ ...r, depth: r.depth + depth }))
+    const unleveled = milestoneRows(m, isUnfolded, isCollapsed, presses)
+    const rows = (isDoneFoldLevel ? withDoneFoldsLevel(unleveled) : unleveled).map(r => ({
+      ...r,
+      depth: r.depth + depth,
+    }))
     const joints = workJoints(rows, m.line)
     const line = milestoneLine(m, depth)
     const isConnectorDown = rows.length > 0 && m.line === null

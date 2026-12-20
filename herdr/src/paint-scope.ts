@@ -8,11 +8,13 @@ import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import type { BoxAims } from './box-aims'
 import type { InsetWraps } from './inset-wraps'
+import type { ReflowHold } from './reflow-hold'
 import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
 import type { LastDraw } from './controller'
 import { helpBlocks, scopeHelpOf } from './draw-help'
 import type { TabCell } from './draw'
 import { FetchedReads, screenAt } from './fetched'
+import { showsMetGoal } from './screen'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import type { LinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
@@ -78,6 +80,7 @@ type InboxRenderHost = {
   fades: HeldFades
   boxes: BoxAims
   insets: InsetWraps
+  reflow: ReflowHold
   spentLeaves: SpentLeaves
   look: LookReports
   scroll: ListScroll | null
@@ -177,6 +180,7 @@ export function renderInboxView(
   const footerAncestors = buildFooterAncestors(host, footer)
   const footerExtra = buildFooterExtra(host, footer)
   const activeTab = isZoomed ? 'overview' : ui.tab
+  const isStatusGoalMet = showsMetGoal(screen, ui)
   const tracksOf = isAll
     ? `scoped:all ${host.scopes.isHelpShown}`
     : isGroup
@@ -221,10 +225,12 @@ export function renderInboxView(
     tab: activeTab,
     timeLeft: new Map(),
     input: rowId => (host.input?.rowId === rowId ? host.input.state : null),
-    ...paneFit(host, zoom),
+    ...paneFit(host, zoom, isStatusGoalMet),
     fades: host.fades,
     boxes: host.boxes,
     insets: host.insets,
+    reflow: host.reflow,
+    idScope: '',
   }
   const root = rootScreenEl(
     t,
@@ -357,6 +363,7 @@ export function renderInboxView(
     held.nextAt,
     host.tabCounts.nextAt,
     host.insets.nextAt,
+    host.reflow.nextAt,
     scoped?.wakeAt ?? null,
   ])
   if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())

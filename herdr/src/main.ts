@@ -47,9 +47,8 @@ import { handleMainKey } from './main-keys'
 import { isEnterEdit } from './enter-edit'
 import { isPinnedScope } from './scope'
 import { CollapseSaves } from './collapse'
-import { NO_LINES_ABOVE } from './held-line'
-import type { LinesAbove } from './held-line'
-import { NO_TRACKS } from './tracks'
+import { NO_LINES_ABOVE, type LinesAbove } from './held-line'
+import { NO_TRACKS, type Tracks } from './tracks'
 import { TabCounts } from './tab-counts'
 import { scheduleWake } from './wake'
 import { ReadGate, loadSession } from './reads'
@@ -57,8 +56,8 @@ import type { Held, HeldRead, Unreachable } from './reads'
 import { SpentLeaves } from './spent-leaves'
 import { BoxAims } from './box-aims'
 import { InsetWraps } from './inset-wraps'
+import { ReflowHold } from './reflow-hold'
 import { HeldFades } from './held-fades'
-import type { Tracks } from './tracks'
 import { Heights, zoomOf } from './heights'
 import type { TimeLeft } from './time-left'
 import { isPaneKey } from './paint-chrome'
@@ -145,6 +144,7 @@ export default class Inbox extends View {
   fades = new HeldFades()
   boxes = new BoxAims()
   insets = new InsetWraps()
+  reflow = new ReflowHold()
   spentLeaves = new SpentLeaves()
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()

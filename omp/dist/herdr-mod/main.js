@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-20T22:09:08.946Z. 758234 characters follow.
+// Built at 2026-12-20T23:20:17.922Z. 764716 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -9765,6 +9765,18 @@ class InsetWraps {
     this.lines.set(id, line);
     return keptAt(line, now);
   }
+  peeking() {
+    const view = {
+      wrapOf: (id, inset, now) => {
+        const was = this.lines.get(id);
+        if (was === undefined)
+          return inset;
+        return was.inset === inset ? keptAt(was, now) : Math.max(inset, keptAt(was, now));
+      },
+      peeking: () => view
+    };
+    return view;
+  }
   drew(now) {
     const ends = [];
     for (const [id, line] of this.lines)
@@ -9939,6 +9951,107 @@ function nextHeld(was, to, startsAt, now) {
   return { handed: was.handed, waiting: { ...to, at } };
 }
 
+// src/reflow-hold.ts
+var PAGE_KEY = "reflow page";
+var OPEN_SLACK_PX = 0.5;
+var STEP_EPSILON = 0.01;
+var geometryOf = (blocks, p) => ({
+  step: p.step,
+  room: p.rowTextRoom,
+  atText: new Map(blocks.map((b) => [b.id, b.isAtText === true]))
+});
+var movesLines = (from, to) => Math.abs(from.step - to.step) >= STEP_EPSILON || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at);
+var isReflowed = (b) => b.kind !== "pr" && (b.kind !== "row" || b.tree !== undefined && b.depth > 0);
+function heldAt(b, isAtText) {
+  if (b.isAtText === true === isAtText)
+    return b;
+  if (isAtText)
+    return { ...b, isAtText: true };
+  const own = { ...b };
+  delete own.isAtText;
+  return own;
+}
+var openMs = (from, to) => Math.max(0, springFrames(from, to).findIndex((x) => Math.abs(to - x) <= OPEN_SLACK_PX)) * FRAME_MS;
+var noop = () => {};
+
+class ReflowHold {
+  shown = null;
+  waiting = null;
+  round = 0;
+  floor = null;
+  copyPaint = null;
+  nextAt = null;
+  begin(blocks, p) {
+    const to = geometryOf(blocks, p);
+    if (this.floor !== null && p.now >= this.floor.until)
+      this.floor = null;
+    const shown = this.shown;
+    const w = this.waiting;
+    const isMovedAtOnce = shown === null || p.isAtOnce(PAGE_KEY) || shown.room !== to.room;
+    const isDue = w !== null && !movesLines(w.to, to) && w.movesAt !== null && p.now >= w.movesAt;
+    if (isMovedAtOnce)
+      this.floor = null;
+    else if (isDue)
+      this.floor = { heights: this.copyHeights(blocks, w.round, p), until: p.now + HEIGHT_SETTLE_MS };
+    if (isMovedAtOnce || isDue || !movesLines(shown, to)) {
+      this.shown = to;
+      this.waiting = null;
+      this.copyPaint = null;
+      return { blocks, p };
+    }
+    if (w === null || movesLines(w.to, to))
+      this.waiting = { to, round: ++this.round, since: p.now, movesAt: null };
+    this.copyPaint = {
+      ...p,
+      ...{ press: noop, select: noop, collapse: noop, pick: noop, measure: noop },
+      insets: p.insets.peeking(),
+      fades: new HeldFades,
+      boxes: new BoxAims,
+      idScope: `reflow ${this.round}`
+    };
+    return {
+      blocks: blocks.map((b) => heldAt(b, shown.atText.get(b.id) ?? b.isAtText === true)),
+      p: { ...p, step: shown.step }
+    };
+  }
+  copyOf(b) {
+    const paint = this.copyPaint;
+    const w = this.waiting;
+    return paint === null || w === null || !isReflowed(b) ? null : { key: copyKeyOf(w.round, b.id), paint };
+  }
+  floorOf(id, p) {
+    const w = this.waiting;
+    if (w !== null)
+      return p.heights.get(copyKeyOf(w.round, id));
+    return this.floor?.heights.get(id);
+  }
+  settle(drawn, p) {
+    const w = this.waiting;
+    if (w !== null) {
+      const copies = drawn.filter((d) => isReflowed(d.block) && !d.isShut);
+      const heights = copies.map((d) => p.heights.get(copyKeyOf(w.round, d.block.id)));
+      const opensAt = copies.flatMap((d, i) => {
+        const to = heights[i];
+        if (to === undefined || to <= (d.fit ?? 0) + OPEN_SLACK_PX)
+          return [];
+        const from = p.boxes.fromOf(d.box) ?? { x: d.fit ?? 0, v: 0 };
+        return [(p.boxes.at(d.box) ?? p.now) + openMs(from, to)];
+      });
+      const isMeasured = heights.every((h) => h !== undefined);
+      w.movesAt = isMeasured ? Math.max(p.now, ...opensAt) : w.since + HEIGHT_SETTLE_MS;
+    }
+    const ends = [w?.movesAt ?? null, this.floor?.until ?? null].filter((at) => at !== null);
+    this.nextAt = ends.length === 0 ? null : Math.min(...ends);
+  }
+  copyHeights(blocks, round, p) {
+    return new Map(blocks.flatMap((b) => {
+      const height = p.heights.get(copyKeyOf(round, b.id));
+      return height === undefined ? [] : [[b.id, height]];
+    }));
+  }
+}
+var copyKeyOf = (round, id) => `reflow ${round} ${id}`;
+
 // src/paint-chrome.ts
 import { Background, PathBuilder as PathBuilder2, div as div4 } from "gpui-kit";
 import { h_flex as h_flex2, v_flex as v_flex2 } from "gpui-base";
@@ -9973,10 +10086,11 @@ var STATUS_INDENT_PT = {
   minText: MIN_TEXT_COLUMN_PT,
   deepest: STATUS_DEEPEST_DEPTH
 };
-function indentStep(width, s) {
-  const room = (width - 2 * s.edge - s.mark - s.minText) / s.deepest;
+function indentStep(width, s, inset = 0) {
+  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
   return Math.min(s.mark, Math.max(s.minStep, room));
 }
+var statusRowsInsetPt = (isGoalMet) => isGoalMet ? MARK_PT : 0;
 function actionsOutdent(step, s) {
   return s.mark * (s.mark - step) / (s.mark - s.minStep);
 }
@@ -10191,7 +10305,7 @@ var FILL_RADIUS = FILL_RADIUS_PT;
 var END_SPACE = 2 * EDGE;
 var MARK_W = MARK_PT;
 var TEXT_X = EDGE + MARK_W;
-var nestStep = (paneWidth) => indentStep(paneWidth, STATUS_INDENT_PT);
+var nestStep = (paneWidth, isGoalMet = false) => indentStep(paneWidth, STATUS_INDENT_PT, statusRowsInsetPt(isGoalMet));
 var nestedButtonsX = (step) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT);
 var NARROW_PANE = 280;
 var SOURCE_SHARE = 1 / 3;
@@ -10206,11 +10320,12 @@ var helpColumnOf = (widths) => Math.max(HELP_KEY_W, ...widths.map((w) => w ?? 0)
 var HELP_ICON = 14;
 var HELP_ICON_TEXT = 10;
 var SEP = " · ";
-var paneFit = (reported, zoom) => ({
+var scopedId = (id, p) => p.idScope === "" ? id : `${p.idScope} ${id}`;
+var paneFit = (reported, zoom, isGoalMet) => ({
   isNarrow: reported.paneWidth / zoom < NARROW_PANE,
   listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
   rowTextRoom: Math.max(0, reported.paneWidth / zoom - TEXT_X - EDGE),
-  step: nestStep(reported.paneWidth / zoom),
+  step: nestStep(reported.paneWidth / zoom, isGoalMet),
   tabRowRoom: Math.max(0, reported.paneWidth / zoom - 2 * EDGE)
 });
 var onSize = (view, key, read) => (size, cx) => {
@@ -10311,8 +10426,9 @@ var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.
 var lineEl = (text, color, indent = MARK_W) => div3().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
 function nestedEl(el, id, depth, p, inset = 0) {
   const at = depth * p.step + inset;
-  return el.id(id).relative().left(at).spring("left", HEIGHT_SPRING).pr(EDGE + p.insets.wrapOf(id, at, p.now));
+  return el.id(scopedId(id, p)).relative().left(at).spring("left", HEIGHT_SPRING).pr(EDGE + p.insets.wrapOf(id, at, p.now));
 }
+var slidEl = (el, id, x, p) => div3().id(scopedId(id, p)).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
 var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
 function handedEl(el, handed) {
   if (handed.ms > 0)
@@ -11286,7 +11402,7 @@ function contentStrokeEls(key, b, top, p, f, passes, feeds) {
     if (is === "down" || is === "past")
       return [];
     const id = `stroke ${key} arm ${stepOf(b, depth)}`;
-    const arm = div5().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).h(1).border_t_1().border_color(lineColor(p.t));
+    const arm = div5().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t));
     return [f.arm(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
@@ -11411,13 +11527,20 @@ function fitHeight(b, m, p) {
   const drop = heldLineDrop(b, p.now, p.heights) + droppedDrop(b, p.now, p.heights);
   return 2 * padOf(b) + title + rest - panel - drop + rise;
 }
-function contentEl(b, m, p, el, strokes, fade, isSelectionTaken) {
+function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, copy) {
   const id = b.id;
   const isRow = b.kind === "row";
   const formKey = m?.blockSwap?.formKey ?? null;
   const sizeName = isCopyId(id) ? id : m?.springId ?? id;
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken);
-  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, p))).when(strokes.length > 0 || highlight.layers.length > 0, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes);
+  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
+}
+var OUT_OF_SIGHT = -1e5;
+function reflowCopyEl(b, drawing, el, p) {
+  const copy = p.reflow.copyOf(b);
+  if (copy === null)
+    return null;
+  return div7().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change((size, cx) => p.measure(copy.key, size, cx)).child(v_flex3().pr(copy.paint.insets.wrapOf(drawing, insetOf(b), p.now)).child(el(b, copy.paint)));
 }
 var contentBoxId = (id, m) => `fit ${m?.springId ?? id}`;
 function contentBoxHeight(b, m, p) {
@@ -11425,7 +11548,9 @@ function contentBoxHeight(b, m, p) {
   const measured = fitHeight(b, m, p);
   const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
   const open = isAtOnce ? undefined : measured ?? 0;
-  return m?.box === "shut" ? 0 : m?.box === "open" ? open : atRest;
+  const height = m?.box === "shut" ? 0 : m?.box === "open" ? open : atRest;
+  const floor = m?.box === "shut" ? undefined : p.reflow.floorOf(b.id, p);
+  return height === undefined || floor === undefined ? height : Math.max(height, floor);
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
@@ -11437,7 +11562,9 @@ function kindSizeOf(b, m, s, p) {
   const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height;
   return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now };
 }
-function spacedEls(blocks, p, el) {
+function spacedEls(shown, paint, el) {
+  const { blocks, p } = paint.reflow.begin(shown, paint);
+  const targets = new Map(shown.map((b) => [b.id, b]));
   const isShut = (b) => p.motion.get(b.id)?.box === "shut";
   const heldForm = (b) => {
     const m = p.motion.get(b.id);
@@ -11456,6 +11583,10 @@ function spacedEls(blocks, p, el) {
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined;
     return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now, start);
   });
+  p.reflow.settle(drawn.map((b, i) => {
+    const m = p.motion.get(b.id);
+    return { block: b, fit: heights[i], box: contentBoxId(b.id, m), isShut: m?.box === "shut" };
+  }), p);
   const starts = drawn.map((b, i) => {
     const m = p.motion.get(b.id);
     const height = heights[i];
@@ -11497,12 +11628,12 @@ function spacedEls(blocks, p, el) {
     const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
     const inset = insetOf(b);
-    const drawn = v_flex3().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b));
+    const drawn = v_flex3().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, p));
     const swap = m?.blockSwap ?? null;
     const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
     const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
     const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, p, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken));
+    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, p, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
   });
 }
 
@@ -12710,6 +12841,7 @@ function tabListBlocks(screen, ui) {
 }
 
 // src/screen.ts
+var showsMetGoal = (screen, ui) => screen?.is === "inbox" && ui.tab === "overview" && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true;
 var CODEX_ON_SHARED_DAEMON = "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here.";
 var UNREACHABLE_HINT = "Herdr gets no answer from the machine this agent runs on. The panel keeps trying.";
 var unreachableBanner = (u) => ({
@@ -13898,7 +14030,9 @@ function noteEl(b, p, buttons = []) {
 }
 
 // src/paint-status-line.ts
+var NO_BREAK_SPACE = " ";
 var statusPartEl = (text) => div14().min_w(0).max_w_full().whitespace_normal().child(text);
+var lastWordEl = (word, after) => h_flex6().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after);
 function keyEl(s, does, p) {
   const { t } = p;
   const column = s.helpColumn;
@@ -13918,7 +14052,7 @@ function partsOf3(prefix, id, mark, p) {
   const partEl = (part, el) => {
     const name = `${prefix} ${part} ${id}`;
     const fade = swap?.parts?.includes(part) && !(part === "mark" && isMarkKept) ? swapPartFade(swap, inAt) : SHOWN_PART;
-    return fadeEl(el.id(name), name, fade.opacity, fade, p);
+    return fadeEl(el.id(scopedId(name, p)), name, fade.opacity, fade, p);
   };
   return { partEl, areButtonsLeaving: swap?.isOut === true && swap.parts?.includes("buttons") === true };
 }
@@ -13953,8 +14087,8 @@ function statusEl(s, p, isInert) {
   if (s.does !== undefined)
     return keyEl(s, s.does, p);
   const { partEl, areButtonsLeaving } = partsOf3("status", s.id, s.mark, p);
-  const wholeName = nameWords(s.name).map((word) => word.replaceAll(" ", " ")).join(" ");
-  const name = statusPartEl(s.stall ? `${wholeName}${STALL_GAP}` : wholeName).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(s.nameLevel === "faint" ? faintOf(t) : t.muted)).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
+  const words = nameWords(s.name).map((word) => word.replaceAll(" ", NO_BREAK_SPACE));
+  const nameWordEl = (text) => statusPartEl(text).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(s.nameLevel === "faint" ? faintOf(t) : t.muted)).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : [];
   const toggle = s.fold?.toggle;
   const linePress = toggle ?? s.click;
@@ -13969,7 +14103,7 @@ function statusEl(s, p, isInert) {
       ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
   ] : foldLeftEls(s.id, left, p);
-  return nestedEl(v_flex8(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(linePress !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined).when(toggle === undefined && s.click !== undefined, (x) => s.click ? x.tooltip(s.click.label) : x)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, nestedButtonsX(p.step), isInert || areButtonsLeaving))));
+  return nestedEl(v_flex8(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(linePress !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined).when(toggle === undefined && s.click !== undefined, (x) => s.click ? x.tooltip(s.click.label) : x)).child(partEl("mark", markEl(s.mark, t))).child(partEl("name", h_flex6().relative().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE}`))).child(lastWordEl(nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`), [...stall, ...chevron]))))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div14().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
 }
 
 // src/paint-row.ts
@@ -14215,7 +14349,6 @@ function partedEl(parts, dotColor) {
 }
 
 // src/paint-text.ts
-var NO_BREAK_SPACE = " ";
 var wordEls = (text, color) => text.split(" ").filter((word) => word).map((word) => statusPartEl(`${word}${NO_BREAK_SPACE}`).text_color(color));
 function wordsOf2(spans) {
   const words = [];
@@ -14551,15 +14684,23 @@ function headingEl(b, p, isInert) {
   const buttons = h_flex13().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
   return h_flex13().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div23().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div23().flex_1()).when(b.aside !== undefined, (e) => e.child(div23().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div23().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div23().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
-var countsEl = (counts, t) => {
-  const items = counts.items.map((c) => h_flex13().flex_none().children([
+var countsEl = (counts, chevron, t) => {
+  const items = counts.items.map((c, n) => h_flex13().flex_none().children([
     div23().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
-    statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted)
+    statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted),
+    ...n === counts.items.length - 1 ? [chevron] : []
   ]));
   const [first, ...rest] = items;
-  const head = h_flex13().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), ...first ? [first] : []]);
+  const head = h_flex13().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
   return partedEl([head, ...rest], t.muted);
 };
+function namedFoldEl(text, chevron, color) {
+  const words = text.split(" ").filter((word) => word);
+  return h_flex13().flex_wrap().min_w(0).children([
+    ...wordEls(words.slice(0, -1).join(" "), color),
+    lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(color), [chevron])
+  ]);
+}
 function foldEl(b, p, isInert) {
   const { t } = p;
   const press = {
@@ -14572,7 +14713,10 @@ function foldEl(b, p, isInert) {
   };
   const fold = b.kind === "fold" ? b : null;
   const mark = fold?.mark;
-  const line = h_flex13().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(fold?.level === "faint" ? faintOf(t) : t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(fold?.counts ? countsEl(fold.counts, t) : div23().min_w(0).whitespace_normal().child(b.text)).when(fold !== null, (e) => e.child(foldChevronEl(t, { isOpen: fold?.isOpen ?? false, isLive: !isInert, level: fold?.level ?? "muted" })));
+  const color = fold?.level === "faint" ? faintOf(t) : t.muted;
+  const chevronOf = (f) => foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: f.level ?? "muted" });
+  const text = fold === null ? div23().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), color);
+  const line = h_flex13().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(color).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(text);
   return nestedEl(h_flex13(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
@@ -14643,7 +14787,7 @@ function inboxScreenEl(args) {
     scroll,
     place: listPlace ?? (isHelpShown ? "help" : tab),
     cx,
-    rows: spacedEls(blocks, paint, (b) => blockEl(b, paint)),
+    rows: spacedEls(blocks, paint, blockEl),
     onHeight: args.onListHeight,
     onUse: args.onListUse,
     onClick: args.onListClick
@@ -14826,6 +14970,7 @@ function renderInboxView(host, env, cx) {
   const footerAncestors = buildFooterAncestors(host, footer);
   const footerExtra = buildFooterExtra(host, footer);
   const activeTab = isZoomed ? "overview" : ui.tab;
+  const isStatusGoalMet = showsMetGoal(screen, ui);
   const tracksOf = isAll ? `scoped:all ${host.scopes.isHelpShown}` : isGroup ? `scoped:fleet:${coreScope.rootKey} ${host.scopes.isHelpShown}` : `${host.sessionId} ${ui.tab} ${ui.isHelpShown}`;
   const isFirst = tracksOf !== host.tracksOf;
   const resized = host.heights.takeResized();
@@ -14851,10 +14996,12 @@ function renderInboxView(host, env, cx) {
     tab: activeTab,
     timeLeft: new Map,
     input: (rowId) => host.input?.rowId === rowId ? host.input.state : null,
-    ...paneFit(host, zoom),
+    ...paneFit(host, zoom, isStatusGoalMet),
     fades: host.fades,
     boxes: host.boxes,
-    insets: host.insets
+    insets: host.insets,
+    reflow: host.reflow,
+    idScope: ""
   };
   const root = rootScreenEl(t, onSize(host, "paneWidth", (s) => s.width));
   if (!isZoomed && screen?.is === "message" && !ui.isHelpShown) {
@@ -14953,6 +15100,7 @@ function renderInboxView(host, env, cx) {
     held.nextAt,
     host.tabCounts.nextAt,
     host.insets.nextAt,
+    host.reflow.nextAt,
     scoped?.wakeAt ?? null
   ]);
   if (wakeAt !== null)
@@ -18071,6 +18219,7 @@ class Inbox extends View {
   fades = new HeldFades;
   boxes = new BoxAims;
   insets = new InsetWraps;
+  reflow = new ReflowHold;
   spentLeaves = new SpentLeaves;
   wake = null;
   look = new LookReports;

@@ -13,6 +13,7 @@ import type { Block } from './blocks'
 import { chrome, rowWaits, tabBlocks, tabCells } from './draw'
 import type { RowWait } from '../../core/view/action-plan'
 import type { LookUi, TabCell } from './draw'
+import type { ShownTab } from '../../core/view/tabs'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed } from './follow'
 import { drawOuts } from './out'
@@ -40,6 +41,13 @@ type Screen =
       /** The tab's rows, in order, and whether each waits on the person. */
       waits: RowWait[]
     }
+
+/** Whether a draw shows a Status page whose goal is met: the inbox screen on its Status tab, with Help shut. */
+export const showsMetGoal = (
+  screen: { is: 'inbox'; view: SessionView } | { is: 'message' } | null,
+  ui: { tab: ShownTab; isHelpShown: boolean },
+): boolean =>
+  screen?.is === 'inbox' && ui.tab === 'overview' && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true
 
 const CODEX_ON_SHARED_DAEMON =
   "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here."

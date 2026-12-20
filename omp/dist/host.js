@@ -4214,6 +4214,15 @@ function withoutCollapsed(rows, isCollapsed) {
     return [r];
   });
 }
+function withDoneFoldsLevel(rows) {
+  let foldAt = null;
+  return rows.map((r) => {
+    if (foldAt !== null && r.depth > foldAt)
+      return { ...r, depth: r.depth - 1 };
+    foldAt = r.kind === "done-fold" ? r.depth : null;
+    return r;
+  });
+}
 var askRowsOf = (rows) => rows.filter((r) => r.kind === "ask" && r.depth === 1);
 var hasTreeDown = (r, isCollapsed) => r.ask !== null || r.hasChildren && !isParentCollapsed(r, isCollapsed);
 function unfoldedRows(rows, isUnfolded, isCollapsed = NONE_COLLAPSED, presses = NO_EARLIER) {
@@ -13500,6 +13509,14 @@ var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
 var MIN_STEP_PT = 3 * SPACE_UNIT;
+var MIN_TEXT_COLUMN_CELLS = 10;
+var STATUS_STEP_CELLS = { full: 3, narrow: 2 };
+function cellNesting(columns, markCells, deepestAt) {
+  const keepsText = (step) => columns - markCells - deepestAt(step) >= MIN_TEXT_COLUMN_CELLS;
+  if (keepsText(STATUS_STEP_CELLS.full))
+    return { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false };
+  return { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: !keepsText(STATUS_STEP_CELLS.narrow) };
+}
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var REPLY_FIELD_LINES = 6;
@@ -14539,18 +14556,19 @@ function nameBeforeStall(name, stall, measure) {
 // src/panel-page.ts
 var PAGE_MARK_AT = 1;
 var PAGE_TEXT_AT = PAGE_MARK_AT + 2;
-var PAGE_CHILD_AT = PAGE_MARK_AT + 3;
+var PAGE_MARK_STEP = PAGE_TEXT_AT - PAGE_MARK_AT;
+var pageNesting = (width, isGoalMet = false) => cellNesting(width - 1 - PAGE_MARK_AT, PAGE_MARK_STEP, (step) => 2 * step + PAGE_MARK_STEP + (isGoalMet ? PAGE_MARK_STEP : 0));
 var TREE_ARMS = {
   mid: { first: "\u251C\u2500", rest: "\u2502" },
   last: { first: "\u2514\u2500", rest: " " }
 };
-var pageRoom = (indent, width) => Math.max(10, width - indent - 2 - 1);
+var pageRoom = (indent, width) => Math.max(1, width - indent - 2 - 1);
 function pageText(text, room, maxLines, paint) {
   const wrapped = wrapText(text, room);
   const lines = wrapped.slice(0, maxLines);
   if (wrapped.length > lines.length)
     lines[lines.length - 1] = `${cutForEllipsis(lines.at(-1), (t) => cellWidth(t) <= room)}\u2026`;
-  return lines.map(paint);
+  return lines.map((l) => paint(l));
 }
 var GLUE = "\uE000";
 function pageLine(d, indent, mark, name, namePaint, {
@@ -14561,7 +14579,7 @@ function pageLine(d, indent, mark, name, namePaint, {
   const { width, style: s } = d;
   const textAt = indent + 2;
   const full = pageRoom(indent, width);
-  const room = chevron ? Math.max(10, full - cellWidth(chevron.text) - 1) : full;
+  const room = chevron ? Math.max(1, full - cellWidth(chevron.text) - 1) : full;
   const names = stall ? stalledName(name, stall, room, namePaint, s) : pageText(name, room, STATUS_TEXT_LINES, namePaint);
   if (chevron)
     names[Math.max(0, names.length - 1)] = `${names.at(-1) ?? ""} ${chevron.paint(chevron.text)}`;
@@ -14592,7 +14610,7 @@ function stalledName(name, stall, room, namePaint, s) {
   ];
 }
 var markAt = (depth) => PAGE_MARK_AT + (PAGE_TEXT_AT - PAGE_MARK_AT) * depth;
-var childAt = (subjectDepth) => markAt(subjectDepth) + (PAGE_CHILD_AT - PAGE_MARK_AT);
+var childAt = (subjectDepth, d) => markAt(subjectDepth) + d.nesting.step;
 function withTree(lines, at, first, rest, s) {
   const drawn = (line, glyph) => glyph.trim() === "" ? line : line.slice(0, at) + s.dim(glyph) + line.slice(at + glyph.length);
   return lines.map((l, n) => n === 0 ? first ? drawn(l, first) : l : drawn(l, rest));
@@ -14648,7 +14666,7 @@ function drawPageRow(row, d, isSelected = false) {
   }
   if (row.kind === "ask") {
     const mark = paintMark({ ...row, isRunning: false }, now, s);
-    const askAt = row.branch ? childAt(row.depth - 1) : at;
+    const askAt = row.branch ? childAt(row.depth - 1, d) : at;
     const out = [
       ...pageLine(d, askAt, mark, row.text, (t) => s.tone(row.tone, t)),
       ...pageButtonLines({ id: row.id, keys: statusKeyPlan(row) }, d, isSelected, askAt + PAGE_TEXT_AT - PAGE_MARK_AT)
@@ -14662,14 +14680,14 @@ function drawPageRow(row, d, isSelected = false) {
     const mark = paintMark(row, now, s);
     if (!row.branch)
       return pageLine(d, at, mark, row.name, s.dim, { text: row.text });
-    const out = pageLine(d, childAt(row.depth - 1), mark, row.name, s.dim, { text: row.text });
+    const out = pageLine(d, childAt(row.depth - 1, d), mark, row.name, s.dim, { text: row.text });
     return withTree(out, markAt(row.depth - 1), TREE_ARMS[row.branch].first, TREE_ARMS[row.branch].rest, s);
   }
   if (row.kind === "more") {
     if (!row.branch)
       return [" ".repeat(textAt) + s.dim(row.text)];
     const arm = TREE_ARMS[row.branch];
-    const line = " ".repeat(childAt(row.depth - 1) + 2) + s.dim(row.text);
+    const line = " ".repeat(childAt(row.depth - 1, d) + 2) + s.dim(row.text);
     return withTree([line], markAt(row.depth - 1), arm.first, arm.rest, s);
   }
   if (row.kind === "counts")
@@ -14691,28 +14709,35 @@ function drawPageRow(row, d, isSelected = false) {
   return pageLine(d, at, feedbackPaint(row.tone, s)(row.mark), row.text, s.dim);
 }
 function countsFoldLines(counts, isUnfolded, isSelected, textAt, width, s) {
-  const room = Math.max(1, width - textAt);
+  const room = Math.max(1, width - textAt - 1);
   const gap = { cells: cellWidth(STALL_GAP), text: s.dim(STALL_GAP) };
   const chevron = foldGlyph(isUnfolded);
+  const plain = (l) => l.replaceAll(GLUE, " ");
+  const linesOf = (text, paint) => {
+    const wrapped = cellWidth(plain(text)) <= room ? [text] : wrapText(text, room);
+    return wrapped.map((l, n) => ({ cells: cellWidth(plain(l)), text: paint(plain(l), n, n === wrapped.length - 1) }));
+  };
   const parts = counts.map((c, n) => {
     const tail = n === counts.length - 1 ? ` ${chevron}` : "";
     const chevronPaint = isSelected ? s.tone("accent", tail) : s.dim(tail);
-    return {
-      cells: cellWidth(`${c.mark} ${c.text}${tail}`),
-      text: feedbackPaint(c.tone, s)(c.mark) + s.dim(` ${c.text}`) + chevronPaint
-    };
+    return linesOf(`${c.mark}${GLUE}${c.text}${tail.replace(" ", GLUE)}`, (line, at, isLast) => {
+      const body = isLast && tail ? line.slice(0, -tail.length) : line;
+      const head = at === 0 ? feedbackPaint(c.tone, s)(c.mark) + s.dim(body.slice(c.mark.length)) : s.dim(body);
+      return head + (isLast ? chevronPaint : "");
+    });
   });
-  const lines = [
-    { cells: cellWidth(COUNTS_LABEL), text: (isSelected ? s.bold : s.dim)(COUNTS_LABEL) }
-  ];
-  for (const [n, part] of parts.entries()) {
+  const lines = linesOf(COUNTS_LABEL.trimEnd(), (line) => isSelected ? s.bold(line) : s.dim(line));
+  for (const [n, [first, ...rest]] of parts.entries()) {
     const line = lines.at(-1);
-    const joiner = n === 0 ? { cells: 0, text: "" } : gap;
-    if (line.cells + joiner.cells + part.cells <= room) {
-      line.cells += joiner.cells + part.cells;
-      line.text += joiner.text + part.text;
+    const joiner = n === 0 ? { cells: 1, text: " " } : gap;
+    if (!first || !line)
+      continue;
+    if (line.cells + joiner.cells + first.cells <= room) {
+      line.cells += joiner.cells + first.cells;
+      line.text += joiner.text + first.text;
     } else
-      lines.push(part);
+      lines.push(first);
+    lines.push(...rest);
   }
   return lines.map((l) => " ".repeat(textAt) + l.text);
 }
@@ -14729,7 +14754,7 @@ function goalPartId(part) {
 }
 var goalPartSubjects = (part) => part.is === "milestone" && part.row.subject ? [part.row.subject.id] : [];
 var goalEntry = (part) => ({ kind: "goal", part });
-function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
+function goalSection(page, typing, isUnfolded, isCollapsed, presses, isDoneFoldLevel = false) {
   const isTyping = typing === GOAL_KEYS_ID;
   const g = page.goal;
   const milestones = shownMilestones(g, isUnfolded);
@@ -14745,7 +14770,8 @@ function goalSection(page, typing, isUnfolded, isCollapsed, presses) {
     goalEntry({ is: "title", goal: g, isTyping }),
     ...fold === null ? [] : [goalEntry({ is: "fold", fold })],
     ...milestones.flatMap((row, n) => {
-      const rows = milestoneRows(row, isUnfolded, isCollapsed, presses);
+      const unleveled = milestoneRows(row, isUnfolded, isCollapsed, presses);
+      const rows = isDoneFoldLevel ? withDoneFoldsLevel(unleveled) : unleveled;
       const joints = workJoints(rows, row.line);
       return [
         ...isSpacedAbove(milestones, n, isUnfolded, isCollapsed) ? [goalEntry({ is: "gap", line: milestones[n - 1]?.line ?? null })] : [],
@@ -14761,7 +14787,8 @@ function withPathLine(lines, line, s) {
 }
 var ARMS = { tee: "\u251C\u2500", elbow: "\u2514\u2500" };
 function workRowLines(draw, joint, d) {
-  const shifted = draw(d.width - 1).map((l) => `${l.slice(0, PAGE_TEXT_AT - 1)} ${l.slice(PAGE_TEXT_AT - 1)}`);
+  const gap = " ".repeat(d.nesting.step - STATUS_STEP_CELLS.narrow);
+  const shifted = draw(d.width - gap.length).map((l) => `${l.slice(0, PAGE_TEXT_AT - 1)}${gap}${l.slice(PAGE_TEXT_AT - 1)}`);
   return withJoint(shifted, joint, d.style);
 }
 function withJoint(lines, joint, s) {
@@ -14789,9 +14816,9 @@ function fieldLines(d, at) {
 }
 function foldedNameLines(d, mark, name, foldId, isSelected) {
   const s = d.style;
-  const chevron = foldGlyph(d.ui.statusUnfolded.includes(foldId));
-  const [namePaint, chevronPaint] = isSelected ? [s.bold, (t) => s.tone("accent", t)] : [s.dim, s.dim];
-  return pageLine(d, PAGE_MARK_AT, mark, `${name} ${chevron}`, (t) => t.endsWith(chevron) ? namePaint(t.slice(0, -chevron.length)) + chevronPaint(chevron) : namePaint(t));
+  const text = foldGlyph(d.ui.statusUnfolded.includes(foldId));
+  const [namePaint, paint] = isSelected ? [s.bold, (t) => s.tone("accent", t)] : [s.dim, s.dim];
+  return pageLine(d, PAGE_MARK_AT, mark, name, namePaint, { chevron: { text, paint } });
 }
 function milestoneLines(m, d, isSelected) {
   const { width, now, style: s } = d;
@@ -15159,14 +15186,14 @@ function orderEntries(screen, order, now) {
   });
   return out;
 }
-function pageEntries(view, typing, isUnfolded, presses, now) {
+function pageEntries(view, typing, isUnfolded, presses, now, isDoneFoldLevel) {
   const isCollapsed = collapsedIn(view);
   const page = view.statusPage;
   const blank = { kind: "note", text: "" };
   const empty = emptyTab(view, { tab: "overview", isGoalFieldOpen: typing === GOAL_KEYS_ID });
   if (empty)
     return emptyEntries(empty, now, empty.under?.is === "set-goal" ? setGoal(empty.under) : []);
-  const top = goalSection(page, typing, isUnfolded, isCollapsed, presses);
+  const top = goalSection(page, typing, isUnfolded, isCollapsed, presses, isDoneFoldLevel);
   const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed, presses).map((row) => ({ kind: "page", row }));
   const isGapNeeded = top.length > 0 && rows.length > 0 && page.rows[0]?.kind !== "part";
   return isGapNeeded ? [...top, blank, ...rows] : [...top, ...rows];
@@ -15188,11 +15215,11 @@ function helpEntries(screen) {
     ...MARK_LEGEND.map((entry) => ({ kind: "legend", entry, at, textAt }))
   ];
 }
-function entriesOf(screen, ui, tab, now) {
+function entriesOf(screen, ui, tab, now, isDoneFoldLevel = false) {
   if (ui.isHelpShown && tab === ui.tab)
     return helpEntries(screen);
   if (!isRowTab(tab))
-    return pageEntries(screen.view, ui.typing, (id) => ui.statusUnfolded.includes(id), earlierPressesOf(ui), now);
+    return pageEntries(screen.view, ui.typing, (id) => ui.statusUnfolded.includes(id), earlierPressesOf(ui), now, isDoneFoldLevel);
   const collapsed = new Set(screen.view.collapsed);
   const entries = tab === "prs" ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now);
   const shown = (drawn) => {
@@ -15502,17 +15529,23 @@ function pageWindowLines(lines, top, room) {
   const start = end - (room - (top > 0 ? 1 : 0) - (lines - end > 0 ? 1 : 0));
   return { start, end };
 }
-var moreLines = (arrow, n, s) => s.dim(`  ${arrow} ${n} more line${n === 1 ? "" : "s"}`);
-function pageWindow(body, top, room, s) {
+var MORE_AT = 2;
+function moreLines(arrow, n, width, s) {
+  const words = [arrow, String(n), "more", `line${n === 1 ? "" : "s"}`];
+  const fits = (count) => cellWidth(words.slice(0, count).join(" ")) <= width - MORE_AT - 1;
+  const count = [4, 3, 2].find(fits) ?? 1;
+  return s.dim(`${" ".repeat(MORE_AT)}${words.slice(0, count).join(" ")}`);
+}
+function pageWindow(body, top, room, width, s) {
   const { start, end } = pageWindowLines(body.length, top, room);
   const below = body.length - end;
   return [
-    ...top > 0 ? [moreLines("\u2191", start, s)] : [],
+    ...top > 0 ? [moreLines("\u2191", start, width, s)] : [],
     ...body.slice(start, end),
-    ...below > 0 ? [moreLines("\u2193", below, s)] : []
+    ...below > 0 ? [moreLines("\u2193", below, width, s)] : []
   ];
 }
-function scrolled(body, selectedAt, room, s) {
+function scrolled(body, selectedAt, room, width, s) {
   const [first = 0, last = 0] = selectedAt;
   let start = Math.min(Math.max(0, first - 1), body.length - room);
   if (last > start + room - 2)
@@ -15520,9 +15553,9 @@ function scrolled(body, selectedAt, room, s) {
   const end = start + room;
   const clip = body.slice(start, end);
   if (start > 0)
-    clip[0] = s.dim(`  \u2191 ${start} more lines`);
+    clip[0] = moreLines("\u2191", start, width, s);
   if (end < body.length)
-    clip[clip.length - 1] = s.dim(`  \u2193 ${body.length - end} more lines`);
+    clip[clip.length - 1] = moreLines("\u2193", body.length - end, width, s);
   return clip;
 }
 function statusHints(page, selectedId, isUnfolded, isCollapsed, presses) {
@@ -15556,8 +15589,15 @@ function sharedOf(ui) {
 }
 function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   screen = withUnshownChanges(screen, ui);
-  const d = { screen, ui, width, now, style };
-  const entries = entriesOf(screen, ui, ui.tab, now);
+  const d = {
+    screen,
+    ui,
+    width,
+    now,
+    style,
+    nesting: pageNesting(width, screen.view.statusPage.goal?.isMet === true)
+  };
+  const entries = entriesOf(screen, ui, ui.tab, now, d.nesting.isDoneFoldLevel);
   const selected = selectedLine(linesOf(entries), ui);
   const rule = style.dim("\u2500".repeat(width));
   const error = footerError(ui.tab, screen.view.status, screen.view.statusPage);
@@ -15629,7 +15669,7 @@ function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   const isRevealed = pageSelectedAt !== null && (ui.pageReveal === true || ui.pageReveal === pageSelected?.id);
   const top = isRevealed ? Math.min(Math.max(ui.pageTop, last - room + 2), Math.max(0, first - 1)) : ui.pageTop;
   const pageTop = isPage ? Math.min(Math.max(0, top), isOverflowing ? body.length - room + 1 : 0) : ui.pageTop;
-  const shown = !isOverflowing ? body : isPage ? pageWindow(body, pageTop, room, style) : scrolled(body, selectedAt, room, style);
+  const shown = !isOverflowing ? body : isPage ? pageWindow(body, pageTop, room, width, style) : scrolled(body, selectedAt, room, width, style);
   const isStatusShown = ui.tab === "overview" && !ui.isHelpShown;
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length };
   const shownSubjects = isStatusShown ? subjectAt.filter(([, at]) => at >= shownLines.start && at < shownLines.end).map(([id]) => id) : [];

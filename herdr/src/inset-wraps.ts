@@ -1,5 +1,8 @@
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 
+/** What reads the inset each line wraps at, and a view of it that reads without moving a line. */
+export type WrapsAt = { wrapOf: (id: string, inset: number, now: number) => number; peeking: () => WrapsAt }
+
 /** A line's inset, the inset its wrap keeps, and until when it keeps it. */
 type Kept = { inset: number; kept: number; until: number; drawnIn: number }
 
@@ -27,6 +30,24 @@ export class InsetWraps {
     this.lines.set(id, line)
 
     return keptAt(line, now)
+  }
+
+  /**
+   * The insets lines would wrap at if they moved to the insets asked in this draw, read without moving them. A line not
+   * drawn before is at rest at the inset asked.
+   */
+  peeking(): WrapsAt {
+    const view: WrapsAt = {
+      wrapOf: (id, inset, now) => {
+        const was = this.lines.get(id)
+        if (was === undefined) return inset
+
+        return was.inset === inset ? keptAt(was, now) : Math.max(inset, keptAt(was, now))
+      },
+      peeking: () => view,
+    }
+
+    return view
   }
 
   /** Ends a draw: forgets each line it did not draw, and sets `nextAt`. */

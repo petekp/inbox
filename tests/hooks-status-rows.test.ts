@@ -52,7 +52,7 @@ test('on the Status, where a subject stands goes under its name, wraps to three 
   expect(await textOf(desktop, 'status-s1-merged')).toBe('merged in: Sync retry, backoff, and jitter')
 })
 
-test('on the Status in the terminal, the rows under a subject hang from its mark, ├─ for each and └─ for the last, and the line runs beside each wrapped line', async ($, on) => {
+test('on the Status in the terminal, the rows under a subject hang from its mark, ├─ for each and └─ for the last, and the line runs beside each wrapped line, and in a pane too narrow for the full step they step in two cells and keep their arms', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
 
@@ -76,6 +76,9 @@ test('on the Status in the terminal, the rows under a subject hang from its mark
   expect((await textLines('c3')).length).toBeGreaterThan(1)
   await pane.redraw({ ...PANE.props, bodyColumns: 120 })
   expect(await textLines('c3')).toEqual(['Tune how hard a pinch must be'])
+  await pane.redraw({ ...PANE.props, bodyColumns: 26 })
+  expect(await tree('c3')).toEqual(['├─', '│', '│'])
+  expect(await textLines('c3')).toEqual(['Tune how hard', 'a pinch must', 'be'])
 })
 
 test('on the Status, while the goal shows milestones, work linked to none of them draws under Other work, and the desktop hairline between the goal and that list draws no line', async ($, on) => {

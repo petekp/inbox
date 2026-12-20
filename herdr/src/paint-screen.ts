@@ -97,7 +97,7 @@ export function inboxScreenEl(args: {
         scroll,
         place: listPlace ?? (isHelpShown ? 'help' : tab),
         cx,
-        rows: spacedEls(blocks, paint, b => blockEl(b, paint)),
+        rows: spacedEls(blocks, paint, blockEl),
         onHeight: args.onListHeight,
         onUse: args.onListUse,
         onClick: args.onListClick,

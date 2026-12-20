@@ -1,6 +1,23 @@
 /* The Status page's tree: how far each row steps in, and the lines that join a row to the rows under it. */
 /* A row `--depth` steps in. Each step is the mark column's width, so a row sits under the text of the row it hangs from.
    In a tab too narrow for that, `--status-step` is a shorter step, from `indentStep` in core/view/layout.ts. */
+@property --status-step {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 24px;
+}
+@property --status-actions-outdent {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+/* When a draw meets or reopens the goal, the step glides as the milestones slide, so the rows they hold move with them.
+   A change of width moves it at once. */
+:root.status-step-glides {
+  transition:
+    --status-step var(--settle),
+    --status-actions-outdent var(--settle);
+}
 .status-page .row {
   padding-left: calc(var(--mark-x) + var(--depth, 0) * var(--step));
 }
