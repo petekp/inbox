@@ -119,11 +119,12 @@ export function indentStep(width: number, s: IndentSizes): number {
 }
 
 /**
- * How far a row's buttons start left of its text: none while the indent keeps its full step, and the mark column's width
- * once the step has shrunk. A button's label then has the mark column too, so it breaks only at its spaces.
+ * How far a row's buttons start left of its text: none at the full step, and the mark column's width at `minStep`, in
+ * proportion between, so the buttons slide with the step. A button's label then has the mark column too at the
+ * narrowest, so it breaks only at its spaces.
  */
 export function actionsOutdent(step: number, s: IndentSizes): number {
-  return step < s.mark ? s.mark : 0
+  return (s.mark * (s.mark - step)) / (s.mark - s.minStep)
 }
 
 /**

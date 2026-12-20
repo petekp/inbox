@@ -46,7 +46,15 @@ test('a nested Status row keeps whole words in a narrow tab: every indent step s
   )
 })
 
-test('a Status row’s buttons gain the mark column only once the indent step has shrunk', () => {
+test('a Status row’s buttons gain the mark column as the indent step shrinks, and slide with the width without a jump', () => {
+  const buttonsAt = (width: number, depth: number) => {
+    const step = indentStep(width, STATUS_INDENT_PT)
+    return depth * step - actionsOutdent(step, STATUS_INDENT_PT)
+  }
   expect(actionsOutdent(indentStep(360, STATUS_INDENT_PT), STATUS_INDENT_PT)).toBe(0)
   expect(actionsOutdent(indentStep(140, STATUS_INDENT_PT), STATUS_INDENT_PT)).toBe(MARK_PT)
+  for (let depth = 1; depth <= STATUS_DEEPEST_DEPTH; depth++) {
+    const at = Array.from({ length: 300 }, (_, n) => buttonsAt(100 + n, depth))
+    expect(at.every((x, n) => n === 0 || Math.abs(x - (at[n - 1] ?? 0)) <= 2)).toBe(true)
+  }
 })
