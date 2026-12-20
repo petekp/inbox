@@ -175,6 +175,16 @@ export function buildGoalWithRows(args: {
     const hasLooseWork = loose.some(l => l.milestoneId === m.id)
     const hasOwnAsk = m.rows.length > 0
     const inPlace = o && milestone && !hasLooseWork && !hasOwnAsk ? subjectInPlaceOf(o, milestone, items) : null
+    const changedAt = milestone?.changedAt ?? Infinity
+    const isShrunk = m.place === 'done' && look !== null && changedAt <= look && isAllSeen(m, p)
+    const shrunk = (row: MilestoneRow, done: Subject[]): MilestoneRow => ({
+      ...row,
+      text: null,
+      isMuted: true,
+      foldId: done.length > 0 ? `${m.id}-done` : null,
+      foldCount: 0,
+      rows: finishedRows(done, [], foldCtx, 1),
+    })
     if (inPlace) {
       const isOther = (x: Subject) => x.id !== inPlace.id
       const rest: PartSplit = {
@@ -184,24 +194,17 @@ export function buildGoalWithRows(args: {
         foldedOpen: p.foldedOpen.filter(isOther),
         foldedDone: p.foldedDone.filter(isOther),
       }
-      return milestoneAsSubject(
+      const asSubject = milestoneAsSubject(
         m,
         partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0),
         foldedPartRows(`${m.id}-`, rest, ctx, foldCtx, 1),
         workCount(rest),
       )
+      return isShrunk ? shrunk(asSubject, rest.foldedDone) : asSubject
     }
     const rows = [...m.rows, ...looseRows(m.id, 1), ...foldedPartRows(`${m.id}-`, p, ctx, foldCtx, 1)]
-    const changedAt = milestone?.changedAt ?? Infinity
-    const isShrunk = m.place === 'done' && look !== null && changedAt <= look && isAllSeen(m, p)
     return isShrunk
-      ? {
-          ...m,
-          text: null,
-          isMuted: true,
-          foldId: p.foldedDone.length > 0 ? `${m.id}-done` : null,
-          rows: finishedRows(p.foldedDone, [], foldCtx, 1),
-        }
+      ? shrunk(m, p.foldedDone)
       : {
           ...m,
           rows,
