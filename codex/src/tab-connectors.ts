@@ -12,8 +12,8 @@ const ENTERING_SELECTOR = ENTERING.map(([cls]) => `.${cls}`).join(', ')
 
 const LEAVING = '.connector-leaving, .arm-leaving'
 
-/** Each entering connector's animations, and whether they hold it out of sight or fade it in with a row. */
-const connectorFades = new WeakMap<HTMLElement, { anims: Animation[]; isHeld: boolean }>()
+/** Each entering connector's animations, which hold it out of sight or fade it in with a row. */
+const connectorFades = new WeakMap<HTMLElement, Animation[]>()
 
 /**
  * Holds a connector out of sight, as `holdLine` does, from the opacity it shows now, so one whose fade had begun fades
@@ -23,11 +23,11 @@ function holdConnector(el: HTMLElement, pseudos: ('::before' | '::after')[], isU
   const prior = connectorFades.get(el)
   const from = (pseudo: string) => Number(getComputedStyle(el, pseudo).opacity)
   const shown = pseudos.map(from)
-  for (const a of prior?.anims ?? []) a.cancel()
-  connectorFades.set(el, {
-    anims: pseudos.map((pseudo, i) => holdLine(el, pseudo, isUntilLanded, prior ? (shown[i] ?? 0) : 0)),
-    isHeld: true,
-  })
+  for (const a of prior ?? []) a.cancel()
+  connectorFades.set(
+    el,
+    pseudos.map((pseudo, i) => holdLine(el, pseudo, isUntilLanded, prior ? (shown[i] ?? 0) : 0)),
+  )
 }
 
 /**
@@ -42,7 +42,7 @@ function holdConnector(el: HTMLElement, pseudos: ('::before' | '::after')[], isU
 export function showConnectors() {
   const inOrder = [...root.querySelectorAll<HTMLElement>(`[data-motion], ${ENTERING_SELECTOR}`)]
   for (const [n, el] of inOrder.entries()) {
-    if (!el.matches(ENTERING_SELECTOR) || connectorFades.get(el)?.isHeld) continue
+    if (!el.matches(ENTERING_SELECTOR) || isHeldLine(el)) continue
     const isFadeSet = connectorFades.has(el)
     const isPathLine = el.matches('.milestone-group.connector-entering')
     const joinsHeldRow = inOrder.slice(n + 1).find(r => r.dataset.motion !== undefined && isHeldRow(r)) !== undefined
@@ -66,10 +66,13 @@ export function showConnectors() {
     }
     if (isFadeSet) continue
     const row = inOrder.slice(n + 1).find(r => r.dataset.motion !== undefined && isFadingIn(r))
-    connectorFades.set(el, { anims: pseudos.map(pseudo => fadePseudoWith(el, pseudo, row)), isHeld: false })
+    connectorFades.set(
+      el,
+      pseudos.map(pseudo => fadePseudoWith(el, pseudo, row)),
+    )
   }
   for (const el of root.querySelectorAll<HTMLElement>(LEAVING)) {
-    for (const a of connectorFades.get(el)?.anims ?? []) a.cancel()
+    for (const a of connectorFades.get(el) ?? []) a.cancel()
     connectorFades.delete(el)
   }
 }
