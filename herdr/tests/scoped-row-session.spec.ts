@@ -246,7 +246,7 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
 
 test('A row’s age goes under its title where the title’s widest word would not fit beside it, and stays beside where it fits', async () => {
   const { layoutAtRest } = await import('./frames')
-  const { ageWidthKey, widestWordKey } = await import('../src/paint-row')
+  const { widestAgeKey, widestWordKey } = await import('../src/paint-row')
   const { TEXT_X, EDGE, INSET, MARK_W } = await import('../src/paint-theme')
   const title = 'Bring a dismissed glance back when you look at it?'
   const row: RowBlock = {
@@ -267,15 +267,14 @@ test('A row’s age goes under its title where the title’s widest word would n
   }
   const rowTextRoom = 144 - TEXT_X - EDGE
   const drawn = (r: RowBlock, wordWidth: number | null) => {
-    const widths =
-      wordWidth === null ? {} : { [widestWordKey(r.id, r.title)]: wordWidth, [ageWidthKey(r.id, '15m')]: 18 }
+    const widths = wordWidth === null ? {} : { [widestWordKey(r.id)]: wordWidth, [widestAgeKey(r.id)]: 22 }
     const placed = [...layoutAtRest([r], widths, rowTextRoom, true).placed]
     const find = (match: (n: (typeof placed)[number][0]) => boolean) => placed.find(([n]) => match(n))
     const isCopy = (n: (typeof placed)[number][0]) => {
       for (let up: typeof n | null = n; up; up = up.parent) if (up.id?.startsWith('copy ')) return true
       return false
     }
-    const titleText = find(n => n.text === title && !isCopy(n))
+    const titleText = find(n => n.text === r.title && !isCopy(n))
     const age = find(n => n.id === `age ${r.id}`)
     const mark = find(n => n.id === `mark ${r.id}`)
     if (!titleText || !age || !mark) throw new Error('Missing the title, its age or its mark')
@@ -308,4 +307,8 @@ test('A row’s age goes under its title where the title’s widest word would n
   const closedLine = drawn({ ...row, depth: 1, isSelectable: false }, 62)
   expect(closedLine.age.top).toBe(closedLine.title.top)
   expect(closedLine.unseen).toEqual([])
+
+  const changed = drawn({ ...row, title: 'Bring a dismissed glance back now?', age: '10m' }, 62)
+  expect(changed.unseen).toEqual([])
+  expect(changed.age.top).toBeGreaterThan(changed.title.top)
 })
