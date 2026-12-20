@@ -132,6 +132,7 @@ export function applyOps(
       if (isIdle && isUnderWay(s)) s.keptAt = now
       return
     }
+    if (s.closedAt !== null) s.openedAt = now
     s.status = status
     s.text = clipWords(text, TEXT_KEPT)
     s.closedAt = null
