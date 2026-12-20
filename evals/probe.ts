@@ -8,7 +8,7 @@ import { isAgentTool, toolAnswer } from '../core/runtime/tools'
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AskBelow } from '../core/domain/ask-match'
 import { CODEX } from '../codex/src/texts'
-import { ALWAYS_LOAD_META, ANTIGRAVITY } from '../antigravity/src/texts'
+import { ANTIGRAVITY } from '../antigravity/src/texts'
 import type { LastAction, Ledger } from '../types'
 import type { CasePrViews } from './agent-checks'
 import { caseEarlier, type CaseAnswer } from './case-history'
@@ -39,7 +39,6 @@ const host = state.agent === 'codex' ? CODEX : isAgy ? ANTIGRAVITY : CLAUDE_CODE
 let ledger = { ...EMPTY, ...state.ledger } as Ledger
 const presses = { lastActions: state.lastActions, turnStartedAt: Date.now() }
 const offered = servedTools(host, state.tools, state.agent === 'claude' && state.isGuided)
-const listedTools = isAgy ? offered.tools.map(tool => ({ ...tool, _meta: ALWAYS_LOAD_META })) : offered.tools
 
 function send(id: unknown, result: unknown) {
   process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`)
@@ -87,7 +86,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       })
     case 'tools/list':
       if (values.listed) writeFileSync(values.listed, '')
-      return send(msg.id, { tools: listedTools })
+      return send(msg.id, { tools: offered.tools })
     case 'tools/call': {
       const r = call(msg.params?.name, msg.params?.arguments ?? {})
       return send(msg.id, { content: [{ type: 'text', text: r.text }], isError: r.isError })

@@ -19,8 +19,8 @@ Decisions and limits:
 
 - The model call signs in through a link to the person's agy token file. Pete chose this for v1 on 12-11, with the remaining asks filed upstream.
 - The model call runs as a custom agent whose file replaces agy's prompt. One built-in tool is still offered and refused. So the ledger and Status evals must run on this route before it ships.
-- agy asks the person before every MCP tool call. A plugin PreToolUse hook answers `auto_approve` for the inbox's own tools, which removes the prompt. Pete chose this route on 12-11. The install writes no allow rules into the person's agy settings.
-- The inbox's tools are marked always loaded. agy then shows the model their descriptions and argument descriptions, as it does not for tools it loads on demand.
+- agy asks the person before every MCP tool call. A plugin PreToolUse hook answers `auto_approve` for the inbox's own tools, which removes the prompt, and `ask` for every other server's, which leaves agy's own prompt. Pete chose this route on 12-11. The install writes no allow rules into the person's agy settings.
+- agy loads the inbox's tools on demand. Past agy's customization budget, agy drops always-loaded plugin tools without saying so, and keeps tools it loads on demand ([#1752](https://github.com/petekp/inbox/issues/1752)). The model reads a tool's schema file, then calls it through `call_mcp_tool`.
 
 ## What v1 must do
 

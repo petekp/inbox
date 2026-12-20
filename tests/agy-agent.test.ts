@@ -1,11 +1,10 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { AGENT_TOOLS } from '../core/runtime/tools'
 import { INBOX_SERVER } from '../antigravity/src/texts'
-import { agyHookAnswer } from '../evals/agy-hook'
+import { AGY_SERVER, agyHookAnswer } from '../evals/agy-hook'
 import { agyStart, keychainReach, NO_KEYCHAIN_RULE } from '../evals/agy-keychain'
-import { AGY_SERVER, agyGuidance, agyHomeFiles, agyReachPastProbe, agyRunStart, agySteps } from '../evals/agy-plugin'
+import { agyGuidance, agyHomeFiles, agyReachPastProbe, agyRunStart, agySteps } from '../evals/agy-plugin'
 import { shellInvocations } from '../evals/shell-invocations'
 
 const texts = { guidance: 'Use the inbox.', notes: ['inbox: 1 open question'] }
@@ -36,17 +35,21 @@ test('the probe hook gives a subagent neither the guidance nor the notes', () =>
   expect(agyHookAnswer({ ...firstPrompt, ...child }, texts, false)).toEqual({ output: {}, gave: null })
 })
 
-test('the probe hook approves the calls hooks.json sends it and answers other events with nothing', () => {
-  expect(agyHookAnswer({ hookEventName: 'PreToolUse', ...root }, texts, false).output).toEqual({
-    decision: 'auto_approve',
+test("the probe hook approves the probe's tool calls, leaves other calls to agy and answers other events with nothing", () => {
+  const call = (server: string) => ({
+    hookEventName: 'PreToolUse',
+    ...root,
+    toolCall: { name: 'call_mcp_tool', args: { ServerName: server, ToolName: 'record' } },
   })
+  expect(agyHookAnswer(call(AGY_SERVER), texts, false).output).toEqual({ decision: 'auto_approve' })
+  expect(agyHookAnswer(call(INBOX_SERVER), texts, false).output).toEqual({ decision: 'ask' })
   expect(agyHookAnswer({ hookEventName: 'Stop', ...root }, texts, false).output).toEqual({})
   expect(agyHookAnswer('not an object', texts, false).output).toEqual({})
 })
 
 test("agy's guidance names the probe's tools and none of the inbox's", () => {
   const guidance = agyGuidance()
-  expect(guidance).toContain(`mcp_${AGY_SERVER}_record`)
+  expect(guidance).toContain(`call_mcp_tool (ServerName ${AGY_SERVER}, ToolName record)`)
   expect(guidance).not.toContain(INBOX_SERVER)
 })
 
@@ -75,9 +78,7 @@ test("a run's agy home holds only the probe plugin, the hook's texts and setting
   })
   const hooks = read(`${plugin}/hooks.json`).probe
   expect(Object.keys(hooks)).toEqual(['SessionStart', 'PreInvocation', 'PreToolUse'])
-  expect(hooks.PreToolUse.map((h: { matcher: string }) => h.matcher)).toEqual(
-    AGENT_TOOLS.map(tool => `mcp_probe_probe_${tool}`),
-  )
+  expect(hooks.PreToolUse.map((h: { matcher: string }) => h.matcher)).toEqual(['call_mcp_tool'])
   expect(hooks.SessionStart[0].command).toBe("'/bin/node' '/hook.mjs' '/cases/c1/hook.json'")
   expect(read('/cases/c1/hook.json')).toEqual(texts)
   expect(read('/cases/c1/agy-home/.gemini/antigravity-cli/settings.json')).toEqual({ trustedWorkspaces: [run.work] })

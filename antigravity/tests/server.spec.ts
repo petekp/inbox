@@ -159,15 +159,15 @@ async function eventually(check: () => Promise<boolean> | boolean, tries = 200):
 
 const toolsOf = (reply: Record<string, unknown> | null) => (reply?.result as { tools: { name: string }[] }).tools
 
-test('lists the inbox tools, each always loaded, only when this agy process runs the host', async () => {
+test('lists the inbox tools, none always loaded, only when this agy process runs the host', async () => {
   const host = await harness()
   const other = await harness({ activation: { isHost: false, why: 'agy runs one prompt and exits' } })
   const list = { jsonrpc: '2.0' as const, id: 1, method: 'tools/list' }
 
-  const tools = toolsOf(await host.server(list)) as { name: string; _meta: Record<string, unknown> }[]
+  const tools = toolsOf(await host.server(list)) as { name: string; _meta?: unknown }[]
 
   expect(tools.map(t => t.name)).toEqual(['record', 'close', 'order_prs'])
-  expect(tools.every(t => t._meta['antigravity/alwaysLoad'] === true)).toBe(true)
+  expect(tools.every(t => t._meta === undefined)).toBe(true)
   expect(toolsOf(await other.server(list))).toEqual([])
 })
 

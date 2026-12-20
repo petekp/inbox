@@ -59,6 +59,7 @@ test("a question's previews keep to their options, one that is not a path or htt
   const item = r.ledger.items[0]
   expect(item?.optionPreviews).toEqual({ Clear: '/work/clear.png', Tinted: 'https://example.com/tinted.png' })
   expect(item?.helps.map(h => (h.kind === 'open' ? h.path : h.kind))).toEqual(['/work/notes.md'])
+  expect(item?.isDesignChoice).toBe(false)
 
   const again = recordItem(
     CLAUDE_CODE,
@@ -75,6 +76,21 @@ test("a question's previews keep to their options, one that is not a path or htt
     Tinted: 'https://example.com/tinted.png',
     Frosted: '/work/frosted.png',
   })
+  expect(again.ledger.items[0]?.isDesignChoice).toBe(true)
+})
+
+test('a question whose two or more options each have a preview is a design choice, and one with a single option is not', () => {
+  const previewed = {
+    kind: 'question',
+    ask: 'Which card corner looks right?',
+    previews: ['/work/a.png', '/work/b.png'],
+  }
+  const isDesignChoice = (options: string[]) =>
+    recordItem(CLAUDE_CODE, { ...EMPTY, turn: 1 }, { ...previewed, options }, 1000, TOOL_FIELDS).ledger.items[0]
+      ?.isDesignChoice
+
+  expect(isDesignChoice(['Round', 'Square'])).toBe(true)
+  expect(isDesignChoice(['Round'])).toBe(false)
 })
 
 test('the host writes a question’s previews page from the comparison template, removes its pages for rows no longer open, and the row opens it with o after its answers', async () => {

@@ -116,6 +116,12 @@ describe('a record by id', () => {
     })
   })
 
+  test('marks a question a design choice once it gives a preview for each option', () => {
+    const r = record(opened(deploy), { id: 'i1', previews: ['/a.png', '/b.png'] })
+    expect(r.ledger.items[0]?.isDesignChoice).toBe(true)
+    expect(r.result).toStartWith('Updated i1, "Deploy to production now?": changed its previews and design_choice.')
+  })
+
   test('holds a new why to its limit when the question keeps its recommendation', () => {
     const ledger = opened(deploy)
     const r = record(ledger, { id: 'i1', why: 'x'.repeat(121) })
