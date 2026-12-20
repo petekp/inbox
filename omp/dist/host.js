@@ -1995,6 +1995,34 @@ var EMPTY_SESSION_STATUS = {
 };
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
 var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
+var UNIT_SYMBOLS = new Set([
+  ...["ns", "us", "\xB5s", "\u03BCs", "ms", "s", "sec", "secs", "min", "mins", "h", "hr", "hrs"],
+  ...["", "k", "m", "g", "t"].flatMap((prefix) => [`${prefix}b`, `${prefix}b/s`, `${prefix}bps`, `${prefix}hz`]),
+  ...["kib", "mib", "gib", "tib", "px", "pt", "em", "rem", "dp", "dpi", "fps", "rpm", "%", "percent"]
+]);
+var UNIT_WORDS = ["nanosecond", "microsecond", "millisecond", "second", "minute", "hour", "day", "week", "month"];
+var PLURAL_UNIT_WORDS = new Set([...UNIT_WORDS, "byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "pixel"].map((unit) => `${unit}s`));
+function isUnitOf(word, before) {
+  const number = /^[<>~\u2264\u2265]?(\d[\d.,]*)$/.exec(before)?.[1];
+  const unit = word.toLowerCase().replace(/[.,;:!?)]+$/, "");
+  if (number === undefined)
+    return false;
+  return UNIT_SYMBOLS.has(unit) || PLURAL_UNIT_WORDS.has(unit) || number === "1" && UNIT_WORDS.includes(unit);
+}
+function nameWords(text) {
+  const words = [];
+  let before = "";
+  for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+    const last = words.length - 1;
+    const isUnit = last >= 0 && isUnitOf(word, before);
+    if (isUnit)
+      words[last] = `${words[last]} ${word}`;
+    else
+      words.push(word);
+    before = word;
+  }
+  return words;
+}
 function clipWords(text, limit) {
   const words = text.trim().split(/\s+/).filter(Boolean);
   return words.length <= limit ? words.join(" ") : `${words.slice(0, limit).join(" ")}\u2026`;
@@ -3995,7 +4023,7 @@ function mergedLine(merged, fits) {
   return `${MERGED_PREFIX}${cutAtPhrase(merged, (names) => fits(`${MERGED_PREFIX}${names}`))}`;
 }
 function nameBeforeStall(name, fits) {
-  const words = name.split(" ");
+  const words = nameWords(name);
   const cuts = words.map((_, n) => n === 0 ? name : `${words.slice(0, words.length - n).join(" ")}\u2026`);
   return cuts.find(fits) ?? cuts[cuts.length - 1] ?? name;
 }
@@ -17835,7 +17863,7 @@ ${GOAL_LINES}
 
 A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique points: 4 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those. A piece of work the person asked the agent to do in this exchange that no subject covers is its own subject, even when the agent stopped at once with a question or a task for the person about it.
 
-The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Agenda view", "Snooze glitch" or "Version 1.4.2". It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Map service", not "Choose which map service goes in first", and "Snooze timer glitch", not "A snoozed reminder rings again on the tablet app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. When parts of the work differ in state, where it stands names each, as "Android works, iOS fails". When they do not fit in ${TEXT_WORDS} words, each part gets its own subject. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
+The name is a label of at most ${NAME_WORDS} words, the handle the person would use for the work, such as "Agenda view", "Snooze glitch" or "Version 1.4.2". A number and its unit, as "2 GB", count as one word. It names the work, never a PR or issue number, and never what to do about it or what was found: not a sentence, a question, a task or a finding. Write "Map service", not "Choose which map service goes in first", and "Snooze timer glitch", not "A snoozed reminder rings again on the tablet app". The details go in where it stands. Where it stands is at most ${TEXT_WORDS} words: its state now, not what the agent did. When parts of the work differ in state, where it stands names each, as "Android works, iOS fails". When they do not fit in ${TEXT_WORDS} words, each part gets its own subject. Say what works or is fixed, not the step that got it there: never committed, pushed, rebuilt, restarted or tests passing. Never write a time, a date, or a word such as today, yesterday, ago or now. Code shows how long ago each subject changed.
 
 The head says what the session is focused on now: the work the person would name if asked what this session is doing. It may cover several subjects. Its title is a label of at most ${NAME_WORDS} words, like a subject's name, such as "Month view" or "Version 5.2". Its description is at most ${DESCRIPTION_WORDS} words on what the session is doing about that focus, such as "Adding a month view to the planner app" or "Correcting the snooze glitch for version 5.2". It never adds work queued after the focus, as "then delivering 5.2" does. The description never repeats the title, and never says where one piece stands, such as "pull request awaiting approval". The head follows the same rules on time words as where it stands.
 
