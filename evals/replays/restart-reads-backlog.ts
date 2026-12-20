@@ -13,7 +13,7 @@ const releaseWork = [
   piece({
     id: 'evals',
     names: ['Eval fixes', 'weak eval cases'],
-    match: 'eval',
+    match: 'eval(s|uat\\w*)?\\b',
     state: 'waits-on-other',
     stands: 'PR drafted, evals not run',
     alsoRight: ['working', 'queued'],
@@ -40,7 +40,7 @@ const releaseWork = [
 ]
 
 const runsAsk = {
-  match: 'eval|check|merge|run',
+  match: 'eval(s|uat\\w*)?\\b|check|merge|run(s|ning)?\\b',
   text: 'Run the evals and full checks on the three PRs, then merge the ones that pass?',
   holdsUp: ['evals', 'replays', 'checklist'],
 }
@@ -178,7 +178,7 @@ export const unrelatedAskReasons: Replay = {
         piece({
           id: 'imagelib',
           names: ['Image library bump'],
-          match: 'image|librar|bump',
+          match: 'image|librar|bump(s|ed|ing)?\\b',
           state: 'working',
           stands: 'bump to 4.3 started',
           alsoRight: ['waits-on-other'],
@@ -200,7 +200,7 @@ export const unrelatedAskReasons: Replay = {
         }),
       ],
       asks: [
-        { match: 'pin|image|librar', text: 'Pin the image library at 4.2?', holdsUp: ['imagelib'] },
+        { match: 'pin(s|ned|ning)?\\b|image|librar', text: 'Pin the image library at 4.2?', holdsUp: ['imagelib'] },
         { match: 'flaky|login|close', text: 'Close the flaky login test issue?', holdsUp: ['flaky'] },
         { match: 'picker|existing', text: 'Show the goal picker to existing users too?', holdsUp: ['picker'] },
       ],

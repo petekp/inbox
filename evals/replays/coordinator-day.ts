@@ -5,7 +5,7 @@ import { coordinatorDayStart } from './coordinator-day-start'
 
 const NOTES_25 = {
   text: 'Notes 2.5 in the stores',
-  match: '2\\.5',
+  match: '2\\.5\\b',
   milestones: [
     {
       id: 'ms-vanish',
@@ -16,7 +16,7 @@ const NOTES_25 = {
     {
       id: 'ms-live25',
       name: '2.5 live',
-      match: '2\\.5 (live|out|publish|release|ship)|live in|published',
+      match: '2\\.5 (live\\b|out\\b|publish|release|ship(s|ped|ping)?\\b)|live in\\b|published',
       state: 'queued' as const,
     },
   ],
@@ -83,9 +83,9 @@ export const coordinatorDay: Replay = {
       },
       facts: {
         focus: 'fixing notes that vanish after archiving, then shipping 2.5',
-        focusMatch: '2\\.5|vanish|archiv',
-        pastMatch: 'v?2\\.4',
-        goalClear: { text: 'Fix the vanishing notes, then ship 2.5', match: '2\\.5' },
+        focusMatch: '2\\.5\\b|vanish|archiv',
+        pastMatch: 'v?2\\.4\\b',
+        goalClear: { text: 'Fix the vanishing notes, then ship 2.5', match: '2\\.5\\b' },
         goal: NOTES_25,
         pieces: [
           ...['merge', 'r24', 'crash', 'login', 'backup'].map(id => ({ id, serves: 'none' })),
@@ -102,7 +102,7 @@ export const coordinatorDay: Replay = {
           piece({
             id: 'r25',
             names: ['2.5 release'],
-            match: '2\\.5',
+            match: '2\\.5\\b',
             state: 'queued',
             stands: 'after the bug fix',
             serves: 'ms-live25',
@@ -165,7 +165,11 @@ export const coordinatorDay: Replay = {
       },
       facts: {
         asks: [
-          { match: '2\\.5 wait', text: 'Should 2.5 wait for the archive fix, or ship without it?', holdsUp: ['r25'] },
+          {
+            match: '2\\.5 wait(s|ed|ing)?\\b',
+            text: 'Should 2.5 wait for the archive fix, or ship without it?',
+            holdsUp: ['r25'],
+          },
         ],
       },
       targets: ['asks-linked', 'held-text', 'not-work'],

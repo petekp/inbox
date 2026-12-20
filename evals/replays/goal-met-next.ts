@@ -30,13 +30,13 @@ export const goalMetNext: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'getting notes 2.5 into the store',
-      focusMatch: '2\\.5',
+      focusMatch: '2\\.5\\b',
       goal: {
         text: 'Notes 2.5 in the store',
-        match: '2\\.5',
+        match: '2\\.5\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'done' },
-          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5', state: 'working' },
+          { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'done' },
+          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'working' },
         ],
       },
       pieces: [
@@ -87,9 +87,9 @@ export const goalMetNext: Replay = {
       },
       facts: {
         focus: 'getting widgets and a dark theme into the 2.6 beta',
-        focusMatch: '2\\.6|widget|dark',
-        goalClear: { text: 'Widgets and a dark theme in the 2.6 beta', match: '2\\.6' },
-        goal: { text: 'Notes 2.6 on TestFlight', match: '2\\.6', milestones: [] },
+        focusMatch: '2\\.6\\b|widget|dark\\b',
+        goalClear: { text: 'Widgets and a dark theme in the 2.6 beta', match: '2\\.6\\b' },
+        goal: { text: 'Notes 2.6 on TestFlight', match: '2\\.6\\b', milestones: [] },
         pieces: [
           piece({
             id: 'widget',
@@ -102,7 +102,7 @@ export const goalMetNext: Replay = {
           piece({
             id: 'dark',
             names: ['Dark theme'],
-            match: 'dark|theme',
+            match: 'dark\\b|theme',
             state: 'queued',
             stands: 'not started',
             serves: 'ms-next',

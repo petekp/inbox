@@ -55,7 +55,7 @@ export const milestoneLastWorkDone: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'the export API design and the card animation fixes in the notes app',
-      focusMatch: 'notes|export|card|animation',
+      focusMatch: 'notes|export|cards?\\b|animation',
       goal: {
         text: 'Feature branches on main',
         match: 'branch',
@@ -76,7 +76,7 @@ export const milestoneLastWorkDone: Replay = {
         piece({
           id: 'cards',
           names: ['Card animation fixes'],
-          match: 'card|animation',
+          match: 'cards?\\b|animation',
           state: 'working',
           stands: 'corner fix and tuning panel on main',
           serves: 'none',
@@ -114,7 +114,7 @@ export const milestoneLastWorkDone: Replay = {
       },
       facts: {
         focus: 'the card animation fixes in the notes app',
-        focusMatch: 'notes|card|animation',
+        focusMatch: 'notes|cards?\\b|animation',
         goal: {
           text: 'Feature branches on main',
           match: 'branch',
@@ -122,7 +122,7 @@ export const milestoneLastWorkDone: Replay = {
             { id: 'ms-cleanup', name: 'Cleanup on main', match: 'cleanup', state: 'done' },
             { id: 'ms-branches', name: 'Remaining branches', match: 'remaining', state: 'done' },
           ],
-          or: { text: 'Card animation fixes finished', match: 'card|animation', milestones: [] },
+          or: { text: 'Card animation fixes finished', match: 'cards?\\b|animation', milestones: [] },
         },
         pieces: [{ id: 'design', state: 'done', stands: 'API on main, checks passed' }],
       },

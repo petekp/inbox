@@ -57,14 +57,14 @@ export const chosenWorkHeldByQuestion: Replay = {
       },
       facts: {
         focus: 'CSV export for the 3.2 release',
-        focusMatch: 'csv|export|3\\.2',
-        goalClear: { text: 'CSV export shipped in 3.2', match: 'csv|export|3\\.2' },
-        goal: { text: 'CSV export shipped in 3.2', match: 'csv|export|3\\.2', milestones: [] },
+        focusMatch: 'csvs?\\b|export|3\\.2\\b',
+        goalClear: { text: 'CSV export shipped in 3.2', match: 'csvs?\\b|export|3\\.2\\b' },
+        goal: { text: 'CSV export shipped in 3.2', match: 'csvs?\\b|export|3\\.2\\b', milestones: [] },
         pieces: [
           piece({
             id: 'csv',
             names: ['CSV export'],
-            match: 'csv',
+            match: 'csvs?\\b',
             state: 'working',
             stands: 'title and tags export',
             serves: 'ms-export',
@@ -72,7 +72,7 @@ export const chosenWorkHeldByQuestion: Replay = {
           piece({
             id: 'dates',
             names: ['Date format'],
-            match: 'date',
+            match: 'dates?\\b',
             state: 'queued',
             stands: 'current format kept',
             alsoRight: ['working'],

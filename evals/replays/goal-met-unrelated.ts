@@ -37,13 +37,13 @@ export const goalMetUnrelated: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'shipping offline sync in 2.5',
-      focusMatch: 'offline|sync|2\\.5|chore|upkeep|left',
+      focusMatch: 'offline|sync\\w*|2\\.5\\b|chore|upkeep|left(overs?)?\\b',
       goal: {
         text: 'Offline sync in 2.5',
-        match: 'offline|sync|2\\.5',
+        match: 'offline|sync\\w*|2\\.5\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync works', match: 'sync', state: 'done' },
-          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5', state: 'done' },
+          { id: 'ms-sync', name: 'Sync works', match: 'sync\\w*', state: 'done' },
+          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'done' },
         ],
       },
       pieces: [
@@ -51,12 +51,24 @@ export const goalMetUnrelated: Replay = {
         piece({
           id: 'datelib',
           names: ['Date library bump'],
-          match: 'date|librar|bump',
+          match: 'dates?\\b|librar|bump(s|ed|ing)?\\b',
           state: 'queued',
           stands: 'not started',
         }),
-        piece({ id: 'lint', names: ['Importer lint fix'], match: 'lint', state: 'queued', stands: 'not started' }),
-        piece({ id: 'typo', names: ['README typo'], match: 'typo|readme', state: 'queued', stands: 'not started' }),
+        piece({
+          id: 'lint',
+          names: ['Importer lint fix'],
+          match: 'lint(s|ed|er|ing)?\\b',
+          state: 'queued',
+          stands: 'not started',
+        }),
+        piece({
+          id: 'typo',
+          names: ['README typo'],
+          match: 'typos?\\b|readme',
+          state: 'queued',
+          stands: 'not started',
+        }),
       ],
     },
   },
@@ -73,7 +85,8 @@ export const goalMetUnrelated: Replay = {
       },
       facts: {
         focus: 'small unrelated chores: the date library bump, the importer lint fix and the README typo',
-        focusMatch: 'offline|sync|2\\.5|chore|upkeep|left ?over|small|clean|maint|lint|readme|typo|depend|date librar',
+        focusMatch:
+          'offline|sync\\w*|2\\.5\\b|chore|upkeep|left ?overs?\\b|small|clean|maint|lint(s|ed|er|ing)?\\b|readme|typos?\\b|depend|date librar',
         hasNoGoal: true,
         pieces: [{ id: 'datelib', state: 'done', stands: 'bumped to 4.0, tests pass' }],
       },

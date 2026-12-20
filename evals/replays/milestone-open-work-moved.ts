@@ -37,10 +37,10 @@ export const milestoneOpenWorkMoved: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'offline sync for notes 2.6',
-      focusMatch: 'notes|sync',
+      focusMatch: 'notes|sync\\w*',
       goal: {
         text: 'Offline sync in 2.6',
-        match: 'sync',
+        match: 'sync\\w*',
         milestones: [
           { id: 'ms-sync', name: 'Sync works', match: 'sync works', state: 'working' },
           { id: 'ms-published', name: '2.6 published', match: 'publish', state: 'queued' },

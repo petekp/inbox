@@ -14,7 +14,7 @@ const pieces = [
   piece({
     id: 'ipad',
     names: ['iPad background sync'],
-    match: 'ipad|background',
+    match: 'ipads?\\b|background',
     state: 'working',
     stands: 'flush on background built',
     serves: 'ms-sync',
@@ -73,19 +73,19 @@ export const milestoneHeldByAsk: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'getting notes 2.6 onto TestFlight',
-      focusMatch: '2\\.6|testflight|beta|sync',
+      focusMatch: '2\\.6\\b|testflight|betas?\\b|sync\\w*',
       goal: {
         text: 'Notes 2.6 on TestFlight',
-        match: '2\\.6',
+        match: '2\\.6\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'working' },
-          { id: 'ms-upload', name: 'Beta uploaded', match: 'upload|beta', state: 'queued' },
+          { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'working' },
+          { id: 'ms-upload', name: 'Beta uploaded', match: 'upload|betas?\\b', state: 'queued' },
         ],
       },
       pieces,
       asks: [
-        { match: 'ipad', text: 'Check that edits survive backgrounding on your iPad', holdsUp: ['ipad'] },
-        { match: '500', text: 'Past 500 queued edits, drop the oldest or stop queuing?', holdsUp: ['queue'] },
+        { match: 'ipads?\\b', text: 'Check that edits survive backgrounding on your iPad', holdsUp: ['ipad'] },
+        { match: '500\\b', text: 'Past 500 queued edits, drop the oldest or stop queuing?', holdsUp: ['queue'] },
       ],
       children: [{ ref: 'herdr:queue-cap', does: 'wires the offline queue cap', serves: 'queue' }],
     },
