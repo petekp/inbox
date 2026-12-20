@@ -132,7 +132,7 @@ export function headAfterLine(
 
 /** `o` with the head's description cleared when it no longer says what the session is doing, as `isDescriptionStale` says. */
 export function withStaleDescriptionCleared(o: SessionStatus, last: SessionStatus | null, now: number): SessionStatus {
-  if (o.head === null) return o
+  if (!o.head) return o
   const isTitleKept = !!last?.head && o.head.title === last.head.title
   const isStale = isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now))
 
