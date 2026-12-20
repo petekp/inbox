@@ -1,17 +1,17 @@
 import { Icon } from './row-actions'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import type { StatusRow } from '../../core/view/status-page'
-import { doneFoldRows } from '../../core/view/status-folds'
 import { padsWithoutLeaving } from '../../core/view/leave-hold'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import type { WorkJoint } from '../../core/view/status-path'
-import { closingFolds, drawnRows, entering, tabState } from './tab-state'
+import { closingFolds, entering, tabState } from './tab-state'
 import { clickFold, foldMotion, toggleStatusFold } from './tab-fold-all'
 import { goalLineMotion, laterMotion, metFoldMotion } from './tab-status-steps'
-import { connectorClass, connectorMotion, lineMotion } from './tab-line-steps'
+import { connectorClass, connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-line-steps'
 import type { ConnectorMotion } from './tab-line-steps'
 import type { DrawnStatus } from './tab-status-steps'
-import { earlierPresses, rowPads, StatusLine } from './tab-status-line'
+import { rowPads, StatusLine } from './tab-status-line'
+import { foldedRowMotion } from './tab-done-fold-steps'
 import { MilestoneLine } from './tab-status-milestone'
 import type { RowPad } from './tab-status-line'
 import { isParentFolded } from './tab-status-fold'
@@ -41,18 +41,6 @@ function columnMotions(rows: StatusRow[], joints: (WorkJoint | undefined)[]): Co
 
     return { above: joints[n]?.arm ? connectorMotion(armsFrom(n)) : below, below }
   })
-}
-
-/** The motion keys of the rows drawn under the row at `n`: the rows after it that sit deeper, leaving rows too. */
-export function rowsUnder(rows: StatusRow[], n: number, motion: (id: string) => string): string[] {
-  const depth = rows[n]?.depth ?? 0
-  const under: string[] = []
-  for (const r of rows.slice(n + 1)) {
-    if (r.depth <= depth) break
-    under.push(motion(r.id))
-  }
-
-  return under
 }
 
 /**
@@ -116,35 +104,25 @@ function foldConnectorMotion(fold: string | null, motion: string): ConnectorMoti
   return closingFolds.has(motion) ? 'leaving' : null
 }
 
-/** The rows a milestone's group draws: its work, or a done milestone's work while its fold is open or closing. */
-function shownRows({ m, rows }: MilestoneGroupLines) {
+/** A done milestone's fold: its motion key, and its rows while its list is drawn. Null and undefined for any other milestone. */
+function shownRows({ m }: MilestoneGroupLines) {
   const fold = m.foldId
   const motion = fold === null ? null : foldMotion(fold)
-  const isFoldShown =
-    motion !== null && fold !== null && (tabState.ui.statusUnfolded.includes(fold) || closingFolds.has(motion))
-  const shown =
-    motion === null
-      ? rows
-      : isFoldShown && fold !== null
-        ? doneFoldRows({ id: fold, depth: 0, rows: m.rows }, earlierPresses)
-        : []
+  const folded = fold === null ? undefined : tabState.lastStatus?.folded[fold]
 
-  return { fold, motion, isFoldShown, shown }
+  return { motion, folded }
 }
-
-/** Whether the row drawn under the motion key `key` gives is leaving. */
-export const isLeavingLine = (key: (id: string) => string) => (row: StatusRow) =>
-  drawnRows.get(key(row.id))?.track.state === 'leaving'
 
 /**
  * The padding under a group once the rows that leave it have gone, so a space computed from it, such as the space above
  * the next milestone, moves as they leave rather than after they are dropped.
  */
 export function padBelowStaying(group: MilestoneGroupLines): number {
-  const { motion, shown } = shownRows(group)
+  const { motion, folded } = shownRows(group)
   const isFoldShutting = motion !== null && closingFolds.has(motion)
-  const isLeaving = isLeavingLine(goalLineMotion)
-  const staying = isFoldShutting ? [] : shown.filter(r => !isLeaving(r))
+  const isFoldedLeaving = isLeavingLine(foldedRowMotion)
+  const stayingFolded = isFoldShutting ? [] : (folded ?? []).filter(r => !isFoldedLeaving(r))
+  const staying = [...group.rows.filter(r => !isLeavingLine(goalLineMotion)(r)), ...stayingFolded]
 
   return milestoneGroupPadBelow(group.m, staying)
 }
@@ -176,18 +154,30 @@ function MilestoneGroup({
   nextSpace: number | null
 }) {
   const { m, rows } = group
-  const { fold, motion, isFoldShown, shown } = shownRows(group)
-  const joints = workJoints(shown, m.line)
+  const { motion, folded } = shownRows(group)
+  const joints = workJoints(rows, m.line)
   const columns = columnMotions(rows, joints)
   const isLeaving = isLeavingLine(goalLineMotion)
   const pads = rowPads(
-    shown,
-    padsWithoutLeaving(shown, isLeaving, rs => milestoneRowPads(m, rs)),
+    rows,
+    padsWithoutLeaving(rows, isLeaving, rs => milestoneRowPads(m, rs)),
     isLeaving,
   )
+  const foldJoints = workJoints(folded ?? [], m.line)
+  const isFoldedLeaving = isLeavingLine(foldedRowMotion)
+  const foldPads = folded
+    ? rowPads(
+        folded,
+        padsWithoutLeaving(folded, isFoldedLeaving, rs => milestoneRowPads(m, rs)),
+        isFoldedLeaving,
+      )
+    : []
   const connectorState =
-    motion === null ? connectorMotion(rows.map(r => goalLineMotion(r.id))) : foldConnectorMotion(fold, motion)
-  const connector = shown.length > 0 && m.line === null ? { motion: connectorState } : null
+    motion === null || rows.length > 0
+      ? connectorMotion(rows.map(r => goalLineMotion(r.id)))
+      : foldConnectorMotion(m.foldId, motion)
+  const hasRowsUnder = rows.length > 0 || (folded?.length ?? 0) > 0
+  const connector = hasRowsUnder && m.line === null ? { motion: connectorState } : null
   const classes = [
     'milestone-group',
     isOneLineMilestone(m) ? '' : 'long',
@@ -203,33 +193,34 @@ function MilestoneGroup({
       style={groupStyle(next, space, nextSpace)}
       {...(groupMotion ? { 'data-step': groupMotion } : {})}
     >
-      {motion === null ? (
-        <>
-          <MilestoneLine m={m} motion={goalLineMotion(m.id)} connector={connector} />
-          {rows.map((r, n) => (
-            <JointedLine
-              key={r.id}
-              row={r}
-              joint={joints[n]}
-              motion={goalLineMotion(r.id)}
-              under={rowsUnder(rows, n, goalLineMotion)}
-              column={columns[n]}
-              pad={pads[n]}
-            />
-          ))}
-        </>
-      ) : (
-        <div class="fold-block" {...lineMotion(goalLineMotion(m.id))}>
-          <MilestoneLine m={m} connector={connector} />
-          {isFoldShown ? (
-            <div class="fold-rows" data-motion={`closed-${motion}`}>
-              {shown.map((r, n) => (
-                <JointedLine key={r.id} row={r} joint={joints[n]} pad={pads[n]} />
-              ))}
-            </div>
-          ) : null}
-        </div>
-      )}
+      <div class="fold-block" {...lineMotion(goalLineMotion(m.id))}>
+        <MilestoneLine m={m} connector={connector} />
+        {folded && motion !== null ? (
+          <div class="fold-rows" data-motion={`closed-${motion}`}>
+            {folded.map((r, n) => (
+              <JointedLine
+                key={r.id}
+                row={r}
+                joint={foldJoints[n]}
+                motion={foldedRowMotion(r.id)}
+                under={rowsUnder(folded, n, foldedRowMotion)}
+                pad={foldPads[n]}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {rows.map((r, n) => (
+        <JointedLine
+          key={r.id}
+          row={r}
+          joint={joints[n]}
+          motion={goalLineMotion(r.id)}
+          under={rowsUnder(rows, n, goalLineMotion)}
+          column={columns[n]}
+          pad={pads[n]}
+        />
+      ))}
     </div>
   )
 }

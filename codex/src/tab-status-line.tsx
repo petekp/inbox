@@ -6,14 +6,12 @@ import {
   COUNTS_GAP,
   COUNTS_LABEL,
   countWords,
-  doneFoldRows,
   hasTreeDown,
-  unfoldedRows,
 } from '../../core/view/status-folds'
 import { statusRowPads } from '../../core/view/status-gaps'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
-import { closingFolds, tabState } from './tab-state'
+import { tabState } from './tab-state'
 import type { Key } from './tab-state'
 import { NameLine, nameClassOf, WasLine } from './tab-status-name'
 import { chevronOf, isParentFolded, ParentName, toggleParentFold } from './tab-status-fold'
@@ -22,7 +20,9 @@ import { clickFold, foldMotion, toggleStatusFold } from './tab-fold-all'
 import { dispatch, pressRow } from './tab-ui'
 import { outOn } from './tab-press'
 import { pulseInStep, markClassOf, MarkGlyph } from './tab-parts'
-import { connectorClass, connectorMotion, lineMotion } from './tab-line-steps'
+import { connectorClass, connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-line-steps'
+import { foldedRowMotion } from './tab-done-fold-steps'
+import { padsWithoutLeaving } from '../../core/view/leave-hold'
 
 let measuring: CanvasRenderingContext2D | null | undefined
 
@@ -57,9 +57,6 @@ function statusKey({ press, label, emphasis, kind }: StatusKey): Key {
 
 /** Lists more of an open done fold's rows. */
 const showStatusEarlier = (id: string) => dispatch([{ type: 'status-earlier', id }])
-
-/** How many times the person pressed Show earlier in each open done fold. */
-export const earlierPresses = (id: string) => tabState.ui.statusEarlier[id] ?? 0
 
 /** A row's depth, which the Status CSS reads to step the row in and to place its tree line. */
 const depthStyle = (row: StatusRow) => ({ '--depth': row.depth })
@@ -222,6 +219,7 @@ export function StatusLine({
   if (row.kind === 'done-fold' || row.kind === 'counts') {
     const isUnfolded = tabState.ui.statusUnfolded.includes(row.id)
     const fold = foldMotion(row.id)
+    const folded = tabState.lastStatus?.folded[row.id]
     const chevron = <Icon name={isUnfolded ? 'down' : 'right'} />
     const doneWords = row.kind === 'done-fold' ? row.text.split(' ') : []
 
@@ -267,15 +265,9 @@ export function StatusLine({
             )}
           </button>
         </div>
-        {isUnfolded || closingFolds.has(fold) ? (
+        {folded ? (
           <div class="fold-rows" data-motion={`closed-${fold}`}>
-            <FoldRows
-              rows={unfoldedRows(
-                row.kind === 'done-fold' ? doneFoldRows(row, earlierPresses) : row.rows,
-                () => false,
-                isParentFolded,
-              )}
-            />
+            <FoldRows rows={folded} />
           </div>
         ) : null}
       </div>
@@ -305,14 +297,21 @@ export function StatusLine({
   )
 }
 
-/** The rows a done fold opens to, each padded by its neighbors. */
+/** The rows a done fold opens to, each padded by its neighbors once the rows that leave have gone. */
 function FoldRows({ rows }: { rows: StatusRow[] }) {
-  const pads = rowPads(rows)
+  const isLeaving = isLeavingLine(foldedRowMotion)
+  const pads = rowPads(rows, padsWithoutLeaving(rows, isLeaving, statusRowPads), isLeaving)
 
   return (
     <>
       {rows.map((r, n) => (
-        <StatusLine key={r.id} row={r} pad={pads[n]} />
+        <StatusLine
+          key={r.id}
+          row={r}
+          motion={foldedRowMotion(r.id)}
+          under={rowsUnder(rows, n, foldedRowMotion)}
+          pad={pads[n]}
+        />
       ))}
     </>
   )

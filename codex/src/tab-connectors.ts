@@ -43,7 +43,7 @@ export function showConnectors() {
       continue
     }
     const milestone = group?.querySelector<HTMLElement>(':scope > [data-motion]') ?? null
-    const joinsHeld = [next, milestone].some(r => r !== undefined && r !== null && r !== el && isHeldRow(r))
+    const joinsHeld = [next, milestone].some(r => r !== undefined && r !== null && !r.contains(el) && isHeldRow(r))
     const isArmOffHeldPath = el.matches('.arm-entering') && group !== null && isHeldLine(group)
     if (!isPathLine && (joinsHeld || isArmOffHeldPath)) {
       connectorFades.set(

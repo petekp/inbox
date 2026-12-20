@@ -14,17 +14,15 @@ import { FIELD_EMPHASIS } from '../../core/view/field-buttons'
 import { levelClass, WasText } from './tab-status-name'
 import { markClassOf, MarkGlyph, EmptyState } from './tab-parts'
 import { GOAL_WAS_LINE, goalHeadMotion, goalLineMotion, statusRowMotion } from './tab-status-steps'
-import { connectorMotion, lineMotion } from './tab-line-steps'
+import { connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-line-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { firstRowPad, Keys, rowPads, StatusLine } from './tab-status-line'
 import { statusRowPads } from '../../core/view/status-gaps'
 import {
-  isLeavingLine,
   milestoneGroups,
   MilestoneList,
   MilestonesFold,
   padBelowStaying,
-  rowsUnder,
 } from './tab-status-milestones'
 
 /** The goal's text field, with its submit button and Cancel. Its draft stays until the goal arrives. */
