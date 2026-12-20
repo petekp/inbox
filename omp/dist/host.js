@@ -17558,7 +17558,13 @@ function opOf(key, f) {
     return f[0] ? { kind: "next", ref: f[0] } : null;
   return null;
 }
-function lineOps(key, f) {
+function newFields(f) {
+  const [first, second, ...rest] = f;
+  const isNameFirst = anyStatus(first) === null && anyStatus(second) !== null;
+  return isNameFirst ? [second ?? "", first ?? "", ...rest] : f;
+}
+function lineOps(key, given) {
+  const f = key === "NEW" ? newFields(given) : given;
   const [status, name, text = ""] = f;
   const isNewDone = key === "NEW" && statusWord(status) === "done";
   if (isNewDone && name) {
