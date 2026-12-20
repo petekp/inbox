@@ -6,13 +6,14 @@ import { parseReply } from '../core/domain/reply-parse'
 import { buildPrompt, systemText } from '../core/domain/ledger-prompt'
 import { hostStatusSystem } from '../core/domain/status-prompt'
 import { statusRetry } from '../core/domain/status-retry'
+import { isActiveReply, withChangeNoted } from '../core/domain/status-freshness'
 import { screenText } from '../core/domain/inbox-text'
 import type { StatusCallInput } from '../core/domain/status-prompt'
 import { askStatus } from '../core/domain/status'
 import type { StatusAnswer } from '../core/domain/status'
 import { childEnded, lookEnded, lookStarted } from '../core/domain/status-children'
 import { emptySession } from '../core/view/session-files'
-import { appliedStatus, failedStatus } from '../core/runtime/session-status'
+import { appliedStatus, failedStatus, isStatusCallCurrent } from '../core/runtime/session-status'
 import { statusCallPrompt } from '../core/runtime/status-records'
 import type { StatusExchange, StatusRecord } from '../core/runtime/status-records'
 import { statusPage } from '../core/view/status-page'
@@ -267,10 +268,15 @@ async function statusCall(
   const current = during(s)
   const readSetAt = input.last?.goal?.setAt ?? null
   const readRemovedAt = input.last?.goalRemoved?.removedAt ?? null
-  const session =
+  const isCatchUp = read.kind === 'catch-up'
+  let session =
     answer === null
-      ? failedStatus(current, last.text, turns, now)
-      : appliedStatus(current, answer, turns, now, readSetAt, false, input.now, readRemovedAt)
+      ? failedStatus(current, last.text, turns, now, isCatchUp)
+      : appliedStatus(current, answer, turns, now, readSetAt, isCatchUp, input.now, readRemovedAt)
+  if (answer !== null && isStatusCallCurrent(current, turns)) {
+    const overview = withChangeNoted(current.ledger.overview, session.ledger.overview, isActiveReply(read), now)
+    session = { ...session, ledger: { ...session.ledger, overview } }
+  }
 
   return { session, log, isFailed: answer === null, readSetAt }
 }
