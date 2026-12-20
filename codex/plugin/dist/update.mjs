@@ -1511,6 +1511,9 @@ function goalRefusal(o, start, kind, now) {
 }
 
 // ../core/domain/status-milestone-work.ts
+function openedAtOf(s) {
+  return s.openedAt ?? s.createdAt;
+}
 function forgetSeenWas(m, lastLookAt) {
   if (lastLookAt !== null && m.changedAt <= lastLookAt) m.was = null;
 }
@@ -1521,8 +1524,8 @@ function withWorkDoneMilestones(o, now) {
     const linked = o.subjects.filter((s) => o.serves[s.id] === m.id);
     const isClosedSinceJudged = (s) => {
       const closedAt2 = s.closedAt ?? -Infinity;
-      const isOpenedHere = s.createdAt === now;
-      return !isOpenedHere && closedAt2 >= m.changedAt && closedAt2 > (m.keptOpenAt ?? -Infinity);
+      const isOpenBeforeClosing = openedAtOf(s) < closedAt2;
+      return isOpenBeforeClosing && closedAt2 >= m.changedAt && closedAt2 > (m.keptOpenAt ?? -Infinity);
     };
     const isWorkDone = linked.length > 0 && linked.every((s) => !isOpen(s) && !isFiledForLater(s)) && linked.some((s) => s.status === "done") && linked.some(isClosedSinceJudged);
     if (!isWorkDone) return m;
@@ -3746,21 +3749,27 @@ function wasAndMerged(was, merged) {
   if (old) return { was: old[2] ?? null, merged: old[1] };
   return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
 }
+function createdBeforeClosing(closedAt2) {
+  return closedAt2 - 1;
+}
 function subjectOf(saved) {
   const s = saved;
   const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
   const changedAt = time2(s?.changedAt);
   const keptAt = time2(s?.keptAt);
+  const openedAt = time2(s?.openedAt);
   if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null) return null;
+  const closedAt2 = time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null);
   return {
     id: s.id,
     name: s.name,
     status,
     text: text(s.text),
     ...wasAndMerged(s.was, s.merged),
-    createdAt: time2(s.createdAt) ?? changedAt,
+    createdAt: time2(s.createdAt) ?? (closedAt2 === null ? changedAt : createdBeforeClosing(closedAt2)),
     changedAt,
-    closedAt: time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
+    closedAt: closedAt2,
+    ...openedAt === null ? {} : { openedAt },
     ...keptAt === null ? {} : { keptAt },
     into: typeof s.into === "string" ? s.into : null
   };
@@ -7441,6 +7450,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       if (isIdle && isUnderWay(s)) s.keptAt = now;
       return;
     }
+    if (s.closedAt !== null) s.openedAt = now;
     s.status = status;
     s.text = clipWords(text3, TEXT_KEPT);
     s.closedAt = null;
@@ -7527,19 +7537,21 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       if (op.kind === "set") set(s, op.status, op.text);
       else if (op.kind === "done") {
         if (s.status === "done") continue;
+        const isRealWorkDropped = s.closedAt !== null && openedAtOf(s) < s.closedAt;
+        if (isOpen(s) || isRealWorkDropped) s.closedAt = now;
         s.status = "done";
         unfold(s);
         if (op.text) s.text = clipWords(op.text, TEXT_KEPT);
         forgetSeenWas2(s);
-        s.closedAt = now;
         s.changedAt = now;
         closedHere.add(s.id);
       } else if (op.kind === "drop") {
         const target2 = op.into ? find(op.into) : null;
+        const wasOpen = isOpen(s);
+        if (wasOpen) s.closedAt = now;
         unfold(s);
         s.status = "dropped";
         s.text = clipWords(op.why, TEXT_KEPT);
-        s.closedAt = now;
         s.into = target2 && target2.id !== s.id ? target2.id : null;
         s.changedAt = now;
         closedHere.add(s.id);
@@ -7547,6 +7559,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
           forgetSeenWas2(target2);
           target2.merged = target2.merged ? `${target2.merged}, ${s.name}` : s.name;
           target2.changedAt = now;
+          if (wasOpen && openedAtOf(s) < openedAtOf(target2)) target2.openedAt = openedAtOf(s);
           for (const [ask, ids] of Object.entries(o.askSubjects))
             if (ids.includes(s.id)) o.askSubjects[ask] = linksWith(ids, target2.id).filter((id) => id !== s.id);
         }

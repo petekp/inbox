@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-20T08:23:31.209Z. 751615 characters follow.
+// Built at 2026-12-20T15:48:48.652Z. 751841 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -7031,22 +7031,28 @@ function wasAndMerged(was, merged) {
     return { was: old[2] ?? null, merged: old[1] };
   return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
 }
+function createdBeforeClosing(closedAt) {
+  return closedAt - 1;
+}
 function subjectOf(saved) {
   const s = saved;
   const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
   const changedAt = time2(s?.changedAt);
   const keptAt = time2(s?.keptAt);
+  const openedAt = time2(s?.openedAt);
   if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null)
     return null;
+  const closedAt = time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null);
   return {
     id: s.id,
     name: s.name,
     status,
     text: text(s.text),
     ...wasAndMerged(s.was, s.merged),
-    createdAt: time2(s.createdAt) ?? changedAt,
+    createdAt: time2(s.createdAt) ?? (closedAt === null ? changedAt : createdBeforeClosing(closedAt)),
     changedAt,
-    closedAt: time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
+    closedAt,
+    ...openedAt === null ? {} : { openedAt },
     ...keptAt === null ? {} : { keptAt },
     into: typeof s.into === "string" ? s.into : null
   };

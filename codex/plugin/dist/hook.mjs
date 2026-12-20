@@ -2623,21 +2623,27 @@ function wasAndMerged(was, merged) {
   if (old) return { was: old[2] ?? null, merged: old[1] };
   return { was: typeof was === "string" ? was : null, merged: typeof merged === "string" ? merged : null };
 }
+function createdBeforeClosing(closedAt2) {
+  return closedAt2 - 1;
+}
 function subjectOf(saved) {
   const s = saved;
   const status = STATUSES.find((x) => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)];
   const changedAt = time2(s?.changedAt);
   const keptAt = time2(s?.keptAt);
+  const openedAt = time2(s?.openedAt);
   if (!s || typeof s.id !== "string" || typeof s.name !== "string" || !status || changedAt === null) return null;
+  const closedAt2 = time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null);
   return {
     id: s.id,
     name: s.name,
     status,
     text: text(s.text),
     ...wasAndMerged(s.was, s.merged),
-    createdAt: time2(s.createdAt) ?? changedAt,
+    createdAt: time2(s.createdAt) ?? (closedAt2 === null ? changedAt : createdBeforeClosing(closedAt2)),
     changedAt,
-    closedAt: time2(s.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
+    closedAt: closedAt2,
+    ...openedAt === null ? {} : { openedAt },
     ...keptAt === null ? {} : { keptAt },
     into: typeof s.into === "string" ? s.into : null
   };
