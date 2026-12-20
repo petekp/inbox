@@ -18,7 +18,6 @@ import {
   INSIDE_GAP,
   LINE_HEIGHT,
   MARK_W,
-  NEST,
   FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
@@ -253,8 +252,14 @@ export const lineEl = (text: string, color: Theme[keyof Theme], indent: number =
  * inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
  * keep their names slide with it. Its words wrap where `p.insets` says while it slides.
  */
-export function nestedEl(el: Element, id: string, depth: number, p: Pick<Paint, 'insets' | 'now'>, inset = 0): Element {
-  const at = depth * NEST + inset
+export function nestedEl(
+  el: Element,
+  id: string,
+  depth: number,
+  p: Pick<Paint, 'insets' | 'now' | 'step'>,
+  inset = 0,
+): Element {
+  const at = depth * p.step + inset
 
   return el
     .id(id)

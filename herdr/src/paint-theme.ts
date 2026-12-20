@@ -27,6 +27,8 @@ import {
   TEXT_PILL_PAD_X_PT,
   FILL_INSET_PT,
   FILL_RADIUS_PT,
+  STATUS_INDENT_PT,
+  indentStep,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
@@ -228,11 +230,13 @@ export const END_SPACE = 2 * EDGE
 
 /**
  * Marks hang in a column at the edge, and text after a mark starts at `TEXT_X`. A nested item's mark column starts
- * where its parent's text does.
+ * where its parent's text does, or closer in a narrow pane (`nestStep`).
  */
 export const MARK_W = MARK_PT
 export const TEXT_X = EDGE + MARK_W
-export const NEST = MARK_W
+
+/** How far each depth of nesting steps in, in a pane `paneWidth` wide at zoom 1, as the Codex tab's Status steps. */
+export const nestStep = (paneWidth: number) => indentStep(paneWidth, STATUS_INDENT_PT)
 
 /**
  * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, a row's
@@ -253,7 +257,7 @@ export const BUTTON_H = 7 * SPACE_UNIT
 export const BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT
 export const BOX_RADIUS = 10
 /** Help's keys and marks sit one nesting step under their section titles, as a nested Status item's marks do. */
-export const HELP_INDENT = NEST
+export const HELP_INDENT = MARK_W
 /** The widest key Help draws, "← →", is about 28 px wide, and 4 px more leave room for a font that draws it wider. */
 const HELP_KEY_W = 32
 /** The width of Help's left column, which holds a key or a mark, so every line's words start at one x: the widest key and `CONTROL_GAP`. */
@@ -309,6 +313,8 @@ export type Paint = {
   listRoom: number | null
   /** The width of a top-level row's text column, from the text's left edge to the pane's padding. */
   rowTextRoom: number
+  /** How far each depth of nesting steps in (`nestStep`). */
+  step: number
   /** The width the tab row holds inside the pane's padding. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
@@ -327,6 +333,7 @@ export const paneFit = (reported: { paneWidth: number; listHeight: number | null
   isNarrow: reported.paneWidth / zoom < NARROW_PANE,
   listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
   rowTextRoom: Math.max(0, reported.paneWidth / zoom - TEXT_X - EDGE),
+  step: nestStep(reported.paneWidth / zoom),
   tabRowRoom: Math.max(0, reported.paneWidth / zoom - 2 * EDGE),
 })
 
