@@ -60,7 +60,6 @@ import { ReflowHold } from './reflow-hold'
 import { HeldFades } from './held-fades'
 import { Heights, zoomOf } from './heights'
 import type { TimeLeft } from './time-left'
-import { isPaneKey } from './paint-chrome'
 import { MessageLook } from './paint-message'
 import { ListScroll } from './paint-list'
 import { renderInboxView } from './paint-scope'
@@ -414,7 +413,6 @@ export default class Inbox extends View {
     this.wake?.timer.cancel()
     this.wake = null
     this.releaseField()
-    this.heights.clear(isPaneKey)
     this.scroll?.startAllOver()
     if (sessionId) this.load(sessionId, cx)
   }

@@ -139,12 +139,14 @@ test('a Help column moves its words under its keys when its widest word would no
       keys: isUnder('j k', 'Select the next or previous row'),
       sessions: isUnder('This session', "This session's own tabs"),
       opacity: find('Select the next or previous row').node.style.opacity,
+      keyOpacity: find('j k').node.parent?.style.opacity,
     }
   }
   const narrowRoom = 144 - TEXT_X - EDGE
 
-  expect(drawn(144, narrowRoom - HELP_COLUMN + 4)).toEqual({ keys: true, sessions: true, opacity: undefined })
-  expect(drawn(144, narrowRoom - HELP_COLUMN)).toEqual({ keys: false, sessions: true, opacity: undefined })
-  expect(drawn(300, 300 - TEXT_X - EDGE - sessionsColumn)).toEqual({ keys: false, sessions: false, opacity: undefined })
-  expect(drawn(144, null).opacity).toBe(0)
+  const seen = { opacity: undefined, keyOpacity: undefined }
+  expect(drawn(144, narrowRoom - HELP_COLUMN + 4)).toEqual({ keys: true, sessions: true, ...seen })
+  expect(drawn(144, narrowRoom - HELP_COLUMN)).toEqual({ keys: false, sessions: true, ...seen })
+  expect(drawn(300, 300 - TEXT_X - EDGE - sessionsColumn)).toEqual({ keys: false, sessions: false, ...seen })
+  expect(drawn(144, null)).toMatchObject({ opacity: 0, keyOpacity: 0 })
 })

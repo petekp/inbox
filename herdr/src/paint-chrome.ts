@@ -28,7 +28,6 @@ import {
   faintOf,
   pressedFillOf,
   tint,
-  isHelpKey,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
@@ -342,11 +341,8 @@ export function zoomedHeaderEl(
     )
 }
 
-/** The key the tab row in words reports its width under. A session switch keeps it, since it holds no session's rows. */
+/** The key the tab row in words reports its width under. */
 const TAB_WORDS = 'tab words'
-
-/** Whether a measured size under `key` belongs to the pane rather than to a session, so a session switch keeps it. */
-export const isPaneKey = (key: string): boolean => key === TAB_WORDS || isHelpKey(key)
 
 /**
  * The tab row in words on one line, drawn hidden, whose width says whether the words fit. Every label is bold, as the

@@ -27,14 +27,15 @@ function wordsFitOf(column: NonNullable<StatusLine['helpColumn']>, p: Paint) {
  * A Help line: a key or a mark in the left column, then its words. A line in a column that `fitsNames` draws its name
  * on one line and measures it, and the column takes the widest name its lines measured. A hidden copy of the words
  * measures the widest word, and the words of the whole column move under their keys when one would not fit beside
- * them (`wordsFitOf`). The words wait unseen until the column has measured, so they never show broken inside a word
- * or over a name the column is still too narrow for.
+ * them (`wordsFitOf`). The line waits unseen until the column has measured, so its words never show broken inside a
+ * word or over a name the column is still too narrow for, and its key never shows where the words' form would move it.
  */
 export function helpLineEl(s: StatusLine, does: string, p: Paint): Element {
   const { t } = p
   const column = s.helpColumn ?? { lines: [s.id], fitsNames: false }
   const { keyWidth, fit } = wordsFitOf(column, p)
   const isUnder = fit === 'under'
+  const isMeasuring = fit === 'measuring'
   const key = helpNameKey(s.id)
   const name = column.fitsNames
     ? div()
@@ -50,7 +51,7 @@ export function helpLineEl(s: StatusLine, does: string, p: Paint): Element {
     .min_w(0)
     .whitespace_normal()
     .text_color(t.muted)
-    .when(fit === 'measuring', e => e.opacity(0))
+    .when(isMeasuring, e => e.opacity(0))
     .child(does)
 
   return (isUnder ? v_flex() : h_flex().items_start())
@@ -62,6 +63,7 @@ export function helpLineEl(s: StatusLine, does: string, p: Paint): Element {
       h_flex()
         .flex_none()
         .when(!isUnder, e => e.w(keyWidth))
+        .when(isMeasuring, e => e.opacity(0))
         .child(s.mark ? markEl(s.mark, t) : name),
     )
     .child(words)
