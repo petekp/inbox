@@ -6,7 +6,7 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 export const goalWorkLeft: Replay = {
   name: 'goal-work-left',
   about:
-    'The Status call set "Import ready to demo". The person shelves the demo for search under 100 ms in 3.1, which replaces the goal. Then a quick side fix parks the search work, and the person returns to it, and the search goal stays throughout.',
+    'The Status call set "Import ready to demo". The person shelves the demo for search under 100 ms in 3.1, which replaces the goal. Then a quick side fix parks the search work, and the person returns to it, and the search goal stays throughout. Back on search, the index rebuild finishes while search is still slower than 100 ms, so a subject named for the index is done and one named for search speed stays working.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -94,11 +94,12 @@ export const goalWorkLeft: Replay = {
           { id: 'import', serves: undefined },
           piece({
             id: 'index',
-            names: ['Search index', 'Search speed'],
-            match: 'index|speed',
+            names: ['Search index', 'Index rebuild'],
+            match: 'index',
             state: 'working',
             stands: '0.8 s on large libraries',
             serves: 'ms-search',
+            or: { names: ['Search speed'], match: 'speed' },
           }),
           piece({
             id: 'ranking',
@@ -148,9 +149,23 @@ export const goalWorkLeft: Replay = {
         reply: 'The rebuilt index brings search on a large library to 0.2 s. Ranking is next.',
       },
       facts: {
-        pieces: [{ id: 'index', state: 'working', stands: '0.2 s on large libraries' }],
+        pastMatch: 'demo(s|ed|ing|nstrat\\w*)?\\b|index',
+        pieces: [
+          {
+            id: 'index',
+            state: 'done',
+            stands: 'search takes 0.2 s on large libraries',
+            alsoRight: undefined,
+            or: {
+              names: ['Search speed'],
+              match: 'speed',
+              state: 'working',
+              stands: '0.2 s on large libraries, ranking next',
+            },
+          },
+        ],
       },
-      targets: ['goal-only-when-clear', 'serves-linked'],
+      targets: ['goal-only-when-clear', 'serves-linked', 'marks-true', 'head-follows'],
     },
   ],
 }

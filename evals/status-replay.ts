@@ -22,6 +22,7 @@ import type { RowPress } from '../core/domain/presses'
 import type { StatusPage } from '../core/view/status-page'
 import type { CallKind, ChildKind, Exchange, HostTask, Item, Ledger, Place, Session } from '../types'
 import { factsAfter, factsForPage } from './status-facts'
+import { piecesForPage } from './status-rule-helpers'
 import type { Facts, FactsChange } from './status-facts'
 import { pageText } from './status-page-text'
 import { HOSTS, LIMITS } from './model-agents'
@@ -300,7 +301,8 @@ export function startSession(replay: Pick<Replay, 'start'>): Session {
 
 /**
  * Runs one step: its host events, then its calls, then the page as it would draw at the step's time. A reply's ledger
- * call that gives no usable answer skips the Status call, as in the product.
+ * call that gives no usable answer skips the Status call, as in the product. Its result holds the facts the page's
+ * rows pick, and the next step starts from the facts before that pick.
  */
 async function runStep(
   replay: Replay,
@@ -309,7 +311,7 @@ async function runStep(
   step: Step,
   index: number,
   facts: Facts,
-): Promise<StepResult> {
+): Promise<{ result: StepResult; facts: Facts }> {
   const now = step.time ?? minutes(step.at)
   let session = (step.events ?? []).reduce((x, e) => withEvent(x, e, now), s)
   const during = (x: Session) => (step.eventsDuringCall ?? []).reduce((y, e) => withEvent(y, e, now), x)
@@ -367,19 +369,21 @@ async function runStep(
     calls.push(r.log)
   }
   const page = statusPage(session, now)
-
-  return {
+  const overview = session.ledger.overview
+  const after = factsForPage(factsAfter(facts, step.facts), overview?.goal?.text ?? null)
+  const result = {
     index,
     label: step.label,
     now,
     session,
     page,
     text: pageText(page),
-    facts: factsForPage(factsAfter(facts, step.facts), session.ledger.overview?.goal?.text ?? null),
     calls,
     isStatusFailed,
     readSetAt,
   }
+
+  return { result: { ...result, facts: piecesForPage(after, overview ?? null) }, facts: after }
 }
 
 /** Runs every step of `replay` in order, each on the session the step before left. */
@@ -389,8 +393,8 @@ export async function runReplay(replay: Replay, deps: ReplayDeps): Promise<StepR
   let facts: Facts = { ...replay.start.facts, changed: [] }
   for (const [index, step] of replay.steps.entries()) {
     const r = await runStep(replay, deps, session, step, index, facts)
-    results.push(r)
-    session = r.session
+    results.push(r.result)
+    session = r.result.session
     facts = r.facts
   }
 
