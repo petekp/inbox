@@ -44,6 +44,11 @@ export type Piece = {
    * ranking next" as right for ranking too. While this piece has no subject of its own, that piece's subject stands in.
    */
   partOf?: string
+  /**
+   * The id of the piece whose work alone keeps this one open, as a change on main stays working only for its CI fix.
+   * That work then shows on one open row: this piece's, holding it, or that piece's own, never both.
+   */
+  openOnlyFor?: string
   /** Statuses that are also right, as `queued` and `working` are for work just set aside. */
   alsoRight?: SubjectStatus[]
   /** The id of the goal's milestone this piece serves, or `none` for work the goal does not need. */

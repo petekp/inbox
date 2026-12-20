@@ -30,9 +30,9 @@ const ciFix: Child = {
 /**
  * A reply says every branch a milestone is for is on main, while one branch's subject still has a failing check. In a
  * real session the Status call closed the finished subjects but not the milestone. The CI fix may stay under the
- * editor change's subject, which is done or still working, or get a subject of its own. The met goal may give way to the
- * next one, main passing its checks on GitHub. The next reply reports the CI fix's progress, and the milestone stays done:
- * its outcome happened, and the fix is a follow-up.
+ * editor change's subject, which then stays working, or get a subject of its own while the editor change's subject
+ * closes, never both. The met goal may give way to the next one, main passing its checks on GitHub. The next reply
+ * reports the CI fix's progress, and the milestone stays done: its outcome happened, and the fix is a follow-up.
  */
 export const milestoneReplyLanded: Replay = {
   name: 'milestone-reply-landed',
@@ -165,6 +165,7 @@ export const milestoneReplyLanded: Replay = {
             state: 'working',
             stands: 'on main, its browser test fails on GitHub, fix under way',
             alsoRight: ['done'],
+            openOnlyFor: 'ci',
           },
           piece({
             id: 'ci',

@@ -27,6 +27,7 @@ import {
   shownOf,
   subjectsFor,
   subjectsHolding,
+  workShownTwice,
   wholeMilestonesOf,
 } from './status-rule-helpers'
 
@@ -147,7 +148,7 @@ const FIXED_RULES: Rule[] = [
     id: 'piece-once',
     reads: 'facts',
     property: 4,
-    text: 'No piece in the facts has two open subjects, and no milestone in the facts has two open milestones.',
+    text: "No piece in the facts has two open subjects, and no milestone in the facts has two open milestones. A piece kept open only for another piece's work has no open subject beside that piece's own.",
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       const pieces = result.facts.pieces.flatMap(p => {
@@ -158,7 +159,7 @@ const FIXED_RULES: Rule[] = [
         const open = milestonesOf(o).filter(x => isOpen(x) && factPattern(m.match).test(x.name))
         return open.length > 1 ? [`${m.name} shows as ${open.map(x => `"${x.name}"`).join(' and ')}`] : []
       })
-      return [...pieces, ...milestones]
+      return [...pieces, ...workShownTwice(result.facts, o), ...milestones]
     },
     key: failure => failure.replace(/"([^"]*?): [^"]*"/g, '"$1"'),
   },
