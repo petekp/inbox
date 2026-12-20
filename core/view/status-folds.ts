@@ -1,7 +1,37 @@
+import type { Ledger } from '../../types'
 import { foldGlyph } from './fold-chevron'
 import type { MilestoneRow } from './status-goal-page'
 import { STALL_GAP } from './status-page-parts'
 import type { StatusCount, StatusPage, StatusRow } from './status-page'
+
+/**
+ * Status parents and what waits on the person under each, by parent id. A parent is a subject with a delegate under it,
+ * or a milestone of the goal that a subject serves, which the person can fold by its name. Under a subject, what waits
+ * is each running delegate of it that Herdr shows blocked. Under a milestone, it is each open ask that holds up a subject
+ * serving it, and each blocked delegate of such a subject. An ask that holds up the parent itself shows in the ask row
+ * under it, which shows while the parent is folded, so it waits on no fold.
+ */
+export function waitingUnderParents(ledger: Pick<Ledger, 'overview' | 'items'>): Map<string, string[]> {
+  const o = ledger.overview
+  if (!o) return new Map()
+  const blockedOf = (subjectId: string) =>
+    o.children
+      .filter(c => c.subjectId === subjectId && c.endedAt === null && c.delegateState === 'blocked')
+      .map(c => c.id)
+  const asksOf = (subjectId: string) =>
+    ledger.items.filter(i => o.askSubjects[i.id]?.includes(subjectId)).map(i => i.id)
+  const subjects = o.subjects.filter(x => x.into === null)
+  const delegating = subjects.filter(x => o.children.some(c => c.subjectId === x.id))
+  const milestones = o.goal ? o.milestones.filter(m => subjects.some(x => o.serves[x.id] === m.id)) : []
+
+  return new Map<string, string[]>([
+    ...delegating.map((x): [string, string[]] => [x.id, blockedOf(x.id)]),
+    ...milestones.map((m): [string, string[]] => {
+      const serving = subjects.filter(x => o.serves[x.id] === m.id)
+      return [m.id, [...new Set(serving.flatMap(x => [...asksOf(x.id), ...blockedOf(x.id)]))]]
+    }),
+  ])
+}
 
 /** What the closed counts fold says before its counts. */
 export const COUNTS_LABEL = 'Also open: '

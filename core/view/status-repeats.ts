@@ -110,7 +110,6 @@ export function milestoneAsSubject(
 
   return {
     ...m,
-    id: row.id,
     mark: row.mark,
     tone: row.tone,
     name: row.name,
