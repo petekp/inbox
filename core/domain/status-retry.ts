@@ -249,10 +249,12 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
     const fixesNames = (retried: readonly Op[]) => {
       const known = namesFixedBy.get(retried)
       if (known !== undefined) return known
-      const added = keptRetryOps(retried, (op, r) => keepsPlain(op, r) || isNameAgainLine(op))
-      const merged = [...ops.filter(op => !isDropped(op) && !isRenamed(op)), ...added]
-      const fixed = applyStatus(input.last, { kind: 'ops', ops: merged }, input.now, askIds)
-      const isFixed = isNamingFixed(input.last, after, fixed, named)
+      const kept = ops.filter(op => !isDropped(op) && !isRenamed(op))
+      const pageWith = (added: Op[]) =>
+        applyStatus(input.last, { kind: 'ops', ops: [...kept, ...added] }, input.now, askIds)
+      const bare = pageWith(keptRetryOps(retried, keepsPlain))
+      const fixed = pageWith(keptRetryOps(retried, (op, r) => keepsPlain(op, r) || isNameAgainLine(op)))
+      const isFixed = isNamingFixed(input.last, after, { bare, fixed }, named)
       namesFixedBy.set(retried, isFixed)
       return isFixed
     }

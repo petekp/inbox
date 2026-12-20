@@ -191,8 +191,9 @@ export function withRestatedGoalAsMilestones(o: SessionStatus | null, ops: Op[],
  * of that name: its open subjects and asks stay linked to it. A line that revises the goal, as `goalRevision` says,
  * also carries a done milestone it names again, and one it names again as done, with every subject linked to it, so
  * finished work stays under its milestone. While a carried milestone's status is the same and the line gives it no
- * text, it keeps where it stands and when it closed. Every other link goes. The line judged each milestone after the
- * answer's subject lines, so one it writes as open is kept open at `now`: work closed by then does not close it.
+ * text, it keeps where it stands and when it closed. Every other link goes. A revision judged each milestone it carries
+ * after the answer's subject lines, so one it carries as open is kept open at `now`: work closed by then does not close
+ * it. A new goal's milestones close as `withWorkDoneMilestones` says.
  */
 function inferredGoal(
   o: SessionStatus,
@@ -208,6 +209,7 @@ function inferredGoal(
     const id = `m${o.nextMilestoneId + n}`
     const was = isCarriedFrom(m) ? earlier(m.name) : undefined
     const isSame = was !== undefined && was.status === m.status
+    const isKeptOpen = isRevision && was !== undefined && isOpen(m)
     if (was) carried.set(was.id, id)
     return {
       id,
@@ -217,7 +219,7 @@ function inferredGoal(
       was: null,
       changedAt: now,
       closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
-      ...(isOpen(m) ? { keptOpenAt: now } : {}),
+      ...(isKeptOpen ? { keptOpenAt: now } : {}),
     }
   })
   const goal: StatusGoal = {
@@ -250,6 +252,21 @@ function inferredGoal(
 }
 
 /**
+ * Whether a GOAL line names the goal `o` holds: its text restates the goal's, or it lists the milestones `held` holds,
+ * by name and with dropped ones left out.
+ */
+function namesGoal(o: SessionStatus, op: Extract<Op, { kind: 'goal' }>, held: SessionStatus = o): boolean {
+  const milestones = op.milestones
+    .slice(0, MILESTONES_MAX)
+    .flatMap(m => (m.status === 'dropped' ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]))
+
+  return (
+    o.goal !== null &&
+    (restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), o.goal.text) || hasGoalMilestones(held, milestones))
+  )
+}
+
+/**
  * Why a GOAL line may not set the goal as `o` stands, or null when it may, apart from the gate `goalRefusal` keeps. A
  * line that revises the goal needs no work outside it, since the goal's own open work moves to it, and it restates the
  * goal's milestones only when it names those the answer found. Nor does a goal after a met one with a milestone still
@@ -261,11 +278,8 @@ function goalLineRefusal(
   revisedFrom: SessionStatus | null,
 ): GoalRefusal['why'] | null {
   const text = clipWords(op.text, DESCRIPTION_KEPT)
-  const milestones = op.milestones
-    .slice(0, MILESTONES_MAX)
-    .flatMap(m => (m.status === 'dropped' ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]))
   const g = o.goal
-  const isCurrent = g !== null && (restatesGoal(text, g.text) || hasGoalMilestones(revisedFrom ?? o, milestones))
+  const isCurrent = namesGoal(o, op, revisedFrom ?? o)
   const isPrevious = g?.was != null && restatesGoal(text, g.was)
   const isRemoved = o.removedGoals.some(key => restatesGoal(text, key))
   if (op.milestones.length < MILESTONES_MIN) return 'few-milestones'
@@ -358,11 +372,10 @@ export function isRefusedGoalPart(last: SessionStatus, op: Op): boolean {
 }
 
 /**
- * Whether a GOAL line names another goal than `goal`, the one that runs: its text does not restate it. The MILESTONE
- * and SERVES lines beside such a line when code refuses it belong to the refused goal.
+ * Whether a GOAL line names another goal than the one `o` runs, as `namesGoal` reads it. The MILESTONE and SERVES lines
+ * beside such a line when code refuses it belong to the refused goal.
  */
-export const namesOtherGoal = (goal: StatusGoal | null, op: Extract<Op, { kind: 'goal' }>): boolean =>
-  goal === null || !restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), goal.text)
+export const namesOtherGoal = (o: SessionStatus, op: Extract<Op, { kind: 'goal' }>): boolean => !namesGoal(o, op)
 
 /** An ask's links with `id` added after the others, once. */
 export const linksWith = (ids: readonly string[], id: string): string[] => (ids.includes(id) ? [...ids] : [...ids, id])

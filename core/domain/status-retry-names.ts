@@ -19,23 +19,32 @@ export function subjectNamedMilestones(last: SessionStatus | null, after: Sessio
 }
 
 /**
- * Whether `fixed`, the Status after the first answer with a retry's lines in place of its lines for `named`, names
- * fewer milestones after subjects than `after`, the Status after the first answer alone. The goal `after` holds must
- * still run as that answer set or kept it, and each subject that served one of `named` must still serve a milestone.
+ * Whether a retry's lines named `named`, the milestones the first answer named after subjects, for their outcomes.
+ * `fixed` is the Status after the first answer with the retry's lines in place of its lines for `named`, and `bare` the
+ * same without the retry's GOAL, MILESTONE and SERVES lines. The goal `after` holds must still run as the first answer
+ * set or kept it, and fewer milestones are named after subjects. The retry's lines must change the page: `fixed` names
+ * a milestone `bare` lacks, and each subject that served one of `named` serves another milestone than on `bare`.
  */
 export function isNamingFixed(
   last: SessionStatus | null,
   after: SessionStatus | null,
-  fixed: SessionStatus | null,
+  { bare, fixed }: { bare: SessionStatus | null; fixed: SessionStatus | null },
   named: readonly Milestone[],
 ): boolean {
   if (!after?.goal || !fixed?.goal || fixed.goal.setAt !== after.goal.setAt) return false
+  const kept = (o: SessionStatus | null) => (o?.milestones ?? []).filter(m => m.status !== 'dropped')
+  const servedName = (o: SessionStatus | null, s: Subject) => {
+    const m = kept(o).find(x => x.id === o?.serves[s.id])
+    return m && nameKey(m.name)
+  }
+  const bareNames = new Set(kept(bare).map(m => nameKey(m.name)))
+  const isNameAdded = kept(fixed).some(m => !bareNames.has(nameKey(m.name)))
   const ids = new Set(named.map(m => m.id))
-  const servesMilestone = (s: Subject) =>
-    fixed.milestones.some(m => m.id === fixed.serves[s.id] && m.status !== 'dropped')
-  const isWorkKept = after.subjects.every(s => !ids.has(after.serves[s.id] ?? '') || servesMilestone(s))
+  const isWorkMoved = after.subjects
+    .filter(s => ids.has(after.serves[s.id] ?? ''))
+    .every(s => servedName(fixed, s) !== undefined && servedName(fixed, s) !== servedName(bare, s))
 
-  return isWorkKept && subjectNamedMilestones(last, fixed).length < named.length
+  return isNameAdded && isWorkMoved && subjectNamedMilestones(last, fixed).length < named.length
 }
 
 export function subjectNameAsk(milestones: readonly Milestone[]): string {

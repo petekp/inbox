@@ -16,6 +16,8 @@ const revision = (name: string) =>
   `GOAL: Search ready to ship | working Search fast: 0.3 s now; working Search results: sort started; queued ${name}: not started\nSERVES: Typo tolerance | ${name}`
 const milestone = (name: string) => `MILESTONE: queued | ${name} | not started\nSERVES: Typo tolerance | ${name}`
 const running = () => after(null, `${SUBJECTS}\n${goal('Search results')}`, 20 * MIN)
+const alone = (name: string) => `MILESTONE: queued | ${name} | not started`
+const moved = (name: string) => `MILESTONE: working | ${name} | sort started\nSERVES: Recency ranking | ${name}`
 
 async function asked(last: SessionStatus | null, answers: (string | null)[]) {
   const prompts: string[] = []
@@ -67,6 +69,13 @@ test('a milestone a GOAL or MILESTONE line names after a subject is asked for on
   expect(added.prompts).toHaveLength(2)
   expect(namesOf(added.o)).toEqual(['Search fast', 'Search results', 'Typos forgiven'])
   expect(servedBy(added.o, 'Typo tolerance')).toBe('Typos forgiven')
+
+  const lone = await asked(running(), [`${TYPO}\n${alone('Typo tolerance')}`, alone('Typos forgiven')])
+  expect(namesOf(lone.o)).toEqual(['Search fast', 'Search results', 'Typos forgiven'])
+
+  const taken = await asked(running(), [moved('Recency ranking'), moved('Recent notes first')])
+  expect(namesOf(taken.o)).toEqual(['Search fast', 'Search results', 'Recent notes first'])
+  expect(servedBy(taken.o, 'Recency ranking')).toBe('Recent notes first')
 })
 
 test('a second answer that names no milestone for its outcome leaves the first answer, with or without a goal before it', async () => {
@@ -92,5 +101,16 @@ test('a second answer that names no milestone for its outcome leaves the first a
     expect(added.o?.goal?.text).toBe('Fast search with recent notes first')
     expect(namesOf(added.o)).toEqual(['Search fast', 'Search results', 'Typo tolerance'])
     expect(servedBy(added.o, 'Typo tolerance')).toBe('Typo tolerance')
+  }
+
+  for (const second of [...nothing, alone('Typo tolerance')]) {
+    const lone = await asked(running(), [`${TYPO}\n${alone('Typo tolerance')}`, second])
+    expect(namesOf(lone.o)).toEqual(['Search fast', 'Search results', 'Typo tolerance'])
+  }
+
+  for (const second of [...nothing, alone('Recent notes first')]) {
+    const taken = await asked(running(), [moved('Recency ranking'), second])
+    expect(namesOf(taken.o)).toEqual(['Search fast', 'Search results', 'Recency ranking'])
+    expect(servedBy(taken.o, 'Recency ranking')).toBe('Recency ranking')
   }
 })

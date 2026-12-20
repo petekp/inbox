@@ -228,6 +228,17 @@ test('a GOAL that revises an inferred goal keeps each done subject under the don
   expect(nextGoal.serves).toEqual({})
 })
 
+test('a GOAL that sets a new goal closes a milestone it writes as open once the same answer finished all its work', () => {
+  const met = after(linked(), 'DONE: s1 | merged\nDONE: s2 | merged\nDONE: m4 | published', 22 * MIN)
+  const shared = after(met, NEW_WORK, 25 * MIN)
+  const o = after(shared, `DONE: s3 | merged\n${NEXT}\nSERVES: s3 | Share extension in`, 30 * MIN)
+  const share = o.milestones.find(m => m.name === 'Share extension in')
+
+  expect(o.goal?.text).toBe('Notes 2.6 on TestFlight')
+  expect(share).toMatchObject({ status: 'done', closedAt: 30 * MIN })
+  expect(o.serves.s3).toBe(share?.id)
+})
+
 test('a GOAL that cuts and adds nothing or names none of the open work does not replace a goal with open work, and one that renames a milestone must send its work to Other work', () => {
   const o = linked()
   const at = 25 * MIN

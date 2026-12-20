@@ -44,23 +44,21 @@ test('beside a refused GOAL line that names another goal, MILESTONE and SERVES l
   expect(typed.milestones.map(m => m.name)).toEqual(['2.5 live', 'Store review'])
 })
 
-test('beside a refused GOAL line that restates the goal that runs, MILESTONE and SERVES lines add to that goal', () => {
+test('beside a refused GOAL line that restates the goal that runs, or lists its milestones under other words, MILESTONE and SERVES lines add to that goal', () => {
   const o = after(linked(), NEW_WORK, 22 * MIN)
-  const restated = after(
-    o,
-    [
-      'GOAL: Notes 2.5 in the store | working Cleanup done; queued Share extension in',
-      'MILESTONE: working | Share extension in | links make notes',
-      'SERVES: s3 | Share extension in',
-    ].join('\n'),
-    25 * MIN,
-  )
-  const added = restated.milestones.find(m => m.name === 'Share extension in')
+  const share = 'MILESTONE: working | Share extension in | links make notes\nSERVES: s3 | Share extension in'
+  const restated = 'GOAL: Notes 2.5 in the store | working Cleanup done; queued Share extension in'
+  const listed =
+    'GOAL: Ship the next release | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published'
 
-  expect(restated.goalRefused?.line).toBe('goal')
-  expect(restated.goal?.text).toBe('Notes 2.5 in the store')
-  expect(restated.milestones.map(m => m.name)).toEqual([...KEPT, 'Share extension in'])
-  expect(restated.serves.s3).toBe(added?.id)
+  for (const line of [restated, listed]) {
+    const added = after(o, `${line}\n${share}`, 25 * MIN)
+    const milestone = added.milestones.find(m => m.name === 'Share extension in')
+    expect(added.goalRefused?.line).toBe('goal')
+    expect(added.goal?.text).toBe('Notes 2.5 in the store')
+    expect(added.milestones.map(m => m.name)).toEqual([...KEPT, 'Share extension in'])
+    expect(added.serves.s3).toBe(milestone?.id)
+  }
 })
 
 test('a GOAL line with too few milestones after a RETIRE that clears a goal is asked once more, and the GOAL of the second answer sets the goal', async () => {
