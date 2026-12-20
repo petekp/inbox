@@ -1,4 +1,4 @@
-import { desktopLines, desktopTextPt } from './desktop-metrics'
+import { desktopTextPt } from './desktop-metrics'
 import type { PaneBase } from './pane-context'
 import type { PaneRowKeys } from './pane-row-keys'
 import type { PaneRowLines } from './pane-row-lines'
@@ -13,7 +13,7 @@ import {
   TREE_LINE_AT,
 } from './pane-sizes'
 import { STATUS_TEXT_LINES, type StatusBranch, type StatusStall } from '../../core/view/status-page'
-import { nameBeforeStall, STALL_GAP } from '../../core/view/status-page-parts'
+import { statusNameSpans } from './status-name-spans'
 import { desktopSpanLines, type TerminalSpan, terminalSpanLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 import { paneDesktopTree } from './pane-desktop-tree'
@@ -79,36 +79,14 @@ export function paneStatusLines({
         : terminalSpanLines(spans, statusTextWidth(depth), limit),
       statusTextWidth(depth),
     )
-  /** A row's stall word, muted, never split by a wrap. */
-  const stallSpan = (stall: StatusStall): TerminalSpan => {
-    const text = look === 'desktop' ? stall.text.replaceAll(' ', '\u00a0') : stall.text
-
-    return { text, isUnbroken: true, isMuted: true }
-  }
   /**
-   * A row's name with its stall word after `STALL_GAP`, on the line of the name's last word, which a wrap never
-   * splits from them. `nameBeforeStall` cuts the name so the line fits `STATUS_TEXT_LINES`.
+   * A row's name with its stall word after `STALL_GAP`, or on its own line below the name, as `statusNameSpans` places
+   * it, with `reserve` of the line's width left free after them.
    */
   const nameSpans = (name: TerminalSpan, stall: StatusStall, depth: number, reserve = 0) => {
     const width = statusTextWidth(depth) - reserve
-    const gap = look === 'desktop' ? STALL_GAP.replaceAll(' ', '\u00a0') : STALL_GAP
-    const spans = (shown: string): TerminalSpan[] => [
-      { ...name, text: shown },
-      { text: gap, isMuted: true, isUnbroken: true },
-      stallSpan(stall),
-    ]
-    const lineCount = (shown: string) =>
-      look === 'desktop'
-        ? desktopLines(
-            spans(shown)
-              .map(s => s.text)
-              .join(''),
-            width,
-          ).length
-        : terminalSpanLines(spans(shown), width).length
-    const shown = nameBeforeStall(name.text, x => lineCount(x) <= STATUS_TEXT_LINES)
 
-    return { spans: spans(shown), width }
+    return { spans: statusNameSpans(look, name, stall, width), width }
   }
   /** A name line's spans, with `reserve` of the line's width left free after them, and the width they wrap in. */
   const nameLineSpans = (name: TerminalSpan, stall: StatusStall | null, depth: number, reserve: number) =>
