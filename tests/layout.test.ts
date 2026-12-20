@@ -2,7 +2,15 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import {
+  actionsOutdent,
   CHILD_GAP_PT,
+  EDGE_PT,
+  indentStep,
+  MARK_PT,
+  MIN_STEP_PT,
+  MIN_TEXT_COLUMN_PT,
+  STATUS_DEEPEST_DEPTH,
+  STATUS_INDENT_PT,
   HEAD_GAP_PT,
   INSIDE_GAP_PT,
   ITEM_GAP_PT,
@@ -24,4 +32,29 @@ test('a heading sits closer to its first item than two items sit, so it reads as
 test('two rows’ padding fills the gap between them, and a list’s title and fold sit closer to its rows’ text than two rows’ text', () => {
   expect(2 * ROW_PAD_PT).toBe(ITEM_GAP_PT)
   expect(LIST_MARGIN_PT + ROW_PAD_PT < ITEM_GAP_PT).toBe(true)
+})
+
+test('a nested Status row keeps whole words in a narrow tab: every indent step shrinks alike, never under its floor', () => {
+  const deepestText = (width: number) =>
+    width - 2 * EDGE_PT - MARK_PT - STATUS_DEEPEST_DEPTH * indentStep(width, STATUS_INDENT_PT)
+  expect(indentStep(360, STATUS_INDENT_PT)).toBe(MARK_PT)
+  expect(deepestText(220) >= MIN_TEXT_COLUMN_PT).toBe(true)
+  expect(indentStep(140, STATUS_INDENT_PT)).toBe(MIN_STEP_PT)
+  const steps = Array.from({ length: 300 }, (_, n) => indentStep(100 + n, STATUS_INDENT_PT))
+  expect(steps.every((step, n) => n === 0 || (step >= (steps[n - 1] ?? 0) && step - (steps[n - 1] ?? 0) <= 1))).toBe(
+    true,
+  )
+})
+
+test('a Status row’s buttons gain the mark column as the indent step shrinks, and slide with the width without a jump', () => {
+  const buttonsAt = (width: number, depth: number) => {
+    const step = indentStep(width, STATUS_INDENT_PT)
+    return depth * step - actionsOutdent(step, STATUS_INDENT_PT)
+  }
+  expect(actionsOutdent(indentStep(360, STATUS_INDENT_PT), STATUS_INDENT_PT)).toBe(0)
+  expect(actionsOutdent(indentStep(140, STATUS_INDENT_PT), STATUS_INDENT_PT)).toBe(MARK_PT)
+  for (let depth = 1; depth <= STATUS_DEEPEST_DEPTH; depth++) {
+    const at = Array.from({ length: 300 }, (_, n) => buttonsAt(100 + n, depth))
+    expect(at.every((x, n) => n === 0 || Math.abs(x - (at[n - 1] ?? 0)) <= 2)).toBe(true)
+  }
 })

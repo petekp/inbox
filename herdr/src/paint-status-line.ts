@@ -13,12 +13,12 @@ import {
   helpNameKey,
   HELP_INDENT,
   LIST_GAP,
-  MARK_W,
   SEP,
   FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
+  nestedButtonsX,
   pressedFillOf,
 } from './paint-theme'
 import type { Paint } from './paint-theme'
@@ -229,6 +229,6 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
     )
     .when(s.buttons.length > 0, e =>
-      e.child(partEl('buttons', buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))),
+      e.child(partEl('buttons', buttonsEl(s.buttons, p, nestedButtonsX(p.step), isInert || areButtonsLeaving))),
     )
 }

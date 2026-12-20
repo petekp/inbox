@@ -1,4 +1,3 @@
-import { Icon } from './row-actions'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { textLevelOf } from '../../core/view/status-page-parts'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
@@ -57,8 +56,11 @@ export function MilestoneLine({
             data-fold={foldMotion(fold)}
             onClick={e => clickFold(e, tabState.ui.statusUnfolded.includes(fold), () => toggleStatusFold(fold))}
           >
-            <span class="faint">{m.name}</span>
-            <Icon name={tabState.ui.statusUnfolded.includes(fold) ? 'down' : 'right'} />
+            <NameLine
+              name={m.name}
+              stall={null}
+              chevron={{ isFolded: !tabState.ui.statusUnfolded.includes(fold), count: null, level: 'faint' }}
+            />
           </button>
         )}
         {m.text ? (

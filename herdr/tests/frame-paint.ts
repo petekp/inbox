@@ -1,3 +1,4 @@
+import { EDGE, TEXT_X, nestStep } from '../src/paint-theme'
 import type { Paint } from '../src/paint-theme'
 import type { Heights } from '../src/heights'
 import type { HeldFades } from '../src/held-fades'
@@ -44,6 +45,7 @@ export function paintOf(
     fades,
     boxes,
     insets,
+    step: nestStep(rowTextRoom === undefined ? Infinity : rowTextRoom + TEXT_X + EDGE),
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
   } as unknown as Paint
 }

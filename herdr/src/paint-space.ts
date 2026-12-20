@@ -315,7 +315,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
         spaceEl(
           s,
           p,
-          intoSpace.map(c => spaceColumnEl(key, b, c, f, p.t)),
+          intoSpace.map(c => spaceColumnEl(key, b, c, f, p)),
         ),
       )
       .child(
@@ -324,7 +324,7 @@ export function spacedEls(blocks: Block[], p: Paint, el: (b: Block) => Element):
           m,
           p,
           slide(drawing),
-          contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? []),
+          contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []),
           fade,
           isSelectionTaken,
         ),

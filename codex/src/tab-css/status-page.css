@@ -32,10 +32,6 @@
 .status-page .content {
   overflow-wrap: break-word;
 }
-/* A row `--depth` steps in. Each step is the mark column's width, so a row sits under the text of the row it hangs from. */
-.status-page .row {
-  padding-left: calc(var(--mark-x) + var(--depth, 0) * var(--step));
-}
 .status-page .content > .actions {
   margin-top: var(--control-gap);
 }
@@ -55,57 +51,6 @@
 /* A last word wider than the column breaks inside itself rather than run past the edge. */
 .status-page .unbroken .last.wider-than-column {
   white-space: normal;
-}
-/* The tree line runs under the middle of a subject's mark, and its arm reaches to a child's mark, a step in. Its color is
-   opaque, the text's share mixed into the page's background, so where an arm meets a column no pixel draws twice as dark. */
-.status-page .list {
-  --step: calc(var(--text-x) - var(--mark-x));
-  --mark-middle: 5.5px;
-  --arm-gap: 2px;
-  --tree-x: calc(var(--mark-x) + var(--mark-middle));
-  --tree-line: color-mix(in srgb, var(--text) 20%, var(--bg));
-}
-/* A row sets its own --tree-line for the Asks tab's trees. On the Status the row takes the list's, so every stroke is one color. */
-.status-page .row {
-  --tree-line: inherit;
-}
-.status-page .row.has-children,
-.status-page .row.branch-mid,
-.status-page .row.branch-last {
-  position: relative;
-}
-.status-page .row.has-children::before,
-.status-page .row.branch-mid::before,
-.status-page .row.branch-last::before {
-  content: '';
-  position: absolute;
-  left: calc(var(--tree-x) + var(--depth, 0) * var(--step));
-  border-left: 1px solid var(--tree-line);
-}
-.status-page .row.branch-mid::before,
-.status-page .row.branch-last::before {
-  left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));
-}
-.status-page .row.has-children::before {
-  top: calc(var(--status-row-pad) + 1lh);
-  bottom: 0;
-}
-.status-page .row.branch-mid::before {
-  top: 0;
-  bottom: 0;
-}
-.status-page .row.branch-last::before {
-  top: 0;
-  height: calc(var(--status-row-pad) + 0.5lh);
-}
-.status-page .row.branch-mid::after,
-.status-page .row.branch-last::after {
-  content: '';
-  position: absolute;
-  left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));
-  top: calc(var(--status-row-pad) + 0.5lh);
-  width: calc(var(--text-x) - var(--tree-x) - var(--arm-gap));
-  border-top: 1px solid var(--tree-line);
 }
 /* A section starts half of `section` over its first row's text and ends half of `section` under its last row's text,
    counting the rows' padding. */
@@ -394,7 +339,7 @@
   position: absolute;
   left: var(--tree-x);
   top: calc(var(--status-row-pad) + 0.5lh);
-  width: calc(var(--text-x) - var(--tree-x) - var(--arm-gap));
+  width: var(--arm-width);
   border-top: 1px solid var(--tree-line);
 }
 .status-page .milestone-name > * {
@@ -406,31 +351,21 @@
 .status-page .milestone-name .bold .stall {
   font-weight: 400;
 }
-/* A done milestone folded to its name: the name where other milestones' names start, its chevron after it. */
+/* A done milestone folded to its name: the name where other milestones' names start, its chevron after the name's last
+   word, as a parent's is. */
 .status-page .milestone-fold {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--unit);
+  display: inline-block;
+  vertical-align: top;
   max-width: 100%;
   margin: 0;
   padding: 0;
+  text-align: start;
 }
-/* A one-word name wider than the column breaks inside the button rather than run past the edge. */
-.status-page .milestone-fold > span {
-  min-width: 0;
-}
+/* The space before the chevron sets its gap, as on a parent's name. */
 .status-page .milestone-fold .icon {
   margin-left: 0;
 }
-.status-page .name-fold {
-  color: var(--faint);
-}
-.status-page .name-fold:hover {
-  color: var(--text);
-}
-.status-page .name-fold:active {
-  color: var(--text);
-}
+.status-page .name-fold,
 .still .status-page .name-fold:not(:active):hover {
   color: var(--faint);
 }
@@ -501,19 +436,23 @@
   padding: 0 var(--pill-pad-x);
   border-radius: var(--fill-radius);
 }
-.status-page .parent-name:hover .parent-chevron {
+.status-page .parent-name:hover .parent-chevron,
+.status-page .milestone-fold:hover .parent-chevron {
   color: var(--text);
 }
 .status-page .parent-name:active {
   background: var(--row-pressed);
 }
-.status-page .parent-name:active .parent-chevron {
+.status-page .parent-name:active .parent-chevron,
+.status-page .milestone-fold:active .parent-chevron {
   color: var(--text);
 }
-.still .status-page .parent-name:not(:active):hover .parent-chevron {
+.still .status-page .parent-name:not(:active):hover .parent-chevron,
+.still .status-page .milestone-fold:not(:active):hover .parent-chevron {
   color: var(--muted);
 }
-.still .status-page .parent-name:not(:active):hover .parent-chevron.faint {
+.still .status-page .parent-name:not(:active):hover .parent-chevron.faint,
+.still .status-page .milestone-fold:not(:active):hover .parent-chevron.faint {
   color: var(--faint);
 }
 .status-page .parent-name:focus-visible {
