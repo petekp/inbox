@@ -37,6 +37,9 @@ import { contentBoxId } from './paint-space'
  * inline span, so each part is an item of a wrapping row. A part that does not fit moves whole to the next line, which
  * starts at the left edge. A part wider than the line wraps inside it.
  */
+/** Joins two words so a line never breaks between them. */
+export const NO_BREAK_SPACE = '\u00a0'
+
 export const statusPartEl = (text: string): Element => div().min_w(0).max_w_full().whitespace_normal().child(text)
 
 /**
@@ -172,13 +175,12 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const { t } = p
   if (s.does !== undefined) return keyEl(s, s.does, p)
   const { partEl, areButtonsLeaving } = partsOf('status', s.id, s.mark, p)
-  const wholeName = nameWords(s.name)
-    .map(word => word.replaceAll(' ', '\u00a0'))
-    .join(' ')
-  const name = statusPartEl(s.stall ? `${wholeName}${STALL_GAP}` : wholeName)
-    .when(s.isBold, e => e.font_semibold())
-    .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
-    .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
+  const words = nameWords(s.name).map(word => word.replaceAll(' ', NO_BREAK_SPACE))
+  const nameWordEl = (text: string) =>
+    statusPartEl(text)
+      .when(s.isBold, e => e.font_semibold())
+      .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
+      .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
   const toggle = s.fold?.toggle
   const linePress = toggle ?? s.click
@@ -215,14 +217,24 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         )
         .child(partEl('mark', markEl(s.mark, t)))
         .child(
-          h_flex()
-            .relative()
-            .flex_1()
-            .min_w(0)
-            .flex_wrap()
-            .child(partEl('name', name))
-            .children(stall)
-            .children(chevron),
+          partEl(
+            'name',
+            h_flex()
+              .relative()
+              .flex_1()
+              .min_w(0)
+              .flex_wrap()
+              .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
+              .child(
+                h_flex()
+                  .items_start()
+                  .min_w(0)
+                  .max_w_full()
+                  .child(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`))
+                  .children(stall)
+                  .children(chevron),
+              ),
+          ),
         ),
     )
     .child(
