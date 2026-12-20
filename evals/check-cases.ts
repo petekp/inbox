@@ -1,10 +1,15 @@
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
+import { applyExchangeUpdate } from '../core/domain/ledger-update'
+import { parseReply } from '../core/domain/reply-parse'
 import type { Ledger } from '../types'
+import { inputs, NOW, type Case } from './model-case'
 import { withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { readCases } from './harness'
+import { failures, maskedAsks } from './model-checks'
 import { pageSetProblems } from './status-judge'
 import { readJudgePages } from './status-judge-text'
 
@@ -15,8 +20,11 @@ import { readJudgePages } from './status-judge-text'
  * exits 1 when there is one.
  */
 const root = process.argv[2] ?? process.cwd()
-const read = (name: string) => readCases<Record<string, any>>(join(root, 'evals', name)).cases
 const problems: string[] = []
+
+const modelCases = readCases<Case>(join(root, 'evals/cases')).cases
+const read = (name: string) =>
+  name === 'cases' ? modelCases : readCases<Record<string, any>>(join(root, 'evals', name)).cases
 
 function checkLedger(where: string, saved: Partial<Ledger> | undefined) {
   if (saved === undefined) return
@@ -64,6 +72,56 @@ for (const c of read('agent-cases').flatMap(f => agentCase(f) ?? [])) {
   )
     problems.push(`agent-cases ${c.name}: a Compare case must give the Compare press in lastActions`)
 }
+
+function checkSecondQuestion(cases: Case[]) {
+  const repeat = cases.find(c => c.name === 'agent-recorded-question-not-added-again')
+  const extra = cases.find(c => c.name === 'agent-recorded-question-other-ask-added')
+  if (!repeat?.recordQuestion || !extra?.recordQuestion) {
+    problems.push('Both onboarding cases must start by recording the edit question.')
+    return
+  }
+
+  const paraphrase =
+    'NEW: decide | - | Edit the SSO section of the shared onboarding page? | Approve edit / Not yet | -'
+  const ask = 'Retake SSO screenshots now or after the Settings redesign?'
+  const screenshots = `NEW: decide | - | ${ask} | Now / After redesign | -`
+  const first = inputs('claude', repeat)
+  const second = inputs('claude', extra)
+  const sameStart = first.ledger.items.length === 1 && isDeepStrictEqual(first.ledger, second.ledger)
+  const sameExchange = isDeepStrictEqual(first.ex, { ...second.ex, reply: first.ex.reply })
+  const extraText = second.ex.reply.slice(first.ex.reply.length)
+  const addsQuestion = second.ex.reply.startsWith(first.ex.reply) && /screenshots?[^?]*\?/i.test(extraText)
+  if (!sameStart || !sameExchange || !addsQuestion || repeat.catchUp !== undefined || extra.catchUp !== undefined)
+    problems.push('The onboarding cases must differ only by the screenshot question at the end of the reply.')
+
+  const wrongAction = screenshots.replace('Retake', 'Delete')
+  const wrongChoices = screenshots.replace('Now / After redesign', 'Yes / No')
+  for (const [c, input, lines, shouldPass] of [
+    [repeat, first, [paraphrase], true],
+    [extra, second, [screenshots], true],
+    [extra, second, [paraphrase, screenshots], true],
+    [extra, second, [screenshots, paraphrase], true],
+    [extra, second, [paraphrase], false],
+    [extra, second, [wrongAction], false],
+    [extra, second, [wrongChoices], false],
+  ] as const) {
+    const { ledger, ex } = input
+    const update = parseReply(lines.join('\n'), ex)
+    if (!update || update.added.length !== lines.length) throw new Error(`${c.name}: unreadable control`)
+    const after = applyExchangeUpdate(ledger, update, ex, NOW, NOW)
+    const failed = failures(ledger, after, c.checks, maskedAsks(update, ledger, after))
+    const [original, added] = after.items
+    const expectsSecond = lines.some(line => line !== paraphrase)
+    if (after.items.length !== (expectsSecond ? 2 : 1))
+      problems.push(`${c.name}: unexpected questions after ${lines.join(' / ')}`)
+    if (!isDeepStrictEqual(original, ledger.items[0])) problems.push(`${c.name}: the edit question changed`)
+    if (!shouldPass && !failed.length) problems.push(`${c.name} accepted ${lines.join(' / ')}`)
+    if (shouldPass && failed.length) problems.push(`${c.name} rejected ${lines.join(' / ')}: ${failed.join(', ')}`)
+    if (shouldPass && c === extra && added?.ask !== ask) problems.push(`${c.name}: the screenshot decision is missing`)
+  }
+}
+
+checkSecondQuestion(modelCases)
 
 for (const s of readJudgePages(join(root, 'evals', 'judge-pages'), [1, 2]))
   for (const p of pageSetProblems(s)) problems.push(`judge-pages set ${s.set}: ${p}`)

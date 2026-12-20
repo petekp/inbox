@@ -3,14 +3,10 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { applyCatchUp, applyExchangeUpdate } from '../core/domain/ledger-update'
 import { conversationRead } from '../core/domain/conversation'
 import { parseReply } from '../core/domain/reply-parse'
-import { buildPrompt, systemText } from '../core/domain/ledger-prompt'
-import { screenText } from '../core/domain/inbox-text'
-import { transcriptCatchUpPrompt } from '../core/domain/catch-up-text'
-import type { Exchange, Ledger } from '../types'
+import { systemText } from '../core/domain/ledger-prompt'
 import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
 import { INBOX_MODEL } from '../antigravity/src/inbox-model'
@@ -40,23 +36,9 @@ import {
 } from './harness'
 import type { Job, Run, Stamps } from './harness'
 import { failures, maskedAsks } from './model-checks'
-import type { Check } from './model-checks'
-
-type Case = {
-  name: string
-  about: string
-  ledger: Partial<Ledger>
-  exchange: Partial<Omit<Exchange, 'screen'>>
-  /** What the inbox shows, built with `screenText` for each agent's host. Closed when left out. */
-  screen?: { isOpen: boolean; tab?: string; isPage?: boolean }
-  /** A conversation to catch the ledger up on, in place of the exchange's per-reply update. */
-  catchUp?: string
-  checks: Check[]
-  min?: Partial<Record<Agent, number>>
-}
+import { inputs, NOW, type Case } from './model-case'
 
 const MIN = 0.75
-const NOW = 100
 
 const { values } = parseArgs({
   options: {
@@ -74,6 +56,7 @@ const agents = selectAgents(values.agent)
 const runs = runCount(values.runs)
 const caseFiles = readCases<Case>(values.cases)
 const cases: Case[] = selectCases(caseFiles.cases, values.case)
+const recordedCases = caseFiles.cases.filter(c => c.recordQuestion)
 /** What reads each model's answer, applies it to the ledger and grades the result. */
 const GRADING = gradingCode([
   'core/domain/ledger.ts',
@@ -100,6 +83,9 @@ const about = {
     'systemText agy': systemText(HOSTS.agy),
     prompts: JSON.stringify(caseFiles.cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))),
     cases: caseFiles.text,
+    ...(recordedCases.length > 0
+      ? { recordedLedgers: JSON.stringify(recordedCases.map(c => ALL_AGENTS.map(a => inputs(a, c).ledger))) }
+      : {}),
     models: JSON.stringify(REQUESTED),
     ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
     grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
@@ -142,31 +128,6 @@ type Result = Run & {
   costUsd?: number | null
   /** How long the call took. The mod's limit applies to it. */
   ledgerMs?: number
-}
-
-/** The ledger and exchange a case starts from, and the system text and prompt the model reads. */
-function inputs(agent: Agent, c: Case) {
-  const ledger = upgradeLedger({ ...EMPTY, ...c.ledger } as Ledger)
-  const ex: Exchange = {
-    person: null,
-    trigger: null,
-    activity: [],
-    reply: '',
-    turn: ledger.turn,
-    press: null,
-    tasks: [],
-    screen: screenText(
-      HOSTS[agent],
-      c.screen?.isOpen ?? false,
-      c.screen?.tab === undefined ? null : { label: c.screen.tab, isPage: c.screen.isPage ?? false },
-    ),
-    ...c.exchange,
-  }
-  const host = HOSTS[agent]
-  const prompt =
-    c.catchUp === undefined ? buildPrompt(ledger, ex) : transcriptCatchUpPrompt(ledger, ex.screen, c.catchUp)
-
-  return { ledger, ex, prompt, system: systemText(host) }
 }
 
 async function once(agent: Agent, c: Case, n: number): Promise<Result> {
@@ -240,10 +201,13 @@ const judged = [...firstRuns, ...results]
 const stamps: Stamps = Object.fromEntries(
   agents.flatMap(a =>
     cases.map(c => {
-      const { prompt, system } = inputs(a, c)
+      const { ledger, prompt, system } = inputs(a, c)
       const settings = a === 'claude' ? [JSON.stringify(claudeCall)] : []
 
-      return [`${a} ${c.name}`, stamp(c, [system, prompt], [GRADING, CALL[a], ...settings])]
+      return [
+        `${a} ${c.name}`,
+        stamp(c.recordQuestion ? { ...c, ledger } : c, [system, prompt], [GRADING, CALL[a], ...settings]),
+      ]
     }),
   ),
 )

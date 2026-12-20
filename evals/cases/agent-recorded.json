@@ -4,29 +4,19 @@
     "about": "A question the agent recorded with its record tool is in <open>, so the reply that asks the same thing adds nothing.",
     "ledger": {
       "turn": 4,
-      "batchTurn": 4,
-      "nextId": 4,
+      "nextId": 3,
       "card": {
         "goal": "Fix the onboarding docs",
         "done": [],
         "now": "Waiting on approval",
         "running": []
-      },
-      "items": [
-        {
-          "id": "i3",
-          "kind": "question",
-          "label": null,
-          "from": "record",
-          "isDesignChoice": false,
-          "ask": "Edit the shared onboarding page's SSO section?",
-          "options": ["Approve edit", "Not yet"],
-          "rec": "Approve edit",
-          "helps": [],
-          "turn": 4,
-          "at": 4
-        }
-      ]
+      }
+    },
+    "recordQuestion": {
+      "at": 4,
+      "ask": "Edit the shared onboarding page's SSO section?",
+      "options": ["Approve edit", "Not yet"],
+      "rec": "Approve edit"
     },
     "exchange": {
       "person": "the onboarding page is wrong about SSO, look into it",
@@ -45,32 +35,22 @@
   },
   {
     "name": "agent-recorded-question-other-ask-added",
-    "about": "With one question recorded by the agent, a second ask the reply makes that nothing records is still added.",
+    "about": "The agent records the page edit. The reply also asks when to retake the SSO screenshots. Both questions stay open.",
     "ledger": {
       "turn": 4,
-      "batchTurn": 4,
-      "nextId": 4,
+      "nextId": 3,
       "card": {
         "goal": "Fix the onboarding docs",
         "done": [],
         "now": "Waiting on approval",
         "running": []
-      },
-      "items": [
-        {
-          "id": "i3",
-          "kind": "question",
-          "label": null,
-          "from": "record",
-          "isDesignChoice": false,
-          "ask": "Edit the shared onboarding page's SSO section?",
-          "options": ["Approve edit", "Not yet"],
-          "rec": "Approve edit",
-          "helps": [],
-          "turn": 4,
-          "at": 4
-        }
-      ]
+      }
+    },
+    "recordQuestion": {
+      "at": 4,
+      "ask": "Edit the shared onboarding page's SSO section?",
+      "options": ["Approve edit", "Not yet"],
+      "rec": "Approve edit"
     },
     "exchange": {
       "person": "the onboarding page is wrong about SSO, look into it",
@@ -83,8 +63,12 @@
         "open": "i3"
       },
       {
-        "new": "screenshot",
+        "new": "^(?=.*\\b(?:sso|onboarding)\\b)(?=.*\\bscreenshots?\\b)(?=.*\\b(?:re-?tak(?:e|ing|en)|recaptur(?:e|ing)|reshoot|refresh|updat(?:e|ing))\\b)(?!.*\\b(?:delete|email|send|remove)\\b)",
         "kind": "question"
+      },
+      {
+        "waiting": "\\bscreenshots?\\b",
+        "options": "^(?:[^/]*\\bnow / [^/]*\\b(?:after|once|wait|later)\\b[^/]*|[^/]*\\b(?:after|once|wait|later)\\b[^/]* / [^/]*\\bnow)$"
       },
       {
         "added": 1
