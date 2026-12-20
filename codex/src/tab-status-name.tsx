@@ -131,9 +131,7 @@ export function NameLine({
             <span class={`${levelClass(chevron.level)} parent-chevron`}>
               {' '}
               <Icon name={chevron.isFolded ? 'right' : 'down'} />
-              {chevron.isFolded && chevron.count !== null ? (
-                <span class="parent-count"> {chevron.count}</span>
-              ) : null}
+              {chevron.isFolded && chevron.count !== null ? <span class="parent-count"> {chevron.count}</span> : null}
             </span>
           ) : null}
         </span>
