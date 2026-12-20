@@ -109,14 +109,18 @@ export const STATUS_INDENT_PT: IndentSizes = {
 
 /**
  * How far each depth of a nested list `width` wide steps in: the mark column's width, or less in a list too narrow for
- * its deepest row to keep `minText` of text, down to `minStep`. Every step shrinks alike, so the tree keeps its shape,
- * and the step changes with the width without a jump.
+ * its deepest row to keep `minText` of text, down to `minStep`. `inset` is how much further in the deepest row's mark
+ * sits than its depth's steps. Every step shrinks alike, so the tree keeps its shape, and the step changes with the
+ * width without a jump.
  */
-export function indentStep(width: number, s: IndentSizes): number {
-  const room = (width - 2 * s.edge - s.mark - s.minText) / s.deepest
+export function indentStep(width: number, s: IndentSizes, inset = 0): number {
+  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest
 
   return Math.min(s.mark, Math.max(s.minStep, room))
 }
+
+/** How much further in a Status page's rows sit in the point looks: a mark's width under a met goal, whose milestones start at its text. */
+export const statusRowsInsetPt = (isGoalMet: boolean): number => (isGoalMet ? MARK_PT : 0)
 
 /** The fewest cells a Status row's text keeps in the terminal and omp, about a long word's width, before rows step in less. */
 export const MIN_TEXT_COLUMN_CELLS = 10

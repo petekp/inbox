@@ -30,6 +30,7 @@ import {
   STATUS_INDENT_PT,
   actionsOutdent,
   indentStep,
+  statusRowsInsetPt,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
@@ -236,8 +237,12 @@ export const END_SPACE = 2 * EDGE
 export const MARK_W = MARK_PT
 export const TEXT_X = EDGE + MARK_W
 
-/** How far each depth of nesting steps in, in a pane `paneWidth` wide at zoom 1, as the Codex tab's Status steps. */
-export const nestStep = (paneWidth: number) => indentStep(paneWidth, STATUS_INDENT_PT)
+/**
+ * How far each depth of nesting steps in, in a pane `paneWidth` wide at zoom 1, as the Codex tab's Status steps. A met
+ * goal's milestones sit a mark further in, so `isGoalMet` leaves their deepest rows the same text column.
+ */
+export const nestStep = (paneWidth: number, isGoalMet = false) =>
+  indentStep(paneWidth, STATUS_INDENT_PT, statusRowsInsetPt(isGoalMet))
 
 /** Where a Status line's buttons start, from its mark's column: less than its text as the step shrinks. */
 export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
@@ -339,13 +344,17 @@ export type Paint = {
 
 /**
  * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app
- * reported them, which its zoom has already scaled.
+ * reported them, which its zoom has already scaled. `isGoalMet` says the pane shows a Status page whose goal is met.
  */
-export const paneFit = (reported: { paneWidth: number; listHeight: number | null }, zoom: number) => ({
+export const paneFit = (
+  reported: { paneWidth: number; listHeight: number | null },
+  zoom: number,
+  isGoalMet: boolean,
+) => ({
   isNarrow: reported.paneWidth / zoom < NARROW_PANE,
   listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
   rowTextRoom: Math.max(0, reported.paneWidth / zoom - TEXT_X - EDGE),
-  step: nestStep(reported.paneWidth / zoom),
+  step: nestStep(reported.paneWidth / zoom, isGoalMet),
   tabRowRoom: Math.max(0, reported.paneWidth / zoom - 2 * EDGE),
 })
 

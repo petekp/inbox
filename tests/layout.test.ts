@@ -8,6 +8,7 @@ import {
   CHILD_GAP_PT,
   EDGE_PT,
   indentStep,
+  statusRowsInsetPt,
   MARK_PT,
   MIN_STEP_PT,
   MIN_TEXT_COLUMN_CELLS,
@@ -39,11 +40,13 @@ test('two rows’ padding fills the gap between them, and a list’s title and f
 })
 
 test('a nested Status row keeps whole words in a narrow tab: every indent step shrinks alike, never under its floor', () => {
-  const deepestText = (width: number) =>
-    width - 2 * EDGE_PT - MARK_PT - STATUS_DEEPEST_DEPTH * indentStep(width, STATUS_INDENT_PT)
+  const deepestText = (width: number, inset = 0) =>
+    width - 2 * EDGE_PT - MARK_PT - inset - STATUS_DEEPEST_DEPTH * indentStep(width, STATUS_INDENT_PT, inset)
   expect(indentStep(360, STATUS_INDENT_PT)).toBe(MARK_PT)
   expect(deepestText(220) >= MIN_TEXT_COLUMN_PT).toBe(true)
   expect(indentStep(140, STATUS_INDENT_PT)).toBe(MIN_STEP_PT)
+  expect(deepestText(202)).toBe(MIN_TEXT_COLUMN_PT)
+  expect(deepestText(202, statusRowsInsetPt(true))).toBe(MIN_TEXT_COLUMN_PT)
   const steps = Array.from({ length: 300 }, (_, n) => indentStep(100 + n, STATUS_INDENT_PT))
   expect(steps.every((step, n) => n === 0 || (step >= (steps[n - 1] ?? 0) && step - (steps[n - 1] ?? 0) <= 1))).toBe(
     true,

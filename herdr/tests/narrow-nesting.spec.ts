@@ -1,8 +1,8 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
-import { MIN_STEP_PT, STATUS_DEEPEST_DEPTH } from '../../core/view/layout'
+import { EDGE_PT, MIN_STEP_PT, MIN_TEXT_COLUMN_PT, STATUS_DEEPEST_DEPTH } from '../../core/view/layout'
 import { demoScreen, uiOn } from './fixtures'
-import { EDGE, FILL_INSET, MARK_W, TEXT_X } from '../src/paint-theme'
+import { EDGE, FILL_INSET, MARK_W, TEXT_X, paneFit } from '../src/paint-theme'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
@@ -78,4 +78,14 @@ function closedRowMarkAt(paneWidth: number): number {
 test("a row under a Closed fold keeps its mark under the fold's label in a narrow pane", () => {
   expect(closedRowMarkAt(NARROW_PANE)).toBe(closedRowMarkAt(WIDE_PANE))
   expect(closedRowMarkAt(NARROW_PANE)).toBe(MARK_W)
+})
+
+const MET_GOAL_PANE = 202
+
+test("in a narrow pane, a met goal's milestones step in less, so their deepest row keeps a text column", () => {
+  const stepOf = (isGoalMet: boolean) => paneFit({ paneWidth: MET_GOAL_PANE, listHeight: null }, 1, isGoalMet).step
+  const deepestText = (step: number, inset: number) =>
+    MET_GOAL_PANE - 2 * EDGE_PT - MARK_W - inset - STATUS_DEEPEST_DEPTH * step
+  expect(deepestText(stepOf(true), MARK_W)).toBe(MIN_TEXT_COLUMN_PT)
+  expect(deepestText(stepOf(false), 0)).toBe(MIN_TEXT_COLUMN_PT)
 })

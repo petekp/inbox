@@ -177,6 +177,8 @@ export function renderInboxView(
   const footerAncestors = buildFooterAncestors(host, footer)
   const footerExtra = buildFooterExtra(host, footer)
   const activeTab = isZoomed ? 'overview' : ui.tab
+  const isStatusGoalMet =
+    screen?.is === 'inbox' && activeTab === 'overview' && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true
   const tracksOf = isAll
     ? `scoped:all ${host.scopes.isHelpShown}`
     : isGroup
@@ -221,7 +223,7 @@ export function renderInboxView(
     tab: activeTab,
     timeLeft: new Map(),
     input: rowId => (host.input?.rowId === rowId ? host.input.state : null),
-    ...paneFit(host, zoom),
+    ...paneFit(host, zoom, isStatusGoalMet),
     fades: host.fades,
     boxes: host.boxes,
     insets: host.insets,

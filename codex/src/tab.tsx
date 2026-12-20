@@ -16,7 +16,7 @@ import { measure, animateDraw, holdSpaces } from './tab-motion'
 import { fadeGoalLabel, goalLabelShown } from './tab-goal-label'
 import { restCounts } from './tab-count-motion'
 import { wakeForMoves } from './tab-wake'
-import { applyPageVariables } from './tab-page-variables'
+import { applyPageVariables, setStatusStep } from './tab-page-variables'
 import './list-input'
 import { afterDraw, dispatch, drawnTab, openFresh, poll, read, redrawView, selectedId } from './tab-ui'
 import { restoreState } from './tab-swap'
@@ -121,6 +121,7 @@ function draw() {
   tabState.lastBanners = step?.banners ?? null
   tabState.lastCounts = step?.counts ?? null
   holdSpaces(step?.drawnAt ?? Date.now())
+  setStatusStep()
   const app = () => (
     <App
       lists={tabState.lastLists}

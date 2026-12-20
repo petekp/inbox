@@ -47,25 +47,34 @@ export function applyPageVariables() {
 }
 
 let stepWatch: ResizeObserver | null = null
+let pageWidth: number | null = null
 
 /**
- * Sets `--status-step`, the Status list's indent step, and `--status-actions-outdent` from the page's width, and again
- * whenever the width changes.
+ * Sets `--status-step`, the Status list's indent step, and `--status-actions-outdent` from the page's width and whether
+ * the drawn Status's goal is met, whose milestones sit a mark further in. A draw calls it, as the goal can change.
  */
+export function setStatusStep() {
+  if (pageWidth === null) return
+  const isGoalMet = tabState.view?.statusPage?.goal?.isMet === true
+  const step = layout.indentStep(pageWidth, layout.STATUS_INDENT_PT, layout.statusRowsInsetPt(isGoalMet))
+  document.documentElement.style.setProperty('--status-step', `${step}px`)
+  document.documentElement.style.setProperty(
+    '--status-actions-outdent',
+    `${layout.actionsOutdent(step, layout.STATUS_INDENT_PT)}px`,
+  )
+}
+
+/** Sets the Status list's indent step from the page's width, and again whenever the width changes. */
 function watchStatusStep() {
-  const setStep = (width: number) => {
-    const step = layout.indentStep(width, layout.STATUS_INDENT_PT)
-    document.documentElement.style.setProperty('--status-step', `${step}px`)
-    document.documentElement.style.setProperty(
-      '--status-actions-outdent',
-      `${layout.actionsOutdent(step, layout.STATUS_INDENT_PT)}px`,
-    )
+  const setWidth = (width: number) => {
+    pageWidth = width
+    setStatusStep()
   }
-  setStep(document.body.clientWidth)
+  setWidth(document.body.clientWidth)
   stepWatch ??= new ResizeObserver(entries => {
     if (tabState.isDisposed) return stepWatch?.disconnect()
     const width = entries.at(-1)?.contentRect.width
-    if (width !== undefined) setStep(width)
+    if (width !== undefined) setWidth(width)
   })
   stepWatch.observe(document.body)
 }
