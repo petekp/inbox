@@ -382,7 +382,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
               tabState.draw()
             }}
           >
-            Close
+            <span class="key-label">Close</span>
           </button>
         </div>
       ) : null}

@@ -54,7 +54,7 @@ function GoalField({ page }: { page: StatusPage }) {
         <FieldKeys
           submit={
             <button type="submit" class={`${keyClass(FIELD_EMPHASIS.submit)}${outClass}`} disabled={isOut}>
-              {goalSubmitLabel(page)}
+              <span class="key-label">{goalSubmitLabel(page)}</span>
             </button>
           }
           leave={
@@ -64,7 +64,7 @@ function GoalField({ page }: { page: StatusPage }) {
               disabled={isOut}
               onClick={() => dispatch([{ type: 'close-field', id: GOAL_KEYS_ID, isDiscard: false }])}
             >
-              {ROW_COPY.cancel}
+              <span class="key-label">{ROW_COPY.cancel}</span>
             </button>
           }
         />

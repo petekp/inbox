@@ -134,7 +134,7 @@ button {
 }
 .notice {
   padding: var(--control-gap) var(--edge);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* A message about the inbox's own state, in the tone of what it says. */
 .banner {
@@ -150,7 +150,7 @@ button {
   background: color-mix(in srgb, var(--tone) 9%, var(--bg));
   color: var(--text);
   line-height: var(--line);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   cursor: auto;
   user-select: text;
 }

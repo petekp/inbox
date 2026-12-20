@@ -289,7 +289,7 @@ export function Banner({
       </div>
       {label && press ? (
         <button type="button" class="key" onClick={press}>
-          {label}
+          <span class="key-label">{label}</span>
         </button>
       ) : null}
       {keys && keys.length > 0 ? (

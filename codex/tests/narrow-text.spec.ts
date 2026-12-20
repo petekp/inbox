@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { Window } from 'happy-dom'
+import { h, render } from 'preact'
+
+const TAB_CSS = new URL('../src/tab-css/', import.meta.url)
+const COLUMN_W = 100
+const CHAR_W = 8
+
+function installPage() {
+  const window = new Window()
+  const style = window.document.createElement('style')
+  style.textContent = readdirSync(TAB_CSS)
+    .map(file => readFileSync(new URL(file, TAB_CSS), 'utf8'))
+    .join('\n')
+  window.document.head.appendChild(style)
+  window.document.body.innerHTML = '<main class="status-page"><div class="content" id="app"></div></main>'
+  Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => COLUMN_W, configurable: true })
+  Object.defineProperty(window.HTMLCanvasElement.prototype, 'getContext', {
+    value: () => ({ font: '', measureText: (text: string) => ({ width: text.length * CHAR_W }) }),
+    configurable: true,
+  })
+  const globals = {
+    window,
+    document: window.document,
+    HTMLElement: window.HTMLElement,
+    Element: window.Element,
+    getComputedStyle: window.getComputedStyle.bind(window),
+  }
+  const previous = new Map(Object.keys(globals).map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+  for (const [key, value] of Object.entries(globals))
+    Object.defineProperty(globalThis, key, { value, writable: true, configurable: true })
+  const app = document.getElementById('app')
+  if (!app) throw new Error('The test page has no #app')
+
+  return {
+    app,
+    restore: () => {
+      for (const [key, d] of previous)
+        if (d) Object.defineProperty(globalThis, key, d)
+        else delete (globalThis as Record<string, unknown>)[key]
+    },
+  }
+}
+
+const lastWordOf = (app: HTMLElement) => {
+  const last = app.querySelector<HTMLElement>('.last')
+  if (!last) throw new Error('The name line has no last word')
+  return last
+}
+
+test('a Status name whose one word is wider than the column may wrap, and a word that fits stays with its stall word', async () => {
+  const { app, restore } = installPage()
+  try {
+    const { NameLine } = await import('../src/tab-status-name')
+    const stall = { text: 'stalled', tone: 'muted' as const }
+
+    render(h(NameLine, { name: 'Internationalization', stall }), app)
+    const wide = lastWordOf(app)
+    assert.equal(wide.textContent, 'Internationalization')
+    assert.equal(getComputedStyle(wide).whiteSpace, 'normal')
+
+    render(null, app)
+    render(h(NameLine, { name: 'Fix the build', stall }), app)
+    const fits = lastWordOf(app)
+    assert.equal(fits.textContent, 'build')
+    assert.equal(getComputedStyle(fits).whiteSpace, 'nowrap')
+  } finally {
+    restore()
+  }
+})
+
+test('a Codex button keeps room for its longest word, and its label can still break a word wider than the column', async () => {
+  const { app, restore } = installPage()
+  try {
+    const { ActionButton } = await import('../src/row-actions')
+
+    render(
+      h(ActionButton, { action: { label: 'View question', emphasis: 'normal', run: () => {} }, isBlocked: () => false }),
+      app,
+    )
+    const button = app.querySelector<HTMLElement>('button.key')
+    const label = button?.querySelector<HTMLElement>('.key-label')
+    if (!button || !label) throw new Error('The button or its label is missing')
+    assert.equal(label.textContent, 'View question')
+    assert.notEqual(getComputedStyle(button).overflowWrap, 'anywhere')
+    assert.notEqual(getComputedStyle(app).overflowWrap, 'anywhere')
+    assert.equal(parseFloat(getComputedStyle(label).minWidth), 0)
+  } finally {
+    restore()
+  }
+})
