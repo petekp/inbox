@@ -94,6 +94,50 @@ export const OPEN_STATUSES: readonly OpenStatus[] = ['working', 'queued', 'waits
 
 export const STATUSES: readonly SubjectStatus[] = [...OPEN_STATUSES, 'done', 'dropped']
 
+/** Unit symbols a number may carry, in lower case, as in "100 ms", "2 GB" or "120 Hz". */
+const UNIT_SYMBOLS = new Set([
+  ...['ns', 'us', 'µs', 'μs', 'ms', 's', 'sec', 'secs', 'min', 'mins', 'h', 'hr', 'hrs'],
+  ...['', 'k', 'm', 'g', 't'].flatMap(prefix => [`${prefix}b`, `${prefix}b/s`, `${prefix}bps`, `${prefix}hz`]),
+  ...['kib', 'mib', 'gib', 'tib', 'px', 'pt', 'em', 'rem', 'dp', 'dpi', 'fps', 'rpm', '%', 'percent'],
+])
+
+const UNIT_WORDS = ['nanosecond', 'microsecond', 'millisecond', 'second', 'minute', 'hour', 'day', 'week', 'month']
+const PLURAL_UNIT_WORDS = new Set(
+  [...UNIT_WORDS, 'byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte', 'pixel'].map(unit => `${unit}s`),
+)
+
+/**
+ * Whether `word` is the unit of `before`, as "ms" in "100 ms". A singular unit word counts only after 1: after another
+ * number it names a thing, as "second" in "Phase 2 second pass".
+ */
+function isUnitOf(word: string, before: string): boolean {
+  const number = /^[<>~≤≥]?(\d[\d.,]*)$/.exec(before)?.[1]
+  const unit = word.toLowerCase().replace(/[.,;:!?)]+$/, '')
+  if (number === undefined) return false
+
+  return UNIT_SYMBOLS.has(unit) || PLURAL_UNIT_WORDS.has(unit) || (number === '1' && UNIT_WORDS.includes(unit))
+}
+
+/** The words of `text` as the Status call is asked to count them in a name: a number and its unit, as "100 ms", are one. */
+export function nameWords(text: string): string[] {
+  const words: string[] = []
+  let before = ''
+  for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+    const last = words.length - 1
+    const isUnit = last >= 0 && isUnitOf(word, before)
+    if (isUnit) words[last] = `${words[last]} ${word}`
+    else words.push(word)
+    before = word
+  }
+
+  return words
+}
+
+/** How many words `text` has as the Status call is asked to count them in a name. */
+export function wordCount(text: string): number {
+  return nameWords(text).length
+}
+
 /** The first `limit` words of `text`, with an ellipsis when words were cut. */
 export function clipWords(text: string, limit: number): string {
   const words = text.trim().split(/\s+/).filter(Boolean)

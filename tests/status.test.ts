@@ -148,13 +148,14 @@ test('an open subject unchanged for a day reads how long it has been idle, in wh
   expect(stalls(2 * DAY, true)).toContain('Review: idle 2d (muted)')
 })
 
-test('a name before its stall word is cut at a word with an ellipsis until both fit, and keeps its first word when nothing fits', () => {
+test('a name before its stall word is cut at a word with an ellipsis until both fit, never between a number and its unit, and keeps its first word when nothing fits', () => {
   const fitsIn = (cells: number) => (shown: string) => `${shown} · idle 2d`.length <= cells
 
   expect(nameBeforeStall('Tune how hard a pinch must be', fitsIn(60))).toBe('Tune how hard a pinch must be')
   expect(nameBeforeStall('Tune how hard a pinch must be', fitsIn(28))).toBe('Tune how hard a…')
   expect(nameBeforeStall('Tune how hard a pinch must be', fitsIn(8))).toBe('Tune…')
   expect(nameBeforeStall('vn2', fitsIn(8))).toBe('vn2')
+  expect(nameBeforeStall('Search under 100 ms', fitsIn(28))).toBe('Search under…')
 })
 
 test('a merged line is cut at the last phrase that fits, and keeps its first phrase whole when none fits', () => {

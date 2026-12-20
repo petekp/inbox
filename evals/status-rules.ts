@@ -1,4 +1,4 @@
-import { isOpen, NAME_WORDS } from '../core/domain/status-limits'
+import { isOpen, NAME_WORDS, wordCount } from '../core/domain/status-limits'
 import { isChildRunning, isChildShown } from '../core/domain/status-children'
 import { drawnStatusRows, statusListRows } from '../core/view/status-folds'
 import { seenSubjectIds } from '../core/view/status-page'
@@ -90,11 +90,11 @@ const FIXED_RULES: Rule[] = [
     id: 'short-names',
     reads: 'answer',
     property: 3,
-    text: 'A subject or milestone name has at most 3 words, no "…" and no question mark.',
+    text: 'A subject or milestone name has at most 3 words, a number and its unit counting as one, no "…" and no question mark.',
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       return [...shownOf(o).map(s => s.name), ...milestoneNames(o)]
-        .filter(name => name.trim().split(/\s+/).length > NAME_WORDS || /…|\?/.test(name))
+        .filter(name => wordCount(name) > NAME_WORDS || /…|\?/.test(name))
         .map(name => `name: "${name}"`)
     },
   },
