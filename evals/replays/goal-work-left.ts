@@ -152,7 +152,7 @@ export const goalWorkLeft: Replay = {
         reply: 'The rebuilt index brings search on a large library to 0.2 s. Ranking is next.',
       },
       facts: {
-        pastMatch: 'demo(s|ed|ing|nstrat\\w*)?\\b|index',
+        pastMatch: 'demo(s|ed|ing|nstrat\\w*)?\\b|index|login',
         pieces: [
           {
             id: 'index',

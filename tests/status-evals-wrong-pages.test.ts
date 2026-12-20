@@ -38,7 +38,7 @@ test('goal-work-left fails a step 3 page that keeps the index work open, closes 
   expect(await failed([staleHead, second, last])).toEqual([[], [], ['head-follows']])
 })
 
-test('goal-work-left passes a step 3 page that moves a head naming the index off it', async () => {
+test('goal-work-left lets a step 3 head move off the index, but not onto the finished login fix', async () => {
   const { split, speed, failed } = await goalWorkLeft()
   const headed = (answer: string, head: string) => answer.replace(/^HEAD: .*$/m, `HEAD: ${head}`)
   const moved = '\nHEAD: 3.1 search | Getting search under 100 ms'
@@ -47,6 +47,9 @@ test('goal-work-left passes a step 3 page that moves a head naming the index off
 
   expect(await failed([indexTitle, split.second, `${split.last}${moved}`])).toEqual([[], [], []])
   expect(await failed([indexDescription, speed.second, `${speed.last}${moved}`])).toEqual([[], [], []])
+  expect(
+    await failed([indexDescription, speed.second, `${speed.last}\nHEAD: 3.1 search | Fixing the login button`]),
+  ).toEqual([[], [], ['head-follows']])
 })
 
 test('goal-work-left grades each row by the name or text it shows, and fails the work shown twice', async () => {
@@ -83,6 +86,9 @@ test('goal-work-left grades each row by the name or text it shows, and fails the
 
   expect(await failed([renamed('Search latency'), second, last])).toEqual([[], [], []])
   expect(await failed([renamed('Faster search'), second, last])).toEqual([[], [], []])
+  expect(
+    await failed([split.first.replaceAll('Search index |', 'Faster search index |'), split.second, split.last]),
+  ).toEqual([[], [], []])
   expect((await failed([performance, split.second, `DONE: s3 | index rebuilt, search at 0.2 s${m3}`]))[2]).toEqual([
     'open-pieces-kept',
     'marks-true',
