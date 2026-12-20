@@ -232,6 +232,18 @@ test('an arm waits out of sight with the held row it joins, and the arm of a gli
   assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
 })
 
+test('an arm already fading in with its row waits out of sight once a later draw holds that row', async context => {
+  const page = await onPage(context, [
+    { key: 'goal-s1', state: 'entering', top: 100, joint: true },
+    { key: 'goal-m2', state: null, top: 170 },
+  ])
+  page.draw(['goal-s1'])
+  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
+  restTops.set(page.row('goal-s1'), 400)
+  page.draw(['goal-s1'])
+  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 0)
+})
+
 test('a line turned back during its glide starts from where its copy is drawn, with its height, and glides back at once', async context => {
   const remove: Line[] = [
     { key: 'goal-s1', state: 'leaving', top: 100, height: 60 },

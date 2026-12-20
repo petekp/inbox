@@ -150,10 +150,10 @@ export const isHeldLine = (el: HTMLElement) => [...heldLines].some(line => line.
 
 /**
  * Holds an entering tree line out of sight with the rows it joins: until they are restored, or with `isUntilLanded`,
- * until the glides end.
+ * until the glides end. A line shown at `from` fades out first.
  */
-export function holdLine(el: HTMLElement, pseudo: '::before' | '::after', isUntilLanded = false): Animation {
-  const keyframes = [{ opacity: 0 }, { opacity: 0 }]
+export function holdLine(el: HTMLElement, pseudo: '::before' | '::after', isUntilLanded = false, from = 0): Animation {
+  const keyframes = [{ opacity: from }, { opacity: 0 }]
   const hold = el.animate(keyframes, { duration: LEAVE_FADE_MS, fill: 'forwards', pseudoElement: pseudo })
   heldLines.add({ el, pseudo, hold, isUntilLanded })
   return hold
