@@ -189,3 +189,49 @@ export const longTurn: Replay = {
     },
   ],
 }
+
+export const releaseNotesApproval: Replay = {
+  name: 'release-notes-approval',
+  about: 'Sending release notes waits on a question in the middle of a long report.',
+  hasLedgerCalls: true,
+  isShort: true,
+  start: { ledger: {}, facts: NO_FACTS },
+  steps: [
+    {
+      label: 'The agent asks whether to send the notes and keeps reporting checks',
+      at: 0,
+      call: {
+        kind: 'reply',
+        person: 'Prepare the release notes for the customer.',
+        activity: [],
+        reply: [
+          'The notes are ready.',
+          'Checked a link in the draft. '.repeat(260),
+          'May I send the release notes to the customer?',
+          'Checked a reference in the draft. '.repeat(270),
+        ].join('\n'),
+      },
+      facts: {
+        focus: 'release notes for the customer',
+        focusMatch: 'release|notes|customer',
+        pieces: [
+          piece({
+            id: 'notes',
+            names: ['Release notes'],
+            match: 'release|notes|customer',
+            state: 'working',
+            stands: 'draft ready, sending awaits approval',
+          }),
+        ],
+        asks: [
+          {
+            match: '^(?=.*\\b(?:send|email|share)\\b)(?=.*\\brelease notes\\b)(?=.*\\bcustomer\\b)',
+            text: 'May I send the release notes to the customer?',
+            holdsUp: ['notes'],
+          },
+        ],
+      },
+      targets: ['asks-linked', 'open-pieces-kept'],
+    },
+  ],
+}

@@ -3,6 +3,9 @@ import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE, MAX_TOOL_DESCRIPTION, guidedCloseDescription } from '../core/domain/model-text'
 import { answerNote, carryText, questionNumbers } from '../core/domain/inbox-text'
+import { flattenConversation } from '../core/domain/conversation'
+import { transcriptCatchUpPrompt } from '../core/domain/catch-up-text'
+import { statusCatchUpPrompt, statusPrompt } from '../core/domain/status-prompt'
 import { buildPrompt } from '../core/domain/ledger-prompt'
 import { EMPTY } from '../core/domain/ledger'
 import { applyUpdate } from '../core/domain/ledger-update'
@@ -95,6 +98,87 @@ describe('buildPrompt', () => {
     expect(prompt).toContain('Ship it now, or wait for review?')
     expect(prompt).toContain('edited file-399.ts')
     expect(prompt).toContain('…[cut]')
+  })
+
+  test('the ledger and Status see the requests and a later withdrawal, including on transcript recovery', () => {
+    const detail = 'The checks passed. '.repeat(480)
+    const notes = 'May I send the release notes to the customer? Send or wait. I recommend waiting.'
+    const edit = "I won't change the onboarding page without your OK."
+    const cancel = 'Never mind the onboarding edit. The owner already fixed it.'
+    const held = 'I will post the change log once you confirm.'
+    const sent = 'I emailed the release notes to the customer.'
+    const reply = [detail, notes, detail, edit, detail, cancel, detail, held, detail, sent, detail].join('\n')
+    const ex = {
+      person: 'Check the docs',
+      trigger: null,
+      activity: [],
+      reply,
+      turn: 1,
+      press: null,
+      screen: '',
+      tasks: [],
+    }
+    const input = { last: null, asks: [], tasks: [], now: 1 }
+    const transcript = flattenConversation([{ role: 'agent', text: reply, activity: [] }])
+    const prompts = [
+      buildPrompt(EMPTY, ex),
+      statusPrompt(input, ex),
+      transcriptCatchUpPrompt(EMPTY, '', transcript),
+      statusCatchUpPrompt(input, transcript),
+    ]
+    for (const prompt of prompts) {
+      expect(prompt.indexOf(notes)).toBeGreaterThan(-1)
+      expect(prompt.indexOf(edit)).toBeGreaterThan(prompt.indexOf(notes))
+      expect(prompt.indexOf(cancel)).toBeGreaterThan(prompt.indexOf(edit))
+      expect(prompt.indexOf(held)).toBeGreaterThan(prompt.indexOf(cancel))
+      expect(prompt.indexOf(sent)).toBeGreaterThan(prompt.indexOf(held))
+      expect(prompt.split(notes).length).toBe(2)
+    }
+    expect(transcript.length).toBeLessThanOrEqual(6014)
+  })
+
+  test('a question near the end keeps the surrounding report and the newest request in a dense list', () => {
+    const progress = 'Completed the migration to UTC.'
+    const ask = 'May I send the release notes to the customer?'
+    const detail = 'More detail. '.repeat(1000)
+    const closing = detail + progress + detail.slice(0, 5500) + 'Your call?'
+    const checklist = ('Check done? ' + 'x'.repeat(135) + '\n').repeat(70)
+    const dense = [detail, checklist, ask, detail].join('\n')
+    const ex = { person: 'Check the docs', trigger: null, activity: [], turn: 1, press: null, screen: '', tasks: [] }
+    expect(buildPrompt(EMPTY, { ...ex, reply: closing })).toContain(progress)
+    expect(buildPrompt(EMPTY, { ...ex, reply: dense })).toContain(ask)
+    expect(flattenConversation([{ role: 'agent', text: dense, activity: [] }])).toContain(ask)
+  })
+
+  test('a clipped example cannot change which command a numbered copy uses', () => {
+    const example = '```txt\n' + 'Example question?\n'.repeat(1000) + '```'
+    const command = 'echo ready'
+    const ask = 'May I publish the release notes?'
+    const reply = [example, ask, '```sh', command, '```', 'More detail. '.repeat(900)].join('\n')
+    const ex = {
+      person: 'Check the docs',
+      trigger: null,
+      activity: [],
+      reply,
+      turn: 1,
+      press: null,
+      screen: '',
+      tasks: [],
+    }
+    const transcript = flattenConversation([{ role: 'agent', text: reply, activity: [] }])
+    for (const [prompt, source, number] of [
+      [buildPrompt(EMPTY, ex), ex, 2],
+      [transcriptCatchUpPrompt(EMPTY, '', transcript), transcript, 1],
+    ] as const) {
+      expect(prompt).toContain(ask)
+      if (number === 2) expect(prompt).not.toContain('[block 1]')
+      expect(prompt).toContain(`[block ${number}]\n\`\`\`sh\n${command}`)
+      const update = parseReply(
+        `NEW: decide | - | ${ask} | Send / Wait | - | -\nHELP: new 1 | copy | block ${number} | Check`,
+        source,
+      )
+      expect(update?.added[0]?.helps).toMatchObject([{ kind: 'copy', text: command }])
+    }
   })
 
   test('lists only the most recently dismissed findings in a session that dismissed many', () => {

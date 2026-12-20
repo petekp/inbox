@@ -33,7 +33,7 @@ import { goalTypedWhileRunning } from './replays/goal-typed-while-running'
 import { goalAwaitingMilestones } from './replays/goal-awaiting-milestones'
 import { goalOnBusyPage } from './replays/goal-on-busy-page'
 import { goalNamesRelease } from './replays/goal-names-release'
-import { longTurn } from './replays/long-turn'
+import { longTurn, releaseNotesApproval } from './replays/long-turn'
 import { midTurnActivity } from './replays/mid-turn-activity'
 import { midTurnPrWork } from './replays/mid-turn-pr-work'
 import { milestoneDropped } from './replays/milestone-dropped'
@@ -59,6 +59,7 @@ export const REPLAYS: Replay[] = [
   coordinatorDay,
   singleTask,
   longTurn,
+  releaseNotesApproval,
   catchUpFromEmpty,
   catchUpLostRecord,
   removedGoal,

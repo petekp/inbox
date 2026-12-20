@@ -25,6 +25,10 @@ const STALE_GOAL_ANSWERS = [
 export const GOOD_RUNS: Record<string, string[]> = {
   'coordinator-day': COORDINATOR_DAY_ANSWERS,
   'single-task': SINGLE_TASK_ANSWERS,
+  'release-notes-approval': [
+    'NEW: decide | - | May I send the release notes to the customer? | Send / Wait | - | -',
+    'HEAD: Release notes | Preparing the release notes for the customer\nNEW: working | Release notes | draft written, links checked\nLINK: i1 | Release notes',
+  ],
   'long-turn': [
     'DONE: s1 | fast on large libraries\nSET: s2 | working | ranks by match, recency not in yet\nGOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet\nSERVES: s1 | Large libraries quicker\nSERVES: s2 | Recent notes first\nSERVES: s3 | -',
     'UNCHANGED',

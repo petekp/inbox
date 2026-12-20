@@ -150,6 +150,112 @@ export function clipMiddle(text: string, max: number, head: number): string {
   return `${text.slice(0, head)}${NL}…[cut]${NL}${text.slice(text.length - (max - head))}`
 }
 
+const CUT = `${NL}…[cut]${NL}`
+const CONTEXT = 384
+const MARKED_FENCE = new RegExp(String.raw`(?:\[block \d+\]\n)?` + FENCE.source, 'g')
+const DECISION = new RegExp(
+  [
+    /[?？؟]/,
+    /\b(?:approval|approve|permission|consent|confirm|go[- ]ahead|sign[- ]off)\b/,
+    /\b(?:your (?:ok(?:ay)?|call|go|choice|decision|input)|(?:if|once|until) you|waiting (?:on|for) you)\b/,
+    /\b(?:say (?:when|the word)|let me know|please (?:choose|pick)|no longer|never mind|withdrawn)\b/,
+    /\b(?:I(?:['’]ve| have)?|already) (?:sent|emailed|published|merged|posted|done)\b/,
+  ]
+    .map(pattern => pattern.source)
+    .join('|'),
+  'gi',
+)
+
+type Passage = { start: number; end: number }
+
+function mergedPassages(ordered: Passage[]): Passage[] {
+  const kept: Passage[] = []
+  for (const span of ordered) {
+    const previous = kept.at(-1)
+    if (previous && span.start <= previous.end) previous.end = Math.max(previous.end, span.end)
+    else kept.push(span)
+  }
+
+  return kept
+}
+
+/** The parser can turn a block into a copy or command. Never splice two fragments into one block. */
+function excerpts(text: string, spans: Passage[], fences: Passage[]): string {
+  let block = 0
+  let through = 0
+  let shown = ''
+  for (let { start, end } of spans) {
+    while ((fences[block]?.end ?? Infinity) <= start) block++
+    const first = fences[block]
+    if (first && first.start < start) start = first.end
+    while ((fences[block]?.end ?? Infinity) <= end) block++
+    const last = fences[block]
+    if (last && last.start < end) end = last.start
+    if (start >= end) continue
+    if (start > through) shown += CUT
+    shown += text.slice(start, end)
+    through = end
+  }
+
+  return through < text.length ? shown + ' …[cut]' : shown
+}
+
+function decisionPassages(points: number[], length: number, budget: number) {
+  let spans: Passage[] = []
+  let used = 0
+  for (const radius of [CONTEXT, CONTEXT / 2, CONTEXT / 4]) {
+    spans = mergedPassages(
+      points.map(point => ({
+        start: Math.max(0, point - radius),
+        end: Math.min(length, point + radius),
+      })),
+    )
+    used = spans.reduce((total, span) => total + span.end - span.start + CUT.length, 0)
+    if (used <= budget) return { spans, used }
+  }
+
+  const newest: Passage[] = []
+  used = 0
+  for (const span of spans.reverse()) {
+    const available = budget - used - CUT.length
+    if (available < CONTEXT / 2) break
+    const start = Math.max(span.start, span.end - available)
+    newest.push({ start, end: span.end })
+    used += span.end - start + CUT.length
+  }
+
+  return { spans: newest.reverse(), used }
+}
+
+/**
+ * Only the model can tell a request from a quote or a request withdrawn later. Keep their source passages in
+ * order, narrowing the context before dropping older passages. Leave at least a quarter for the usual excerpt.
+ */
+export function clipReply(text: string, max: number, head: number): string {
+  if (text.length <= max) return text
+
+  const fences = Array.from(text.matchAll(MARKED_FENCE), m => ({ start: m.index, end: m.index + m[0].length }))
+  const points: number[] = []
+  let block = 0
+  for (const match of text.matchAll(DECISION)) {
+    while ((fences[block]?.end ?? Infinity) <= match.index) block++
+    const fence = fences[block]
+    if (!fence || match.index < fence.start) points.push(match.index)
+  }
+
+  const tail = max - head
+  const covered = points.every(point => point + CONTEXT <= head || point - CONTEXT >= text.length - tail)
+  const { spans, used } = covered
+    ? { spans: [], used: 0 }
+    : decisionPassages(points, text.length, Math.floor(max * 0.75))
+  const remaining = max - used
+  const opening = Math.floor((remaining * head) / max)
+  const closing = remaining - opening
+  spans.push({ start: 0, end: opening }, { start: text.length - closing, end: text.length })
+
+  return excerpts(text, mergedPassages(spans.sort((a, b) => a.start - b.start)), fences)
+}
+
 const segmenter =
   typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })

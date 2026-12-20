@@ -1,5 +1,5 @@
 import type { Exchange } from '../../types'
-import { clip } from './text'
+import { clip, clipReply } from './text'
 
 const NL = '\n'
 
@@ -21,12 +21,11 @@ export function flattenConversation(turns: Turn[]): string {
   const lines: string[] = []
   for (const turn of turns) {
     const text = turn.text.trim()
-    const shown = turn.isVerbatim ? text : clip(text, MESSAGE_MAX)
     if (turn.role === 'person') {
-      if (text && !text.startsWith('inbox:')) lines.push(`Person: ${shown}`)
+      if (text && !text.startsWith('inbox:')) lines.push(`Person: ${turn.isVerbatim ? text : clip(text, MESSAGE_MAX)}`)
       continue
     }
-    if (text) lines.push(`Agent: ${shown}`)
+    if (text) lines.push(`Agent: ${turn.isVerbatim ? text : clipReply(text, MESSAGE_MAX, MESSAGE_MAX)}`)
     for (const line of turn.activity) lines.push(`Agent ${line}`)
   }
   const kept: string[] = []
