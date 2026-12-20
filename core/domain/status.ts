@@ -76,13 +76,14 @@ function goalMilestones(value: string | undefined): GoalMilestone[] {
 /**
  * A GOAL line's text and the field that holds its milestones. The model sometimes writes `;` in place of the `|` after
  * the goal's text, as `GOAL: outcome; working name: where it stands; queued name`. A line with no `|` then ends its
- * text at the first `;` after which every part is a milestone with a known status.
+ * text at the first `;` after which every part is a milestone with a known status, unless a part before it is one too.
  */
 function goalFields(f: string[]): { text: string; milestones: string | undefined } {
   const parts = (f[0] ?? '').split(';')
   const isMilestone = (part: string) => goalMilestones(part).length > 0
   const first = f.length > 1 ? -1 : parts.findIndex((_, n) => n > 0 && parts.slice(n).every(isMilestone))
-  if (first < 0) return { text: f[0] ?? '', milestones: f[1] }
+  const isTextAlone = first > 0 && !parts.slice(1, first).some(isMilestone)
+  if (!isTextAlone) return { text: f[0] ?? '', milestones: f[1] }
 
   return { text: parts.slice(0, first).join(';').trim(), milestones: parts.slice(first).join(';') }
 }

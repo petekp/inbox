@@ -191,7 +191,8 @@ export function withRestatedGoalAsMilestones(o: SessionStatus | null, ops: Op[],
  * of that name: its open subjects and asks stay linked to it. A line that revises the goal, as `goalRevision` says,
  * also carries a done milestone it names again, and one it names again as done, with every subject linked to it, so
  * finished work stays under its milestone. While a carried milestone's status is the same and the line gives it no
- * text, it keeps where it stands and when it closed. Every other link goes.
+ * text, it keeps where it stands and when it closed. Every other link goes. The line judged each milestone after the
+ * answer's subject lines, so one it writes as open is kept open at `now`: work closed by then does not close it.
  */
 function inferredGoal(
   o: SessionStatus,
@@ -216,6 +217,7 @@ function inferredGoal(
       was: null,
       changedAt: now,
       closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
+      ...(isOpen(m) ? { keptOpenAt: now } : {}),
     }
   })
   const goal: StatusGoal = {
@@ -354,6 +356,13 @@ export function isRefusedGoalPart(last: SessionStatus, op: Op): boolean {
   if (op.kind === 'milestone') return findMilestone(last, op.name) === null
   return op.kind === 'serves' && op.milestone !== null && findMilestone(last, op.milestone) === null
 }
+
+/**
+ * Whether a GOAL line names another goal than `goal`, the one that runs: its text does not restate it. The MILESTONE
+ * and SERVES lines beside such a line when code refuses it belong to the refused goal.
+ */
+export const namesOtherGoal = (goal: StatusGoal | null, op: Extract<Op, { kind: 'goal' }>): boolean =>
+  goal === null || !restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), goal.text)
 
 /** An ask's links with `id` added after the others, once. */
 export const linksWith = (ids: readonly string[], id: string): string[] => (ids.includes(id) ? [...ids] : [...ids, id])

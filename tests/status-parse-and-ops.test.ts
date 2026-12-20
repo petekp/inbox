@@ -103,6 +103,15 @@ test('a GOAL line with ; in place of the | after its text is read as its text an
   expect(opsOf('GOAL: Notes; images and PDFs')).toEqual([
     { kind: 'goal', text: 'Notes; images and PDFs', milestones: [] },
   ])
+  expect(
+    opsOf('GOAL: Notes 2.5; working Sync fixed; blocked Widgets in; queued Store review; queued 2.5 live'),
+  ).toEqual([
+    {
+      kind: 'goal',
+      text: 'Notes 2.5; working Sync fixed; blocked Widgets in; queued Store review; queued 2.5 live',
+      milestones: [],
+    },
+  ])
   expect(after(null, `NEW: working | Search index | rebuilding\n${malformed}`, 10).goal?.text).toBe(
     'Search under 100 ms in 3.1',
   )

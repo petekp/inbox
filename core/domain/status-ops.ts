@@ -22,6 +22,7 @@ import {
   hasSameWords,
   isRefusedGoalPart,
   linkableMilestone,
+  namesOtherGoal,
   withNextMilestone,
   linksWith,
   moveMilestone,
@@ -258,6 +259,7 @@ export function applyOps(
   /** Each milestone the answer names in a line that keeps it, with the first such line. A DONE line closes a milestone of the goal before a goal awaiting its milestones without keeping it. */
   const named = new Map<string, number>()
   const setOpen = new Set<string>()
+  let isOtherGoalRefused = false
   let nextRef: string | null = null
   const markNamed = (m: Milestone | null, line: number) => {
     if (m) named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity))
@@ -287,15 +289,14 @@ export function applyOps(
     }
     if (op.kind === 'goal' || op.kind === 'retire' || op.kind === 'milestone' || op.kind === 'serves') {
       const isOfRefusedGoal =
-        op.kind !== 'goal' &&
-        o.goalRefused?.line === 'goal' &&
-        !o.goal?.isAwaitingMilestones &&
-        isRefusedGoalPart(o, op)
+        op.kind !== 'goal' && isOtherGoalRefused && !o.goal?.isAwaitingMilestones && isRefusedGoalPart(o, op)
       if (isOfRefusedGoal) continue
       const earlier = o.milestones
+      const running = o.goal
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
       if (op.kind === 'goal' || op.kind === 'retire') o = withKeptOpenMilestones(o, last, setOpen, now)
       o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines)
+      if (op.kind === 'goal') isOtherGoalRefused = o.goalRefused?.line === 'goal' && namesOtherGoal(running, op)
       if (op.kind === 'goal' && o.milestones !== earlier) for (const m of earlier) replacedMilestones.set(m.id, m.name)
       if (op.kind === 'milestone') {
         const milestone = findMilestone(o, op.name)

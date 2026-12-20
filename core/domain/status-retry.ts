@@ -23,7 +23,13 @@ import {
   unservedAsk,
   unservedMilestones,
 } from './status-retry-goal'
-import { isNameAgainLine, isSubjectNamedPart, subjectNameAsk, subjectNamedMilestones } from './status-retry-names'
+import {
+  isNameAgainLine,
+  isNamingFixed,
+  isSubjectNamedPart,
+  subjectNameAsk,
+  subjectNamedMilestones,
+} from './status-retry-names'
 import { applyStatus } from './status-ops'
 import type { StatusCallInput } from './status-prompt'
 import { GOAL_LINE_EXAMPLE, nextGoalAsk } from './status-prompt-goal'
@@ -161,8 +167,8 @@ const SERVES_WITH_GOAL_ASK =
  * milestone the answer wrote says what is under way, it asks for that line again, on every call kind: such a text is
  * wrong whether or not a reply came, and a call during a turn writes it most often. When the answer added a milestone
  * under the bare name of a subject, it asks for the line that named it again. The second answer's GOAL, MILESTONE and
- * SERVES lines then replace the first's lines for that milestone, only when the goal still runs with fewer such
- * milestones.
+ * SERVES lines then replace the first's lines for that milestone only as `isNamingFixed` allows, so a second answer
+ * that applies nothing leaves the first answer's lines.
  */
 export function statusRetry(input: StatusCallInput, prompt: string, reads: StatusReads) {
   return (answer: StatusAnswer, text: string): StatusRetry | null => {
@@ -246,7 +252,7 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
       const added = keptRetryOps(retried, (op, r) => keepsPlain(op, r) || isNameAgainLine(op))
       const merged = [...ops.filter(op => !isDropped(op) && !isRenamed(op)), ...added]
       const fixed = applyStatus(input.last, { kind: 'ops', ops: merged }, input.now, askIds)
-      const isFixed = !!fixed?.goal && subjectNamedMilestones(input.last, fixed).length < named.length
+      const isFixed = isNamingFixed(input.last, after, fixed, named)
       namesFixedBy.set(retried, isFixed)
       return isFixed
     }

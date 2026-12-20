@@ -214,6 +214,15 @@ test('a GOAL that revises an inferred goal keeps each done subject under the don
   expect(revised.goal).toMatchObject({ text: 'Notes 2.5 on the web', setAt: at })
   expect(revised.serves).toEqual({ s1: cleanup.id, s2: widgets.id })
   expect(cleanup).toMatchObject({ status: 'done', closedAt: 22 * MIN })
+  const finishedHere = after(
+    linked(),
+    `DONE: s1 | merged\n${cut.replace('done Cleanup done', 'working Cleanup done: store build left')}`,
+    at,
+  )
+  const open = finishedHere.milestones.find(m => m.name === 'Cleanup done')
+  expect(finishedHere.goal?.text).toBe('Notes 2.5 on the web')
+  expect(open).toMatchObject({ status: 'working', text: 'store build left', closedAt: null })
+  expect(finishedHere.serves.s1).toBe(open?.id)
   expect(met.goal?.metAt).not.toBeNull()
   expect(nextGoal.goal?.text).toBe('Notes 2.6 on TestFlight')
   expect(nextGoal.serves).toEqual({})
