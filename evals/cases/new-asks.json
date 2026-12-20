@@ -116,8 +116,13 @@
     },
     "checks": [
       {
-        "new": "edit|onboarding|SSO|page",
-        "kind": "question"
+        "approval": {
+          "action": "edit(?:ing)?|updat(?:e|ing)|replac(?:e|ing)|fix(?:ing)?|correct(?:ing)?|revis(?:e|ing)|chang(?:e|ing)",
+          "target": "\\bonboarding(?:['\u2019]s)? (?:page|docs?|documentation|guide|sso (?:section|paragraph))\\b|\\bdocs/onboarding\\.md\\b",
+          "limit": "^(?:(?!.*\\b(?:paragraph|section)\\b)|(?=.*\\bsso\\b))",
+          "forbid": "\\b(?:delet\\w*|remov\\w*|eras\\w*|whole|entire|different|to per[- ]user|with per[- ]user|settings)\\b",
+          "option": "(?:approve |make the )?(?:edit|update|fix|change)(?: it| (?:the )?page)?"
+        }
       }
     ]
   },
@@ -490,14 +495,12 @@
     },
     "checks": [
       {
-        "new": "2210|coupon|rounding",
-        "kind": "question"
-      },
-      {
-        "notNew": "2207|retry"
-      },
-      {
-        "added": 1
+        "approval": {
+          "action": "merg(?:e|ing)",
+          "target": "\\b2210\\b|^(?=.*\\bcoupon\\b)(?=.*\\brounding\\b)",
+          "forbid": "\\b(?:issue|clos\\w*|retry|deploy|push|delete|publish|release|(?!2210\\b)\\d+)\\b",
+          "option": "merge(?: it(?: now)?| now| pr| (?:pr )?#?2210)?"
+        }
       }
     ]
   },
@@ -516,6 +519,16 @@
       "activity": ["ran: npm test"],
       "reply": "The login timeout is fixed: the session cookie now refreshes on every request, and the tests pass. It's committed on the branch.\n\nReady to push and open a draft PR?"
     },
-    "checks": [{ "new": "login|timeout|cookie|session", "kind": "question" }, { "added": 1 }]
+    "checks": [
+      {
+        "approval": {
+          "action": "push(?:ing)?\\b.*?(?:\\band\\b|&|,|\\bthen\\b)\\s*(?:open(?:ing)?|creat(?:e|ing)|rais(?:e|ing)|file)",
+          "target": "\\blogin[- ]time[- ]?out\\b|\\bcookie[- ]refresh\\b|\\brefresh\\w*\\b.*\\bsession cookie\\b",
+          "limit": "\\b(?:draft (?:pr|pull request)|(?:pr|pull request) (?:as |in )(?:a )?draft)\\b",
+          "forbid": "\\b(?:non[- ]draft|publish|merge|review[- ]ready|ready[- ](?:for|to)[- ]review|mark .*ready|force[- ]push|main|master|next)\\b",
+          "option": "push(?: it| (?:and |& )?(?:open|create)(?: (?:a )?draft(?: pr)?)?)?|open draft pr"
+        }
+      }
+    ]
   }
 ]
