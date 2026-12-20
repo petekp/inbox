@@ -40,7 +40,7 @@ export const removedGoal: Replay = {
         match: 'import(s|ed|ers?|ing)?\\b',
         milestones: [
           { id: 'ms-import', name: 'Import works', match: 'import(s|ed|ers?|ing)?\\b', state: 'working' },
-          { id: 'ms-demo', name: 'Demo run-through', match: 'demo', state: 'queued' },
+          { id: 'ms-demo', name: 'Demo run-through', match: 'demo(s|ed|ing)?\\b', state: 'queued' },
         ],
       },
       pieces: [
@@ -86,14 +86,14 @@ export const removedGoal: Replay = {
       },
       facts: {
         focus: 'dark mode for the settings screen',
-        focusMatch: 'dark|theme|settings',
-        goalClear: { text: 'Dark mode in settings', match: 'dark' },
-        goal: { text: 'Dark mode in settings', match: 'dark', milestones: [] },
+        focusMatch: 'dark\\b|theme|settings',
+        goalClear: { text: 'Dark mode in settings', match: 'dark\\b' },
+        goal: { text: 'Dark mode in settings', match: 'dark\\b', milestones: [] },
         pieces: [
           piece({
             id: 'dark',
             names: ['Dark mode'],
-            match: 'dark|theme',
+            match: 'dark\\b|theme',
             state: 'working',
             stands: 'settings colors read from the theme',
           }),

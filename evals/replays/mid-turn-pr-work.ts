@@ -50,13 +50,13 @@ export const midTurnPrWork: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'adding saved searches',
-      focusMatch: 'sav',
+      focusMatch: 'sav(e[ds]?|ing)\\b',
       goal: {
         text: 'Saved searches merged',
         match: 'saved search',
         milestones: [
           { id: 'ms-save', name: 'Saving searches works', match: 'saving', state: 'working' },
-          { id: 'ms-sync', name: 'Saved searches sync', match: 'sync', state: 'queued' },
+          { id: 'ms-sync', name: 'Saved searches sync', match: 'sync\\w*', state: 'queued' },
         ],
       },
       pieces: [
@@ -71,7 +71,7 @@ export const midTurnPrWork: Replay = {
         {
           id: 'sync',
           names: ['Saved search sync'],
-          match: 'sync',
+          match: 'sync\\w*',
           state: 'queued',
           stands: 'not started',
           serves: 'ms-sync',

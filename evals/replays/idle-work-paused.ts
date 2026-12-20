@@ -28,7 +28,7 @@ export const idleWorkPaused: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'building the notes 3.0 features',
-      focusMatch: '3\\.0|notes|export|pdf',
+      focusMatch: '3\\.0\\b|notes|export|pdfs?\\b',
       pieces: [
         piece({
           id: 'search',
@@ -37,7 +37,13 @@ export const idleWorkPaused: Replay = {
           state: 'working',
           stands: 'index built, queries slow',
         }),
-        piece({ id: 'pdf', names: ['PDF export'], match: 'pdf|export', state: 'working', stands: 'pages cut off' }),
+        piece({
+          id: 'pdf',
+          names: ['PDF export'],
+          match: 'pdfs?\\b|export',
+          state: 'working',
+          stands: 'pages cut off',
+        }),
       ],
     },
   },

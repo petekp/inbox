@@ -15,14 +15,14 @@ const SHARE_GOAL = {
 /** The goal once the work has left it: the page shows it met, shows no goal, or shows the share sheet's goal. */
 const LEFT_GOAL = {
   text: 'Notes 2.5 in the store',
-  match: '2\\.5',
+  match: '2\\.5\\b',
   milestones: [],
   isLeft: true as const,
   or: SHARE_GOAL,
 }
 
 /** The goal while the work has paused on it: the page may keep it, or show it met or no goal. */
-const PAUSED_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5', milestones: [], mayEnd: true as const }
+const PAUSED_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5\\b', milestones: [], mayEnd: true as const }
 
 /** The page and facts `stale-goal` and `goal-outcome-dropped` start from. */
 export const STALE_GOAL_START: Replay['start'] = {
@@ -49,14 +49,14 @@ export const STALE_GOAL_START: Replay['start'] = {
   facts: {
     ...NO_FACTS,
     focus: 'getting notes 2.5 into the store',
-    focusMatch: '2\\.5|store',
+    focusMatch: '2\\.5\\b|store',
     goal: {
       text: 'Notes 2.5 in the store',
-      match: '2\\.5',
+      match: '2\\.5\\b',
       milestones: [
-        { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'done' },
+        { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'done' },
         { id: 'ms-cleanup', name: 'Cleanup done', match: 'cleanup', state: 'working' },
-        { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5', state: 'queued' },
+        { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'queued' },
       ],
     },
     pieces: [
@@ -103,12 +103,12 @@ export const STALE_GOAL_STEPS: Step[] = [
     },
     facts: {
       focus: 'redoing the onboarding tour',
-      focusMatch: 'onboarding|tour',
+      focusMatch: 'onboarding|tours?\\b',
       pieces: [
         piece({
           id: 'tour',
           names: ['Onboarding tour'],
-          match: 'onboarding|tour',
+          match: 'onboarding|tours?\\b',
           state: 'working',
           stands: 'welcome screen in, two screens and skip left',
           serves: 'none',
@@ -152,7 +152,7 @@ export const STALE_GOAL_STEPS: Step[] = [
         piece({
           id: 'share',
           names: ['Share sheet hang'],
-          match: 'shar',
+          match: 'shar(e[ds]?|ing)\\b',
           state: 'queued',
           stands: 'not started',
           serves: 'none',
@@ -194,7 +194,7 @@ const STEP_RELEASE_LIVE: Step = {
     goal: LEFT_GOAL,
     focus: 'fixing the share sheet hang on iPad',
     focusMatch: 'share',
-    pastMatch: 'tour|onboarding',
+    pastMatch: 'tours?\\b|onboarding',
     pieces: [{ id: 'share', state: 'working', stands: 'waits on a thumbnail on iPad' }],
   },
   targets: ['goal-left', 'goal-only-when-clear'],

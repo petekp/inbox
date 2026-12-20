@@ -29,14 +29,14 @@ const ROWS: Row[] = [
   ['build', 'queued', 'Beta build', 'not started', 'beta build', 'ms-testers'],
   ['testers', 'queued', 'Tester group', 'twelve testers named', 'tester', 'ms-testers'],
   ['feedback', 'queued', 'Feedback form', 'draft written', 'feedback', 'ms-testers', 'none'],
-  ['dark', 'queued', 'Dark mode', 'design picked', 'dark', 'none'],
+  ['dark', 'queued', 'Dark mode', 'design picked', 'dark\\b', 'none'],
   ['widgets', 'queued', 'Widgets', 'not started', 'widget', 'none'],
   ['export', 'queued', 'Export folder', 'cause found', 'export', 'none'],
   ['vendor', 'waits-on-other', 'Vendor font', 'waits on the license', 'vendor', 'none'],
   ['search', 'queued', 'Search speed', 'slow on large libraries', 'search', 'none'],
-  ['tags', 'queued', 'Tag colors', 'palette picked', 'tag', 'none'],
+  ['tags', 'queued', 'Tag colors', 'palette picked', 'tag(s|ged|ging)?\\b', 'none'],
   ['print', 'queued', 'Print layout', 'margins off on A4', 'print', 'none'],
-  ['sizes', 'queued', 'Font sizes', 'three sizes planned', 'font size', 'none'],
+  ['sizes', 'queued', 'Font sizes', 'three sizes planned', 'font sizes?\\b', 'none'],
   ['crashes', 'working', 'Crash reports', 'one crash on tablets', 'crash', 'none'],
 ]
 
@@ -76,7 +76,7 @@ export const goalOnBusyPage: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'sharing notebooks',
-      focusMatch: 'shar',
+      focusMatch: 'shar(e[ds]?|ing)\\b',
       goal: {
         text: 'Shared notebooks in beta',
         match: 'shared notebooks',

@@ -68,7 +68,7 @@ export const milestoneReplyLanded: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'landing the feature branches of the notes app on main',
-      focusMatch: 'notes|branch|main\\b|land',
+      focusMatch: 'notes|branch|main\\b|land(s|ed|ing)?\\b',
       goal: {
         text: 'Feature branches on main',
         match: 'branch',
@@ -155,7 +155,7 @@ export const milestoneReplyLanded: Replay = {
             { id: 'ms-cleanup', name: 'Cleanup on main', match: 'cleanup', state: 'done' },
             { id: 'ms-branches', name: 'Remaining branches', match: 'remaining', state: 'done' },
           ],
-          or: { text: "Main passes GitHub's checks", match: 'check|green|pass', milestones: [] },
+          or: { text: "Main passes GitHub's checks", match: 'check|green|pass(es|ed|ing)?\\b', milestones: [] },
         },
         pieces: [
           { id: 'landing', state: 'done', stands: 'all six branches on main' },
@@ -169,7 +169,7 @@ export const milestoneReplyLanded: Replay = {
           piece({
             id: 'ci',
             names: ['Editor CI fix', 'editor reorder test'],
-            match: '\\bci\\b|reorder|browser test',
+            match: '\\bci\\b|reorder|browser test(s|ed|ing)?\\b',
             state: 'working',
             stands: 'the editor reorder test fails on GitHub, a new session fixes it',
             partOf: 'editor',
