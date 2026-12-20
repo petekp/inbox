@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-20T19:26:28.628Z. 755991 characters follow.
+// Built at 2026-12-20T19:40:40.416Z. 756772 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -9963,6 +9963,23 @@ var SECTION_GAP_PT = 6 * SPACE_UNIT;
 var EDGE_PT = 4 * SPACE_UNIT;
 var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
+var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
+var MIN_STEP_PT = 3 * SPACE_UNIT;
+var STATUS_DEEPEST_DEPTH = 3;
+var STATUS_INDENT_PT = {
+  edge: EDGE_PT,
+  mark: MARK_PT,
+  minStep: MIN_STEP_PT,
+  minText: MIN_TEXT_COLUMN_PT,
+  deepest: STATUS_DEEPEST_DEPTH
+};
+function indentStep(width, s) {
+  const room = (width - 2 * s.edge - s.mark - s.minText) / s.deepest;
+  return Math.min(s.mark, Math.max(s.minStep, room));
+}
+function actionsOutdent(step, s) {
+  return s.mark * (s.mark - step) / (s.mark - s.minStep);
+}
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
@@ -10174,13 +10191,14 @@ var FILL_RADIUS = FILL_RADIUS_PT;
 var END_SPACE = 2 * EDGE;
 var MARK_W = MARK_PT;
 var TEXT_X = EDGE + MARK_W;
-var NEST = MARK_W;
+var nestStep = (paneWidth) => indentStep(paneWidth, STATUS_INDENT_PT);
+var nestedButtonsX = (step) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT);
 var NARROW_PANE = 280;
 var SOURCE_SHARE = 1 / 3;
 var BUTTON_H = 7 * SPACE_UNIT;
 var BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT;
 var BOX_RADIUS = 10;
-var HELP_INDENT = NEST;
+var HELP_INDENT = MARK_W;
 var HELP_KEY_W = 32;
 var HELP_COLUMN = HELP_KEY_W + CONTROL_GAP;
 var helpNameKey = (id) => `help name ${id}`;
@@ -10192,6 +10210,7 @@ var paneFit = (reported, zoom) => ({
   isNarrow: reported.paneWidth / zoom < NARROW_PANE,
   listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
   rowTextRoom: Math.max(0, reported.paneWidth / zoom - TEXT_X - EDGE),
+  step: nestStep(reported.paneWidth / zoom),
   tabRowRoom: Math.max(0, reported.paneWidth / zoom - 2 * EDGE)
 });
 var onSize = (view, key, read) => (size, cx) => {
@@ -10291,7 +10310,7 @@ var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, ab
 var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div3().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
 var lineEl = (text, color, indent = MARK_W) => div3().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
 function nestedEl(el, id, depth, p, inset = 0) {
-  const at = depth * NEST + inset;
+  const at = depth * p.step + inset;
   return el.id(id).relative().left(at).spring("left", HEIGHT_SPRING).pr(EDGE + p.insets.wrapOf(id, at, p.now));
 }
 var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
@@ -11175,8 +11194,8 @@ var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var PATH_X = EDGE + 4;
 var insetOf = (b) => b.isAtText ? MARK_W : 0;
-function lineEl2(id, c, top, height, t, fade, inset) {
-  const el = div5().id(id).absolute().left(inset + PATH_X + c.depth * NEST).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(t));
+function lineEl2(id, c, top, height, p, fade, inset) {
+  const el = div5().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t));
   const sized = height === null ? el.bottom(0) : el.h(height);
   return fade(c.isDashed ? sized.border_dashed() : sized, id);
 }
@@ -11210,28 +11229,28 @@ function joinedStarts(blocks, passing, starts, hasLeft) {
   endRun();
   return out;
 }
-var spaceColumnEl = (key, b, c, f, t) => {
+var spaceColumnEl = (key, b, c, f, p) => {
   const isPathLine = c.depth === 0 && "path" in b && b.path !== undefined;
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`;
-  return lineEl2(id, c, 0, null, t, f.above(c.depth), insetOf(b));
+  return lineEl2(id, c, 0, null, p, f.above(c.depth), insetOf(b));
 };
-function contentStrokeEls(key, b, top, t, f, passes, feeds) {
+function contentStrokeEls(key, b, top, p, f, passes, feeds) {
   const path = "path" in b ? b.path : undefined;
   const tree = "tree" in b ? b.tree ?? [] : [];
   const armAt = Math.round(top + LINE_HEIGHT / 2);
   const downFrom = path?.is === "milestone" ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT;
   const inset = insetOf(b);
   const idOf = (name, part) => `stroke ${key} ${name} ${part}`;
-  const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, t, f.above(c.depth), inset);
-  const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, t, f.below(c.depth), inset);
+  const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, p, f.above(c.depth), inset);
+  const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, p, f.below(c.depth), inset);
   const whole = (c, name) => {
     const isSplit = f.above(c.depth) !== f.below(c.depth);
-    const abovePart = lineEl2(idOf(name, "top"), c, 0, isSplit ? armAt + 1 : null, t, f.above(c.depth), inset);
-    const belowPart = lineEl2(idOf(name, "bottom"), c, armAt + 1, isSplit ? null : 0, t, f.below(c.depth), inset);
+    const abovePart = lineEl2(idOf(name, "top"), c, 0, isSplit ? armAt + 1 : null, p, f.above(c.depth), inset);
+    const belowPart = lineEl2(idOf(name, "bottom"), c, armAt + 1, isSplit ? null : 0, p, f.below(c.depth), inset);
     return [abovePart, belowPart];
   };
   const below = (c, name) => lower(c, name, downFrom);
-  const lacking = (part) => lineEl2(idOf("path", part), PATH, armAt + 1, 0, t, part === "top" ? f.above(0) : f.below(0), inset);
+  const lacking = (part) => lineEl2(idOf("path", part), PATH, armAt + 1, 0, p, part === "top" ? f.above(0) : f.below(0), inset);
   const pathEls = (side) => {
     if (side.is === "work") {
       const [line] = pathColumn(side.line);
@@ -11267,7 +11286,7 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
     if (is === "down" || is === "past")
       return [];
     const id = `stroke ${key} arm ${stepOf(b, depth)}`;
-    const arm = div5().id(id).absolute().left(inset + PATH_X + depth * NEST + 1).spring("left", HEIGHT_SPRING).top(armAt).w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP).h(1).border_t_1().border_color(lineColor(t));
+    const arm = div5().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).h(1).border_t_1().border_color(lineColor(p.t));
     return [f.arm(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
@@ -11281,8 +11300,8 @@ function contentStrokeEls(key, b, top, t, f, passes, feeds) {
     const lowerHeight = r.toEnd ? isSplit ? null : 0 : r.lowerFrom === null ? 0 : null;
     const id = (part) => `stroke ${key} column ${stepOf(b, depth)} ${part}`;
     return [
-      lineEl2(id("top"), c, hasUpper ? 0 : armAt + 1, upperHeight, t, f.above(depth), inset),
-      lineEl2(id("bottom"), c, lowerFrom, lowerHeight, t, f.below(depth), inset)
+      lineEl2(id("top"), c, hasUpper ? 0 : armAt + 1, upperHeight, p, f.above(depth), inset),
+      lineEl2(id("bottom"), c, lowerFrom, lowerHeight, p, f.below(depth), inset)
     ];
   });
   return [...path ? pathEls(path) : [], ...columnEls, ...arms];
@@ -11483,7 +11502,7 @@ function spacedEls(blocks, p, el) {
     const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
     const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
     const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p.t)))).child(contentEl(b, m, p, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p.t, f, passes, feeds[i] ?? []), fade, isSelectionTaken));
+    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, p, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken));
   });
 }
 
@@ -13950,7 +13969,7 @@ function statusEl(s, p, isInert) {
       ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
   ] : foldLeftEls(s.id, left, p);
-  return nestedEl(v_flex8(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(linePress !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined).when(toggle === undefined && s.click !== undefined, (x) => s.click ? x.tooltip(s.click.label) : x)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))));
+  return nestedEl(v_flex8(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex6().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(linePress !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined).when(toggle === undefined && s.click !== undefined, (x) => s.click ? x.tooltip(s.click.label) : x)).child(partEl("mark", markEl(s.mark, t))).child(h_flex6().relative().flex_1().min_w(0).flex_wrap().child(partEl("name", name)).children(stall).children(chevron))).child(partEl("under", v_flex8().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", buttonsEl(s.buttons, p, nestedButtonsX(p.step), isInert || areButtonsLeaving))));
 }
 
 // src/paint-row.ts
@@ -14015,7 +14034,7 @@ var trunkEl = (top, height, t, isSelected) => {
   return height === null ? el.bottom(0) : el.h(height);
 };
 var armEl = (from, to, top, color) => div16().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
-var ARM_END = NEST - SMALL_GAP;
+var ARM_END = MARK_W - SMALL_GAP;
 var answerKey = (buttonId) => `answer ${buttonId}`;
 function isSideBySide(r, p) {
   if (!r.sideBySide)
@@ -14360,7 +14379,7 @@ function rowEl(r, p) {
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
-  return v_flex10().id(`row ${r.id}`).mx(FILL_INSET).pl(EDGE - FILL_INSET + r.depth * NEST).pr(EDGE - FILL_INSET).py(padOf(r)).rounded(FILL_RADIUS).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex10().children(sourceLine ? [sourceLine] : []).child(v_flex10().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
+  return v_flex10().id(`row ${r.id}`).mx(FILL_INSET).pl(EDGE - FILL_INSET + r.depth * rowStep(r, p)).pr(EDGE - FILL_INSET).py(padOf(r)).rounded(FILL_RADIUS).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex10().children(sourceLine ? [sourceLine] : []).child(v_flex10().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
 }
 function titlePillEl(r, p, isPressable, text) {
   return h_flex12().id(`title press ${r.id}`).flex_1().min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(isPressable, (e) => e.active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).child(text);
@@ -14453,7 +14472,8 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
     panelFadeEl(r, m, p, v_flex10().id(key).on_size_change((size, cx) => p.measure(key, size, cx)).children(parts))
   ];
 }
-var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * NEST);
+var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p));
+var rowStep = (r, p) => r.tree ? p.step : MARK_W;
 function underEls(r, from, m, p, above) {
   const line = isStatusUnder(from) ? from.feedback : null;
   const isLeftForm = from !== r;
