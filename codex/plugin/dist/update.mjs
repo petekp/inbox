@@ -3809,7 +3809,10 @@ function headOfGoal(goal) {
 function headOf(saved) {
   const h = saved;
   const title = text(h?.title);
-  return title === "" ? null : { title, description: text(h?.description) };
+  const description = text(h?.description);
+  const describedAt = time2(h?.describedAt);
+  if (title === "") return null;
+  return description !== "" && describedAt !== null ? { title, description, describedAt } : { title, description };
 }
 function fromLists(o) {
   const lastLookAt = time2(o.lastLookAt);
@@ -7321,6 +7324,11 @@ function applied(s, parsed3, now, promptAt, isDelegate, below = []) {
 }
 
 // ../core/domain/status-head-ops.ts
+function namesClosedWork(subjects, head) {
+  const { describedAt } = head;
+  const isAbout = (s) => describedAt !== void 0 && s.createdAt <= describedAt || s.closedAt !== null && openedAtOf(s) < s.closedAt;
+  return namesAny(subjects.filter(isAbout), head.description);
+}
 function namesAny(subjects, description) {
   const said = words(description);
   return subjects.some((s) => {
@@ -7353,7 +7361,7 @@ function answerWork(before, o, now) {
     isOpenWorkClosed: closed.some((s) => was.has(s.id)),
     isUnderWayWorkClosed,
     isClosedWorkNew,
-    namesClosed: (description) => namesAny(closed, description),
+    namesClosed: (head) => namesClosedWork(closed, head),
     namesFinished: (description) => namesAny(
       o.subjects.filter((s) => !isOpen(s)),
       description
@@ -7365,12 +7373,14 @@ function isDescriptionStale(head, isTitleKept, work) {
   if (head === null || head.description === "") return false;
   const isHeadWorkDone = work.isEarlierWorkFinished && !work.isWorkUnderWay && !work.isChildWorking && !work.namesUnderWay(`${head.title} ${head.description}`);
   if (isHeadWorkDone) return true;
-  if (!work.isNothingUnderWay) return isTitleKept && work.namesClosed(head.description);
+  if (!work.isNothingUnderWay) return isTitleKept && work.namesClosed(head);
   const isHeadWorkClosed = isTitleKept ? work.isOpenWorkClosed : work.isUnderWayWorkClosed || work.isClosedWorkNew;
   return isHeadWorkClosed || work.namesFinished(head.description);
 }
-function headAfter(last, op, work) {
-  const line = { title: clipWords(op.title, NAME_KEPT), description: clipWords(op.description, DESCRIPTION_KEPT) };
+function headAfter(last, op, work, now) {
+  const title = clipWords(op.title, NAME_KEPT);
+  const description = clipWords(op.description, DESCRIPTION_KEPT);
+  const line = description === "" ? { title, description } : { title, description, describedAt: now };
   if (last === null) return line;
   const isIdleSameTitle = work.isNothingUnderWay && hasSameWords(last.title, op.title);
   if (isIdleSameTitle && (last.description === "" || work.isOpenWorkClosed)) return last;
@@ -7379,16 +7389,16 @@ function headAfter(last, op, work) {
   if (isQueuedWorkNext) return last;
   if (!hasSameWords(last.title, op.title)) return line;
   const isSameDescription = line.description === "" || hasSameWords(last.description, line.description);
-  return isSameDescription ? last : { title: last.title, description: line.description };
+  return isSameDescription ? last : { ...line, title: last.title };
 }
 function headAfterLine(o, op, before, now) {
-  return headAfter(o.head, op, answerWork(before, o, now));
+  return headAfter(o.head, op, answerWork(before, o, now), now);
 }
 function withStaleDescriptionCleared(o, last, now) {
   if (!o.head) return o;
   const isTitleKept = !!last?.head && o.head.title === last.head.title;
   const isStale = isDescriptionStale(o.head, isTitleKept, answerWork(last?.subjects ?? [], o, now));
-  return isStale ? { ...o, head: { ...o.head, description: "" } } : o;
+  return isStale ? { ...o, head: { title: o.head.title, description: "" } } : o;
 }
 
 // ../core/domain/status-ops.ts
