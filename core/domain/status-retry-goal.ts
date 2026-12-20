@@ -1,6 +1,6 @@
 import type { GoalRefusal, Milestone, SessionStatus, Subject } from '../../types'
 import type { Op } from './status'
-import { findMilestone } from './status-goal-ops'
+import { isRefusedGoalPart } from './status-goal-ops'
 import { clipWords, findSubject, isOpen, NAME_KEPT, nameKey } from './status-limits'
 import { hasRunningGoal } from './status-next-goal'
 import { applyStatus } from './status-ops'
@@ -136,16 +136,6 @@ export function leftOutAsk({ milestones, work, unserved }: LeftOut): string {
       : ` It adds ${unserved.map(n => `"${n}"`).join(', ')} with no work: write NEW for the work toward ${unserved.length === 1 ? 'it' : 'each'}, queued when it has not started, and SERVES: subject | milestone. ${NAME_NEW_WORK}`
 
   return `Code refused your GOAL line: it leaves out ${list}, which still ${holds} open work: ${work.map(s => s.name).join(', ')}. A GOAL line changes a goal that holds open work only when it names again, in the same words and with an open status, a milestone that holds some of that work, and gives each milestone it adds work. A milestone named in other words counts as left out. If the person revised this goal, as by naming its finish line, write the GOAL line again with ${list} in the same words and where ${stands} now, and write SERVES for the work toward each milestone it adds.${adds} If the person set a new goal while this work goes on, write NO CHANGE.`
-}
-
-/**
- * Whether `op` of a first answer belongs to its refused GOAL line: the line, or a MILESTONE or SERVES line for a
- * milestone new to `last`.
- */
-export function isRefusedGoalPart(last: SessionStatus, op: Op): boolean {
-  if (op.kind === 'goal') return true
-  if (op.kind === 'milestone') return findMilestone(last, op.name) === null
-  return op.kind === 'serves' && op.milestone !== null && findMilestone(last, op.milestone) === null
 }
 
 /** The lines of a retry that write the goal again: GOAL, MILESTONE, SERVES and NEW. */

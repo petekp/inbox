@@ -73,6 +73,21 @@ function goalMilestones(value: string | undefined): GoalMilestone[] {
   })
 }
 
+/**
+ * A GOAL line's text and the field that holds its milestones. The model sometimes writes `;` in place of the `|` after
+ * the goal's text, as `GOAL: outcome; working name: where it stands; queued name`. A line with no `|` then ends its
+ * text at the first `;` after which every part is a milestone with a known status, unless a part before it is one too.
+ */
+function goalFields(f: string[]): { text: string; milestones: string | undefined } {
+  const parts = (f[0] ?? '').split(';')
+  const isMilestone = (part: string) => goalMilestones(part).length > 0
+  const first = f.length > 1 ? -1 : parts.findIndex((_, n) => n > 0 && parts.slice(n).every(isMilestone))
+  const isTextAlone = first > 0 && !parts.slice(1, first).some(isMilestone)
+  if (!isTextAlone) return { text: f[0] ?? '', milestones: f[1] }
+
+  return { text: parts.slice(0, first).join(';').trim(), milestones: parts.slice(first).join(';') }
+}
+
 function opOf(key: string, f: string[]): Op | null {
   if (key === 'NOCHANGE' || key === 'UNCHANGED') return { kind: 'none' }
   if (key === 'NEW') {
@@ -97,7 +112,11 @@ function opOf(key: string, f: string[]): Op | null {
   if (key === 'HEAD') return f[0] ? { kind: 'head', title: f[0], description: f[1] ?? '' } : null
   if (key === 'LINK') return f[0] && f[1] ? { kind: 'link', ref: f[0], subject: f[1] } : null
   if (key === 'GOAL' && (f[0] === '-' || f[0]?.toLowerCase() === 'none')) return { kind: 'no-goal' }
-  if (key === 'GOAL') return f[0] ? { kind: 'goal', text: f[0], milestones: goalMilestones(f[1]) } : null
+  if (key === 'GOAL') {
+    const { text, milestones } = goalFields(f)
+
+    return text ? { kind: 'goal', text, milestones: goalMilestones(milestones) } : null
+  }
   if (key === 'RETIRE') return { kind: 'retire', why: f[0] ?? '' }
   if (key === 'MILESTONE') {
     const status = anyStatus(f[0])
