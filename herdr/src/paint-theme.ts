@@ -28,6 +28,7 @@ import {
   FILL_INSET_PT,
   FILL_RADIUS_PT,
   STATUS_INDENT_PT,
+  actionsOutdent,
   indentStep,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
@@ -237,6 +238,9 @@ export const TEXT_X = EDGE + MARK_W
 
 /** How far each depth of nesting steps in, in a pane `paneWidth` wide at zoom 1, as the Codex tab's Status steps. */
 export const nestStep = (paneWidth: number) => indentStep(paneWidth, STATUS_INDENT_PT)
+
+/** Where a Status line's or nested row's buttons start, from its mark's column: less than its text as the step shrinks. */
+export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
 
 /**
  * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, a row's

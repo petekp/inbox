@@ -93,7 +93,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   return v_flex()
     .id(`row ${r.id}`)
     .mx(FILL_INSET)
-    .pl(EDGE - FILL_INSET + r.depth * MARK_W)
+    .pl(EDGE - FILL_INSET + r.depth * p.step)
     .pr(EDGE - FILL_INSET)
     .py(padOf(r))
     .rounded(FILL_RADIUS)
@@ -327,7 +327,7 @@ function panelEl(
 }
 
 /** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
-const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * MARK_W)
+const contentWidth = (r: RowBlock, p: Paint) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * p.step)
 
 /**
  * The status under a row's buttons, such as "Sending…". It fades in once the row's box is nearly open, and out while
