@@ -136,6 +136,7 @@ export const goalWorkLeft: Replay = {
             state: 'done',
             stands: 'wraps on small phones',
             serves: 'none',
+            servesAlso: 'ms-31',
           }),
           { id: 'index', state: 'queued', stands: '0.8 s on large libraries', alsoRight: ['working'] },
         ],

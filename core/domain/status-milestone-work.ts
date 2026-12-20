@@ -1,6 +1,11 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
 import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
 
+/** When the subject last opened: its NEW, or the SET or NEW that last opened it again, or open work dropped into it. */
+export function openedAtOf(s: Subject): number {
+  return s.openedAt ?? s.createdAt
+}
+
 /** A was line stays until the person has seen it. */
 export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
   if (lastLookAt !== null && m.changedAt <= lastLookAt) m.was = null
@@ -9,9 +14,9 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 /**
  * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed, none was
  * filed for later, one is done, and one that was open before this answer closed no earlier than the milestone last
- * changed and after any answer kept it open, as `withKeptOpenMilestones` says. Work that started and finished in this
- * answer never closes a milestone alone, so a side fix linked to a queued milestone leaves its outcome to the Status
- * call. A SET in the answer that closes the work does not hold it open. Filed work
+ * changed and after any answer kept it open, as `withKeptOpenMilestones` says. Work that opened and closed in one
+ * answer never closes a milestone alone, in that answer or a later one, so a side fix linked to a queued milestone
+ * leaves its outcome to the Status call. A SET in the answer that closes the work does not hold it open. Filed work
  * leaves part of the outcome undone, so the Status call decides that milestone. A milestone an earlier answer opened
  * again after its work closed stays open until another linked subject closes. A milestone this closes drops its text,
  * which said what was left.
@@ -23,8 +28,8 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
     const linked = o.subjects.filter(s => o.serves[s.id] === m.id)
     const isClosedSinceJudged = (s: Subject) => {
       const closedAt = s.closedAt ?? -Infinity
-      const isOpenedHere = s.createdAt === now
-      return !isOpenedHere && closedAt >= m.changedAt && closedAt > (m.keptOpenAt ?? -Infinity)
+      const isOpenBeforeClosing = openedAtOf(s) < closedAt
+      return isOpenBeforeClosing && closedAt >= m.changedAt && closedAt > (m.keptOpenAt ?? -Infinity)
     }
     const isWorkDone =
       linked.length > 0 &&

@@ -160,7 +160,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
       'SERVES: Search index | Search fast',
       'SERVES: Search ranking | Search fast',
     ].join('\n'),
-    'NEW: working | Login button | wraps on small phones\nDONE: Login button | wraps on small phones\nSERVES: Login button | -\nSET: s3 | queued | 0.8 s on large libraries',
+    'NEW: working | Login button | wraps on small phones\nDONE: Login button | wraps on small phones\nSERVES: Login button | 3.1 live\nSET: s3 | queued | 0.8 s on large libraries',
     'DONE: s3 | search takes 0.2 s\nSET: m3 | working | 0.2 s on large libraries',
   ],
   'typed-goal-kept': [

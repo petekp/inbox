@@ -27,7 +27,7 @@ import {
   withRestatedGoalAsMilestones,
 } from './status-goal-ops'
 import { headAfterLine, withStaleDescriptionCleared } from './status-head-ops'
-import { settleGoal, withKeptOpenMilestones } from './status-milestone-work'
+import { openedAtOf, settleGoal, withKeptOpenMilestones } from './status-milestone-work'
 import { withNoGoalNoted } from './status-next-goal'
 
 /**
@@ -132,6 +132,7 @@ export function applyOps(
       if (isIdle && isUnderWay(s)) s.keptAt = now
       return
     }
+    if (s.closedAt !== null) s.openedAt = now
     s.status = status
     s.text = clipWords(text, TEXT_KEPT)
     s.closedAt = null
@@ -228,19 +229,21 @@ export function applyOps(
       if (op.kind === 'set') set(s, op.status, op.text)
       else if (op.kind === 'done') {
         if (s.status === 'done') continue
+        const isRealWorkDropped = s.closedAt !== null && openedAtOf(s) < s.closedAt
+        if (isOpen(s) || isRealWorkDropped) s.closedAt = now
         s.status = 'done'
         unfold(s)
         if (op.text) s.text = clipWords(op.text, TEXT_KEPT)
         forgetSeenWas(s)
-        s.closedAt = now
         s.changedAt = now
         closedHere.add(s.id)
       } else if (op.kind === 'drop') {
         const target = op.into ? find(op.into) : null
+        const wasOpen = isOpen(s)
+        if (wasOpen) s.closedAt = now
         unfold(s)
         s.status = 'dropped'
         s.text = clipWords(op.why, TEXT_KEPT)
-        s.closedAt = now
         s.into = target && target.id !== s.id ? target.id : null
         s.changedAt = now
         closedHere.add(s.id)
@@ -248,6 +251,7 @@ export function applyOps(
           forgetSeenWas(target)
           target.merged = target.merged ? `${target.merged}, ${s.name}` : s.name
           target.changedAt = now
+          if (wasOpen && openedAtOf(s) < openedAtOf(target)) target.openedAt = openedAtOf(s)
           for (const [ask, ids] of Object.entries(o.askSubjects))
             if (ids.includes(s.id)) o.askSubjects[ask] = linksWith(ids, target.id).filter(id => id !== s.id)
         }
