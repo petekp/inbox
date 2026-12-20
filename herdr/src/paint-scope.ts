@@ -8,6 +8,7 @@ import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import type { BoxAims } from './box-aims'
 import type { InsetWraps } from './inset-wraps'
+import type { ReflowHold } from './reflow-hold'
 import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
 import type { LastDraw } from './controller'
 import { helpBlocks, scopeHelpOf } from './draw-help'
@@ -79,6 +80,7 @@ type InboxRenderHost = {
   fades: HeldFades
   boxes: BoxAims
   insets: InsetWraps
+  reflow: ReflowHold
   spentLeaves: SpentLeaves
   look: LookReports
   scroll: ListScroll | null
@@ -227,6 +229,7 @@ export function renderInboxView(
     fades: host.fades,
     boxes: host.boxes,
     insets: host.insets,
+    reflow: host.reflow,
   }
   const root = rootScreenEl(
     t,
@@ -359,6 +362,7 @@ export function renderInboxView(
     held.nextAt,
     host.tabCounts.nextAt,
     host.insets.nextAt,
+    host.reflow.nextAt,
     scoped?.wakeAt ?? null,
   ])
   if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())

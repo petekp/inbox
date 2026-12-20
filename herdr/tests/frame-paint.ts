@@ -4,6 +4,7 @@ import type { Heights } from '../src/heights'
 import type { HeldFades } from '../src/held-fades'
 import type { BoxAims } from '../src/box-aims'
 import { InsetWraps } from '../src/inset-wraps'
+import { ReflowHold } from '../src/reflow-hold'
 import { fieldOf } from './gpui-stand-in'
 
 const fieldState = fieldOf('Pinch ships in the beta')
@@ -45,6 +46,7 @@ export function paintOf(
     fades,
     boxes,
     insets,
+    reflow: new ReflowHold(),
     step: nestStep(rowTextRoom === undefined ? Infinity : rowTextRoom + TEXT_X + EDGE),
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
   } as unknown as Paint

@@ -40,7 +40,8 @@ import type { Button, Tone } from './blocks'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
-import type { InsetWraps } from './inset-wraps'
+import type { WrapsAt } from './inset-wraps'
+import type { ReflowHold } from './reflow-hold'
 import type { HeldFades } from './held-fades'
 
 type Color = `#${string}`
@@ -339,7 +340,9 @@ export type Paint = {
   /** When each box that content waits for took the size it springs to. */
   boxes: BoxAims
   /** The inset each line wraps at while its left edge springs to a new inset. */
-  insets: InsetWraps
+  insets: WrapsAt
+  /** Holds the lines where they are while the boxes they rewrap into open. */
+  reflow: ReflowHold
 }
 
 /**
