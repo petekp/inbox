@@ -171,13 +171,17 @@ export function milestoneRows(
 }
 
 const listRows = (milestones: MilestoneRow[], rows: StatusRow[]) => [
-  ...milestones.flatMap(m => [...(m.subject ? [m.subject] : []), ...(m.foldId === null ? m.rows : [])]),
+  ...milestones.flatMap(m => [
+    ...(m.subject ? [{ ...m.subject, foldCount: 0 }] : []),
+    ...(m.foldId === null ? m.rows : []),
+  ]),
   ...rows,
 ]
 
 /**
  * Every row of the Status's list in the order the looks draw them: each milestone's rows, after the subject drawn in
- * its place, then the list after the goal. A milestone folded to its name holds none. The rows of milestones behind a
+ * its place, then the list after the goal. The milestone's fold holds that subject's rows, so the subject's own saved
+ * fold hides none. A milestone folded to its name holds none. The rows of milestones behind a
  * met goal's shut fold are included, which `drawnStatusRows` leaves out. So are the rows of parents the person folded,
  * unless `isCollapsed` names them.
  */

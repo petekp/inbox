@@ -9,7 +9,7 @@ import type { PathLine, PathPlace, PathStep } from './status-path'
 
 /** A milestone under the goal, in the goal's path. Its name draws bold until the milestone is done or dropped. */
 export type MilestoneRow = {
-  /** The milestone's id, or the subject's id when `subject` is drawn in its place. */
+  /** The milestone's id, also while `subject` is drawn in its place. */
   id: string
   mark: string
   tone: StatusTone
