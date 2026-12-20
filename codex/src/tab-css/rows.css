@@ -479,8 +479,10 @@ form {
   gap: var(--control-gap);
   max-width: var(--text-field-max-width);
 }
+/* Cancel moves whole under Send when the two do not fit on one line. */
 .field-keys {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--control-gap);
 }

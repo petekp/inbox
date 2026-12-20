@@ -77,16 +77,57 @@ test('a Codex button keeps room for its longest word, and its label can still br
     const { ActionButton } = await import('../src/row-actions')
 
     render(
-      h(ActionButton, { action: { label: 'View question', emphasis: 'normal', run: () => {} }, isBlocked: () => false }),
+      h(ActionButton, {
+        action: { label: 'View question', emphasis: 'normal', run: () => {} },
+        isBlocked: () => false,
+      }),
       app,
     )
     const button = app.querySelector<HTMLElement>('button.key')
     const label = button?.querySelector<HTMLElement>('.key-label')
     if (!button || !label) throw new Error('The button or its label is missing')
     assert.equal(label.textContent, 'View question')
-    assert.notEqual(getComputedStyle(button).overflowWrap, 'anywhere')
-    assert.notEqual(getComputedStyle(app).overflowWrap, 'anywhere')
-    assert.equal(parseFloat(getComputedStyle(label).minWidth), 0)
+    assert.equal(getComputedStyle(button).overflowWrap, 'break-word')
+    assert.equal(getComputedStyle(app).overflowWrap, 'break-word')
+    assert.equal(getComputedStyle(label).minWidth, '0')
+  } finally {
+    restore()
+  }
+})
+
+const FITTED_BOXES = `
+  <div class="notice"></div>
+  <div class="banner banner-ask"><div class="banner-text"></div></div>
+  <div class="body"><div class="tree"><p class="option-choice"><span class="option-note"></span></p></div></div>
+  <div class="pr-head"></div>
+  <div class="settled-line"></div>
+  <button class="link"></button>
+  <div class="field-keys"></div>
+  <main class="status-page">
+    <div class="status-head"></div>
+    <div class="goal-heading"><span class="goal-actions"></span></div>
+    <button class="milestone-fold"><span class="faint"></span></button>
+  </main>
+`
+
+test('each Codex box keeps whole words, and one that sizes to its content stays within its column', () => {
+  const { app, restore } = installPage()
+  try {
+    app.innerHTML = FITTED_BOXES
+    const styleOf = (selector: string) => {
+      const el = app.querySelector(selector)
+      if (!el) throw new Error(`The test page has no ${selector}`)
+      return getComputedStyle(el)
+    }
+
+    for (const selector of ['.notice', '.banner', '.body', '.pr-head', '.settled-line', '.status-head'])
+      assert.equal(styleOf(selector).overflowWrap, 'break-word', selector)
+    for (const selector of ['.banner-text', '.option-note', '.milestone-fold'])
+      assert.equal(styleOf(selector).maxWidth, '100%', selector)
+    assert.match(styleOf('.link').maxWidth, /^calc\(100% \+ 2 \* /)
+    assert.equal(styleOf('.milestone-fold > span').minWidth, '0')
+    assert.equal(styleOf('.field-keys').flexWrap, 'wrap')
+    assert.equal(styleOf('.goal-actions').flexWrap, 'wrap')
   } finally {
     restore()
   }

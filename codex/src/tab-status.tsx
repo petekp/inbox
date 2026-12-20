@@ -116,10 +116,12 @@ function GoalSection({
         <span class="goal-rule" />
         {isTyping || keys.length === 0 ? null : (
           <span class="goal-actions">
-            {keys.flatMap((k, n) => [
-              ...(n > 0 ? [<span class="muted">·</span>] : []),
-              <Keys key={k.label} keys={[k]} />,
-            ])}
+            {keys.map((k, n) => (
+              <span key={k.label} class="goal-action">
+                <Keys keys={[k]} />
+                <span class="muted goal-sep">{n < keys.length - 1 ? '·' : ''}</span>
+              </span>
+            ))}
           </span>
         )}
       </div>

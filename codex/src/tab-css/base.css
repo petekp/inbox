@@ -167,6 +167,10 @@ button {
   align-items: flex-start;
   gap: var(--control-gap);
 }
+/* Its text and buttons size to their content but stay within the banner, so a word wider than it breaks. */
+.banner-ask > * {
+  max-width: 100%;
+}
 .banner-ask .body {
   display: block;
   color: var(--muted);

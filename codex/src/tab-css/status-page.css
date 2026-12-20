@@ -190,14 +190,28 @@
   flex: 1 0 32px;
   border-top: 1px solid var(--soft);
 }
-/* Remove moves whole under Edit when the two do not fit on one line. */
+/* Remove moves whole under Edit when the two do not fit on one line. Each button carries the dot after it, and the
+   buttons reach past the heading's text edge by one dot, which they clip, so no line ends in a dot. The clip leaves room
+   for a button's focus ring. */
 .status-page .goal-heading .goal-actions {
+  --goal-sep-w: calc(var(--control-gap) + 0.3em);
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: var(--control-gap);
   margin-left: auto;
+  margin-right: calc(-1 * var(--goal-sep-w));
+  clip-path: inset(-8px calc(var(--goal-sep-w) - 5px) -8px -8px);
+}
+.status-page .goal-heading .goal-action {
+  display: flex;
+  align-items: center;
+}
+.status-page .goal-heading .goal-sep {
+  flex: none;
+  width: var(--goal-sep-w);
+  padding-left: var(--control-gap);
 }
 .status-page .goal-heading .actions {
   margin: 0;
