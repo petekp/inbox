@@ -111,8 +111,11 @@ function headOfGoal(goal: unknown): StatusHead | null {
 function headOf(saved: unknown): StatusHead | null {
   const h = saved as Partial<Record<keyof StatusHead, unknown>> | null | undefined
   const title = text(h?.title)
+  const description = text(h?.description)
+  const describedAt = time(h?.describedAt)
+  if (title === '') return null
 
-  return title === '' ? null : { title, description: text(h?.description) }
+  return description !== '' && describedAt !== null ? { title, description, describedAt } : { title, description }
 }
 
 /**

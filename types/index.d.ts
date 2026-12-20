@@ -67,6 +67,11 @@ export type StatusHead = {
   title: string
   /** One line on what the session is doing about it. Empty until the Status call writes one. */
   description: string
+  /**
+   * When the Status call wrote the description. A subject created after it is not what the description was written
+   * about. Absent in a head an earlier build saved, and in a head with no description.
+   */
+  describedAt?: number
 }
 
 export type DelegateState = 'working' | 'blocked' | 'finished'

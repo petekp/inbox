@@ -63,6 +63,7 @@ export const GOOD_RUNS: Record<string, string[]> = {
   'milestone-work-done': [
     'SET: s4 | working | recent after pinned, title matches left\nSERVES: s5 | m3\nSET: m2 | working | ranking left\nSET: m3 | queued | not started',
     'SET: m1 | working | iPad loses edits\nNEW: working | iPad background sync | flush on background\nSERVES: iPad background sync | m1',
+    'NEW: working | TestFlight notes | say 2.6\nDONE: TestFlight notes | say 2.6\nSERVES: TestFlight notes | m3',
   ],
   'goal-met-next': [
     'DONE: s2 | live in the store',
