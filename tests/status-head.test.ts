@@ -127,11 +127,19 @@ test('while the head’s work goes on, a side fix that opens and closes in one a
   )
   const fixStarted = applyOps(release, opsOf('NEW: working | Vanishing notes | fix in review'), 150, NO_ASKS)
   const laterFixDone = applyOps(fixStarted, opsOf('DONE: s2 | merged'), 200, NO_ASKS)
+  const announced = after(null, 'HEAD: Greet CLI | Adding a repeat flag\nNEW: working | Help text | started', 100)
+  const announcedDone = applyOps(
+    announced,
+    opsOf('NEW: working | Repeat flag | started\nDONE: Repeat flag | added'),
+    200,
+    NO_ASKS,
+  )
 
   expect(sideFixDone.head?.description).toBe('Getting notes 2.6 onto TestFlight')
   expect(undatedSideFixDone.head?.description).toBe('Getting notes 2.6 onto TestFlight')
   expect(undatedNotesDone.head?.description).toBe('')
   expect(laterFixDone.head?.description).toBe('')
+  expect(announcedDone.head?.description).toBe('Adding a repeat flag')
 })
 
 test('once the last open work closes, or work the head names starts and finishes, the head keeps its title, loses its description, and takes none under that title until work is under way again', () => {
