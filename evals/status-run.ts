@@ -78,14 +78,12 @@ if (isJudging && !isJudgeWritten)
 const isAgyCalled = agents.includes('agy') && judgePages === null
 const agy = isAgyCalled ? await startAgyRoute(statusSystemTexts.agy) : null
 const isClaudeCalled = agents.includes('claude') || isJudging
-const shapes = isClaudeCalled ? await requestShapes() : null
+const shapes = isClaudeCalled
+  ? await requestShapes(isJudging ? { model: JUDGE_MODEL, effort: JUDGE_EFFORT } : null)
+  : null
 const isStandInCalled = agents.includes('claude') && judgePages === null
-const claudeCall = claudeCallRecord(
-  shapes,
-  isStandInCalled,
-  isJudging ? { model: JUDGE_MODEL, effort: JUDGE_EFFORT } : null,
-)
-if (isJudging && shapes !== null && shapes.cliOwn === null)
+const claudeCall = claudeCallRecord(shapes, isStandInCalled)
+if (isJudging && shapes !== null && shapes.judge?.request == null)
   console.log("The judge's request was not captured, so the results file records it as null.")
 const about = {
   ...provenance(

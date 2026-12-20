@@ -25,7 +25,15 @@ type RequestShape = {
   entrypoint: string | null
 }
 
-type RequestShapes = { inboxModel: RequestShape | null; cliOwn: RequestShape | null; problems: string[] }
+/** The model and effort the judge's calls run at. */
+type JudgeSettings = { model: string; effort: string }
+
+type RequestShapes = {
+  inboxModel: RequestShape | null
+  /** The judge's settings and the request the CLI sent at them, or null when no judge's request was asked for. */
+  judge: (JudgeSettings & { request: RequestShape | null }) | null
+  problems: string[]
+}
 
 const INBOX_MARKER = 'REQUEST-SHAPE-INBOX-MODEL'
 const CLI_MARKER = 'REQUEST-SHAPE-CLI-OWN'
@@ -152,12 +160,13 @@ function problemsOf(shape: RequestShape | null, whyMissing: string): string[] {
 }
 
 /**
- * Sends the stand-in's call and the CLI's own call to a local server that answers "ok", and reads the first request of
- * each. No model is reached. A problem means a CLI update ignores a setting `INBOX_MODEL_ENV` relies on, or changes
- * what the stand-in sends beyond it. The server is reached with a throwaway API key and an empty home, so the runner's
- * sign-in is not used. Both CLI processes stop when the check ends or passes `CAPTURE_LIMIT_MS`.
+ * Sends the stand-in's call, and the CLI's own call at the judge's model and effort when `judge` is given, to a local
+ * server that answers "ok", and reads the first request of each. No model is reached. A problem means a CLI update
+ * ignores a setting `INBOX_MODEL_ENV` relies on, or changes what the stand-in sends beyond it. The server is reached
+ * with a throwaway API key and an empty home, so the runner's sign-in is not used. Each CLI process stops when the
+ * check ends or passes `CAPTURE_LIMIT_MS`.
  */
-export async function requestShapes(): Promise<RequestShapes> {
+export async function requestShapes(judge: JudgeSettings | null): Promise<RequestShapes> {
   const home = mkdtempSync(join(tmpdir(), 'inbox-eval-shape-'))
   const captured: Captured[] = []
   const server: Server = createServer((request, response) => reply(request, response, captured))
@@ -175,7 +184,7 @@ export async function requestShapes(): Promise<RequestShapes> {
 
       return {
         inboxModel: null,
-        cliOwn: null,
+        judge: judge === null ? null : { ...judge, request: null },
         problems: [`the local server for the request check did not start: ${why}`],
       }
     }
@@ -189,7 +198,7 @@ export async function requestShapes(): Promise<RequestShapes> {
     const options = { source, signal: controller.signal }
     const [inboxAnswer] = await Promise.all([
       claudeAsInboxModel(PROMPT, INBOX_MARKER, CLAUDE_MODEL, options),
-      claude(PROMPT, CLI_MARKER, CLAUDE_MODEL, 'high', options),
+      ...(judge === null ? [] : [claude(PROMPT, CLI_MARKER, judge.model, judge.effort, options)]),
     ])
     const firstOf = (marker: string) => captured.find(c => systemText(c.body).includes(marker))
     const inbox = firstOf(INBOX_MARKER)
@@ -199,7 +208,7 @@ export async function requestShapes(): Promise<RequestShapes> {
 
     return {
       inboxModel,
-      cliOwn: own === undefined ? null : shapeOf(own),
+      judge: judge === null ? null : { ...judge, request: own === undefined ? null : shapeOf(own) },
       problems: problemsOf(inboxModel, whyMissing),
     }
   } finally {
@@ -213,20 +222,16 @@ export async function requestShapes(): Promise<RequestShapes> {
 
 /**
  * What a results file states about the Claude calls it ran: the stand-in's settings and request when `isStandIn`, the
- * judge's model, effort and request when `judge` is given, and how the requests were captured. Null when no request
- * was captured.
+ * judge's model, effort and the request captured at them when `shapes` holds one, and how the requests were captured.
+ * Null when no request was captured.
  */
-export function claudeCallRecord(
-  shapes: RequestShapes | null,
-  isStandIn: boolean,
-  judge: { model: string; effort: string } | null,
-) {
+export function claudeCallRecord(shapes: RequestShapes | null, isStandIn: boolean) {
   if (shapes === null) return null
 
   return {
     capturedWith: CAPTURED_WITH,
     standIn: isStandIn ? { ...INBOX_MODEL_SETTINGS, request: shapes.inboxModel } : null,
-    judge: judge === null ? null : { ...judge, request: shapes.cliOwn },
+    judge: shapes.judge,
   }
 }
 
