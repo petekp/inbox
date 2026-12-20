@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-20T18:08:54.318Z. 754388 characters follow.
+// Built at 2026-12-20T19:26:28.628Z. 755991 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -10183,6 +10183,8 @@ var BOX_RADIUS = 10;
 var HELP_INDENT = NEST;
 var HELP_KEY_W = 32;
 var HELP_COLUMN = HELP_KEY_W + CONTROL_GAP;
+var helpNameKey = (id) => `help name ${id}`;
+var helpColumnOf = (widths) => Math.max(HELP_KEY_W, ...widths.map((w) => w ?? 0)) + CONTROL_GAP;
 var HELP_ICON = 14;
 var HELP_ICON_TEXT = 10;
 var SEP = " · ";
@@ -11597,7 +11599,17 @@ function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }) {
 }
 
 // src/draw-help.ts
-function helpBlocks(version) {
+function scopeHelpOf(footer, focusedKey) {
+  const hasGroup = footer.groupRootKey !== null;
+  const isOwnGroup = hasGroup && focusedKey !== null && footer.groupRootKey === focusedKey;
+  const sessionLabel = footer.showSessionTab ? "Session" : isOwnGroup ? "This session" : null;
+  return [
+    ...hasGroup ? [{ label: "Group", shows: "The asks of every session under this one" }] : [],
+    ...sessionLabel === null ? [] : [{ label: sessionLabel, shows: "This session's own tabs" }],
+    ...footer.showAllTab ? [{ label: "All", shows: hasGroup ? "Adds the sessions outside the group" : "The asks of every session" }] : []
+  ];
+}
+function helpBlocks(version, scopes = []) {
   const keys = helpKeys("herdr");
   const heading = (id, text, aside) => ({
     kind: "heading",
@@ -11609,21 +11621,26 @@ function helpBlocks(version) {
     isLabel: false,
     ...aside === undefined ? {} : { aside }
   });
+  const scopeIdOf = (s) => `scope ${s.label}`;
+  const scopeIds = scopes.map(scopeIdOf);
+  const line = (id, name, does, helpColumn) => ({
+    kind: "status",
+    id,
+    depth: 0,
+    mark: null,
+    name,
+    isBold: true,
+    nameLevel: "plain",
+    stall: null,
+    does,
+    under: [],
+    buttons: [],
+    ...helpColumn ? { helpColumn } : {}
+  });
   return [
     heading("help keys", HELP_COPY.keys, version ?? undefined),
-    ...keys.map((k) => ({
-      kind: "status",
-      id: `key ${k.keys}`,
-      depth: 0,
-      mark: null,
-      name: k.keys,
-      isBold: true,
-      nameLevel: "plain",
-      stall: null,
-      does: k.does,
-      under: [],
-      buttons: []
-    })),
+    ...keys.map((k) => line(`key ${k.keys}`, k.keys, k.does)),
+    ...scopes.length === 0 ? [] : [heading("help sessions", "Sessions"), ...scopes.map((s) => line(scopeIdOf(s), s.label, s.shows, scopeIds))],
     heading("help indicators", HELP_COPY.indicators),
     ...MARK_LEGEND.map((m) => ({
       kind: "status",
@@ -13863,8 +13880,14 @@ function noteEl(b, p, buttons = []) {
 
 // src/paint-status-line.ts
 var statusPartEl = (text) => div14().min_w(0).max_w_full().whitespace_normal().child(text);
-function keyEl(s, does, t) {
-  return h_flex6().items_start().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(div14().flex_none().w(HELP_COLUMN).child(s.mark ? markEl(s.mark, t) : div14().font_semibold().child(s.name))).child(div14().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(does));
+function keyEl(s, does, p) {
+  const { t } = p;
+  const column = s.helpColumn;
+  const widths = column?.map((id) => p.heights.widthOf(helpNameKey(id))) ?? [];
+  const isColumnMeasured = widths.every((w) => w !== undefined);
+  const key = helpNameKey(s.id);
+  const name = column ? div14().id(key).flex_none().whitespace_nowrap().font_semibold().on_size_change((size, cx) => p.measure(key, size, cx, true)).child(s.name) : div14().font_semibold().child(s.name);
+  return h_flex6().items_start().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(h_flex6().flex_none().w(column ? helpColumnOf(widths) : HELP_COLUMN).child(s.mark ? markEl(s.mark, t) : name)).child(div14().flex_1().min_w(0).whitespace_normal().text_color(t.muted).when(!isColumnMeasured, (e) => e.opacity(0)).child(does));
 }
 var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS };
 function partsOf3(prefix, id, mark, p) {
@@ -13909,7 +13932,7 @@ function foldLeftEls(id, left, p) {
 function statusEl(s, p, isInert) {
   const { t } = p;
   if (s.does !== undefined)
-    return keyEl(s, s.does, t);
+    return keyEl(s, s.does, p);
   const { partEl, areButtonsLeaving } = partsOf3("status", s.id, s.mark, p);
   const wholeName = nameWords(s.name).map((word) => word.replaceAll(" ", " ")).join(" ");
   const name = statusPartEl(s.stall ? `${wholeName}${STALL_GAP}` : wholeName).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(s.nameLevel === "faint" ? faintOf(t) : t.muted)).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou")));
@@ -14807,7 +14830,7 @@ function renderInboxView(host, env, cx) {
   host.message.forget();
   const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown;
   const inboxScreen = !isZoomed && screen?.is === "inbox" ? screen : null;
-  const sourceBlocks = helpShown ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null) : scoped ? scoped.blocks : inboxScreen ? inboxScreen.blocks : [];
+  const sourceBlocks = helpShown ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey)) : scoped ? scoped.blocks : inboxScreen ? inboxScreen.blocks : [];
   const shown = host.spentLeaves.drew(sourceBlocks, now, isFirst);
   host.blocks = shown;
   host.hints = fieldHints(shown);
