@@ -19,8 +19,20 @@ import type { Style } from './panel'
 /** Where a Status row's mark sits: in the head's column, so the list lines up with it. A subject's text starts at `PAGE_TEXT_AT`. */
 export const PAGE_MARK_AT = 1
 export const PAGE_TEXT_AT = PAGE_MARK_AT + 2
-/** How the Status rows step in on a panel `width` cells wide, with the rows' text ending a cell short of its edge. */
-export const pageNesting = (width: number) => cellNesting(width - 1 - PAGE_MARK_AT, PAGE_TEXT_AT - PAGE_MARK_AT)
+/** How far a subject steps in from the row it hangs from with no arm: a mark and its space. */
+const PAGE_MARK_STEP = PAGE_TEXT_AT - PAGE_MARK_AT
+
+/**
+ * How the Status rows step in on a panel `width` cells wide, with the rows' text ending a cell short of its edge. The
+ * deepest row is a child of a done subject in a milestone's open done fold: the fold steps in, its subjects a mark's
+ * width more with no arm, and their children a step more. A met goal's milestones start at its text, a mark's width in.
+ */
+export const pageNesting = (width: number, isGoalMet = false) =>
+  cellNesting(
+    width - 1 - PAGE_MARK_AT,
+    PAGE_MARK_STEP,
+    step => 2 * step + PAGE_MARK_STEP + (isGoalMet ? PAGE_MARK_STEP : 0),
+  )
 
 const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
   mid: { first: '├─', rest: '│' },
@@ -270,7 +282,7 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
 /**
  * Other work's counts fold: its label, then each mark in its tone with its count, joined by `STALL_GAP`, then the
  * chevron. A count that does not fit starts the next line without the gap, so a count stays with its mark, and the
- * chevron stays with the last count.
+ * chevron stays with the last count. The label, or a count, wider than the room wraps at its spaces.
  */
 function countsFoldLines(
   counts: (StatusRow & { kind: 'counts' })['counts'],
@@ -280,28 +292,37 @@ function countsFoldLines(
   width: number,
   s: Style,
 ): string[] {
-  const room = Math.max(1, width - textAt)
+  const room = Math.max(1, width - textAt - 1)
   const gap = { cells: cellWidth(STALL_GAP), text: s.dim(STALL_GAP) }
   const chevron = foldGlyph(isUnfolded)
+  const plain = (l: string) => l.replaceAll(GLUE, ' ')
+  type Line = { cells: number; text: string }
+  const linesOf = (text: string, paint: (line: string, n: number, isLast: boolean) => string): Line[] => {
+    const wrapped = cellWidth(plain(text)) <= room ? [text] : wrapText(text, room)
+
+    return wrapped.map((l, n) => ({ cells: cellWidth(plain(l)), text: paint(plain(l), n, n === wrapped.length - 1) }))
+  }
   const parts = counts.map((c, n) => {
     const tail = n === counts.length - 1 ? ` ${chevron}` : ''
     const chevronPaint = isSelected ? s.tone('accent', tail) : s.dim(tail)
 
-    return {
-      cells: cellWidth(`${c.mark} ${c.text}${tail}`),
-      text: feedbackPaint(c.tone, s)(c.mark) + s.dim(` ${c.text}`) + chevronPaint,
-    }
+    return linesOf(`${c.mark}${GLUE}${c.text}${tail.replace(' ', GLUE)}`, (line, at, isLast) => {
+      const body = isLast && tail ? line.slice(0, -tail.length) : line
+      const head = at === 0 ? feedbackPaint(c.tone, s)(c.mark) + s.dim(body.slice(c.mark.length)) : s.dim(body)
+
+      return head + (isLast ? chevronPaint : '')
+    })
   })
-  const lines: { cells: number; text: string }[] = [
-    { cells: cellWidth(COUNTS_LABEL), text: (isSelected ? s.bold : s.dim)(COUNTS_LABEL) },
-  ]
-  for (const [n, part] of parts.entries()) {
-    const line = lines.at(-1)!
-    const joiner = n === 0 ? { cells: 0, text: '' } : gap
-    if (line.cells + joiner.cells + part.cells <= room) {
-      line.cells += joiner.cells + part.cells
-      line.text += joiner.text + part.text
-    } else lines.push(part)
+  const lines = linesOf(COUNTS_LABEL.trimEnd(), isSelected ? s.bold : s.dim)
+  for (const [n, [first, ...rest]] of parts.entries()) {
+    const line = lines.at(-1)
+    const joiner = n === 0 ? { cells: 1, text: ' ' } : gap
+    if (!first || !line) continue
+    if (line.cells + joiner.cells + first.cells <= room) {
+      line.cells += joiner.cells + first.cells
+      line.text += joiner.text + first.text
+    } else lines.push(first)
+    lines.push(...rest)
   }
 
   return lines.map(l => ' '.repeat(textAt) + l.text)

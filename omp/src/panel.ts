@@ -159,7 +159,14 @@ export function drawPanel(
   minHeight = 0,
 ): { lines: string[]; pageTop: number; isRevealed: boolean; shownSubjects: string[] } {
   screen = withUnshownChanges(screen, ui)
-  const d: Draw = { screen, ui, width, now, style, nesting: pageNesting(width) }
+  const d: Draw = {
+    screen,
+    ui,
+    width,
+    now,
+    style,
+    nesting: pageNesting(width, screen.view.statusPage.goal?.isMet === true),
+  }
   const entries = entriesOf(screen, ui, ui.tab, now, d.nesting.isDoneFoldLevel)
   const selected = selectedLine(linesOf(entries), ui)
   const rule = style.dim('─'.repeat(width))

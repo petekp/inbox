@@ -214,6 +214,36 @@ test('with a goal set, subjects that serve none of its milestones draw under the
   expect(lineAt(lines, '3 more done ›')).toBeGreaterThan(lineAt(lines, '✓ Fade-out'))
 })
 
+test('in a narrow panel, Other work’s counts and their chevron end a cell short of the edge', () => {
+  const s = demoState(NOW)
+  const serves = Object.fromEntries(s.ledger.overview!.subjects.map(x => [x.id, 'none']))
+  const screen = screenWith({
+    serves,
+    goal: {
+      text: 'Pilot ready to announce',
+      setAt: NOW - 60 * MIN,
+      metAt: null,
+      was: null,
+      isAwaitingMilestones: true,
+      source: 'typed',
+    },
+  })
+  const countsLinesAt = (width: number) => {
+    const lines = text(screen, onPage, width).split('\n')
+
+    return lines.slice(lineAt(lines, 'Other work') + 1, lineAt(lines, '✓ Fade-out'))
+  }
+  const widths = Array.from({ length: 30 }, (_, n) => 14 + n)
+
+  expect(
+    widths.flatMap(w =>
+      countsLinesAt(w)
+        .filter(l => l.length >= w)
+        .map(l => `${w}: ${l}`),
+    ),
+  ).toEqual([])
+})
+
 test('in a short panel, after Remove its Set a goal shows, even from a page scrolled past it', () => {
   const removed = keyed(withGoal(), withCursorOn({ ...onPage, pageTop: 4 }, 'goal'), 'r', NOW).ui
   const lines = drawPanel(screenWith({}), removed, 60, NOW, style, 14).lines.map(strip)

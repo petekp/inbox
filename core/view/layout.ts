@@ -127,14 +127,23 @@ export const STATUS_STEP_CELLS = { full: 3, narrow: 2 } as const
 /** How a whole-cell look steps its Status rows in: each depth's step, and whether an open done fold's rows sit level with it. */
 export type CellNesting = { step: number; isDoneFoldLevel: boolean }
 
+/** Where a whole-cell look draws its deepest Status row's mark, in cells past the list's mark column, at each `step`. */
+export type DeepestMarkAt = (step: number) => number
+
+/** The terminal's deepest row: `STATUS_DEEPEST_DEPTH` steps in, and one step more under a met goal, whose milestones start at its text. */
+export const terminalDeepestAt =
+  (isGoalMet: boolean): DeepestMarkAt =>
+  step =>
+    step * (STATUS_DEEPEST_DEPTH + (isGoalMet ? 1 : 0))
+
 /**
  * How the terminal and omp nest Status rows in `columns` cells, counted from the list's mark column to the last cell its
- * text may take, after marks `markCells` wide. They lay out in whole cells, so the step drops from full to narrow
- * when the deepest row would keep less than `MIN_TEXT_COLUMN_CELLS` of text. Past that, an open done fold's rows stop
- * stepping in under its line, which draws no connector to them.
+ * text may take, after marks `markCells` wide, with the deepest row's mark at `deepestAt`. They lay out in whole cells,
+ * so the step drops from full to narrow when the deepest row would keep less than `MIN_TEXT_COLUMN_CELLS` of text. Past
+ * that, an open done fold's rows stop stepping in under its line.
  */
-export function cellNesting(columns: number, markCells: number): CellNesting {
-  const keepsText = (step: number) => columns - markCells - step * STATUS_DEEPEST_DEPTH >= MIN_TEXT_COLUMN_CELLS
+export function cellNesting(columns: number, markCells: number, deepestAt: DeepestMarkAt): CellNesting {
+  const keepsText = (step: number) => columns - markCells - deepestAt(step) >= MIN_TEXT_COLUMN_CELLS
   if (keepsText(STATUS_STEP_CELLS.full)) return { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
 
   return { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: !keepsText(STATUS_STEP_CELLS.narrow) }

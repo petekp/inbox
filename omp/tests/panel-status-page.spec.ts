@@ -7,7 +7,8 @@ import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { EMPTY_STATUS_TEXT } from '../../core/view/empty-tab'
 import { sessionView } from '../../core/view/session-view'
 import { cellWidth } from '../../core/domain/text'
-import { PAGE_MARK_AT, PAGE_TEXT_AT } from '../src/panel-page'
+import { PAGE_MARK_AT, PAGE_TEXT_AT, pageNesting } from '../src/panel-page'
+import { STATUS_STEP_CELLS } from '../../core/view/layout'
 import { render } from '../src/panel'
 import type { Style } from '../src/panel'
 import { demoState } from '../src/demo'
@@ -215,8 +216,17 @@ test('in a narrow panel, a nested Status row wraps its text inside the edge', ()
   expect(lines.slice(at, at + 3).every(l => l.length < width)).toBe(true)
 })
 
+test('the omp panel takes the full step while its deepest row keeps a long word, then the narrow step, then levels an open done fold, two cells sooner under a met goal', () => {
+  const full = { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
+  const narrow = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: false }
+  const level = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: true }
+
+  expect([22, 21, 20, 19].map(w => pageNesting(w))).toEqual([full, narrow, narrow, level])
+  expect([24, 23, 22, 21].map(w => pageNesting(w, true))).toEqual([full, narrow, narrow, level])
+})
+
 test('in a panel too narrow for the full step, a child steps in two cells with its mark after its arm, and keeps whole words', () => {
-  const lines = text(screenOf(), onPage, 22).split('\n')
+  const lines = text(screenOf(), onPage, 21).split('\n')
   const at = lines.findIndex(l => l.includes('Review the'))
 
   expect(lines[at]).toContain('├─◎ Review the')

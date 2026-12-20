@@ -4,6 +4,7 @@ import { test } from './test-with-timeout'
 import {
   actionsOutdent,
   cellNesting,
+  terminalDeepestAt,
   CHILD_GAP_PT,
   EDGE_PT,
   indentStep,
@@ -49,16 +50,16 @@ test('a nested Status row keeps whole words in a narrow tab: every indent step s
   )
 })
 
-test('in whole cells, a nested Status row takes the full step while its deepest row keeps a long word, then the narrow step, then levels an open done fold', () => {
-  const deepestText = (columns: number) => columns - 3 - STATUS_DEEPEST_DEPTH * cellNesting(columns, 3).step
-  const widths = Array.from({ length: 40 }, (_, n) => 10 + n)
-  const kept = widths.filter(c => cellNesting(c, 3).step === STATUS_STEP_CELLS.full)
+test('in whole cells, a nested Status row takes the full step while its deepest row keeps a long word, then the narrow step, then levels an open done fold, one step sooner under a met goal', () => {
+  const full = { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
+  const narrow = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: false }
+  const level = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: true }
+  const nesting = (columns: number, isGoalMet: boolean) => cellNesting(columns, 3, terminalDeepestAt(isGoalMet))
 
-  expect(kept.every(c => deepestText(c) >= MIN_TEXT_COLUMN_CELLS)).toBe(true)
-  expect(cellNesting(Math.min(...kept) - 1, 3)).toEqual({ step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: false })
-  expect(widths.filter(c => cellNesting(c, 3).isDoneFoldLevel).every(c => deepestText(c) < MIN_TEXT_COLUMN_CELLS)).toBe(
-    true,
-  )
+  expect([22, 21, 19, 18].map(c => nesting(c, false))).toEqual([full, narrow, narrow, level])
+  expect([25, 24, 21, 20].map(c => nesting(c, true))).toEqual([full, narrow, narrow, level])
+  expect(22 - 3 - STATUS_DEEPEST_DEPTH * STATUS_STEP_CELLS.full).toBe(MIN_TEXT_COLUMN_CELLS)
+  expect(19 - 3 - STATUS_DEEPEST_DEPTH * STATUS_STEP_CELLS.narrow).toBe(MIN_TEXT_COLUMN_CELLS)
 })
 
 test('a Status row’s buttons gain the mark column as the indent step shrinks, and slide with the width without a jump', () => {
