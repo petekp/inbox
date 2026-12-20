@@ -74,10 +74,11 @@ test('a goal string an earlier model wrote becomes the head with no description 
   expect(old?.goal).toBeNull()
   expect(upgradeStatus({ goal: '', subjects: [] })?.head).toBeNull()
   expect(upgradeStatus({ head, subjects: [] })?.head).toEqual(head)
-  expect(upgradeStatus({ head: { ...head, describedAt: undefined }, subjects: [] })?.head).toEqual({
-    title: 'Offline sync',
-    description: 'Adding offline sync to the notes app',
-  })
+  const savedKeys = (saved: object) => Object.keys(upgradeStatus({ head: saved, subjects: [] })?.head ?? {})
+  expect(savedKeys({ title: head.title, description: head.description })).toEqual(['title', 'description'])
+  expect(savedKeys({ ...head, describedAt: '100' })).toEqual(['title', 'description'])
+  expect(savedKeys({ ...head, describedAt: Number.NaN })).toEqual(['title', 'description'])
+  expect(savedKeys({ ...head, description: '' })).toEqual(['title', 'description'])
 })
 
 test('a saved Status drops subjects and children it cannot read and the background children an earlier build made, reads a delegate state it does not know as none, and nothing else is a Status', () => {

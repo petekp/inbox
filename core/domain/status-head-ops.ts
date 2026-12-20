@@ -20,7 +20,7 @@ type AnswerWork = {
   isUnderWayWorkClosed: boolean
   /** The answer closed a subject it added. */
   isClosedWorkNew: boolean
-  /** Whether the head's description names a subject the answer closed that existed when it was written, as `namesKnownClosed` says. */
+  /** Whether the head's description names a subject the answer closed that it could be about, as `namesClosedWork` says. */
   namesClosed(head: StatusHead): boolean
   /** Whether `description` names any closed subject, by every content word of its name. */
   namesFinished(description: string): boolean
@@ -29,14 +29,17 @@ type AnswerWork = {
 }
 
 /**
- * Whether the head's description names one of `subjects` by every content word of its name, counting only subjects
- * created by the time the description was written. A head an earlier build saved has no time, so every subject counts.
+ * Whether the head's description names one of the closed `subjects` by every content word of its name, counting a
+ * subject only when the description could be about it: it existed when the description was written, or it was open
+ * before the answer that closed it. A side fix that opened and closed in one answer after the description was written
+ * does not count. A head an earlier build saved has no time, so only the second test applies to it.
  */
-function namesKnownClosed(subjects: readonly Subject[], head: StatusHead): boolean {
+function namesClosedWork(subjects: readonly Subject[], head: StatusHead): boolean {
   const { describedAt } = head
-  const known = describedAt === undefined ? subjects : subjects.filter(s => s.createdAt <= describedAt)
+  const isAbout = (s: Subject) =>
+    (describedAt !== undefined && s.createdAt <= describedAt) || (s.closedAt !== null && s.createdAt < s.closedAt)
 
-  return namesAny(known, head.description)
+  return namesAny(subjects.filter(isAbout), head.description)
 }
 
 function namesAny(subjects: readonly Subject[], description: string): boolean {
@@ -74,7 +77,7 @@ function answerWork(before: readonly Subject[], o: SessionStatus, now: number): 
     isOpenWorkClosed: closed.some(s => was.has(s.id)),
     isUnderWayWorkClosed,
     isClosedWorkNew,
-    namesClosed: head => namesKnownClosed(closed, head),
+    namesClosed: head => namesClosedWork(closed, head),
     namesFinished: description =>
       namesAny(
         o.subjects.filter(s => !isOpen(s)),
@@ -89,9 +92,9 @@ function answerWork(before: readonly Subject[], o: SessionStatus, now: number): 
  * whatever else waits: the answer finished work that was under way before it, finished none that it started, and left
  * none working, newly waiting or worked on by a running child, and the head names none of the work still waiting or
  * held up. While other work goes on, a head that kept its title names work the answer finished, as
- * "Fixing the sync bug, then shipping 2.5" once the sync bug is done and 2.5 is under way. Only work that existed when
- * the description was written counts then: a side fix that started later, as "TestFlight notes" beside "Getting notes
- * 2.6 onto TestFlight", shares its words by chance, and the description still says what goes on. Once nothing is under way,
+ * "Fixing the sync bug, then shipping 2.5" once the sync bug is done and 2.5 is under way. A side fix that opened and
+ * closed in one answer after the description was written does not count then: "TestFlight notes" beside "Getting notes
+ * 2.6 onto TestFlight" shares its words by chance, and the description still says what goes on. Once nothing is under way,
  * it is stale when it names any finished work, or when the answer finished the work it was about: under a kept title,
  * any work that was open before the answer, and under a new title, work that was under way before it or that it
  * started. A side fix that started and finished while the head's work waits queued leaves the description.

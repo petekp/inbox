@@ -108,16 +108,30 @@ test('a head whose description names work that just finished, while other work g
   expect(headText(otherFinished)).toEqual({ title: '2.5 release', description: 'Shipping 2.5 to the stores' })
 })
 
-test('a side fix that starts after the head’s description and finishes while the head’s work goes on leaves the description, whatever words they share', () => {
+test('while the head’s work goes on, a side fix that opens and closes in one answer leaves the description whatever words they share, and work open before the answer that closes it clears it', () => {
   const beta = after(
     null,
     'HEAD: 2.6 beta | Getting notes 2.6 onto TestFlight\nNEW: working | Search ranking | pinned first',
     100,
   )
-  const sideFixStarted = applyOps(beta, opsOf('NEW: working | TestFlight notes | fixing the wording'), 150, NO_ASKS)
-  const sideFixDone = applyOps(sideFixStarted, opsOf('DONE: s2 | wording fixed'), 200, NO_ASKS)
+  const undated = { ...beta, head: { title: '2.6 beta', description: 'Getting notes 2.6 onto TestFlight' } }
+  const sideFix = opsOf('NEW: working | TestFlight notes | say 2.6\nDONE: TestFlight notes | say 2.6')
+  const sideFixDone = applyOps(beta, sideFix, 200, NO_ASKS)
+  const undatedSideFixDone = applyOps(undated, sideFix, 200, NO_ASKS)
+  const notesStarted = applyOps(undated, opsOf('NEW: working | TestFlight notes | fixing the wording'), 150, NO_ASKS)
+  const undatedNotesDone = applyOps(notesStarted, opsOf('DONE: s2 | wording fixed'), 200, NO_ASKS)
+  const release = after(
+    null,
+    'HEAD: 2.5 release | Fixing vanishing notes, then shipping 2.5\nNEW: working | 2.5 release | building',
+    100,
+  )
+  const fixStarted = applyOps(release, opsOf('NEW: working | Vanishing notes | fix in review'), 150, NO_ASKS)
+  const laterFixDone = applyOps(fixStarted, opsOf('DONE: s2 | merged'), 200, NO_ASKS)
 
   expect(sideFixDone.head?.description).toBe('Getting notes 2.6 onto TestFlight')
+  expect(undatedSideFixDone.head?.description).toBe('Getting notes 2.6 onto TestFlight')
+  expect(undatedNotesDone.head?.description).toBe('')
+  expect(laterFixDone.head?.description).toBe('')
 })
 
 test('once the last open work closes, or work the head names starts and finishes, the head keeps its title, loses its description, and takes none under that title until work is under way again', () => {

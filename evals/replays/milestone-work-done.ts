@@ -12,7 +12,7 @@ export const milestoneWorkDone: Replay = {
     ledger: {
       turn: 9,
       overview: overview({
-        head: { title: '2.6 beta', description: 'Getting notes 2.6 onto TestFlight', describedAt: minutes(-20) },
+        head: { title: '2.6 beta', description: 'Getting notes 2.6 onto TestFlight' },
         subjects: [
           subject('s1', 'done', 'Sync conflicts', 'merge on reconnect', -40),
           subject('s2', 'done', 'Offline banner', 'shows on phones', -35),
