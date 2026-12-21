@@ -3962,11 +3962,15 @@ function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
     return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
   };
 }
-async function delegateSession(target2, run2) {
+var DELEGATE_UNREAD = "unread";
+function delegateOf(read) {
+  return read === DELEGATE_UNREAD ? null : read;
+}
+async function readDelegateSession(target2, run2) {
   if (target2?.kind !== "terminal") return null;
   const listed = await terminalList(run2, target2.hc, target2.terminal);
   const own = listed?.find((t) => t.address === target2.terminal);
-  if (!listed || !own) return null;
+  if (!listed || !own) return DELEGATE_UNREAD;
   const claims = parentClaims(own);
   if (!isDelegateClaims(claims)) return null;
   const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
@@ -3975,23 +3979,25 @@ async function delegateSession(target2, run2) {
       refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref))
     )
   ];
-  const running = await Promise.all(unlisted.map(async (ref) => await runsSession(run2, target2.hc, ref) ? [ref] : []));
-  const parent = parentsIn(listed, target2.terminal, new Set(running.flat()))(own);
-  return parent === null ? null : { parent };
+  const reads = await Promise.all(unlisted.map(async (ref) => ({ ref, runs: await runsSession(run2, target2.hc, ref) })));
+  const running = new Set(reads.filter((r) => r.runs === true).map((r) => r.ref));
+  const parent = parentsIn(listed, target2.terminal, running)(own);
+  if (parent !== null) return { parent };
+  return reads.some((r) => r.runs === null) ? DELEGATE_UNREAD : null;
 }
 async function runsSession(run2, hcs, address) {
   for (const hc of hcs) {
     const r = await run2([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS }).catch(() => null);
     if (r?.code === UNSTARTABLE_CODE) continue;
-    if (r?.code !== 0) return false;
+    if (r?.code !== 0) return (r?.stderr ?? "").includes('"not_found"') ? false : null;
     try {
       const t = JSON.parse(r.stdout);
       return typeof t === "object" && t !== null && isRunningSession(t);
     } catch {
-      return false;
+      return null;
     }
   }
-  return false;
+  return null;
 }
 function machineOfAddress(address) {
   const slash = address.indexOf("/");
@@ -4882,7 +4888,7 @@ var RECORD_SCHEMA = {
   properties: withLimits({
     id: {
       type: "string",
-      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them."
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
     },
     kind: {
       type: "string",
@@ -9888,8 +9894,11 @@ function exitCodeOf(err) {
 
 // ../core/remote/delegate-routing.ts
 async function resolveDelegateSession(source, sessionId) {
+  return delegateOf(await readDelegate(source, sessionId).catch(() => DELEGATE_UNREAD));
+}
+async function readDelegate(source, sessionId) {
   const { env, herdrTarget: herdrTarget2, run: run2, stateFolder, localFiles } = source;
-  if (herdrTarget2?.kind === "terminal") return delegateSession(herdrTarget2, run2);
+  if (herdrTarget2?.kind === "terminal") return readDelegateSession(herdrTarget2, run2);
   const { explicitParentKey: parent, role } = topologyFromEnv(env);
   if (role !== "delegate" || !parent || !stateFolder) return null;
   const localPrefix = sessionKeyOf("local", "local", "");
@@ -9912,10 +9921,11 @@ async function resolveDelegateSession(source, sessionId) {
   if (!owner || matches.length !== 1 || owner.sessionId === sessionId || owner.role === "delegate" || owner.pid === null)
     return null;
   const live = await localFiles.livePids([owner.pid]);
-  return live?.has(owner.pid) ? { parent: null } : null;
+  if (!live) return DELEGATE_UNREAD;
+  return live.has(owner.pid) ? { parent: null } : null;
 }
 function resolveDelegateReader(source) {
-  return (sessionId) => resolveDelegateSession(source, sessionId).catch(() => null);
+  return (sessionId) => resolveDelegateSession(source, sessionId);
 }
 
 // ../core/remote/asks-below.ts

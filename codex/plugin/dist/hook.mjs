@@ -2304,40 +2304,50 @@ function carryText(ledger, title, unsent = /* @__PURE__ */ new Set()) {
   return out.join(NL3);
 }
 var CLOSE_ID_RULE = "A close id is only for the inbox tools. Never write one in a reply.";
-function inboxText(host, ledger, isOpen2) {
-  const out = [
-    `inbox: what waits on the user, as of your last reply. Anything not listed here is closed. ${CLOSE_ID_RULE}`
-  ];
-  if (ledger.items.length > 0) {
-    out.push("Waiting on the user:");
-    for (const item of ledger.items) out.push(itemLine(item));
-  } else {
-    out.push("Nothing is waiting on the user.");
-  }
-  if (ledger.findings.length > 0) {
-    out.push("Findings you recorded, still open:");
-    for (const f of ledger.findings) out.push(findingLine(f));
-  }
-  out.push(isOpen2 ? `The user has ${host.surface} open beside the conversation.` : `${surfaceAtStart(host)} is closed.`);
-  return out.join(NL3);
-}
-function closedText(closed) {
-  if (closed.length === 0) return null;
-  const advice = (d) => d.how === "dismissed" ? ". Do not record it again. If the user brings it up, ask it in your reply." : d.how === "expired" ? ". Ask it again if it still matters." : "";
+function openLines(ledger) {
   return [
-    "Closed since you last read the inbox:",
-    ...closed.map((d) => `- "${d.ask}" \u2192 ${outcomeText(d)}${advice(d)}`)
+    ...ledger.items.length > 0 ? ["Waiting on the user:", ...ledger.items.map(itemLine)] : ["Nothing is waiting on the user."],
+    ...ledger.findings.length > 0 ? ["Findings you recorded, still open:", ...ledger.findings.map(findingLine)] : []
+  ];
+}
+function delegateRoute(delegate) {
+  return delegate.parent ? `the session in Herdr terminal ${delegate.parent}, with \`hc send ${delegate.parent}\`` : "the session that started this one";
+}
+var DELEGATE_LINE_START = "This is a delegate session:";
+function delegateLine(delegate) {
+  return `${DELEGATE_LINE_START} record only findings, and send questions and tasks to ${delegateRoute(delegate)}. When that session relays the user's answer to an open item, close the item with that answer.`;
+}
+function inboxText(host, ledger, isOpen2, delegate = null) {
+  return [
+    `inbox: what waits on the user, as of your last reply. Anything not listed here is closed. ${CLOSE_ID_RULE}`,
+    ...openLines(ledger),
+    isOpen2 ? `The user has ${host.surface} open beside the conversation.` : `${surfaceAtStart(host)} is closed.`,
+    ...delegate ? [delegateLine(delegate)] : []
   ].join(NL3);
 }
+function closedText(closed, readBefore = []) {
+  if (closed.length === 0 && readBefore.length === 0) return null;
+  const advice = (d) => d.how === "dismissed" ? ". Do not record it again. If the user brings it up, ask it in your reply." : d.how === "expired" ? ". Ask it again if it still matters." : "";
+  const lines = (list, header) => list.length === 0 ? [] : [header, ...list.map((d) => `- "${d.ask}" \u2192 ${outcomeText(d)}${advice(d)}`)];
+  return [...lines(readBefore, "Recently closed:"), ...lines(closed, "Closed since you last read the inbox:")].join(NL3);
+}
 var TOLD_NOTHING = { inbox: null, closed: [] };
-function promptNotes(host, ledger, prompt, told, unsent = /* @__PURE__ */ new Set()) {
+function promptNotes(host, ledger, prompt, told, unsent = /* @__PURE__ */ new Set(), delegate = null) {
   const notes = [];
   const answer = prompt.isPress ? null : answerNote(ledger, prompt.text);
   if (answer) notes.push(answer);
-  const inbox = inboxText(host, ledger, prompt.isOpen);
+  const isUnread = typeof delegate === "string";
+  const readLine = isUnread ? told.inbox?.split(NL3).find((line) => line.startsWith(DELEGATE_LINE_START)) : void 0;
+  const listed = inboxText(host, ledger, prompt.isOpen, isUnread ? null : delegate);
+  const inbox = readLine ? `${listed}${NL3}${readLine}` : listed;
   const toldClosed = new Set(told.closed);
-  const closed = closedText(ledger.closed.filter((d) => !toldClosed.has(d.id) && !unsent.has(d.id)));
-  const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0;
+  const sendable = ledger.closed.filter((d) => !unsent.has(d.id));
+  const isResent = told.inbox === null && toldClosed.size > 0;
+  const closed = closedText(
+    sendable.filter((d) => !toldClosed.has(d.id)),
+    isResent ? sendable.filter((d) => toldClosed.has(d.id)) : []
+  );
+  const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0 && !inbox.includes(DELEGATE_LINE_START);
   if (!closed && (inbox === told.inbox || isEmpty && told.inbox === null)) return { notes, told };
   notes.push(closed ? `${inbox}${NL3}${closed}` : inbox);
   return { notes, told: { inbox, closed: ledger.closed.flatMap((d) => unsent.has(d.id) ? [] : [d.id]) } };
@@ -3323,6 +3333,40 @@ function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
     return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
   };
 }
+var DELEGATE_UNREAD = "unread";
+async function readDelegateSession(target, run2) {
+  if (target?.kind !== "terminal") return null;
+  const listed = await terminalList(run2, target.hc, target.terminal);
+  const own = listed?.find((t) => t.address === target.terminal);
+  if (!listed || !own) return DELEGATE_UNREAD;
+  const claims = parentClaims(own);
+  if (!isDelegateClaims(claims)) return null;
+  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
+  const unlisted = [
+    ...new Set(
+      refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref))
+    )
+  ];
+  const reads = await Promise.all(unlisted.map(async (ref) => ({ ref, runs: await runsSession(run2, target.hc, ref) })));
+  const running = new Set(reads.filter((r) => r.runs === true).map((r) => r.ref));
+  const parent = parentsIn(listed, target.terminal, running)(own);
+  if (parent !== null) return { parent };
+  return reads.some((r) => r.runs === null) ? DELEGATE_UNREAD : null;
+}
+async function runsSession(run2, hcs, address) {
+  for (const hc of hcs) {
+    const r = await run2([hc, "get", address, "--json"], { cwd: "/", timeoutMs: HC_TIMEOUT_MS }).catch(() => null);
+    if (r?.code === UNSTARTABLE_CODE) continue;
+    if (r?.code !== 0) return (r?.stderr ?? "").includes('"not_found"') ? false : null;
+    try {
+      const t = JSON.parse(r.stdout);
+      return typeof t === "object" && t !== null && isRunningSession(t);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 function machineOfAddress(address) {
   const slash = address.indexOf("/");
   return slash > 0 ? address.slice(0, slash) : "local";
@@ -4301,7 +4345,7 @@ var RECORD_SCHEMA = {
   properties: withLimits({
     id: {
       type: "string",
-      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them."
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
     },
     kind: {
       type: "string",
@@ -6552,9 +6596,10 @@ function cleared(s) {
     lastOverviewCallAt: null
   };
 }
-function notePrompt(host, s, text3, isOpen2) {
+function notePrompt(host, s, text3, isOpen2, delegate) {
   const matched = matchSent(s, text3);
-  return { ...recordPrompt(host, startTurn(matched.state), text3, isOpen2, matched.sentBy), sentBy: matched.sentBy };
+  const r = recordPrompt(host, startTurn(matched.state), text3, isOpen2, matched.sentBy, "prompt", delegate);
+  return { ...r, sentBy: matched.sentBy };
 }
 function matchSent(s, text3) {
   const sameText = (a) => a.trim() === text3.trim();
@@ -6636,7 +6681,7 @@ function startTurn(s) {
   const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
   return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, current, text3, isOpen2, sentBy, personSource = "prompt") {
+function recordPrompt(host, current, text3, isOpen2, sentBy, personSource, delegate) {
   const s = withoutCutOffTurn(current);
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
   const r = promptNotes(
@@ -6644,7 +6689,8 @@ function recordPrompt(host, current, text3, isOpen2, sentBy, personSource = "pro
     ledger,
     { text: text3, isPress: sentBy !== null, isOpen: isOpen2 },
     s.told,
-    unsentAnswers(s.ledger.closed, s.lastActions)
+    unsentAnswers(s.ledger.closed, s.lastActions),
+    delegate
   );
   const promptPerson = s.turn.person === null ? text3 : `${s.turn.person}
 
@@ -7188,8 +7234,8 @@ var TAB_OPEN_MS = 15e3;
 function isTabOpen(s, now) {
   return now - s.tabSeenAt < TAB_OPEN_MS;
 }
-function notePrompt2(s, text3, now) {
-  return notePrompt(CODEX2, s, text3, isTabOpen(s, now));
+function notePrompt2(s, text3, now, delegate = null) {
+  return notePrompt(CODEX2, s, text3, isTabOpen(s, now), delegate);
 }
 function patchFiles(patch) {
   return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
@@ -7886,6 +7932,39 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
     },
     log
   );
+}
+
+// ../core/remote/delegate-routing.ts
+async function readDelegate(source, sessionId) {
+  const { env, herdrTarget: herdrTarget2, run: run2, stateFolder, localFiles } = source;
+  if (herdrTarget2?.kind === "terminal") return readDelegateSession(herdrTarget2, run2);
+  const { explicitParentKey: parent, role } = topologyFromEnv(env);
+  if (role !== "delegate" || !parent || !stateFolder) return null;
+  const localPrefix = sessionKeyOf("local", "local", "");
+  const id = parent.startsWith(localPrefix) ? parent.slice(localPrefix.length) : parent;
+  const file = id + ".json";
+  if (id === sessionId || !isSessionFile(file)) return null;
+  const suffix = "-" + file;
+  const folder = localSummariesFolder(stateFolder);
+  const names = await localFiles.list(folder);
+  const matches = [];
+  for (const name of names) {
+    if (!name.endsWith(suffix)) continue;
+    const summary = readLocalSummary(await localFiles.read(`${folder}/${name}`));
+    if (!summary || summary.host !== "local" || summary.provider !== "local") continue;
+    if (summary.sessionKey !== sessionKeyOf("local", "local", summary.sessionId)) continue;
+    if (parent !== summary.sessionKey && parent !== summary.sessionId) continue;
+    if (summary.state !== "ended" && summary.state !== "unreachable") matches.push(summary);
+  }
+  const owner = matches[0];
+  if (!owner || matches.length !== 1 || owner.sessionId === sessionId || owner.role === "delegate" || owner.pid === null)
+    return null;
+  const live = await localFiles.livePids([owner.pid]);
+  if (!live) return DELEGATE_UNREAD;
+  return live.has(owner.pid) ? { parent: null } : null;
+}
+function delegateReadOf(source) {
+  return (sessionId) => readDelegate(source, sessionId).catch(() => DELEGATE_UNREAD);
 }
 
 // src/inbox-command.ts
@@ -8757,14 +8836,17 @@ async function handleHook(input, deps) {
       }
       let notes = [];
       let arrival;
-      const withHistory = await readHistoryAhead(read);
+      const [withHistory, delegate] = await Promise.all([
+        readHistoryAhead(read),
+        input.agent_id ? null : deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? null
+      ]);
       const withLostEndCutOff = (s) => {
         const promptTurn = s.heard.promptTurns.at(-1);
         const hasLostEnd = !input.agent_id && s.presence.isTurnRunning && s.turn.person !== null && input.turn_id !== void 0 && promptTurn !== void 0 && promptTurn !== input.turn_id;
         return hasLostEnd ? cutOffTurn(s, now()) : s;
       };
       await write(async (s) => {
-        const r = notePrompt2(withHost(await withHistory(withLostEndCutOff(s))), input.prompt ?? "", now());
+        const r = notePrompt2(withHost(await withHistory(withLostEndCutOff(s))), input.prompt ?? "", now(), delegate);
         notes = r.notes;
         arrival = r.sentBy?.deliveryId;
         if (input.agent_id) return r.state;
@@ -8999,6 +9081,13 @@ async function main() {
       return openPanelBeside(process.env, run, isInDaemon ? IN_SHARED_DAEMON : OUTSIDE_HERDR);
     },
     removeSummary: (id) => removeEndedSummary(process.env, dir, "codex", id),
+    delegate: delegateReadOf({
+      env: process.env,
+      herdrTarget: herdrTarget(process.env),
+      run,
+      stateFolder: localStateFolder(process.env),
+      localFiles: summaryFiles(herdrLog(dir))
+    }),
     run,
     parentPid: process.ppid
   });
