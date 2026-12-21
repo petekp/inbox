@@ -1,12 +1,17 @@
 # Inbox
 
-I have ADHD. Working with an agent in a chat thread format is very cognitively taxing. The number of things you're having to hold in your head begins to compound the longer the session goes on. The questions, bugs, ideas, and tasks all begin to pile up and intermix making it difficult to keep everything in line.
+I have ADHD. Working with an agent in a chat thread format is very cognitively taxing. The agent's questions, bugs, ideas, and tasks all pile up and intermix.
 
-Inbox provides immediately apparent relief here by giving your agent an organized, stable place to surface everything that needs a decision. Inbox also makes sure your agent always provides a proactive, anticipatory set of quick actions on each item, including a recommended action.
+Inbox holds them for me. My agent puts its questions, and the steps only I can do, in one pane. I answer a question with one press.
 
-Even better, Inbox provides your agent a place to surface latent issues and opportunities, ones that it might otherwise gloss over in the interest of exclusively addressing the task at hand.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-five-apps-dark.png">
+  <img src="docs/images/inbox-in-five-apps-light.png" width="880" alt="Five overlapping inbox panes, labeled Codex, Claude desktop app, Claude Code, omp and Herdr. Codex is in front. Its inbox asks how long to keep a guest's cart, with 30 days, the recommended answer, and 7 days to choose from.">
+</picture>
 
-Inbox is available for Claude Code in the terminal and desktop app, Codex in the ChatGPT desktop app, omp in the terminal, and the Antigravity CLI. In the Herdr app, it can also open in a pane beside the terminal. Each variant is uniquely crafted for each platform, but works in same fundamental way in all of them.
+In Claude Code in the terminal, type `/plugin install inbox --marketplace petekp/inbox`. For the other apps, see [Install](#install).
+
+Works in Claude Code (terminal and desktop app), Codex in the ChatGPT desktop app, and omp. In the Herdr app it opens beside the terminal, which is also how it works with the Antigravity CLI.
 
 ## How it works
 https://github.com/user-attachments/assets/a493119c-4d8b-46e0-a18a-bd0ecf041b6b
