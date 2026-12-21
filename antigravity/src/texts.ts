@@ -18,7 +18,8 @@ export const ANTIGRAVITY: Host = {
   closeTool: inboxToolCall('close'),
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
-  heldActRule: null,
+  askRules:
+    'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. When the user asks you to record a question, leave it open, even when the record answer lists an earlier answer like it.',
   intro:
     "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the inbox pane in Herdr, and your findings, in the pane's Finds tab.",
 }
