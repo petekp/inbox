@@ -3,24 +3,14 @@ import { atom, type EngineInterface, read, type Register, update } from 'claude-
 import type { DemoCopy, Dialog } from '../types'
 
 import { band } from './mod/mod-band'
-import { runOf } from './mod/mod-commands'
 import { callAllowed, noteCheck, sessionStateChanged } from './mod/mod-dialogs'
-import { configFolder, type EngineCalls } from './mod/mod-engine-calls'
-import type { HerdrCalls } from './mod/mod-herdr'
-import type { HistoryEngine } from './mod/mod-history'
-import { hostOf } from './mod/mod-host'
+import { type Engine, modFrom } from './mod/mod-engine'
 import { conversationSwitched, switchOf } from './mod/mod-load'
 import { paneClosed, paneMessaged, panePressed, paneScrolled } from './mod/mod-pane-events'
-import { syncLook } from './mod/mod-pane-open'
 import { paneTree } from './mod/mod-pane-render'
 import { type Mod, PANE } from './mod/mod-ports'
 import { commandRowStored, ownMessageStored, promptSubmitted, replyStored } from './mod/mod-prompts'
-import { fetchPrs } from './mod/mod-prs'
-import { publishStatus } from './mod/mod-publish'
 import { callInput, noteRanCall } from './mod/mod-records'
-import type { SaveEngine } from './mod/mod-saves'
-import { hasStoreVersions, type StoreVersions } from './mod/mod-store'
-import { commit } from './mod/mod-session-write'
 import { NO_SESSION, PRESENT } from './mod/mod-sessions'
 import { inboxCommand } from './mod/mod-command'
 import { ensureOn, registerInboxCommand, sessionEnded, sessionStarted } from './mod/mod-lifecycle'
@@ -28,12 +18,9 @@ import { nextBuildMarkPath } from './mod/mod-plugin-files'
 import { cancelUndoScroll, mod, sessionState } from './mod/mod-state'
 import { agentSpawned, runTool, toolCalled } from './mod/mod-tool-calls'
 import { noteTurnEnd, noteTurnStart } from './mod/mod-turns'
-import { sendUi } from './mod/mod-ui-loop'
 import type { UiState } from '../core/view/ui-controller-types'
 import { CLAUDE_CODE, guidedCloseDescription } from '../core/domain/model-text'
 import { drawableText } from '../core/domain/text'
-import { runningSessions } from './mod/running-sessions'
-import { modCommandStore } from './mod/mod-command-log'
 import { INBOX_COMMAND_TEXT } from '../core/view/tabs'
 
 // The plugin directory accepts `$` passed only to a function declared at the top of this file, so the functions
@@ -61,85 +48,28 @@ const RECORD_TOOL = 'mcp__inbox__record'
 const CLOSE_TOOL = 'mcp__inbox__close'
 const ORDER_TOOL = 'mcp__inbox__order_prs'
 
-function commandCalls($: EngineInterface): EngineCalls {
+/** Each engine call the mod's store, history, command and Herdr ports are built from. */
+function engineOf($: EngineInterface): Engine {
   return {
     root: () => $.session.root(),
+    sessionId: () => $.session.id(),
+    version: () => $.session.version(),
     exists: path => $.fs.exists(path),
     stat: path => $.fs.stat(path),
-    run: (argv, init) => $.process.run(argv, init),
-    now: () => $.clock.now(),
+    read: path => $.fs.read(path),
     write: (path, text) => $.fs.write(path, text),
     list: folder => $.fs.list(folder),
+    run: (argv, init) => $.process.run(argv, init),
+    spawn: (argv, { cwd }) => $.process.spawn({ argv, cwd }),
+    now: () => $.clock.now(),
+    sleep: ms => $.clock.sleep(ms),
+    after: (ms, fn) => $.clock.after(ms, fn),
+    every: (ms, fn) => $.clock.every(ms, fn),
+    log: text => void $.ui.log(text, { to: 'debug' }),
     home: () => $.env.get('HOME'),
     configDir: () => $.env.get('CLAUDE_CONFIG_DIR'),
-  }
-}
-
-/** `$.store`'s versioned read and write, or null where the engine predates them. */
-async function storeVersions($: EngineInterface): Promise<StoreVersions | null> {
-  const release = await Promise.resolve()
-    .then(() => $.session.version())
-    .then(v => (typeof v?.base === 'string' && v.base) || (typeof v?.version === 'string' ? v.version : ''))
-    .catch(() => '')
-  if (!hasStoreVersions(release)) return null
-
-  return {
-    get: key => $.store.get(key, { isVersioned: true }),
-    set: (key, value, ifVersion) => $.store.set(key, value, { ifVersion }),
-  }
-}
-
-/** The store, clock, debug log and running-conversation calls that `hooks/mod/mod-saves.ts` makes. */
-function saveEngine($: EngineInterface, commands: EngineCalls): SaveEngine {
-  return {
-    store: {
-      get: key => $.store.get(key),
-      set: (key, value) => $.store.set(key, value),
-      delete: key => $.store.delete(key),
-      keys: () => $.store.keys(),
-      versions: () => storeVersions($),
-    },
-    sleep: ms => $.clock.sleep(ms),
-    now: () => $.clock.now(),
-    after: (ms, fn) => $.clock.after(ms, fn),
-    log: text => $.ui.log(text, { to: 'debug' }),
-    runningSessions: () =>
-      runningSessions({
-        configFolder: () => configFolder(commands),
-        sessionId: () => $.session.id(),
-        list: folder => $.fs.list(folder),
-        read: path => $.fs.read(path),
-        run: (argv, init) => $.process.run(argv, init),
-      }).catch(() => null),
-    commands: (id, onChange) =>
-      modCommandStore(
-        {
-          stateEnv: async () => ({ XDG_STATE_HOME: await $.env.get('XDG_STATE_HOME'), HOME: await $.env.get('HOME') }),
-          exists: path => $.fs.exists(path),
-          read: path => $.fs.read(path),
-          write: (path, text) => $.fs.write(path, text),
-          run: argv => runOf(commands)(argv, { cwd: '/', timeoutMs: 5000 }),
-          now: () => $.clock.now(),
-          log: text => $.ui.log(text, { to: 'debug' }),
-        },
-        id,
-        onChange,
-      ),
-  }
-}
-
-function historyEngine($: EngineInterface, saves: SaveEngine): HistoryEngine {
-  return {
-    ...saves,
     stateEnv: async () => ({ XDG_STATE_HOME: await $.env.get('XDG_STATE_HOME'), HOME: await $.env.get('HOME') }),
-    fs: { list: p => $.fs.list(p), read: p => $.fs.read(p), write: (p, text) => $.fs.write(p, text) },
-  }
-}
-
-function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
-  return {
-    run: runOf(commands),
-    env: () =>
+    herdrEnv: () =>
       Promise.all([
         $.env.get('HERDR_PANE_ID'),
         $.env.get('HC_TERMINAL_ID'),
@@ -149,15 +79,14 @@ function herdrCalls($: EngineInterface, commands: EngineCalls): HerdrCalls {
         $.env.get('INBOX_ROLE'),
         $.env.get('USERPROFILE'),
       ]),
-    write: (path, text) => $.fs.write(path, text),
-    read: path => $.fs.read(path),
-    list: folder => $.fs.list(folder),
-    stat: path => $.fs.stat(path),
-    spawn: (argv, { cwd }) => $.process.spawn({ argv, cwd }),
-    now: () => $.clock.now(),
-    after: (ms, fn) => void $.clock.after(ms, fn),
-    every: (ms, fn) => $.clock.every(ms, fn),
-    log: text => void $.ui.log(text, { to: 'debug' }),
+    store: {
+      get: key => $.store.get(key),
+      set: (key, value) => $.store.set(key, value),
+      delete: key => $.store.delete(key),
+      keys: () => $.store.keys(),
+      getVersioned: key => $.store.get(key, { isVersioned: true }),
+      setVersioned: (key, value, ifVersion) => $.store.set(key, value, { ifVersion }),
+    },
     pluginRoot: $.plugin.root,
   }
 }
@@ -188,9 +117,7 @@ async function paneVersions($: EngineInterface, isTerminalLook: boolean) {
 
 /** What the mod's modules reach through this hook's `$`. */
 function modOf($: EngineInterface): Mod {
-  const commands = commandCalls($)
-  const saves = saveEngine($, commands)
-  const m: Mod = {
+  return modFrom(engineOf($), {
     atoms: {
       ui: { read: () => read($, UI), update: change => update($, UI, change) },
       theme: { read: () => read($, THEME), update: change => update($, THEME, change) },
@@ -230,12 +157,6 @@ function modOf($: EngineInterface): Mod {
         isHelpShown: () => $.state.get({ plugin: 'inbox', key: 'isHelpShown' }),
       },
     },
-    clock: {
-      now: () => $.clock.now(),
-      sleep: ms => $.clock.sleep(ms),
-      after: (ms, fn) => $.clock.after(ms, fn),
-      every: (ms, fn) => $.clock.every(ms, fn),
-    },
     pane: {
       open: opts => $.ui.open({ id: PANE, title: 'Inbox', ...opts }),
       close: () => $.ui.close({ id: PANE }),
@@ -270,21 +191,8 @@ function modOf($: EngineInterface): Mod {
       isNextBuild: () => $.fs.exists(nextBuildMarkPath($.plugin.root)),
       theme: async () => (await $.config.list()).find(row => row.key === 'theme')?.value,
     },
-    saves,
-    history: historyEngine($, saves),
-    commands,
-    herdr: herdrCalls($, commands),
-    pluginRoot: $.plugin.root,
     writeSession: change => update($, SESSION, change),
-    commit: (owner, change) => commit(m, owner, change),
-    sendUi: (events, surface) => sendUi(m, events, surface),
-    publishStatus: (isEnding, isExit) => publishStatus(m, isEnding, isExit),
-    syncLook: isOpen => syncLook(m, isOpen),
-    hostOf: (owner, surface) => hostOf(m, owner, surface),
-    fetchPrs: (findsBranchPr, isPress) => fetchPrs(m, findsBranchPr, isPress),
-  }
-
-  return m
+  })
 }
 
 export const register: Register = on => {
