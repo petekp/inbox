@@ -82,6 +82,8 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
   const { partEl, areButtonsLeaving } = partsOf('label', b.id, b.mark, p)
   const buttons = h_flex()
     .flex_none()
+    .flex_wrap()
+    .max_w_full()
     .gap(CONTROL_GAP)
     .items_center()
     .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))

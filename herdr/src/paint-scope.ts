@@ -13,8 +13,7 @@ import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEven
 import type { LastDraw } from './controller'
 import { helpBlocks, scopeHelpOf } from './draw-help'
 import type { TabCell } from './draw'
-import { FetchedReads, screenAt } from './fetched'
-import { showsMetGoal } from './screen'
+import { FetchedReads, fittedScreen } from './fetched'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import type { LinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
@@ -163,7 +162,9 @@ export function renderInboxView(
   const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined)
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx)
-  const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now)
+  const fitted = isZoomed ? null : fittedScreen(host, ui, sessionViews?.view ?? null, now, zoom)
+  const fit = fitted?.fit ?? paneFit(host, zoom, false)
+  const screen = fitted?.screen ?? null
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null
   if (editing !== null && host.scopes.typing === null) {
     // GPUI cannot move focus during render.
@@ -181,7 +182,6 @@ export function renderInboxView(
   const footerAncestors = buildFooterAncestors(host, footer)
   const footerExtra = buildFooterExtra(host, footer)
   const activeTab = isZoomed ? 'overview' : ui.tab
-  const isStatusGoalMet = showsMetGoal(screen, ui)
   const tracksOf = isAll
     ? `scoped:all ${host.scopes.isHelpShown}`
     : isGroup
@@ -228,7 +228,7 @@ export function renderInboxView(
     tab: activeTab,
     timeLeft: new Map(),
     input: rowId => (host.input?.rowId === rowId ? host.input.state : null),
-    ...paneFit(host, zoom, isStatusGoalMet),
+    ...fit,
     fades: host.fades,
     boxes: host.boxes,
     insets: host.insets,

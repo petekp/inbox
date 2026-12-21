@@ -6,10 +6,17 @@ import { FRAME_MS, HEIGHT_SETTLE_MS, springFrames } from '../../core/view/spring
 import type { SpringState } from '../../core/view/springs'
 
 /**
- * Where a page's lines sit: how far each depth of nesting steps in, the width the page's text has, and whether each
- * block starts at a met goal's text (`isAtText`).
+ * Where a page's lines sit: how far each depth of nesting steps in, the width the page's text has, how far in a met
+ * goal's milestones sit, whether each block starts there (`isAtText`), and whether open done folds' rows sit level
+ * with their fold.
  */
-type Geometry = { step: number; room: number; atText: ReadonlyMap<string, boolean> }
+type Geometry = {
+  step: number
+  room: number
+  inset: number
+  atText: ReadonlyMap<string, boolean>
+  isDoneFoldLevel: boolean
+}
 
 /** A block in this draw: its height as measured, the box its content springs in, and whether that box is shut. */
 type Drawn = { block: Block; fit: number | undefined; box: string; isShut: boolean }
@@ -29,12 +36,20 @@ const STEP_EPSILON = 0.01
 const geometryOf = (blocks: Block[], p: Paint): Geometry => ({
   step: p.step,
   room: p.rowTextRoom,
+  inset: p.statusInset,
   atText: new Map(blocks.map(b => [b.id, b.isAtText === true])),
+  isDoneFoldLevel: p.isDoneFoldLevel,
 })
+
+/** Whether any block of `g` starts at a met goal's text, so its inset places a line. */
+const hasAtText = (g: Geometry): boolean => [...g.atText.values()].some(at => at)
 
 /** Whether drawing at `to` moves a line drawn at `from`. A block `from` did not draw moves nothing. */
 const movesLines = (from: Geometry, to: Geometry): boolean =>
-  Math.abs(from.step - to.step) >= STEP_EPSILON || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at)
+  Math.abs(from.step - to.step) >= STEP_EPSILON ||
+  Math.abs(from.inset - to.inset) >= STEP_EPSILON ||
+  from.isDoneFoldLevel !== to.isDoneFoldLevel ||
+  [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at)
 
 /**
  * Whether a block's height can change with the step. A PR's text never nests, and a row steps in by the step only on a
@@ -108,8 +123,26 @@ export class ReflowHold {
 
     return {
       blocks: blocks.map(b => heldAt(b, shown.atText.get(b.id) ?? b.isAtText === true)),
-      p: { ...p, step: shown.step },
+      p: {
+        ...p,
+        step: shown.step,
+        statusInset: hasAtText(shown) ? shown.inset : to.inset,
+        isDoneFoldLevel: shown.isDoneFoldLevel,
+      },
     }
+  }
+
+  /**
+   * Whether this draw's Status blocks should sit level with their done folds, from `isDoneFoldLevel` at the pane's
+   * width: as the lines are shown while they hold, and as asked once they move, as `begin` moves them. A pane whose
+   * text has `room` other than the shown lines' moves at once.
+   */
+  levelFor(isDoneFoldLevel: boolean, room: number, now: number): boolean {
+    const shown = this.shown
+    const w = this.waiting
+    const isMoving = shown === null || shown.room !== room || (w !== null && w.movesAt !== null && now >= w.movesAt)
+
+    return isMoving ? isDoneFoldLevel : shown.isDoneFoldLevel
   }
 
   /**

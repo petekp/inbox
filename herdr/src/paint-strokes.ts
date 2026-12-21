@@ -4,11 +4,11 @@ import type { Block, PathSide } from './blocks'
 import { pathColumn, runsIn, runsOn, stepOf } from './stroke-columns'
 import type { Column } from './stroke-columns'
 import type { Fade, StrokeFades } from './paint-stroke-fades'
-import { EDGE, LINE_HEIGHT, MARK_W, SMALL_GAP, flatten, mixInto } from './paint-theme'
+import { EDGE, LINE_HEIGHT, SMALL_GAP, flatten, mixInto } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 /** What a stroke takes from the draw: the theme's colors and the nesting step. */
-type StrokePaint = Pick<Paint, 't' | 'step'>
+type StrokePaint = Pick<Paint, 't' | 'step' | 'statusInset'>
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 
@@ -24,8 +24,8 @@ export const lineColor = (t: Theme, under: Theme[keyof Theme] = t.background) =>
 /** Where the path's line runs: under the middle of a milestone's mark. */
 export const PATH_X = EDGE + 4
 
-/** How far block `b` and its strokes draw in from their place: a mark's width when it `isAtText`. */
-export const insetOf = (b: Block): number => (b.isAtText ? MARK_W : 0)
+/** How far block `b` and its strokes draw in from their place: a met goal's milestones' inset when it `isAtText`. */
+export const insetOf = (b: Block, p: Pick<Paint, 'statusInset'>): number => (b.isAtText ? p.statusInset : 0)
 
 /**
  * Column `c` from `top`, down to `height` or to the end of its box, named `id` so its fade keeps its state. Its left
@@ -110,7 +110,7 @@ export const spaceColumnEl = (key: string, b: Block, c: Column, f: StrokeFades, 
   const isPathLine = c.depth === 0 && 'path' in b && b.path !== undefined
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`
 
-  return lineEl(id, c, 0, null, p, f.above(c.depth), insetOf(b))
+  return lineEl(id, c, 0, null, p, f.above(c.depth), insetOf(b, p))
 }
 
 /**
@@ -140,7 +140,7 @@ export function contentStrokeEls(
   const armAt = Math.round(top + LINE_HEIGHT / 2)
   /** Where a line leaving the block's first line downward starts: clear of a milestone's mark, else under the line. */
   const downFrom = path?.is === 'milestone' ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT
-  const inset = insetOf(b)
+  const inset = insetOf(b, p)
   const idOf = (name: string, part: 'top' | 'bottom' | 'arm') => `stroke ${key} ${name} ${part}`
   const upper = (c: Column, name: string, height: number): Element =>
     lineEl(idOf(name, 'top'), c, 0, height, p, f.above(c.depth), inset)

@@ -18,26 +18,30 @@ const { HeldFades } = await import('../src/held-fades')
 const { BoxAims } = await import('../src/box-aims')
 const { InsetWraps } = await import('../src/inset-wraps')
 const { ReflowHold } = await import('../src/reflow-hold')
-const { LINE, nestStep } = await import('../src/paint-theme')
+const { LINE, statusNesting } = await import('../src/paint-theme')
 const { tabBlocks } = await import('../src/draw')
 
 const PANE = 202
 const FLIP_AT = 400
 const END_AT = 2000
 
-type Page = { blocks: Block[]; step: number }
+type Page = { blocks: Block[]; step: number; inset: number }
 
 const openPage = (): Page => {
   const ask = tabBlocks(demoScreen(), uiOn('overview')).find(b => b.id === 's3-ask')
   if (ask?.kind !== 'status') throw new Error('the demo Status has no nested ask')
 
-  return { blocks: [{ ...ask, depth: 1, tree: [] }], step: nestStep(PANE, false) }
+  const { step, inset } = statusNesting(PANE, false)
+
+  return { blocks: [{ ...ask, depth: 1, tree: [] }], step, inset }
 }
 
 const metPage = (pane = PANE): Page => {
   const open = openPage()
 
-  return { blocks: open.blocks.map(b => ({ ...b, isAtText: true as const })), step: nestStep(pane, true) }
+  const { step, inset } = statusNesting(pane, true)
+
+  return { blocks: open.blocks.map(b => ({ ...b, isAtText: true as const })), step, inset }
 }
 
 const WIDE = 300
@@ -67,7 +71,7 @@ function glide(frameAt: (at: number, placed: boolean[]) => Frame) {
     const moved = moveRows(page.blocks, tracks, now, isAtOnce, false, heights)
     tracks = moved.tracks
     const base = paintOf(moved.motion, heights, () => isAtOnce, now, new Map(), pane, fades, boxes, insets)
-    const paint = { ...base, step: page.step, reflow }
+    const paint = { ...base, step: page.step, statusInset: page.inset, reflow }
     const tree = columnOf(
       spacedEls(moved.blocks, paint, (b, p) => {
         const isShown = b.id === 's3-ask' && p.boxes === boxes
@@ -164,4 +168,38 @@ test('a hidden copy names each moving part apart from the lines it measures for,
   const reopened = glide(flipAt(metPage(), openPage()))
 
   expect([...met.sharedIds, ...reopened.sharedIds]).toEqual([])
+})
+
+function heldFirstDraws() {
+  const reflow = new ReflowHold()
+  const heights = new Heights()
+  const drawAt = (page: Page, isDoneFoldLevel: boolean, now: number, extra: Block[] = []) => {
+    const base = paintOf(new Map(), heights, () => false, now, new Map(), PANE, new HeldFades(), new BoxAims())
+    const paint = { ...base, step: page.step, statusInset: page.inset, isDoneFoldLevel, reflow }
+
+    return reflow.begin([...page.blocks, ...extra], paint)
+  }
+  drawAt(openPage(), false, 1_000_000)
+  const met = metPage()
+  const arrived = met.blocks.map(b => ({ ...b, id: `${b.id} arrived` }))
+
+  return { reflow, held: drawAt(met, true, 1_000_000 + FRAME_MS, arrived), met }
+}
+
+test('a block that first draws while a met goal holds its milestones draws at the met inset, not the open goal’s', () => {
+  const { held, met } = heldFirstDraws()
+  const arrived = held.blocks.find(b => b.id.endsWith(' arrived'))
+
+  expect(arrived?.isAtText).toBe(true)
+  expect(held.p.statusInset).toBe(met.inset)
+  expect(met.inset).toBeGreaterThan(0)
+})
+
+test('the Status rows level with their done folds only when the held lines move, or at once when the width changes', () => {
+  const { reflow, held } = heldFirstDraws()
+  const now = 1_000_000 + 2 * FRAME_MS
+
+  expect(held.p.isDoneFoldLevel).toBe(false)
+  expect(reflow.levelFor(true, held.p.rowTextRoom, now)).toBe(false)
+  expect(reflow.levelFor(true, held.p.rowTextRoom + 40, now)).toBe(true)
 })
