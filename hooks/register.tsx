@@ -9,7 +9,7 @@ import { configFolder, type EngineCalls } from './mod/mod-engine-calls'
 import type { HerdrCalls } from './mod/mod-herdr'
 import type { HistoryEngine } from './mod/mod-history'
 import { hostOf } from './mod/mod-host'
-import { conversationSwitched, switchOf } from './mod/mod-load'
+import { conversationCompacted, conversationSwitched, switchOf } from './mod/mod-load'
 import { paneClosed, paneMessaged, panePressed, paneScrolled } from './mod/mod-pane-events'
 import { syncLook } from './mod/mod-pane-open'
 import { paneTree } from './mod/mod-pane-render'
@@ -51,10 +51,6 @@ const AWAY = atom({ plugin: 'inbox', key: 'away' } as const, PRESENT)
 const UNREADABLE = atom({ plugin: 'inbox', key: 'unreadable' } as const, null as string | null)
 const DEMO = atom({ plugin: 'inbox', key: 'demo' } as const, null as DemoCopy | null)
 const DEMO_RECORDING = atom({ plugin: 'inbox', key: 'isDemoRecording' } as const, false)
-/**
- * The person's line for each `record` or `close` call that has one, by `tool_use_id`. It lives as long as the
- * process, so a call from before it draws nothing under its row.
- */
 const PERSON_LINES = atom({ plugin: 'inbox', key: 'personLines' } as const, {} as Record<string, string>)
 
 const RECORD_TOOL = 'mcp__inbox__record'
@@ -305,6 +301,13 @@ export const register: Register = on => {
   on('session.load', async ($, e, next) => {
     const r = await next(e)
     if (r.id !== undefined) await conversationSwitched(modOf($), r.id, switchOf(e))
+
+    return r
+  })
+
+  on('session.compact', async ($, e, next) => {
+    const r = await next(e)
+    await conversationCompacted(modOf($), e, r)
 
     return r
   })

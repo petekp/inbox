@@ -5,7 +5,7 @@ import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
 import { addActivity } from '../domain/catch-up-text'
-import { carryText, promptNotes, screenText, START_TITLE } from '../domain/inbox-text'
+import { carryText, promptNotes, screenText, START_TITLE, TOLD_NOTHING } from '../domain/inbox-text'
 import { guidanceText } from '../domain/model-text'
 import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
@@ -27,6 +27,14 @@ export function startContext(host: Host, s: Session, source: string | undefined)
   const parts = [source === 'resume' ? null : guidanceText(host), carried].filter((x): x is string => x !== null)
 
   return parts.length > 0 ? parts.join('\n\n') : null
+}
+
+/**
+ * A compaction replaces the conversation with a summary, which may drop the inbox text the agent read beside earlier
+ * prompts. So the next prompt carries the open items with their ids, and the recent closes, again.
+ */
+export function compacted<S extends Session>(s: S): S {
+  return { ...s, told: TOLD_NOTHING }
 }
 
 export function cleared<S extends Session>(s: S): S {

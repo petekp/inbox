@@ -81,6 +81,10 @@ type AtomStore = {
   unreadable: AtomCalls<string | null>
   demo: AtomCalls<InboxState['demo']>
   demoRecording: AtomCalls<boolean>
+  /**
+   * The person's line for each `record` or `close` call that has one, by `tool_use_id`. It lives as long as the
+   * process, so a call from before it draws nothing under its row.
+   */
   personLines: AtomCalls<Record<string, string>>
   /** What the engine holds under the session key, or undefined when nothing was ever written there. */
   writtenSession: () => Promise<unknown>
