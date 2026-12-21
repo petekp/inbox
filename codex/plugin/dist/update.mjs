@@ -7305,7 +7305,7 @@ var CLAUDE_CODE2 = {
   closeTool: "mcp__inbox__close",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
-  heldActRule: null,
+  askRules: null,
   intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them."
 };
 
@@ -9147,7 +9147,7 @@ var CODEX2 = {
   closeTool: "mcp__inbox__close",
   splitsPlanIntoSubjects: true,
   keepsFollowUpsOutsideDoneMilestones: true,
-  heldActRule: null,
+  askRules: null,
   intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation."
 };
 
