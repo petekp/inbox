@@ -286,7 +286,7 @@ function jointStroke({ arm, beside }: WorkJoint): TreeStroke | null {
  * joint with the milestones' column.
  */
 function besidePath(b: Block, line: PathLine, joint: WorkJoint | undefined): Block {
-  if (b.kind !== 'status' && b.kind !== 'fold' && b.kind !== 'note') return b
+  if (b.kind !== 'status' && b.kind !== 'fold' && b.kind !== 'note' && b.kind !== 'more') return b
   const stroke = joint ? jointStroke(joint) : null
 
   return {

@@ -135,7 +135,18 @@ export function layoutAtRest(
   const now = 1_000_000
   const moved = moveRows(blocks, NO_TRACKS, now, true, false, heights)
   const paint = {
-    ...paintOf(moved.motion, heights, () => true, now, new Map(), rowTextRoom, new HeldFades(), new BoxAims()),
+    ...paintOf(
+      moved.motion,
+      heights,
+      () => true,
+      now,
+      new Map(),
+      rowTextRoom,
+      new HeldFades(),
+      new BoxAims(),
+      undefined,
+      blocks.some(b => b.isAtText === true),
+    ),
     isNarrow,
   }
 

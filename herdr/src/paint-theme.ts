@@ -232,7 +232,7 @@ export const END_SPACE = 2 * EDGE
 
 /**
  * Marks hang in a column at the edge, and text after a mark starts at `TEXT_X`. A nested item's mark column starts
- * where its parent's text does, or closer in a narrow pane (`nestStep`).
+ * where its parent's text does, or closer in a narrow pane (`statusNesting`).
  */
 export const MARK_W = MARK_PT
 export const TEXT_X = EDGE + MARK_W
@@ -243,9 +243,6 @@ export const TEXT_X = EDGE + MARK_W
  */
 export const statusNesting = (paneWidth: number, isGoalMet = false) =>
   pointNesting(paneWidth, STATUS_INDENT_PT, isGoalMet)
-
-/** How far each depth of nesting steps in, in a pane `paneWidth` wide at zoom 1, as the Codex tab's Status steps. */
-export const nestStep = (paneWidth: number, isGoalMet = false) => statusNesting(paneWidth, isGoalMet).step
 
 /** Where a Status line's buttons start, from its mark's column: less than its text as the step shrinks. */
 export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
@@ -338,10 +335,12 @@ export type Paint = {
   listRoom: number | null
   /** The width of a top-level row's text column, from the text's left edge to the pane's padding. */
   rowTextRoom: number
-  /** How far each depth of nesting steps in (`nestStep`). */
+  /** How far each depth of nesting steps in (`statusNesting`). */
   step: number
   /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
   statusInset: number
+  /** Whether an open done fold's rows sit level with it, in a pane too narrow for its deepest rows (`pointNesting`). */
+  isDoneFoldLevel: boolean
   /** The width the tab row holds inside the pane's padding. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */

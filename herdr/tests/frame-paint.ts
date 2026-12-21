@@ -1,4 +1,4 @@
-import { EDGE, TEXT_X, nestStep, statusNesting } from '../src/paint-theme'
+import { EDGE, TEXT_X, statusNesting } from '../src/paint-theme'
 import type { Paint } from '../src/paint-theme'
 import type { Heights } from '../src/heights'
 import type { HeldFades } from '../src/held-fades'
@@ -20,10 +20,11 @@ export function paintOf(
   fades: HeldFades,
   boxes: BoxAims,
   insets = new InsetWraps(),
+  isGoalMet = false,
 ): Paint {
   const noop = () => {}
 
-  const paneWidth = rowTextRoom === undefined ? Infinity : rowTextRoom + TEXT_X + EDGE
+  const nesting = statusNesting(rowTextRoom === undefined ? Infinity : rowTextRoom + TEXT_X + EDGE, isGoalMet)
 
   return {
     t: new Proxy({}, { get: () => '#808080' }),
@@ -52,8 +53,9 @@ export function paintOf(
     insets,
     reflow: new ReflowHold(),
     idScope: '',
-    step: nestStep(paneWidth),
-    statusInset: statusNesting(paneWidth, true).inset,
+    step: nesting.step,
+    statusInset: nesting.inset,
+    isDoneFoldLevel: nesting.isDoneFoldLevel,
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
   } as unknown as Paint
 }

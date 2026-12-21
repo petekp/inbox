@@ -401,7 +401,16 @@ type BlockKind =
       gapAbove?: number
     }
   /** A line that shows more of an open Closed list or Status done fold, as "Show 4 earlier". */
-  | { kind: 'more'; id: string; depth: number; text: string; change: ViewChange; gapAbove?: number }
+  | {
+      kind: 'more'
+      id: string
+      depth: number
+      text: string
+      change: ViewChange
+      gapAbove?: number
+      path?: PathSide
+      tree?: TreeStroke[]
+    }
   /**
    * A line of text. `isHead` keeps it close to the head's other lines, as the Status page's head does. `isAtEdge` starts it
    * at the panel's edge, not where rows' text starts. `isStrong` draws it

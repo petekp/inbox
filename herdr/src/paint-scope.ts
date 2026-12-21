@@ -13,8 +13,7 @@ import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEven
 import type { LastDraw } from './controller'
 import { helpBlocks, scopeHelpOf } from './draw-help'
 import type { TabCell } from './draw'
-import { FetchedReads, screenAt } from './fetched'
-import { showsMetGoal } from './screen'
+import { FetchedReads, fittedScreen } from './fetched'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import type { LinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
@@ -163,10 +162,9 @@ export function renderInboxView(
   const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined)
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx)
-  const shownView = sessionViews?.view ?? null
-  const isStatusGoalMet = !isZoomed && showsMetGoal(shownView && { is: 'inbox', view: shownView }, ui)
-  const fit = paneFit(host, zoom, isStatusGoalMet)
-  const screen = isZoomed ? null : screenAt(host, host.read, ui, shownView, now, fit.isDoneFoldLevel)
+  const fitted = isZoomed ? null : fittedScreen(host, ui, sessionViews?.view ?? null, now, zoom)
+  const fit = fitted?.fit ?? paneFit(host, zoom, false)
+  const screen = fitted?.screen ?? null
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null
   if (editing !== null && host.scopes.typing === null) {
     // GPUI cannot move focus during render.
