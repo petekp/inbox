@@ -137,7 +137,10 @@ function metGoalScreen() {
   }
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
 
-  return { ...demoScreen(), view: sessionView({ ...s, ledger: { ...s.ledger, overview: met } }, NOW, SETTLED_MS, holds) }
+  return {
+    ...demoScreen(),
+    view: sessionView({ ...s, ledger: { ...s.ledger, overview: met } }, NOW, SETTLED_MS, holds),
+  }
 }
 
 function metGoalLinesAt(paneWidth: number) {
