@@ -7923,7 +7923,7 @@ function herdrOnWrite(env, run2, dir, now, log = herdrLog(dir)) {
         isFetchingPrs: isPrFetchRunning(s),
         turnReadFailedAt: s.turnReadFailedAt,
         hooksTrust: s.hooksTrust,
-        version: "0.10.0"
+        version: "0.10.1"
       }),
       dialogs: () => [],
       settleWindowMs: SETTLE_WINDOW_MS,
