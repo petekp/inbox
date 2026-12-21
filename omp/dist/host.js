@@ -15304,11 +15304,12 @@ function activate(screen, ui, line, button) {
   return { events: [{ type: "press", press, by: "key" }], patch: { focus } };
 }
 var NEW_LINE_KEYS = ["shift+enter", "ctrl+j"];
-function typingKey(ui, id, key, text) {
+function typingKey(ui, line, id, key, text) {
   const draft = ui.drafts[id]?.text ?? "";
   const edit = (next) => ({ events: [{ type: "edit-draft", id, text: next }] });
+  const isDiscard = line?.row ? fieldExit(line.row) === "discard" : false;
   if (key === "escape")
-    return { events: [{ type: "close-field", id, isDiscard: false }] };
+    return { events: [{ type: "close-field", id, isDiscard }] };
   if (key === "enter")
     return { events: [{ type: "press", press: { action: "type", id, text: draft }, by: "key" }] };
   if (key === "backspace")
@@ -15407,7 +15408,8 @@ function planKey(screen, ui, lines, selected, key, now) {
 function handleKey(screen, ui, key, now, text) {
   const shown = withUnshownChanges(screen, ui);
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now));
-  const plan = ui.typing !== null ? typingKey(ui, ui.typing, key, text) : planKey(shown, ui, lines, selectedLine(lines, ui), key, now);
+  const typingLine = lines.find((l) => l.id === ui.typing);
+  const plan = ui.typing !== null ? typingKey(ui, typingLine, ui.typing, key, text) : planKey(shown, ui, lines, selectedLine(lines, ui), key, now);
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: "list-input" }];
   const result = applyEvents(screen, ui, events, now);
   const local = plan.patch ?? {};
