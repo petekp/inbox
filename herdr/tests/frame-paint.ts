@@ -32,8 +32,10 @@ export function paintOf(
     motion,
     heights,
     isAtOnce,
-    measure: (key: string, size: { width: number; height: number }, _cx: unknown, isWidthDrawn?: boolean) =>
-      void heights.measure(key, size, 1, isWidthDrawn),
+    sizeReport: (key: string, isWidthDrawn?: boolean) => {
+      heights.drawn(key)
+      return (size: { width: number; height: number }) => void heights.measure(key, size, 1, isWidthDrawn)
+    },
     now,
     newRows: new Map(),
     closedSeen,

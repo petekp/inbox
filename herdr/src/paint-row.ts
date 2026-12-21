@@ -40,6 +40,7 @@ import { isSideBySide, trunkEl } from './paint-tree'
 import { bodyLineEl } from './paint-body-line'
 import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
+import { widthCopyEl } from './paint-width-copy'
 
 /** Paints a row block: its title, its tree trunk, any lines under its title, and its panel. */
 export function rowEl(r: RowBlock, p: Paint): Element {
@@ -159,19 +160,6 @@ export const widestWordKey = (id: string): string => `widest word ${id}`
  * the widest of its units. An hour or day age has at most two digits for 99 days.
  */
 const WIDEST_AGES = ['now', '00m']
-
-/** A copy of `text`, drawn hidden and unwrapped, that reports its width under `key`: the width of its widest line. */
-const widthCopyEl = (id: string, key: string, text: string, p: Paint): Element =>
-  div()
-    .id(id)
-    .absolute()
-    .top(0)
-    .left(0)
-    .opacity(0)
-    .h(0)
-    .whitespace_nowrap()
-    .on_size_change((size, cx) => p.measure(key, size, cx, true))
-    .child(text)
 
 /** Each word of a row's title on a line of its own, so its width is the widest word's. */
 const widestWordEl = (r: RowBlock, p: Paint): Element =>
@@ -379,17 +367,7 @@ function panelEl(
   if (parts.length === 0) return []
   const key = panelId(r.id)
 
-  return [
-    panelFadeEl(
-      r,
-      m,
-      p,
-      v_flex()
-        .id(key)
-        .on_size_change((size, cx) => p.measure(key, size, cx))
-        .children(parts),
-    ),
-  ]
+  return [panelFadeEl(r, m, p, v_flex().id(key).on_size_change(p.sizeReport(key)).children(parts))]
 }
 
 /** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
@@ -420,7 +398,7 @@ function underEls(r: RowBlock, from: RowBlock, m: RowMotion | undefined, p: Pain
   return [
     bodyLineEl(u.line, above, p.t, r.isSelected)
       .id(key)
-      .on_size_change((size, cx) => p.measure(key, size, cx))
+      .on_size_change(p.sizeReport(key))
       .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),
   ]
 }

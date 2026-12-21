@@ -1,6 +1,6 @@
 import { HELP_COPY, helpKeys, MARK_LEGEND } from '../../core/view/help'
 import type { SessionKey } from '../../core/domain/session-tree'
-import type { Block } from './blocks'
+import type { Block, StatusLine } from './blocks'
 import type { FooterSummary } from './scope'
 
 /** The pane's ways to pick which sessions it shows, by the label the pane gives each, with what each shows. */
@@ -41,8 +41,12 @@ export function helpBlocks(version: string | null, scopes: ScopeHelp[] = []): Bl
     ...(aside === undefined ? {} : { aside }),
   })
   const scopeIdOf = (s: ScopeHelp) => `scope ${s.label}`
-  const scopeIds = scopes.map(scopeIdOf)
-  const line = (id: string, name: string, does: string, helpColumn?: string[]): Block => ({
+  const keyIdOf = (k: (typeof keys)[number]) => `key ${k.keys}`
+  const markIdOf = (m: (typeof MARK_LEGEND)[number]) => `mark ${m.mark}`
+  const keysColumn = { lines: [...keys.map(keyIdOf), ...MARK_LEGEND.map(markIdOf)], fitsNames: false }
+  const sessionsColumn = { lines: scopes.map(scopeIdOf), fitsNames: true }
+  type HelpColumn = NonNullable<StatusLine['helpColumn']>
+  const line = (id: string, name: string, does: string, helpColumn: HelpColumn): Block => ({
     kind: 'status',
     id,
     depth: 0,
@@ -54,19 +58,22 @@ export function helpBlocks(version: string | null, scopes: ScopeHelp[] = []): Bl
     does,
     under: [],
     buttons: [],
-    ...(helpColumn ? { helpColumn } : {}),
+    helpColumn,
   })
 
   return [
     heading('help keys', HELP_COPY.keys, version ?? undefined),
-    ...keys.map(k => line(`key ${k.keys}`, k.keys, k.does)),
+    ...keys.map(k => line(keyIdOf(k), k.keys, k.does, keysColumn)),
     ...(scopes.length === 0
       ? []
-      : [heading('help sessions', 'Sessions'), ...scopes.map(s => line(scopeIdOf(s), s.label, s.shows, scopeIds))]),
+      : [
+          heading('help sessions', 'Sessions'),
+          ...scopes.map(s => line(scopeIdOf(s), s.label, s.shows, sessionsColumn)),
+        ]),
     heading('help indicators', HELP_COPY.indicators),
     ...MARK_LEGEND.map((m): Block => ({
       kind: 'status',
-      id: `mark ${m.mark}`,
+      id: markIdOf(m),
       depth: 0,
       mark: { text: m.mark, tone: m.tone, isRunning: m.isRunning },
       name: '',
@@ -76,6 +83,7 @@ export function helpBlocks(version: string | null, scopes: ScopeHelp[] = []): Bl
       does: m.words,
       under: [],
       buttons: [],
+      helpColumn: keysColumn,
     })),
   ]
 }

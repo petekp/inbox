@@ -274,6 +274,8 @@ const HELP_KEY_W = 32
 export const HELP_COLUMN = HELP_KEY_W + CONTROL_GAP
 /** The key of the measured width of Help line `id`'s name, drawn on one line. */
 export const helpNameKey = (id: string): string => `help name ${id}`
+/** The key of the measured width of Help line `id`'s widest word, on one line. */
+export const helpWordKey = (id: string): string => `help word ${id}`
 /**
  * The width of a left column whose names are wider than a key, such as Group and This session: the widest name its
  * lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
@@ -314,8 +316,11 @@ export type Paint = {
    * and after its height changed with its width.
    */
   isAtOnce: (key: string) => boolean
-  /** Saves a measured size under `key`, and draws again when its height changed, or with `isWidthDrawn` its width. */
-  measure: (key: string, size: { width: number; height: number }, cx: Context, isWidthDrawn?: boolean) => void
+  /**
+   * The size callback of an element this draw draws. It saves a measured size under `key`, and draws again when its
+   * height changed, or with `isWidthDrawn` its width. It keeps the size while the element is drawn.
+   */
+  sizeReport: (key: string, isWidthDrawn?: boolean) => (size: { width: number; height: number }, cx: Context) => void
   now: number
   /** The rows whose title is tinted as new, by id, and the tab the look draws. */
   newRows: NewRows

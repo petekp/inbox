@@ -73,7 +73,7 @@ export function buttonEl(
     .accessibility_label(b.label)
     .when(runsOutAt !== undefined, e => e.relative())
     .when(runsOutAt !== undefined && isPill, e => e.w(TIMED_W))
-    .when(isQuietTimed, e => e.on_size_change((size, cx) => p.measure(quietTimedKey(b.id), size, cx, true)))
+    .when(isQuietTimed, e => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true)))
     .when(left !== undefined, e => {
       if (!left) return e
       const at = runsOutAt ?? 0
@@ -150,7 +150,7 @@ export const markedLabelEls = (buttons: Button[], p: Paint): Element[] =>
             .px(BUTTON_PAD_X)
             .border_1()
             .child(b.label)
-            .on_size_change((size, cx) => p.measure(markedKey(b), size, cx, true)),
+            .on_size_change(p.sizeReport(markedKey(b), true)),
         ],
   )
 

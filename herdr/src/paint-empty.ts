@@ -144,7 +144,7 @@ function feedbackEls(b: Extract<Block, { kind: 'empty' }>, p: Paint): Element[] 
       .whitespace_normal()
       .text_color(colorOf(p.t, u.line.tone))
       .pt(CONTROL_GAP)
-      .on_size_change((size, cx) => p.measure(key, size, cx))
+      .on_size_change(p.sizeReport(key))
       .child(u.line.text)
       .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),
   ]

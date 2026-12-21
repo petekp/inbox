@@ -14,7 +14,8 @@ import { drawScopedScreen } from '../src/draw-scoped'
 import { placesOn } from '../src/place'
 import { footerSummaryOf } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
-import { allOf, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
+import { allOf, copyPlace, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
+import type { Painted } from './gpui-stand-in'
 
 function makeController(files: Map<string, string>, now: number) {
   const calls = {
@@ -466,4 +467,54 @@ test('Following a standalone terminal out of a Group lets go of the Group Reply 
   expect(controller.drawnView('t-solo', now).isZoomed).toBe(false)
   expect(controller.typing).toBeNull()
   expect(controller.drafts.get(rowId)).toBe('Hold this draft')
+})
+
+const isUnseen = (node: Painted): boolean => {
+  for (let at: Painted | null = node; at; at = at.parent) if (at.style.opacity === 0) return true
+  return false
+}
+
+test("A supervisor's default Group keeps its Help words seen through its terminal's session change, with no new measure", async () => {
+  copyPlace.agentSession = 's-before'
+  const panel = await openPanel()
+  setExtraTerminals([
+    {
+      address: 't4',
+      labels: { [SESSION_LABEL]: 's-child', 'fleet.parent': 't1', 'fleet.role': 'coordinator' },
+      program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
+    },
+  ])
+  panel.paint()
+  panel.press('?')
+  const sizeOf = (n: Painted) => ({ width: n.id?.startsWith('help word') ? 40 : 300, height: 20 })
+  panel.measure(sizeOf)
+  copyPlace.agentSession = 's-after'
+  await panel.settle()
+  const root = panel.paint()
+  copyPlace.agentSession = 's1'
+  setExtraTerminals([])
+
+  const helpWords = allOf(root).find(n => n.text === 'Select the next or previous row')
+  if (!helpWords) throw new Error('Help drew no line for j k')
+  expect(isUnseen(helpWords)).toBe(false)
+})
+
+test("A terminal's session change forgets its old page's sizes once the new page has drawn", async () => {
+  const panel = await openPanel()
+  const sizeOf = () => ({ width: 300, height: 20 })
+  panel.measure(sizeOf)
+  const oldKeys = allOf(panel.paint()).flatMap(n =>
+    n.id?.startsWith('title ') && panel.panel.heights.get(n.id) !== undefined ? [n.id] : [],
+  )
+  copyPlace.agentSession = 's-other'
+  await panel.settle()
+  panel.measure(sizeOf)
+  panel.paint()
+  const keptOldKeys = oldKeys.filter(k => panel.panel.heights.get(k) !== undefined)
+  copyPlace.agentSession = 's1'
+
+  expect(oldKeys.length).toBeGreaterThan(0)
+  expect(keptOldKeys).toEqual([])
 })
