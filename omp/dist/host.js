@@ -16983,6 +16983,9 @@ var CLAUDE_CODE2 = {
 };
 
 // ../core/runtime/session-turns.ts
+function compacted(s) {
+  return { ...s, told: TOLD_NOTHING };
+}
 function cleared(s) {
   const nextTurn = s.presence.turnsStarted + 1;
   return {
@@ -23435,10 +23438,18 @@ function turnHandlers(context, sessions) {
     });
     showBand(ctx);
   };
+  const onSessionCompact = async (_event, ctx) => {
+    if (isUnattended(ctx))
+      return;
+    await change(sessionIdOf2(ctx), compacted).catch(() => {
+      return;
+    });
+  };
   return {
     start,
     onSessionShutdown,
     onSessionClear,
+    onSessionCompact,
     onBeforeAgentStart,
     onInput,
     onAgentStart,
@@ -23615,6 +23626,7 @@ function createInbox(pi, deps = defaultDeps) {
   pi.on("session_switch", (event, ctx) => start(ctx, event.reason === "fork" ? event.previousSessionFile : undefined));
   pi.on("session_branch", (event, ctx) => start(ctx, event.previousSessionFile));
   pi.on("session_shutdown", turns.onSessionShutdown);
+  pi.on("session_compact", turns.onSessionCompact);
   const onLater = pi.on;
   onLater("session_clear", turns.onSessionClear);
   pi.on("before_agent_start", turns.onBeforeAgentStart);
