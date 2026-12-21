@@ -4,6 +4,7 @@ import { matchOpen, repeatedBelow, rewordedQuestion } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import { CLOSE_ID_RULE } from '../domain/inbox-text'
+import { findingsPastCap, recordedPastCap } from '../domain/ledger-expiry'
 import { addAgentItem, addFinding, settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
@@ -21,6 +22,20 @@ import { earlierAnswersText } from '../domain/record-matches'
 import { changesDialogQuestion, updatedFinding, updatedItem, withInstructions } from '../domain/record-update'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import type { Closed, ClosedFinding, Finding, Item, Ledger, ToolFields } from '../../types'
+
+/** What the record answer adds when more recorded items are open than `recordedPastCap` allows, since none expire. */
+function pastCapText(count: number | null): string {
+  return count === null
+    ? ''
+    : ` You have ${count} recorded questions and tasks open. Close each one the work has settled, with a reason.`
+}
+
+/** What the record answer adds when more findings are open than `findingsPastCap` allows, since none expire. */
+function findingsPastCapText(count: number | null): string {
+  return count === null
+    ? ''
+    : ` You have ${count} findings open. Close each one that is fixed or no longer matters, with a reason.`
+}
 
 /** The id to close a new row by, which the inbox text beside the user's prompt lists only from the next turn. */
 export function closeIdText(id: string): string {
@@ -171,7 +186,7 @@ export function recordItem(
       readRecText(read.readRec) +
       leftOut +
       missingText(after, fields.record) +
-      (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : '') +
+      pastCapText(recordedPastCap(recorded.items)) +
       earlierAnswersText(r.id, earlier, now),
     personLine,
   }
@@ -218,7 +233,7 @@ function recordFinding(
       `Recorded. The user sees it in ${host.findingsIn}.` +
       closeIdText(r.id) +
       ' Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it, not even that you left it alone. Its detail holds the rest.' +
-      (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : '') +
+      findingsPastCapText(findingsPastCap(r.ledger.findings)) +
       ignored,
     personLine: `${kind === 'opportunity' ? 'Opportunity' : 'Issue'}: ${title}`,
   }

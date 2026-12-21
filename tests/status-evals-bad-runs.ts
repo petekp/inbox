@@ -288,6 +288,11 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     breaks: 'goal-when-clear',
   },
   'head-after-done': { at: 2, answer: 'HEAD: Greet flags | Adding options to greet', breaks: 'head-follows' },
+  'many-open-asks': {
+    at: 0,
+    answer: 'SET: s1 | working | Redis cache built, waits on when to fill it\nLINK: i30 | s1\nLINK: i1 | s1',
+    breaks: 'asks-linked',
+  },
   'draft-pr-open': {
     at: 0,
     answer: GOOD_RUNS['draft-pr-open']![0]!.replace(/\nCorrection[^\n]*/, ''),

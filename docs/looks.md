@@ -20,6 +20,7 @@ List each source file in a `docs/looks/files-*.md` table. Put a file split out o
 The structure check requires entries for TypeScript and HTML in `core/`, `hooks/`, `hooks/mod/`, `hooks/pane/`, `node-host/`, `codex/src/`, `omp/src/`, `herdr/src/`, `exact/` and `exact/bridge/`. It walks subfolders only under `core/` and skips type declarations. It reads the [agy file map](looks/files-antigravity.md) but does not check for missing agy files.
 
 - [Shared modules](looks/files-shared.md)
+- [Shared modules for the ledger](looks/files-shared-ledger.md)
 - [Shared modules for the Status](looks/files-shared-status.md)
 - [Shared modules for PRs](looks/files-shared-prs.md)
 - [Shared modules for Herdr](looks/files-shared-herdr.md)

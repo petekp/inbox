@@ -1,7 +1,7 @@
 import type { Closed, ClosedFinding, Finding, Item, Ledger, PrOrder } from '../../types'
 
 import { recommendedOption } from './ask-match'
-import { EXPIRED } from './ledger-update'
+import { EXPIRED } from './ledger-expiry'
 import { readKind } from './reply-parse'
 import { commandStepForm } from './step-forms'
 import { upgradeStatus } from './status-upgrade'
