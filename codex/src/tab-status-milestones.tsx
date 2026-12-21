@@ -235,15 +235,7 @@ function laterStyle(above: MilestoneGroupLines | undefined, m: MilestoneRow, dra
   }
 }
 
-export function MilestoneList({
-  lines,
-  later,
-  isAtText,
-}: {
-  lines: DrawnStatus['goal']
-  later: DrawnStatus['later']
-  isAtText: boolean
-}) {
+export function MilestoneList({ lines, later }: { lines: DrawnStatus['goal']; later: DrawnStatus['later'] }) {
   const isUnfolded = (id: string) => tabState.ui.statusUnfolded.includes(id)
   const drawnFolded = useContext(FoldedRows)
   const groups = milestoneGroups(lines)
@@ -254,7 +246,7 @@ export function MilestoneList({
   })
 
   return (
-    <div class={isAtText ? 'list milestones at-text' : 'list milestones'}>
+    <div class="list milestones">
       {groups.flatMap((group, n) => [
         ...(later.some(l => l.id === group.m.id)
           ? [
