@@ -14,7 +14,7 @@ import { hasStoreVersions, type StoreVersions } from './mod-store'
 import { sendUi } from './mod-ui-loop'
 import { runningSessions } from './running-sessions'
 
-/** The engine calls the mod's store, history, command and Herdr ports are built from, which `register.tsx` binds from `$`. */
+/** The engine calls `modFrom` builds the mod's clock, store, history, command and Herdr calls from, which `register.tsx` binds from `$`. */
 export type Engine = Omit<EngineCalls, 'list'> &
   Mod['clock'] &
   Pick<HistoryEngine, 'stateEnv'> &
@@ -90,7 +90,7 @@ function herdrCalls(engine: Engine): HerdrCalls {
     now: engine.now,
     after: (ms, fn) => void engine.after(ms, fn),
     every: engine.every,
-    log: engine.log,
+    log: text => void engine.log(text),
     pluginRoot: engine.pluginRoot,
   }
 }

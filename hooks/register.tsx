@@ -48,7 +48,7 @@ const RECORD_TOOL = 'mcp__inbox__record'
 const CLOSE_TOOL = 'mcp__inbox__close'
 const ORDER_TOOL = 'mcp__inbox__order_prs'
 
-/** Each engine call the mod's store, history, command and Herdr ports are built from. */
+/** The engine calls `modFrom` builds the mod's clock, store, history, command and Herdr calls from. */
 function engineOf($: EngineInterface): Engine {
   return {
     root: () => $.session.root(),
@@ -65,7 +65,7 @@ function engineOf($: EngineInterface): Engine {
     sleep: ms => $.clock.sleep(ms),
     after: (ms, fn) => $.clock.after(ms, fn),
     every: (ms, fn) => $.clock.every(ms, fn),
-    log: text => void $.ui.log(text, { to: 'debug' }),
+    log: text => $.ui.log(text, { to: 'debug' }),
     home: () => $.env.get('HOME'),
     configDir: () => $.env.get('CLAUDE_CONFIG_DIR'),
     stateEnv: async () => ({ XDG_STATE_HOME: await $.env.get('XDG_STATE_HOME'), HOME: await $.env.get('HOME') }),
