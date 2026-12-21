@@ -119,7 +119,7 @@ test('a held row and the rows that closed while the tab shows stay in place, and
   expect(await pane.find({ key: 'settled-i2' })).toBeDefined()
 })
 
-test('Discard ends a held row’s reply and folds it into Closed at once, and a row the person dismisses with a draft settles with Undo instead of holding', async ($, on) => {
+test('a held row whose field the person closed keeps the cursor when Claude closes it, Discard ends its reply and folds it into Closed at once, and a row the person dismisses with a draft settles with Undo instead of holding', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -149,9 +149,6 @@ test('Discard ends a held row’s reply and folds it into Closed at once, and a 
 
   expect(await replyField(pane, 'i2')).toBeUndefined()
   expect((await pane.find({ key: 'row-i2' }))?.text).toMatch(/Closed\sby\sClaude:\ssettled\sin\schat/)
-  expect(await pane.find({ key: 'discard-i2' })).toBeUndefined()
-  await selectRow(pane, 'i2')
-  await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'discard-i2' })
   await clock.settle()
   expect(await pane.find({ key: 'row-i2' })).toBeUndefined()

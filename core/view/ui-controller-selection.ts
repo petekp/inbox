@@ -156,9 +156,10 @@ export function readCursors(
     const wasWaiting = cursor.id !== null && (step.ui.waitingSeen[tab] ?? []).includes(cursor.id)
     const hasStopped = !isGone && wasWaiting && waits[index]?.isWaiting === false
     const isFieldOpen = cursor.id !== null && step.ui.typing === cursor.id
+    const isHeldForReply = cursor.id !== null && allRows(view).some(r => r.id === cursor.id && r.state.is === 'held')
     let next = step.ui
     let commands = step.commands
-    if ((isGone || hasStopped) && !isFieldOpen && cursor.id !== null) {
+    if ((isGone || hasStopped) && !isFieldOpen && !isHeldForReply && cursor.id !== null) {
       const isHeld = hasStopped && !isClosedByPerson(next, view, cursor.id, now) && isListInUse(next, now)
       if (isHeld) next = { ...next, heldClose: { ...next.heldClose, [tab]: cursor.id } }
       else {
