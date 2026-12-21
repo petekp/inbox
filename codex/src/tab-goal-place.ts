@@ -21,7 +21,8 @@ import { drawnRows, root, tabState } from './tab-state'
  * 3. `ending`: once the slide has settled, a draw lets each line go and glides it to its new height.
  *
  * With no line to hold, the lines slide at once. Reduced motion, a page other than the Status page and a change of the
- * tab's width move them at once too. A flip back during the move turns it back without a hold.
+ * tab's width move them at once too. A flip back before the lines move lets them go where they are. A flip back once
+ * they move keeps the space held and slides them back, then ends as any move does.
  */
 type Phase = 'opening' | 'moving' | 'ending'
 
@@ -171,14 +172,19 @@ export function freeGoalSpace() {
 }
 
 /**
- * Turns a move back when a draw flips the goal again before it ends, after the draw measures, so each held line glides
- * to its height. Lines still opening have not moved, so they stay. Lines on the way slide back from where they are.
+ * Turns a move back when a draw flips the goal again before it ends. Lines still opening have not moved, so they are
+ * let go after the draw measures and glide to their height. Lines on the way keep the space held, which is the
+ * tallest of both places, and slide back.
  */
 function turnBack(h: Hold) {
   window.clearTimeout(h.timer)
-  freeLines(h)
-  hold = null
-  if (h.phase === 'moving') place(!h.isMet, true)
+  if (h.phase === 'opening') {
+    freeLines(h)
+    hold = null
+    return
+  }
+  h.isMet = !h.isMet
+  move(h)
 }
 
 function endHoldAtOnce() {

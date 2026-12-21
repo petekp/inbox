@@ -114,11 +114,13 @@ html[data-goal-at='text'] .status-page .status-head.goal {
   transition: left var(--settle);
 }
 /* While the tab measures where a goal move wraps its lines tallest, the goal's place and the step do not transition,
-   so the lines never start to move. Other transitions on the page run on. */
+   so the lines never start to move. Other transitions on the page run on, the space above the milestones too. */
 html[data-goal-measure],
-html[data-goal-measure] .status-page .status-head.goal,
-html[data-goal-measure] .status-page .list.milestones {
+html[data-goal-measure] .status-page .status-head.goal {
   transition: none !important;
+}
+html[data-goal-measure] .status-page .list.milestones {
+  transition: margin-top var(--settle) var(--list-gap-wait) !important;
 }
 /* The line a met goal's milestones fold into, at the text column under its text. */
 .status-page .milestones-fold {

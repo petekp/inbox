@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { demoOverview, goalOf, HOUR, openStatus, setOverview } from './done-fold-fixture'
 import { inTab } from './tab-harness'
@@ -23,7 +23,14 @@ const headPadOf = (el: Element) => {
   return getComputedStyle(head).paddingRight
 }
 
-test("in a narrow tab, the goal's text box is never shorter than its text while a met goal moves to the text column", async context => {
+type GoalMoves = {
+  flip: (isMet: boolean) => Promise<void>
+  watch: (ms: number) => Promise<number[]>
+  short: string[]
+  isNarrowed: () => boolean
+}
+
+async function inNarrowStatus(context: TestContext, run: (moves: GoalMoves) => Promise<void>) {
   await inTab(async ({ window, state, moves, settle, after }) => {
     const style = window.document.createElement('style')
     style.textContent = readdirSync(TAB_CSS)
@@ -55,23 +62,54 @@ test("in a narrow tab, the goal's text box is never shorter than its text while 
     await after(2 * HEIGHT_SETTLE_MS)
     openPad = headPadOf(goalText())
 
-    setOverview(state, {
-      ...overview,
-      lastLookAt: now,
-      goal: overview.goal ? { ...overview.goal, metAt: now - HOUR } : null,
-    })
-    await reread()
-    assert.equal(goalOf(state).isMet, true)
     const short: string[] = []
-    for (let t = 0; t <= 3 * HEIGHT_SETTLE_MS; t += FRAME_MS) {
-      const el = goalText()
-      const box = boxHeight(el, Date.now())
-      const text = textHeight(el)
-      if (box < text - 0.5) short.push(`${t} ms: box ${box.toFixed(1)} px, text ${text} px`)
-      await after(FRAME_MS)
-    }
+    const started = Date.now()
+    await run({
+      short,
+      isNarrowed: () => isNarrowed(goalText()),
+      flip: async isMet => {
+        setOverview(state, {
+          ...overview,
+          lastLookAt: now,
+          goal: overview.goal ? { ...overview.goal, metAt: isMet ? now - HOUR : null } : null,
+        })
+        await reread()
+        assert.equal(goalOf(state).isMet, isMet)
+      },
+      watch: async ms => {
+        const boxes: number[] = []
+        for (let t = 0; t < ms; t += FRAME_MS) {
+          const el = goalText()
+          const box = boxHeight(el, Date.now())
+          const text = textHeight(el)
+          if (box < text - 0.5) short.push(`${Date.now() - started} ms: box ${box.toFixed(1)} px, text ${text} px`)
+          boxes.push(box)
+          await after(FRAME_MS)
+        }
+        return boxes
+      },
+    })
 
-    assert.equal(isNarrowed(goalText()), true)
-    assert.deepEqual(short, [])
+    assert.equal(goalText().style.height, '')
   }, context)
+}
+
+test("in a narrow tab, the goal's text box is never shorter than its text while the goal is met, reopened, or flipped back as it slides, and keeps its space while it slides back", async context => {
+  await inNarrowStatus(context, async ({ flip, watch, short, isNarrowed }) => {
+    await flip(true)
+    await watch(3 * HEIGHT_SETTLE_MS)
+    assert.equal(isNarrowed(), true)
+    await flip(false)
+    await watch(3 * HEIGHT_SETTLE_MS)
+    assert.equal(isNarrowed(), false)
+    await flip(true)
+    const sliding = await watch(HEIGHT_SETTLE_MS + 10 * FRAME_MS)
+    await flip(false)
+    const slidingBack = await watch(10 * FRAME_MS)
+    assert.deepEqual(new Set(slidingBack), new Set([sliding.at(-1)]))
+    await flip(true)
+    await watch(4 * HEIGHT_SETTLE_MS)
+    assert.equal(isNarrowed(), true)
+    assert.deepEqual(short, [])
+  })
 })
