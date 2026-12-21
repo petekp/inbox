@@ -15,7 +15,7 @@ import type { GhRun } from '../domain/pr-fetch'
 import { prRefs } from '../domain/pr-refs'
 import { rerunArgs } from '../view/pr-press'
 import type { Effect } from '../view/press-reducer'
-import { withFetchedPrs } from './session-presses'
+import { withFetchedPrs, withoutNoPrs } from './session-presses'
 import type { Session } from '../../types'
 import type { SessionHost } from './session-host'
 
@@ -239,7 +239,17 @@ export async function fetchPrs<S extends Session>(
     bins = refound
     if (isChanged) fetch = await fetchWith(bins)
   }
-  const { views: fetched, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread, isGithubAnswered } = fetch
+  const {
+    views: fetched,
+    branchRef,
+    isGhSignedOut,
+    isGlabSignedOut,
+    failure,
+    read,
+    unread,
+    noPrs,
+    isGithubAnswered,
+  } = fetch
   const at = await host.now()
   const isGithubLimit = failure?.kind === 'limit' && !failure.forge
   await host.gh.shared?.write(cur => ({
@@ -253,7 +263,9 @@ export async function fetchPrs<S extends Session>(
   }))
   host.gh.noteMissing(need.gh && bins.gh === null)
   const glab = { isSignedOut: isGlabSignedOut, isMissing: need.glab && bins.glab === null }
-  await host.update(cur => withFetchedPrs(cur, fetched, branchRef, isGhSignedOut, at, failure, unread, glab))
+  await host.update(cur =>
+    withoutNoPrs(withFetchedPrs(cur, fetched, branchRef, isGhSignedOut, at, failure, unread, glab), noPrs),
+  )
 }
 
 /**

@@ -31,7 +31,12 @@ type Lookup = { exitCode: number; stderr: string; stdout?: string }
 function hostOf(
   prLookup: Lookup,
   start: Session = emptySession(),
-  { gitDir = null, author = 'me' }: { gitDir?: string[] | null; author?: string } = {},
+  {
+    gitDir = null,
+    author = 'me',
+    isReadFailing = false,
+    noPrs = [],
+  }: { gitDir?: string[] | null; author?: string; isReadFailing?: boolean; noPrs?: string[] } = {},
 ) {
   let state = start
   const git = async () =>
@@ -40,14 +45,23 @@ function hostOf(
   const run = async (args: string[]) => {
     if (args[0] === 'pr' && args[1] === 'view')
       return { exitCode: prLookup.exitCode, stdout: prLookup.stdout ?? '', stderr: prLookup.stderr }
+    if (args[1] === 'graphql' && isReadFailing) return { exitCode: 1, stdout: '', stderr: 'gh: HTTP 502: Bad gateway' }
     if (args[1] === 'graphql') {
       const query = args[3]?.slice('query='.length) ?? ''
-      const node = (number: string, repo: string) => ({
-        node: prNodeOf(
-          { number: Number(number), title: 'Work', url: `https://github.com/${repo}/pull/${number}`, state: 'OPEN' },
-          { author: { login: author } },
-        ),
-      })
+      const node = (number: string, repo: string) =>
+        noPrs.includes(number)
+          ? null
+          : {
+              node: prNodeOf(
+                {
+                  number: Number(number),
+                  title: 'Work',
+                  url: `https://github.com/${repo}/pull/${number}`,
+                  state: 'OPEN',
+                },
+                { author: { login: author } },
+              ),
+            }
 
       return { exitCode: 0, stdout: prsAnswerOf(query, node, 'me'), stderr: '' }
     }
@@ -167,4 +181,36 @@ test('the branch PR is on the PRs tab only when the person wrote it', async () =
   const theirs = hostOf(found, emptySession(), { author: 'pat' })
   await fetchPrs(theirs.host, true)
   expect([theirs.state().prViews.branchRef, drawn(theirs.state())]).toEqual([null, []])
+})
+
+const FOUND = { exitCode: 0, stderr: '', stdout: JSON.stringify({ url: 'https://github.com/acme/app/pull/7' }) }
+
+test('a newly found branch PR stays off the tab until a read says who wrote it', async () => {
+  const { host, state } = hostOf(FOUND, emptySession(), { author: 'pat', isReadFailing: true })
+  await fetchPrs(host, true)
+  expect(state().prViews.branchRef).toBeNull()
+})
+
+test('a branch PR the session made stays on the tab whoever GitHub says wrote it', async () => {
+  const base = emptySession()
+  const start: Session = { ...base, ledger: { ...base.ledger, madePrs: [BRANCH_PR] } }
+  const { host, state } = hostOf(FOUND, start, { author: 'bot' })
+  await fetchPrs(host, true)
+  expect(state().prViews.branchRef).toBe(BRANCH_PR)
+  expect(sessionView(state(), NOW, 0).prs.drawn.map(d => d.pr.ref)).toEqual([BRANCH_PR])
+})
+
+test('a linked number GitHub has no PR for leaves the tab with no unread row, unless the session made it', async () => {
+  const base = emptySession()
+  const ledger = { ...base.ledger, prs: ['acme/app#4521', 'acme/app#1', 'acme/app#9'], madePrs: ['acme/app#9'] }
+  const { host, state } = hostOf(
+    { exitCode: 1, stderr: NO_BRANCH_ANSWERS['a branch with no PR'] },
+    { ...base, ledger },
+    {
+      noPrs: ['4521', '9'],
+    },
+  )
+  await fetchPrs(host, true)
+  expect(state().ledger.prs).toEqual(['acme/app#1', 'acme/app#9'])
+  expect(state().prViews.unread ?? {}).toEqual({ 'acme/app#9': 'not found on GitHub, or no access to acme/app' })
 })

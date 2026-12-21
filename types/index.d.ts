@@ -555,6 +555,8 @@ export type Ledger = {
   closedFindings: ClosedFinding[]
   /** PRs this session created or linked, as "owner/repo#123", until the person dismisses one. The PRs tab leaves out those `isLeftOut` names. */
   prs: string[]
+  /** The PRs a `gh pr create` or `glab mr create` of this session made, which the tab keeps whoever GitHub says wrote them. Absent when none. */
+  madePrs?: string[]
   /** The order the agent set for the PRs tab with `order_prs`, or null for the tab's own order. The tab also shows the PRs it ranks, which are not in `prs` unless the session linked them. */
   prOrder: PrOrder | null
   nextId: number

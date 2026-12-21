@@ -204,6 +204,33 @@ describe('prs', () => {
     expect(linked(null)).toEqual(['other/lib#3'])
   })
 
+  test('a reply links a bare number after emphasis, a bracket, a colon or a PR verb, and in an indented fence links none', () => {
+    const reply = [
+      'Opened #44. See PR **#45** and the PR (#46).',
+      'PRs: #47, #48. Pushed #49, updated #50, closed #51, created #52.',
+      '- Logs:',
+      '    ```',
+      '    PR #36 failed',
+      '    ```',
+    ].join('\n')
+    const s = { ...emptySession(), place: { folder: '/p', branch: 'main', repo: 'acme/greet' } }
+    const numbers = endTurn(CLAUDE_CODE, s, reply, false).ledger.prs.map(ref => ref.split('#')[1])
+    expect(numbers).toEqual(['44', '45', '46', '47', '48', '49', '50', '51', '52'])
+  })
+
+  test('a bare number one tracked PR has names that PR, in any repo or casing, and links nothing new', () => {
+    const base = emptySession()
+    const s = {
+      ...base,
+      ledger: { ...base.ledger, prs: ['other/lib#57', 'acme/app#41'] },
+      place: { folder: '/p', branch: 'main', repo: 'Acme/App' },
+    }
+    expect(endTurn(CLAUDE_CODE, s, 'PR #57 is green, and PR #41 too.', false).ledger.prs).toEqual([
+      'other/lib#57',
+      'acme/app#41',
+    ])
+  })
+
   test('reads the repository of a GitHub remote in each URL form git takes, and none of another host', () => {
     for (const url of [
       'git@github.com:acme/greet.git',

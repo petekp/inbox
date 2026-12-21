@@ -305,17 +305,26 @@ export function commandFindings(command: string, output: string): { lines: strin
 }
 
 /** Links the PRs of `refs` the ledger does not track yet. Those it tracks keep their place. */
-export function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
+function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
   const fresh = refs.filter(ref => !ledger.prs.includes(ref))
 
   return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) }
+}
+
+/** Links the PRs of `refs`, which a `gh pr create` or `glab mr create` of this session made, and records them as made. */
+export function withMadePrs(ledger: Ledger, refs: string[]): Ledger {
+  const made = ledger.madePrs ?? []
+  const fresh = refs.filter(ref => !made.includes(ref))
+  const linked = withNewPrRefs(ledger, refs)
+
+  return fresh.length === 0 ? linked : { ...linked, madePrs: [...made, ...fresh] }
 }
 
 /** Notes a finished shell command's findings: its activity lines, and its PRs linked to the session. */
 export function noteCommandOutput<S extends Session>(s: S, command: string, output: string): S {
   const found = commandFindings(command, output)
   const noted = found.lines.reduce((x, line) => noteActivity(x, line), s)
-  const ledger = withNewPrRefs(noted.ledger, found.prRefs)
+  const ledger = withMadePrs(noted.ledger, found.prRefs)
 
   return ledger === noted.ledger ? noted : { ...noted, ledger }
 }
@@ -333,10 +342,18 @@ export function endTurn<S extends Session>(
   isOpen: boolean,
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
-  const refs = replyPrRefs(reply, sessionPrs(s).repo).filter(ref => !isDismissed(s.lastActions, ref))
+  const { tracked, repo } = sessionPrs(s)
+  const named = replyPrRefs(
+    reply,
+    repo,
+    tracked.map(t => t.ref),
+  )
+  const isKept = (ref: string) => !isDismissed(s.lastActions, ref)
+  const links = named.links.filter(isKept)
+  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger
   const base = {
     ...s,
-    ledger: refs.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, refs) } : s.ledger,
+    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
     turn: NO_TURN,
   }
   if (reply.trim() === '' && !queuesEmptyReply) return base

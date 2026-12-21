@@ -6,7 +6,7 @@ import { commitLedger } from './mod-session-write'
 import { currentOwner } from './mod-sessions'
 import { mod } from './mod-state'
 import type { FetchAsk } from '../../core/domain/pr-fetch'
-import { withNewPrRefs } from '../../core/runtime/session-turns'
+import { withMadePrs } from '../../core/runtime/session-turns'
 
 type PrCalls = Pick<
   Mod,
@@ -35,9 +35,9 @@ export async function findPrs(m: PrCalls) {
 
 export async function linkPrs(m: PrCalls, refs: string[]) {
   if (refs.length === 0) return
-  const linked = (await m.atoms.session.read()).ledger.prs
-  if (refs.every(r => linked.includes(r))) return
-  await commitLedger(m, l => withNewPrRefs(l, refs))
+  const { ledger } = await m.atoms.session.read()
+  if (refs.every(r => ledger.prs.includes(r) && ledger.madePrs?.includes(r))) return
+  await commitLedger(m, l => withMadePrs(l, refs))
   void m.fetchPrs(await isPrsTabShown(m))
 }
 

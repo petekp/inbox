@@ -20,7 +20,7 @@ type ReadView = Omit<PrView, 'wasSeenOpen'>
 /** What one query read: each PR's view or why it could not be read, or why the whole query failed. */
 export type ChunkRead =
   | { failure: PrFetchFailure }
-  | { prs: Record<string, { view: ReadView | null; error: string | null }>; isSignedOut: boolean }
+  | { prs: Record<string, { view: ReadView | null; error: string | null; isNoPr?: boolean }>; isSignedOut: boolean }
 
 /** The GitLab merge requests of `refs` in queries of `MRS_PER_QUERY`, each on one host, since glab asks one host at a time. */
 export function mrChunks(refs: string[]): { host: string; refs: string[] }[] {
