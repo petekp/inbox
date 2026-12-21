@@ -313,7 +313,7 @@ test('after a compaction, a prompt never lists a close the agent read before as 
   await handleHook(input('SessionStart', { cwd: '/repo', source: 'compact' }), deps)
   await updateState(dir, 's1', s => ({ ...s, ledger: { ...s.ledger, closed: [later, ...s.ledger.closed] } }))
   const out = await handleHook(input('UserPromptSubmit', { prompt: 'Go on', turn_id: 't2' }), deps)
-  const context = out?.hookSpecificOutput.additionalContext ?? ''
+  const context = (out?.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext ?? ''
   const listedAsNew = context.split('Closed since you last read the inbox:')[1] ?? ''
 
   assert.match(listedAsNew, /^\n- "Which database\?" → Postgres/)
