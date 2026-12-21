@@ -109,4 +109,30 @@ describe('expiry of open items', () => {
       `Closed since you last read the inbox:\n- "${stale.ask}" → expired before the user answered: no answer after 12 replies. Ask it again if it still matters.`,
     )
   })
+
+  test('findings the agent recorded never close to make room, and past 30 the record answer asks it to close what is settled', () => {
+    const full = Array.from({ length: 30 }, (_, n) => n).reduce(
+      (l, n) =>
+        recordItem(
+          CLAUDE_CODE,
+          l,
+          { kind: 'finding', title: `${ASKS[n % ASKS.length]} (${n})`, detail: 'd', finding_kind: 'issue' },
+          1000 + n,
+          TOOL_FIELDS,
+        ).ledger,
+      EMPTY,
+    )
+    expect(full.findings.length).toBe(30)
+    const answer = recordItem(
+      CLAUDE_CODE,
+      full,
+      { kind: 'finding', title: 'Log rotation never deletes old files', detail: 'd', finding_kind: 'issue' },
+      2000,
+      TOOL_FIELDS,
+    )
+    expect([answer.ledger.findings.length, answer.ledger.closedFindings.length]).toEqual([31, 0])
+    expect(answer.result).toContain(
+      'You have 31 findings open. Close each one that is fixed or no longer matters, with a reason.',
+    )
+  })
 })

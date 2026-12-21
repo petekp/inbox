@@ -1,7 +1,8 @@
-import type { Closed, Item } from '../../types'
+import type { Closed, Finding, Item } from '../../types'
 import { closedRecord } from './ledger-close'
 
 const MAX_OPEN = 20
+const MAX_FINDINGS = 30
 const STALE_AFTER = 12
 
 /** The outcome of an item that expired before its close said why. Saved ledgers still hold it. */
@@ -45,4 +46,9 @@ export function recordedPastCap(items: Item[]): number | null {
   const count = items.filter(i => i.from === 'record').length
 
   return count > MAX_OPEN ? count : null
+}
+
+/** How many findings are open, when that is more than MAX_FINDINGS. Otherwise null. The agent records every finding, so none expires. */
+export function findingsPastCap(findings: Finding[]): number | null {
+  return findings.length > MAX_FINDINGS ? findings.length : null
 }

@@ -33,7 +33,6 @@ const UNFOUNDED_MOOT =
  */
 const PUT_OFF =
   /^\s*(?:(?:the )?(?:user|person) )?(?:dismissed|declined|deferred (?:to|until|till|for)|postponed|put (?:it )?off|set aside|not now|later\b|can wait|won'?t fix|skipped)|\b(?:user|person) (?:said|says|asked|wants|chose|decided|declined|dismissed|deferred|put it off)\b/i
-const MAX_FINDINGS = 30
 
 /** The recommendation of a question asked again: the stated one when it names one of `options`, else the old one when it still does. */
 function restatedRec(options: string[], old: string | null, stated: string | null): string | null {
@@ -270,8 +269,8 @@ function withUpdate(item: Item, updated: Update['updated']): Item {
  * rewords an open item's ask, is skipped, so one thing shows in one list. So is
  * one that repeats a finding or an ask the person dismissed (`dismissed` is that record) as
  * `repeatsSubject` says; a finding that expired
- * or was closed as fixed can be recorded again. When the list is full, the
- * oldest finding closes as expired to make room.
+ * or was closed as fixed can be recorded again. Recording a finding closes no
+ * other finding.
  */
 export function addFinding(
   ledger: Ledger,
@@ -280,26 +279,22 @@ export function addFinding(
   ledger: Ledger
   id: string
   isAdded: boolean
-  expired: Finding | null
   dismissed: Pick<Closed, 'id' | 'outcome'> | null
 } {
   const same =
     ledger.findings.find(f => sameAsk(f.title, finding.title)) ?? ledger.items.find(i => restates(i.ask, finding.title))
-  if (same) return { ledger, id: same.id, isAdded: false, expired: null, dismissed: null }
+  if (same) return { ledger, id: same.id, isAdded: false, dismissed: null }
   const dismissed =
     ledger.closedFindings.findLast(f => f.how === 'dismissed' && repeatsSubject(f.title, finding.title)) ??
     ledger.closed.findLast(c => c.how === 'dismissed' && raisesOnly(c.ask, finding.title)) ??
     null
-  if (dismissed) return { ledger, id: dismissed.id, isAdded: false, expired: null, dismissed }
+  if (dismissed) return { ledger, id: dismissed.id, isAdded: false, dismissed }
   const id = `f${ledger.nextId}`
-  const expired = ledger.findings.length >= MAX_FINDINGS ? ledger.findings[0]! : null
-  const room = expired ? closeFinding(ledger, expired.id, { how: 'expired', outcome: 'list full' }, finding.at) : ledger
 
   return {
-    ledger: { ...room, findings: [...room.findings, { ...finding, id }], nextId: ledger.nextId + 1 },
+    ledger: { ...ledger, findings: [...ledger.findings, { ...finding, id }], nextId: ledger.nextId + 1 },
     id,
     isAdded: true,
-    expired,
     dismissed: null,
   }
 }
