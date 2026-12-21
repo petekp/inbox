@@ -193,7 +193,7 @@ try {
       const runSb = (cmd: string) =>
         spawnSync('sandbox-exec', ['-p', profile, '/bin/sh', '-c', cmd], { encoding: 'utf8' })
 
-      const mustDeny = [
+      const mustDeny: [string, string][] = [
         ['read ~/.ssh/id_ed25519', `cat '${fakeHome}/.ssh/id_ed25519'`],
         ['list ~/.ssh', `ls '${fakeHome}/.ssh'`],
         ['read ~/.config/gh/hosts.yml', `cat '${fakeHome}/.config/gh/hosts.yml'`],
