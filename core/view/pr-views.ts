@@ -21,7 +21,7 @@ export function isTracked(prState: PrViews, links: PrLinks, ref: string): boolea
 
 /** Whether the session keeps a PR's view: the tab tracks the PR, or it is on the tab and left out, which keeps a fetch from reading it again. */
 function keepsView(prState: PrViews, links: PrLinks, ref: string): boolean {
-  return isTracked(prState, links, ref) || (tabPrs(links).includes(ref) && isLeftOut(prState, ref))
+  return isTracked(prState, links, ref) || (tabPrs(links).includes(ref) && isLeftOut(prState, ref, links.madePrs))
 }
 
 /** The PR's Dismiss, by the person or by a fetch that found it finished, or null when its last press did not dismiss it. */
