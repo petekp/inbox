@@ -67,3 +67,13 @@ test('a new ask does not take the cursor from a held row while its field is open
   expect(arrived.ui.selection.needsYou.id).toBe('i2')
   expect(arrived.ui.typing).toBe('i2')
 })
+
+test('a row held by an open field with no words does not say a draft is kept, until the person types', () => {
+  const opened = send(openOn(THREE).ui, THREE, { type: 'open-field', id: 'i2' }, T0 + 10)
+  const held = read(opened.ui, CLOSED, LATER).ui
+  expect(rowState(CLOSED, held, LATER, 'i2')).toMatchObject({ is: 'held', label: 'Handled' })
+
+  const typed = send(held, CLOSED, { type: 'edit-draft', id: 'i2', text: 'Call it hello' }, LATER + 10)
+  expect(typed.commands).toContainEqual({ kind: 'read' })
+  expect(rowState(CLOSED, typed.ui, LATER + 10, 'i2')).toMatchObject({ label: 'Handled · Your draft is kept' })
+})

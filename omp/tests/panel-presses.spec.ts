@@ -149,7 +149,7 @@ test('Esc in a held row’s reply field discards the draft, as its label says, a
 test('a held row’s close label has no ✓, so it draws muted, not in the done color', () => {
   const state = demoState(NOW)
   state.ledger = closeItem(state.ledger, 'd11', { how: 'claude', outcome: 'closed by omp: answered in chat' }, NOW)
-  const holds = { replies: { d11: NOW }, discarded: {}, shownSince: NOW, listInput: null }
+  const holds = { replies: { d11: NOW }, drafted: ['d11'], discarded: {}, shownSince: NOW, listInput: null }
   const held = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
   const line = drawn(held, INITIAL_UI).find(l => l.includes('Closed by omp: answered in chat'))
   expect(line).toContain(`${ESC}2mClosed by omp: answered in chat · Your draft is kept${ESC}22m`)

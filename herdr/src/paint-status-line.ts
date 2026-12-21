@@ -29,14 +29,14 @@ import { foldChevronEl } from './paint-chevron'
 import { contentBoxId } from './paint-space'
 import { helpLineEl } from './paint-help-line'
 
+/** Joins two words so a line never breaks between them. */
+export const NO_BREAK_SPACE = '\u00a0'
+
 /**
  * One part of a line built from parts, such as a PR's status line or a Status line's name and stall. gpui-kit has no
  * inline span, so each part is an item of a wrapping row. A part that does not fit moves whole to the next line, which
  * starts at the left edge. A part wider than the line wraps inside it.
  */
-/** Joins two words so a line never breaks between them. */
-export const NO_BREAK_SPACE = '\u00a0'
-
 export const statusPartEl = (text: string): Element => div().min_w(0).max_w_full().whitespace_normal().child(text)
 
 /**

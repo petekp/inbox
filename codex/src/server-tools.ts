@@ -120,6 +120,7 @@ export function holdsOf(args: Record<string, unknown>): Holds {
 
   return {
     replies: times(args.replies),
+    drafted: strings(args.drafted),
     discarded: times(args.discarded),
     shownSince,
     listInput: listInputOf(args.listInput),
