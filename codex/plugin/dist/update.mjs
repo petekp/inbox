@@ -4060,6 +4060,8 @@ var ROW_COPY = {
   /** The key hint that adds a line in a text field, where a look names the key. */
   newLine: "new line",
   discard: "Discard",
+  /** Added to a held row's closed line, so a collapsed held row says its draft waits. */
+  draftKept: "Your draft is kept",
   clickField: "Click the field to type",
   relevantFile: "Relevant file: ",
   allOptions: (count2) => `All ${count2} options`,
@@ -5924,8 +5926,8 @@ function inboxView({
 }
 function heldLabel(c, unconfirmed) {
   if (unconfirmed) return deliveryLabel("unconfirmed", doneLabel(unconfirmed), unconfirmed.reply);
-  if (c.how === "answered") return `Answered: ${shortOutcome(c.outcome)}`;
-  return c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
+  const why = c.how === "answered" ? `Answered: ${shortOutcome(c.outcome)}` : c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
+  return `${why} \xB7 ${ROW_COPY.draftKept}`;
 }
 var NEXT_TRY = " It tries again after the next reply.";
 var FAILED_UPDATE_TEXT = {

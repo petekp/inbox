@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-21T02:01:59.963Z. 768082 characters follow.
+// Built at 2026-12-21T09:14:01.214Z. 768529 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -2539,6 +2539,7 @@ var ROW_COPY = {
   cancel: "Cancel",
   newLine: "new line",
   discard: "Discard",
+  draftKept: "Your draft is kept",
   clickField: "Click the field to type",
   relevantFile: "Relevant file: ",
   allOptions: (count) => `All ${count} options`,
@@ -3385,7 +3386,12 @@ var opensFor = (r) => r.isWaiting && !r.isCollapsed;
 function listWaits(v) {
   const lists = drawnLists(v, () => true, (r) => r);
   const collapsed = new Set(v.collapsed);
-  const waits = (entries) => entries.map((x) => ("row" in x) ? { id: x.row.id, isWaiting: isWaitingRow(x.row), isCollapsed: collapsed.has(x.row.id) } : { id: x.settled.id, isWaiting: false });
+  const waits = (entries) => entries.map((x) => ("row" in x) ? {
+    id: x.row.id,
+    isWaiting: isWaitingRow(x.row),
+    isCollapsed: collapsed.has(x.row.id),
+    isHeld: x.row.state.is === "held"
+  } : { id: x.settled.id, isWaiting: false });
   return { needsYou: waits([...lists.questions, ...lists.tasks]), findings: waits(lists.findings) };
 }
 function firstWaiting(rows) {
@@ -3396,7 +3402,8 @@ function openOnArrival(rows, picked, added) {
     return null;
   if (picked === null)
     return keptOpen(rows, added);
-  return drawsOpen(rows, picked) ? null : firstWaiting(rows.filter((r) => added.includes(r.id)));
+  const isPickedHeld = rows.find((r) => r.id === picked)?.isHeld === true;
+  return drawsOpen(rows, picked) && !isPickedHeld ? null : firstWaiting(rows.filter((r) => added.includes(r.id)));
 }
 function drawsOpen(rows, id) {
   return id !== null && !rows.find((r) => r.id === id)?.isCollapsed;
@@ -3712,9 +3719,10 @@ function readCursors(ui, view, added, now) {
     const wasWaiting = cursor.id !== null && (step.ui.waitingSeen[tab] ?? []).includes(cursor.id);
     const hasStopped = !isGone && wasWaiting && waits[index]?.isWaiting === false;
     const isFieldOpen = cursor.id !== null && step.ui.typing === cursor.id;
+    const isHeldForReply = cursor.id !== null && allRows(view).some((r) => r.id === cursor.id && r.state.is === "held");
     let next = step.ui;
     let commands = step.commands;
-    if ((isGone || hasStopped) && !isFieldOpen && cursor.id !== null) {
+    if ((isGone || hasStopped) && !isFieldOpen && !isHeldForReply && cursor.id !== null) {
       const isHeld = hasStopped && !isClosedByPerson(next, view, cursor.id, now) && isListInUse(next, now);
       if (isHeld)
         next = { ...next, heldClose: { ...next.heldClose, [tab]: cursor.id } };
@@ -3727,7 +3735,8 @@ function readCursors(ui, view, added, now) {
       next = withCursor(next, tab, { ...cursor, index });
     const picked = next.selection[tab].id;
     const isOpenRowUnseen = picked === null && next.shownSince === null;
-    const arrived = isOpenRowUnseen ? null : openOnArrival(waits, picked, added[tab] ?? []);
+    const isPickedFieldOpen = picked !== null && next.typing === picked;
+    const arrived = isOpenRowUnseen || isPickedFieldOpen ? null : openOnArrival(waits, picked, added[tab] ?? []);
     if (arrived !== null)
       next = withCursor(next, tab, { id: arrived, index: waits.findIndex((r) => r.id === arrived), guard: null });
     next = { ...next, waitingSeen: { ...next.waitingSeen, [tab]: waits.filter((r) => r.isWaiting).map((r) => r.id) } };
@@ -4778,9 +4787,8 @@ function inboxView({
 function heldLabel(c, unconfirmed) {
   if (unconfirmed)
     return deliveryLabel("unconfirmed", doneLabel(unconfirmed), unconfirmed.reply);
-  if (c.how === "answered")
-    return `Answered: ${shortOutcome(c.outcome)}`;
-  return c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
+  const why = c.how === "answered" ? `Answered: ${shortOutcome(c.outcome)}` : c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
+  return `${why} · ${ROW_COPY.draftKept}`;
 }
 function footerError(tab, status, page) {
   if (tab === "prs")
