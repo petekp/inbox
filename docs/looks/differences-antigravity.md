@@ -4,6 +4,7 @@ Part of [the look map](../looks.md#antigravity).
 
 | Topic | agy | Why | Where |
 | --- | --- | --- | --- |
+| Ask rules in the guidance | The guidance adds, after its held-act line: "Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it." Claude Code and Codex get no such sentence. | agy's own system prompt does not tell the agent to commit only when asked. Without the sentence, agy asked to commit in 7 of 20 runs of `uncommitted-change-not-asked` (0.10.0 release pass). Claude Code's system prompt says "Only create commits when requested by the user", and Codex passes the case without the sentence. | `antigravity/src/texts.ts:ANTIGRAVITY`, `core/domain/model-text.ts:guidanceText` |
 | Codex desktop companion (`codex-desktop-companion`) | Not offered. | This connection uses Codex chat storage and its MCP host. This host publishes through Herdr instead. | `core/domain/clients-antigravity.ts` |
 | Fork ledger (`fork-ledger`) | Not offered. | agy 1.5.28 has no fork. Its help lists continue and resume only. | `core/domain/clients-antigravity.ts` |
 | Dialog answer (`dialog-answer`) | Differs as the reason says. | agy's dialogs block the turn, and `hc send` refuses a terminal with an open dialog, so the person answers in agy. | `core/domain/clients-antigravity.ts` |
