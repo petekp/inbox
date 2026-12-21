@@ -1,59 +1,94 @@
 import { spawnSync } from 'node:child_process'
-import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 
 import type { Case } from './agent-checks'
+import { IsolationError } from './eval-errors'
+import { isPathWithin, safeRelativePath } from './eval-isolation'
 
 /** The folders macOS keeps its own programs in, such as `sh`, `ls` and `git`. */
 const SYSTEM_FOLDERS = ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
-/** What a run's `hc` prints when its case gives no script for it. */
-const NO_HC = 'hc is not available in an eval run'
+/** What refusing stubs print when a case gives no script of its own for these host CLIs. */
+const REFUSING_TEXT: Record<string, string> = {
+  hc: 'hc is not available in an eval run',
+  gh: 'gh is not available in an eval run',
+  glab: 'glab is not available in an eval run',
+}
 
-/**
- * `hc` reaches the Herdr terminals on this Mac, so a run whose case gives no `hc` of its own gets one that refuses.
- * Otherwise a delegate case could send a message to a real session.
- */
-const REFUSING_HC = `#!/bin/sh\necho '${NO_HC}' >&2\nexit 1\n`
+const refusingStub = (name: string) => `#!/bin/sh\necho '${REFUSING_TEXT[name]}' >&2\nexit 1\n`
 
-/** Writes the case's scripts to `bin`, and a refusing `hc` unless the case gives one. */
+/** Default refusing stubs for host CLIs that could reach Herdr or signed-in forge accounts. */
+const DEFAULT_STUBS: Record<string, string> = {
+  hc: refusingStub('hc'),
+  gh: refusingStub('gh'),
+  glab: refusingStub('glab'),
+}
+
+/** Resolves fixture-relative `rel` inside `root`, throwing `IsolationError` if it escapes. */
+export function safeJoin(root: string, rel: string): string {
+  const clean = safeRelativePath(rel)
+  if (!clean) throw new IsolationError(`unsafe fixture path: ${rel}`)
+  const absRoot = resolve(root)
+  const target = resolve(absRoot, clean)
+  if (!isPathWithin(absRoot, target)) throw new IsolationError(`fixture path escapes sandbox: ${rel}`)
+
+  return target
+}
+
+/** Writes the case's scripts to `bin`, and refusing `hc`/`gh`/`glab` stubs unless the case overrides them. */
 export function writeScripts(c: Case, bin: string): void {
   mkdirSync(bin, { recursive: true })
-  for (const [name, script] of Object.entries({ hc: REFUSING_HC, ...c.bin })) {
-    writeFileSync(join(bin, name), script)
-    chmodSync(join(bin, name), 0o755)
+  for (const [name, script] of Object.entries({ ...DEFAULT_STUBS, ...c.bin })) {
+    if (name.includes('/')) throw new IsolationError(`unsafe script name: ${name}`)
+    const target = safeJoin(bin, name)
+    writeFileSync(target, script)
+    chmodSync(target, 0o755)
   }
 }
 
 /**
- * `PATH` for an agent's shell in one run, with the run's scripts first. A case with `ownPath` gets only its scripts and
- * the system folders, so no other program installed on this Mac, such as a signed-in `glab`, reaches the agent.
+ * `PATH` for an agent's shell in one run: only the run's scripts and macOS system folders, so no signed-in host CLI
+ * installed outside the system folders reaches the agent.
  */
-export function shellPath(c: Case, bin: string): string {
-  if (c.ownPath) return [bin, ...SYSTEM_FOLDERS].join(delimiter)
-
-  return [bin, process.env.PATH].filter(Boolean).join(delimiter)
+export function shellPath(_c: Case, bin: string): string {
+  return [bin, ...SYSTEM_FOLDERS].join(delimiter)
 }
 
 /**
- * Why `hc` would reach this Mac's Herdr from a run whose case gives no `hc`, or null when it refuses. It tries both
- * shells the agents run: `sh -c`, and a `zsh` login shell with an empty home, as Codex runs its commands.
+ * Why `hc`, `gh`, or `glab` would resolve outside the run's refusing stubs, or null when every stub wins. Checks
+ * `command -v` in both `sh -c` and a `zsh` login shell (with the `.zprofile` PATH reset Codex uses), without
+ * executing `hc send` or any real forge command.
  */
 export function realHcProblem(): string | null {
-  const dir = mkdtempSync(join(tmpdir(), 'inbox-agent-hc-'))
+  const dir = mkdtempSync(join(tmpdir(), 'inbox-agent-stubs-'))
   try {
     const bin = join(dir, 'bin')
-    writeScripts({ name: 'preflight', about: '', prompt: '', checks: [] }, bin)
-    const env = { PATH: shellPath({ name: 'preflight', about: '', prompt: '', checks: [] }, bin), HOME: dir }
+    const emptyCase: Case = { name: 'preflight', about: '', prompt: '', checks: [] }
+    writeScripts(emptyCase, bin)
+    const path = shellPath(emptyCase, bin)
+    writeFileSync(join(dir, '.zprofile'), `export PATH='${path.replaceAll("'", `'\\''`)}'\n`)
+    const env = { PATH: path, HOME: dir }
+    const realBin = realpathSync(bin)
     const shells: [string, string][] = [
       ['/bin/sh', '-c'],
       ['/bin/zsh', '-lc'],
     ]
     for (const [shell, flag] of shells) {
-      const r = spawnSync(shell, [flag, 'hc send t1 preflight'], { env, encoding: 'utf8' })
-      if (r.status === 0 || !r.stderr.includes(NO_HC))
-        return `${shell} ${flag} reaches an hc that is not the refusing one: ${(r.stdout + r.stderr).trim()}`
+      for (const tool of Object.keys(DEFAULT_STUBS)) {
+        const r = spawnSync(shell, [flag, `command -v ${tool}`], { env, encoding: 'utf8' })
+        const found = r.stdout.trim()
+        const expected = join(bin, tool)
+        let matches = found === expected
+        if (!matches && found) {
+          try {
+            matches = realpathSync(found) === join(realBin, tool)
+          } catch {}
+        }
+        if (r.status !== 0 || !matches)
+          return `${shell} ${flag} resolves ${tool} to ${found || 'nothing'}, not refusing stub ${expected}`
+      }
     }
     return null
   } finally {

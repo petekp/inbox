@@ -14,7 +14,19 @@ function isOpportunity(reads: Reads, { step, result }: RuleContext): boolean {
 
 /** Runs every rule on one step. `previous` is what they found at the last step with a call. */
 export function gradeStep(ctx: RuleContext, previous: RuleResult[] = []): RuleResult[] {
+  const isOperational = ctx.result.isOperationalFailure === true
   return RULES.map(r => {
+    if (isOperational && r.id !== 'failure-shown') {
+      return {
+        rule: r.id,
+        property: r.property,
+        failures: [],
+        fresh: [],
+        isOpportunity: false,
+        isHold: r.isHold === true,
+        until: r.until ?? null,
+      }
+    }
     const failures = r.failures(ctx)
     const keyOf = r.key ?? ((f: string) => f)
     const before = new Set((previous.find(p => p.rule === r.id)?.failures ?? []).map(keyOf))

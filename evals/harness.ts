@@ -1,9 +1,11 @@
-import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { ownCode, stampedCode } from './code-stamp'
+import type { CallBudget, HostCircuitBreaker } from './eval-budget'
+import { IsolationError } from './eval-errors'
+import { sha256 } from './eval-receipts'
+import type { Provenance } from './eval-receipts'
 import { selectNamed } from './selection'
 
 /** The repo: `scripts/eval.sh` names it, since the runners run as bundles in a temporary folder. */
@@ -25,15 +27,14 @@ export type Run = {
   error: string | null
   /** The same call would fail the same way again, so `runJobs` does not retry the run. */
   repeatsOnRetry?: boolean
+  /** Auth, quota, rate-limit, spend-cap, or provider outage (feeds the per-host circuit breaker). */
+  isOutage?: boolean
   failed: string[]
   attempts: number
   /** Each earlier attempt that could not be graded, as its full record. */
   earlier: object[]
   durationMs: number
 }
-
-/** A run that found the session could reach more than the stand-in inbox. The whole run stops, with no retry. */
-export class IsolationError extends Error {}
 
 /**
  * Throws for an unknown case name, for a selection with no cases, and for a check whose pattern is not a valid
@@ -82,88 +83,47 @@ export function runCount(value: string): number {
   return n
 }
 
-function git(args: string[]): string {
-  return execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8' }).trim()
-}
-
-function version(cli: string): string | null {
-  try {
-    return execFileSync(cli, ['--version'], { encoding: 'utf8', timeout: 30_000 }).trim()
-  } catch {
-    return null
-  }
-}
-
-type Provenance = {
-  commit: string
-  isDirty: boolean
-  /** `git diff HEAD` and the untracked files, when the tree had changes. */
-  changes: string | null
-  date: string
-  suite: string
-  args: string[]
-  clis: Record<string, string | null>
-  /**
-   * A SHA-256 of each text the models read, the cases, the models asked for, and the code that grades the answers, so
-   * two runs can be compared without the commit.
-   */
-  texts: Record<string, string>
-}
-
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
-
-/**
- * Call it before any model call, so it describes the tree the run started from. `clis` names each CLI's program, or a
- * function that asks its version where running the program with `--version` would load more than the CLI.
- */
-export function provenance(
-  suite: string,
-  clis: Record<string, string | (() => string | null)>,
-  texts: Record<string, string>,
-): Provenance {
-  const status = git(['status', '--porcelain'])
-  const untracked = status
-    .split('\n')
-    .filter(l => l.startsWith('?? '))
-    .map(l => l.slice(3))
-
-  return {
-    commit: git(['rev-parse', 'HEAD']),
-    isDirty: status !== '',
-    changes: status === '' ? null : `${git(['diff', 'HEAD'])}\n\nUntracked: ${untracked.join(', ') || 'none'}`,
-    date: new Date().toISOString(),
-    suite,
-    args: process.argv.slice(2),
-    clis: Object.fromEntries(
-      Object.entries(clis).map(([name, cli]) => [name, typeof cli === 'string' ? version(cli) : cli()]),
-    ),
-    texts: Object.fromEntries(Object.entries(texts).map(([name, text]) => [name, sha256(text)])),
-  }
-}
-
 /** `unrun` builds the result for a run that could not be graded, from why. */
-export type Job<R extends Run> = { go: () => Promise<R>; unrun: (error: string) => R }
+export type Job<R extends Run> = { agent?: string; go: () => Promise<R>; unrun: (error: string) => R }
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
  * Runs each job, `PARALLEL` at a time, and retries one whose call failed up to `retries` times, unless the run says
- * a retry would fail the same way. A job that throws
- * becomes a run that could not be graded. An `IsolationError` is never retried: it starts no more
- * jobs, and its message is returned as `stopped`. `onResult` gets every result so far each time one lands, so a run cut short keeps them.
+ * a retry would fail the same way. A job that throws becomes a run that could not be graded. An `IsolationError` is
+ * never retried: it starts no more jobs, and its message is returned as `stopped`. Optional `budget` and `breaker`
+ * cap total calls and stop hammering an agent after repeated auth/quota outages.
  */
 export async function runJobs<R extends Run>(
   jobs: Job<R>[],
   onResult: (results: R[]) => void,
   retries = RETRIES,
+  opts?: { budget?: CallBudget; breaker?: HostCircuitBreaker },
 ): Promise<{ results: R[]; stopped: string | null }> {
   const results: R[] = []
   let stopped: string | null = null
   let next = 0
   const attempt = async (job: Job<R>): Promise<R> => {
+    if (job.agent && opts?.breaker?.isOpen(job.agent))
+      return {
+        ...job.unrun(`${job.agent} circuit breaker open after repeated auth/quota failures`),
+        repeatsOnRetry: true,
+        isOutage: true,
+      }
+    if (opts?.budget && !opts.budget.reserve(1))
+      return {
+        ...job.unrun(`call budget exceeded (${opts.budget.max} calls)`),
+        repeatsOnRetry: true,
+        isOutage: true,
+      }
     const started = Date.now()
     try {
-      return { ...(await job.go()), durationMs: Date.now() - started }
+      const res = { ...(await job.go()), durationMs: Date.now() - started }
+      if (job.agent) {
+        if (res.error && res.isOutage) opts?.breaker?.recordFailure(job.agent)
+        else if (!res.error) opts?.breaker?.recordSuccess(job.agent)
+      }
+      return res
     } catch (e) {
       if (e instanceof IsolationError) throw e
       return job.unrun(`the runner threw: ${String(e)}`)
@@ -193,53 +153,6 @@ export async function runJobs<R extends Run>(
   )
 
   return { results, stopped }
-}
-
-/** The variable that picks each CLI's program, for a rerun on the version an earlier results file ran. */
-const CLI_PINS: Record<string, string> = { claude: 'CLAUDE_CLI_PATH', codex: 'CODEX_CLI_PATH', agy: 'AGY_CLI_PATH' }
-
-/**
- * The runs of earlier results files, for the rerun rule: a red case's rerun is judged on both runs together. Throws when
- * a file's model-read texts or cases differ from this run's, since its runs would then test something else.
- */
-export function earlierRuns<R extends Run>(paths: string | undefined, about: Provenance, out: string): R[] {
-  if (!paths) return []
-
-  return paths.split(',').flatMap(path => {
-    if (resolve(path) === resolve(out))
-      throw new Error(`--with ${path} is also this run's --out, which would replace it`)
-    const earlier: Provenance & { results: R[] } = JSON.parse(readFileSync(path, 'utf8'))
-    const changedClis = Object.keys(about.clis).filter(k => earlier.clis?.[k] !== about.clis[k])
-    const changed = [
-      ...Object.keys(about.texts).filter(k => earlier.texts?.[k] !== about.texts[k]),
-      ...changedClis.map(
-        k => `the ${k} CLI (${earlier.clis?.[k] ?? 'unknown'} there, ${about.clis[k] ?? 'unknown'} now)`,
-      ),
-    ]
-    const pins = changedClis.flatMap(k => (CLI_PINS[k] ? [CLI_PINS[k]] : []))
-    const pinHint =
-      pins.length === 0
-        ? ''
-        : pins.length === 1
-          ? `. To rerun on the earlier version, point ${pins[0]} at its program`
-          : `. To rerun on the earlier versions, point ${pins.join(' and ')} at their programs`
-    if (earlier.suite !== about.suite || changed.length > 0)
-      throw new Error(
-        `--with ${path} tested other text: ${earlier.suite === about.suite ? `${changed.join(', ')}${pinHint}` : 'another suite'}`,
-      )
-
-    return earlier.results
-  })
-}
-
-/** Where a run's results go: `--out`, or a new file in `evals/results/`, which Git ignores. */
-export function resultsPath(out: string | undefined, about: Provenance): string {
-  return out ?? join(ROOT, 'evals', 'results', `${about.suite}-${about.date.replaceAll(':', '-')}.json`)
-}
-
-export function writeResults(path: string, about: Provenance, results: unknown[], stopped: string | null = null) {
-  mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, JSON.stringify({ ...about, stopped, results }, null, 1))
 }
 
 /**
@@ -365,9 +278,8 @@ function lapsed(b: Baseline, now: Stamp | undefined): string | null {
 type Verdict = 'pass' | 'fail' | 'not run'
 
 /**
- * Prints each case's result and returns the run's verdict: 'fail' when a graded case failed, else 'not run' when a
- * case had a run that could not be graded, else 'pass'. A case with such a run passes or fails on nothing: its failed
- * calls say nothing about the text under test.
+ * Prints each case's result and returns the run's verdict: 'fail' when a graded case failed or cannot pass even if
+ * every missing run succeeded, else 'not run' when a case had a run that could not be graded, else 'pass'.
  */
 export function report<C extends { name: string; min?: Partial<Record<string, number>> }>(
   agents: string[],
@@ -393,11 +305,14 @@ export function report<C extends { name: string; min?: Partial<Record<string, nu
       const note = extra(agent, c, mine)
       if (graded.length < runs) {
         isUnrun = true
+        const threshold = c.min?.[agent] ?? min
+        const bestPossible = (passed + (runs - graded.length)) / runs
+        if (bestPossible < threshold) isFailing = true
         const why =
           mine.length === 0
             ? 'no run finished'
             : `${unrun.length} of ${mine.length} runs could not be graded, so ${graded.length} of the ${runs} needed were; of those, ${passed} passed (${models})${note}`
-        console.log(`  ? ${agent} ${c.name}: not run, ${why}`)
+        console.log(`  ${bestPossible < threshold ? 'x ' : '? '} ${agent} ${c.name}: not run, ${why}`)
         for (const r of unrun) console.log(`       ${r.error}`)
         continue
       }
@@ -421,6 +336,8 @@ export function report<C extends { name: string; min?: Partial<Record<string, nu
       )
       if (!isPass) for (const r of graded) if (r.failed.length > 0) console.log(`       ${r.failed.join('; ')}`)
     }
+  if (isFailing && isUnrun)
+    console.log('Both failing and ungraded cases occurred (exit 1 takes precedence over exit 2).')
 
   return isFailing ? 'fail' : isUnrun ? 'not run' : 'pass'
 }

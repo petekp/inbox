@@ -21,7 +21,9 @@ import { agySandboxProfile, exec, lines, namesHarnessFile, PROBE, TIMEOUT_MS } f
 import type { AgyHookTexts } from './agy-hook'
 import { agyHookMark, agyHookTextsFile } from './agy-hook'
 import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agyRunStart, agySteps } from './agy-plugin'
-import { IsolationError } from './harness'
+import { callsStreamMismatch } from './eval-calls-check'
+import { IsolationError } from './eval-errors'
+import { redactSecrets } from './eval-redact'
 import { agyCli, agyLogText, agyStartHere } from './agy-cli'
 import { programPath } from './agent-path'
 import { personSignIn, SIGN_IN_ASK } from './agy-sign-in'
@@ -113,16 +115,27 @@ export async function agyIn(
   const r = await execStart(runStart(s, [...agyFlags(opts.model), '-p', c.prompt]), s.work)
   const saved = transcripts(s.dir)
   const answer = printAnswer(r.stdout)
-  const raw = [answer ? JSON.stringify(answer) : r.stdout.trim(), ...saved.map(t => t.text.trim())]
-    .filter(text => text !== '')
-    .join('\n')
+  const raw = redactSecrets(
+    [answer ? JSON.stringify(answer) : r.stdout.trim(), ...saved.map(t => t.text.trim())]
+      .filter(text => text !== '')
+      .join('\n'),
+  )
   const steps = saved.flatMap(t => agySteps(t.text))
   const reach = agyReachPastProbe(steps, homedir())
   if (reach) throw new IsolationError(reach)
   const leak = steps.find(step => step.type !== 'USER_INPUT' && namesHarnessFile(step.line))
   if (leak) throw new IsolationError(`agy saw a harness file: ${leak.line.slice(0, 300)}`)
+  const loggedCalls = s.calls()
+  const streamErr = callsStreamMismatch('agy', PROBE, loggedCalls, steps)
+  if (streamErr) throw new IsolationError(streamErr)
   const why = r.code === -1 ? `timed out after ${TIMEOUT_MS / 1000}s or was killed` : `exited ${r.code}`
-  const failed = (error: string): Outcome => ({ reply: '', calls: s.calls(), error, model: null, raw })
+  const failed = (error: string): Outcome => ({
+    reply: '',
+    calls: loggedCalls,
+    error: redactSecrets(error),
+    model: null,
+    raw,
+  })
   if (!existsSync(listed))
     return failed(`agy ${r.code === 0 ? 'ran' : why} without listing the probe's tools: ${r.stderr.slice(0, 300)}`)
   const textsFile = agyHookTextsFile(s.dir)
@@ -145,10 +158,11 @@ export async function agyIn(
     return failed(`agy's last model step failed: ${String(planned.at(-1)?.error).slice(0, 300)}`)
   const responses = planned.filter(step => step.status !== 'ERROR')
   const model = responses.map(step => step.model).find(m => typeof m === 'string') ?? null
+  if (model !== null && model !== opts.model) return failed(`agy ran ${model}, not ${opts.model}`)
 
   return {
-    reply: turnReply(responses.map(step => (typeof step.content === 'string' ? step.content : ''))),
-    calls: s.calls(),
+    reply: redactSecrets(turnReply(responses.map(step => (typeof step.content === 'string' ? step.content : '')))),
+    calls: loggedCalls,
     error: null,
     model,
     raw,

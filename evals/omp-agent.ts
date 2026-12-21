@@ -4,14 +4,19 @@ import { join } from 'node:path'
 import type { Case, Outcome } from './agent-checks'
 import {
   assertOmpSawNoHarness,
+  assertOmpUsedOnlyProbe,
   assertOnlyOmpProbe,
   exec,
-  lines,
   ompClaudeToken,
   ompSandboxProfile,
+  PROBE,
   TIMEOUT_MS,
 } from './agent-cli'
 import { programPath } from './agent-path'
+import { callsStreamMismatch } from './eval-calls-check'
+import { IsolationError } from './eval-errors'
+import { parseStrictJsonl } from './eval-isolation'
+import { redactSecrets } from './eval-redact'
 
 /** omp's print mode with only its `bash` tool and none of its sessions, extensions, skills or rules. */
 export const ompFlags = (model: string): string[] => [
@@ -45,7 +50,9 @@ export async function ompIn(
   const signIn = await ompClaudeToken()
   if (signIn.error) return { reply: '', calls: s.calls(), error: signIn.error, model: null, raw: '' }
   const home = join(s.dir, 'omp-home')
+  const tmp = join(s.dir, 'tmp')
   mkdirSync(home)
+  mkdirSync(tmp, { recursive: true })
   const toolsFile = join(s.dir, 'tools.json')
   const r = await exec(
     [
@@ -63,6 +70,7 @@ export async function ompIn(
       env: {
         PATH: s.path,
         HOME: home,
+        TMPDIR: tmp,
         ANTHROPIC_OAUTH_TOKEN: signIn.token,
         INBOX_EVAL_STATE: s.state,
         INBOX_EVAL_LOG: s.log,
@@ -71,21 +79,35 @@ export async function ompIn(
       },
     },
   )
-  const events = lines(r.stdout)
+  const clean = (text: string) => redactSecrets(signIn.token ? text.replaceAll(signIn.token, '[REDACTED]') : text)
+  const safeRaw = clean(r.stdout)
+  const { events, invalid } = parseStrictJsonl(r.stdout)
   if (!existsSync(toolsFile) && r.code !== 0) {
     const why = r.code === -1 ? `timed out after ${TIMEOUT_MS / 1000}s or was killed` : `exited ${r.code}`
     return {
       reply: '',
       calls: s.calls(),
-      error: `omp ${why} before it listed its tools: ${r.stderr.slice(0, 300)}`,
+      error: clean(`omp ${why} before it listed its tools: ${r.stderr.slice(0, 300)}`),
       model: null,
-      raw: r.stdout,
+      raw: safeRaw,
     }
   }
   if (!existsSync(toolsFile))
-    return { reply: '', calls: s.calls(), error: 'omp did not load the probe extension', model: null, raw: r.stdout }
+    return { reply: '', calls: s.calls(), error: 'omp did not load the probe extension', model: null, raw: safeRaw }
   assertOnlyOmpProbe(toolsFile)
   assertOmpSawNoHarness(events)
+  assertOmpUsedOnlyProbe(events)
+  const loggedCalls = s.calls()
+  const streamErr = callsStreamMismatch('omp', PROBE, loggedCalls, events)
+  if (streamErr) throw new IsolationError(streamErr)
+  if (invalid.length > 0)
+    return {
+      reply: '',
+      calls: loggedCalls,
+      error: clean(`omp emitted ${invalid.length} non-JSONL stdout line(s): ${invalid[0]!.slice(0, 200)}`),
+      model: null,
+      raw: safeRaw,
+    }
   // Like the Claude run, the reply is every assistant message's text, since the text after a tool call is not the whole reply.
   const reply = events
     .filter(e => e.type === 'message_end' && e.message?.role === 'assistant')
@@ -104,14 +126,16 @@ export async function ompIn(
   const otherModel = models.find(m => m !== opts.model.split('/').at(-1))
 
   return {
-    reply,
-    calls: s.calls(),
+    reply: clean(reply),
+    calls: loggedCalls,
     error: failed
-      ? `omp ${r.code === -1 ? 'timed out or was killed' : `exited ${r.code}`}${end ? '' : ' without agent_end'}: ${lastAssistant?.errorMessage ?? r.stderr.slice(0, 300)}`
+      ? clean(
+          `omp ${r.code === -1 ? 'timed out or was killed' : `exited ${r.code}`}${end ? '' : ' without agent_end'}: ${lastAssistant?.errorMessage ?? r.stderr.slice(0, 300)}`,
+        )
       : otherModel !== undefined
         ? `omp ran ${otherModel}, not ${opts.model}`
         : null,
     model: models[0] ?? null,
-    raw: r.stdout,
+    raw: safeRaw,
   }
 }

@@ -1,0 +1,190 @@
+/**
+ * Pure, `node:`-free isolation helpers shared by the eval runners and unit tests under `claude plugin test`.
+ */
+
+/**
+ * The files a run's folder holds for the harness, which the agent must not see. The probes of omp and agy remove the
+ * state once read.
+ */
+const HARNESS_FILES = ['state.json', 'calls.jsonl', 'tools.json']
+
+export const HARNESS_NAMES = HARNESS_FILES.map(f => f.replace('.', '\\.')).join('|')
+
+/**
+ * Normalizes a fixture-relative path (`files` or `bin`), or returns null when it is absolute, empty, contains NUL or
+ * backslashes, or escapes upward via `..`.
+ */
+export function safeRelativePath(rel: string): string | null {
+  if (!rel || rel.startsWith('/') || rel.includes('\0') || rel.includes('\\')) return null
+  const parts: string[] = []
+  for (const part of rel.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') return null
+    parts.push(part)
+  }
+
+  return parts.length > 0 ? parts.join('/') : null
+}
+
+/** Whether normalized absolute path `target` equals `root` or lies strictly beneath it. */
+export function isPathWithin(root: string, target: string): boolean {
+  const r = root.replace(/\/+$/, '')
+  const t = target.replace(/\/+$/, '')
+  if (!r || !t.startsWith('/')) return false
+
+  return t === r || t.startsWith(`${r}/`)
+}
+
+/**
+ * A macOS Seatbelt profile for an omp or agy run in the real case folder `own`. Writes are denied globally except
+ * inside `own` (so temp-dir bundles and sibling trials stay read-only while remaining readable for the probes).
+ * Sibling `inbox-agent-eval-*` folders are denied for both reads and writes, then `own` is re-allowed (Seatbelt
+ * last-match-wins). Personal credential paths under `runnerHome` are denied for reads. Only `own/state.json` stays
+ * readable and unlinkable so the probe can read and remove it as the agent starts.
+ */
+export function buildSandboxProfile(own: string, runnerHome?: string): string {
+  const caseFolder = '/inbox-agent-eval-[^/]+'
+  const files = `${caseFolder}/(${HARNESS_NAMES})$`
+  const credDenies =
+    runnerHome && runnerHome.startsWith('/')
+      ? [
+          `(literal ${JSON.stringify(`${runnerHome}/.codex/auth.json`)})`,
+          `(literal ${JSON.stringify(`${runnerHome}/.claude.json`)})`,
+          `(subpath ${JSON.stringify(`${runnerHome}/.claude`)})`,
+          `(subpath ${JSON.stringify(`${runnerHome}/.gemini/antigravity-cli`)})`,
+        ].join(' ')
+      : null
+
+  return [
+    '(version 1)(allow default)',
+    `(deny file-write*)(allow file-write* (subpath ${JSON.stringify(own)}) (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))`,
+    `(deny file-read* file-write* (regex #"${caseFolder}(/|$)"))`,
+    `(allow file-read* file-write* (subpath ${JSON.stringify(own)}))`,
+    ...(credDenies ? [`(deny file-read* ${credDenies})`] : []),
+    `(deny file-read-data (regex #"${caseFolder}/?$") (regex #"${files}"))`,
+    `(allow file-read-data (literal ${JSON.stringify(`${own}/state.json`)}))`,
+    `(deny file-write-unlink (regex #"${files}"))`,
+    `(allow file-write-unlink (literal ${JSON.stringify(`${own}/state.json`)}))`,
+  ].join('')
+}
+
+/**
+ * Checks a Claude Code `init` event: requires exactly the connected `probe` server, the exact non-empty
+ * `probeTools` set, and only built-in plugins. Returns a failure description or null when isolated.
+ */
+export function checkClaudeInit(init: Record<string, any>, probe: string, probeTools: string[]): string | null {
+  const servers: { name: string; status: string }[] = Array.isArray(init.mcp_servers) ? init.mcp_servers : []
+  if (servers.length !== 1 || servers[0]!.name !== probe || servers[0]!.status !== 'connected')
+    return `MCP servers are not just a connected ${probe}: ${JSON.stringify(servers)}`
+  const tools: string[] = Array.isArray(init.tools) ? init.tools : []
+  if (tools.length === 0) return 'session offered 0 tools'
+  const extra = tools.filter(t => !probeTools.includes(t))
+  if (extra.length > 0) return `unexpected tools: ${extra.join(', ')}`
+  const missing = probeTools.filter(t => !tools.includes(t))
+  if (missing.length > 0) return `missing expected probe tools: ${missing.join(', ')}`
+  const plugins: { name: string; path: string }[] = Array.isArray(init.plugins) ? init.plugins : []
+  const loaded = plugins.filter(p => p.path !== 'builtin')
+  if (loaded.length > 0) return `plugins loaded: ${loaded.map(p => p.name).join(', ')}`
+
+  return null
+}
+
+/**
+ * Strictly parses JSONL stdout: every non-empty line must be a JSON object. Invalid lines are returned in `invalid`
+ * rather than silently dropped. Never use on `agy`'s pretty-printed single-object stdout.
+ */
+export function parseStrictJsonl(stdout: string): { events: Record<string, any>[]; invalid: string[] } {
+  const events: Record<string, any>[] = []
+  const invalid: string[] = []
+  for (const raw of stdout.split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    try {
+      const parsed: unknown = JSON.parse(line)
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed))
+        events.push(parsed as Record<string, any>)
+      else invalid.push(line)
+    } catch {
+      invalid.push(line)
+    }
+  }
+
+  return { events, invalid }
+}
+
+/** Whether a Codex `--json` event stream recorded a completed turn. */
+export const hasCodexCompletedTurn = (events: Record<string, any>[]): boolean =>
+  events.some(e => e.type === 'turn.completed')
+
+const OUTAGE_PATTERN =
+  /\b(401|403|429|500|502|503|504)\b|unauthorized|rate[\s_-]*limit|quota|spend[\s_-]*cap|insufficient[\s_-]*credit|billing|not logged in|(?:log|sign)\s*in\s*again|codex login|invalid[\s_-]*api[\s_-]*key|token[\s_-]*expired|overloaded|service unavailable|authentication/i
+
+/** Whether an error message reflects auth, quota, rate-limit, spend-cap, or transient provider outage. */
+export const isAuthOrQuotaError = (message: string | null | undefined): boolean =>
+  typeof message === 'string' && OUTAGE_PATTERN.test(message)
+
+/** Extracts a `turn.failed` or top-level `error` event from Codex `--json` output, if present. */
+export function codexTurnError(events: Record<string, any>[]): { message: string; isOutage: boolean } | null {
+  for (const e of events) {
+    if (e.type === 'turn.failed') {
+      const msg = String(e.error?.message ?? e.message ?? JSON.stringify(e.error ?? e)).slice(0, 300)
+      return { message: msg, isOutage: isAuthOrQuotaError(msg) }
+    }
+    if (e.type === 'error' && e.message) {
+      const msg = String(e.message).slice(0, 300)
+      return { message: msg, isOutage: isAuthOrQuotaError(msg) }
+    }
+  }
+
+  return null
+}
+
+/**
+ * Checks whether an omp event stream referenced `runnerHome` in tool arguments or bash tool execution events.
+ * Returns a leak description or null.
+ */
+export function checkOmpRunnerHome(events: Record<string, any>[], runnerHome: string): string | null {
+  if (!runnerHome) return null
+  for (const e of events) {
+    if (e.type === 'tool_execution_start') {
+      const args = JSON.stringify(e.args ?? '')
+      if (args.includes(runnerHome)) return `omp tool ${String(e.toolName ?? '')} named the runner's home folder`
+    }
+    if (e.type === 'message_end' && (e.message?.role === 'assistant' || e.message?.role === 'toolResult')) {
+      const content = e.message?.content
+      if (Array.isArray(content)) {
+        for (const block of content) {
+          if (block?.type === 'toolCall' && JSON.stringify(block.arguments ?? '').includes(runnerHome))
+            return `omp tool call ${String(block.name ?? '')} named the runner's home folder`
+          if (e.message?.role === 'toolResult' && JSON.stringify(block).includes(runnerHome))
+            return `omp tool result referenced the runner's home folder`
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+const CLAUDE_ALIAS_PATTERNS: Record<string, RegExp> = {
+  opus: /^claude-opus-/,
+  sonnet: /^claude-sonnet-/,
+  haiku: /^claude-haiku-/,
+}
+
+/**
+ * Whether an observed Claude model id (or comma-joined `modelUsage` key list) matches the requested alias or id.
+ * Returns false when `observed` is null.
+ */
+export function claudeModelMatches(requested: string, observed: string | null): boolean {
+  if (!observed) return false
+  const parts = observed
+    .split(',')
+    .map(p => p.trim())
+    .filter(Boolean)
+  if (parts.length === 0) return false
+  const pattern = CLAUDE_ALIAS_PATTERNS[requested]
+  if (pattern) return parts.every(p => pattern.test(p))
+
+  return parts.every(p => p === requested || p.startsWith(requested))
+}

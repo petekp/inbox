@@ -3,6 +3,7 @@ import type { Host } from '../core/domain/model-text'
 import { CODEX } from '../codex/src/texts'
 import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { CALL_TIMEOUT_MS } from '../antigravity/src/call-timeout'
+import type { CallKind } from '../types'
 
 /** An agent whose inbox model the ledger and Status suites call: Sonnet through `claude -p` with settings close to the mod's, Codex, or agy. */
 export type Agent = 'claude' | 'codex' | 'agy'
@@ -53,4 +54,11 @@ export const LIMITS: Record<Agent, { ms: number }> = {
   claude: { ms: 45_000 },
   codex: { ms: 120_000 },
   agy: { ms: CALL_TIMEOUT_MS },
+}
+
+/** A host's time limit keyed by call kind (Claude allows 90s for catch-up calls in `hooks/mod/mod-updates.ts`). */
+export function limitMs(agent: Agent, reads: CallKind['reads']): number {
+  if (agent === 'claude' && reads === 'catch-up') return 90_000
+
+  return LIMITS[agent].ms
 }

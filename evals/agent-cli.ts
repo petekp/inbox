@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { CLAUDE_CODE, guidanceText } from '../core/domain/model-text'
@@ -10,7 +10,8 @@ import type { Ledger } from '../types'
 import { OMP } from '../omp/src/texts'
 import { agentTools } from '../core/runtime/tools'
 import type { Case } from './agent-checks'
-import { IsolationError } from './harness'
+import { IsolationError } from './eval-errors'
+import { buildSandboxProfile, checkClaudeInit, checkOmpRunnerHome, HARNESS_NAMES } from './eval-isolation'
 import { PROBE } from './probe-tools'
 
 export { PROBE }
@@ -64,17 +65,10 @@ export function lines(stdout: string): Record<string, any>[] {
 
 export const PROBE_TOOLS = agentTools(CLAUDE_CODE).map(t => `mcp__${PROBE}__${t.name}`)
 
-/** Throws unless the session has exactly the connected probe server, no tool besides its own, and only built-in plugins. */
+/** Throws unless the session has exactly the connected probe server, exact expected tools, and only built-in plugins. */
 export function assertOnlyProbe(init: Record<string, any>) {
-  const servers: { name: string; status: string }[] = init.mcp_servers ?? []
-  const tools: string[] = init.tools ?? []
-  if (servers.length !== 1 || servers[0]!.name !== PROBE || servers[0]!.status !== 'connected')
-    throw new IsolationError(`MCP servers are not just a connected ${PROBE}: ${JSON.stringify(servers)}`)
-  const extra = tools.filter(t => !PROBE_TOOLS.includes(t))
-  if (extra.length > 0) throw new IsolationError(`unexpected tools: ${extra.join(', ')}`)
-  const plugins: { name: string; path: string }[] = init.plugins ?? []
-  const loaded = plugins.filter(p => p.path !== 'builtin')
-  if (loaded.length > 0) throw new IsolationError(`plugins loaded: ${loaded.map(p => p.name).join(', ')}`)
+  const problem = checkClaudeInit(init, PROBE, PROBE_TOOLS)
+  if (problem) throw new IsolationError(problem)
 }
 
 export function tomlString(s: string): string {
@@ -95,34 +89,10 @@ export function assertOnlyOmpProbe(toolsFile: string) {
 }
 
 /**
- * The files a run's folder holds for the harness, which the agent must not see. The probes of omp and agy remove the
- * state once read.
- */
-const HARNESS_FILES = ['state.json', 'calls.jsonl', 'tools.json']
-
-const HARNESS_NAMES = HARNESS_FILES.map(f => f.replace('.', '\\.')).join('|')
-
-/**
- * A macOS sandbox profile for an omp or agy run in the case folder `dir`. It lets a process write only under `dir` and
- * the system temp folder, as Codex's `-s read-only` keeps its shell from changing the person's files. It also keeps
- * every process from listing a case folder or reading, moving or removing the harness's files in one, so the agent
- * cannot find them from its working folder. Only the state of this run stays readable and removable, for the probe to
- * read and remove as the agent starts.
+ * A macOS sandbox profile for an omp or agy run in the case folder `dir`, built by `buildSandboxProfile`.
  */
 function caseSandboxProfile(dir: string): string {
-  const own = realpathSync(dir)
-  const paths = [own, realpathSync(tmpdir())].map(p => `(subpath ${JSON.stringify(p)})`).join(' ')
-  const caseFolder = '/inbox-agent-eval-[^/]+'
-  const files = `${caseFolder}/(${HARNESS_NAMES})$`
-
-  return [
-    '(version 1)(allow default)',
-    `(deny file-write*)(allow file-write* ${paths} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))`,
-    `(deny file-read-data (regex #"${caseFolder}/?$") (regex #"${files}"))`,
-    `(allow file-read-data (literal ${JSON.stringify(`${own}/state.json`)}))`,
-    `(deny file-write-unlink (regex #"${files}"))`,
-    `(allow file-write-unlink (literal ${JSON.stringify(`${own}/state.json`)}))`,
-  ].join('')
+  return buildSandboxProfile(realpathSync(dir), homedir())
 }
 
 /**
@@ -163,6 +133,12 @@ export function assertOmpSawNoHarness(events: OmpEvent[]) {
   )
   if (leak)
     throw new IsolationError(`an omp run named a harness file: ${JSON.stringify(leak.message?.content).slice(0, 300)}`)
+}
+
+/** Throws when an omp run's tool calls or tool results reference the runner's home folder. */
+export function assertOmpUsedOnlyProbe(events: Record<string, any>[]) {
+  const leak = checkOmpRunnerHome(events, homedir())
+  if (leak) throw new IsolationError(leak)
 }
 
 /**
