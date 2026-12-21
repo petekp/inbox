@@ -173,6 +173,19 @@ function ghIn(exec, bin, cwd, onUnstartable) {
     return { exitCode: r.code, stdout: r.stdout, stderr: r.stderr };
   };
 }
+var DETACHING_STATE = ["rebase-merge", "rebase-apply", "BISECT_LOG"];
+async function isDetachedOnPurpose(program) {
+  const dir = await program("git")(["rev-parse", "--absolute-git-dir"]);
+  const gitDir = dir.exitCode === 0 ? dir.stdout.trim() : "";
+  if (gitDir === "")
+    return null;
+  const listed = await program("ls")(["-a", gitDir]);
+  if (listed.exitCode !== 0)
+    return null;
+  const names = new Set(listed.stdout.split(`
+`).map((name) => name.trim()));
+  return DETACHING_STATE.some((name) => names.has(name));
+}
 
 // ../core/domain/forge.ts
 function forgeOfRepo(repo) {
@@ -232,13 +245,31 @@ function prRefs(text) {
 }
 var PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g;
 var MR_MENTION = /(?<![\w./!-])(?:((?:[\w.-]+\/)+[\w.-]+))?!([1-9]\d*)\b/g;
-var PR_VERB = String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`;
+var PR_VERB = [
+  String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`,
+  String.raw`open(?:s|ed|ing)?|creat(?:e|es|ed|ing)|push(?:es|ed|ing)?|updat(?:e|es|ed|ing)|clos(?:e|es|ed|ing)`
+].join("|");
+var BEFORE_NUMBER = String.raw`[\s*_(\[:]*`;
 var PR_WORD_BEFORE = {
-  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})\s*$`, "i"),
-  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, "i")
+  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})${BEFORE_NUMBER}$`, "i"),
+  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})${BEFORE_NUMBER}$`, "i")
 };
-var LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i;
+var LIST_JOIN = /^[\s*_)\]]*,?[\s*_(\[]*(?:(?:and|or|then|&)[\s*_(\[]*)?$/i;
 function namedPrs(text, known, repo) {
+  return uniqueRefs(mentionedPrs(text, known, repo).map((m) => m.ref));
+}
+var CODE_OR_QUOTE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`|^[ \t]*>[^\n]*$/gm;
+function replyPrRefs(reply, repo, known) {
+  const prose = reply.replace(CODE_OR_QUOTE, (match) => " ".repeat(match.length));
+  const links = prRefs(reply);
+  const isKnown = (ref) => [...known, ...links].some((k) => k.toLowerCase() === ref.toLowerCase());
+  const bare = repo ? mentionedPrs(prose, known, repo).filter((m) => m.isBare && !isKnown(m.ref)) : [];
+  return { links, bare: uniqueRefs(bare.map((m) => m.ref)) };
+}
+function uniqueRefs(refs) {
+  return [...new Map(refs.map((ref) => [ref.toLowerCase(), ref])).values()];
+}
+function mentionedPrs(text, known, repo) {
   const links = prLinks(text).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
   const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
   const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
@@ -275,11 +306,11 @@ function namedPrs(text, known, repo) {
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
     const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
     if (ref)
-      named.push(ref);
+      named.push({ ref, isBare: m.isBare });
     if (ref || isLinked)
       lastEnd = m.end;
   }
-  return [...new Map(named.map((ref) => [ref.toLowerCase(), ref])).values()];
+  return named;
 }
 function gitlabProjectOf(path, known, repo) {
   const host = gitlabHostOf(path, known, repo);
@@ -639,8 +670,9 @@ async function withAllPages(glab, host, ref, node) {
   return whole;
 }
 var NO_MRS = /^\s*\[\s*\]\s*$/;
-var NO_PROJECT_TO_LOOK_UP = /could not determine current branch|not a git repository|no git remotes found|none of the git remotes configured for this repository (?:point to a known GitLab host|correspond)/i;
-async function branchMrRef(glab, known, at, onFailure) {
+var NOT_ON_A_BRANCH = /could not determine current branch|not on any branch/i;
+var NO_PROJECT_TO_LOOK_UP = /not a git repository|no git remotes found|none of the git remotes configured for this repository (?:point to a known GitLab host|correspond)/i;
+async function branchMrRef(glab, known, at, onFailure, detachedRef) {
   const r = await glab([
     "api",
     "-X",
@@ -657,6 +689,8 @@ async function branchMrRef(glab, known, at, onFailure) {
     return null;
   if (r.exitCode === 0)
     return firstMrRef(r.stdout) ?? known;
+  if (NOT_ON_A_BRANCH.test(r.stderr))
+    return detachedRef();
   if (NO_PROJECT_TO_LOOK_UP.test(r.stderr))
     return known;
   const why = glabAsksForSignIn(r) ? null : glabFailureOf(r, TIMED_OUT_CODE, at);
@@ -863,8 +897,8 @@ var NL2 = `
 function checkKey(c) {
   return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
 }
-function isKeptPr(pr) {
-  return pr.isYours !== false && pr.wasSeenOpen;
+function isKeptPr(pr, isMade = false) {
+  return (pr.isYours !== false || isMade) && pr.wasSeenOpen;
 }
 function waitingThreads(pr) {
   return pr.threads.filter((t) => t.isWaiting);
@@ -1190,7 +1224,8 @@ function readPrsAnswer(json, refs) {
     prs[ref] = {
       node,
       error: node ? null : own ? errorWords(own, repo) : "GitHub did not answer for it",
-      threadsError: node && threads ? `could not read its review threads: ${errorWords(threads, repo)}` : null
+      threadsError: node && threads ? `could not read its review threads: ${errorWords(threads, repo)}` : null,
+      isNoPr: node === null && Boolean(repoField) && own?.type === "NOT_FOUND" && own.path?.length === 2
     };
   });
   return { viewer: data.viewer?.login, prs };
@@ -1269,13 +1304,13 @@ function sessionPrs(s) {
     repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
   };
 }
-function isLeftOut(prState, ref) {
+function isLeftOut(prState, ref, made = []) {
   const view = prState.views[ref];
-  return view !== undefined && !isKeptPr(view);
+  return view !== undefined && !isKeptPr(view, made.includes(ref));
 }
 function splitLinked(prState, links) {
   const ranked = new Set(links.prOrder?.refs ?? []);
-  const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref));
+  const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref, links.madePrs));
   const unranked = shown.filter((ref) => !ranked.has(ref));
   const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
   return { tracked: shown.filter((ref) => !older.includes(ref)), older };
@@ -1314,9 +1349,9 @@ async function readPrChunk(gh, refs, previous, now) {
   if (!answer)
     return { failure: failure ?? { kind: "error", at: fetchedAt, text: "GitHub's answer could not be read" } };
   const prs = Object.fromEntries(refs.map((ref) => {
-    const { node, error, threadsError } = answer.prs[ref];
+    const { node, error, threadsError, isNoPr } = answer.prs[ref];
     const view = node ? { ...readPrNode(ref, node, answer.viewer, previous[ref], threadsError), fetchedAt } : null;
-    return [ref, { view, error }];
+    return [ref, { view, error, isNoPr }];
   }));
   return { prs, isSignedOut: false };
 }
@@ -1346,8 +1381,9 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
   const { tracked } = splitLinked(state, links);
   const at = await now();
   const onLookupFailure = (f) => lookupFailure = f;
-  const branchRef = ask.findsBranchPr ? await branchRefOf(gh, glab, ask.placeForge, state.branchRef, at, onLookupFailure) : state.branchRef;
-  const refs = [...new Set(branchRef ? [...tracked, branchRef] : tracked)];
+  const detachedRef = async () => runs.program && await isDetachedOnPurpose(runs.program) === false ? null : state.branchRef;
+  const foundRef = ask.findsBranchPr ? await branchRefOf({ gh, glab, detachedRef }, ask.placeForge, state.branchRef, at, onLookupFailure) : state.branchRef;
+  const refs = [...new Set(foundRef ? [...tracked, foundRef] : tracked)];
   const views = {};
   const toRead = [];
   for (const ref of refs) {
@@ -1371,6 +1407,7 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
   ];
   const read = [];
   const unread = {};
+  const noPrs = [];
   const skipped = new Map;
   let isAnswered = false;
   for (const chunk of chunks) {
@@ -1395,12 +1432,14 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
       isGlabSignedOut = true;
     for (const ref of chunk.refs) {
       const previous = state.views[ref];
-      const { view, error } = result.prs[ref] ?? { view: null, error: null };
+      const { view, error, isNoPr } = result.prs[ref] ?? { view: null, error: null };
       if (view) {
         read.push(ref);
         views[ref] = withSeen(view, previous);
       } else if (previous)
         views[ref] = { ...previous, error };
+      else if (isNoPr && !links.madePrs?.includes(ref))
+        noPrs.push(ref);
       else if (error)
         unread[ref] = error;
     }
@@ -1416,7 +1455,11 @@ async function fetchTracked(runs, state, links, ask, now, shared = {}) {
     if (!state.views[ref] && words)
       unread[ref] = words;
   }
-  return { views, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread, isGithubAnswered };
+  const branchView = foundRef ? views[foundRef] ?? state.views[foundRef] : undefined;
+  const isUnreadNew = foundRef !== state.branchRef && branchView === undefined;
+  const isOthers = branchView?.isYours === false && !links.madePrs?.includes(foundRef ?? "");
+  const branchRef = isUnreadNew || isOthers ? null : foundRef;
+  return { views, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread, noPrs, isGithubAnswered };
 }
 function fetchFailureWords(f) {
   const forge = forgeName(f.forge ?? "github");
@@ -1435,16 +1478,17 @@ function withSeen(view, previous) {
   return { ...view, wasSeenOpen: view.state === "OPEN" || previous?.wasSeenOpen === true };
 }
 var BRANCH_HAS_NO_PR = /no pull requests found/i;
-var NO_BRANCH_TO_LOOK_UP = /not on any branch|not a git repository|no git remotes found|none of the git remotes configured for this repository point to a known github host/i;
+var NOT_ON_A_BRANCH2 = /not on any branch/i;
+var NO_BRANCH_TO_LOOK_UP = /not a git repository|no git remotes found|none of the git remotes configured for this repository point to a known github host/i;
 var NO_GITHUB_REMOTE = /none of the git remotes configured for this repository point to a known github host/i;
-async function branchRefOf(gh, glab, placeForge, known, at, onFailure) {
+async function branchRefOf({ gh, glab, detachedRef }, placeForge, known, at, onFailure) {
   if (placeForge === "gitlab")
-    return glab ? branchMrRef(glab, known, at, onFailure) : known;
-  const looked = gh ? await branchPrRef(gh, known, at, onFailure) : null;
+    return glab ? branchMrRef(glab, known, at, onFailure, detachedRef) : known;
+  const looked = gh ? await branchPrRef(gh, known, at, onFailure, detachedRef) : null;
   const isGitlabNext = glab !== null && placeForge !== "github" && (looked === null || looked.triesGlab);
-  return isGitlabNext ? branchMrRef(glab, known, at, onFailure) : looked ? looked.ref : known;
+  return isGitlabNext ? branchMrRef(glab, known, at, onFailure, detachedRef) : looked ? looked.ref : known;
 }
-async function branchPrRef(gh, known, at, onFailure) {
+async function branchPrRef(gh, known, at, onFailure, detachedRef) {
   const r = await gh(["pr", "view", "--json", "url"]);
   if (r.exitCode === 0)
     return { ref: urlRef(r.stdout) ?? known, triesGlab: false };
@@ -1452,6 +1496,8 @@ async function branchPrRef(gh, known, at, onFailure) {
     return { ref: known, triesGlab: true };
   if (BRANCH_HAS_NO_PR.test(r.stderr))
     return { ref: null, triesGlab: false };
+  if (NOT_ON_A_BRANCH2.test(r.stderr))
+    return { ref: await detachedRef(), triesGlab: false };
   if (NO_BRANCH_TO_LOOK_UP.test(r.stderr))
     return { ref: known, triesGlab: NO_GITHUB_REMOTE.test(r.stderr) };
   const why = asksForSignIn(r) ? null : runFailureOf(r, TIMED_OUT_CODE, at);
@@ -9885,7 +9931,7 @@ function isTracked(prState, links, ref) {
   return splitLinked(prState, links).tracked.includes(ref) || prState.branchRef === ref;
 }
 function keepsView(prState, links, ref) {
-  return isTracked(prState, links, ref) || tabPrs(links).includes(ref) && isLeftOut(prState, ref);
+  return isTracked(prState, links, ref) || tabPrs(links).includes(ref) && isLeftOut(prState, ref, links.madePrs);
 }
 function dismissal(lastActions, ref) {
   const mark = lastActions[prMarkId(ref)];
@@ -10545,7 +10591,7 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
   const dismissed = refs.filter((ref) => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref));
   const isBranchPr = (ref) => ref === prViews.branchRef;
   const keptOff = dismissed.filter((ref) => !ledger.prs.includes(ref) && !isBranchPr(ref));
-  const leftOut = refs.filter((ref) => !keptOff.includes(ref) && !isBranchPr(ref) && isLeftOut(prViews, ref));
+  const leftOut = refs.filter((ref) => !keptOff.includes(ref) && !isBranchPr(ref) && isLeftOut(prViews, ref, ledger.madePrs));
   const onTab = tabPrs(ledger);
   const added = refs.filter((ref) => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref) && !isBranchPr(ref));
   const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED;
@@ -12362,6 +12408,11 @@ function pruned(s, now = Date.now(), viewers = {}) {
     prViews: isViewDropped ? { ...s.prViews, views } : s.prViews
   });
 }
+function withoutNoPrs(s, noPrs) {
+  if (!s.ledger.prs.some((ref) => noPrs.includes(ref)))
+    return s;
+  return { ...s, ledger: { ...s.ledger, prs: s.ledger.prs.filter((ref) => !noPrs.includes(ref)) } };
+}
 function withFetchedPrs(s, fetched, branchRef, isGhSignedOut, now, failure = null, unread = {}, glab = null) {
   const isSignedOut = isGhSignedOut ?? s.prViews.isGhSignedOut === true;
   const isGlabSignedOut = glab?.isSignedOut ?? s.prViews.isGlabSignedOut === true;
@@ -12496,7 +12547,10 @@ async function fetchPrs(host, findsBranchPr, isPress = false) {
   const runsOf = (b) => ({
     gh: ghLimit ? null : b.gh !== null ? runOf("gh", b.gh) : need.mayUseGh ? lazyRun("gh", () => host.gh.find()) : null,
     glab: b.glab !== null ? runOf("glab", b.glab) : need.mayUseGlab ? lazyRun("glab", () => host.glab.find()) : null,
-    ghLimit
+    ghLimit,
+    program: (bin) => host.gh.run(s, bin, () => {
+      return;
+    })
   });
   let bins = await find();
   const isAllMissing = (b) => (!need.gh || b.gh === null) && (!need.glab || b.glab === null);
@@ -12522,7 +12576,17 @@ async function fetchPrs(host, findsBranchPr, isPress = false) {
     if (isChanged)
       fetch = await fetchWith(bins);
   }
-  const { views: fetched, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread, isGithubAnswered } = fetch;
+  const {
+    views: fetched,
+    branchRef,
+    isGhSignedOut,
+    isGlabSignedOut,
+    failure,
+    read,
+    unread,
+    noPrs,
+    isGithubAnswered
+  } = fetch;
   const at = await host.now();
   const isGithubLimit = failure?.kind === "limit" && !failure.forge;
   await host.gh.shared?.write((cur) => ({
@@ -12534,7 +12598,7 @@ async function fetchPrs(host, findsBranchPr, isPress = false) {
   }));
   host.gh.noteMissing(need.gh && bins.gh === null);
   const glab = { isSignedOut: isGlabSignedOut, isMissing: need.glab && bins.glab === null };
-  await host.update((cur) => withFetchedPrs(cur, fetched, branchRef, isGhSignedOut, at, failure, unread, glab));
+  await host.update((cur) => withoutNoPrs(withFetchedPrs(cur, fetched, branchRef, isGhSignedOut, at, failure, unread, glab), noPrs));
 }
 function toolsNeeded(s) {
   const placeForge = s.place?.repo ? forgeOfRepo(s.place.repo) : null;
@@ -17059,17 +17123,27 @@ function withNewPrRefs(ledger, refs) {
   const fresh = refs.filter((ref) => !ledger.prs.includes(ref));
   return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) };
 }
+function withMadePrs(ledger, refs) {
+  const made = ledger.madePrs ?? [];
+  const fresh = refs.filter((ref) => !made.includes(ref));
+  const linked = withNewPrRefs(ledger, refs);
+  return fresh.length === 0 ? linked : { ...linked, madePrs: [...made, ...fresh] };
+}
 function noteCommandOutput(s, command, output) {
   const found = commandFindings(command, output);
   const noted = found.lines.reduce((x, line) => noteActivity(x, line), s);
-  const ledger = withNewPrRefs(noted.ledger, found.prRefs);
+  const ledger = withMadePrs(noted.ledger, found.prRefs);
   return ledger === noted.ledger ? noted : { ...noted, ledger };
 }
 function endTurn(host, s, reply, isOpen, { tab = null, queuesEmptyReply = false } = {}) {
-  const refs = prRefs(reply).filter((ref) => !isDismissed(s.lastActions, ref));
+  const { tracked, repo } = sessionPrs(s);
+  const named = replyPrRefs(reply, repo, tracked.map((t) => t.ref));
+  const isKept = (ref) => !isDismissed(s.lastActions, ref);
+  const links = named.links.filter(isKept);
+  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger;
   const base = {
     ...s,
-    ledger: refs.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, refs) } : s.ledger,
+    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
     turn: NO_TURN
   };
   if (reply.trim() === "" && !queuesEmptyReply)
