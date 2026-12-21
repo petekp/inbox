@@ -15,13 +15,12 @@ import {
 import type { AskBelow } from './ask-match'
 import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
+import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
 import { changesDialogQuestion, withOptions } from './record-update'
 import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
 import type { Update } from './reply-parse'
 
-const MAX_OPEN = 20
-const STALE_AFTER = 12
 /**
  * A "no longer applies" close whose reason says nothing made the item moot, as "not related to this exchange". The
  * rule asks for what made it moot, and Sonnet at low effort writes these for unrelated items it should leave open.
@@ -34,7 +33,6 @@ const UNFOUNDED_MOOT =
  */
 const PUT_OFF =
   /^\s*(?:(?:the )?(?:user|person) )?(?:dismissed|declined|deferred (?:to|until|till|for)|postponed|put (?:it )?off|set aside|not now|later\b|can wait|won'?t fix|skipped)|\b(?:user|person) (?:said|says|asked|wants|chose|decided|declined|dismissed|deferred|put it off)\b/i
-export const EXPIRED = 'expired, unanswered'
 const MAX_FINDINGS = 30
 
 /** The recommendation of a question asked again: the stated one when it names one of `options`, else the old one when it still does. */
@@ -211,8 +209,8 @@ export function applyUpdate(
     added += 1
   }
 
-  const kept = items.filter(i => i.from === 'record' || turn - i.turn <= STALE_AFTER).slice(-MAX_OPEN)
-  for (const i of items) if (!kept.includes(i)) closed.push(closedRecord(i, { outcome: EXPIRED, how: 'expired' }, now))
+  const { kept, expired } = expireOpen(items, turn, now)
+  closed.push(...expired)
 
   const askedBy = new Map<string, string>()
   for (const a of u.asked) {
@@ -359,7 +357,7 @@ export function settledRepeatOf(
  * to that item, gives it the recommendation when that names one of the item's options, and stamps its `reportedAt`.
  * One that repeats a closed item is skipped, unless `settledRepeatOf` says it may be asked again. So is one that raises
  * a finding the person dismissed.
- * The list keeps its newest MAX_OPEN items. A finding the new ask restates closes, so one thing shows in one list.
+ * `expireOpen` says which open items expire to make room. A finding the new ask restates closes, so one thing shows in one list.
  */
 export function addAgentItem(
   ledger: Ledger,
@@ -397,9 +395,8 @@ export function addAgentItem(
 
   const id = `i${ledger.nextId}`
   const items = [...ledger.items, { ...entry, label: null, id, turn: ledger.turn, at: now, from: 'record' as const }]
-  const kept = items.slice(-MAX_OPEN)
-  const dropped = items.filter(i => !kept.includes(i))
-  const closed = [...ledger.closed, ...dropped.map(i => closedRecord(i, { outcome: EXPIRED, how: 'expired' }, now))]
+  const { kept, expired } = expireOpen(items, ledger.turn, now)
+  const closed = [...ledger.closed, ...expired]
   const asked = { ...entry, label: null }
   const restated = ledger.findings.filter(f => asksAbout(asked, f))
   const base: Ledger = { ...ledger, items: kept, closed, nextId: ledger.nextId + 1, batchTurn: ledger.turn }
@@ -408,5 +405,5 @@ export function addAgentItem(
     closed.slice(ledger.closed.length),
   )
 
-  return { ledger: next, is: 'added', id, expired: dropped[0] ?? null }
+  return { ledger: next, is: 'added', id, expired: expired[0]?.item ?? null }
 }
