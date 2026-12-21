@@ -1,0 +1,69 @@
+import { expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import { FOLD_QUIET_MS } from '../core/view/timing'
+import { restoredUi } from '../core/view/ui-controller'
+import { allRows } from '../core/view/rows'
+import type { UiState } from '../core/view/ui-controller-types'
+import type { Session } from '../types'
+import {
+  closedByAgent,
+  openOn,
+  question,
+  read,
+  send,
+  sessionWith,
+  T0,
+  viewOf,
+  withItems,
+} from './ui-controller-helpers'
+
+const THREE = sessionWith({ items: [question('i1'), question('i2'), question('i3')] })
+const LATER = T0 + 10 + FOLD_QUIET_MS
+const CLOSED = closedByAgent(THREE, 'i2', LATER)
+const WITH_NEW_ASK = withItems(CLOSED, [...CLOSED.ledger.items, question('i4', LATER + 5)])
+
+function draftLeftOnI2(): UiState {
+  const { ui } = openOn(THREE)
+  const picked = send(ui, THREE, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, T0 + 10)
+  const typing = send(picked.ui, THREE, { type: 'open-field', id: 'i2' }, T0 + 20)
+  const drafted = send(typing.ui, THREE, { type: 'edit-draft', id: 'i2', text: 'Call it hello' }, T0 + 30)
+  return send(drafted.ui, THREE, { type: 'close-field', id: 'i2', isDiscard: false }, T0 + 40).ui
+}
+
+const rowState = (s: Session, ui: UiState, now: number, id: string) =>
+  allRows(viewOf(s, ui, now)).find(r => r.id === id)?.state
+
+test('a row whose field the person closed with a draft keeps the cursor when the agent closes it, and says its draft is kept', () => {
+  const run = read(draftLeftOnI2(), CLOSED, LATER)
+  expect(run.ui.selection.needsYou.id).toBe('i2')
+  expect(run.ui.typing).toBe(null)
+  expect(run.ui.heldClose.needsYou).toBeUndefined()
+  expect(run.commands.filter(c => c.kind === 'reveal')).toEqual([])
+  expect(rowState(CLOSED, run.ui, LATER, 'i2')).toMatchObject({ is: 'held', label: 'Handled · Your draft is kept' })
+})
+
+test('a new ask takes the cursor from a held row, which stays held with its draft, across a reload too, until the person picks it again', () => {
+  const held = read(draftLeftOnI2(), CLOSED, LATER).ui
+  const arrived = read(held, WITH_NEW_ASK, LATER + 10)
+  expect(arrived.ui.selection.needsYou.id).toBe('i4')
+  expect(rowState(WITH_NEW_ASK, arrived.ui, LATER + 10, 'i2')?.is).toBe('held')
+
+  const reloaded = read(restoredUi(arrived.ui), WITH_NEW_ASK, LATER + 20)
+  expect(reloaded.ui.selection.needsYou.id).toBe('i4')
+  expect(rowState(WITH_NEW_ASK, reloaded.ui, LATER + 20, 'i2')?.is).toBe('held')
+  expect(reloaded.ui.drafts.i2?.text).toBe('Call it hello')
+
+  const back = send(reloaded.ui, WITH_NEW_ASK, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, LATER + 30)
+  const opened = send(back.ui, WITH_NEW_ASK, { type: 'open-field', id: 'i2' }, LATER + 40)
+  expect(opened.ui.typing).toBe('i2')
+  expect(opened.ui.drafts.i2?.text).toBe('Call it hello')
+})
+
+test('a new ask does not take the cursor from a held row while its field is open', () => {
+  const held = read(draftLeftOnI2(), CLOSED, LATER).ui
+  const typing = send(held, CLOSED, { type: 'open-field', id: 'i2' }, LATER + 5)
+  const arrived = read(typing.ui, WITH_NEW_ASK, LATER + 10)
+  expect(arrived.ui.selection.needsYou.id).toBe('i2')
+  expect(arrived.ui.typing).toBe('i2')
+})

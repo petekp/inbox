@@ -152,7 +152,7 @@ test('a held row’s close label has no ✓, so it draws muted, not in the done 
   const holds = { replies: { d11: NOW }, discarded: {}, shownSince: NOW, listInput: null }
   const held = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
   const line = drawn(held, INITIAL_UI).find(l => l.includes('Closed by omp: answered in chat'))
-  expect(line).toContain(`${ESC}2mClosed by omp: answered in chat${ESC}22m`)
+  expect(line).toContain(`${ESC}2mClosed by omp: answered in chat · Your draft is kept${ESC}22m`)
 })
 
 test('a settled row’s long label is cut at a word with an ellipsis, not in the middle of one', () => {

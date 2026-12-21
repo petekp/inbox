@@ -119,7 +119,7 @@ test('a held row and the rows that closed while the tab shows stay in place, and
   expect(await pane.find({ key: 'settled-i2' })).toBeDefined()
 })
 
-test('a held row whose field the person closed keeps the cursor when Claude closes it, Discard ends its reply and folds it into Closed at once, and a row the person dismisses with a draft settles with Undo instead of holding', async ($, on) => {
+test('a held row whose field closed when the pane lost focus keeps the cursor when Claude closes it, Discard ends its reply and folds it into Closed at once, and a row the person dismisses with a draft settles with Undo instead of holding', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -142,13 +142,18 @@ test('a held row whose field the person closed keeps the cursor when Claude clos
   await clock.advance(PRESS_GUARD_MS)
   await pane.press({ key: 'typekey-i2' })
   await pane.input({ key: await replyKey(pane, 'i2'), text: 'Call it hello', kind: 'change' })
-  await pane.press({ key: 'cancel-i2' })
+  await pane.redraw({ ...PANE.props, isFocused: false })
+  await clock.settle()
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', reason: 'settled in chat' } as never)
   await clock.settle()
   await clock.advance(1000)
 
   expect(await replyField(pane, 'i2')).toBeUndefined()
-  expect((await pane.find({ key: 'row-i2' }))?.text).toMatch(/Closed\sby\sClaude:\ssettled\sin\schat/)
+  expect((await pane.find({ key: 'row-i2' }))?.text).toMatch(
+    /Closed\sby\sClaude:\ssettled\sin\schat\s·\sYour\sdraft\sis\skept/,
+  )
+  expect(await pane.find({ key: 'discard-i2' })).toBeDefined()
+  await pane.redraw({ ...PANE.props, isFocused: true })
   await pane.press({ key: 'discard-i2' })
   await clock.settle()
   expect(await pane.find({ key: 'row-i2' })).toBeUndefined()
@@ -190,13 +195,58 @@ test('a held row’s label that does not fit beside its title takes its own line
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', answer: '--shout' } as never)
   await clock.settle()
   const label = async (drawn: { findAll(q: { type: 'Text'; text: RegExp }): Promise<{ text: string }[]> }) =>
-    (await drawn.findAll({ type: 'Text', text: /^(\n| · )Answered: --shout$/ })).map(t => t.text)
+    (await drawn.findAll({ type: 'Text', text: /^(\n|\s·\s)Answered:\s--shout\s·\sYour\sdraft\sis\skept$/ })).map(t =>
+      t.text.replaceAll('\u00a0', ' '),
+    )
 
-  expect(await label(pane)).toEqual(['\nAnswered: --shout'])
+  expect(await label(pane)).toEqual(['\nAnswered: --shout · Your draft is kept'])
   await pane.redraw({ ...PANE.props, bodyColumns: 80 })
-  expect(await label(pane)).toEqual([' · Answered: --shout'])
+  expect(await label(pane)).toEqual([' · Answered: --shout · Your draft is kept'])
   await pane.unmount()
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
   await selectRow(desktop, 'i2')
-  expect((await openTitle(desktop))?.after).toBe(' · Answered: --shout')
+  expect((await openTitle(desktop))?.after?.replaceAll('\u00a0', ' ')).toBe(' · Answered: --shout · Your draft is kept')
+})
+
+test('a new ask takes the cursor from a held row, which stays in place saying its draft is kept, and opens again with the draft, Send and Discard', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Plan ready. 1. Node or Python? 2. Call it greet?',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  await selectRow(pane, 'i2')
+  await clock.advance(PRESS_GUARD_MS)
+  await pane.press({ key: 'typekey-i2' })
+  await pane.input({ key: await replyKey(pane, 'i2'), text: 'Call it hello', kind: 'change' })
+  await pane.redraw({ ...PANE.props, isFocused: false })
+  await clock.settle()
+  await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', reason: 'settled in chat' } as never)
+  await clock.settle()
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
+  await clock.settle()
+  await pane.redraw({ ...PANE.props, isFocused: true })
+  await clock.advance(9000)
+
+  expect(await pane.find({ key: 'answer-i3-0' })).toBeDefined()
+  expect(await pane.find({ key: 'discard-i2' })).toBeUndefined()
+  expect((await pane.find({ key: 'row-i2' }))?.text).toMatch(/Your\sdraft\sis\skept/)
+  expect(await pane.find({ text: /closed/ })).toBeUndefined()
+
+  await selectRow(pane, 'i2')
+  await clock.advance(PRESS_GUARD_MS)
+  await pane.press({ key: 'typekey-i2' })
+  expect((await replyField(pane, 'i2'))?.props.value).toBe('Call it hello')
+  expect(await pane.find({ key: 'send-i2' })).toBeDefined()
+  expect(await pane.find({ key: 'discard-i2' })).toBeDefined()
+  expect(w.sent).toEqual([])
 })

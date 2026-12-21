@@ -73,8 +73,8 @@ test('a row Codex closes while the person types a reply stays held in place, out
     [
       [
         'i1',
-        { is: 'held', label: 'Closed by Codex: settled in chat', at: 50 },
-        { is: 'closed', label: 'Closed by Codex: settled in chat', at: 50 },
+        { is: 'held', label: 'Closed by Codex: settled in chat · Your draft is kept', at: 50 },
+        { is: 'closed', label: 'Closed by Codex: settled in chat · Your draft is kept', at: 50 },
         [
           ['Reply', 'handoff'],
           ['Discard', 'view'],

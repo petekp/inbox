@@ -136,6 +136,7 @@ function movedOff(ui: UiState, waits: RowWait[], tab: Tab, closedId: string, ind
 /**
  * Each row tab's cursor after a read: it follows its row's place, moves off a row that left or stopped waiting, and
  * takes the row `openOnArrival` picks for the rows that arrived. A close by the agent waits while the list is in use.
+ * A row with its field open keeps the cursor. So does a held row whose field closed, until a new waiting row arrives.
  */
 export function readCursors(
   ui: UiState,
@@ -170,7 +171,8 @@ export function readCursors(
     } else if (index >= 0 && index !== cursor.index) next = withCursor(next, tab, { ...cursor, index })
     const picked = next.selection[tab].id
     const isOpenRowUnseen = picked === null && next.shownSince === null
-    const arrived = isOpenRowUnseen ? null : openOnArrival(waits, picked, added[tab] ?? [])
+    const isPickedFieldOpen = picked !== null && next.typing === picked
+    const arrived = isOpenRowUnseen || isPickedFieldOpen ? null : openOnArrival(waits, picked, added[tab] ?? [])
     if (arrived !== null)
       next = withCursor(next, tab, { id: arrived, index: waits.findIndex(r => r.id === arrived), guard: null })
     next = { ...next, waitingSeen: { ...next.waitingSeen, [tab]: waits.filter(r => r.isWaiting).map(r => r.id) } }
