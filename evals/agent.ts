@@ -1,5 +1,4 @@
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -28,7 +27,7 @@ import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { assertOnlyProbe, exec, guidance, lines, message, PROBE, PROBE_TOOLS, tomlString } from './agent-cli'
 import { codexCli } from './codex-cli'
 import { codexUnreadableShell } from './shell-invocations'
-import { programPath, shellPath } from './agent-path'
+import { programPath, realHcProblem, shellPath, writeScripts } from './agent-path'
 import { withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { agyFlags, agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
@@ -146,11 +145,7 @@ function sandbox(c: Case, agent: Agent) {
     writeFileSync(join(work, path), typeof text === 'string' ? text : Buffer.from(text.base64, 'base64'))
   }
   const bin = join(dir, 'bin')
-  for (const [name, script] of Object.entries(c.bin ?? {})) {
-    mkdirSync(bin, { recursive: true })
-    writeFileSync(join(bin, name), script)
-    chmodSync(join(bin, name), 0o755)
-  }
+  writeScripts(c, bin)
   const path = shellPath(c, bin)
   const state = join(dir, 'state.json')
   const log = join(dir, 'calls.jsonl')
@@ -443,7 +438,17 @@ const about = provenance(
 )
 const path = resultsPath(values.out, about)
 const firstRuns = earlierRuns<Result>(values.with, about, path)
-const preflight = await Promise.all([assertOnlyCodexProbe(), assertOnlyAgyProbe(), assertOnlyOmpProbeSession()]).then(
+async function assertNoRealHc() {
+  const problem = realHcProblem()
+  if (problem) throw new IsolationError(problem)
+}
+
+const preflight = await Promise.all([
+  assertNoRealHc(),
+  assertOnlyCodexProbe(),
+  assertOnlyAgyProbe(),
+  assertOnlyOmpProbeSession(),
+]).then(
   () => null,
   (e: unknown) => `preflight: ${String(e)}`,
 )
@@ -451,7 +456,7 @@ if (values.preflight) {
   const hasNoModelCheck = (a: Agent) => a === 'codex' || a === 'agy'
   const checked = agents.filter(hasNoModelCheck)
   const unchecked = agents.filter(a => !hasNoModelCheck(a))
-  const passed = checked.length > 0 ? `preflight passed: ${checked.join(', ')}` : 'preflight checked nothing'
+  const passed = `preflight passed: hc refused${checked.map(a => `, ${a}`).join('')}`
   const none = unchecked.length > 0 ? `. ${unchecked.join(', ')}: no check that calls no model` : ''
   console.log(preflight ?? `${passed}${none}`)
   process.exit(preflight === null ? 0 : 3)

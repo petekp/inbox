@@ -4,6 +4,8 @@
 
 A run the suite stops exits 3. A run that cannot be graded leaves its case without a result, and the suite goes on.
 
+A case's `bin` scripts go first on the `PATH` of an agent with a shell. A case that gives no `hc` gets one that refuses, so no run can message a real Herdr session. Before the cases, and in `--preflight`, the suite runs `hc` through `sh -c` and a `zsh` login shell with that `PATH`, and stops unless the refusing one answers. A check with `agents` grades only those agents.
+
 The results file records what each Claude Code run cost, as `costUsd`, and the suite prints their total at the end. Codex, omp and agy report no cost.
 
 ## Claude Code
