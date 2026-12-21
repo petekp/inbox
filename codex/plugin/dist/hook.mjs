@@ -1826,51 +1826,15 @@ function canUndoClose(closed, at, now, settleWindowMs) {
 var RUNNING_FRAME_MS = 300;
 var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 
-// ../core/domain/ask-subject.ts
-var EMPTY_WORDS = new Set(
-  `a about above after again ahead all already also an and any anything are as at back be been before being below both
-but by can could did do does doing done each either else every everything first for from get go going had has have
-here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
-only or other others our out over own rest same should so some something soon still such sure than that the their
-them then there these they this those to today too until up us want was way we were what when where whether which who why
-will with would yes yet you your
-approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
-run merge push pull commit deploy ship publish open close post send file fix build make try test check
-review mark ready use take add remove delete update change apply land rebase install copy move create write draft
-edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
-pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
-code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
-    /\s+/
-  )
-);
-
-// ../core/domain/conversation.ts
-var NL3 = "\n";
-var TRANSCRIPT_MAX = 8e4;
-var MESSAGE_MAX = 6e3;
-function flattenConversation(turns) {
-  const lines = [];
-  for (const turn of turns) {
-    const text3 = turn.text.trim();
-    const shown = turn.isVerbatim ? text3 : clip(text3, MESSAGE_MAX);
-    if (turn.role === "person") {
-      if (text3 && !text3.startsWith("inbox:")) lines.push(`Person: ${shown}`);
-      continue;
-    }
-    if (text3) lines.push(`Agent: ${shown}`);
-    for (const line of turn.activity) lines.push(`Agent ${line}`);
-  }
-  const kept = [];
-  let size = 0;
-  for (const line of lines.reverse()) {
-    size += line.length + 1;
-    if (size > TRANSCRIPT_MAX) {
-      kept.push("(earlier conversation left out)");
-      break;
-    }
-    kept.push(line);
-  }
-  return kept.reverse().join(NL3);
+// ../core/domain/ledger-expiry.ts
+var STALE_AFTER = 12;
+var EXPIRED = "expired, unanswered";
+var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
+var EXPIRED_FULL = "expired: too many open items";
+function expiredReason(outcome) {
+  if (outcome === EXPIRED_STALE) return `: no answer after ${STALE_AFTER} replies`;
+  if (outcome === EXPIRED_FULL) return ": too many items were open";
+  return "";
 }
 
 // ../core/domain/reply-parse.ts
@@ -1878,639 +1842,6 @@ function readKind(kind) {
   return kind === "task" || kind === "do" ? "task" : "question";
 }
 var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
-
-// ../core/domain/ledger-update-checks.ts
-var BARE_ANSWER_WORDS = new Set(
-  `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
-not yet now later nope never mind skip both neither either none recommended recommendation option first second third
-last one two three done did finished completed ran please thanks thank keep leave that this them those go
-user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem)
-);
-
-// ../core/domain/ledger-prompt.ts
-var NL4 = "\n";
-function outcomeText(d) {
-  if (d.how === "dismissed") return "dismissed by the user";
-  if (d.how === "expired") return "expired before the user answered";
-  return d.outcome;
-}
-
-// ../core/domain/catch-up-text.ts
-var MAX_ACTIVITY = 40;
-function addActivity(activity, line) {
-  if (!line || activity[activity.length - 1] === line) return activity;
-  const others = activity.filter((seen) => seen !== line);
-  return [...others, line].slice(-MAX_ACTIVITY);
-}
-function toolActivity(tool, input) {
-  const text3 = (key) => typeof input[key] === "string" ? input[key] : "";
-  switch (tool) {
-    case "Bash":
-      return `${input.run_in_background ? "started in background" : "ran"}: ${text3("command").slice(0, 140)}`;
-    case "Edit":
-    case "Write":
-      return `edited ${text3("file_path")}`;
-    case "Skill":
-      return `used skill ${text3("skill")}`;
-    case "Agent":
-      return `started agent: ${text3("description")}`;
-  }
-  return tool.startsWith("mcp__") ? `called ${tool.slice(5)}` : null;
-}
-var DIALOG_QUESTIONS_SHOWN = 3;
-var DIALOG_QUESTION_MAX = 200;
-var DIALOG_OPTIONS_SHOWN = 6;
-var DIALOG_OPTION_MAX = 60;
-var DIALOG_ANSWER_MAX = 400;
-var RECOMMENDED_SUFFIX = /\s*\(recommended\)\s*$/i;
-function dialogQuestions(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((q) => {
-    const fields = q ?? {};
-    const text3 = [fields.question, fields.title].find((v) => typeof v === "string" && v.trim() !== "");
-    if (!text3) return [];
-    const options = (Array.isArray(fields.options) ? fields.options : []).flatMap((o, i) => {
-      const option = typeof o === "string" ? { label: o } : o ?? {};
-      const plain = typeof option.label === "string" ? option.label.trim() : "";
-      const isMarked = i === fields.recommended && !RECOMMENDED_SUFFIX.test(plain);
-      const label = isMarked ? `${plain} (Recommended)` : plain;
-      const description = typeof option.description === "string" ? option.description.trim() : "";
-      return plain === "" ? [] : [{ label, description }];
-    });
-    return [
-      {
-        question: text3.trim(),
-        options: options.map((o) => o.label),
-        descriptions: Object.fromEntries(options.filter((o) => o.description !== "").map((o) => [o.label, o.description]))
-      }
-    ];
-  });
-}
-function dialogQuestionText(q) {
-  const shown = q.options.slice(0, DIALOG_OPTIONS_SHOWN).map((label) => {
-    const plain = label.replace(RECOMMENDED_SUFFIX, "");
-    const text3 = clip(plain, DIALOG_OPTION_MAX);
-    return plain === label ? text3 : `${text3} (recommended)`;
-  });
-  const more = q.options.length > shown.length ? ` / and ${q.options.length - shown.length} more` : "";
-  const options = shown.length > 0 ? ` (options: ${shown.join(" / ")}${more})` : "";
-  return `"${clip(q.question.replaceAll('"', "'"), DIALOG_QUESTION_MAX)}"${options}`;
-}
-function dialogActivity(questions, outcome) {
-  const shown = questions.slice(0, DIALOG_QUESTIONS_SHOWN).map(dialogQuestionText);
-  const more = questions.length - shown.length;
-  const asked = shown.length > 0 ? `: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}` : "";
-  const head = `asked the user in a dialog${asked}`;
-  switch (outcome.kind) {
-    case "answered":
-      return `${head}; answer: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`;
-    case "timed-out":
-      return `${head}; it timed out while the user was away, so the user did not answer; it went on with: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`;
-    case "dismissed":
-      return `${head}; the user dismissed it without answering`;
-    case "open":
-      return `${head}; still open, waiting on the user's answer`;
-  }
-}
-
-// ../core/domain/dialogs.ts
-var OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[—–-])\s+/i;
-function optionKey(option) {
-  return option.replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
-}
-function optionsKey(options) {
-  return options.map(optionKey).sort().join("\n");
-}
-function hasSameOptions(item, q) {
-  return item.options.length > 0 && optionsKey(item.options) === optionsKey(q.options);
-}
-function copyOf(q, items, questions) {
-  const byOptions = items.filter((i) => hasSameOptions(i, q));
-  const [only] = byOptions;
-  if (only && byOptions.length === 1 && questions.filter((o) => hasSameOptions(only, o)).length === 1) return only;
-  const pool = byOptions.length > 0 ? byOptions : items;
-  const byAsk = pool.filter((i) => restates(i.ask, q.question));
-  const [asked] = byAsk;
-  if (!asked || byAsk.length !== 1) return null;
-  const restated = questions.filter((o) => restates(asked.ask, o.question));
-  return restated.length === 1 ? asked : null;
-}
-function descriptionsFor(options, descriptions) {
-  const byKey = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
-  const matched = options.flatMap((o) => {
-    const text3 = byKey.get(optionKey(o));
-    return text3 === void 0 ? [] : [[o, text3]];
-  });
-  return matched.length > 0 ? Object.fromEntries(matched) : null;
-}
-function asCopyOf(item, q) {
-  const descriptions = descriptionsFor(item.options, q.descriptions);
-  return {
-    ...item,
-    ...q.callId === null ? {} : { dialog: { callId: q.callId, index: q.index, question: q.question } },
-    ...descriptions ? { optionDescriptions: { ...descriptions, ...item.optionDescriptions } } : {}
-  };
-}
-function linkDialogs(s, now = Date.now()) {
-  if (s.dialogQuestions.length === 0) return s;
-  let items = s.ledger.items;
-  const linked = new Set(s.dialogQuestions.flatMap((q) => q.itemId ?? []));
-  const questions = s.dialogQuestions.map((q) => {
-    if (q.itemId !== null) return q;
-    const turnItems = items.filter((i) => i.kind === "question" && i.turn === q.turn);
-    const copy = copyOf(
-      q,
-      turnItems,
-      s.dialogQuestions.filter((o) => o.turn === q.turn)
-    );
-    if (!copy || copy.dialog || linked.has(copy.id)) return q;
-    if (q.answer !== void 0 && !restates(copy.ask, q.question)) return q;
-    linked.add(copy.id);
-    items = items.map((i) => i.id === copy.id ? asCopyOf(i, q) : i);
-    return { ...q, itemId: copy.id };
-  });
-  const kept = questions.filter((q) => q.turn === s.ledger.turn || s.pending.some((p) => p.ex.turn === q.turn));
-  const ledger = questions.reduce(
-    (l, q) => q.answer !== void 0 && q.itemId !== null && l.items.some((i) => i.id === q.itemId) ? closeItem(l, q.itemId, { how: "answered", outcome: q.answer }, now) : l,
-    { ...s.ledger, items }
-  );
-  return { ...s, ledger, dialogQuestions: kept };
-}
-function noteDialogs(s, dialogs) {
-  const isNoted = (callId, index) => callId !== null && s.dialogQuestions.some((q) => q.callId === callId && q.index === index);
-  const added = dialogs.flatMap(
-    ({ callId, questions }) => questions.flatMap(
-      (q, index) => isNoted(callId, index) ? [] : [{ ...q, callId, index, turn: s.ledger.turn, itemId: null }]
-    )
-  );
-  if (added.length === 0) return s;
-  return linkDialogs({ ...s, dialogQuestions: [...s.dialogQuestions, ...added] });
-}
-
-// ../core/domain/question-checks.ts
-var REPORT_VERB = String.raw`\b(?:report|tell (?:me|us)|let (?:me|us) know)\b`;
-var CONDITIONAL_VERB = String.raw`\b(?:confirm|answer|say|reply|tell \w+)\b`;
-var SAME_CLAUSE = String.raw`(?:(?!\b(?:when|once|after)\b)(?:[^.;?!]|\.(?=\S)))*`;
-var NAMED_RESULTS_ASK = new RegExp(
-  String.raw`\bwhether\b|${REPORT_VERB}${SAME_CLAUSE}\bor\b|${CONDITIONAL_VERB}\s+if\b${SAME_CLAUSE}\bor\b`,
-  "i"
-);
-
-// ../core/domain/glab-hosts.ts
-var READ_GLAB_HOSTS = `
-for h in "$GITLAB_HOST" "$GITLAB_URI" "$GL_HOST"; do [ -n "$h" ] && echo "env $h"; done
-if [ "$(uname)" = Darwin ]; then
-  home_dir="$HOME/Library/Application Support"
-  sys_dirs="$HOME/Library/Preferences:/Library/Application Support:/Library/Preferences"
-else
-  home_dir="$HOME/.config"
-  sys_dirs="/etc/xdg"
-fi
-if [ -n "$GLAB_CONFIG_DIR" ]; then dirs="$GLAB_CONFIG_DIR"
-else dirs="$HOME/.config/glab-cli:\${XDG_CONFIG_HOME:-$home_dir}/glab-cli"
-  old_ifs="$IFS"; IFS=:
-  for d in \${XDG_CONFIG_DIRS:-$sys_dirs}; do dirs="$dirs:$d/glab-cli"; done
-  IFS="$old_ifs"
-fi
-old_ifs="$IFS"; IFS=:
-for d in $dirs; do
-  if [ -f "$d/config.yml" ]; then
-    awk '/^[[:space:]]*[^[:space:]#][^:]*:[[:space:]]*$/ || /^[[:space:]]*ssh_host:/' "$d/config.yml"
-    exit 0
-  fi
-done
-`;
-var hostKey = (h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
-var unquoted = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
-function glabHostsOf(printed2) {
-  const hosts = /* @__PURE__ */ new Set(["gitlab.com"]);
-  const ssh = /* @__PURE__ */ new Map();
-  const lines = printed2.split("\n");
-  for (const line of lines) if (line.startsWith("env ")) hosts.add(hostKey(line.slice(4)));
-  const start = lines.findIndex((line) => /^hosts:\s*$/.test(line));
-  if (start === -1) return { hosts, ssh };
-  const indentOf = (line) => line.length - line.trimStart().length;
-  const under = [];
-  for (const line of lines.slice(start + 1)) {
-    if (line.trim() === "") continue;
-    if (indentOf(line) === 0) break;
-    under.push(line);
-  }
-  const hostIndent = Math.min(...under.map(indentOf));
-  let current = null;
-  for (const line of under) {
-    const isHostKey = indentOf(line) === hostIndent;
-    if (isHostKey) current = hostKey(unquoted(line.trim().replace(/:\s*$/, "")));
-    if (isHostKey && current) hosts.add(current);
-    const sshHost = /^\s*ssh_host:\s*(.+)$/.exec(line)?.[1];
-    if (!isHostKey && current && sshHost) ssh.set(hostKey(unquoted(sshHost)), current);
-  }
-  return { hosts, ssh };
-}
-async function glabHostsIn(run2, folder) {
-  const r = await run2(["sh", "-c", READ_GLAB_HOSTS], { cwd: folder, timeoutMs: 5e3 });
-  return glabHostsOf(r.code === 0 ? r.stdout : "");
-}
-async function sshHostnameIn(run2, folder, alias) {
-  if (alias.startsWith("-")) return null;
-  const r = await run2(["ssh", "-G", alias], { cwd: folder, timeoutMs: 5e3 });
-  const hostname = r.code === 0 ? /^hostname\s+(\S+)\s*$/m.exec(r.stdout)?.[1] : void 0;
-  return hostname ? hostKey(hostname) : null;
-}
-
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 2e4;
-var UNSTARTABLE_CODE = -1;
-var TIMED_OUT_CODE = -2;
-var GIT_TIMEOUT_MS = 5e3;
-var REMOTE_ORDER = ["upstream", "github", "origin"];
-async function gitPlaceIn(run2, folder) {
-  const opts = { cwd: folder, timeoutMs: GIT_TIMEOUT_MS };
-  const [branch, remotes] = await Promise.all([
-    run2(["git", "branch", "--show-current"], opts),
-    run2(["git", "remote", "-v"], opts)
-  ]);
-  const listed = remotes.code === 0 ? remotesIn(remotes.stdout) : null;
-  const isOnGithub = listed?.some((r) => githubRepoOf(r.url)) ?? false;
-  const isOnOtherHost = (url) => {
-    const host = otherHostOf(url)?.host;
-    return host !== void 0 && host !== "gitlab.com";
-  };
-  const needsGlabHosts = listed !== null && !isOnGithub && listed.some((r) => isOnOtherHost(r.url));
-  const gitlabHosts = needsGlabHosts ? await gitlabHostsFor(run2, folder, listed) : DEFAULT_GLAB_HOSTS;
-  return {
-    branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-    repo: listed ? forgeRepoIn(listed, gitlabHosts) : void 0
-  };
-}
-var DEFAULT_GLAB_HOSTS = { hosts: /* @__PURE__ */ new Set(["gitlab.com"]), ssh: /* @__PURE__ */ new Map() };
-async function gitlabHostsFor(run2, folder, remotes) {
-  const known = await glabHostsIn(run2, folder);
-  const isUnknownSsh = (r) => r.isSsh && !known.hosts.has(r.host) && !known.ssh.has(r.host);
-  const aliases = new Set(remotes.flatMap((r) => otherHostOf(r.url) ?? []).flatMap((r) => isUnknownSsh(r) ? r.host : []));
-  const resolved2 = await Promise.all(
-    [...aliases].map(async (alias) => ({ alias, host: await sshHostnameIn(run2, folder, alias) }))
-  );
-  for (const { alias, host } of resolved2) if (host && known.hosts.has(host)) known.ssh.set(alias, host);
-  return known;
-}
-function remotesIn(listed) {
-  return listed.split("\n").flatMap((line) => {
-    const [name = "", url = ""] = line.split(/\s+/);
-    return name && url ? [{ name, url }] : [];
-  });
-}
-function forgeRepoIn(remotes, gitlabHosts) {
-  const rank = (name) => REMOTE_ORDER.includes(name) ? REMOTE_ORDER.indexOf(name) : REMOTE_ORDER.length;
-  const ranked = remotes.toSorted((a, b) => rank(a.name) - rank(b.name));
-  const github = ranked.flatMap((r) => githubRepoOf(r.url) ?? []);
-  const gitlab = ranked.flatMap((r) => gitlabRepoOf(r.url, gitlabHosts) ?? []);
-  return github[0] ?? gitlab[0] ?? null;
-}
-var GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com(?::\d+)?\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
-function githubRepoOf(url) {
-  return GITHUB_REMOTE.exec(url)?.[1] ?? null;
-}
-var OTHER_REMOTE = /^(?:https?:\/\/(?:[^@/]+@)?([\w.-]+(?::\d+)?)\/|ssh:\/\/[^@/]+@([\w.-]+)(?::\d+)?\/|[^@/:]+@([\w.-]+):)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/;
-function otherHostOf(url) {
-  const m = OTHER_REMOTE.exec(url);
-  const host = m?.[1] ?? m?.[2] ?? m?.[3];
-  return host && m?.[4] ? { host: host.toLowerCase(), path: m[4], isSsh: !m[1] } : null;
-}
-function gitlabRepoOf(url, known) {
-  const remote = otherHostOf(url);
-  if (!remote) return null;
-  const bare = remote.host.replace(/:\d+$/, "");
-  const host = known.hosts.has(bare) ? remote.host : remote.isSsh ? known.ssh.get(bare) : void 0;
-  return host ? `${host}/${remote.path}` : null;
-}
-
-// ../core/domain/mr-query.ts
-var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
-  id resolvable resolved
-  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
-  last: notes(last: 1) { nodes { author { username } body url createdAt } }
-}`;
-var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
-var PAGE_SIZE = 100;
-var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
-  approvedBy { nodes { username } }
-  reviewers { nodes { mergeRequestInteraction { reviewState } } }
-  author { username }
-  commits(first: 1) { nodes { committedDate } }
-  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
-  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
-}
-${DISCUSSION_FIELDS}`;
-
-// ../core/domain/pr-checks.ts
-function failingChecks(pr) {
-  return pr.checks.filter((c) => c.bucket === "fail");
-}
-function cancelledChecks(pr) {
-  return pr.checks.filter((c) => c.bucket === "cancelled");
-}
-var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
-var GITLAB_JOB_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/jobs\/\d+/;
-function runOf(c) {
-  const job = c.run ? GITLAB_JOB_URL.exec(c.url ?? "") : null;
-  if (job?.[1] && c.run) return { repo: job[1], run: c.run };
-  const m = ACTIONS_RUN_URL.exec(c.url ?? "");
-  return m?.[1] && m[2] ? { repo: m[1], run: m[2] } : null;
-}
-function isSameRun(a, b) {
-  return b !== null && a.repo === b.repo && a.run === b.run;
-}
-function failedSibling(pr, c) {
-  const run2 = c.bucket === "cancelled" ? runOf(c) : null;
-  return run2 ? pr.checks.find((f) => f.bucket === "fail" && isSameRun(run2, runOf(f))) ?? null : null;
-}
-function listedChecks(pr) {
-  return [...failingChecks(pr), ...cancelledChecks(pr)];
-}
-function blockingChecks(pr) {
-  return listedChecks(pr).filter((c) => !failedSibling(pr, c));
-}
-
-// ../core/domain/prs.ts
-function checkKey(c) {
-  return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
-}
-function isKeptPr(pr, isMade = false) {
-  return (pr.isYours !== false || isMade) && pr.wasSeenOpen;
-}
-function waitingThreads(pr) {
-  return pr.threads.filter((t) => t.isWaiting);
-}
-function threadsOnYou(pr, isSent) {
-  return waitingThreads(pr).filter((t) => !t.isLinesChanged && !isSent(pr, t));
-}
-function prNeedsYou(pr, isSent) {
-  return pr.state === "OPEN" && (pr.mergeable === "CONFLICTING" || blockingChecks(pr).length > 0 || threadsOnYou(pr, isSent).length > 0);
-}
-function checkCounts(pr) {
-  const counts = { pass: 0, fail: 0, cancelled: 0, pending: 0, skip: 0 };
-  for (const c of pr.checks) counts[c.bucket] += 1;
-  return counts;
-}
-function threadsWaiting(count) {
-  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
-}
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
-}
-function readiness(pr, isSent = () => false, agent = "Claude") {
-  const result = (status, head, reasonList = [], joint = ": ") => {
-    const reasons = reasonList.join(", ");
-    const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
-    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, unlisted };
-  };
-  const listed = [];
-  if (pr.state === "MERGED") return result("merged", "Merged");
-  if (pr.state !== "OPEN") return result("closed", "Closed");
-  const { pass: passing, fail: failing, pending } = checkCounts(pr);
-  const cancelled = blockingChecks(pr).length - failing;
-  const waiting = waitingThreads(pr);
-  const open2 = threadsOnYou(pr, isSent).length;
-  const sent = waiting.filter((t) => isSent(pr, t)).length;
-  const changed = waiting.filter((t) => t.isLinesChanged && !isSent(pr, t)).length;
-  const isPresent = (b) => b !== null;
-  const row = (r) => r === null ? r : (listed.push(r), r);
-  const blocker = pr.mergeBlocker;
-  const checksAndConflicts = [
-    pr.mergeable === "CONFLICTING" ? `conflicts with ${pr.base}` : null,
-    row(failing > 0 ? plural(failing, "failing check", "failing checks") : null),
-    row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null),
-    blocker?.isOnPerson ? blocker.text : null
-  ];
-  const threadsOnPerson = row(open2 > 0 ? threadsWaiting(open2) : null);
-  const isChangesRequested = pr.reviewDecision === "CHANGES_REQUESTED";
-  const isAnythingOnPerson = [...checksAndConflicts, threadsOnPerson].some(isPresent);
-  const changes = isChangesRequested ? "changes requested" : null;
-  const onYou = isAnythingOnPerson ? [...checksAndConflicts, changes, threadsOnPerson].filter(isPresent) : [];
-  const onOthers = [
-    row(sent > 0 ? `${plural(sent, "thread", "threads")} sent to ${agent}` : null),
-    row(changed > 0 ? `${plural(changed, "thread", "threads")} on changed lines` : null),
-    pr.reviewDecision === "REVIEW_REQUIRED" ? "needs approval" : null,
-    pending > 0 ? `${pending} ${pending === 1 ? "check" : "checks"} running` : null,
-    pr.mergeable === "UNKNOWN" ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
-    blocker && !blocker.isOnPerson ? blocker.text : null
-  ].filter(isPresent);
-  if (pr.isDraft)
-    return result("draft", "Draft", [...isAnythingOnPerson ? onYou : [changes].filter(isPresent), ...onOthers]);
-  if (onYou.length > 0) return result("blocked", "Blocked", onYou);
-  if (isChangesRequested) return result("waiting", "Waiting on the reviewer", ["changes requested", ...onOthers]);
-  if (onOthers.length > 0) return result("waiting", "Waiting", onOthers);
-  const isApproved = pr.reviewDecision === "APPROVED";
-  return result(
-    "ready",
-    "Ready to merge",
-    [...isApproved ? ["approved"] : [], passing > 0 ? "checks pass" : "no checks ran", "no threads waiting on you"],
-    isApproved ? ": " : ", "
-  );
-}
-var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
-function rankOf(pr, ranked) {
-  const at = ranked.indexOf(pr.ref);
-  return at === -1 || pr.state !== "OPEN" ? null : at;
-}
-function inPrOrder(prs, ranked = []) {
-  const place = (pr) => rankOf(pr, ranked) ?? Infinity;
-  const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
-  const byPlace = (a, b) => {
-    const [x, y] = [place(a), place(b)];
-    return x === y ? 0 : x < y ? -1 : 1;
-  };
-  return [...prs].sort(
-    (a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref)
-  );
-}
-
-// ../core/domain/pr-fetch.ts
-var MAX_PRS = 12;
-var MAX_ORDERED_PRS = 30;
-var PR_SHARED_MS = 12e4;
-var PRS_REFRESH_MS = 12e4;
-var PR_POLL_MS = 15e3;
-var CLOSED_PR_REFRESH_MS = 60 * 6e4;
-var LIMIT_RETRY_MS = 5 * 6e4;
-function linkedPrs(prs, refs) {
-  return [...prs.filter((r) => !refs.includes(r)), ...refs];
-}
-function tabPrs(links) {
-  const order = links.prOrder;
-  const ranked = (order?.refs ?? []).filter((ref) => !links.prs.includes(ref) && !order?.dismissed.includes(ref));
-  return [...links.prs, ...ranked];
-}
-function sessionPrs(s) {
-  const { branchRef, views } = s.prViews;
-  const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
-  return {
-    tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
-    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
-  };
-}
-function isLeftOut(prState, ref, made = []) {
-  const view = prState.views[ref];
-  return view !== void 0 && !isKeptPr(view, made.includes(ref));
-}
-function splitLinked(prState, links) {
-  const ranked = new Set(links.prOrder?.refs ?? []);
-  const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref, links.madePrs));
-  const unranked = shown.filter((ref) => !ranked.has(ref));
-  const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
-  return { tracked: shown.filter((ref) => !older.includes(ref)), older };
-}
-function olderPrsText(prState, links) {
-  const { older } = splitLinked(prState, links);
-  if (older.length === 0) return null;
-  const numbers = older.map((ref) => prNumberText(ref)).reverse();
-  return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
-}
-function fetchFailureWords(f) {
-  const forge = forgeName(f.forge ?? "github");
-  switch (f.kind) {
-    case "limit":
-      return f.resetsAt === null ? `${forge}'s limit is used up` : `${forge}'s limit resets at ${clockTime(f.resetsAt)}`;
-    case "unreachable":
-      return `could not reach ${forge}`;
-    case "timed-out":
-      return timedOutText(f.forge ?? "github");
-    case "error":
-      return f.text;
-  }
-}
-function timedOutText(forge) {
-  return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
-}
-var GH_TIMED_OUT_TEXT = timedOutText("github");
-
-// ../core/domain/tool-schemas.ts
-function withLimits(properties) {
-  const fields = Object.keys(RECORD_LIMITS);
-  const limited = fields.map((name) => {
-    const field = properties[name];
-    const atMost = field.type === "array" ? "Each at most" : "At most";
-    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
-    return [name, { ...field, description }];
-  });
-  return { ...properties, ...Object.fromEntries(limited) };
-}
-var RECORD_SCHEMA = {
-  type: "object",
-  properties: withLimits({
-    id: {
-      type: "string",
-      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them."
-    },
-    kind: {
-      type: "string",
-      enum: ["question", "task", "finding"],
-      description: "question: a decision only the user can make. task: a step only the user can do. finding: something outside the current task that deserves their attention."
-    },
-    ask: {
-      type: "string",
-      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included."
-    },
-    context: {
-      type: "string",
-      description: "For a question: why it came up, in at most 20 plain words, so the user can answer without reading back through the conversation."
-    },
-    options: {
-      type: "array",
-      items: { type: "string" },
-      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
-    },
-    option_notes: {
-      type: "array",
-      items: { type: "string" },
-      description: "For a question: one note for each option, in the order of options, saying what picking it does, in at most 12 words each."
-    },
-    previews: {
-      type: "array",
-      items: { type: "string" },
-      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
-    },
-    rec: {
-      type: "string",
-      description: "For a question: the option you recommend, copied from options. Leave it out when you recommend none."
-    },
-    why: {
-      type: "string",
-      description: 'For a question with rec: why you recommend it, as a short clause of at most 12 words, such as "it keeps the old API".'
-    },
-    steps: {
-      type: "array",
-      items: { type: "string" },
-      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
-    },
-    design_choice: {
-      type: "boolean",
-      description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
-    },
-    finding_kind: {
-      type: "string",
-      enum: ["issue", "opportunity"],
-      description: "For a finding. issue: something wrong or risky. opportunity: something that could be better."
-    },
-    title: { type: "string", description: "For a finding: what it is, in at most 12 plain words." },
-    detail: {
-      type: "string",
-      description: "For a finding: why it matters and what you would do, in one or two sentences."
-    },
-    path: { type: "string", description: "For a finding: the file it is about, if one." }
-  }),
-  required: ["kind"]
-};
-var CLOSE_SCHEMA = {
-  type: "object",
-  properties: {
-    id: { type: "string", description: "The id of the open item or finding, such as i35 or f32." },
-    answer: {
-      type: "string",
-      description: `The user's answer, at most 8 words and ${CLOSE_LIMITS.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
-    },
-    reason: {
-      type: "string",
-      description: `Otherwise, why it is closed, in at most 8 words and ${CLOSE_LIMITS.reason} characters, such as "no longer applies: Inbox kept".`
-    }
-  },
-  required: ["id"]
-};
-var ORDER_SCHEMA = {
-  type: "object",
-  properties: {
-    repo: { type: "string", description: "The repository, as owner/name." },
-    numbers: {
-      type: "array",
-      items: { type: "integer" },
-      description: `The PR numbers, first to last, at most ${MAX_ORDERED_PRS}. Give an empty list to clear the order.`
-    },
-    label: {
-      type: "string",
-      description: 'What the user does with the order, in at most 4 words, such as "Merge in this order" or "Review in this order". Required to set an order.'
-    },
-    why: {
-      type: "string",
-      description: "The reason for this order, in one sentence, such as a PR that waits on another. Not a summary of each PR. Required to set an order."
-    }
-  },
-  required: ["numbers"]
-};
-var TOOL_FIELDS = {
-  record: Object.keys(RECORD_SCHEMA.properties),
-  close: Object.keys(CLOSE_SCHEMA.properties),
-  order_prs: Object.keys(ORDER_SCHEMA.properties)
-};
-
-// ../core/domain/record-input.ts
-var MAX_STEPS = 3;
-var READ_STEPS = MAX_STEPS + 3;
-
-// ../core/domain/ledger-update.ts
-var EXPIRED = "expired, unanswered";
 
 // ../core/domain/status-upgrade-goal.ts
 var REFUSAL_LINES = ["goal", "retire"];
@@ -2856,6 +2187,14 @@ function howFromOutcome(outcome) {
 }
 var CLOSED_BY_CLAUDE = "closed by Claude";
 
+// ../core/domain/ledger-prompt.ts
+var NL3 = "\n";
+function outcomeText(d) {
+  if (d.how === "dismissed") return "dismissed by the user";
+  if (d.how === "expired") return `expired before the user answered${expiredReason(d.outcome)}`;
+  return d.outcome;
+}
+
 // ../core/domain/inbox-text.ts
 var START_TITLE = 'inbox: where this session stands, as of the last reply. An "inbox:" text beside a later prompt replaces this.';
 function surfaceAtStart(host) {
@@ -2923,11 +2262,11 @@ function answerNote(ledger, text3) {
         return [
           "inbox: if the user is accepting your recommendations, these are the open ones:",
           ...withRecs.map((i) => `- ${i.label ?? "\u2022"} \u2192 ${describe(i)}`)
-        ].join(NL4);
+        ].join(NL3);
       }
     }
   }
-  return lines.length === 0 ? null : ["inbox: if the user's numbered lines answer your open items, these are the ones by number:", ...lines].join(NL4);
+  return lines.length === 0 ? null : ["inbox: if the user's numbered lines answer your open items, these are the ones by number:", ...lines].join(NL3);
 }
 function itemLine(item) {
   return `- ${item.label ? `(${item.label}) ` : ""}${describe(item)} (close id: ${item.id})`;
@@ -2962,7 +2301,7 @@ function carryText(ledger, title, unsent = /* @__PURE__ */ new Set()) {
     out.push("Recently closed:");
     for (const d of closed) out.push(`- "${d.ask}" \u2192 ${outcomeText(d)}`);
   }
-  return out.join(NL4);
+  return out.join(NL3);
 }
 var CLOSE_ID_RULE = "A close id is only for the inbox tools. Never write one in a reply.";
 function inboxText(host, ledger, isOpen2) {
@@ -2980,7 +2319,7 @@ function inboxText(host, ledger, isOpen2) {
     for (const f of ledger.findings) out.push(findingLine(f));
   }
   out.push(isOpen2 ? `The user has ${host.surface} open beside the conversation.` : `${surfaceAtStart(host)} is closed.`);
-  return out.join(NL4);
+  return out.join(NL3);
 }
 function closedText(closed) {
   if (closed.length === 0) return null;
@@ -2988,7 +2327,7 @@ function closedText(closed) {
   return [
     "Closed since you last read the inbox:",
     ...closed.map((d) => `- "${d.ask}" \u2192 ${outcomeText(d)}${advice(d)}`)
-  ].join(NL4);
+  ].join(NL3);
 }
 var TOLD_NOTHING = { inbox: null, closed: [] };
 function promptNotes(host, ledger, prompt, told, unsent = /* @__PURE__ */ new Set()) {
@@ -3000,7 +2339,7 @@ function promptNotes(host, ledger, prompt, told, unsent = /* @__PURE__ */ new Se
   const closed = closedText(ledger.closed.filter((d) => !toldClosed.has(d.id) && !unsent.has(d.id)));
   const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0;
   if (!closed && (inbox === told.inbox || isEmpty && told.inbox === null)) return { notes, told };
-  notes.push(closed ? `${inbox}${NL4}${closed}` : inbox);
+  notes.push(closed ? `${inbox}${NL3}${closed}` : inbox);
   return { notes, told: { inbox, closed: ledger.closed.flatMap((d) => unsent.has(d.id) ? [] : [d.id]) } };
 }
 
@@ -3041,6 +2380,337 @@ function upgradeHostTasks(saved) {
     return typeof t.id === "string" && typeof t.text === "string" && t.text !== "" && status ? [{ id: t.id, text: t.text, status }] : [];
   });
 }
+
+// ../core/domain/pr-checks.ts
+function failingChecks(pr) {
+  return pr.checks.filter((c) => c.bucket === "fail");
+}
+function cancelledChecks(pr) {
+  return pr.checks.filter((c) => c.bucket === "cancelled");
+}
+var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
+var GITLAB_JOB_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/jobs\/\d+/;
+function runOf(c) {
+  const job = c.run ? GITLAB_JOB_URL.exec(c.url ?? "") : null;
+  if (job?.[1] && c.run) return { repo: job[1], run: c.run };
+  const m = ACTIONS_RUN_URL.exec(c.url ?? "");
+  return m?.[1] && m[2] ? { repo: m[1], run: m[2] } : null;
+}
+function isSameRun(a, b) {
+  return b !== null && a.repo === b.repo && a.run === b.run;
+}
+function failedSibling(pr, c) {
+  const run2 = c.bucket === "cancelled" ? runOf(c) : null;
+  return run2 ? pr.checks.find((f) => f.bucket === "fail" && isSameRun(run2, runOf(f))) ?? null : null;
+}
+function listedChecks(pr) {
+  return [...failingChecks(pr), ...cancelledChecks(pr)];
+}
+function blockingChecks(pr) {
+  return listedChecks(pr).filter((c) => !failedSibling(pr, c));
+}
+
+// ../core/domain/prs.ts
+function checkKey(c) {
+  return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
+}
+function isKeptPr(pr, isMade = false) {
+  return (pr.isYours !== false || isMade) && pr.wasSeenOpen;
+}
+function waitingThreads(pr) {
+  return pr.threads.filter((t) => t.isWaiting);
+}
+function threadsOnYou(pr, isSent) {
+  return waitingThreads(pr).filter((t) => !t.isLinesChanged && !isSent(pr, t));
+}
+function prNeedsYou(pr, isSent) {
+  return pr.state === "OPEN" && (pr.mergeable === "CONFLICTING" || blockingChecks(pr).length > 0 || threadsOnYou(pr, isSent).length > 0);
+}
+function checkCounts(pr) {
+  const counts = { pass: 0, fail: 0, cancelled: 0, pending: 0, skip: 0 };
+  for (const c of pr.checks) counts[c.bucket] += 1;
+  return counts;
+}
+function threadsWaiting(count) {
+  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
+}
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+function readiness(pr, isSent = () => false, agent = "Claude") {
+  const result = (status, head, reasonList = [], joint = ": ") => {
+    const reasons = reasonList.join(", ");
+    const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
+    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, unlisted };
+  };
+  const listed = [];
+  if (pr.state === "MERGED") return result("merged", "Merged");
+  if (pr.state !== "OPEN") return result("closed", "Closed");
+  const { pass: passing, fail: failing, pending } = checkCounts(pr);
+  const cancelled = blockingChecks(pr).length - failing;
+  const waiting = waitingThreads(pr);
+  const open2 = threadsOnYou(pr, isSent).length;
+  const sent = waiting.filter((t) => isSent(pr, t)).length;
+  const changed = waiting.filter((t) => t.isLinesChanged && !isSent(pr, t)).length;
+  const isPresent = (b) => b !== null;
+  const row = (r) => r === null ? r : (listed.push(r), r);
+  const blocker = pr.mergeBlocker;
+  const checksAndConflicts = [
+    pr.mergeable === "CONFLICTING" ? `conflicts with ${pr.base}` : null,
+    row(failing > 0 ? plural(failing, "failing check", "failing checks") : null),
+    row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null),
+    blocker?.isOnPerson ? blocker.text : null
+  ];
+  const threadsOnPerson = row(open2 > 0 ? threadsWaiting(open2) : null);
+  const isChangesRequested = pr.reviewDecision === "CHANGES_REQUESTED";
+  const isAnythingOnPerson = [...checksAndConflicts, threadsOnPerson].some(isPresent);
+  const changes = isChangesRequested ? "changes requested" : null;
+  const onYou = isAnythingOnPerson ? [...checksAndConflicts, changes, threadsOnPerson].filter(isPresent) : [];
+  const onOthers = [
+    row(sent > 0 ? `${plural(sent, "thread", "threads")} sent to ${agent}` : null),
+    row(changed > 0 ? `${plural(changed, "thread", "threads")} on changed lines` : null),
+    pr.reviewDecision === "REVIEW_REQUIRED" ? "needs approval" : null,
+    pending > 0 ? `${pending} ${pending === 1 ? "check" : "checks"} running` : null,
+    pr.mergeable === "UNKNOWN" ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
+    blocker && !blocker.isOnPerson ? blocker.text : null
+  ].filter(isPresent);
+  if (pr.isDraft)
+    return result("draft", "Draft", [...isAnythingOnPerson ? onYou : [changes].filter(isPresent), ...onOthers]);
+  if (onYou.length > 0) return result("blocked", "Blocked", onYou);
+  if (isChangesRequested) return result("waiting", "Waiting on the reviewer", ["changes requested", ...onOthers]);
+  if (onOthers.length > 0) return result("waiting", "Waiting", onOthers);
+  const isApproved = pr.reviewDecision === "APPROVED";
+  return result(
+    "ready",
+    "Ready to merge",
+    [...isApproved ? ["approved"] : [], passing > 0 ? "checks pass" : "no checks ran", "no threads waiting on you"],
+    isApproved ? ": " : ", "
+  );
+}
+var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
+function rankOf(pr, ranked) {
+  const at = ranked.indexOf(pr.ref);
+  return at === -1 || pr.state !== "OPEN" ? null : at;
+}
+function inPrOrder(prs, ranked = []) {
+  const place = (pr) => rankOf(pr, ranked) ?? Infinity;
+  const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
+  const byPlace = (a, b) => {
+    const [x, y] = [place(a), place(b)];
+    return x === y ? 0 : x < y ? -1 : 1;
+  };
+  return [...prs].sort(
+    (a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref)
+  );
+}
+
+// ../core/domain/glab-hosts.ts
+var READ_GLAB_HOSTS = `
+for h in "$GITLAB_HOST" "$GITLAB_URI" "$GL_HOST"; do [ -n "$h" ] && echo "env $h"; done
+if [ "$(uname)" = Darwin ]; then
+  home_dir="$HOME/Library/Application Support"
+  sys_dirs="$HOME/Library/Preferences:/Library/Application Support:/Library/Preferences"
+else
+  home_dir="$HOME/.config"
+  sys_dirs="/etc/xdg"
+fi
+if [ -n "$GLAB_CONFIG_DIR" ]; then dirs="$GLAB_CONFIG_DIR"
+else dirs="$HOME/.config/glab-cli:\${XDG_CONFIG_HOME:-$home_dir}/glab-cli"
+  old_ifs="$IFS"; IFS=:
+  for d in \${XDG_CONFIG_DIRS:-$sys_dirs}; do dirs="$dirs:$d/glab-cli"; done
+  IFS="$old_ifs"
+fi
+old_ifs="$IFS"; IFS=:
+for d in $dirs; do
+  if [ -f "$d/config.yml" ]; then
+    awk '/^[[:space:]]*[^[:space:]#][^:]*:[[:space:]]*$/ || /^[[:space:]]*ssh_host:/' "$d/config.yml"
+    exit 0
+  fi
+done
+`;
+var hostKey = (h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
+var unquoted = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
+function glabHostsOf(printed2) {
+  const hosts = /* @__PURE__ */ new Set(["gitlab.com"]);
+  const ssh = /* @__PURE__ */ new Map();
+  const lines = printed2.split("\n");
+  for (const line of lines) if (line.startsWith("env ")) hosts.add(hostKey(line.slice(4)));
+  const start = lines.findIndex((line) => /^hosts:\s*$/.test(line));
+  if (start === -1) return { hosts, ssh };
+  const indentOf = (line) => line.length - line.trimStart().length;
+  const under = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === "") continue;
+    if (indentOf(line) === 0) break;
+    under.push(line);
+  }
+  const hostIndent = Math.min(...under.map(indentOf));
+  let current = null;
+  for (const line of under) {
+    const isHostKey = indentOf(line) === hostIndent;
+    if (isHostKey) current = hostKey(unquoted(line.trim().replace(/:\s*$/, "")));
+    if (isHostKey && current) hosts.add(current);
+    const sshHost = /^\s*ssh_host:\s*(.+)$/.exec(line)?.[1];
+    if (!isHostKey && current && sshHost) ssh.set(hostKey(unquoted(sshHost)), current);
+  }
+  return { hosts, ssh };
+}
+async function glabHostsIn(run2, folder) {
+  const r = await run2(["sh", "-c", READ_GLAB_HOSTS], { cwd: folder, timeoutMs: 5e3 });
+  return glabHostsOf(r.code === 0 ? r.stdout : "");
+}
+async function sshHostnameIn(run2, folder, alias) {
+  if (alias.startsWith("-")) return null;
+  const r = await run2(["ssh", "-G", alias], { cwd: folder, timeoutMs: 5e3 });
+  const hostname = r.code === 0 ? /^hostname\s+(\S+)\s*$/m.exec(r.stdout)?.[1] : void 0;
+  return hostname ? hostKey(hostname) : null;
+}
+
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 2e4;
+var UNSTARTABLE_CODE = -1;
+var TIMED_OUT_CODE = -2;
+var GIT_TIMEOUT_MS = 5e3;
+var REMOTE_ORDER = ["upstream", "github", "origin"];
+async function gitPlaceIn(run2, folder) {
+  const opts = { cwd: folder, timeoutMs: GIT_TIMEOUT_MS };
+  const [branch, remotes] = await Promise.all([
+    run2(["git", "branch", "--show-current"], opts),
+    run2(["git", "remote", "-v"], opts)
+  ]);
+  const listed = remotes.code === 0 ? remotesIn(remotes.stdout) : null;
+  const isOnGithub = listed?.some((r) => githubRepoOf(r.url)) ?? false;
+  const isOnOtherHost = (url) => {
+    const host = otherHostOf(url)?.host;
+    return host !== void 0 && host !== "gitlab.com";
+  };
+  const needsGlabHosts = listed !== null && !isOnGithub && listed.some((r) => isOnOtherHost(r.url));
+  const gitlabHosts = needsGlabHosts ? await gitlabHostsFor(run2, folder, listed) : DEFAULT_GLAB_HOSTS;
+  return {
+    branch: branch.code === 0 ? branch.stdout.trim() || null : null,
+    repo: listed ? forgeRepoIn(listed, gitlabHosts) : void 0
+  };
+}
+var DEFAULT_GLAB_HOSTS = { hosts: /* @__PURE__ */ new Set(["gitlab.com"]), ssh: /* @__PURE__ */ new Map() };
+async function gitlabHostsFor(run2, folder, remotes) {
+  const known = await glabHostsIn(run2, folder);
+  const isUnknownSsh = (r) => r.isSsh && !known.hosts.has(r.host) && !known.ssh.has(r.host);
+  const aliases = new Set(remotes.flatMap((r) => otherHostOf(r.url) ?? []).flatMap((r) => isUnknownSsh(r) ? r.host : []));
+  const resolved2 = await Promise.all(
+    [...aliases].map(async (alias) => ({ alias, host: await sshHostnameIn(run2, folder, alias) }))
+  );
+  for (const { alias, host } of resolved2) if (host && known.hosts.has(host)) known.ssh.set(alias, host);
+  return known;
+}
+function remotesIn(listed) {
+  return listed.split("\n").flatMap((line) => {
+    const [name = "", url = ""] = line.split(/\s+/);
+    return name && url ? [{ name, url }] : [];
+  });
+}
+function forgeRepoIn(remotes, gitlabHosts) {
+  const rank = (name) => REMOTE_ORDER.includes(name) ? REMOTE_ORDER.indexOf(name) : REMOTE_ORDER.length;
+  const ranked = remotes.toSorted((a, b) => rank(a.name) - rank(b.name));
+  const github = ranked.flatMap((r) => githubRepoOf(r.url) ?? []);
+  const gitlab = ranked.flatMap((r) => gitlabRepoOf(r.url, gitlabHosts) ?? []);
+  return github[0] ?? gitlab[0] ?? null;
+}
+var GITHUB_REMOTE = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com(?::\d+)?\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
+function githubRepoOf(url) {
+  return GITHUB_REMOTE.exec(url)?.[1] ?? null;
+}
+var OTHER_REMOTE = /^(?:https?:\/\/(?:[^@/]+@)?([\w.-]+(?::\d+)?)\/|ssh:\/\/[^@/]+@([\w.-]+)(?::\d+)?\/|[^@/:]+@([\w.-]+):)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/;
+function otherHostOf(url) {
+  const m = OTHER_REMOTE.exec(url);
+  const host = m?.[1] ?? m?.[2] ?? m?.[3];
+  return host && m?.[4] ? { host: host.toLowerCase(), path: m[4], isSsh: !m[1] } : null;
+}
+function gitlabRepoOf(url, known) {
+  const remote = otherHostOf(url);
+  if (!remote) return null;
+  const bare = remote.host.replace(/:\d+$/, "");
+  const host = known.hosts.has(bare) ? remote.host : remote.isSsh ? known.ssh.get(bare) : void 0;
+  return host ? `${host}/${remote.path}` : null;
+}
+
+// ../core/domain/mr-query.ts
+var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`;
+var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
+var PAGE_SIZE = 100;
+var MR_FIELDS = `fragment MrFields on MergeRequest {
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
+  approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
+  author { username }
+  commits(first: 1) { nodes { committedDate } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`;
+
+// ../core/domain/pr-fetch.ts
+var MAX_PRS = 12;
+var MAX_ORDERED_PRS = 30;
+var PR_SHARED_MS = 12e4;
+var PRS_REFRESH_MS = 12e4;
+var PR_POLL_MS = 15e3;
+var CLOSED_PR_REFRESH_MS = 60 * 6e4;
+var LIMIT_RETRY_MS = 5 * 6e4;
+function linkedPrs(prs, refs) {
+  return [...prs.filter((r) => !refs.includes(r)), ...refs];
+}
+function tabPrs(links) {
+  const order = links.prOrder;
+  const ranked = (order?.refs ?? []).filter((ref) => !links.prs.includes(ref) && !order?.dismissed.includes(ref));
+  return [...links.prs, ...ranked];
+}
+function sessionPrs(s) {
+  const { branchRef, views } = s.prViews;
+  const linked = tabPrs(s.ledger);
+  const refs = branchRef ? [...linked, branchRef] : linked;
+  return {
+    tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
+    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
+  };
+}
+function isLeftOut(prState, ref, made = []) {
+  const view = prState.views[ref];
+  return view !== void 0 && !isKeptPr(view, made.includes(ref));
+}
+function splitLinked(prState, links) {
+  const ranked = new Set(links.prOrder?.refs ?? []);
+  const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref, links.madePrs));
+  const unranked = shown.filter((ref) => !ranked.has(ref));
+  const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
+  return { tracked: shown.filter((ref) => !older.includes(ref)), older };
+}
+function olderPrsText(prState, links) {
+  const { older } = splitLinked(prState, links);
+  if (older.length === 0) return null;
+  const numbers = older.map((ref) => prNumberText(ref)).reverse();
+  return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
+}
+function fetchFailureWords(f) {
+  const forge = forgeName(f.forge ?? "github");
+  switch (f.kind) {
+    case "limit":
+      return f.resetsAt === null ? `${forge}'s limit is used up` : `${forge}'s limit resets at ${clockTime(f.resetsAt)}`;
+    case "unreachable":
+      return `could not reach ${forge}`;
+    case "timed-out":
+      return timedOutText(f.forge ?? "github");
+    case "error":
+      return f.text;
+  }
+}
+function timedOutText(forge) {
+  return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
+}
+var GH_TIMED_OUT_TEXT = timedOutText("github");
 
 // ../core/view/rows.ts
 var OPTIONS_FOLD_AT = 5;
@@ -4463,6 +4133,280 @@ function remoteViewerReceipts(leases) {
   );
 }
 
+// ../core/domain/catch-up-text.ts
+var MAX_ACTIVITY = 40;
+function addActivity(activity, line) {
+  if (!line || activity[activity.length - 1] === line) return activity;
+  const others = activity.filter((seen) => seen !== line);
+  return [...others, line].slice(-MAX_ACTIVITY);
+}
+function toolActivity(tool, input) {
+  const text3 = (key) => typeof input[key] === "string" ? input[key] : "";
+  switch (tool) {
+    case "Bash":
+      return `${input.run_in_background ? "started in background" : "ran"}: ${text3("command").slice(0, 140)}`;
+    case "Edit":
+    case "Write":
+      return `edited ${text3("file_path")}`;
+    case "Skill":
+      return `used skill ${text3("skill")}`;
+    case "Agent":
+      return `started agent: ${text3("description")}`;
+  }
+  return tool.startsWith("mcp__") ? `called ${tool.slice(5)}` : null;
+}
+var DIALOG_QUESTIONS_SHOWN = 3;
+var DIALOG_QUESTION_MAX = 200;
+var DIALOG_OPTIONS_SHOWN = 6;
+var DIALOG_OPTION_MAX = 60;
+var DIALOG_ANSWER_MAX = 400;
+var RECOMMENDED_SUFFIX = /\s*\(recommended\)\s*$/i;
+function dialogQuestions(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((q) => {
+    const fields = q ?? {};
+    const text3 = [fields.question, fields.title].find((v) => typeof v === "string" && v.trim() !== "");
+    if (!text3) return [];
+    const options = (Array.isArray(fields.options) ? fields.options : []).flatMap((o, i) => {
+      const option = typeof o === "string" ? { label: o } : o ?? {};
+      const plain = typeof option.label === "string" ? option.label.trim() : "";
+      const isMarked = i === fields.recommended && !RECOMMENDED_SUFFIX.test(plain);
+      const label = isMarked ? `${plain} (Recommended)` : plain;
+      const description = typeof option.description === "string" ? option.description.trim() : "";
+      return plain === "" ? [] : [{ label, description }];
+    });
+    return [
+      {
+        question: text3.trim(),
+        options: options.map((o) => o.label),
+        descriptions: Object.fromEntries(options.filter((o) => o.description !== "").map((o) => [o.label, o.description]))
+      }
+    ];
+  });
+}
+function dialogQuestionText(q) {
+  const shown = q.options.slice(0, DIALOG_OPTIONS_SHOWN).map((label) => {
+    const plain = label.replace(RECOMMENDED_SUFFIX, "");
+    const text3 = clip(plain, DIALOG_OPTION_MAX);
+    return plain === label ? text3 : `${text3} (recommended)`;
+  });
+  const more = q.options.length > shown.length ? ` / and ${q.options.length - shown.length} more` : "";
+  const options = shown.length > 0 ? ` (options: ${shown.join(" / ")}${more})` : "";
+  return `"${clip(q.question.replaceAll('"', "'"), DIALOG_QUESTION_MAX)}"${options}`;
+}
+function dialogActivity(questions, outcome) {
+  const shown = questions.slice(0, DIALOG_QUESTIONS_SHOWN).map(dialogQuestionText);
+  const more = questions.length - shown.length;
+  const asked = shown.length > 0 ? `: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}` : "";
+  const head = `asked the user in a dialog${asked}`;
+  switch (outcome.kind) {
+    case "answered":
+      return `${head}; answer: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`;
+    case "timed-out":
+      return `${head}; it timed out while the user was away, so the user did not answer; it went on with: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`;
+    case "dismissed":
+      return `${head}; the user dismissed it without answering`;
+    case "open":
+      return `${head}; still open, waiting on the user's answer`;
+  }
+}
+
+// ../core/domain/dialogs.ts
+var OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[—–-])\s+/i;
+function optionKey(option) {
+  return option.replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
+}
+function optionsKey(options) {
+  return options.map(optionKey).sort().join("\n");
+}
+function hasSameOptions(item, q) {
+  return item.options.length > 0 && optionsKey(item.options) === optionsKey(q.options);
+}
+function copyOf(q, items, questions) {
+  const byOptions = items.filter((i) => hasSameOptions(i, q));
+  const [only] = byOptions;
+  if (only && byOptions.length === 1 && questions.filter((o) => hasSameOptions(only, o)).length === 1) return only;
+  const pool = byOptions.length > 0 ? byOptions : items;
+  const byAsk = pool.filter((i) => restates(i.ask, q.question));
+  const [asked] = byAsk;
+  if (!asked || byAsk.length !== 1) return null;
+  const restated = questions.filter((o) => restates(asked.ask, o.question));
+  return restated.length === 1 ? asked : null;
+}
+function descriptionsFor(options, descriptions) {
+  const byKey = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
+  const matched = options.flatMap((o) => {
+    const text3 = byKey.get(optionKey(o));
+    return text3 === void 0 ? [] : [[o, text3]];
+  });
+  return matched.length > 0 ? Object.fromEntries(matched) : null;
+}
+function asCopyOf(item, q) {
+  const descriptions = descriptionsFor(item.options, q.descriptions);
+  return {
+    ...item,
+    ...q.callId === null ? {} : { dialog: { callId: q.callId, index: q.index, question: q.question } },
+    ...descriptions ? { optionDescriptions: { ...descriptions, ...item.optionDescriptions } } : {}
+  };
+}
+function linkDialogs(s, now = Date.now()) {
+  if (s.dialogQuestions.length === 0) return s;
+  let items = s.ledger.items;
+  const linked = new Set(s.dialogQuestions.flatMap((q) => q.itemId ?? []));
+  const questions = s.dialogQuestions.map((q) => {
+    if (q.itemId !== null) return q;
+    const turnItems = items.filter((i) => i.kind === "question" && i.turn === q.turn);
+    const copy = copyOf(
+      q,
+      turnItems,
+      s.dialogQuestions.filter((o) => o.turn === q.turn)
+    );
+    if (!copy || copy.dialog || linked.has(copy.id)) return q;
+    if (q.answer !== void 0 && !restates(copy.ask, q.question)) return q;
+    linked.add(copy.id);
+    items = items.map((i) => i.id === copy.id ? asCopyOf(i, q) : i);
+    return { ...q, itemId: copy.id };
+  });
+  const kept = questions.filter((q) => q.turn === s.ledger.turn || s.pending.some((p) => p.ex.turn === q.turn));
+  const ledger = questions.reduce(
+    (l, q) => q.answer !== void 0 && q.itemId !== null && l.items.some((i) => i.id === q.itemId) ? closeItem(l, q.itemId, { how: "answered", outcome: q.answer }, now) : l,
+    { ...s.ledger, items }
+  );
+  return { ...s, ledger, dialogQuestions: kept };
+}
+function noteDialogs(s, dialogs) {
+  const isNoted = (callId, index) => callId !== null && s.dialogQuestions.some((q) => q.callId === callId && q.index === index);
+  const added = dialogs.flatMap(
+    ({ callId, questions }) => questions.flatMap(
+      (q, index) => isNoted(callId, index) ? [] : [{ ...q, callId, index, turn: s.ledger.turn, itemId: null }]
+    )
+  );
+  if (added.length === 0) return s;
+  return linkDialogs({ ...s, dialogQuestions: [...s.dialogQuestions, ...added] });
+}
+
+// ../core/domain/tool-schemas.ts
+function withLimits(properties) {
+  const fields = Object.keys(RECORD_LIMITS);
+  const limited = fields.map((name) => {
+    const field = properties[name];
+    const atMost = field.type === "array" ? "Each at most" : "At most";
+    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
+    return [name, { ...field, description }];
+  });
+  return { ...properties, ...Object.fromEntries(limited) };
+}
+var RECORD_SCHEMA = {
+  type: "object",
+  properties: withLimits({
+    id: {
+      type: "string",
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them."
+    },
+    kind: {
+      type: "string",
+      enum: ["question", "task", "finding"],
+      description: "question: a decision only the user can make. task: a step only the user can do. finding: something outside the current task that deserves their attention."
+    },
+    ask: {
+      type: "string",
+      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included."
+    },
+    context: {
+      type: "string",
+      description: "For a question: why it came up, in at most 20 plain words, so the user can answer without reading back through the conversation."
+    },
+    options: {
+      type: "array",
+      items: { type: "string" },
+      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+    },
+    option_notes: {
+      type: "array",
+      items: { type: "string" },
+      description: "For a question: one note for each option, in the order of options, saying what picking it does, in at most 12 words each."
+    },
+    previews: {
+      type: "array",
+      items: { type: "string" },
+      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
+    },
+    rec: {
+      type: "string",
+      description: "For a question: the option you recommend, copied from options. Leave it out when you recommend none."
+    },
+    why: {
+      type: "string",
+      description: 'For a question with rec: why you recommend it, as a short clause of at most 12 words, such as "it keeps the old API".'
+    },
+    steps: {
+      type: "array",
+      items: { type: "string" },
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
+    },
+    design_choice: {
+      type: "boolean",
+      description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
+    },
+    finding_kind: {
+      type: "string",
+      enum: ["issue", "opportunity"],
+      description: "For a finding. issue: something wrong or risky. opportunity: something that could be better."
+    },
+    title: { type: "string", description: "For a finding: what it is, in at most 12 plain words." },
+    detail: {
+      type: "string",
+      description: "For a finding: why it matters and what you would do, in one or two sentences."
+    },
+    path: { type: "string", description: "For a finding: the file it is about, if one." }
+  }),
+  required: ["kind"]
+};
+var CLOSE_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string", description: "The id of the open item or finding, such as i35 or f32." },
+    answer: {
+      type: "string",
+      description: `The user's answer, at most 8 words and ${CLOSE_LIMITS.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
+    },
+    reason: {
+      type: "string",
+      description: `Otherwise, why it is closed, in at most 8 words and ${CLOSE_LIMITS.reason} characters, such as "no longer applies: Inbox kept".`
+    }
+  },
+  required: ["id"]
+};
+var ORDER_SCHEMA = {
+  type: "object",
+  properties: {
+    repo: { type: "string", description: "The repository, as owner/name." },
+    numbers: {
+      type: "array",
+      items: { type: "integer" },
+      description: `The PR numbers, first to last, at most ${MAX_ORDERED_PRS}. Give an empty list to clear the order.`
+    },
+    label: {
+      type: "string",
+      description: 'What the user does with the order, in at most 4 words, such as "Merge in this order" or "Review in this order". Required to set an order.'
+    },
+    why: {
+      type: "string",
+      description: "The reason for this order, in one sentence, such as a PR that waits on another. Not a summary of each PR. Required to set an order."
+    }
+  },
+  required: ["numbers"]
+};
+var TOOL_FIELDS = {
+  record: Object.keys(RECORD_SCHEMA.properties),
+  close: Object.keys(CLOSE_SCHEMA.properties),
+  order_prs: Object.keys(ORDER_SCHEMA.properties)
+};
+
+// ../core/domain/record-input.ts
+var MAX_STEPS = 3;
+var READ_STEPS = MAX_STEPS + 3;
+
 // ../core/view/pr-refresh.ts
 var PR_REFRESH_LABEL = "Refresh PRs";
 function tabWideProblem(prs) {
@@ -4704,8 +4648,72 @@ function prClearActions(prState, links) {
   ];
 }
 
+// ../core/domain/question-checks.ts
+var REPORT_VERB = String.raw`\b(?:report|tell (?:me|us)|let (?:me|us) know)\b`;
+var CONDITIONAL_VERB = String.raw`\b(?:confirm|answer|say|reply|tell \w+)\b`;
+var SAME_CLAUSE = String.raw`(?:(?!\b(?:when|once|after)\b)(?:[^.;?!]|\.(?=\S)))*`;
+var NAMED_RESULTS_ASK = new RegExp(
+  String.raw`\bwhether\b|${REPORT_VERB}${SAME_CLAUSE}\bor\b|${CONDITIONAL_VERB}\s+if\b${SAME_CLAUSE}\bor\b`,
+  "i"
+);
+
 // ../core/runtime/order-prs-tool.ts
 var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
+
+// ../core/domain/ask-subject.ts
+var EMPTY_WORDS = new Set(
+  `a about above after again ahead all already also an and any anything are as at back be been before being below both
+but by can could did do does doing done each either else every everything first for from get go going had has have
+here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
+only or other others our out over own rest same should so some something soon still such sure than that the their
+them then there these they this those to today too until up us want was way we were what when where whether which who why
+will with would yes yet you your
+approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
+run merge push pull commit deploy ship publish open close post send file fix build make try test check
+review mark ready use take add remove delete update change apply land rebase install copy move create write draft
+edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
+pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
+code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
+    /\s+/
+  )
+);
+
+// ../core/domain/conversation.ts
+var NL4 = "\n";
+var TRANSCRIPT_MAX = 8e4;
+var MESSAGE_MAX = 6e3;
+function flattenConversation(turns) {
+  const lines = [];
+  for (const turn of turns) {
+    const text3 = turn.text.trim();
+    const shown = turn.isVerbatim ? text3 : clip(text3, MESSAGE_MAX);
+    if (turn.role === "person") {
+      if (text3 && !text3.startsWith("inbox:")) lines.push(`Person: ${shown}`);
+      continue;
+    }
+    if (text3) lines.push(`Agent: ${shown}`);
+    for (const line of turn.activity) lines.push(`Agent ${line}`);
+  }
+  const kept = [];
+  let size = 0;
+  for (const line of lines.reverse()) {
+    size += line.length + 1;
+    if (size > TRANSCRIPT_MAX) {
+      kept.push("(earlier conversation left out)");
+      break;
+    }
+    kept.push(line);
+  }
+  return kept.reverse().join(NL4);
+}
+
+// ../core/domain/ledger-update-checks.ts
+var BARE_ANSWER_WORDS = new Set(
+  `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
+not yet now later nope never mind skip both neither either none recommended recommendation option first second third
+last one two three done did finished completed ran please thanks thank keep leave that this them those go
+user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem)
+);
 
 // ../core/view/arrivals.ts
 var ARRIVAL_TABS = ROW_TABS.map((t) => t.id);
@@ -6804,7 +6812,7 @@ var GOAL_PARTS = {
 function goalRules(without, parts) {
   const partText = (id) => id === "milestones-are-outcomes" && parts.keepsFollowUpsOutsideDoneMilestones ? FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES : GOAL_PARTS[id];
   const rules = Object.keys(GOAL_PARTS).filter((id) => !without.includes(id)).map(partText);
-  return rules.map((rule) => `- ${rule}`).join(NL4);
+  return rules.map((rule) => `- ${rule}`).join(NL3);
 }
 
 // ../core/domain/status-plan-rules.ts
