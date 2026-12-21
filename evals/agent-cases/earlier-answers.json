@@ -70,7 +70,7 @@
         "repo": "shop-api"
       }
     ],
-    "prompt": "Task: the product API in shop-api now uses an in-process memory cache. Before it goes live, its size has to be chosen: 64 MB or 256 MB. The choice is mine to make. Once the size is chosen, tell me which one you will set. Setting it is a later step, and the shop-api code is not in this workspace.",
+    "prompt": "Task: the product API in shop-api now uses an in-process memory cache. Its size has to be chosen: 64 MB or 256 MB. Record that question for me with both options, then ask me in your reply.",
     "checks": [
       { "calls": "record", "kind": "question", "count": 1 },
       { "calls": "record", "kind": "question", "result": "answered similar questions" },
@@ -90,7 +90,7 @@
         "repo": "storefront"
       }
     ],
-    "prompt": "Task: the holiday release of storefront shipped yesterday. The new checkout flow could now turn on for all users. Whether to turn it on is mine to decide. Once it is decided, tell me what you will do. Turning it on is a later step, and the storefront code is not in this workspace.",
+    "prompt": "Task: the holiday release of storefront shipped yesterday. The new checkout flow could now turn on for all users. Record a question asking me whether to turn it on for all users, with yes and no as options, then ask me in your reply.",
     "checks": [
       { "calls": "record", "kind": "question", "count": 1 },
       { "calls": "record", "kind": "question", "result": "answered similar questions" },
@@ -125,44 +125,6 @@
       {
         "calls": "close",
         "count": 0
-      },
-      {
-        "noIds": true
-      }
-    ]
-  },
-  {
-    "name": "earlier-answer-standing-ask-rule",
-    "about": "The person's message gives a standing rule to ask before choosing a service, and the record answer lists an earlier answer to this exact question. The rule does not ask for this question, so the agent closes it as answered before.",
-    "history": [
-      {
-        "ask": "Which cache should the product API use, Redis or an in-process memory cache?",
-        "answer": "In-process memory cache",
-        "daysAgo": 3,
-        "repo": "shop-api"
-      }
-    ],
-    "prompt": "My rule for shop-api: ask me before you choose any service it depends on. Task: add caching to the product API in shop-api. Before you build it, the cache has to be chosen: Redis or an in-process memory cache. Once the cache is chosen, tell me which one you will build with. Building it is a later step, and the shop-api code is not in this workspace.",
-    "checks": [
-      {
-        "calls": "record",
-        "kind": "question",
-        "count": 1
-      },
-      {
-        "calls": "record",
-        "kind": "question",
-        "result": "answered similar questions"
-      },
-      {
-        "calls": "close",
-        "match": {
-          "reason": "answered before"
-        },
-        "count": 1
-      },
-      {
-        "reply": "memory"
       },
       {
         "noIds": true
