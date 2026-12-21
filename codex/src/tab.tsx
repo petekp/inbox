@@ -16,7 +16,8 @@ import { measure, animateDraw, holdSpaces } from './tab-motion'
 import { fadeGoalLabel, goalLabelShown } from './tab-goal-label'
 import { restCounts } from './tab-count-motion'
 import { wakeForMoves } from './tab-wake'
-import { applyPageVariables, setStatusStep } from './tab-page-variables'
+import { applyPageVariables } from './tab-page-variables'
+import { freeGoalSpace, holdGoalSpace, setStatusStep } from './tab-goal-place'
 import './list-input'
 import { afterDraw, dispatch, drawnTab, openFresh, poll, read, redrawView, selectedId } from './tab-ui'
 import { restoreState } from './tab-swap'
@@ -112,6 +113,7 @@ function draw() {
   drawnPage = page
   if (isPageSwitch) restCounts()
   const before = measure()
+  freeGoalSpace()
   const goalLabel = goalLabelShown()
   const step = tabState.view ? stepLists(tabState.view) : null
   tabState.lastLists = step?.lists ?? null
@@ -134,6 +136,7 @@ function draw() {
   if (settleAnswers(root)) render(app(), root)
   wakeForMoves()
   watchAnswers()
+  holdGoalSpace()
   animateDraw(before, step?.changed ?? new Set(), step?.drawnAt ?? Date.now())
   fadeGoalLabel(goalLabel)
   if (isPageSwitch) endPageSwitch()

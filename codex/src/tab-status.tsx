@@ -121,7 +121,7 @@ function GoalSection({
           </span>
         )}
       </div>
-      <div class={mark ? 'status-head goal marked' : 'status-head goal'} data-motion="goal-head">
+      <div class="status-head goal" data-motion="goal-head">
         <div class="goal-text" data-motion="goal-text">
           {isTyping ? <GoalField page={page} /> : text}
         </div>
@@ -135,7 +135,7 @@ function GoalSection({
       {fold.map(l => (
         <MilestonesFold key={l.id} line={l} />
       ))}
-      {lines.length > 0 ? <MilestoneList lines={lines} later={later} isAtText={mark !== null} /> : null}
+      {lines.length > 0 ? <MilestoneList lines={lines} later={later} /> : null}
     </section>
   )
 }
