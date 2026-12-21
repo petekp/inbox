@@ -21,7 +21,7 @@ import { setStop } from './mod-turns'
 import { updateLedger } from './mod-updates'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { tasksRunBy } from '../../core/domain/reply-parse'
-import { messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
+import { compacted, messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { withSignInEnded } from '../../core/runtime/call-record'
@@ -56,13 +56,13 @@ async function notePrompt(
     isOwnTurn?: boolean
   } = {},
 ): Promise<string[]> {
-  const [now, isShown] = await Promise.all([m.clock.now(), isPaneShown(m)])
+  const [now, isShown, leftInbox] = await Promise.all([m.clock.now(), isPaneShown(m), inboxTextLeft(m)])
   await m.atoms.away.update(a => ({ ...a, lastActiveAt: now, isAway: false }))
   let notes: string[] = []
   let arrival: string | null | undefined
   const owner = currentOwner()
   await m.commit(owner, s => {
-    const matched = match(s)
+    const matched = match(s.told.inbox !== null && s.told.inbox === leftInbox ? compacted(s) : s)
     arrival = matched.sentBy?.deliveryId
     const lastActions = withExplanationAwaited(s.lastActions, matched.state.lastActions, isOwnTurn)
     const r = recordPrompt(CLAUDE_CODE, { ...matched.state, lastActions }, text, isShown, matched.sentBy, personSource)
@@ -88,6 +88,22 @@ async function closeTasksRunBy(m: Mod, command: string) {
   await commitLedger(m, l =>
     ran.reduce((after, item) => closeItem(after, item.id, { how: 'done', outcome: 'you ran it' }, now), l),
   )
+}
+
+/**
+ * The inbox text the agent last read, when the conversation no longer holds it, as after a compaction. On Team, Enterprise
+ * and managed sign-ins the engine's security guard skips a user mod's `session.compact` hook, so the mod reads the messages
+ * the next request is built from.
+ */
+async function inboxTextLeft(m: Mod): Promise<string | null> {
+  const { inbox } = (await m.atoms.session.read()).told
+  if (inbox === null) return null
+  const messages = await m.conversation.requestMessages().catch(() => null)
+  const isHeld = (messages ?? []).some(message =>
+    message.content.some(block => typeof block.text === 'string' && block.text.includes(inbox)),
+  )
+
+  return messages === null || isHeld ? null : inbox
 }
 
 /**

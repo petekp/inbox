@@ -179,3 +179,58 @@ test("outside the host, agy's own turn after /inbox:open and background work run
   await h.hook({ ...stop, terminationReason: 'NO_TOOL_CALL', fullyIdle: true })
   expect(await h.hook(command)).toHaveProperty('terminationBehavior', 'terminate')
 })
+
+test('after a compaction checkpoint in the transcript, the next prompt carries the open items and their ids again', async () => {
+  const h = await harness()
+  const path = join(h.dir, 'root.jsonl')
+  const item = {
+    id: 'i1',
+    kind: 'question' as const,
+    label: null,
+    ask: 'Do you prefer red or blue?',
+    context: '',
+    options: ['Red', 'Blue'],
+    rec: null,
+    helps: [],
+    from: 'record' as const,
+    turn: 1,
+    at: NOW,
+  }
+  await agyStore.updateState(
+    h.dir,
+    ROOT,
+    s => ({ ...s, ledger: { ...s.ledger, turn: 1, items: [item] } }),
+    () => NOW,
+  )
+  const step = (index: number, type: string, content: string) =>
+    JSON.stringify({ step_index: index, source: 'SYSTEM', type, status: 'DONE', content })
+  const prompt = async (text: string, initialNumSteps: number) => {
+    const out = await h.hook({
+      hookEventName: 'PreInvocation',
+      invocationNum: 0,
+      initialNumSteps,
+      lastUserInput: text,
+      transcriptPath: path,
+    })
+    const injected = (out as { injectSteps?: { systemMessage: { systemMessage: string } }[] }).injectSteps ?? []
+    return injected.map(s => s.systemMessage.systemMessage).join('\n')
+  }
+  await writeFile(path, '')
+  await h.hook({ hookEventName: 'SessionStart', transcriptPath: path, lastUserInput: 'Start' })
+  expect(await prompt('Start', 1)).toContain('(close id: i1)')
+  const told = (await h.read()).told.inbox
+  if (told === null) throw new Error('the first prompt sent no inbox text')
+  await writeFile(path, `${step(0, 'SYSTEM_MESSAGE', `<SYSTEM_MESSAGE>\n${told}\n</SYSTEM_MESSAGE>`)}\n`)
+
+  expect(await prompt('Keep going', 2)).not.toContain('close id')
+
+  const checkpoint = step(5, 'CHECKPOINT', '# Resuming from a compaction')
+  await writeFile(path, `${step(0, 'SYSTEM_MESSAGE', told)}\n${checkpoint}\n`)
+  const afterCompaction = await prompt('And the tests', 7)
+  await writeFile(path, `${checkpoint}\n${step(6, 'SYSTEM_MESSAGE', afterCompaction)}\n`)
+
+  expect(afterCompaction).toContain(
+    'Waiting on the user:\n- "Do you prefer red or blue?"; options: Red / Blue (close id: i1)',
+  )
+  expect(await prompt('And the docs', 9)).not.toContain('close id')
+})

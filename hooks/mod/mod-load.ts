@@ -1,5 +1,3 @@
-import type { SessionCompactInput, SessionCompactResult } from 'claude-code'
-
 import type { Session } from '../../types'
 import { childrenCutOff } from '../../core/domain/children'
 import { withReplyWaitEnded } from './explanation-reply'
@@ -28,7 +26,7 @@ import { upgradeState } from './mod-upgrade'
 import { tabPrs } from '../../core/domain/pr-fetch'
 import { upgradeSession } from '../../core/view/session-files'
 import { forkedFrom, statusChanged } from '../../core/runtime/session-status'
-import { compacted, cutOffTurn } from '../../core/runtime/session-turns'
+import { cutOffTurn } from '../../core/runtime/session-turns'
 
 /**
  * Loads the conversation `id` the session runs: at the start, and after
@@ -307,15 +305,6 @@ export function switchOf(e: { id?: string; messages?: readonly { handle?: unknow
 export async function conversationSwitched(m: Mod, id: string, source: 'clear' | 'resume' | 'fork') {
   if (mod.isOn && id !== conversation.id)
     await loadConversation(m, id, source, source === 'fork' ? conversation.id : undefined)
-}
-
-/**
- * The engine compacted a conversation. Only a compaction of the main conversation that ran replaces what the agent
- * read: a subagent's own, a skipped one and a `precompute`, which installs nothing, leave it.
- */
-export async function conversationCompacted(m: Mod, e: SessionCompactInput, r: SessionCompactResult) {
-  const isMainReplaced = e.agentId === undefined && e.trigger !== 'precompute' && r.skip === undefined
-  if (mod.isOn && isMainReplaced) await m.commit(currentOwner(), compacted)
 }
 
 /** The Claude app starts a new session in a spare folder and moves it to the project as its first prompt is sent. */

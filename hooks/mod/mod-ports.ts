@@ -1,5 +1,6 @@
 import type {
   AgentInfo,
+  ApiMessage,
   ModelCompleteRequest,
   ModelCompleteResult,
   ModelForkRequest,
@@ -81,10 +82,6 @@ type AtomStore = {
   unreadable: AtomCalls<string | null>
   demo: AtomCalls<InboxState['demo']>
   demoRecording: AtomCalls<boolean>
-  /**
-   * The person's line for each `record` or `close` call that has one, by `tool_use_id`. It lives as long as the
-   * process, so a call from before it draws nothing under its row.
-   */
   personLines: AtomCalls<Record<string, string>>
   /** What the engine holds under the session key, or undefined when nothing was ever written there. */
   writtenSession: () => Promise<unknown>
@@ -122,6 +119,8 @@ type ConversationCalls = {
   root: () => Promise<string>
   turns: () => Promise<number>
   messages: () => Promise<SessionMessage[]>
+  /** The messages the next model request is built from, with the last compaction's summary in place of what it replaced. */
+  requestMessages: () => Promise<ApiMessage[]>
   /** Adds `text` to the transcript as a user message. */
   append: (text: string) => Promise<unknown>
   /** Sends `text` as the person's prompt, backed by their act `consent` when given. */

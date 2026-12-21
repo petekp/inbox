@@ -121,32 +121,33 @@ test('once the person answers or closes the last waiting row, a row from a later
   expect(await pane.find({ key: 'done-i3' })).toBeDefined()
 })
 
-test('after a compaction the next prompt carries the open items and their ids again, and after a skipped or subagent one it does not', async ($, on) => {
+test('after a compaction drops the inbox text the agent read, the next prompt carries the open items, their ids and the recent closes again', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  const messages = [{ role: 'user' as const, text: 'The summary', toolUses: [] }]
-  let skip: string | undefined
-  on('session.compact', () => (skip === undefined ? { messages } : { skip }))
+  const summary = { role: 'user' as const, content: [{ type: 'text', text: 'The summary' }] }
+  on('session.compact', () => {
+    w.requestMessages = [summary]
+    return { messages: [{ role: 'user' as const, text: 'The summary', toolUses: [] }] }
+  })
   world($, on, [])
+  const contextOf = async (text: string) =>
+    ((await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })).context ?? []).join('\n')
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
-  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await contextOf('add a greeting cli')
   await $.turn.complete({ answer: 'Node or Python?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   await clock.settle()
-  const first = await $.prompt.submit({ text: 'keep going', wait: false, origin: { kind: 'composer' } })
-  expect(first.context?.join('\n')).toContain('(close id: i1)')
-  const unchanged = await $.prompt.submit({ text: 'and the tests', wait: false, origin: { kind: 'composer' } })
-  expect(unchanged.context?.join('\n') ?? '').not.toContain('close id')
+  expect(await contextOf('keep going')).toContain('(close id: i1)')
+  await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', reason: 'settled in chat' } as never)
+  expect(await contextOf('and the tests')).toContain(
+    'Closed since you last read the inbox:\n- "Name the command greet?"',
+  )
+  expect(await contextOf('and the docs')).not.toContain('close id')
 
-  await $.session.compact({ trigger: 'auto', agentId: 'a1', messages })
-  skip = 'off'
-  await $.session.compact({ trigger: 'manual', messages })
-  const afterSkip = await $.prompt.submit({ text: 'and the docs', wait: false, origin: { kind: 'composer' } })
-  expect(afterSkip.context?.join('\n') ?? '').not.toContain('close id')
-
-  skip = undefined
-  await $.session.compact({ trigger: 'auto', messages })
-  const afterCompaction = await $.prompt.submit({ text: 'and the readme', wait: false, origin: { kind: 'composer' } })
-  expect(afterCompaction.context?.join('\n')).toContain(
+  await $.session.compact({ trigger: 'auto', messages: [] })
+  const afterCompaction = await contextOf('and the readme')
+  expect(afterCompaction).toContain(
     'Waiting on the user:\n- (1) "Use Node or Python?"; options: Node / Python; recommended: Node (close id: i1)',
   )
+  expect(afterCompaction).toContain('Closed since you last read the inbox:\n- "Name the command greet?"')
+  expect(await contextOf('and the changelog')).not.toContain('close id')
 })

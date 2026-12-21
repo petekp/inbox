@@ -28,7 +28,7 @@ import { answerOutsideHost } from './outside-command'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import { lastReply } from './transcript'
+import { isCompactedAway, lastReply } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
 
@@ -103,18 +103,26 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const folder = isRootHook ? e.cwd : null
   const mayStartTurn = e.kind === 'SessionStart' || (e.kind === 'PreInvocation' && e.invocationNum === 0)
   const isEnd = e.kind === 'Stop'
+  const toldInbox = e.kind === 'PreInvocation' && e.invocationNum === 0 ? saved.told.inbox : null
   // A subagent's hook names the subagent's transcript, so a turn its Stop ends reads the session's own.
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
-  const [git, reply, delegates, viewers] = await Promise.all([
+  const [git, steps, delegates, viewers] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
-    isEnd ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log).then(s => (s ? lastReply(s) : '')) : '',
+    isEnd || toldInbox !== null ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log) : null,
     isEnd && deps.herdrTarget
       ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
       : null,
     readViewers(dir, root),
   ])
   const tab = viewedTab(viewers.leases, now())
-  const options = { isOpen: tab !== null, reply, tab: tab === null ? null : screenTabOf(tab as ShownTab) }
+  const reply = isEnd && steps ? lastReply(steps) : ''
+  const compactedInbox = toldInbox !== null && steps && isCompactedAway(steps, toldInbox) ? toldInbox : null
+  const options = {
+    isOpen: tab !== null,
+    reply,
+    tab: tab === null ? null : screenTabOf(tab as ShownTab),
+    compactedInbox,
+  }
   const processes = join(dir, 'processes')
   const trackerPath = join(processes, `${activation.process}.json`)
   const applied: Applied = { notes: [], arrivals: [], update: 'none' }
