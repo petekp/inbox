@@ -5681,6 +5681,7 @@ function inboxView({
   status,
   now,
   replies,
+  drafted = [],
   discarded,
   shownSince,
   lastTypedMessageAt,
@@ -5781,7 +5782,8 @@ function inboxView({
           closedAs: closedState(closed2),
           ...reply.reply !== void 0 ? { reply: reply.reply } : {}
         };
-      if (isHeld(closed2)) return { is: "held", label: heldLabel(closed2, unconfirmedReply(closed2)), at };
+      if (isHeld(closed2))
+        return { is: "held", label: heldLabel(closed2, unconfirmedReply(closed2), drafted.includes(id)), at };
       const send = pressedSend(closed2);
       const state = closedRowState(
         closed2,
@@ -5924,10 +5926,10 @@ function inboxView({
     collapsed
   };
 }
-function heldLabel(c, unconfirmed) {
+function heldLabel(c, unconfirmed, isDrafted) {
   if (unconfirmed) return deliveryLabel("unconfirmed", doneLabel(unconfirmed), unconfirmed.reply);
   const why = c.how === "answered" ? `Answered: ${shortOutcome(c.outcome)}` : c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
-  return `${why} \xB7 ${ROW_COPY.draftKept}`;
+  return isDrafted ? `${why} \xB7 ${ROW_COPY.draftKept}` : why;
 }
 var NEXT_TRY = " It tries again after the next reply.";
 var FAILED_UPDATE_TEXT = {

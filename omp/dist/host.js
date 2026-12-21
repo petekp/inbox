@@ -4854,8 +4854,12 @@ function isDrawnInPlace(row, shownSince) {
 function keptDiscards(discarded, shownSince) {
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)));
 }
+var hasWords = (d) => d.text.trim() !== "";
+function draftedRows(drafts) {
+  return Object.keys(drafts).filter((id) => drafts[id] !== undefined && hasWords(drafts[id]));
+}
 function heldReplies(typing, drafts) {
-  return Object.fromEntries(Object.entries(drafts).flatMap(([id, d]) => id === typing || d.text.trim() !== "" ? [[id, d.since]] : []));
+  return Object.fromEntries(Object.entries(drafts).flatMap(([id, d]) => id === typing || hasWords(d) ? [[id, d.since]] : []));
 }
 function isUndoLeft(at, now, settleWindowMs) {
   return now - at < settleWindowMs;
@@ -11334,6 +11338,7 @@ function inboxView({
   status,
   now,
   replies,
+  drafted = [],
   discarded,
   shownSince,
   lastTypedMessageAt,
@@ -11417,7 +11422,7 @@ function inboxView({
           ...reply.reply !== undefined ? { reply: reply.reply } : {}
         };
       if (isHeld(closed))
-        return { is: "held", label: heldLabel(closed, unconfirmedReply(closed)), at };
+        return { is: "held", label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at };
       const send = pressedSend(closed);
       const state = closedRowState(closed, at, now, settleWindowMs, "doneNotification" in closed && closed.doneNotification?.error !== undefined ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) } : pendingDeliveryAt(send, now), isPressedAnswer(closed));
       return withSentAt(state, send);
@@ -11541,11 +11546,11 @@ function inboxView({
     collapsed
   };
 }
-function heldLabel(c, unconfirmed) {
+function heldLabel(c, unconfirmed, isDrafted) {
   if (unconfirmed)
     return deliveryLabel("unconfirmed", doneLabel(unconfirmed), unconfirmed.reply);
   const why = c.how === "answered" ? `Answered: ${shortOutcome(c.outcome)}` : c.how === "claude" ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`;
-  return `${why} \xB7 ${ROW_COPY.draftKept}`;
+  return isDrafted ? `${why} \xB7 ${ROW_COPY.draftKept}` : why;
 }
 function footerError(tab, status, page) {
   if (tab === "prs")
@@ -12900,6 +12905,7 @@ function holdsOf(ui, now) {
   const undoShown = ui.config.undoClock === "first-read" ? Object.entries(ui.undoSeen).flatMap(([id, at]) => at + SETTLED_MS > now ? [id] : []) : undefined;
   return {
     replies: heldReplies(ui.typing, ui.drafts),
+    drafted: draftedRows(ui.drafts),
     discarded: keptDiscards(ui.discarded, ui.shownSince),
     shownSince: ui.shownSince,
     listInput: ui.listInput,
@@ -13364,7 +13370,11 @@ function due(step, view, now) {
 }
 var heldKeys = (ui, now) => {
   const holds = holdsOf(ui, now);
-  return JSON.stringify([Object.keys(holds.replies).sort(), Object.keys(holds.discarded).sort()]);
+  return JSON.stringify([
+    Object.keys(holds.replies).sort(),
+    holds.drafted?.toSorted(),
+    Object.keys(holds.discarded).sort()
+  ]);
 };
 function withHoldsRead(before, step, now) {
   const isChanged = heldKeys(before, now) !== heldKeys(step.ui, now);
