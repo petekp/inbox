@@ -157,6 +157,7 @@ export function renderInboxView(
   const ui = host.ui
   host.drawTimer?.cancel()
   host.drawTimer = null
+  host.heights.startDraw()
   const followedTerminal = host.followed.is !== 'no-terminal' ? host.followed.terminal : null
   const editing = host.scopes.typing
   const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined)
@@ -217,8 +218,10 @@ export function renderInboxView(
     motion: new Map(),
     heights: host.heights,
     isAtOnce: key => isForming || resized.has(key),
-    measure: (key, size, measureCx, isWidthDrawn) =>
-      host.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify(),
+    sizeReport: (key, isWidthDrawn) => {
+      host.heights.drawn(key)
+      return (size, measureCx) => host.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify()
+    },
     now,
     newRows: newRowsOf(ui),
     closedSeen: new Map(Object.entries(ui.closedSeen)),

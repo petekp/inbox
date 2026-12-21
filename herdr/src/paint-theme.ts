@@ -316,8 +316,11 @@ export type Paint = {
    * and after its height changed with its width.
    */
   isAtOnce: (key: string) => boolean
-  /** Saves a measured size under `key`, and draws again when its height changed, or with `isWidthDrawn` its width. */
-  measure: (key: string, size: { width: number; height: number }, cx: Context, isWidthDrawn?: boolean) => void
+  /**
+   * The size callback of an element this draw draws. It saves a measured size under `key`, and draws again when its
+   * height changed, or with `isWidthDrawn` its width. It keeps the size while the element is drawn.
+   */
+  sizeReport: (key: string, isWidthDrawn?: boolean) => (size: { width: number; height: number }, cx: Context) => void
   now: number
   /** The rows whose title is tinted as new, by id, and the tab the look draws. */
   newRows: NewRows

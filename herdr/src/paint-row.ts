@@ -367,17 +367,7 @@ function panelEl(
   if (parts.length === 0) return []
   const key = panelId(r.id)
 
-  return [
-    panelFadeEl(
-      r,
-      m,
-      p,
-      v_flex()
-        .id(key)
-        .on_size_change((size, cx) => p.measure(key, size, cx))
-        .children(parts),
-    ),
-  ]
+  return [panelFadeEl(r, m, p, v_flex().id(key).on_size_change(p.sizeReport(key)).children(parts))]
 }
 
 /** The width inside a row's padding: a top-level row's text column and its mark's column, less the row's nesting. */
@@ -408,7 +398,7 @@ function underEls(r: RowBlock, from: RowBlock, m: RowMotion | undefined, p: Pain
   return [
     bodyLineEl(u.line, above, p.t, r.isSelected)
       .id(key)
-      .on_size_change((size, cx) => p.measure(key, size, cx))
+      .on_size_change(p.sizeReport(key))
       .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),
   ]
 }

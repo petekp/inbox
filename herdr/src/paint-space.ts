@@ -42,11 +42,7 @@ export const springBox = (id: string, height: number | undefined): Element =>
 
 /** Content that reports its size under `key`. */
 export const sizeEl = (key: string, p: Paint, el: Element, name = key): Element =>
-  div()
-    .id(`size ${name}`)
-    .flex_none()
-    .on_size_change((size, cx) => p.measure(key, size, cx))
-    .child(el)
+  div().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el)
 
 /**
  * Content in a box at its measured height, as the tab bar or the banners above the list. When the content changes
@@ -185,7 +181,7 @@ function reflowCopyEl(b: Block, drawing: string, el: (b: Block, p: Paint) => Ele
     .top(OUT_OF_SIGHT)
     .left(0)
     .w_full()
-    .on_size_change((size, cx) => p.measure(copy.key, size, cx))
+    .on_size_change(p.sizeReport(copy.key))
     .child(
       v_flex()
         .pr(copy.paint.insets.wrapOf(drawing, insetOf(b), p.now))

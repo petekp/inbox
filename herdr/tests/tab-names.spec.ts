@@ -16,9 +16,14 @@ const tabsIn = (root: Painted) =>
     return { text: tab.text, name: tab.label?.split(', ')[0] }
   })
 
+const sizesAt = (paneWidth: number) => (n: Painted) => ({
+  width: n.id === 'tab words' ? WORDS_WIDTH : paneWidth,
+  height: 20,
+})
+
 async function panelAt(paneWidth: number | null) {
   const panel = await openPanel()
-  if (paneWidth !== null) panel.measure(n => ({ width: n.id === 'tab words' ? WORDS_WIDTH : paneWidth, height: 20 }))
+  if (paneWidth !== null) panel.measure(sizesAt(paneWidth))
 
   return panel
 }
@@ -34,12 +39,14 @@ test('the tab row shows its words where they fit on one line, else its symbols, 
   expect(narrow.map(t => t.name)).toEqual(LABELS)
 })
 
-test('the tabs keep their symbols across a switch to another session and back, which measures nothing again', async () => {
+test('the tabs keep their symbols across a switch to another session and back', async () => {
+  const sizes = sizesAt(WORDS_WIDTH + 2 * EDGE - 1)
   const panel = await panelAt(WORDS_WIDTH + 2 * EDGE - 1)
   focusTerminal('t2')
-  panel.paint()
+  panel.measure(sizes)
   focusTerminal('t1')
-  panel.paint()
+  panel.measure(sizes)
   await panel.settle()
+  panel.measure(sizes)
   expect(tabsIn(panel.paint()).map(t => t.text)).toEqual(SYMBOLS)
 })

@@ -99,7 +99,7 @@ export class ReflowHold {
     if (w === null || movesLines(w.to, to)) this.waiting = { to, round: ++this.round, since: p.now, movesAt: null }
     this.copyPaint = {
       ...p,
-      ...{ press: noop, select: noop, collapse: noop, pick: noop, measure: noop },
+      ...{ press: noop, select: noop, collapse: noop, pick: noop, sizeReport: () => noop },
       insets: p.insets.peeking(),
       fades: new HeldFades(),
       boxes: new BoxAims(),

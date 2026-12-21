@@ -12,5 +12,5 @@ export const widthCopyEl = (id: string, key: string, text: string, p: Paint): El
     .opacity(0)
     .h(0)
     .whitespace_nowrap()
-    .on_size_change((size, cx) => p.measure(key, size, cx, true))
+    .on_size_change(p.sizeReport(key, true))
     .child(text)

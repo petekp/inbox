@@ -43,7 +43,7 @@ export function helpLineEl(s: StatusLine, does: string, p: Paint): Element {
         .flex_none()
         .whitespace_nowrap()
         .font_semibold()
-        .on_size_change((size, cx) => p.measure(key, size, cx, true))
+        .on_size_change(p.sizeReport(key, true))
         .child(s.name)
     : div().font_semibold().child(s.name)
   const words = div()

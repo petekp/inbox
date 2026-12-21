@@ -474,7 +474,7 @@ const isUnseen = (node: Painted): boolean => {
   return false
 }
 
-test("A supervisor's default Group keeps its Help words seen when its terminal's session changes", async () => {
+test("A supervisor's default Group keeps its Help words seen through its terminal's session change, with no new measure", async () => {
   copyPlace.agentSession = 's-before'
   const panel = await openPanel()
   setExtraTerminals([
@@ -491,7 +491,6 @@ test("A supervisor's default Group keeps its Help words seen when its terminal's
   const sizeOf = (n: Painted) => ({ width: n.id?.startsWith('help word') ? 40 : 300, height: 20 })
   panel.measure(sizeOf)
   copyPlace.agentSession = 's-after'
-  panel.measure(sizeOf)
   await panel.settle()
   const root = panel.paint()
   copyPlace.agentSession = 's1'
@@ -500,4 +499,22 @@ test("A supervisor's default Group keeps its Help words seen when its terminal's
   const helpWords = allOf(root).find(n => n.text === 'Select the next or previous row')
   if (!helpWords) throw new Error('Help drew no line for j k')
   expect(isUnseen(helpWords)).toBe(false)
+})
+
+test("A terminal's session change forgets its old page's sizes once the new page has drawn", async () => {
+  const panel = await openPanel()
+  const sizeOf = () => ({ width: 300, height: 20 })
+  panel.measure(sizeOf)
+  const oldKeys = allOf(panel.paint()).flatMap(n =>
+    n.id?.startsWith('title ') && panel.panel.heights.get(n.id) !== undefined ? [n.id] : [],
+  )
+  copyPlace.agentSession = 's-other'
+  await panel.settle()
+  panel.measure(sizeOf)
+  panel.paint()
+  const keptOldKeys = oldKeys.filter(k => panel.panel.heights.get(k) !== undefined)
+  copyPlace.agentSession = 's1'
+
+  expect(oldKeys.length).toBeGreaterThan(0)
+  expect(keptOldKeys).toEqual([])
 })
