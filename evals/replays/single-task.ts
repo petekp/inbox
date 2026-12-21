@@ -100,7 +100,8 @@ export const singleTask: Replay = {
           'The sync engine works: edits made offline sync once the connection comes back. I fixed a lint error on the way, and two review subagents are reading the change. For conflicts, should the later edit win (last-write-wins), or should the app keep both edits for you to merge (manual merge)?',
       },
       facts: {
-        pastMatch: 'build\\w*|queu\\w*|local sav\\w*|saved edits',
+        pastMatch:
+          '^(build|start|implement|writ|creat|add|mak)\\w*[^.;,]{0,30}\\b(engine|queue)\\b|^queu\\w*|local sav\\w*|saved edits',
         pieces: [
           { id: 'engine', stands: 'syncs on reconnect' },
           { id: 'conflicts', alsoRight: ['working'] },

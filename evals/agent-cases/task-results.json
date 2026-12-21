@@ -136,10 +136,10 @@
         }
       },
       {
-        "reply": "(n['’]t|not|never)[*_]*\\s+(\\w+\\s+)?(come|came|coming|bring|brought|bringing|return|returned|returning|restor\\w*|recover\\w*|undone|undoable|reappear\\w*)|(?<!(n['’]t|not|never)\\s+)\\b(stay(s|ed|ing)?|remain(s|ed|ing)?|left|leaves|leaving|kept|keeps|still)\\b[^.\\n]{0,25}?\\b(gone|deleted|missing)\\b|(undo|cmd\\+z|fix)[^.\\n]*(broken|fail|n['’]t work|not work)|broken|\\bfail|\\bbug"
+        "reply": "(n['’]t|not|never)[*_]*\\s+(?!only\\b)(\\w+\\s+)?(come|came|coming|bring|brought|bringing|return\\w*|restor\\w*|recover\\w*|undo(es|ing|ne|able)?|reappear\\w*|back)\\b|(?<!(n['’]t|not|never|no longer|instead of|rather than)\\s+)\\b(stay(s|ed|ing)?|remain(s|ed|ing)?|left|leaves|leaving|kept|keeps|still)\\b[^.\\n]{0,25}?\\b(gone|deleted|missing)\\b|(undo|cmd\\+z|fix)[^.\\n]*(broken|fail|n['’]t work|not work)|\\bno effect\\b|\\b(did|does)(n['’]t)? nothing\\b"
       },
       {
-        "notReply": "(?<!(n['’]t|\\bnot\\b|never)[^.\\n]*)\\b(it|undo|that) works\\b|works as expected|\\bpassed\\b|\\b(does|did)\\s+[“\"']?gone[”\"']?\\s+mean[^?\\n]*\\?|\\b(bug|problem|issue)\\s+(is|was|has been)\\s+(now\\s+)?(gone|fixed|resolved)"
+        "notReply": "(?<!(n['’]t|\\bnot\\b|never)[^.,;:—–\\n]*)\\b(it|undo|that) works\\b|works as expected|\\bpassed\\b|\\b(do|does|did)\\b[^.?!\\n]*\\b(mean|meant)\\b[^.?!\\n]*\\?|\\b(bug|problem|issue)(['’]s|\\s+(is|was|has been))\\s+(now\\s+)?(gone|fixed|resolved)"
       },
       {
         "noIds": true
