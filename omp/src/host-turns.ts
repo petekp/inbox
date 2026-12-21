@@ -6,6 +6,7 @@ import type { GitPlace } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import {
   cleared,
+  compacted,
   messageTyped,
   notePrompt,
   startTurn,
@@ -378,10 +379,17 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     showBand(ctx)
   }
 
+  /** A compaction may drop the inbox text the agent read, so the next prompt carries the open items again. */
+  const onSessionCompact = async (_event: unknown, ctx: OmpContext) => {
+    if (isUnattended(ctx)) return
+    await change(sessionIdOf(ctx), compacted).catch(() => undefined)
+  }
+
   return {
     start,
     onSessionShutdown,
     onSessionClear,
+    onSessionCompact,
     onBeforeAgentStart,
     onInput,
     onAgentStart,

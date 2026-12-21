@@ -30,6 +30,15 @@ export function startContext(host: Host, s: Session, source: string | undefined)
   return parts.length > 0 ? parts.join('\n\n') : null
 }
 
+/**
+ * A compaction replaces the conversation with a summary, which may drop the inbox text the agent read beside earlier
+ * prompts. So the next prompt carries the open items with their ids, and the recent closes, again. The closes the agent
+ * read before stay noted, so that prompt lists them apart from the new ones.
+ */
+export function compacted<S extends Session>(s: S): S {
+  return { ...s, told: { ...s.told, inbox: null } }
+}
+
 export function cleared<S extends Session>(s: S): S {
   const nextTurn = s.presence.turnsStarted + 1
 

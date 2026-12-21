@@ -120,3 +120,40 @@ test('once the person answers or closes the last waiting row, a row from a later
   await reply('carry on', 't3')
   expect(await pane.find({ key: 'done-i3' })).toBeDefined()
 })
+
+test('after a compaction drops the inbox text the agent read, the next prompt carries the open items, their ids and the recent closes again', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const summary = { role: 'user' as const, content: [{ type: 'text', text: 'The summary' }] }
+  on('session.compact', () => {
+    w.requestMessages = [summary]
+    return { messages: [{ role: 'user' as const, text: 'The summary', toolUses: [] }] }
+  })
+  world($, on, [])
+  const contextOf = async (text: string) =>
+    ((await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })).context ?? []).join('\n')
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await contextOf('add a greeting cli')
+  await $.turn.complete({ answer: 'Node or Python?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  expect(await contextOf('keep going')).toContain('(close id: i1)')
+  await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', reason: 'settled in chat' } as never)
+  expect(await contextOf('and the tests')).toContain(
+    'Closed since you last read the inbox:\n- "Name the command greet?"',
+  )
+  w.requestMessages = w.requestMessages.map(message => ({
+    role: message.role,
+    content: [
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: message.content.map(block => block.text).join('\n') },
+    ],
+  }))
+  expect(await contextOf('and the docs')).not.toContain('close id')
+
+  await $.session.compact({ trigger: 'auto', messages: [] })
+  const afterCompaction = await contextOf('and the readme')
+  expect(afterCompaction).toContain(
+    'Waiting on the user:\n- (1) "Use Node or Python?"; options: Node / Python; recommended: Node (close id: i1)',
+  )
+  expect(afterCompaction).toContain('Closed since you last read the inbox:\n- "Name the command greet?"')
+  expect(await contextOf('and the changelog')).not.toContain('close id')
+})
