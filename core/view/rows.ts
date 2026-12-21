@@ -102,6 +102,8 @@ export const ROW_COPY = {
   /** The key hint that adds a line in a text field, where a look names the key. */
   newLine: 'new line',
   discard: 'Discard',
+  /** Added to a held row's closed line, so a collapsed held row says its draft waits. */
+  draftKept: 'Your draft is kept',
   clickField: 'Click the field to type',
   relevantFile: 'Relevant file: ',
   allOptions: (count: number) => `All ${count} options`,

@@ -21,6 +21,7 @@ import {
   closedMark,
   shortOutcome,
   deliveryLabel,
+  ROW_COPY,
 } from './rows'
 import type { RowView, ClosedDelivery, ResultMark, RowState, SettledState } from './rows'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
@@ -422,12 +423,17 @@ export function inboxView({
   }
 }
 
-/** Why a held row closed, or that the reply sent since was not confirmed, with its words. */
+/** Why a held row closed and that its draft is kept, or that the reply sent since was not confirmed, with its words. */
 function heldLabel(c: Pick<Closed, 'how' | 'outcome'>, unconfirmed: LastAction | null): string {
   if (unconfirmed) return deliveryLabel('unconfirmed', doneLabel(unconfirmed), unconfirmed.reply)
-  if (c.how === 'answered') return `Answered: ${shortOutcome(c.outcome)}`
+  const why =
+    c.how === 'answered'
+      ? `Answered: ${shortOutcome(c.outcome)}`
+      : c.how === 'claude'
+        ? capitalized(shortOutcome(c.outcome))
+        : `Closed: ${shortOutcome(c.outcome)}`
 
-  return c.how === 'claude' ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`
+  return `${why} · ${ROW_COPY.draftKept}`
 }
 
 /**
