@@ -38,7 +38,7 @@ Add one case per row of the table above to `evals/cases/`, and to `evals/agent-c
 
 ## Decisions for the owner
 
-- **Stale questions (decided).** An item the inbox model added from a `NEW:` line expires after 12 turns with no answer (`STALE_AFTER` in `core/domain/ledger-expiry.ts`). An item the agent recorded (`from: 'record'`) stays open until it is answered or closed. While more than 20 items are open (`MAX_OPEN`), the oldest items the inbox model added expire to make room, and recorded items never do. An expired item's outcome says which rule closed it, so its row shows why, and the next `inbox:` text tells the agent.
+- **Stale questions (decided).** An item the inbox model added from a `NEW:` line expires after 12 turns with no answer (`STALE_AFTER` in `core/domain/ledger-expiry.ts`). An item the agent recorded (`from: 'record'`) stays open until it is answered or closed, and does not count toward the cap. While more than 20 items the inbox model added are open (`MAX_OPEN`), the oldest of them expire. Once more than 20 recorded items are open, the `record` answer gives the count and asks the agent to close each one the work has settled. An expired item's outcome says which rule closed it, so its row shows why, and the next `inbox:` text tells the agent.
 - **Missed closes (decided).** With change 1, a question the work has made moot stays open until the agent or the person closes it. An occasional extra open row is accepted as the cost of never losing an unanswered decision.
 
 ## Checks

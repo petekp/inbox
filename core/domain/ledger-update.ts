@@ -305,7 +305,7 @@ export function addFinding(
 }
 
 type AgentItemResult =
-  | { ledger: Ledger; is: 'added'; id: string; expired: Item | null }
+  | { ledger: Ledger; is: 'added'; id: string }
   /** `newRec` is the recommendation the record changed the item to, or null when it kept the item's own. */
   | {
       ledger: Ledger
@@ -357,7 +357,7 @@ export function settledRepeatOf(
  * to that item, gives it the recommendation when that names one of the item's options, and stamps its `reportedAt`.
  * One that repeats a closed item is skipped, unless `settledRepeatOf` says it may be asked again. So is one that raises
  * a finding the person dismissed.
- * `expireOpen` says which open items expire to make room. A finding the new ask restates closes, so one thing shows in one list.
+ * Nothing expires when the agent records an item. A finding the new ask restates closes, so one thing shows in one list.
  */
 export function addAgentItem(
   ledger: Ledger,
@@ -395,15 +395,13 @@ export function addAgentItem(
 
   const id = `i${ledger.nextId}`
   const items = [...ledger.items, { ...entry, label: null, id, turn: ledger.turn, at: now, from: 'record' as const }]
-  const { kept, expired } = expireOpen(items, ledger.turn, now)
-  const closed = [...ledger.closed, ...expired]
   const asked = { ...entry, label: null }
   const restated = ledger.findings.filter(f => asksAbout(asked, f))
-  const base: Ledger = { ...ledger, items: kept, closed, nextId: ledger.nextId + 1, batchTurn: ledger.turn }
-  const next = reopenAskedFindings(
-    restated.reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: 'update' }, now, id), base),
-    closed.slice(ledger.closed.length),
+  const base: Ledger = { ...ledger, items, nextId: ledger.nextId + 1, batchTurn: ledger.turn }
+  const next = restated.reduce(
+    (l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: 'update' }, now, id),
+    base,
   )
 
-  return { ledger: next, is: 'added', id, expired: expired[0]?.item ?? null }
+  return { ledger: next, is: 'added', id }
 }

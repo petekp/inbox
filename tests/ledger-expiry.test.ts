@@ -8,6 +8,9 @@ import { addAgentItem, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { outcomeLabel } from '../core/view/rows'
 import { REPLY } from './ledger-helpers'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { recordItem } from '../core/runtime/record-tool'
 
 const ASKS = [
   'Rename the search index to catalog?',
@@ -51,19 +54,46 @@ function record(ledger: Ledger, ask: string, now: number): Ledger {
   return addAgentItem(ledger, { kind: 'question', ask, options: ['Yes', 'No'], rec: null, helps: [] }, now).ledger
 }
 
+function recordedAll(asks: string[]): Ledger {
+  return asks.reduce((l, ask, n) => record(l, ask, 1000 + n), { ...EMPTY, turn: 1 })
+}
+
+const newLines = (asks: string[]) => asks.map(ask => `NEW: decide | - | ${ask} | Yes / No | -`).join('\n')
+
 describe('expiry of open items', () => {
-  test('items the agent recorded stay open past the cap, and the oldest items the inbox model added close instead', () => {
-    const first = record({ ...EMPTY, turn: 1 }, 'Move billing to the new Postgres cluster?', 1000)
-    const added = applyUpdate({ ...first, turn: 2 }, parsed(REPLY), 1100, 2)
-    const full = ASKS.reduce((l, s, n) => record(l, s, 1200 + n), added)
-    const recordedIds = full.items.filter(i => i.from === 'record').map(i => i.id)
-    expect(recordedIds.length).toBe(ASKS.length + 1)
-    expect(full.closed.map(c => [c.id, c.item?.from, c.how])).toEqual([
-      ['i2', 'update', 'expired'],
-      ['i3', 'update', 'expired'],
-      ['i4', 'update', 'expired'],
-    ])
+  test('a question the inbox model adds stays open beside 20 questions the agent recorded', () => {
+    const recorded = recordedAll(ASKS.slice(0, 20))
+    const asked = applyUpdate({ ...recorded, turn: 2 }, parsed(newLines(['Deploy the docs site on Friday?'])), 2000, 2)
+    expect(asked.items.map(i => i.ask)).toContain('Deploy the docs site on Friday?')
+    expect(asked.items.length).toBe(21)
+    expect(asked.closed).toEqual([])
+  })
+
+  test('questions the agent recorded never expire, and past 20 the record answer asks it to close what is settled', () => {
+    const recorded = recordedAll(ASKS.slice(0, 20))
+    const answer = recordItem(
+      CLAUDE_CODE,
+      recorded,
+      { kind: 'question', ask: ASKS[20], options: ['Yes', 'No'] },
+      2000,
+      TOOL_FIELDS,
+    )
+    expect(answer.ledger.items.length).toBe(21)
+    expect(answer.ledger.closed).toEqual([])
+    expect(answer.result).toContain(
+      'You have 21 recorded questions and tasks open. Close each one the work has settled, with a reason.',
+    )
+    const later = applyUpdate({ ...answer.ledger, turn: 30 }, parsed('NONE'), 3000, 30)
+    expect(later.items.length).toBe(21)
+  })
+
+  test('past 20 items the inbox model added, the oldest closes and says why', () => {
+    const recorded = record({ ...EMPTY, turn: 1 }, 'Move billing to the new Postgres cluster?', 1000)
+    const full = applyUpdate({ ...recorded, turn: 2 }, parsed(newLines(ASKS)), 2000, 2)
+    expect(full.items.filter(i => i.from === 'record').length).toBe(1)
+    expect(full.items.filter(i => i.from !== 'record').length).toBe(20)
     const crowdedOut = firstClosed(full)
+    expect([full.closed.length, crowdedOut.ask]).toEqual([1, ASKS[0]])
     expect(outcomeLabel(crowdedOut)).toBe('Expired: too many open items')
     expect(closedText([crowdedOut])).toBe(
       `Closed since you last read the inbox:\n- "${crowdedOut.ask}" → expired before the user answered: too many items were open. Ask it again if it still matters.`,

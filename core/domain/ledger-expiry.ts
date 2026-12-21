@@ -6,8 +6,8 @@ const STALE_AFTER = 12
 
 /** The outcome of an item that expired before its close said why. Saved ledgers still hold it. */
 export const EXPIRED = 'expired, unanswered'
-export const EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`
-export const EXPIRED_FULL = 'expired: too many open items'
+const EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`
+const EXPIRED_FULL = 'expired: too many open items'
 
 /** Why an expired item closed, as the agent reads it after "expired before the user answered". */
 export function expiredReason(outcome: string): string {
@@ -17,17 +17,18 @@ export function expiredReason(outcome: string): string {
   return ''
 }
 
+const isAdded = (i: Item) => i.from !== 'record'
+
 /**
  * The open items that stay at `turn`, and the closes of those that expire. An item the agent recorded stays open
- * until it is answered or closed. An item the inbox model added expires once it has waited more than STALE_AFTER
- * turns. While more than MAX_OPEN items are open, the oldest the inbox model added expire to make room, and items the
- * agent recorded never do.
+ * until it is answered or closed, and does not count toward MAX_OPEN. An item the inbox model added expires once it
+ * has waited more than STALE_AFTER turns. While more than MAX_OPEN of those are open, the oldest expire.
  */
 export function expireOpen(items: Item[], turn: number, now: number): { kept: Item[]; expired: Closed[] } {
-  const isStale = (i: Item) => i.from !== 'record' && turn - i.turn > STALE_AFTER
+  const isStale = (i: Item) => isAdded(i) && turn - i.turn > STALE_AFTER
   const fresh = items.filter(i => !isStale(i))
-  const spare = fresh.length - MAX_OPEN
-  const crowdedOut = new Set(fresh.filter(i => i.from !== 'record').slice(0, Math.max(0, spare)))
+  const added = fresh.filter(isAdded)
+  const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)))
   const expired = items.flatMap(i =>
     isStale(i)
       ? [closedRecord(i, { outcome: EXPIRED_STALE, how: 'expired' }, now)]
@@ -37,4 +38,11 @@ export function expireOpen(items: Item[], turn: number, now: number): { kept: It
   )
 
   return { kept: fresh.filter(i => !crowdedOut.has(i)), expired }
+}
+
+/** How many open items the agent recorded, when that is more than MAX_OPEN. Otherwise null. */
+export function recordedPastCap(items: Item[]): number | null {
+  const count = items.filter(i => i.from === 'record').length
+
+  return count > MAX_OPEN ? count : null
 }
