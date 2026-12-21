@@ -163,7 +163,10 @@ export function renderInboxView(
   const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined)
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx)
-  const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now)
+  const shownView = sessionViews?.view ?? null
+  const isStatusGoalMet = !isZoomed && showsMetGoal(shownView && { is: 'inbox', view: shownView }, ui)
+  const fit = paneFit(host, zoom, isStatusGoalMet)
+  const screen = isZoomed ? null : screenAt(host, host.read, ui, shownView, now, fit.isDoneFoldLevel)
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null
   if (editing !== null && host.scopes.typing === null) {
     // GPUI cannot move focus during render.
@@ -181,7 +184,6 @@ export function renderInboxView(
   const footerAncestors = buildFooterAncestors(host, footer)
   const footerExtra = buildFooterExtra(host, footer)
   const activeTab = isZoomed ? 'overview' : ui.tab
-  const isStatusGoalMet = showsMetGoal(screen, ui)
   const tracksOf = isAll
     ? `scoped:all ${host.scopes.isHelpShown}`
     : isGroup
@@ -228,7 +230,7 @@ export function renderInboxView(
     tab: activeTab,
     timeLeft: new Map(),
     input: rowId => (host.input?.rowId === rowId ? host.input.state : null),
-    ...paneFit(host, zoom, isStatusGoalMet),
+    ...fit,
     fades: host.fades,
     boxes: host.boxes,
     insets: host.insets,

@@ -184,7 +184,7 @@ function reflowCopyEl(b: Block, drawing: string, el: (b: Block, p: Paint) => Ele
     .on_size_change(p.sizeReport(copy.key))
     .child(
       v_flex()
-        .pr(copy.paint.insets.wrapOf(drawing, insetOf(b), p.now))
+        .pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now))
         .child(el(b, copy.paint)),
     )
 }
@@ -331,7 +331,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     if (!look || !f) throw new Error(`no look for block ${b.id}`)
     const { m, fade, slide } = look
     const key = m?.springId ?? b.id
-    const inset = insetOf(b)
+    const inset = insetOf(b, p)
     const drawn = v_flex()
       .id(`drawing ${key}`)
       .relative()

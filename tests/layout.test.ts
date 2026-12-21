@@ -4,6 +4,7 @@ import { test } from './test-with-timeout'
 import {
   actionsOutdent,
   cellNesting,
+  pointNesting,
   terminalDeepestAt,
   CHILD_GAP_PT,
   EDGE_PT,
@@ -63,6 +64,28 @@ test('in whole cells, a nested Status row takes the full step while its deepest 
   expect([25, 24, 21, 20].map(c => nesting(c, true))).toEqual([full, narrow, narrow, level])
   expect(22 - 3 - STATUS_DEEPEST_DEPTH * STATUS_STEP_CELLS.full).toBe(MIN_TEXT_COLUMN_CELLS)
   expect(19 - 3 - STATUS_DEEPEST_DEPTH * STATUS_STEP_CELLS.narrow).toBe(MIN_TEXT_COLUMN_CELLS)
+})
+
+test('in points, a nested Status row shrinks its step, then a met goal’s inset down to a step, then levels an open done fold', () => {
+  const at = (step: number, inset: number, isDoneFoldLevel: boolean) => ({ step, inset, isDoneFoldLevel })
+  const nesting = (width: number, isGoalMet: boolean) => pointNesting(width, STATUS_INDENT_PT, isGoalMet)
+
+  expect([360, 172, 171, 144].map(w => nesting(w, false))).toEqual([
+    at(MARK_PT, 0, false),
+    at(MIN_STEP_PT, 0, false),
+    at(MIN_STEP_PT, 0, true),
+    at(MIN_STEP_PT, 0, true),
+  ])
+  expect([360, 196, 190, 184, 183, 144].map(w => nesting(w, true))).toEqual([
+    at(MARK_PT, MARK_PT, false),
+    at(MIN_STEP_PT, MARK_PT, false),
+    at(MIN_STEP_PT, 18, false),
+    at(MIN_STEP_PT, MIN_STEP_PT, false),
+    at(MIN_STEP_PT, MIN_STEP_PT, true),
+    at(MIN_STEP_PT, MIN_STEP_PT, true),
+  ])
+  const insets = Array.from({ length: 300 }, (_, n) => nesting(100 + n, true).inset)
+  expect(insets.every((inset, n) => n === 0 || Math.abs(inset - (insets[n - 1] ?? 0)) <= 1)).toBe(true)
 })
 
 test('a Status row’s buttons gain the mark column as the indent step shrinks, and slide with the width without a jump', () => {

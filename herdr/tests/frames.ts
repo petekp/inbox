@@ -127,6 +127,7 @@ export function layoutAtRest(
   measuredWidths: Record<string, number> = {},
   rowTextRoom = PANE_WIDTH,
   isNarrow = false,
+  paneWidth?: number,
 ) {
   const heights = new Heights()
   for (const [key, width] of Object.entries(measuredWidths))
@@ -144,6 +145,8 @@ export function layoutAtRest(
       LINE,
     ),
     () => undefined,
+    0,
+    paneWidth,
   )
 }
 

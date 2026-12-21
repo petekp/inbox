@@ -12,6 +12,7 @@ import {
   hasTreeDown,
   isParentCollapsed,
   milestoneRows,
+  withDoneFoldsLevel,
   unfoldedRows,
 } from '../../core/view/status-folds'
 import { statusGaps } from '../../core/view/status-gaps'
@@ -327,13 +328,16 @@ type StatusUi = {
   isCollapsed: IsCollapsed
   presses: EarlierPresses
   goalField: Field | null
+  /** Whether an open done fold's rows sit level with it, in a pane too narrow for its deepest rows (`pointNesting`). */
+  isDoneFoldLevel: boolean
 }
 
 /**
  * The goal's section: its heading with the goal's buttons, its text and the lines under it, then each milestone on the
  * path and its work, with the Later rule before the first milestone that waits under it.
  */
-function goalBlocks(page: StatusPage, { isUnfolded, isCollapsed, presses, goalField }: StatusUi): Block[] {
+function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
+  const { isUnfolded, isCollapsed, presses, goalField } = ui
   const g = page.goal
   const heading: Block = {
     kind: 'heading',
@@ -375,7 +379,8 @@ function goalBlocks(page: StatusPage, { isUnfolded, isCollapsed, presses, goalFi
     : []
   const shown = shownMilestones(g, isUnfolded)
   const path = shown.flatMap((m, n): Block[] => {
-    const rows = milestoneRows(m, isUnfolded, isCollapsed, presses)
+    const unleveled = milestoneRows(m, isUnfolded, isCollapsed, presses)
+    const rows = ui.isDoneFoldLevel ? withDoneFoldsLevel(unleveled) : unleveled
     const joints = workJoints(rows, m.line)
 
     return [

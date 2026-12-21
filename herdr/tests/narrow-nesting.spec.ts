@@ -122,3 +122,61 @@ test('only the Status tab with Help shut counts a met goal in the step, so tree 
   expect(showsMetGoal({ is: 'message' }, { tab: 'overview', isHelpShown: false })).toBe(false)
   expect(showsMetGoal(null, { tab: 'overview', isHelpShown: false })).toBe(false)
 })
+
+const SMALLEST_PANE = 144
+
+function metGoalScreen() {
+  const s = demoSession(NOW, AGENT)
+  const o = s.ledger.overview
+  if (!o?.goal) throw new Error('the demo has no goal')
+  const met = {
+    ...o,
+    goal: { ...o.goal, metAt: NOW },
+    milestones: o.milestones.map(m => ({ ...m, status: 'done' as const })),
+    serves: { ...o.serves, s7: 'm2', s8: 'm2' },
+  }
+  const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
+
+  return { ...demoScreen(), view: sessionView({ ...s, ledger: { ...s.ledger, overview: met } }, NOW, SETTLED_MS, holds) }
+}
+
+function metGoalLinesAt(paneWidth: number) {
+  const fit = paneFit({ paneWidth, listHeight: null }, 1, true)
+  const screen = { ...metGoalScreen(), isDoneFoldLevel: fit.isDoneFoldLevel }
+  const blocks = tabBlocks(screen, uiOn('overview', { statusUnfolded: ['m2-done'] }))
+  const { placed } = layoutAtRest(blocks, {}, paneWidth - TEXT_X - EDGE)
+  const leftOf = (id: string) => {
+    const drawing = [...placed.keys()].find(n => n.id === `drawing ${id}`)
+    const line = [...placed.keys()].find(n => n.id === `indent ${id}`)
+    if (drawing?.style.left === undefined || line?.style.left === undefined) throw new Error(`${id} is not drawn`)
+
+    return drawing.style.left + line.style.left
+  }
+
+  return { milestone: leftOf('m2'), doneRow: leftOf('s7') }
+}
+
+test("in the smallest pane, a met goal's milestones step in one step and an open done fold's rows sit level with it, so a deep row keeps whole words", () => {
+  expect(metGoalLinesAt(WIDE_PANE)).toEqual({ milestone: MARK_W, doneRow: MARK_W + 2 * MARK_W })
+  expect(metGoalLinesAt(SMALLEST_PANE)).toEqual({ milestone: MIN_STEP_PT, doneRow: MIN_STEP_PT + MIN_STEP_PT })
+})
+
+function goalButtonTopsAt(paneWidth: number): number[] {
+  const blocks = tabBlocks(metGoalScreen(), uiOn('overview'))
+  const { placed } = layoutAtRest(blocks, {}, paneWidth - TEXT_X - EDGE, false, paneWidth)
+  const heading = blocks.find(b => b.id === 'goal heading')
+  if (heading?.kind !== 'heading' || heading.buttons.length < 2) throw new Error('the met goal has no buttons')
+
+  return heading.buttons.map(b => {
+    const label = [...placed].find(([n]) => n.text === b.label)
+    if (label === undefined) throw new Error(`the goal's ${b.label} is not drawn`)
+    return label[1].top
+  })
+}
+
+test("the goal's buttons wrap to lines of their own in a pane too narrow for both, so none runs past its edge", () => {
+  const [wideFirst, wideSecond] = goalButtonTopsAt(WIDE_PANE)
+  const [narrowFirst, narrowSecond] = goalButtonTopsAt(SMALLEST_PANE)
+  expect(wideSecond).toBe(wideFirst)
+  expect((narrowSecond ?? 0) > (narrowFirst ?? 0)).toBe(true)
+})

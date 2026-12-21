@@ -22,8 +22,18 @@ type Look = {
   place: { machine: string | null }
 }
 
-/** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
-export function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: SessionView | null, now: number) {
+/**
+ * What the look draws for `read` and the controller state `ui`, with `view` the session's view of them, and with an open
+ * done fold's rows level with it when `isDoneFoldLevel`.
+ */
+export function screenAt(
+  look: Look,
+  read: HeldRead | null,
+  ui: UiState,
+  sessionView: SessionView | null,
+  now: number,
+  isDoneFoldLevel = false,
+) {
   const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut)
   const collapsed = (v: SessionView) => collapsedOf(ui, v)
   const presses = {
@@ -34,6 +44,7 @@ export function screenAt(look: Look, read: HeldRead | null, ui: UiState, session
     queue: look.queue,
     pressNote: noticeOf(ui, now),
     unreachable: look.unreachable,
+    isDoneFoldLevel,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
 

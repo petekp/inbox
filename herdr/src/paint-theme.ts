@@ -29,8 +29,7 @@ import {
   FILL_RADIUS_PT,
   STATUS_INDENT_PT,
   actionsOutdent,
-  indentStep,
-  statusRowsInsetPt,
+  pointNesting,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
@@ -239,11 +238,14 @@ export const MARK_W = MARK_PT
 export const TEXT_X = EDGE + MARK_W
 
 /**
- * How far each depth of nesting steps in, in a pane `paneWidth` wide at zoom 1, as the Codex tab's Status steps. A met
- * goal's milestones sit a mark further in, so `isGoalMet` leaves their deepest rows the same text column.
+ * How Status rows nest in a pane `paneWidth` wide at zoom 1 (`pointNesting`). A met goal's milestones sit further in,
+ * so `isGoalMet` leaves their deepest rows the same text column.
  */
-export const nestStep = (paneWidth: number, isGoalMet = false) =>
-  indentStep(paneWidth, STATUS_INDENT_PT, statusRowsInsetPt(isGoalMet))
+export const statusNesting = (paneWidth: number, isGoalMet = false) =>
+  pointNesting(paneWidth, STATUS_INDENT_PT, isGoalMet)
+
+/** How far each depth of nesting steps in, in a pane `paneWidth` wide at zoom 1, as the Codex tab's Status steps. */
+export const nestStep = (paneWidth: number, isGoalMet = false) => statusNesting(paneWidth, isGoalMet).step
 
 /** Where a Status line's buttons start, from its mark's column: less than its text as the step shrinks. */
 export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
@@ -338,6 +340,8 @@ export type Paint = {
   rowTextRoom: number
   /** How far each depth of nesting steps in (`nestStep`). */
   step: number
+  /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
+  statusInset: number
   /** The width the tab row holds inside the pane's padding. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
@@ -367,13 +371,20 @@ export const paneFit = (
   reported: { paneWidth: number; listHeight: number | null },
   zoom: number,
   isGoalMet: boolean,
-) => ({
-  isNarrow: reported.paneWidth / zoom < NARROW_PANE,
-  listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-  rowTextRoom: Math.max(0, reported.paneWidth / zoom - TEXT_X - EDGE),
-  step: nestStep(reported.paneWidth / zoom, isGoalMet),
-  tabRowRoom: Math.max(0, reported.paneWidth / zoom - 2 * EDGE),
-})
+) => {
+  const width = reported.paneWidth / zoom
+  const nesting = statusNesting(width, isGoalMet)
+
+  return {
+    isNarrow: width < NARROW_PANE,
+    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
+    rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
+    step: nesting.step,
+    statusInset: nesting.inset,
+    isDoneFoldLevel: nesting.isDoneFoldLevel,
+    tabRowRoom: Math.max(0, width - 2 * EDGE),
+  }
+}
 
 /** A size callback that keeps what `read` takes from a box's size as `view[key]`, and draws again when that changed. */
 export const onSize =
