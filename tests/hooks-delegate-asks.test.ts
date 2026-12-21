@@ -54,7 +54,7 @@ test('in a delegate’s Herdr app terminal, the record tool refuses questions an
     'This is a delegate session: record only findings, and send questions and tasks to the session in Herdr terminal t1, with `hc send t1`.',
   )
   expect(question).toMatch(/^Not recorded: this is a delegate session/)
-  expect(question).toContain('message the session in Herdr terminal t1, with `hc send t1`.')
+  expect(question).toContain('Send this one to the session in Herdr terminal t1, with `hc send t1`.')
   expect(task).toBe(question)
   expect(finding).not.toMatch(/^Not recorded/)
   expect(storedAsks()).toEqual({ items: [], findings: ['The cache keys skip the tenant'] })

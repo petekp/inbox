@@ -12,7 +12,7 @@ import {
 import { gitPlaceIn } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
 import { delegatesInHerdr, herdrTarget } from '../../core/remote/herdr'
-import type { DelegateSession } from '../../core/remote/hc-terminals'
+import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import { toolActivity } from '../../core/domain/catch-up-text'
 import { childEnded } from '../../core/domain/status-children'
 import { turnReply } from '../../core/domain/text'
@@ -105,7 +105,7 @@ export type HookDeps = {
   /** Removes the session's summary, which scoped inboxes list. Undefined when there is no state folder. */
   removeSummary?: (sessionId: string) => Promise<void>
   /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
-  delegate?: (sessionId: string) => Promise<DelegateSession | null>
+  delegate?: (sessionId: string) => Promise<DelegateRead>
 }
 
 export async function handleHook(input: HookInput, deps: HookDeps): Promise<Record<string, unknown> | null> {
@@ -223,7 +223,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       let arrival: string | null | undefined
       const [withHistory, delegate] = await Promise.all([
         readHistoryAhead(read),
-        input.agent_id ? null : (deps.delegate?.(id).catch(() => null) ?? null),
+        input.agent_id ? null : (deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? null),
       ])
       // Steered input keeps the id of the turn it joins, so a prompt with another id starts a new turn, and a turn
       // that still reads as running lost its end.

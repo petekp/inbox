@@ -308,15 +308,19 @@ export function recordById(
     ignored
   if (u.changed.length === 0)
     return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${leftOut}`)
-  const noCommand = commandStepProblem(u.value, fields.record)
+  const isStepsCheckDue = u.changed.some(field => ['ask', 'kind', 'steps', 'plain steps'].includes(field))
+  const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : ''
   const refusal = reaskRefusal(ledger, item, u.value, below, unsent) || (noCommand ? refusalText([noCommand]) : '')
   if (refusal) return unchanged(ledger, refusal + ignored)
   const whyDropped = u.isWhyDropped ? ' Its old why was dropped, since it was for the old rec.' : ''
+  const kindDropped =
+    u.kindDropped.length > 0 ? ` Its ${fieldList(u.kindDropped)} went, since a ${u.value.kind} has none.` : ''
 
   return {
     ledger: { ...ledger, items: ledger.items.map(i => (i === item ? u.value : i)) },
     result:
       `Updated ${id}, "${u.value.ask}": changed its ${fieldList(u.changed)}. The user sees it in ${host.surface}.` +
+      kindDropped +
       whyDropped +
       readRecText(read.readRec) +
       leftOut +

@@ -296,3 +296,26 @@ test("a delegate session's prompt reads where its questions and tasks go, and an
   )
   assert.equal(await handleHook(prompt, hookDeps(tempDir())), null)
 })
+
+test('after a compaction, a prompt never lists a close the agent read before as new, and lists a later close as new', async () => {
+  const dir = tempDir()
+  const deps = hookDeps(dir)
+  const closed = (id: string, ask: string, outcome: string) =>
+    ({ id, kind: 'question', ask, outcome, how: 'answered', at: 1 }) as const
+  const read = closed('i1', 'Which cache should the API use?', 'Redis')
+  const later = closed('i2', 'Which database?', 'Postgres')
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
+  await updateState(dir, 's1', s => ({
+    ...s,
+    ledger: { ...s.ledger, closed: [read] },
+    told: { inbox: inboxText(CODEX, { ...s.ledger, closed: [read] }, false), closed: ['i1'] },
+  }))
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'compact' }), deps)
+  await updateState(dir, 's1', s => ({ ...s, ledger: { ...s.ledger, closed: [later, ...s.ledger.closed] } }))
+  const out = await handleHook(input('UserPromptSubmit', { prompt: 'Go on', turn_id: 't2' }), deps)
+  const context = out?.hookSpecificOutput.additionalContext ?? ''
+  const listedAsNew = context.split('Closed since you last read the inbox:')[1] ?? ''
+
+  assert.match(listedAsNew, /^\n- "Which database\?" → Postgres/)
+  assert.doesNotMatch(listedAsNew, /Which cache/)
+})

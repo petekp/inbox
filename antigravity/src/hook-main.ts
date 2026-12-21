@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { herdrTarget } from '../../core/remote/herdr'
-import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { delegateReadOf } from '../../core/remote/delegate-routing'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { detachedUpdate } from '../../node-host/detached-update'
@@ -50,7 +50,7 @@ async function main() {
     herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
     openPanel: () => openPanelIn(run, target, "Couldn't open the inbox: agy runs outside a Herdr app terminal."),
     removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
-    delegate: resolveDelegateReader({
+    delegate: delegateReadOf({
       env,
       herdrTarget: target,
       run,

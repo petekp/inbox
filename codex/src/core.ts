@@ -16,7 +16,7 @@ import { SETTLE_WINDOW_MS } from './settle'
 import type { Heard, SessionState } from './state'
 import { CODEX } from './texts'
 import type { OpenHerdrAsk } from '../../core/remote/herdr-ask'
-import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { DelegateRead } from '../../core/remote/hc-terminals'
 
 const TAB_OPEN_MS = 15_000
 
@@ -50,7 +50,7 @@ export function notePrompt(
   s: SessionState,
   text: string,
   now: number,
-  delegate: DelegateSession | null = null,
+  delegate: DelegateRead = null,
 ): { state: SessionState; notes: string[]; sentBy: SentBy | null } {
   return notePromptIn(CODEX, s, text, isTabOpen(s, now), delegate)
 }

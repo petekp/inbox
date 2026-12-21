@@ -18,7 +18,7 @@ import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../.
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
 
 function recordDescription(host: Host): string {
-  return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing. A delegate session, one that another session started, records only findings and sends its questions and tasks to that session.
+  return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing. When the "inbox:" text says this is a delegate session, record only findings, and send questions and tasks where it says.
 - question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". A question you can offer no answers to, such as what they saw, goes in your reply only.
 - task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
 - finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it in your reply. Put why it matters, its cause and what you would do in detail. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
@@ -54,7 +54,7 @@ type Presses = { lastActions: Record<string, LastAction>; turnStartedAt: number 
  * asks the person.
  */
 function delegateRefusal(delegate: DelegateSession): string {
-  return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${delegateRoute(delegate)}. That session asks the user what only they can decide. Findings are still recorded.`
+  return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Send this one to ${delegateRoute(delegate)}. That session asks the user what only they can decide. Findings are still recorded.`
 }
 
 /**

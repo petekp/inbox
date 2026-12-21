@@ -4,7 +4,7 @@ import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
-import type { DelegateSession } from '../remote/hc-terminals'
+import type { DelegateRead } from '../remote/hc-terminals'
 import { addActivity } from '../domain/catch-up-text'
 import { carryText, promptNotes, screenText, START_TITLE } from '../domain/inbox-text'
 import { guidanceText } from '../domain/model-text'
@@ -75,7 +75,7 @@ export function notePrompt<S extends Session>(
   s: S,
   text: string,
   isOpen: boolean,
-  delegate: DelegateSession | null,
+  delegate: DelegateRead,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
   const matched = matchSent(s, text)
   const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate)
@@ -262,7 +262,7 @@ export function recordPrompt<S extends Session>(
   isOpen: boolean,
   sentBy: SentBy | null,
   personSource: 'prompt' | 'command',
-  delegate: DelegateSession | null,
+  delegate: DelegateRead,
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 }

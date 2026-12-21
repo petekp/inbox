@@ -1,4 +1,4 @@
-import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { DelegateRead } from '../../core/remote/hc-terminals'
 import { dialogActivity, dialogQuestions } from '../../core/domain/catch-up-text'
 import { childrenCutOff, childStarted, childWorked, delegatesRan } from '../../core/domain/children'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
@@ -180,7 +180,7 @@ export function applyTurnEvent(
     reply,
     tab = null,
     delegate = null,
-  }: { now: number; isOpen: boolean; reply: string; tab?: ScreenTab | null; delegate?: DelegateSession | null },
+  }: { now: number; isOpen: boolean; reply: string; tab?: ScreenTab | null; delegate?: DelegateRead },
 ): Applied {
   const plain = (state: AgyState, update: Applied['update'] = 'none'): Applied => ({
     state,

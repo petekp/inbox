@@ -1,3 +1,4 @@
+import { DELEGATE_UNREAD } from '../../core/remote/hc-terminals'
 import { isSameTaskList, ompTodoFromBranch } from '../../core/domain/host-tasks'
 import { guidanceText } from '../../core/domain/model-text'
 import { gitPlaceIn } from '../../core/domain/gh'
@@ -100,7 +101,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const hostTasks = finishedReply === null ? [] : ompTodoFromBranch(ctx.sessionManager.getBranch())
     let notes: string[] = []
     let arrival: string | null | undefined
-    const delegate = await context.delegate(id).catch(() => null)
+    const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
     const written = await change(id, s => {
       const before = finishedReply === null ? s : turnStarted(endedTurn(id, s, finishedReply, at, { hostTasks }), at)
       const r = notePrompt(OMP, before, text, openPanels.has(id), delegate)

@@ -1,5 +1,5 @@
 import type { Closed, Finding, Item, Ledger, Told } from '../../types'
-import type { DelegateSession } from '../remote/hc-terminals'
+import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
 import type { Host } from './model-text'
 import { isOpen } from './status-limits'
@@ -176,8 +176,10 @@ export function delegateRoute(delegate: DelegateSession): string {
     : 'the session that started this one'
 }
 
+const DELEGATE_LINE_START = 'This is a delegate session:'
+
 function delegateLine(delegate: DelegateSession): string {
-  return `This is a delegate session: record only findings, and send questions and tasks to ${delegateRoute(delegate)}. When that session relays the user's answer to an open item, close the item with that answer.`
+  return `${DELEGATE_LINE_START} record only findings, and send questions and tasks to ${delegateRoute(delegate)}. When that session relays the user's answer to an open item, close the item with that answer.`
 }
 
 /** `delegate` names the session that started this one, or is null when this is not a delegate session. */
@@ -215,19 +217,26 @@ export function closedText(closed: Closed[], readBefore: Closed[] = []): string 
 
 export const TOLD_NOTHING: Told = { inbox: null, closed: [] }
 
-/** `unsent` holds the closes whose answer the person gave in the inbox and whose message has not reached the agent. */
+/**
+ * `unsent` holds the closes whose answer the person gave in the inbox and whose message has not reached the agent.
+ * `delegate` is whether the session is a delegate. When the lookup could not read it, the delegate line the agent last
+ * read stays.
+ */
 export function promptNotes(
   host: Host,
   ledger: Ledger,
   prompt: { text: string; isPress: boolean; isOpen: boolean },
   told: Told,
   unsent: ReadonlySet<string> = new Set(),
-  delegate: DelegateSession | null = null,
+  delegate: DelegateRead = null,
 ): { notes: string[]; told: Told } {
   const notes: string[] = []
   const answer = prompt.isPress ? null : answerNote(ledger, prompt.text)
   if (answer) notes.push(answer)
-  const inbox = inboxText(host, ledger, prompt.isOpen, delegate)
+  const isUnread = typeof delegate === 'string'
+  const readLine = isUnread ? told.inbox?.split(NL).find(line => line.startsWith(DELEGATE_LINE_START)) : undefined
+  const listed = inboxText(host, ledger, prompt.isOpen, isUnread ? null : delegate)
+  const inbox = readLine ? `${listed}${NL}${readLine}` : listed
   const toldClosed = new Set(told.closed)
   const sendable = ledger.closed.filter(d => !unsent.has(d.id))
   const isResent = told.inbox === null && toldClosed.size > 0
@@ -235,7 +244,7 @@ export function promptNotes(
     sendable.filter(d => !toldClosed.has(d.id)),
     isResent ? sendable.filter(d => toldClosed.has(d.id)) : [],
   )
-  const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0 && delegate === null
+  const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0 && !inbox.includes(DELEGATE_LINE_START)
   if (!closed && (inbox === told.inbox || (isEmpty && told.inbox === null))) return { notes, told }
   notes.push(closed ? `${inbox}${NL}${closed}` : inbox)
 

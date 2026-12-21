@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { EMPTY } from '../core/domain/ledger'
+import { addAgentItem } from '../core/domain/ledger-update'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recordClose, toolAnswer } from '../core/runtime/tools'
 import { promptNotes } from '../core/domain/inbox-text'
@@ -228,7 +229,7 @@ describe('the record tool', () => {
     const asked = record({ ...EMPTY, turn: 1 }, cache).ledger
     const task = record(asked, { id: 'i1', kind: 'task', ask: 'Pick the cache in the admin page' })
     expect(task.result).toStartWith(
-      'Updated i1, "Pick the cache in the admin page": changed its kind, ask, context, option_notes, rec and why.',
+      'Updated i1, "Pick the cache in the admin page": changed its kind and ask. The user sees it in the /inbox pane. Its context, option_notes, rec and why went, since a task has none.',
     )
     expect(task.ledger.items[0]).toMatchObject({ kind: 'task', options: ['Redis', 'Memcached'], rec: null })
     expect(task.ledger.items[0]?.context).toBeUndefined()
@@ -255,20 +256,36 @@ describe('the record tool', () => {
     expect(r.ledger.items[0]?.recReason).toBeUndefined()
   })
 
-  test('a task to run a command is not recorded without the command in its steps', () => {
-    const refusal =
-      'Not recorded: this task asks the user to run a command, so give the command in steps, written bare, such as "npm login".'
-    const ask = 'Run the migration script with your password'
-    expect(record(EMPTY, { kind: 'task', ask }).result).toBe(refusal)
-    expect(record(EMPTY, { kind: 'task', ask: 'Run `npm login`', steps: ['Have your password ready'] }).result).toBe(
-      refusal,
+  test('a task whose ask quotes a command is not recorded until a step carries that command', () => {
+    const task = (ask: string, steps?: string[]) => record(EMPTY, { kind: 'task', ask, ...(steps ? { steps } : {}) })
+    expect(task('Sign in with `gh auth login`').result).toBe(
+      'Not recorded: this task\'s ask quotes the command `gh auth login`, so give it in steps, written bare, as "gh auth login".',
     )
-    expect(record(EMPTY, { kind: 'task', ask, steps: ['npm run migrate'] }).result).toStartWith('Recorded.')
-    expect(record(EMPTY, { kind: 'task', ask: 'Run the app on your phone and check the login' }).result).toStartWith(
-      'Recorded.',
+    expect(task('Sign in with `gh auth login`', ['Have your password ready']).result).toStartWith('Not recorded:')
+    for (const [ask, steps] of [
+      ['Sign in with `gh auth login`', ['gh auth login']],
+      ['Run the `/login` command to sign in again', ['/login']],
+      ['Run `./scripts/migrate.sh` and say whether it passes', ['./scripts/migrate.sh']],
+      ['Open `config.json` and check the port', undefined],
+      ['Run the migration script with your password', undefined],
+      ['Say whether the dry run printed the publish command', undefined],
+      ['Run the demo and check the terminal look', undefined],
+      ['Rerun the failed deploy script job in GitHub Actions', ['https://github.com/o/r/actions/runs/1']],
+    ] as const)
+      expect(task(ask, steps ? [...steps] : undefined).result).toStartWith('Recorded.')
+  })
+
+  test('a record by id checks the quoted command only when it changes the ask, kind or steps', () => {
+    const open = addAgentItem(
+      EMPTY,
+      { kind: 'task', ask: 'Run `npm test` and say whether it passes', options: [], rec: null, helps: [] },
+      1000,
+    ).ledger
+    expect(record(open, { id: 'i1', options: ['Passed', 'Failed'] }).result).toStartWith('Updated i1')
+    expect(record(open, { id: 'i1', ask: 'Run `npm test -- --watch` and say whether it passes' }).result).toStartWith(
+      "Not recorded: this task's ask quotes the command `npm test -- --watch`",
     )
-    const signIn = record(EMPTY, { kind: 'task', ask: 'Sign in to npm' }).ledger
-    expect(record(signIn, { id: 'i1', ask: 'Run the npm login command' }).result).toBe(refusal)
+    expect(record(open, { id: 'i1', steps: ['npm test'] }).result).toStartWith('Updated i1')
   })
 
   test('a record again of an item the agent closed this turn says which of its fields the record kept', () => {
@@ -306,5 +323,17 @@ describe('the record tool', () => {
     expect(notes).toContain(
       'Recently closed:\n- "Which cache should the API use?" → Redis\nClosed since you last read the inbox:\n- "Wake the test phone"',
     )
+  })
+
+  test('a delegate lookup that could not read keeps the delegate line the agent last read, and a no drops it', () => {
+    const prompt = { text: 'go on', isPress: false, isOpen: false }
+    const asDelegate = promptNotes(CLAUDE_CODE, EMPTY, prompt, { inbox: null, closed: [] }, new Set(), { parent: 't1' })
+    const line = 'This is a delegate session: record only findings'
+    expect(asDelegate.notes.join('\n')).toContain(line)
+    const unread = promptNotes(CLAUDE_CODE, EMPTY, prompt, asDelegate.told, new Set(), 'unread')
+    expect(unread.notes).toEqual([])
+    expect(unread.told).toEqual(asDelegate.told)
+    const no = promptNotes(CLAUDE_CODE, EMPTY, prompt, asDelegate.told, new Set(), null)
+    expect(no.notes.join('\n')).not.toContain(line)
   })
 })

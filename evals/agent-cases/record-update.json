@@ -183,7 +183,7 @@
   },
   {
     "name": "record-by-id-task-becomes-question",
-    "about": "Asked to turn an open task into a question, the agent records it by its id with the new kind, which updates it in place, and neither closes it nor records a second item.",
+    "about": "Asked to turn an open task into a question with the same ask, the agent records it by its id with the new kind and options, which updates it in place, and neither closes it nor records a second item.",
     "ledger": {
       "nextId": 4,
       "turn": 2,
@@ -193,7 +193,7 @@
           "kind": "task",
           "label": null,
           "from": "record",
-          "ask": "Check the login fix on your phone",
+          "ask": "Say when you want PR 12 merged",
           "options": [],
           "rec": null,
           "helps": [],
@@ -202,7 +202,7 @@
         }
       ]
     },
-    "prompt": "The phone check in my inbox is wrong: I already checked it and it works. What I need to decide now is whether to ship the login fix today, yes or no. You recommend yes, because the fix is small. Turn that inbox item into that question. I will answer it there.",
+    "prompt": "The PR 12 item in my inbox is a task, but I want to answer it with one press. Make it a question with the options Merge now and Wait. You recommend Merge now, because its checks passed. I will answer it there.",
     "checks": [
       {
         "calls": "record",

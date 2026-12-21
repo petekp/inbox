@@ -1,6 +1,6 @@
 // What a recorded question carries besides its ask and options, and what a recorded question or task lacks.
 
-import type { Item } from '../../types'
+import type { Help, Item } from '../../types'
 import { words } from './ask-match'
 import { descriptionsFor } from './dialogs'
 import { hasPreviews, isPreviewStep, previewsOf } from './option-previews'
@@ -100,19 +100,36 @@ function taskStepsText(item: Item, canSend: (field: string) => boolean): string 
     : ''
 }
 
-/** An ask to run a command, as "Run the migration script with your password" or "Run `npm login`". */
-const COMMAND_ASK =
-  /\b(?:re-?run|run|execute)\b[^.;?!]*?(?:\bcommands?\b|\bscripts?\b|\bterminal\b|\bshell\b|\bsudo\b|`)/i
+/** A command the ask quotes in backticks, as `gh auth login` or `/login`: words with a space, or a path. */
+const QUOTED_COMMAND = /`([a-z.~/][^`]*?\s[^`]*|(?:\.{0,2}|~)\/[^`\s]+)`/g
+
+function helpText(help: Help): string {
+  return help.kind === 'open'
+    ? help.path
+    : help.kind === 'link'
+      ? help.url
+      : help.kind === 'copy'
+        ? help.text
+        : help.command
+}
 
 /**
- * Why a task is not recorded, or '' when it may be: one that asks the user to run a command needs the command in its
- * steps, so the user can copy it from the row. Only an agent whose record tool has `steps` is asked for one.
+ * Why a task is not recorded, or '' when it may be: one whose ask quotes a command in backticks gives that command in
+ * a step, so the user can copy it from the row. Only an agent whose record tool has `steps` is asked for one.
  */
-export function commandStepProblem(item: Pick<Item, 'kind' | 'ask' | 'helps'>, fields: readonly string[]): string {
-  const hasCommand = item.helps.some(h => h.kind === 'terminal')
+export function commandStepProblem(
+  item: Pick<Item, 'kind' | 'ask' | 'helps' | 'instructions'>,
+  fields: readonly string[],
+): string {
+  const steps = [...item.helps.map(helpText), ...(item.instructions ? [item.instructions] : [])].map(step =>
+    step.trim(),
+  )
+  const isCarried = (command: string) =>
+    steps.some(step => step !== '' && (step.includes(command) || command.includes(step)))
+  const missing = [...item.ask.matchAll(QUOTED_COMMAND)].map(m => (m[1] ?? '').trim()).find(c => !isCarried(c))
 
-  return item.kind === 'task' && !hasCommand && COMMAND_ASK.test(item.ask) && fields.includes('steps')
-    ? 'this task asks the user to run a command, so give the command in steps, written bare, such as "npm login".'
+  return item.kind === 'task' && missing !== undefined && fields.includes('steps')
+    ? `this task's ask quotes the command \`${missing}\`, so give it in steps, written bare, as "${missing}".`
     : ''
 }
 

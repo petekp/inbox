@@ -6,7 +6,7 @@ import { gitPlaceIn } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
-import type { DelegateSession } from '../../core/remote/hc-terminals'
+import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
@@ -58,7 +58,7 @@ export type HookDeps = {
   /** Whether a process runs, so the first hook of a process can delete the trackers of processes that ended. */
   isRunning?: (pid: number) => boolean
   /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
-  delegate?: (sessionId: string) => Promise<DelegateSession | null>
+  delegate?: (sessionId: string) => Promise<DelegateRead>
   log: (text: string) => void
 }
 
@@ -115,7 +115,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
       ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
       : null,
     readViewers(dir, root),
-    isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => null) ?? null) : null,
+    isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => DELEGATE_UNREAD) ?? null) : null,
   ])
   const tab = viewedTab(viewers.leases, now())
   const options = { isOpen: tab !== null, reply, tab: tab === null ? null : screenTabOf(tab as ShownTab), delegate }
