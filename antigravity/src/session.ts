@@ -1,3 +1,4 @@
+import type { DelegateRead } from '../../core/remote/hc-terminals'
 import { dialogActivity, dialogQuestions } from '../../core/domain/catch-up-text'
 import { childrenCutOff, childStarted, childWorked, delegatesRan } from '../../core/domain/children'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
@@ -170,6 +171,7 @@ type Applied = {
  * Applies one turn event to the state of the session it names. `reply` is the turn's reply from the transcript, which
  * only `turn-end` reads. `compaction` is the step index of a compaction that replaced the inbox text the agent last
  * read, which only `prompt` reads, and only once for each compaction. `isOpen` is whether the person can see the inbox, and `tab` names the tab they see.
+ * `delegate` names the session that started this one, which the inbox text beside a prompt names.
  */
 export function applyTurnEvent(
   s: AgyState,
@@ -180,7 +182,15 @@ export function applyTurnEvent(
     reply,
     tab = null,
     compaction = null,
-  }: { now: number; isOpen: boolean; reply: string; tab?: ScreenTab | null; compaction?: number | null },
+    delegate = null,
+  }: {
+    now: number
+    isOpen: boolean
+    reply: string
+    tab?: ScreenTab | null
+    compaction?: number | null
+    delegate?: DelegateRead
+  },
 ): Applied {
   const plain = (state: AgyState, update: Applied['update'] = 'none'): Applied => ({
     state,
@@ -234,7 +244,7 @@ export function applyTurnEvent(
       const isNewCompaction = compaction !== null && compaction > (s.compactionCheckpoint ?? -1)
       const told = isNewCompaction ? { ...compacted(s), compactionCheckpoint: compaction } : s
       const base = withStepCount(withMeta(told, e), e.initialNumSteps)
-      const r = notePrompt(ANTIGRAVITY, base, e.text, isOpen)
+      const r = notePrompt(ANTIGRAVITY, base, e.text, isOpen, delegate)
 
       return {
         state: r.sentBy === null ? messageTyped(r.state, now) : r.state,

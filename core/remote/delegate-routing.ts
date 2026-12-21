@@ -1,7 +1,13 @@
 import type { Run } from '../domain/gh'
 import { sessionKeyOf, topologyFromEnv } from '../domain/session-tree'
 import type { HerdrTarget } from './herdr'
-import { delegateSession, type DelegateSession } from './hc-terminals'
+import {
+  DELEGATE_UNREAD,
+  delegateOf,
+  readDelegateSession,
+  type DelegateRead,
+  type DelegateSession,
+} from './hc-terminals'
 import { localSummariesFolder, readLocalSummary } from './local-provider'
 import { isSessionFile } from '../view/session-files'
 import type { SummaryFiles } from './session-summary'
@@ -14,12 +20,21 @@ type DelegateSource = {
   localFiles: Pick<SummaryFiles, 'list' | 'read' | 'livePids'>
 }
 
+/** The delegate session `sessionId` runs as, with a lookup that could not read counted as no delegate. */
 export async function resolveDelegateSession(
   source: DelegateSource,
   sessionId: string,
 ): Promise<DelegateSession | null> {
+  return delegateOf(await readDelegate(source, sessionId).catch(() => DELEGATE_UNREAD))
+}
+
+/**
+ * Whether `sessionId` runs as a delegate: in a Herdr app terminal as `readDelegateSession` reads it, and elsewhere
+ * from `INBOX_ROLE` and the summary its `INBOX_PARENT` names, when that session still runs.
+ */
+async function readDelegate(source: DelegateSource, sessionId: string): Promise<DelegateRead> {
   const { env, herdrTarget, run, stateFolder, localFiles } = source
-  if (herdrTarget?.kind === 'terminal') return delegateSession(herdrTarget, run)
+  if (herdrTarget?.kind === 'terminal') return readDelegateSession(herdrTarget, run)
   const { explicitParentKey: parent, role } = topologyFromEnv(env)
   if (role !== 'delegate' || !parent || !stateFolder) return null
 
@@ -49,9 +64,15 @@ export async function resolveDelegateSession(
   )
     return null
   const live = await localFiles.livePids([owner.pid])
-  return live?.has(owner.pid) ? { parent: null } : null
+  if (!live) return DELEGATE_UNREAD
+  return live.has(owner.pid) ? { parent: null } : null
 }
 
 export function resolveDelegateReader(source: DelegateSource) {
-  return (sessionId: string) => resolveDelegateSession(source, sessionId).catch(() => null)
+  return (sessionId: string) => resolveDelegateSession(source, sessionId)
+}
+
+/** Reads whether a session is a delegate, telling a lookup that could not read apart from no delegate. */
+export function delegateReadOf(source: DelegateSource) {
+  return (sessionId: string): Promise<DelegateRead> => readDelegate(source, sessionId).catch(() => DELEGATE_UNREAD)
 }

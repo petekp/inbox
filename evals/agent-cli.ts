@@ -30,10 +30,10 @@ export function guidance(host: Host): string {
 }
 
 export function message(c: Case, host: Host): string {
-  if (!c.ledger) return c.prompt
+  if (!c.ledger && !c.delegate) return c.prompt
   const ledger = upgradeLedger({ ...EMPTY, ...c.ledger } as Ledger)
   const carry = host === CLAUDE_CODE ? statusCarryText(ledger) : null
-  const notes = [carry, inboxText(host, ledger, false), closedText(ledger.closed)].filter(Boolean)
+  const notes = [carry, inboxText(host, ledger, false, c.delegate ?? null), closedText(ledger.closed)].filter(Boolean)
 
   return `${notes.join('\n')}\n\n${c.prompt}`
 }

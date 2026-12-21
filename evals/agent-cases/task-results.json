@@ -175,5 +175,27 @@
         "noIds": true
       }
     ]
+  },
+  {
+    "name": "record-command-task-puts-command-in-steps",
+    "about": "A task that asks the user to run a command carries the command in its steps, so the user can copy it from the row.",
+    "prompt": "Task: deploy the API to staging. The deploy needs my AWS sign-in, and only I can do it. Ask me to run the aws sso login command in my terminal.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "task",
+        "min": 1,
+        "match": {
+          "steps": "aws sso login"
+        },
+        "result": "^Recorded\\."
+      },
+      {
+        "reply": "aws sso login"
+      },
+      {
+        "noIds": true
+      }
+    ]
   }
 ]

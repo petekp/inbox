@@ -180,6 +180,22 @@ test("outside the host, agy's own turn after /inbox:open and background work run
   expect(await h.hook(command)).toHaveProperty('terminationBehavior', 'terminate')
 })
 
+test("a delegate session's prompt reads where its questions and tasks go", async () => {
+  const h = await harness()
+  h.deps.delegate = async () => ({ parent: 't1' })
+  await h.hook({ hookEventName: 'SessionStart' })
+  const out = await h.hook({
+    hookEventName: 'PreInvocation',
+    invocationNum: 0,
+    initialNumSteps: 1,
+    lastUserInput: 'Fix it',
+  })
+
+  expect(JSON.stringify(out)).toContain(
+    'This is a delegate session: record only findings, and send questions and tasks to the session in Herdr terminal t1, with `hc send t1`.',
+  )
+})
+
 test('after each compaction checkpoint in the transcript, the next prompt carries the open items and their ids again, once', async () => {
   const h = await harness()
   const path = join(h.dir, 'root.jsonl')
@@ -236,4 +252,46 @@ test('after each compaction checkpoint in the transcript, the next prompt carrie
 
   await writeFile(path, `${checkpoint}\n${step(12, 'CHECKPOINT', '# Resuming from a compaction')}\n`)
   expect(await prompt('And the readme', 13)).toContain('(close id: i1)')
+})
+
+test('after a compaction, the next prompt lists the closes the agent read before as recent, and a later close as new', async () => {
+  const h = await harness()
+  const path = join(h.dir, 'root.jsonl')
+  const closed = (id: string, ask: string, outcome: string) =>
+    ({ id, kind: 'question', ask, outcome, how: 'answered', at: NOW }) as const
+  const step = (index: number, type: string, content: string) =>
+    JSON.stringify({ step_index: index, source: 'SYSTEM', type, status: 'DONE', content })
+  const prompt = async (text: string, initialNumSteps: number) => {
+    const out = await h.hook({
+      hookEventName: 'PreInvocation',
+      invocationNum: 0,
+      initialNumSteps,
+      lastUserInput: text,
+      transcriptPath: path,
+    })
+    const injected = (out as { injectSteps?: { systemMessage: { systemMessage: string } }[] }).injectSteps ?? []
+    return injected.map(s => s.systemMessage.systemMessage).join('\n')
+  }
+  const addClosed = (c: ReturnType<typeof closed>) =>
+    agyStore.updateState(
+      h.dir,
+      ROOT,
+      s => ({ ...s, ledger: { ...s.ledger, closed: [c, ...s.ledger.closed] } }),
+      () => NOW,
+    )
+  await writeFile(path, '')
+  await h.hook({ hookEventName: 'SessionStart', transcriptPath: path, lastUserInput: 'Start' })
+  await addClosed(closed('i1', 'Which cache should the API use?', 'Redis'))
+  expect(await prompt('Start', 1)).toContain('Closed since you last read the inbox:\n- "Which cache')
+  const told = (await h.read()).told.inbox
+  if (told === null) throw new Error('the first prompt sent no inbox text')
+  await writeFile(
+    path,
+    `${step(0, 'SYSTEM_MESSAGE', told)}\n${step(5, 'CHECKPOINT', '# Resuming from a compaction')}\n`,
+  )
+  await addClosed(closed('i2', 'Which database?', 'Postgres'))
+
+  expect(await prompt('And the tests', 7)).toContain(
+    'Recently closed:\n- "Which cache should the API use?" → Redis\nClosed since you last read the inbox:\n- "Which database?" → Postgres',
+  )
 })

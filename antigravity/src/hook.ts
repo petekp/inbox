@@ -6,6 +6,7 @@ import { gitPlaceIn } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
+import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
@@ -56,6 +57,8 @@ export type HookDeps = {
   removeSummary?: (sessionId: string) => Promise<void>
   /** Whether a process runs, so the first hook of a process can delete the trackers of processes that ended. */
   isRunning?: (pid: number) => boolean
+  /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
+  delegate?: (sessionId: string) => Promise<DelegateRead>
   log: (text: string) => void
 }
 
@@ -106,13 +109,14 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const toldInbox = e.kind === 'PreInvocation' && e.invocationNum === 0 ? saved.told.inbox : null
   // A subagent's hook names the subagent's transcript, so a turn its Stop ends reads the session's own.
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
-  const [git, steps, delegates, viewers] = await Promise.all([
+  const [git, steps, delegates, viewers, delegate] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
     isEnd || toldInbox !== null ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log) : null,
     isEnd && deps.herdrTarget
       ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
       : null,
     readViewers(dir, root),
+    isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => DELEGATE_UNREAD) ?? null) : null,
   ])
   const tab = viewedTab(viewers.leases, now())
   const reply = isEnd && steps ? lastReply(steps) : ''
@@ -122,6 +126,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     reply,
     tab: tab === null ? null : screenTabOf(tab as ShownTab),
     compaction,
+    delegate,
   }
   const processes = join(dir, 'processes')
   const trackerPath = join(processes, `${activation.process}.json`)

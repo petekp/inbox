@@ -1,3 +1,4 @@
+import type { DelegateSession } from '../core/remote/hc-terminals'
 import { promptNotes, TOLD_NOTHING } from '../core/domain/inbox-text'
 import { guidedCloseDescription } from '../core/domain/model-text'
 import type { Host } from '../core/domain/model-text'
@@ -59,12 +60,19 @@ export function servedTools(host: Host, tools: CaseTools | null | undefined, isC
  * The inbox notes a host sends beside `prompt`, for the inbox the agent is `shown`: omp's as a hidden message, agy's as a
  * system message from its PreInvocation hook.
  */
-export function promptNotesFor(host: Host, shown: Ledger, prompt: string): string[] {
+export function promptNotesFor(
+  host: Host,
+  shown: Ledger,
+  prompt: string,
+  delegate: DelegateSession | null = null,
+): string[] {
   return promptNotes(
     host,
     { ...shown, turn: shown.turn + 1 },
     { text: prompt, isPress: false, isOpen: false },
     TOLD_NOTHING,
+    new Set(),
+    delegate,
   ).notes
 }
 

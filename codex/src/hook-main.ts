@@ -9,6 +9,9 @@ import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish
 import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { herdrTarget } from '../../core/remote/herdr'
+import { delegateReadOf } from '../../core/remote/delegate-routing'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
 import { openPanelBeside } from '../../node-host/herdr-panel'
 import { IN_SHARED_DAEMON, OUTSIDE_HERDR } from './inbox-command'
 import { isUnderSharedDaemon, withoutSharedTerminal } from './shared-daemon'
@@ -49,6 +52,13 @@ async function main() {
       return openPanelBeside(process.env, run, isInDaemon ? IN_SHARED_DAEMON : OUTSIDE_HERDR)
     },
     removeSummary: id => removeEndedSummary(process.env, dir, 'codex', id),
+    delegate: delegateReadOf({
+      env: process.env,
+      herdrTarget: herdrTarget(process.env),
+      run,
+      stateFolder: localStateFolder(process.env),
+      localFiles: summaryFiles(herdrLog(dir)),
+    }),
     run,
     parentPid: process.ppid,
   })

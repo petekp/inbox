@@ -4,8 +4,9 @@ import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
+import type { DelegateRead } from '../remote/hc-terminals'
 import { addActivity } from '../domain/catch-up-text'
-import { carryText, promptNotes, screenText, START_TITLE, TOLD_NOTHING } from '../domain/inbox-text'
+import { carryText, promptNotes, screenText, START_TITLE } from '../domain/inbox-text'
 import { guidanceText } from '../domain/model-text'
 import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
@@ -31,10 +32,11 @@ export function startContext(host: Host, s: Session, source: string | undefined)
 
 /**
  * A compaction replaces the conversation with a summary, which may drop the inbox text the agent read beside earlier
- * prompts. So the next prompt carries the open items with their ids, and the recent closes, again.
+ * prompts. So the next prompt carries the open items with their ids, and the recent closes, again. The closes the agent
+ * read before stay noted, so that prompt lists them apart from the new ones.
  */
 export function compacted<S extends Session>(s: S): S {
-  return { ...s, told: TOLD_NOTHING }
+  return { ...s, told: { ...s.told, inbox: null } }
 }
 
 export function cleared<S extends Session>(s: S): S {
@@ -74,17 +76,20 @@ export type SentBy = { press: Press | null; deliveryId?: string | null }
 
 /**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
- * A host that tells its own sends apart from the person's words calls the parts below instead.
+ * A host that tells its own sends apart from the person's words calls the parts below instead. `delegate` names the
+ * session that started this one, or is null when this is not a delegate session.
  */
 export function notePrompt<S extends Session>(
   host: Host,
   s: S,
   text: string,
   isOpen: boolean,
+  delegate: DelegateRead,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
   const matched = matchSent(s, text)
+  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate)
 
-  return { ...recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy), sentBy: matched.sentBy }
+  return { ...r, sentBy: matched.sentBy }
 }
 
 /** `s` with the press message `text` marked arrived, as when its prompt reaches a hook. */
@@ -265,7 +270,8 @@ export function recordPrompt<S extends Session>(
   text: string,
   isOpen: boolean,
   sentBy: SentBy | null,
-  personSource: 'prompt' | 'command' = 'prompt',
+  personSource: 'prompt' | 'command',
+  delegate: DelegateRead,
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 }
@@ -275,6 +281,7 @@ export function recordPrompt<S extends Session>(
     { text, isPress: sentBy !== null, isOpen },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
+    delegate,
   )
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
   const person = personSource === 'command' ? s.turn.person : promptPerson

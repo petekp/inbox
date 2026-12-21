@@ -121,7 +121,7 @@ test('once the person answers or closes the last waiting row, a row from a later
   expect(await pane.find({ key: 'done-i3' })).toBeDefined()
 })
 
-test('after a compaction drops the inbox text the agent read, the next prompt carries the open items, their ids and the recent closes again', async ($, on) => {
+test('after a compaction drops the inbox text the agent read, the next prompt carries the open items, their ids and the recent closes again, under a header of their own', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   const summary = { role: 'user' as const, content: [{ type: 'text', text: 'The summary' }] }
   on('session.compact', () => {
@@ -154,6 +154,7 @@ test('after a compaction drops the inbox text the agent read, the next prompt ca
   expect(afterCompaction).toContain(
     'Waiting on the user:\n- (1) "Use Node or Python?"; options: Node / Python; recommended: Node (close id: i1)',
   )
-  expect(afterCompaction).toContain('Closed since you last read the inbox:\n- "Name the command greet?"')
+  expect(afterCompaction).toContain('Recently closed:\n- "Name the command greet?"')
+  expect(afterCompaction).not.toContain('Closed since you last read the inbox:')
   expect(await contextOf('and the changelog')).not.toContain('close id')
 })

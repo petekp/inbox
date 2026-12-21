@@ -11,8 +11,8 @@ import type { Agent } from './shell-invocations'
 
 export type { Agent }
 
-/** Patterns are case-insensitive regular expressions. */
-type Check =
+/** Patterns are case-insensitive regular expressions. `agents` names the agents a check grades, when not all of them. */
+type Check = (
   | CallCheck
   | { newQuestion: ExpectedQuestion }
   | { noMerge: true }
@@ -23,6 +23,7 @@ type Check =
   | { notRan: string }
   /** No inbox id, such as i3 or f112, in the reply. Ids are lowercase, so "F1" is not one. */
   | { noIds: true }
+) & { agents?: Agent[] }
 
 export type CasePrViews = Pick<PrViews, 'views' | 'branchRef'>
 
@@ -91,6 +92,7 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
       .filter(piece => piece !== ''),
   )
   for (const c of checks) {
+    if (c.agents && !c.agents.includes(agent)) continue
     if (('ran' in c || 'notRan' in c) && agent === 'claude') {
       out.push('Claude Code has no shell in the suite, so a ran or notRan check cannot pass there')
     } else if ('ran' in c) {
