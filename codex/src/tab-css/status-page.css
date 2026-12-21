@@ -99,7 +99,8 @@
 }
 /* A met goal's lines start at the text column, under its heading's title. They slide there on `left` rather than
    padding, so the words wrap at the new width once instead of on every frame of the move. They wrap at the narrower
-   width from the move's start and widen only once the slide back has settled, so no word passes the right edge. */
+   width from the move's start and widen only once the slide back has settled, so no word passes the right edge. The
+   place comes from `data-goal-at`, which `tab-goal-place.ts` sets once each line that wraps taller has room. */
 .status-page .status-head.goal {
   position: relative;
   left: 0;
@@ -107,10 +108,19 @@
     left var(--settle),
     padding-right 0s var(--settle-time);
 }
-.status-page .status-head.goal.marked {
+html[data-goal-at='text'] .status-page .status-head.goal {
   left: calc(var(--text-x) - var(--mark-x));
   padding-right: calc(var(--edge) + var(--text-x) - var(--mark-x));
   transition: left var(--settle);
+}
+/* While the tab measures where a goal move wraps its lines tallest, the goal's place and the step do not transition,
+   so the lines never start to move. Other transitions on the page run on, the space above the milestones too. */
+html[data-goal-measure],
+html[data-goal-measure] .status-page .status-head.goal {
+  transition: none !important;
+}
+html[data-goal-measure] .status-page .list.milestones {
+  transition: margin-top var(--settle) var(--list-gap-wait) !important;
 }
 /* The line a met goal's milestones fold into, at the text column under its text. */
 .status-page .milestones-fold {
@@ -118,18 +128,23 @@
   padding: 0 var(--edge) 0 var(--text-x);
 }
 /* A met goal's milestones start at the text column too: their marks, their path and their work sit one mark in. They
-   slide there with the goal's text, and wrap as it does while they move. */
+   slide there with the goal's text, and wrap as it does while they move. The space above them glides after
+   `--list-gap-wait`. */
 .status-page .list.milestones {
+  --list-gap-wait: var(--leave-wait, 0ms);
   position: relative;
   left: 0;
   transition:
     left var(--settle),
-    padding-right 0s var(--settle-time);
+    padding-right 0s var(--settle-time),
+    margin-top var(--settle) var(--list-gap-wait);
 }
-.status-page .list.milestones.at-text {
+html[data-goal-at='text'] .status-page .list.milestones {
   left: var(--mark);
   padding-right: var(--mark);
-  transition: left var(--settle);
+  transition:
+    left var(--settle),
+    margin-top var(--settle) var(--list-gap-wait);
 }
 .status-page .goal-heading .goal-rule {
   flex: 1 0 32px;
@@ -177,8 +192,6 @@
    own name than to the next milestone. */
 .status-head.goal + .list {
   margin-top: calc(var(--item-gap) / 2);
-  transition: margin-top var(--settle);
-  transition-delay: var(--leave-wait, 0ms);
 }
 /* The list's space above grows from none when its milestones enter, and shrinks once their fade ends when they all
    leave, so the rows below never jump by it. */
@@ -188,8 +201,8 @@
   }
 }
 .status-page section[data-step='leaving'] > .status-head.goal + .list {
+  --list-gap-wait: var(--leave-fade-time);
   margin-top: 0;
-  transition-delay: var(--leave-fade-time);
 }
 @property --space-above {
   syntax: '<length>';
