@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
 import { SETTLED_MS, NO_HOLDS, PRESS_GUARD_MS } from '../../core/view/timing'
+import { allRows } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { demoSource, demoState } from '../src/demo'
@@ -127,6 +128,22 @@ test('Discard on a held row drops the draft and records the discard', () => {
   const result = keyed(held, onRow(heldRow), 'x', NOW)
   expect(result.press).toBeUndefined()
   expect(result.ui.discarded.d11).toBe(NOW)
+})
+
+test('Esc in a held row’s reply field discards the draft, as its label says, and the closed row leaves Asks', () => {
+  const state = demoState(NOW)
+  state.ledger = closeItem(state.ledger, 'd11', { how: 'claude', outcome: 'closed by omp: answered in chat' }, NOW)
+  const holds = { replies: { d11: NOW }, discarded: {}, shownSince: NOW, listInput: null }
+  const held = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
+  let ui = keyed(held, onRow(waiting(held, 'd11')), 't', NOW).ui
+  ui = keyed(held, ui, 'o', NOW, 'o').ui
+  expect(text(held, ui)).toContain('esc Discard')
+  const discarded = keyed(held, ui, 'escape', NOW).ui
+  expect(discarded.typing).toBeNull()
+  expect(discarded.drafts.d11).toBeUndefined()
+  expect(discarded.discarded.d11).toBe(NOW)
+  const after = { ...held, view: sessionView(state, NOW, SETTLED_MS, holdsOf(discarded, NOW)) }
+  expect(allRows(after.view).some(r => r.id === 'd11')).toBe(false)
 })
 
 test('a held row’s close label has no ✓, so it draws muted, not in the done color', () => {
