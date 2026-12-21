@@ -340,7 +340,7 @@ test('a prompt after a reload cut off a turn reads only its own words, since the
 
 test('turnStarted clears cutOff on a resumed no-prompt turn so later steered prompts keep live activity and ledger currency', () => {
   const started = turnStarted(
-    recordPrompt(CLAUDE_CODE, startTurn(emptySession()), 'Initial request', false, null).state,
+    recordPrompt(CLAUDE_CODE, startTurn(emptySession()), 'Initial request', false, null, 'prompt', null).state,
     100,
   )
   const cut = cutOffTurn(started, 200)
@@ -356,7 +356,7 @@ test('turnStarted clears cutOff on a resumed no-prompt turn so later steered pro
     350,
     false,
   )
-  const steered = recordPrompt(CLAUDE_CODE, afterCatchUp, 'Also check edge cases', false, null).state
+  const steered = recordPrompt(CLAUDE_CODE, afterCatchUp, 'Also check edge cases', false, null, 'prompt', null).state
 
   expect(steered.turn.person).toBe('Initial request\n\nAlso check edge cases')
   expect(steered.turn.activity).toEqual(['Ran npm test'])

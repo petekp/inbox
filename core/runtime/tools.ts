@@ -4,6 +4,7 @@ import type { AnswerDoc } from '../domain/earlier-answers'
 import { agentClosedAsk, answerAgentClose, closeByAgent, reopenItem } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
+import { delegateRoute, openLines } from '../domain/inbox-text'
 import { missingText } from '../domain/question-checks'
 import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
@@ -17,7 +18,7 @@ import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../.
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
 
 function recordDescription(host: Host): string {
-  return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing.
+  return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing. A delegate session, one that another session started, records only findings and sends its questions and tasks to that session.
 - question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". A question you can offer no answers to, such as what they saw, goes in your reply only.
 - task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
 - finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it in your reply. Put why it matters, its cause and what you would do in detail. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
@@ -53,11 +54,7 @@ type Presses = { lastActions: Record<string, LastAction>; turnStartedAt: number 
  * asks the person.
  */
 function delegateRefusal(delegate: DelegateSession): string {
-  const starter = delegate.parent
-    ? `the session in Herdr terminal ${delegate.parent}`
-    : 'the session that started this one'
-
-  return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${starter}. That session asks the user what only they can decide. Findings are still recorded.`
+  return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${delegateRoute(delegate)}. That session asks the user what only they can decide. Findings are still recorded.`
 }
 
 /**
@@ -153,7 +150,7 @@ function recordReopened(
   fields: ToolFields,
   foundPaths: ReadonlySet<string>,
   unsent: ReadonlySet<string>,
-  reopenResult?: (id: string, item: Item, leftOut: string) => string,
+  reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
 ): ToolAnswer | null {
   const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths, unsent)
   const reopened = r.ledger.items.find(i => i.id === closedId && i.reportedAt === now)
@@ -218,8 +215,8 @@ function recordAfterOwnClose(
       fields,
       foundPaths,
       unsent,
-      (id, reopened, leftOut) =>
-        `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again.` +
+      (id, reopened, leftOut, changes) =>
+        `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again. This record ${changes.length > 0 ? changes.join(' and ') : 'changed none of its fields'}.` +
         closeIdText(id) +
         leftOut +
         missingText(reopened, fields.record),
@@ -290,10 +287,7 @@ export function recordClose(
       `Already closed: ${closedHow(earlier, unsentAnswers(ledger.closed, presses.lastActions))}.`,
     )
 
-  return unchanged(
-    ledger,
-    `Not closed: no open item or finding has the id ${id}. The open ones are listed beside the user's latest message.`,
-  )
+  return unchanged(ledger, [`Not closed: no open item or finding has the id ${id}.`, ...openLines(ledger)].join('\n'))
 }
 
 /**

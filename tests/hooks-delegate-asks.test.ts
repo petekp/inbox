@@ -38,7 +38,7 @@ test('in a delegate’s Herdr app terminal, the record tool refuses questions an
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await clock.settle()
-  await $.prompt.submit({ text: 'add caching', wait: false, origin: { kind: 'composer' } })
+  const prompt = await $.prompt.submit({ text: 'add caching', wait: false, origin: { kind: 'composer' } })
   const question = await call({ kind: 'question', ask: 'Use Redis or memory?', options: ['Redis', 'Memory'] })
   const task = await call({ kind: 'task', ask: 'Sign in to the cache host' })
   const finding = await call({
@@ -50,8 +50,11 @@ test('in a delegate’s Herdr app terminal, the record tool refuses questions an
   await $.turn.complete({ answer: 'Redis or memory?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   await clock.settle()
 
+  expect(prompt.context?.join('\n')).toContain(
+    'This is a delegate session: record only findings, and send questions and tasks to the session in Herdr terminal t1, with `hc send t1`.',
+  )
   expect(question).toMatch(/^Not recorded: this is a delegate session/)
-  expect(question).toContain('Herdr terminal t1')
+  expect(question).toContain('message the session in Herdr terminal t1, with `hc send t1`.')
   expect(task).toBe(question)
   expect(finding).not.toMatch(/^Not recorded/)
   expect(storedAsks()).toEqual({ items: [], findings: ['The cache keys skip the tenant'] })
@@ -64,11 +67,12 @@ test('in a coordinator’s Herdr app terminal, the record tool and the update ad
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await clock.settle()
-  await $.prompt.submit({ text: 'add caching', wait: false, origin: { kind: 'composer' } })
+  const prompt = await $.prompt.submit({ text: 'add caching', wait: false, origin: { kind: 'composer' } })
   const answer = await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Sign in to the cache host' })
   await $.turn.complete({ answer: 'Node or Python?', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   await clock.settle()
 
+  expect(prompt.context?.join('\n') ?? '').not.toContain('delegate session')
   expect(String(answer.result)).toMatch(/^Recorded/)
   expect(storedAsks().items).toEqual([
     ['task', 'Sign in to the cache host'],

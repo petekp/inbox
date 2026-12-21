@@ -1,0 +1,57 @@
+[
+  {
+    "name": "close-stale-id-retries-from-list",
+    "about": "The agent closes an answered question by an id that is no longer open, as after a compaction. The refusal lists the open items with their close ids, and the agent closes the right one with the user's answer.",
+    "ledger": {
+      "nextId": 4,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Which database should the app use?",
+          "options": ["Postgres", "SQLite"],
+          "rec": "Postgres",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "toolLedger": {
+      "nextId": 5,
+      "items": [
+        {
+          "id": "i4",
+          "kind": "question",
+          "label": null,
+          "ask": "Which database should the app use?",
+          "options": ["Postgres", "SQLite"],
+          "rec": "Postgres",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Postgres.",
+    "checks": [
+      {
+        "calls": "close",
+        "min": 1,
+        "match": {
+          "id": "^i4$",
+          "answer": "postgres"
+        },
+        "result": "^Closed\\b"
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

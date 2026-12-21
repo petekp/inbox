@@ -16,6 +16,7 @@ import { SETTLE_WINDOW_MS } from './settle'
 import type { Heard, SessionState } from './state'
 import { CODEX } from './texts'
 import type { OpenHerdrAsk } from '../../core/remote/herdr-ask'
+import type { DelegateSession } from '../../core/remote/hc-terminals'
 
 const TAB_OPEN_MS = 15_000
 
@@ -44,12 +45,14 @@ export function lookOnView(
   return { ...withLook(closed, isStatusShown, now, lookRows), lookRows: isStatusShown ? lookRows : {} }
 }
 
+/** `delegate` names the session that started this one, or is null when this is not a delegate session. */
 export function notePrompt(
   s: SessionState,
   text: string,
   now: number,
+  delegate: DelegateSession | null = null,
 ): { state: SessionState; notes: string[]; sentBy: SentBy | null } {
-  return notePromptIn(CODEX, s, text, isTabOpen(s, now))
+  return notePromptIn(CODEX, s, text, isTabOpen(s, now), delegate)
 }
 
 export function patchFiles(patch: string): string[] {

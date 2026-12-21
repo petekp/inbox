@@ -1,6 +1,7 @@
 import type { Hook } from 'claude-code'
 
 import type { Session } from '../../types'
+import { modDelegate } from './mod-delegate'
 import { delegateRef, noticeApplied, taskNotice } from '../../core/domain/children'
 import { SIGNED_IN_OUTPUT, commandRowLine, readCommandRow, slashCommandOutput } from './claude'
 import { withExplanationAwaited, withExplanationReply } from './explanation-reply'
@@ -56,16 +57,17 @@ async function notePrompt(
     isOwnTurn?: boolean
   } = {},
 ): Promise<string[]> {
-  const [now, isShown] = await Promise.all([m.clock.now(), isPaneShown(m)])
+  const owner = currentOwner()
+  const [now, isShown, delegate] = await Promise.all([m.clock.now(), isPaneShown(m), modDelegate(m.herdr, m, owner.id)])
   await m.atoms.away.update(a => ({ ...a, lastActiveAt: now, isAway: false }))
   let notes: string[] = []
   let arrival: string | null | undefined
-  const owner = currentOwner()
   await m.commit(owner, s => {
     const matched = match(s)
     arrival = matched.sentBy?.deliveryId
     const lastActions = withExplanationAwaited(s.lastActions, matched.state.lastActions, isOwnTurn)
-    const r = recordPrompt(CLAUDE_CODE, { ...matched.state, lastActions }, text, isShown, matched.sentBy, personSource)
+    const before = { ...matched.state, lastActions }
+    const r = recordPrompt(CLAUDE_CODE, before, text, isShown, matched.sentBy, personSource, delegate)
     notes = r.notes
     return isTyped ? messageTyped(r.state, now) : r.state
   })

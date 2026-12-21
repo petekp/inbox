@@ -2,10 +2,25 @@
 
 import type { Finding, Item } from '../../types'
 import { questionBody, withBody } from './question-checks'
-import { instructionsText } from './record-input'
+import { instructionsText, isQuestionHelp } from './record-input'
 import type { Steps } from './record-input'
 
 type Updated<T> = { value: T; changed: string[] }
+
+/**
+ * `item` as the `kind` a record by its id gives. A task keeps no recommendation, context, option notes or previews, and a
+ * question keeps no plain steps and no commands.
+ */
+function withKind(item: Item, kind: Item['kind']): Item {
+  if (kind === item.kind) return item
+  if (kind === 'task') {
+    const { recReason, context, optionDescriptions, optionPreviews, previewPage, isDesignChoice, ...rest } = item
+    return { ...rest, kind, rec: null }
+  }
+  const { instructions, ...rest } = item
+
+  return { ...rest, kind, helps: item.helps.filter(isQuestionHelp) }
+}
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
@@ -97,25 +112,28 @@ function withoutGivenBody(item: Item, input: Record<string, unknown>): Item {
 
 /**
  * An open question or task with the fields a record by its id gives, and the names of the fields that changed. Any
- * field the record leaves out stays as it was. `steps` is null when the record gives none.
+ * field the record leaves out stays as it was, except a why for a rec the record replaced. `steps` is null when the
+ * record gives none. `isWhyDropped` says the record gave a new rec without a why, so the old why went.
  */
 export function updatedItem(
   item: Item,
   input: Record<string, unknown>,
   steps: Steps | null,
   now: number,
-): Updated<Item> {
+): Updated<Item> & { isWhyDropped: boolean } {
+  const kind = input.kind === 'question' || input.kind === 'task' ? input.kind : item.kind
   const ask = text(input.ask) || item.ask
   const options = Array.isArray(input.options) ? (input.options as string[]) : item.options
-  const reworded = withOptions({ ...item, ask }, options)
-  const recorded = item.kind === 'question' ? withRecord(reworded, input) : reworded
+  const reworded = withOptions({ ...withKind(item, kind), ask }, options)
+  const recorded = kind === 'question' ? withRecord(reworded, input) : reworded
   const stepped = steps ? withSteps(recorded, steps) : recorded
   const value =
-    item.kind === 'question'
-      ? withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options))
-      : stepped
+    kind === 'question' ? withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)) : stepped
   const isChanged = (field: keyof Item) => JSON.stringify(value[field]) !== JSON.stringify(item[field])
+  const isWhyDropped =
+    kind === 'question' && item.recReason !== undefined && value.recReason === undefined && value.rec !== null
   const changed = [
+    ...(value.kind !== item.kind ? ['kind'] : []),
     ...(value.ask !== item.ask ? ['ask'] : []),
     ...(isSameList(value.options, item.options) ? [] : ['options']),
     ...(isChanged('context') ? ['context'] : []),
@@ -123,12 +141,12 @@ export function updatedItem(
     ...(isChanged('optionDescriptions') ? ['option_notes'] : []),
     ...(isChanged('optionPreviews') ? ['previews'] : []),
     ...(isChanged('rec') ? ['rec'] : []),
-    ...(isChanged('recReason') ? ['why'] : []),
+    ...(isChanged('recReason') && !isWhyDropped ? ['why'] : []),
     ...(isChanged('helps') ? ['steps'] : []),
     ...(Boolean(value.isDesignChoice) !== Boolean(item.isDesignChoice) ? ['design_choice'] : []),
   ]
 
-  return { value: { ...value, reportedAt: now }, changed }
+  return { value: { ...value, reportedAt: now }, changed, isWhyDropped }
 }
 
 /** An open finding with the fields a record gives, and the names of the fields that changed. */

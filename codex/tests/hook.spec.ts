@@ -284,3 +284,15 @@ test('a hook whose environment names no CLI saves the codex among its ancestors,
   assert.equal((await readState(dir, 'first')).cliPath, '/apps/ChatGPT.app/codex-cli/bin/codex')
   assert.equal((await readState(dir, 'second')).cliPath, '/saved/codex')
 })
+
+test("a delegate session's prompt reads where its questions and tasks go, and another session's prompt does not", async () => {
+  const delegated = hookDeps(tempDir())
+  delegated.delegate = async () => ({ parent: 't1' })
+  const prompt = input('UserPromptSubmit', { prompt: 'Fix the parser', turn_id: 't1' })
+
+  assert.match(
+    JSON.stringify(await handleHook(prompt, delegated)),
+    /This is a delegate session: record only findings, and send questions and tasks to the session in Herdr terminal t1, with `hc send t1`\./,
+  )
+  assert.equal(await handleHook(prompt, hookDeps(tempDir())), null)
+})

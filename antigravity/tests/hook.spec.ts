@@ -179,3 +179,19 @@ test("outside the host, agy's own turn after /inbox:open and background work run
   await h.hook({ ...stop, terminationReason: 'NO_TOOL_CALL', fullyIdle: true })
   expect(await h.hook(command)).toHaveProperty('terminationBehavior', 'terminate')
 })
+
+test("a delegate session's prompt reads where its questions and tasks go", async () => {
+  const h = await harness()
+  h.deps.delegate = async () => ({ parent: 't1' })
+  await h.hook({ hookEventName: 'SessionStart' })
+  const out = await h.hook({
+    hookEventName: 'PreInvocation',
+    invocationNum: 0,
+    initialNumSteps: 1,
+    lastUserInput: 'Fix it',
+  })
+
+  expect(JSON.stringify(out)).toContain(
+    'This is a delegate session: record only findings, and send questions and tasks to the session in Herdr terminal t1, with `hc send t1`.',
+  )
+})

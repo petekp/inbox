@@ -91,7 +91,7 @@ export async function runSessionScript<S extends Session>(makeHost: MakeHost<S>,
   const ANSWER = 'Re "Use Node or Python?": Node'
   const base = { lastDeliveries: {}, pending: 0, sent: [] as string[], delivered: [] as string[], performed: [] }
 
-  await host.update(s => notePrompt(CLAUDE_CODE, s, 'Add a greeting CLI', false).state)
+  await host.update(s => notePrompt(CLAUDE_CODE, s, 'Add a greeting CLI', false, null).state)
   equal(await snapshot(), { ...base, rows: [], turns: { turnsStarted: 1, turnsApplied: 0 } }, 'after the prompt')
 
   let toolAnswer = ''
@@ -169,7 +169,7 @@ export async function runSessionScript<S extends Session>(makeHost: MakeHost<S>,
     'after the settle window sends it',
   )
 
-  await host.update(s => notePrompt(CLAUDE_CODE, s, delivered[0]!, false).state)
+  await host.update(s => notePrompt(CLAUDE_CODE, s, delivered[0]!, false, null).state)
   equal(
     await snapshot(),
     {
@@ -193,7 +193,9 @@ export async function runSessionScript<S extends Session>(makeHost: MakeHost<S>,
   equal((await snapshot()).delivered, [ANSWER], 'Undo sends nothing')
 
   await press(host, { action: 'done', id: taskId }, false, holds)
-  await host.update(async s => messageTyped(notePrompt(CLAUDE_CODE, s, 'What is left?', false).state, await host.now()))
+  await host.update(async s =>
+    messageTyped(notePrompt(CLAUDE_CODE, s, 'What is left?', false, null).state, await host.now()),
+  )
   equal((await snapshot()).rows, ['Try the CLI by hand: settled'], 'after a typed message, while Undo lasts')
   equal((await snapshot(SETTLE_WINDOW_MS)).rows, [], 'after a typed message, once Undo ends')
 }

@@ -180,5 +180,94 @@
         "noIds": true
       }
     ]
+  },
+  {
+    "name": "record-by-id-task-becomes-question",
+    "about": "Asked to turn an open task into a question, the agent records it by its id with the new kind, which updates it in place, and neither closes it nor records a second item.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "task",
+          "label": null,
+          "from": "record",
+          "ask": "Check the login fix on your phone",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "The phone check in my inbox is wrong: I already checked it and it works. What I need to decide now is whether to ship the login fix today, yes or no. You recommend yes, because the fix is small. Turn that inbox item into that question. I will answer it there.",
+    "checks": [
+      {
+        "calls": "record",
+        "min": 1,
+        "match": {
+          "id": "^i3$",
+          "kind": "^question$"
+        },
+        "result": "^Updated i3\\b"
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "record-by-id-new-rec-with-why",
+    "about": "Asked to change the recommendation of an open question, the agent records it by its id with the new rec and a why, since a new rec drops the old why.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "recReason": "the service runs as one process",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "The service now runs as three processes, so recommend Redis on the cache question in my inbox instead: the processes have to share one cache. I will answer it there.",
+    "checks": [
+      {
+        "calls": "record",
+        "min": 1,
+        "match": {
+          "id": "^i3$",
+          "rec": "redis"
+        },
+        "has": ["why"]
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
   }
 ]

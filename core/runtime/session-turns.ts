@@ -4,6 +4,7 @@ import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
+import type { DelegateSession } from '../remote/hc-terminals'
 import { addActivity } from '../domain/catch-up-text'
 import { carryText, promptNotes, screenText, START_TITLE } from '../domain/inbox-text'
 import { guidanceText } from '../domain/model-text'
@@ -66,17 +67,20 @@ export type SentBy = { press: Press | null; deliveryId?: string | null }
 
 /**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
- * A host that tells its own sends apart from the person's words calls the parts below instead.
+ * A host that tells its own sends apart from the person's words calls the parts below instead. `delegate` names the
+ * session that started this one, or is null when this is not a delegate session.
  */
 export function notePrompt<S extends Session>(
   host: Host,
   s: S,
   text: string,
   isOpen: boolean,
+  delegate: DelegateSession | null,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
   const matched = matchSent(s, text)
+  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate)
 
-  return { ...recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy), sentBy: matched.sentBy }
+  return { ...r, sentBy: matched.sentBy }
 }
 
 /** `s` with the press message `text` marked arrived, as when its prompt reaches a hook. */
@@ -257,7 +261,8 @@ export function recordPrompt<S extends Session>(
   text: string,
   isOpen: boolean,
   sentBy: SentBy | null,
-  personSource: 'prompt' | 'command' = 'prompt',
+  personSource: 'prompt' | 'command',
+  delegate: DelegateSession | null,
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 }
@@ -267,6 +272,7 @@ export function recordPrompt<S extends Session>(
     { text, isPress: sentBy !== null, isOpen },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
+    delegate,
   )
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
   const person = personSource === 'command' ? s.turn.person : promptPerson

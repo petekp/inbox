@@ -4,7 +4,8 @@ import { test } from './test-with-timeout'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { EMPTY } from '../core/domain/ledger'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { toolAnswer } from '../core/runtime/tools'
+import { recordClose, toolAnswer } from '../core/runtime/tools'
+import { promptNotes } from '../core/domain/inbox-text'
 import { toolCallText } from '../core/runtime/tool-answer'
 import type { Ledger } from '../types'
 
@@ -151,9 +152,6 @@ describe('the record tool', () => {
     expect(record(replaced.ledger, { id: 'i1', rec: 'Redis' }).result).toBe(
       'Not recorded: rec "Redis" is none of the options, which are "Memcached", "Valkey". Copy one exactly, or give its index from 0.',
     )
-    expect(record(replaced.ledger, { id: 'i1', kind: 'task' }).result).toBe(
-      'Not recorded: i1 is a question, so kind must be question.',
-    )
     expect(record(replaced.ledger, { id: 'i1', options: ['Memcached', 'Valkey'] }).result).toBe(
       'Nothing changed: i1, "Which cache should the price API use?", has these fields.',
     )
@@ -223,6 +221,90 @@ describe('the record tool', () => {
     })
     expect(thrown).toBe(
       'Not confirmed: the inbox hit an error (The session kept changing under this write.), so this close call may not be saved. Call close again.',
+    )
+  })
+
+  test('a record by id turns a question into a task and back, and a finding keeps its kind', () => {
+    const asked = record({ ...EMPTY, turn: 1 }, cache).ledger
+    const task = record(asked, { id: 'i1', kind: 'task', ask: 'Pick the cache in the admin page' })
+    expect(task.result).toStartWith(
+      'Updated i1, "Pick the cache in the admin page": changed its kind, ask, context, option_notes, rec and why.',
+    )
+    expect(task.ledger.items[0]).toMatchObject({ kind: 'task', options: ['Redis', 'Memcached'], rec: null })
+    expect(task.ledger.items[0]?.context).toBeUndefined()
+
+    const command = record({ ...EMPTY, turn: 1 }, { kind: 'task', ask: 'Sign in', steps: ['gh auth login'] }).ledger
+    expect(record(command, { id: 'i1', kind: 'question' }).result).toStartWith(
+      'Not recorded: a question needs at least one option',
+    )
+    const question = record(command, { id: 'i1', kind: 'question', ask: 'Sign in now?', options: ['Yes', 'No'] })
+    expect(question.ledger.items[0]).toMatchObject({ kind: 'question', helps: [] })
+
+    const finding = { kind: 'finding', title: 'Retry delay is hardcoded', detail: 'The delay ignores the config.' }
+    expect(record(record(EMPTY, finding).ledger, { id: 'f1', kind: 'task' }).result).toBe(
+      'Not recorded: f1 is a finding, so kind must be finding.',
+    )
+  })
+
+  test('a record by id that gives a new rec without a why says the old why was dropped', () => {
+    const asked = record({ ...EMPTY, turn: 1 }, cache).ledger
+    const r = record(asked, { id: 'i1', rec: 'Memcached' })
+    expect(r.result).toStartWith(
+      'Updated i1, "Which cache should the API use?": changed its rec. The user sees it in the /inbox pane. Its old why was dropped, since it was for the old rec.',
+    )
+    expect(r.ledger.items[0]?.recReason).toBeUndefined()
+  })
+
+  test('a task to run a command is not recorded without the command in its steps', () => {
+    const refusal =
+      'Not recorded: this task asks the user to run a command, so give the command in steps, written bare, such as "npm login".'
+    const ask = 'Run the migration script with your password'
+    expect(record(EMPTY, { kind: 'task', ask }).result).toBe(refusal)
+    expect(record(EMPTY, { kind: 'task', ask: 'Run `npm login`', steps: ['Have your password ready'] }).result).toBe(
+      refusal,
+    )
+    expect(record(EMPTY, { kind: 'task', ask, steps: ['npm run migrate'] }).result).toStartWith('Recorded.')
+    expect(record(EMPTY, { kind: 'task', ask: 'Run the app on your phone and check the login' }).result).toStartWith(
+      'Recorded.',
+    )
+    const signIn = record(EMPTY, { kind: 'task', ask: 'Sign in to npm' }).ledger
+    expect(record(signIn, { id: 'i1', ask: 'Run the npm login command' }).result).toBe(refusal)
+  })
+
+  test('a record again of an item the agent closed this turn says which of its fields the record kept', () => {
+    const asked = record({ ...EMPTY, turn: 1 }, { kind: 'task', ask: 'Wake the test phone' }).ledger
+    const closed = recordClose(CLAUDE_CODE, asked, { id: 'i1', answer: 'done' }, 1100, NO_PRESSES).ledger
+    const again = toolAnswer(
+      CLAUDE_CODE,
+      closed,
+      NO_PR_VIEWS,
+      'record',
+      { kind: 'task', ask: 'Wake the test phone', steps: ['open /tmp/phone.png'] },
+      1200,
+      { lastActions: {}, turnStartedAt: 1000 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect(again.result).toStartWith(
+      'Reopened: you closed it earlier in this turn. The user sees it in the /inbox pane again. This record added its new steps.',
+    )
+  })
+
+  test('a close by an id no open item has lists the open ones with their close ids', () => {
+    const asked = record({ ...EMPTY, turn: 1 }, cache).ledger
+    expect(recordClose(CLAUDE_CODE, asked, { id: 'i7', reason: 'done' }, 1100, NO_PRESSES).result).toBe(
+      'Not closed: no open item or finding has the id i7.\nWaiting on the user:\n- "Which cache should the API use?"; options: Redis / Memcached; recommended: Redis, because it survives restarts (close id: i1)',
+    )
+  })
+
+  test('closes the agent read before the open list went again read as recent, and new ones as new', () => {
+    const asked = record(record({ ...EMPTY, turn: 1 }, cache).ledger, { kind: 'task', ask: 'Wake the test phone' })
+    const read = recordClose(CLAUDE_CODE, asked.ledger, { id: 'i1', answer: 'Redis' }, 1100, NO_PRESSES).ledger
+    const fresh = recordClose(CLAUDE_CODE, read, { id: 'i2', reason: 'not needed' }, 1200, NO_PRESSES).ledger
+    const prompt = { text: 'go on', isPress: false, isOpen: false }
+    const notes = promptNotes(CLAUDE_CODE, fresh, prompt, { inbox: null, closed: ['i1'] }).notes.join('\n')
+    expect(notes).toContain(
+      'Recently closed:\n- "Which cache should the API use?" → Redis\nClosed since you last read the inbox:\n- "Wake the test phone"',
     )
   })
 })

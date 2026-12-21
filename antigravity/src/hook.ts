@@ -6,6 +6,7 @@ import { gitPlaceIn } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
+import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
@@ -56,6 +57,8 @@ export type HookDeps = {
   removeSummary?: (sessionId: string) => Promise<void>
   /** Whether a process runs, so the first hook of a process can delete the trackers of processes that ended. */
   isRunning?: (pid: number) => boolean
+  /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
+  delegate?: (sessionId: string) => Promise<DelegateSession | null>
   log: (text: string) => void
 }
 
@@ -105,16 +108,17 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const isEnd = e.kind === 'Stop'
   // A subagent's hook names the subagent's transcript, so a turn its Stop ends reads the session's own.
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
-  const [git, reply, delegates, viewers] = await Promise.all([
+  const [git, reply, delegates, viewers, delegate] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
     isEnd ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log).then(s => (s ? lastReply(s) : '')) : '',
     isEnd && deps.herdrTarget
       ? delegatesInHerdr(saved.ledger.overview, deps.run, deps.herdrTarget).catch(() => null)
       : null,
     readViewers(dir, root),
+    isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => null) ?? null) : null,
   ])
   const tab = viewedTab(viewers.leases, now())
-  const options = { isOpen: tab !== null, reply, tab: tab === null ? null : screenTabOf(tab as ShownTab) }
+  const options = { isOpen: tab !== null, reply, tab: tab === null ? null : screenTabOf(tab as ShownTab), delegate }
   const processes = join(dir, 'processes')
   const trackerPath = join(processes, `${activation.process}.json`)
   const applied: Applied = { notes: [], arrivals: [], update: 'none' }

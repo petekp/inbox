@@ -100,6 +100,22 @@ function taskStepsText(item: Item, canSend: (field: string) => boolean): string 
     : ''
 }
 
+/** An ask to run a command, as "Run the migration script with your password" or "Run `npm login`". */
+const COMMAND_ASK =
+  /\b(?:re-?run|run|execute)\b[^.;?!]*?(?:\bcommands?\b|\bscripts?\b|\bterminal\b|\bshell\b|\bsudo\b|`)/i
+
+/**
+ * Why a task is not recorded, or '' when it may be: one that asks the user to run a command needs the command in its
+ * steps, so the user can copy it from the row. Only an agent whose record tool has `steps` is asked for one.
+ */
+export function commandStepProblem(item: Pick<Item, 'kind' | 'ask' | 'helps'>, fields: readonly string[]): string {
+  const hasCommand = item.helps.some(h => h.kind === 'terminal')
+
+  return item.kind === 'task' && !hasCommand && COMMAND_ASK.test(item.ask) && fields.includes('steps')
+    ? 'this task asks the user to run a command, so give the command in steps, written bare, such as "npm login".'
+    : ''
+}
+
 const REPORT_VERB = String.raw`\b(?:report|tell (?:me|us)|let (?:me|us) know)\b`
 const CONDITIONAL_VERB = String.raw`\b(?:confirm|answer|say|reply|tell \w+)\b`
 /** The rest of a clause, up to a sentence's end, that has no word such as "when" that only waits for a step to finish. */

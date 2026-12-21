@@ -391,7 +391,7 @@ describe('a delegate session', () => {
       null,
     )
     const ended = (s: Session) =>
-      turnEnded(endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, 'go', false).state, 'Done.', false), 2)
+      turnEnded(endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, 'go', false, null).state, 'Done.', false), 2)
     const answer = parsed('CLOSED: i1 | signed in\nNEW: decide | 1 | Use Redis for the session cache? | yes / no | yes')
     const asks = (s: Session) => [s.ledger.items.map(i => i.ask), s.ledger.closed.map(c => c.id)]
 

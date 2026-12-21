@@ -91,7 +91,7 @@ export default function (pi: Pi): void {
     const text = guidanceText(OMP)
     const systemPrompt =
       !isGuided || event.systemPrompt.includes(text) ? event.systemPrompt : [...event.systemPrompt, text]
-    const notes = promptNotesFor(OMP, shown, event.prompt)
+    const notes = promptNotesFor(OMP, shown, event.prompt, state.delegate)
     if (notes.length === 0) return { systemPrompt }
 
     return {
