@@ -1,4 +1,4 @@
-import type { Hook } from 'claude-code'
+import type { ApiContentBlock, Hook } from 'claude-code'
 
 import type { Session } from '../../types'
 import { delegateRef, noticeApplied, taskNotice } from '../../core/domain/children'
@@ -100,11 +100,22 @@ async function inboxTextLeft(m: Mod): Promise<string | null> {
   if (inbox === null) return null
   const messages = await m.conversation.requestMessages().catch(() => null)
   const isHeld = (messages ?? []).some(message =>
-    message.content.some(block => typeof block.text === 'string' && block.text.includes(inbox)),
+    message.content.some(block => blockTexts(block).some(t => t.includes(inbox))),
   )
 
   return messages === null || isHeld ? null : inbox
 }
+
+/** A block's text. A prompt sent after a tool's result reaches the request inside that `tool_result` block's `content`. */
+function blockTexts(block: ApiContentBlock): string[] {
+  const { text, content } = block
+  if (typeof text === 'string') return [text]
+  if (typeof content === 'string') return [content]
+  return Array.isArray(content) ? content.flatMap(inner => (isBlock(inner) ? blockTexts(inner) : [])) : []
+}
+
+const isBlock = (value: unknown): value is ApiContentBlock =>
+  typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
 
 /**
  * A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's.

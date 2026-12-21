@@ -28,7 +28,7 @@ import { answerOutsideHost } from './outside-command'
 import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import { isCompactedAway, lastReply } from './transcript'
+import { compactionOf, lastReply } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
 
@@ -116,12 +116,12 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   ])
   const tab = viewedTab(viewers.leases, now())
   const reply = isEnd && steps ? lastReply(steps) : ''
-  const compactedInbox = toldInbox !== null && steps && isCompactedAway(steps, toldInbox) ? toldInbox : null
+  const compaction = toldInbox !== null && steps ? compactionOf(steps, toldInbox) : null
   const options = {
     isOpen: tab !== null,
     reply,
     tab: tab === null ? null : screenTabOf(tab as ShownTab),
-    compactedInbox,
+    compaction,
   }
   const processes = join(dir, 'processes')
   const trackerPath = join(processes, `${activation.process}.json`)

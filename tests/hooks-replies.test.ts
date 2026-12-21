@@ -141,6 +141,12 @@ test('after a compaction drops the inbox text the agent read, the next prompt ca
   expect(await contextOf('and the tests')).toContain(
     'Closed since you last read the inbox:\n- "Name the command greet?"',
   )
+  w.requestMessages = w.requestMessages.map(message => ({
+    role: message.role,
+    content: [
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: message.content.map(block => block.text).join('\n') },
+    ],
+  }))
   expect(await contextOf('and the docs')).not.toContain('close id')
 
   await $.session.compact({ trigger: 'auto', messages: [] })

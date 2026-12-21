@@ -180,7 +180,7 @@ test("outside the host, agy's own turn after /inbox:open and background work run
   expect(await h.hook(command)).toHaveProperty('terminationBehavior', 'terminate')
 })
 
-test('after a compaction checkpoint in the transcript, the next prompt carries the open items and their ids again', async () => {
+test('after each compaction checkpoint in the transcript, the next prompt carries the open items and their ids again, once', async () => {
   const h = await harness()
   const path = join(h.dir, 'root.jsonl')
   const item = {
@@ -227,10 +227,13 @@ test('after a compaction checkpoint in the transcript, the next prompt carries t
   const checkpoint = step(5, 'CHECKPOINT', '# Resuming from a compaction')
   await writeFile(path, `${step(0, 'SYSTEM_MESSAGE', told)}\n${checkpoint}\n`)
   const afterCompaction = await prompt('And the tests', 7)
-  await writeFile(path, `${checkpoint}\n${step(6, 'SYSTEM_MESSAGE', afterCompaction)}\n`)
+  await writeFile(path, `${checkpoint}\n${step(6, 'SYSTEM_MESSAGE', afterCompaction.replaceAll('\n', ' '))}\n`)
 
   expect(afterCompaction).toContain(
     'Waiting on the user:\n- "Do you prefer red or blue?"; options: Red / Blue (close id: i1)',
   )
   expect(await prompt('And the docs', 9)).not.toContain('close id')
+
+  await writeFile(path, `${checkpoint}\n${step(12, 'CHECKPOINT', '# Resuming from a compaction')}\n`)
+  expect(await prompt('And the readme', 13)).toContain('(close id: i1)')
 })
