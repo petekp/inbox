@@ -206,6 +206,7 @@ export async function fetchPrs<S extends Session>(
     gh: ghLimit ? null : b.gh !== null ? runOf('gh', b.gh) : need.mayUseGh ? lazyRun('gh', () => host.gh.find()) : null,
     glab: b.glab !== null ? runOf('glab', b.glab) : need.mayUseGlab ? lazyRun('glab', () => host.glab.find()) : null,
     ghLimit,
+    program: (bin: 'git' | 'ls') => host.gh.run(s, bin, () => undefined),
   })
   let bins = await find()
   const isAllMissing = (b: typeof bins) => (!need.gh || b.gh === null) && (!need.glab || b.glab === null)

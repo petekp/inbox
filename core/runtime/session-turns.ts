@@ -10,10 +10,10 @@ import { guidanceText } from '../domain/model-text'
 import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
-import { linkedPrs } from '../domain/pr-fetch'
+import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
 import { isDismissed } from '../view/pr-views'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
-import { prRefs } from '../domain/pr-refs'
+import { prRefs, replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Ledger, Press, Session } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
@@ -321,7 +321,7 @@ export function noteCommandOutput<S extends Session>(s: S, command: string, outp
 }
 
 /**
- * Links each PR the reply names, except one the person or a fetch dismissed, so a merged PR an agent mentions stays
+ * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent mentions stays
  * off the PRs tab. Queues the turn's exchange for the inbox model. A turn with no reply queues nothing unless
  * `queuesEmptyReply` is set, as for a turn whose question dialog the person dismissed. `tab` names the tab the
  * inbox shows, for the model's note on what the person sees.
@@ -333,7 +333,7 @@ export function endTurn<S extends Session>(
   isOpen: boolean,
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
-  const refs = prRefs(reply).filter(ref => !isDismissed(s.lastActions, ref))
+  const refs = replyPrRefs(reply, sessionPrs(s).repo).filter(ref => !isDismissed(s.lastActions, ref))
   const base = {
     ...s,
     ledger: refs.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, refs) } : s.ledger,

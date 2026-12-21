@@ -55,6 +55,32 @@ type Mention = { at: number; end: number; ref: string | null; isBare: boolean; n
  * `repo`, or of a PR of `known` in that project.
  */
 export function namedPrs(text: string, known: string[], repo: string | null): string[] {
+  return uniqueRefs(mentionedPrs(text, known, repo).map(m => m.ref))
+}
+
+/**
+ * Fenced code blocks, inline code and quoted lines. They hold code, output or pasted text, so a number in them is no
+ * PR the reply names.
+ */
+const CODE_OR_QUOTE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))|`[^`\n]+`|^ {0,3}>[^\n]*$/gm
+
+/**
+ * The PRs a reply names, in order, without repeats: each PR link, and each bare "#123" or "!123" that `namedPrs` reads
+ * as a PR of `repo`, the session's repository, outside code and quoted lines. A bare number needs a PR word before it,
+ * so "issue #12" names none, and "owner/repo#12" names none either, since the reply may mean an issue.
+ */
+export function replyPrRefs(reply: string, repo: string | null): string[] {
+  const prose = reply.replace(CODE_OR_QUOTE, match => ' '.repeat(match.length))
+  const bare = repo ? mentionedPrs(prose, [], repo).filter(m => m.isBare) : []
+
+  return uniqueRefs([...prRefs(reply), ...bare.map(m => m.ref)])
+}
+
+function uniqueRefs(refs: string[]): string[] {
+  return [...new Map(refs.map(ref => [ref.toLowerCase(), ref])).values()]
+}
+
+function mentionedPrs(text: string, known: string[], repo: string | null): { ref: string; isBare: boolean }[] {
   const links: Mention[] = prLinks(text).map(l => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }))
   const linked = new Set(links.map(l => `${l.forge}:${l.number}`))
   const onForge = (forge: Forge) => known.filter(ref => forgeOfRef(ref) === forge)
@@ -83,7 +109,7 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
   })
   const repoForge = repo ? forgeOfRepo(repo) : null
   let lastEnd = -1
-  const named: string[] = []
+  const named: { ref: string; isBare: boolean }[] = []
   for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
     const isListed = lastEnd >= 0 && LIST_JOIN.test(text.slice(lastEnd, m.at))
     const isPrWord = PR_WORD_BEFORE[m.forge].test(text.slice(0, m.at)) || isListed
@@ -94,11 +120,11 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
       : isLinked
         ? null
         : (tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null))
-    if (ref) named.push(ref)
+    if (ref) named.push({ ref, isBare: m.isBare })
     if (ref || isLinked) lastEnd = m.end
   }
 
-  return [...new Map(named.map(ref => [ref.toLowerCase(), ref])).values()]
+  return named
 }
 
 /**

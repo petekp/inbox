@@ -26,20 +26,27 @@ const NO_BRANCH_ANSWERS = {
   'a branch with no PR': 'no pull requests found for branch "main"',
 }
 
-function hostOf(prLookup: { exitCode: number; stderr: string }, start: Session = emptySession()) {
+type Lookup = { exitCode: number; stderr: string; stdout?: string }
+
+function hostOf(
+  prLookup: Lookup,
+  start: Session = emptySession(),
+  { gitDir = null, author = 'me' }: { gitDir?: string[] | null; author?: string } = {},
+) {
   let state = start
+  const git = async () =>
+    gitDir ? { exitCode: 0, stdout: '/p/.git\n', stderr: '' } : { exitCode: 128, stdout: '', stderr: 'fatal' }
+  const ls = async () => ({ exitCode: 0, stdout: ['.', '..', 'HEAD', ...(gitDir ?? [])].join('\n'), stderr: '' })
   const run = async (args: string[]) => {
     if (args[0] === 'pr' && args[1] === 'view')
-      return { exitCode: prLookup.exitCode, stdout: '', stderr: prLookup.stderr }
+      return { exitCode: prLookup.exitCode, stdout: prLookup.stdout ?? '', stderr: prLookup.stderr }
     if (args[1] === 'graphql') {
       const query = args[3]?.slice('query='.length) ?? ''
       const node = (number: string, repo: string) => ({
-        node: prNodeOf({
-          number: Number(number),
-          title: 'Work',
-          url: `https://github.com/${repo}/pull/${number}`,
-          state: 'OPEN',
-        }),
+        node: prNodeOf(
+          { number: Number(number), title: 'Work', url: `https://github.com/${repo}/pull/${number}`, state: 'OPEN' },
+          { author: { login: author } },
+        ),
       })
 
       return { exitCode: 0, stdout: prsAnswerOf(query, node, 'me'), stderr: '' }
@@ -55,7 +62,7 @@ function hostOf(prLookup: { exitCode: number; stderr: string }, start: Session =
       shared: { read: async () => NO_PR_SHARED, write: async () => undefined },
       find: async () => 'gh',
       forget: () => {},
-      run: () => run,
+      run: (_s, bin) => (bin === 'git' ? git : bin === 'ls' ? ls : run),
       noteMissing: () => {},
     },
     glab: { find: async () => null, forget: () => {} },
@@ -116,7 +123,8 @@ const BRANCH_PR = 'acme/app#7'
 
 for (const [place, stderr] of Object.entries(NO_BRANCH_ANSWERS)) {
   const hasNoPr = place === 'a branch with no PR'
-  test(`a session in ${place} ${hasNoPr ? 'drops' : 'keeps'} its known branch PR and shows no notice`, async () => {
+  const where = place === 'a detached HEAD' ? 'a detached HEAD git cannot read' : place
+  test(`a session in ${where} ${hasNoPr ? 'drops' : 'keeps'} its known branch PR and shows no notice`, async () => {
     const base = emptySession()
     const start: Session = { ...base, prViews: { ...base.prViews, branchRef: BRANCH_PR } }
     const { host, state } = hostOf({ exitCode: 1, stderr }, start)
@@ -126,3 +134,37 @@ for (const [place, stderr] of Object.entries(NO_BRANCH_ANSWERS)) {
     expect(ghNoticeOf(gh(state()))).toBeNull()
   })
 }
+
+const withBranchPr = (): Session => {
+  const base = emptySession()
+  return { ...base, prViews: { ...base.prViews, branchRef: BRANCH_PR } }
+}
+
+test('a detached HEAD keeps the known branch PR only while a rebase or a bisect is in progress', async () => {
+  const detached = { exitCode: 1, stderr: NO_BRANCH_ANSWERS['a detached HEAD'] }
+  const cases: [string[], string | null][] = [
+    [['config', 'index'], null],
+    [['rebase-merge'], BRANCH_PR],
+    [['rebase-apply'], BRANCH_PR],
+    [['BISECT_LOG'], BRANCH_PR],
+  ]
+  for (const [gitDir, kept] of cases) {
+    const { host, state } = hostOf(detached, withBranchPr(), { gitDir })
+    await fetchPrs(host, true)
+    expect([gitDir, state().prViews.branchRef]).toEqual([gitDir, kept])
+    expect(state().prViews.failure ?? null).toBeNull()
+  }
+})
+
+test('the branch PR is on the PRs tab only when the person wrote it', async () => {
+  const found = { exitCode: 0, stderr: '', stdout: JSON.stringify({ url: 'https://github.com/acme/app/pull/7' }) }
+  const drawn = (s: Session) => sessionView(s, NOW, 0).prs.drawn.map(d => d.pr.ref)
+
+  const mine = hostOf(found)
+  await fetchPrs(mine.host, true)
+  expect([mine.state().prViews.branchRef, drawn(mine.state())]).toEqual([BRANCH_PR, [BRANCH_PR]])
+
+  const theirs = hostOf(found, emptySession(), { author: 'pat' })
+  await fetchPrs(theirs.host, true)
+  expect([theirs.state().prViews.branchRef, drawn(theirs.state())]).toEqual([null, []])
+})

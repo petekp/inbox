@@ -1,5 +1,5 @@
 import type { Ledger, PrFetchFailure, PrView, PrViews, Session } from '../../types'
-import { GH_TIMEOUT_MS, TIMED_OUT_CODE, UNSTARTABLE_CODE } from './gh'
+import { GH_TIMEOUT_MS, isDetachedOnPurpose, type ProgramRun, TIMED_OUT_CODE, UNSTARTABLE_CODE } from './gh'
 import type { SessionPrs } from './help-steps'
 import { cliName, type Forge, forgeName, forgeOfRef, prNumberText } from './forge'
 import { branchMrRef, type ChunkRead, mrChunks, readMrChunk } from './mr-fetch'
@@ -169,9 +169,10 @@ type Fetched = {
 
 /**
  * The tools a fetch reads with: gh for GitHub and glab for GitLab, each null when it is not found. `ghLimit` is a
- * GitHub limit still in force, which skips every GitHub read.
+ * GitHub limit still in force, which skips every GitHub read. `program` runs git and ls, which tell whether a detached
+ * HEAD is a rebase's or a bisect's.
  */
-type FetchRuns = { gh: GhRun | null; glab: GhRun | null; ghLimit?: PrFetchFailure | null }
+type FetchRuns = { gh: GhRun | null; glab: GhRun | null; ghLimit?: PrFetchFailure | null; program?: ProgramRun | null }
 
 /** Why a PR on a forge whose tool is missing was not read. */
 const missingWords = (forge: Forge) => `${cliName(forge)} was not found`
@@ -204,7 +205,8 @@ async function readPrChunk(
  * Reads the PRs the session tracks: GitHub PRs through gh, in one GraphQL query for every `PRS_PER_QUERY` of them,
  * and GitLab merge requests through glab, by `mrChunks`. Only `findsBranchPr` looks up the branch's PR, with one
  * more run: through glab when the folder's repository is on GitLab, else through gh, and then through glab when gh is
- * missing or finds no GitHub remote. Otherwise the last one found is read by its ref. A merged PR is not read again, a
+ * missing or finds no GitHub remote. Otherwise the last one found is read by its ref. The branch's PR counts only when
+ * its view does not say someone else wrote it: a PR this session made is the viewer's own. A merged PR is not read again, a
  * closed one only now and then, and a view in `shared` that another session read lately, and since this session last
  * read the PR, stands in for a read, unless a press asked. A PR that could not be read keeps its last view: with the
  * reason on it when the cause is its own, and with none when its whole query failed, since `failure` then says why
@@ -244,10 +246,12 @@ export async function fetchTracked(
   const { tracked } = splitLinked(state, links)
   const at = await now()
   const onLookupFailure = (f: PrFetchFailure) => (lookupFailure = f)
-  const branchRef = ask.findsBranchPr
-    ? await branchRefOf(gh, glab, ask.placeForge, state.branchRef, at, onLookupFailure)
+  const detachedRef = async () =>
+    runs.program && (await isDetachedOnPurpose(runs.program)) === false ? null : state.branchRef
+  const foundRef = ask.findsBranchPr
+    ? await branchRefOf({ gh, glab, detachedRef }, ask.placeForge, state.branchRef, at, onLookupFailure)
     : state.branchRef
-  const refs = [...new Set(branchRef ? [...tracked, branchRef] : tracked)]
+  const refs = [...new Set(foundRef ? [...tracked, foundRef] : tracked)]
   const views: Record<string, PrView> = {}
   const toRead: string[] = []
   for (const ref of refs) {
@@ -309,6 +313,8 @@ export async function fetchTracked(
     const words = why ?? (failure ? fetchFailureWords(failure) : null)
     if (!state.views[ref] && words) unread[ref] = words
   }
+  const branchView = foundRef ? (views[foundRef] ?? state.views[foundRef]) : undefined
+  const branchRef = branchView?.isYours === false ? null : foundRef
 
   return { views, branchRef, isGhSignedOut, isGlabSignedOut, failure, read, unread, isGithubAnswered }
 }
@@ -336,54 +342,63 @@ function withSeen(view: Omit<PrView, 'wasSeenOpen'>, previous: PrView | undefine
 /** What `gh pr view` prints when the branch has no PR: "no pull requests found for branch ...". */
 const BRANCH_HAS_NO_PR = /no pull requests found/i
 
+/** What `gh pr view` prints on a detached HEAD: "could not determine current branch: failed to run git: not on any branch". */
+const NOT_ON_A_BRANCH = /not on any branch/i
+
 /**
  * What `gh pr view` prints when the folder gives it no branch to look up, which is normal and no failure:
- * "could not determine current branch: failed to run git: not on any branch" on a detached HEAD, as a stopped rebase
- * leaves, "failed to run git: fatal: not a git repository ..." outside a repository, "no git remotes found" in a
- * repository with no remote, as a new one has, and "none of the git remotes configured for this repository point to a
- * known GitHub host" in one whose remotes are not on GitHub.
+ * "failed to run git: fatal: not a git repository ..." outside a repository, "no git remotes found" in a repository
+ * with no remote, as a new one has, and "none of the git remotes configured for this repository point to a known
+ * GitHub host" in one whose remotes are not on GitHub.
  */
 const NO_BRANCH_TO_LOOK_UP =
-  /not on any branch|not a git repository|no git remotes found|none of the git remotes configured for this repository point to a known github host/i
+  /not a git repository|no git remotes found|none of the git remotes configured for this repository point to a known github host/i
 
 /** What `gh pr view` prints in a repository whose remotes are on no GitHub host gh knows. */
 const NO_GITHUB_REMOTE = /none of the git remotes configured for this repository point to a known github host/i
+
+/**
+ * How a fetch looks up the branch's PR: gh and glab, and `detachedRef`, the branch PR on a detached HEAD. That is the
+ * last one found while a rebase or a bisect is in progress, so a stopped rebase does not drop it, and none otherwise.
+ */
+type BranchLookup = { gh: GhRun | null; glab: GhRun | null; detachedRef: () => Promise<string | null> }
 
 /**
  * The ref of the branch's PR. Through glab when the folder's repository is on GitLab. Otherwise through gh, and then
  * through glab when gh is missing or finds no GitHub remote, unless the folder's repository is on GitHub.
  */
 async function branchRefOf(
-  gh: GhRun | null,
-  glab: GhRun | null,
+  { gh, glab, detachedRef }: BranchLookup,
   placeForge: Forge | null | undefined,
   known: string | null,
   at: number,
   onFailure: (f: PrFetchFailure) => void,
 ): Promise<string | null> {
-  if (placeForge === 'gitlab') return glab ? branchMrRef(glab, known, at, onFailure) : known
-  const looked = gh ? await branchPrRef(gh, known, at, onFailure) : null
+  if (placeForge === 'gitlab') return glab ? branchMrRef(glab, known, at, onFailure, detachedRef) : known
+  const looked = gh ? await branchPrRef(gh, known, at, onFailure, detachedRef) : null
   const isGitlabNext = glab !== null && placeForge !== 'github' && (looked === null || looked.triesGlab)
 
-  return isGitlabNext ? branchMrRef(glab, known, at, onFailure) : looked ? looked.ref : known
+  return isGitlabNext ? branchMrRef(glab, known, at, onFailure, detachedRef) : looked ? looked.ref : known
 }
 
 /**
  * The ref of the branch's PR, from gh. `known` is the branch's PR as of the last fetch: it stays the branch's PR when
- * the lookup fails for any reason but `BRANCH_HAS_NO_PR`, so a stopped rebase does not drop it. `onFailure` hears why,
- * except when the folder has no branch to look up, which is no failure. `triesGlab` says glab may find it instead: the
- * folder's remotes are on no GitHub host, or gh did not start.
+ * the lookup fails for any reason but `BRANCH_HAS_NO_PR` or a detached HEAD, which `detachedRef` answers. `onFailure`
+ * hears why, except when the folder has no branch to look up, which is no failure. `triesGlab` says glab may find it
+ * instead: the folder's remotes are on no GitHub host, or gh did not start.
  */
 async function branchPrRef(
   gh: GhRun,
   known: string | null,
   at: number,
   onFailure: (f: PrFetchFailure) => void,
+  detachedRef: () => Promise<string | null>,
 ): Promise<{ ref: string | null; triesGlab: boolean }> {
   const r = await gh(['pr', 'view', '--json', 'url'])
   if (r.exitCode === 0) return { ref: urlRef(r.stdout) ?? known, triesGlab: false }
   if (r.exitCode === UNSTARTABLE_CODE) return { ref: known, triesGlab: true }
   if (BRANCH_HAS_NO_PR.test(r.stderr)) return { ref: null, triesGlab: false }
+  if (NOT_ON_A_BRANCH.test(r.stderr)) return { ref: await detachedRef(), triesGlab: false }
   if (NO_BRANCH_TO_LOOK_UP.test(r.stderr)) return { ref: known, triesGlab: NO_GITHUB_REMOTE.test(r.stderr) }
   const why = asksForSignIn(r) ? null : runFailureOf(r, TIMED_OUT_CODE, at)
   if (why) onFailure(why)
