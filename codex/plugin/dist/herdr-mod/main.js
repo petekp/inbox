@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-21T00:17:03.790Z. 765990 characters follow.
+// Built at 2026-12-21T02:01:59.963Z. 768082 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1911,6 +1911,15 @@ function withoutCollapsed(rows, isCollapsed) {
       return r.kind === "ask" && r.depth === hiddenBelow + 1 ? [{ ...r, branch: "last" }] : [];
     hiddenBelow = r.kind === "subject" && isParentCollapsed(r, isCollapsed) ? r.depth : null;
     return [r];
+  });
+}
+function withDoneFoldsLevel(rows) {
+  let foldAt = null;
+  return rows.map((r) => {
+    if (foldAt !== null && r.depth > foldAt)
+      return { ...r, depth: r.depth - 1 };
+    foldAt = r.kind === "done-fold" ? r.depth : null;
+    return r;
   });
 }
 var askRowsOf = (rows) => rows.filter((r) => r.kind === "ask" && r.depth === 1);
@@ -9965,9 +9974,12 @@ var STEP_EPSILON = 0.01;
 var geometryOf = (blocks, p) => ({
   step: p.step,
   room: p.rowTextRoom,
-  atText: new Map(blocks.map((b) => [b.id, b.isAtText === true]))
+  inset: p.statusInset,
+  atText: new Map(blocks.map((b) => [b.id, b.isAtText === true])),
+  isDoneFoldLevel: p.isDoneFoldLevel
 });
-var movesLines = (from, to) => Math.abs(from.step - to.step) >= STEP_EPSILON || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at);
+var hasAtText = (g) => [...g.atText.values()].some((at) => at);
+var movesLines = (from, to) => Math.abs(from.step - to.step) >= STEP_EPSILON || Math.abs(from.inset - to.inset) >= STEP_EPSILON || from.isDoneFoldLevel !== to.isDoneFoldLevel || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at);
 var isReflowed = (b) => b.kind !== "pr" && (b.kind !== "row" || b.tree !== undefined && b.depth > 0);
 function heldAt(b, isAtText) {
   if (b.isAtText === true === isAtText)
@@ -10018,8 +10030,19 @@ class ReflowHold {
     };
     return {
       blocks: blocks.map((b) => heldAt(b, shown.atText.get(b.id) ?? b.isAtText === true)),
-      p: { ...p, step: shown.step }
+      p: {
+        ...p,
+        step: shown.step,
+        statusInset: hasAtText(shown) ? shown.inset : to.inset,
+        isDoneFoldLevel: shown.isDoneFoldLevel
+      }
     };
+  }
+  levelFor(isDoneFoldLevel, room, now) {
+    const shown = this.shown;
+    const w = this.waiting;
+    const isMoving = shown === null || shown.room !== room || w !== null && w.movesAt !== null && now >= w.movesAt;
+    return isMoving ? isDoneFoldLevel : shown.isDoneFoldLevel;
   }
   copyOf(b) {
     const paint = this.copyPaint;
@@ -10347,6 +10370,15 @@ function indentStep(width, s, inset = 0) {
   return Math.min(s.mark, Math.max(s.minStep, room));
 }
 var statusRowsInsetPt = (isGoalMet) => isGoalMet ? MARK_PT : 0;
+function pointNesting(width, s, isGoalMet) {
+  const metInset = statusRowsInsetPt(isGoalMet);
+  const step = indentStep(width, s, metInset);
+  if (step > s.minStep)
+    return { step, inset: metInset, isDoneFoldLevel: false };
+  const textAt = (inset) => width - 2 * s.edge - s.mark - inset - s.deepest * step;
+  const inset = isGoalMet ? Math.min(metInset, Math.max(step, textAt(0) - s.minText)) : 0;
+  return { step, inset, isDoneFoldLevel: textAt(inset) < s.minText };
+}
 function actionsOutdent(step, s) {
   return s.mark * (s.mark - step) / (s.mark - s.minStep);
 }
@@ -10470,7 +10502,7 @@ var FILL_RADIUS = FILL_RADIUS_PT;
 var END_SPACE = 2 * EDGE;
 var MARK_W = MARK_PT;
 var TEXT_X = EDGE + MARK_W;
-var nestStep = (paneWidth, isGoalMet = false) => indentStep(paneWidth, STATUS_INDENT_PT, statusRowsInsetPt(isGoalMet));
+var statusNesting = (paneWidth, isGoalMet = false) => pointNesting(paneWidth, STATUS_INDENT_PT, isGoalMet);
 var nestedButtonsX = (step) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT);
 var NARROW_PANE = 280;
 var SOURCE_SHARE = 1 / 3;
@@ -10487,13 +10519,19 @@ var HELP_ICON = 14;
 var HELP_ICON_TEXT = 10;
 var SEP = " · ";
 var scopedId = (id, p) => p.idScope === "" ? id : `${p.idScope} ${id}`;
-var paneFit = (reported, zoom, isGoalMet) => ({
-  isNarrow: reported.paneWidth / zoom < NARROW_PANE,
-  listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-  rowTextRoom: Math.max(0, reported.paneWidth / zoom - TEXT_X - EDGE),
-  step: nestStep(reported.paneWidth / zoom, isGoalMet),
-  tabRowRoom: Math.max(0, reported.paneWidth / zoom - 2 * EDGE)
-});
+var paneFit = (reported, zoom, isGoalMet) => {
+  const width = reported.paneWidth / zoom;
+  const nesting = statusNesting(width, isGoalMet);
+  return {
+    isNarrow: width < NARROW_PANE,
+    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
+    rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
+    step: nesting.step,
+    statusInset: nesting.inset,
+    isDoneFoldLevel: nesting.isDoneFoldLevel,
+    tabRowRoom: Math.max(0, width - 2 * EDGE)
+  };
+};
 var onSize = (view, key, read) => (size, cx) => {
   const value = read(size);
   if (value === view[key])
@@ -11222,7 +11260,7 @@ import { div as div4 } from "gpui-kit";
 var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var PATH_X = EDGE + 4;
-var insetOf = (b) => b.isAtText ? MARK_W : 0;
+var insetOf = (b, p) => b.isAtText ? p.statusInset : 0;
 function lineEl2(id, c, top, height, p, fade, inset) {
   const el = div4().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t));
   const sized = height === null ? el.bottom(0) : el.h(height);
@@ -11261,14 +11299,14 @@ function joinedStarts(blocks, passing, starts, hasLeft) {
 var spaceColumnEl = (key, b, c, f, p) => {
   const isPathLine = c.depth === 0 && "path" in b && b.path !== undefined;
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`;
-  return lineEl2(id, c, 0, null, p, f.above(c.depth), insetOf(b));
+  return lineEl2(id, c, 0, null, p, f.above(c.depth), insetOf(b, p));
 };
 function contentStrokeEls(key, b, top, p, f, passes, feeds) {
   const path = "path" in b ? b.path : undefined;
   const tree = "tree" in b ? b.tree ?? [] : [];
   const armAt = Math.round(top + LINE_HEIGHT / 2);
   const downFrom = path?.is === "milestone" ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT;
-  const inset = insetOf(b);
+  const inset = insetOf(b, p);
   const idOf = (name, part) => `stroke ${key} ${name} ${part}`;
   const upper = (c, name, height) => lineEl2(idOf(name, "top"), c, 0, height, p, f.above(c.depth), inset);
   const lower = (c, name, from) => lineEl2(idOf(name, "bottom"), c, from, null, p, f.below(c.depth), inset);
@@ -11453,7 +11491,7 @@ function reflowCopyEl(b, drawing, el, p) {
   const copy = p.reflow.copyOf(b);
   if (copy === null)
     return null;
-  return div6().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex2().pr(copy.paint.insets.wrapOf(drawing, insetOf(b), p.now)).child(el(b, copy.paint)));
+  return div6().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex2().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
 }
 var contentBoxId = (id, m) => `fit ${m?.springId ?? id}`;
 function contentBoxHeight(b, m, p) {
@@ -11540,7 +11578,7 @@ function spacedEls(shown, paint, el) {
       throw new Error(`no look for block ${b.id}`);
     const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
-    const inset = insetOf(b);
+    const inset = insetOf(b, p);
     const drawn = v_flex2().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, p));
     const swap = m?.blockSwap ?? null;
     const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
@@ -12507,7 +12545,7 @@ function jointStroke({ arm, beside }) {
   return arm === null ? null : { depth: 0, is: "arm" };
 }
 function besidePath(b, line, joint) {
-  if (b.kind !== "status" && b.kind !== "fold" && b.kind !== "note")
+  if (b.kind !== "status" && b.kind !== "fold" && b.kind !== "note" && b.kind !== "more")
     return b;
   const stroke = joint ? jointStroke(joint) : null;
   return {
@@ -12537,7 +12575,8 @@ var headTitle = (id, text) => ({
   isAtEdge: true,
   isStrong: true
 });
-function goalBlocks(page, { isUnfolded, isCollapsed, presses, goalField }) {
+function goalBlocks(page, ui) {
+  const { isUnfolded, isCollapsed, presses, goalField } = ui;
   const g = page.goal;
   const heading = {
     kind: "heading",
@@ -12569,7 +12608,8 @@ function goalBlocks(page, { isUnfolded, isCollapsed, presses, goalField }) {
   ] : [];
   const shown = shownMilestones(g, isUnfolded);
   const path = shown.flatMap((m, n) => {
-    const rows = milestoneRows(m, isUnfolded, isCollapsed, presses);
+    const unleveled = milestoneRows(m, isUnfolded, isCollapsed, presses);
+    const rows = ui.isDoneFoldLevel ? withDoneFoldsLevel(unleveled) : unleveled;
     const joints = workJoints(rows, m.line);
     return [
       ...isSpacedAbove(shown, n, isUnfolded, isCollapsed) ? [{ kind: "gap", id: `gap ${m.id}`, ...n > 0 ? { isMilestoneStep: true } : {} }] : [],
@@ -12847,7 +12887,8 @@ function tabListBlocks(screen, ui) {
       isUnfolded: (id) => ui.statusUnfolded.includes(id),
       isCollapsed: (id) => screen.view.collapsed.includes(id),
       presses: (id) => ui.statusEarlier[id] ?? 0,
-      goalField
+      goalField,
+      isDoneFoldLevel: screen.isDoneFoldLevel === true
     });
   }
   if (ui.tab === "prs")
@@ -12927,7 +12968,8 @@ function screenOf(followed, read, ui, o) {
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
-    pressReading: pressReadingOf(read, o.queue.copies)
+    pressReading: pressReadingOf(read, o.queue.copies),
+    isDoneFoldLevel: o.isDoneFoldLevel === true
   };
   const parts = chrome(screen, ui.tab);
   return {
@@ -12951,7 +12993,7 @@ var withReadShown = (read, shown) => shown.length === 0 ? read : {
 };
 
 // src/fetched.ts
-function screenAt(look, read, ui, sessionView, now) {
+function screenAt(look, read, ui, sessionView, now, isDoneFoldLevel = false) {
   const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut);
   const collapsed = (v) => collapsedOf(ui, v);
   const presses = {
@@ -12961,10 +13003,16 @@ function screenAt(look, read, ui, sessionView, now) {
     collapsed,
     queue: look.queue,
     pressNote: noticeOf(ui, now),
-    unreachable: look.unreachable
+    unreachable: look.unreachable,
+    isDoneFoldLevel
   };
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) });
   return screenOf(look.followed, read, lookUi, presses);
+}
+function fittedScreen(look, ui, view, now, zoom) {
+  const fit = paneFit(look, zoom, showsMetGoal(view && { is: "inbox", view }, ui));
+  const isLevel = look.reflow.levelFor(fit.isDoneFoldLevel, fit.rowTextRoom, now);
+  return { fit, screen: screenAt(look, look.read, ui, view, now, isLevel) };
 }
 var NONE_FETCHED = new Set;
 function fetchedIds(look, from, to, ui, now) {
@@ -14096,7 +14144,7 @@ function partsOf3(prefix, id, mark, p) {
 function labelEl2(b, p, isInert) {
   const { t } = p;
   const { partEl, areButtonsLeaving } = partsOf3("label", b.id, b.mark, p);
-  const buttons = h_flex7().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert || areButtonsLeaving)));
+  const buttons = h_flex7().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert || areButtonsLeaving)));
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`;
   const isNameCut = p.isNarrow && b.isNameCut === true;
   const name = isNameCut ? div16().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
@@ -14988,7 +15036,9 @@ function renderInboxView(host, env, cx) {
   const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined);
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed;
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx);
-  const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now);
+  const fitted = isZoomed ? null : fittedScreen(host, ui, sessionViews?.view ?? null, now, zoom);
+  const fit = fitted?.fit ?? paneFit(host, zoom, false);
+  const screen = fitted?.screen ?? null;
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null;
   if (editing !== null && host.scopes.typing === null) {
     cx.timer.after(0, (next) => {
@@ -15005,7 +15055,6 @@ function renderInboxView(host, env, cx) {
   const footerAncestors = buildFooterAncestors(host, footer);
   const footerExtra = buildFooterExtra(host, footer);
   const activeTab = isZoomed ? "overview" : ui.tab;
-  const isStatusGoalMet = showsMetGoal(screen, ui);
   const tracksOf = isAll ? `scoped:all ${host.scopes.isHelpShown}` : isGroup ? `scoped:fleet:${coreScope.rootKey} ${host.scopes.isHelpShown}` : `${host.sessionId} ${ui.tab} ${ui.isHelpShown}`;
   const isFirst = tracksOf !== host.tracksOf;
   const resized = host.heights.takeResized();
@@ -15034,7 +15083,7 @@ function renderInboxView(host, env, cx) {
     tab: activeTab,
     timeLeft: new Map,
     input: (rowId) => host.input?.rowId === rowId ? host.input.state : null,
-    ...paneFit(host, zoom, isStatusGoalMet),
+    ...fit,
     fades: host.fades,
     boxes: host.boxes,
     insets: host.insets,
