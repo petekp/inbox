@@ -1,11 +1,11 @@
 import type { Engine, MockClock } from 'claude-code/testing'
-import type { On, PaneOpenArgs, PromptOrigin, RenderSurface, UiOpenResult } from 'claude-code'
+import type { ApiMessage, On, PaneOpenArgs, PromptOrigin, RenderSurface, UiOpenResult } from 'claude-code'
 import { GH_TIMEOUT_MS } from '../core/domain/gh'
 import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import { parseStatus } from '../core/domain/status'
 import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
-import { fileCommand } from './hooks-world-files'
+import { fileCommand, psCommand } from './hooks-world-files'
 import type { PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
 
 export const LEDGER_REPLY = `NEW: decide | 1 | Use Node or Python? | Node / Python | Node
@@ -39,6 +39,7 @@ class World {
   toolHold: Promise<void> | null = null
   stepAnswers: { answer: string; callsTool?: true }[] = []
   transcriptRows: { role: 'user' | 'assistant'; text: string; toolUses: never[] }[] = []
+  requestMessages: ApiMessage[] = []
 
   dialogAnswer: Record<string, unknown> = { result: 'ok', text: 'ok' }
   otherToolAnswer: Record<string, unknown> = { result: 'ok', text: 'ok' }
@@ -105,17 +106,6 @@ const versionOf = (json: string | undefined) =>
   json === undefined ? 0 : 1 + [...json].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 
 const sessionFiles = () => w.sessionFiles ?? [{ pid: 100, sessionId: w.sessionId }]
-
-function psAnswer(argv: readonly string[]) {
-  const live = (argv[2] ?? '').split(',').filter(pid => !w.endedPids.includes(Number(pid)))
-  return {
-    exitCode: live.length > 0 ? 0 : 1,
-    stdout: live.map(pid => `  ${pid}\n`).join(''),
-    stderr: '',
-    isStdoutTruncated: false,
-    isStderrTruncated: false,
-  }
-}
 
 type GhAnswer = World['ghAnswers'][number]
 
@@ -271,6 +261,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.toolHold = null
   w.stepAnswers = []
   w.transcriptRows = []
+  w.requestMessages = []
   w.dialogAnswer = { result: 'ok', text: 'ok' }
   w.otherToolAnswer = { result: 'ok', text: 'ok' }
   w.spawnedAgentId = 'a1'
@@ -450,7 +441,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     return { value: undefined }
   })
   on('process.run', async (_$, e) => {
-    if (e.argv[0] === 'ps') return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psAnswer(e.argv) }
+    if (e.argv[0] === 'ps')
+      return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w.endedPids) }
     w.ran.push([...e.argv])
     const cwd = e.init?.cwd
     w.ranIn.push({ argv: [...e.argv], cwd })
@@ -493,7 +485,11 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     }
   })
   on('prompt.submit', async (_$, e) => {
-    if (e.origin.kind !== 'plugin') return { text: e.text, context: e.context }
+    const blocks = [e.text, ...(e.context ?? [])].map(text => ({ type: 'text', text }))
+    if (e.origin.kind !== 'plugin') {
+      w.requestMessages.push({ role: 'user', content: blocks })
+      return { text: e.text, context: e.context }
+    }
     w.sent.push(e.text)
     if (typeof w.submitAnswer === 'object') {
       if ('drop' in w.submitAnswer) {
@@ -528,7 +524,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       usage: null,
     }
   })
-  on('session.messages', () => ({ value: w.transcriptRows }))
+  on('session.messages', (_$, e) => ({ value: e.as === 'api' ? w.requestMessages : w.transcriptRows }))
   const toolAnswer = async (e: { tool: string; tool_use_id?: string }) => {
     await w.toolHold
     const answer = e.tool === 'AskUserQuestion' ? w.dialogAnswer : w.otherToolAnswer

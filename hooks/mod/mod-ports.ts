@@ -1,5 +1,6 @@
 import type {
   AgentInfo,
+  ApiMessage,
   ModelCompleteRequest,
   ModelCompleteResult,
   ModelForkRequest,
@@ -118,6 +119,8 @@ type ConversationCalls = {
   root: () => Promise<string>
   turns: () => Promise<number>
   messages: () => Promise<SessionMessage[]>
+  /** The messages the next model request is built from, with the last compaction's summary in place of what it replaced. */
+  requestMessages: () => Promise<ApiMessage[]>
   /** Adds `text` to the transcript as a user message. */
   append: (text: string) => Promise<unknown>
   /** Sends `text` as the person's prompt, backed by their act `consent` when given. */

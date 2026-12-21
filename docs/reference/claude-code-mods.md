@@ -62,6 +62,7 @@ Read from Claude Code 2.1.319 on this Mac on 2026-11-07. No public doc or engine
 - [Settings hooks and `classic.*` events](claude-code-mods/settings-hooks.md)
 - [Security model, settings and environment variables](claude-code-mods/security-and-settings.md)
 - [Admin policy that can stop the mod](claude-code-mods/admin-policy.md)
+- [What the guard skips](claude-code-mods/guard-skips.md)
 - [What the inbox's model calls cost](claude-code-mods/costs.md)
 - [Plugins: cost, manifest and install](claude-code-mods/plugins.md)
 - [Plugin updates, conflicts and controls](claude-code-mods/plugin-updates-and-controls.md)

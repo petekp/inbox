@@ -252,6 +252,7 @@ function modOf($: EngineInterface): Mod {
       root: () => $.session.root(),
       turns: () => $.session.turns(),
       messages: () => $.session.messages(),
+      requestMessages: () => $.session.messages({ as: 'api' }),
       append: text => $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }),
       submit: (text, consent) => $.prompt.submit({ text, asUser: true, ...(consent ? { consent } : {}) }),
       agents: () => $.agent.list(),
