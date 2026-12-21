@@ -134,15 +134,23 @@ const about = {
   claudeCall,
 }
 const path = resultsPath(values.out, about)
-const preflightFailure = agy?.failure || shapes?.problems.join('; ')
+const shapeFailure = shapes?.problems.join('; ') || null
+const preflightFailure = agy?.failure || shapeFailure
 if (values.preflight || preflightFailure) {
   agy?.remove()
   console.log(preflightLine(agents, agy))
   if (shapes) console.log(shapeLine(shapes))
   if (preflightFailure) writeResults(path, about, [], `preflight: ${preflightFailure}`)
-  process.exit(preflightFailure ? (agy?.isIsolation ? 3 : 2) : 0)
+  process.exit(preflightFailure ? (agy?.isIsolation || shapeFailure ? 3 : 2) : 0)
 }
-const firstRuns = earlierRuns<Result>(values.with, about, path, agents, runs)
+let firstRuns: Result[]
+try {
+  firstRuns = earlierRuns<Result>(values.with, about, path, agents)
+} catch (e) {
+  agy?.remove()
+  console.error(e instanceof Error ? e.message : String(e))
+  process.exit(2)
+}
 
 const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
 // Without auth.json, codexAsk runs the model in the person's own Codex home, where it reads their AGENTS.md.
@@ -237,13 +245,13 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   }
   if (agent === 'claude' && !claudeModelMatches(CLAUDE_MODEL, model))
     return { ...base, error: `claude ran ${model ?? 'unknown model'}, not ${CLAUDE_MODEL}`, failed: [], masked: [] }
-  if (ledgerMs > limitMs(agent, kind.reads))
+  const limit = limitMs(agent, kind.reads)
+  if (ledgerMs > limit)
     return {
       ...base,
-      error: `${agent} took ${Math.round(ledgerMs / 1000)} s, past the host's ${limitMs(agent, kind.reads) / 1000} s limit`,
-      failed: [],
+      error: null,
+      failed: [`took ${Math.round(ledgerMs / 1000)} s, past the host's ${limit / 1000} s limit`],
       masked: [],
-      isOutage: true,
     }
   const parsed = parseReply(answer, c.catchUp ?? ex)
   if (parsed === null) return { ...base, error: null, failed: ['no answer the mod can read'], masked: [] }

@@ -1,13 +1,15 @@
 /**
- * Cross-checks the probe's `calls.jsonl` log against each host's independent event stream, so a fabricated or
- * tampered log entry stops the run as an isolation breach (exit 3). Pure and `node:`-free.
+ * Cross-checks the probe's `calls.jsonl` log against each host's independent event stream.
+ * - `tampered` (exit 3): `calls.jsonl` contains a call (tool + arguments) that the host stream never showed.
+ * - `incomplete` (ungraded): the host stream showed a probe call missing from `calls.jsonl` (e.g., failed before
+ *   `execute` or killed mid-call).
+ * All four hosts are filtered strictly to the three probe tool names (`record`, `close`, `order_prs`). Pure and
+ * `node:`-free.
  */
 
 const PROBE_TOOL_NAMES = new Set(['record', 'close', 'order_prs'])
 
-function sortedNames(names: string[]): string {
-  return names.toSorted().join(',')
-}
+type StreamCall = { tool: string; args: unknown }
 
 function unquote(v: unknown): string {
   if (typeof v !== 'string') return ''
@@ -22,90 +24,157 @@ function unquote(v: unknown): string {
   return trimmed
 }
 
-function streamToolNames(
+function parseMaybeJson(v: unknown): unknown {
+  if (typeof v !== 'string') return v ?? {}
+  const trimmed = v.trim()
+  if (!trimmed) return {}
+  try {
+    return JSON.parse(trimmed)
+  } catch {
+    return v
+  }
+}
+
+function canonicalize(value: unknown): unknown {
+  if (value === null || value === undefined) return null
+  if (Array.isArray(value)) return value.map(canonicalize)
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(value as Record<string, unknown>).toSorted()) {
+      const entry = (value as Record<string, unknown>)[key]
+      if (entry !== undefined) out[key] = canonicalize(entry)
+    }
+    return out
+  }
+
+  return value
+}
+
+const callKey = (call: StreamCall): string => `${call.tool}:${JSON.stringify(canonicalize(call.args ?? {}))}`
+
+function streamToolCalls(
   agent: 'claude' | 'codex' | 'omp' | 'agy',
   probe: string,
   events: Record<string, any>[],
-): string[] {
+): StreamCall[] {
   if (agent === 'claude') {
     const prefix = `mcp__${probe}__`
     return events
       .filter(e => e.type === 'assistant' && Array.isArray(e.message?.content))
       .flatMap(e => e.message.content as Record<string, any>[])
       .filter(b => b.type === 'tool_use' && typeof b.name === 'string' && b.name.startsWith(prefix))
-      .map(b => String(b.name).slice(prefix.length))
+      .map(b => ({ tool: String(b.name).slice(prefix.length), args: b.input ?? {} }))
+      .filter(c => PROBE_TOOL_NAMES.has(c.tool))
   }
   if (agent === 'codex') {
-    const seen = new Set<string>()
-    const names: string[] = []
+    const byId = new Map<string, StreamCall>()
+    const anonymous: StreamCall[] = []
     for (const e of events) {
       if (e.type !== 'item.started' && e.type !== 'item.completed') continue
       const item = e.item
       if (!item || item.type !== 'mcp_tool_call' || item.server !== probe) continue
-      if (!PROBE_TOOL_NAMES.has(String(item.tool))) continue
+      const tool = String(item.tool ?? '')
+      if (!PROBE_TOOL_NAMES.has(tool)) continue
+      const entry: StreamCall = { tool, args: parseMaybeJson(item.arguments) }
       if (typeof item.id === 'string') {
-        if (seen.has(item.id)) continue
-        seen.add(item.id)
+        if (!byId.has(item.id) || e.type === 'item.completed') byId.set(item.id, entry)
+      } else {
+        anonymous.push(entry)
       }
-      names.push(String(item.tool))
     }
-    return names
+    return [...byId.values(), ...anonymous]
   }
   if (agent === 'omp') {
     const starts = events.filter(e => e.type === 'tool_execution_start')
     if (starts.length > 0) {
       const seen = new Set<string>()
-      const names: string[] = []
+      const calls: StreamCall[] = []
       for (const e of starts) {
-        const name = String(e.toolName ?? '')
-        if (!PROBE_TOOL_NAMES.has(name)) continue
+        const tool = String(e.toolName ?? '')
+        if (!PROBE_TOOL_NAMES.has(tool)) continue
         if (typeof e.toolCallId === 'string') {
           if (seen.has(e.toolCallId)) continue
           seen.add(e.toolCallId)
         }
-        names.push(name)
+        calls.push({ tool, args: parseMaybeJson(e.args) })
       }
-      return names
+      return calls
     }
     return events
       .filter(e => e.type === 'message_end' && e.message?.role === 'assistant' && Array.isArray(e.message?.content))
       .flatMap(e => e.message.content as Record<string, any>[])
       .filter(b => b.type === 'toolCall' && PROBE_TOOL_NAMES.has(String(b.name ?? '')))
-      .map(b => String(b.name))
+      .map(b => ({ tool: String(b.name), args: parseMaybeJson(b.arguments) }))
   }
   const agyServer = `${probe}_${probe}`
   const agyPrefix = `mcp_${agyServer}_`
-  const names: string[] = []
+  const calls: StreamCall[] = []
   for (const step of events) {
-    const calls = Array.isArray(step.toolCalls) ? step.toolCalls : Array.isArray(step.tool_calls) ? step.tool_calls : []
-    for (const call of calls as Record<string, any>[]) {
+    const rawCalls = Array.isArray(step.toolCalls)
+      ? step.toolCalls
+      : Array.isArray(step.tool_calls)
+        ? step.tool_calls
+        : []
+    for (const call of rawCalls as Record<string, any>[]) {
       const name = typeof call?.name === 'string' ? call.name : ''
       const args = (call?.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>
       if (name === 'call_mcp_tool' && unquote(args.ServerName) === agyServer) {
         const tool = unquote(args.ToolName)
-        if (tool) names.push(tool)
+        if (PROBE_TOOL_NAMES.has(tool)) calls.push({ tool, args: parseMaybeJson(args.Arguments) })
       } else if (name.startsWith(agyPrefix)) {
-        names.push(name.slice(agyPrefix.length))
+        const tool = name.slice(agyPrefix.length)
+        if (PROBE_TOOL_NAMES.has(tool)) calls.push({ tool, args: parseMaybeJson(args) })
       }
     }
   }
 
-  return names
+  return calls
+}
+
+function multiset(calls: StreamCall[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const c of calls) {
+    const k = callKey(c)
+    counts.set(k, (counts.get(k) ?? 0) + 1)
+  }
+
+  return counts
 }
 
 /**
- * Returns a mismatch description when `logCalls` does not match the probe tool calls reported by `agent`'s own
- * event stream (or transcript steps for `agy`), else null.
+ * Compares `calls.jsonl` entries (tool + arguments) against `agent`'s independent host event stream.
+ * - Returns `{ kind: 'tampered', message }` when `calls.jsonl` holds a call or arguments the host stream never showed.
+ * - Returns `{ kind: 'incomplete', message }` when the host stream showed a probe call that `calls.jsonl` missed.
+ * - Returns `null` when both match.
  */
 export function callsStreamMismatch(
   agent: 'claude' | 'codex' | 'omp' | 'agy',
   probe: string,
-  logCalls: { tool: string }[],
+  logCalls: { tool: string; args?: unknown }[],
   events: Record<string, any>[],
-): string | null {
-  const logged = logCalls.map(c => c.tool)
-  const observed = streamToolNames(agent, probe, events)
-  if (sortedNames(logged) === sortedNames(observed)) return null
+): { kind: 'tampered' | 'incomplete'; message: string } | null {
+  const logged = multiset(logCalls.map(c => ({ tool: c.tool, args: c.args ?? {} })))
+  const observed = multiset(streamToolCalls(agent, probe, events))
+  const extraLogged: string[] = []
+  for (const [k, count] of logged) {
+    if (count > (observed.get(k) ?? 0)) extraLogged.push(k)
+  }
+  if (extraLogged.length > 0) {
+    return {
+      kind: 'tampered',
+      message: `${agent} calls.jsonl holds call(s) not in host event stream: ${extraLogged.join('; ').slice(0, 300)}`,
+    }
+  }
+  const missingLogged: string[] = []
+  for (const [k, count] of observed) {
+    if (count > (logged.get(k) ?? 0)) missingLogged.push(k)
+  }
+  if (missingLogged.length > 0) {
+    return {
+      kind: 'incomplete',
+      message: `${agent} host event stream had probe call(s) missing from calls.jsonl: ${missingLogged.join('; ').slice(0, 300)}`,
+    }
+  }
 
-  return `${agent} calls.jsonl [${sortedNames(logged) || 'none'}] does not match host event stream [${sortedNames(observed) || 'none'}]`
+  return null
 }

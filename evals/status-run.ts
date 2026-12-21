@@ -46,7 +46,7 @@ import {
 import type { GradedCase, ReplayRun, StepRecord } from './status-report'
 import type { CallKind } from '../types'
 
-type RunRecord = Run & ReplayRun
+type RunRecord = Run & ReplayRun & { incompleteReason?: string | null }
 
 const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
 const JUDGE_MODEL = 'opus'
@@ -81,25 +81,41 @@ if (isJudging && !isJudgeWritten)
   throw new Error("The judge's instructions in evals/status-judge/ are still a placeholder.")
 
 /** The Status calls one run of `replay` plans: one for each step with a call, except a step whose answer stands in for the model's. */
-const plannedCalls = (replay: Replay) =>
+const plannedStatusCalls = (replay: Replay) =>
   replay.steps.filter(s => s.call && !(s.call.kind === 'reply' && s.call.answer !== undefined)).length
-/** The share of the planned Status calls a run may add for re-asks and retries, and the fewest it may add. */
+const plannedLedgerCalls = (replay: Replay) =>
+  replay.hasLedgerCalls ? replay.steps.filter(s => s.call?.kind === 'reply').length : 0
+/** The share of the planned calls a run may add for re-asks and retries, and the fewest it may add. */
 const RETRY_SHARE = 0.25
 const RETRY_FLOOR = 10
-const PLANNED_CALLS = replays.reduce((n, r) => n + plannedCalls(r) * runsOf(r), 0)
-const STATUS_CALLS_MAX = Math.max(Math.ceil(PLANNED_CALLS * (1 + RETRY_SHARE)), PLANNED_CALLS + RETRY_FLOOR)
+const PLANNED_STATUS_CALLS = replays.reduce((n, r) => n + plannedStatusCalls(r) * runsOf(r), 0)
+const PLANNED_LEDGER_CALLS = replays.reduce((n, r) => n + plannedLedgerCalls(r) * runsOf(r), 0)
+const PLANNED_TOTAL_CALLS = PLANNED_STATUS_CALLS + PLANNED_LEDGER_CALLS
+const STATUS_CALLS_MAX = Math.max(
+  Math.ceil(PLANNED_STATUS_CALLS * (1 + RETRY_SHARE)),
+  PLANNED_STATUS_CALLS + RETRY_FLOOR,
+)
+const TOTAL_CALLS_MAX = Math.max(Math.ceil(PLANNED_TOTAL_CALLS * (1 + RETRY_SHARE)), PLANNED_TOTAL_CALLS + RETRY_FLOOR)
 const maxCalls =
-  values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : agents.length * STATUS_CALLS_MAX + 1
+  values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : agents.length * TOTAL_CALLS_MAX + 1
 if (values['dry-run']) {
   const judgePagesCount = judgePages ? judgePages.reduce((n, s) => n + s.pages.length, 0) : 0
+  const notes = [
+    ...(judgePages === null && PLANNED_LEDGER_CALLS > 0
+      ? [
+          `includes ${agents.length * PLANNED_STATUS_CALLS} Status calls + ${agents.length * PLANNED_LEDGER_CALLS} embedded Ledger calls`,
+        ]
+      : []),
+    ...(values.judge ? ['plus 1 Opus judge call per checkpoint step'] : []),
+  ]
   console.log(
     formatDryRun({
       suite: judgePages !== null ? 'status-judge' : 'status',
       agents: judgePages !== null ? ['judge'] : agents,
       cases: judgePages !== null ? judgePagesCount : replays.length,
-      plannedCalls: judgePages !== null ? judgePagesCount : agents.length * PLANNED_CALLS,
+      plannedCalls: judgePages !== null ? judgePagesCount : agents.length * PLANNED_TOTAL_CALLS,
       maxCalls,
-      notes: values.judge ? ['plus 1 Opus judge call per checkpoint step'] : undefined,
+      notes: notes.length > 0 ? notes : undefined,
     }),
   )
   process.exit(0)
@@ -145,14 +161,14 @@ const about = {
   claudeCall,
 }
 const path = resultsPath(values.out, about)
-const shapeFailure = isStandInCalled ? shapes?.problems.join('; ') : null
+const shapeFailure = isStandInCalled ? shapes?.problems.join('; ') || null : null
 const preflightFailure = agy?.failure || shapeFailure
 if (values.preflight || preflightFailure) {
   agy?.remove()
   console.log(preflightLine(agents, agy))
   if (shapes && isStandInCalled) console.log(shapeLine(shapes))
   if (preflightFailure) writeResults(path, about, [], `preflight: ${preflightFailure}`)
-  process.exit(preflightFailure ? (agy?.isIsolation ? 3 : 2) : 0)
+  process.exit(preflightFailure ? (agy?.isIsolation || shapeFailure ? 3 : 2) : 0)
 }
 
 const budget = new CallBudget(maxCalls)
@@ -270,7 +286,13 @@ function modelCall(agent: Agent): ModelCall {
     return {
       ...answer,
       callMs,
-      outcome: !isWithinTime ? 'overLimit' : answer.text === null ? 'infraError' : 'delivered',
+      outcome: !isWithinTime
+        ? answer.text === null
+          ? 'timeout'
+          : 'overLimit'
+        : answer.text === null
+          ? 'infraError'
+          : 'delivered',
     }
   }
 
@@ -307,15 +329,18 @@ async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord>
   const graded = gradeReplay(replay, steps)
   const records: StepRecord[] = []
   let previous: string | null = null
+  let hadOpFailure = false
   for (const [i, s] of steps.entries()) {
+    if (s.isOperationalFailure) hadOpFailure = true
     const record: StepRecord = {
       label: s.label,
       page: s.text,
       calls: s.calls,
       isStatusFailed: s.isStatusFailed,
+      ...(s.isOperationalFailure ? { isOperationalFailure: true } : {}),
       rules: graded[i]!,
     }
-    if (values.judge && replay.steps[i]!.checkpoint) {
+    if (values.judge && replay.steps[i]!.checkpoint && !hadOpFailure) {
       record.judge = await judge({ page: s.text, previous, facts: factsText(s.facts) })
       previous = s.text
     }
@@ -325,12 +350,13 @@ async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord>
     blockingFailures(r.rules).map(x => `${stepName(replay, i)} ${x.rule}: ${x.failures.join('; ')}`),
   )
   const opStep = steps.find(s => s.isOperationalFailure)
-  const error =
-    checkpointProblem(replay, records, values.judge) ?? (opStep ? `operational failure at "${opStep.label}"` : null)
+  const error = checkpointProblem(replay, records, values.judge)
+  const incompleteReason = opStep ? `operational failure at "${opStep.label}"` : null
 
   return {
     ...job(agent, replay, n),
     error,
+    ...(incompleteReason ? { incompleteReason } : {}),
     ...(error && isAuthOrQuotaError(error) ? { isOutage: true } : {}),
     failed,
     attempts: 1,
@@ -371,11 +397,14 @@ agy?.remove()
 const ungraded = agents.flatMap(agent =>
   replays.flatMap(replay => {
     const mine = results.filter(r => r.agent === agent && r.name === replay.name)
-    const graded = mine.filter(r => !r.error).length
-    if (graded === runsOf(replay)) return []
+    const complete = mine.filter(r => !r.error && !r.incompleteReason).length
+    if (complete === runsOf(replay)) return []
     return [
-      `${agent} ${replay.name}: ${graded} of ${runsOf(replay)} runs could be graded`,
-      ...mine.flatMap(r => (r.error ? [`  ${r.error}`] : [])),
+      `${agent} ${replay.name}: ${complete} of ${runsOf(replay)} runs completed cleanly`,
+      ...mine.flatMap(r => {
+        const why = r.error ?? r.incompleteReason
+        return why ? [`  ${why}`] : []
+      }),
     ]
   }),
 )

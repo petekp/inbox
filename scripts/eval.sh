@@ -53,7 +53,7 @@
 # Runs default to 8 for the model suite and 5 for the agent suite.
 # --dry-run prints the planned calls and exits 0 without checking auth, CLIs, or preflights.
 # --max-calls stops launching new calls once the reserved budget is reached, exiting 2 if runs remain ungraded.
-# --with judges this run together with an earlier results file, for topping up ungraded runs (never red-case re-judging). It refuses a file that ran other
+# --with judges this run together with an earlier results file, for the rerun rule. It refuses a file that ran other
 # text, prompts, cases, grading code, models or CLI versions, and names both versions of a CLI that changed. To rerun
 # on the earlier claude, set CLAUDE_CLI_PATH to that version's program, such as one in ~/.local/share/claude/versions/.
 # --set-baseline saves each selected case's count to evals/baselines.json, on a clean tree, from 20 or more runs

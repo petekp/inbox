@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
+import { dirname } from 'node:path'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { CLAUDE_CODE, guidanceText } from '../core/domain/model-text'
@@ -10,8 +11,9 @@ import type { Ledger } from '../types'
 import { OMP } from '../omp/src/texts'
 import { agentTools } from '../core/runtime/tools'
 import type { Case } from './agent-checks'
+import { programPath } from './agent-path'
 import { IsolationError } from './eval-errors'
-import { buildSandboxProfile, checkClaudeInit, checkOmpRunnerHome, HARNESS_NAMES } from './eval-isolation'
+import { buildSandboxProfile, checkClaudeInit, checkOmpRunnerHome, HARNESS_NAMES, isPathWithin } from './eval-isolation'
 import { PROBE } from './probe-tools'
 
 export { PROBE }
@@ -88,11 +90,53 @@ export function assertOnlyOmpProbe(toolsFile: string) {
   if (mcp.length > 0) throw new IsolationError(`omp offers MCP tools: ${mcp.map(t => t.name).join(', ')}`)
 }
 
+function bothPaths(p: string | undefined): string[] {
+  if (!p || !p.startsWith('/')) return []
+  const out = [p]
+  try {
+    const real = realpathSync(p)
+    if (real !== p) out.push(real)
+  } catch {}
+  return out
+}
+
 /**
- * A macOS sandbox profile for an omp or agy run in the case folder `dir`, built by `buildSandboxProfile`.
+ * A macOS sandbox profile for an omp or agy run in the case folder `dir`, built by `buildSandboxProfile`. Denies
+ * reading the runner's whole home folder plus `CODEX_HOME` and `CLAUDE_CONFIG_DIR` (on both literal and real paths),
+ * allowing only the host CLI binary itself and Node's runtime when installed inside a denied folder.
  */
-function caseSandboxProfile(dir: string): string {
-  return buildSandboxProfile(realpathSync(dir), homedir())
+function caseSandboxProfile(dir: string, program?: string): string {
+  const home = homedir()
+  const homePaths = bothPaths(home)
+  const extraDenySubpaths = [
+    ...homePaths.slice(1),
+    ...bothPaths(process.env.CODEX_HOME),
+    ...bothPaths(process.env.CLAUDE_CONFIG_DIR),
+  ]
+  const denied = [...homePaths, ...extraDenySubpaths]
+  const allowReadLiterals: string[] = []
+  const allowReadSubpaths: string[] = []
+  if (program) {
+    try {
+      const resolved = programPath(program)
+      allowReadLiterals.push(...bothPaths(resolved))
+    } catch {}
+  }
+  const nodePaths = bothPaths(process.execPath)
+  for (const np of nodePaths) {
+    if (denied.some(d => isPathWithin(d, np))) {
+      allowReadLiterals.push(np)
+      const runtimePrefix = dirname(dirname(np))
+      if (!denied.includes(runtimePrefix)) allowReadSubpaths.push(runtimePrefix)
+    }
+  }
+
+  return buildSandboxProfile(realpathSync(dir), {
+    runnerHome: home,
+    extraDenySubpaths,
+    allowReadLiterals,
+    allowReadSubpaths,
+  })
 }
 
 /**
@@ -100,8 +144,9 @@ function caseSandboxProfile(dir: string): string {
  * omp's shell reaches no server on the runner's machine, as Claude Code has no shell and Codex's read-only sandbox has
  * no network. agy keeps no network limit, since agy may talk to its own local server.
  */
-export const ompSandboxProfile = (dir: string): string =>
-  caseSandboxProfile(dir) + '(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "*:443"))'
+export const ompSandboxProfile = (dir: string, program = 'omp'): string =>
+  caseSandboxProfile(dir, program) +
+  '(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "*:443"))'
 
 /**
  * `caseSandboxProfile` with a narrowed form of the pseudo-terminal rule in macOS's application.sb, since agy's
@@ -110,8 +155,8 @@ export const ompSandboxProfile = (dir: string): string =>
  * pseudo-terminal the process opened. Apple's rule also allows the rest of `file-write*` on both, such as a change of
  * owner or mode, which a shell command needs on neither.
  */
-export const agySandboxProfile = (dir: string): string =>
-  caseSandboxProfile(dir) +
+export const agySandboxProfile = (dir: string, program = 'agy'): string =>
+  caseSandboxProfile(dir, program) +
   '(allow file-write-data (literal "/dev/ptmx"))' +
   '(allow file-write-data (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))'
 

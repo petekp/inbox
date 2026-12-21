@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { ownCode, stampedCode } from './code-stamp'
 import type { CallBudget, HostCircuitBreaker } from './eval-budget'
 import { IsolationError } from './eval-errors'
+import { isAuthOrQuotaError } from './eval-isolation'
 import { sha256 } from './eval-receipts'
 import type { Provenance } from './eval-receipts'
 import { selectNamed } from './selection'
@@ -126,7 +127,10 @@ export async function runJobs<R extends Run>(
       return res
     } catch (e) {
       if (e instanceof IsolationError) throw e
-      return job.unrun(`the runner threw: ${String(e)}`)
+      const msg = `the runner threw: ${String(e)}`
+      const isOutage = isAuthOrQuotaError(msg)
+      if (job.agent && isOutage) opts?.breaker?.recordFailure(job.agent)
+      return { ...job.unrun(msg), ...(isOutage ? { isOutage: true, repeatsOnRetry: true } : {}) }
     }
   }
   await Promise.all(

@@ -13,14 +13,17 @@ export type StepRecord = {
   page: string
   calls: StepResult['calls']
   isStatusFailed: boolean
+  isOperationalFailure?: boolean
   rules: RuleResult[]
   judge?: { answer: string | null; verdicts: JudgeVerdict[] | null }
 }
 
 export function checkpointProblem(replay: Replay, steps: StepRecord[], judged: boolean): string | null {
+  let muted = false
   for (const [i, step] of replay.steps.entries()) {
+    if (steps[i]?.isOperationalFailure) muted = true
     const judge = steps[i]?.judge
-    if (!judged || !step.checkpoint) {
+    if (!judged || !step.checkpoint || muted) {
       if (judge !== undefined) return `unexpected judge evidence at "${step.label}"`
       continue
     }

@@ -306,7 +306,13 @@ const about = provenance(
   { caseInputs, bundleSha: bundleSha256(process.argv[1]), cliHashes: cliBefore },
 )
 const path = resultsPath(values.out, about)
-const firstRuns = earlierRuns<Result>(values.with, about, path, agents, runs)
+let firstRuns: Result[]
+try {
+  firstRuns = earlierRuns<Result>(values.with, about, path, agents)
+} catch (e) {
+  console.error(e instanceof Error ? e.message : String(e))
+  process.exit(2)
+}
 async function assertNoRealHc() {
   const problem = realHcProblem()
   if (problem) throw new IsolationError(problem)

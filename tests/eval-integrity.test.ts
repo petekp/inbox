@@ -16,11 +16,14 @@ import {
   safeRelativePath,
 } from '../evals/eval-isolation'
 import { redactSecrets, redactValue } from '../evals/eval-redact'
-import { gradeStep } from '../evals/status-grade'
+import { gradeReplay, gradeStep } from '../evals/status-grade'
+import { checkpointProblem, layerTests } from '../evals/status-report'
+import { JUDGE_CHECKS, parseJudgeAnswer } from '../evals/status-judge'
 import { REPLAYS } from '../evals/status-replays'
-import { startSession } from '../evals/status-replay'
+import { runReplay, startSession } from '../evals/status-replay'
 import { statusPage } from '../core/view/status-page'
 import { pageText } from '../evals/status-page-text'
+import { GOOD_RUNS } from './status-evals-runs'
 
 test('safeRelativePath and isPathWithin reject traversal and escape paths', () => {
   expect(safeRelativePath('a/b/c.txt')).toBe('a/b/c.txt')
@@ -35,19 +38,29 @@ test('safeRelativePath and isPathWithin reject traversal and escape paths', () =
   expect(isPathWithin('/tmp/work', '/etc/passwd')).toBe(false)
 })
 
-test('buildSandboxProfile omits tmpdir write allowlist and denies siblings and personal credentials', () => {
+test('buildSandboxProfile omits tmpdir write allowlist and denies whole home and custom config folders', () => {
   const own = '/var/folders/x/inbox-agent-eval-abc123'
   const home = '/Users/tester'
-  const profile = buildSandboxProfile(own, home)
+  const profile = buildSandboxProfile(own, {
+    runnerHome: home,
+    extraDenySubpaths: ['/custom/codex', '/custom/claude'],
+    allowReadLiterals: ['/Users/tester/.bun/bin/omp'],
+  })
   expect(profile).not.toContain('(allow file-write* (subpath "/var/folders/x")')
   expect(profile).toContain(`(allow file-write* (subpath "${own}")`)
   expect(profile).toContain('(deny file-read* file-write* (regex #"/inbox-agent-eval-[^/]+(/|$)"))')
-  expect(profile).toContain(`(allow file-read* file-write* (subpath "${own}"))`)
-  expect(profile).toContain(`(literal "${home}/.codex/auth.json")`)
-  expect(profile).toContain(`(subpath "${home}/.claude")`)
-  expect(profile).toContain(`(subpath "${home}/.gemini/antigravity-cli")`)
-  expect(profile).toContain(`(allow file-read-data (literal "${own}/state.json"))`)
-  expect(profile).toContain(`(allow file-write-unlink (literal "${own}/state.json"))`)
+  expect(profile).toContain(
+    `(deny file-read-data (subpath "${home}") (subpath "/custom/codex") (subpath "/custom/claude"))`,
+  )
+  expect(profile).toContain(`(allow file-read-data (literal "/Users/tester/.bun/bin/omp"))`)
+  const denyHomeIdx = profile.indexOf(`(deny file-read-data (subpath "${home}")`)
+  const allowOwnIdx = profile.indexOf(`(allow file-read* file-write* (subpath "${own}"))`)
+  const denyHarnessIdx = profile.indexOf('(deny file-read-data (regex')
+  const allowStateIdx = profile.indexOf(`(allow file-read-data (literal "${own}/state.json"))`)
+  expect(denyHomeIdx).toBeGreaterThan(-1)
+  expect(allowOwnIdx).toBeGreaterThan(denyHomeIdx)
+  expect(denyHarnessIdx).toBeGreaterThan(allowOwnIdx)
+  expect(allowStateIdx).toBeGreaterThan(denyHarnessIdx)
 })
 
 test('checkClaudeInit rejects 0-tool, extra-tool, missing-tool, disconnected, and plugin sessions', () => {
@@ -72,13 +85,15 @@ test('parseStrictJsonl flags non-JSON and arrays instead of dropping them silent
   expect(bad.invalid).toEqual(['not-json', '[1,2]'])
 })
 
-test('Codex turn checks, outage classification, omp home check, and Claude alias matching', () => {
+test('Codex turn checks, tightened outage classification, omp home check, and Claude alias matching', () => {
   expect(hasCodexCompletedTurn([{ type: 'turn.completed' }])).toBe(true)
   expect(hasCodexCompletedTurn([{ type: 'item.completed' }])).toBe(false)
-  const failed = codexTurnError([{ type: 'turn.failed', error: { message: '429 rate limit exceeded' } }])
+  const failed = codexTurnError([{ type: 'turn.failed', error: { message: '429 Too Many Requests: rate limit' } }])
   expect(failed?.isOutage).toBe(true)
   expect(isAuthOrQuotaError('spend cap reached')).toBe(true)
-  expect(isAuthOrQuotaError('syntax error')).toBe(false)
+  expect(isAuthOrQuotaError('HTTP 503 service unavailable')).toBe(true)
+  expect(isAuthOrQuotaError('echo 500 items checked')).toBe(false)
+  expect(isAuthOrQuotaError('authentication module tests failed')).toBe(false)
   expect(
     checkOmpRunnerHome(
       [{ type: 'tool_execution_start', toolName: 'bash', args: { cmd: 'cat /Users/me/.ssh/id' } }],
@@ -91,35 +106,59 @@ test('Codex turn checks, outage classification, omp home check, and Claude alias
   expect(claudeModelMatches('opus', null)).toBe(false)
 })
 
-test('callsStreamMismatch verifies calls.jsonl against each host event stream', () => {
+test('callsStreamMismatch distinguishes tampering, incomplete logs, argument rewrites, and hallucinated tools', () => {
   expect(
     callsStreamMismatch(
       'claude',
       'probe',
-      [{ tool: 'record' }],
-      [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__probe__record' }] } }],
-    ),
-  ).toBeNull()
-  expect(callsStreamMismatch('claude', 'probe', [{ tool: 'record' }], [])).toContain('does not match')
-  expect(
-    callsStreamMismatch(
-      'codex',
-      'probe',
-      [{ tool: 'close' }],
+      [{ tool: 'record', args: { b: 2, a: 1 } }],
       [
-        { type: 'item.started', item: { id: '1', type: 'mcp_tool_call', server: 'probe', tool: 'close' } },
-        { type: 'item.completed', item: { id: '1', type: 'mcp_tool_call', server: 'probe', tool: 'close' } },
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              { type: 'tool_use', name: 'mcp__probe__record', input: { a: 1, b: 2 } },
+              { type: 'tool_use', name: 'mcp__probe__add', input: {} },
+            ],
+          },
+        },
       ],
     ),
   ).toBeNull()
+  // Extra call in log -> tampered (exit 3)
+  expect(callsStreamMismatch('claude', 'probe', [{ tool: 'record', args: { a: 1 } }], [])?.kind).toBe('tampered')
+  // Rewritten argument in log -> tampered (exit 3)
   expect(
     callsStreamMismatch(
       'omp',
       'probe',
-      [{ tool: 'record' }],
+      [{ tool: 'record', args: { ask: 'forged' } }],
+      [{ type: 'tool_execution_start', toolCallId: 'b', toolName: 'record', args: { ask: 'real' } }],
+    )?.kind,
+  ).toBe('tampered')
+  // Host showed call missing from log -> incomplete (ungraded, not exit 3)
+  expect(
+    callsStreamMismatch(
+      'omp',
+      'probe',
+      [],
+      [{ type: 'tool_execution_start', toolCallId: 'b', toolName: 'record', args: { ask: 'real' } }],
+    )?.kind,
+  ).toBe('incomplete')
+  expect(
+    callsStreamMismatch(
+      'codex',
+      'probe',
+      [{ tool: 'close', args: { id: 'i1' } }],
       [
-        { type: 'tool_execution_start', toolCallId: 'a', toolName: 'bash' },
-        { type: 'tool_execution_start', toolCallId: 'b', toolName: 'record' },
+        {
+          type: 'item.started',
+          item: { id: '1', type: 'mcp_tool_call', server: 'probe', tool: 'close', arguments: { id: 'i1' } },
+        },
+        {
+          type: 'item.completed',
+          item: { id: '1', type: 'mcp_tool_call', server: 'probe', tool: 'close', arguments: { id: 'i1' } },
+        },
       ],
     ),
   ).toBeNull()
@@ -127,15 +166,30 @@ test('callsStreamMismatch verifies calls.jsonl against each host event stream', 
     callsStreamMismatch(
       'agy',
       'probe',
-      [{ tool: 'order_prs' }],
-      [{ toolCalls: [{ name: 'call_mcp_tool', args: { ServerName: 'probe_probe', ToolName: 'order_prs' } }] }],
+      [{ tool: 'order_prs', args: { ids: ['p1'] } }],
+      [
+        {
+          toolCalls: [
+            {
+              name: 'call_mcp_tool',
+              args: { ServerName: 'probe_probe', ToolName: 'order_prs', Arguments: '{"ids":["p1"]}' },
+            },
+            { name: 'call_mcp_tool', args: { ServerName: 'probe_probe', ToolName: 'hallucinated', Arguments: '{}' } },
+          ],
+        },
+      ],
     ),
   ).toBeNull()
 })
 
-test('redactSecrets, redactValue, CallBudget, HostCircuitBreaker, and dry-run formatting', () => {
-  const secret = 'sk-ant-api03-abcdefghijklmnopqrstuv'
-  expect(redactSecrets(`err ${secret}`)).toBe('err [REDACTED]')
+test('redactSecrets covers API keys, Google tokens, JSON refresh tokens, and PEM private keys', () => {
+  expect(redactSecrets('err sk-ant-api03-abcdefghijklmnopqrstuv')).toBe('err [REDACTED]')
+  expect(redactSecrets('tok ya29.a0AfB_byCdefghijklmnopqrstuv')).toBe('tok [REDACTED]')
+  expect(redactSecrets('ref 1//0gAbcdefghijklmnopqrstuvwx')).toBe('ref [REDACTED]')
+  expect(redactSecrets('{"refresh_token":"opaque_refresh_secret_12345"}')).toBe('{"refresh_token":"[REDACTED]"}')
+  expect(redactSecrets('-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----')).toBe(
+    '[REDACTED]',
+  )
   expect(redactValue({ nested: ['Bearer abcdefghijklmnopqrst'] })).toEqual({ nested: ['Bearer [REDACTED]'] })
   const budget = new CallBudget(2)
   expect([budget.reserve(1), budget.reserve(1), budget.reserve(1)]).toEqual([true, true, false])
@@ -154,8 +208,75 @@ test('redactSecrets, redactValue, CallBudget, HostCircuitBreaker, and dry-run fo
   ).toContain('planned calls: 6')
 })
 
-test('operational failure excludes semantic rules except failure-shown', () => {
-  const replay = REPLAYS[0]!
+test('operational failure mutes its step and later steps while preserving failures on earlier delivered steps', async () => {
+  const replay = REPLAYS.find(r => r.name === 'long-turn')!
+  const good = [...GOOD_RUNS['long-turn']!]
+  // Step 2 (index 1) has a planted regression; step 3 (index 2, catch-up) times out past Claude's 90s catch-up limit.
+  const answers = [...good]
+  answers[1] = 'SET: s2 | working | reading the ranking code'
+  let callIndex = 0
+  const steps = await runReplay(replay, {
+    agent: 'claude',
+    ask: async prompt => {
+      if (prompt.includes('<your-answer>')) return { text: 'not valid status lines', callMs: 100 }
+      const i = callIndex++
+      if (i === 2) return { text: null, callMs: 95_000 }
+      return { text: answers[i] ?? 'NO CHANGE', callMs: 100 }
+    },
+  })
+  expect(steps[2]!.calls[0]!.outcome).toBe('timeout')
+  expect(steps[2]!.isOperationalFailure).toBe(true)
+  const graded = gradeReplay(replay, steps)
+  // Earlier delivered step 2 keeps its real failure.
+  expect(graded[1]!.find(r => r.rule === 'no-news-no-move')!.failures.length).toBeGreaterThan(0)
+  // Step 3 (operational failure) mutes semantic rules except failure-shown.
+  const step3Semantic = graded[2]!.filter(r => r.rule !== 'failure-shown')
+  expect(step3Semantic.every(r => !r.isOpportunity && r.failures.length === 0)).toBe(true)
+  // And the preserved step-2 failure reaches layerTests when the run stays graded (error: null).
+  const judgeAnswer = JUDGE_CHECKS.map(c => `${c.id} | pass | Looks right.`).join('\n')
+  const judge = { answer: judgeAnswer, verdicts: parseJudgeAnswer(judgeAnswer) }
+  const runRecord = {
+    agent: 'claude',
+    name: replay.name,
+    run: 0,
+    error: null,
+    steps: steps.map((s, i) => ({
+      label: s.label,
+      page: s.text,
+      calls: s.calls,
+      isStatusFailed: s.isStatusFailed,
+      ...(s.isOperationalFailure ? { isOperationalFailure: true } : {}),
+      rules: graded[i]!,
+      ...(i === 0 ? { judge } : {}),
+    })),
+  }
+  const tests = layerTests([{ replay, runs: [runRecord] }], ['claude'], false)
+  const target = tests.find(t => t.name === 'long-turn step 2 no-news-no-move')
+  expect(target?.failures).toBe(1)
+  // Step 3's checkpoint is muted by the operational failure, so checkpointProblem accepts no judge on step 3.
+  expect(checkpointProblem(replay, runRecord.steps, true)).toBeNull()
+  // And when step 2 times out (>45s mid-turn), step 3 after it is completely muted.
+  let idx2 = 0
+  const stepsAfterOp = await runReplay(replay, {
+    agent: 'claude',
+    ask: async () => {
+      const i = idx2++
+      if (i === 1) return { text: null, callMs: 50_000 }
+      return { text: good[i] ?? 'NO CHANGE', callMs: 100 }
+    },
+  })
+  const gradedAfterOp = gradeReplay(replay, stepsAfterOp)
+  expect(gradedAfterOp[2]!.every(r => !r.isOpportunity && r.failures.length === 0)).toBe(true)
+})
+
+test('malformed status answer records malformed outcome and stays a semantic failure', async () => {
+  const replay = REPLAYS.find(r => r.name === 'long-turn')!
+  const steps = await runReplay(replay, {
+    agent: 'claude',
+    ask: async () => ({ text: 'not a valid status response', callMs: 100 }),
+  })
+  expect(steps[0]!.calls[0]!.outcome).toBe('malformed')
+  expect(steps[0]!.isOperationalFailure).toBeUndefined()
   const session = startSession(replay)
   const page = statusPage(session, 0)
   const graded = gradeStep({
@@ -175,6 +296,7 @@ test('operational failure excludes semantic rules except failure-shown', () => {
     },
     before: { overview: session.ledger.overview, facts: { ...replay.start.facts, changed: [] } },
   })
-  const semantic = graded.filter(r => r.rule !== 'failure-shown')
-  expect(semantic.every(r => !r.isOpportunity && r.failures.length === 0)).toBe(true)
+  expect(graded.filter(r => r.rule !== 'failure-shown').every(r => !r.isOpportunity && r.failures.length === 0)).toBe(
+    true,
+  )
 })

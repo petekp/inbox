@@ -26,7 +26,7 @@ Part of [eval-overhaul.md](eval-overhaul.md) (overview, operating model, cuts, P
 
 *(0 calls to build; 1 zero-cost power simulation + 1 approved A/A & M1 live smoke)*
 
-1. **Delete dead machinery:** Remove `evals/baselines.json`, `--set-baseline`, `readBaselines`, `writeBaselines`, `lapsed()`, `isBelowBaseline()`, `--with` red-case pooling, and `evals/code-stamp.ts`'s regex stamper (replace with conservative per-bundle SHA-256).
+1. **Delete dead machinery:** Remove `evals/baselines.json`, `--set-baseline`, `readBaselines`, `writeBaselines`, `lapsed()`, `isBelowBaseline()`, and `evals/code-stamp.ts`'s regex stamper (replace with conservative per-bundle SHA-256); narrow `--with` to ungraded top-ups only (dropping red-case pooling once `--compare` replaces the `AGENTS.md` rerun rule).
 2. **Real control-arm contract** (`evals/compare-export.ts`, `evals/compare.ts`):
    - Define a versioned, credential-free exporter interface (`exportControlSlice`) that bundles the control ref's product-text slice from `git archive <ref>` (texts, prompt builders, `toolAnswer`/probe, parse/apply). Only allow ancestors of `origin/next` or release tags; explicitly refuse refs older than the exporter interface. HEAD supplies the harness, graders, and pinned CLIs.
 3. **Impact detection + affordable sentinel cap** (`evals/impact.ts`):

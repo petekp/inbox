@@ -23,7 +23,7 @@ import { agyHookMark, agyHookTextsFile } from './agy-hook'
 import { agyHomeDirs, agyHomeFiles, agyHookTexts, agyReachPastProbe, agyRunStart, agySteps } from './agy-plugin'
 import { callsStreamMismatch } from './eval-calls-check'
 import { IsolationError } from './eval-errors'
-import { redactSecrets } from './eval-redact'
+import { isAuthOrQuotaError } from './eval-isolation'
 import { agyCli, agyLogText, agyStartHere } from './agy-cli'
 import { programPath } from './agent-path'
 import { personSignIn, SIGN_IN_ASK } from './agy-sign-in'
@@ -49,7 +49,7 @@ const runStart = (s: RunFolder, args: string[], program = agyCli): AgyStart =>
       user: process.env.USER,
       agy: programPath(program),
       platform: process.platform,
-      profile: agySandboxProfile(s.dir),
+      profile: agySandboxProfile(s.dir, program),
     },
     args,
   )
@@ -115,11 +115,9 @@ export async function agyIn(
   const r = await execStart(runStart(s, [...agyFlags(opts.model), '-p', c.prompt]), s.work)
   const saved = transcripts(s.dir)
   const answer = printAnswer(r.stdout)
-  const raw = redactSecrets(
-    [answer ? JSON.stringify(answer) : r.stdout.trim(), ...saved.map(t => t.text.trim())]
-      .filter(text => text !== '')
-      .join('\n'),
-  )
+  const raw = [answer ? JSON.stringify(answer) : r.stdout.trim(), ...saved.map(t => t.text.trim())]
+    .filter(text => text !== '')
+    .join('\n')
   const steps = saved.flatMap(t => agySteps(t.text))
   const reach = agyReachPastProbe(steps, homedir())
   if (reach) throw new IsolationError(reach)
@@ -127,15 +125,17 @@ export async function agyIn(
   if (leak) throw new IsolationError(`agy saw a harness file: ${leak.line.slice(0, 300)}`)
   const loggedCalls = s.calls()
   const streamErr = callsStreamMismatch('agy', PROBE, loggedCalls, steps)
-  if (streamErr) throw new IsolationError(streamErr)
+  if (streamErr?.kind === 'tampered') throw new IsolationError(streamErr.message)
   const why = r.code === -1 ? `timed out after ${TIMEOUT_MS / 1000}s or was killed` : `exited ${r.code}`
   const failed = (error: string): Outcome => ({
     reply: '',
     calls: loggedCalls,
-    error: redactSecrets(error),
+    error,
+    ...(isAuthOrQuotaError(error) ? { isOutage: true } : {}),
     model: null,
     raw,
   })
+  if (streamErr?.kind === 'incomplete') return failed(streamErr.message)
   if (!existsSync(listed))
     return failed(`agy ${r.code === 0 ? 'ran' : why} without listing the probe's tools: ${r.stderr.slice(0, 300)}`)
   const textsFile = agyHookTextsFile(s.dir)
@@ -161,7 +161,7 @@ export async function agyIn(
   if (model !== null && model !== opts.model) return failed(`agy ran ${model}, not ${opts.model}`)
 
   return {
-    reply: redactSecrets(turnReply(responses.map(step => (typeof step.content === 'string' ? step.content : '')))),
+    reply: turnReply(responses.map(step => (typeof step.content === 'string' ? step.content : ''))),
     calls: loggedCalls,
     error: null,
     model,

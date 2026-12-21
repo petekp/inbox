@@ -15,8 +15,7 @@ import {
 import { programPath } from './agent-path'
 import { callsStreamMismatch } from './eval-calls-check'
 import { IsolationError } from './eval-errors'
-import { parseStrictJsonl } from './eval-isolation'
-import { redactSecrets } from './eval-redact'
+import { isAuthOrQuotaError, parseStrictJsonl } from './eval-isolation'
 
 /** omp's print mode with only its `bash` tool and none of its sessions, extensions, skills or rules. */
 export const ompFlags = (model: string): string[] => [
@@ -54,12 +53,13 @@ export async function ompIn(
   mkdirSync(home)
   mkdirSync(tmp, { recursive: true })
   const toolsFile = join(s.dir, 'tools.json')
+  const ompBin = programPath('omp')
   const r = await exec(
     [
       'sandbox-exec',
       '-p',
-      ompSandboxProfile(s.dir),
-      programPath('omp'),
+      ompSandboxProfile(s.dir, ompBin),
+      ompBin,
       ...ompFlags(opts.model),
       '-e',
       opts.probe,
@@ -79,34 +79,36 @@ export async function ompIn(
       },
     },
   )
-  const clean = (text: string) => redactSecrets(signIn.token ? text.replaceAll(signIn.token, '[REDACTED]') : text)
-  const safeRaw = clean(r.stdout)
   const { events, invalid } = parseStrictJsonl(r.stdout)
   if (!existsSync(toolsFile) && r.code !== 0) {
     const why = r.code === -1 ? `timed out after ${TIMEOUT_MS / 1000}s or was killed` : `exited ${r.code}`
+    const error = `omp ${why} before it listed its tools: ${r.stderr.slice(0, 300)}`
     return {
       reply: '',
       calls: s.calls(),
-      error: clean(`omp ${why} before it listed its tools: ${r.stderr.slice(0, 300)}`),
+      error,
+      ...(isAuthOrQuotaError(error) ? { isOutage: true } : {}),
       model: null,
-      raw: safeRaw,
+      raw: r.stdout,
     }
   }
   if (!existsSync(toolsFile))
-    return { reply: '', calls: s.calls(), error: 'omp did not load the probe extension', model: null, raw: safeRaw }
+    return { reply: '', calls: s.calls(), error: 'omp did not load the probe extension', model: null, raw: r.stdout }
   assertOnlyOmpProbe(toolsFile)
   assertOmpSawNoHarness(events)
   assertOmpUsedOnlyProbe(events)
   const loggedCalls = s.calls()
   const streamErr = callsStreamMismatch('omp', PROBE, loggedCalls, events)
-  if (streamErr) throw new IsolationError(streamErr)
+  if (streamErr?.kind === 'tampered') throw new IsolationError(streamErr.message)
+  if (streamErr?.kind === 'incomplete')
+    return { reply: '', calls: loggedCalls, error: streamErr.message, model: null, raw: r.stdout }
   if (invalid.length > 0)
     return {
       reply: '',
       calls: loggedCalls,
-      error: clean(`omp emitted ${invalid.length} non-JSONL stdout line(s): ${invalid[0]!.slice(0, 200)}`),
+      error: `omp emitted ${invalid.length} non-JSONL stdout line(s): ${invalid[0]!.slice(0, 200)}`,
       model: null,
-      raw: safeRaw,
+      raw: r.stdout,
     }
   // Like the Claude run, the reply is every assistant message's text, since the text after a tool call is not the whole reply.
   const reply = events
@@ -124,18 +126,18 @@ export async function ompIn(
     .filter(e => e.type === 'message_end' && e.message?.role === 'assistant')
     .map(e => e.message.model as string)
   const otherModel = models.find(m => m !== opts.model.split('/').at(-1))
+  const error = failed
+    ? `omp ${r.code === -1 ? 'timed out or was killed' : `exited ${r.code}`}${end ? '' : ' without agent_end'}: ${lastAssistant?.errorMessage ?? r.stderr.slice(0, 300)}`
+    : otherModel !== undefined
+      ? `omp ran ${otherModel}, not ${opts.model}`
+      : null
 
   return {
-    reply: clean(reply),
+    reply,
     calls: loggedCalls,
-    error: failed
-      ? clean(
-          `omp ${r.code === -1 ? 'timed out or was killed' : `exited ${r.code}`}${end ? '' : ' without agent_end'}: ${lastAssistant?.errorMessage ?? r.stderr.slice(0, 300)}`,
-        )
-      : otherModel !== undefined
-        ? `omp ran ${otherModel}, not ${opts.model}`
-        : null,
+    error,
+    ...(error && isAuthOrQuotaError(error) ? { isOutage: true } : {}),
     model: models[0] ?? null,
-    raw: safeRaw,
+    raw: r.stdout,
   }
 }

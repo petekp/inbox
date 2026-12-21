@@ -12,11 +12,19 @@ function isOpportunity(reads: Reads, { step, result }: RuleContext): boolean {
   return isAnswerWritten(result) || (reads === 'facts' && isFactsChanged)
 }
 
-/** Runs every rule on one step. `previous` is what they found at the last step with a call. */
-export function gradeStep(ctx: RuleContext, previous: RuleResult[] = []): RuleResult[] {
+/**
+ * Runs every rule on one step. `previous` is what they found at the last step with a call.
+ * On an operational failure step, all semantic rules except `failure-shown` are muted; on later steps that depend on
+ * that missed step (`isAfterOperationalFailure`), all rules are muted while earlier delivered steps stay intact.
+ */
+export function gradeStep(
+  ctx: RuleContext,
+  previous: RuleResult[] = [],
+  isAfterOperationalFailure = false,
+): RuleResult[] {
   const isOperational = ctx.result.isOperationalFailure === true
   return RULES.map(r => {
-    if (isOperational && r.id !== 'failure-shown') {
+    if (isAfterOperationalFailure || (isOperational && r.id !== 'failure-shown')) {
       return {
         rule: r.id,
         property: r.property,
@@ -47,13 +55,15 @@ export function gradeStep(ctx: RuleContext, previous: RuleResult[] = []): RuleRe
 export function gradeReplay(replay: Replay, steps: StepResult[]): RuleResult[][] {
   const start = { overview: startSession(replay).ledger.overview, facts: { ...replay.start.facts, changed: [] } }
   let lastCalled: RuleResult[] = []
+  let hadOperationalFailure = false
 
   return steps.map((result, n) => {
     const prev = steps[n - 1]
     const before = prev ? { overview: prev.session.ledger.overview, facts: prev.facts } : start
     const step = replay.steps[n]!
-    const graded = gradeStep({ step, result, before }, lastCalled)
-    if (step.call) lastCalled = graded
+    const graded = gradeStep({ step, result, before }, lastCalled, hadOperationalFailure)
+    if (result.isOperationalFailure) hadOperationalFailure = true
+    if (step.call && !hadOperationalFailure) lastCalled = graded
     return graded
   })
 }

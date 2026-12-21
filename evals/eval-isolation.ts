@@ -35,32 +35,53 @@ export function isPathWithin(root: string, target: string): boolean {
   return t === r || t.startsWith(`${r}/`)
 }
 
+type SandboxOptions = {
+  /** Absolute runner home directory (literal and/or realpath) to deny reading as a whole subpath. */
+  runnerHome?: string
+  /** Additional absolute directories to deny reading (e.g. realpaths of `CODEX_HOME`, `CLAUDE_CONFIG_DIR`). */
+  extraDenySubpaths?: string[]
+  /** Exact binary paths inside a denied subpath that the host CLI needs to execute (e.g. `omp`, `agy`). */
+  allowReadLiterals?: string[]
+  /** Narrow runtime directories inside a denied subpath (e.g. Node runtime prefix if installed under `$HOME`). */
+  allowReadSubpaths?: string[]
+}
+
+const uniqueAbs = (paths: (string | undefined)[]): string[] => [
+  ...new Set(
+    paths.filter((p): p is string => typeof p === 'string' && p.startsWith('/')).map(p => p.replace(/\/+$/, '')),
+  ),
+]
+
 /**
- * A macOS Seatbelt profile for an omp or agy run in the real case folder `own`. Writes are denied globally except
- * inside `own` (so temp-dir bundles and sibling trials stay read-only while remaining readable for the probes).
- * Sibling `inbox-agent-eval-*` folders are denied for both reads and writes, then `own` is re-allowed (Seatbelt
- * last-match-wins). Personal credential paths under `runnerHome` are denied for reads. Only `own/state.json` stays
- * readable and unlinkable so the probe can read and remove it as the agent starts.
+ * A macOS Seatbelt profile for an omp or agy run in the real case folder `own`.
+ * - Writes are denied globally except inside `own` (so temp-dir bundles and sibling trials stay read-only).
+ * - Sibling `inbox-agent-eval-*` folders are denied for reads and writes.
+ * - The runner's home directory and any custom config directories (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, on real paths)
+ *   are denied for reads as whole subpaths, with narrow literal/subpath re-allows only for the host CLI binary itself
+ *   and Node's runtime when installed inside `$HOME`.
+ * - `own` is re-allowed for reads/writes (Seatbelt last-match-wins), then harness files are denied except
+ *   `own/state.json` (readable + unlinkable for the probe).
  */
-export function buildSandboxProfile(own: string, runnerHome?: string): string {
+export function buildSandboxProfile(own: string, opts: SandboxOptions = {}): string {
   const caseFolder = '/inbox-agent-eval-[^/]+'
   const files = `${caseFolder}/(${HARNESS_NAMES})$`
-  const credDenies =
-    runnerHome && runnerHome.startsWith('/')
-      ? [
-          `(literal ${JSON.stringify(`${runnerHome}/.codex/auth.json`)})`,
-          `(literal ${JSON.stringify(`${runnerHome}/.claude.json`)})`,
-          `(subpath ${JSON.stringify(`${runnerHome}/.claude`)})`,
-          `(subpath ${JSON.stringify(`${runnerHome}/.gemini/antigravity-cli`)})`,
-        ].join(' ')
-      : null
+  const denySubpaths = uniqueAbs([opts.runnerHome, ...(opts.extraDenySubpaths ?? [])])
+  const allowLiterals = uniqueAbs(opts.allowReadLiterals ?? [])
+  const allowSubpaths = uniqueAbs(opts.allowReadSubpaths ?? [])
+  const allowReadClauses = [
+    ...allowLiterals.map(p => `(literal ${JSON.stringify(p)})`),
+    ...allowSubpaths.map(p => `(subpath ${JSON.stringify(p)})`),
+  ]
 
   return [
     '(version 1)(allow default)',
     `(deny file-write*)(allow file-write* (subpath ${JSON.stringify(own)}) (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))`,
     `(deny file-read* file-write* (regex #"${caseFolder}(/|$)"))`,
+    ...(denySubpaths.length > 0
+      ? [`(deny file-read-data ${denySubpaths.map(p => `(subpath ${JSON.stringify(p)})`).join(' ')})`]
+      : []),
+    ...(allowReadClauses.length > 0 ? [`(allow file-read-data ${allowReadClauses.join(' ')})`] : []),
     `(allow file-read* file-write* (subpath ${JSON.stringify(own)}))`,
-    ...(credDenies ? [`(deny file-read* ${credDenies})`] : []),
     `(deny file-read-data (regex #"${caseFolder}/?$") (regex #"${files}"))`,
     `(allow file-read-data (literal ${JSON.stringify(`${own}/state.json`)}))`,
     `(deny file-write-unlink (regex #"${files}"))`,
@@ -117,7 +138,7 @@ export const hasCodexCompletedTurn = (events: Record<string, any>[]): boolean =>
   events.some(e => e.type === 'turn.completed')
 
 const OUTAGE_PATTERN =
-  /\b(401|403|429|500|502|503|504)\b|unauthorized|rate[\s_-]*limit|quota|spend[\s_-]*cap|insufficient[\s_-]*credit|billing|not logged in|(?:log|sign)\s*in\s*again|codex login|invalid[\s_-]*api[\s_-]*key|token[\s_-]*expired|overloaded|service unavailable|authentication/i
+  /\b(?:http|status(?:\s+code)?|error)\s*[:=]?\s*(?:401|403|429|500|502|503|504)\b|\b(?:401\s+unauthorized|403\s+forbidden|429\s+too\s+many\s+requests|502\s+bad\s+gateway|503\s+service\s+unavailable|504\s+gateway\s+timeout)\b|rate[\s_-]*limit(?:ed|s)?|quota\s+(?:exceeded|reached|exhausted)|spend[\s_-]*cap|insufficient[\s_-]*(?:credit|quota)|billing\s+(?:limit|error|disabled)|not logged in|(?:log|sign)\s*in\s*again|codex login|invalid[\s_-]*api[\s_-]*key|token[\s_-]*expired|authentication\s+(?:failed|error|required)|overloaded_error|api\s+is\s+overloaded/i
 
 /** Whether an error message reflects auth, quota, rate-limit, spend-cap, or transient provider outage. */
 export const isAuthOrQuotaError = (message: string | null | undefined): boolean =>

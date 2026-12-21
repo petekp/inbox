@@ -85,16 +85,10 @@ export function provenance(
 const CLI_PINS: Record<string, string> = { claude: 'CLAUDE_CLI_PATH', codex: 'CODEX_CLI_PATH', agy: 'AGY_CLI_PATH' }
 
 /**
- * The runs of earlier results files, deduplicated by path, for topping up ungraded runs (never red-case re-judging).
- * Compares only the selected agents' CLIs and text keys when `agents` is given.
+ * The runs of earlier results files, deduplicated by path, for the rerun rule in `AGENTS.md` (one rerun at three times
+ * the runs, pooled with `--with`). Compares only the selected agents' CLIs and text keys when `agents` is given.
  */
-export function earlierRuns<R extends { agent?: string; name?: string; error?: string | null }>(
-  paths: string | undefined,
-  about: Provenance,
-  out: string,
-  agents?: string[],
-  neededRuns?: number,
-): R[] {
+export function earlierRuns<R>(paths: string | undefined, about: Provenance, out: string, agents?: string[]): R[] {
   if (!paths) return []
   const uniquePaths = [
     ...new Set(
@@ -114,7 +108,7 @@ export function earlierRuns<R extends { agent?: string; name?: string; error?: s
       })
     : Object.keys(about.texts)
 
-  const loaded = uniquePaths.flatMap(path => {
+  return uniquePaths.flatMap(path => {
     if (path === outAbs) throw new Error(`--with ${path} is also this run's --out, which would replace it`)
     const earlier: Provenance & { results: R[] } = JSON.parse(readFileSync(path, 'utf8'))
     const changedClis = agentKeys.filter(k => earlier.clis?.[k] !== about.clis[k])
@@ -138,20 +132,6 @@ export function earlierRuns<R extends { agent?: string; name?: string; error?: s
 
     return earlier.results
   })
-
-  if (neededRuns !== undefined) {
-    const relevant = loaded.filter(r => !agents || (r.agent !== undefined && agents.includes(r.agent)))
-    const groups = new Map<string, number>()
-    for (const r of relevant) {
-      const key = `${r.agent ?? ''} ${r.name ?? ''}`
-      groups.set(key, (groups.get(key) ?? 0) + (r.error ? 0 : 1))
-    }
-    if (groups.size > 0 && ![...groups.values()].some(graded => graded < neededRuns)) {
-      throw new Error(`--with only tops up incomplete runs (fewer than ${neededRuns} graded); do not pool red cases`)
-    }
-  }
-
-  return loaded
 }
 
 /** Where a run's results go: `--out`, or a new file in `evals/results/`, which Git ignores. */

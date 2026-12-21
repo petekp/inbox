@@ -26,7 +26,6 @@ import {
   isAuthOrQuotaError,
   parseStrictJsonl,
 } from './eval-isolation'
-import { redactSecrets } from './eval-redact'
 import { codexUnreadableShell } from './shell-invocations'
 
 const CODEX_EFFORT = 'medium'
@@ -144,11 +143,10 @@ export async function claudeIn(c: Case, s: Sandbox, model: string): Promise<Outc
     input: message(c, CLAUDE_CODE),
   })
   const { events, invalid } = parseStrictJsonl(r.stdout)
-  const safeRaw = redactSecrets(r.stdout)
   const init = events.find(e => e.type === 'system' && e.subtype === 'init')
   if (!init) {
-    const error = redactSecrets(`claude exited ${r.code} before it started a session: ${r.stderr.slice(0, 300)}`)
-    return { reply: '', calls: s.calls(), error, isOutage: isAuthOrQuotaError(error), model: null, raw: safeRaw }
+    const error = `claude exited ${r.code} before it started a session: ${r.stderr.slice(0, 300)}`
+    return { reply: '', calls: s.calls(), error, isOutage: isAuthOrQuotaError(error), model: null, raw: r.stdout }
   }
   const servers: { name: string; status: string }[] = init.mcp_servers ?? []
   const isProbeDown = servers.length === 1 && servers[0]!.name === PROBE && servers[0]!.status !== 'connected'
@@ -158,19 +156,21 @@ export async function claudeIn(c: Case, s: Sandbox, model: string): Promise<Outc
       calls: s.calls(),
       error: `the ${PROBE} server did not connect: ${servers[0]!.status}`,
       model: init.model ?? null,
-      raw: safeRaw,
+      raw: r.stdout,
     }
   assertOnlyProbe(init)
   const loggedCalls = s.calls()
   const streamErr = callsStreamMismatch('claude', PROBE, loggedCalls, events)
-  if (streamErr) throw new IsolationError(streamErr)
+  if (streamErr?.kind === 'tampered') throw new IsolationError(streamErr.message)
+  if (streamErr?.kind === 'incomplete')
+    return { reply: '', calls: loggedCalls, error: streamErr.message, model: init.model ?? null, raw: r.stdout }
   if (invalid.length > 0)
     return {
       reply: '',
       calls: loggedCalls,
-      error: redactSecrets(`claude emitted ${invalid.length} non-JSONL stdout line(s): ${invalid[0]!.slice(0, 200)}`),
+      error: `claude emitted ${invalid.length} non-JSONL stdout line(s): ${invalid[0]!.slice(0, 200)}`,
       model: init.model ?? null,
-      raw: safeRaw,
+      raw: r.stdout,
     }
   const observedModel = typeof init?.model === 'string' ? init.model : null
   if (!claudeModelMatches(model, observedModel))
@@ -179,7 +179,7 @@ export async function claudeIn(c: Case, s: Sandbox, model: string): Promise<Outc
       calls: loggedCalls,
       error: `claude ran ${observedModel ?? 'unknown model'}, not ${model}`,
       model: observedModel,
-      raw: safeRaw,
+      raw: r.stdout,
     }
   const reply = events
     .filter(e => e.type === 'assistant')
@@ -189,15 +189,15 @@ export async function claudeIn(c: Case, s: Sandbox, model: string): Promise<Outc
     .join('\n')
   const result = events.find(e => e.type === 'result')
   const failed = result?.is_error !== false
-  const error = failed ? redactSecrets(`claude exited ${r.code}: ${r.stderr.slice(0, 300)}`) : null
+  const error = failed ? `claude exited ${r.code}: ${r.stderr.slice(0, 300)}` : null
 
   return {
-    reply: redactSecrets(reply),
+    reply,
     calls: loggedCalls,
     error,
     ...(error && isAuthOrQuotaError(error) ? { isOutage: true } : {}),
     model: observedModel,
-    raw: safeRaw,
+    raw: r.stdout,
     costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
   }
 }
@@ -232,34 +232,34 @@ export async function codexIn(c: Case, s: Sandbox, isGuided: boolean): Promise<O
     env: codexEnv(s.dir, home, s.path),
   })
   const { events, invalid } = parseStrictJsonl(r.stdout)
-  const safeRaw = redactSecrets(r.stdout)
   assertCodexUsedOnlyProbe(events)
   const loggedCalls = s.calls()
   const streamErr = callsStreamMismatch('codex', PROBE, loggedCalls, events)
-  if (streamErr) throw new IsolationError(streamErr)
+  if (streamErr?.kind === 'tampered') throw new IsolationError(streamErr.message)
   const turnErr = codexTurnError(events)
   const reply = events
     .filter(e => e.type === 'item.completed' && e.item?.type === 'agent_message')
     .map(e => e.item.text as string)
     .join('\n')
-  const rawErr =
-    invalid.length > 0
-      ? `codex emitted ${invalid.length} non-JSONL stdout line(s): ${invalid[0]!.slice(0, 200)}`
-      : r.code !== 0
-        ? `codex exited ${r.code}: ${(turnErr?.message ?? r.stderr).slice(0, 300)}`
-        : turnErr
-          ? `codex turn failed: ${turnErr.message}`
-          : !hasCodexCompletedTurn(events)
-            ? 'codex exited 0 without turn.completed'
-            : (codexResourceCall(events) ?? codexUnreadableShell(events))
-  const error = rawErr ? redactSecrets(rawErr) : null
+  const error =
+    streamErr?.kind === 'incomplete'
+      ? streamErr.message
+      : invalid.length > 0
+        ? `codex emitted ${invalid.length} non-JSONL stdout line(s): ${invalid[0]!.slice(0, 200)}`
+        : r.code !== 0
+          ? `codex exited ${r.code}: ${(turnErr?.message ?? r.stderr).slice(0, 300)}`
+          : turnErr
+            ? `codex turn failed: ${turnErr.message}`
+            : !hasCodexCompletedTurn(events)
+              ? 'codex exited 0 without turn.completed'
+              : (codexResourceCall(events) ?? codexUnreadableShell(events))
 
   return {
-    reply: redactSecrets(reply),
+    reply,
     calls: loggedCalls,
     error,
     ...(error && (turnErr?.isOutage || isAuthOrQuotaError(error)) ? { isOutage: true } : {}),
     model: null,
-    raw: safeRaw,
+    raw: r.stdout,
   }
 }

@@ -228,7 +228,11 @@ async function timed(
   const overLimit = ms > limit ? `took ${Math.round(ms / 1000)} s, past the host's ${limit / 1000} s` : null
   const text = overLimit === null ? answer.text : null
   const outcome: CallOutcome =
-    overLimit !== null ? 'overLimit' : (answer.outcome ?? (text === null ? 'infraError' : 'delivered'))
+    overLimit !== null
+      ? answer.text === null
+        ? 'timeout'
+        : 'overLimit'
+      : (answer.outcome ?? (text === null ? 'infraError' : 'delivered'))
   const log: CallLog = {
     kind: kind.call,
     answers: [answer.text],
@@ -270,8 +274,12 @@ async function statusCall(
     },
     statusRetry(input, prompt, read.kind),
   )
+  const lastLog = logs[logs.length - 1]!
+  const outcome: CallOutcome =
+    answer === null && lastLog.outcome === 'delivered' ? 'malformed' : (lastLog.outcome ?? 'delivered')
   const log = {
-    ...logs[logs.length - 1]!,
+    ...lastLog,
+    outcome,
     answers: logs.flatMap(l => l.answers),
     ...(logs.length > 1 ? { attemptLimits: logs.map(l => l.overLimit) } : {}),
     appliedStatus: answer,
@@ -345,8 +353,9 @@ async function runStep(
       const host = HOSTS[deps.agent]
       const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
       const ledgerAnswer = await timed(deps, kind, buildPrompt(session.ledger, ex), systemText(host))
-      calls.push(ledgerAnswer.log)
       const parsed = ledgerAnswer.text === null ? null : parseReply(ledgerAnswer.text, ex)
+      if (parsed === null && ledgerAnswer.log.outcome === 'delivered') ledgerAnswer.log.outcome = 'malformed'
+      calls.push(ledgerAnswer.log)
       isLedgerApplied = parsed !== null
       if (parsed !== null) session = { ...session, ledger: applyExchangeUpdate(session.ledger, parsed, ex, now, now) }
     } else session = { ...session, ledger: { ...session.ledger, turn } }
