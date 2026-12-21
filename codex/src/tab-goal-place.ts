@@ -21,7 +21,7 @@ import { drawnRows, root, tabState } from './tab-state'
  * 3. `ending`: once the slide has settled, a draw lets each line go and glides it to its new height.
  *
  * With no line to hold, the lines slide at once. Reduced motion, a page other than the Status page and a change of the
- * tab's width move them at once too.
+ * tab's width move them at once too. A flip back during the move turns it back without a hold.
  */
 type Phase = 'opening' | 'moving' | 'ending'
 
@@ -59,7 +59,7 @@ export function setPageWidth(width: number) {
   if (width === pageWidth) return
   pageWidth = width
   html().classList.remove('status-step-glides')
-  if (hold) return endHoldAtOnce(false)
+  if (hold) return endHoldAtOnce()
   if (placedMet !== null) place(placedMet, false)
 }
 
@@ -72,7 +72,7 @@ export function setStatusStep() {
   if (!page) return
   const isMet = page.goal?.isMet === true
   if (hold?.isMet === isMet) return
-  if (hold) endHoldAtOnce(true)
+  if (hold) return turnBack(hold)
   const isFlip = placedMet !== null && placedMet !== isMet
   const canHold = !isMotionReduced() && pageWidth !== null && root.querySelector('.status-head.goal') !== null
   if (isFlip && canHold) hold = { isMet, phase: 'opening', heights: null, timer: 0 }
@@ -148,6 +148,7 @@ function move(h: Hold) {
   if (h !== hold) return
   h.phase = 'moving'
   place(h.isMet, true)
+  html().getBoundingClientRect()
   h.timer = later(
     () => {
       if (h !== hold) return
@@ -169,11 +170,22 @@ export function freeGoalSpace() {
   hold = null
 }
 
-function endHoldAtOnce(isGliding: boolean) {
+/**
+ * Turns a move back when a draw flips the goal again before it ends, after the draw measures, so each held line glides
+ * to its height. Lines still opening have not moved, so they stay. Lines on the way slide back from where they are.
+ */
+function turnBack(h: Hold) {
+  window.clearTimeout(h.timer)
+  freeLines(h)
+  hold = null
+  if (h.phase === 'moving') place(!h.isMet, true)
+}
+
+function endHoldAtOnce() {
   if (!hold) return
   window.clearTimeout(hold.timer)
   freeLines(hold)
   const { isMet } = hold
   hold = null
-  place(isMet, isGliding)
+  place(isMet, false)
 }
