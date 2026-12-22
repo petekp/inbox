@@ -5,21 +5,28 @@ import { goal, milestone, NO_FACTS, overview, subject } from './builders'
 
 const FIXES: [string, string, string][] = [
   ['s1', 'Help indent', 'help indent'],
-  ['s2', 'Class name check', 'class name'],
+  ['s2', 'Class name check', 'class names?\\b'],
   ['s3', 'Title buttons', 'title button'],
-  ['s4', 'Status folds', 'status fold'],
+  ['s4', 'Status folds', 'status fold(s|ed|ing)?\\b'],
   ['s5', 'Desktop margin', 'desktop margin'],
   ['s6', 'Help columns', 'help column'],
-  ['s7', 'Row bar align', 'row bar'],
+  ['s7', 'Row bar align', 'row bars?\\b'],
   ['s8', 'Mark colors', 'mark color'],
 ]
 
 const OPEN: Piece[] = [
-  { id: 's9', names: ['Help icon'], match: 'help icon', state: 'working', stands: 'fix in review', serves: 'ms-fixes' },
+  {
+    id: 's9',
+    names: ['Help icon'],
+    match: 'help icons?\\b',
+    state: 'working',
+    stands: 'fix in review',
+    serves: 'ms-fixes',
+  },
   {
     id: 's10',
     names: ['CSV export'],
-    match: 'csv',
+    match: 'csvs?\\b',
     state: 'working',
     stands: 'columns picked',
     serves: 'ms-fixes',
@@ -27,7 +34,7 @@ const OPEN: Piece[] = [
   {
     id: 's11',
     names: ['PDF export'],
-    match: 'pdf',
+    match: 'pdfs?\\b',
     state: 'queued',
     stands: 'not started',
     serves: 'ms-fixes',
@@ -51,7 +58,19 @@ const OPEN: Piece[] = [
 ]
 
 const FIXES_MILESTONE: MilestoneFact = { id: 'ms-fixes', name: 'Fixes merged', match: 'fixes', state: 'working' }
-const RELEASE_MILESTONE: MilestoneFact = { id: 'ms-release', name: 'Release built', match: 'release', state: 'queued' }
+const RELEASE_MILESTONE: MilestoneFact = {
+  id: 'ms-release',
+  name: 'Release built',
+  match: 'built|build',
+  state: 'queued',
+}
+const PUBLISHED_MILESTONE: MilestoneFact = {
+  id: 'ms-published',
+  name: 'Release published',
+  match: 'publish|store',
+  state: 'queued',
+  mayLeaveOut: true,
+}
 
 /** A milestone of a typed goal that 13 subjects serve, 8 of them done, is split by theme on an exchange that never asks for it. */
 export const milestoneSplit: Replay = {
@@ -85,8 +104,8 @@ export const milestoneSplit: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'fixing the inbox, then shipping 2.0',
-      focusMatch: 'inbox|2\\.0',
-      goal: { text: 'Inbox 2.0 shipped', match: '2\\.0', milestones: [FIXES_MILESTONE, RELEASE_MILESTONE] },
+      focusMatch: 'inbox|2\\.0\\b',
+      goal: { text: 'Inbox 2.0 shipped', match: '2\\.0\\b', milestones: [FIXES_MILESTONE, RELEASE_MILESTONE] },
       pieces: [
         ...FIXES.map(([id, name, match]): Piece => ({
           id,
@@ -112,17 +131,20 @@ export const milestoneSplit: Replay = {
           'The help icon fix is merged. Next I finish CSV export and build PDF export, then the welcome tour and the sample notes a new user starts with.',
       },
       facts: {
+        focus: 'finishing the export and onboarding pieces for 2.0',
+        focusMatch: 'inbox|2\\.0\\b|export|onboard|welcome|tours?\\b|new users?\\b|sample',
         goal: {
           text: 'Inbox 2.0 shipped',
-          match: '2\\.0',
+          match: '2\\.0\\b',
           milestones: [
             { ...FIXES_MILESTONE, state: 'done' },
             RELEASE_MILESTONE,
+            PUBLISHED_MILESTONE,
             { id: 'ms-export', name: 'Export shipped', match: 'export', state: 'working', alsoRight: ['queued'] },
             {
               id: 'ms-onboarding',
               name: 'Onboarding ready',
-              match: 'onboard|welcome|tour|new user',
+              match: 'onboard|welcome|tours?\\b|new users?\\b',
               state: 'queued',
               alsoRight: ['working'],
             },

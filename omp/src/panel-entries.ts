@@ -1,3 +1,4 @@
+import { prNumberText } from '../../core/domain/forge'
 import { checkActions, prBlockActions, threadActions } from '../../core/view/pr-tab'
 import {
   ghNoticeOf,
@@ -31,8 +32,11 @@ import { nothingMark } from '../../core/view/band'
 import { capitalized } from '../../core/domain/press-labels'
 import { cellWidth, clipLabel } from '../../core/domain/text'
 import { settledTone, NEEDS_YOU_GROUPS, settledMark, settledLabel, resumeLabel } from '../../core/view/rows'
-import { bannerOf, isResumable, stopFix, stopText } from '../../core/view/banners'
-import { emptyTab, type EmptyTab } from '../../core/view/empty-tab'
+import { closedTotal } from '../../core/view/closed-fold'
+import { asksStop, bannerOf, isResumable, resumeOf, stopFix, stopText } from '../../core/view/banners'
+import { resumeNote } from '../../core/view/scoped-resume'
+import { emptyTab, noOpenPrsText, type EmptyTab } from '../../core/view/empty-tab'
+import { drawnPrIds } from '../../core/view/pr-closed'
 import { FINDING_GROUPS, HELP_COPY, helpKeys, helpVersionText, MARK_LEGEND } from '../../core/view/help'
 import { isDrawnInPlace, runningMark } from '../../core/view/timing'
 import { isRowTab } from '../../core/view/tabs'
@@ -40,68 +44,44 @@ import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SessionView } from '../../core/view/session-view'
 import { goalSection, setGoal } from './panel-goal'
 import { PAGE_TEXT_AT } from './panel-page'
-import { collapsedIn } from './panel-text'
+import { collapsedIn, earlierPressesOf } from './panel-text'
 import { unfoldedRows } from '../../core/view/status-folds'
+import type { EarlierPresses } from '../../core/view/status-folds'
 import type { ShownTab } from '../../core/view/tabs'
-import { HERDR_ASK_BUTTONS, herdrAskBanner } from '../../core/remote/herdr-ask'
+import { closedLineView } from '../../core/view/closed-line'
 import {
   AGENT,
-  HERDR_ASK_ID,
   STOP_ID,
   blankLine,
+  closedFoldEntries,
   doneAt,
   groupEntries,
   onTree,
   isGroupEmpty,
+  LEAD_AT,
   prButtons,
   pressFeedback,
+  withUnshownPress,
 } from './panel-lines'
 import type { Button, Entry, Group, Lead, Line } from './panel-lines'
 import { rowErrorOf } from '../../core/view/ui-controller'
 import type { PanelScreen, PanelUi } from './panel'
 
-/** The question before omp installs the inbox's Herdr mod, as a row its buttons can focus, while it shows. */
-function herdrAskEntries(screen: PanelScreen): Entry[] {
-  const banner = herdrAskBanner(screen.herdrAsk ?? null)
-  if (!banner) return []
-  const isAsking = screen.herdrAsk?.is === 'asking'
-  const buttons: Button[] = HERDR_ASK_BUTTONS.map(a => ({
-    label: a.label,
-    key: a.hotkey,
-    press: { action: 'herdr-ask', isYes: a.isYes },
-    isRecommended: a.isYes,
-    isFollowUp: false,
-  }))
-
-  return [
-    {
-      kind: 'row',
-      line: {
-        ...blankLine(HERDR_ASK_ID),
-        lead: null,
-        title: banner.lead,
-        titleTone: 'key',
-        detail: banner.body,
-        isDetailShown: true,
-        buttons: isAsking ? buttons : [],
-        isStatic: !isAsking,
-        isWaiting: isAsking,
-      },
-    },
-  ]
-}
-
 function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
-  const { stop } = screen
+  const stop = asksStop(screen.stop)
   if (!stop) return []
   const canResume = isResumable(stop)
-  const resuming = ui.resuming?.stopAt === stop.at ? ui.resuming : null
+  const resumed = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted, screen.sent)
+  const isPressedHere = ui.resuming?.stopAt === stop.at
+  const note = isPressedHere ? null : resumeNote(stop.at, resumed, ui.resumeFailure)
+  const isResumeOut = isPressedHere || resumed.isSent
   const resume: Button = {
-    label: resumeLabel(resuming?.is === 'sending'),
+    label: resumeLabel(isResumeOut),
     key: null,
     press: { action: 'resume' },
-    isRecommended: true,
+    isRecommended: false,
     isFollowUp: false,
+    isOut: isResumeOut,
   }
 
   return [
@@ -113,9 +93,8 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
         title: 'Stopped',
         status: { text: `${capitalized(stopText(stop))}.`, tone: 'error', rest: '' },
         age: stop.at,
-        detail: canResume ? null : stopFix(stop),
-        feedback:
-          resuming?.is === 'refused' ? { text: `Not sent: ${resuming.why}`, tone: 'error', source: null } : null,
+        detail: canResume ? null : stopFix(stop, 'omp'),
+        feedback: note && { text: note.text, tone: note.tone === 'error' ? 'error' : null, source: null },
         buttons: canResume ? [resume] : [],
         isStatic: !canResume,
         isWaiting: canResume,
@@ -124,6 +103,9 @@ function stopEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
     },
   ]
 }
+
+/** The cells a PR's sections draw in, so their headings start at the PR's number, as a heading's text starts at 1. */
+const PR_SECTION_AT = LEAD_AT - 1
 
 /** A tab's empty state from `emptyTab`: its title, its hint, and `under`, the drawn parts its `under` names. */
 function emptyEntries(empty: EmptyTab, now: number, under: Entry[] = []): Entry[] {
@@ -146,7 +128,7 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
           mark: { text: g.mark.mark, tone: g.mark.tone },
           isRowLed: true,
           rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, ui.shownSince)),
-          closed: view.needsYou.closed[g.list].map(d => ({ ...d, title: d.ask })),
+          closed: view.needsYou.closed[g.list].map(d => closedLineView(d)),
         }))
       : (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
           kind,
@@ -154,9 +136,9 @@ function rowEntries(screen: PanelScreen, ui: PanelUi, tab: 'needsYou' | 'finding
           mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone },
           isRowLed: false,
           rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, ui.shownSince)),
-          closed: view.findings.closed.filter(f => f.kind === kind).map(f => ({ ...f, at: f.closedAt })),
+          closed: view.findings.closed.filter(f => f.kind === kind).map(f => closedLineView(f)),
         }))
-  const stops = tab === 'needsYou' ? [...herdrAskEntries(screen), ...stopEntries(screen, ui)] : []
+  const stops = tab === 'needsYou' ? stopEntries(screen, ui) : []
   const empty = emptyTab(view, {
     tab,
     agent: AGENT,
@@ -183,7 +165,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   const empty = emptyTab(screen.view, {
     tab: 'prs',
     place: 'session',
-    drawn: prs.drawn.length,
+    drawn: prs.drawn.length + closedTotal(prs.closed, drawnPrIds(prs.drawn)),
     isFetchingPrs: screen.isFetchingPrs,
   })
   if (empty)
@@ -213,7 +195,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
   for (const d of shown) {
     const { pr, state } = d
     const markId = prMarkId(pr.ref)
-    const lead: Lead = { text: `#${pr.number}`, tone: 'prs' }
+    const lead: Lead = { text: prNumberText(pr.ref, pr.number), tone: 'prs' }
     if (d === othersStart) out.push({ kind: 'note', text: '' }, { kind: 'note', text: OTHER_PRS_TEXT })
     if (state.is === 'settled') {
       out.push({
@@ -255,7 +237,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
         age: doneAt(f),
         feedback: f,
         detail: pr.error ? prRefreshFailedText(pr.error) : null,
-        buttons: prButtons(prBlockActions(pr, isSent, prs.branchRef, presses, sync)),
+        buttons: prButtons(prBlockActions(pr, isSent, prs.branchRef, presses, sync).actions),
         isWaiting: false,
       },
     })
@@ -275,7 +257,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · ') || null,
           age: doneAt(feedback) ?? t.at,
           feedback,
-          buttons: prButtons(threadActions(pr, t, presses)),
+          buttons: prButtons(threadActions(pr, t, presses).actions),
           isWaiting: isWaiting(id),
           isFolded: text.fold !== null,
         },
@@ -297,7 +279,7 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
           age: doneAt(feedback) ?? c.finishedAt ?? null,
           feedback,
-          buttons: prButtons(checkActions(pr, c, presses)),
+          buttons: prButtons(checkActions(pr, c, presses).actions),
           isWaiting: isWaiting(id),
         },
       }
@@ -309,11 +291,16 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
       { title: PR_GROUP_TITLES.cancelled, entries: rows.cancelled },
     ]
     for (const { title, entries } of groups) {
-      if (entries.length > 0) out.push({ kind: 'heading', text: title, count: entries.length })
-      out.push(...onTree(entries))
+      if (entries.length > 0) out.push({ kind: 'heading', text: title, count: entries.length, at: PR_SECTION_AT })
+      out.push(...onTree(entries).map(e => (e.kind === 'row' ? { ...e, at: PR_SECTION_AT } : e)))
     }
   }
-  if (prs.olderText) out.push({ kind: 'note', text: prs.olderText })
+  if (prs.olderText) out.push({ kind: 'note', text: prs.olderText, indent: LEAD_AT })
+  const closed = prs.closed.map(d => closedLineView(d))
+  const fold = closedFoldEntries('pr', closed, drawnPrIds(shown), false, ui)
+  if (shown.length === 0 && fold.length > 0)
+    out.push({ kind: 'note', text: noOpenPrsText(screen.isFetchingPrs), indent: LEAD_AT })
+  if (fold.length > 0) out.push({ kind: 'note', text: '' }, ...fold)
 
   return out
 }
@@ -371,15 +358,17 @@ function pageEntries(
   view: SessionView,
   typing: string | null,
   isUnfolded: (id: string) => boolean,
+  presses: EarlierPresses,
   now: number,
+  isDoneFoldLevel: boolean,
 ): Entry[] {
   const isCollapsed = collapsedIn(view)
   const page = view.statusPage
   const blank: Entry = { kind: 'note', text: '' }
   const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: typing === GOAL_KEYS_ID })
   if (empty) return emptyEntries(empty, now, empty.under?.is === 'set-goal' ? setGoal(empty.under) : [])
-  const top = goalSection(page, typing, isUnfolded, isCollapsed)
-  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed).map((row): Entry => ({ kind: 'page', row }))
+  const top = goalSection(page, typing, isUnfolded, isCollapsed, presses, isDoneFoldLevel)
+  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed, presses).map((row): Entry => ({ kind: 'page', row }))
   const isGapNeeded = top.length > 0 && rows.length > 0 && page.rows[0]?.kind !== 'part'
 
   return isGapNeeded ? [...top, blank, ...rows] : [...top, ...rows]
@@ -405,15 +394,31 @@ function helpEntries(screen: PanelScreen): Entry[] {
   ]
 }
 
-export function entriesOf(screen: PanelScreen, ui: PanelUi, tab: ShownTab, now: number): Entry[] {
+/** A tab's entries. `isDoneFoldLevel` sets the Status rows' depths only, which leave their order and ids as they are. */
+export function entriesOf(
+  screen: PanelScreen,
+  ui: PanelUi,
+  tab: ShownTab,
+  now: number,
+  isDoneFoldLevel = false,
+): Entry[] {
   if (ui.isHelpShown && tab === ui.tab) return helpEntries(screen)
-  if (!isRowTab(tab)) return pageEntries(screen.view, ui.typing, id => ui.statusUnfolded.includes(id), now)
+  if (!isRowTab(tab))
+    return pageEntries(
+      screen.view,
+      ui.typing,
+      id => ui.statusUnfolded.includes(id),
+      earlierPressesOf(ui),
+      now,
+      isDoneFoldLevel,
+    )
 
   const collapsed = new Set(screen.view.collapsed)
   const entries = tab === 'prs' ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now)
   // A refused press's text shows on its row in place of the row's status, as long as the controller keeps it.
-  const shown = (line: Line): Line => {
-    const error = rowErrorOf(ui, line.id, now)
+  const shown = (drawn: Line): Line => {
+    const error = rowErrorOf(ui, drawn.id, now)
+    const line = error === null ? withUnshownPress(drawn, screen, ui) : drawn
     const feedback = error === null ? line.feedback : { text: error, tone: 'error' as const, source: null }
 
     return { ...line, feedback, ...(collapsed.has(line.id) ? { isCollapsed: true } : {}) }

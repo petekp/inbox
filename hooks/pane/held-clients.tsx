@@ -15,10 +15,7 @@ export function noteShown(key: string, shown: ShownClient) {
   paneState.shownClients.set(key, shown)
 }
 
-/**
- * Whether row `id` is on its way back from Undo. The ledger reopens the row before the Undo press settles and the
- * controller selects it, so the pane draws the row collapsed in between.
- */
+/** Whether row `id` is on its way back from Undo: an Undo press is out on it, or the controller has yet to select it. */
 export function isComingBack(ui: UiState, id: string): boolean {
   return Object.values(ui.pressesOut).some(p => p.action === 'undo' && p.rowId === id) || ui.restoring?.id === id
 }
@@ -45,16 +42,24 @@ export function heldClients(elements: Elements, desktopFrame: PaneRowFrame['desk
         padY: 0,
         children: [
           title?.kind === 'title' ? (
-            <elements.Client
-              key={titleKey}
-              module="./title-client.tsx"
-              width="100%"
-              props={{ ...title.props, isOverCopy: isClientNew(titleKey) }}
-            />
+            <Box key="title" marginLeft={-title.props.pad} marginRight={-title.props.pad}>
+              <elements.Client
+                key={titleKey}
+                module="./title-client.tsx"
+                width="100%"
+                props={{ ...title.props, isOverCopy: isClientNew(titleKey) }}
+              />
+            </Box>
           ) : null,
           links?.kind === 'links' ? (
             <Box key="links" flexDirection="row">
-              <Box flexGrow={1} flexShrink={1} minWidth={0} width={linksRegionWidth(links.props)}>
+              <Box
+                flexGrow={1}
+                flexShrink={1}
+                minWidth={0}
+                width={linksRegionWidth(links.props)}
+                marginLeft={-links.props.pad}
+              >
                 <elements.Client
                   key={linksKey}
                   module="./links-client.tsx"

@@ -50,10 +50,13 @@ function quotedAsk(item: Item): string {
 }
 
 export const messages = {
-  /** A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it. */
+  /**
+   * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
+   * The person's text comes last, so line breaks in it cannot run into the quoted ask.
+   */
   answer: (item: Item, answer: string) =>
-    isQuestionBack(answer, item.options)
-      ? `About this question you asked me: ${answer}\n${quotedAsk(item)}`
+    isQuestionBack(answer)
+      ? `About this question you asked me:\n${quotedAsk(item)}\n\nMy question about it: ${answer}`
       : `Re "${item.ask}": ${answer}`,
   explain: (item: Item) => {
     const what =
@@ -69,14 +72,14 @@ export const messages = {
   taskReply: (item: Item, words: string) => `Re the task you left for me, "${item.ask}": ${words}`,
   done: (asks: string[]) => (asks.length === 1 ? `Done: ${asks[0]}` : `Done:\n${asks.map(a => `- ${a}`).join('\n')}`),
   /**
-   * A close reason is cut at 80 characters, so filing asks for the issue's key there.
+   * A close reason over 80 characters is refused, so filing asks for the issue's key there.
    */
   finding: (finding: Finding, how: 'address' | 'issue' | 'explain' | 'discuss' | 'typed', words = '') => {
     const opening =
       how === 'address'
         ? 'Please address this finding you recorded:'
         : how === 'issue'
-          ? "Please file an issue for this finding you recorded, in the issue tracker you have tools for. First check whether one already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link. If you have no tools for an issue tracker, say so and leave the finding open."
+          ? "Please file an issue for this finding you recorded, in the issue tracker this project uses. If the project's docs, such as AGENTS.md, CONTRIBUTING or the README, name a tracker, use that one. If they name none, check each tracker you can reach for this project's issues, open or closed, through an issue tracker's tools or a command-line tool such as gh issue list --state all. Use a tracker only if it is the one that holds them. If none or more than one does, say which you found and leave the finding open. Also say so and leave it open if no tool you have reaches the tracker. Otherwise check whether an issue already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link."
           : how === 'explain'
             ? `Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${EXPLAIN_REPLY_FORM} Don't act on it yet.`
             : how === 'discuss'

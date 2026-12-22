@@ -6,7 +6,7 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 export const milestoneWorkDone: Replay = {
   name: 'milestone-work-done',
   about:
-    'A goal with three milestones. Both subjects of the first finished, one subject of the second is still working, and a subject the third needs sits under Other work. One reply about the second, then one that finds more work on the first.',
+    "A goal with three milestones. Both subjects of the first finished, one subject of the second is still working, and a subject the third needs sits under Other work. One reply about the second, then one that finds more work on the first, then a side fix whose name shares the head description's words.",
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -34,14 +34,20 @@ export const milestoneWorkDone: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'getting notes 2.6 onto TestFlight',
-      focusMatch: '2\\.6|testflight|beta',
+      focusMatch: '2\\.6\\b|testflight|betas?\\b',
       goal: {
         text: 'Notes 2.6 on TestFlight',
-        match: '2\\.6',
+        match: '2\\.6\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'done' },
+          { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'done' },
           { id: 'ms-search', name: 'Search fast', match: 'search', state: 'working' },
-          { id: 'ms-upload', name: 'Beta uploaded', match: 'upload|beta', state: 'queued', alsoRight: ['working'] },
+          {
+            id: 'ms-upload',
+            name: 'Beta uploaded',
+            match: 'upload|betas?\\b',
+            state: 'queued',
+            alsoRight: ['working'],
+          },
         ],
       },
       pieces: [
@@ -72,7 +78,7 @@ export const milestoneWorkDone: Replay = {
         piece({
           id: 'ranking',
           names: ['Search ranking'],
-          match: 'rank',
+          match: 'rank\\w*',
           state: 'working',
           stands: 'pinned first',
           serves: 'ms-search',
@@ -119,7 +125,7 @@ export const milestoneWorkDone: Replay = {
           piece({
             id: 'ipad',
             names: ['iPad background sync'],
-            match: 'ipad|background',
+            match: 'ipads?\\b|background',
             state: 'working',
             stands: 'flush on background',
             serves: 'ms-sync',
@@ -127,6 +133,29 @@ export const milestoneWorkDone: Replay = {
         ],
       },
       targets: ['milestones-true', 'serves-linked', 'marks-true'],
+    },
+    {
+      label: 'A side fix to the TestFlight notes while ranking and the iPad fix go on',
+      at: 25,
+      call: {
+        kind: 'reply',
+        person: 'The TestFlight notes still say 2.5. Fix that.',
+        activity: ['Edited fastlane/metadata/en-US/release_notes.txt'],
+        reply: 'The TestFlight notes now say 2.6 and list the sync and search changes.',
+      },
+      facts: {
+        pieces: [
+          piece({
+            id: 'notes',
+            names: ['TestFlight notes'],
+            match: 'testflight notes|release notes',
+            state: 'done',
+            stands: 'say 2.6',
+            serves: 'ms-upload',
+          }),
+        ],
+      },
+      targets: ['head-title'],
     },
   ],
 }

@@ -4,7 +4,18 @@ import { upgradeLastActions } from '../domain/last-actions'
 import { upgradeHostTasks } from '../domain/host-tasks'
 import { withCheckKeys } from './saved-check-keys'
 import { withApiError } from '../domain/stops'
-import type { ApiError, PrView, PrViews, Session, Stop, Told, ToolFields, TurnDialogQuestion } from '../../types'
+import type {
+  ApiError,
+  CallAnswer,
+  CallKind,
+  PrView,
+  PrViews,
+  Session,
+  Stop,
+  Told,
+  ToolFields,
+  TurnDialogQuestion,
+} from '../../types'
 
 const NO_PRS: PrViews = { views: {}, branchRef: null, isFetching: false }
 
@@ -95,6 +106,8 @@ export type SavedSession = Partial<
   presence?: Partial<Session['presence']>
   sent?: (Pick<Session['sent'][number], 'text' | 'press' | 'at'> & Partial<Session['sent'][number]>)[]
   prViews?: Partial<PrViews>
+  /** Answers saved before `startedAt` have none. */
+  lastAnswers?: Partial<Record<CallKind['call'], SavedAnswer | null>>
 }
 
 /** A saved session's `toolFields`: `saved` when it holds a list of field names for each inbox tool, and null otherwise. */
@@ -124,6 +137,25 @@ export function upgradeSession(saved: SavedSession): Session {
   const views = saved.prViews?.views ?? {}
 
   return withCheckKeys(sessionFields(saved, views), views)
+}
+
+/**
+ * Saved session `saved` as its host holds it, to hash a row's version from and never to draw: what a version reads,
+ * `ledger`, `stop`, `presence`, `lastActions` and `prViews`, stays as saved, with only missing fields filled, and the
+ * rest is `upgraded`. A host checks a press against its own session, and an older host never made this build's
+ * conversions. So its `stop` may lack `apiError`, as an earlier build saved it.
+ */
+export function asSaved(saved: SavedSession, upgraded: Session): Session {
+  const base = emptySession()
+
+  return {
+    ...upgraded,
+    ledger: { ...base.ledger, ...saved.ledger, items: saved.ledger?.items ?? [] },
+    stop: (saved.stop ?? null) as Session['stop'],
+    presence: { ...base.presence, ...saved.presence },
+    lastActions: saved.lastActions ?? {},
+    prViews: { ...NO_PRS, ...saved.prViews },
+  }
 }
 
 function sessionFields(saved: SavedSession, views: Record<string, PrView>): Session {
@@ -179,11 +211,20 @@ function sessionFields(saved: SavedSession, views: Record<string, PrView>): Sess
     stop: saved.stop ? withApiError(saved.stop) : null,
     overviewFailure: saved.overviewFailure ?? null,
     callFailures: { ...NO_CALL_FAILURES, ...saved.callFailures },
-    lastAnswers: { ...NO_ANSWERS, ...saved.lastAnswers },
+    lastAnswers: {
+      ledger: savedAnswer(saved.lastAnswers?.ledger),
+      status: savedAnswer(saved.lastAnswers?.status),
+    },
     lastOverviewCallAt: saved.lastOverviewCallAt ?? null,
     overviewTurn: saved.overviewTurn ?? 0,
     hostTasks: upgradeHostTasks(saved.hostTasks),
     dialogQuestions: (saved.dialogQuestions ?? []).map(q => ({ ...q, descriptions: q.descriptions ?? {} })),
     toolFields: savedToolFields(saved.toolFields),
   }
+}
+
+type SavedAnswer = Omit<CallAnswer, 'startedAt'> & { startedAt?: number | null }
+
+function savedAnswer(saved: SavedAnswer | null | undefined): CallAnswer | null {
+  return saved ? { ...saved, startedAt: saved.startedAt ?? null } : null
 }

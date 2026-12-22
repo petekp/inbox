@@ -7,7 +7,8 @@ import { addAgentItem } from '../../core/domain/ledger-update'
 import { STATUS_REFRESH_MS } from '../../core/runtime/session-status'
 import { handleHook } from '../src/hook'
 import type { HookInput } from '../src/hook'
-import { codexStore, herdrOnWrite } from '../src/host'
+import { herdrOnWrite } from '../src/host'
+import { sessionStore } from '../src/state'
 import { readState, statePath, updateState } from '../src/state'
 import type { SessionState } from '../src/state'
 import { fakeRunner, hookDeps, input, tempDir } from './helpers'
@@ -23,6 +24,45 @@ test('a patch notes each edited file, resolved against the folder it ran in', as
   )
   const s = await readState(dir, 's1')
   assert.deepEqual(s.turn.activity, ['edited /work/new/b.txt'])
+})
+
+test("a patch Codex ran out of a shell call replaces that call's line, other shell calls keep theirs, and a reviewed call adds none", async () => {
+  const dir = tempDir()
+  const deps = hookDeps(dir)
+  const patch = '*** Begin Patch\n*** Add File: c.txt\n+c\n*** End Patch'
+  const heredoc = `apply_patch <<'EOF'\n${patch}\nEOF`
+  const shell = (id: string, command: string) =>
+    handleHook(input('PreToolUse', { tool_name: 'Bash', tool_use_id: id, tool_input: { command }, cwd: '/work' }), deps)
+  const activity = async () => (await readState(dir, 's1')).turn.activity
+
+  await handleHook(input('UserPromptSubmit', { prompt: 'go' }), deps)
+  await shell('call-1', heredoc)
+  await shell('call-2', 'npm test')
+  await handleHook(
+    input('PreToolUse', {
+      tool_name: 'apply_patch',
+      tool_use_id: 'patch-1',
+      parent_tool_use_id: 'call-1',
+      tool_input: { command: patch },
+      cwd: '/work',
+    }),
+    deps,
+  )
+  assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt'])
+
+  await shell('call-3', `cd sub && ${heredoc}`)
+  assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt', `ran: cd sub && ${heredoc}`])
+
+  await handleHook(
+    input('PreToolUse', {
+      tool_name: 'Bash',
+      tool_use_id: 'call-4',
+      tool_input: { command: 'rm -rf build' },
+      review_only: true,
+    }),
+    deps,
+  )
+  assert.deepEqual(await activity(), ['ran: npm test', 'edited /work/c.txt', `ran: cd sub && ${heredoc}`])
 })
 
 test('a subagent runs as a child from SubagentStart to SubagentStop, its tool calls move its activity at most each 30 seconds, and a start that is not a compact ends it', async () => {
@@ -231,12 +271,12 @@ test('of two writes from separate processes, Herdr shows the later state, and th
   let markWritten = () => {}
   const written = new Promise<void>(resolve => (markWritten = resolve))
   const reportFirst = herdrOnWrite(HERDR_ENV, herdr.exec, dir, now)!
-  const first = codexStore(dir, 's1', now, async s => {
+  const first = sessionStore(dir, 's1', now, async s => {
     markWritten()
     await held
     await reportFirst(s)
   })
-  const second = codexStore(dir, 's1', now, herdrOnWrite(HERDR_ENV, herdr.exec, dir, now))
+  const second = sessionStore(dir, 's1', now, herdrOnWrite(HERDR_ENV, herdr.exec, dir, now))
 
   const firstWrite = first.update(addAsk('Ship it?'))
   await written
@@ -289,7 +329,7 @@ test('an update that changes nothing reports a change the MCP server made, and H
   const herdr = herdrThatOrdersBySeq()
   let at = 100
   const now = () => ++at
-  const store = () => codexStore(dir, 's1', now, herdrOnWrite(HERDR_ENV, herdr.exec, dir, now))
+  const store = () => sessionStore(dir, 's1', now, herdrOnWrite(HERDR_ENV, herdr.exec, dir, now))
 
   await store().update(addAsk('Ship it?'))
   await updateState(dir, 's1', addAsk('Tag it?'))
@@ -301,7 +341,7 @@ test('an update that changes nothing reports a change the MCP server made, and H
 
 test('outside Herdr, an update that changes nothing writes nothing', async () => {
   const dir = tempDir()
-  const store = codexStore(
+  const store = sessionStore(
     dir,
     's1',
     () => 1000,

@@ -54,6 +54,7 @@ export function modCommandStore(calls: CommandLogCalls, sessionId: string, onCha
       await calls.write(path, text)
     },
     move: (from, to) => runOrThrow(['mv', '-f', '--', from, to]),
+    remove: path => runOrThrow(['rm', '-f', '--', path]),
     lock: (path, fn) => changes.run(path, fn),
   }
   const isRunning = async (runner: CommandRunner) => runner.id === RUNNER.id

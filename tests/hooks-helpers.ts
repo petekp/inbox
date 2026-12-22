@@ -1,5 +1,5 @@
 import { mock } from 'claude-code/testing'
-import type { Mounted } from 'claude-code/testing'
+import type { Engine, Mounted, MountPointerEvent } from 'claude-code/testing'
 import { reportedTokens } from './session-script'
 import { w } from './hooks-world'
 
@@ -36,6 +36,17 @@ export async function selectRow(
   id: string,
 ) {
   if (await pane.find({ key: `title-${id}` })) await pane.press({ key: `title-${id}` })
+}
+
+const CLICK_REGION_COLUMNS = 200
+
+export async function click(
+  pane: Pick<Mounted<'desktop'>, 'pointer' | 'resize'>,
+  at: Omit<MountPointerEvent, 'type' | 'button'>,
+) {
+  await pane.resize({ columns: CLICK_REGION_COLUMNS, rows: Math.ceil(at.y) + 1, ...(at.in ? { in: at.in } : {}) })
+  await pane.pointer({ ...at, type: 'down', button: 'left' })
+  await pane.pointer({ ...at, type: 'up', button: 'left' })
 }
 
 export async function openTitle(pane: Pick<Mounted, 'findAll'>) {
@@ -126,3 +137,19 @@ export const childrenOf = (stored: Map<string, string>) => {
 
 export const notice = (id: string, status: string) =>
   `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>Done</summary>\n</task-notification>`
+
+export async function openPermissionDialog($: Engine, use: string, input: Record<string, string>) {
+  w.toolVerdict = 'ask'
+  await $.tool.check({ tool: 'Bash', input, tool_use_id: use } as never)
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+}
+
+export function failTurn($: Engine, text: string, turnId: string) {
+  w.transcriptRows = [{ role: 'assistant', text, toolUses: [] }]
+  return $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId, reason: 'error' })
+}
+
+export function promptIn($: Engine, sessionId: string, text = 'go on') {
+  w.sessionId = sessionId
+  return $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+}

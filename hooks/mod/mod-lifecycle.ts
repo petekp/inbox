@@ -1,24 +1,30 @@
 import type { SessionEndReason } from 'claude-code'
 
 import { PR_POLL_MS } from '../../core/domain/pr-fetch'
+import { PRESS_POLL_MS } from '../../core/remote/herdr-app'
+import { hasLateChanged, pressReads } from '../../core/remote/press-reads'
 import { forgetStored } from './mod-delivery'
 import { redraw } from './mod-drawn'
 import { recordsFolder } from './mod-engine-calls'
 import { isExitReason, listenForHerdrPresses, startInHerdr } from './mod-herdr'
-import { loadConversation } from './mod-load'
+import { loadMissingConversation, loadStartedConversation } from './mod-load'
 import type { Mod } from './mod-ports'
 import { pollPrs } from './mod-prs'
-import { herdrPress } from './mod-publish'
+import { followLocalPresses } from './mod-local-presses'
+import { herdrPress, localPress } from './mod-publish'
 import { replaceDrawn } from './mod-session-write'
 import { AWAY_MS, conversation, DESKTOP_APP_ENTRYPOINTS, withoutRowActions } from './mod-sessions'
+import { liftSendHold } from './mod-consent'
 import { mod, resetTurn, sessionState } from './mod-state'
+import { registerAgentTools } from './mod-tools'
 import { leaveUi } from './mod-ui-loop'
 import { upgradeState } from './mod-upgrade'
-import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { cleared } from '../../core/runtime/session-turns'
-import { agentTools } from '../../core/runtime/tools'
 
+/** While no conversation is loaded, as after a hot reload whose engine gave no id, each minute's tick tries again. */
 async function tick(m: Mod) {
+  const hasConversation = conversation.id !== ''
+  if (!hasConversation) void loadMissingConversation(m).catch(() => undefined)
   const now = await m.clock.now()
   const [away, { presence }] = await Promise.all([m.atoms.away.read(), m.atoms.session.read()])
   if (away.isAway) {
@@ -68,17 +74,12 @@ async function initializeInbox(m: Mod) {
   // A hot reload keeps state an older build wrote. Draws start once isOn is set, and they read the current shape.
   await Promise.all([upgradeState(m), readVersion(m)])
   mod.isOn = true
-  mod.toolsRefused = false
-  const refused = () => {
-    mod.toolsRefused = true
-  }
-  await Promise.all([
-    registerInboxCommand(m),
-    ...agentTools(CLAUDE_CODE).map(tool => m.setup.registerTool(tool).catch(refused)),
-  ])
+  await Promise.all([registerInboxCommand(m), registerAgentTools(m)])
   // A pane kept across a hot reload is already drawn.
   if (mod.toolsRefused) await redraw(m)
   for (const interval of mod.intervals) interval.cancel()
+  const reads = pressReads(await m.clock.now())
+  mod.herdrReads = reads
   mod.intervals = [
     m.clock.every(60_000, () => {
       void tick(m)
@@ -86,14 +87,32 @@ async function initializeInbox(m: Mod) {
     m.clock.every(PR_POLL_MS, () => {
       void pollPrs(m)
     }),
+    m.clock.every(PRESS_POLL_MS, () => {
+      void m.clock
+        .now()
+        .then(now => hasLateChanged(reads, now) && m.publishStatus())
+        .catch(() => undefined)
+    }),
   ]
-  await loadConversation(m, await m.conversation.id(), 'mod-start')
+  await loadStartedConversation(m)
   void startInHerdr(m.herdr, () => redraw(m))
   mod.stopHerdrPresses?.()
   mod.stopHerdrPresses = await listenForHerdrPresses(
     m.herdr,
     () => conversation.id,
     (id, f) => herdrPress(m, id, f),
+    () =>
+      void m.clock
+        .now()
+        .then(now => (reads.at = now))
+        .catch(() => undefined),
+  )
+  mod.stopLocalPresses?.()
+  mod.stopLocalPresses = followLocalPresses(
+    m,
+    () => conversation.id,
+    (id, f) => localPress(m, id, f),
+    () => m.publishStatus(),
   )
   // After loadConversation, which brings saved state up to date. A band or pane drawn while the mod was off read no
   // state, so no state write draws it again.
@@ -115,11 +134,11 @@ export async function sessionStarted(m: Mod, isInteractive: boolean) {
 export async function sessionEnded(m: Mod, reason: SessionEndReason) {
   sessionState.endReason = reason
   sessionState.loadRevision++
-  sessionState.stopGeneration++
-  sessionState.resuming = null
+  liftSendHold()
   if (mod.isOn) {
     await Promise.all([
-      replaceDrawn(m, s => (s.stop ? { ...s, stop: null } : s)),
+      // A sign-in stop stays for the next process, which uses the same login.
+      replaceDrawn(m, s => (s.stop && s.stop.kind !== 'sign-in' ? { ...s, stop: null } : s)),
       m.atoms.dialogs.update(() => []),
       m.atoms.demo.update(() => null),
       m.atoms.demoRecording.update(() => false),

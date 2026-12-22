@@ -2,24 +2,24 @@ import { foldGlyph } from '../../core/view/fold-chevron'
 import {
   GOAL_FIELD,
   GOAL_KEYS_ID,
-  goalKeyGroups,
-  goalKeys,
+  goalKeyPlan,
+  goalSubmitLabel,
   milestoneKeyPlan,
   type StatusKey,
 } from '../../core/view/status-keys'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
-import { GOAL_HEADING, NO_GOAL_TEXT, shownMilestones, suggestedGoalOffer } from '../../core/view/status-goal-page'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine } from '../../core/view/status-page-parts'
 import type { StatusPage } from '../../core/view/status-page'
-import { milestoneRows } from '../../core/view/status-folds'
-import type { IsCollapsed } from '../../core/view/status-folds'
+import { milestoneRows, withDoneFoldsLevel } from '../../core/view/status-folds'
+import { STATUS_STEP_CELLS } from '../../core/view/layout'
+import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import type { PathLine, WorkJoint } from '../../core/view/status-path'
-import { faceLines, feedbackPaint, paintMark } from './panel-draw'
+import { feedbackPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
-import type { ButtonFace, Entry } from './panel-lines'
-import { pageFocus } from './panel-lines'
+import type { Entry } from './panel-lines'
 import {
   foldChevron,
   PAGE_MARK_AT,
@@ -30,36 +30,32 @@ import {
   pageRuleCells,
   partHeading,
 } from './panel-page'
-import { collapsedIn, indented, visibleLength, wrapText } from './panel-text'
+import { collapsedIn, fieldKeysLine, fieldTextLines, indented, visibleLength } from './panel-text'
+import { ROW_COPY } from '../../core/view/rows'
 import type { Style } from './panel'
 import { cellWidth } from '../../core/domain/text'
 
 /**
  * A part of the goal's section on the Status page: its heading row with the goal's buttons, the goal's text with its
- * was and Now lines, the line a met goal's milestones fold into, a blank line before a milestone with the
- * path's line through it, the Later label, a milestone, or on the empty page New or its field.
+ * Now and Prev lines, the line a met goal's milestones fold into, a blank line before a milestone with the
+ * path's line through it, the Later label, a milestone, or on the empty page Set a goal or its field.
  */
 export type GoalPart =
   | { is: 'heading'; text: string; mark: GoalBlock['mark']; page: StatusPage | null }
-  | { is: 'title'; goal: GoalBlock | null; isTyping: boolean; suggestion: Offer | null }
+  | { is: 'title'; goal: GoalBlock | null; isTyping: boolean }
   | { is: 'fold'; fold: NonNullable<GoalBlock['milestonesFold']> }
   | { is: 'milestone'; row: MilestoneRow }
   | { is: 'keys'; keys: StatusKey[] }
-  | { is: 'suggestion'; offer: Offer }
   | { is: 'gap'; line: PathLine }
   | { is: 'later' }
   | { is: 'field' }
-
-/** The suggested goal's offer: its words, its buttons, and the goal target's buttons that come before them. */
-type Offer = { text: string; keys: StatusKey[]; before: StatusKey[] }
 
 /** The id of the Status target a part draws the buttons of, or null for a part with none. */
 export function goalPartId(part: GoalPart): string | null {
   if (part.is === 'milestone') return part.row.id
   if (part.is === 'fold') return part.fold.id
   if (part.is === 'heading') return part.page ? GOAL_KEYS_ID : null
-  if (part.is === 'title') return part.suggestion ? GOAL_KEYS_ID : null
-  return part.is === 'keys' || part.is === 'suggestion' ? GOAL_KEYS_ID : null
+  return part.is === 'keys' ? GOAL_KEYS_ID : null
 }
 
 /** The subjects a part stands for, which a look counts as seen while it shows: a subject drawn in a milestone's place. */
@@ -75,24 +71,23 @@ const goalEntry = (part: GoalPart): Entry => ({ kind: 'goal', part })
  * only while the person has it unfolded. A blank line comes before each milestone unless the one above draws
  * only its name, and before the Later label above the first that waits under it. The path's line runs in the mark
  * column from each milestone to the next. While the person types a goal, the field takes the text's place, and the
- * buttons leave. While the page has a suggested goal, its offer takes the text's place with Set goal and Edit
- * after it, and the heading keeps only Undo.
+ * buttons leave.
  */
 export function goalSection(
   page: StatusPage,
   typing: string | null,
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed,
+  presses: EarlierPresses,
+  isDoneFoldLevel = false,
 ): Entry[] {
   const isTyping = typing === GOAL_KEYS_ID
-  const groups = goalKeyGroups(page)
-  const suggestion =
-    isTyping || page.suggestedGoal === null
-      ? null
-      : { text: page.suggestedGoal, keys: groups.offer, before: groups.heading }
   const g = page.goal
   const milestones = shownMilestones(g, isUnfolded)
   const fold = g?.milestonesFold ?? null
+  /** A met goal's milestones start at its text column, under its text. */
+  const atText = (e: Entry): Entry =>
+    g?.mark && (e.kind === 'goal' || e.kind === 'page') ? { ...e, isAtText: true } : e
 
   return [
     goalEntry({
@@ -101,10 +96,11 @@ export function goalSection(
       mark: g?.mark ?? null,
       page: isTyping ? null : page,
     }),
-    goalEntry({ is: 'title', goal: g, isTyping, suggestion }),
+    goalEntry({ is: 'title', goal: g, isTyping }),
     ...(fold === null ? [] : [goalEntry({ is: 'fold', fold })]),
     ...milestones.flatMap((row, n) => {
-      const rows = milestoneRows(row, isUnfolded, isCollapsed)
+      const unleveled = milestoneRows(row, isUnfolded, isCollapsed, presses)
+      const rows = isDoneFoldLevel ? withDoneFoldsLevel(unleveled) : unleveled
       const joints = workJoints(rows, row.line)
 
       return [
@@ -114,7 +110,7 @@ export function goalSection(
         ...(row.startsLater ? [goalEntry({ is: 'later' })] : []),
         goalEntry({ is: 'milestone', row }),
         ...rows.map((r, n): Entry => ({ kind: 'page', row: r, joint: joints[n] ?? { arm: null, beside: null } })),
-      ]
+      ].map(atText)
     }),
   ]
 }
@@ -127,11 +123,15 @@ function withPathLine(lines: string[], line: PathLine, s: Style): string[] {
 const ARMS = { tee: '├─', elbow: '└─' } as const
 
 /**
- * A milestone's work row, drawn one cell narrower so it can sit a cell further in, where a subject's child sits after
- * its arm. Its joint then draws its arm and a space before its mark.
+ * A milestone's work row. At the full step it draws one cell narrower so it can sit a cell further in, where a
+ * subject's child sits after its arm, and its joint then draws its arm and a space before its mark. At the narrow step
+ * its mark follows the arm.
  */
 export function workRowLines(draw: (width: number) => string[], joint: WorkJoint, d: Draw): string[] {
-  const shifted = draw(d.width - 1).map(l => `${l.slice(0, PAGE_TEXT_AT - 1)} ${l.slice(PAGE_TEXT_AT - 1)}`)
+  const gap = ' '.repeat(d.nesting.step - STATUS_STEP_CELLS.narrow)
+  const shifted = draw(d.width - gap.length).map(
+    l => `${l.slice(0, PAGE_TEXT_AT - 1)}${gap}${l.slice(PAGE_TEXT_AT - 1)}`,
+  )
 
   return withJoint(shifted, joint, d.style)
 }
@@ -152,83 +152,39 @@ function withJoint(lines: string[], joint: WorkJoint, s: Style): string[] {
   })
 }
 
-/** Under the empty state: New, the suggested goal's offer, or the field New opened. */
-export function setGoal(under: {
-  keys: StatusKey[]
-  offerKeys: StatusKey[]
-  isFieldOpen: boolean
-  suggestion: string | null
-}): Entry[] {
+/** Under the empty state: Set a goal, or the field it opened. */
+export function setGoal(under: { keys: StatusKey[]; isFieldOpen: boolean }): Entry[] {
   if (under.isFieldOpen) return [goalEntry({ is: 'field' })]
 
-  return [
-    ...(under.keys.length === 0 ? [] : [goalEntry({ is: 'keys', keys: under.keys })]),
-    ...(under.suggestion === null
-      ? []
-      : [
-          goalEntry({ is: 'suggestion', offer: { text: under.suggestion, keys: under.offerKeys, before: under.keys } }),
-        ]),
-  ]
-}
-
-/** The offer's buttons as faces, with the one the goal target's focus is on, or -1 while none of them is. */
-function offerFaces(offer: Offer, d: Draw, isSelected: boolean): { faces: ButtonFace[]; focused: number } {
-  const before = offer.before.length
-  const target = { id: GOAL_KEYS_ID, keys: [...offer.before, ...offer.keys] }
-  const focus = isSelected ? pageFocus(target, d.ui) - before : -1
-  const faces = offer.keys.map((k): ButtonFace => ({
-    label: k.label,
-    key: isSelected ? k.hotkey : null,
-    isRecommended: false,
-    isFollowUp: false,
-    ...(k.emphasis === 'quiet' ? { isQuiet: true } : {}),
-  }))
-
-  return { faces, focused: focus >= 0 && focus < faces.length ? focus : -1 }
+  return under.keys.length === 0 ? [] : [goalEntry({ is: 'keys', keys: under.keys })]
 }
 
 /**
- * The suggested goal's offer at column `at`, bold like the goal's text, with its buttons after it. When
- * they do not fit on the offer's last line, they sit on a line under it.
+ * The goal's text field at column `at`, with the draft in it and the cursor after it, under its placeholder and over
+ * its keys.
  */
-function offerLines(offer: Offer, d: Draw, at: number, isSelected: boolean): string[] {
-  const { width, style: s } = d
-  const text = indented(suggestedGoalOffer(offer.text), at, width, Infinity, s.bold)
-  const { faces, focused } = offerFaces(offer, d, isSelected)
-  if (faces.length === 0) return text
-  const keys = faceLines(faces, focused, 0, width, s, s.dim('·'))
-  const last = text[text.length - 1] ?? ''
-  const first = keys[0] ?? ''
-  if (keys.length === 1 && visibleLength(last) + visibleLength(first) + 1 <= width - 1)
-    return [...text.slice(0, -1), `${last} ${first}`]
-
-  return [...text, ...faceLines(faces, focused, at - 1, width, s, s.dim('·'))]
-}
-
-/** The goal's text field at column `at`, with the draft in it and the cursor after it, under its placeholder. */
 function fieldLines(d: Draw, at: number): string[] {
-  const { ui, width, style: s } = d
+  const { ui, width, screen, style: s } = d
   const text = ui.drafts[GOAL_KEYS_ID]?.text ?? ''
-  const field = wrapText(`${text}\u0000`, Math.max(10, width - at - 1))
+  const submit = goalSubmitLabel(screen.view.statusPage)
 
   return [
     ' '.repeat(at) + s.dim(`${GOAL_FIELD.placeholder}:`),
-    ...field.map(l => ' '.repeat(at) + l.replace('\u0000', s.inverse(' '))),
+    ...fieldTextLines(text, at, width, s),
+    fieldKeysLine({ leave: ROW_COPY.cancel, submit }, at, width, s),
   ]
 }
 
 /**
- * A name dim with its fold's chevron after it, as a done milestone folded to its name and a met goal's folded
- * milestones draw. Selected, the name draws bold and the chevron in the accent.
+ * A name dim with its fold's chevron after its last word, as a done milestone folded to its name and a met goal's
+ * folded milestones draw. Selected, the name draws bold and the chevron in the accent.
  */
 function foldedNameLines(d: Draw, mark: string, name: string, foldId: string, isSelected: boolean): string[] {
   const s = d.style
-  const chevron = foldGlyph(d.ui.statusUnfolded.includes(foldId))
-  const [namePaint, chevronPaint] = isSelected ? [s.bold, (t: string) => s.tone('accent', t)] : [s.dim, s.dim]
+  const text = foldGlyph(d.ui.statusUnfolded.includes(foldId))
+  const [namePaint, paint] = isSelected ? [s.bold, (t: string) => s.tone('accent', t)] : [s.dim, s.dim]
 
-  return pageLine(d, PAGE_MARK_AT, mark, `${name} ${chevron}`, t =>
-    t.endsWith(chevron) ? namePaint(t.slice(0, -chevron.length)) + chevronPaint(chevron) : namePaint(t),
-  )
+  return pageLine(d, PAGE_MARK_AT, mark, name, namePaint, { chevron: { text, paint } })
 }
 
 /**
@@ -255,7 +211,6 @@ function milestoneLines(m: MilestoneRow, d: Draw, isSelected: boolean): string[]
     text: m.text,
     chevron,
     stall: x?.stall ?? null,
-    waitsOn: x?.waitsOn ?? null,
   })
   const merged = x?.merged
     ? indented(
@@ -280,10 +235,7 @@ function milestoneLines(m: MilestoneRow, d: Draw, isSelected: boolean): string[]
 function headingLines(part: GoalPart & { is: 'heading' }, d: Draw, isSelected: boolean): string[] {
   const { width, now, style: s } = d
   const keys = part.page
-    ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyGroups(part.page).heading }, d, isSelected, 1, s.dim('·'), {
-        id: GOAL_KEYS_ID,
-        keys: goalKeys(part.page),
-      })
+    ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyPlan(part.page) }, d, isSelected, 1, s.dim('·'))
     : []
   const right = width - 1
   const { mark } = part
@@ -315,17 +267,14 @@ export function drawGoalPart(part: GoalPart, d: Draw, isSelected: boolean): stri
   if (part.is === 'gap') return withPathLine([''], part.line, s)
   if (part.is === 'later') return [partHeading(LATER_TEXT, width, s)]
   if (part.is === 'title') {
-    const g = part.suggestion === null ? part.goal : null
-    const text = part.isTyping
-      ? fieldLines(d, textAt)
-      : part.suggestion !== null
-        ? offerLines(part.suggestion, d, textAt, isSelected)
-        : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity)
+    const g = part.goal
+    const text = part.isTyping ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity)
 
-    return [...text, ...(g?.was ? at(`${WAS_PREFIX}${g.was}`, s.dim) : []), ...(g?.now ? at(g.now, s.dim) : [])]
+    const notes = goalNotes(g).flatMap(n => at(n.kind === 'was' ? `${WAS_PREFIX}${n.text}` : n.text, s.dim))
+
+    return [...text, ...notes]
   }
   if (part.is === 'milestone') return milestoneLines(part.row, d, isSelected)
-  if (part.is === 'suggestion') return offerLines(part.offer, d, PAGE_MARK_AT, isSelected)
   if (part.is === 'keys') return pageButtonLines({ id: GOAL_KEYS_ID, keys: part.keys }, d, isSelected, PAGE_MARK_AT)
   return fieldLines(d, PAGE_MARK_AT)
 }

@@ -1,211 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { TestContext } from 'node:test'
-import { Window } from 'happy-dom'
-import { ENTER_FADE_MS, LEAVE_FADE_MS, ROW_STATE_MS, TURNED_BACK_CUT_OPACITY } from '../../core/view/row-motion'
-import { FRAME_MS } from '../../core/view/springs'
+import { CUT_OPACITY, ENTER_FADE_MS, LEAVE_FADE_MS, ROW_STATE_MS } from '../../core/view/row-motion'
+import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import TAB_HTML from '../src/tab.html'
-import { NO_HOLDS } from '../../core/view/timing'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
-import type { Item } from '../../types'
-import { emptyState } from '../src/state'
-import { viewOf } from '../src/core'
-import type { TabView } from '../src/core'
+import { inTab, item, opacityNow } from './tab-harness'
 
-const item = (id: string, ask: string, at: number): Item => ({
-  id,
-  kind: 'task',
-  label: null,
-  from: 'record',
-  ask,
-  options: [],
-  rec: null,
-  helps: [],
-  turn: 1,
-  at,
-})
-
-type Move = { key: string; delay: number; startsAt: number; scalesEdges: boolean }
-type Fade = {
-  el: HTMLElement
-  from: number
-  to: number
-  delay: number
-  startsAt: number
-  duration: number
-  fill: FillMode
-  anim: Animation
-}
-
-function opacityNow(f: Fade | undefined, at = Date.now()): number | null {
-  if (!f || f.anim.playState === 'idle') return null
-  const elapsed = at - f.startsAt
-  const holdsFirst = f.fill === 'backwards' || f.fill === 'both'
-  const holdsLast = f.fill === 'forwards' || f.fill === 'both'
-  if (elapsed < 0) return holdsFirst ? f.from : null
-  if (elapsed >= f.duration) return holdsLast ? f.to : null
-
-  return f.from + ((f.to - f.from) * elapsed) / f.duration
-}
-
-async function inTab(run: (tab: Harness) => Promise<void>, context: TestContext) {
-  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
-  const now = performance.now
-  performance.now = () => Date.now()
-  const window = new Window()
-  const moves: Move[] = []
-  const lineRests = new Map<string, number>()
-  const fades: Fade[] = []
-  const lastFades = new WeakMap<object, Fade>()
-  const animate = window.HTMLElement.prototype.animate
-  window.HTMLElement.prototype.animate = function (this: HTMLElement, ...args: Parameters<typeof animate>) {
-    const [frames, timing] = args
-    const key = this.dataset.motion
-    if (key && Array.isArray(frames) && frames.some(f => 'height' in f)) {
-      const delay = Number((timing as KeyframeAnimationOptions | undefined)?.delay ?? 0)
-      moves.push({ key, delay, startsAt: Date.now() + delay, scalesEdges: frames.some(f => 'paddingTop' in f) })
-    }
-    const lineOf = this.classList.contains('line') && this.closest<HTMLElement>('[data-motion]')?.dataset.motion
-    if (lineOf && Array.isArray(frames) && frames.some(f => 'height' in f)) {
-      const options = (timing ?? {}) as KeyframeAnimationOptions
-      lineRests.set(lineOf, Date.now() + Number(options.delay ?? 0) + Number(options.duration ?? 0))
-    }
-    const animation = animate.apply(this, args)
-    animation.finished.catch(() => {})
-    const startedAt = Date.now()
-    Object.defineProperty(animation, 'currentTime', { get: () => Date.now() - startedAt, configurable: true })
-    if (Array.isArray(frames) && frames.length > 1 && frames.every(f => 'opacity' in f)) {
-      const options = (timing ?? {}) as KeyframeAnimationOptions
-      const delay = Number(options.delay ?? 0)
-      const [from, to] = [Number(frames[0]!.opacity), Number(frames.at(-1)!.opacity)]
-      const fade = {
-        el: this,
-        from,
-        to,
-        delay,
-        startsAt: Date.now() + delay,
-        duration: Number(options.duration ?? 0),
-        fill: options.fill ?? 'none',
-        anim: animation as unknown as Animation,
-      }
-      fades.push(fade)
-      lastFades.set(this, fade)
-    }
-    return animation
-  }
-  window.HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-    const drawn = [this, ...Array.from(this.querySelectorAll<HTMLElement>('*'))].filter(
-      e => !e.closest('[style*="display: none"]'),
-    )
-    return new window.DOMRect(0, 0, 100, drawn.length * 20)
-  }
-  const state = emptyState('enter-wait')
-  state.heard.startAt = 1
-  state.ledger = { ...state.ledger, items: [item('i1', 'Check the build', 1), item('i2', 'Tag the release', 2)] }
-  window.document.body.innerHTML = '<div id="app"></div>'
-  Object.defineProperty(window, '__inboxPage', { value: 'enter-wait-page', configurable: true })
-  Object.defineProperty(window, '__inboxKept', {
-    value: {
-      version: 2,
-      isDemo: false,
-      tab: 'needsYou',
-      selection: { needsYou: null, findings: null, prs: null },
-      typing: null,
-      drafts: [],
-      optionsShown: [],
-      unfolded: [],
-    },
-    configurable: true,
-    writable: true,
-  })
-  const media = window.matchMedia('(prefers-reduced-motion: reduce)')
-  Object.defineProperty(media, 'matches', { get: () => false })
-  const globals = {
-    window,
-    document: window.document,
-    Event: window.Event,
-    parent: window.parent,
-    navigator: window.navigator,
-    HTMLElement: window.HTMLElement,
-    Element: window.Element,
-    KeyboardEvent: window.KeyboardEvent,
-    ResizeObserver: window.ResizeObserver,
-    sessionStorage: window.sessionStorage,
-    matchMedia: () => media,
-    getComputedStyle: (el: Parameters<typeof window.getComputedStyle>[0]) => {
-      const style = window.getComputedStyle(el)
-      const opacity = opacityNow(lastFades.get(el))
-      if (opacity === null) return style
-      return new Proxy(style, {
-        get: (s, k) => {
-          if (k === 'opacity') return String(opacity)
-          const value = Reflect.get(s, k, s)
-          return typeof value === 'function' ? value.bind(s) : value
-        },
-      })
-    },
-    DEMO_BUTTON: false,
-    DEMO_RECORDING: false,
-  }
-  const previous = new Map(Object.keys(globals).map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
-  for (const [key, value] of Object.entries(globals))
-    Object.defineProperty(globalThis, key, { value, writable: true, configurable: true })
-  for (const [key, value] of Object.entries({ setTimeout, clearTimeout }))
-    Object.defineProperty(window, key, { value, writable: true, configurable: true })
-  window.parent.postMessage = message => {
-    const request = message as { id?: number; method: string; params?: { arguments?: { shownSince?: number | null } } }
-    if (request.id === undefined) return
-    const view: TabView = {
-      ...viewOf(state, Date.now(), { ...NO_HOLDS, shownSince: request.params?.arguments?.shownSince ?? null }),
-      thread: state.sessionId,
-      devPage: 'enter-wait-page',
-      serverBuild: SERVER_BUILD,
-      isFetchingPrs: false,
-      isGhMissing: false,
-    }
-    const result = request.method === 'ui/initialize' ? {} : { structuredContent: view }
-    queueMicrotask(() =>
-      window.dispatchEvent(new window.MessageEvent('message', { data: { jsonrpc: '2.0', id: request.id, result } })),
-    )
-  }
-  const settle = async () => {
-    for (let n = 0; n < 20; n++) await new Promise<void>(resolve => setImmediate(resolve))
-  }
-  try {
-    await run({
-      window,
-      state,
-      moves,
-      lineRests,
-      fades,
-      settle,
-      after: async ms => {
-        context.mock.timers.tick(ms)
-        await settle()
-      },
-    })
-  } finally {
-    performance.now = now
-    await window.happyDOM.abort()
-    await window.happyDOM.close()
-    for (const [key, descriptor] of previous) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
-      else Reflect.deleteProperty(globalThis, key)
-    }
-  }
-}
-
-type Harness = {
-  window: Window
-  state: ReturnType<typeof emptyState>
-  moves: Move[]
-  lineRests: Map<string, number>
-  fades: Fade[]
-  settle: () => Promise<void>
-  after: (ms: number) => Promise<void>
-}
-
-test('a row that enters while another leaves keeps the rest of its wait and its edge scaling when a redraw lands 40 or 80 ms into the wait or 60 ms into the growth, so the list never grows before it shrinks; a row the person opens grows once the panel of the row it closes has faded out, and fades its own panel in once its space is nearly open, a close they turn back fades its panel back from where it is, at once, held faint while its row regrows from a shrink, a moving row’s title keeps the closed row’s weight in both its forms and fades with its full title only while its line rests, and a dismissed open row draws only its settled line', async context => {
+test('a row that enters while another leaves keeps the rest of its wait and its edge scaling when a redraw lands 40 or 80 ms into the wait or 60 ms into the growth, so the list never grows before it shrinks; a row the person opens grows once the panel of the row it closes has faded out, and fades its own panel in once its space is nearly open, a close they turn back fades its panel from where it is at once, to full as its row’s space comes to rest, eased in while it shows faint, even while its row regrows from a shrink, a moving row’s title keeps the closed row’s weight in both its forms and fades with its full title only while its line rests, and a dismissed open row draws only its settled line', async context => {
   await inTab(async ({ state, moves, lineRests, fades, settle, after }) => {
     await import('../src/tab')
     const { read } = await import('../src/tab-ui')
@@ -373,15 +174,18 @@ test('a row that enters while another leaves keeps the rest of its wait and its 
       fades.filter(
         f => f.el.closest('.panel') && !f.el.matches('.holds-up') && rowOf(pressed.id).contains(f.el) && f.to > 0,
       )
-    const dims = lateFades()
+    const backFades = lateFades()
     assert.ok(
-      dims.length > 0 && dims.every(f => f.delay === 0 && f.to === TURNED_BACK_CUT_OPACITY),
-      `a close turned back once its row began to shrink does not fade its panel at once to a faint opacity: ${JSON.stringify(dims.map(({ to, delay }) => ({ to, delay })))}`,
-    )
-    await after(Math.max(...dims.map(f => f.duration)) + FRAME_MS)
-    assert.ok(
-      lateFades().some(f => f.from === TURNED_BACK_CUT_OPACITY && f.to === 1),
-      'a turned-back panel held faint does not fade on to full once its space is nearly open',
+      backFades.length > 0 &&
+        backFades.every(
+          f =>
+            f.delay === 0 &&
+            f.to === 1 &&
+            f.duration >= ENTER_FADE_MS &&
+            f.duration <= HEIGHT_SETTLE_MS &&
+            (f.from >= CUT_OPACITY || f.easing === 'ease-in'),
+        ),
+      `a close turned back once its row began to shrink does not fade its panel at once to full as its space comes to rest: ${JSON.stringify(backFades.map(({ from, to, delay, duration, easing }) => ({ from, to, delay, duration, easing })))}`,
     )
     await after(ROW_STATE_MS.opening + 50)
     fades.length = 0

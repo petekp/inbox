@@ -1,15 +1,20 @@
+import { isResumable, isResumeRequested, RESUME_TEXT } from '../view/banners'
 import { settledCollapses } from '../view/collapse'
 import { remoteHeldRows } from './remote-viewers'
-import { pendingCommandRows } from './remote-command-state'
-import type { CarriedCommands } from './remote-command-state'
+import type { SessionHost } from './session-host'
+import { pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
+import type { CarriedCommands, CommandRunner, CommandStore } from './remote-command-state'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
+import type { AskBelow } from '../domain/ask-match'
+import { NO_FOUND_PATHS } from '../domain/record-input'
 import { closedAt, pruneClosed } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
 import { isViewKept } from '../view/pr-views'
+import { withReopenedSeen } from '../view/pr-closed'
 import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
@@ -18,7 +23,8 @@ import { applyPress, withAcceptedSend, withArrival, withRewrite, withUnconfirmed
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'
-import type { AgentTool, ToolAnswer } from './tools'
+import type { AgentTool } from './tools'
+import type { ToolAnswer } from './tool-answer'
 import { allRows } from '../view/rows'
 import { isShownSince } from '../view/timing'
 import { outAction, pressFeedbackIn } from '../view/feedback'
@@ -61,6 +67,25 @@ export function pressOn(
   texts: PressTexts,
   localPressId?: string,
 ): Pressed | { stale: true } {
+  if (p.action === 'resume') {
+    if (p.id !== 'session' || !s.stop || !isResumable(s.stop) || s.presence.isTurnRunning || isResumeRequested(s))
+      return { stale: true }
+    return {
+      ledger: s.ledger,
+      lasts: {
+        session: {
+          kind: 'handoff',
+          action: 'resume',
+          text: 'Resume',
+          at,
+          turnsStarted: s.presence.turnsStarted,
+          delivery: { state: 'queued', message: RESUME_TEXT },
+        },
+      },
+      drop: [],
+      effects: [{ kind: 'send', text: RESUME_TEXT, by: null }],
+    }
+  }
   if (isRepeatWhileOut(s, p, at, drawn)) return { ledger: s.ledger, lasts: {}, drop: [], effects: [] }
   const ctx = { now: at, turnsStarted: s.presence.turnsStarted, localPressId }
   if (isPrPress(p)) return applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx)
@@ -93,55 +118,105 @@ export type SendOutcome =
   | { state: 'unconfirmed'; reason: string }
 
 /**
- * The commands a delivery attempt carries, and whether `outcome` says its message arrived, read before
- * `completedAttempt` drops the attempt. A message put into the running turn has arrived unless an earlier send of
- * the same text may still arrive.
+ * Marks as uncertain the attempts in `sent` that a process that quit was making, since their sends ended without saying
+ * whether their messages arrived. `isQuit` picks the attempts whose process quit, and without it every attempt counts.
+ * An uncertain record keeps blocking false matches with later presses, and its press stops counting as on its way. A
+ * row a host saved as queued for such an attempt reads unconfirmed. An attempt for a remote command stays, so
+ * `recoverStrandedCommands` marks what it left as interrupted.
  */
-export function attemptCommands(state: Session, deliveryId: string, outcome: SendOutcome): CarriedCommands {
-  const index = state.sent.findIndex(s => s.deliveryId === deliveryId)
-  const attempt = state.sent[index]
-  if (!attempt) return { ids: [], arrived: false }
-  const text = outcome.state === 'accepted' ? (outcome.entered ?? attempt.text) : attempt.text
-  const earlierUnknown = state.sent
-    .slice(0, index)
-    .some(s => s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
-
-  return {
-    ids: attempt.commandIds ?? [],
-    arrived: outcome.state === 'accepted' && outcome.isInTurn === true && !earlierUnknown,
-  }
+export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActions'>>(
+  s: S,
+  isQuit: (x: Session['sent'][number]) => boolean = () => true,
+): S {
+  const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && !x.commandIds?.length && isQuit(x)
+  if (!s.sent.some(isCutOff)) return s
+  const cutOffIds = new Set(s.sent.flatMap(x => (isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : [])))
+  const lastActions = Object.fromEntries(
+    Object.entries(s.lastActions).map(([id, last]) => {
+      const delivery = last.delivery
+      const isCutOffRow = delivery?.state === 'queued' && delivery.id !== undefined && cutOffIds.has(delivery.id)
+      return [id, isCutOffRow ? { ...last, delivery: { ...delivery, state: 'unconfirmed' as const } } : last]
+    }),
+  )
+  return { ...s, lastActions, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
 }
 
-export function completedAttempt<S extends Session>(state: S, deliveryId: string, outcome: SendOutcome): S {
-  if (outcome.state === 'rejected') return { ...state, sent: state.sent.filter(s => s.deliveryId !== deliveryId) }
+/** The process an attempt names as its sender, from the host's command log. Nothing for a host with none. */
+export const attemptRunner = (commands: CommandStore | undefined): { runner?: CommandRunner } =>
+  commands ? { runner: commands.runner } : {}
+
+/**
+ * Marks as uncertain each attempt whose sending process no longer runs, for a host whose processes name themselves. An
+ * attempt that names no process was saved by a build from before attempts named theirs, so its process has quit.
+ */
+export async function recoverStrandedAttempts<S extends Session>(host: {
+  commands?: CommandStore
+  read(): Promise<S>
+  update(change: (s: S) => S | Promise<S>): Promise<S>
+}): Promise<void> {
+  const store = host.commands
+  if (!store) return
+  const keyOf = (r: CommandRunner) => `${r.id}:${r.startedAt}`
+  const runners = new Map<string, CommandRunner>()
+  let hasUnnamed = false
+  for (const x of (await host.read()).sent) {
+    if (x.phase !== 'attempting' || x.commandIds?.length) continue
+    if (x.runner) runners.set(keyOf(x.runner), x.runner)
+    else hasUnnamed = true
+  }
+  const quit = new Set<string>()
+  for (const [key, runner] of runners) if (!(await store.isRunning(runner))) quit.add(key)
+  if (quit.size > 0 || hasUnnamed)
+    await host.update(s => withAttemptsUncertain(s, x => !x.runner || quit.has(keyOf(x.runner))))
+}
+
+export async function recordDelivery<S extends Session>(
+  host: Pick<SessionHost<S>, 'update' | 'commands'>,
+  deliveryId: string,
+  outcome: SendOutcome,
+  updateRows?: (session: S) => S,
+): Promise<void> {
+  let carried: CarriedCommands = { ids: [], arrived: false }
+  await host.update(session => {
+    const result = completedAttempt(session, deliveryId, outcome)
+    carried = result.carried
+    return updateRows ? updateRows(result.session) : result.session
+  })
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome)
+}
+
+function completedAttempt<S extends Session>(
+  state: S,
+  deliveryId: string,
+  outcome: SendOutcome,
+): { session: S; carried: CarriedCommands } {
   const index = state.sent.findIndex(s => s.deliveryId === deliveryId)
   const attempt = state.sent[index]
-  if (!attempt) return state
-  const text = outcome.state === 'accepted' ? (outcome.entered ?? attempt.text) : attempt.text
-  const delivered = Object.entries(state.lastActions).filter(
-    ([_id, action]) => action.delivery && 'id' in action.delivery && action.delivery.id === deliveryId,
-  )
-  let lastActions =
-    text === attempt.text
-      ? state.lastActions
-      : delivered.reduce(
-          (actions, [id, action]) => withRewrite(actions, [id], action.at, attempt.text, text, deliveryId),
-          state.lastActions,
-        )
-  const earlierUnknown = state.sent
-    .slice(0, index)
-    .some(s => s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
-  if (outcome.state === 'accepted' && !earlierUnknown) {
-    lastActions = outcome.isInTurn
-      ? withArrival(lastActions, text, undefined, deliveryId)
-      : delivered.reduce(
-          (actions, [id, action]) => withAcceptedSend(actions, [id], action.at, text, deliveryId),
-          lastActions,
-        )
+  if (!attempt) return { session: state, carried: { ids: [], arrived: false } }
+  const ids = attempt.commandIds ?? []
+  if (outcome.state === 'rejected') {
+    const sent = state.sent.filter(s => s.deliveryId !== deliveryId)
+    return { session: { ...state, sent }, carried: { ids, arrived: false } }
   }
-  if (outcome.state === 'accepted' && earlierUnknown)
-    lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
-  return {
+  const accepted = outcome.state === 'accepted'
+  const text = accepted ? (outcome.entered ?? attempt.text) : attempt.text
+  const earlierUnknown =
+    accepted &&
+    state.sent.some((s, i) => i < index && s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
+  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown
+  let lastActions = state.lastActions
+  if (accepted) {
+    const queued = !arrived && !earlierUnknown
+    for (const [id, action] of Object.entries(lastActions)) {
+      const delivery = action.delivery
+      if (!delivery || !('id' in delivery) || delivery.id !== deliveryId) continue
+      if (text !== attempt.text) lastActions = withRewrite(lastActions, [id], action.at, attempt.text, text, deliveryId)
+      if (queued) lastActions = withAcceptedSend(lastActions, [id], action.at, text, deliveryId)
+    }
+    if (arrived) lastActions = withArrival(lastActions, text, undefined, deliveryId)
+    if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
+  }
+  const session = {
     ...state,
     lastActions,
     sent: state.sent.map(s =>
@@ -149,20 +224,23 @@ export function completedAttempt<S extends Session>(state: S, deliveryId: string
         ? {
             ...s,
             text,
-            phase: outcome.state === 'accepted' ? ('accepted' as const) : ('uncertain' as const),
-            queuedId: outcome.state === 'accepted' ? outcome.queuedId : null,
+            phase: accepted ? ('accepted' as const) : ('uncertain' as const),
+            queuedId: accepted ? outcome.queuedId : null,
           }
         : s,
     ),
   }
+  return { session, carried: { ids, arrived } }
 }
 
 /**
  * Applies a call of one of `agentTools` from the agent to the ledger. `result` is the tool's answer, and `personLine` the
- * line the person sees under the call, as `core/runtime/tools.ts:ToolAnswer` says. `fields` are the input fields of the tools
- * the agent has, as its host knows them. `delegate` is the delegate session this is, as
- * `core/remote/hc-terminals.ts:delegateSession` reads it, or null when it is none. `earlier` are the earlier answers the
- * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`.
+ * line the person sees under the call, as `core/runtime/tool-answer.ts:ToolAnswer` says. `fields` are the input fields of the tools
+ * the agent has, as its host knows them. `delegate` names a verified delegate, or is null when
+ * the host cannot verify its parent. `earlier` are the earlier answers the
+ * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
+ * under this one, from `core/remote/asks-below.ts:asksBelow`. `foundPaths` are the steps of a `record` call that the
+ * host found on this computer, from `core/domain/record-input.ts:foundPathSteps`.
  */
 export function recorded<S extends Session>(
   host: Host,
@@ -173,9 +251,24 @@ export function recorded<S extends Session>(
   fields: ToolFields,
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
+  below: readonly AskBelow[] = [],
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
-  const r = toolAnswer(host, s.ledger, tool, args, now, presses, fields, delegate, earlier)
+  const r = toolAnswer(
+    host,
+    s.ledger,
+    s.prViews,
+    tool,
+    args,
+    now,
+    presses,
+    fields,
+    delegate,
+    earlier,
+    below,
+    foundPaths,
+  )
   const ledger = withOrderStatuses(r.ledger, s.prViews.views)
   const state = linkDialogs({ ...s, ledger }, now)
   const answered = ledger.items.find(i => !state.ledger.items.some(o => o.id === i.id))
@@ -231,10 +324,17 @@ export function pruned<S extends Session>(s: S, now = Date.now(), viewers: Viewe
   })
 }
 
+/** Unlinks each ref of `noPrs`, which GitHub says is no PR, as a reply's "PR #12" for an issue's number is. */
+export function withoutNoPrs<S extends Session>(s: S, noPrs: string[]): S {
+  if (!s.ledger.prs.some(ref => noPrs.includes(ref))) return s
+
+  return { ...s, ledger: { ...s.ledger, prs: s.ledger.prs.filter(ref => !noPrs.includes(ref)) } }
+}
+
 /**
  * Merges fetched PRs into the session, and records the status of each ranked PR the order has none for. The write that
  * saves it drops, through `pruned`, each view no look draws. `isGhSignedOut` is null when no gh run answered, and the
- * saved one stands. `isFetching` stays as the mod set it, since the mod clears it only once it has noted when the fetch
+ * saved one stands, and so with `glab.isSignedOut` for glab. With no `glab`, the saved glab state stands. `isFetching` stays as the mod set it, since the mod clears it only once it has noted when the fetch
  * ended, and its poll counts from then.
  */
 export function withFetchedPrs<S extends Session>(
@@ -245,10 +345,14 @@ export function withFetchedPrs<S extends Session>(
   now: number,
   failure: PrFetchFailure | null = null,
   unread: Record<string, string> = {},
+  glab: { isSignedOut: boolean | null; isMissing: boolean } | null = null,
 ): S {
   const isSignedOut = isGhSignedOut ?? s.prViews.isGhSignedOut === true
-  const views = { ...s.prViews.views, ...fetched }
-  const { ledger, lastActions } = withFinishedPrsSettled(s, fetched, branchRef, {
+  const isGlabSignedOut = glab?.isSignedOut ?? s.prViews.isGlabSignedOut === true
+  const isGlabMissing = glab ? glab.isMissing : s.prViews.isGlabMissing === true
+  const read = withReopenedSeen(fetched, s.lastActions)
+  const views = { ...s.prViews.views, ...read }
+  const { ledger, lastActions } = withFinishedPrsSettled(s, read, branchRef, {
     now,
     turnsStarted: s.presence.turnsStarted,
   })
@@ -263,6 +367,8 @@ export function withFetchedPrs<S extends Session>(
       branchRef,
       isFetching: s.prViews.isFetching,
       ...(isSignedOut ? { isGhSignedOut: true } : {}),
+      ...(isGlabSignedOut ? { isGlabSignedOut: true } : {}),
+      ...(isGlabMissing ? { isGlabMissing: true } : {}),
       ...(failure ? { failure } : {}),
       ...(Object.keys(stillUnread).length > 0 ? { unread: stillUnread } : {}),
     },

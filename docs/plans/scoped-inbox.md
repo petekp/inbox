@@ -1,0 +1,37 @@
+# Scoped Inbox
+
+Status: built. Herdr and Exact draw scopes across sessions. Claude Code, Codex and omp keep their own views on one session. The [host plan](scoped-inbox-hosts.md) describes how hosts publish summaries and apply presses.
+
+## Scope
+
+- **All** lists sessions available to the look. Herdr reads published sessions. Exact also reads local summaries and shared Codex desktop sessions.
+- **Group** in Herdr and **Fleet** in Exact show a supervisor and its descendants.
+- Herdr follows the focused terminal. A supervisor opens on Group. **This session** shows its own tabs. Selecting All pins that scope across focus changes.
+
+## What appears in each scope
+
+- Exact keeps asks inline on Status. Herdr's Group and All pages put the asks above the active sessions. Neither marks a child's Status as seen.
+- Stops, permission prompts and dialogs come first. The supervisor's own asks follow. Each child group puts questions before tasks, with recent asks first within each urgency tier.
+- Findings use the same groups, with issues before opportunities.
+- **`PRs`** deduplicates PRs and merge requests by repository and number, nominating the branch-owner session (or most recently updated tracker) as the primary action owner and listing sibling sessions under "Also mentioned in".
+
+## Honest degradation & remote safety
+
+- Any unreachable or unreadable machine or provider is consolidated by `(provider, host)` into a banner at the top of the page.
+- `canSayNothingNeeded` is `false` whenever any source in scope is degraded: Inbox never shows "Nothing needed" while part of the fleet cannot be read.
+- `unreadSessions` counts the sessions in scope that the look knows of but has not read yet. While it is above 0, `canSayNothingNeeded` is `false`, and an empty Asks, Finds or PRs tab reads "Reading N sessions…" from `emptyTab`. Herdr passes each session its provider has not read yet, such as every session just after the app starts. Exact builds each scoped view after its reads end, so it passes none.
+- Herdr applies a 24-hour limit to press files in a single session, even across machines. All and Group add a two-minute deadline with `withRemoteExpiry`. Exact uses the shorter deadline for local summary presses and protocol 2 commands.
+- Press delivery outcomes use an explicit tri-state (`taken`, `not-taken`, `unknown`).
+
+## Session discovery and grouping
+
+The [shared modules](../looks/files-shared-scoped.md) build the session tree and the rows for each tab. Herdr and Exact use the same Status tree order. Each look draws its own controls.
+
+- Herdr reads local and remote publishes through `herdr/src/herdr-provider.ts`.
+- Exact combines Herdr publishes, Codex companion sessions and local summaries in `exact/bridge/federation.ts`. It skips a local summary when another source already lists that session.
+- `core/remote/session-parent.ts:sessionParent` checks the `inbox.parent` label, then `fleet.parent`, then Herdr's parent terminal. A non-coordinator can fall back to the coordinator for its `fleet.domain`.
+- `core/domain/session-tree.ts` reads `INBOX_PARENT` and `INBOX_ROLE` for local summaries and resolves cycles and missing parents.
+
+## Where the controls appear
+
+The Herdr footer and Exact's session picker select the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.

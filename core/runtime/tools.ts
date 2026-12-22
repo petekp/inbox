@@ -1,35 +1,28 @@
-import { isQuestionBack, recommendedOption, rewordedQuestion } from '../domain/ask-match'
+import { isQuestionBack, repeatedBelow, sameAsk } from '../domain/ask-match'
+import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
-import { closeByAgent, reopenItem } from '../domain/ledger-close'
-import { addAgentItem, addFinding } from '../domain/ledger-update'
-import { stepHelp } from '../domain/reply-parse'
+import { agentClosedAsk, answerAgentClose, closeByAgent, reopenItem } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
-import { MAX_ORDERED_PRS, tabPrs } from '../domain/pr-fetch'
-import { isDismissed } from '../view/pr-views'
-import { bodyChanges, missingText, questionBody, withBody } from '../domain/question-checks'
-import { earlierAnswersText } from '../domain/record-matches'
+import { delegateRoute, openLines } from '../domain/inbox-text'
+import { missingText } from '../domain/question-checks'
+import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
+import { orderDescription, orderPrs } from './order-prs-tool'
+import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
-import { CLOSE_ID_RULE } from '../domain/inbox-text'
-import type { Closed, Help, Item, LastAction, Ledger, ToolFields } from '../../types'
+import { closeIdText, closedHow, recordById, recordItem, repeatedBelowRefusal } from './record-tool'
+import { unsentAnswers } from '../domain/last-actions'
+import { NO_FOUND_PATHS } from '../domain/record-input'
+import type { Closed, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
 
-/** The id to close a new row by, which the inbox text beside the user's prompt lists only from the next turn. */
-function closeIdText(id: string): string {
-  return ` Its close id is ${id}. ${CLOSE_ID_RULE}`
-}
-
-function orderDescription(host: Host): string {
-  return `Set the order of the user's PRs in ${host.prsIn}, when the user asks for an order there. Those PRs show first, in this order. Each call replaces the order, and an empty numbers list clears it.`
-}
-
 function recordDescription(host: Host): string {
-  return `Record something the user must see in ${host.surface}, and still say it in your reply. Use it in the turn you raise it, once for each thing.
-- question: a decision, approval or piece of information only the user has, which you need before you go on. Give options, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want those committed".
-- task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or ask for their OK as a question when it changes something other people see.
-- finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
-Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work.`
+  return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing. When the "inbox:" text says this is a delegate session, record only findings, and send questions and tasks where it says.
+- question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". A question you can offer no answers to, such as what they saw, goes in your reply only.
+- task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
+- finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it in your reply. Put why it matters, its cause and what you would do in detail. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
+Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work that need no answer.`
 }
 
 const CLOSE_DESCRIPTION = `Close an open item or finding by its id, such as i35 or f12, as listed in the latest "inbox:" text beside the user's prompt. Pass the user's answer when their message answered it, and a reason otherwise.`
@@ -61,11 +54,7 @@ type Presses = { lastActions: Record<string, LastAction>; turnStartedAt: number 
  * asks the person.
  */
 function delegateRefusal(delegate: DelegateSession): string {
-  const starter = delegate.parent
-    ? `the session in Herdr terminal ${delegate.parent}`
-    : 'the session that started this one'
-
-  return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Write this one in your REPORT.md, or message ${starter}. That session asks the user what only they can decide. Findings are still recorded.`
+  return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Send this one to ${delegateRoute(delegate)}. That session asks the user what only they can decide. Findings are still recorded.`
 }
 
 /**
@@ -73,10 +62,14 @@ function delegateRefusal(delegate: DelegateSession): string {
  * an older build's, so the answer never asks for a field the agent cannot send. In a delegate session, `record` refuses
  * a question or a task as `delegateRefusal` says. `earlier` are the person's earlier answers most like the question a
  * `record` call asks, as `core/runtime/history-store.ts:recordMatches` finds them, which the answer lists after a new question.
+ * `below` are the open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them. `record`
+ * refuses a question or task that repeats one of them, as `repeatedBelowRefusal` says. `foundPaths` are the steps of a
+ * `record` call that the host found on this computer, by `core/domain/record-input.ts:foundPathSteps`.
  */
 export function toolAnswer(
   host: Host,
   ledger: Ledger,
+  prViews: Pick<PrViews, 'views' | 'branchRef'>,
   tool: AgentTool,
   input: Record<string, unknown>,
   now: number,
@@ -84,176 +77,50 @@ export function toolAnswer(
   fields: ToolFields,
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
+  below: readonly AskBelow[] = [],
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ): ToolAnswer {
+  const unsent = unsentAnswers(ledger.closed, presses.lastActions)
   switch (tool) {
-    case 'record':
-      if (delegate && (input.kind === 'question' || input.kind === 'task'))
-        return unchanged(ledger, delegateRefusal(delegate))
+    case 'record': {
+      const isAsk = isAskRecord(input, ledger)
+      if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
+      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, foundPaths, below, unsent)
+      const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
+      if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
       return (
-        recordAfterCompare(host, ledger, input, now, presses, fields) ??
-        recordItem(host, ledger, input, now, fields, earlier)
+        recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths, unsent) ??
+        recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths, unsent) ??
+        recordItem(host, ledger, input, now, fields, earlier, undefined, foundPaths, unsent)
       )
+    }
     case 'close':
       return recordClose(host, ledger, input, now, presses)
     case 'order_prs':
-      return orderPrs(host, ledger, input, now, presses.lastActions)
+      return orderPrs(host, ledger, input, now, presses.lastActions, prViews)
   }
 }
 
-function cut(value: unknown, max: number): string {
-  return typeof value === 'string' ? value.trim().slice(0, max) : ''
-}
+/** Whether a `record` call asks a question or task: by its kind, or by an id that names an open one, whatever kind it gives. */
+function isAskRecord(input: Record<string, unknown>, ledger: Ledger): boolean {
+  const id = trimmed(input.id).replace(/^\[|\]$/g, '')
+  if (id !== '') return ledger.items.some(i => i.id === id)
 
-const MAX_ASK = 200
-const MAX_OPTION = 60
-const MAX_OPTIONS = 8
-const MAX_STEPS = 3
-const MAX_REASON = 120
-
-function list(value: unknown, max: number, each: number): string[] {
-  return Array.isArray(value)
-    ? value
-        .map(v => cut(v, each))
-        .filter(Boolean)
-        .slice(0, max)
-    : []
+  return input.kind === 'question' || input.kind === 'task'
 }
 
 /**
- * A `record` or `close` call's answer. `result` is the text the agent reads back. `personLine` is the line the person
- * sees under the call in the conversation, or null when the call changed nothing in the inbox.
+ * Why a change the user sees now was not saved: the store was full, another process held its lock through every
+ * retry, or the conversation's saved copy could not be read.
  */
-export type ToolAnswer = { ledger: Ledger; result: string; personLine: string | null }
+export type SaveFailure = 'full' | 'locked' | 'unreadable'
 
-/** What follows an answer whose change the user sees now, when the store refused to save the session as full. */
-export const NOT_SAVED = "Not saved: the inbox's store is full, so this change is lost if this session restarts."
-
-function unchanged(ledger: Ledger, result: string): ToolAnswer {
-  return { ledger, result, personLine: null }
-}
-
-export function recordItem(
-  host: Host,
-  ledger: Ledger,
-  input: Record<string, unknown>,
-  now: number,
-  fields: ToolFields,
-  earlier: readonly AnswerDoc[] = [],
-): ToolAnswer {
-  if (input.kind === 'finding') return recordFinding(host, ledger, input, now)
-  if (input.kind !== 'question' && input.kind !== 'task')
-    return unchanged(ledger, 'Not recorded: kind must be question, task or finding.')
-  const ask = cut(input.ask, MAX_ASK)
-  if (ask === '') return unchanged(ledger, `Not recorded: a ${input.kind} needs an ask.`)
-  const options = list(input.options, MAX_OPTIONS, MAX_OPTION)
-  if (input.kind === 'question' && options.length === 0)
-    return unchanged(ledger, 'Not recorded: a question needs at least one option.')
-  const recInput = input.kind === 'question' ? cut(input.rec, MAX_OPTION) : ''
-  const rec = recInput === '' ? null : recommendedOption(options, recInput)
-  if (recInput !== '' && rec === null) return unchanged(ledger, 'Not recorded: rec must be one of the options.')
-  const recReason = rec ? cut(input.why, MAX_REASON).replace(/^because\s+/i, '') : ''
-  const steps = list(input.steps, MAX_STEPS + 3, 4000)
-  const isUsable = (h: Help) => input.kind === 'task' || h.kind === 'open' || h.kind === 'link'
-  const helps = steps
-    .flatMap(step => stepHelp(step) ?? [])
-    .filter(isUsable)
-    .slice(0, MAX_STEPS)
-  const leftOut =
-    helps.length < steps.length
-      ? input.kind === 'task'
-        ? ' Some steps were not a command, a file path or a link, so they are left out.'
-        : ' Some steps were not an absolute file path or a link, so they are left out.'
-      : ''
-
-  const isDesignChoice = input.kind === 'question' && input.design_choice === true
-  const kind: Item['kind'] = input.kind
-  const entry = { kind, ask, options, rec, helps, isDesignChoice, ...(recReason ? { recReason } : {}) }
-  const body = input.kind === 'question' ? questionBody(input, options) : {}
-  const reworded =
-    body.context && input.kind === 'question' ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
-  const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now)
-  if (r.is === 'closed')
-    return unchanged(
-      ledger,
-      'title' in r.record
-        ? `Not recorded: the user dismissed the finding "${r.record.title}", which this raises. Ask about it only if they bring it up.`
-        : `Not recorded: ${closedHow(r.record)}. Ask it again only if they bring it up.`,
-    )
-  const before = r.ledger.items.find(i => i.id === r.id)
-  const after = before && withBody(before, body)
-  const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
-  const recorded = {
-    ...r.ledger,
-    items: r.ledger.items.map(i => (i === before && after ? { ...after, ...rewordedAsk } : i)),
-  }
-  if (r.is === 'open') {
-    const changes = [
-      ...(r.addedSteps > 0 ? ['added its new steps'] : []),
-      ...(r.isNewOptions ? ['gave it your options'] : []),
-      ...(r.isNewlyMarked ? ['marked it as a design choice'] : []),
-      ...(r.newRec ? [`changed its recommendation to ${r.newRec}`] : []),
-      ...(r.isNewReason ? ['gave its recommendation your reason'] : []),
-      ...(before && after ? bodyChanges(before, after) : []),
-    ]
-    const updated = changes.length > 0 ? ` and ${changes.join(' and ')}` : ''
-
-    return unchanged(recorded, `Already open, so this record updated it${updated}.${leftOut}`)
-  }
-
-  return {
-    ledger: recorded,
-    result:
-      `Recorded. The user sees it in ${host.surface}.` +
-      closeIdText(r.id) +
-      leftOut +
-      missingText(after, fields.record) +
-      (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : '') +
-      earlierAnswersText(r.id, earlier, now),
-    personLine: `${input.kind === 'question' ? 'Question' : 'Task'}: ${ask}`,
-  }
-}
-
-function recordFinding(host: Host, ledger: Ledger, input: Record<string, unknown>, now: number): ToolAnswer {
-  const title = cut(input.title, 120)
-  const detail = cut(input.detail, 600)
-  if (title === '' || detail === '') return unchanged(ledger, 'Not recorded: a finding needs a title and a detail.')
-  const path = cut(input.path, 300)
-  const kind = input.finding_kind === 'opportunity' ? 'opportunity' : 'issue'
-  const r = addFinding(ledger, { kind, title, detail, path: path || null, at: now })
-
-  if (r.dismissed)
-    return unchanged(
-      ledger,
-      `Not recorded: the user already closed this (${r.dismissed.outcome}). Record it again only if they bring it up.`,
-    )
-  if (!r.isAdded) return unchanged(r.ledger, 'Already recorded.')
-
-  return {
-    ledger: r.ledger,
-    result:
-      `Recorded. The user sees it in ${host.findingsIn}.` +
-      closeIdText(r.id) +
-      (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : ''),
-    personLine: `${kind === 'opportunity' ? 'Opportunity' : 'Issue'}: ${title}`,
-  }
-}
-
-function closedHow(c: Pick<Closed, 'how' | 'outcome'>): string {
-  switch (c.how) {
-    case 'answered':
-      return `the user answered it (${c.outcome})`
-    case 'done':
-      return 'the user marked it done'
-    case 'dismissed':
-      return 'the user dismissed it'
-    case 'expired':
-      return 'it expired'
-    case 'claude':
-      return 'you closed it earlier'
-    case 'update':
-      return `the inbox closed it (${c.outcome})`
-  }
+/** What follows an answer whose change the user sees now, when it was not saved. */
+export const NOT_SAVED: Record<SaveFailure, string> = {
+  full: "Not saved: the inbox's store is full, so this change is lost if this session restarts.",
+  locked: "Not saved: another process held the inbox's store, so this change is lost if this session restarts.",
+  unreadable: "Not saved: the inbox could not read this conversation's saved copy, so this change may be lost.",
 }
 
 /** Whether `at` falls in the running turn, after the person's Compare press on `id`. */
@@ -274,6 +141,23 @@ function isRecordedAfterCompare(ledger: Ledger, id: string, presses: Presses): b
   return isAfterCompareThisTurn(id, item.reportedAt, presses)
 }
 
+function recordReopened(
+  host: Host,
+  ledger: Ledger,
+  closedId: string,
+  input: Record<string, unknown>,
+  now: number,
+  fields: ToolFields,
+  foundPaths: ReadonlySet<string>,
+  unsent: ReadonlySet<string>,
+  reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
+): ToolAnswer | null {
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths, unsent)
+  const reopened = r.ledger.items.find(i => i.id === closedId && i.reportedAt === now)
+
+  return reopened ? r : null
+}
+
 /**
  * A record of a question the agent closed with a reason this turn, after the person pressed Compare on it. The question
  * reopens and the record updates it, as when the close comes after the record. Null when no such question matches.
@@ -285,15 +169,62 @@ function recordAfterCompare(
   now: number,
   presses: Presses,
   fields: ToolFields,
+  foundPaths: ReadonlySet<string>,
+  unsent: ReadonlySet<string>,
 ): ToolAnswer | null {
   const isClosedAfterCompare = (c: Closed) =>
     c.how === 'claude' && c.kind === 'question' && isAfterCompareThisTurn(c.id, c.at, presses)
   const closed = ledger.closed.findLast(isClosedAfterCompare)
-  if (!closed) return null
-  const r = recordItem(host, reopenItem(ledger, closed.id), input, now, fields)
-  const isUpdated = r.ledger.items.some(i => i.id === closed.id && i.reportedAt === now)
 
-  return isUpdated ? r : null
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, foundPaths, unsent) : null
+}
+
+/**
+ * A record that repeats a question or task the agent closed with an answer during the running turn. The row reopens
+ * and the record updates it, so the agent can take back a close it made by mistake. The record must ask it in the same
+ * words and kind, as an answered question repeats in `repeatsSettled`: a new question about the same subject, such as "Where is
+ * the product API code?" after "Which cache should the product API use?", is a new row. A row the person answered, or
+ * the agent closed before this turn, stays closed. Null when no such row matches.
+ */
+function recordAfterOwnClose(
+  host: Host,
+  ledger: Ledger,
+  input: Record<string, unknown>,
+  now: number,
+  presses: Presses,
+  fields: ToolFields,
+  foundPaths: ReadonlySet<string>,
+  unsent: ReadonlySet<string>,
+): ToolAnswer | null {
+  const { turnStartedAt } = presses
+  if (turnStartedAt === null) return null
+  const ask = trimmed(input.ask)
+  const isRepeatOfOwnCloseThisTurn = (c: Closed) =>
+    c.closedBy === 'agent' &&
+    c.how === 'answered' &&
+    c.at >= turnStartedAt &&
+    c.kind === input.kind &&
+    sameAsk(c.ask, ask)
+  for (const closed of ledger.closed.filter(isRepeatOfOwnCloseThisTurn).toReversed()) {
+    const r = recordReopened(
+      host,
+      ledger,
+      closed.id,
+      input,
+      now,
+      fields,
+      foundPaths,
+      unsent,
+      (id, reopened, leftOut, changes) =>
+        `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again. This record ${changes.length > 0 ? changes.join(' and ') : 'changed none of its fields'}.` +
+        closeIdText(id) +
+        leftOut +
+        missingText(reopened, fields.record),
+    )
+    if (r) return r
+  }
+
+  return null
 }
 
 export function recordClose(
@@ -303,18 +234,31 @@ export function recordClose(
   now: number,
   presses: Presses,
 ): ToolAnswer {
-  const id = cut(input.id, 80).replace(/^\[|\]$/g, '')
-  const answer = cut(input.answer, 80)
-  const reason = cut(input.reason, 80)
+  const id = trimmed(input.id).replace(/^\[|\]$/g, '')
+  const answer = trimmed(input.answer)
+  const reason = trimmed(input.reason)
   if (id === '' || (answer === '' && reason === ''))
     return unchanged(ledger, "Not closed: give the id, and the user's answer or a reason.")
+  const tooLong = tooLongText(input, CLOSE_LIMITS, [answer ? 'answer' : 'reason'])
+  if (tooLong) return unchanged(ledger, `Not closed: ${tooLong}`)
   if (answer === '' && isRecordedAfterCompare(ledger, id, presses))
     return unchanged(ledger, 'Not closed: your record updated this question, and it stays open for the user.')
   const item = ledger.items.find(i => i.id === id)
-  if (item?.kind === 'question' && answer !== '' && isQuestionBack(answer, item.options))
+  const lateAsk = item || answer === '' ? null : agentClosedAsk(ledger, id)
+  const isAskedBack = (item ?? lateAsk) != null && answer !== '' && isQuestionBack(answer)
+  if (isAskedBack)
     return unchanged(
       ledger,
-      'Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.',
+      lateAsk
+        ? 'Not closed: the user asked a question back, so it keeps your earlier reason. Answer them in your reply, and close it when they decide.'
+        : 'Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.',
+    )
+  const asked = [(item ?? lateAsk)?.ask ?? '', ...((item ?? lateAsk?.item)?.options ?? [])].join(' ')
+  const isDecisionToKeepOpen = answer !== '' && ABOUT_OPEN_OR_CLOSE.test(asked)
+  if (!isDecisionToKeepOpen && STAYS_OPEN.test(answer || reason))
+    return unchanged(
+      ledger,
+      `Not closed: the ${answer ? 'answer' : 'reason'} says it stays open. To keep it open, make no close call.`,
     )
   const r = closeByAgent(host, ledger, id, answer ? { answer } : { reason }, now)
   if (r.closed && 'item' in r.closed)
@@ -329,74 +273,30 @@ export function recordClose(
       result: `Closed the finding "${r.closed.finding.title}". ${NAME_BY_CONTENT}`,
       personLine: `Closed: ${r.closed.finding.title}`,
     }
+  const answeredLater = answer ? answerAgentClose(ledger, id, answer, now) : null
+  if (answeredLater)
+    return {
+      ledger: answeredLater.ledger,
+      result: `Closed "${answeredLater.closed.ask}" with the user's answer, in place of your earlier reason. ${NAME_BY_CONTENT}`,
+      personLine: `Closed: ${answeredLater.closed.ask}`,
+    }
   const earlier = [...ledger.closed, ...ledger.closedFindings].findLast(c => c.id === id)
-  if (earlier) return unchanged(ledger, `Already closed: ${closedHow(earlier)}.`)
+  if (earlier)
+    return unchanged(
+      ledger,
+      `Already closed: ${closedHow(earlier, unsentAnswers(ledger.closed, presses.lastActions))}.`,
+    )
 
-  return unchanged(
-    ledger,
-    `Not closed: no open item or finding has the id ${id}. The open ones are listed beside the user's latest message.`,
-  )
-}
-
-const REPO = /^[\w.-]+\/[\w.-]+$/
-const MAX_ORDER_LABEL = 40
-const MAX_ORDER_WHY = 300
-
-/** A PR number as the agent gave it, as 3401 or "#3401", or null when it is not one. */
-function prNumber(value: unknown): number | null {
-  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value.trim().replace(/^#/, '')) : NaN
-
-  return Number.isInteger(n) && n > 0 ? n : null
+  return unchanged(ledger, [`Not closed: no open item or finding has the id ${id}.`, ...openLines(ledger)].join('\n'))
 }
 
 /**
- * Sets the PRs tab's order from an `order_prs` call. The tab shows and fetches each PR the order ranks, without
- * linking it, so a new order or an empty list, which clears it, takes the old order's PRs off the tab. A PR the
- * person or a fetch dismissed stays off it.
+ * A close answer or reason that says the row stays open, such as "kept open", which would close it by mistake. An answer
+ * to an ask about opening or closing something, such as "Keep it open for now" to "Close GitHub issue 12?", is the
+ * person's decision.
  */
-function orderPrs(
-  host: Host,
-  ledger: Ledger,
-  input: Record<string, unknown>,
-  now: number,
-  lastActions: Record<string, LastAction>,
-): ToolAnswer {
-  if (!Array.isArray(input.numbers)) return unchanged(ledger, 'Not set: numbers must be a list of PR numbers.')
-  if (input.numbers.length === 0) {
-    if (ledger.prOrder === null) return unchanged(ledger, 'No order was set.')
+const STAYS_OPEN =
+  /^\W*(?:(?:it|this|that|i|we|the (?:question|task|finding|row))(?:['’](?:s|ll|m|ve)|\s+(?:is|was|has|will|am))?\s+)?(?:kept|keep(?:ing)?|leav(?:e|ing)|left|stays?|still|remains?|been\s+(?:kept|left))(?:\s+(?:it|this|that))?\s+open(?:\s+(?:for now|until\b[^;.]*))?\W*$/i
 
-    return {
-      ledger: { ...ledger, prOrder: null },
-      result: `Cleared. The PRs show in their usual order in ${host.prsIn}.`,
-      personLine: 'PR order cleared',
-    }
-  }
-  const numbers = input.numbers.map(prNumber)
-  if (numbers.includes(null)) return unchanged(ledger, 'Not set: numbers must be PR numbers, such as 3401.')
-  const repo = cut(input.repo, 200)
-  if (!REPO.test(repo)) return unchanged(ledger, 'Not set: give repo as owner/name.')
-  const refs = [...new Set(numbers.map(n => `${repo}#${n}`))]
-  if (refs.length > MAX_ORDERED_PRS) return unchanged(ledger, `Not set: an order ranks at most ${MAX_ORDERED_PRS} PRs.`)
-  const label = cut(input.label, MAX_ORDER_LABEL)
-  if (!label) return unchanged(ledger, 'Not set: give label, what the user does with the order.')
-  const why = cut(input.why, MAX_ORDER_WHY)
-  if (!why) return unchanged(ledger, 'Not set: give why, the reason for this order.')
-  const dismissed = refs.filter(ref => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref))
-  const onTab = tabPrs(ledger)
-  const added = refs.filter(ref => !onTab.includes(ref))
-  const addedText =
-    added.length === 0
-      ? ''
-      : added.length === 1
-        ? " 1 of them was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open."
-        : ` ${added.length} of them were not in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`
-
-  return {
-    ledger: {
-      ...ledger,
-      prOrder: { refs, label, why, statuses: {}, dismissed, by: host.agent, at: now },
-    },
-    result: `Set. These ${refs.length} PRs show first in ${host.prsIn}, in this order.${addedText}`,
-    personLine: `PR order: ${label}, ${refs.length} ${refs.length === 1 ? 'PR' : 'PRs'}`,
-  }
-}
+/** An ask, or one of its options, about opening or closing something. */
+const ABOUT_OPEN_OR_CLOSE = /\b(?:re)?open(?:s|ed|ing)?\b|\bclos(?:e|es|ed|ing)\b/i

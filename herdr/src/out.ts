@@ -1,4 +1,4 @@
-import { feedbackText, feedbackTone, holdsStatusWhileOut, type FeedbackTone } from '../../core/view/feedback'
+import { feedbackText, feedbackTone, type FeedbackTone } from '../../core/view/feedback'
 import type { Feedback } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
@@ -10,10 +10,8 @@ import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { LocalResult, PressKind } from '../../types'
 import type { Block, Button } from './blocks'
-import type { LastPress } from './files'
-
-/** What an out press's row reads until a publish shows the press, as the Codex tab's. */
-export const SENDING = 'Sending…'
+import type { LastPress } from '../../core/remote/herdr-read'
+import type { ShownPress } from '../../core/view/shown-press'
 
 /** A press with no reread of the session file yet reads the file again then, in case a file watch was missed. */
 const REREAD_AFTER_MS = 5_000
@@ -24,11 +22,17 @@ export const GIVE_UP_MS = 15_000
  * A press the look sent that has no result yet. `action` is its button's action id, and `kind` its button's kind as
  * the press found it, or null for a press that no plan action makes. `uiPressId` is the id the shared controller gave
  * the press, which hears how it ended. `label` is its button's label, and `reply` the
- * text a reply sends. `pending` is what its opens, copies or refreshes read while under way, or null
- * for a press that sends, which reads `SENDING`. `result` is how the opens and copies the look ran itself went.
+ * text a reply sends. `pending` is what its row reads while it is under way, from its press time, as
+ * `unshownPressFeedback` gives: its opens, copies or refreshes, or `SENDING`. It is null for a kind that keeps its
+ * row's status, as `holdsStatusWhileOut` says. `result` is how the opens and copies the look ran itself went.
+ * `machine` is the machine the session runs on, null for this computer, which a copied command's result names.
  * `before` is the row as the look drew it when pressed. `isWritten` is whether its press file is written, and
  * `waitingSince` when it was, or when the look last found a host had it. `isTaken` is whether the last read found the
- * file gone, which means a host took it to apply.
+ * file gone, which means a host took it to apply. `shown` is the press as the look draws it applied before its host
+ * does, or null for a press the look draws out. `behind` is the id of the newest press on its row that was still out
+ * when it was pressed, which its host applies first; its row's signature then counts from once that press ends.
+ * `lastAtPress` is set for a press that saves its row a last action, as `savesLastAction` says: when the row's last
+ * action at the press was saved, or null for a row that had none.
  */
 export type Out = {
   pressId: string
@@ -41,10 +45,15 @@ export type Out = {
   reply?: string
   pending: Feedback | null
   result: LocalResult | null
+  machine: string | null
   before: string
   isWritten: boolean
+  isUnsure?: boolean
   waitingSince: number | null
   isTaken: boolean
+  shown: ShownPress | null
+  behind: string | null
+  lastAtPress?: number | null
 }
 
 /** A line the look draws on a row in place of the one the publish gave, and the press result it reads. */
@@ -62,16 +71,19 @@ export function rowSignature(view: SessionView, rowId: string): string {
   return JSON.stringify([view.lastActions[rowId] ?? null, state, goal])
 }
 
-/** How the opens and copies the look ran went: "✓ Opened x", or in red why one could not run. */
-const resultLine = (result: LocalResult): RowLine => ({
-  text: feedbackText({ is: 'local', result }, 'herdr'),
+/**
+ * How the opens and copies the look ran went: "✓ Opened x", or in red why one could not run. `there` is the machine
+ * the session runs on, null for this computer.
+ */
+export const resultLine = (result: LocalResult, there: string | null): RowLine => ({
+  text: feedbackText({ is: 'local', result }, 'herdr', there),
   tone: feedbackTone({ is: 'local', result }),
   source: { is: 'local', result },
 })
 
 /** A press a host took and never reported, in the words the hosts use for a message they could not confirm. */
 function unconfirmedLine(out: Out, now: number): RowLine {
-  if (out.result) return resultLine(out.result)
+  if (out.result) return resultLine(out.result, out.machine)
   const label = deliveryLabel('unconfirmed', out.label, out.reply)
 
   return { text: label, tone: 'muted', source: { is: 'unconfirmed', label, at: now } }
@@ -86,7 +98,9 @@ export function notSentLine(reason: string): RowLine {
 
 /** A press no host took by the give-up time, once the look has taken its file back. */
 export const notAppliedLine = (out: Out, agent: string): RowLine =>
-  out.result ? resultLine(out.result) : notAppliedText(`${agent}'s inbox did not answer.`)
+  out.result
+    ? resultLine(out.result, out.machine)
+    : notSentLine(`${agent} didn't pick this up within ${GIVE_UP_MS / 1000} seconds.`)
 
 /** A press the host refused, in its own words, which say that nothing was sent. */
 const refusedLine = (why: string): RowLine => ({
@@ -114,6 +128,7 @@ type Settled = {
 
 const UNCONFIRMED: SettledOutcome = { error: null, note: null, isUnconfirmed: true }
 const STALE: SettledOutcome = { error: null, note: 'stale', isUnconfirmed: false }
+const APPLIED: SettledOutcome = { error: null, note: null, isUnconfirmed: false }
 
 /** A press a host applied, as its row's delivery reads now: sent, refused, or not confirmed. */
 function appliedOutcome(view: SessionView, rowId: string): SettledOutcome {
@@ -126,12 +141,26 @@ function appliedOutcome(view: SessionView, rowId: string): SettledOutcome {
   }
 }
 
+/** Whether `out`'s row holds what applying it saves: for a press that saves a last action, a new one named for it. */
+function isSavedOnRow(out: Out, view: SessionView): boolean {
+  if (out.lastAtPress === undefined) return true
+  const last = view.lastActions[out.rowId]
+
+  return last !== undefined && last.action === out.action && last.at !== out.lastAtPress
+}
+
 /**
- * The presses still out after a read of the session, and how the others ended. The host's `lastPress` ends the press
- * it names: applied, stale when its row had already changed, or refused, with why on its row. Another press ends when its row changed. A host
- * applies presses oldest first and press ids sort by time, so a taken press older than `lastPress` will not be
- * reported, and reads as not confirmed. By `GIVE_UP_MS` after its write, a taken press reads the same, and one still
- * in its folder goes to `toClaim` for the look to take back.
+ * The presses still out after a read of the session, and how the others ended. A press ends only once a host has
+ * handled it. The host's `lastPress` ends the press it names: applied, stale when its row had already changed, or
+ * refused, with why on its row. A press ends applied when `lastPress` applied a press that waited behind it, since that
+ * press's condition reads its row as the press before it leaves it. A host applies presses oldest first and press ids
+ * sort by time, so a press older than `lastPress` whose file a host took was handled too, unreported. It ends applied
+ * when its row changed, it waits `behind` no other press, and a press that saves a last action finds a new one on its
+ * row named for it. It reads as not confirmed otherwise, since the host may have refused it. By `GIVE_UP_MS` after its
+ * write, a taken press ends the same way. A press still in its folder by then goes to `toClaim` for the look to take
+ * back. A row that changed while the press's file still waits ends nothing, since another look or the agent can change
+ * it first and the host can still refuse the press. A press whose opens still run here by `GIVE_UP_MS` has no file
+ * yet: once its row changed it ends stale, and its file is never written.
  */
 export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: LastPress | null, now: number): Settled {
   const settled: Settled = { outs: [], lines: {}, ended: [], toClaim: [] }
@@ -146,17 +175,32 @@ export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: L
       end(out, lastPress.outcome === 'stale' ? STALE : appliedOutcome(view, out.rowId))
       continue
     }
-    if (rowSignature(view, out.rowId) !== out.before) {
-      end(out, appliedOutcome(view, out.rowId))
+    const isAppliedAfter =
+      lastPress?.outcome === 'applied' && outs.some(o => o.pressId === lastPress.id && o.behind === out.pressId)
+    if (isAppliedAfter) {
+      end(out, APPLIED)
       continue
     }
     const isPassed = lastPress !== null && lastPress.id > out.pressId
     const isGivenUp = out.waitingSince !== null && now - out.waitingSince >= GIVE_UP_MS
-    if (out.isWritten && out.isTaken && (isPassed || isGivenUp)) {
-      settled.lines[out.rowId] = unconfirmedLine(out, now)
-      end(out, UNCONFIRMED)
-    } else if (!out.isWritten || !isGivenUp) settled.outs.push(out)
-    else settled.toClaim.push(out)
+    const isHandled = out.isWritten && out.isTaken && (isPassed || isGivenUp)
+    const isOpenOverdue = !out.isWritten && out.result === null && isGivenUp
+    if (isOpenOverdue && out.behind === null && rowSignature(view, out.rowId) !== out.before) {
+      end(out, STALE)
+      continue
+    }
+    if (!isHandled) {
+      if (!out.isWritten || !isGivenUp) settled.outs.push(out)
+      else settled.toClaim.push(out)
+      continue
+    }
+    const isRowChanged = out.behind === null && rowSignature(view, out.rowId) !== out.before
+    if (isRowChanged && isSavedOnRow(out, view)) {
+      end(out, appliedOutcome(view, out.rowId))
+      continue
+    }
+    settled.lines[out.rowId] = unconfirmedLine(out, now)
+    end(out, UNCONFIRMED)
   }
 
   return settled
@@ -172,41 +216,53 @@ export function nextOutCheckAt(outs: readonly Out[], now: number): number | null
   return later.length ? Math.min(...later) : null
 }
 
-const withOutButtons = (buttons: Button[], outRows: ReadonlySet<string>): Button[] =>
-  buttons.map(b => (b.does.is === 'press' && outRows.has(pressRowId(b.does.press)) ? { ...b, isOut: true } : b))
+/**
+ * Whether a button that presses `press` draws out: a press of its own action on its row is out and not drawn applied.
+ * The goal's buttons all draw out while one is, as the Codex tab's do.
+ */
+export function isButtonOut(outs: readonly Out[], press: RowPress | PrPress): boolean {
+  const rowId = pressRowId(press)
+  const action = outAction(press)
+
+  return outs.some(o => !o.shown && o.rowId === rowId && (rowId === GOAL_KEYS_ID || o.action === action))
+}
+
+const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
+  buttons.map(b => (b.does.is === 'press' && isButtonOut(outs, b.does.press) ? { ...b, isOut: true } : b))
 
 /**
- * The blocks with the look's presses drawn: every press button on a row with a press out draws out, and the row's
+ * The blocks with the look's presses drawn: a button whose own press is out draws out, as `isButtonOut` says, and the row's
  * line reads the press under way, how the look's own opens went, or why a press ended unreported, in place of the line
  * the publish gave. While the press is out, its line reads as the press under way, wherever a look places that, unless
- * its kind holds the row's status, as `holdsStatusWhileOut` says.
+ * its kind holds the row's status, as `holdsStatusWhileOut` says, or a later press on its row was refused, which reads
+ * why it was not sent. A shown press draws as applied, so its row draws no press out.
  */
-export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>, now: number): Block[] {
-  const byRow = new Map(outs.map(o => [o.rowId, o]))
-  const outRows = new Set(byRow.keys())
+export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
+  const byRow = new Map(outs.flatMap(o => (o.shown ? [] : [[o.rowId, o] as const])))
   const lineOf = (id: string): RowLine | null => {
     const out = byRow.get(id)
-    if (!out || holdsStatusWhileOut(out.kind)) return lines[id] ?? null
-    const source: Feedback = out.pending ?? { is: 'sending', label: SENDING, at: now }
-    if (out.result) return { ...resultLine(out.result), source }
-    return { text: out.pending ? feedbackText(out.pending, 'herdr') : SENDING, tone: 'muted', source }
+    const refused = lines[id]
+    const source = out?.pending
+    if (!source || refused) return refused ?? null
+    if (out.result) return { ...resultLine(out.result, out.machine), source }
+    return { text: feedbackText(source, 'herdr'), tone: 'muted', source }
   }
 
   return blocks.map((b): Block => {
     if (b.kind === 'row' || b.kind === 'pr' || b.kind === 'line' || b.kind === 'banner') {
       const line = lineOf(b.id)
-      return { ...b, buttons: withOutButtons(b.buttons, outRows), ...(line ? { feedback: line } : {}) }
+      return { ...b, buttons: withOutButtons(b.buttons, outs), ...(line ? { feedback: line } : {}) }
     }
     if (b.kind === 'empty' && b.under) {
       const line = lineOf(b.under.id)
       const under = {
         ...b.under,
-        buttons: withOutButtons(b.under.buttons, outRows),
+        buttons: withOutButtons(b.under.buttons, outs),
         ...(line ? { feedback: line } : {}),
       }
       return { ...b, under }
     }
-    if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outRows) }
+    if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
 
     return b
   })

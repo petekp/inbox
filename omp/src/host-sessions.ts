@@ -1,12 +1,14 @@
+import { delegateOf } from '../../core/remote/hc-terminals'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { ompCommandStore } from './command-log'
-import { registryFiles } from './registry'
-import { registryHerdr, removeRegistryEntry, writeRegistryEntry } from '../../core/runtime/session-registry'
-import { mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { nodePublishFiles } from '../../node-host/atomic-write'
+import { summaryFiles } from '../../node-host/summary-files'
+import { sessionPreviews, withPreviewPages } from '../../core/runtime/preview-pages'
+import { removeSessionSummary, sweepLocalState, writeSessionSummary } from '../../core/remote/session-summary'
+import { isNotTakingPresses } from '../../core/remote/press-reads'
 
 import { flattenConversation } from '../../core/domain/conversation'
 import { isCompareInBackground } from '../../core/domain/press-messages'
@@ -14,8 +16,11 @@ import { screenText } from '../../core/domain/inbox-text'
 import type { ScreenTab } from '../../core/domain/inbox-text'
 import { ghFinder, ghIn } from '../../core/domain/gh'
 import { CLEARED_TOKENS, delegatesInHerdr, herdrCheckGate, herdrTokens } from '../../core/remote/herdr'
+import { delegateReadOf } from '../../core/remote/delegate-routing'
+import { asksBelowReads } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
+import type { Run } from '../../core/domain/gh'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
-import type { PublishFiles } from '../../core/remote/herdr-app'
 import { endTurn, turnEnded } from '../../core/runtime/session-turns'
 import { forkedFrom, hasLedger, isUnseen, statusChanged } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
@@ -30,7 +35,7 @@ import {
 import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { fetchPrs } from '../../core/runtime/host-prs'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
-import type { StatusRecords, RecordFiles } from '../../core/runtime/status-records'
+import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
 import { version } from '../package.json'
 import { openTarget } from './commands'
@@ -49,40 +54,25 @@ function sessionIdInFile(file: string): string | null {
   return /(?:^|[\\/])[^_\\/]+_([^\\/]+)\.jsonl$/.exec(file)?.[1] ?? null
 }
 
-/** Node's file calls for publishing a session. The move is a rename, which replaces the file in one step. */
-const publishFiles: PublishFiles = {
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, text)
-  },
-  move: (from, to) => rename(from, to),
-  remove: path => rm(path, { force: true }),
-  removeFolder: path => rm(path, { recursive: true, force: true }),
+export function ompDelegateReader(
+  deps: Pick<HostContext['deps'], 'herdrTarget' | 'stateFolder'>,
+  logHerdr: (text: string) => void,
+  run: Run,
+) {
+  return delegateReadOf({
+    env: process.env,
+    herdrTarget: deps.herdrTarget,
+    run,
+    stateFolder: deps.stateFolder ?? localStateFolder(process.env),
+    localFiles: summaryFiles(logHerdr),
+  })
 }
-
-const recordFiles: RecordFiles = {
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.tmp`
-    await writeFile(tmp, text)
-    await rename(tmp, path)
-  },
-  list: folder => readdir(folder).catch(() => []),
-  removeFiles: async paths => void (await Promise.all(paths.map(p => rm(p, { force: true })))),
-  removeFolder: path => rmdir(path),
-}
-
-/** A next build's Status call records for the session, beside the inbox's saved sessions. */
-const statusRecords = (dir: string, sessionId: string): StatusRecords => ({
-  host: 'omp',
-  folder: join(dir, 'overview-calls'),
-  session: sessionId,
-  files: recordFiles,
-})
 
 export function sessionCalls(context: HostContext) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } =
     context
+  if (deps.stateFolder) deps.background(sweepLocalState(summaryFiles(context.logHerdr), deps.stateFolder, deps.now()))
+  const asksBelow = asksBelowReads(deps.herdrTarget, run, summaryFiles(context.logHerdr), deps.stateFolder ?? null)
 
   function panelScreenTab(id: string): ScreenTab | null {
     const tab = openPanels.get(id)
@@ -131,6 +121,7 @@ export function sessionCalls(context: HostContext) {
   }
 
   const gh = ghFinder(run)
+  const glab = ghFinder(run, 'glab')
 
   /**
    * Reports the session omp shows to the Herdr pane or app terminal it runs in. In an app terminal, each report's turn
@@ -139,7 +130,7 @@ export function sessionCalls(context: HostContext) {
    */
   function reportCounts(id: string, left?: string): void {
     if (id !== memory.shownId) return
-    deps.background(reportRegistry(id, left))
+    deps.background(reportSummary(id, left))
     const target = deps.herdrTarget
     if (!target) return
     const appHome = target.kind === 'terminal' ? target.appHome : null
@@ -147,15 +138,15 @@ export function sessionCalls(context: HostContext) {
       reportToHerdr(
         run,
         async () => {
-          if (appHome && left) await unpublishSession(publishFiles, appHome, left).catch(() => undefined)
+          if (appHome && left) await unpublishSession(nodePublishFiles, appHome, left).catch(() => undefined)
           const s = await readState(dir, id)
           const commands = await commandsOf(ompCommandStore(dir, id, deps.now), s)
           const now = deps.now()
-          const openAsk = context.openAsks.get(id)
+          const openDialog = context.openDialogs.get(id)?.[0]
           const isPublished =
             target.kind === 'terminal' &&
             (await publishedSession(
-              publishFiles,
+              nodePublishFiles,
               appHome,
               {
                 receipts: remoteReceipts(commands),
@@ -170,7 +161,8 @@ export function sessionCalls(context: HostContext) {
                 writtenAt: now,
                 projectFolder: memory.shownCwd?.(),
                 isFetchingPrs: prFetches.isFetching(id),
-                ...(openAsk && { openDialog: openAsk.kind, openDialogText: openAsk.text }),
+                isNotTakingPresses: isNotTakingPresses(context.presses.herdrReadAt(), now),
+                ...(openDialog && { openDialog: openDialog.kind, openDialogText: openDialog.text }),
                 version,
                 isNextBuild: deps.isNextBuild,
               },
@@ -181,7 +173,7 @@ export function sessionCalls(context: HostContext) {
 
           return {
             target,
-            tokens: herdrTokens(s.ledger, s.stop, view, openAsk ? [openAsk] : []),
+            tokens: herdrTokens(s.ledger, s.stop, view, openDialog ? [openDialog] : []),
             session: isPublished ? id : null,
           }
         },
@@ -191,44 +183,60 @@ export function sessionCalls(context: HostContext) {
   }
 
   /**
-   * The registry writes and removals, one after another, so a removal is never overtaken by a write before it. A
+   * The summary writes and removals, one after another, so a removal is never overtaken by a write before it. A
    * failure is logged, and the ones after it still run.
    */
-  let registryWork: Promise<void> = Promise.resolve()
-  const inRegistryOrder = (work: () => Promise<void>) =>
-    (registryWork = registryWork
+  let summaryWork: Promise<void> = Promise.resolve()
+  const inSummaryOrder = (work: () => Promise<void>) =>
+    (summaryWork = summaryWork
       .then(work)
       .catch((error: unknown) =>
         context.logHerdr(
-          `inbox: the session registry could not be updated: ${error instanceof Error ? error.message : error}`,
+          `inbox: the session summary could not be updated: ${error instanceof Error ? error.message : error}`,
         ),
       ))
 
-  /** Writes the session registry entry of the session omp shows, after removing that of `left`. */
-  const reportRegistry = (id: string, left?: string) =>
-    inRegistryOrder(async () => {
-      const folder = deps.registryFolder
+  /** Writes the summary of the session omp shows, which a scoped inbox lists, after removing that of `left`. */
+  const reportSummary = (id: string, left?: string) =>
+    inSummaryOrder(async () => {
+      const folder = deps.stateFolder
       if (!folder) return
-      const files = registryFiles(context.logHerdr)
-      if (left) await removeRegistryEntry(files, folder, 'omp', left)
+      const files = summaryFiles(context.logHerdr)
+      if (left) await removeSessionSummary(files, folder, 'omp', left, process.pid)
       const s = await readState(dir, id)
       const now = deps.now()
+      const dialog = context.openDialogs.get(id)?.[0]
       const source = {
-        host: 'omp' as const,
+        client: 'omp' as const,
         sessionId: id,
         agent: OMP.agent,
         projectFolder: memory.shownCwd?.() ?? null,
-        version,
-        herdr: registryHerdr(deps.herdrTarget),
+        remoteActions: REMOTE_ACTIONS,
+        openDialog: dialog ? { kind: dialog.kind, text: dialog.text } : null,
+        env: process.env,
       }
-      await writeRegistryEntry(files, folder, source, s, sessionView(s, now, deps.settleWindowMs), now, process.pid)
+      const view = sessionView(s, now, deps.settleWindowMs)
+      const isClaimed = await writeSessionSummary(
+        files,
+        folder,
+        source,
+        s,
+        view,
+        now,
+        process.pid,
+        context.pressOutcomes.of(id),
+      )
+      if (isClaimed) context.presses.wake()
     })
 
-  /** Removes the session's registry entry and published file, and clears every token and label, as omp shuts down. */
+  /** Writes the summary of session `id` while omp shows it, and resolves once it is written. */
+  const writeSummary = (id: string) => (id === memory.shownId ? reportSummary(id) : Promise.resolve())
+
+  /** Removes the session's summary and published file, and clears every token and label, as omp shuts down. */
   async function reportEnded(id: string): Promise<boolean> {
-    const folder = deps.registryFolder
+    const folder = deps.stateFolder
     const removal = folder
-      ? inRegistryOrder(() => removeRegistryEntry(registryFiles(context.logHerdr), folder, 'omp', id))
+      ? inSummaryOrder(() => removeSessionSummary(summaryFiles(context.logHerdr), folder, 'omp', id, process.pid))
       : Promise.resolve()
     const target = deps.herdrTarget
     if (!target) {
@@ -241,7 +249,7 @@ export function sessionCalls(context: HostContext) {
       reportToHerdr(
         run,
         async () => {
-          if (appHome) await unpublishSession(publishFiles, appHome, id).catch(() => undefined)
+          if (appHome) await unpublishSession(nodePublishFiles, appHome, id).catch(() => undefined)
 
           return { target, tokens: CLEARED_TOKENS, session: null }
         },
@@ -279,6 +287,7 @@ export function sessionCalls(context: HostContext) {
             ? deps.copy(effect.text)
             : openTarget(run, effect.target, ctx.cwd, deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(ctx, true),
+      checkDelegatesIfDue: async () => checkDelegatesWhenDue(ctx),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(ctx), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(ctx),
       gh: {
@@ -295,10 +304,12 @@ export function sessionCalls(context: HostContext) {
           memory.isGhMissing = isMissing
         },
       },
+      glab: { find: glab.find, forget: glab.forget },
       settleWindowMs: deps.settleWindowMs,
       newId: deps.newId,
       comparePage: deps.comparePage,
       compareInBackground: isCompareInBackground('omp'),
+      supportsResume: true,
     }
   }
 
@@ -320,9 +331,11 @@ export function sessionCalls(context: HostContext) {
       ...host,
       names: OMP,
       inOrder: fn => resultsOrder.run(id, fn),
-      delegate: context.delegate,
+      delegate: () => context.delegate(id).then(delegateOf),
+      asksBelow,
       background: results => deps.background(results),
-      ...(deps.isNextBuild ? { records: statusRecords(dir, id) } : {}),
+      ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
+      ...withSessionPreviews(id),
       catchUp: s =>
         askOverConversation(
           host,
@@ -406,13 +419,28 @@ export function sessionCalls(context: HostContext) {
     ctx.setTimeout(() => deps.background(wakeAfterSettle(hostFor(ctx))), deps.settleWindowMs + WAKE_MARGIN_MS)
   }
 
+  const previews = deps.previewPages?.(context.logHerdr)
+  const withSessionPreviews = (id: string) => {
+    const session = previews && sessionPreviews(previews, id)
+    return session ? { previews: session } : {}
+  }
+
+  /** `change` for an agent tool call, which also writes the session's previews pages. */
+  async function changeByTool(id: string, fn: (s: OmpState) => OmpState) {
+    const place = previews?.placeOf(id) ?? null
+    const saved = await change(id, s => withPreviewPages(fn(s), place))
+    if (place) await previews?.write(place, saved.ledger)
+  }
+
   return {
     change,
+    changeByTool,
     notifyChanged,
     endedTurn,
     hostFor,
     updateHostFor,
     reportCounts,
+    writeSummary,
     reportEnded,
     prepare,
     continueFork,

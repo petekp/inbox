@@ -2,7 +2,7 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { w, arrive, world } from './hooks-world'
-import { BAND, PANE, selectRow } from './hooks-helpers'
+import { click, BAND, PANE, selectRow } from './hooks-helpers'
 import type { LinksProps } from '../hooks/pane/links-client'
 
 test('Claude closes an item or finding that no longer applies, by the id it reads beside the prompt', async ($, on) => {
@@ -57,6 +57,9 @@ test('Claude closes an item or finding that no longer applies, by the id it read
   expect((await close({ id: 'i2', reason: 'no longer applies' })).result).toBe(
     'Closed "Name the command greet?". The user sees it in the /inbox pane with its outcome. Name it by what it says, never by its id.',
   )
+  expect((await close({ id: 'f3', reason: 'kept open' })).result).toBe(
+    'Not closed: the reason says it stays open. To keep it open, make no close call.',
+  )
   expect((await close({ id: 'f3', reason: 'fixed' })).result).toBe(
     'Closed the finding "README is stale". Name it by what it says, never by its id.',
   )
@@ -64,7 +67,7 @@ test('Claude closes an item or finding that no longer applies, by the id it read
     'Not closed: no open item or finding has the id i9.',
   )
   expect((await close({ id: 'i1', reason: 'again' })).result).toBe('Already closed: the user answered it (Deno).')
-  expect((await close({ id: 'i2', answer: 'yes' })).result).toBe('Already closed: you closed it earlier.')
+  expect((await close({ id: 'i2', reason: 'again' })).result).toBe('Already closed: you closed it earlier.')
   expect((await close({ id: 'f3', reason: 'fixed again' })).result).toBe('Already closed: you closed it earlier.')
 
   await clock.advance(9000)
@@ -73,6 +76,12 @@ test('Claude closes an item or finding that no longer applies, by the id it read
   await pane.press({ key: 'fold-question' })
   expect(await pane.find({ text: /^Deno$/ })).toBeDefined()
   expect(await pane.find({ text: /^Closed by Claude: no longer applies$/ })).toBeDefined()
+  expect((await close({ id: 'i2', answer: 'Call it hello' })).result).toBe(
+    'Closed "Name the command greet?" with the user\'s answer, in place of your earlier reason. Name it by what it says, never by its id.',
+  )
+  await clock.settle()
+  expect(await pane.find({ text: /^Call it hello$/ })).toBeDefined()
+  expect(await pane.find({ text: /^Closed by Claude: no longer applies$/ })).toBeUndefined()
 
   await pane.press({ key: 'tab-findings' })
   expect(await pane.find({ key: 'row-f3' })).toBeUndefined()
@@ -155,6 +164,41 @@ test('Dismiss settles a question in place with Undo, which brings it back open a
   expect((await pane.find({ key: 'fold-question' }))?.props.label).toBe('2 closed\u00a0›')
 })
 
+test('Undo draws its row open and selected in the first draw that lists it, before the controller reads the view', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Plan ready.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+
+  await pane.press({ key: 'dismiss-i1' })
+  await clock.advance(PRESS_GUARD_MS)
+  expect(await pane.find({ key: 'explain-i2-key' })).toBeDefined()
+  let release = () => {}
+  const held = new Promise<void>(resolve => (release = resolve))
+  let reached = () => {}
+  const isSaving = new Promise<void>(resolve => (reached = resolve))
+  w.storeSetHold = async key => {
+    if (!key.startsWith('s:')) return
+    reached()
+    await held
+  }
+  const undo = pane.press({ key: 'undo-i1' })
+  await isSaving
+  expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
+  expect(await pane.find({ key: 'answer-i1-0' })).toBeDefined()
+  expect(await pane.find({ key: 'explain-i2-key' })).toBeUndefined()
+  w.storeSetHold = undefined
+  release()
+  await undo
+  await clock.settle()
+  expect(await pane.find({ key: 'answer-i1-0' })).toBeDefined()
+  expect(await pane.find({ key: 'explain-i2-key' })).toBeUndefined()
+})
+
 test('an Explain under way on the tab keeps a closed row in place past its fold time, until the agent answers', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
@@ -201,7 +245,7 @@ test('on desktop, a row dismissed with Undo keeps its title and links Clients dr
     .reduce((x, l) => x + l.width + links.gap, 0)
   await clock.advance(PRESS_GUARD_MS)
   const dismiss = async () => {
-    await pane.pointer({ type: 'down', x: dismissAt, y: 0, button: 'left', in: 'links-i1' })
+    await click(pane, { x: dismissAt, y: 0, in: 'links-i1' })
     await clock.settle()
   }
 
@@ -211,7 +255,7 @@ test('on desktop, a row dismissed with Undo keeps its title and links Clients dr
   expect(await clientProps('collapse-i1')).toEqual(openTitle)
   expect(await clientProps('links-i1')).toEqual(openLinks)
 
-  await pane.pointer({ type: 'down', x: 1, y: 1, button: 'left', in: 'undo-i1' })
+  await click(pane, { x: 1, y: 1, in: 'undo-i1' })
   await clock.settle()
   expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
   expect(await pane.find({ key: 'held-i1' })).toBeUndefined()

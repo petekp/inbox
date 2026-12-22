@@ -1,0 +1,96 @@
+# The inbox in the Herdr app
+
+## Opening the pane
+
+In Claude Code and omp, type `/inbox`. In agy, type `/inbox:open`. In the
+Codex CLI, send `$inbox:open` alone. Each opens the pane to the right of its
+terminal, or focuses the pane it opened before. agy and the Codex CLI make
+no model call for it. A Codex CLI must run with `codex --no-daemon`, since
+in Codex's shared daemon it cannot tell which terminal it runs in.
+
+agy and the Codex CLI draw no counts of their own. So each opens the pane on
+its own the first time a session has a question or task for you, and leaves
+the keys where they were. It skips that when a pane already shows the
+session, or when another terminal in the tab has one, since a pane shows the
+tab's focused terminal. Only that first question or task can open it, so a
+pane you close stays closed until you start or resume a session. A session
+already running when the inbox updates counts as new.
+
+Herdr's command palette has **Open inbox**, which opens the pane to the
+right of the focused pane. Press Cmd-Shift-P and type `inbox`. It needs
+Herdr 0.1.18 or later. Once open, the pane names itself on the terminal it
+shows, so the agent's own open finds it instead of splitting another. A
+second palette press still opens a second pane, since the palette runs one
+Herdr command. With a layout's terminal block focused, it opens nothing.
+
+To open the pane from a script, run
+`herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'`,
+taking the pane and terminal ids from the terminal's row in `herdr-app ls`.
+
+## Several agents at once
+
+A coordinator is a session that starts other sessions, its delegates, to do
+parts of its work. Each session must run in a Herdr app terminal on the same
+machine. Run a Codex CLI session with `codex --no-daemon`.
+
+- A delegate's questions and tasks show in its coordinator's inbox, not its
+  own, while the coordinator runs. When none runs, they show in its own.
+- A coordinator keeps its own questions and tasks, even when another session
+  started it. Its Status lists its running delegates.
+- A supervisor is a session with no parent that has a coordinator running
+  under it. Its pane opens on **Group**, with the asks of every session
+  under it. **This session** shows its own tabs, and **All** adds sessions
+  outside the group.
+
+Group, This session and All show only in the Herdr app pane. Claude Code,
+the ChatGPT app and omp list a coordinator's Herdr delegates in its Status,
+but not its child coordinators.
+
+The inbox reads each session's place from its Herdr terminal's labels:
+
+| Label | Means |
+|---|---|
+| `inbox.parent` or `fleet.parent` | The terminal of the session that started this one |
+| `inbox.role` or `fleet.role` | `coordinator` makes the session a coordinator |
+| `fleet.domain` | The area of work, such as a repo. A session with no parent label belongs to the coordinator of its domain. |
+
+Herdr also records which terminal started each terminal. The inbox reads
+that as the parent when no parent label names one. A session with a parent
+or a `fleet.domain`, and no `coordinator` role, is a delegate. A parent
+counts only while its terminal is live and runs an agent with the inbox.
+So an agent you start from the terminal of an agent that runs the inbox
+becomes its delegate.
+
+The inbox does not set these labels.
+[petekp/coordinator](https://github.com/petekp/coordinator) sets them. Its
+`/coordinator` skill starts delegates, and `/meta-coordinator` starts
+coordinators under a supervisor. To set them by hand, run
+`hc label <terminal> inbox.parent=<parent terminal>`, and add
+`inbox.role=coordinator` for a child coordinator.
+
+## Herdr's sidebar
+
+Inside a Herdr pane, Claude Code, omp and the Codex CLI report to Herdr's
+sidebar, as pane tokens:
+
+| Token | Holds |
+|---|---|
+| `inbox` | What waits on you, in one line |
+| `inbox-needs-you`, `inbox-findings`, `inbox-prs` | The tab's count alone, such as `2`. `inbox-needs-you` is the Asks tab's, and `inbox-findings` the Finds tab's. Empty when the tab has nothing waiting. |
+| `inbox-stop` | Why the agent stopped. The count tokens stay empty until the stop clears, so the sidebar has room for it. |
+| `inbox-focus` | What the session is focused on, from its Status. A session that started this one as a Herdr delegate shows it as the delegate's row. No sidebar row needs it. |
+
+To tell the counts apart by each tab's color, add this row to `rows` under
+`[ui.sidebar.agents]` in Herdr's config:
+
+```toml
+[
+  { token = "$inbox-stop", fg = "#ffa3b0" },
+  { token = "$inbox-needs-you", fg = "#ffae42" },
+  { token = "$inbox-findings", fg = "#cab0ff" },
+  { token = "$inbox-prs", fg = "#8cc8c0" },
+],
+```
+
+Herdr puts ` · ` between the tokens that have a value, and leaves the line out
+when none has one.

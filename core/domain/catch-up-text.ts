@@ -4,7 +4,7 @@ import type { Host } from './model-text'
 import { clip, numberBlocks } from './text'
 
 const CATCH_UP =
-  'The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>.'
+  'The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering is not settled: add one NEW line for each of its questions that is not in <open> and that the conversation does not later show answered, done or no longer relevant.'
 
 export function catchUpPrompt(host: Host, ledger: Ledger, screen: string): string {
   return [
@@ -121,9 +121,9 @@ export function dialogActivity(questions: DialogQuestion[], outcome: DialogOutco
   const head = `asked the user in a dialog${asked}`
   switch (outcome.kind) {
     case 'answered':
-      return `${head}; answer: ${outcome.answer.slice(0, DIALOG_ANSWER_MAX)}`
+      return `${head}; answer: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`
     case 'timed-out':
-      return `${head}; it timed out while the user was away, so the user did not answer; it went on with: ${outcome.answer.slice(0, DIALOG_ANSWER_MAX)}`
+      return `${head}; it timed out while the user was away, so the user did not answer; it went on with: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`
     case 'dismissed':
       return `${head}; the user dismissed it without answering`
     case 'open':

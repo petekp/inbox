@@ -1,5 +1,7 @@
 import { isPrPress } from '../../core/view/pr-press'
+import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import { drawableText } from '../../core/domain/text'
+import { fieldExit } from '../../core/view/rows'
 import { CLEAR_FINISHED_ID, PR_REFRESH_ID, RANK_AGAIN_ID } from '../../core/view/pr-rows'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { firstWaiting, steppedIndex } from '../../core/view/action-plan'
@@ -9,13 +11,14 @@ import type { StatusKey, StatusKeyTarget } from '../../core/view/status-keys'
 import { reduceUi } from '../../core/view/ui-controller'
 import { collapsedOf, isGuardedPress } from '../../core/view/ui-controller-selection'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
+import { withUnshownReplies } from '../../core/view/unshown-press'
 import { entriesOf } from './panel-entries'
 import { focusOf, isSelectable, isShut, linesOf, pageFocus, waitsOf } from './panel-lines'
 import type { Button, Line } from './panel-lines'
-import { collapsedIn } from './panel-text'
+import { collapsedIn, earlierPressesOf } from './panel-text'
 import type { LocalPress, PanelScreen, PanelUi } from './panel'
 
-type Local = Pick<PanelUi, 'focus' | 'resuming' | 'opened' | 'pageTop' | 'pageReveal'>
+type Local = Pick<PanelUi, 'focus' | 'resuming' | 'resumeFailure' | 'opened' | 'pageTop' | 'pageReveal'>
 
 /** What one key does: controller events, then the panel's own fields, a press the panel runs itself, or a close. */
 type KeyPlan = { events?: UiEvent[]; patch?: Partial<Local>; press?: LocalPress; close?: true }
@@ -28,10 +31,10 @@ export type KeyResult = {
   close?: true
 }
 
-/** `screen` with the collapses the person made that the view does not show yet. */
-export const withCollapses = (screen: PanelScreen, ui: UiState): PanelScreen => ({
+/** `screen` with the collapses the person made and the replies they sent that the view does not show yet. */
+export const withUnshownChanges = (screen: PanelScreen, ui: UiState): PanelScreen => ({
   ...screen,
-  view: { ...screen.view, collapsed: collapsedOf(ui, screen.view) },
+  view: withUnshownReplies({ ...screen.view, collapsed: collapsedOf(ui, screen.view) }, ui.pressesOut),
 })
 
 /**
@@ -62,6 +65,7 @@ export function withShared(before: PanelUi, shared: UiState): PanelUi {
     ...shown,
     focus: before.focus?.rowId === cursor && !isTabChanged ? before.focus : null,
     resuming: before.resuming,
+    resumeFailure: before.resumeFailure,
     opened: before.opened === cursor && !isTabChanged ? before.opened : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
     pageReveal: isTabChanged ? (isRowTab(shared.tab) ? null : true) : before.pageReveal,
@@ -85,7 +89,7 @@ export function applyEvents(screen: PanelScreen, ui: PanelUi, events: UiEvent[],
 
 /**
  * The line the shown row tab's cursor is on. A cursor on no row, or on a line it cannot land on, rests on the first
- * line that waits, which may be the stop or the install question, else the first line the cursor can land on. A row
+ * line that waits, which may be the stop, else the first line the cursor can land on. A row
  * the agent closed keeps the cursor while the person's keys hold the close. One of the PRs tab's own lines keeps the
  * cursor after its press while it draws, though its button is gone. Once it is gone, the cursor rests on no line, so the
  * first waiting PR's Merge never sits one Enter after Refresh PRs.
@@ -113,12 +117,11 @@ function activate(screen: PanelScreen, ui: PanelUi, line: Line, button: Button):
   }
   if (press.action === 'resume') {
     const { stop } = screen
-    const isSending = ui.resuming?.is === 'sending' && ui.resuming.stopAt === stop?.at
+    const isSending = ui.resuming?.stopAt === stop?.at
     if (!stop || isSending) return {}
 
-    return { patch: { focus: null, resuming: { stopAt: stop.at, is: 'sending' } }, press }
+    return { patch: { focus: null, resuming: { stopAt: stop.at }, resumeFailure: null }, press }
   }
-  if (press.action === 'herdr-ask') return { patch: { focus: null }, press }
   if (!isPrPress(press) && press.action === 'type')
     return { events: [{ type: 'open-field', id: line.id }], patch: { focus: null } }
   if (!isPrPress(press) && press.action === 'discard')
@@ -130,13 +133,18 @@ function activate(screen: PanelScreen, ui: PanelUi, line: Line, button: Button):
   return { events: [{ type: 'press', press, by: 'key' }], patch: { focus } }
 }
 
-function typingKey(ui: PanelUi, id: string, key: string, text: string | undefined): KeyPlan {
+/** The keys omp's own editor adds a new line with, by default. */
+const NEW_LINE_KEYS = ['shift+enter', 'ctrl+j']
+
+function typingKey(ui: PanelUi, line: Line | undefined, id: string, key: string, text: string | undefined): KeyPlan {
   const draft = ui.drafts[id]?.text ?? ''
   const edit = (next: string): KeyPlan => ({ events: [{ type: 'edit-draft', id, text: next }] })
-  if (key === 'escape') return { events: [{ type: 'close-field', id, isDiscard: false }] }
+  const isDiscard = line?.row ? fieldExit(line.row) === 'discard' : false
+  if (key === 'escape') return { events: [{ type: 'close-field', id, isDiscard }] }
   if (key === 'enter') return { events: [{ type: 'press', press: { action: 'type', id, text: draft }, by: 'key' }] }
   if (key === 'backspace') return edit([...draft].slice(0, -1).join(''))
-  if (text !== undefined) return edit(draft + drawableText(text.replace(/[\r\n]+/g, ' ')))
+  if (NEW_LINE_KEYS.includes(key)) return edit(`${draft}\n`)
+  if (text !== undefined) return edit(draft + drawableText(text.replace(/\r\n?/g, '\n')))
 
   return {}
 }
@@ -156,6 +164,8 @@ function rowTabKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Li
   if (!selected) return {}
   if (key === COLLAPSE_KEY && !selected.isTabButtons && isSelectable(selected))
     return { events: [{ type: 'collapse', id: selected.id, isCollapsed: selected.isCollapsed !== true } as UiEvent] }
+  if (isShut(selected, ui) && selected.row !== null && key === 'enter')
+    return { events: [{ type: 'collapse', id: selected.id, isCollapsed: false } as UiEvent] }
   if (selected.isCollapsed) return {}
   if (selected.fold && key === 'enter')
     return { events: [{ type: 'fold', fold: selected.fold, isOpen: !ui.unfolded.includes(selected.fold) } as UiEvent] }
@@ -173,7 +183,17 @@ function rowTabKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Li
   return activate(screen, ui, selected, button)
 }
 
+/** The press of Install or Don't install when `key` is its hotkey and the question asks, on any tab. */
+function herdrAnswerOf(screen: PanelScreen, key: string): LocalPress | null {
+  const button = HERDR_ASK_BUTTONS.find(a => a.hotkey === key)
+  if (screen.herdrAsk?.is !== 'asking' || !button) return null
+
+  return { action: 'herdr-ask', isYes: button.isYes }
+}
+
 function planKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Line | null, key: string, now: number) {
+  const answer = herdrAnswerOf(screen, key)
+  if (answer) return { patch: { focus: null }, press: answer } as KeyPlan
   const shown = shownTabs()
   const isTabKey = key === 'tab' || key === 'shift+tab' || shown.some(t => t.hotkey === key)
   if (key === '?' || (ui.isHelpShown && key === 'escape'))
@@ -215,14 +235,15 @@ function planKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Line
  * key types, which only a reply field reads. A key that sends no event still counts as the person using the list.
  */
 export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: number, text?: string): KeyResult {
-  const shown = withCollapses(screen, ui)
+  const shown = withUnshownChanges(screen, ui)
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now))
+  const typingLine = lines.find(l => l.id === ui.typing)
   const plan: KeyPlan =
     ui.typing !== null
-      ? typingKey(ui, ui.typing, key, text)
+      ? typingKey(ui, typingLine, ui.typing, key, text)
       : planKey(shown, ui, lines, selectedLine(lines, ui), key, now)
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: 'list-input' } as UiEvent]
-  const result = applyEvents(shown, ui, events, now)
+  const result = applyEvents(screen, ui, events, now)
   const local = plan.patch ?? {}
 
   return {
@@ -242,8 +263,9 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
   const page = screen.view.statusPage
   const isUnfolded = (id: string) => ui.statusUnfolded.includes(id)
   const isCollapsed = collapsedIn(screen.view)
-  const rows = statusKeyRows(page, isUnfolded, isCollapsed)
-  const row = statusSelected(page, ui.statusSelection, isUnfolded, isCollapsed)
+  const presses = earlierPressesOf(ui)
+  const rows = statusKeyRows(page, isUnfolded, isCollapsed, presses)
+  const row = statusSelected(page, ui.statusSelection, isUnfolded, isCollapsed, presses)
   if (!row) return null
   const select = (id: string): UiEvent => ({ type: 'select', tab: 'overview', id, by: 'key' })
   if (key === 'j' || key === 'k') {
@@ -272,6 +294,7 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
   if (press.action === 'show-ask') return { events: [{ type: 'show-ask', id: press.askId, by: 'key' }] }
   if (press.action === 'toggle-fold')
     return { events: [select(row.id), { type: 'status-fold', id: press.foldId, isOpen: !isUnfolded(press.foldId) }] }
+  if (press.action === 'show-earlier') return { events: [select(row.id), { type: 'status-earlier', id: press.foldId }] }
   if (press.action === 'type-goal')
     return {
       events: [select(row.id), { type: 'open-field', id: GOAL_KEYS_ID, seed: press.text }],
@@ -279,7 +302,7 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
     }
 
   // The goal's buttons change with the press, so the goal's place keeps the selection: Undo after Remove.
-  const isGoalPress = press.action === 'remove-goal' || press.action === 'restore-goal' || press.action === 'take-goal'
+  const isGoalPress = press.action === 'remove-goal' || press.action === 'restore-goal'
   if (!isGoalPress) return null
 
   return {

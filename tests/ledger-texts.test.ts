@@ -170,11 +170,42 @@ describe("the person's own commands", () => {
       items: ledger.items.map(i => (i.ask === 'Sign in to npm' ? { ...i, options: ['Signed in', 'Refused'] } : i)),
     }
     expect(tasksRunBy(withResults, 'npm login')).toEqual([])
+    const forOtherComputer = {
+      ...ledger,
+      items: ledger.items.map(i =>
+        i.ask === 'Sign in to npm'
+          ? {
+              ...i,
+              helps: [{ kind: 'terminal' as const, command: 'npm login', name: null, computer: 'the build box' }],
+            }
+          : i,
+      ),
+    }
+    expect(tasksRunBy(forOtherComputer, 'npm login')).toEqual([])
   })
 
-  test("the inbox model's task line carries no results or recommendation", () => {
-    const update = parseReply('NEW: do | - | Sign in to npm | Signed in / Refused | Signed in', 'Run `npm login`.')
-    expect(update?.added.map(a => [a.kind, a.options, a.rec])).toEqual([['task', [], null]])
+  test("the inbox model's task line carries two or more results and no recommendation", () => {
+    const update = parseReply(
+      [
+        'NEW: do | - | Sign in to npm | - | -',
+        'NEW: do | - | Check the Pay button on your phone | Shows / Still clipped | Shows',
+        'NEW: do | - | Run cat app.log | grep ERROR | - | -',
+      ].join('\n'),
+      'Run `npm login`.',
+    )
+    expect(update?.added.map(a => [a.kind, a.options, a.rec])).toEqual([
+      ['task', [], null],
+      ['task', ['Shows', 'Still clipped'], null],
+      ['task', [], null],
+    ])
+  })
+
+  test('a task the inbox model asks again with results gains them when it had none', () => {
+    const first = applyUpdate(EMPTY, parseReply('NEW: do | - | Check the Pay button on your phone | - | -')!, 1, 1)
+    const again = parseReply('NEW: do | - | Check the Pay button on your phone | Shows / Still clipped | -')!
+    expect(applyUpdate(first, again, 2, 2).items.map(i => [i.id, i.options])).toEqual([
+      ['i1', ['Shows', 'Still clipped']],
+    ])
   })
 })
 
@@ -210,7 +241,7 @@ describe('the Herdr status line', () => {
         }),
         [dialog],
       ),
-    ).toBe('! Signed out: /login')
+    ).toBe('! Not signed in')
   })
 
   test('publishes the focus apart from what waits, for a session that runs this one as a delegate, whatever leads the status line', () => {
@@ -240,6 +271,11 @@ describe('the Herdr status line', () => {
     expect(stopKindOf('rate_limit', 'API Error: Server is temporarily limiting requests (not your usage limit)')).toBe(
       'api-error',
     )
+  })
+
+  test('reads an expired login that Claude Code reports as invalid_request as the sign-in stop', () => {
+    expect(stopKindOf('invalid_request', 'Login expired · Run /login')).toBe('sign-in')
+    expect(stopKindOf('invalid_request', 'There was an issue with the selected model.')).toBe('api-error')
   })
 })
 

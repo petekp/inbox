@@ -1,5 +1,10 @@
-import type { IsCollapsed } from '../../core/view/status-folds'
+import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import { cellWidth, cutForEllipsis, cutLine, cutToCells } from '../../core/domain/text'
+import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
+import { spanLines } from '../../core/view/span-lines'
+import type { Style } from './panel'
+import { REPLY_FIELD_LINES } from '../../core/view/layout'
+import { inFieldOrder } from '../../core/view/field-buttons'
 
 const ANSI = /\x1b\[[0-9;]*m/g
 export const visibleLength = (s: string): number => cellWidth(s.replace(ANSI, ''))
@@ -25,11 +30,21 @@ export function fit(s: string, width: number): string {
 /** The fewest cells a title keeps when it is cut so the result mark after it stays in view. */
 const MARKED_TITLE_CELLS = 12
 
+/** The fewest cells a result label keeps when its line is short, so the label is cut at a word, not dropped. */
+const MARKED_LABEL_CELLS = 12
+
 /** A title cut to `room` cells, but never below `MARKED_TITLE_CELLS`, so a line's result mark is not cut off. */
 export function cutTitle(title: string, room: number): string {
   const cells = Math.max(MARKED_TITLE_CELLS, room)
 
   return cellWidth(title) <= cells ? title : `${cutToCells(title, cells - 1)}…`
+}
+
+/** A settled row's result label cut at a word (`cutLine`) to the cells left beside the title's minimum, as every look cuts it. */
+export function cutSettledLabel(label: string, room: number): string {
+  const cells = Math.max(MARKED_LABEL_CELLS, room - MARKED_TITLE_CELLS)
+
+  return cutLine(label, text => cellWidth(text) <= cells)
 }
 
 /** A settled row's title cut at a word (`cutLine`) to `room` cells, but never below `MARKED_TITLE_CELLS`, as every look cuts it. */
@@ -69,6 +84,33 @@ export function wrapText(text: string, width: number): string[] {
 }
 
 /**
+ * A text field's lines at column `at`: `text` wrapped to `width` with the cursor after it, which the field has only
+ * at the end. Past `REPLY_FIELD_LINES` it shows the last of them, where the typing is.
+ */
+/** The widest a text field wraps, in columns: about 80 characters, as `TEXT_FIELD_MAX_WIDTH_PT` gives the other looks. */
+const FIELD_MAX_COLUMNS = 80
+
+/** The columns a text field at column `at` of a panel `width` wide wraps its text in. */
+const fieldColumns = (at: number, width: number) => Math.min(FIELD_MAX_COLUMNS, Math.max(10, width - at - 1))
+
+export function fieldTextLines(text: string, at: number, width: number, s: Style): string[] {
+  const lines = wrapText(`${text}\u0000`, fieldColumns(at, width)).slice(-REPLY_FIELD_LINES)
+
+  return lines.map(l => ' '.repeat(at) + l.replace('\u0000', s.inverse(' ')))
+}
+
+/**
+ * The keys under a text field at column `at`, ending at the field's right edge: Esc and the way out dim, then Enter and
+ * the submit inverse, as the primary button.
+ */
+export function fieldKeysLine(labels: { leave: string; submit: string }, at: number, width: number, s: Style): string {
+  const keys = inFieldOrder({ leave: s.dim(`esc ${labels.leave}`), submit: s.inverse(s.bold(` ↵ ${labels.submit} `)) })
+  const line = keys.join('  ')
+
+  return ' '.repeat(Math.max(at, at + fieldColumns(at, width) - visibleLength(line))) + line
+}
+
+/**
  * `title` wrapped at spaces to `first` cells on its first line and `next` on each line after it, in at most `maxLines`
  * lines. The last line is cut with an ellipsis when the rest does not fit.
  */
@@ -99,6 +141,45 @@ export function indented(
 
   return shown.map(l => ' '.repeat(indent) + paint(l))
 }
+
+const ITALIC = (s: string) => `\x1b[3m${s}\x1b[23m`
+const STRIKE = (s: string) => `\x1b[9m${s}\x1b[29m`
+
+/**
+ * A span of the agent's text in the panel's styles, the rest of the line in `paint`. Bold and code draw at full
+ * strength, as the terminal draws them, so they stand out of a dim line. A link's label is underlined and its address
+ * muted.
+ */
+function spanText(span: DrawnSpan, paint: (s: string) => string, s: Style): string {
+  if (span.isLinkAddress) return s.dim(span.text)
+  if (span.code) return s.tone('code', span.text)
+  let text = span.bold ? s.bold(span.text) : paint(span.text)
+  if (span.italic) text = ITALIC(text)
+  if (span.strike) text = STRIKE(text)
+
+  return span.link ? s.underline(text) : text
+}
+
+/** `text`, the agent's words with inline Markdown, drawn as `indented` draws plain text: wrapped and cut after `maxLines`. */
+export function inlineIndented(
+  text: string,
+  indent: number,
+  width: number,
+  maxLines: number,
+  paint: (s: string) => string,
+  s: Style,
+): string[] {
+  const room = Math.max(10, width - indent - 1)
+  const lines = spanLines(drawnSpans(text), room, maxLines, () => ({ text: '…' }), cellWidth)
+
+  return lines.map(line => ' '.repeat(indent) + line.map(span => spanText(span, paint, s)).join(''))
+}
+
+/** How many times the person pressed Show earlier in each open done fold, as the panel's state says. */
+export const earlierPressesOf =
+  (ui: { statusEarlier: Record<string, number> }): EarlierPresses =>
+  id =>
+    ui.statusEarlier[id] ?? 0
 
 /** Whether the person folded the Status parent `id`, as the view's saved `collapsed` says. */
 export const collapsedIn =

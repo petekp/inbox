@@ -1,0 +1,124 @@
+import { expect, test } from 'bun:test'
+
+import type { RowPress } from '../../core/domain/presses'
+import { NO_SESSION_PRS } from '../../core/domain/help-steps'
+import { demoSession } from '../../core/view/demo'
+import { pressed, savesLastAction } from '../../core/view/pressed'
+import { GIVE_UP_MS, settleOuts } from '../src/out'
+import { AGENT, NOW } from './fixtures'
+import { outOn, rowId, view } from './queue-fixtures'
+
+test('a press waits for a host to take its file, even once its row changed, and by the give-up time reads not confirmed if taken, else goes back', () => {
+  const changed = outOn(rowId, { before: 'other' })
+  expect(settleOuts([changed], view, null, NOW + 100)).toMatchObject({ outs: [changed], ended: [] })
+  const changedTaken = settleOuts([outOn(rowId, { before: 'other', isTaken: true })], view, null, NOW + GIVE_UP_MS)
+  expect(changedTaken.ended.map(e => e.outcome.isUnconfirmed)).toEqual([false])
+  const unwritten = outOn(rowId, { isWritten: false, waitingSince: null, isTaken: true })
+  expect(settleOuts([unwritten], view, null, NOW + GIVE_UP_MS * 2).outs).toEqual([unwritten])
+  expect(settleOuts([outOn(rowId, { isTaken: true })], view, null, NOW + 100).outs.length).toBe(1)
+  const taken = settleOuts([outOn(rowId, { isTaken: true })], view, null, NOW + GIVE_UP_MS)
+  expect(taken.lines[rowId]?.text).toBe('Not confirmed: Discuss')
+  expect(taken.ended).toEqual([{ uiPressId: 5, outcome: { error: null, note: null, isUnconfirmed: true } }])
+  const lost = settleOuts([outOn(rowId)], view, null, NOW + GIVE_UP_MS)
+  expect(lost.outs).toEqual([])
+  expect(lost.toClaim.map(o => o.rowId)).toEqual([rowId])
+})
+
+test('the host’s last press ends the press it names, and a taken press older than it reads not confirmed at once', () => {
+  const out = outOn(rowId)
+  const applied = settleOuts([out], view, { id: out.pressId, outcome: 'applied' }, NOW + 100)
+  expect(applied).toEqual({
+    outs: [],
+    lines: {},
+    ended: [{ uiPressId: 5, outcome: { error: null, note: null, isUnconfirmed: false } }],
+    toClaim: [],
+  })
+  const stale = settleOuts([out], view, { id: out.pressId, outcome: 'stale' }, NOW + 100)
+  expect(stale.ended.map(e => e.outcome.note)).toEqual(['stale'])
+  expect(settleOuts([out], view, { id: 'p6', outcome: 'applied' }, NOW + 100).outs).toEqual([out])
+  const taken = outOn(rowId, { isTaken: true, reply: 'Call it hello' })
+  expect(settleOuts([taken], view, { id: 'p4', outcome: 'applied' }, NOW + 100).outs).toEqual([taken])
+  const passed = settleOuts([taken], view, { id: 'p6', outcome: 'applied' }, NOW + 100)
+  expect(passed.outs).toEqual([])
+  expect(passed.lines[rowId]?.text).toBe('Reply not confirmed: Call it hello')
+})
+
+test('a press ends applied once the host applied a press that waited behind it on its row, though no read said its file was taken', () => {
+  const answer = outOn(rowId, { action: 'answer', label: 'Yes' })
+  const undo = outOn(rowId, { pressId: 'p6', uiPressId: 6, action: 'undo', label: 'Undo', behind: 'p5' })
+  const settled = settleOuts([answer, undo], view, { id: 'p6', outcome: 'applied' }, NOW + 100)
+  expect(settled.outs).toEqual([])
+  expect(settled.lines).toEqual({})
+  expect(settled.ended.map(e => [e.uiPressId, e.outcome.isUnconfirmed])).toEqual([
+    [5, false],
+    [6, false],
+  ])
+})
+
+test('a press whose open here has finished does not end stale while its file is still being written', () => {
+  const writing = outOn(rowId, {
+    before: 'other',
+    isWritten: false,
+    result: { state: 'done', parts: [], at: NOW },
+    waitingSince: NOW,
+  })
+  expect(settleOuts([writing], view, null, NOW + GIVE_UP_MS).outs).toEqual([writing])
+})
+
+test('an unreported press that saves a last action ends applied only when its row holds a new one named for it, and else reads not confirmed', () => {
+  const lastAtPress = view.lastActions[rowId]?.at ?? null
+  const answer = outOn(rowId, { action: 'answer', label: 'Yes', isTaken: true, lastAtPress })
+  const passed = { id: 'p6', outcome: 'applied' as const }
+  const refused = settleOuts([{ ...answer, before: 'other' }], view, passed, NOW + 100)
+  expect(refused.ended.map(e => e.outcome.isUnconfirmed)).toEqual([true])
+  const answered = { kind: 'mark' as const, action: 'answer', text: 'Yes', at: NOW + 1 }
+  const saved = { ...view, lastActions: { ...view.lastActions, [rowId]: answered } }
+  const applied = settleOuts([answer], saved, passed, NOW + 100)
+  expect(applied.ended.map(e => e.outcome.isUnconfirmed)).toEqual([false])
+  const other = { ...answered, action: 'explain' }
+  const otherPress = settleOuts(
+    [answer],
+    { ...view, lastActions: { ...view.lastActions, [rowId]: other } },
+    passed,
+    NOW,
+  )
+  expect(otherPress.ended.map(e => e.outcome.isUnconfirmed)).toEqual([true])
+})
+
+test('each press the look checks by its row’s last action saves one named for it at the press’s time, and Done, Dismiss and Undo save none', () => {
+  const s = demoSession(NOW, AGENT)
+  const question = s.ledger.items.find(i => i.kind === 'question' && i.options.length > 0)
+  const finding = s.ledger.findings[0]
+  if (question === undefined || finding === undefined) throw new Error('the demo has no question or finding')
+  const option = question.options[0] ?? ''
+  const ctx = {
+    now: NOW + 5,
+    turnsStarted: 0,
+    sessionPrs: NO_SESSION_PRS,
+    holdMs: 0,
+    comparePage: '',
+    compareInBackground: false,
+  }
+  const presses: RowPress[] = [
+    { action: 'answer', id: question.id, option },
+    { action: 'type', id: question.id, text: 'Yes' },
+    { action: 'explain', id: question.id },
+    { action: 'compare', id: question.id },
+    { action: 'discuss', id: finding.id },
+    { action: 'address', id: finding.id },
+    { action: 'issue', id: finding.id },
+    { action: 'type', id: finding.id, text: 'Go' },
+  ]
+  for (const p of presses) {
+    expect(savesLastAction(p)).toBe(true)
+    const r = pressed(s.ledger, undefined, p, ctx)
+    const last = 'last' in r ? r.last : null
+    expect(last && { action: last.action, at: last.at }).toEqual({ action: p.action, at: ctx.now })
+  }
+  const marks: RowPress[] = [
+    { action: 'done', id: question.id },
+    { action: 'dismiss', id: question.id },
+    { action: 'undo', id: question.id },
+  ]
+  expect(marks.map(savesLastAction)).toEqual([false, false, false])
+})

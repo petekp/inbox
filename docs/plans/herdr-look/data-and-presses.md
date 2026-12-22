@@ -2,7 +2,7 @@
 
 Part of [the Herdr look plan](../herdr-look.md).
 
-Status: built in every host. The Herdr mod's side is building.
+Status: built. The host and the Herdr pane exchange files. See the [current file map](../../looks/files-herdr.md).
 
 The Herdr look is drawn by a program that is not the host. Every other look runs inside its host, but the Herdr mod runs in Herdr's process. So the session state crosses a process boundary in one direction, and presses cross it in the other.
 
@@ -10,7 +10,7 @@ The Herdr look is drawn by a program that is not the host. Every other look runs
 
 Each host publishes its session to a file. The mod reads that file and builds the view itself.
 
-- **Where.** `<app home>/inbox/sessions/<session id>.json`. The app home is `$HERDR_APP_HOME`, or `~/.config/herdr-app` when that is unset. A host publishes nothing when the app home is not an absolute path, since the mod's file calls and its `mv` resolve a relative path against different folders. An app terminal inherits `HERDR_APP_HOME` when the app was started with it, as the spike's was. One folder holds both directions, because a mod may read anywhere in the home folder but may write only under the app home.
+- **Where.** `<app home>/inbox/sessions/<session id>.json`. The app home is `$HERDR_APP_HOME`, or `~/.config/herdr-app` when that is unset, where `~` is `HOME`, else `USERPROFILE`, which Windows sets in place of `HOME`. On Windows a `HOME` that is not a Windows path, such as Git Bash's `/c/Users/x`, gives way to `USERPROFILE`. A host publishes nothing when the app home is not an absolute path: a `/`-rooted path, or a Windows drive or network path, since the mod's file calls and its `mv` resolve a relative path against different folders. An app terminal inherits `HERDR_APP_HOME` when the app was started with it, as the spike's was. One folder holds both directions, because a mod may read anywhere in the home folder but may write only under the app home.
 - **When.** After every saved change to the session, at session start, and at session end. A host publishes only when `HC_TERMINAL_ID` is set, which means it runs in a Herdr app terminal. At session end the host deletes its file and the session's press folder, so no press for it waits. Claude Code deletes it at `session.end`, and omp at shutdown. When omp switches to another session, it deletes the old session's file before it publishes the new one. Codex deletes it in its SessionEnd hook, and its next session's start in the terminal deletes the files of the Codex sessions before it. Codex publishes from its hooks, the update a hook starts and its MCP server, so a record or close during a turn reaches the file at once.
 - **What.** A versioned envelope around the shared `Session` from `types/index.d.ts`:
 
@@ -20,7 +20,7 @@ Each host publishes its session to a file. The mod reads that file and builds th
 
   `session` holds only the shared fields. Each host drops its own fields, such as Codex's `herdrReport` or the mod's `revision`. `agent` is the name the shared texts use, as in "Tell Claude". After the host applies a press from the look, the envelope also carries `"lastPress": { "id": "…", "outcome": "applied" }`, where `outcome` is `stale` when `press()` found the row already changed. It is `refused`, with the host's reason in `why`, when a press check failed and the host applied nothing. A look from before `refused` reads that `lastPress` as none, so its press reads "Not confirmed" in time. It comes from the session's saved `lastHerdrPress`. A host that knows its session's folder sets `"projectFolder": "/…"`, the absolute path it opens a relative path against: Claude Code its conversation's root, omp the working folder of the session it shows, and Codex the session's `root`. The envelope leaves it out when it is not an absolute path, and the look then sends an open to the host. While the host has a PR fetch running for the session, the envelope carries `"isFetchingPrs": true`, and the look's empty PRs tab reads "Checking for PRs…". A file without it, as from an older host, reads as not fetching. Codex's hooks and updates publish from their own processes, so the Inbox tab's server saves its process id as `prFetchPid` while it fetches, and a publish counts the fetch only while that process runs. `core/remote/herdr.ts` also exports the paths `publishedSessionPath` and `pressFolder`.
 - **How.** Write to a temporary file in the same folder, then rename it over the old one, so the mod never reads half a file. The temporary file is named `<session id>.json.<writtenAt>-<random>.tmp`, so it never ends in `.json`, and the mod skips it when it lists the folder. A write or rename that fails removes the temporary file. Codex and omp rename with Node's `fs.rename`. Claude Code's `$.fs` has no rename or delete, so the mod renames with `$.process.run(['mv', …])`. The spike wrote with `$.fs.write` straight to the file and did not check for torn reads. Its mod retried a parse that failed.
-- **Size.** Herdr's `readTextFile` reads at most 1 MiB. The demo session is 7.7 KB. The mod's saved sessions are already pruned by `pruned()`. A host that would publish more than 1 MiB publishes the session without the closed items the view does not show, and sets `trimmed: true` in the envelope so the look can say so. `core/remote/herdr-app.ts:publishedText` does this for every host. A session still over 1 MiB without them, which only open items can cause, is published whole, and the host logs it.
+- **Size.** Herdr's `readTextFile` reads at most 1 MiB. The demo session is 7.7 KB. The mod's saved sessions are already pruned by `pruned()`. The rest of the file grows with the PRs, so a host publishes only the PR data a look draws or a press needs, by `core/remote/herdr-pr-data.ts:withDrawnPrData`. The host's saved session keeps all of it. A host that would still publish more than 1 MiB publishes the session without the closed items the view does not show, and sets `trimmed: true` in the envelope so the look can say so. `core/remote/herdr-app.ts:publishedText` does this for every host. A session still over 1 MiB without them, which only open items can cause, is published with all of them, and the host logs it.
 
 ### Who computes the view
 
@@ -75,7 +75,7 @@ Delivery is unchanged. The mod's `deliver` already sends a message with a sent r
 The Codex host runs a long-lived MCP server per Codex CLI session, and that server already applies presses: `onPress` in `codex/src/server.ts` calls `press()` under the session's file lock.
 
 - The server needs the terminal. `codex/plugin/.mcp.json` passes the server only the variables in `env_vars`, so `HC_TERMINAL_ID`, `HC_TERMINAL_SOCKET` and `HERDR_APP_HOME` join that list.
-- The server cannot tell which session it serves until a tool call names one. It watches the whole presses folder with Node's `fs.watch`, and applies the presses for each session whose published file names Codex and this terminal. It also reads the folder every 10 seconds, in case the watcher missed a press. `codex/src/server-herdr.ts:followCodexPresses` does this.
+- The server cannot tell which session it serves until a tool call names one. It watches the whole presses folder with Node's `fs.watch`, and applies the presses for each session whose published file names Codex and this terminal. It also reads the folder every 10 seconds, in case the watcher missed a press. `node-host/herdr-follow.ts:followHerdrPresses` does this.
 - Hooks, the detached update and the server all write state. Each write goes through the `OnWrite` that `codex/src/host.ts:herdrOnWrite` builds today, which publishes the envelope too.
 - Codex delivers a message with `codex queue --thread <id>`, as the tab does. Whether `codex queue` reaches a CLI session in a terminal is not checked. See [the open questions](shipping-and-testing.md#open-questions).
 - In the Codex app, outside Herdr, nothing changes: no variable is set, so nothing publishes.
@@ -92,11 +92,11 @@ Some presses only open or copy something, with no message to the agent: Open a l
 - **Open a file:** in the person's editor, as the other looks do, or in a Herdr pane beside the agent. Herdr ships a `files` mod, but whether it opens one file from props is not checked.
 - **Copy:** GPUI's clipboard write.
 
-The host still records the press's last action, such as "✓ Opened plan.md", so it shows after a reload and in every look. The press file carries the mod's result as `result: { error }`, where `error` is null for a success. When `result` is present, the host's `perform` returns it instead of opening or copying a second time. When it is absent, the host opens or copies as for any other look. `core/remote/herdr-app.ts:startHerdrFile` does this for every host. Codex's own copy does nothing, because its tab copies, so the look always sends `result` for a Copy.
+The host still records the press's last action, such as "✓ Opened plan.md", so it shows after a reload and in every look. The press file carries the mod's result as `result: { error, parts }`, where `error` is null for a success and `parts` names each open and copy the look ran, which the host records as the press's result. When `result` is present, the host's `perform` returns it instead of opening or copying a second time. When it is absent, the host opens or copies as for any other look. `core/remote/herdr-app.ts:startHerdrFile` does this for every host. Codex's own copy does nothing, because its tab copies, so the look always sends `result` for a Copy.
 
 ## Looks at the Status
 
-A host counts a subject as seen once a look at the Status showed its row after the subject last changed. A seen subject's finished rows fold, and its was line clears. The Herdr look draws the Status apart from the host, so it reports each look through the press folder, in a look file:
+A host counts a subject as seen once a look at the Status showed its row after the subject last changed. A seen subject's finished rows fold, and its Prev line clears. The Herdr look draws the Status apart from the host, so it reports each look through the press folder, in a look file:
 
 ```json
 { "format": 1, "id": "<new press id>", "look": { "startedAt": 0, "endedAt": 0, "shown": { "<subject id>": 0 } } }
@@ -112,7 +112,7 @@ Each host applies it with the shared `core/remote/herdr-app.ts:startHerdrFile`, 
 - The host's own look in progress, as in the Codex tab, stays open.
 - The drain applies a folder's files in time order: a press by `pressedAt`, a look by `endedAt`. A look file sets no `lastHerdrPress`, so the next publish names no press.
 
-The Herdr look writes no look file yet. A subject counted as seen loses its was and merged lines for good, and a finished child row under it leaves the page. So the look must report only rows it can tell were on screen. Telling that needs a probe of the Herdr app's layout first. [Issue #388](https://github.com/petekp/inbox/issues/388) tracks it.
+The pane reports a look through `herdr/src/status-look.ts` and `herdr/src/look-reports.ts`. It counts only rows it can tell were visible. Viewing Status across sessions leaves the individual sessions' last looks unchanged.
 
 ## Presses that send a message
 

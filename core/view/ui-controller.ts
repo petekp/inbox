@@ -21,6 +21,7 @@ import {
   selectRestored,
   selectRow,
   setFold,
+  setStatusFold,
   settleHeldClose,
   stepSelection,
   tabWaits,
@@ -61,6 +62,7 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'collapse',
   'fold',
   'status-fold',
+  'status-earlier',
   'earlier',
   'show-options',
   'fold-all',
@@ -90,6 +92,7 @@ function resetUi(ui: UiState, now: number): UiState {
     unfolded: ui.unfolded,
     closedAll: ui.closedAll,
     statusUnfolded: ui.statusUnfolded,
+    statusEarlier: ui.statusEarlier,
     optionsShown: ui.optionsShown,
   }
 }
@@ -102,6 +105,7 @@ export function restoredUi(ui: UiState): UiState {
     demoReplies: [],
     heldArrivals: {},
     heldClose: {},
+    handOffOpened: null,
     isOpening: false,
     opensOnAsks: false,
     isFirstOpen: false,
@@ -133,7 +137,11 @@ function due(step: UiStep, view: SessionView, now: number): UiStep {
 
 const heldKeys = (ui: UiState, now: number) => {
   const holds = holdsOf(ui, now)
-  return JSON.stringify([Object.keys(holds.replies).sort(), Object.keys(holds.discarded).sort()])
+  return JSON.stringify([
+    Object.keys(holds.replies).sort(),
+    holds.drafted?.toSorted(),
+    Object.keys(holds.discarded).sort(),
+  ])
 }
 
 /** Asks for a read when the event changed which rows the look holds, so the view drops or keeps them. */
@@ -149,7 +157,7 @@ function showAsk(ui: UiState, view: SessionView, id: string, by: 'click' | 'key'
   const index = tabWaits(shown, view, 'needsYou').findIndex(r => r.id === id)
   const selected = withCursor(shown, 'needsYou', { id, index, guard: { by, at: now } })
   const commands: UiCommand[] = [
-    { kind: 'tab-shown', tab: 'needsYou' },
+    { kind: 'tab-shown', tab: 'needsYou', startsOver: false },
     { kind: 'reveal', tab: 'needsYou', id, closedId: null },
   ]
 
@@ -179,7 +187,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'visible':
       return withCommands(visible(ui, e.isVisible))
     case 'show-tab':
-      return withCommands(shownTab(ui, e.tab, now), { kind: 'tab-shown', tab: e.tab })
+      return withCommands(shownTab(ui, e.tab, now), { kind: 'tab-shown', tab: e.tab, startsOver: false })
     case 'show-help':
       return withCommands(helpShown(ui, e.isShown, now))
     case 'show-ask':
@@ -195,12 +203,11 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'fold':
       return withCommands(setFold(ui, e.fold, e.isOpen))
     case 'status-fold':
-      return withCommands({
-        ...ui,
-        statusUnfolded: e.isOpen ? addOnce(ui.statusUnfolded, e.id) : ui.statusUnfolded.filter(id => id !== e.id),
-      })
+      return withCommands(setStatusFold(ui, e.id, e.isOpen))
+    case 'status-earlier':
+      return withCommands({ ...ui, statusEarlier: { ...ui.statusEarlier, [e.id]: (ui.statusEarlier[e.id] ?? 0) + 1 } })
     case 'earlier':
-      return withCommands({ ...ui, closedAll: addOnce(ui.closedAll, e.fold) })
+      return withCommands({ ...ui, closedAll: [...ui.closedAll, e.fold] })
     case 'show-options':
       return withCommands({ ...ui, optionsShown: addOnce(ui.optionsShown, e.id) })
     case 'fold-all':

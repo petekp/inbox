@@ -1,6 +1,10 @@
 import type { RenderElement } from 'claude-code'
 
+import type { PressKind } from '../../types'
+
 import { COLLAPSE_KEY, FOLD_ALL_KEY } from '../../core/view/help'
+import { GOAL_KEYS_ID } from '../../core/view/status-keys'
+import { pressSending } from './mod-consent'
 import { later } from './mod-drawn'
 import { readAgain } from './mod-load'
 import {
@@ -27,18 +31,30 @@ import { fieldKey, focusKeys, type KeyAction, pressedBy, type PressVia } from '.
 import { DESKTOP_OFFSET_ROUNDING } from '../pane/pane-sizes'
 import { noteStatusDrawn } from '../pane/pane-status-shown'
 import { desktopSpaceLines } from '../pane/pane-status-tops'
-import type { PrPress } from '../../core/view/pr-press'
+import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { rowKeyActions } from '../pane/row-key-actions'
 import { shownTabs } from '../../core/view/tabs'
+import type { UiEvent } from '../../core/view/ui-controller-types'
 
 type Look = ReturnType<typeof lookOf>
 type StatusDrawn = Parameters<typeof noteStatusDrawn>[0]
 
 /** What the pane's rows and buttons do when pressed: each sends its event to the controller or runs its step. */
 export function paneHandlers(m: Mod): PaneHandlers {
-  const runButtonPress = (p: RowPress | PrPress, via: PressVia) =>
-    m.sendUi([{ type: 'press', press: p, by: pressedBy(via) }], via.surface)
+  const runButtonPress = (p: RowPress | PrPress, via: PressVia, kind?: PressKind) =>
+    pressSending(m, { kind, rowId: pressRowId(p), isUndo: !isPrPress(p) && p.action === 'undo' }, async onStarted => {
+      const started = await m.sendUi([{ type: 'press', press: p, by: pressedBy(via) }], via.surface)
+      const pressed = started.find(c => c.kind === 'press')
+      if (pressed) onStarted(pressed.pressId)
+
+      return pressed !== undefined
+    })
+  const sendEvent = async (event: UiEvent) => {
+    await m.sendUi([event])
+  }
+  /** A typed reply sends a message, and the goal's field sets the goal. */
+  const typedKind = (id: string): PressKind | undefined => (id === GOAL_KEYS_ID ? undefined : 'talk')
 
   return {
     rowKeyActions: (r, isAllShown) =>
@@ -53,20 +69,27 @@ export function paneHandlers(m: Mod): PaneHandlers {
         isAllShown,
       ),
     unlessGuarded: (rowId, press, onPress) => unlessGuarded(m, rowId, press, onPress),
-    sendDraft: (id, surface) => sendDraft(m, id, surface),
+    sendDraft: (id, surface) =>
+      pressSending(m, { kind: typedKind(id), rowId: id, isUndo: false }, onStarted =>
+        sendDraft(m, id, surface, onStarted),
+      ),
     discardReply: id => discardReply(m, id),
     startTyping: (id, seed) => startTyping(m, id, seed),
     selectStatusRow: (id, focusKey) => selectStatusRow(m, id, focusKey),
-    sendTyped: (id, text, surface) => sendTyped(m, id, text, surface),
+    sendTyped: (id, text, surface) =>
+      pressSending(m, { kind: typedKind(id), rowId: id, isUndo: false }, onStarted =>
+        sendTyped(m, id, text, surface, onStarted),
+      ),
     pressTitle: id => pressTitle(m, id),
     showTab: tab => showTab(m, tab),
     toggleParent: id => toggleParent(m, id),
     closeField: id => closeField(m, id),
-    editDraft: (id, text) => m.sendUi([{ type: 'edit-draft', id, text }]),
+    editDraft: (id, text) => sendEvent({ type: 'edit-draft', id, text }),
     toggleHelp: () => toggleHelp(m),
-    setFold: (fold, isOpen) => m.sendUi([{ type: 'fold', fold, isOpen }]),
-    showEarlier: fold => m.sendUi([{ type: 'earlier', fold }]),
-    setStatusFold: (id, isOpen) => m.sendUi([{ type: 'status-fold', id, isOpen }]),
+    setFold: (fold, isOpen) => sendEvent({ type: 'fold', fold, isOpen }),
+    showEarlier: fold => sendEvent({ type: 'earlier', fold }),
+    setStatusFold: (id, isOpen) => sendEvent({ type: 'status-fold', id, isOpen }),
+    showStatusEarlier: id => sendEvent({ type: 'status-earlier', id }),
     runPress: runButtonPress,
     readAgain: () => readAgain(m),
     resume: () => resume(m),

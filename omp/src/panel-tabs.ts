@@ -1,14 +1,16 @@
 import type { Tab } from '../../types'
 import type { ToneName } from '../../core/view/tones'
+import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import { ROW_COPY } from '../../core/view/rows'
+import { cellWidth } from '../../core/domain/text'
 import { shownTabs, tabBadge, fitTabs, tabName, isRowTab } from '../../core/view/tabs'
-import { GOAL_KEYS_ID, goalSubmitLabel, statusKeyRows, statusSelected } from '../../core/view/status-keys'
-import type { IsCollapsed } from '../../core/view/status-folds'
+import { statusKeyRows, statusSelected } from '../../core/view/status-keys'
+import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
 import type { StatusPage } from '../../core/view/status-page'
 import type { ShownTab, TabNaming } from '../../core/view/tabs'
 import type { Draw } from './panel-draw'
 import { drawnKeys } from './panel-keys'
-import { collapsedIn, fit, spread, visibleLength } from './panel-text'
+import { collapsedIn, earlierPressesOf, fit, spread, visibleLength } from './panel-text'
 import type { InboxModel, Style } from './panel'
 
 type TabCell = {
@@ -69,12 +71,13 @@ function inboxModelText({ modelName, isSignedIn }: InboxModel): string {
 export function footer(d: Draw, isPageScrolling: boolean): string[] {
   const { screen, ui, width, style: s } = d
   const out: string[] = [s.dim('─'.repeat(width))]
-  const hints =
+  const askHints =
+    screen.herdrAsk?.is === 'asking' && ui.typing === null && !ui.isHelpShown
+      ? HERDR_ASK_BUTTONS.map(a => `${a.hotkey} ${a.label.toLowerCase()}`)
+      : []
+  const keyHints =
     ui.typing !== null
-      ? [
-          `↵ ${ui.typing === GOAL_KEYS_ID ? goalSubmitLabel(screen.view.statusPage) : ROW_COPY.send}`,
-          `esc ${ROW_COPY.cancel}`,
-        ]
+      ? [`⇧↵/^J ${ROW_COPY.newLine}`]
       : ui.isHelpShown
         ? [...(isPageScrolling ? ['↑↓ scroll'] : []), 'esc close help']
         : isRowTab(ui.tab)
@@ -85,11 +88,13 @@ export function footer(d: Draw, isPageScrolling: boolean): string[] {
                 ui.statusSelection,
                 id => ui.statusUnfolded.includes(id),
                 collapsedIn(screen.view),
+                earlierPressesOf(ui),
               ),
               ...(isPageScrolling ? ['↑↓ scroll'] : []),
               'tab switch',
               '? help',
             ]
+  const hints = [...askHints, ...keyHints]
   const model = `${inboxModelText(screen)} `
   const hintLine = ` ${hints.map(h => s.dim(h)).join(` ${s.tone('sep', '·')} `)}`
   const fitsBesideHints = width - visibleLength(hintLine) - visibleLength(model) >= 2
@@ -107,31 +112,41 @@ export function pageWindowLines(lines: number, top: number, room: number): { sta
   return { start, end }
 }
 
-const moreLines = (arrow: string, n: number, s: Style) => s.dim(`  ${arrow} ${n} more line${n === 1 ? '' : 's'}`)
+/** Where a page's "↑" and "↓" lines start. */
+const MORE_AT = 2
+
+/** "↓ 3 more lines", with words dropped from its end until it ends a cell short of the panel's edge. */
+function moreLines(arrow: string, n: number, width: number, s: Style): string {
+  const words = [arrow, String(n), 'more', `line${n === 1 ? '' : 's'}`]
+  const fits = (count: number) => cellWidth(words.slice(0, count).join(' ')) <= width - MORE_AT - 1
+  const count = [4, 3, 2].find(fits) ?? 1
+
+  return s.dim(`${' '.repeat(MORE_AT)}${words.slice(0, count).join(' ')}`)
+}
 
 /**
  * `room` lines of the page, `top` presses past its first screen. Each press shows one more line at the bottom, so the
  * first press also hides the line the "↑" line takes, and the press before the end leaves "↓ 1 more line".
  */
-export function pageWindow(body: string[], top: number, room: number, s: Style): string[] {
+export function pageWindow(body: string[], top: number, room: number, width: number, s: Style): string[] {
   const { start, end } = pageWindowLines(body.length, top, room)
   const below = body.length - end
 
   return [
-    ...(top > 0 ? [moreLines('↑', start, s)] : []),
+    ...(top > 0 ? [moreLines('↑', start, width, s)] : []),
     ...body.slice(start, end),
-    ...(below > 0 ? [moreLines('↓', below, s)] : []),
+    ...(below > 0 ? [moreLines('↓', below, width, s)] : []),
   ]
 }
 
-export function scrolled(body: string[], selectedAt: number[], room: number, s: Style): string[] {
+export function scrolled(body: string[], selectedAt: number[], room: number, width: number, s: Style): string[] {
   const [first = 0, last = 0] = selectedAt
   let start = Math.min(Math.max(0, first - 1), body.length - room)
   if (last > start + room - 2) start = Math.min(Math.max(first, last - room + 2), body.length - room)
   const end = start + room
   const clip = body.slice(start, end)
-  if (start > 0) clip[0] = s.dim(`  ↑ ${start} more lines`)
-  if (end < body.length) clip[clip.length - 1] = s.dim(`  ↓ ${body.length - end} more lines`)
+  if (start > 0) clip[0] = moreLines('↑', start, width, s)
+  if (end < body.length) clip[clip.length - 1] = moreLines('↓', body.length - end, width, s)
 
   return clip
 }
@@ -142,9 +157,10 @@ function statusHints(
   selectedId: string | null,
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed,
+  presses: EarlierPresses,
 ): string[] {
-  if (statusKeyRows(page, isUnfolded, isCollapsed).length === 0) return []
-  const selected = statusSelected(page, selectedId, isUnfolded, isCollapsed)
+  if (statusKeyRows(page, isUnfolded, isCollapsed, presses).length === 0) return []
+  const selected = statusSelected(page, selectedId, isUnfolded, isCollapsed, presses)
   const fold = selected?.keys.find(k => k.press.action === 'toggle-collapse')
   const isPicking = (selected ? drawnKeys(selected).length : 0) > 1
 

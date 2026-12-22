@@ -43,6 +43,7 @@ export const CODEX: Client = {
       reason: 'The Codex app calls a conversation a chat, so its hint says chat where the mod says session.',
     },
     'gh-signed-out-notice': { kind: 'full' },
+    'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': {
       kind: 'different',
@@ -50,8 +51,9 @@ export const CODEX: Client = {
         "Codex runs no hook when a chat is opened. A fork takes its parent's ledger when its Inbox tab opens, and at the hook its first message runs if the tab stays closed.",
     },
     'band-and-stop-rows': {
-      kind: 'unsupported',
-      reason: 'Codex has no line above its prompt, and shows no stops.',
+      kind: 'different',
+      reason:
+        "Codex has no line above its prompt. Its hooks report no turn error, so the only stop it shows is the sign-in stop its own inbox model's call reports, under the tab bar.",
     },
     'exchange-trigger': {
       kind: 'different',
@@ -88,6 +90,7 @@ export const CODEX: Client = {
     'pending-answer-mark': { kind: 'full' },
     'tab-symbols': { kind: 'full' },
     'dim-pressed-button': { kind: 'full' },
+    'pressed-state': { kind: 'full' },
     'herdr-sidebar': {
       kind: 'different',
       reason:
@@ -99,15 +102,18 @@ export const CODEX: Client = {
         "Codex's MCP server cannot tell which session it serves, so the hooks save which session runs in the terminal. Codex runs SessionStart at a session's first prompt, so a session that ended without its SessionEnd hook stays in the look until then, and none of its presses apply.",
     },
     'herdr-open': {
-      kind: 'unsupported',
+      kind: 'different',
       reason:
-        'The Codex CLI has no action that opens the inbox. A Codex plugin adds skills, MCP servers and hooks but no slash command, and the Inbox tab shows only in the Codex app. A `$inbox` skill that has the model call an MCP tool could open the Herdr look, but only after a model turn, so the press could not show what it did at once. It is left as an option.',
+        "A Codex plugin adds no slash command, so the person sends the plugin's skill mention `$inbox:open` alone. Its UserPromptSubmit hook opens the look and blocks the prompt before the model call, with what it did as the reason. A Codex CLI in the shared daemon hides its terminal, so only `codex --no-daemon` opens it. The Codex app shows the inbox in its Inbox tab.",
     },
+    'herdr-palette-open': { kind: 'full' },
+    'herdr-first-ask-open': { kind: 'full' },
     'herdr-install': {
       kind: 'different',
       reason:
         "The Codex CLI shows no inbox where the install question could show: a Codex plugin adds no slash command, and the Inbox tab shows only in the Codex app. So the app's tab asks when the Herdr app's settings folder exists, and Codex has no `/inbox herdr`. At start, Codex updates an installed inbox build, installs after a saved yes, and logs a failure only.",
     },
+    'herdr-other-machines': { kind: 'full' },
     'status-children': {
       kind: 'different',
       reason:
@@ -141,6 +147,7 @@ export const CODEX: Client = {
     'pr-order': { kind: 'full' },
     'pr-rank-again': { kind: 'full' },
     'clear-merged-and-closed-prs': { kind: 'full' },
+    'pr-closed-list': { kind: 'full' },
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': { kind: 'full' },
@@ -161,6 +168,7 @@ export const CODEX: Client = {
     },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
+    'supporting-text': { kind: 'full' },
     'status-parent-fold': {
       kind: 'different',
       reason:
@@ -175,10 +183,6 @@ export const CODEX: Client = {
     },
     'collapse-rows': { kind: 'full' },
     'fold-all': { kind: 'full' },
-    'suggested-goal': {
-      kind: 'different',
-      reason: 'Clicks only, as for the goal: the Codex Status has no row selection.',
-    },
     'remote-typed-reply-admission': { kind: 'full' },
     'remote-draft-retention': { kind: 'full' },
     'show-explanation': {
@@ -187,14 +191,30 @@ export const CODEX: Client = {
     },
     'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'full' },
+    'asks-below': { kind: 'full' },
     'record-earlier-answers': { kind: 'full' },
     'named-pr-link': { kind: 'full' },
-    'session-registry': {
+    'session-summary': {
       kind: 'different',
       reason:
-        "Under the Codex app, every chat's hook and server run under the app server, so every chat's entry carries the app server's pid. A closed chat's entry reads as running until the app quits. A Codex CLI session gets its own process.",
+        "Under the Codex app or the Codex daemon, every chat's hooks and server run under one long-lived process, so every chat's summary carries that process's pid. A closed chat's summary reads as running until its SessionEnd hook runs or that process ends. A Codex CLI session gets its own process.",
     },
     'press-preconditions': { kind: 'full' },
     'task-results': { kind: 'full' },
+    'stopped-session-send': {
+      kind: 'different',
+      reason: 'The host holds no message after the person stops a turn, so it never refuses one for that.',
+    },
+    'option-previews': { kind: 'full' },
+    'remote-resume': { kind: 'unsupported', reason: 'Codex records no stopped-turn state to resume.' },
+    'scoped-inbox': {
+      kind: 'unsupported',
+      reason: 'Draws a single Codex chat tab; cross-session scopes run in Herdr and Exact.',
+    },
+    'resume-all': {
+      kind: 'unsupported',
+      reason: 'Draws a single Codex chat tab, and Codex records no stopped-turn state to resume.',
+    },
+    'not-taking-presses': { kind: 'full' },
   },
 }

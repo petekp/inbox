@@ -18,6 +18,11 @@ export type Subject = {
   changedAt: number
   closedAt: number | null
   /**
+   * When a SET or NEW last opened it again after it closed, or the earlier opening of open work a DROP moved into it.
+   * Absent while neither happened, when `createdAt` is when it opened.
+   */
+  openedAt?: number
+  /**
    * When an unchanged SET last kept it working or waiting after it had gone a day without a change. The call's
    * <idle> block leaves it out for a day after. Absent in a Status an earlier build saved.
    */
@@ -60,6 +65,11 @@ export type StatusHead = {
   title: string
   /** One line on what the session is doing about it. Empty until the Status call writes one. */
   description: string
+  /**
+   * When the Status call wrote the description. A subject created after it is not what the description was written
+   * about. Absent in a head an earlier build saved, and in a head with no description.
+   */
+  describedAt?: number
 }
 
 export type DelegateState = 'working' | 'blocked' | 'finished'
@@ -93,6 +103,8 @@ export type Milestone = {
   closedAt: number | null
   /** When a NEXT line last moved it ahead of the other queued milestones. It marks the milestone changed, but is no progress, so `changedAt` keeps its time. */
   madeNextAt?: number
+  /** When an answer set it open while it moved some of its open work away. Linked work closed by then does not close it. */
+  keptOpenAt?: number
 }
 
 /** What a subject serves: one milestone by its id, or `none` for work the goal does not need. */
@@ -129,6 +141,8 @@ export type GoalRefusal = {
 /** A goal the person removed, with its milestones and the links to them, so Undo can bring it back. */
 export type GoalRemoved = {
   goal: StatusGoal
+  /** When the person removed it. Undo and a second Remove of the same goal make a removal with a new time. */
+  removedAt: number
   milestones: Milestone[]
   serves: Record<string, Serves>
   askSubjects: Record<string, string[]>
@@ -147,7 +161,10 @@ export type SessionStatus = {
   goal: StatusGoal | null
   /** The name keys of goals the person removed, newest last, so the call does not set them again. */
   removedGoals: string[]
-  /** The goal the person last removed, while Undo can bring it back: until a goal is set or a Status call applies. */
+  /**
+   * The goal the person last removed, while Undo can bring it back: until a goal is set or the answer of a Status call
+   * that read this removal applies.
+   */
   goalRemoved: GoalRemoved | null
   milestones: Milestone[]
   nextMilestoneId: number
@@ -156,14 +173,9 @@ export type SessionStatus = {
   /** Why the last applied answer's GOAL or RETIRE line was not applied. Null when it was, or when the answer wrote none. */
   goalRefused: GoalRefusal | null
   /**
-   * The goal the Status call offers while no goal is set or the goal is met, which the person sees after New and takes
-   * with Set. Null when the call offers none, and once a goal is set.
-   */
-  suggestedGoal: string | null
-  /**
-   * The goal, open subjects and open asks when the Status call last answered `SUGGEST: -` while asked for the next
-   * goal. While they stay the same, an answer with no GOAL or SUGGEST line is not asked once more. Absent in a Status
-   * an earlier build saved.
+   * The goal, open subjects and open asks when the Status call last answered `GOAL: -` while asked for the next goal,
+   * or when the person removed the goal. While they stay the same, an answer with no GOAL line is not asked once more.
+   * Absent in a Status an earlier build saved.
    */
   noGoalFor?: string | null
 

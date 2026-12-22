@@ -1,9 +1,5 @@
-import { agoText } from './earlier-answers'
+import { agoText, shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
-import { clipLabel } from './text'
-
-/** The most characters an earlier ask or answer keeps in the `record` answer. */
-const MATCH_TEXT_CHARS = 200
 
 /**
  * What the `record` answer adds after a new question when the person answered questions like it before: each earlier
@@ -15,12 +11,12 @@ export function earlierAnswersText(id: string, earlier: readonly AnswerDoc[], no
   const lines = earlier.map(doc => {
     const where = doc.repo ? `, in ${doc.repo}` : ''
 
-    return `- ${agoText(now - doc.at)}${where}: "${clipLabel(doc.ask, MATCH_TEXT_CHARS)}" They answered "${clipLabel(doc.answer, MATCH_TEXT_CHARS)}".`
+    return `- ${agoText(now - doc.at)}${where}: "${shortText(doc.ask)}" They answered "${shortText(doc.answer)}".`
   })
 
   return [
     '',
-    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open.`,
+    `The user answered similar questions before. If one settles this exact question, close ${id} with the reason "answered before: <their answer>" and act on that answer. If it answers an earlier step or a different case, or put the decision off, leave ${id} open. An approval of a one-time act, such as a merge, a release or a message, settles only that act: leave ${id} open.`,
     ...lines,
   ].join('\n')
 }

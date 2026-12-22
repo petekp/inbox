@@ -6,28 +6,35 @@ import type { Session } from '../../types'
 import { contractSessions } from '../../tests/view-contract-sessions'
 import { drawnGaps, missingTexts, rowTexts, statusFoldIds, statusTexts } from '../../tests/view-contract'
 import type { Expected } from '../../tests/view-contract'
-import { allOf, columnOf } from './gpui-stand-in'
+import { columnOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
-import { AGENT, NOW, uiOn } from './fixtures'
+import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 import type { LookUi } from '../src/draw'
 import type { Followed } from '../src/follow'
 
 const { layoutAtRest } = await import('./frames')
-const { readSession } = await import('../src/files')
+const { readSession } = await import('../../core/remote/herdr-read')
 const { screenOf } = await import('../src/screen')
 const { bannerEl } = await import('../src/paint-chrome')
 
 const DAY = 86_400_000
 const THEME = new Proxy({}, { get: () => '#808080' }) as never
-const FOLLOWED: Followed = { is: 'session', terminal: 't1', sessionId: 's1' }
-const PRESSES = { now: NOW, holds: { ...NO_HOLDS, shownSince: NOW - DAY }, notes: {}, queue: { outs: [], lines: {} } }
+const FOLLOWED: Followed = { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null }
+const HOLDS = { ...NO_HOLDS, shownSince: NOW - DAY }
+
+const isWordOfPieces = (n: Painted) =>
+  n.style.isBaseline === true && n.kids.length > 0 && n.kids.every(k => k.kids.length === 0)
+
+const textsOf = (n: Painted): string[] =>
+  isWordOfPieces(n) ? [n.kids.map(k => k.text ?? '').join('')] : [n.text ?? '', ...n.kids.flatMap(textsOf)]
 
 function drawn(session: Session, ui: LookUi) {
   const envelope = herdrEnvelope(
     { host: 'claude-code', agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW },
     session,
   )
-  const screen = screenOf(FOLLOWED, readSession(JSON.stringify(envelope)), ui, PRESSES)
+  const read = readSession(JSON.stringify(envelope))
+  const screen = screenOf(FOLLOWED, read, ui, lookPresses(read, HOLDS))
   if (screen.is !== 'inbox') throw new Error(`the look drew no inbox: ${JSON.stringify(screen)}`)
   const anyNode = [...layoutAtRest(screen.blocks).placed.keys()][0]!
   let list: Painted = anyNode
@@ -36,10 +43,7 @@ function drawn(session: Session, ui: LookUi) {
     screen.banners.map(b => bannerEl(b, THEME)),
     '20px',
   )
-  const text = [list, banners]
-    .flatMap(allOf)
-    .map(n => n.text ?? '')
-    .join(' ')
+  const text = [list, banners].flatMap(textsOf).join(' ')
 
   return { view: screen.view, text }
 }

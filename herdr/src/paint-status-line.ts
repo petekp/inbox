@@ -2,11 +2,35 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { STALL_GAP } from '../../core/view/status-page-parts'
-import type { StatusLine } from './blocks'
-import { EDGE, HELP_COLUMN, HELP_INDENT, LIST_GAP, MARK_W, NEST, colorOf, faintOf } from './paint-theme'
-import type { Paint, Theme } from './paint-theme'
-import { buttonsEl, lineEl, markEl } from './paint-parts'
+import { nameWords } from '../../core/domain/status-limits'
+import type { Block, StatusLine } from './blocks'
+import {
+  CONTROL_GAP,
+  EDGE,
+  END_SPACE,
+  SEP,
+  FILL_RADIUS,
+  TEXT_PILL_PAD_X,
+  colorOf,
+  faintOf,
+  nestedButtonsX,
+  pressedFillOf,
+} from './paint-theme'
+import { scopedId } from './paint-theme'
+import type { Paint } from './paint-theme'
+import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
+import { LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { swapPartFade } from './block-swap'
+import { countFade, leaveFade } from './count-left'
+import type { CountLeft } from './count-left'
+import type { StatusPart } from './block-swap'
+import { ruleLine } from './paint-notes'
 import { foldChevronEl } from './paint-chevron'
+import { contentBoxId } from './paint-space'
+import { helpLineEl } from './paint-help-line'
+
+/** Joins two words so a line never breaks between them. */
+export const NO_BREAK_SPACE = '\u00a0'
 
 /**
  * One part of a line built from parts, such as a PR's status line or a Status line's name and stall. gpui-kit has no
@@ -15,55 +39,177 @@ import { foldChevronEl } from './paint-chevron'
  */
 export const statusPartEl = (text: string): Element => div().min_w(0).max_w_full().whitespace_normal().child(text)
 
-/** A Help line: a key or a mark in the left column, then its words. */
-function keyEl(s: StatusLine, does: string, t: Theme): Element {
-  return h_flex()
-    .items_start()
-    .pl(EDGE + HELP_INDENT)
-    .pr(EDGE)
-    .pb(LIST_GAP)
-    .child(
-      div()
-        .flex_none()
-        .w(HELP_COLUMN)
-        .child(s.mark ? markEl(s.mark, t) : div().font_semibold().child(s.name)),
-    )
-    .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(does))
+/**
+ * A name's last word and what follows it, as a chevron, as one item of the name's wrapping row, so they share the word's
+ * line. The item wraps too: a word that fills its line by itself keeps whole, and what follows drops below it.
+ */
+export const lastWordEl = (word: Element, after: Element[]): Element =>
+  h_flex().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after)
+
+/** A part of a Status line that does not change. */
+const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
+
+/**
+ * The parts of the block `id`, each faded as its change of form, `BlockSwap`, gives it. A mark that turns into another
+ * takes its new form when the new parts come, with no fade, so the mark's column never shows empty. A part that does not
+ * change still declares its fade, since gpui-kit animates only a later change of opacity, and a part that starts to change
+ * while the others fade out must fade from where it is. `areButtonsLeaving` says the buttons fade out, so they take no
+ * press.
+ */
+function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint) {
+  const m = p.motion.get(id)
+  const swap = m?.blockSwap ?? null
+  const inAt = swap?.inWaitMs == null ? null : (p.boxes.at(contentBoxId(id, m)) ?? p.now) + swap.inWaitMs
+  const from = swap?.from
+  const isMarkKept =
+    from !== undefined && (from.kind === 'status' || from.kind === 'heading') && from.mark !== null && mark !== null
+  const partEl = (part: StatusPart, el: Element): Element => {
+    const name = `${prefix} ${part} ${id}`
+    const fade = swap?.parts?.includes(part) && !(part === 'mark' && isMarkKept) ? swapPartFade(swap, inAt) : SHOWN_PART
+    return fadeEl(el.id(scopedId(name, p)), name, fade.opacity, fade, p)
+  }
+
+  return { partEl, areButtonsLeaving: swap?.isOut === true && swap.parts?.includes('buttons') === true }
 }
 
+/**
+ * A label heading, as the goal's: its mark and label, ruled to its buttons. The buttons go to the next line when they do
+ * not fit, unless `isNameCut` cuts the label in a narrow pane. While its parts change, the parts that change fade out,
+ * and then the new ones fade in (`partsOf`).
+ */
+export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: boolean): Element {
+  const { t } = p
+  const { partEl, areButtonsLeaving } = partsOf('label', b.id, b.mark, p)
+  const buttons = h_flex()
+    .flex_none()
+    .flex_wrap()
+    .max_w_full()
+    .gap(CONTROL_GAP)
+    .items_center()
+    .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))
+
+  const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
+  const isNameCut = p.isNarrow && b.isNameCut === true
+  const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
+
+  return h_flex()
+    .when(!isNameCut, e => e.flex_wrap())
+    .pl(EDGE)
+    .pr(EDGE)
+    .gap(CONTROL_GAP)
+    .items_center()
+    .child(
+      h_flex()
+        .min_w(0)
+        .items_center()
+        .when(b.mark !== null, e => e.child(partEl('mark', markEl(b.mark, t))))
+        .child(partEl('name', name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted))),
+    )
+    .child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE))
+    .child(partEl('buttons', buttons))
+}
+
+/** A fold the line drew that went, without clicks, fading out with its chevron and count. */
+function foldLeftEls(id: string, left: CountLeft | null, p: Paint): Element[] {
+  if (left?.fold == null) return []
+  const fade = leaveFade(left, p.now)
+  const fadeOf = (name: string) => (el: Element) => fadeEl(el.id(name), name, fade.opacity, fade, p)
+  const countId = `fold count ${id}`
+  const count = left.count === null ? {} : { count: { id: countId, value: left.count, fade: fadeOf(countId) } }
+
+  return [
+    foldChevronEl(p.t, {
+      isOpen: left.fold.isOpen,
+      isLive: false,
+      level: left.fold.level,
+      chevronFade: fadeOf(`fold chevron ${id}`),
+      ...count,
+    }),
+  ]
+}
+
+/**
+ * A Status line. While its parts change, the parts that change fade out, and then the new ones fade in (`partsOf`).
+ * The count of rows its fold hides fades out as the line unfolds (`countFade`), and a fold that goes fades out whole
+ * (`foldLeftEls`). Its indent springs, as `nestedEl`
+ * sets it.
+ */
 export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const { t } = p
-  if (s.does !== undefined) return keyEl(s, s.does, t)
-  const name = statusPartEl(s.stall ? `${s.name}${STALL_GAP}` : s.name)
-    .when(s.isBold, e => e.font_semibold())
-    .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
+  if (s.does !== undefined) return helpLineEl(s, s.does, p)
+  const { partEl, areButtonsLeaving } = partsOf('status', s.id, s.mark, p)
+  const words = nameWords(s.name).map(word => word.replaceAll(' ', NO_BREAK_SPACE))
+  const nameWordEl = (text: string) =>
+    statusPartEl(text)
+      .when(s.isBold, e => e.font_semibold())
+      .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
+      .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
   const toggle = s.fold?.toggle
+  const linePress = toggle ?? s.click
+  const left = p.motion.get(s.id)?.countLeft ?? null
+  const count = countFade(s.fold?.isFolded === true ? s.fold.count : null, left, p.now)
+  const countId = `fold count ${s.id}`
   const chevron = s.fold
     ? [
         foldChevronEl(t, {
           isOpen: !s.fold.isFolded,
           isLive: toggle !== undefined && !isInert,
           level: s.fold.level,
-          ...(s.fold.isFolded ? { count: { id: `fold count ${s.id}`, value: s.fold.count } } : {}),
+          ...(count
+            ? { count: { id: countId, value: count.count, fade: el => fadeEl(el, countId, count.opacity, count, p) } }
+            : {}),
         }),
       ]
-    : []
+    : foldLeftEls(s.id, left, p)
 
-  return v_flex()
-    .pl(EDGE + s.depth * NEST)
-    .pr(EDGE)
+  return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)
+    .pl(EDGE)
     .child(
       h_flex()
         .id(`fold ${s.id}`)
         .items_start()
-        .when(toggle !== undefined && !isInert, e =>
-          e.on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
+        .px(TEXT_PILL_PAD_X)
+        .mx(-TEXT_PILL_PAD_X)
+        .rounded(FILL_RADIUS)
+        .when(linePress !== undefined && !isInert, e =>
+          e
+            .active(s => s.bg(pressedFillOf(t)))
+            .on_click((e, cx) => (linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined))
+            .when(toggle === undefined && s.click !== undefined, x => (s.click ? x.tooltip(s.click.label) : x)),
         )
-        .child(markEl(s.mark, t))
-        .child(h_flex().relative().flex_1().min_w(0).flex_wrap().child(name).children(stall).children(chevron)),
+        .child(partEl('mark', markEl(s.mark, t)))
+        .child(
+          partEl(
+            'name',
+            h_flex()
+              .relative()
+              .flex_1()
+              .min_w(0)
+              .flex_wrap()
+              .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
+              .child(
+                lastWordEl(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`), [...stall, ...chevron]),
+              ),
+          ),
+        ),
     )
-    .when(s.waitsOn !== undefined, e => e.child(lineEl(s.waitsOn ?? '', colorOf(t, 'needsYou'))))
-    .children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))
-    .when(s.buttons.length > 0, e => e.child(buttonsEl(s.buttons, p, MARK_W, isInert)))
+    .child(
+      partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
+    )
+    .when(s.buttons.length > 0, e =>
+      e.child(
+        partEl(
+          'buttons',
+          div().child(
+            slidEl(
+              buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving),
+              `status buttons at ${s.id}`,
+              nestedButtonsX(p.step),
+              p,
+            ),
+          ),
+        ),
+      ),
+    )
 }

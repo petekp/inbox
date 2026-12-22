@@ -1,6 +1,6 @@
 {
   "name": "inbox",
-  "version": "0.7.0",
+  "version": "0.10.1",
   "description": "Gathers the questions, tasks, findings and PRs waiting on you in a session",
   "author": { "name": "Pete Petrash" },
   "repository": "https://github.com/petekp/inbox",
@@ -9,5 +9,6 @@
   "supportUrl": "https://github.com/petekp/inbox/issues",
   "privacyPolicyUrl": "https://github.com/petekp/inbox#what-it-runs-sends-and-changes",
   "license": "MIT",
+  "engines": { "claude-code": ">=2.1.333" },
   "types": "./types/index.d.ts"
 }

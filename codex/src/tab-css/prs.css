@@ -4,7 +4,7 @@
 .pr-last,
 .pr-order > div {
   padding: 0 var(--edge) 0 var(--text-x);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .pr-order-changed {
   display: flex;
@@ -62,7 +62,9 @@
   padding-bottom: calc(var(--item-gap) / 2);
 }
 .link {
-  padding: 0;
+  max-width: calc(100% + 2 * var(--pill-pad-x));
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
   text-align: left;
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, var(--text) 30%, transparent);
@@ -71,6 +73,10 @@
 .link:hover {
   text-decoration-color: currentColor;
 }
+.link:active {
+  border-radius: var(--fill-radius);
+  background: var(--row-pressed);
+}
 /* A block's padding is inside the element that animates, so the block's height is its content's height. */
 section.pr-entry {
   padding: 0;
@@ -78,7 +84,8 @@ section.pr-entry {
 section.other-prs {
   padding-bottom: 0;
 }
-section.other-prs .group-title.unmarked {
+section.other-prs .group-title.unmarked,
+section.older-prs .group-title.unmarked {
   padding-left: var(--text-x);
 }
 section.other-prs + section::before {

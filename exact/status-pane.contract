@@ -1,0 +1,70 @@
+use Inbox from "./model.contract"
+use MarkGlyph from "./mark-glyph.contract"
+use ActionPill from "./action-button.contract"
+use StatusRowView from "./status-row.contract"
+use textPillInset from "./motion.contract"
+
+component StatusPane
+  props
+    inbox: Inbox
+    pending: bool
+    compact: bool
+    prefix: string
+    reduced: bool
+    onAction: action
+    openAsk: string
+    guarded: bool
+    session: string
+    disconnected: bool
+    localActive: bool
+    submittedKey: string
+    isSendingRow: bool
+    onChoose: action
+    onLocal: action
+    replyOpen: bool
+    replyRow: string
+    sendLabel: string
+    discardLabel: string
+    replyText: string
+    canSend: bool
+    replyMessage: string
+    onEdit: action
+    onDiscard: action
+    onCancel: action
+    onSend: action
+  derive readOnly = inbox.readOnly or not inbox.connected
+  view
+    column gap=0 padding-top=2
+      column padding="4px 16px 6px 16px" gap=6
+        row gap=8 align-items="center"
+          if inbox.statusMark != ""
+            column width=16 align-items="center"
+              MarkGlyph(mark=inbox.statusMark, color=inbox.statusMarkColor, running=false, reduced=reduced, size=10)
+          text inbox.statusLabel font-size=(compact ? 13 : 14) color=(inbox.statusIsMet ? inbox.statusMarkColor : "ink.muted")
+          box flex=1 height=1 background-color="surface.soft"
+          if inbox.statusHeadingActions.length > 0
+            row gap=6 align-items="center"
+              for a, ai in inbox.statusHeadingActions key=a.action
+                if ai > 0
+                  text "·" font-size=(compact ? 13 : 14) color="ink.faint"
+                button press=onAction(a) disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or pending or (a.key != "" and readOnly) ? 0.4 : 1)
+                  :hover
+                    background-color="transparent"
+                  :active
+                    background-color="surface.pressed"
+                  text a.label color="ink.muted" font-size=(compact ? 13 : 14)
+        column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
+          if pending
+            row gap=6 align-items="center"
+              MarkGlyph(mark="●", color="ink.muted", running=true, reduced=reduced, size=8)
+              text "Saving goal…" color="ink.muted"
+          if inbox.statusError != ""
+            text inbox.statusError color="tone.error"
+          text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted")
+          for n in inbox.statusNotes key=n.kind
+            text n.text color=(n.kind == "was" ? "ink.faint" : "ink.muted")
+          if inbox.statusDetail != ""
+            text inbox.statusDetail color="ink.muted"
+      column gap=0 padding-top=(inbox.statusHasGoal ? 6 : 2)
+        for s in inbox.statusRows key=s.id
+          StatusRowView(s=s, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=inbox.asks.filter(r => s.ask != "" and r.id == s.ask), open=(s.ask != "" and s.ask == openAsk), guarded=guarded, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

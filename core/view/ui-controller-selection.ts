@@ -2,6 +2,7 @@ import { listWaits, openOnArrival, steppedIndex, type RowWait } from './action-p
 import { foldAllOn } from './fold-all'
 import { prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
+import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from './timing'
@@ -18,13 +19,35 @@ import type { FoldKind, Tab } from '../../types'
 
 const opensFor = (r: RowWait) => r.isWaiting && !r.isCollapsed
 
+/**
+ * The rows handed off to the agent, whose reply waits on it. A row whose reply press is still out is left out, so it
+ * stays open to show that press until the host takes it.
+ */
+function handedOffIds(ui: UiState, view: SessionView): string[] {
+  const replying = new Set(Object.values(ui.pressesOut).flatMap(p => (p.isReply ? [p.rowId] : [])))
+
+  return allRows(view).flatMap(r => (r.state.is === 'handedOff' && !replying.has(r.id) ? [r.id] : []))
+}
+
 /** The view's collapses with the ones the person made that the view does not show yet. */
-export function collapsedOf(ui: UiState, view: SessionView): string[] {
+function savedCollapsedOf(ui: UiState, view: SessionView): Set<string> {
   const collapsed = new Set(view.collapsed)
   for (const [id, c] of Object.entries(ui.collapses)) {
     if (c.isCollapsed) collapsed.add(id)
     else collapsed.delete(id)
   }
+
+  return collapsed
+}
+
+/**
+ * The rows that draw collapsed: the person's collapses, and each row whose reply waits on the agent, so it draws its
+ * title and the reply's line until the person opens it. A row whose field is open stays open.
+ */
+export function collapsedOf(ui: UiState, view: SessionView): string[] {
+  const collapsed = savedCollapsedOf(ui, view)
+  const shownOpen = [ui.handOffOpened?.id, ui.typing]
+  for (const id of handedOffIds(ui, view)) if (!shownOpen.includes(id)) collapsed.add(id)
 
   return [...collapsed]
 }
@@ -58,18 +81,26 @@ export function openRowOf(ui: UiState, view: SessionView, tab: ShownTab): string
   return id !== null && !collapsedOf(ui, view).includes(id) ? id : null
 }
 
-/** Whether a press by `by` on row `id` falls inside the guard of the input that opened it. */
-export function isGuardedPress(ui: UiState, tab: ShownTab, id: string, by: InputKind, now: number): boolean {
+/** Whether row `id` is inside the guard of the click or key that opened it. Its buttons draw dim while it is. */
+export function isGuardedRow(ui: UiState, tab: ShownTab, id: string, now: number): boolean {
   if (!isRowTab(tab)) return false
   const { id: cursorId, guard } = ui.selection[tab]
 
-  return cursorId === id && guard !== null && guard.by === by && now < guard.at + PRESS_GUARD_MS
+  return cursorId === id && guard !== null && now < guard.at + PRESS_GUARD_MS
 }
 
-export const withCursor = (ui: UiState, tab: Tab, cursor: UiCursor): UiState => ({
-  ...ui,
-  selection: { ...ui.selection, [tab]: cursor },
-})
+/** Whether a press by `by` on row `id` falls inside the guard of the input that opened it. */
+export function isGuardedPress(ui: UiState, tab: ShownTab, id: string, by: InputKind, now: number): boolean {
+  return isRowTab(tab) && isGuardedRow(ui, tab, id, now) && ui.selection[tab].guard?.by === by
+}
+
+/** `ui` with `tab`'s cursor at `cursor`. A handed-off row the person opened folds again once the cursor leaves it. */
+export const withCursor = (ui: UiState, tab: Tab, cursor: UiCursor): UiState => {
+  const opened = ui.handOffOpened ?? null
+  const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id
+
+  return { ...ui, selection: { ...ui.selection, [tab]: cursor }, handOffOpened: isLeft ? null : opened }
+}
 
 /** The first row that opens at or after `index`, else the nearest before it. */
 function waitingFrom(waits: RowWait[], index: number): { id: string | null; index: number } {
@@ -105,6 +136,7 @@ function movedOff(ui: UiState, waits: RowWait[], tab: Tab, closedId: string, ind
 /**
  * Each row tab's cursor after a read: it follows its row's place, moves off a row that left or stopped waiting, and
  * takes the row `openOnArrival` picks for the rows that arrived. A close by the agent waits while the list is in use.
+ * A row with its field open keeps the cursor. So does a held row whose field closed, until a new waiting row arrives.
  */
 export function readCursors(
   ui: UiState,
@@ -112,7 +144,9 @@ export function readCursors(
   added: Partial<Record<Tab, string[]>>,
   now: number,
 ): UiStep {
-  let step = settleHeldClose(ui, view, now)
+  const opened = ui.handOffOpened ?? null
+  const isOpenedDone = opened !== null && !handedOffIds(ui, view).includes(opened.id)
+  let step = settleHeldClose(isOpenedDone ? { ...ui, handOffOpened: null } : ui, view, now)
   for (const tab of ROW_TAB_IDS) {
     const waits = tabWaits(step.ui, view, tab)
     const cursor = step.ui.selection[tab]
@@ -123,9 +157,10 @@ export function readCursors(
     const wasWaiting = cursor.id !== null && (step.ui.waitingSeen[tab] ?? []).includes(cursor.id)
     const hasStopped = !isGone && wasWaiting && waits[index]?.isWaiting === false
     const isFieldOpen = cursor.id !== null && step.ui.typing === cursor.id
+    const isHeldForReply = cursor.id !== null && allRows(view).some(r => r.id === cursor.id && r.state.is === 'held')
     let next = step.ui
     let commands = step.commands
-    if ((isGone || hasStopped) && !isFieldOpen && cursor.id !== null) {
+    if ((isGone || hasStopped) && !isFieldOpen && !isHeldForReply && cursor.id !== null) {
       const isHeld = hasStopped && !isClosedByPerson(next, view, cursor.id, now) && isListInUse(next, now)
       if (isHeld) next = { ...next, heldClose: { ...next.heldClose, [tab]: cursor.id } }
       else {
@@ -136,7 +171,8 @@ export function readCursors(
     } else if (index >= 0 && index !== cursor.index) next = withCursor(next, tab, { ...cursor, index })
     const picked = next.selection[tab].id
     const isOpenRowUnseen = picked === null && next.shownSince === null
-    const arrived = isOpenRowUnseen ? null : openOnArrival(waits, picked, added[tab] ?? [])
+    const isPickedFieldOpen = picked !== null && next.typing === picked
+    const arrived = isOpenRowUnseen || isPickedFieldOpen ? null : openOnArrival(waits, picked, added[tab] ?? [])
     if (arrived !== null)
       next = withCursor(next, tab, { id: arrived, index: waits.findIndex(r => r.id === arrived), guard: null })
     next = { ...next, waitingSeen: { ...next.waitingSeen, [tab]: waits.filter(r => r.isWaiting).map(r => r.id) } }
@@ -200,11 +236,20 @@ export function stepSelection(ui: UiState, view: SessionView, by: 1 | -1, ids: s
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, 'key', now)
 }
 
-/** Records a collapse the person made, pins the cursor so no other row opens, and closes the row's field. */
+/**
+ * Records a collapse the person made, pins the cursor so no other row opens, and closes the row's field. A row whose
+ * reply waits on the agent opens or folds for as long as the cursor stays on it, and saves nothing.
+ */
 export function collapseRow(ui: UiState, view: SessionView, id: string, isCollapsed: boolean, now: number): UiStep {
-  let next: UiState = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } }
-  if (isCollapsed && next.typing === id) next = { ...next, typing: null }
   const tab = ui.tab
+  const isHandedOff = isRowTab(tab) && handedOffIds(ui, view).includes(id)
+  if (isHandedOff && !savedCollapsedOf(ui, view).has(id)) {
+    const opened = isCollapsed ? null : { tab, id }
+    return withCommands({ ...ui, handOffOpened: opened, typing: isCollapsed && ui.typing === id ? null : ui.typing })
+  }
+  let next: UiState = { ...ui, collapses: { ...ui.collapses, [id]: { isCollapsed, at: now } } }
+  if (isHandedOff && isRowTab(tab)) next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } }
+  if (isCollapsed && next.typing === id) next = { ...next, typing: null }
   if (isCollapsed && isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex(r => r.id === id), guard: null })
 
@@ -235,25 +280,51 @@ export function setFold(ui: UiState, fold: FoldKind, isOpen: boolean): UiState {
   }
 }
 
-/** Opens or folds every fold of the shown tab, as `foldAllOn` says. */
+/**
+ * Opens or folds a Status fold. Opening forgets its Show earlier presses, so a done fold lists only its newest rows. A
+ * fold that closes keeps them, so its rows stay as shown while they fade.
+ */
+export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState {
+  return {
+    ...ui,
+    statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen),
+    statusEarlier: isOpen ? withoutEarlier(ui.statusEarlier, [id]) : ui.statusEarlier,
+  }
+}
+
+/** `presses` without the folds `ids` names. */
+const withoutEarlier = (presses: Record<string, number>, ids: readonly string[]) =>
+  Object.fromEntries(Object.entries(presses).filter(([id]) => !ids.includes(id)))
+
+/**
+ * Opens or folds every fold of the shown tab, as `foldAllOn` says. Opening leaves a row whose reply waits on the agent
+ * folded, since only one such row opens at a time.
+ */
 export function foldAll(ui: UiState, view: SessionView, isOpening: boolean | null, now: number): UiStep {
-  const change = foldAllOn(view, ui.tab, { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded }, isOpening)
+  const drawn = { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) }
+  const change = foldAllOn(view, ui.tab, drawn, isOpening)
+  const waiting = handedOffIds(ui, view)
+  const collapses = change.collapses.filter(c => c.isCollapsed || !waiting.includes(c.id))
   const start: UiState = {
     ...ui,
     unfolded: change.unfolded,
     statusUnfolded: change.statusUnfolded,
+    statusEarlier: withoutEarlier(
+      ui.statusEarlier,
+      change.statusUnfolded.filter(id => !ui.statusUnfolded.includes(id)),
+    ),
     closedAll: ui.closedAll.filter(k => change.unfolded.includes(k)),
   }
 
-  return change.collapses.reduce<UiStep>((acc, c) => {
+  return collapses.reduce<UiStep>((acc, c) => {
     const next = collapseRow(acc.ui, view, c.id, c.isCollapsed, now)
     return { ui: next.ui, commands: [...acc.commands, ...next.commands] }
   }, withCommands(start))
 }
 
 /**
- * Selects the row a confirmed Undo brought back, once a row tab lists it open again, unless a field is open on another
- * row. An Undo clicked guards the row, as a click that opens a row does.
+ * Selects the row an Undo is bringing back, once a row tab lists it open again, unless a field is open on another row.
+ * An Undo clicked guards the row, as a click that opens a row does.
  */
 export function selectRestored(ui: UiState, view: SessionView, now: number): UiStep {
   const restoring = ui.restoring

@@ -10,12 +10,13 @@ codex/package-lock.json
 videos/package-lock.json
 omp/bun.lock
 herdr/bun.lock
+antigravity/bun.lock
 
 # Built by omp/build.ts
 omp/dist/
 
 # Built by herdr/build.ts
-herdr/mod/
+herdr/mods/
 
 # Worktrees Claude Code makes inside the repo, each with its own built files
 .claude/
@@ -27,6 +28,11 @@ evals/baselines.json
 # Prettier would close it, and the appended data would land after </html>.
 hooks/compare-page.html
 
-prototypes/exact-inbox/.exact/
-prototypes/exact-inbox/.vscode/
-prototypes/exact-inbox/app.contract.d.ts
+# Written by `exact test web`
+exact/target/
+
+exact/.exact/
+exact/.vscode/
+exact/app.contract.d.ts
+exact/bun.lock
+exact/client-shared.js

@@ -4,7 +4,7 @@ Facts about the Herdr app that the inbox relies on, with how each was checked. T
 
 ## `terminal.list` through `hc connect`
 
-Checked live on 2026-11-11 by sending the request `core/remote/herdr-sweep.ts:labelledSessions` sends, `{"jsonrpc":"2.0","id":1,"method":"terminal.list","params":{}}` and a newline, to `hc connect` on its standard input.
+Checked live on 2026-11-11 by sending the request `core/remote/hc-terminals.ts:terminalList` sends, `{"jsonrpc":"2.0","id":1,"method":"terminal.list","params":{}}` and a newline, to `hc connect` on its standard input.
 
 - `hc connect` answered and exited 0 at the end of its input. It does not stay open.
 - The answer is one line: `{"id": …, "jsonrpc": "2.0", "result": {"hidden_finished": …, "terminals": [...]}}`.
@@ -13,6 +13,27 @@ Checked live on 2026-11-11 by sending the request `core/remote/herdr-sweep.ts:la
 - Every entry had `state: "live"`. Finished terminals are left out of the list, and `hidden_finished` counts them.
 
 The sweep relies on the last three facts. It removes nothing unless the list holds its own terminal's `address` and every entry has a `labels` object.
+
+## `hc events --terminal`
+
+Checked live on 2026-11-26 with hc 0.1.22, on a terminal `hc run --bg` made, by setting its `inbox.press` label twice with `hc label`.
+
+- The first line is a snapshot, `{"channel":null,"seq":…,"terminals":[…]}`, so a reader wakes on it.
+- Each label change is one line: `{"jsonrpc":"2.0","method":"event","params":{"data":{"labels":{…,"inbox.press":"press-1"}},"seq":…,"terminal":"t1mr","type":"labels"}}`. `hooks/mod/mod-herdr.ts:wakeLabelIn` reads this shape.
+- `--doc <NAME>` follows a document by name. It does not follow labels, so the mod still follows the terminal and keeps its 10-second poll for an event it missed.
+
+## Opening a mod pane beside a terminal
+
+Checked live on 2026-12-19 with Herdr app 0.1.21 on a second Mac, in a scratch app home, with `herdr-app commands`, `ls`, `status` and `do`.
+
+- `pane.split` takes `direction` (required), `pane`, `argv`, `mod` and `props`. It has no argument that keeps focus.
+- A `pane.split` with `mod: inbox` on the pane of a tab not on screen answered `{"pane":"<id>"}` and left the shown tab and its focused pane as they were. A split in the tab on screen moved focus to the new pane.
+- `herdr-app status` prints `zoom`, `font_size`, `ui_font_size`, `space`, `tab`, `focused_pane`, `layout`, `agent`, `floats`, `overlays` and `errors`. `focused_pane` and `tab` are null with no space open.
+- `herdr-app ls` lists spaces, their tabs and each tab's terminals, with `terminal`, `pane`, `status`, `app`, `name` and `sub_agents`. It lists no mod pane.
+- `pane.resize` with `px: 0` on a pane of the tab on screen exits 0 and changes no pixel of the window or its focus. On a pane in a tab not on screen it fails with "that pane isn't on screen". On a pane id the app does not have it fails with `no pane "<id>"`. So it tells whether a pane exists without focusing it.
+- `pane.focus` on a pane id the app does not have fails with "no such pane".
+- A new inbox panel whose focus moved back to the terminal within 4 s still showed "Reading the inbox…" 20 s later, beside an idle agent. One that kept focus showed the session within 5 s. A build that wrote a file from the mod's read showed the read done about 4 s after the split. Its draw, a 0 px `pane.resize` it ran through `run`, and the file write all took effect only at the next window event. A `herdr-app do pane.resize` with `px: 0`, a focus change, or the agent writing to its terminal was such an event. That Mac's screen was locked, and whether the Herdr window was the frontmost app was not checked. Whether an unlocked screen has the same wait is an open question (#1743). On an unlocked screen with a person at it, a typed `/inbox:open` showed the inbox at once. A panel split without focus has not been tried there.
+- A mod's `mod.json` can list `palette` entries, each an app command with fixed `args` (doc, added in Herdr 0.1.18). The args are fixed, so an entry cannot name the focused terminal. With no `pane`, `pane.split` splits the focused pane, and it fails while a layout's terminal block has focus (doc).
 
 ## The globals a mod gets
 
@@ -34,4 +55,22 @@ The runtime freezes `Object.prototype`, `Array.prototype` and `String.prototype`
 
 With no `Intl`, QuickJS formats dates and numbers its own way and ignores the options. `toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })` gives `08:33:05 PM`, with seconds. `(1234.5).toLocaleString()` gives `1234.5`. The load spec runs on Bun's formatting, so it cannot catch a difference in this output.
 
-`herdr/tests/mod-load.spec.ts` loads the built `herdr/mod/inbox/main.js` with only these globals. After a Herdr app update, run the probe again and update `HERDR_GLOBALS` to match.
+`herdr/tests/mod-load.spec.ts` loads the built `herdr/mods/inbox/main.js` with only these globals. After a Herdr app update, run the probe again and update `HERDR_GLOBALS` to match.
+
+## How often the app draws a mod
+
+Checked on 2026-11-30 with Herdr app 0.1.18 in a VM, with a probe in the inbox's mod that logged the time of each `cx.notify()` and each render of its view.
+
+- The app renders a view once per frame, not once per `cx.notify()`. Two notifies 1 to 10 ms apart gave one render, 10 to 25 ms after the first.
+- Two notifies 12 or 20 ms apart gave two renders only when a frame boundary fell between them.
+- Two writes to the session file 5 to 7 ms apart gave one load about 130 to 140 ms later, then one render. The folder watch merges writes that close together.
+
+`runHerdr` in `fuzz/look-herdr.ts` draws the same way: every read and press asks for a draw, and one draw runs per 16 ms frame on the grid `herdr/tests/frame-grid.ts` gives, the grid `framesOf` uses.
+
+## `herdr-app check` and missing exports
+
+Checked on 2026-11-26 with Herdr app 0.1.18, by running `herdr-app check` with a scratch `HOME` and `HERDR_APP_HOME`.
+
+- A mod that names an export the `herdr` module lacks fails to load: "Could not find export 'notAThing' in module 'herdr…'", and the check fails. Reading the same name from `import * as herdr from 'herdr'` gives `undefined`. So the mod reads an export added in a recent app, such as `checking`, from the module (`herdr/src/main.ts:isChecking`).
+- `checking()` is true during a check. `init()` runs there and the check then ends, so timers it starts never fire. 0.1.18 warned "a reload stranded script tasks that will never settle (1 a HostModule's async function, 3 cx.timer.every(ms, fn))" until the mod started no work while checking (`herdr/src/background.ts:startBackground`).
+- The inbox's mod wrote no file to the scratch home during a check.

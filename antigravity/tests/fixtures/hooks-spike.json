@@ -1,0 +1,333 @@
+{
+  "agy": "1.5.28",
+  "herdr": "hc 0.1.23",
+  "recordedOn": "2026-12-10",
+  "note": "One TUI session: guidance, a multi-line paste, MCP record and close calls, a message typed mid-turn, a subagent, then /clear. Only the hooks the host registers, with the fields it reads.",
+  "payloads": [
+    {
+      "hookEventName": "SessionStart",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-G Reply with one line: the guidance marker word and the note marker word, if you were given an"
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-G Reply with one line: the guidance marker word and the note marker word, if you were given an",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-G Reply with one line: the guidance marker word and the note marker word, if you were given an",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-H first line\nsecond line\nthird line. Reply with only the number of lines in this message.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-H first line\nsecond line\nthird line. Reply with only the number of lines in this message.",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-I Call the close tool on the inboxspike_srv MCP server with no arguments, then reply DONE-I.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-I Call the close tool on the inboxspike_srv MCP server with no arguments, then reply DONE-I.",
+      "toolCall": {
+        "args": {
+          "Arguments": {},
+          "ServerName": "inboxspike_srv",
+          "ToolName": "close"
+        },
+        "id": "call_17967063016651640581",
+        "name": "call_mcp_tool"
+      },
+      "result": "ok: close",
+      "error": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-I Call the close tool on the inboxspike_srv MCP server with no arguments, then reply DONE-I.",
+      "invocationNum": 1
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-I Call the close tool on the inboxspike_srv MCP server with no arguments, then reply DONE-I.",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-J Call the record tool on the inboxspike_srv MCP server with no arguments, then reply DONE-J.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-J Call the record tool on the inboxspike_srv MCP server with no arguments, then reply DONE-J.",
+      "toolCall": {
+        "args": {
+          "Arguments": {},
+          "ServerName": "inboxspike_srv",
+          "ToolName": "record"
+        },
+        "id": "call_15078709578148373687",
+        "name": "call_mcp_tool"
+      },
+      "result": "ok: record",
+      "error": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-J Call the record tool on the inboxspike_srv MCP server with no arguments, then reply DONE-J.",
+      "invocationNum": 1
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-J Call the record tool on the inboxspike_srv MCP server with no arguments, then reply DONE-J.",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-K Run the shell command sleep 12, then reply DONE-K.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-K Run the shell command sleep 12, then reply DONE-K.",
+      "invocationNum": 1
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-K Run the shell command sleep 12, then reply DONE-K.",
+      "toolCall": {
+        "args": {
+          "CommandLine": "sleep 12",
+          "NotificationTimeoutSeconds": 30,
+          "WaitMsBeforeAsync": 10000,
+          "toolSummary": "Sleep for 12 seconds"
+        },
+        "id": "call_4395366613278814494",
+        "name": "run_command"
+      },
+      "result": "Duration: 12s\nCommand exited with code 0.\n\nNo output from th",
+      "error": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-K Run the shell command sleep 12, then reply DONE-K.",
+      "invocationNum": 2
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-K Run the shell command sleep 12, then reply DONE-K.",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-L Reply DONE-L.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-L Reply DONE-L.",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-M Use the invoke_subagent tool to start a subagent whose only task is to reply with the word K",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-M Use the invoke_subagent tool to start a subagent whose only task is to reply with the word K",
+      "toolCall": {
+        "args": {
+          "Prompt": "Reply with only the word KIWI.",
+          "Role": "Kiwi Replier",
+          "TypeName": "research"
+        },
+        "id": "call_3218140777092816286",
+        "name": "invoke_subagent"
+      },
+      "result": "Created the following subagent:\n{\n  \"conversationId\":  \"3fbb",
+      "error": ""
+    },
+    {
+      "hookEventName": "SessionStart",
+      "conversationId": "3fbbd769-08e9-431e-8a2a-b4877274d5b6",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "3fbbd769-08e9-431e-8a2a-b4877274d5b6",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-M Use the invoke_subagent tool to start a subagent whose only task is to reply with the word K",
+      "invocationNum": 1
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-M Use the invoke_subagent tool to start a subagent whose only task is to reply with the word K",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": false,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "PostToolUse",
+      "conversationId": "3fbbd769-08e9-431e-8a2a-b4877274d5b6",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "",
+      "toolCall": {
+        "args": {
+          "Message": "KIWI",
+          "Recipient": "790f8103-f9e4-44cc-abf7-487a9a3848b1"
+        },
+        "id": "call_9862116230458622754",
+        "name": "send_message"
+      },
+      "result": "Message sent to \"790f8103-f9e4-44cc-abf7-487a9a3848b1\".",
+      "error": ""
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-M Use the invoke_subagent tool to start a subagent whose only task is to reply with the word K",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "3fbbd769-08e9-431e-8a2a-b4877274d5b6",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "",
+      "invocationNum": 1
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "3fbbd769-08e9-431e-8a2a-b4877274d5b6",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "rootConversationId": "790f8103-f9e4-44cc-abf7-487a9a3848b1",
+      "lastUserInput": "PROBE-M Use the invoke_subagent tool to start a subagent whose only task is to reply with the word K",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    },
+    {
+      "hookEventName": "SessionStart",
+      "conversationId": "38f5bc07-fd91-4392-8b05-42d271c030b0",
+      "rootConversationId": "38f5bc07-fd91-4392-8b05-42d271c030b0",
+      "lastUserInput": "PROBE-N Reply OK-N."
+    },
+    {
+      "hookEventName": "PreInvocation",
+      "conversationId": "38f5bc07-fd91-4392-8b05-42d271c030b0",
+      "rootConversationId": "38f5bc07-fd91-4392-8b05-42d271c030b0",
+      "lastUserInput": "PROBE-N Reply OK-N.",
+      "invocationNum": 0
+    },
+    {
+      "hookEventName": "Stop",
+      "conversationId": "38f5bc07-fd91-4392-8b05-42d271c030b0",
+      "rootConversationId": "38f5bc07-fd91-4392-8b05-42d271c030b0",
+      "lastUserInput": "PROBE-N Reply OK-N.",
+      "error": "",
+      "terminationReason": "NO_TOOL_CALL",
+      "fullyIdle": true,
+      "executionNum": 0,
+      "continuationActive": false
+    }
+  ]
+}

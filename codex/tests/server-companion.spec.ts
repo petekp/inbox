@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { makeServer } from '../src/server'
 import { readState, updateState } from '../src/state'
-import { codexCommandStore } from '../src/command-log'
-import { readViewers } from '../src/viewers'
-import { remoteRowVersion } from '../../core/remote/remote-commands'
+import { lockedCommandStore } from '../../node-host/session-state'
+import { readViewers } from '../../node-host/viewer-files'
+import { rowVersion } from '../../core/domain/preconditions'
 import type { RemoteCommand } from '../../core/remote/remote-commands'
 import { tempDir, removeTempDir } from './helpers'
 
@@ -21,7 +21,15 @@ test('desktop companion reads are passive and viewer updates preserve the origin
     s => ({
       ...s,
       lastAnswers: {
-        ledger: { at: now, turn: 1, reads: 'reply', isParsed: true, text: 'private model answer', chars: 20 },
+        ledger: {
+          at: now,
+          startedAt: now - 900,
+          turn: 1,
+          reads: 'reply',
+          isParsed: true,
+          text: 'private model answer',
+          chars: 20,
+        },
         status: null,
       },
       heldRows: ['i1'],
@@ -139,7 +147,7 @@ test('companion goal controls reject stale views and retain outcomes across retr
     id: `${now.toString(36)}-goal-control-fixture-${++sequence}`,
     session,
     issuedAt: now,
-    expected: remoteRowVersion(await readState(dir, session), 'goal'),
+    expected: rowVersion(await readState(dir, session), 'goal'),
     press,
   })
   const apply = (file: RemoteCommand) => {
@@ -150,7 +158,7 @@ test('companion goal controls reject stale views and retain outcomes across retr
   }
   const state = () => readState(dir, session)
   const commandState = async (id: string) =>
-    (await codexCommandStore(dir, session, () => now).read()).commands[id]?.state
+    (await lockedCommandStore(dir, session, () => now).read()).commands[id]?.state
   try {
     await apply(await command({ action: 'type', id: 'goal', text: 'Finish the settings screen' }))
     assert.equal((await state()).ledger.overview?.goal?.text, 'Finish the settings screen')
@@ -167,35 +175,6 @@ test('companion goal controls reject stale views and retain outcomes across retr
     assert.equal((await state()).ledger.overview?.goal?.text, 'Finish the profile screen')
     await apply(remove)
     assert.equal((await state()).ledger.overview?.goal?.text, 'Finish the profile screen')
-    await apply(await command({ action: 'remove-goal', id: 'goal' }))
-    await updateState(
-      dir,
-      session,
-      s => ({
-        ...s,
-        ledger: { ...s.ledger, overview: { ...s.ledger.overview!, suggestedGoal: 'Ship the settings screen' } },
-      }),
-      () => now,
-    )
-    const staleSuggestion = await command({ action: 'take-goal', id: 'goal' })
-    await updateState(
-      dir,
-      session,
-      s => ({
-        ...s,
-        ledger: { ...s.ledger, overview: { ...s.ledger.overview!, suggestedGoal: 'Ship the profile screen' } },
-      }),
-      () => now,
-    )
-    await apply(staleSuggestion)
-    assert.equal(await commandState(staleSuggestion.id), 'stale')
-    assert.equal((await state()).ledger.overview?.goal, null)
-    const take = await command({ action: 'take-goal', id: 'goal' })
-    await apply(take)
-    assert.equal((await state()).ledger.overview?.goal?.text, 'Ship the profile screen')
-    assert.equal(await commandState(take.id), 'applied')
-    await apply(take)
-    assert.equal((await state()).ledger.overview?.goal?.text, 'Ship the profile screen')
   } finally {
     await removeTempDir(dir, handle)
   }
@@ -246,7 +225,7 @@ test('a companion Compare queues once and keeps the design question open', async
       id: `${now.toString(36)}-compare-command-fixture`,
       session,
       issuedAt: now,
-      expected: remoteRowVersion(await readState(dir, session), 'i1'),
+      expected: rowVersion(await readState(dir, session), 'i1'),
       press: { action: 'compare', id: 'i1' },
     }
     const parsed = pressFile(JSON.stringify(command))
@@ -255,7 +234,7 @@ test('a companion Compare queues once and keeps the design question open', async
     await handle.companion(request, scope)
     await handle.companion(request, scope)
     const saved = await readState(dir, session)
-    assert.equal((await codexCommandStore(dir, session, () => now).read()).commands[command.id]?.state, 'applied')
+    assert.equal((await lockedCommandStore(dir, session, () => now).read()).commands[command.id]?.state, 'applied')
     assert.deepEqual(
       saved.ledger.items.map(item => item.ask),
       ['Which layout should we use?'],

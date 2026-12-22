@@ -2,16 +2,28 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { UNSTARTABLE_CODE } from '../core/domain/gh'
 import type { Run } from '../core/domain/gh'
-import { CLEARED_TOKENS, herdrLabels, herdrReporter, herdrTarget } from '../core/remote/herdr'
+import {
+  CLEARED_TOKENS,
+  herdrLabels,
+  herdrReporter,
+  herdrTarget,
+  pressFolder,
+  publishedSessionPath,
+} from '../core/remote/herdr'
 import { herdrEnvelope } from '../core/remote/herdr-envelope'
 import { pressFile } from '../core/remote/herdr-press-file'
 import type { HerdrFile } from '../core/remote/herdr-press-file'
 import { memoryViewerStores } from '../core/runtime/remote-viewers'
 import type { EnvelopeSource } from '../core/remote/herdr-envelope'
-import { publishSession, startHerdrFile } from '../core/remote/herdr-app'
+import { publishSession, pressDrainer, startHerdrFile } from '../core/remote/herdr-app'
 import type { HerdrFileHost, PublishFiles } from '../core/remote/herdr-app'
+import { PRESS_LIFETIME_MS } from '../core/domain/preconditions'
 import type { Session } from '../types'
 import { emptySession } from '../core/view/session-files'
+import { fakeHost } from './session-fake-host'
+import { BLOCKED_PR } from './session-helpers'
+import { startLocalPress } from '../core/remote/local-press'
+import type { LocalPressOutcome } from '../core/domain/session-tree'
 
 const SOURCE: EnvelopeSource = { host: 'codex', agent: 'Codex', sessionId: 's1', terminal: 't1', writtenAt: 5 }
 
@@ -42,6 +54,43 @@ describe('herdrTarget', () => {
       appHome: null,
     })
     expect(herdrTarget({ HC_TERMINAL_ID: 't1', HOME: 'person' })).toMatchObject({ appHome: null, hc: ['hc'] })
+  })
+
+  test('on Windows, which sets USERPROFILE and no HOME, the app home is under USERPROFILE with its separators', () => {
+    expect(herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'C:\\Users\\x' })).toEqual({
+      kind: 'terminal',
+      terminal: 't1',
+      appHome: 'C:\\Users\\x\\.config\\herdr-app',
+      hc: ['hc', 'C:\\Users\\x\\.local\\bin\\hc'],
+      herdrApp: ['herdr-app', 'C:\\Users\\x\\.local\\bin\\herdr-app'],
+    })
+    expect(
+      herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'C:\\Users\\x', HERDR_APP_HOME: 'D:\\herdr' }),
+    ).toMatchObject({ appHome: 'D:\\herdr' })
+    expect(
+      herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'C:\\Users\\x', HERDR_APP_HOME: '\\\\server\\share\\herdr' }),
+    ).toMatchObject({
+      appHome: '\\\\server\\share\\herdr',
+    })
+    expect(herdrTarget({ HC_TERMINAL_ID: 't1', USERPROFILE: 'Users\\x' })).toMatchObject({ appHome: null })
+    const gitBashHome = { HC_TERMINAL_ID: 't1', HOME: '/c/Users/x', USERPROFILE: 'C:\\Users\\x' }
+    expect(herdrTarget(gitBashHome)).toMatchObject({ appHome: 'C:\\Users\\x\\.config\\herdr-app' })
+    expect(herdrTarget({ ...gitBashHome, HERDR_APP_HOME: 'D:\\herdr' })).toMatchObject({ appHome: 'D:\\herdr' })
+    expect(herdrTarget({ ...gitBashHome, HOME: 'x', HERDR_APP_HOME: 'D:\\herdr' })).toMatchObject({
+      appHome: 'D:\\herdr',
+    })
+    expect(publishedSessionPath('C:\\Users\\x\\.config\\herdr-app', 's1')).toBe(
+      'C:\\Users\\x\\.config\\herdr-app\\inbox\\sessions\\s1.json',
+    )
+    expect(pressFolder('C:\\Users\\x\\.config\\herdr-app', 's1')).toBe(
+      'C:\\Users\\x\\.config\\herdr-app\\inbox\\presses\\s1',
+    )
+  })
+
+  test('on macOS and Linux, a Windows HERDR_APP_HOME names no app home, since it is a relative name there', () => {
+    expect(herdrTarget({ HC_TERMINAL_ID: 't1', HOME: '/home/p', HERDR_APP_HOME: 'C:\\herdr' })).toMatchObject({
+      appHome: null,
+    })
   })
 })
 
@@ -94,6 +143,7 @@ describe('herdrReporter', () => {
   })
 
   test('labels an app terminal with hc from PATH, else from ~/.local/bin, and keeps the one that started', async () => {
+    const HOME_SET = 'inbox.home=/home/person/.config/herdr-app'
     const ran: string[][] = []
     const run: Run = async args => {
       ran.push(args)
@@ -105,9 +155,9 @@ describe('herdrReporter', () => {
     expect(await report(run, async () => ({ target, tokens: { inbox: 'Ship\nit?' }, session: 's1' }))).toBe(true)
     expect(await report(run, async () => ({ target, tokens: { inbox: null }, session: null }))).toBe(true)
     expect(ran).toEqual([
-      ['hc', 'label', 't1', 'inbox.session=s1', 'inbox.status=Ship it?'],
-      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=s1', 'inbox.status=Ship it?'],
-      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=', 'inbox.status='],
+      ['hc', 'label', 't1', 'inbox.session=s1', HOME_SET, 'inbox.status=Ship it?'],
+      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=s1', HOME_SET, 'inbox.status=Ship it?'],
+      ['/home/person/.local/bin/hc', 'label', 't1', 'inbox.session=', 'inbox.home=', 'inbox.status='],
     ])
   })
 })
@@ -140,6 +190,7 @@ describe('herdrEnvelope', () => {
     expect(JSON.parse(JSON.stringify(herdrEnvelope(SOURCE, hostState)))).toEqual({
       format: 1,
       ...SOURCE,
+      recordsLookCopies: true,
       session: JSON.parse(JSON.stringify(presentation)),
     })
   })
@@ -160,6 +211,14 @@ describe('herdrEnvelope', () => {
     expect('isFetchingPrs' in idle).toBe(false)
     expect(fetching.session).toEqual(idle.session)
   })
+
+  test('says Claude Code holds the inbox messages only while it does', () => {
+    const held = herdrEnvelope({ ...SOURCE, isSendHeld: true }, emptySession())
+    const free = herdrEnvelope({ ...SOURCE, isSendHeld: false }, emptySession())
+
+    expect(held.isSendHeld).toBe(true)
+    expect('isSendHeld' in free).toBe(false)
+  })
 })
 
 describe('pressFile', () => {
@@ -170,10 +229,17 @@ describe('pressFile', () => {
       const tabPress = { ...PRESS, press: { action } }
       expect(pressFile(JSON.stringify(tabPress))).toEqual(read(tabPress))
     }
+    const resume = { ...PRESS, press: { action: 'resume', id: 'session' } }
+    expect(pressFile(JSON.stringify(resume))).toEqual(read(resume))
     for (const error of [null, 'no browser']) {
       const opened = { ...PRESS, result: { error } }
       expect(pressFile(JSON.stringify(opened))).toEqual(read(opened))
     }
+    const copied = {
+      ...PRESS,
+      result: { error: null, parts: [{ kind: 'copy', name: 'path to a.md', isCommand: false }] },
+    }
+    expect(pressFile(JSON.stringify(copied))).toEqual(read(copied))
     const checked = {
       ...PRESS,
       when: [
@@ -202,12 +268,17 @@ describe('pressFile', () => {
       [{ ...PRESS, press: { action: 'launch', id: 'q3' } }, 'unknown action launch'],
       [{ ...PRESS, press: { action: 'toString', id: 'q3' } }, 'unknown action toString'],
       [{ ...PRESS, press: { action: 'done' } }, 'done has no id'],
+      [{ ...PRESS, press: { action: 'resume' } }, 'resume has no id'],
       [{ ...PRESS, press: { action: 'pr-merge', id: 'q3' } }, 'pr-merge has no ref'],
       [{ ...PRESS, holds: { ...PRESS.holds, replies: { q2: 'now' } } }, 'holds without replies or discarded times'],
       [{ ...PRESS, holds: { ...PRESS.holds, shownSince: undefined } }, 'holds without shownSince'],
       [[PRESS], 'not an object'],
       [{ ...PRESS, result: { error: 3 } }, 'result without error'],
       [{ ...PRESS, result: null }, 'result without error'],
+      [
+        { ...PRESS, result: { error: null, parts: [{ kind: 'scroll', name: 'a', isCommand: false }] } },
+        'result with unreadable parts',
+      ],
       [{ ...PRESS, when: 'now' }, 'when is not a list of known checks'],
       [{ ...PRESS, when: [{ kind: 'row-version', row: 'q3' }] }, 'when is not a list of known checks'],
       [{ ...PRESS, when: [{ kind: 'launch-at', at: 99 }] }, 'when is not a list of known checks'],
@@ -215,6 +286,27 @@ describe('pressFile', () => {
     for (const [file, reason] of refused) expect(pressFile(JSON.stringify(file))).toEqual({ ok: false, reason })
     expect(pressFile('{"format":1,')).toEqual({ ok: false, reason: 'not JSON' })
   })
+})
+
+test('a Dismiss a scoped inbox pressed on a GitLab merge request is applied', async () => {
+  const ref = 'gitlab.com/group/sub/project!12'
+  const { host, delivered } = fakeHost(async () => null)
+  await host.update(s => ({
+    ...s,
+    ledger: { ...s.ledger, prs: [ref] },
+    prViews: { ...s.prViews, views: { [ref]: { ...BLOCKED_PR, ref, number: 12 } } },
+  }))
+  const pressedAt = await host.now()
+  const holds = { replies: {}, discarded: {}, shownSince: null, listInput: null }
+  const outcomes: LocalPressOutcome['outcome'][] = []
+
+  await startLocalPress(
+    host,
+    { format: 1, id: 'p1', pressedAt, press: { action: 'pr-dismiss', ref }, holds },
+    (_, o) => void outcomes.push(o.outcome),
+  )
+
+  expect([outcomes, (await host.read()).ledger.prs, delivered]).toEqual([['applied'], [], []])
 })
 
 describe('a report that the Herdr look shows the PRs tab', () => {
@@ -241,6 +333,33 @@ describe('a report that the Herdr look shows the PRs tab', () => {
     await startHerdrFile(host, file.file, 's1')
 
     expect([refreshes, updates]).toEqual([1, 0])
+  })
+})
+
+describe('a report that the Herdr look shows the Status', () => {
+  const REPORT = { format: 1, id: 'r1', statusShown: { at: 10 } }
+
+  test('is read, and refused without a time', () => {
+    expect(pressFile(JSON.stringify(REPORT))).toEqual({ ok: true, file: REPORT })
+    expect(pressFile(JSON.stringify({ ...REPORT, statusShown: {} }))).toEqual({
+      ok: false,
+      reason: 'statusShown without a time',
+    })
+  })
+
+  test('makes the host ask Herdr about the session’s delegates if a check is due, and changes nothing else', async () => {
+    let checks = 0
+    let updates = 0
+    const host = {
+      update: async () => void (updates += 1),
+      checkDelegatesIfDue: async () => void (checks += 1),
+    } as unknown as HerdrFileHost<Session>
+    const file = pressFile(JSON.stringify(REPORT))
+    if (!file.ok) throw new Error(file.reason)
+
+    await startHerdrFile(host, file.file, 's1')
+
+    expect([checks, updates]).toEqual([1, 0])
   })
 })
 
@@ -275,5 +394,52 @@ describe('a viewer heartbeat from the Herdr look', () => {
 
     expect([updates, republished]).toEqual([0, 1])
     expect(Object.keys(store.peek('s1'))).toEqual(['viewer-1'])
+  })
+
+  test('pressDrainer removes rejected format-2 viewer files and expired format-2 commands', async () => {
+    const clock = 100_000_000
+    const viewerFile = JSON.stringify({ ...HEARTBEAT, id: 'viewer-bad-1234567890', issuedAt: clock - 1_000 })
+    const expiredCmd = JSON.stringify({
+      format: 2,
+      kind: 'command',
+      id: `${(clock - PRESS_LIFETIME_MS - 1_000).toString(36)}-expired-cmd-123456`,
+      session: 's1',
+      issuedAt: clock - PRESS_LIFETIME_MS - 1_000,
+      expected: 'v1',
+      press: { action: 'done', id: 'i1' },
+    })
+    const activeCmd = JSON.stringify({
+      format: 2,
+      kind: 'command',
+      id: `${(clock - 1_000).toString(36)}-active-cmd-123456`,
+      session: 's1',
+      issuedAt: clock - 1_000,
+      expected: 'v1',
+      press: { action: 'done', id: 'i1' },
+    })
+    const dir = pressFolder('/app', 's1')
+    const disk = new Map<string, string>([
+      [`${dir}/a.json`, viewerFile],
+      [`${dir}/b.json`, expiredCmd],
+      [`${dir}/c.json`, activeCmd],
+    ])
+    const drain = pressDrainer(
+      {
+        list: async () => [...disk.keys()].map(p => p.split('/').pop()!),
+        read: async path => disk.get(path) ?? '',
+        move: async () => {},
+        remove: async path => {
+          disk.delete(path)
+        },
+      },
+      async () => true,
+      async () => {
+        throw new Error('rejected')
+      },
+      () => {},
+      () => clock,
+    )
+    await drain(dir, 's1')
+    expect([...disk.keys()]).toEqual([`${dir}/c.json`])
   })
 })

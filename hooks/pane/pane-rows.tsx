@@ -1,4 +1,4 @@
-import { desktopButtonPt, desktopLines, desktopTextPt } from './desktop-metrics'
+import { desktopLines, desktopTextPt } from './desktop-metrics'
 import { isStatusUnderActions } from '../../core/view/feedback'
 import { paneState } from '../mod/mod-state'
 import { paneAskTree } from './pane-ask-tree'
@@ -6,35 +6,36 @@ import { paneDesktopCard } from './pane-desktop-card'
 import { paneDesktopTree } from './pane-desktop-tree'
 import { partSpace } from './pane-part-space'
 import { newTitleTint } from './pane-title-tint'
-import type { PaneBase, PaneClient, PaneHandlers, Row } from './pane-context'
+import type { PaneHandlers, PaneRowsCtx, Row } from './pane-context'
 import { fieldKey, openFields } from './pane-keys'
-import type { PaneRowFrame } from './pane-row-frame'
-import type { PaneRowKeys } from './pane-row-keys'
-import type { PaneRowLines } from './pane-row-lines'
 import { settledScrollKey } from './pane-selection'
 import { rowClient, titleClient } from './pane-row-clients'
 import { heldClients, isComingBack } from './held-clients'
+import { DESKTOP_NO_SUBMIT, desktopFieldPt, fieldOverButtons } from './pane-field'
 import {
   DESKTOP_CELL_PT,
-  DESKTOP_FIELD_PT,
   DESKTOP_LINE_PT,
   DESKTOP_MARK_CELLS,
-  DESKTOP_REPLY_ROWS,
+  DESKTOP_PILL_PAD_CELLS,
   DESKTOP_SIDE_CELLS,
-  fieldRows,
+  desktopFieldRows,
   FRAME_INSET_PT,
-  REPLY_ROWS,
   SELECTED_GAP_PT,
   TERMINAL_SIDE_CELLS,
+  terminalFieldRows,
   TREE_LINE_AT,
 } from './pane-sizes'
 import type { RowPart } from '../../core/view/row-parts'
 import { DOT, ROW_COPY } from '../../core/view/rows'
 import { lineCount, partedLines, SELECTION_BAR, statusAfterTitle, type TreePos } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
+import { roundedFill } from './client-copy'
 
 export function paneRows(
-  {
+  ctx: PaneRowsCtx,
+  { editDraft, sendTyped, pressTitle }: Pick<PaneHandlers, 'editDraft' | 'sendTyped' | 'pressTitle'>,
+) {
+  const {
     hasClient,
     elements,
     indexOf,
@@ -74,71 +75,16 @@ export function paneRows(
     rowActions,
     desktopRowTextPt,
     keyLines,
-    keyRow,
     fieldActions,
+    fieldKeyRow,
     actionRows,
     keyedButton,
     answersFit,
     desktopFrame,
-  }: PaneClient &
-    Pick<
-      PaneBase,
-      | 'indexOf'
-      | 'at'
-      | 'collapsed'
-      | 'Box'
-      | 'space'
-      | 'Text'
-      | 'pal'
-      | 'Input'
-      | 'typing'
-      | 'drafts'
-      | 'look'
-      | 'now'
-      | 'ui'
-      | 'isAgeInSide'
-      | 'listColumns'
-      | 'isInline'
-      | 'e'
-      | 'optionsShown'
-      | 'blankLine'
-      | 'Button'
-      | 'settledLayout'
-      | 'shownTab'
-    > &
-    Pick<
-      PaneRowLines,
-      | 'columnsFor'
-      | 'gutterMark'
-      | 'toned'
-      | 'rowClientProps'
-      | 'feedbackLabel'
-      | 'pressedAge'
-      | 'withDoneText'
-      | 'feedbackColor'
-      | 'sideAge'
-      | 'withSideAge'
-      | 'unselectedLine'
-      | 'branch'
-      | 'desktopHairline'
-    > &
-    Pick<
-      PaneRowKeys,
-      | 'rowActions'
-      | 'desktopRowTextPt'
-      | 'keyLines'
-      | 'keyRow'
-      | 'fieldActions'
-      | 'actionRows'
-      | 'keyedButton'
-      | 'answersFit'
-    > &
-    Pick<PaneRowFrame, 'desktopFrame'>,
-  { editDraft, sendTyped, pressTitle }: Pick<PaneHandlers, 'editDraft' | 'sendTyped' | 'pressTitle'>,
-) {
+  } = ctx
   const newTitleColor = newTitleTint({ look, pal, now, ui, shownTab })
   const handleTint = (row: Row) => newTitleColor(row.id, row.handleTone ? pal.mark[row.handleTone] : pal.muted)
-  const { askTree, askEntries, hasTree, treeTextIndent } = paneAskTree(
+  const { askTree, rowEntries, hasTree, restColor, treeTextIndent } = paneAskTree(
     { look, Box, Text, pal, space },
     { branch },
     keyedButton,
@@ -152,6 +98,7 @@ export function paneRows(
     pal,
     space,
     partSpace: spaceBetween,
+    restColor,
     desktopFrame,
     desktopTreeLine,
     gutterMark,
@@ -206,32 +153,23 @@ export function paneRows(
     const isTyping = Input !== null && !!row.typeHint && typing === row.id
     const textWidth = listColumns - 1 - columns.textAt
     const submitLabel = look === 'desktop' ? ROW_COPY.send : 'send'
-    /** The terminal draws `⏎` and the submit label beside the field. */
-    const terminalFieldColumns = textWidth - cellWidth(`⏎ ${submitLabel}`) - 1
     const isDesktopFieldLine = isTyping && look === 'desktop'
     /** The field's line runs under the row's side column, which holds only the age beside the title. */
-    const desktopFieldLinePt = desktopRowTextPt + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT
-    /** The desktop field's Box shrinks it below its own width when its line cannot also hold its Send button. */
-    const desktopFieldPt = Math.min(DESKTOP_FIELD_PT, desktopFieldLinePt - desktopButtonPt(submitLabel, true))
-    /**
-     * A terminal field that passes one row takes all `REPLY_ROWS`. Claude Code's hint beside a field of several rows
-     * changes with the pane's width, so the rows its text wraps to cannot be counted here.
-     */
-    const fieldRowCount = (text: string) => {
-      if (look === 'desktop')
-        return fieldRows(text, line => desktopLines(line, desktopFieldPt).length, DESKTOP_REPLY_ROWS)
-      const fitsOneRow = fieldRows(text, line => lineCount(line, terminalFieldColumns), REPLY_ROWS) === 1
-      return fitsOneRow ? 1 : REPLY_ROWS
-    }
+    const fieldPt = desktopFieldPt(desktopRowTextPt + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT)
+    const fieldRowCount = (text: string) =>
+      look === 'desktop'
+        ? desktopFieldRows(text, fieldPt, (line, pt) => desktopLines(line, pt).length)
+        : terminalFieldRows(text, submitLabel, { textColumns: textWidth, boxColumns: e.props.bodyColumns }, lineCount)
+    const fieldRowsNow = !isTyping ? 1 : fieldRowCount(drafts[row.id]?.text ?? openFields.get(row.id)?.seed ?? '')
     const field =
       Input && isTyping ? (
         <Input
           key={fieldKey(row.id)}
           placeholder={row.typeHint}
           {...(openFields.get(row.id)?.seed ? { value: openFields.get(row.id)?.seed } : {})}
-          submitLabel={submitLabel}
+          submitLabel={look === 'desktop' ? DESKTOP_NO_SUBMIT : submitLabel}
           autoFocus
-          rows={fieldRowCount(drafts[row.id]?.text ?? openFields.get(row.id)?.seed ?? '')}
+          rows={fieldRowsNow}
           onInput={(value: string) => void editDraft(row.id, value)}
           onSubmit={(value: string, submit) => sendTyped(row.id, value, submit.surface)}
         />
@@ -239,18 +177,24 @@ export function paneRows(
     const f = feedbackLabel(row.id, row)
     const isStatusUnder = f !== null && isStatusUnderActions(f.feedback, isSelected)
     const titleAfter = (isStatusUnder ? null : pressedAge(row)) ?? (isAgeInSide ? undefined : row.titleAfter)
+    const { treeEntries, isDesktopTree, descriptionEntries } = rowEntries(row.view, {
+      options,
+      answerRow,
+      textWidth,
+      isSelected,
+    })
     const fitsStatusLine = (text: string) =>
       look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : cellWidth(text) <= textWidth
     const noteLines = row.fold?.note ? partedLines(row.fold.note.split(DOT), fitsStatusLine) : []
     const status = [
       ...noteLines.map(text => ({ text, color: pal.muted })),
-      ...(f && !f.isAfterTitle ? [{ text: f.text, color: feedbackColor(f.tone) }] : []),
+      ...(f && !f.isAfterTitle && !isStatusUnder ? [{ text: f.text, color: feedbackColor(f.tone) }] : []),
       ...(isTyping && paneState.fieldWithoutKeys === row.id ? [{ text: ROW_COPY.clickField, color: pal.muted }] : []),
     ]
 
     const titleWidth = textWidth - TERMINAL_SIDE_CELLS
     const fitsTitleLine = (text: string) =>
-      look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : text.length <= titleWidth
+      look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : cellWidth(text) <= titleWidth
     const after = titleAfter ? statusAfterTitle(titleAfter, row.title, fitsTitleLine) : null
     // Claude Code's terminal starts a new line at a line feed inside wrapped text.
     const shownAfter = after ? `${after.isUnder ? '\n' : ''}${after.text}` : ''
@@ -272,11 +216,7 @@ export function paneRows(
         : row.bodyAt
           ? row.bodyAt(look === 'desktop' ? fitsTitleLine : s => cellWidth(s) <= textWidth)
           : (row.body ?? null)
-    const treeEntries =
-      row.view && look === 'desktop' && isSelected ? askEntries(row.view, options, answerRow, Infinity) : []
-    const isDesktopTree = treeEntries.some(en => en.pos === 'mid' || en.pos === 'last')
     const isTrunkBridged = look === 'terminal' && isSelected && row.view !== undefined && hasTree(row.view, options)
-    const descriptionEntries = row.view && !isDesktopTree ? askEntries(row.view, options, answerRow, textWidth) : []
     const descriptionsBlock = row.view ? askTree(row.view.id, descriptionEntries, textWidth, spaceBetween) : null
     const bodyEnd: RowPart = body ? (row.bodyEnd ?? 'detail') : 'title'
     const treeEnd = (isDesktopTree ? treeEntries : descriptionEntries).at(-1)?.part ?? bodyEnd
@@ -303,34 +243,16 @@ export function paneRows(
         flexDirection="column"
         marginTop={spaceBetween(status.length > 0 ? 'status' : treeEnd, actionsPart)}
       >
-        {isTyping ? (
-          look === 'desktop' ? (
-            <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={space.buttonGap} rowGap={1}>
-              <Box flexShrink={1} minWidth={0} overflow="hidden">
-                {field}
-              </Box>
-              {/* The desktop Input supplies its own Send button. */}
-              {keyRow(
-                row.id,
-                fieldActions(row).filter(a => !a.key.startsWith('send-')),
-              )}
-            </Box>
-          ) : (
-            [
-              // Claude Code wraps a focused field of several rows at the pane's width less its hint, whatever its
-              // Box's width, and draws only one row of it in a narrower Box.
-              <Box key={`field-${row.id}`} width={e.props.bodyColumns} flexShrink={0}>
-                {field}
-              </Box>,
-              keyRow(row.id, fieldActions(row)),
-            ]
-          )
-        ) : (
-          actionRows(row.id, keys, more, textWidth)
-        )}
+        {isTyping && field
+          ? fieldOverButtons({ look, Box }, `field-${row.id}`, field, fieldKeyRow(row.id, fieldActions(row)), {
+              desktopPt: fieldPt,
+              textColumns: textWidth,
+              fieldColumns: e.props.bodyColumns,
+            })
+          : actionRows(row.id, keys, more, textWidth)}
         {isStatusUnder ? (
           <Box key="result" marginTop={spaceBetween(actionsPart, 'result')}>
-            <Text color={pal.muted} wrap="wrap">
+            <Text color={f.tone === 'error' ? pal.tone.error : pal.muted} wrap="wrap">
               {withDoneText(f.text, f.doneText)}
             </Text>
           </Box>
@@ -347,11 +269,13 @@ export function paneRows(
         titleColor: newTitleColor(row.id) ?? null,
         after: desktopAfter?.text ?? '',
         isAfterUnder: desktopAfter?.isUnder ?? false,
+        pad: DESKTOP_PILL_PAD_CELLS,
+        fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
         colors: {
           muted: pal.muted,
           hover: pal.raised,
           hoverText: pal.raisedText ?? null,
-          pressed: pal.selection ?? pal.raised,
+          pressed: pal.pressed ?? pal.raised,
         },
       })
     ) : (

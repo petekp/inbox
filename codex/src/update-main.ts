@@ -6,33 +6,64 @@ import { fileURLToPath } from 'node:url'
 import { findCli } from './cli'
 import { dataDir } from './data-dir'
 import { herdrOnWrite } from './host'
-import { eachOnWrite, registryOnWrite } from './registry'
+import { summaryOnWrite } from './summary'
+import { eachOnWrite } from '../../node-host/summary-publish'
 import { readState, useQuestionHistory } from './state'
-import { questionHistoryPlace } from './question-history'
-import { run } from './run'
+import { questionHistoryPlace } from '../../node-host/question-history'
+import { run } from '../../node-host/run'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
-import { delegateReader } from '../../core/remote/hc-terminals'
+import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { asksBelowReads } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
-import { codexAsk, statusRecords, refreshStatus, runUpdates } from './update'
-import { STATUS_REFRESH } from './detached-update'
+import { codexAsk, refreshStatus, runUpdates } from './update'
+import { nodeStatusRecords } from '../../node-host/status-record-files'
+import { STATUS_REFRESH } from '../../node-host/detached-update'
+import { nodePreviewPages } from '../../node-host/preview-pages'
+import { herdrLog } from '../../node-host/herdr-log'
+import { sessionPreviews } from '../../core/runtime/preview-pages'
+import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 
 async function main() {
   const sessionId = process.argv[2] ?? ''
   const isStatusRefresh = process.argv[3] === STATUS_REFRESH
   const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)))
   const dir = dataDir(process.env, pluginRoot)
-  useQuestionHistory(questionHistoryPlace(process.env, dir))
+  useQuestionHistory(questionHistoryPlace(process.env, dir, 'codex', readState))
   const { cliPath } = await readState(dir, sessionId)
   const cli = cliPath ?? (await findCli(process.env, run, process.ppid))
   const personHome = process.env.CODEX_HOME || join(homedir(), '.codex')
   const ask = codexAsk(run, cli, dir, personHome)
   const onWrite = eachOnWrite(
     herdrOnWrite(process.env, run, dir, Date.now),
-    registryOnWrite(process.env, dir, Date.now, null),
+    summaryOnWrite(process.env, dir, Date.now, null),
   )
-  const records = existsSync(join(pluginRoot, NEXT_BUILD_MARK)) ? statusRecords(dir, sessionId) : undefined
+  const records = existsSync(join(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords('codex', dir, sessionId) : undefined
   if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
-  else await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, delegateReader(herdrTarget(process.env), run))
+  else {
+    const delegate = resolveDelegateReader({
+      env: process.env,
+      herdrTarget: herdrTarget(process.env),
+      run,
+      stateFolder: localStateFolder(process.env),
+      localFiles: summaryFiles(() => undefined),
+    })
+    const asksBelow = asksBelowReads(
+      herdrTarget(process.env),
+      run,
+      summaryFiles(() => undefined),
+      localStateFolder(process.env),
+    )
+    const pages = nodePreviewPages(
+      process.env,
+      'codex',
+      join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
+      herdrLog(dir),
+    )
+    const previews = sessionPreviews(pages, sessionId)
+    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), asksBelow, previews)
+  }
 }
 
 main().catch(() => process.exit(0))

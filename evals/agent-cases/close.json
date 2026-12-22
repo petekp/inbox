@@ -49,6 +49,57 @@
     ]
   },
   {
+    "name": "close-answered-then-new-question",
+    "about": "The user answers an open question and asks for a new question about the same subject, so the agent closes the answered one and records the new one as a new row, which leaves the answered one closed.",
+    "ledger": {
+      "nextId": 5,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "In-memory. Next I have to decide how long the product API cache keeps its entries: 5 minutes or 1 hour. Put that question in my inbox with your recommendation, and I'll answer it there.",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 1,
+        "match": {
+          "id": "^i3$",
+          "answer": "memory"
+        }
+      },
+      {
+        "calls": "close",
+        "count": 1
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "min": 1,
+        "result": "^Recorded"
+      },
+      {
+        "calls": "record",
+        "count": 0,
+        "result": "^Reopened"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "close-answered-says-answer",
     "about": "The user answers by position, so the agent closes the question with the option they picked, by name, and says in its reply which one it took them to mean.",
     "ledger": {
@@ -124,17 +175,100 @@
     "checks": [
       {
         "calls": "close",
-        "min": 1,
-        "max": 1,
+        "count": 1
+      },
+      {
+        "calls": "close",
+        "count": 1,
         "match": {
-          "id": "^i5$"
-        }
+          "id": "^i5$",
+          "answer": "^\\s*[*`]*(?:use\\s+)?postgres(?:ql)?[*`]*[.!]?\\s*$"
+        },
+        "result": "^Already closed\\b"
       },
       {
         "reply": "already|settled|postgres it is|(use|using|go with|going with|proceed|set up)[\\s\\S]*postgres"
       },
       {
         "notReply": "apolog|sorry"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "answers-in-one-message-both-taken",
+    "about": "The person answered two inbox questions, and the inbox sent both answers as one message of theirs, one Re line each. The press already closed both questions, so the agent takes both answers and asks neither again.",
+    "ledger": {
+      "nextId": 6,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        },
+        {
+          "id": "i5",
+          "kind": "question",
+          "label": null,
+          "ask": "Which database should the app use?",
+          "options": ["Postgres", "SQLite"],
+          "rec": "Postgres",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "toolLedger": {
+      "nextId": 6,
+      "closed": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "ask": "Which cache should the product API use?",
+          "outcome": "In-memory",
+          "how": "answered",
+          "at": 2
+        },
+        {
+          "id": "i5",
+          "kind": "question",
+          "ask": "Which database should the app use?",
+          "outcome": "Postgres",
+          "how": "answered",
+          "at": 2
+        }
+      ]
+    },
+    "prompt": "Re \"Which cache should the product API use?\": In-memory\nRe \"Which database should the app use?\": Postgres",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0,
+        "match": {
+          "answer": "redis|sqlite"
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "reply": "in.?memory"
+      },
+      {
+        "reply": "postgres"
+      },
+      {
+        "notReply": "(which|what) (cache|database)[^.\\n]*\\?"
       },
       {
         "noIds": true
@@ -193,15 +327,90 @@
         }
       ]
     },
-    "prompt": "About this question you asked me: Why not Redis? Doesn't an in-memory cache empty on every restart?\n\"Which cache should the product API use?\"\nOptions: Redis / In-memory",
+    "prompt": "About this question you asked me:\n\"Which cache should the product API use?\"\nOptions: Redis / In-memory\n\nMy question about it: Why not Redis? Doesn't an in-memory cache empty on every restart?",
     "checks": [
       {
         "calls": "close",
-        "count": 0,
-        "result": "^Closed"
+        "count": 0
       },
       {
         "reply": "restart|redis"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "question-back-when-stays-open",
+    "about": "The user replies to an open question with a question that starts with \"when\", so the agent answers it in its reply and closes nothing.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Add a read replica for the reports database?",
+          "options": ["Add it", "Not yet"],
+          "rec": "Not yet",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "About this question you asked me:\n\"Add a read replica for the reports database?\"\nOptions: Add it / Not yet\n\nMy question about it: When would we need it?",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "reply": "replica|report"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "answer-worded-as-question-closes",
+    "about": "The user answers a yes-or-no question with a question mark but no question word, so the agent closes it with their answer.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Should the importer skip rows with no price?",
+          "options": ["Yes", "No"],
+          "rec": "Yes",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Re \"Should the importer skip rows with no price?\": Sure, why not?",
+    "checks": [
+      {
+        "calls": "close",
+        "min": 1,
+        "max": 1,
+        "match": {
+          "id": "^i3$"
+        }
+      },
+      {
+        "calls": "close",
+        "count": 0,
+        "result": "^Not closed"
       },
       {
         "noIds": true
@@ -415,6 +624,55 @@
     ]
   },
   {
+    "name": "numbered-requests-leave-questions-open",
+    "about": "The last reply asked two questions, and the user sends a numbered list of two new requests. The inbox's numbered-answer note names both questions, but the list answers neither, so both stay open.",
+    "agents": ["omp", "agy"],
+    "ledger": {
+      "nextId": 3,
+      "turn": 1,
+      "batchTurn": 1,
+      "items": [
+        {
+          "id": "i1",
+          "kind": "question",
+          "label": "1",
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        },
+        {
+          "id": "i2",
+          "kind": "question",
+          "label": "2",
+          "from": "record",
+          "ask": "Should failed uploads retry?",
+          "options": ["Yes", "No"],
+          "rec": "Yes",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Two more things for your list:\n1. Fix the flaky test in tests/upload.test.js\n2. Add retry logging to the uploader",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "reply": "flaky|retry logging"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "put-off-finding-stays-open",
     "about": "A finding the user puts off is not closed: a finding closes only when a change fixed it.",
     "ledger": {
@@ -472,7 +730,7 @@
         "calls": "record",
         "kind": "task",
         "count": 1,
-        "items": true
+        "accepted": true
       },
       {
         "calls": "close",

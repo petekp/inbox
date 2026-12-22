@@ -4,9 +4,9 @@ import { Window } from 'happy-dom'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { updateState } from '../src/state'
 import { makeServer } from '../src/server'
-import { POLL_MS } from '../src/settle'
 import TAB_HTML from '../src/tab.html'
 import { fakeRunner, removeTempDir, tempDir } from './helpers'
+import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
 test('the built tab closes the reply field of a row it collapses and keeps the draft, and two quick collapses stay collapsed whatever order the answers arrive in', async () => {
@@ -40,7 +40,10 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
     },
   })
   let isHolding = false
-  const held: { name: string; deliver: () => void }[] = []
+  const held: { name: string; deliver: () => Promise<void> }[] = []
+  let pressesTaken = 0
+  let viewsAsked = 0
+  let latestViewTaken = 0
   host.parent.postMessage = message => {
     const request = message as Parameters<typeof handle>[0]
     if (typeof request.id !== 'number') return
@@ -48,16 +51,22 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
       request.method === 'ui/initialize'
         ? Promise.resolve({ jsonrpc: '2.0', id: request.id, result: {} })
         : handle({ ...request, params: { ...request.params, _meta: { thread_id: 'renderer' } } })
-    const deliver = () =>
-      void response.then(data => queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data }))))
     const name = String(request.params?.name ?? '')
+    const view = name === 'inbox_view' ? ++viewsAsked : null
+    const deliver = async () => {
+      const data = await response
+      queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data })))
+      await pause(0)
+      if (name === 'inbox_press') pressesTaken++
+      if (view !== null) latestViewTaken = view
+    }
     if (isHolding && (name === 'inbox_press' || name === 'inbox_view')) held.push({ name, deliver })
-    else deliver()
+    else void deliver()
   }
   const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 280 && !ready(); n++) await pause(25)
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await pause(25)
   }
   const document = host.document
   const button = (label: string) => [...document.querySelectorAll('button')].find(b => b.textContent === label)
@@ -72,20 +81,20 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
     await until(() => /Check the build/.test(openRow()?.textContent ?? ''))
     await pause(PRESS_GUARD_MS + 50)
     button('Reply')!.click()
-    const input = document.querySelector('input')!
+    const input = document.querySelector('textarea')!
     input.value = 'Waiting for access'
     input.dispatchEvent(new host.Event('input', { bubbles: true }))
     pressTitle('Check the build')
-    assert.ok(document.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(document.querySelector('textarea') === null, 'the reply field is still drawn')
     assert.ok(openRow() === null, 'a row is open')
-    await pause(100)
+    await until(() => pressesTaken === 1)
     assert.ok(openRow() === null, 'a row opened after the answer')
     pressTitle('Check the build')
     await until(() => /Check the build/.test(openRow()?.textContent ?? ''))
-    assert.ok(document.querySelector('input') === null, 'the reply field opened again')
+    assert.ok(document.querySelector('textarea') === null, 'the reply field opened again')
     await pause(PRESS_GUARD_MS + 50)
     button('Reply')!.click()
-    assert.equal(document.querySelector('input')?.value, 'Waiting for access')
+    assert.equal(document.querySelector('textarea')?.value, 'Waiting for access')
     button('Cancel')!.click()
 
     await pause(PRESS_GUARD_MS + 50)
@@ -94,17 +103,20 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
     assert.ok(openRow() === null, 'a row is open')
     pressTitle('Tag the release')
     assert.match(openRow()?.textContent ?? '', /Tag the release/)
-    await pause(Math.max(PRESS_GUARD_MS, POLL_MS) + 50)
+    await pause(PRESS_GUARD_MS + 50)
+    await until(() => held.some(h => h.name === 'inbox_view'))
     pressTitle('Tag the release')
     assert.ok(openRow() === null, 'a row is open')
     assert.equal(held.filter(h => h.name === 'inbox_press').length, 2)
     isHolding = false
     for (const h of held.splice(0)) {
-      h.deliver()
-      await pause(40)
+      let isTaken = false
+      void h.deliver().then(() => (isTaken = true))
+      await until(() => isTaken)
       assert.ok(openRow() === null, `a row opened after a held ${h.name} answer`)
     }
-    await pause(POLL_MS + 100)
+    const asked = viewsAsked
+    await until(() => latestViewTaken > asked)
     assert.ok(openRow() === null, 'a row opened after the next poll')
   } finally {
     await host.happyDOM.close()

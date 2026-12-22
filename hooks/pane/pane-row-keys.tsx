@@ -5,18 +5,22 @@ import { linksRegionWidth, type LinksProps } from './links-client'
 import { linksClient } from './pane-row-clients'
 import type { PaneBase, PaneClient, PaneHandlers, Row } from './pane-context'
 import { followUpPresses, type KeyAction } from './pane-keys'
+import { maySendBeHeld } from '../mod/mod-consent'
 import {
   DESKTOP_CELL_PT,
   DESKTOP_BUTTON_PAD_CELLS,
   DESKTOP_LINK_GAP_CELLS,
+  DESKTOP_PILL_PAD_CELLS,
   DESKTOP_LINK_SLACK_CELLS,
   DESKTOP_MARK_CELLS,
   DESKTOP_SIDE_CELLS,
   FRAME_INSET_PT,
 } from './pane-sizes'
 import { actionLabel, fieldExit, ROW_COPY } from '../../core/view/rows'
+import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { wrapped } from './terminal-text'
-import { cellWidth, cutForEllipsis } from '../../core/domain/text'
+import { cellWidth, cutLine } from '../../core/domain/text'
+import { roundedFill } from './client-copy'
 
 export const HOTKEY_SEPARATOR = ': '
 
@@ -33,7 +37,7 @@ export function paneRowKeys(
     hasClient,
     elements,
     listColumns,
-    isOpenGuarded,
+    isRowGuarded,
     look,
     Button,
     Box,
@@ -42,10 +46,21 @@ export function paneRowKeys(
     space,
     Input,
     typing,
+    lastActions,
   }: PaneClient &
     Pick<
       PaneBase,
-      'listColumns' | 'isOpenGuarded' | 'look' | 'Button' | 'Box' | 'pal' | 'Text' | 'space' | 'Input' | 'typing'
+      | 'listColumns'
+      | 'isRowGuarded'
+      | 'look'
+      | 'Button'
+      | 'Box'
+      | 'pal'
+      | 'Text'
+      | 'space'
+      | 'Input'
+      | 'typing'
+      | 'lastActions'
     >,
   {
     unlessGuarded,
@@ -54,36 +69,36 @@ export function paneRowKeys(
     closeField,
   }: Pick<PaneHandlers, 'unlessGuarded' | 'sendDraft' | 'discardReply' | 'closeField'>,
 ) {
-  const shownLabel = (a: Pick<KeyAction, 'label' | 'variant'>) =>
-    actionLabel({ label: a.label, isPrimary: a.variant === 'primary' })
+  const shownLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'isOut'>) =>
+    actionLabel({ label: a.label, isPrimary: a.variant === 'primary', isOut: a.isOut })
   const desktopTextColumns = (markCells: number) => listColumns - markCells - DESKTOP_SIDE_CELLS
   const desktopColumnPt = (markCells: number) => desktopTextColumns(markCells) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
   const desktopRowTextPt = desktopColumnPt(DESKTOP_MARK_CELLS)
-  const desktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon'>) =>
+  const desktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>) =>
     a.icon ? `${a.icon} ${shownLabel(a)}` : shownLabel(a)
   /** A native Button grows to its whole label and widens its row with it, so a label wider than the row is cut here. */
-  const fittedDesktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon'>) => {
+  const fittedDesktopLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'icon' | 'isOut'>) => {
     const icon = a.icon ? `${a.icon} ` : ''
     const fits = (label: string) => desktopButtonPt(icon + label, a.variant === 'primary') <= desktopRowTextPt
-    const label = actionLabel({ label: a.label, isPrimary: a.variant === 'primary' }, fits)
+    const label = actionLabel({ label: a.label, isPrimary: a.variant === 'primary', isOut: a.isOut }, fits)
 
-    return icon + (fits(label) ? label : `${cutForEllipsis(label, fits)}…`)
+    return icon + cutLine(label, fits)
   }
   /** A terminal button's label, wrapped to `width` cells when it is given and the label is wider. */
-  const terminalLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'hotkey'>, width = Infinity) =>
+  const terminalLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'hotkey' | 'isOut'>, width = Infinity) =>
     terminalLabelLines(shownLabel(a), a, width).join(`\n${' '.repeat(terminalLabelCells(a))}`)
   const keyedButton =
-    (rowId: string, isFollowUp = false, width = Infinity) =>
+    (rowId: string, isFollowUp = false, width = Infinity, isPrimaryBold = false) =>
     ({ hotkey, kind: _kind, emphasis, icon, isOut = false, note: _note, ...action }: KeyAction) => {
       const { label: _label, ...unlabeled } = action
-      const isDim = isOpenGuarded || isOut
-      const label = terminalLabel({ ...action, ...(hotkey ? { hotkey } : {}) }, width)
+      const isDim = isRowGuarded(rowId) || isOut
+      const label = terminalLabel({ ...action, isOut, ...(hotkey ? { hotkey } : {}) }, width)
 
       return look === 'desktop' ? (
         <Button
           {...action}
           {...(isFollowUp ? { plain: true } : emphasis === 'primary' ? { variant: 'primary' as const } : {})}
-          label={fittedDesktopLabel({ ...action, ...(icon ? { icon } : {}) })}
+          label={fittedDesktopLabel({ ...action, isOut, ...(icon ? { icon } : {}) })}
           {...(isDim || isFollowUp ? { dimColor: true } : {})}
           onPress={press => unlessGuarded(rowId, press, action.onPress)}
         />
@@ -101,7 +116,13 @@ export function paneRowKeys(
                 {hotkey}
               </Text>
             ) : null}
-            {hotkey ? `${HOTKEY_SEPARATOR}${label}` : label}
+            {hotkey ? (
+              `${HOTKEY_SEPARATOR}${label}`
+            ) : isPrimaryBold && emphasis === 'primary' ? (
+              <Text bold>{label}</Text>
+            ) : (
+              label
+            )}
           </Button>
         </Box>
       )
@@ -109,7 +130,7 @@ export function paneRowKeys(
   // Emptied here, after the drawing's reads, so a click that lands while they run still finds the last presses.
   followUpPresses.clear()
   const followUpLinks = (rowId: string, more: KeyAction[]) => {
-    if (!hasClient) return null
+    if (!hasClient || maySendBeHeld(lastActions, rowId)) return null
     for (const a of more) followUpPresses.set(a.key, press => unlessGuarded(rowId, press, a.onPress))
     const props: LinksProps = {
       links: more.map(a => {
@@ -122,17 +143,19 @@ export function paneRowKeys(
         }
       }),
       gap: DESKTOP_LINK_GAP_CELLS,
+      pad: DESKTOP_PILL_PAD_CELLS,
+      fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
       slack: DESKTOP_LINK_SLACK_CELLS,
       fallbackColumns: desktopTextColumns(DESKTOP_MARK_CELLS),
-      isGuarded: isOpenGuarded,
-      colors: { muted: pal.muted, hover: null },
+      isGuarded: isRowGuarded(rowId),
+      colors: { muted: pal.muted, hover: null, pressed: pal.pressed ?? null },
     }
 
     // A Client takes no flexShrink or minWidth, so this Box gives it the room left on its line. In the Claude app,
     // the wrapping row moves a Box this wide to the next line whole when the room left is narrower, and then shrinks
     // it to the line.
     return (
-      <Box flexGrow={1} flexShrink={1} minWidth={0} width={linksRegionWidth(props)}>
+      <Box flexGrow={1} flexShrink={1} minWidth={0} width={linksRegionWidth(props)} marginLeft={-props.pad}>
         {linksClient(elements, `links-${rowId}`, props)}
       </Box>
     )
@@ -170,6 +193,12 @@ export function paneRowKeys(
       </Box>
     )
   }
+  /** An open field's buttons on one line. On the terminal the primary one is bold, as desktop draws it filled. */
+  const fieldKeyRow = (rowId: string, keys: KeyAction[]) => (
+    <Box flexDirection="row" columnGap={space.buttonGap}>
+      {keys.map(keyedButton(rowId, false, Infinity, true))}
+    </Box>
+  )
   const keyBindings = (keys: KeyAction[], suffix = '') =>
     keys.flatMap(({ key, hotkey, kind: _kind, emphasis: _emphasis, icon: _icon, isOut: _isOut, note: _note, ...k }) =>
       hotkey ? [<Button key={`${key}${suffix}`} plain hotkey={hotkey} {...k} label={shownLabel(k)} />] : [],
@@ -233,27 +262,32 @@ export function paneRowKeys(
       more: pressable(row.moreKeys?.() ?? []),
     }
   }
-  const fieldActions = (row: Row): KeyAction[] => [
-    {
-      key: `send-${row.id}`,
-      label: ROW_COPY.send,
-      kind: 'handoff',
-      onPress: press => sendDraft(row.id, press.surface),
-    },
-    row.view && fieldExit(row.view) === 'discard'
-      ? {
-          key: `discard-${row.id}`,
-          label: ROW_COPY.discard,
-          kind: 'view',
-          onPress: () => void discardReply(row.id),
-        }
-      : {
-          key: `cancel-${row.id}`,
-          label: ROW_COPY.cancel,
-          kind: 'view',
-          onPress: () => void closeField(row.id),
-        },
-  ]
+  const fieldActions = (row: Row): KeyAction[] =>
+    inFieldOrder<KeyAction>({
+      submit: {
+        key: `send-${row.id}`,
+        label: ROW_COPY.send,
+        kind: 'handoff',
+        emphasis: FIELD_EMPHASIS.submit,
+        onPress: press => sendDraft(row.id, press.surface),
+      },
+      leave:
+        row.view && fieldExit(row.view) === 'discard'
+          ? {
+              key: `discard-${row.id}`,
+              label: ROW_COPY.discard,
+              kind: 'view',
+              emphasis: FIELD_EMPHASIS.leave,
+              onPress: () => void discardReply(row.id),
+            }
+          : {
+              key: `cancel-${row.id}`,
+              label: ROW_COPY.cancel,
+              kind: 'view',
+              emphasis: FIELD_EMPHASIS.leave,
+              onPress: () => void closeField(row.id),
+            },
+    })
 
   return {
     desktopColumnPt,
@@ -266,6 +300,7 @@ export function paneRowKeys(
     actionRows,
     rowActions,
     fieldActions,
+    fieldKeyRow,
     keyedButton,
     answersFit,
   }

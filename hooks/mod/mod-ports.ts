@@ -1,5 +1,6 @@
 import type {
   AgentInfo,
+  ApiMessage,
   ModelCompleteRequest,
   ModelCompleteResult,
   ModelForkRequest,
@@ -24,9 +25,9 @@ import type { EngineCalls } from './mod-engine-calls'
 import type { HerdrCalls } from './mod-herdr'
 import type { HistoryEngine } from './mod-history'
 import type { SaveEngine } from './mod-saves'
-import type { ModSession, Owner } from './mod-sessions'
+import type { Committed, ModSession, Owner } from './mod-sessions'
 import type { SessionHost } from '../../core/runtime/session-host'
-import type { UiEvent } from '../../core/view/ui-controller-types'
+import type { UiCommand, UiEvent } from '../../core/view/ui-controller-types'
 
 /** The request id of the inbox pane, which every pane call names. */
 export const PANE = 'inbox'
@@ -72,6 +73,9 @@ type AtomStore = {
   dialogs: AtomCalls<InboxState['dialogs']>
   redraw: AtomCalls<number>
   runningFrame: AtomCalls<number>
+  railCheck: AtomCalls<number>
+  /** The versions of the state the pane draws from, as one string, for the look it draws in. */
+  paneVersions: (isTerminalLook: boolean) => Promise<string>
   /** Read only here: `writeSession` writes it. */
   session: Pick<AtomCalls<ModSession>, 'read'>
   away: AtomCalls<InboxState['away']>
@@ -115,9 +119,12 @@ type ConversationCalls = {
   root: () => Promise<string>
   turns: () => Promise<number>
   messages: () => Promise<SessionMessage[]>
+  /** The messages the next model request is built from, with the last compaction's summary in place of what it replaced. */
+  requestMessages: () => Promise<ApiMessage[]>
   /** Adds `text` to the transcript as a user message. */
   append: (text: string) => Promise<unknown>
-  submit: (text: string) => Promise<PromptSubmitResult>
+  /** Sends `text` as the person's prompt, backed by their act `consent` when given. */
+  submit: (text: string, consent?: string) => Promise<PromptSubmitResult>
   agents: () => Promise<AgentInfo[]>
   /** The permission verdict the session would give a call, from a query that runs nothing. */
   checkTool: (tool: string, input: Record<string, unknown>) => Promise<ToolCheckResult>
@@ -126,7 +133,9 @@ type ConversationCalls = {
 /** What the mod registers as it turns on, and the session facts, environment variables and plugin files it reads. */
 type SetupCalls = {
   registerCommand: () => Promise<unknown>
-  registerTool: (tool: ToolSpec) => Promise<unknown>
+  registerTool: (tool: ToolSpec) => Promise<{ tool: string }>
+  /** The names of the tools the model can call now. */
+  listTools: () => Promise<string[]>
   surfaces: () => Promise<readonly RenderSurface[]>
   /** `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_CHILD_SESSION`. */
   launchEnv: () => Promise<[string | undefined, string | undefined]>
@@ -165,9 +174,12 @@ export type Mod = {
   /** Writes the drawn session. Of the modules that name their fields, only the session write loop, the state upgrade and message delivery take it. */
   writeSession: (change: (s: ModSession) => ModSession) => Promise<ModSession>
   /** Changes `owner`'s session, as `commit` in `hooks/mod/mod-session-write.ts` does. */
-  commit: (owner: Owner, change: (s: Session) => Session | Promise<Session>) => Promise<Session>
-  /** Runs events through the shared controller, as `sendUi` in `hooks/mod/mod-ui-loop.ts` does. */
-  sendUi: (events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) => Promise<void>
+  commit: (owner: Owner, change: (s: Session) => Session | Promise<Session>) => Promise<Committed>
+  /**
+   * Runs events through the shared controller, as `sendUi` in `hooks/mod/mod-ui-loop.ts` does, and gives the commands
+   * it started.
+   */
+  sendUi: (events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) => Promise<readonly UiCommand[]>
   /** Publishes the session to the Herdr look, as `publishStatus` in `hooks/mod/mod-publish.ts` does. */
   publishStatus: (isEnding?: boolean, isExit?: boolean) => Promise<boolean>
   /** Starts or ends the Status look, as `syncLook` in `hooks/mod/mod-pane-open.ts` does. */

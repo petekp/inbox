@@ -1,7 +1,5 @@
-import { Icon } from './row-actions'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { textLevelOf } from '../../core/view/status-page-parts'
-import { milestoneKeyPlan } from '../../core/view/status-keys'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import { isOneLineMilestone } from '../../core/view/status-gaps'
 import { tabState } from './tab-state'
@@ -11,7 +9,7 @@ import { chevronOf, ParentName } from './tab-status-fold'
 import { markClassOf, MarkGlyph, pulseInStep } from './tab-parts'
 import { SUBJECTS_ATTRIBUTE } from './tab-shown'
 import { connectorClass, lineMotion, type ConnectorMotion } from './tab-line-steps'
-import { fitMergedLine, Keys } from './tab-status-line'
+import { fitMergedLine } from './tab-status-line'
 
 /** A milestone's line. A subject drawn in its place adds what a subject's row draws. */
 export function MilestoneLine({
@@ -20,7 +18,7 @@ export function MilestoneLine({
   connector,
 }: {
   m: MilestoneRow
-  motion: string
+  motion?: string
   connector: { motion: ConnectorMotion } | null
 }) {
   const fold = m.foldId
@@ -58,15 +56,13 @@ export function MilestoneLine({
             data-fold={foldMotion(fold)}
             onClick={e => clickFold(e, tabState.ui.statusUnfolded.includes(fold), () => toggleStatusFold(fold))}
           >
-            <span class="faint">{m.name}</span>
-            <Icon name={tabState.ui.statusUnfolded.includes(fold) ? 'down' : 'right'} />
+            <NameLine
+              name={m.name}
+              stall={null}
+              chevron={{ isFolded: !tabState.ui.statusUnfolded.includes(fold), count: null, level: 'faint' }}
+            />
           </button>
         )}
-        {x?.waitsOn ? (
-          <div class="tone-needsYou clamp" style={{ '--lines': STATUS_TEXT_LINES }}>
-            {x.waitsOn}
-          </div>
-        ) : null}
         {m.text ? (
           <div class={`${textLevelOf(m)} clamp`} style={{ '--lines': STATUS_TEXT_LINES }}>
             {m.text}
@@ -80,7 +76,6 @@ export function MilestoneLine({
           />
         ) : null}
         {m.was ? <WasLine was={m.was} /> : null}
-        {fold === null ? <Keys keys={milestoneKeyPlan(m)} /> : null}
       </div>
     </div>
   )

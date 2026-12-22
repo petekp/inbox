@@ -1,8 +1,10 @@
-import { isClientNew, PANE_PAD_PER_CLIENT_PAD, withCopy } from './client-copy'
+import { inPaneUnits, isClientNew, PANE_PAD_PER_CLIENT_PAD, roundedFill, withCopy } from './client-copy'
+import { desktopTextPt } from './desktop-metrics'
 import { foldTree, type FoldProps } from './fold-client'
 import { noteShown } from './held-clients'
 import { linksTree, type LinksProps } from './links-client'
 import type { PaneClient } from './pane-context'
+import { DESKTOP_CELL_PT, DESKTOP_FRAME_BORDER_CELLS, DESKTOP_PILL_PAD_CELLS, FRAME_INSET_PT } from './pane-sizes'
 import { parentTree, type ParentProps } from './parent-client'
 import { rowTree, type RowProps } from './row-client'
 import { titleTree, type TitleProps } from './title-client'
@@ -30,24 +32,45 @@ export function titleClient(elements: Elements, key: string, props: TitleProps) 
   noteShown(key, { kind: 'title', props })
   const { Box, Text } = elements
 
-  return withCopy(
-    Box,
-    isNew,
-    <elements.Client key={key} module="./title-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => titleTree(props, { Box, Text }, AT_REST),
+  return (
+    <Box key={`${key}-pad`} marginLeft={-props.pad} marginRight={-props.pad}>
+      {withCopy(
+        Box,
+        isNew,
+        <elements.Client key={key} module="./title-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
+        () => titleTree(props, { Box, Text }, AT_REST, inPaneUnits(props.fill)),
+      )}
+    </Box>
   )
 }
 
-/** A fold's line, which folds or unfolds on a click. */
-export function foldClient(elements: Elements, key: string, props: FoldProps) {
+/** A fold's line, which folds or unfolds on a click on its label's pill. */
+export function foldClient(
+  elements: Elements,
+  key: string,
+  line: Omit<FoldProps, 'labelCells' | 'pad' | 'fill' | 'frameInsetCells'>,
+) {
   const isNew = isClientNew(key)
   const { Box, Text } = elements
+  const labelText = line.units
+    ? line.units
+        .flat()
+        .map(part => part.text)
+        .join('')
+    : line.label
+  const props: FoldProps = {
+    ...line,
+    labelCells: desktopTextPt(`${labelText}\u00a0${line.chevron}`) / DESKTOP_CELL_PT,
+    pad: DESKTOP_PILL_PAD_CELLS,
+    fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
+    frameInsetCells: DESKTOP_FRAME_BORDER_CELLS + FRAME_INSET_PT / DESKTOP_CELL_PT,
+  }
 
   return withCopy(
     Box,
     isNew,
     <elements.Client key={key} module="./fold-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => foldTree(props, { Box, Text }, false, PANE_PAD_PER_CLIENT_PAD),
+    () => foldTree(props, { Box, Text }, AT_REST, PANE_PAD_PER_CLIENT_PAD, inPaneUnits(props.fill)),
   )
 }
 
@@ -61,7 +84,8 @@ export function linksClient(elements: Elements, key: string, props: LinksProps) 
     Box,
     isNew,
     <elements.Client key={key} module="./links-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => linksTree(props, { Box, Text }, null, props.fallbackColumns),
+    () =>
+      linksTree(props, { Box, Text }, { hover: null, pressed: null }, props.fallbackColumns, inPaneUnits(props.fill)),
   )
 }
 
@@ -70,10 +94,14 @@ export function parentClient(elements: Elements, key: string, props: ParentProps
   const isNew = isClientNew(key)
   const { Box, Text } = elements
 
-  return withCopy(
-    Box,
-    isNew,
-    <elements.Client key={key} module="./parent-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-    () => parentTree(props, { Box, Text }, false),
+  return (
+    <Box key={`${key}-pad`} marginLeft={-props.pad} marginRight={-props.pad}>
+      {withCopy(
+        Box,
+        isNew,
+        <elements.Client key={key} module="./parent-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
+        () => parentTree(props, { Box, Text }, AT_REST, inPaneUnits(props.fill)),
+      )}
+    </Box>
   )
 }

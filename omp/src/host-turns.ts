@@ -1,50 +1,95 @@
+import { DELEGATE_UNREAD } from '../../core/remote/hc-terminals'
 import { isSameTaskList, ompTodoFromBranch } from '../../core/domain/host-tasks'
 import { guidanceText } from '../../core/domain/model-text'
 import { gitPlaceIn } from '../../core/domain/gh'
+import type { GitPlace } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
-import { messageTyped, notePrompt, turnStarted, placed, cutOffTurn } from '../../core/runtime/session-turns'
+import {
+  cleared,
+  compacted,
+  messageTyped,
+  notePrompt,
+  startTurn,
+  turnStarted,
+  placed,
+  cutOffTurn,
+} from '../../core/runtime/session-turns'
 import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { childrenCutOff, delegatesSettled } from '../../core/domain/children'
 import { runUpdates } from '../../core/runtime/session-host'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
+import { withAttemptsUncertain } from '../../core/runtime/session-presses'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { turnReply } from '../../core/domain/text'
 import { readState } from './state'
+import type { OmpState } from './state'
 import { ompCommandStore } from './command-log'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { OMP } from './texts'
 import { isDismissedAsk } from './tool-calls'
-import { isUnattended, sessionIdOf } from './host-context'
+import { isRunContinuing, isUnattended, sessionIdOf } from './host-context'
 import { keptUi } from './host-panel'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
 import { lastAssistant, stopOf, textOfBlocks, userText } from './omp-messages'
 import type { Reply } from './omp-messages'
+import { takeOutOfEditor, withdrawnSends } from './withdrawn-sends'
+import type { EditorContext } from './withdrawn-sends'
 
 export const MESSAGE_TYPE = 'inbox'
 
+/**
+ * The session placed in `cwd`, the folder omp runs it in now. omp's `/move` and `/wt` move a session to another
+ * folder, and its place then starts over there.
+ */
+function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
+  return placed(s.place?.folder === cwd ? s : { ...s, place: null }, cwd, git)
+}
+
 export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   const { deps, dir, openPanels, prepared, run, memory, dropTools, showBand, sendNotes } = context
-  const {
-    change,
-    endedTurn,
-    hostFor,
-    updateHostFor,
-    reportCounts,
-    reportEnded,
-    prepare,
-    continueFork,
-    catchUpUnseen,
-    fetchPrsNow,
-  } = sessions
+  const { change, endedTurn, hostFor, updateHostFor, reportCounts, reportEnded, prepare, continueFork, catchUpUnseen } =
+    sessions
 
   let noted: { id: string; prompt: string; notes: string[] } | null = null
 
   /**
-   * The text of each assistant message in this run since the turn's prompt, in order, and whether the last one finished
-   * a reply.
+   * The text of each assistant message in this run since the turn's prompt, in order, whether the last one finished
+   * a reply, and whether it failed, which ends the turn with no reply, as at agent_end.
    */
-  let agentTexts: { id: string; texts: string[]; isFinished: boolean } | null = null
+  let agentTexts: { id: string; texts: string[]; isFinished: boolean; isFailed: boolean } | null = null
+
+  /** The session whose run omp has open in this process. omp 19.2 drops an open run at `/new` or a switch with no `agent_end`. */
+  let running: string | null = null
+
+  /**
+   * The session whose run waits on outside work, after its turn ended. When that work ends the run with no loop after
+   * it, omp 19.2 sends a plain `agent_end` with the same messages, which ends no turn.
+   */
+  let paused: string | null = null
+  /** The session whose prompt reached `before_agent_start` and has not started a run yet. */
+  let prompted: string | null = null
+  /** How many times each session was cleared, so a reply that ends across a `/clear` stays out of the new conversation. */
+  const clears = new Map<string, number>()
+  /** The folder each session ran in at its last event, so a move between turns places it again. */
+  const cwds = new Map<string, string>()
+  /** The sessions started in this process. A send saved before a session's first start here was cut off. */
+  const startedIds = new Set<string>()
+
+  /** omp's `/move` and `/wt` move a session between turns, and announce it with a message. */
+  const followMove = (ctx: OmpContext) => {
+    const id = sessionIdOf(ctx)
+    const cwd = ctx.cwd
+    const before = cwds.get(id)
+    cwds.set(id, cwd)
+    if (before === undefined || before === cwd) return
+    deps.background(
+      gitPlaceIn(run, cwd)
+        // A later move wins over an earlier one whose git read ends last.
+        .then(git => change(id, s => (cwds.get(id) === cwd ? placedAt(s, cwd, git) : s)))
+        .catch(() => undefined),
+    )
+  }
 
   /**
    * Counts a prompt that reached the agent: matches it to a press and returns the notes the agent is told.
@@ -57,9 +102,10 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const hostTasks = finishedReply === null ? [] : ompTodoFromBranch(ctx.sessionManager.getBranch())
     let notes: string[] = []
     let arrival: string | null | undefined
+    const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
     const written = await change(id, s => {
       const before = finishedReply === null ? s : turnStarted(endedTurn(id, s, finishedReply, at, { hostTasks }), at)
-      const r = notePrompt(OMP, before, text, openPanels.has(id))
+      const r = notePrompt(OMP, before, text, openPanels.has(id), delegate)
       notes = r.notes
       arrival = r.sentBy?.deliveryId
 
@@ -77,22 +123,38 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   /** Takes the reply the agent finished in this run since the turn's prompt, if any. */
   function takeFinishedReply(id: string): string | null {
     if (agentTexts?.id !== id || !agentTexts.isFinished) return null
-    const { texts } = agentTexts
+    const finished = agentTexts
     agentTexts = null
 
-    return turnReply(texts)
+    return replyOf(finished)
   }
+
+  const replyOf = ({ texts, isFailed }: { texts: string[]; isFailed: boolean }) => (isFailed ? '' : turnReply(texts))
 
   const start = async (ctx: OmpContext, parentFile?: string) => {
     if (isUnattended(ctx)) return dropTools()
     // No turn runs as a session starts, so a running turn saved here was cut off by a process that ended.
     const id = sessionIdOf(ctx)
+    const isFirstStart = !startedIds.has(id)
+    startedIds.add(id)
     const left = memory.shownId ?? undefined
     memory.shownId = id
     memory.framesFor = id
     memory.shownCwd = () => ctx.cwd
+    cwds.set(id, ctx.cwd)
+    const abandoned = running !== id ? running : null
+    if (abandoned !== null) context.openDialogs.delete(abandoned)
     reportCounts(id, left === id ? undefined : left)
+    // Before this process sends anything for the session, an attempt saved as sending was cut off by one that ended.
+    const isSendCutOff =
+      isFirstStart && (await readState(dir, id).catch(() => null))?.sent.some(x => x.phase === 'attempting')
+    if (isSendCutOff) await change(id, s => withAttemptsUncertain(s)).catch(() => undefined)
     context.presses.follow(ctx)
+    if (abandoned !== null) {
+      running = null
+      if (agentTexts?.id === abandoned) agentTexts = null
+      await change(abandoned, s => cutOffTurn(s, deps.now())).catch(() => undefined)
+    }
     // Subagents run in this process, so the ones a saved session lists running ended with the process that ran them.
     const saved = await readState(dir, id).catch(() => null)
     const isCutOff = saved?.presence.isTurnRunning || saved?.ledger.overview?.children.some(c => c.endedAt === null)
@@ -108,7 +170,9 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
         .then(async () => {
           const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch())
           const git = await gitPlaceIn(run, ctx.cwd)
-          await change(id, s => placed(isSameTaskList(s.hostTasks, hostTasks) ? s : { ...s, hostTasks }, ctx.cwd, git))
+          await change(id, s =>
+            placedAt(isSameTaskList(s.hostTasks, hostTasks) ? s : { ...s, hostTasks }, ctx.cwd, git),
+          )
         })
         .catch(() => undefined)
         .then(() => catchUpUnseen(ctx)),
@@ -118,12 +182,16 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   const onSessionShutdown = async (_event: unknown, ctx: OmpContext) => {
     const id = sessionIdOf(ctx)
     openPanels.delete(id)
+    context.openDialogs.delete(id)
     const kept = context.uiStates.get(id)
     context.uiStates.delete(id)
     if (kept !== undefined) await change(id, s => ({ ...s, ...keptUi(kept) })).catch(() => undefined)
     prepared.delete(id)
+    cwds.delete(id)
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
+    if (running === id) running = null
+    if (paused === id) paused = null
     if (id !== memory.shownId) return
     memory.shownId = null
     memory.shownCwd = null
@@ -135,6 +203,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     if (isUnattended(ctx)) return
     prepare(ctx)
     const id = sessionIdOf(ctx)
+    prompted = id
     const guidance = guidanceText(OMP)
     const systemPrompt = event.systemPrompt.includes(guidance) ? event.systemPrompt : [...event.systemPrompt, guidance]
     // omp can run this handler again for one prompt. The prompt counts once.
@@ -171,9 +240,16 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   const onAgentStart = async (_event: unknown, ctx: OmpContext) => {
     if (isUnattended(ctx)) return
     const id = sessionIdOf(ctx)
+    // A loop that goes on with the run's turn keeps the texts the agent wrote before it.
+    if (running === id) return
+    running = id
+    if (paused === id) paused = null
     if (agentTexts?.id === id) agentTexts = null
+    // A run that a background job's result starts has no prompt, which would have counted its turn.
+    const isPrompted = prompted === id
+    prompted = null
     const startedAt = deps.now()
-    await change(id, s => turnStarted(s, startedAt)).catch(() => undefined)
+    await change(id, s => turnStarted(isPrompted ? s : startTurn(s), startedAt)).catch(() => undefined)
   }
 
   const onTurnStart = async (_event: unknown, ctx: OmpContext) => {
@@ -182,14 +258,18 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     await change(sessionIdOf(ctx), s => (s.stop ? { ...s, stop: null } : s)).catch(() => undefined)
   }
 
-  // An assistant message with tool calls goes on working, so only one without them finishes a reply.
+  // An assistant message with tool calls goes on working, so only one without them finishes a reply. omp 19.4.10 starts
+  // a queued prompt after a failed message before the run's agent_end.
   const onMessageEnd = (event: { message: unknown }, ctx: OmpContext) => {
     const message = event.message as Reply
-    if (isUnattended(ctx) || message.role !== 'assistant' || !Array.isArray(message.content)) return
+    if (isUnattended(ctx)) return
+    followMove(ctx)
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) return
     const id = sessionIdOf(ctx)
     const texts = agentTexts?.id === id ? agentTexts.texts : []
-    const isFinished = !message.content.some((b: { type?: unknown }) => b.type === 'toolCall')
-    agentTexts = { id, texts: [...texts, textOfBlocks(message.content)], isFinished }
+    const isFailed = message.stopReason === 'error'
+    const isFinished = isFailed || !message.content.some((b: { type?: unknown }) => b.type === 'toolCall')
+    agentTexts = { id, texts: [...texts, textOfBlocks(message.content)], isFinished, isFailed }
   }
 
   /**
@@ -211,7 +291,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
       if (agentTexts === finished) agentTexts = null
       else if (finished && agentTexts?.id === id)
         agentTexts = { ...agentTexts, texts: agentTexts.texts.slice(finished.texts.length) }
-      const notes = await arrive(ctx, id, text, finished ? turnReply(finished.texts) : null)
+      const notes = await arrive(ctx, id, text, finished ? replyOf(finished) : null)
       noted = { id, prompt: text, notes }
       if (notes.length > 0) {
         sendNotes(notes)
@@ -221,18 +301,35 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     }
   }
 
-  const onAgentEnd = async (event: { willContinue?: boolean; messages: readonly unknown[] }, ctx: OmpContext) => {
-    if (isUnattended(ctx) || event.willContinue) return
-    prepare(ctx)
+  const onAgentEnd = async (
+    event: { willContinue?: boolean; awaitingAsyncWork?: boolean; messages: readonly unknown[] },
+    ctx: OmpContext,
+  ) => {
+    if (isUnattended(ctx) || isRunContinuing(event)) return
     const id = sessionIdOf(ctx)
+    if (paused === id) {
+      paused = null
+      return
+    }
+    if (running === id) running = null
+    if (prompted === id) prompted = null
+    if (event.awaitingAsyncWork) paused = id
+    prepare(ctx)
     const texts = agentTexts?.id === id ? agentTexts.texts : []
     if (agentTexts?.id === id) agentTexts = null
+    // Taken before the first wait: a `/fork` during the reply switches `ctx` to the fork before this handler ends.
+    const host = hostFor(ctx)
+    const updateHost = updateHostFor(ctx)
+    const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch())
+    const clearsAtEnd = clears.get(id) ?? 0
     const last = lastAssistant(event.messages)
+    const editor = last?.stopReason === 'aborted' ? (ctx as OmpContext & EditorContext) : null
+    const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null
+    let withdrawn: string[] = []
     const stop = await stopOf(last, deps.isUsageLimit, deps.now())
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : '') : ''
     // Escape on the ask dialog aborts the turn, so it ends with no reply text.
     const isDialogDismissed = event.messages.some(isDismissedAsk)
-    const hostTasks = ompTodoFromBranch(ctx.sessionManager.getBranch())
     // Herdr and git are asked outside the change: each run can last its whole timeout, and the session's changes run
     // one at a time.
     const [inHerdr, git] = await Promise.all([
@@ -243,23 +340,56 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     ])
     const endedAt = deps.now()
     let addsPr = false
+    let isCleared = false
     const written = await change(id, s => {
-      const ended = endedTurn(id, s, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed })
+      isCleared = (clears.get(id) ?? 0) !== clearsAtEnd
+      if (isCleared) return s
+      const taken = editorAtEnd !== null ? withdrawnSends(s, editorAtEnd) : { state: s, texts: [] }
+      withdrawn = taken.texts
+      const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed })
       addsPr = addsTabPr(s, ended)
       const settled = inHerdr ? statusChanged(ended, o => delegatesSettled(o, inHerdr, endedAt)) : ended
 
-      return { ...placed(settled, ctx.cwd, git), stop }
+      return { ...placedAt(settled, ctx.cwd, git), stop }
     }).catch(() => null)
-    if (!written) return
-    const host = hostFor(ctx)
-    if (addsPr) fetchPrsNow(ctx)
-    if (needsUpdate(written)) deps.background(runUpdates(updateHostFor(ctx)))
+    if (!written || isCleared) return
+    const isEditorUntouched = editor !== null && editor.ui.getEditorText() === editorAtEnd
+    if (editor && isEditorUntouched) takeOutOfEditor(editor, withdrawn)
+    if (addsPr) host.fetchPrsInBackground()
+    if (needsUpdate(written)) deps.background(runUpdates(updateHost))
     deps.background(wakeAfterSettle(host))
+  }
+
+  /**
+   * omp's `/clear`, from 18.20.1, starts a new conversation in the same session, so the rows and Status the cleared one made go,
+   * as at `/clear` in Claude Code and Codex. The question history keeps the answers.
+   */
+  const onSessionClear = async (_event: unknown, ctx: OmpContext) => {
+    if (isUnattended(ctx)) return
+    const id = sessionIdOf(ctx)
+    clears.set(id, (clears.get(id) ?? 0) + 1)
+    if (running === id) running = null
+    if (paused === id) paused = null
+    if (prompted === id) prompted = null
+    if (noted?.id === id) noted = null
+    if (agentTexts?.id === id) agentTexts = null
+    context.openDialogs.delete(id)
+    context.uiStates.delete(id)
+    await change(id, s => ({ ...cleared(s), sent: [], heldRows: [], ui: null })).catch(() => undefined)
+    showBand(ctx)
+  }
+
+  /** A compaction may drop the inbox text the agent read, so the next prompt carries the open items again. */
+  const onSessionCompact = async (_event: unknown, ctx: OmpContext) => {
+    if (isUnattended(ctx)) return
+    await change(sessionIdOf(ctx), compacted).catch(() => undefined)
   }
 
   return {
     start,
     onSessionShutdown,
+    onSessionClear,
+    onSessionCompact,
     onBeforeAgentStart,
     onInput,
     onAgentStart,

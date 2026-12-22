@@ -1,29 +1,29 @@
-import type {
-  Ledger,
-  LastAction,
-  RowNote,
-  Turns,
-  Closed,
-  ClosedFinding,
-  Item,
-  SessionStatus,
-  Subject,
-  Finding,
-} from '../../types'
+import type { Ledger, LastAction, RowNote, Turns, Closed, ClosedFinding, Item, Finding } from '../../types'
 import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledger-close'
-import { isOpen } from '../domain/status-limits'
+import { heldWorkOf } from './status-goal-page'
 import { questionNumbers } from '../domain/inbox-text'
 import { capitalized } from '../domain/press-labels'
 import { baseName } from '../domain/open-targets'
 import { stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
+import type { OtherMachine } from '../domain/other-machine'
+import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff } from '../domain/last-actions'
 import { isHeldSend, isUndoable } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput } from './timing'
-import { closedRowState, optionDescriptionsOf, isWaitingRow, outcomeLabel, closedMark } from './rows'
-import type { RowView, ClosedDelivery, ResultMark, RowState } from './rows'
+import {
+  closedRowState,
+  optionDescriptionsOf,
+  isWaitingRow,
+  outcomeLabel,
+  closedMark,
+  shortOutcome,
+  deliveryLabel,
+  ROW_COPY,
+} from './rows'
+import type { RowView, ClosedDelivery, ResultMark, RowState, SettledState } from './rows'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
@@ -40,12 +40,16 @@ export type ViewInput = {
   notes: Record<string, RowNote>
   turns: Turns
   sessionPrs: SessionPrs
+  /** The Herdr machine the session runs on, when a look on another computer shows it. Other looks pass none. */
+  otherMachine?: OtherMachine | null
   /** How long a settled row offers Undo. */
   settleWindowMs: number
   status: ItemStatus
   now: number
   /** The rows a reply in progress holds, from `heldReplies`: each row's id, and when its reply began. */
   replies: Record<string, number>
+  /** The rows whose draft holds words, from `draftedRows`. Only their held label says the draft is kept. */
+  drafted?: string[]
   /** The held rows whose reply the person discarded: each row's id, and when. */
   discarded: Record<string, number>
   /**
@@ -86,7 +90,7 @@ export type InboxView = {
 }
 
 /** A closed entry as a look draws it. `mark` is `closedMark` of the entry and its delivery. */
-type ClosedView<T> = T & { delivery: ClosedDelivery; outcomeLabel: string; mark: ResultMark }
+type ClosedView<T> = T & { canRestore: boolean; delivery: ClosedDelivery; outcomeLabel: string; mark: ResultMark }
 
 const HOLDS_UP_TEXT = 'Holds up'
 
@@ -97,12 +101,11 @@ function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[] } {
   return { questions: newestReplyFirst('question'), tasks: newestReplyFirst('task') }
 }
 
-/** The open subjects, and open milestones of a set goal, the Status call linked an ask to, by the ask's id. */
-function heldSubjectsOf(o: SessionStatus | null, askId: string): Pick<Subject, 'name'>[] {
-  const milestones = o?.goal && !o.goal.isAwaitingMilestones ? o.milestones : []
-  const linkable = [...(o?.subjects ?? []), ...milestones]
+/** A settled row's state with `sentAt`, when its message is queued and the host has recorded when it left. */
+const withSentAt = (state: SettledState, send: LastAction | undefined): SettledState => {
+  const sentAt = send?.delivery?.state === 'queued' ? send.delivery.sentAt : undefined
 
-  return (o?.askSubjects[askId] ?? []).flatMap(id => linkable.filter(s => s.id === id && isOpen(s)))
+  return sentAt !== undefined ? { ...state, sentAt } : state
 }
 
 export function inboxView({
@@ -115,6 +118,7 @@ export function inboxView({
   status,
   now,
   replies,
+  drafted = [],
   discarded,
   shownSince,
   lastTypedMessageAt,
@@ -123,6 +127,7 @@ export function inboxView({
   undoOut = [],
   collapsed = [],
   canScrollConversation = false,
+  otherMachine = null,
 }: ViewInput): InboxView {
   const isFindingId = (id: string) =>
     ledger.findings.some(f => f.id === id) || ledger.closedFindings.some(f => f.id === id)
@@ -148,9 +153,9 @@ export function inboxView({
     needsYou: placingOn(pressOutSinceWhere(isItemId)),
     findings: placingOn(pressOutSinceWhere(isFindingId)),
   }
-  const isInPlace = (id: string, at: number, canUndo: boolean, last?: LastAction) =>
+  const isInPlace = (id: string, at: number, canUndo: boolean, last?: LastAction, sentAt?: number) =>
     isSettledInPlace(
-      { at, canUndo, delivery: pendingDeliveryAt(last, now) },
+      { at, canUndo, delivery: pendingDeliveryAt(last, now), ...(sentAt !== undefined && { sentAt }) },
       isFindingId(id) ? placingFor.findings : placingFor.needsYou,
       id,
     )
@@ -161,13 +166,25 @@ export function inboxView({
       ? last
       : undefined
   }
+  /** When a Done close's message left. It leaves once its settle window passes and no turn runs (`doneWake`). */
+  const doneSentAt = (c: Closed | ClosedFinding) => {
+    const delivery = c.how === 'done' ? pressedSend(c)?.delivery : undefined
+    return delivery && 'sentAt' in delivery ? delivery.sentAt : undefined
+  }
   const isOpen = (id: string) => ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
+  /** A reply sent after the close that was not confirmed. While a draft still holds the row, the row stays held. */
+  const unconfirmedReply = (c: Closed | ClosedFinding) => {
+    const last = lastActions[c.id]
+
+    return last?.action === 'type' && last.at >= closedAt(c) && last.delivery?.state === 'unconfirmed' ? last : null
+  }
   const replyAfter = (c: Closed | ClosedFinding) => {
     const last = lastActions[c.id]
 
     return last?.action === 'type' &&
       last.at >= closedAt(c) &&
       last.delivery?.state !== 'failed' &&
+      !(unconfirmedReply(c) && isHeld(c)) &&
       isInPlace(c.id, last.at, false, last)
       ? last
       : null
@@ -189,7 +206,14 @@ export function inboxView({
     return (
       replyAfter(c) !== null ||
       (!isDiscarded(c) &&
-        (isHeld(c) || isInPlace(c.id, at, isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs), pressedSend(c))))
+        (isHeld(c) ||
+          isInPlace(
+            c.id,
+            at,
+            isAnswerHeld(c) || canUndoClose(c, at, now, settleWindowMs),
+            pressedSend(c),
+            doneSentAt(c),
+          )))
     )
   }
   const placedItems = new Map(
@@ -222,32 +246,39 @@ export function inboxView({
           closedAs: closedState(closed),
           ...(reply.reply !== undefined ? { reply: reply.reply } : {}),
         }
-      if (isHeld(closed)) return { is: 'held', label: heldLabel(closed), at }
+      if (isHeld(closed))
+        return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at }
 
-      return closedRowState(
+      const send = pressedSend(closed)
+      const state = closedRowState(
         closed,
         at,
         now,
         settleWindowMs,
         'doneNotification' in closed && closed.doneNotification?.error !== undefined
           ? { error: closed.doneNotification.error, canUndo: isUndoable(closed) }
-          : pendingDeliveryAt(pressedSend(closed), now),
+          : pendingDeliveryAt(send, now),
         isPressedAnswer(closed),
       )
+
+      return withSentAt(state, send)
     }
 
     const last = lastActions[id]
     const sent = ledger.findings.find(f => f.id === id)
     if (sent && isFixSent(last))
-      return {
-        is: 'settled',
-        label: fixLabel(sent),
-        at: last.at,
-        canUndo: isUndoLeft(last.at, now, settleWindowMs),
-        offersUndo: true,
-        delivery: pendingDeliveryAt(last, now),
-        closedAs: 'handled',
-      }
+      return withSentAt(
+        {
+          is: 'settled',
+          label: fixLabel(sent),
+          at: last.at,
+          canUndo: isUndoLeft(last.at, now, settleWindowMs),
+          offersUndo: true,
+          delivery: pendingDeliveryAt(last, now),
+          closedAs: 'handled',
+        },
+        last,
+      )
 
     return isHandedOff(last, turns) ? { is: 'handedOff' } : { is: 'open' }
   }
@@ -258,7 +289,7 @@ export function inboxView({
     >,
   ): RowView => {
     const state = stateOf(row.id)
-    const last = lastActions[row.id]
+    const last = lastThere(lastActions[row.id], row)
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt)
     // A button must keep its width while its press is out, or the buttons after it can move to another line.
     const actions = actionsOf(
@@ -270,7 +301,7 @@ export function inboxView({
       canScrollConversation,
     )
 
-    const held = state.is === 'open' ? heldSubjectsOf(ledger.overview, row.id) : []
+    const held = state.is === 'open' ? heldWorkOf(ledger.overview, row.id) : []
 
     return {
       ...row,
@@ -279,7 +310,7 @@ export function inboxView({
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map(s => s.name).join(', ')}` : null,
-      contextLine: state.is === 'open' ? (row.item?.context ?? null) : null,
+      contextLine: state.is === 'open' ? (row.item?.context ?? row.item?.instructions ?? null) : null,
       earlierLine: state.is === 'open' ? earlierLineOf(row.item?.earlier, now) : null,
     }
   }
@@ -297,7 +328,8 @@ export function inboxView({
       replyKind: item.kind === 'question' ? 'answer' : 'reply',
       item,
       finding: null,
-      steps: stepsOf(item, sessionPrs),
+      steps: stepsOf(item, sessionPrs, otherMachine),
+      otherMachine,
     })
   }
   const questionRows = questions.map(itemRow)
@@ -322,6 +354,7 @@ export function inboxView({
         item: null,
         finding,
         steps: [],
+        otherMachine,
       }),
     )
   const held = new Set([...questionRows, ...taskRows, ...findingRows].filter(r => r.state.is === 'held').map(r => r.id))
@@ -338,7 +371,13 @@ export function inboxView({
             ? pendingDeliveryAt(lastActions[d.id], now)
             : null
 
-      return { ...d, outcomeLabel: outcomeLabel(d), delivery, mark: closedMark(closedState(d), delivery) }
+      return {
+        ...d,
+        canRestore: d.item !== undefined,
+        outcomeLabel: outcomeLabel(d),
+        delivery,
+        mark: closedMark(closedState(d), delivery),
+      }
     })
   const fixesSent: ClosedView<ClosedFinding>[] = ledger.findings
     .filter(f => isFixSent(lastActions[f.id]))
@@ -348,6 +387,7 @@ export function inboxView({
 
       return {
         ...f,
+        canRestore: true,
         how: 'answered',
         outcome,
         outcomeLabel: outcomeLabel({ ...f, outcome }),
@@ -372,7 +412,13 @@ export function inboxView({
       closed: [
         ...ledger.closedFindings
           .filter(f => !held.has(f.id))
-          .map(f => ({ ...f, outcomeLabel: outcomeLabel(f), delivery: null, mark: closedMark(closedState(f), null) })),
+          .map(f => ({
+            ...f,
+            canRestore: true,
+            outcomeLabel: outcomeLabel(f),
+            delivery: null,
+            mark: closedMark(closedState(f), null),
+          })),
         ...fixesSent,
       ].sort((a, b) => b.closedAt - a.closedAt),
     },
@@ -381,10 +427,20 @@ export function inboxView({
   }
 }
 
-function heldLabel(c: Pick<Closed, 'how' | 'outcome'>): string {
-  if (c.how === 'answered') return `Answered: ${c.outcome}`
+/**
+ * Why a held row closed, and that its draft is kept when it has words, or that the reply sent since was not confirmed,
+ * with its words.
+ */
+function heldLabel(c: Pick<Closed, 'how' | 'outcome'>, unconfirmed: LastAction | null, isDrafted: boolean): string {
+  if (unconfirmed) return deliveryLabel('unconfirmed', doneLabel(unconfirmed), unconfirmed.reply)
+  const why =
+    c.how === 'answered'
+      ? `Answered: ${shortOutcome(c.outcome)}`
+      : c.how === 'claude'
+        ? capitalized(shortOutcome(c.outcome))
+        : `Closed: ${shortOutcome(c.outcome)}`
 
-  return c.how === 'claude' ? capitalized(c.outcome) : `Closed: ${c.outcome}`
+  return isDrafted ? `${why} · ${ROW_COPY.draftKept}` : why
 }
 
 /**
@@ -419,7 +475,7 @@ const FAILED_UPDATE_TEXT = {
 
 export function perTurnStatus(sync: LedgerSync): ItemStatus {
   const why = sync.is === 'stale' || sync.is === 'unavailable' ? sync.why : null
-  const isQuiet = why === null || why === 'read-failed' || why === 'retrying'
+  const isQuiet = why === null || why === 'read-failed' || why === 'retrying' || why === 'signed-out'
   const error = isQuiet ? null : FAILED_UPDATE_TEXT[why]
 
   return { error }

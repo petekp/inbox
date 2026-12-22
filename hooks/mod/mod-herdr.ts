@@ -10,10 +10,11 @@ import {
   herdrReporter,
   herdrTarget,
   herdrTokens,
+  pressFolder,
 } from '../../core/remote/herdr'
 import type { HerdrAgent, HerdrTarget } from '../../core/remote/herdr'
+import { homeFolder, joinPath } from '../../core/domain/local-paths'
 import type { EnvelopeSource } from '../../core/remote/herdr-envelope'
-import { delegateSession, type DelegateSession } from '../../core/remote/hc-terminals'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import {
   followPresses,
@@ -23,16 +24,16 @@ import {
   publishedSession,
   unpublishSession,
 } from '../../core/remote/herdr-app'
-import type { ApplyPress, PressFiles, PublishFiles } from '../../core/remote/herdr-app'
+import type { ApplyPress } from '../../core/remote/herdr-app'
+import { isNotTakingPresses } from '../../core/remote/press-reads'
 import { hasHerdrMod, herdrPanelOpener, noHerdrModText } from '../../core/remote/herdr-open'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
-import type { ModFiles } from '../../core/remote/herdr-install'
 import { answerHerdrAsk, answeringOf, askHerdrAgain, herdrAskOf, isHerdrAskOpen } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
-import type { SweepFiles } from '../../core/remote/herdr-sweep'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { mod } from './mod-state'
+import { herdrFiles } from './mod-herdr-files'
 import { sessionView } from '../../core/view/session-view'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -48,13 +49,15 @@ type DrawnForHerdr = {
   session: Session
   dialogs: readonly Dialog[]
   isUnread: boolean
+  isSendHeld: boolean
+  pressesReadAt?: number
 }
 
 /**
- * The engine calls the mod's Herdr code needs. `env` reads `HERDR_PANE_ID`, `HC_TERMINAL_ID`, `HERDR_APP_HOME` and
- * `HOME`, in that order, because the engine takes only a literal name. `stat` follows a link and says whether the
+ * The engine calls the mod's Herdr code needs. `env` reads `HERDR_PANE_ID`, `HC_TERMINAL_ID`, `HERDR_APP_HOME`,
+ * `HOME`, `INBOX_PARENT`, `INBOX_ROLE` and `USERPROFILE`, in that order, because the engine takes only a literal name. `stat` follows a link and says whether the
  * path is one. `spawn` streams a command's output, and the stream's `return` ends the command. `pluginRoot` is the
- * mod's install folder, which holds the Herdr mod at `herdr/mod/inbox`.
+ * mod's install folder, which holds the Herdr mod at `herdr/mods/inbox`.
  */
 export type HerdrCalls = {
   run: Run
@@ -63,15 +66,13 @@ export type HerdrCalls = {
   read: (path: string) => Promise<string>
   list: (folder: string) => Promise<readonly { name: string; kind: string }[]>
   stat: (path: string) => Promise<{ kind: 'file' | 'dir' | 'other'; isLink: boolean }>
-  spawn: (argv: string[]) => AsyncIterator<{ text: string }, unknown>
+  spawn: (argv: string[], options: { cwd: string }) => AsyncIterator<{ text: string }, unknown>
   now: () => Promise<number>
   after: (ms: number, fn: () => void) => void
   every: (ms: number, fn: () => void) => Timer
   log: (text: string) => void
   pluginRoot: string
 }
-
-const FILE_TIMEOUT_MS = 5000
 
 /** The `session.end` reasons that end the process. `clear` and `resume` go on in it under another conversation. */
 const EXIT_REASONS: ReadonlySet<string> = new Set(['logout', 'prompt_input_exit', 'other'])
@@ -87,30 +88,6 @@ const isHerdrCheckDue = herdrCheckGate()
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/** The engine has no call that moves or removes a file, so those run `mv` and `rm`. A `mv` whose file is gone fails. */
-function herdrFiles(calls: HerdrCalls): PublishFiles & PressFiles & ModFiles & SweepFiles {
-  const runOrThrow = async (argv: string[]) => {
-    const r = await calls.run(argv, { cwd: '/', timeoutMs: FILE_TIMEOUT_MS })
-    if (r.code !== 0) throw new Error(`${argv[0]} exited ${r.code}: ${r.stderr.trim()}`)
-  }
-
-  return {
-    write: calls.write,
-    read: calls.read,
-    list: async folder =>
-      (await calls.list(folder)).filter(e => e.kind === 'file' || e.kind === 'dir').map(e => e.name),
-    move: (from, to) => runOrThrow(['mv', '-f', '--', from, to]),
-    remove: path => runOrThrow(['rm', '-f', '--', path]),
-    removeFolder: path => runOrThrow(['rm', '-rf', '--', path]),
-    makeFolder: path => runOrThrow(['mkdir', '-p', '--', path]),
-    kind: path =>
-      calls.stat(path).then(
-        s => (s.isLink ? 'link' : s.kind === 'dir' ? 'folder' : s.kind),
-        () => null,
-      ),
-  }
-}
-
 const openCalls = (calls: HerdrCalls) => ({
   run: calls.run,
   isFile: (path: string) => calls.stat(path).then(s => s.kind === 'file'),
@@ -122,25 +99,20 @@ const openCalls = (calls: HerdrCalls) => ({
  * whether the Herdr look can open.
  */
 let appTerminal: { target: Extract<HerdrTarget, { kind: 'terminal' }>; hasMod: boolean } | null | undefined
-let home: string | undefined
+let home: string | null = null
 const openHerdrPanel = herdrPanelOpener()
 
-async function currentTarget(calls: HerdrCalls) {
-  const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME] = await calls.env()
+export async function currentTarget(calls: HerdrCalls) {
+  const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, , , USERPROFILE] = await calls.env()
+  const env = { HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, USERPROFILE }
 
-  return { target: herdrTarget({ HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME }), HOME }
-}
-
-/** The delegate session the mod runs, as `delegateSession` reads it from the terminal now. Null when the read fails. */
-export function modDelegate(calls: HerdrCalls): Promise<DelegateSession | null> {
-  return currentTarget(calls)
-    .then(({ target }) => delegateSession(target, calls.run))
-    .catch(() => null)
+  return { target: herdrTarget(env), home: homeFolder(env) }
 }
 
 async function targetOf(calls: HerdrCalls) {
-  const { target, HOME } = await currentTarget(calls)
-  home = HOME
+  const current = await currentTarget(calls)
+  const { target } = current
+  home = current.home
   appTerminal =
     target?.kind === 'terminal' ? { target, hasMod: await hasHerdrMod(openCalls(calls).isFile, target) } : null
 
@@ -158,7 +130,8 @@ export function openInHerdr(calls: HerdrCalls): Promise<HerdrOpened> | HerdrOpen
     if (!opened.isShown) calls.log(opened.text)
     return opened
   }
-  if (!appTerminal.hasMod) return logged({ isShown: false, text: noHerdrModText(appTerminal.target) })
+  if (!appTerminal.hasMod)
+    return logged({ isShown: false, mayBeShown: false, text: noHerdrModText(appTerminal.target) })
 
   return openHerdrPanel(openCalls(calls), appTerminal.target).then(logged)
 }
@@ -199,7 +172,7 @@ export async function startInHerdr(calls: HerdrCalls, redraw: () => unknown): Pr
   await readHasMod(calls)
 }
 
-const bundledMod = (calls: HerdrCalls) => `${calls.pluginRoot}/herdr/mod/inbox`
+const bundledMod = (calls: HerdrCalls) => joinPath(calls.pluginRoot, 'herdr', 'mods', 'inbox')
 
 /** The calls the install question runs its presses with, and the pane's redraw, from the turn-on. */
 let askHost: { calls: HerdrCalls; redraw: () => unknown } | null = null
@@ -294,10 +267,10 @@ export async function publishToHerdr(
       const target = await targetOf(calls)
       if (!target) return null
       const appHome = target.kind === 'terminal' ? target.appHome : null
-      const [{ id, root, session, dialogs, isUnread, receipts, viewers, remoteHistoryAfter }, now] = await Promise.all([
-        drawn(),
-        calls.now(),
-      ])
+      const [
+        { id, root, session, dialogs, isUnread, isSendHeld, receipts, viewers, remoteHistoryAfter, ...read },
+        now,
+      ] = await Promise.all([drawn(), calls.now()])
       if (isExiting) return null
       const isPublished =
         target.kind === 'terminal' &&
@@ -318,6 +291,8 @@ export async function publishToHerdr(
             projectFolder: root,
             isFetchingPrs: session.prViews.isFetching,
             isReadFailed: isUnread,
+            isSendHeld,
+            isNotTakingPresses: isNotTakingPresses(read.pressesReadAt, now),
             ...(dialogs[0] && { openDialog: dialogs[0].kind, openDialogText: dialogs[0].text }),
             ...(mod.version ? { version: mod.version, isNextBuild: mod.isNextBuild } : {}),
           },
@@ -363,13 +338,15 @@ function wakeLabelIn(line: string, terminal: string): string | null {
  * In a Herdr app terminal, applies the presses the Herdr look writes for the conversation `sessionId` names, while its
  * published file names this terminal. After writing a press file, the look sets the `inbox.press` label on the
  * terminal. The mod follows the terminal's label changes with `hc events`, and reads the press folder at once, when
- * `hc events` first prints, when the label changes, and every `PRESS_POLL_MS`, in case it missed one. Resolves with how
- * to stop. Outside an app terminal it does nothing.
+ * `hc events` first prints, when the label changes, and every `PRESS_POLL_MS`, in case it missed one. Before the mod
+ * has a conversation, as when the engine gives no session id at a reload's start, it reads no folder. `read` runs
+ * after each read. Resolves with how to stop. Outside an app terminal it does nothing.
  */
 export async function listenForHerdrPresses(
   calls: HerdrCalls,
   sessionId: () => string,
   apply: ApplyPress,
+  read?: () => void,
 ): Promise<() => void> {
   const target = await targetOf(calls)
   const appHome = target?.kind === 'terminal' ? target.appHome : null
@@ -383,20 +360,26 @@ export async function listenForHerdrPresses(
   )
 
   return followPresses(
-    () => drain(appHome, sessionId()),
+    found => {
+      const id = sessionId()
+      const hasConversation = id !== ''
+      return hasConversation ? drain(pressFolder(appHome, id), id, found) : Promise.resolve()
+    },
     wake => followWakeLabel(calls, target, wake),
     (ms, fn) => {
       const timer = calls.every(ms, fn)
       return () => timer.cancel()
     },
     calls.log,
+    read,
   )
 }
 
 /**
  * Follows the terminal's `inbox.press` label with `hc events`, and calls `wake` each time it changes. An `hc` that does
  * not start, or ends before it prints, as one without `events` does, gives way to the next. When every `hc` has ended,
- * the mod follows again after `PRESS_POLL_MS`.
+ * the mod follows again after `PRESS_POLL_MS`. It runs in `/`, because a worktree cleanup refuses a folder while a
+ * process runs in it.
  */
 function followWakeLabel(calls: HerdrCalls, target: { terminal: string; hc: readonly string[] }, wake: () => void) {
   let isStopped = false
@@ -407,7 +390,7 @@ function followWakeLabel(calls: HerdrCalls, target: { terminal: string; hc: read
     let hasPrinted = false
     let pending = ''
     try {
-      const stream = calls.spawn([hc, 'events', '--terminal', target.terminal])
+      const stream = calls.spawn([hc, 'events', '--terminal', target.terminal], { cwd: '/' })
       events = stream
       for (let piece = await stream.next(); !piece.done; piece = await stream.next()) {
         if (!hasPrinted) wake()
@@ -454,7 +437,7 @@ export async function delegatesAsked(calls: HerdrCalls, o: SessionStatus | null)
   return delegatesInHerdr(o, calls.run, (await currentTarget(calls)).target)
 }
 
-async function checkDelegates(calls: DelegateCalls, herdr: HerdrCalls) {
+export async function checkDelegates(calls: DelegateCalls, herdr: HerdrCalls) {
   if (!isHerdrCheckDue(calls.ownerId, await calls.now())) return
   const agents = await delegatesAsked(herdr, await calls.overview())
   if (agents) await calls.settle(agents, await calls.now())

@@ -4,7 +4,7 @@ import { DESKTOP_MARK_CELLS } from '../hooks/pane/pane-sizes'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
-import { PANE, selectRow, replyField, replyKey } from './hooks-helpers'
+import { click, PANE, selectRow, replyField, replyKey } from './hooks-helpers'
 
 test('t opens a field for the person’s own words: a question’s words go to Claude, which closes it once they answer it, and a reply hands a finding to Claude', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -191,7 +191,8 @@ test('a desktop reply field’s line takes the row’s whole width less its mark
             .reduce<number>((s, c) => s + cells((c as Drawn).props.width ?? (c as Drawn).props.minWidth), 0)
         : 0
       const padding = cells(n.props.paddingLeft) + cells(n.props.paddingRight) + 2 * cells(n.props.paddingX)
-      return sum + beside + padding
+      const margin = cells(n.props.marginLeft) + cells(n.props.marginRight) + 2 * cells(n.props.marginX)
+      return sum + beside + padding + margin
     }, 0)
   }
 
@@ -207,7 +208,7 @@ test('a desktop reply field’s line takes the row’s whole width less its mark
       tabs.findIndex(t => t.id === 'findings'),
     )
     .reduce((x, t) => x + t.width + gap, 0)
-  await pane.pointer({ type: 'down', x: findingsAt, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x: findingsAt, y: 1, in: 'tabs' })
   await clock.settle()
   await pane.press({ key: 'typekey-f3' })
   await clock.settle()
@@ -269,3 +270,59 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(w.sent.at(-1)).toContain(option)
   })
 }
+
+test('an opened handed-off question draws its answers in the terminal and desktop panes, so its answer keys press drawn buttons', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
+  await clock.settle()
+  const terminal = await $.ui.mount(PANE)
+  await terminal.press({ key: 'typekey-i1' })
+  await terminal.input({ key: await replyKey(terminal, 'i1'), text: 'Ship Friday' })
+  await clock.settle()
+  await $.turn.start({ text: w.sent.at(-1) ?? '', turnId: 't2' })
+  await clock.settle()
+  expect(await terminal.find({ key: 'answer-i1-0' })).toBeUndefined()
+
+  await terminal.press({ key: 'title-i1' })
+  await clock.settle()
+  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await clock.settle()
+
+  expect((await terminal.find({ key: 'collapse-i1' }))?.text).toMatch(/Replied:\sShip\sFriday/)
+  for (const pane of [terminal, desktop]) {
+    expect((await pane.find({ key: 'answer-i1-0' }))?.text).toContain('yes')
+    expect((await pane.find({ key: 'answer-i1-1' }))?.text).toContain('no')
+  }
+  expect(await terminal.find({ key: 'answer-i1-0-key' })).toBeDefined()
+})
+
+test('a desktop Send stays out until the pane draws without its field, so its Button never reads Send in between', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('ui.focus', () => ({}))
+  w.surfaces = ['desktop']
+  w.paneState = { isShown: true, isFocused: true }
+  await $.session.start({ cwd: '/tmp/project', surface: null, isInteractive: false })
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
+  await clock.settle()
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'typekey-i1' })
+  await pane.input({ key: await replyKey(pane, 'i1'), text: 'Ship Friday', kind: 'change' })
+  const pressedAt = clock.now()
+
+  let isSent = false
+  const sending = pane.press({ key: 'send-i1' }).then(() => {
+    isSent = true
+  })
+  await clock.settle()
+
+  expect(isSent).toBe(true)
+  expect(clock.now()).toBe(pressedAt)
+  expect(await replyField(pane, 'i1')).toBeUndefined()
+  expect(w.sent.at(-1)).toContain('Ship Friday')
+  await sending
+})

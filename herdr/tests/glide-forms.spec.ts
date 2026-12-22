@@ -1,17 +1,17 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
+import { SENDING } from '../../core/view/unshown-press'
 import type { Block } from '../src/blocks'
-import type { PressKind } from '../../types'
 
 const { framesOf } = await import('./frames')
 const { FRAME_MS } = await import('../../core/view/springs')
 type Step = import('./frames').Step
 const { tabBlocks } = await import('../src/draw')
-const { AGENT, NOW, demoScreen, dismissedPr, dismissedSession, uiOn, withDismissedAsk } = await import('./fixtures')
+const { AGENT, NOW, demoScreen, dismissedPr, dismissedSession, outOn, uiOn, withDismissedAsk } =
+  await import('./fixtures')
 const { demoSession } = await import('../../core/view/demo')
 const { sessionView } = await import('../../core/view/session-view')
 const { NO_HOLDS, SETTLED_MS } = await import('../../core/view/timing')
-const { drawOuts } = await import('../src/out')
 const { keyMove } = await import('../src/keys')
 
 const goalFieldOpening = () =>
@@ -33,16 +33,13 @@ test('opening the goal field shows its buttons only once its box is nearly open 
   })
 })
 
-test.failing(
-  'D1, the person’s own press cutting the panel it opens: opening the goal field cuts no text as its box grows',
-  () => {
-    expect(goalFieldOpening().cuts.filter(c => c.at >= 0)).toEqual([])
-  },
-)
+test('D1, the person’s own press cutting the panel it opens: opening the goal field cuts no text as its box grows', () => {
+  expect(goalFieldOpening().cuts.filter(c => c.at >= 0)).toEqual([])
+})
 
 function emptyStatus(typing: 'goal' | null): Block[] {
   const screen = demoScreen()
-  const statusPage = { ...screen.view.statusPage, goal: null, rows: [], isEmpty: true, suggestedGoal: null }
+  const statusPage = { ...screen.view.statusPage, goal: null, rows: [], isEmpty: true }
 
   return tabBlocks({ ...screen, view: { ...screen.view, statusPage } }, uiOn('overview', { typing }))
 }
@@ -64,18 +61,12 @@ test('the empty Status page’s goal field opens and closes with no jump, and cu
 })
 
 test('a first draw with the empty Status page’s goal field already open shows Set and Cancel at once', () => {
-  const buttons = framesOf([[0, emptyStatus('goal')]], 0).fading.filter(f => f.id === 'buttons goal')
+  const buttons = framesOf([[0, emptyStatus('goal')]], 0).fading.filter(f => f.id === 'buttons empty overview')
   expect({ isDrawn: buttons.length > 0, hidden: buttons.filter(f => f.opacity < 1) }).toEqual({
     isDrawn: true,
     hidden: [],
   })
 })
-
-function outOn(open: Block[], rowId: string, action: string, label: string, kind: PressKind): Block[] {
-  const out = { pressId: 'p5', uiPressId: 5, rowId, path: '/x', action, kind, label, pending: null, result: null }
-
-  return drawOuts(open, [{ ...out, before: '', isWritten: true, waitingSince: NOW, isTaken: false }], {}, NOW)
-}
 
 const sendingOn = (open: Block[]) => outOn(open, 'd11', 'discuss', 'Discuss', 'talk')
 
@@ -113,7 +104,7 @@ test('a press’s status under a row’s buttons shows faint in the press’s ow
     400,
   )
   const pressDrawAt = Math.min(...shown.filter(s => s.at >= 0).map(s => s.at))
-  const pressDraw = shown.filter(s => s.at === pressDrawAt && s.text === 'Sending…')
+  const pressDraw = shown.filter(s => s.at === pressDrawAt && s.text === SENDING)
   expect({
     isShownAtOnce: pressDraw.some(s => s.opacity > 0 && s.share > 0),
     cuts: cuts.filter(c => c.at >= 0),
@@ -231,20 +222,17 @@ test('a dismissed PR’s block glides between its open and dismissed forms in bo
   }
 })
 
-test.failing(
-  'D2, a press that grows the block it changes: a dismissed PR whose status line is hidden cuts no text as its block grows',
-  () => {
-    const unread = demoSession(NOW, AGENT)
-    const frames = framesOf(
-      [
-        [0, tabBlocks(demoScreen(unread), uiOn('prs'))],
-        [0, dismissedPr('acme/visor#29', NOW - 500, [], unread).blocks],
-      ],
-      900,
-    )
-    expect(frames.cuts.filter(c => c.at >= 0)).toEqual([])
-  },
-)
+test('D2, a press that grows the block it changes: a dismissed PR whose status line is hidden cuts no text as its block grows', () => {
+  const unread = demoSession(NOW, AGENT)
+  const frames = framesOf(
+    [
+      [0, tabBlocks(demoScreen(unread), uiOn('prs'))],
+      [0, dismissedPr('acme/visor#29', NOW - 500, [], unread).blocks],
+    ],
+    900,
+  )
+  expect(frames.cuts.filter(c => c.at >= 0)).toEqual([])
+})
 
 test('a Dismiss whose reply lands 16, 100 or 300 ms after its press moves the list only toward its new height, on an open row and on a PR’s block', () => {
   const ref = 'acme/visor#29'
@@ -426,10 +414,22 @@ function settleCases(): [string, Step[]][] {
 }
 
 for (const [name, steps] of settleCases())
-  test(`a row that settles or comes back through Undo fades its mark and every line under its title out and in, so none pops or is cut: ${name}`, () => {
+  test(`a row that settles or comes back through Undo swaps its mark with no fade and fades every line under its title out and in, so none pops or is cut: ${name}`, () => {
     const rows = steps.flatMap(([, blocks]) => blocks.flatMap(b => (b.kind === 'row' ? [b.id] : [])))
+    const marksOf = (id: string) =>
+      new Set(
+        steps.flatMap(([, blocks]) =>
+          blocks.flatMap(b => (b.kind === 'row' && b.id === id && b.mark ? [b.mark.text] : [])),
+        ),
+      )
+    const isMarkSwap = (key: string) => {
+      const [id = '', ...text] = key.split(' ')
+      const marks = marksOf(id)
+      return marks.size > 1 && marks.has(text.join(' '))
+    }
     const cuts = framesOf(steps, 900).cuts.filter(c => c.at >= 0)
-    expect({ pops: popsOf(steps, [...new Set(rows)]), cuts }).toEqual({ pops: [], cuts: [] })
+    const pops = popsOf(steps, [...new Set(rows)]).filter(p => !isMarkSwap(p.text))
+    expect({ pops, cuts }).toEqual({ pops: [], cuts: [] })
   })
 
 test('a row that settles while its new form reports its height a frame late shows no line under its title until its box has room for it', () => {

@@ -142,7 +142,7 @@ export function steerOver(socketPath: string, to: SteerTarget, deadlineMs = STEE
       ),
     )
     socket.on('data', chunk => {
-      buffer = Buffer.concat([buffer, chunk])
+      buffer = Buffer.concat([buffer, typeof chunk === 'string' ? Buffer.from(chunk) : chunk])
       while (buffer.length >= 4) {
         const length = buffer.readUInt32LE(0)
         if (buffer.length < 4 + length) return

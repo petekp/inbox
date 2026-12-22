@@ -1,11 +1,13 @@
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { PRESS_POLL_MS } from '../../core/remote/herdr-app'
 import { answerHerdrAsk, answeringOf, askHerdrAgain, herdrAskOf, isHerdrAskOpen } from '../../core/remote/herdr-ask'
+import { homeFolder } from '../../core/domain/local-paths'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import type { HerdrModResult } from '../../core/remote/herdr-install'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Memory } from './host-context'
-import { bundledHerdrMod, startFiles } from './host-presses'
+import { startFiles } from '../../node-host/press-files'
+import { bundledHerdrMod } from './host-presses'
 
 /** How omp shows the question before it installs the inbox's Herdr mod, and answers its presses. */
 export type OmpHerdrAsk = {
@@ -48,7 +50,7 @@ export function ompHerdrAsk(
   return {
     started: result => {
       memory.herdrModFailure = result?.is === 'failed' ? result.text : null
-      if (result?.is === 'ask' && appHome) show(herdrAskOf(appHome, process.env.HOME, null))
+      if (result?.is === 'ask' && appHome) show(herdrAskOf(appHome, homeFolder(process.env), null))
       else changed()
     },
     answer: async isYes => {
@@ -60,7 +62,7 @@ export function ompHerdrAsk(
       show(answered.ask)
     },
     again: async () => {
-      const ask = await askHerdrAgain(startFiles, appHome, process.env.HOME)
+      const ask = await askHerdrAgain(startFiles, appHome, homeFolder(process.env))
       if (typeof ask === 'string') return { text: ask, isShown: false }
       show(ask)
 

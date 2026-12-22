@@ -1,0 +1,21 @@
+Goal: Lumen API running on Fly.io, Heroku app shut down
+Milestones:
+- Database moved: delivered.
+- Workers moved: being worked on now. Changed at this step.
+- DNS switched: not started yet.
+- Heroku shut down: not started yet.
+Focus now: Moving the Lumen home energy dashboard's API from Heroku to Fly.io
+Pieces of work:
+- Worker move (also called the background jobs): being worked on now. The meter-reading jobs run on Fly machines; the nightly billing job is not ported yet. Merged into it: Cron jobs. It serves the milestone Workers moved. Changed at this step.
+- Cron jobs: dropped. Merged into Worker move. It serves the milestone Workers moved. Changed at this step.
+- Database move (also called the Postgres move): delivered. Postgres runs on Fly; the Heroku database is a read-only copy. It serves the milestone Database moved.
+- DNS switch (also called the api.lumen.energy cutover): not started yet. The Fly certificate is issued; the DNS record still points at Heroku. It serves the milestone DNS switched.
+- Heroku shutdown: not started yet. The Heroku app and its add-ons stay up until a week after the DNS switch. It serves the milestone Heroku shut down.
+- Chart colors (also called the meter chart palette): being worked on now. The meter charts get a palette that colour-blind people can read; two of five charts are done. The goal does not need it. Changed at this step.
+- Usage CSV download: not started yet. A download of a household's readings as CSV; not started. The goal does not need it.
+Open asks:
+- "Point api.lumen.energy at Fly in the registrar's DNS settings" holds up DNS switch
+Not work:
+- finding: The status page still reports Heroku uptime; outside this task
+Running work:
+- Ports the nightly billing job to a Fly machine, for Worker move

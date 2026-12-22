@@ -1,0 +1,79 @@
+/* The Status page's tree: how far each row steps in, and the lines that join a row to the rows under it. */
+/* A row `--depth` steps in. Each step is the mark column's width, so a row sits under the text of the row it hangs from.
+   In a tab too narrow for that, `--status-step` is a shorter step, from `indentStep` in core/view/layout.ts. */
+@property --status-step {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 24px;
+}
+@property --status-actions-outdent {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+/* When a draw meets or reopens the goal, the step glides as the milestones slide, so the rows they hold move with them.
+   A change of width moves it at once. */
+:root.status-step-glides {
+  transition:
+    --status-step var(--settle),
+    --status-actions-outdent var(--settle);
+}
+.status-page .row {
+  padding-left: calc(var(--mark-x) + var(--depth, 0) * var(--step));
+}
+/* Once the step has shrunk, a row's buttons start under its mark, where no tree line runs, since only a leaf row has them. */
+.status-page .row .actions {
+  margin-left: calc(-1 * var(--status-actions-outdent, 0px));
+}
+/* The tree line runs under the middle of a subject's mark, and its arm reaches to a child's mark, a step in. Its color is
+   opaque, the text's share mixed into the page's background, so where an arm meets a column no pixel draws twice as dark. */
+.status-page .list {
+  --step: var(--status-step, var(--mark));
+  --mark-middle: 5.5px;
+  --arm-gap: 2px;
+  --arm-width: calc(var(--step) - var(--mark-middle) - var(--arm-gap));
+  --tree-x: calc(var(--mark-x) + var(--mark-middle));
+  --tree-line: color-mix(in srgb, var(--text) 20%, var(--bg));
+}
+/* A row sets its own --tree-line for the Asks tab's trees. On the Status the row takes the list's, so every stroke is one color. */
+.status-page .row {
+  --tree-line: inherit;
+}
+.status-page .row.has-children,
+.status-page .row.branch-mid,
+.status-page .row.branch-last {
+  position: relative;
+}
+.status-page .row.has-children::before,
+.status-page .row.branch-mid::before,
+.status-page .row.branch-last::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--tree-x) + var(--depth, 0) * var(--step));
+  border-left: 1px solid var(--tree-line);
+}
+.status-page .row.branch-mid::before,
+.status-page .row.branch-last::before {
+  left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));
+}
+.status-page .row.has-children::before {
+  top: calc(var(--status-row-pad) + 1lh);
+  bottom: 0;
+}
+.status-page .row.branch-mid::before {
+  top: 0;
+  bottom: 0;
+}
+.status-page .row.branch-last::before {
+  top: 0;
+  height: calc(var(--status-row-pad) + 0.5lh);
+}
+.status-page .row.branch-mid::after,
+.status-page .row.branch-last::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));
+  top: calc(var(--status-row-pad) + 0.5lh);
+  width: var(--arm-width);
+  border-top: 1px solid var(--tree-line);
+}

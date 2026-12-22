@@ -31,3 +31,12 @@ export function parseInline(text: string, outer: Omit<Span, 'text'> = {}): Span[
 
   return spans
 }
+
+/** A span as a look that cannot open a link draws it. `isLinkAddress` marks a link's address, drawn muted after its label. */
+export type DrawnSpan = Span & { isLinkAddress?: true }
+
+/** The spans of `text` with each link's address after its label, as the terminal, desktop, omp and Herdr looks draw a link. */
+export const drawnSpans = (text: string): DrawnSpan[] =>
+  parseInline(text).flatMap(span =>
+    span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true as const }] : [span],
+  )

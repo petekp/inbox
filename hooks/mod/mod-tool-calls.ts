@@ -14,9 +14,10 @@ import {
 import { dialogOutcome, TURN_BOX_TOOL, turnBoxText } from './claude'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import { claudeTasksAfter } from '../../core/domain/host-tasks'
-import { clearingDialog, openDialog } from './mod-dialogs'
-import { modDelegate } from './mod-herdr'
+import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
+import { modAsksBelow, modDelegate } from './mod-delegate'
 import { modRecordMatches } from './mod-history'
+import { foundPathSteps, NO_FOUND_PATHS } from '../../core/domain/record-input'
 import type { Mod } from './mod-ports'
 import { linkPrs } from './mod-prs'
 import { isPrsTabShown } from './mod-drawn'
@@ -37,14 +38,18 @@ import {
   toolRecord,
   workflowTasks,
 } from './mod-records'
-import { isLastSaveRefused } from './mod-saves'
+import { modPreviewPlace, writeModPreviewPages } from './mod-preview-pages'
+import { withPreviewPages } from '../../core/runtime/preview-pages'
 import { answerToolCall, currentOwner } from './mod-sessions'
 import { mod, sessionState } from './mod-state'
 import { noteActivity } from './mod-updates'
 import { statusChanged } from '../../core/runtime/session-status'
 import { commandFindings, noteActivity as noteTurnActivity } from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
-import { type AgentTool, NOT_SAVED, type ToolAnswer } from '../../core/runtime/tools'
+import { type AgentTool, NOT_SAVED } from '../../core/runtime/tools'
+import { type ChangeSaved, shownPersonLine, type ToolAnswer, toolCallText } from '../../core/runtime/tool-answer'
+import { mayRecordAsk } from '../../core/remote/asks-below'
+import { loadedOwner } from './mod-load'
 
 type ToolCallCalls = Pick<
   Mod,
@@ -70,35 +75,56 @@ type AgentSpawnEvent = Parameters<Hook<'agent.spawn'>>[1]
 type ToolCallEvent = Parameters<Hook<'tool.call'>>[1]
 type ToolCallNext = Parameters<Hook<'tool.call'>>[2]
 
+/**
+ * Answers a call of one of the inbox tools and saves what it changed in the loaded conversation, loading the one the
+ * engine names first when a reload left none. The person sees the call's line under it, marked when the change was not
+ * saved, as `shownPersonLine` says.
+ */
 export async function runTool(
-  m: ToolCallCalls,
+  m: Mod,
   tool: AgentTool,
   input: Record<string, unknown>,
   toolUseId: string | undefined,
 ): Promise<string> {
-  const [now, delegate, earlier] = await Promise.all([
+  const call: ToolCall = { personLine: null, saved: 'not confirmed' }
+  const text = await toolCallText(tool, () => answerTool(m, tool, input, call))
+  const personLine = shownPersonLine(call.personLine, call.saved)
+  if (personLine !== null && toolUseId)
+    await m.atoms.personLines
+      .update(lines => Object.fromEntries([...Object.entries(lines), [toolUseId, personLine]].slice(-MAX_PERSON_LINES)))
+      .catch(() => undefined)
+
+  return text
+}
+
+type ToolCall = { personLine: string | null; saved: ChangeSaved }
+
+async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown>, call: ToolCall): Promise<string> {
+  const owner = await loadedOwner(m)
+  if (owner === null) return ''
+  const [now, delegate, earlier, below, foundPaths, place] = await Promise.all([
     m.clock.now(),
-    modDelegate(m.herdr),
+    tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
+    tool === 'record' && mayRecordAsk(input) ? modAsksBelow(m) : [],
+    tool === 'record' ? foundPathSteps(input, m.commands) : NO_FOUND_PATHS,
+    modPreviewPlace(m, owner.id).catch(() => null),
   ])
-  const owner = currentOwner()
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
   let addsPr = false
-  await m.commit(owner, s => {
-    const r = answerToolCall(s, tool, input, now, delegate, earlier)
+  const { session: saved, unsaved } = await m.commit(owner, s => {
+    const r = answerToolCall(s, tool, input, now, delegate, earlier, below, foundPaths)
     answer = r
+    call.personLine = r.personLine
     addsPr = addsTabPr(s, r.state)
-    return r.state
+    return withPreviewPages(r.state, place)
   })
+  const failure = answer.personLine === null ? null : unsaved
+  call.saved = failure === null ? 'saved' : 'not saved'
+  if (place) await writeModPreviewPages(m, place, saved.ledger)
   if (addsPr) void m.fetchPrs(await isPrsTabShown(m))
-  const { personLine } = answer
-  if (personLine !== null && toolUseId)
-    await m.atoms.personLines.update(lines =>
-      Object.fromEntries([...Object.entries(lines), [toolUseId, personLine]].slice(-MAX_PERSON_LINES)),
-    )
-  const isChangeUnsaved = personLine !== null && isLastSaveRefused(owner.id)
 
-  return isChangeUnsaved ? `${answer.result} ${NOT_SAVED}` : answer.result
+  return failure === null ? answer.result : `${answer.result} ${NOT_SAVED[failure]}`
 }
 
 export async function noteChild(
@@ -152,6 +178,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
       return await clearingDialog(m, key, () => next(e))
     } finally {
       if (e.tool_use_id) askedCalls.delete(e.tool_use_id)
+      await showAskedRow(m)
       call.didRun = endedCallRan(e.tool_use_id, String(e.tool))
       if (call.didRun && activity) await noteActivity(m, activity)
     }

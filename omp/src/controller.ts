@@ -3,7 +3,7 @@ import { PR_POLL_MS } from '../../core/domain/pr-fetch'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
-import { READING_TEXT } from '../../core/view/banners'
+import { asksStop, READING_TEXT } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { ShownTab } from '../../core/view/tabs'
 import { notesOf, restoredUi } from '../../core/view/ui-controller'
@@ -21,8 +21,11 @@ export type PanelSource = {
   screen(holds: Holds, notes: Record<string, RowNote>): Promise<PanelScreen>
   /** Applies a press. `pressId` is the shared controller's, which the demo's stand-in reply answers to. */
   press(p: RowPress | PrPress, holds: Holds, pressId: number, when?: Precondition[]): Promise<SettledOutcome>
-  /** Sends the message that resumes a stopped turn. Returns why it could not, or null. */
-  resume(): Promise<string | null>
+  /**
+   * Runs Resume, which the session saves as its last press. The stop row reads whether it was sent from there. Gives
+   * why the press was not saved, or null.
+   */
+  resume(holds: Holds): Promise<string | null>
   /** Answers the question before omp installs the inbox's Herdr mod. */
   answerHerdr?(isYes: boolean): Promise<void>
   /** Saves the row `id` as collapsed or expanded. */
@@ -75,7 +78,7 @@ type Panel = {
 
 const hostFacts = (screen: PanelScreen): HostFacts => ({
   isFetchingPrs: screen.isFetchingPrs,
-  hasAsksBlocker: screen.stop !== null,
+  hasAsksBlocker: asksStop(screen.stop) !== null,
   lastTypedMessageAt: null,
 })
 
@@ -88,20 +91,25 @@ const isKeptChanged = (before: UiState, ui: UiState) =>
   ui.discarded !== before.discarded ||
   ui.sentReplies !== before.sentReplies
 
+/** How long a failed read waits before the panel reads again. */
+const READ_RETRY_MS = 1000
+
 /**
  * The open panel: the cached screen and the person's ui state, which the shared controller runs. One timer wakes the
  * panel when the controller says something changes on the clock: it reads the session again only when the view
  * changes, and otherwise redraws a running mark's frame or a title's tint step.
  */
-/** How long a failed read waits before the panel reads again. */
-const READ_RETRY_MS = 1000
-
 export function createPanel(deps: PanelDeps): Panel {
   const { source, style, timers } = deps
   let ui: PanelUi = { ...INITIAL_UI, shownSince: deps.openedAt }
   let screen: PanelScreen | null = null
   let wake: { at: number; isRead: boolean; timer: unknown } | null = null
   let version = 0
+  /**
+   * The Resume press whose local state the first screen read since its press replaces: `version` is the first read's.
+   * The saved press then says whether it was sent, and `failure` is why it could not be saved.
+   */
+  let resumeRead: { pressed: PanelUi['resuming']; at: number; failure: string | null; version: number } | null = null
   let isLoaded = false
   let isDisposed = false
   /**
@@ -195,6 +203,16 @@ export function createPanel(deps: PanelDeps): Panel {
     }
     const isFirst = screen === null
     screen = next
+    if (resumeRead && mine >= resumeRead.version) {
+      const { pressed, at, failure } = resumeRead
+      resumeRead = null
+      if (ui.resuming === pressed)
+        ui = {
+          ...ui,
+          resuming: null,
+          resumeFailure: failure && pressed ? { stopAt: pressed.stopAt, at, text: failure } : null,
+        }
+    }
     if (isFirst) apply([{ type: 'opened' }], deps.openedAt)
     apply([{ type: 'read', host: hostFacts(next) }, ...settled.splice(0)])
     if (isFirst) source.shown(ui.tab, holdsOf(ui, deps.now()))
@@ -203,9 +221,10 @@ export function createPanel(deps: PanelDeps): Panel {
 
   async function localPress(p: LocalPress): Promise<void> {
     if (p.action === 'herdr-ask') return source.answerHerdr?.(p.isYes).then(() => refresh())
-    const why = await source.resume().catch(errorText)
-    if (why !== null && ui.resuming?.is === 'sending')
-      ui = { ...ui, resuming: { stopAt: ui.resuming.stopAt, is: 'refused', why } }
+    const pressed = ui.resuming
+    const at = deps.now()
+    const failure = await source.resume(holdsOf(ui, at)).catch(err => `Not sent: ${errorText(err)}`)
+    resumeRead = { pressed, at, failure, version: version + 1 }
     await refresh()
   }
 
@@ -218,7 +237,7 @@ export function createPanel(deps: PanelDeps): Panel {
       const drawn = drawPanel(screen, ui, width, now, style, maxHeight, Math.min(heldHeight, maxHeight ?? Infinity))
       heldHeight = Math.max(heldHeight, drawn.lines.length)
       if (drawn.shownSubjects.length > 0) source.showedRows(drawn.shownSubjects)
-      // A reveal waits for a draw that has its target, as after Remove, whose Undo and New buttons come with the next screen.
+      // A reveal waits for a draw that has its target, as after Remove, whose Undo and Set a goal buttons come with the next screen.
       ui = { ...ui, pageTop: drawn.pageTop, pageReveal: drawn.isRevealed ? null : ui.pageReveal }
 
       return drawn.lines

@@ -2,10 +2,13 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { closeItem } from '../core/domain/ledger-close'
+import { rowVersion } from '../core/domain/preconditions'
+import { allRows } from '../core/view/rows'
 import { PRESS_TIMEOUT_MS } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
 import { noticeOf, rowErrorOf } from '../core/view/ui-controller'
 import { holdsOf } from '../core/view/ui-controller-reply'
+import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
 import { DEMO_REPLY_MS, type SettledOutcome } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
 import {
@@ -17,6 +20,7 @@ import {
   send,
   sessionWith,
   T0,
+  viewOf,
   withItems,
   withLastAction,
 } from './ui-controller-helpers'
@@ -58,6 +62,24 @@ test('a reply closes its field, keeps its draft and sends the press with the hol
   const command = run.commands[0]
   expect(command?.kind).toBe('press')
   expect(command?.kind === 'press' && command.holds.replies).toEqual(holdsOf(run.before, T0 + 30).replies)
+})
+
+test('a reply’s row reads Sending… from its press until the view shows the reply, and the Reply button stays pressable', () => {
+  const run = sent()
+  const before = withUnshownReplies(viewOf(S, run.ui, T0 + 30), run.ui.pressesOut)
+  const row = before.needsYou.questions.find(r => r.id === 'i1')
+  expect(row?.feedback).toEqual({
+    is: 'sending',
+    label: SENDING,
+    at: 1,
+    sentAt: T0 + 30,
+  })
+  expect(row?.actions.find(a => a.press.action === 'type')?.isOut).toBe(false)
+  const recorded = withLastAction(S, 'i1', replyAction('Use Node', T0 + 40, { state: 'queued', message: 'Use Node' }))
+  const after = withUnshownReplies(viewOf(recorded, run.ui, T0 + 40), run.ui.pressesOut)
+  expect(after.needsYou.questions.find(r => r.id === 'i1')?.feedback).toEqual(
+    viewOf(recorded, run.ui, T0 + 40).needsYou.questions.find(r => r.id === 'i1')?.feedback,
+  )
 })
 
 test('closing a blank field without discarding, or picking another row, releases the row and asks for a read', () => {
@@ -193,6 +215,14 @@ test('a press whose row is gone reports its error or stale note under the tabs i
   expect(stale.ui.notes.i2).toEqual({ note: 'stale', at: T0 + 20 })
 })
 
+test('a refused Resume reports nothing under the tabs, since the stop banner shows its failure', () => {
+  const { ui } = openOn(S)
+  const pressed = send(ui, S, { type: 'press', press: { action: 'resume', id: 'session' }, by: 'click' }, T0 + 10)
+  expect(Object.values(pressed.ui.pressesOut).map(o => o.action)).toEqual(['resume'])
+  const refused = send(pressed.ui, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 20)
+  expect([noticeOf(refused.ui, T0 + 20), refused.ui.pressesOut]).toEqual([null, {}])
+})
+
 test('a new press on a row clears the error and stale note of its last press', () => {
   const { ui } = openOn(S)
   const first = send(ui, S, { type: 'press', press: { action: 'explain', id: 'i2' }, by: 'key' }, T0 + 10)
@@ -261,21 +291,36 @@ test('a refused Undo whose row’s Undo time ended while it was out reports unde
   const pressed = send(ui, closed, { type: 'press', press: { action: 'undo', id: 'i2' }, by: 'key' }, T0 + 10)
   const inTime = send(pressed.ui, closed, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 20)
   expect(rowErrorOf(inTime.ui, 'i2', T0 + 20)).toBe(REFUSED.error)
+  expect(inTime.ui.restoring).toBe(null)
   const late = T0 + 5 + SETTLED_MS
   const ended = send(pressed.ui, closed, { type: 'press-settled', pressId: 1, outcome: REFUSED }, late)
   expect(rowErrorOf(ended.ui, 'i2', late)).toBe(null)
   expect(noticeOf(ended.ui, late)).toEqual({ text: REFUSED.error, at: late, isError: true })
 })
 
-test('a confirmed Undo whose answer lands after the read that lists its row selects the row at once', () => {
+test('a Reopen pressed in the Closed history carries the version of the row it drew', () => {
+  const closed = dismissedByPerson(S, 'i2', T0 + 5)
+  const later = T0 + 5 + 10 * SETTLED_MS
+  const { ui } = openOn(closed, later)
+  expect(allRows(viewOf(closed, ui, later)).map(r => r.id)).toEqual(['i1'])
+  const pressed = send(ui, closed, { type: 'press', press: { action: 'undo', id: 'i2' }, by: 'click' }, later + 10)
+  expect(pressed.commands[0]).toMatchObject({
+    kind: 'press',
+    when: [{ kind: 'row-version', row: 'i2', version: rowVersion(closed, 'i2') }],
+  })
+})
+
+test('an Undo whose row a read lists before the press answers selects the row at that read', () => {
   const closed = dismissedByPerson(S, 'i2', T0 + 5)
   const { ui } = openOn(closed)
   const pressed = send(ui, closed, { type: 'press', press: { action: 'undo', id: 'i2' }, by: 'key' }, T0 + 10)
   const listed = read(pressed.ui, S, T0 + 15)
+  expect(listed.ui.selection.needsYou.id).toBe('i2')
+  expect(listed.ui.restoring).toBe(null)
+  expect(listed.commands).toContainEqual({ kind: 'reveal', tab: 'needsYou', id: 'i2', closedId: null })
   const settled = send(listed.ui, S, { type: 'press-settled', pressId: 1, outcome: OK }, T0 + 20)
   expect(settled.ui.selection.needsYou.id).toBe('i2')
-  expect(settled.ui.restoring).toBe(null)
-  expect(settled.commands).toContainEqual({ kind: 'reveal', tab: 'needsYou', id: 'i2', closedId: null })
+  expect(settled.commands).not.toContainEqual(expect.objectContaining({ kind: 'reveal' }))
 })
 
 test('a close the person pressed moves the cursor at once when the read that shows it comes while the press is out', () => {

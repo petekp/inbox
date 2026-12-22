@@ -4,7 +4,7 @@ import { TAB_HEIGHT, tabLinesOf, type TabsProps } from '../hooks/pane/tabs-clien
 import { cellWidth } from '../core/domain/text'
 import { shownTabs } from '../core/view/tabs'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 test('the terminal draws Help as a question mark tab that opens and closes Help, and Help names the version from the plugin manifest', async ($, on) => {
   mock.clock(on, { now: 1_000_000 })
@@ -31,7 +31,7 @@ test('Help draws the same page over every tab, and switching tabs closes it', as
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 69 } })
   const tabBar = async () => (await pane.find({ key: 'tabs' }))?.props.props as TabsProps
   const helpTexts = async () => {
-    await pane.pointer({ type: 'down', x: (await tabBar()).columns - 1, y: 0, button: 'left', in: 'tabs' })
+    await click(pane, { x: (await tabBar()).columns - 1, y: 0, in: 'tabs' })
     await clock.settle()
     return (await pane.findAll({ type: 'Text' })).map(t => t.text)
   }
@@ -39,13 +39,13 @@ test('Help draws the same page over every tab, and switching tabs closes it', as
   expect(shown).toBe('needsYou')
   const firstHelp = await helpTexts()
   expect(firstHelp.length).toBeGreaterThan(10)
-  await pane.pointer({ type: 'down', x: 1, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x: 1, y: 1, in: 'tabs' })
   await clock.settle()
   expect((await tabBar()).shown).toBe(tabs[0]!.id)
   expect((await tabBar()).isHelpShown).toBe(false)
   expect(await helpTexts()).toEqual(firstHelp)
   expect((await tabBar()).isHelpShown).toBe(true)
-  await pane.pointer({ type: 'down', x: 1, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x: 1, y: 1, in: 'tabs' })
   await clock.settle()
   expect((await tabBar()).isHelpShown).toBe(false)
 })
@@ -72,7 +72,7 @@ test('the desktop tab row ends with a Help tab that takes a click to open and cl
   const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 69 } })
   const tabBar = async () => (await pane.find({ key: 'tabs' }))?.props.props as TabsProps
   const pressHelp = async () => {
-    await pane.pointer({ type: 'down', x: (await tabBar()).columns - 1, y: 0, button: 'left', in: 'tabs' })
+    await click(pane, { x: (await tabBar()).columns - 1, y: 0, in: 'tabs' })
     await clock.settle()
   }
   expect((await tabBar()).help.label).toBe('?')
@@ -133,10 +133,10 @@ test('at 20 desktop columns the tabs show their symbols with their counts, at 69
   expect((await tabBar()).isEachFramed).toBe(true)
 
   const { tabs, gap } = await tabBar()
-  await pane.pointer({ type: 'down', x: tabs[0]!.width + gap, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x: tabs[0]!.width + gap, y: 1, in: 'tabs' })
   await clock.settle()
   expect((await tabBar()).shown).toBe('needsYou')
-  await pane.pointer({ type: 'down', x: 0, y: 1, button: 'left', in: 'tabs' })
+  await click(pane, { x: 0, y: 1, in: 'tabs' })
   await clock.settle()
   expect((await tabBar()).shown).toBe('overview')
   expect((await pane.find({ key: 'status-head' }))?.text).toMatch(
@@ -272,7 +272,59 @@ test('the desktop tabs and the Help tab fit one line at the narrowest dock, by t
   )
   expect((await tabBar())?.props.height).toBe(TAB_HEIGHT * lines.length)
   const last = lines.at(-1)![0]!
-  await pane.pointer({ type: 'down', x: 1, y: TAB_HEIGHT * (lines.length - 1) + 1, button: 'left', in: 'tabs' })
+  await click(pane, { x: 1, y: TAB_HEIGHT * (lines.length - 1) + 1, in: 'tabs' })
   await clock.settle()
   expect(((await tabBar())?.props.props as TabsProps).shown).toBe(last.id)
+})
+
+test('an empty Asks tab’s title keeps its place at the centre when its running mark shows, docked in the terminal and on desktop, and starts at the inline pane’s left edge', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.surfaces = ['desktop']
+  on('session.turns', () => ({ value: 1 }))
+  on('model.fork', () => ({ value: { isAnswered: false as const, reason: 'nothing-to-fork' as const } }))
+  w.transcriptRows = [{ role: 'user', text: 'Add a greeting CLI.', toolUses: [] }]
+  let release = () => {}
+  w.ledgerHold = new Promise<void>(resolve => (release = resolve))
+  w.ledgerReply = 'NONE'
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'inbox', args: '' } as never)
+  type Kid = { type: string; props: { width?: number }; children?: unknown[] }
+  const textOf = (k: Kid) => (k.children ?? []).filter(c => typeof c === 'string').join('')
+  const desktop = { ...PANE, surface: 'desktop' as const }
+  const inline = { ...PANE, props: { ...PANE.props, placement: 'inline' as const } }
+  const titleRow = async (mount: typeof PANE | typeof inline | typeof desktop) => {
+    const pane = await $.ui.mount(mount)
+    const boxes = await pane.findAll({ type: 'Box' })
+    const isTitle = (k: Kid) => k.type === 'Text' && textOf(k) === 'Nothing needed'
+    const row = boxes.find(b => b.props.flexDirection === 'row' && (b.children as Kid[]).some(isTitle))
+    const kids = (row?.children ?? []) as Kid[]
+    const at = kids.findIndex(isTitle)
+    if (!row || at < 0)
+      throw new Error(`no title row on the empty Asks tab in ${mount.surface}, ${mount.props.placement}`)
+    await pane.unmount()
+    const room = (side: Kid[]) => side.reduce((sum, k) => sum + (k.props.width ?? cellWidth(textOf(k))), 0)
+
+    return {
+      before: room(kids.slice(0, at)),
+      after: room(kids.slice(at + 1)),
+      hasMark: kids.slice(at + 1).some(k => (k.children ?? []).length > 0),
+    }
+  }
+  const running = [await titleRow(PANE), await titleRow(desktop)]
+  const inlineRunning = await titleRow(inline)
+  release()
+  await clock.settle()
+  const hidden = [await titleRow(PANE), await titleRow(desktop)]
+  const inlineHidden = await titleRow(inline)
+
+  ;['terminal', 'desktop'].forEach((surface, n) => {
+    expect(hidden[n]?.hasMark, surface).toBe(false)
+    expect(hidden[n]?.after, surface).toBeGreaterThan(0)
+    expect(running[n]?.hasMark, surface).toBe(true)
+    expect(running[n]?.before, surface).toBe(running[n]?.after)
+    expect(running[n]?.before, surface).toBe(hidden[n]?.before)
+  })
+  expect(inlineRunning.hasMark).toBe(true)
+  expect([inlineHidden.before, inlineRunning.before]).toEqual([0, 0])
 })

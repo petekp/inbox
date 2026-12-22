@@ -6,7 +6,7 @@ import { PRESS_POLL_MS } from '../core/remote/herdr-app'
 import { PRESS_GUARD_MS } from '../core/view/timing'
 import { w, world } from './hooks-world'
 import { reportedLabels } from './session-script'
-import { BAND, PANE, selectRow, sidebarLines, sidebarTokens, NO_COUNTS } from './hooks-helpers'
+import { BAND, PANE, selectRow, sidebarLines, sidebarTokens, NO_COUNTS, failTurn } from './hooks-helpers'
 
 test('a question’s handle is the number a typed answer reaches, and the band counts what the tab counts', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -159,7 +159,7 @@ test('the band keeps what the mods after the inbox draw there, with its counts a
     await band.unmount()
   }
 
-  await $.classic.StopFailure({ error: 'server_error' } as never)
+  await failTurn($, 'API Error: 500 Internal server error', 't2')
   await clock.settle()
   for (const surface of ['terminal', 'desktop'] as const) {
     const band = await $.ui.mount({ plugin: 'inbox', surface, ...BAND })

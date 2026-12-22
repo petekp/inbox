@@ -20,6 +20,11 @@ export type Subject = {
   changedAt: number
   closedAt: number | null
   /**
+   * When a SET or NEW last opened it again after it closed, or the earlier opening of open work a DROP moved into it.
+   * Absent while neither happened, when `createdAt` is when it opened.
+   */
+  openedAt?: number
+  /**
    * When an unchanged SET last kept it working or waiting after it had gone a day without a change. The call's
    * <idle> block leaves it out for a day after. Absent in a Status an earlier build saved.
    */
@@ -62,6 +67,11 @@ export type StatusHead = {
   title: string
   /** One line on what the session is doing about it. Empty until the Status call writes one. */
   description: string
+  /**
+   * When the Status call wrote the description. A subject created after it is not what the description was written
+   * about. Absent in a head an earlier build saved, and in a head with no description.
+   */
+  describedAt?: number
 }
 
 export type DelegateState = 'working' | 'blocked' | 'finished'
@@ -95,6 +105,8 @@ export type Milestone = {
   closedAt: number | null
   /** When a NEXT line last moved it ahead of the other queued milestones. It marks the milestone changed, but is no progress, so `changedAt` keeps its time. */
   madeNextAt?: number
+  /** When an answer set it open while it moved some of its open work away. Linked work closed by then does not close it. */
+  keptOpenAt?: number
 }
 
 /** What a subject serves: one milestone by its id, or `none` for work the goal does not need. */
@@ -131,6 +143,8 @@ export type GoalRefusal = {
 /** A goal the person removed, with its milestones and the links to them, so Undo can bring it back. */
 export type GoalRemoved = {
   goal: StatusGoal
+  /** When the person removed it. Undo and a second Remove of the same goal make a removal with a new time. */
+  removedAt: number
   milestones: Milestone[]
   serves: Record<string, Serves>
   askSubjects: Record<string, string[]>
@@ -149,7 +163,10 @@ export type SessionStatus = {
   goal: StatusGoal | null
   /** The name keys of goals the person removed, newest last, so the call does not set them again. */
   removedGoals: string[]
-  /** The goal the person last removed, while Undo can bring it back: until a goal is set or a Status call applies. */
+  /**
+   * The goal the person last removed, while Undo can bring it back: until a goal is set or the answer of a Status call
+   * that read this removal applies.
+   */
   goalRemoved: GoalRemoved | null
   milestones: Milestone[]
   nextMilestoneId: number
@@ -158,14 +175,9 @@ export type SessionStatus = {
   /** Why the last applied answer's GOAL or RETIRE line was not applied. Null when it was, or when the answer wrote none. */
   goalRefused: GoalRefusal | null
   /**
-   * The goal the Status call offers while no goal is set or the goal is met, which the person sees after New and takes
-   * with Set. Null when the call offers none, and once a goal is set.
-   */
-  suggestedGoal: string | null
-  /**
-   * The goal, open subjects and open asks when the Status call last answered `SUGGEST: -` while asked for the next
-   * goal. While they stay the same, an answer with no GOAL or SUGGEST line is not asked once more. Absent in a Status
-   * an earlier build saved.
+   * The goal, open subjects and open asks when the Status call last answered `GOAL: -` while asked for the next goal,
+   * or when the person removed the goal. While they stay the same, an answer with no GOAL line is not asked once more.
+   * Absent in a Status an earlier build saved.
    */
   noGoalFor?: string | null
 
@@ -205,6 +217,8 @@ export type Item = {
   ask: string
   /** Why the agent asked a question, from its record's `context`. A record of the open question replaces it. */
   context?: string
+  /** A task's plain-language steps from its record's `steps`, such as "Wake the test phone.", shown under its ask. */
+  instructions?: string
   options: string[]
   /** The option the agent recommended, exactly as `options` has it. */
   rec: string | null
@@ -235,6 +249,13 @@ export type Item = {
    */
   optionDescriptions?: Record<string, string>
   /**
+   * What each option looks like, by its label as `options` has it: an absolute file path or an https link, from the
+   * `previews` of the agent's records.
+   */
+  optionPreviews?: Record<string, string>
+  /** The absolute path of the page its host wrote with every option's preview side by side. Set while one is written. */
+  previewPage?: string
+  /**
    * The closest answer the person gave to an earlier question, found once when the question was added. Missing on a
    * task, on a question with no match over the floor, and on an item saved before the search ran.
    */
@@ -242,7 +263,7 @@ export type Item = {
 }
 
 /**
- * An earlier question's answer that matched a new question. `ask` and `answer` are cut to 200 characters. `repo` is the
+ * An earlier question's answer that matched a new question. `ask` and `answer` are the earlier texts, each cut at a word with an ellipsis when over 200 characters. A copy an earlier build saved may be whole. `repo` is the
  * earlier session's repository name, null when its folder was not in a Git repository. `score` is the match's BM25 score
  * divided by the best score the new question could reach. `isShown` is false during the first week of the question
  * history, when the match is recorded and not drawn.
@@ -275,13 +296,14 @@ export type TurnDialogQuestion = DialogQuestion & {
 /**
  * A one-press step toward finishing an item. The mod never runs a command:
  * `run` asks Claude to run it, under the usual permission checks, and
- * `terminal` copies one that only the person can run.
+ * `terminal` copies one that only the person can run. `computer` names
+ * the other computer a `terminal` step is for, as the agent wrote it.
  */
 export type Help =
   | { kind: 'open'; path: string }
   | { kind: 'copy'; text: string; name: string | null }
   | { kind: 'run'; command: string; name: string | null }
-  | { kind: 'terminal'; command: string; name: string | null }
+  | { kind: 'terminal'; command: string; name: string | null; computer?: string }
   | { kind: 'link'; url: string; name: string | null }
 
 export type Closed = {
@@ -296,6 +318,8 @@ export type Closed = {
    * reason; or the per-reply update closed it, with an outcome the model wrote.
    */
   how: 'answered' | 'done' | 'dismissed' | 'expired' | 'claude' | 'update'
+  /** The agent closed it with its `close` tool. Missing when the person or the inbox closed it, and on a record saved before the inbox kept it. */
+  closedBy?: 'agent'
   at: number
   /** The item as it was while open, so it can be reopened; missing on a record saved before the mod kept it. */
   item?: Item
@@ -337,8 +361,18 @@ export type LastAction = {
   isKept?: true
   /** It repeated the latest action, so its button keeps reading "… again" while the press is out. */
   isRepeat?: true
-  /** A PR's Dismiss on a PR only the agent's order showed, so its Undo does not link it. Missing on a Dismiss of a linked PR. */
+  /**
+   * A PR's Dismiss on a PR only the agent's order showed, so its Undo does not link it while the order still ranks it.
+   * Missing on a Dismiss of a linked PR.
+   */
   isUnlinked?: true
+  /**
+   * A PR's Dismiss, and the Reopen that reads the PR back: the PR's title, which its line in the PRs tab's Closed list
+   * shows. Missing on a Dismiss saved before the inbox kept it, whose line names the PR by its number.
+   */
+  prTitle?: string
+  /** A Reopen that reads its PR back: when the Dismiss it undoes was pressed, so its line keeps its place meanwhile. */
+  dismissedAt?: number
   /**
    * The row's latest explanation, in Claude Code. `replyId` is the transcript row where its reply's text begins, which
    * Show explanation scrolls to, and a later press on the row keeps it. `isAwaitingReply` marks an Explain press whose
@@ -412,7 +446,8 @@ export type Finding = {
   reopenedAt?: number
 }
 
-export type FoldKind = Item['kind'] | Finding['kind']
+/** A Closed fold: a group's on Asks or Finds, or `pr`, the PRs tab's. */
+export type FoldKind = Item['kind'] | Finding['kind'] | 'pr'
 
 export type ClosedFinding = Finding & Pick<Closed, 'how' | 'outcome'> & { closedAt: number }
 
@@ -422,6 +457,11 @@ export type PrCheck = {
   url: string | null
   /** The GitHub Actions workflow that ran it, such as "CI". Absent for a commit status, and on a check saved before the mod kept it. */
   workflow?: string
+  /**
+   * The GitLab pipeline that ran it, by number, which its log's link does not name. Absent on GitHub, whose link
+   * names its workflow run.
+   */
+  run?: string
   /** When it started and finished, in ms; absent when GitHub gave no time. */
   startedAt?: number
   finishedAt?: number
@@ -449,7 +489,7 @@ export type PrThread = {
 }
 
 export type PrView = {
-  /** "owner/repo#123" */
+  /** "owner/repo#123" on GitHub, "host/group/project!123" on GitLab */
   ref: string
   number: number
   title: string
@@ -471,6 +511,12 @@ export type PrView = {
   fetchedAt?: number
   /** The PR's head commit at the last fetch. Absent on a view saved before the inbox kept it. */
   headSha?: string
+  /**
+   * Why GitLab will not merge the merge request yet, when no other field shows it: its words, as "needs a rebase", and
+   * whether the person or their agent clears it, as with a rebase, or it waits on someone else, as with a lock. Absent
+   * on a GitHub PR, and when nothing else stops the merge.
+   */
+  mergeBlocker?: { text: string; isOnPerson: boolean }
 }
 
 /** Where a PR stands, as its block's status line names it. `core/domain/prs.ts:readiness` reads it. */
@@ -509,6 +555,8 @@ export type Ledger = {
   closedFindings: ClosedFinding[]
   /** PRs this session created or linked, as "owner/repo#123", until the person dismisses one. The PRs tab leaves out those `isLeftOut` names. */
   prs: string[]
+  /** The PRs a `gh pr create` or `glab mr create` of this session made, which the tab keeps whoever GitHub says wrote them. Absent when none. */
+  madePrs?: string[]
   /** The order the agent set for the PRs tab with `order_prs`, or null for the tab's own order. The tab also shows the PRs it ranks, which are not in `prs` unless the session linked them. */
   prOrder: PrOrder | null
   nextId: number
@@ -588,6 +636,10 @@ export type PrViews = {
   isGhMissing?: boolean
   /** Set by the last fetch whose gh runs answered: whether one of them asked for a sign-in. */
   isGhSignedOut?: boolean
+  /** Set by each fetch that needed glab, for a GitLab merge request or a repository on GitLab: whether glab could not start. */
+  isGlabMissing?: boolean
+  /** Set by the last fetch whose glab runs answered: whether glab had no sign-in for a host it read. */
+  isGlabSignedOut?: boolean
   /** Why the last fetch read none of the PRs. Null, or absent, once a fetch reads them again. */
   failure?: PrFetchFailure | null
   /** Why each tracked PR that has no view could not be read, by ref, from the last fetch that tried. */
@@ -597,13 +649,15 @@ export type PrViews = {
 /**
  * A cause that stopped a whole fetch, so every PR keeps its last view: GitHub's hourly limit is used up until
  * `resetsAt`, null when GitHub did not say; GitHub could not be reached; gh did not answer in time; or GitHub answered
- * with an error, whose first line is `text`. `at` is when the fetch failed.
+ * with an error, whose first line is `text`. `at` is when the fetch failed. `forge` is `gitlab` for the same causes
+ * met reading GitLab through glab, and absent for GitHub.
  */
-export type PrFetchFailure =
+export type PrFetchFailure = (
   | { kind: 'limit'; at: number; resetsAt: number | null }
   | { kind: 'unreachable'; at: number }
   | { kind: 'timed-out'; at: number }
   | { kind: 'error'; at: number; text: string }
+) & { forge?: 'gitlab' }
 
 /**
  * The turns started in this session, and how many of them reached the
@@ -693,8 +747,8 @@ export type ProcessFailure = {
 
 /**
  * A model call that gave no usable answer. `cause` is `process` when the call's process failed, `error` when the
- * call ended with an error, `no-reply` when it ended with no text, and `unparseable` when its text could not be read
- * as an answer. `call`, `reads` and `isRetry` come from its `CallKind`; `isRetry` is null for a catch-up's ledger
+ * call ended with an error, `no-reply` when it ended with no text, `unparseable` when its text could not be read
+ * as an answer, and `sign-in` when the model refused it for want of a sign-in. `call`, `reads` and `isRetry` come from its `CallKind`; `isRetry` is null for a catch-up's ledger
  * call. `error` is the start of the host's reason, `answerChars` the length of an unparseable answer, and `ms` how
  * long the call ran. It keeps no prompt, answer or conversation text. A failure a Codex build saved before this
  * record reads null for what it did not keep.
@@ -704,7 +758,7 @@ export type CallFailure = {
   call: CallKind['call'] | null
   reads: CallKind['reads'] | null
   isRetry: boolean | null
-  cause: 'process' | 'error' | 'no-reply' | 'unparseable'
+  cause: 'process' | 'error' | 'no-reply' | 'unparseable' | 'sign-in'
   model: string | null
   error: string | null
   answerChars: number | null
@@ -714,17 +768,20 @@ export type CallFailure = {
 
 /**
  * One of the update's calls, the ledger call or the Status call: its last failure, and when a call of it first gave
- * a usable answer after that. `recoveredAt` is null while every call since the failure has failed, and before one fails.
+ * a usable answer after that, or for a refusal for want of a sign-in, when the person signed in. `recoveredAt` is null
+ * while every call since the failure has failed, and before one fails.
  */
 export type CallRecord = { lastFailure: CallFailure | null; recoveredAt: number | null }
 
 /**
  * The latest answer one of the update's calls gave, parsed or not: when it arrived, the `turn` it answered as an
  * item's `turn` counts turns, what the call read, whether the answer parsed, the start of its text, and the whole
- * text's length as `chars`. A call that gave no text leaves the answer before it.
+ * text's length as `chars`. `startedAt` is when the call was sent, null in an answer saved before it was kept. A call
+ * that gave no text leaves the answer before it.
  */
 export type CallAnswer = {
   at: number
+  startedAt: number | null
   turn: number
   reads: CallKind['reads']
   isParsed: boolean
@@ -786,6 +843,13 @@ export type Session = {
     trigger: string | null
     activity: string[]
     press: Press | null
+    /**
+     * Set when the turn ended with no end event, as at a quit or a crash, with the session's `turnsStarted` then.
+     * `isRead` says a catch-up that began after the cut-off applied. The turn keeps its words and activity for a run
+     * that starts again with no prompt, as omp's `/restart` does, until a new prompt drops them, or a new turn starts
+     * once a catch-up read them.
+     */
+    cutOff?: { turnsStarted: number; isRead: boolean }
   }
   /** The inbox text the agent last read beside a prompt, and the closed items it was told about. */
   told: Told
@@ -840,6 +904,11 @@ export type Session = {
     deliveryId: string | null
     phase?: 'attempting' | 'accepted' | 'uncertain'
     commandIds?: string[]
+    /**
+     * The process that sends the message while it is `attempting`, as a host with a command log names itself. Absent
+     * in older records and in a host with no command log.
+     */
+    runner?: { id: string; startedAt: number }
   }[]
   lastActions: Record<string, LastAction>
   /**
@@ -942,6 +1011,8 @@ export type PressOut = {
   action: string
   isReply: boolean
   at: number
+  /** The row's last action when it was pressed, as `lastActionKey` gives it, so a look can tell when a view shows the press. */
+  lastBefore: string
   /** The input that pressed. A click that closes its row guards the row the cursor moves to. */
   by: InputKind
 }
@@ -981,9 +1052,17 @@ export type UiState = {
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
   restoring: { id: string; at: number; by: InputKind } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
+  /**
+   * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open
+   * it, and folds again once the cursor leaves it.
+   */
+  handOffOpened: { tab: Tab; id: string } | null
   unfolded: FoldKind[]
+  /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
   closedAll: FoldKind[]
   statusUnfolded: string[]
+  /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
+  statusEarlier: Record<string, number>
   optionsShown: string[]
 
   typing: string | null
@@ -1026,6 +1105,8 @@ declare module 'claude-code' {
       redraw: number
       /** A fresh value redraws only the pane, for the next frame of a running mark. */
       runningFrame: number
+      /** A fresh value asks the inline pane again, so its tab column reads where the window stands after the engine's own scrolls. */
+      railCheck: number
       /** The line the person sees under each inbox tool call that has one, by the call's `tool_use_id`. */
       personLines: Record<string, string>
       /** Builds before the shared session kept the session in these fields. `upgradeDrawn` moves them into `session`. */
@@ -1062,11 +1143,13 @@ declare module 'claude-code' {
   /** The arguments of the agent's tools, as their schemas in `core/runtime/tools.ts` give them. */
   interface McpToolInputs {
     mcp__inbox__record: {
+      id?: string
       kind: 'question' | 'task' | 'finding'
       ask?: string
       context?: string
       options?: string[]
       option_notes?: string[]
+      previews?: string[]
       rec?: string
       why?: string
       steps?: string[]

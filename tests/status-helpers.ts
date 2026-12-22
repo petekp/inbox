@@ -21,6 +21,8 @@ export const NO_ASKS: ReadonlySet<string> = new Set()
 export const after = (last: SessionStatus | null, text: string, now: number, askIds = NO_ASKS) =>
   applyOps(last, opsOf(text), now, askIds)
 
+export const headText = (o: SessionStatus) => o.head && { title: o.head.title, description: o.head.description }
+
 export const askItem = (id: string): Item => ({
   id,
   kind: 'question',
@@ -44,23 +46,28 @@ export const page = (
   now: number,
   over: Partial<Session['presence']> = {},
   items: Item[] = [],
-) => statusPage({ ledger: { overview: sessionStatus, items }, presence: presence(over) }, now)
+  collapsed: readonly string[] = [],
+) => statusPage({ ledger: { overview: sessionStatus, items }, presence: presence(over) }, now, undefined, collapsed)
 
 const ARMS = { mid: '├ ', last: '└ ' } as const
 
 export const shape = (rows: StatusRow[]) =>
   rows.map(r =>
     r.kind === 'subject'
-      ? `${r.mark} ${r.name}${r.text ? `: ${r.text}` : ''}${r.waitsOn ? ` · ${r.waitsOn}` : r.stall ? ` · ${r.stall.text}` : ''}${r.hasChildren ? ' ┐' : ''}`
+      ? `${r.mark} ${r.name}${r.text ? `: ${r.text}` : ''}${r.stall ? ` · ${r.stall.text}` : ''}${r.hasChildren ? ' ┐' : ''}`
       : r.kind === 'child'
         ? `${r.branch ? ARMS[r.branch] : ''}${r.mark} ${r.name}`
-        : r.kind === 'more'
-          ? `${r.branch ? ARMS[r.branch] : ''}${r.text}`
-          : r.kind === 'part'
-            ? `== ${r.text}`
-            : r.kind === 'counts'
-              ? `${countsText(r.counts)} ›`
-              : r.kind === 'done-fold'
-                ? `› ${r.text}`
-                : `${r.mark} ${r.text}`,
+        : r.kind === 'ask'
+          ? `${r.branch ? ARMS[r.branch] : ''}${r.mark} ${r.text}`
+          : r.kind === 'more'
+            ? `${r.branch ? ARMS[r.branch] : ''}${r.text}`
+            : r.kind === 'part'
+              ? `== ${r.text}`
+              : r.kind === 'counts'
+                ? `${countsText(r.counts)} ›`
+                : r.kind === 'done-fold'
+                  ? `› ${r.text}`
+                  : r.kind === 'earlier'
+                    ? r.text
+                    : `${r.mark} ${r.text}`,
   )

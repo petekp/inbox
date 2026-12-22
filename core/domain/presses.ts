@@ -20,12 +20,14 @@ export type RowPress =
       id: string
     }
   | { action: 'step'; id: string; step: number; label: string }
+  /** Opens the page its host wrote with every option's preview side by side. */
+  | { action: 'previews'; id: string }
   /** Removes the Status page's goal. `id` is `GOAL_KEYS_ID`. A typed goal is a `type` press on that id. */
   | { action: 'remove-goal'; id: string }
   /** Undo of Remove goal: brings back the goal the person removed. `id` is `GOAL_KEYS_ID`. */
   | { action: 'restore-goal'; id: string }
-  /** Set on the suggested goal: makes it the goal. `id` is `GOAL_KEYS_ID`. */
-  | { action: 'take-goal'; id: string }
+  /** Resumes a stopped turn from a remote Inbox client. */
+  | { action: 'resume'; id: 'session' }
 
 export type PrActionId =
   | 'thread-address'

@@ -1,11 +1,11 @@
-import { desktopLines, desktopTextPt } from './desktop-metrics'
+import { desktopTextPt } from './desktop-metrics'
 import type { PaneBase } from './pane-context'
 import type { PaneRowKeys } from './pane-row-keys'
 import type { PaneRowLines } from './pane-row-lines'
 import {
   DESKTOP_ARM_GAP,
   DESKTOP_CELL_PT,
-  DESKTOP_HAIR_LINES,
+  desktopFrameEdge,
   DESKTOP_MARK_CELLS,
   DESKTOP_SIDE_CELLS,
   DESKTOP_TREE_AT,
@@ -13,9 +13,10 @@ import {
   TREE_LINE_AT,
 } from './pane-sizes'
 import { STATUS_TEXT_LINES, type StatusBranch, type StatusStall } from '../../core/view/status-page'
-import { nameBeforeStall, STALL_GAP } from '../../core/view/status-page-parts'
+import { statusNameSpans } from './status-name-spans'
 import { desktopSpanLines, type TerminalSpan, terminalSpanLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
+import { cellNesting, terminalDeepestAt } from '../../core/view/layout'
 import { paneDesktopTree } from './pane-desktop-tree'
 import { desktopTextLines } from './pane-status-tops'
 import type { Drawn, Lines } from './pane-status-tops'
@@ -31,16 +32,25 @@ export function paneStatusLines({
   markWidth,
   branch,
   desktopHairline,
-}: Pick<PaneBase, 'Box' | 'Text' | 'pal' | 'look' | 'listColumns' | 'terminalText'> &
+  view,
+}: Pick<PaneBase, 'Box' | 'Text' | 'pal' | 'look' | 'listColumns' | 'terminalText' | 'view'> &
   Pick<PaneRowKeys, 'desktopColumnPt'> &
   Pick<PaneRowLines, 'markWidth' | 'branch' | 'desktopHairline'>) {
   /** Where a Status row's mark sits in the terminal: in the head's column, so the list lines up with it. */
   const statusMarkAt = TREE_LINE_AT
+  /** How the terminal nests Status rows in this list's width. */
+  const nesting = cellNesting(
+    listColumns - 1 - statusMarkAt,
+    markWidth,
+    terminalDeepestAt(view.statusPage.goal?.isMet === true),
+  )
+  /** How far each depth of a Status row steps in on the terminal, in cells. */
+  const statusStep = nesting.step
   /** The text column of a Status line at `depth`, in cells on the terminal and in points on desktop. */
   const statusTextWidth = (depth: number) =>
     look === 'desktop'
       ? desktopColumnPt(1 + DESKTOP_MARK_CELLS * (depth * 2 + 1)) + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT
-      : listColumns - 1 - statusMarkAt - markWidth * (depth + 1)
+      : listColumns - 1 - statusMarkAt - markWidth - statusStep * depth
   /** The text column of a desktop block, which has no mark column, in points. */
   const desktopBlockWidth = desktopColumnPt(0) + DESKTOP_SIDE_CELLS * DESKTOP_CELL_PT
   const fitsStatusLine = (depth: number) => (text: string) =>
@@ -79,36 +89,14 @@ export function paneStatusLines({
         : terminalSpanLines(spans, statusTextWidth(depth), limit),
       statusTextWidth(depth),
     )
-  /** A row's stall word, muted, never split by a wrap. */
-  const stallSpan = (stall: StatusStall): TerminalSpan => {
-    const text = look === 'desktop' ? stall.text.replaceAll(' ', '\u00a0') : stall.text
-
-    return { text, isUnbroken: true, isMuted: true }
-  }
   /**
-   * A row's name with its stall word after `STALL_GAP`, on the line of the name's last word, which a wrap never
-   * splits from them. `nameBeforeStall` cuts the name so the line fits `STATUS_TEXT_LINES`.
+   * A row's name with its stall word after `STALL_GAP`, or on its own line below the name, as `statusNameSpans` places
+   * it, with `reserve` of the line's width left free after them.
    */
   const nameSpans = (name: TerminalSpan, stall: StatusStall, depth: number, reserve = 0) => {
     const width = statusTextWidth(depth) - reserve
-    const gap = look === 'desktop' ? STALL_GAP.replaceAll(' ', '\u00a0') : STALL_GAP
-    const spans = (shown: string): TerminalSpan[] => [
-      { ...name, text: shown },
-      { text: gap, isMuted: true, isUnbroken: true },
-      stallSpan(stall),
-    ]
-    const lineCount = (shown: string) =>
-      look === 'desktop'
-        ? desktopLines(
-            spans(shown)
-              .map(s => s.text)
-              .join(''),
-            width,
-          ).length
-        : terminalSpanLines(spans(shown), width).length
-    const shown = nameBeforeStall(name.text, x => lineCount(x) <= STATUS_TEXT_LINES)
 
-    return { spans: spans(shown), width }
+    return { spans: statusNameSpans(look, name, stall, width), width }
   }
   /** A name line's spans, with `reserve` of the line's width left free after them, and the width they wrap in. */
   const nameLineSpans = (name: TerminalSpan, stall: StatusStall | null, depth: number, reserve: number) =>
@@ -120,7 +108,7 @@ export function paneStatusLines({
     return wrappedText(key, look === 'desktop' ? [spans] : terminalSpanLines(spans, width), width)
   }
   /** A Status row frame's padding and 1 pt border above or below its text on desktop, in half lines. */
-  const statusFrameEdge = STATUS_PAD_Y + 2 * DESKTOP_HAIR_LINES
+  const statusFrameEdge = desktopFrameEdge(STATUS_PAD_Y)
   const { desktopTreeLine } = paneDesktopTree({ Box, desktopHairline, pal })
   /**
    * The line that ties the rows under a subject to it, in the subject's mark column. `down` runs from under the
@@ -135,7 +123,7 @@ export function paneStatusLines({
     padBelow = padY,
   ) => {
     if (look === 'terminal') {
-      const at = statusMarkAt + markWidth * depth
+      const at = statusMarkAt + statusStep * depth
       return shape === 'down' ? branch('pass', 0, at, pal.line, 1, key) : branch(shape, 0, at, pal.line, 0, key)
     }
     return desktopTreeLine(key, shape, {
@@ -148,6 +136,8 @@ export function paneStatusLines({
 
   return {
     statusMarkAt,
+    statusStep,
+    isDoneFoldLevel: look === 'terminal' && nesting.isDoneFoldLevel,
     fitsStatusLine,
     statusTextWidth,
     desktopBlockWidth,

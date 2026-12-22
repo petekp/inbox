@@ -9,14 +9,15 @@ import type { Host } from '../core/domain/model-text'
 import type { ClientId } from '../core/domain/client-features'
 import { CODEX } from '../codex/src/texts'
 import { OMP } from '../omp/src/texts'
+import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { parseStatus } from '../core/domain/status'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { STATUS_RECORD_VERSION } from '../core/runtime/status-records'
 import type { StatusRecord } from '../core/runtime/status-records'
 import type { SessionStatus } from '../types'
-import { run } from '../codex/src/run'
+import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
-import { claude, CLAUDE_MODEL } from './claude-model'
+import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 
 const { values, positionals } = parseArgs({
@@ -72,7 +73,7 @@ function statusText(saved: SessionStatus | null): string {
   ].join('\n')
 }
 
-const HOSTS: Record<ClientId, Host> = { 'claude-code': CLAUDE_CODE, codex: CODEX, omp: OMP }
+const HOSTS: Record<ClientId, Host> = { 'claude-code': CLAUDE_CODE, codex: CODEX, omp: OMP, antigravity: ANTIGRAVITY }
 const names = HOSTS[record.host]
 const shippedName = names.splitsPlanIntoSubjects ? 'PARTS_STATUS_SYSTEM' : 'STATUS_SYSTEM'
 const isShippedSystem = record.system === hostStatusSystem(names)
@@ -99,7 +100,7 @@ function sender(): { model: string; send: (onError: (error: string) => void) => 
     // Without auth.json, codexAsk runs the model in the person's own Codex home, where it reads their AGENTS.md.
     if (!existsSync(join(home, 'auth.json'))) return `--run needs a Codex sign-in in ${join(home, 'auth.json')}`
     const data = mkdtempSync(join(tmpdir(), 'inbox-status-call-'))
-    const ask = codexAsk(run, codexCli, data, home)
+    const ask = codexAsk(run, codexCli, data, home, { strictHome: true, keepSignIn: false })
 
     return {
       model: MODEL,
@@ -112,7 +113,12 @@ function sender(): { model: string; send: (onError: (error: string) => void) => 
   const model = record.host === 'claude-code' ? CLAUDE_MODEL : asked?.match(/^anthropic\/(.+)$/)?.[1]
   if (!model) return `--run calls Claude models only, and this record asked for ${asked ?? 'no model'}`
 
-  return { model, send: async () => (await claude(record.prompt, record.system, model)).text }
+  const isModCall = record.host === 'claude-code'
+  const call = isModCall
+    ? () => claudeAsInboxModel(record.prompt, record.system, model)
+    : () => claude(record.prompt, record.system, model, 'low')
+
+  return { model, send: async () => (await call()).text }
 }
 
 if (values.run) {

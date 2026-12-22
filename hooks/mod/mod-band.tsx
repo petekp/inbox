@@ -1,17 +1,16 @@
 import type { Elements, RenderElement, RenderInput, RenderSurface } from 'claude-code'
 
-import { bandCounts, bandIdleText, bandOpenLabel, nothingMark } from '../../core/view/band'
-import { isResumable, stopFix, stopText } from '../../core/view/banners'
+import { bandCounts, bandIdleText, bandOpenLabel, isSignInOnCountLine, nothingMark } from '../../core/view/band'
+import { bandStopLine, isResumable, resumeOf } from '../../core/view/banners'
 import { isBlankLedger } from '../../core/domain/ledger'
 import { setDemo } from './mod-demo'
 import { drawnState, redraw } from './mod-drawn'
 import { openInbox } from './mod-pane-open'
 import type { Mod } from './mod-ports'
-import { sessionState } from './mod-state'
+import { resumeNoteHere, sessionState } from './mod-state'
 import { resume } from './mod-turns'
 import { lookOf, paletteFor } from '../pane/palettes'
 import { DOT, resumeLabel } from '../../core/view/rows'
-import { ago } from '../../core/domain/text'
 import { RUNNING_MARK } from '../../core/view/help'
 import { RUNNING_FRAME_MS } from '../../core/view/timing'
 import { RUNNING_SVG_CELLS, runningSvg } from '../pane/desktop-svg'
@@ -62,12 +61,13 @@ export async function band(
   ))
   const look = lookOf(e.surface)
   const nothing = bandIdleText(view.sync.ledger, { agent: 'Claude', kind: openDialog })
-  const isChecking = counts.length === 0 && nothing.isChecking
+  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, 'claude-code', now, false) : null
+  const isChecking = counts.length === 0 && signIn === null && nothing.isChecking
   if (isChecking && look === 'terminal') nextBandFrame(m, now)
   const Svg = look === 'desktop' && 'Svg' in elements ? elements.Svg : null
   // The mark's place stays while it is hidden, so the text does not move.
   const desktopMark =
-    Svg && counts.length === 0 ? (
+    Svg && counts.length === 0 && signIn === null ? (
       <Box width={RUNNING_SVG_CELLS} height={1} flexShrink={0} marginLeft={1}>
         {isChecking ? (
           <Svg
@@ -89,10 +89,12 @@ export async function band(
           {showsDemoNotices ? <Text dimColor>Demo: </Text> : null}
           {counts.length > 0
             ? counts.flatMap((p, n) => (n === 0 ? [p] : [<Text dimColor>{DOT}</Text>, p]))
-            : [
-                <Text dimColor>{nothing.text}</Text>,
-                ...(Svg ? [] : [<Text dimColor>{nothingMark(isChecking, now)}</Text>]),
-              ]}
+            : signIn
+              ? [<Text color="error">{signIn.lead}</Text>, <Text dimColor> {signIn.fix}</Text>]
+              : [
+                  <Text dimColor>{nothing.text}</Text>,
+                  ...(Svg ? [] : [<Text dimColor>{nothingMark(isChecking, now)}</Text>]),
+                ]}
         </Text>
         {desktopMark}
       </Box>
@@ -104,7 +106,7 @@ export async function band(
       />
     </Box>
   )
-  if (!stop)
+  if (!stop || signIn)
     return (
       <Box flexDirection="column">
         {countLine}
@@ -115,26 +117,28 @@ export async function band(
   // An API error resumes from
   // [Resume], which keeps its key while it sends, so the desktop app keeps the band's focus.
   const canResume = isResumable(stop)
-  const notSent = canResume && sessionState.resuming?.is === 'refused' ? `Not sent: ${sessionState.resuming.why}` : ''
-  const isNotSentOwnRow = notSent !== '' && e.surface === 'desktop' && e.props.maxRows > 2
-  const fix = canResume ? '' : stopFix(stop)
-  const inlineNotSent = isNotSentOwnRow ? '' : notSent
+  const resumed = resumeOf(stop, view.lastActions, view.turns.turnsStarted)
+  const note = canResume ? resumeNoteHere(stop.at, view.turns.turnsStarted, resumed) : null
+  const isNoteOwnRow = note !== null && e.surface === 'desktop' && e.props.maxRows > 2
+  const { lead, why, fix } = bandStopLine(stop, 'claude-code', now, canResume)
+  const noteText = note ? (
+    note.tone === 'error' ? (
+      <Text color="error">{note.text}</Text>
+    ) : (
+      <Text dimColor>{note.text}</Text>
+    )
+  ) : null
   const stopLine = (
     <Box flexDirection="row" alignItems="flex-start" gap={1}>
       <Box flexShrink={1} minWidth={0}>
         <Text wrap="truncate-end">
-          <Text color="error">Stopped {ago(now - stop.at)}: </Text>
-          {stopText(stop)}.{fix ? <Text dimColor> {fix}</Text> : null}
-          {inlineNotSent ? <Text color="error"> {inlineNotSent}</Text> : null}
+          <Text color="error">{lead}</Text>
+          {why ? ` ${why}` : null}
+          {fix ? <Text dimColor> {fix}</Text> : null}
+          {noteText && !isNoteOwnRow ? <Text> {noteText}</Text> : null}
         </Text>
       </Box>
-      {canResume ? (
-        <Button
-          key="resume"
-          label={resumeLabel(sessionState.resuming?.is === 'sending')}
-          onPress={() => void resume(m)}
-        />
-      ) : null}
+      {canResume ? <Button key="resume" label={resumeLabel(resumed.isSent)} onPress={() => void resume(m)} /> : null}
     </Box>
   )
 
@@ -142,7 +146,7 @@ export async function band(
     <Box flexDirection="column">
       {countLine}
       {e.props.maxRows > 1 ? stopLine : null}
-      {isNotSentOwnRow ? <Text color="error">{notSent}</Text> : null}
+      {isNoteOwnRow ? noteText : null}
       {theirs}
     </Box>
   )

@@ -1,0 +1,149 @@
+import { spawn } from 'node:child_process'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+
+import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
+import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { asksBelowReader } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
+import { herdrTarget } from '../../core/remote/herdr'
+import { startInHerdrApp } from '../../core/remote/herdr-start'
+import { pressOutcomeMap } from '../../core/remote/session-summary'
+import { followHerdrPresses, followHerdrSaves } from '../../node-host/herdr-follow'
+import { herdrLog } from '../../node-host/herdr-log'
+import { herdrTerminal } from '../../node-host/herdr-terminal'
+import { followLocalPresses } from '../../node-host/local-presses'
+import { isPidRunning } from '../../node-host/pid'
+import { startFiles, unrefEvery } from '../../node-host/press-files'
+import { nodePreviewPages } from '../../node-host/preview-pages'
+import { questionHistoryPlace } from '../../node-host/question-history'
+import { run } from '../../node-host/run'
+import { eachOnWrite, removeEndedSummary } from '../../node-host/summary-publish'
+import { hostActivation } from './activation'
+import { agyCliDir, dataDir } from './data-dir'
+import { herdrOnWrite, summaryOnWrite } from './host'
+import { sweepCallFolders } from './inbox-model'
+import { lockWatcher, openConversations } from './presence'
+import { makeServer } from './server'
+import type { EventStream } from './server-terminal'
+import { agyStore } from './state'
+
+declare const VERSION: string
+
+const dist = dirname(fileURLToPath(import.meta.url))
+const pluginRoot = dirname(dist)
+const env = process.env
+const dir = dataDir(env)
+const log = herdrLog(dir)
+const agyPid = process.ppid
+const target = herdrTarget(env)
+const hcs = target?.kind === 'terminal' ? target.hc : ['hc']
+const comparePage = join(dist, COMPARE_PAGE_FILE)
+
+agyStore.useQuestionHistory(questionHistoryPlace(env, dir, 'antigravity', agyStore.readState))
+const outcomes = pressOutcomeMap()
+const summary = summaryOnWrite(env, dir, Date.now, agyPid, outcomes)
+const herdr = herdrOnWrite(env, run, dir, Date.now, pluginRoot, VERSION)
+
+/**
+ * Starts `hc events` in `/` with its output read line by line, since a worktree cleanup refuses a folder while a process
+ * runs in it. A command that cannot start ends its lines at once.
+ */
+function spawnEvents(args: string[]): EventStream {
+  const [file = '', ...rest] = args
+  const child = spawn(file, rest, { cwd: '/', stdio: ['ignore', 'pipe', 'ignore'] })
+  const lines = createInterface({ input: child.stdout })
+  child.on('error', () => lines.close())
+
+  return {
+    lines,
+    stop: () => {
+      lines.close()
+      child.kill()
+    },
+  }
+}
+
+const server = makeServer({
+  dir,
+  now: Date.now,
+  run,
+  home: env.HOME || homedir(),
+  comparePage,
+  onWrite: eachOnWrite(herdr, summary),
+  herdrTarget: target,
+  delegate: resolveDelegateReader({
+    env,
+    herdrTarget: target,
+    run,
+    stateFolder: localStateFolder(env),
+    localFiles: summaryFiles(log),
+  }),
+  asksBelow: asksBelowReader(target, run, summaryFiles(log), localStateFolder(env)),
+  after: (ms, fn) => {
+    const timer = setTimeout(fn, ms).unref()
+    return () => clearTimeout(timer)
+  },
+  version: VERSION,
+  agyPid,
+  activation: () =>
+    hostActivation({ run, hc: hcs, agyPid, env, dir: join(dir, 'activation'), isRunning: isPidRunning }),
+  hcs,
+  spawn: spawnEvents,
+  every: unrefEvery,
+  previewPages: nodePreviewPages(env, 'antigravity', comparePage, log),
+  followHerdrPresses: apply =>
+    followHerdrPresses(env, 'antigravity', dir, apply, log, id => void agyStore.readState(dir, id).then(herdr)),
+  followLocalPresses: apply =>
+    followLocalPresses(
+      env,
+      'antigravity',
+      apply,
+      outcomes,
+      summary && (async id => summary(await agyStore.readState(dir, id))),
+      Promise.resolve(agyPid),
+      log,
+    ),
+  followSaves: heard => followHerdrSaves(env, 'antigravity', dir, heard, log),
+  herdrTerminal: herdrTerminal(env, 'antigravity', run, dir, agyPid, log),
+  removeSummary: id => removeEndedSummary(env, dir, 'antigravity', id),
+  sweep: () => sweepCallFolders(dir, isPidRunning),
+  startInHerdr: async () => {
+    if (target?.kind === 'terminal')
+      await startInHerdrApp(run, startFiles, target, join(dist, 'herdr-mod'), Date.now(), text =>
+        log(`agy ${VERSION}: ${text}`),
+      )
+  },
+  conversations: () =>
+    openConversations({
+      run,
+      pid: agyPid,
+      cliDir: agyCliDir(env),
+      lsof: process.platform === 'darwin' ? '/usr/sbin/lsof' : 'lsof',
+    }),
+  watchLocks: lockWatcher(agyCliDir(env)),
+  log: text => log(`agy ${VERSION}: ${text}`),
+})
+
+const input = createInterface({ input: process.stdin })
+input.on('line', line => {
+  if (line.trim() === '') return
+  let m: Parameters<typeof server>[0]
+  try {
+    m = JSON.parse(line) as Parameters<typeof server>[0]
+  } catch {
+    return
+  }
+  void server(m).then(
+    reply => void (reply && process.stdout.write(`${JSON.stringify(reply)}\n`)),
+    () => undefined,
+  )
+})
+const endAndExit = () => void server.end().finally(() => process.exit(0))
+input.on('close', endAndExit)
+// A closed terminal hangs up agy's whole process group, this server included, before agy closes its stdin.
+process.on('SIGHUP', endAndExit)
+process.on('SIGTERM', endAndExit)

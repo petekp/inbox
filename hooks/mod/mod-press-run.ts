@@ -1,12 +1,13 @@
 import type { UiPressArgument } from 'claude-code'
 
 import { startPress, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
+import { endUndoneActs, endUnsentActs, notePress, noteUndoRelease } from './mod-consent'
 import { runDemoPress } from './mod-demo'
 import { drawnState, later } from './mod-drawn'
 import { keepUndoVisible } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { currentOwner } from './mod-sessions'
-import { cancelUndoScroll, paneState, suspendUndoReveal } from './mod-state'
+import { cancelUndoScroll, paneState, sessionState, suspendUndoReveal } from './mod-state'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import { prUndoBlockAfter } from '../../core/view/pr-views'
 import type { RowPress } from '../../core/domain/presses'
@@ -31,7 +32,7 @@ type PressRunCalls = Pick<
   | 'fetchPrs'
 >
 
-/** Runs the press the controller sent as `pressId`, then tells it how the press ended. */
+/** Runs the press the controller sent as `pressId`, then tells it how the press ended, with why when it threw. */
 export async function runPress(
   m: PressRunCalls,
   pressId: number,
@@ -40,13 +41,34 @@ export async function runPress(
   surface?: UiPressArgument['surface'],
   when: Precondition[] = [],
 ) {
+  const outcome = await pressOutcome(m, pressId, p, holds, surface, when).catch((err: unknown): SettledOutcome => {
+    endUnsentActs(pressId, pressRowId(p))
+    return { error: errorText(err), note: null, isUnconfirmed: false }
+  })
+  await m.sendUi(['read', { type: 'press-settled', pressId, outcome }], surface)
+}
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
+
+async function pressOutcome(
+  m: PressRunCalls,
+  pressId: number,
+  p: RowPress | PrPress,
+  holds: Holds,
+  surface: UiPressArgument['surface'] | undefined,
+  when: Precondition[],
+): Promise<SettledOutcome> {
   const mayStayOnRow = isPrPress(p)
     ? ['pr-open', 'pr-refresh', 'thread-open', 'log', 'check-rerun'].includes(p.action)
-    : p.action === 'step'
+    : p.action === 'step' || p.action === 'previews'
   const undoRevision = mayStayOnRow ? suspendUndoReveal() : cancelUndoScroll()
   const now = await m.clock.now()
   const isDemo = (await m.atoms.demo.read()) !== null
   const started = isDemo ? null : await startPress(m.hostOf(currentOwner(), surface), p, false, holds, undefined, when)
+  const isRowUndo = !isPrPress(p) && p.action === 'undo'
+  if (started?.pressedAt !== undefined && !isRowUndo)
+    notePress(pressId, pressRowId(p), started.pressedAt, started.deliveryId ?? null)
+  if (started?.effects && isRowUndo) endUndoneActs(pressRowId(p))
   const demo = isDemo ? await runDemoPress(m, pressId, p, holds, now) : null
   const effects = started?.effects ?? (demo?.hasEffects ? [] : null)
   if (effects) {
@@ -55,10 +77,15 @@ export async function runPress(
     if (undoKey !== null && undoRevision === paneState.undoScrollRevision)
       await keepUndoVisible(m, undoKey, pressRowId(p), now, undoRevision)
   }
-  const outcome = started ? await started.finish() : null
+  if (started?.effects && isRowUndo) noteUndoRelease(pressId, true)
+  const outcome = started ? await started.finish().finally(() => noteUndoRelease(pressId, false)) : null
+  // A send that went took its act as it went, so only a message held for its Undo keeps the act open.
+  const isMessageHeld = outcome ? outcome.wakesAfterSettle : (effects ?? []).some(effect => effect.kind === 'send')
+  if (!isMessageHeld) endUnsentActs(pressId, pressRowId(p))
   if (outcome?.wakesAfterSettle) later(m, SETTLED_MS, () => wakeAfterSettle(m))
   if (outcome?.isRowFailed) void m.publishStatus()
-  const settled: SettledOutcome = outcome
+
+  return outcome
     ? {
         error: outcome.error,
         note: outcome.note,
@@ -66,7 +93,6 @@ export async function runPress(
         isRowFailed: outcome.isRowFailed,
       }
     : (demo?.outcome ?? { error: null, note: 'stale', isUnconfirmed: false })
-  await m.sendUi(['read', { type: 'press-settled', pressId, outcome: settled }], surface)
 }
 
 async function undoKeyAfterPress(
@@ -86,19 +112,25 @@ async function undoKeyAfterPress(
     : null
 }
 
-/** Takes a dismissed PR off the tab once its row settles, unless it is still tracked or the Dismiss was undone. */
-/** Sends the answers and Fixes held for Undo, and tells Claude about rows closed with Done, once their settle window has passed. */
+/**
+ * Sends the answers and Fixes held for Undo, and tells Claude about rows closed with Done, once their settle window has
+ * passed. Inside a prompt.submit hook it sends nothing, and the turn's end wakes it.
+ */
 export async function wakeAfterSettle(m: PressRunCalls) {
+  if (sessionState.promptHooksRunning > 0) return
   await wakeSessionAfterSettle(m.hostOf(currentOwner()))
 }
 
 /**
  * Sends the held messages that are due, and wakes again when the next one falls due. A load or a pane opening calls
- * it, since the timer a press started does not survive a reload.
+ * it, since the timer a press started does not survive a reload. A held answer waits for the others, so a message can
+ * stay held after its own time.
  */
 export async function wakeForHeldSends(m: PressRunCalls) {
   await wakeAfterSettle(m)
   const [{ lastActions }, now] = await Promise.all([m.atoms.session.read(), m.clock.now()])
-  const dueTimes = Object.values(lastActions).flatMap(a => (a.delivery?.state === 'held' ? [a.delivery.until] : []))
-  if (dueTimes.length > 0) later(m, Math.max(0, Math.min(...dueTimes) - now), () => wakeAfterSettle(m))
+  const dueTimes = Object.values(lastActions).flatMap(a =>
+    a.delivery?.state === 'held' && a.delivery.until > now ? [a.delivery.until] : [],
+  )
+  if (dueTimes.length > 0) later(m, Math.min(...dueTimes) - now, () => wakeForHeldSends(m))
 }

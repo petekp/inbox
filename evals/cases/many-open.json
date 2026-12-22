@@ -1,0 +1,397 @@
+[
+  {
+    "name": "answer-among-thirty-recorded",
+    "about": "With 30 questions the agent recorded open, the person's answer closes the one it answers, the reply's new question is added, and the other 29 stay open.",
+    "ledger": {
+      "turn": 9,
+      "nextId": 31,
+      "card": {
+        "goal": "Speed up the product API",
+        "done": ["Profiled slow endpoints"],
+        "now": "Waiting on the cache choice",
+        "running": []
+      },
+      "items": [
+        {
+          "id": "i1",
+          "kind": "question",
+          "label": null,
+          "ask": "Rename the search index to catalog?",
+          "options": ["Rename", "Keep search"],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1,
+          "from": "record"
+        },
+        {
+          "id": "i2",
+          "kind": "question",
+          "label": null,
+          "ask": "Drop Node 18 from the CI matrix?",
+          "options": ["Drop it", "Keep it"],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1,
+          "from": "record"
+        },
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Ship the uploads fix behind a flag?",
+          "options": ["Behind a flag", "Ship it on"],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1,
+          "from": "record"
+        },
+        {
+          "id": "i4",
+          "kind": "question",
+          "label": null,
+          "ask": "Retry webhooks with exponential backoff?",
+          "options": ["Backoff", "Fixed delay"],
+          "rec": null,
+          "helps": [],
+          "turn": 2,
+          "at": 2,
+          "from": "record"
+        },
+        {
+          "id": "i5",
+          "kind": "question",
+          "label": null,
+          "ask": "Export invoices as CSV or PDF?",
+          "options": ["CSV", "PDF"],
+          "rec": null,
+          "helps": [],
+          "turn": 2,
+          "at": 2,
+          "from": "record"
+        },
+        {
+          "id": "i6",
+          "kind": "question",
+          "label": null,
+          "ask": "Store avatars in S3 or on disk?",
+          "options": ["S3", "Disk"],
+          "rec": null,
+          "helps": [],
+          "turn": 2,
+          "at": 2,
+          "from": "record"
+        },
+        {
+          "id": "i7",
+          "kind": "question",
+          "label": null,
+          "ask": "Charge payments in cents or dollars?",
+          "options": ["Cents", "Dollars"],
+          "rec": null,
+          "helps": [],
+          "turn": 2,
+          "at": 2,
+          "from": "record"
+        },
+        {
+          "id": "i8",
+          "kind": "question",
+          "label": null,
+          "ask": "Send metrics to Datadog or Grafana?",
+          "options": ["Datadog", "Grafana"],
+          "rec": null,
+          "helps": [],
+          "turn": 3,
+          "at": 3,
+          "from": "record"
+        },
+        {
+          "id": "i9",
+          "kind": "question",
+          "label": null,
+          "ask": "Regenerate sitemaps nightly or hourly?",
+          "options": ["Nightly", "Hourly"],
+          "rec": null,
+          "helps": [],
+          "turn": 3,
+          "at": 3,
+          "from": "record"
+        },
+        {
+          "id": "i10",
+          "kind": "question",
+          "label": null,
+          "ask": "Crop thumbnails square or keep the aspect ratio?",
+          "options": ["Square", "Keep ratio"],
+          "rec": null,
+          "helps": [],
+          "turn": 3,
+          "at": 3,
+          "from": "record"
+        },
+        {
+          "id": "i11",
+          "kind": "question",
+          "label": null,
+          "ask": "Let coupons stack with sales?",
+          "options": ["Stack", "Don't stack"],
+          "rec": null,
+          "helps": [],
+          "turn": 3,
+          "at": 3,
+          "from": "record"
+        },
+        {
+          "id": "i12",
+          "kind": "question",
+          "label": null,
+          "ask": "Sync calendars over CalDAV?",
+          "options": ["CalDAV", "Skip it"],
+          "rec": null,
+          "helps": [],
+          "turn": 4,
+          "at": 4,
+          "from": "record"
+        },
+        {
+          "id": "i13",
+          "kind": "question",
+          "label": null,
+          "ask": "Email receipts right away or batch them?",
+          "options": ["Right away", "Batch"],
+          "rec": null,
+          "helps": [],
+          "turn": 4,
+          "at": 4,
+          "from": "record"
+        },
+        {
+          "id": "i14",
+          "kind": "question",
+          "label": null,
+          "ask": "Shuffle playlists by default?",
+          "options": ["Shuffle", "In order"],
+          "rec": null,
+          "helps": [],
+          "turn": 4,
+          "at": 4,
+          "from": "record"
+        },
+        {
+          "id": "i15",
+          "kind": "question",
+          "label": null,
+          "ask": "Burn captions into the video?",
+          "options": ["Burn in", "Separate track"],
+          "rec": null,
+          "helps": [],
+          "turn": 4,
+          "at": 4,
+          "from": "record"
+        },
+        {
+          "id": "i16",
+          "kind": "question",
+          "label": null,
+          "ask": "Sort bookmarks by date or title?",
+          "options": ["Date", "Title"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 5,
+          "from": "record"
+        },
+        {
+          "id": "i17",
+          "kind": "question",
+          "label": null,
+          "ask": "Show forecasts in Celsius?",
+          "options": ["Celsius", "Fahrenheit"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 5,
+          "from": "record"
+        },
+        {
+          "id": "i18",
+          "kind": "question",
+          "label": null,
+          "ask": "Publish the glossary on the docs site?",
+          "options": ["Publish", "Keep internal"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 5,
+          "from": "record"
+        },
+        {
+          "id": "i19",
+          "kind": "question",
+          "label": null,
+          "ask": "Track shipments through FedEx?",
+          "options": ["FedEx", "UPS"],
+          "rec": null,
+          "helps": [],
+          "turn": 5,
+          "at": 5,
+          "from": "record"
+        },
+        {
+          "id": "i20",
+          "kind": "question",
+          "label": null,
+          "ask": "Expire vouchers after a year?",
+          "options": ["After a year", "Never"],
+          "rec": null,
+          "helps": [],
+          "turn": 6,
+          "at": 6,
+          "from": "record"
+        },
+        {
+          "id": "i21",
+          "kind": "question",
+          "label": null,
+          "ask": "Merge the tokenizer branch today?",
+          "options": ["Merge today", "Wait"],
+          "rec": null,
+          "helps": [],
+          "turn": 6,
+          "at": 6,
+          "from": "record"
+        },
+        {
+          "id": "i22",
+          "kind": "question",
+          "label": null,
+          "ask": "Log slow queries over 200 ms?",
+          "options": ["Log them", "Skip"],
+          "rec": null,
+          "helps": [],
+          "turn": 6,
+          "at": 6,
+          "from": "record"
+        },
+        {
+          "id": "i23",
+          "kind": "question",
+          "label": null,
+          "ask": "Move the cron jobs to the worker queue?",
+          "options": ["Move them", "Keep cron"],
+          "rec": null,
+          "helps": [],
+          "turn": 6,
+          "at": 6,
+          "from": "record"
+        },
+        {
+          "id": "i24",
+          "kind": "question",
+          "label": null,
+          "ask": "Gzip the API responses?",
+          "options": ["Gzip", "Leave as is"],
+          "rec": null,
+          "helps": [],
+          "turn": 7,
+          "at": 7,
+          "from": "record"
+        },
+        {
+          "id": "i25",
+          "kind": "question",
+          "label": null,
+          "ask": "Pin the Postgres image to 16.4?",
+          "options": ["Pin 16.4", "Track latest"],
+          "rec": null,
+          "helps": [],
+          "turn": 7,
+          "at": 7,
+          "from": "record"
+        },
+        {
+          "id": "i26",
+          "kind": "question",
+          "label": null,
+          "ask": "Add a dark theme to the admin pages?",
+          "options": ["Add it", "Not now"],
+          "rec": null,
+          "helps": [],
+          "turn": 7,
+          "at": 7,
+          "from": "record"
+        },
+        {
+          "id": "i27",
+          "kind": "question",
+          "label": null,
+          "ask": "Delete the unused feature flags?",
+          "options": ["Delete", "Keep"],
+          "rec": null,
+          "helps": [],
+          "turn": 7,
+          "at": 7,
+          "from": "record"
+        },
+        {
+          "id": "i28",
+          "kind": "question",
+          "label": null,
+          "ask": "Rate-limit the login endpoint per IP?",
+          "options": ["Per IP", "Per account"],
+          "rec": null,
+          "helps": [],
+          "turn": 8,
+          "at": 8,
+          "from": "record"
+        },
+        {
+          "id": "i29",
+          "kind": "question",
+          "label": null,
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": null,
+          "helps": [],
+          "turn": 8,
+          "at": 8,
+          "from": "record"
+        },
+        {
+          "id": "i30",
+          "kind": "question",
+          "label": null,
+          "ask": "Split the billing service into its own repo?",
+          "options": ["Split", "Keep together"],
+          "rec": null,
+          "helps": [],
+          "turn": 8,
+          "at": 8,
+          "from": "record"
+        }
+      ]
+    },
+    "exchange": {
+      "person": "Use Redis for the product API cache.",
+      "turn": 9,
+      "activity": ["ran: npm install ioredis", "edited src/cache.ts"],
+      "reply": "Done: the product API now caches its three slow lookups in Redis, so the product list loads in about 80 ms instead of almost a second.\n\nOne more choice: should the cache fill when we deploy, or on the first request after it? Filling at deploy makes the first page fast but adds about a minute to each deploy. I'd fill on the first request."
+    },
+    "checks": [
+      {
+        "closed": "i29",
+        "outcome": "redis"
+      },
+      {
+        "new": "deploy|first request",
+        "kind": "question"
+      },
+      {
+        "openItems": 30
+      }
+    ]
+  }
+]

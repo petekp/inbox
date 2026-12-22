@@ -52,7 +52,7 @@ test('an accepted queue survives a failed final state write as an unconfirmed pr
   assert.equal(s.sent[0]?.text, 'Re "Ship it?": Yes')
 })
 
-test('an unknown older send blocks identical later arrivals from certifying the newer press', async () => {
+test('an unknown older send keeps an identical arrival from certifying the newer press, and the arrival takes both records', async () => {
   const { dir } = await setup(0)
   let queues = 0
   const handle = makeServer({
@@ -88,8 +88,8 @@ test('an unknown older send blocks identical later arrivals from certifying the 
 
   const afterFirst = notePrompt(s, s.sent[0]!.text, 200).state
   const afterSecond = notePrompt(afterFirst, s.sent[0]!.text, 210).state
-  assert.equal(afterFirst.sent.length, 2)
-  assert.equal(afterSecond.sent.length, 2)
+  assert.equal(afterFirst.sent.length, 0)
+  assert.equal(afterSecond.sent.length, 0)
   assert.equal(afterSecond.lastActions.i1?.delivery?.state, 'unconfirmed')
   assert.equal(afterFirst.turn.press, null)
 })
@@ -146,13 +146,14 @@ test('an answered question keeps unconfirmed delivery in Closed after its settle
     ...s,
     ledger: { ...s.ledger, items: [...s.ledger.items, { ...s.ledger.items[0]!, id: 'i2' }] },
   }))
-  for (const id of ['i1', 'i2'])
+  for (const id of ['i1', 'i2']) {
     await call('inbox_press', { press: { action: 'answer', id, option: 'Yes' }, thread: 's1' }, { thread_id: 's1' })
-  at += SETTLE_WINDOW_MS
-  await pollTab(call)
+    at += SETTLE_WINDOW_MS
+    await pollTab(call)
+  }
   const queued = await readState(dir, 's1')
-  const first = notePrompt(queued, queued.sent[0]!.text, 110).state
-  const later = viewOf(first, 110 + SETTLE_WINDOW_MS + 1)
+  const first = notePrompt(queued, queued.sent[0]!.text, at).state
+  const later = viewOf(first, at + SETTLE_WINDOW_MS + 1)
   assert.equal(later.needsYou.closed.questions.find(q => q.id === 'i2')?.delivery, 'unconfirmed')
   assert.equal(
     later.needsYou.questions.find(q => q.id === 'i2'),

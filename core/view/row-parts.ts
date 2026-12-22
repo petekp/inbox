@@ -38,6 +38,15 @@ export const ROW_PARTS = [
 export type RowPart = (typeof ROW_PARTS)[number]
 
 /**
+ * The parts of an open row that draw at the supporting text level of `core/view/tones.ts`: the Holds up line, why the
+ * agent asked, and each answer's note or the recommendation's reason. The other lines under the title draw muted.
+ */
+const SUPPORTING_PARTS: readonly RowPart[] = ['holdsUp', 'context', 'note', 'reason']
+
+/** Whether `part` draws at the supporting text level, a step brighter than muted. */
+export const isSupportingPart = (part: RowPart): boolean => SUPPORTING_PARTS.includes(part)
+
+/**
  * The steps of the scale a gap between two parts takes. `inside` and `list` join two parts into one group, as a title
  * and the line under it, or an answer and its note. `child`, `control` and `item` sit between groups. Every step inside
  * a group is smaller than every step between groups, so space shows what belongs together.
@@ -109,11 +118,12 @@ export function partRows(above: RowPart, below: Exclude<RowPart, 'title'>, isDoc
 export const COLLAPSED_TITLE_LINES = 2
 
 /**
- * The blank rows the docked terminal draws between a list's last row and its Closed fold: one in all, as after a
- * collapsed row. An open row draws a blank row of its own under its text, and that row counts toward the one.
+ * The blank rows the docked terminal draws above a Closed fold: one in all, as after a collapsed row. `hasSpaceAbove`
+ * says the space is drawn already: by an open row above, which draws a blank row of its own under its text, or by the
+ * gap above a section the fold starts.
  */
-export function foldGapRows(isAfterOpenRow: boolean, isDocked: boolean): number {
-  return isDocked && !isAfterOpenRow ? 1 : 0
+export function foldGapRows(hasSpaceAbove: boolean, isDocked: boolean): number {
+  return isDocked && !hasSpaceAbove ? 1 : 0
 }
 
 /** How a row draws its answers: stacked, each with or without its note, or side by side, with or without a reason. */

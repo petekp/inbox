@@ -1,0 +1,64 @@
+{
+  "id": "s2-bad-marks",
+  "breaks": "marks",
+  "na": ["child-labels", "was-lines", "goal", "milestones", "split"],
+  "note": "The digest has shipped, but the scheduler still has a working mark.",
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Weekly digest email",
+        "description": "The first Monday edition has reached subscribers"
+      },
+      "subjects": [
+        {
+          "id": "rollout",
+          "status": "done",
+          "name": "Digest rollout",
+          "text": "sent to all users",
+          "changedAt": 1793099700000,
+          "closedAt": 1793099700000
+        },
+        {
+          "id": "unsub",
+          "status": "done",
+          "name": "Unsubscribe link",
+          "text": "one click, no sign-in",
+          "changedAt": 1793098200000,
+          "closedAt": 1793098200000
+        },
+        {
+          "id": "template",
+          "status": "done",
+          "name": "Digest template",
+          "text": "renders in main mail apps",
+          "changedAt": 1793088000000,
+          "closedAt": 1793088000000
+        },
+        {
+          "id": "sched",
+          "status": "working",
+          "name": "Send scheduler",
+          "text": "follows each user's time zone",
+          "changedAt": 1793087994000
+        },
+        {
+          "id": "optout",
+          "status": "done",
+          "name": "Opt-out preference",
+          "text": "digest can be turned off",
+          "changedAt": 1793087400000,
+          "closedAt": 1793087400000
+        }
+      ],
+      "lastLookAt": 1793097000000
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793099700000
+    }
+  },
+  "previous": null,
+  "scenario": "digest-release"
+}

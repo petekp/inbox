@@ -4,8 +4,8 @@ import { isPrRowId } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
 import { retryOf, isRepeatOf } from './pressed'
 import { noteText } from './press-reducer'
-import { SETTLED_MS, pendingDeliveryAt, COMPARE_LIMIT_MS } from './timing'
-import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel } from './rows'
+import { SETTLED_MS, pendingDeliveryAt, COMPARE_LIMIT_MS, queuedSentAt } from './timing'
+import { isHandedOffDone, isTerminalLike, DOT, deliveryLabel, STOPPED_REASON } from './rows'
 import type { Look, RowView, RowState } from './rows'
 import type { ViewInput } from './view'
 
@@ -16,7 +16,7 @@ export type Feedback =
   | { is: 'stillOpen'; at: number }
   | { is: 'noComparison'; at: number }
   /** The labels of a message on its way read as the row draws them, from `deliveryLabel`, as "Queued: Yes" or "Queued reply: Call it hello". */
-  | { is: 'sending'; label: string; at: number }
+  | { is: 'sending'; label: string; at: number; sentAt: number }
   | { is: 'queued'; label: string; at: number }
   | { is: 'unconfirmed'; label: string; at: number }
   | { is: 'notSent'; reason: string; retry: RowPress | null }
@@ -37,19 +37,22 @@ export function markedFeedbackText(f: Feedback, isMarkDone: boolean, look: Look)
 export function rowFeedbackText(row: RowView, look: Look): string | null {
   const f = row.feedback
   if (!f) return null
-  if (!isHandedOffDone(row)) return feedbackText(f, look)
+  const there = row.otherMachine?.name ?? null
+  if (!isHandedOffDone(row)) return feedbackText(f, look, there)
 
-  return f.is === 'done' ? f.label : f.is === 'local' ? localText(f.result, look) : feedbackText(f, look)
+  return f.is === 'done' ? f.label : f.is === 'local' ? localText(f.result, look, there) : feedbackText(f, look, there)
 }
 
 /**
  * When a row's press under way began, or null while none is: its talk press waits on the agent's reply, its message is
  * sending, or its open or copy runs. A settled row on its tab that was still in place when the press began waits for it
  * to end, so nothing shifts under the row being worked on. A queued or unconfirmed message does not count, since it can
- * wait a whole turn or for good.
+ * wait a whole turn or for good. A message held for Undo counts from when its host sent it, so a row that folded while
+ * it was held does not come back.
  */
 export function pressUnderWaySince(f: Feedback | null): number | null {
-  if (f?.is === 'working' || f?.is === 'sending') return f.at
+  if (f?.is === 'sending') return f.sentAt
+  if (f?.is === 'working') return f.at
   if (f?.is !== 'local') return null
 
   return f.talkOutSince ?? (f.result.state === 'pending' ? f.result.at : null)
@@ -75,7 +78,7 @@ export function feedbackOf(
     const under =
       last.kind === 'talk' ? feedbackOf(id, { ...last, result: undefined }, undefined, turns, now, reportedAt) : null
     const isTalkOut = under?.is === 'working' || under?.is === 'sending' || under?.is === 'queued'
-    const talkOutSince = isTalkOut ? under.at : undefined
+    const talkOutSince = isTalkOut ? (under.is === 'sending' ? under.sentAt : under.at) : undefined
 
     return { is: 'local', result, ...(talkOutSince === undefined ? {} : { talkOutSince }) }
   }
@@ -99,7 +102,12 @@ export function feedbackOf(
       ...(last.kind === 'handoff' ? { isHandoff: true as const } : {}),
     }
   if (pending === 'sending')
-    return { is: 'sending', label: deliveryLabel('sending', last.text, last.reply), at: last.at }
+    return {
+      is: 'sending',
+      label: deliveryLabel('sending', last.text, last.reply),
+      at: last.at,
+      sentAt: queuedSentAt(last),
+    }
   if (isUnreported) return { is: 'noComparison', at: last.at }
   if (!isAwaiting && !isPrRowId(id) && isFoldingPress(id, last)) return { is: 'stillOpen', at: last.at }
 
@@ -226,6 +234,14 @@ export function hasAge(
   )
 }
 
+/**
+ * When a row's age counts from: its last press, once that press has an age, else `arrivedAt`, when the row arrived.
+ * A press out leaves the age as it was until the press is saved, so every look shows the same age while it waits.
+ */
+export function rowAgeAt<T>(last: Feedback | null, arrivedAt: T): number | T {
+  return last && hasAge(last) ? last.at : arrivedAt
+}
+
 function isPressOut(f: Feedback | null): boolean {
   return (
     f?.is === 'working' ||
@@ -268,19 +284,20 @@ export type PressState = Pick<ViewInput, 'lastActions' | 'turns' | 'now'>
 
 /**
  * A press status follows the row's title. While the press is out, an open row draws its status, such as "Comparing…",
- * under its buttons instead, so a status that wraps adds a line below them and never moves them. A row that still
- * waits after its press, such as a failing check after Fix, keeps its done status there, beside the button that
- * presses again, as a PR block does.
+ * under its buttons instead, so a status that wraps adds a line below them and never moves them. An open, copy or
+ * scroll keeps its result there until it clears, done or failed, where "Opening plan.md…" read. A row that still waits
+ * after its press, such as a failing check after Fix, keeps its done status there, beside the button that presses
+ * again, as a PR block does.
  */
 export function isStatusUnderActions(f: Feedback | null, isOpen: boolean): boolean {
   const isDoneStillWaiting = f?.is === 'done' && f.isStillWaiting === true
 
-  return isOpen && (isPressOut(f) || isDoneStillWaiting)
+  return isOpen && (isPressOut(f) || f?.is === 'local' || isDoneStillWaiting)
 }
 
 /**
  * Whether a press of `kind` draws no status of its own while it is out, in a look that waits on the host's reply: a Mark
- * press, such as Dismiss, Done, an answer, or Set goal and Remove on the goal. Its reply changes the row, the PR block
+ * press, such as Dismiss, Done, an answer, or Remove or a typed goal's Set on the goal. Its reply changes the row, the PR block
  * or the goal in one move, often closing it, so a status that grew in for it would shrink again with that change, and
  * would turn back as it grew if the reply landed then. Its button draws out in the press's own draw instead, and the
  * reply shows the press. A status the row drew before the press stays as it was. `kind` is null for a press that no
@@ -291,14 +308,20 @@ export const holdsStatusWhileOut = (kind: PressKind | null): boolean => kind ===
 /**
  * Whether a row in the terminal and desktop looks draws a press status after its title, unless
  * `isStatusUnderActions` places it under the buttons. A status with an age and a Local result that did not fail
- * do. A failure takes its own line above an open row's buttons, in the error color.
+ * do. A failure takes its own line above an open row's buttons, in the error color, unless it is an open or copy's,
+ * which stays under them.
  */
 export function isAfterTitle(f: Feedback): boolean {
   return hasAge(f) || (f.is === 'local' && f.result.state !== 'failed')
 }
 
-const runIt = (look: Look) =>
-  isTerminalLike(look) ? 'Run it in a terminal, or type ! and paste.' : 'Run it in Terminal.'
+/** Where a copied command runs: on `there`, the session's machine when a look on another computer copied it, else here. */
+const runIt = (look: Look, there: string | null) =>
+  there !== null
+    ? `Run it on ${there}.`
+    : isTerminalLike(look)
+      ? 'Run it in a terminal, or type ! and paste.'
+      : 'Run it in Terminal.'
 const VERBS = {
   open: { pending: 'Opening', done: 'Opened', failed: 'open' },
   copy: { pending: 'Copying', done: 'Copied', failed: 'copy' },
@@ -309,10 +332,12 @@ const VERBS = {
 const doneText = (p: LocalResult['parts'][number]) =>
   p.kind === 'scroll' ? 'Shown in the conversation' : `${VERBS[p.kind].done} ${p.name}`
 
-function localText(r: LocalResult, look: Look): string {
+function localText(r: LocalResult, look: Look, there: string | null): string {
   const isPrs =
-    r.parts.length > 1 && r.parts.every(p => p.kind === 'open' && p.error === null && /^PR #\d+$/.test(p.name))
-  const parts = isPrs ? [{ ...r.parts[0]!, name: `${r.parts.length} PRs` }] : r.parts
+    r.parts.length > 1 &&
+    r.parts.every(p => p.kind === 'open' && p.error === null && /^(?:PR #|merge request !)\d+$/.test(p.name))
+  const isMrs = r.parts.every(p => p.name.startsWith('merge request'))
+  const parts = isPrs ? [{ ...r.parts[0]!, name: `${r.parts.length} ${isMrs ? 'merge requests' : 'PRs'}` }] : r.parts
   if (r.state === 'pending') return `${parts.map(p => `${VERBS[p.kind].pending} ${p.name}`).join(DOT)}…`
   const text = parts
     .map(p => (p.error === null ? doneText(p) : `Could not ${VERBS[p.kind].failed} ${p.name}: ${p.error}`))
@@ -320,15 +345,52 @@ function localText(r: LocalResult, look: Look): string {
   if (r.state === 'failed') return text
   const isCommand = parts.some(p => p.kind === 'copy' && p.isCommand)
 
-  return `${text}${isCommand ? `. ${runIt(look)}` : ''}`
+  return `${text}${isCommand ? `. ${runIt(look, there)}` : ''}`
 }
 
-export function feedbackText(f: Feedback, look: Look): string {
+/**
+ * The line Herdr draws on an open row or PR block above its buttons while Claude Code holds the inbox's messages after a
+ * stop. A press there reaches the mod through a press file, which cannot carry the person's act through the hold.
+ */
+export const STOPPED_WARNING = 'Not sent until you write to Claude: you stopped this session.'
+
+type Buttons = readonly { kind: PressKind }[]
+
+const warningOf = (isSendHeld: boolean, sends: boolean, shown: string | null): string | null => {
+  const isRefusalShown = shown?.includes(STOPPED_REASON) ?? false
+  return isSendHeld && sends && !isRefusalShown ? STOPPED_WARNING : null
+}
+
+/**
+ * The stopped warning for an open row with `buttons` and the press result `shown` on it, or null. It shows while
+ * `isSendHeld`, when a button sends a message, and until the row reads the refusal itself. A row's Mark, such as an
+ * answer, sends once its Undo runs out.
+ */
+export const stoppedWarningOf = (isSendHeld: boolean, buttons: Buttons, shown: string | null): string | null =>
+  warningOf(
+    isSendHeld,
+    buttons.some(b => b.kind === 'talk' || b.kind === 'handoff' || b.kind === 'mark'),
+    shown,
+  )
+
+/** The stopped warning for a PR block, as `stoppedWarningOf` gives a row's. A PR's Mark, Dismiss, sends nothing. */
+export const prStoppedWarningOf = (isSendHeld: boolean, buttons: Buttons, shown: string | null): string | null =>
+  warningOf(
+    isSendHeld,
+    buttons.some(b => b.kind === 'talk' || b.kind === 'handoff'),
+    shown,
+  )
+
+/**
+ * A press result's text in `look`. `there` is the machine the session runs on when a look on another computer shows
+ * it, so a copied command's result says to run it there.
+ */
+export function feedbackText(f: Feedback, look: Look, there: string | null = null): string {
   switch (f.is) {
     case 'note':
       return noteText()
     case 'local':
-      return f.result.state === 'done' ? `✓ ${localText(f.result, look)}` : localText(f.result, look)
+      return f.result.state === 'done' ? `✓ ${localText(f.result, look, there)}` : localText(f.result, look, there)
     case 'sending':
       return f.label
     case 'queued':

@@ -6,7 +6,20 @@ import { sessionView } from '../../core/view/session-view'
 import { INITIAL_UI, bandLines, render, withScreenReadFailed } from '../src/panel'
 import type { PanelScreen } from '../src/panel'
 import { emptyState } from '../src/state'
-import { cursorOf, drawn, firstQuestion, keyed, NOW, onRow, screenOf, strip, style, text } from './panel-harness'
+import {
+  cursorOf,
+  drawn,
+  ESC,
+  firstQuestion,
+  keyed,
+  NOW,
+  onRow,
+  screenOf,
+  strip,
+  style,
+  text,
+  withCursorOn,
+} from './panel-harness'
 
 test('the footer names the inbox model, or says there is none and how to get one', () => {
   expect(text(screenOf(), INITIAL_UI)).toContain('inbox model Claude Sonnet 4.5')
@@ -76,17 +89,26 @@ test('no drawn line is wider than the panel, and a short panel keeps the selecte
 
 const stopAt = NOW - 120_000
 
-test('a stop shows above the Asks rows with its fix, and the band says it under the counts', () => {
+test('a sign-in stop shows once under the tabs with its fix, and the band says it under the counts, or in their place', () => {
   const stop: Stop = { kind: 'sign-in', apiError: null, detail: '401', resets: null, at: stopAt }
   const screen = screenOf({ stop })
   const lines = text(screen, INITIAL_UI).split('\n')
-  const at = lines.findIndex(l => l.includes('Stopped'))
-  expect(lines[at]).toContain('Sign-in expired.')
-  expect(lines[at + 1]).toContain('Run /login, then send a message to resume.')
+  const at = lines.findIndex(l => l.includes('Not signed in.'))
+  expect(lines.join('\n')).toContain('Run /login, then send a message.')
+  expect(lines.some(l => l.includes('Stopped'))).toBe(false)
   expect(at).toBeLessThan(lines.findIndex(l => l.includes('Questions')))
   expect(cursorOf(keyed(screen, INITIAL_UI, 'enter', NOW).ui)).toBe(firstQuestion(screen).id)
   const band = bandLines(screen, 120, NOW, style).map(strip)
-  expect(band[1]).toContain('Stopped 2m ago: sign-in expired. Run /login, then send a message to resume.')
+  expect(band[1]).toContain('Not signed in. Run /login, then send a message.')
+  expect(band[1]).not.toContain('Stopped')
+  const signedOut = { is: 'stale', since: null, why: 'signed-out' } as const
+  const view = sessionView(emptyState('s'), NOW, SETTLED_MS)
+  const empty = { ...screen, view: { ...view, sync: { ...view.sync, ledger: signedOut } } }
+  const emptyBand = bandLines(empty, 120, NOW, style).map(strip)
+  expect(emptyBand).toHaveLength(1)
+  expect(emptyBand[0]).toContain('Not signed in. Run /login, then send a message.')
+  expect(emptyBand[0]).not.toContain('May be out of date')
+  expect(text(empty, INITIAL_UI)).toContain('May be out of date')
 })
 
 test('an API error stop opens on Resume, which reads Resuming… and presses once', () => {
@@ -98,8 +120,68 @@ test('an API error stop opens on Resume, which reads Resuming… and presses onc
     at: stopAt,
   }
   const screen = screenOf({ stop })
+  expect(text(screen, INITIAL_UI)).toContain('↵ Resume ')
+  expect(text(screen, INITIAL_UI)).not.toContain('Resume (recommended)')
   const pressed = keyed(screen, INITIAL_UI, 'enter', NOW)
   expect(pressed.press).toEqual({ action: 'resume' })
   expect(text(screen, pressed.ui)).toContain('Resuming…')
+  expect(text(screen, pressed.ui)).not.toContain('Resuming… (recommended)')
+  expect(text(screen, pressed.ui)).not.toContain('↵ Resuming…')
   expect(keyed(screen, pressed.ui, 'enter', NOW).press).toBeUndefined()
+
+  const { view } = screen
+  const elsewhere = {
+    kind: 'handoff' as const,
+    action: 'resume',
+    text: 'Resume',
+    at: stopAt + 1,
+    turnsStarted: view.turns.turnsStarted,
+    delivery: { state: 'queued' as const, message: 'Continue' },
+  }
+  const sentElsewhere = { ...screen, view: { ...view, lastActions: { ...view.lastActions, session: elsewhere } } }
+  expect(text(sentElsewhere, INITIAL_UI)).toContain('Resuming…')
+
+  const sending = { ...elsewhere, delivery: { state: 'unconfirmed' as const, message: 'Continue', id: 'd1' } }
+  const attempt = {
+    text: 'Continue',
+    press: null,
+    at: stopAt + 1,
+    row: 'session',
+    queuedId: null,
+    pressedAt: stopAt + 1,
+    deliveryId: 'd1',
+  }
+  const withSend = (phase: 'attempting' | 'uncertain') => ({
+    ...screen,
+    view: { ...view, lastActions: { ...view.lastActions, session: sending } },
+    sent: [{ ...attempt, phase }],
+  })
+  expect(text(withSend('attempting'), INITIAL_UI)).toContain('Resuming…')
+  expect(text(withSend('attempting'), INITIAL_UI)).not.toContain('Not confirmed')
+  expect(text(withSend('uncertain'), INITIAL_UI)).not.toContain('Resuming…')
+  expect(text(withSend('uncertain'), INITIAL_UI)).toContain('Not confirmed')
+
+  const failedHere = {
+    ...INITIAL_UI,
+    resumeFailure: { stopAt, at: stopAt + 2, text: 'Not sent: the session went away' },
+  }
+  expect(text(screen, failedHere)).toContain('Not sent: the session went away')
+  expect(text(sentElsewhere, failedHere)).not.toContain('Not sent')
+  expect(text(withSend('uncertain'), failedHere)).toContain('Not sent: the session went away')
+  expect(text(withSend('uncertain'), failedHere)).not.toContain('Not confirmed')
+
+  const failedBefore = { ...INITIAL_UI, resumeFailure: { stopAt, at: stopAt, text: 'Not sent: the session went away' } }
+  expect(text(withSend('uncertain'), failedBefore)).toContain('Not confirmed')
+  expect(text(withSend('uncertain'), failedBefore)).not.toContain('Not sent')
+})
+
+test("a finding's detail draws its inline Markdown: bold and code stand out, and no marks show", () => {
+  const ui = withCursorOn({ ...INITIAL_UI, tab: 'findings' }, 'd20')
+  const lines = drawn(screenOf(), ui, 60)
+  const shown = lines.map(strip).join(' ').replace(/\s+/g, ' ')
+
+  expect(shown).toContain('Both paths read the hand the same way before acting. One onGesture handler')
+  expect(shown).not.toMatch(/\*\*|`/)
+  expect(lines.join('')).toContain(`${ESC}1mthe same way${ESC}22m`)
+  expect(lines.join('')).toContain(`${ESC}35monGesture${ESC}39m`)
 })

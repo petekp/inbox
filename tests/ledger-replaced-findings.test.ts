@@ -2,11 +2,16 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
-import { closeItem, closedState, reopenFinding } from '../core/domain/ledger-close'
+import { closeItem, closedState, reopenFinding, reopenItem } from '../core/domain/ledger-close'
 import { addAgentItem, addFinding, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { applyPress } from '../core/view/press-reducer'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { recordClose, toolAnswer } from '../core/runtime/tools'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+
+const NO_PRESSES = { lastActions: {}, turnStartedAt: null }
 
 describe('a finding replaced by a question', () => {
   const finding = (title: string, detail = 'd') => ({
@@ -83,6 +88,11 @@ describe('a finding replaced by a question', () => {
       { how: 'dismissed' as const, outcome: 'dismissed' },
       { how: 'expired' as const, outcome: 'expired, unanswered' },
       { how: 'answered' as const, outcome: 'Not now' },
+      { how: 'answered' as const, outcome: 'Later' },
+      { how: 'answered' as const, outcome: 'Maybe later' },
+      { how: 'answered' as const, outcome: 'Not now later' },
+      { how: 'answered' as const, outcome: 'No maybe later' },
+      { how: 'answered' as const, outcome: 'no defer it' },
       { how: 'claude' as const, outcome: 'closed by Claude: no longer applies' },
     ]
     for (const closing of closings) {
@@ -99,12 +109,89 @@ describe('a finding replaced by a question', () => {
   test('the finding stays closed when the question is answered or done', () => {
     for (const closing of [
       { how: 'answered' as const, outcome: 'Yes' },
+      { how: 'answered' as const, outcome: 'Do not defer it' },
+      { how: 'answered' as const, outcome: 'Fix it, no later than Friday' },
+      { how: 'answered' as const, outcome: 'Node 22 or later' },
+      { how: 'answered' as const, outcome: 'Yes, fix it now, docs later' },
+      { how: 'update' as const, outcome: 'done: moved the null check later in init' },
       { how: 'done' as const, outcome: 'done' },
       { how: 'update' as const, outcome: 'fixed in the last commit' },
     ]) {
       const ledger = closeItem(asked(), 'i2', closing, 8)
       expect([ledger.findings, ledger.closedFindings.map(f => f.id)]).toEqual([[], ['f1']])
     }
+  })
+
+  test('a question that replaced two findings gives both back when it is put off', () => {
+    const two = [finding('Review thread open on PR #42'), finding('PR #42 lacks a test for the retry path')]
+    const open = two.reduce((l, f) => addFinding(l, f).ledger, EMPTY)
+    const ask = { kind: 'question' as const, ask: 'Fix both PR #42 problems now?', options: [], rec: null, helps: [] }
+    const replaced = addAgentItem(open, ask, 6).ledger
+    expect(replaced.findings).toEqual([])
+    const putOff = closeItem(replaced, 'i3', { how: 'answered', outcome: 'Not now' }, 8)
+    expect([putOff.findings.map(f => [f.id, f.reopenedAt]), putOff.closedFindings]).toEqual([
+      [
+        ['f1', 8],
+        ['f2', 8],
+      ],
+      [],
+    ])
+  })
+
+  test('recording a question again after the agent closed it as put off takes the finding back in the same turn', () => {
+    const putOff = recordClose(CLAUDE_CODE, asked(), { id: 'i2', answer: 'Not now' }, 8, NO_PRESSES)
+    expect(putOff.ledger.findings.map(f => f.id)).toEqual(['f1'])
+    const again = toolAnswer(
+      CLAUDE_CODE,
+      putOff.ledger,
+      { views: {}, branchRef: null },
+      'record',
+      { kind: 'question', ask: 'Fix dismissed findings coming back when recorded again?', options: ['Yes', 'Not now'] },
+      9,
+      { lastActions: {}, turnStartedAt: 7 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect(again.result).toStartWith('Reopened: you closed it earlier in this turn.')
+    expect([
+      again.ledger.items.map(i => i.id),
+      again.ledger.findings,
+      again.ledger.closedFindings.map(f => [f.id, f.askedAs]),
+    ]).toEqual([['i2'], [], [['f1', 'i2']]])
+  })
+
+  test('reopening a put-off question, as Undo does, takes its finding back', () => {
+    const putOff = closeItem(asked(), 'i2', { how: 'answered', outcome: 'Not now' }, 8)
+    expect(putOff.findings.map(f => f.id)).toEqual(['f1'])
+    const undone = reopenItem(putOff, 'i2')
+    expect([undone.items.map(i => i.id), undone.findings, undone.closedFindings.map(f => [f.id, f.askedAs])]).toEqual([
+      ['i2'],
+      [],
+      [['f1', 'i2']],
+    ])
+  })
+
+  test('a question the agent closed, then closed again with a late answer, takes its finding back when recorded again', () => {
+    const lapsed = recordClose(CLAUDE_CODE, asked(), { id: 'i2', reason: 'no longer applies' }, 8, NO_PRESSES)
+    expect(lapsed.ledger.findings.map(f => f.id)).toEqual(['f1'])
+    const putOff = recordClose(CLAUDE_CODE, lapsed.ledger, { id: 'i2', answer: 'Not now' }, 9, NO_PRESSES)
+    expect(putOff.ledger.closed.map(c => [c.id, c.outcome])).toEqual([['i2', 'Not now']])
+    const again = toolAnswer(
+      CLAUDE_CODE,
+      putOff.ledger,
+      { views: {}, branchRef: null },
+      'record',
+      { kind: 'question', ask: 'Fix dismissed findings coming back when recorded again?', options: ['Yes', 'Not now'] },
+      10,
+      { lastActions: {}, turnStartedAt: 7 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect([
+      again.ledger.items.map(i => i.id),
+      again.ledger.findings,
+      again.ledger.closedFindings.map(f => [f.id, f.askedAs]),
+    ]).toEqual([['i2'], [], [['f1', 'i2']]])
   })
 
   test('the link survives a save', () => {
@@ -132,12 +219,13 @@ describe('a finding replaced by a question', () => {
     expect([r.ledger.items, r.ledger.closed.map(c => c.id), r.last?.delivery?.state]).toEqual([[], ['i2'], 'held'])
     const undone = applyPress(r.ledger, r.last ?? undefined, { action: 'undo', id: 'f1' }, ctx)
     if ('stale' in undone) throw new Error('stale')
-    expect([undone.ledger.items.map(i => i.id), undone.ledger.closed, undone.dropLast, undone.effects]).toEqual([
-      ['i2'],
-      [],
-      true,
-      [],
-    ])
+    expect([
+      undone.ledger.items.map(i => i.id),
+      undone.ledger.closed,
+      undone.ledger.findings.map(f => f.id),
+      undone.dropLast,
+      undone.effects,
+    ]).toEqual([['i2'], [], ['f1'], true, []])
   })
 })
 
@@ -180,6 +268,38 @@ describe('upgradeLedger', () => {
       dismissed: [],
     }
     expect(upgradeLedger({ ...EMPTY, prs, prOrder: newer }).prOrder).toEqual(newer)
+  })
+
+  test('a saved recommendation keeps the option it names exactly, even one whose words another option shares', () => {
+    const item = { id: 'i1', kind: 'question', label: null, ask: 'Which language?', helps: [], turn: 1, at: 5 }
+    const saved = {
+      ...EMPTY,
+      items: [
+        { ...item, options: ['C++', 'C#'], rec: 'C#' },
+        { ...item, id: 'i2', options: ['↪', '→'], rec: '→' },
+        { ...item, id: 'i3', options: ['1', '①'], rec: '①' },
+      ],
+    }
+    expect(upgradeLedger(saved as never).items.map(i => i.rec)).toEqual(['C#', '→', '①'])
+  })
+
+  test('a task step saved before the step forms loads in its form, and a one-name path stays a path', () => {
+    const settings = 'x-apple.systempreferences:com.apple.preference.security'
+    const helps = [
+      { kind: 'terminal', command: 'On the build Mac: tool --info', name: null },
+      { kind: 'terminal', command: settings, name: 'Settings' },
+      { kind: 'run', command: `${settings}?Privacy`, name: null },
+      { kind: 'open', path: '/feedback' },
+    ]
+    const task = { id: 'i1', kind: 'task', label: null, ask: 'Check the build Mac', options: [], rec: null, turn: 1 }
+    const upgraded = upgradeLedger({ ...EMPTY, items: [{ ...task, helps, at: 5 }] } as never)
+    expect(upgraded.items[0]?.helps).toEqual([
+      { kind: 'terminal', command: 'tool --info', name: null, computer: 'the build Mac' },
+      { kind: 'link', url: settings, name: 'Settings' },
+      { kind: 'link', url: `${settings}?Privacy`, name: null },
+      { kind: 'open', path: '/feedback' },
+    ])
+    expect(upgradeLedger(upgraded).items[0]?.helps).toEqual(upgraded.items[0]?.helps)
   })
 
   test('converts a ledger saved with `decided` and the kinds decide and do', () => {

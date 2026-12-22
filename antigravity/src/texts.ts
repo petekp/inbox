@@ -1,0 +1,25 @@
+import { AGENT_NAMES } from '../../core/domain/client-features'
+import type { Host } from '../../core/domain/model-text'
+import type { AgentTool } from '../../core/runtime/tools'
+
+/** The name agy gives the inbox's MCP server, `<plugin>_<server>`, as permission rules and `call_mcp_tool` name it. */
+export const INBOX_SERVER = 'inbox_inbox'
+
+/** How the guidance names an inbox tool. agy lists the inbox's tools by name only, and the model calls each through `call_mcp_tool`. */
+const inboxToolCall = (tool: AgentTool) => `call_mcp_tool (ServerName ${INBOX_SERVER}, ToolName ${tool})`
+
+export const ANTIGRAVITY: Host = {
+  agent: AGENT_NAMES.antigravity,
+  surface: 'the inbox pane in Herdr',
+  band: null,
+  findingsIn: 'the Finds tab of the inbox pane in Herdr',
+  prsIn: 'the PRs tab of the inbox pane in Herdr',
+  recordTool: inboxToolCall('record'),
+  closeTool: inboxToolCall('close'),
+  splitsPlanIntoSubjects: false,
+  keepsFollowUpsOutsideDoneMilestones: false,
+  askRules:
+    'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. When the user asks you to record a question, leave it open, even when the record answer lists an earlier answer like it.',
+  intro:
+    "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the inbox pane in Herdr, and your findings, in the pane's Finds tab.",
+}

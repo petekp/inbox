@@ -1,0 +1,138 @@
+import { describe, expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import type { Ledger } from '../types'
+import { closedText } from '../core/domain/inbox-text'
+import { EMPTY } from '../core/domain/ledger'
+import { addAgentItem, applyUpdate } from '../core/domain/ledger-update'
+import { parseReply } from '../core/domain/reply-parse'
+import { outcomeLabel } from '../core/view/rows'
+import { REPLY } from './ledger-helpers'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { recordItem } from '../core/runtime/record-tool'
+
+const ASKS = [
+  'Rename the search index to catalog?',
+  'Drop Node 18 from the CI matrix?',
+  'Ship the uploads fix behind a flag?',
+  'Retry webhooks with exponential backoff?',
+  'Export invoices as CSV or PDF?',
+  'Store avatars in S3 or on disk?',
+  'Charge payments in cents or dollars?',
+  'Send metrics to Datadog or Grafana?',
+  'Regenerate sitemaps nightly or hourly?',
+  'Crop thumbnails square or keep the aspect ratio?',
+  'Let coupons stack with sales?',
+  'Sync calendars over CalDAV?',
+  'Email receipts right away or batch them?',
+  'Shuffle playlists by default?',
+  'Burn captions into the video?',
+  'Sort bookmarks by date or title?',
+  'Show forecasts in Celsius?',
+  'Publish the glossary on the docs site?',
+  'Track shipments through FedEx?',
+  'Expire vouchers after a year?',
+  'Merge the tokenizer branch today?',
+]
+
+function parsed(reply: string) {
+  const update = parseReply(reply)
+  if (!update) throw new Error(`parseReply read no update from ${reply}`)
+
+  return update
+}
+
+function firstClosed(ledger: Ledger) {
+  const closed = ledger.closed[0]
+  if (!closed) throw new Error('the ledger closed no item')
+
+  return closed
+}
+
+function record(ledger: Ledger, ask: string, now: number): Ledger {
+  return addAgentItem(ledger, { kind: 'question', ask, options: ['Yes', 'No'], rec: null, helps: [] }, now).ledger
+}
+
+function recordedAll(asks: string[]): Ledger {
+  return asks.reduce((l, ask, n) => record(l, ask, 1000 + n), { ...EMPTY, turn: 1 })
+}
+
+const newLines = (asks: string[]) => asks.map(ask => `NEW: decide | - | ${ask} | Yes / No | -`).join('\n')
+
+describe('expiry of open items', () => {
+  test('a question the inbox model adds stays open beside 20 questions the agent recorded', () => {
+    const recorded = recordedAll(ASKS.slice(0, 20))
+    const asked = applyUpdate({ ...recorded, turn: 2 }, parsed(newLines(['Deploy the docs site on Friday?'])), 2000, 2)
+    expect(asked.items.map(i => i.ask)).toContain('Deploy the docs site on Friday?')
+    expect(asked.items.length).toBe(21)
+    expect(asked.closed).toEqual([])
+  })
+
+  test('questions the agent recorded never expire, and past 20 the record answer asks it to close what is settled', () => {
+    const recorded = recordedAll(ASKS.slice(0, 20))
+    const answer = recordItem(
+      CLAUDE_CODE,
+      recorded,
+      { kind: 'question', ask: ASKS[20], options: ['Yes', 'No'] },
+      2000,
+      TOOL_FIELDS,
+    )
+    expect(answer.ledger.items.length).toBe(21)
+    expect(answer.ledger.closed).toEqual([])
+    expect(answer.result).toContain(
+      'You have 21 recorded questions and tasks open. Close each one the work has settled, with a reason.',
+    )
+    const later = applyUpdate({ ...answer.ledger, turn: 30 }, parsed('NONE'), 3000, 30)
+    expect(later.items.length).toBe(21)
+  })
+
+  test('past 20 items the inbox model added, the oldest closes and says why', () => {
+    const recorded = record({ ...EMPTY, turn: 1 }, 'Move billing to the new Postgres cluster?', 1000)
+    const full = applyUpdate({ ...recorded, turn: 2 }, parsed(newLines(ASKS)), 2000, 2)
+    expect(full.items.filter(i => i.from === 'record').length).toBe(1)
+    expect(full.items.filter(i => i.from !== 'record').length).toBe(20)
+    const crowdedOut = firstClosed(full)
+    expect([full.closed.length, crowdedOut.ask]).toEqual([1, ASKS[0]])
+    expect(outcomeLabel(crowdedOut)).toBe('Expired: too many open items')
+    expect(closedText([crowdedOut])).toBe(
+      `Closed since you last read the inbox:\n- "${crowdedOut.ask}" → expired before the user answered: too many items were open. Ask it again if it still matters.`,
+    )
+  })
+
+  test('an item the inbox model added closes after 12 replies with no answer, and says so', () => {
+    const first = applyUpdate({ ...EMPTY, turn: 1 }, parsed(REPLY), 1, 1)
+    const later = applyUpdate({ ...first, turn: 14 }, parsed('NONE'), 2, 14)
+    const stale = firstClosed(later)
+    expect(outcomeLabel(stale)).toBe('Expired: no answer after 12 replies')
+    expect(closedText([stale])).toBe(
+      `Closed since you last read the inbox:\n- "${stale.ask}" → expired before the user answered: no answer after 12 replies. Ask it again if it still matters.`,
+    )
+  })
+
+  test('findings the agent recorded never close to make room, and past 30 the record answer asks it to close what is settled', () => {
+    const full = Array.from({ length: 30 }, (_, n) => n).reduce(
+      (l, n) =>
+        recordItem(
+          CLAUDE_CODE,
+          l,
+          { kind: 'finding', title: `${ASKS[n % ASKS.length]} (${n})`, detail: 'd', finding_kind: 'issue' },
+          1000 + n,
+          TOOL_FIELDS,
+        ).ledger,
+      EMPTY,
+    )
+    expect(full.findings.length).toBe(30)
+    const answer = recordItem(
+      CLAUDE_CODE,
+      full,
+      { kind: 'finding', title: 'Log rotation never deletes old files', detail: 'd', finding_kind: 'issue' },
+      2000,
+      TOOL_FIELDS,
+    )
+    expect([answer.ledger.findings.length, answer.ledger.closedFindings.length]).toEqual([31, 0])
+    expect(answer.result).toContain(
+      'You have 31 findings open. Close each one that is fixed or no longer matters, with a reason.',
+    )
+  })
+})

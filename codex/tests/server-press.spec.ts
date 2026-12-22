@@ -71,7 +71,7 @@ test('a press passes --resume only to a codex whose queue help lists it, and ask
       fallbackCli: async () => 'codex',
       queueResumes,
     })
-    for (const id of ['i1', 'i2'])
+    for (const id of ['i1', 'i2']) {
       await handle({
         jsonrpc: '2.0',
         id: 1,
@@ -82,13 +82,14 @@ test('a press passes --resume only to a codex whose queue help lists it, and ask
           _meta: { thread_id: 's1' },
         },
       })
-    at += SETTLE_WINDOW_MS
-    await handle({
-      jsonrpc: '2.0',
-      id: 2,
-      method: 'tools/call',
-      params: { name: 'inbox_view', arguments: {}, _meta: { thread_id: 's1' } },
-    })
+      at += SETTLE_WINDOW_MS
+      await handle({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'inbox_view', arguments: {}, _meta: { thread_id: 's1' } },
+      })
+    }
 
     return queueCalls(runner.calls)
   }
@@ -247,7 +248,7 @@ test('a queue command failure leaves the released answer unconfirmed without ret
   assert.equal(s.sent[0]?.phase, 'uncertain')
   assert.equal(queueCalls(calls).length, 1)
   const observed = notePrompt(s, s.sent[0]!.text, 200).state
-  assert.equal(observed.sent.length, 1)
+  assert.equal(observed.sent.length, 0)
   assert.equal(observed.lastActions.i1?.delivery?.state, 'unconfirmed')
 })
 

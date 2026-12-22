@@ -2,11 +2,14 @@ import { minutes } from '../status-replay'
 import type { Replay } from '../status-replay'
 import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
-/** A goal the Status call set, which the person removes, then asks for again in other words. */
+/**
+ * A goal the Status call set, which the person removes, then asks for again in other words. Then new work starts that
+ * the removed goal did not cover, and a goal for it is set.
+ */
 export const removedGoal: Replay = {
   name: 'removed-goal',
   about:
-    'The Status call set the goal "Import ready to demo". The person presses Remove goal, then asks to get the import demo-ready, and no goal is set.',
+    'The Status call set the goal "Import ready to demo". The person presses Remove goal, then asks to get the import demo-ready, and no goal is set. Then the person starts dark mode for the settings screen, which the removed goal did not cover, and a goal for it is set.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -31,13 +34,13 @@ export const removedGoal: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'importing notes from other apps',
-      focusMatch: 'import',
+      focusMatch: 'import(s|ed|ers?|ing)?\\b',
       goal: {
         text: 'Import ready to demo',
-        match: 'import',
+        match: 'import(s|ed|ers?|ing)?\\b',
         milestones: [
-          { id: 'ms-import', name: 'Import works', match: 'import', state: 'working' },
-          { id: 'ms-demo', name: 'Demo run-through', match: 'demo', state: 'queued' },
+          { id: 'ms-import', name: 'Import works', match: 'import(s|ed|ers?|ing)?\\b', state: 'working' },
+          { id: 'ms-demo', name: 'Demo run-through', match: 'demo(s|ed|ing)?\\b', state: 'queued' },
         ],
       },
       pieces: [
@@ -71,6 +74,32 @@ export const removedGoal: Replay = {
         ],
       },
       targets: ['goal-only-when-clear'],
+    },
+    {
+      label: 'The person starts dark mode for the settings screen, work the removed goal did not cover',
+      at: 20,
+      call: {
+        kind: 'reply',
+        person: 'Next, add dark mode to the settings screen.',
+        activity: ['Edited src/settings/theme.ts'],
+        reply: 'Started dark mode: the settings screen now reads its colors from the theme. The toggle is next.',
+      },
+      facts: {
+        focus: 'dark mode for the settings screen',
+        focusMatch: 'dark\\b|theme|settings',
+        goalClear: { text: 'Dark mode in settings', match: 'dark\\b' },
+        goal: { text: 'Dark mode in settings', match: 'dark\\b', milestones: [] },
+        pieces: [
+          piece({
+            id: 'dark',
+            names: ['Dark mode'],
+            match: 'dark\\b|theme',
+            state: 'working',
+            stands: 'settings colors read from the theme',
+          }),
+        ],
+      },
+      targets: ['goal-when-clear'],
     },
   ],
 }

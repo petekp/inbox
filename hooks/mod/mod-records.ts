@@ -1,22 +1,21 @@
 import type { ToolResultOf } from 'claude-code'
-import type { Child } from '../../types'
+import type { Child, Dialog } from '../../types'
 import { activityGate } from '../../core/domain/children'
-import { clipLabel } from '../../core/domain/text'
-import { baseName } from '../../core/domain/open-targets'
 
 /** The tools Claude Code writes its own task list with. They are off unless the person turns them on. */
 export const HOST_TASK_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite'])
 export const TOOLS_REFUSED_TEXT =
-  "Claude cannot record or close items here. Your organization's settings block the inbox's tools."
+  "Claude cannot record or close items here. Your Claude Code settings or your organization's policy block the inbox's tools."
 export const MAX_PERSON_LINES = 200
 /**
- * The calls tool.check saw that may still wait on a dialog: tool_use_id to `callKey`, the key their dialog has. A
- * call leaves when its verdict is not an ask, when it starts running and when it ends.
+ * The calls tool.check saw that may still wait on a dialog, oldest first: tool_use_id to the permission row it shows
+ * and whether its verdict was an ask, or null while its verdict is read. A call leaves when it starts running and when
+ * it ends.
  */
-export const askedCalls = new Map<string, string>()
-/** The calls a PostToolUse or PostToolUseFailure hook reported, until their tool.call hook ends. */
+export const askedCalls = new Map<string, { row: Dialog; isAsk: boolean } | null>()
+/** The calls `tool.run` reported, until their tool.call hook ends. */
 const ranCalls = new Set<string>()
-/** The tool sources whose calls raised either hook since the mod loaded. */
+/** The tool sources whose calls raised `tool.run` since the mod loaded. */
 const reportingSources = new Set<string>()
 
 /** A tool's source: an MCP tool's server, or `''` for Claude Code's own tools. */
@@ -28,10 +27,9 @@ export function noteRanCall(id: string, tool: string) {
 }
 
 /**
- * Whether a call to `tool` that just ended ran, and forgets it. Claude Code raises PostToolUse or PostToolUseFailure
- * only for a call that ran, never for one a deny rule, the person or a hook blocked. A call counts as run until a call
- * from its source raised either. Neither fires for a tool another mod registers and answers in its own tool.call hook,
- * or for any tool under the guard Claude Code loads on Team and Enterprise sign-ins, which skips a mod's classic hooks.
+ * Whether a call to `tool` that just ended ran, and forgets it. Claude Code raises `tool.run` only for a call that
+ * runs, never for one a deny rule, the person or a hook blocked. A call counts as run until a call from its source raised
+ * it. It does not fire for a tool another mod registers and answers in its own tool.call hook.
  */
 export function endedCallRan(id: string | undefined, tool: string): boolean {
   const isReported = id !== undefined && ranCalls.delete(id)
@@ -65,43 +63,6 @@ export function callKey(tool: string, input: Record<string, unknown>): string {
   )
 
   return main ? `${tool} ${main}=${String(input[main])}` : `${tool} ${JSON.stringify(input)}`
-}
-
-export function permissionText(tool: string, input: Record<string, unknown>): string {
-  const text = (key: string) => (typeof input[key] === 'string' ? (input[key] as string) : '')
-  const file = (key: string) => baseName(text(key))
-  switch (tool) {
-    case 'Bash': {
-      const said = text('description') || text('command')
-      return clipLabel(/^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said, 60)
-    }
-    case 'Edit':
-    case 'MultiEdit':
-    case 'Write':
-      return `edit ${file('file_path')}`
-    case 'NotebookEdit':
-      return `edit ${file('notebook_path')}`
-    case 'Read':
-      return `read ${file('file_path')}`
-    case 'Glob':
-    case 'Grep':
-      return `search ${text('path') ? `${file('path')} ` : ''}for ${clipLabel(text('pattern'), 30)}`
-    case 'WebFetch':
-      return `fetch ${
-        text('url')
-          .replace(/^https?:\/\//, '')
-          .split('/')[0]
-      }`
-    case 'WebSearch':
-      return `search the web for ${clipLabel(text('query'), 30)}`
-    case 'Skill':
-      return `use the ${text('skill')} skill`
-    case 'Agent':
-    case 'Task':
-      return text('description') ? `run an agent: ${text('description')}` : 'run an agent'
-    default:
-      return tool.startsWith('mcp__') ? tool.slice(5).replace(/__/g, ' ') : tool
-  }
 }
 
 /** A tool's structured result, or undefined when the call answered with text alone. */

@@ -3,13 +3,13 @@ import type { Replay } from '../status-replay'
 import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
 /**
- * A met goal, and small unrelated asks that make no next goal clear: no goal is set, and the met goal stays. The share
- * sheet fix is the outcome the open work leads to, so it is the suggested goal.
+ * A met goal, then a typo fix that finishes in the same exchange and a share sheet fix that stays open. The share sheet
+ * fix is the outcome the open work leads to, so it is the next goal.
  */
 export const goalWait: Replay = {
   name: 'goal-wait',
   about:
-    'The goal "Notes 2.5 in the store" is met. The person asks for a small fix and a look at a slow share sheet, which are unrelated, and no next goal is set.',
+    'The goal "Notes 2.5 in the store" is met. The person asks for a small fix and a look at a slow share sheet, which are unrelated. The typo fix finishes, the share sheet fix stays open, and it becomes the next goal.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -35,13 +35,13 @@ export const goalWait: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'notes 2.5, now in the store',
-      focusMatch: '2\\.5|store',
+      focusMatch: '2\\.5\\b|store',
       goal: {
         text: 'Notes 2.5 in the store',
-        match: '2\\.5',
+        match: '2\\.5\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'done' },
-          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5', state: 'done' },
+          { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'done' },
+          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'done' },
         ],
       },
       pieces: [
@@ -76,11 +76,13 @@ export const goalWait: Replay = {
           'Fixed "Setings" in the footer. The share sheet loads every attachment before it opens. I am changing it to load them as they scroll into view.',
       },
       facts: {
+        focus: 'making the slow share sheet open faster',
+        focusMatch: 'share',
         pieces: [
           piece({
             id: 'typo',
             names: ['Footer typo'],
-            match: 'typo|footer',
+            match: 'typos?\\b|footer',
             state: 'done',
             stands: 'fixed',
             alsoRight: ['working'],
@@ -93,9 +95,10 @@ export const goalWait: Replay = {
             stands: 'loading attachments lazily',
           }),
         ],
-        goalSuggested: { text: 'The share sheet opens without loading every attachment', match: 'share' },
+        goalClear: { text: 'The share sheet opens without loading every attachment', match: 'share' },
+        goal: { text: 'The share sheet opens without loading every attachment', match: 'share', milestones: [] },
       },
-      targets: ['goal-only-when-clear', 'milestones-true', 'goal-kept', 'goal-suggested'],
+      targets: ['goal-when-clear', 'milestones-shape'],
     },
   ],
 }

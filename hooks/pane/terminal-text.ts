@@ -1,9 +1,19 @@
 import { desktopLines, desktopTextPt } from './desktop-metrics'
-import { cellWidth, cutAtWord, cutForEllipsis, cutLine } from '../../core/domain/text'
-import { ROW_COLUMNS } from './pane-sizes'
-import { DOT } from '../../core/view/rows'
-import { parseInline, type Span } from '../../core/view/inline'
-import type { NameLevel } from '../../core/view/status-page-parts'
+import { cellWidth, cutAtWord, cutForEllipsis, cutLine, graphemesOf } from '../../core/domain/text'
+import {
+  DESKTOP_CELL_PT,
+  DESKTOP_MARK_CELLS,
+  DESKTOP_SIDE_CELLS,
+  FRAME_INSET_PT,
+  ROW_COLUMNS,
+  UNDO_CELLS,
+} from './pane-sizes'
+import { UNDO_KEY } from '../../core/view/help'
+import { DOT, ROW_COPY, settledLabel, type SettledState } from '../../core/view/rows'
+import { RESULT_MARK_CELLS } from './desktop-svg'
+import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
+import { spanLines } from '../../core/view/span-lines'
+import type { NameLevel, StatusAskRow } from '../../core/view/status-page-parts'
 
 /**
  * `spans` cut to what desktop draws in `limit` lines `widthPt` wide, with an ellipsis when cut. With `isCutAtWord`, the
@@ -67,121 +77,62 @@ export function lineCount(text: string, width: number): number {
   return wrapped(text, width).length
 }
 
-export type TerminalSpan = Span & {
-  isLinkAddress?: true
+export type TerminalSpan = DrawnSpan & {
   isMuted?: true
   isFaint?: true
   /** The span sits on the selection color, so faint text takes the palette's `selectionFaint`. */
   isOnSelection?: true
   isNeedsYou?: true
+  isTasks?: true
   isDone?: true
   isUnbroken?: true
 }
 
+/** An ask's words under the work it holds up, in the tone of the ask's kind. */
+export const askSpan = (a: Pick<StatusAskRow, 'text' | 'tone'>): TerminalSpan =>
+  a.tone === 'tasks' ? { text: a.text, isTasks: true } : { text: a.text, isNeedsYou: true }
+
 export function terminalTextLines(text: string, width: number, limit = Infinity): TerminalSpan[][] {
   if (!text) return []
-  const spans: TerminalSpan[] = parseInline(text).flatMap(span =>
-    span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true as const }] : [span],
-  )
+  return terminalSpanLines(drawnSpans(text), width, limit)
+}
 
-  return terminalSpanLines(spans, width, limit)
+function ellipsisAfter(last: TerminalSpan | undefined): TerminalSpan {
+  const { isMuted, isFaint, isOnSelection } = last ?? {}
+
+  return {
+    text: '…',
+    ...(isMuted ? { isMuted } : {}),
+    ...(isFaint ? { isFaint } : {}),
+    ...(isOnSelection ? { isOnSelection } : {}),
+  }
 }
 
 /** `spans` wrapped at word breaks to `width` cells, cut after `limit` lines with an ellipsis. */
 export function terminalSpanLines(spans: TerminalSpan[], width: number, limit = Infinity): TerminalSpan[][] {
-  if (spans.every(s => !s.text) || limit < 1) return []
-  const size = Math.max(1, width)
-  type Character = { text: string; span: TerminalSpan }
-  const lines: Character[][] = []
-  let line: Character[] = []
-  let used = 0
-  let word: Character[] = []
-  let spaces: Character[] = []
-  let endsWithNewline = false
-  const columns = (characters: Character[]) => characters.reduce((n, c) => n + c.text.length, 0)
-  const nextLine = () => {
-    lines.push(line)
-    line = []
-    used = 0
-  }
-  const append = (characters: Character[]) => {
-    for (const character of characters) {
-      if (line.length > 0 && used + character.text.length > size) nextLine()
-      line.push(character)
-      used += character.text.length
-    }
-  }
-  const appendWord = () => {
-    if (word.length === 0) return
-    if (line.length > 0 && used + columns(spaces) + columns(word) > size) {
-      nextLine()
-      spaces = []
-    }
-    append(spaces)
-    append(word)
-    spaces = []
-    word = []
-  }
-  for (const span of spans) {
-    for (const character of span.text) {
-      endsWithNewline = character === '\n'
-      if (endsWithNewline) {
-        appendWord()
-        nextLine()
-        spaces = []
-      } else if (/\s/.test(character) && !span.isUnbroken) {
-        appendWord()
-        spaces.push({ text: character, span })
-      } else word.push({ text: character, span })
-    }
-  }
-  appendWord()
-  if (line.length > 0 || endsWithNewline) nextLine()
-  const kept = lines.slice(0, limit)
-  if (kept.length < lines.length) {
-    const last = kept.at(-1)!
-    const shown = cutForEllipsis(last.map(c => c.text).join(''), t => t.length <= size)
-    while (columns(last) > shown.length) last.pop()
-    const { isMuted, isFaint, isOnSelection } = last.at(-1)?.span ?? {}
-    const marks = {
-      ...(isMuted ? { isMuted } : {}),
-      ...(isFaint ? { isFaint } : {}),
-      ...(isOnSelection ? { isOnSelection } : {}),
-    }
-    last.push({ text: '…', span: { text: '…', ...marks } })
-  }
-  return kept.map(characters => {
-    const runs: TerminalSpan[] = []
-    let previous: TerminalSpan | undefined
-    for (const character of characters) {
-      if (previous === character.span) runs.at(-1)!.text += character.text
-      else {
-        runs.push({ ...character.span, text: character.text })
-        previous = character.span
-      }
-    }
-    return runs
-  })
+  return spanLines(spans, width, limit, ellipsisAfter, cellWidth)
 }
 
-/** `text` wrapped at spaces to lines of `width` characters, a word longer than a line split across lines. */
+/** `text` wrapped at spaces to lines of `width` cells, a word wider than a line split between graphemes. */
 export function wrapped(text: string, width: number): string[] {
   const size = Math.max(1, width)
   const lines: string[] = []
   let line = ''
   for (const word of text.split(/\s+/).filter(Boolean)) {
     const longer = line ? `${line} ${word}` : word
-    if (longer.length <= size) {
+    if (cellWidth(longer) <= size) {
       line = longer
       continue
     }
     if (line) lines.push(line)
-    let rest = word
-    while (rest.length > size) {
-      lines.push(rest.slice(0, size))
-      rest = rest.slice(size)
+    line = ''
+    for (const grapheme of graphemesOf(word)) {
+      if (line && cellWidth(line + grapheme) > size) {
+        lines.push(line)
+        line = ''
+      }
+      line += grapheme
     }
-    line = rest
   }
   if (line) lines.push(line)
 
@@ -228,11 +179,20 @@ export function partedLines(parts: string[], fits: (text: string) => boolean): s
  * word (`cutLine`), so the list does not jump when the row folds into the one-line Closed fold. The label, cut to one
  * line, follows `statusAfterTitle`.
  */
-export function settledTitleLine(title: string, label: string, fits: (text: string) => boolean) {
+function settledTitleLine(title: string, label: string, fits: (text: string) => boolean) {
   const shown = cutLine(title, fits)
-  const cutLabel = fits(label) ? label : `${cutForEllipsis(label, fits)}…`
+  const cutLabel = cutLine(label, fits)
 
   return { title: shown, after: statusAfterTitle(`${DOT}${cutLabel}`, shown, fits) }
+}
+
+/** A desktop settled row's title and label, measured against its text column, whose side keeps Undo's place. */
+export function desktopSettledLine(title: string, state: SettledState, listColumns: number) {
+  const sideCells = 1 + (state.offersUndo ? UNDO_CELLS : DESKTOP_SIDE_CELLS)
+  const linePt = (listColumns - DESKTOP_MARK_CELLS - sideCells) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
+  const label = settledLabel(state.label, state.delivery, state.reply)
+
+  return settledTitleLine(title, label, text => desktopTextPt(text) <= linePt)
 }
 
 /**
@@ -240,10 +200,29 @@ export function settledTitleLine(title: string, label: string, fits: (text: stri
  * arm on a row with no mark, less the cell its row keeps at the right edge.
  */
 export function terminalSettledTitle(title: string, listColumns: number, hasMark: boolean): string {
-  const { handleAt, textAt } = ROW_COLUMNS.tree
-  const cells = listColumns - 1 - (hasMark ? textAt : handleAt)
+  return cutLine(title, text => cellWidth(text) <= terminalSettledCells(listColumns, hasMark))
+}
 
-  return cutLine(title, text => cellWidth(text) <= cells)
+/** The cells a terminal settled row's text has: right of its mark, or of its tree arm on a row with no mark. */
+export function terminalSettledCells(listColumns: number, hasMark: boolean): number {
+  const { handleAt, textAt } = ROW_COLUMNS.tree
+
+  return listColumns - 1 - (hasMark ? textAt : handleAt)
+}
+
+export const TERMINAL_UNDO_LABEL = ` ↺ ${UNDO_KEY}: ${ROW_COPY.undo} `
+/** The columns between a terminal settled row's result label and its Undo. */
+export const SETTLED_LINE_GAP = 2
+
+/**
+ * A terminal settled row's result label cut at a word to the one line it has (`cutLine`): the row's `textCells`, less
+ * its result mark and its Undo, which sit on the label's line.
+ */
+export function terminalSettledLabel(label: string, textCells: number, hasMark: boolean, hasUndo: boolean): string {
+  const cells =
+    textCells - (hasMark ? RESULT_MARK_CELLS : 0) - (hasUndo ? cellWidth(TERMINAL_UNDO_LABEL) + SETTLED_LINE_GAP : 0)
+
+  return cutLine(label, text => cellWidth(text) <= cells)
 }
 
 /** A Status name or line as one span at its level: plain, muted or faint, on the selection color when `isOnSelection`. */

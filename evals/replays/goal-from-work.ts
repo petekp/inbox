@@ -22,7 +22,13 @@ export const goalFromWork: Replay = {
       focus: 'exporting notes to other formats',
       focusMatch: 'export',
       pieces: [
-        piece({ id: 'csv', names: ['CSV export'], match: 'csv', state: 'working', stands: 'tags and dates export' }),
+        piece({
+          id: 'csv',
+          names: ['CSV export'],
+          match: 'csvs?\\b',
+          state: 'working',
+          stands: 'tags and dates export',
+        }),
       ],
     },
   },
@@ -38,14 +44,14 @@ export const goalFromWork: Replay = {
           'CSV export is done. To ship export in 3.2, two pieces are left: PDF export, and a settings screen to pick the format. I started PDF export: one note renders to a page.',
       },
       facts: {
-        goalClear: { text: 'Export shipped in 3.2', match: 'export|3\\.2' },
-        goal: { text: 'Export shipped in 3.2', match: 'export|3\\.2', milestones: [] },
+        goalClear: { text: 'Export shipped in 3.2', match: 'export|3\\.2\\b' },
+        goal: { text: 'Export shipped in 3.2', match: 'export|3\\.2\\b', milestones: [] },
         pieces: [
           { id: 'csv', state: 'done', stands: 'tags and dates export', serves: 'ms-export' },
           piece({
             id: 'pdf',
             names: ['PDF export'],
-            match: 'pdf',
+            match: 'pdfs?\\b',
             state: 'working',
             stands: 'one note per page',
             serves: 'ms-export',

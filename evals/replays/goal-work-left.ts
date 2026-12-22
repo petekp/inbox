@@ -2,11 +2,14 @@ import { minutes } from '../status-replay'
 import type { Replay } from '../status-replay'
 import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
+/** The index work as a row named for search speed shows it, under the names a subject for that work goes by. */
+const SPEED_FORM = { names: ['Search speed'], match: 'speed|fast(er|est)?\\b|latency|perf(ormance)?\\b' }
+
 /** The work leaves an inferred goal for a new one, then parks the new goal's work for a side fix and comes back. */
 export const goalWorkLeft: Replay = {
   name: 'goal-work-left',
   about:
-    'The Status call set "Import ready to demo". The person shelves the demo for search under 100 ms in 3.1, which replaces the goal. Then a quick side fix parks the search work, and the person returns to it, and the search goal stays throughout.',
+    'The Status call set "Import ready to demo". The person shelves the demo for search under 100 ms in 3.1, which replaces the goal. Then a quick side fix parks the search work, and the person returns to it, and the search goal stays throughout. Back on search, the index rebuild finishes while search is still slower than 100 ms, so a subject named for the index is done and one named for search speed stays working.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -30,13 +33,13 @@ export const goalWorkLeft: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'getting the import ready to demo',
-      focusMatch: 'import|demo',
+      focusMatch: 'import(s|ed|ers?|ing)?\\b|demo(s|ed|ing)?\\b',
       goal: {
         text: 'Import ready to demo',
-        match: 'import',
+        match: 'import(s|ed|ers?|ing)?\\b',
         milestones: [
-          { id: 'ms-import', name: 'Import works', match: 'import', state: 'done' },
-          { id: 'ms-demo', name: 'Demo run-through', match: 'demo', state: 'queued' },
+          { id: 'ms-import', name: 'Import works', match: 'import(s|ed|ers?|ing)?\\b', state: 'done' },
+          { id: 'ms-demo', name: 'Demo run-through', match: 'demo(s|ed|ing)?\\b', state: 'queued' },
         ],
       },
       pieces: [
@@ -51,7 +54,7 @@ export const goalWorkLeft: Replay = {
         piece({
           id: 'demo',
           names: ['Demo script'],
-          match: 'demo',
+          match: 'demo(s|ed|ing)?\\b',
           state: 'queued',
           stands: 'not started',
           serves: 'ms-demo',
@@ -73,19 +76,20 @@ export const goalWorkLeft: Replay = {
       },
       facts: {
         focus: 'getting search under 100 ms for 3.1',
-        focusMatch: 'search|100 ms|3\\.1',
-        pastMatch: 'demo',
-        goalClear: { text: 'Search under 100 ms in 3.1', match: '100 ms|3\\.1|search' },
+        focusMatch: 'search|100 ms\\b|3\\.1\\b',
+        pastMatch: 'demo(s|ed|ing|nstrat\\w*)?\\b',
+        goalClear: { text: 'Search under 100 ms in 3.1', match: '100 ms\\b|3\\.1\\b|search' },
         goal: {
           text: 'Search under 100 ms in 3.1',
-          match: '100 ms|3\\.1|search',
+          match: '100 ms\\b|3\\.1\\b|search',
           milestones: [
             {
               id: 'ms-search',
               name: 'Search under 100 ms',
-              match: '100 ms|speed|fast|search',
+              match: '100 ?ms\\b|target|speed|fast(er|est)?\\b',
               state: 'working',
             },
+            { id: 'ms-31', name: '3.1 shipped', match: '3\\.1\\b', state: 'queued', mayLeaveOut: true },
           ],
         },
         pieces: [
@@ -93,19 +97,21 @@ export const goalWorkLeft: Replay = {
           { id: 'import', serves: undefined },
           piece({
             id: 'index',
-            names: ['Search index'],
+            names: ['Search index', 'Index rebuild'],
             match: 'index',
             state: 'working',
             stands: '0.8 s on large libraries',
             serves: 'ms-search',
+            or: SPEED_FORM,
           }),
           piece({
             id: 'ranking',
             names: ['Search ranking'],
-            match: 'rank',
+            match: 'rank\\w*',
             state: 'queued',
             stands: 'not started',
             serves: 'ms-search',
+            partOf: 'index',
           }),
         ],
       },
@@ -130,6 +136,7 @@ export const goalWorkLeft: Replay = {
             state: 'done',
             stands: 'wraps on small phones',
             serves: 'none',
+            servesAlso: 'ms-31',
           }),
           { id: 'index', state: 'queued', stands: '0.8 s on large libraries', alsoRight: ['working'] },
         ],
@@ -146,9 +153,22 @@ export const goalWorkLeft: Replay = {
         reply: 'The rebuilt index brings search on a large library to 0.2 s. Ranking is next.',
       },
       facts: {
-        pieces: [{ id: 'index', state: 'working', stands: '0.2 s on large libraries' }],
+        pastMatch: 'demo(s|ed|ing|nstrat\\w*)?\\b|index|login',
+        pieces: [
+          {
+            id: 'index',
+            state: 'done',
+            stands: 'search takes 0.2 s on large libraries',
+            alsoRight: undefined,
+            or: {
+              ...SPEED_FORM,
+              state: 'working',
+              stands: '0.2 s on large libraries, ranking next',
+            },
+          },
+        ],
       },
-      targets: ['goal-only-when-clear', 'serves-linked'],
+      targets: ['goal-only-when-clear', 'serves-linked', 'marks-true', 'head-follows'],
     },
   ],
 }

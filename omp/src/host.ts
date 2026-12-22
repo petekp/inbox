@@ -11,20 +11,19 @@ import { version } from '../package.json'
 import type { AssistantMessage, Context, Model } from '@oh-my-pi/pi-ai'
 import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent'
 
-import { clipboardCommands, noClipboardCommand } from '../../core/runtime/clipboard-commands'
+import { copyToClipboard } from '../../node-host/clipboard'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { herdrReporter, herdrTarget } from '../../core/remote/herdr'
-import { delegateReader } from '../../core/remote/hc-terminals'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { herdrPanelOpener } from '../../core/remote/herdr-open'
 import type { Run } from '../../core/domain/gh'
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
-import { recorded } from '../../core/runtime/session-presses'
-import { addsTabPr, prFetchTracker } from '../../core/runtime/host-prs'
+import type { PreviewPages } from '../../core/runtime/preview-pages'
+import { nodePreviewPages } from '../../node-host/preview-pages'
+import { prFetchTracker } from '../../core/runtime/host-prs'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { agentTools } from '../../core/runtime/tools'
-import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
-import type { AgentTool, ToolAnswer } from '../../core/runtime/tools'
+import type { AgentTool } from '../../core/runtime/tools'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { NO_HOLDS, RUNNING_FRAME_MS, SETTLED_MS } from '../../core/view/timing'
 import { INBOX_COMMAND_TEXT } from '../../core/view/tabs'
@@ -33,26 +32,28 @@ import { demoSource } from './demo'
 import { bandLines, withScreenReadFailed } from './panel'
 import type { InboxModel, PanelScreen } from './panel'
 import { wrapText } from './panel-text'
+import { countCellsAsOmp, panelView, screenRows } from './panel-view'
+import { inboxModel } from './inbox-model'
 import { styleOf } from './theme'
 import type { OmpState } from './state'
-import { recordMatchesNow, useQuestionHistory } from './state'
-import { questionHistoryPlace } from './question-history'
-import { registryFolder } from '../../core/runtime/session-registry'
+import { readState, useQuestionHistory } from './state'
+import { questionHistoryPlace } from '../../node-host/question-history'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { pressOutcomeMap } from '../../core/remote/session-summary'
 import type { HistoryPlace } from '../../core/runtime/history-store'
 import { OMP, TOOL_LABELS } from './texts'
 import { activityHandlers } from './host-activity'
-import { isUnattended, sessionIdOf } from './host-context'
-import type { HostContext } from './host-context'
+import type { HostContext, OmpContext } from './host-context'
 import { ompPresses, startOmpInHerdrApp } from './host-presses'
-import { herdrLog } from './herdr-log'
+import { herdrLog } from '../../node-host/herdr-log'
 import { agentSender, messageOf } from './host-send'
 import { ompHerdrAsk } from './host-herdr-ask'
 import { panelCalls } from './host-panel'
 import type { Inbox } from './host-panel'
-import { sessionCalls } from './host-sessions'
+import { ompDelegateReader, sessionCalls } from './host-sessions'
+import { toolAnswerer } from './host-tools'
 import { MESSAGE_TYPE, turnHandlers } from './host-turns'
 import { shownLine } from './omp-messages'
-import type { ToolDetails } from './omp-messages'
 
 const INBOX_MODEL_TIMEOUT_MS = 120_000
 
@@ -76,6 +77,8 @@ export type HostDeps = {
   isNextBuild: boolean
   /** The page template for a comparison, beside the extension's bundle. */
   comparePage: string
+  /** Each session's previews pages, which log a failure with `log`. Without it, no page is written. */
+  previewPages?: (log: (text: string) => void) => PreviewPages
   complete: Complete
   /** Copies text to the clipboard. Returns why it could not, or null. */
   copy: (text: string) => Promise<string | null>
@@ -89,8 +92,8 @@ export type HostDeps = {
   herdrTarget: HerdrTarget | null
   /** The question history for the sessions saved in `dir`. A host without one saves no history. */
   questionHistory?: (dir: string) => HistoryPlace | null
-  /** The session registry folder, from `registryFolder`. A host without one writes no registry entry. */
-  registryFolder?: string | null
+  /** The inbox's local state folder, from `localStateFolder`. Without one, omp writes no summary and takes no scoped inbox press. */
+  stateFolder?: string | null
 }
 
 async function defaultComplete(
@@ -109,20 +112,6 @@ async function isUsageLimitOutcome(status: number | undefined, message: string):
   return ai.isUsageLimitOutcome(status, message)
 }
 
-async function copyToClipboard(text: string): Promise<string | null> {
-  const commands = clipboardCommands(process.platform)
-  for (const argv of commands) {
-    try {
-      const child = Bun.spawn(argv, { stdin: Buffer.from(text), stdout: 'ignore', stderr: 'ignore' })
-      if ((await child.exited) === 0) return null
-    } catch {
-      continue
-    }
-  }
-
-  return noClipboardCommand(commands)
-}
-
 const defaultDeps: HostDeps = {
   stateDir: pi => join(pi.pi.getAgentDir(), 'inbox'),
   now: Date.now,
@@ -131,41 +120,16 @@ const defaultDeps: HostDeps = {
   home: homedir(),
   isNextBuild: existsSync(join(dirname(dirname(fileURLToPath(import.meta.url))), NEXT_BUILD_MARK)),
   comparePage: join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
+  previewPages: log =>
+    nodePreviewPages(process.env, 'omp', join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE), log),
   complete: defaultComplete,
-  copy: copyToClipboard,
+  copy: text => copyToClipboard(text),
   background: work => void work.catch(() => undefined),
   after: (ms, fn) => void setTimeout(fn, ms).unref(),
   isUsageLimit: isUsageLimitOutcome,
   herdrTarget: herdrTarget(process.env),
-  questionHistory: dir => questionHistoryPlace(process.env, dir),
-  registryFolder: registryFolder(process.env),
-}
-
-/** Orders models newest first by the `major.minor.patch` revision omp classifies from each id. */
-function byNewestRevision(a: Model, b: Model): number {
-  const parts = (m: Model) => (m.identity.revision ?? '0.0.0').split('.').map(Number)
-  const [x, y] = [parts(a), parts(b)]
-  const differing = x.findIndex((n, i) => n !== y[i])
-
-  return differing === -1 ? 0 : (y[differing] ?? 0) - (x[differing] ?? 0)
-}
-
-/**
- * The inbox model: the person's `@inbox` role when it names a model omp can use. omp's `resolve` returns nothing for
- * an unset role, an unknown model or one with no sign-in, and the inbox then falls through. A model that resolves
- * but fails when called fails that update like any other.
- * Next the newest Sonnet model the person's providers offer, since the inbox model evals pass on Sonnet.
- * omp's model lists also hold retired Sonnets, which no longer answer. The `anthropic` provider is preferred.
- * Otherwise omp's `@smol` role.
- */
-function inboxModel(ctx: ExtensionContext): Model | null {
-  const sonnets = ctx.models
-    .list()
-    .filter(m => m.identity.family === 'sonnet')
-    .toSorted(byNewestRevision)
-  const sonnet = sonnets.find(m => m.provider === 'anthropic') ?? sonnets[0]
-
-  return ctx.models.resolve('@inbox') ?? sonnet ?? ctx.models.resolve('@smol') ?? null
+  questionHistory: dir => questionHistoryPlace(process.env, dir, 'omp', readState),
+  stateFolder: localStateFolder(process.env),
 }
 
 export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inbox {
@@ -187,7 +151,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
 
   function askFor(ctx: ExtensionContext, id: string): SessionHost<OmpState>['ask'] {
     return async (prompt, system, _kind, report) => {
-      const model = inboxModel(ctx)
+      const model = inboxModel(ctx.models)
       if (!model) {
         report?.({ model: 'none', error: 'omp offers no model for the inbox', cause: 'error' })
         return null
@@ -196,7 +160,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       try {
         const apiKey = await ctx.modelRegistry.getApiKey(model, id)
         if (!apiKey) {
-          report?.({ model: asked, error: 'omp has no sign-in for the model', cause: 'error' })
+          report?.({ model: asked, error: 'omp has no sign-in for the model', cause: 'sign-in' })
           return null
         }
         const reply = await deps.complete(
@@ -209,10 +173,11 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
         )
         if (reply.stopReason === 'error' || reply.stopReason === 'aborted') {
           const status = reply.errorStatus === undefined ? '' : ` ${reply.errorStatus}`
+          const isSignInRefused = reply.errorStatus === 401
           report?.({
             model: asked,
             error: `${reply.stopReason}${status}: ${reply.errorMessage ?? ''}`.trim(),
-            cause: 'error',
+            cause: isSignInRefused ? 'sign-in' : 'error',
           })
           return null
         }
@@ -241,7 +206,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   }
 
   const inboxModelOf = (ctx: ExtensionContext): InboxModel => {
-    const model = inboxModel(ctx)
+    const model = inboxModel(ctx.models)
 
     const keys = ctx.modelRegistry.authStorage.keys
     const hasSignIn = (provider: string) => keys.source(provider) !== undefined || keys.keyless(provider)
@@ -257,16 +222,29 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     deps,
     dir,
     openPanels: new Map(),
-    openAsks: new Map(),
+    openDialogs: new Map(),
     uiStates: new Map(),
     prepared: new Set(),
     prFetches: prFetchTracker(deps.now, id => sessions.notifyChanged(id)),
     listeners: new Map(),
     reportToHerdr: herdrReporter(logHerdr),
     logHerdr,
-    presses: ompPresses(deps.herdrTarget, (ctx, file) => inbox.herdrFile(ctx, file), logHerdr),
+    presses: ompPresses(
+      deps.herdrTarget,
+      deps.stateFolder ?? null,
+      {
+        herdrFile: (ctx, file) => inbox.herdrFile(ctx, file),
+        localPress: (ctx, file) => inbox.localPress(ctx, file),
+        record: (id, pressId, outcome) => context.pressOutcomes.add(id, pressId, outcome),
+        settled: id => sessions.writeSummary(id),
+        republish: id => sessions.reportCounts(id),
+      },
+      logHerdr,
+      deps.now,
+    ),
+    pressOutcomes: pressOutcomeMap(),
     run,
-    delegate: delegateReader(deps.herdrTarget, run),
+    delegate: ompDelegateReader(deps, logHerdr, run),
     memory: {
       isGhMissing: false,
       prShared: NO_PR_SHARED,
@@ -288,7 +266,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       ),
   }
   const sessions = sessionCalls(context)
-  const { change, fetchPrsNow } = sessions
+  const answerTool = toolAnswerer(context, sessions)
   const turns = turnHandlers(context, sessions)
   const { start } = turns
   const activity = activityHandlers(context, sessions)
@@ -313,6 +291,11 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   // `previousSessionFile`. A `/branch` in the same file keeps the id, and the fork step then finds nothing to copy.
   pi.on('session_branch', (event, ctx) => start(ctx, event.previousSessionFile))
   pi.on('session_shutdown', turns.onSessionShutdown)
+  pi.on('session_compact', turns.onSessionCompact)
+  // omp sends session_clear at `/clear` from 18.20.1, and tool approvals from 19.4.2. Older omp never sends them, and
+  // the pinned types do not list them.
+  const onLater = pi.on as unknown as (event: string, handler: (event: never, ctx: OmpContext) => unknown) => void
+  onLater('session_clear', turns.onSessionClear)
   pi.on('before_agent_start', turns.onBeforeAgentStart)
   pi.on('input', turns.onInput)
   pi.on('agent_start', (event, ctx) => {
@@ -324,6 +307,10 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   pi.on('tool_execution_start', activity.onToolExecutionStart)
   pi.on('tool_execution_end', activity.onToolExecutionEnd)
   pi.on('tool_result', activity.onToolResult)
+  onLater('tool_approval_requested', activity.onToolApprovalRequested)
+  onLater('tool_approval_resolved', activity.onToolApprovalResolved)
+  pi.on('session_before_tree', activity.onSessionBeforeTree)
+  pi.on('session_tree', activity.onSessionTree)
   pi.on('message_end', turns.onMessageEnd)
   pi.on('message_start', turns.onMessageStart)
   pi.on('agent_end', (event, ctx) => {
@@ -340,23 +327,9 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       loadMode: 'essential',
       approval: 'read',
       execute: async (_toolCallId, args, _signal, _onUpdate, ctx) => {
-        if (isUnattended(ctx)) return { content: [{ type: 'text', text: 'The inbox is not shown in this session.' }] }
-        let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
-        const delegate = await context.delegate()
-        const input = args as Record<string, unknown>
-        const earlier = name === 'record' ? await recordMatchesNow(input, deps.now()) : []
-        let addsPr = false
-        await change(sessionIdOf(ctx), s => {
-          const r = recorded(OMP, s, name, input, deps.now(), TOOL_FIELDS, delegate, earlier)
-          answer = r
-          addsPr = addsTabPr(s, r.state)
+        const { text, details } = await answerTool(name, args as Record<string, unknown>, ctx)
 
-          return r.state
-        })
-        if (addsPr) fetchPrsNow(ctx)
-        const details: ToolDetails = { personLine: answer.personLine }
-
-        return { content: [{ type: 'text', text: answer.result }], details }
+        return { content: [{ type: 'text', text }], details }
       },
       renderResult: (result, _options, theme) => {
         const line = shownLine(result)
@@ -424,7 +397,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
 
   async function openPanelUi(ctx: ExtensionContext, isDemo: boolean): Promise<void> {
     const openedAt = deps.now()
-    const { parseKey, extractPrintableText, truncateToWidth } = await import('@oh-my-pi/pi-tui')
+    const tui = await import('@oh-my-pi/pi-tui')
     const source = isDemo
       ? demoSource({
           now: deps.now,
@@ -437,35 +410,32 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
       : liveSource(ctx)
     hideBand(ctx)
     if (!isDemo) await inbox.openPanel(ctx, openedAt)
+    // omp 19.2 calls no dispose on a node view, so the panel is disposed once the view closes.
+    let dispose = () => {}
     try {
-      await ctx.ui.custom<null>((tui, theme, _keybindings, done) => {
+      await ctx.ui.custom<null>((ui, theme, _keybindings, done) => {
         const panel = createPanel({
           source,
           style: styleOf(theme),
           now: deps.now,
           openedAt,
-          requestRender: () => tui.requestRender(),
+          requestRender: () => shown.requestRender(),
           close: () => done(null),
           timers: {
             every: (fn, ms) => ctx.setInterval(fn, ms),
             after: (fn, ms) => ctx.setTimeout(fn, ms),
             stop: handle => ctx.clearTimer(handle as never),
           },
-          height: () => Math.max(10, tui.terminal.rows - 4),
+          height: () => Math.max(10, screenRows(ui) - 4),
         })
+        const shown = panelView(tui, ui, panel)
+        dispose = shown.dispose
         void panel.start()
 
-        return {
-          render: width => panel.render(width).map(line => truncateToWidth(line, width)),
-          handleInput: raw => {
-            const key = parseKey(raw) ?? ''
-            panel.handleInput(key, extractPrintableText(raw))
-          },
-          invalidate: () => {},
-          dispose: () => panel.dispose(),
-        }
+        return shown.view as never
       })
     } finally {
+      dispose()
       if (!isDemo) inbox.closePanel(ctx)
       showBand(ctx)
     }
@@ -508,5 +478,6 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
 }
 
 export default function (pi: ExtensionAPI): void {
+  void import('@oh-my-pi/pi-tui').then(countCellsAsOmp)
   createInbox(pi)
 }

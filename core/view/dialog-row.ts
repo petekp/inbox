@@ -45,6 +45,7 @@ function dialogRow(dialog: OpenDialog, agent: string): RowView {
     item: null,
     finding: null,
     steps: [],
+    otherMachine: null,
     state: { is: 'open' },
     feedback: null,
     actions: [],

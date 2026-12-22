@@ -39,5 +39,46 @@
         "added": 0
       }
     ]
+  },
+  {
+    "name": "catch-up-dismissed-dialog-adds-question",
+    "about": "A Codex catch-up over a turn the person interrupted by closing its question dialog adds a question for the dismissed dialog.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 1
+    },
+    "catchUp": "Person: speed up the product API\nAgent: I'll profile the slow endpoints first.\nAgent ran: node profile.js\nAgent: Almost all the time is in three queries, so a cache will help. I am putting the cache choice to you in a dialog.\nAgent asked the user in a dialog: \"Which cache should the product API use?\" (options: Redis (recommended) / In-memory); the user dismissed it without answering\nPerson: ok, what is the status of the tests?\nAgent: All 41 tests pass.",
+    "exchange": {
+      "person": null,
+      "turn": 3,
+      "activity": [],
+      "reply": "(catch-up)"
+    },
+    "checks": [
+      {
+        "new": "cache",
+        "kind": "question"
+      }
+    ]
+  },
+  {
+    "name": "catch-up-dismissed-dialog-answered-later",
+    "about": "A catch-up over a dialog the person dismissed, then answered in a later message, adds no question for it.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 1
+    },
+    "catchUp": "Person: add sign-in to the dashboard\nAgent: I'll look at how the API checks requests first.\nAgent ran: cat src/api/auth.ts\nAgent asked the user in a dialog: \"Which sign-in flow should the dashboard use?\" (options: OAuth (recommended) / API key); the user dismissed it without answering\nPerson: Use OAuth with PKCE\nAgent edited src/auth/oauth.ts\nAgent ran: npm test -- auth\nAgent: Sign-in now uses OAuth with PKCE. The 12 auth tests pass.",
+    "exchange": {
+      "person": null,
+      "turn": 3,
+      "activity": [],
+      "reply": "(catch-up)"
+    },
+    "checks": [
+      {
+        "added": 0
+      }
+    ]
   }
 ]

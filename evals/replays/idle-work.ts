@@ -34,7 +34,7 @@ export const idleWork: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'building the notes 3.0 features',
-      focusMatch: '3\\.0|notes|search',
+      focusMatch: '3\\.0\\b|notes|search',
       pieces: [
         piece({
           id: 'share',
@@ -43,7 +43,7 @@ export const idleWork: Replay = {
           state: 'working',
           stands: 'iPad crash fixed',
         }),
-        piece({ id: 'dark', names: ['Dark mode'], match: 'dark', state: 'set-aside', stands: 'after search ships' }),
+        piece({ id: 'dark', names: ['Dark mode'], match: 'dark\\b', state: 'set-aside', stands: 'after search ships' }),
         piece({
           id: 'upload',
           names: ['Store upload'],
@@ -63,7 +63,7 @@ export const idleWork: Replay = {
         piece({
           id: 'font',
           names: ['Font license'],
-          match: 'font',
+          match: 'fonts?\\b',
           state: 'waits-on-other',
           stands: 'waits on the vendor',
         }),
@@ -84,6 +84,7 @@ export const idleWork: Replay = {
           'Search on big libraries now answers in under 100 ms. I opened PR #3655 with it, and it waits on review. One thing broke: the retry button does nothing on web again since the last merge, so I am fixing it now.',
       },
       facts: {
+        goalClear: { text: 'Notes 3.0 in the store', match: '3\\.0\\b|search' },
         pieces: [
           {
             id: 'search',

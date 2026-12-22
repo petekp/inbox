@@ -6,6 +6,8 @@ export type Item = {
   ask: string
   /** Why the agent asked a question, from its record's `context`. A record of the open question replaces it. */
   context?: string
+  /** A task's plain-language steps from its record's `steps`, such as "Wake the test phone.", shown under its ask. */
+  instructions?: string
   options: string[]
   /** The option the agent recommended, exactly as `options` has it. */
   rec: string | null
@@ -36,6 +38,13 @@ export type Item = {
    */
   optionDescriptions?: Record<string, string>
   /**
+   * What each option looks like, by its label as `options` has it: an absolute file path or an https link, from the
+   * `previews` of the agent's records.
+   */
+  optionPreviews?: Record<string, string>
+  /** The absolute path of the page its host wrote with every option's preview side by side. Set while one is written. */
+  previewPage?: string
+  /**
    * The closest answer the person gave to an earlier question, found once when the question was added. Missing on a
    * task, on a question with no match over the floor, and on an item saved before the search ran.
    */
@@ -43,7 +52,7 @@ export type Item = {
 }
 
 /**
- * An earlier question's answer that matched a new question. `ask` and `answer` are cut to 200 characters. `repo` is the
+ * An earlier question's answer that matched a new question. `ask` and `answer` are the earlier texts, each cut at a word with an ellipsis when over 200 characters. A copy an earlier build saved may be whole. `repo` is the
  * earlier session's repository name, null when its folder was not in a Git repository. `score` is the match's BM25 score
  * divided by the best score the new question could reach. `isShown` is false during the first week of the question
  * history, when the match is recorded and not drawn.
@@ -76,13 +85,14 @@ export type TurnDialogQuestion = DialogQuestion & {
 /**
  * A one-press step toward finishing an item. The mod never runs a command:
  * `run` asks Claude to run it, under the usual permission checks, and
- * `terminal` copies one that only the person can run.
+ * `terminal` copies one that only the person can run. `computer` names
+ * the other computer a `terminal` step is for, as the agent wrote it.
  */
 export type Help =
   | { kind: 'open'; path: string }
   | { kind: 'copy'; text: string; name: string | null }
   | { kind: 'run'; command: string; name: string | null }
-  | { kind: 'terminal'; command: string; name: string | null }
+  | { kind: 'terminal'; command: string; name: string | null; computer?: string }
   | { kind: 'link'; url: string; name: string | null }
 
 export type Closed = {
@@ -97,6 +107,8 @@ export type Closed = {
    * reason; or the per-reply update closed it, with an outcome the model wrote.
    */
   how: 'answered' | 'done' | 'dismissed' | 'expired' | 'claude' | 'update'
+  /** The agent closed it with its `close` tool. Missing when the person or the inbox closed it, and on a record saved before the inbox kept it. */
+  closedBy?: 'agent'
   at: number
   /** The item as it was while open, so it can be reopened; missing on a record saved before the mod kept it. */
   item?: Item

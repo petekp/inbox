@@ -89,7 +89,7 @@ test('a button whose press is out takes no hover and no click', () => {
 test('a press on a row with a status line above its buttons keeps the buttons on the same line of the row', async () => {
   const panel = (await reach(['row d18']))!
   const buttonsLine = () => {
-    const underTitle = byId(panel.paint(), 'size rest d18')!.kids[0]!
+    const underTitle = byId(panel.paint(), 'form d18')!
     return underTitle.kids.findIndex(k => allOf(k).some(n => n.label === 'Explain'))
   }
   const before = buttonsLine()
@@ -152,7 +152,7 @@ test('a click on an open row’s title collapses it and closes its reply field, 
   pressReply()
   typeIn(panel.panel.input!.state, 'Ran it and it passed')
   pastGuard()
-  panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title '))!)
+  panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title press '))!)
   expect(panel.panel.ui.typing).toBeNull()
   expect(allOf(byId(panel.paint(), rowId)!).some(n => n.label === 'Reply')).toBe(false)
   panel.click(byId(panel.paint(), rowId)!)

@@ -1,9 +1,13 @@
+import type { DelegateSession } from '../core/remote/hc-terminals'
 import { promptNotes, TOLD_NOTHING } from '../core/domain/inbox-text'
 import { guidedCloseDescription } from '../core/domain/model-text'
 import type { Host } from '../core/domain/model-text'
 import { TOOL_FIELDS, V0_3_TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { agentTools } from '../core/runtime/tools'
 import type { Ledger, ToolFields } from '../types'
+
+/** The name of the stand-in inbox: the MCP server's, and agy's plugin's. */
+export const PROBE = 'probe'
 
 /** The inbox tools a case gives the agent: this build's, or with `0.3.0`, those a session that 0.3.0 started keeps. */
 export type CaseTools = '0.3.0'
@@ -52,13 +56,23 @@ export function servedTools(host: Host, tools: CaseTools | null | undefined, isC
   return { ...offered, tools: guided }
 }
 
-/** The inbox notes omp's host sends before `prompt`, as a hidden message, for the inbox the agent is `shown`. */
-export function ompNotes(host: Host, shown: Ledger, prompt: string): string[] {
+/**
+ * The inbox notes a host sends beside `prompt`, for the inbox the agent is `shown`: omp's as a hidden message, agy's as a
+ * system message from its PreInvocation hook.
+ */
+export function promptNotesFor(
+  host: Host,
+  shown: Ledger,
+  prompt: string,
+  delegate: DelegateSession | null = null,
+): string[] {
   return promptNotes(
     host,
     { ...shown, turn: shown.turn + 1 },
     { text: prompt, isPress: false, isOpen: false },
     TOLD_NOTHING,
+    new Set(),
+    delegate,
   ).notes
 }
 

@@ -1,17 +1,38 @@
 import type { RenderSurface, UiScrollBlock, UiScrollResult } from 'claude-code'
 
 import type { Tab } from '../../types'
-import { drawnState, readUi } from './mod-drawn'
+import { drawnState, later, readUi } from './mod-drawn'
 import type { Mod } from './mod-ports'
 import { conversation } from './mod-sessions'
 import { cancelUndoScroll, paneState, suspendUndoReveal } from './mod-state'
 import { settledLayoutId, settledScrollKey, tabRowIds, undoBlockOf } from '../pane/pane-selection'
 import { openPrViews } from '../../core/view/pr-views'
-import { isRowTab } from '../../core/view/tabs'
+import { isRowTab, type ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
 import { selectedOf } from '../../core/view/ui-controller-selection'
 
 type PaneScrollCalls = Pick<Mod, 'atoms' | 'clock' | 'pane' | 'sendUi'>
+
+const RAIL_REDRAW_MS = 50
+
+/**
+ * Asks the inline terminal pane once more, after the last of a burst of draws. Its tab column moves down by the
+ * window's offset, and on the terminal the engine's own scrolls, a clamp or an end followed, ask nothing, so only a
+ * new ask reads where the window stands. The ask changes no state the pane draws from, so it places the last tree
+ * again and leaves the band alone.
+ */
+export function followRailOffset(m: PaneScrollCalls) {
+  if (paneState.isRailRedraw) {
+    paneState.isRailRedraw = false
+    return
+  }
+  const draw = ++paneState.railDraws
+  later(m, RAIL_REDRAW_MS, () => {
+    if (draw !== paneState.railDraws) return
+    paneState.isRailRedraw = true
+    return m.atoms.railCheck.update(n => n + 1)
+  })
+}
 
 export async function scrollToKey(
   m: PaneScrollCalls,
@@ -85,6 +106,12 @@ export async function revealRow(m: PaneScrollCalls, tab: Tab, id: string, closed
     else cancelUndoScroll()
   }
   await scrollToRow(m, id)
+}
+
+/** Scrolls the pane to where a switch opens `tab`: a row tab to its open row, and the Status to its start. */
+export async function scrollToTabStart(m: PaneScrollCalls, tab: ShownTab) {
+  if (isRowTab(tab)) await scrollToOpenRow(m, tab)
+  else await m.pane.scrollToStart().catch(() => undefined)
 }
 
 export async function scrollToOpenRow(m: PaneScrollCalls, tab: Tab, surface?: RenderSurface) {

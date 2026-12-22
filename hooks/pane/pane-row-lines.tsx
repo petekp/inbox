@@ -2,6 +2,7 @@ import type { UiPressArgument } from 'claude-code'
 import { DESKTOP_CHARS_PER_CELL, DESKTOP_CLIP_CHARS_PER_CELL, desktopTextPt } from './desktop-metrics'
 import { MUTED_MARK, mutedMarkSvg, RUNNING_SVG_CELLS, runningSvg, toneSvg, WORKING_MARK } from './desktop-svg'
 import { textMark } from '../../core/view/marks'
+import { toneColors, type ToneName } from '../../core/view/tones'
 import { WORKING } from './palettes'
 import {
   feedbackOf,
@@ -10,6 +11,7 @@ import {
   type Feedback,
   type FeedbackTone,
   hasAge,
+  rowAgeAt,
   isAfterTitle,
   markedFeedbackText,
   rowFeedbackText,
@@ -153,6 +155,7 @@ export function paneRowLines({
     key?: string,
     depth = 0,
     lead = markColumns.handleAt + markWidth * depth,
+    lineAt = TREE_LINE_AT + markWidth * depth,
   ) => (
     <Box key={key} flexDirection="row" alignItems="flex-start" overflow="hidden">
       <Box width={lead} flexShrink={0} />
@@ -164,7 +167,7 @@ export function paneRowLines({
       <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1}>
         {content}
       </Box>
-      {pos ? branch(pos, 0, TREE_LINE_AT + markWidth * depth) : null}
+      {pos ? branch(pos, 0, lineAt) : null}
     </Box>
   )
   const rule = (inset: number) => (
@@ -319,7 +322,7 @@ export function paneRowLines({
   }
   const sideAge = (row: Row) => {
     const f = row.view ? row.view.feedback : feedbackOf(row.id, lastActions[row.id], notes[row.id], turns, now)
-    const at = f && hasAge(f) ? f.at : row.at
+    const at = rowAgeAt(f, row.at)
     return at === undefined ? '' : shortAgo(now - at)
   }
   const rowClientProps = (row: Row, textColumnPt: number, titleColor?: string): RowProps => {
@@ -349,12 +352,12 @@ export function paneRowLines({
       fallbackColumns: e.props.bodyColumns - 2,
       colors: {
         muted: pal.muted,
-        after: f ? (feedbackColor(f.tone) ?? null) : pal.muted,
-        afterHover: f ? (feedbackColor(f.tone) ?? null) : pal.muted,
+        after: f ? feedbackColor(f.tone) : pal.muted,
+        afterHover: f ? feedbackColor(f.tone) : pal.muted,
         side: pal.faint,
         hover: pal.raised,
         hoverText: pal.raisedText ?? null,
-        pressed: pal.selection ?? pal.raised,
+        pressed: pal.pressed ?? pal.raised,
       },
     }
   }
@@ -372,10 +375,11 @@ export function paneRowLines({
     ) : (
       line
     )
-  const markGlyph = (mark: ResultMark, key: string, color: string) => {
+  const markGlyph = (mark: ResultMark, key: string, color: string, tone?: ToneName) => {
     if (mark.isRunning) return runningDot(key, mark.text, color)
-    // An Svg cannot read a theme key, so one takes the muted mark's colors, or the working mark's for the text key.
-    const { light, dark } = svgColorsOf(color)
+    // An Svg cannot read a theme key, so one takes its tone's colors, else the muted mark's, or the working mark's for the text key.
+    const isThemeTone = tone !== undefined && !color.startsWith('#') && color !== WORKING
+    const { light, dark } = isThemeTone ? toneColors(tone) : svgColorsOf(color)
     const drawn = ToneSvg ? mutedMarkSvg(mark.text, light, dark) : null
     if (drawn) return svgCell(drawn.source, mark.text, `${key}-mark`, drawn.cells)
     return <Text color={color}>{textMark(mark.text) || ' '}</Text>

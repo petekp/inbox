@@ -1,0 +1,13 @@
+Goal: none set
+Focus now: Posting Penny's payroll journals to Xero for the company's offices. The person wrote: "I want payroll to stop needing manual fixes every month."
+Pieces of work:
+- London journals (also called the London payroll): being worked on now. London's payroll journals post to Xero; the pension lines do not map to an account yet. Changed at this step.
+- Xero sign-in (also called Xero OAuth): delivered. Penny connects to a Xero organisation and refreshes its token. Changed at this step.
+- Berlin and Austin journals: not started yet. Not started; each office needs its own tax line mapping.
+- CSV workaround removal (also called the manual CSV download): not started yet. The manual CSV download stays until every office posts to Xero.
+Open asks:
+- none
+Not work:
+- none
+Running work:
+- Posts last month's London payroll to the Xero demo company, for London journals

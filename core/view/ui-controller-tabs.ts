@@ -4,7 +4,7 @@ import {
   closedGroups,
   followTo,
   isPrsTabEmpty,
-  isTabEmpty,
+  isEmptyForFollowing,
   listedRowIds,
   NEW_FADE_MS,
   NEW_HOLD_MS,
@@ -37,7 +37,7 @@ function isShownEmpty(ui: UiState, view: SessionView, tab: Tab): boolean {
   if (tab === 'prs') return isPrsTabEmpty(view.prs.drawn.length, ui.host.isFetchingPrs)
   const rows = tab === 'needsYou' ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows
 
-  return isTabEmpty({
+  return isEmptyForFollowing({
     rows,
     settled: new Set(settledRowIds(rows)),
     closed: closedGroups(view, tab, kind => ui.unfolded.includes(kind)),
@@ -46,13 +46,13 @@ function isShownEmpty(ui: UiState, view: SessionView, tab: Tab): boolean {
 }
 
 /**
- * Shows `tab` as a move the person did not make: Help closes, the tab's cursor starts over, and an open field closes
- * with its draft kept.
+ * Shows `tab` as a move the person did not make: Help closes, the tab's cursor and scroll start over, and an open
+ * field closes with its draft kept.
  */
 function moveTo(ui: UiState, tab: ShownTab, now: number): UiStep {
   const selection = isRowTab(tab) ? { ...ui.selection, [tab]: NO_UI_CURSOR } : ui.selection
 
-  return withCommands(shownTab({ ...ui, selection }, tab, now), { kind: 'tab-shown', tab })
+  return withCommands(shownTab({ ...ui, selection }, tab, now), { kind: 'tab-shown', tab, startsOver: true })
 }
 
 /** `ui` showing `tab`. The person's own switch keeps the target tab's cursor. */

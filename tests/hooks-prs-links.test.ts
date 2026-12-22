@@ -122,6 +122,7 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
     },
   )
   w.theme = 'dark'
+  on('config.set', (_$, e) => ({ value: e.value }))
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'open the PR', wait: false, origin: { kind: 'composer' } })
@@ -147,7 +148,8 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   opened()
   await pressing
   await clock.settle()
-  expect(await pane.find({ text: /^ ·\s✓\sOpened\sPR\s#12$/ })).toBeDefined()
+  expect(await pane.find({ text: /^✓\sOpened\sPR\s#12$/ })).toBeDefined()
+  expect(await pane.find({ text: /·\s✓\sOpened/ })).toBeUndefined()
   await clock.advance(SETTLED_MS / 2 + 1)
   expect(await pane.find({ text: /✓\sOpened\sPR\s#12$/ })).toBeDefined()
   await clock.advance(SETTLED_MS / 2)
@@ -176,8 +178,32 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   await pane.press({ key: 'open-acme/greet#12' })
   await clock.settle()
   const failed = (await pane.find({ type: 'Text', text: 'Could not open PR #12: no browser' }))?.props.color
-  expect(failed).toBeDefined()
+  expect(failed).toBe('#ffa3b0')
   expect(failed).not.toBe(muted)
+  const setTheme = async (value: string) => {
+    const provider = { plugin: 'engine', tier: 'core' as const }
+    await $.config.set({ key: 'theme', value, previous: 'dark', provider, origin: { kind: 'composer' } })
+    await clock.settle()
+  }
+  const expectHoveredNames = async (drawn: typeof pane, hover: { color: string } | undefined) => {
+    for (const key of ['tab-overview', 'tab-help']) {
+      const name = (await drawn.find({ key }))?.children[0] as { hover?: unknown; props?: { color?: string } }
+      expect([name.props?.color, name.hover]).toEqual(['inactive', hover])
+    }
+  }
+  for (const [theme, number, count, selectedCount, hoveredName] of [
+    ['dark-ansi', 'planMode', 'warning', 'inverseText', { color: 'inverseText' }],
+    ['light-ansi', 'suggestion', 'error', 'userMessageBackgroundHover', undefined],
+    ['', 'planMode', 'warning', 'text', { color: 'text' }],
+  ] as const) {
+    await setTheme(theme)
+    expect((await pane.find({ type: 'Text', text: 'Could not open PR #12: no browser' }))?.props.color).toBe('error')
+    expect((await pane.find({ type: 'Text', text: /^#12\s$/ }))?.props.color).toBe(number)
+    const counts = await pane.findAll({ type: 'Text', text: /^ 1$/ })
+    expect(counts.map(c => c.props.color)).toEqual([count, selectedCount])
+    await expectHoveredNames(pane, hoveredName)
+  }
+  await setTheme('dark')
   w.ghAnswers.pop()
 
   await pane.press({ key: 'next' })
@@ -195,7 +221,8 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   await pane.press({ key: 'log-acme/greet#12-test-key' })
   await clock.settle()
   expect(w.ran.at(-1)).toEqual(['open', 'https://github.com/acme/greet/actions/runs/7/job/1'])
-  expect(await pane.find({ text: /^\u2007·\s✓\sOpened\sthe\slog$/ })).toBeDefined()
+  expect(await pane.find({ text: /^✓\sOpened\sthe\slog$/ })).toBeDefined()
+  expect(await pane.find({ text: /·\s✓\sOpened\sthe\slog/ })).toBeUndefined()
 
   await pane.press({ key: 'previous' })
   await pane.press({ key: 'discuss-T1-key' })
@@ -233,7 +260,10 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   await pane.press({ key: 'open-T1' })
   await clock.settle()
   expect(w.ran.filter(argv => argv[0] === 'open').at(-1)).toEqual(['open', 'https://github.com/acme/greet/pull/12#r1'])
-  expect(await pane.find({ text: /^\u2007·\s✓\sOpened\sthe\scomment$/ })).toBeDefined()
+  expect(await pane.find({ text: /^✓\sOpened\sthe\scomment$/ })).toBeDefined()
+  expect(await pane.find({ text: /·\s✓\sOpened\sthe\scomment/ })).toBeUndefined()
+  expect(await pane.find({ text: /^bin\/greet:4/ })).toBeDefined()
+  expect(await pane.find({ type: 'Link' })).toBeUndefined()
   expect(await pane.find({ text: /^ 1$/ })).toBeDefined()
   hasReply = true
   await pane.press({ key: 'tab-findings' })
@@ -256,11 +286,20 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   await $.command.run({ command: 'inbox', args: '' } as never)
   await clock.settle()
   expect(sidebarTokens()['inbox-prs']).toBe('1')
+
+  await pane.unmount()
+  const rail = await $.ui.mount({ ...PANE, props: { ...PANE.props, placement: 'inline' as const } })
+  await setTheme('dark-ansi')
+  await expectHoveredNames(rail, { color: 'inverseText' })
 })
 
 test('a link step the inbox model named "Open PR" names its PR, a named link inside the PR keeps its name, and a named link that starts with Open says it once', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
+  w.ghAnswers.push({
+    match: argv => argv.includes('view') && argv.includes('2'),
+    stdout: JSON.stringify({ number: 2, title: 'Greet', url: 'https://github.com/acme/greet/pull/2', state: 'OPEN' }),
+  })
   const ANSWER =
     'Merge or close https://github.com/acme/greet/pull/2? Tokens: https://example.com/tokens, diff: https://github.com/acme/greet/pull/2/files.'
   w.ledgerReply = [

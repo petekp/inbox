@@ -327,6 +327,15 @@ describe('the install question', () => {
   const APP = '/home/p/.config/herdr-app'
   const inApp = (files: Record<string, string> = {}) => disk({ ...BUNDLED, [`${APP}/settings.json`]: '{}', ...files })
 
+  test('names the mod folder with the home folder written ~, in Windows paths with their separators', () => {
+    expect(herdrAskOf(APP, '/home/p', null).folder).toBe('~/.config/herdr-app/mods/inbox')
+    expect(herdrAskOf('/app', '/home/p', null).folder).toBe('/app/mods/inbox')
+    expect(herdrAskOf('C:\\Users\\x\\.config\\herdr-app', 'C:\\Users\\x', null).folder).toBe(
+      '~\\.config\\herdr-app\\mods\\inbox',
+    )
+    expect(herdrAskOf('D:\\herdr', 'C:\\Users\\x', null).folder).toBe('D:\\herdr\\mods\\inbox')
+  })
+
   test('asks while the app home exists and no answer is saved, installs after Install, and closes in every session', async () => {
     const d = inApp()
     const ask = await herdrAskInApp(d.calls, APP, '/home/p')

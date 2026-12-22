@@ -1,100 +1,46 @@
-import { FRAME_MS, HEIGHT_SETTLE_MS, springFrames } from './springs'
-import type { SpringState } from './springs'
+import {
+  CUT_OPACITY,
+  ENTER_FADE_MS,
+  FADE_MS,
+  FAINT_FADE_MS,
+  FAINT_OPACITY,
+  LEAVE_FADE_MS,
+  LEAVE_FAINT_MS,
+  LINE_MOVE_MS,
+  SLIDE_PX,
+  enterDelayMs,
+  faintCloseFades,
+  faintWhileGrowingFades,
+  leaveFaintMs,
+  lineMoveShare,
+  slideOffset,
+  titleFades,
+  titleSwapMs,
+  turnBackFades,
+} from './row-fade'
+import type { FadeStep, TitleFade } from './row-fade'
+import { HEIGHT_SETTLE_MS } from './springs'
 
-/** How long a fade lasts when it does not move space, such as a hover or a row's fill, in ms. */
-export const FADE_MS = 200
-
-/**
- * How long the content of a block that leaves fades out, in ms. Its space holds its height meanwhile and closes as soon
- * as the content has faded, so no text is cut by a closing space. A row's panel fades out as fast as its row closes.
- */
-export const LEAVE_FADE_MS = 120
-
-/** How long the content of a block that enters, or a row's panel as it opens, fades in once its wait ends, in ms. */
-export const ENTER_FADE_MS = 150
-
-/**
- * How far a row's content sits above its place when it is fully faded out, in px. A row that leaves slides up to this
- * offset as it fades, and one that enters slides down from it, so the offset is always its share of the fade.
- */
-export const SLIDE_PX = 8
-
-/**
- * How long the content of a space that opens to `height` px, from none at rest or from `from`, waits before it fades
- * in, in ms: until the space stays within half of `SLIDE_PX` of open, so the edge of a space still opening never cuts
- * the letters of content that slides down into it. A space that was shutting keeps shutting for a moment before it
- * turns, so the wait follows its speed as well as its height. A tall space comes the last few px slowly, so the wait is
- * at most what lets the fade end as the height spring comes to rest.
- */
-export function enterDelayMs(height: number, from: SpringState = { x: 0, v: 0 }): number {
-  const at = springFrames(from, height).findLastIndex(x => height - x > SLIDE_PX / 2) + 1
-
-  return Math.min(at * FRAME_MS, HEIGHT_SETTLE_MS - ENTER_FADE_MS)
+export {
+  CUT_OPACITY,
+  ENTER_FADE_MS,
+  FADE_MS,
+  FAINT_FADE_MS,
+  FAINT_OPACITY,
+  LEAVE_FADE_MS,
+  LINE_MOVE_MS,
+  SLIDE_PX,
+  enterDelayMs,
+  faintCloseFades,
+  faintWhileGrowingFades,
+  leaveFaintMs,
+  lineMoveShare,
+  slideOffset,
+  titleFades,
+  titleSwapMs,
+  turnBackFades,
 }
-
-/** The most a row's panel shows while it fades back in and the edge of its regrowing space may still cut its lines. */
-export const TURNED_BACK_CUT_OPACITY = 0.5
-
-/** One step of a fade: to `to` opacity over `ms` ms, after the step before it. */
-export type FadeStep = { to: number; ms: number }
-
-/**
- * How a row's panel fades back in when the row opens again while it closes: steps that start at once, from the
- * opacity the panel shows, so the row is never near its open height with an empty panel. While the row's box still
- * holds the panel's height, the panel fades in over `ENTER_FADE_MS`. Once the box has begun to shrink, the space,
- * opening to `height` px from `from`, is short, so the panel first fades to `TURNED_BACK_CUT_OPACITY` until the space
- * is nearly open (`enterDelayMs`), and the edge of the space cuts its lines only while they are that faint. It then
- * fades to full over `ENTER_FADE_MS`, as an opening panel does.
- */
-export function turnBackFades(height: number, from: SpringState): FadeStep[] {
-  const dimMs = enterDelayMs(height, from)
-  const full: FadeStep = { to: 1, ms: ENTER_FADE_MS }
-
-  return dimMs > 0 ? [{ to: TURNED_BACK_CUT_OPACITY, ms: dimMs }, full] : [full]
-}
-
-/** The most any other text shows where the edge of a moving space cuts it. */
-export const CUT_OPACITY = 0.2
-
-/**
- * How a row's panel fades out when the row closes again while its turned-back panel is still faint, its space short of
- * open, from the `opacity` it shows. The space shuts from where it is, at once, so the panel steps at once to
- * `CUT_OPACITY` if it shows more, and fades from there to none over `LEAVE_FADE_MS`. Its text stays drawn while its
- * space shuts, and the shutting edge cuts it only while it is that faint.
- */
-export function faintCloseFades(opacity: number): FadeStep[] {
-  const out: FadeStep = { to: 0, ms: LEAVE_FADE_MS }
-
-  return opacity > CUT_OPACITY ? [{ to: CUT_OPACITY, ms: 0 }, out] : [out]
-}
-
-/**
- * How long an opening row's title keeps its closed form, in ms: until its space, opening to `height` px from `from`,
- * comes to rest. The title then fades to its open form (`titleFades`) in a space that no longer moves, so no edge
- * cuts a line of it.
- */
-export function titleSwapMs(height: number, from: SpringState): number {
-  return (springFrames(from, height).length - 1) * FRAME_MS
-}
-
-/** One form's fade while a title changes form: `delayMs` after the change starts, over `ms`. */
-export type TitleFade = { delayMs: number; ms: number }
-
-/**
- * How a row's title fades from one form to the other, its closed form and its open form, which wrap at different
- * places. The form it takes fades in over the whole fade, and the form it leaves fades out over the second half, so
- * the words the two forms share in the same place never dim, and only where they wrap differently do both show, faint.
- * An opening title fades over `ENTER_FADE_MS`, as its panel fades in, and a closing one over `LEAVE_FADE_MS`, as its
- * panel fades out while its space holds. So the title's extra lines come and go with the panel under them.
- */
-export function titleFades(isOpening: boolean): { taken: TitleFade; left: TitleFade } {
-  const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS
-
-  return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } }
-}
-
-/** The vertical offset of content at `opacity`: none when shown, `SLIDE_PX` above its place when faded out. */
-export const slideOffset = (opacity: number): number => -SLIDE_PX * (1 - Math.min(1, Math.max(0, opacity)))
+export type { FadeStep, TitleFade }
 
 /**
  * A row's state. The resting states draw one form: `closed` its line, `open` its line and panel, `settled` its
@@ -112,8 +58,9 @@ export type RowTarget = 'closed' | 'open' | 'settled' | 'undoing' | 'gone'
  * A row's state, when it entered it, and whether its open form is part of its move: `hasOpenForm` holds for an open
  * row, one opening or growing in open, and a row closing, settling or leaving from the open form. `entersSettled` marks
  * a row growing in settled, and `leavesSettled` a row opening or closing from its settled form, as after Undo. A row
- * Undo brought back that opens or closes while its settled form still fades out keeps that fade: it moves as if Undo
- * had moved it there, from when Undo did (`isSettledFormFading`).
+ * Undo brought back that opens or closes before its settled form shows faint keeps that fade: it moves as if Undo had
+ * moved it there, from when Undo did (`isSettledFormFading`). `entersFaint` marks a line growing in, or a row changing
+ * form, that a press or its answer brought (`enteredByPress`).
  */
 export type RowTrack = {
   state: RowState
@@ -121,6 +68,7 @@ export type RowTrack = {
   hasOpenForm: boolean
   entersSettled?: true
   leavesSettled?: true
+  entersFaint?: true
 }
 
 /**
@@ -135,11 +83,41 @@ const swapsForm = (track: RowTrack): boolean => track.state === 'settling' || tr
 /**
  * Whether a row that changes between its settled form and another, as it settles or as Undo brings it back, still
  * draws the form it leaves, over the form it takes: until its move ends. The lines of the form it leaves fade out over
- * `LEAVE_FADE_MS` while its height holds. Then the height moves to the new form's and the new form's lines fade in, so
- * no line pops in either direction.
+ * `LEAVE_FADE_MS` while its height holds, until they show under `FAINT_OPACITY` (`leaveFaintMs`). Then the height
+ * moves to the new form's and the new form's lines fade in while the old ones finish their fade, so no line pops in
+ * either direction and the space never shows empty for the old fade's faint end.
  */
 export const drawsFormLeft = (track: RowTrack, now: number): boolean =>
   swapsForm(track) && now - track.since < moveMs(track)
+
+/**
+ * A row's drawn track and the form it leaves, `left`, which the look draws over the form it takes while `drawsFormLeft`
+ * holds: `last`, the form the look drew before, when it differs from the form the row takes (`isFormChanged`). A move
+ * that keeps the change's start keeps the form it leaves. A change turned back before that form shows faint draws its
+ * new form at once, so the lines it leaves fade back in place. A row turned back to an open form whose panel draws
+ * other lines (`isSameLines` false) keeps the form it leaves fading instead, on that fade's clock, as a row Undo
+ * brought back does: its height holds until that form shows faint, and its new lines then wait for their space, so the
+ * growing edge never cuts them.
+ */
+export function stepFormLeft<E>(
+  before: { track: RowTrack; left?: E } | undefined,
+  track: RowTrack,
+  last: E | undefined,
+  now: number,
+  isFormChanged: (last: E) => boolean,
+  isSameLines: (left: E) => boolean,
+): { track: RowTrack; left?: E } {
+  const leaves = (left: E | undefined) => (left === undefined ? { track } : { track, left })
+  if (!drawsFormLeft(track, now)) return { track }
+  if (before?.track.since === track.since) return leaves(before.left)
+  const left = before?.left
+  const isLeftFading = before !== undefined && left !== undefined && now - before.track.since < LEAVE_FAINT_MS
+  if (isLeftFading && track.state === 'opening' && !isSameLines(left))
+    return { track: { ...track, since: before.track.since }, left }
+  if (isLeftFading) return { track }
+
+  return leaves(last !== undefined && isFormChanged(last) ? last : undefined)
+}
 
 /** How long each state's fade lasts, in ms. Resting states are 0. */
 export const ROW_FADE_MS: Record<RowState, number> = {
@@ -173,7 +151,10 @@ export function isMoving(state: RowState): boolean {
   return ROW_STATE_MS[state] > 0
 }
 
-/** How long a row's move lasts, in ms: its state's length, and `LEAVE_FADE_MS` more while the form it leaves fades. */
+/**
+ * How long a row's move lasts, in ms: its state's length, and `LEAVE_FADE_MS` more while the form it leaves fades. That
+ * covers the hold until the form shows faint, and the rest of its fade, under the form it takes.
+ */
 export const moveMs = (track: RowTrack): number =>
   ROW_STATE_MS[track.state] + (isMoving(track.state) && swapsForm(track) ? LEAVE_FADE_MS : 0)
 
@@ -201,6 +182,17 @@ export function stepRow(
   return rest(next, form, target, now)
 }
 
+/**
+ * `track` as `stepRow` gave it for a row, or a line of a row, whose press is out or just answered. A line that starts
+ * to grow in there, or a row that starts to change form, as Undo shown at its press brings back the open form, shows
+ * what it brings at `FAINT_OPACITY` in that draw, so the press shows at once, faint enough that the edge of its growing
+ * space may cut it. It fades to full once its space is nearly open, through `faintWhileGrowingFades`.
+ */
+export const enteredByPress = (track: RowTrack | null, now: number): RowTrack | null =>
+  track !== null && !track.entersFaint && track.since === now && (track.state === 'entering' || swapsForm(track))
+    ? { ...track, entersFaint: true }
+    : track
+
 function entering(form: Exclude<Form, 'gone'>, now: number): RowTrack {
   const track: RowTrack = { state: 'entering', since: now, hasOpenForm: form === 'open' }
 
@@ -226,9 +218,9 @@ function formOf({ state, hasOpenForm, entersSettled }: RowTrack): Form {
   }
 }
 
-/** Whether a row Undo brought back still fades out its settled form, over the form it takes. */
+/** Whether a row Undo brought back still fades out its settled form, before the form it takes starts over it. */
 const isSettledFormFading = (track: RowTrack, now: number): boolean =>
-  track.leavesSettled === true && now - track.since < LEAVE_FADE_MS
+  track.leavesSettled === true && now - track.since < LEAVE_FAINT_MS
 
 function moveToward(track: RowTrack, form: Form, now: number): RowTrack {
   const leaves = formOf(track) === 'settled' ? { leavesSettled: true as const } : {}

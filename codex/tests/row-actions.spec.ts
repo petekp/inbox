@@ -4,12 +4,14 @@ import { applyPress } from '../../core/view/press-reducer'
 import type { RowPress } from '../../core/domain/presses'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
-import { recordClose, recordItem } from '../../core/runtime/tools'
+import { recordItem } from '../../core/runtime/record-tool'
+import { recordClose } from '../../core/runtime/tools'
 import { CODEX } from '../src/texts'
 import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
 import type { TabView } from '../src/core'
 import { POLL_MS } from '../src/settle'
+import { pendingCheck } from './pending'
 import { buttons, named, task, window } from './row-actions-fixtures'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { NO_SESSION_PRS } from '../../core/domain/help-steps'
@@ -44,6 +46,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
   const presses: RowPress[] = []
   let isUnconfirmed = false
   let pressesAnswered = 0
+  let viewsAsked = 0
+  let latestViewAnswered = 0
   const tabView = (holds?: Partial<Holds>): TabView => ({
     ...viewOf(state, Date.now(), {
       replies: holds?.replies ?? {},
@@ -92,23 +96,24 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
         },
       }
     } else throw new Error(`Unexpected request: ${request.method} ${request.params?.name ?? ''}`)
+    const view = request.params?.name === 'inbox_view' ? ++viewsAsked : null
     queueMicrotask(() => {
       window.dispatchEvent(new window.MessageEvent('message', { data: { jsonrpc: '2.0', id: request.id, result } }))
       if (request.params?.name === 'inbox_press') pressesAnswered++
+      if (view !== null) latestViewAnswered = view
     })
   }
   const root = document.getElementById('app')!
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 50 && !ready(); n++) await new Promise<void>(resolve => setImmediate(resolve))
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await new Promise<void>(resolve => setTimeout(resolve, 10))
   }
-  const eventually = async (ready: () => boolean) => {
-    const giveUpAt = performance.now() + 15_000
-    while (!ready() && performance.now() < giveUpAt) await new Promise<void>(resolve => setTimeout(resolve, 10))
-    assert.ok(ready())
+  const nextViewDrawn = async () => {
+    const asked = viewsAsked
+    await until(() => latestViewAnswered > asked)
   }
   const available = async (label: string) => {
-    await eventually(() => buttons(root).some(b => b.textContent === label))
+    await until(() => buttons(root).some(b => b.textContent === label))
     return named(root, label)
   }
   try {
@@ -120,7 +125,7 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     assert.equal(state.ledger.items[0]?.id, 'i1')
     assert.equal(state.lastActions.i1?.kind, 'talk')
     named(root, 'Reply').click()
-    const input = root.querySelector('input')
+    const input = root.querySelector('textarea')
     assert.ok(input !== null)
     assert.ok(document.activeElement === input, 'the reply field has focus')
     assert.deepEqual(
@@ -137,37 +142,41 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
     assert.equal(presses.length, 1)
     named(root, 'Send').click()
     assert.equal(presses.length, 1)
-    assert.ok(root.querySelector('input') === input, 'the reply field was replaced')
+    assert.ok(root.querySelector('textarea') === input, 'the reply field was replaced')
     input.value = '  Waiting for access  '
     input.dispatchEvent(new Event('input', { bubbles: true }))
     named(root, 'Cancel').click()
-    assert.ok(root.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(root.querySelector('textarea') === null, 'the reply field is still drawn')
     named(root, 'Reply').click()
-    assert.equal(root.querySelector('input')!.value, '  Waiting for access  ')
-    assert.ok(document.activeElement === root.querySelector('input'), 'the reply field has focus')
+    assert.equal(root.querySelector('textarea')!.value, '  Waiting for access  ')
+    assert.ok(document.activeElement === root.querySelector('textarea'), 'the reply field has focus')
     named(root, 'Send').click()
-    await until(() => state.lastActions.i1?.kind === 'handoff' && root.querySelector('input') === null)
+    await until(() => state.lastActions.i1?.kind === 'handoff' && root.querySelector('textarea') === null)
     assert.deepEqual(presses, [
       { action: 'explain', id: 'i1' },
       { action: 'type', id: 'i1', text: 'Waiting for access' },
     ])
     assert.equal(state.ledger.items[0]?.id, 'i1')
-    assert.ok(root.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(root.querySelector('textarea') === null, 'the reply field is still drawn')
 
     const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
     await until(() => root.querySelector('.row.selected') === null)
     root.querySelector<HTMLElement>('.row .line')!.click()
     await pause(PRESS_GUARD_MS + 50)
     named(root, 'Reply').click()
-    const unconfirmed = root.querySelector('input')!
+    const unconfirmed = root.querySelector('textarea')!
     unconfirmed.value = 'Still blocked'
     unconfirmed.dispatchEvent(new Event('input', { bubbles: true }))
     isUnconfirmed = true
     named(root, 'Send').click()
-    await until(() => pressesAnswered === 3 && root.querySelector('input') === null)
+    await until(() => pressesAnswered === 3 && root.querySelector('textarea') === null)
     isUnconfirmed = false
+    const title = root.querySelector<HTMLElement>('.row .line')
+    assert.ok(title !== null)
+    title.click()
+    await pause(PRESS_GUARD_MS + 50)
     named(root, 'Reply').click()
-    const held = root.querySelector('input')!
+    const held = root.querySelector('textarea')!
     assert.equal(held.value, 'Still blocked')
     const unconfirmedAt = state.lastActions.i1!.at
     state.ledger = recordClose(CODEX, state.ledger, { id: 'i1', reason: 'the build passed' }, unconfirmedAt + 1, {
@@ -175,7 +184,7 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
       turnStartedAt: null,
     }).ledger
     await pause(POLL_MS + 100)
-    assert.ok(root.querySelector('input') === held, 'the reply field was replaced')
+    assert.ok(root.querySelector('textarea') === held, 'the reply field was replaced')
     assert.equal(held.value, 'Still blocked')
     assert.ok(document.activeElement === held, 'the reply field has focus')
     assert.match(root.textContent ?? '', /Closed by Codex: the build passed/)
@@ -186,10 +195,10 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
       ['Discard'],
     )
     named(root, 'Discard').click()
-    assert.ok(root.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(root.querySelector('textarea') === null, 'the reply field is still drawn')
     await until(() => !buttons(root).some(b => b.textContent === 'Reply' || b.textContent === 'Discard'))
     assert.doesNotMatch(root.textContent ?? '', /the build passed/)
-    await pause(POLL_MS + 100)
+    await nextViewDrawn()
     assert.doesNotMatch(root.textContent ?? '', /the build passed/)
     assert.equal(presses.length, 3)
 
@@ -200,8 +209,8 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
       Date.now(),
       TOOL_FIELDS,
     ).ledger
-    await eventually(() => (root.textContent ?? '').includes('Tag the release'))
-    await eventually(() => root.querySelector('.row.selected') !== null)
+    await until(() => (root.textContent ?? '').includes('Tag the release'))
+    await until(() => root.querySelector('.row.selected') !== null)
     await pause(PRESS_GUARD_MS + 50)
     ;(await available('Done')).click()
     await until(() => buttons(root).some(b => b.textContent === 'Undo'))
@@ -246,15 +255,15 @@ test('the actual Codex tab replaces actions and shortcuts while replying, restor
         Date.now(),
         TOOL_FIELDS,
       ).ledger
-      await eventually(() => (root.textContent ?? '').includes('Publish the notes'))
-      await eventually(() => root.querySelector('.row.selected') !== null)
+      await until(() => (root.textContent ?? '').includes('Publish the notes'))
+      await until(() => root.querySelector('.row.selected') !== null)
       await pause(PRESS_GUARD_MS + 50)
       ;(await available('Done')).click()
       await until(() => root.querySelector('.row.settled') !== null)
       tabNamed('Finds').click()
       tabNamed('Asks').click()
       assert.ok(root.querySelector('.row.settled') === null, 'a settled row is still drawn after a tab switch')
-      await pause(POLL_MS + 100)
+      await nextViewDrawn()
       assert.ok(root.querySelector('.row.settled') === null, 'a settled row is drawn again after a tab switch')
       assert.match(root.textContent ?? '', /3 closed/)
     } finally {

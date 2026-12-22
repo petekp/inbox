@@ -1,8 +1,13 @@
 import type { Help, Item } from '../../types'
 import { baseName } from './open-targets'
+import { linkCopy, pathCopy } from './other-machine'
+import type { OtherMachine } from './other-machine'
 import { messages } from './press-messages'
+import { previewEffects } from './option-previews'
 import type { Effect } from '../view/press-reducer'
-import { namedPrs, parseRef } from './prs'
+import { namedPrs, parseRef } from './pr-refs'
+import { prName, prNumberText, prUrlOf } from './forge'
+import { isPromptCommand, linkName } from './step-forms'
 import { clipLabel } from './text'
 
 /**
@@ -13,6 +18,13 @@ const COMMAND_LABEL_CHARS = 64
 
 const commandLabel = (command: string) => clipLabel(command, COMMAND_LABEL_CHARS)
 
+/** What a Copy step for a command shows, with the other computer it is for first, so a clipped label keeps it. */
+function copiedCommandLabel(help: Extract<Help, { kind: 'terminal' }>): string {
+  return help.computer === undefined
+    ? (help.name ?? commandLabel(help.command))
+    : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`)
+}
+
 function helpLabel(help: Help): string {
   return help.kind === 'open'
     ? `Open ${baseName(help.path)}`
@@ -21,11 +33,15 @@ function helpLabel(help: Help): string {
       : help.kind === 'run'
         ? `Run ${help.name ?? commandLabel(help.command)}`
         : help.kind === 'terminal'
-          ? `Copy ${help.name ?? commandLabel(help.command)}`
-          : `Open ${help.name ?? new URL(help.url).host}`
+          ? `Copy ${copiedCommandLabel(help)}`
+          : `Open ${help.name ?? linkName(help.url)}`
 }
 
-export type HelpStep = { label: string; step: Help[] }
+/**
+ * A row's step: its button's label and what it does. `hostLabel` is set when a look on another computer draws the step
+ * otherwise than the session's host does. A press names the step by the host's label, which the host checks.
+ */
+export type HelpStep = { label: string; step: Help[]; hostLabel?: string }
 
 type TrackedPr = { ref: string; url: string | null }
 
@@ -34,8 +50,12 @@ export type SessionPrs = { tracked: TrackedPr[]; repo: string | null }
 
 export const NO_SESSION_PRS: SessionPrs = { tracked: [], repo: null }
 
+/**
+ * A row's steps, each its own button, except that a snippet to copy and a file to open share one, as when a line goes
+ * into the file. A command typed in the agent's prompt goes into no file.
+ */
 function steps(helps: Help[]): HelpStep[] {
-  const copy = helps.find(h => h.kind === 'copy')
+  const copy = helps.find(h => h.kind === 'copy' && !isPromptCommand(h.text))
   const open = helps.find(h => h.kind === 'open')
   if (!copy || !open || copy.kind !== 'copy' || open.kind !== 'open')
     return helps.map(h => ({ label: helpLabel(h), step: [h] }))
@@ -50,31 +70,38 @@ function steps(helps: Help[]): HelpStep[] {
 }
 
 /**
- * The name a PR link takes on its button. A PR the session tracks is "PR #12". One it does not track may be an issue,
- * since GitHub sends a pull link of an issue's number to the issue, so it is "#12", or "repo#12" outside `repo`.
+ * The name a PR link takes on its button. A PR the session tracks is "PR #12", or "merge request !12" on GitLab. One
+ * it does not track may be an issue, since GitHub sends a pull link of an issue's number to the issue, so it is "#12",
+ * or "repo#12" outside `repo`, and on GitLab "!12" or "project!12".
  */
 function prLinkName(ref: string, isTracked: boolean, repo: string | null): string {
-  const { repo: refRepo, name, number } = parseRef(ref)
+  const { repo: refRepo, name } = parseRef(ref)
 
   const isSessionRepo = refRepo.toLowerCase() === repo?.toLowerCase()
 
-  return isTracked ? `PR #${number}` : isSessionRepo ? `#${number}` : `${name}#${number}`
+  return isTracked ? prName(ref) : isSessionRepo ? prNumberText(ref) : `${name}${prNumberText(ref)}`
 }
 
 const GITHUB_PR_OR_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)/
 
+const GITLAB_MR_URL = /^https?:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/merge_requests\/(\d+)/
+
 /**
- * "owner/repo#12" for a link to a GitHub PR or issue, or null. Issues and PRs share one set of numbers in a repository,
- * and GitHub sends a pull or issue address of either number to its page.
+ * "owner/repo#12" for a link to a GitHub PR or issue, or "host/group/project!12" for a link to a GitLab merge request,
+ * or null. Issues and PRs share one set of numbers in a GitHub repository, and GitHub sends a pull or issue address of
+ * either number to its page.
  */
 function linkRef(url: string): string | null {
-  const m = url.match(GITHUB_PR_OR_ISSUE_URL)
+  const github = url.match(GITHUB_PR_OR_ISSUE_URL)
+  const gitlab = github ? null : url.match(GITLAB_MR_URL)
+  if (github) return `${github[1]}#${github[2]}`
 
-  return m ? `${m[1]}#${m[2]}` : null
+  return gitlab ? `${gitlab[1]}!${gitlab[2]}` : null
 }
 
-/** A link to a GitHub PR's or issue's own page, not to its diff, checks or one comment. */
-const GITHUB_PR_OR_ISSUE_PAGE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+\/?(?:\?[^#]*)?$/
+/** A link to a GitHub PR's or issue's own page, or a GitLab merge request's, not to its diff, checks or one comment. */
+const GITHUB_PR_OR_ISSUE_PAGE =
+  /^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)|https?:\/\/[\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+\/-\/merge_requests)\/\d+\/?(?:\?[^#]*)?$/
 
 const isSameRef = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -109,9 +136,12 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
       const linked = h.kind === 'link' ? linkRef(h.url) : null
       return h.kind === 'link' && (h.url === url || (linked !== null && isSameRef(linked, ref)))
     })
-  const named = namedPrs([item.ask, item.context ?? ''].join('\n'), [...urls.keys()], repo).flatMap(ref => {
-    const { repo: refRepo, number } = parseRef(ref)
-    const url = urls.get(ref) ?? `https://github.com/${refRepo}/pull/${number}`
+  const named = namedPrs(
+    [item.ask, item.context ?? '', item.instructions ?? ''].join('\n'),
+    [...urls.keys()],
+    repo,
+  ).flatMap(ref => {
+    const url = urls.get(ref) ?? prUrlOf(ref)
     return isLinked(ref, url) ? [] : [{ ref, url }]
   })
   const links = named.map(({ ref, url }) => ({
@@ -132,8 +162,40 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
   return [{ label, step: links }]
 }
 
-export function stepsOf(item: Item, prs: SessionPrs): HelpStep[] {
-  return [...steps(item.helps.map(h => withLinkName(h, prs))), ...prSteps(item, prs)]
+/**
+ * A help that opens a path, a loopback link or an app link, which only the session's machine can open, as a copy of it.
+ */
+function helpThere(help: Help, there: OtherMachine): Help {
+  const copy =
+    help.kind === 'open'
+      ? pathCopy(help.path, baseName(help.path), there)
+      : help.kind === 'link'
+        ? linkCopy(help.url, help.name ?? linkName(help.url))
+        : null
+
+  return copy ? { kind: 'copy', ...copy } : help
+}
+
+/**
+ * A step as a look on another computer draws it: one that opens a path, a loopback link or an app link copies it
+ * instead. A step that copies a snippet and opens a file copies the snippet alone, since one press puts one thing on the
+ * clipboard.
+ */
+function stepThere(s: HelpStep, there: OtherMachine): HelpStep {
+  const step = s.step.map(h => helpThere(h, there))
+  if (step.every((h, n) => h === s.step[n])) return s
+  const [first, second] = s.step
+  const kept = s.step.length === 2 && first?.kind === 'copy' && second?.kind === 'open' ? [first] : step
+  const [only] = kept
+
+  return { label: only && kept.length === 1 ? helpLabel(only) : s.label, step: kept, hostLabel: s.label }
+}
+
+/** A row's steps. `there` is the session's machine when the look runs on another computer, else null. */
+export function stepsOf(item: Item, prs: SessionPrs, there: OtherMachine | null = null): HelpStep[] {
+  const all = [...steps(item.helps.map(h => withLinkName(h, prs))), ...prSteps(item, prs)]
+
+  return there === null ? all : all.map(s => stepThere(s, there))
 }
 
 export function stepIconKind(step: HelpStep | undefined): 'run' | 'copy' | 'open' | undefined {
@@ -150,14 +212,30 @@ function helpEffect(item: Item, help: Help): Effect {
     case 'open':
       return { kind: 'open', target: help.path, name: baseName(help.path) }
     case 'link':
-      return { kind: 'open', target: help.url, name: help.name ?? help.url }
+      return { kind: 'open', target: help.url, name: help.name ?? linkName(help.url) }
     case 'copy':
       return { kind: 'copy', text: help.text, name: help.name ?? 'snippet', isCommand: false }
-    case 'terminal':
-      return { kind: 'copy', text: help.command, name: help.name ?? clipLabel(help.command, 32), isCommand: true }
+    case 'terminal': {
+      const name = help.name ?? clipLabel(help.command, 32)
+      return help.computer === undefined
+        ? { kind: 'copy', text: help.command, name, isCommand: true }
+        : { kind: 'copy', text: help.command, name: `${name} for ${help.computer}`, isCommand: false }
+    }
   }
 }
 
 export function stepEffects(item: Item, step: HelpStep): Effect[] {
   return step.step.map(h => helpEffect(item, h))
+}
+
+/** The opens and copies a Local press on a row runs, which a look shows as pending as soon as it is pressed. */
+export function localEffects(
+  row: { item: Item | null; steps: readonly HelpStep[]; otherMachine: OtherMachine | null },
+  press: { action: string; step?: number },
+): Effect[] {
+  if (!row.item) return []
+  if (press.action === 'previews') return previewEffects(row.item, row.otherMachine)
+  const step = press.action === 'step' && press.step !== undefined ? row.steps[press.step] : undefined
+
+  return step ? stepEffects(row.item, step) : []
 }

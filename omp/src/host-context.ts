@@ -2,7 +2,7 @@ import type { herdrReporter } from '../../core/remote/herdr'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import type { PrShared } from '../../core/domain/pr-fetch'
 import type { Run } from '../../core/domain/gh'
-import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { DelegateRead } from '../../core/remote/hc-terminals'
 import type { SessionHost } from '../../core/runtime/session-host'
 import type { prFetchTracker } from '../../core/runtime/host-prs'
 import type { ShownTab } from '../../core/view/tabs'
@@ -10,6 +10,7 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import type { OmpState } from './state'
 import type { HostDeps } from './host'
 import type { OmpPresses } from './host-presses'
+import type { PressOutcomes } from '../../core/remote/session-summary'
 import type { InboxModel } from './panel'
 import type { Dialog } from '../../types'
 
@@ -42,8 +43,11 @@ export type HostContext = {
   dir: string
   /** The open panels, with the tab each shows. */
   openPanels: Map<string, ShownTab>
-  /** The ask dialog each session's agent has open, by session id. */
-  openAsks: Map<string, Dialog>
+  /**
+   * The dialogs each session's agent has open, by session id, in the order they started: its ask dialogs and the tool
+   * approvals omp waits on. The first one leads the band and the Herdr look.
+   */
+  openDialogs: Map<string, Dialog[]>
   /** Each session's panel state from the shared controller, by session id. A panel starts from it when it opens. */
   uiStates: Map<string, UiState>
   prepared: Set<string>
@@ -52,11 +56,12 @@ export type HostContext = {
   reportToHerdr: ReturnType<typeof herdrReporter>
   /** Says why Herdr's labels or published file did not change. */
   logHerdr: (text: string) => void
-  /** Follows the presses the Herdr look writes for the session omp shows. */
+  /** Follows the presses the Herdr look and scoped inboxes write for the session omp shows. */
   presses: OmpPresses
+  /** The outcomes of the presses from scoped inboxes this omp applied, which each summary write carries. */
+  pressOutcomes: PressOutcomes
   run: Run
-  /** The delegate session omp runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it, or null. */
-  delegate(): Promise<DelegateSession | null>
+  delegate(sessionId: string): Promise<DelegateRead>
   memory: Memory
   sendToAgent(ctx: OmpContext, text: string): Promise<string | null>
   askFor(ctx: OmpContext, id: string): SessionHost<OmpState>['ask']
@@ -78,3 +83,11 @@ export function isUnattended(ctx: OmpContext): boolean {
 }
 
 export const sessionIdOf = (ctx: OmpContext) => ctx.sessionManager.getSessionId()
+
+/**
+ * Whether an `agent_end` ends a loop that omp follows with another loop of the same run by itself, such as a retry.
+ * omp 19.2 also marks a loop `willContinue` when it waits on outside work, such as a background job, and then adds
+ * `awaitingAsyncWork`. The agent has answered by then, so that loop ends the turn, and the work's result starts the next.
+ */
+export const isRunContinuing = (event: { willContinue?: boolean; awaitingAsyncWork?: boolean }) =>
+  event.willContinue === true && event.awaitingAsyncWork !== true

@@ -1,46 +1,32 @@
-import { childStarted, childWorked, delegatesSettled } from '../core/domain/children'
-import type { HerdrAgent } from '../core/remote/herdr'
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { applyExchangeUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { buildPrompt, systemText } from '../core/domain/ledger-prompt'
-import { CLAUDE_CODE } from '../core/domain/model-text'
 import { hostStatusSystem } from '../core/domain/status-prompt'
 import { statusRetry } from '../core/domain/status-retry'
+import { isActiveReply, withChangeNoted } from '../core/domain/status-freshness'
 import { screenText } from '../core/domain/inbox-text'
 import type { StatusCallInput } from '../core/domain/status-prompt'
 import { askStatus } from '../core/domain/status'
-import { childEnded, lookEnded, lookStarted } from '../core/domain/status-children'
+import type { StatusAnswer } from '../core/domain/status'
 import { emptySession } from '../core/view/session-files'
-import { appliedStatus, failedStatus } from '../core/runtime/session-status'
+import { appliedStatus, failedStatus, isStatusCallCurrent } from '../core/runtime/session-status'
 import { statusCallPrompt } from '../core/runtime/status-records'
 import type { StatusExchange, StatusRecord } from '../core/runtime/status-records'
 import { statusPage } from '../core/view/status-page'
-import { goalPressed } from '../core/domain/goal-press'
-import { GOAL_KEYS_ID } from '../core/view/status-keys'
-import type { RowPress } from '../core/domain/presses'
 import type { StatusPage } from '../core/view/status-page'
-import { CODEX } from '../codex/src/texts'
-import type { CallKind, ChildKind, Exchange, HostTask, Item, Ledger, Place, Session } from '../types'
+import type { CallKind, Exchange, HostTask, Ledger, Place, Session } from '../types'
 import { factsAfter, factsForPage } from './status-facts'
+import { piecesForPage } from './status-rule-helpers'
 import type { Facts, FactsChange } from './status-facts'
 import { pageText } from './status-page-text'
+import { withEvent } from './status-replay-events'
+import type { HostEvent } from './status-replay-events'
+import { HOSTS, limitMs } from './model-agents'
+import type { Agent } from './model-agents'
 
-/** Something a host reports between calls, which the replay runs through the host's own reducers. */
-type HostEvent =
-  | { child: 'start'; ref: string; kind: ChildKind; name: string }
-  | { child: 'act'; ref: string }
-  | { child: 'end'; ref: string }
-  /** The delegate with `ref` finishes: Herdr shows it done, and every other running delegate still working. */
-  | { child: 'finish'; ref: string }
-  /** The person shows the Status tab for this many seconds. */
-  | { look: number }
-  /** An ask opens or closes, in a replay that runs no ledger call. */
-  | { askOpens: { id: string; ask: string; kind?: Item['kind']; options?: string[] } }
-  | { askCloses: string }
-  /** The person presses Remove goal, or types a goal, through the host's own press. */
-  | { press: 'remove-goal' }
-  | { press: 'type'; text: string }
+/** Per-attempt / per-call delivery outcome. Operational failures are excluded from semantic tallies. */
+type CallOutcome = 'delivered' | 'malformed' | 'timeout' | 'overLimit' | 'infraError'
 
 /** The Status call a step runs, and what it reads. */
 type StepCall =
@@ -87,31 +73,31 @@ export type Replay = {
   steps: Step[]
 }
 
-export type Agent = 'claude' | 'codex'
-
-/** `costUsd` is what the call cost in US dollars, as the claude CLI reports it. Codex reports none. */
+/**
+ * `costUsd` is what the call cost in US dollars, and `thinkingTokens` the output tokens it spent thinking, as the claude
+ * CLI reports them. Codex and agy report neither.
+ */
 export type CallAnswer = {
   text: string | null
   model?: string | null
   outputTokens?: number | null
+  thinkingTokens?: number | null
   costUsd?: number | null
+  /** Elapsed time of the final attempt itself (excluding transport retry backoff). */
+  callMs?: number
+  outcome?: CallOutcome
+  error?: string | null
 }
 
 /** One model call with `system` as its system text. `kind` says which of the inbox model's calls it is. */
 export type ModelCall = (prompt: string, system: string, kind: CallKind) => Promise<CallAnswer>
 
-/** A host's limits on an inbox model call. An answer past them is dropped, as the host drops it. */
-type Limits = { ms: number; outputTokens: number | null }
-
-export const LIMITS: Record<Agent, Limits> = {
-  claude: { ms: 45_000, outputTokens: 1600 },
-  codex: { ms: 120_000, outputTokens: null },
-}
-
 type ReplayDeps = {
   agent: Agent
   ask: ModelCall
   clock?: () => number
+  /** Optional prompt hasher (passed as SHA-256 from Node runners; omitted in `node:`-free tests). */
+  hash?: (text: string) => string
   /** The Status call's system text in place of the agent's host's, as for a copy without one of the goal's rules. */
   system?: string
 }
@@ -120,13 +106,25 @@ type ReplayDeps = {
 export type CallLog = {
   kind: 'ledger' | 'status'
   answers: (string | null)[]
+  /** The host limit each attempt exceeded, in answer order, on a retried Status call. */
+  attemptLimits?: (string | null)[]
+  /** The Status answer passed to the host after parsing and filtering any retry. */
+  appliedStatus?: StatusAnswer | null
   model: string | null
   ms: number
   outputTokens: number | null
-  /** What the call cost in US dollars, re-asks included. Null when the model reports no cost, as Codex does. */
+  /** The output tokens the call spent thinking, re-asks included. Null when the model reports none, as Codex and agy do. */
+  thinkingTokens: number | null
+  /** What the call cost in US dollars, re-asks included. Null when the model reports no cost, as Codex and agy do. */
   costUsd: number | null
-  /** Why the host would have dropped the answer, when it would. */
+  /** Why the host dropped the last attempt, or null when it was within its limits. */
   overLimit: string | null
+  /** Classified outcome of the final attempt (omitted on legacy receipts). */
+  outcome?: CallOutcome
+  /** Transport, auth, budget, or cut-reply error when the call failed before producing a reply. */
+  error?: string | null
+  /** SHA-256 of the prompt sent on the final attempt (omitted in `node:`-free tests and legacy receipts). */
+  promptSha?: string
 }
 
 export type StepResult = {
@@ -140,6 +138,8 @@ export type StepResult = {
   calls: CallLog[]
   /** The Status call wrote nothing at this step. */
   isStatusFailed: boolean
+  /** Whether any call in this step failed operationally (`timeout`, `overLimit`, or `infraError`). */
+  isOperationalFailure?: boolean
   /** When the goal the step's Status call read was set, or null when it read none or the step ran no call. */
   readSetAt: number | null
 }
@@ -148,50 +148,6 @@ export type StepResult = {
 const REPLAY_START = Date.UTC(2026, 9, 1, 9, 0)
 
 export const minutes = (m: number) => REPLAY_START + m * 60_000
-
-function itemOf(e: Extract<HostEvent, { askOpens: unknown }>['askOpens'], turn: number, at: number): Item {
-  return {
-    id: e.id,
-    kind: e.kind ?? 'question',
-    label: null,
-    ask: e.ask,
-    options: e.options ?? [],
-    rec: null,
-    helps: [],
-    turn,
-    at,
-    from: 'record',
-  }
-}
-
-function delegateFinished(o: Ledger['overview'], ref: string, now: number): Ledger['overview'] {
-  const running = (o?.children ?? []).filter(c => c.kind === 'delegate' && c.endedAt === null)
-  const agent = (r: string): HerdrAgent => ({ status: r === ref ? 'done' : 'working', focus: null })
-
-  return delegatesSettled(o, new Map(running.map(c => [c.ref.replace(/^herdr:/, ''), agent(c.ref)])), now)
-}
-
-function withEvent(s: Session, e: HostEvent, now: number): Session {
-  const o = s.ledger.overview
-  const withStatus = (overview: Ledger['overview']) => ({ ...s, ledger: { ...s.ledger, overview } })
-  if ('child' in e) {
-    if (e.child === 'start') return withStatus(childStarted(o, e, now))
-    if (e.child === 'finish') return withStatus(delegateFinished(o, e.ref, now))
-    return withStatus(e.child === 'act' ? childWorked(o, e.ref, now) : childEnded(o, e.ref, now))
-  }
-  if ('look' in e) return withStatus(lookEnded(lookStarted(o, now), now + e.look * 1000, 'all'))
-  if ('press' in e) {
-    const press: RowPress =
-      e.press === 'type' ? { action: 'type', id: GOAL_KEYS_ID, text: e.text } : { action: e.press, id: GOAL_KEYS_ID }
-    const r = goalPressed(s.ledger, press, kind => ({ kind, action: GOAL_KEYS_ID, text: e.press, at: now }), now)
-    // A Remove goal press with no goal set finds nothing, as in the product; the step's rules report the miss.
-    return 'stale' in r ? s : { ...s, ledger: r.ledger }
-  }
-  if ('askOpens' in e)
-    return { ...s, ledger: { ...s.ledger, items: [...s.ledger.items, itemOf(e.askOpens, s.ledger.turn, now)] } }
-
-  return { ...s, ledger: { ...s.ledger, items: s.ledger.items.filter(i => i.id !== e.askCloses) } }
-}
 
 async function timed(
   deps: ReplayDeps,
@@ -202,24 +158,31 @@ async function timed(
   const clock = deps.clock ?? Date.now
   const started = clock()
   const answer = await deps.ask(prompt, system, kind)
-  const ms = clock() - started
-  const limits = LIMITS[deps.agent]
+  const ms = answer.callMs ?? clock() - started
+  const limit = limitMs(deps.agent, kind.reads)
   const tokens = answer.outputTokens ?? null
-  const overLimit =
-    ms > limits.ms
-      ? `took ${Math.round(ms / 1000)} s, past the host's ${limits.ms / 1000} s`
-      : limits.outputTokens !== null && tokens !== null && tokens > limits.outputTokens
-        ? `wrote ${tokens} tokens, past the host's ${limits.outputTokens}`
-        : null
+  const overLimit = ms > limit ? `took ${Math.round(ms / 1000)} s, past the host's ${limit / 1000} s` : null
   const text = overLimit === null ? answer.text : null
-  const log = {
+  const outcome: CallOutcome =
+    answer.outcome === 'infraError'
+      ? 'infraError'
+      : overLimit !== null
+        ? answer.text === null
+          ? 'timeout'
+          : 'overLimit'
+        : (answer.outcome ?? (text === null ? 'infraError' : 'delivered'))
+  const log: CallLog = {
     kind: kind.call,
     answers: [answer.text],
     model: answer.model ?? null,
     ms,
     outputTokens: tokens,
+    thinkingTokens: answer.thinkingTokens ?? null,
     costUsd: answer.costUsd ?? null,
     overLimit,
+    outcome,
+    ...(answer.error ? { error: answer.error } : {}),
+    ...(deps.hash ? { promptSha: deps.hash(prompt) } : {}),
   }
 
   return { ...answer, text, log }
@@ -238,35 +201,46 @@ async function statusCall(
   during: (s: Session) => Session,
 ): Promise<{ session: Session; log: CallLog; isFailed: boolean; readSetAt: number | null }> {
   const input: StatusCallInput = { last: s.ledger.overview, asks: s.ledger.items, tasks, now }
+  const names = HOSTS[deps.agent]
   const prompt = statusCallPrompt(input, read)
   const logs: CallLog[] = []
   const { answer, last } = await askStatus(
     async retry => {
       const kind = { call: 'status', reads: read.kind, isRetry: logs.length > 0 } as const
-      const answer = await timed(
-        deps,
-        kind,
-        retry ?? prompt,
-        deps.system ?? hostStatusSystem(deps.agent === 'codex' ? CODEX : CLAUDE_CODE),
-      )
+      const answer = await timed(deps, kind, retry ?? prompt, deps.system ?? hostStatusSystem(names))
       logs.push(answer.log)
       return answer
     },
-    statusRetry(input, prompt),
+    statusRetry(input, prompt, read.kind),
   )
+  const lastLog = logs[logs.length - 1]!
+  const outcome: CallOutcome =
+    answer === null && lastLog.outcome === 'delivered' ? 'malformed' : (lastLog.outcome ?? 'delivered')
   const log = {
-    ...logs[logs.length - 1]!,
+    ...lastLog,
+    outcome,
     answers: logs.flatMap(l => l.answers),
+    ...(logs.length > 1 ? { attemptLimits: logs.map(l => l.overLimit) } : {}),
+    appliedStatus: answer,
     ms: logs.reduce((n, l) => n + l.ms, 0),
+    thinkingTokens: logs.some(l => l.thinkingTokens !== null)
+      ? logs.reduce((n, l) => n + (l.thinkingTokens ?? 0), 0)
+      : null,
     costUsd: logs.some(l => l.costUsd !== null) ? logs.reduce((n, l) => n + (l.costUsd ?? 0), 0) : null,
   }
   const turns = s.presence.turnsApplied
   const current = during(s)
   const readSetAt = input.last?.goal?.setAt ?? null
-  const session =
+  const readRemovedAt = input.last?.goalRemoved?.removedAt ?? null
+  const isCatchUp = read.kind === 'catch-up'
+  let session =
     answer === null
-      ? failedStatus(current, last.text, turns, now)
-      : appliedStatus(current, answer, turns, now, readSetAt, false, input.now)
+      ? failedStatus(current, last.text, turns, now, isCatchUp)
+      : appliedStatus(current, answer, turns, now, readSetAt, isCatchUp, input.now, readRemovedAt)
+  if (answer !== null && isStatusCallCurrent(current, turns)) {
+    const overview = withChangeNoted(current.ledger.overview, session.ledger.overview, isActiveReply(read), now)
+    session = { ...session, ledger: { ...session.ledger, overview } }
+  }
 
   return { session, log, isFailed: answer === null, readSetAt }
 }
@@ -279,7 +253,7 @@ function exchangeOf(call: Extract<StepCall, { kind: 'reply' }>, agent: Agent, tu
     reply: call.reply,
     turn,
     press: null,
-    screen: screenText(agent === 'codex' ? CODEX : CLAUDE_CODE, false, null),
+    screen: screenText(HOSTS[agent], false, null),
     tasks: call.tasks ?? [],
   }
 }
@@ -297,7 +271,8 @@ export function startSession(replay: Pick<Replay, 'start'>): Session {
 
 /**
  * Runs one step: its host events, then its calls, then the page as it would draw at the step's time. A reply's ledger
- * call that gives no usable answer skips the Status call, as in the product.
+ * call that gives no usable answer skips the Status call, as in the product. Its result holds the facts the page's
+ * rows pick, and the next step starts from the facts before that pick.
  */
 async function runStep(
   replay: Replay,
@@ -306,7 +281,7 @@ async function runStep(
   step: Step,
   index: number,
   facts: Facts,
-): Promise<StepResult> {
+): Promise<{ result: StepResult; facts: Facts }> {
   const now = step.time ?? minutes(step.at)
   let session = (step.events ?? []).reduce((x, e) => withEvent(x, e, now), s)
   const during = (x: Session) => (step.eventsDuringCall ?? []).reduce((y, e) => withEvent(y, e, now), x)
@@ -315,19 +290,19 @@ async function runStep(
   let readSetAt: number | null = null
   const call = step.call
   if (call?.kind === 'reply') {
-    const turn = session.ledger.turn + 1
-    const ex = exchangeOf(call, deps.agent, turn)
+    if (call.person !== null) session = { ...session, ledger: { ...session.ledger, turn: session.ledger.turn + 1 } }
+    const ex = exchangeOf(call, deps.agent, session.ledger.turn)
     let isLedgerApplied = true
     if (replay.hasLedgerCalls) {
-      const host = deps.agent === 'codex' ? CODEX : CLAUDE_CODE
+      const host = HOSTS[deps.agent]
       const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
       const ledgerAnswer = await timed(deps, kind, buildPrompt(session.ledger, ex), systemText(host))
+      const parsed = ledgerAnswer.text === null ? null : parseReply(ledgerAnswer.text, ex)
+      if (parsed === null && ledgerAnswer.log.outcome === 'delivered') ledgerAnswer.log.outcome = 'malformed'
       calls.push(ledgerAnswer.log)
-      const parsed =
-        ledgerAnswer.text === null ? null : parseReply(ledgerAnswer.text, `${ex.reply}\n${ex.activity.join('\n')}`)
       isLedgerApplied = parsed !== null
       if (parsed !== null) session = { ...session, ledger: applyExchangeUpdate(session.ledger, parsed, ex, now, now) }
-    } else session = { ...session, ledger: { ...session.ledger, turn } }
+    }
     session = {
       ...session,
       presence: { ...session.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt: now },
@@ -365,19 +340,25 @@ async function runStep(
     calls.push(r.log)
   }
   const page = statusPage(session, now)
-
-  return {
+  const overview = session.ledger.overview
+  const after = factsForPage(factsAfter(facts, step.facts), overview?.goal?.text ?? null)
+  const isOperationalFailure = calls.some(
+    c => c.outcome === 'timeout' || c.outcome === 'overLimit' || c.outcome === 'infraError',
+  )
+  const result = {
     index,
     label: step.label,
     now,
     session,
     page,
     text: pageText(page),
-    facts: factsForPage(factsAfter(facts, step.facts), session.ledger.overview?.goal?.text ?? null),
     calls,
     isStatusFailed,
+    ...(isOperationalFailure ? { isOperationalFailure: true } : {}),
     readSetAt,
   }
+
+  return { result: { ...result, facts: piecesForPage(after, overview ?? null) }, facts: after }
 }
 
 /** Runs every step of `replay` in order, each on the session the step before left. */
@@ -387,8 +368,8 @@ export async function runReplay(replay: Replay, deps: ReplayDeps): Promise<StepR
   let facts: Facts = { ...replay.start.facts, changed: [] }
   for (const [index, step] of replay.steps.entries()) {
     const r = await runStep(replay, deps, session, step, index, facts)
-    results.push(r)
-    session = r.session
+    results.push(r.result)
+    session = r.result.session
     facts = r.facts
   }
 

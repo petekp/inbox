@@ -18,12 +18,13 @@ export const HERDR: LookTable = {
     'pr-arrivals': { kind: 'full' },
     'prs-empty-hint': { kind: 'full' },
     'gh-signed-out-notice': { kind: 'full' },
+    'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': { kind: 'host' },
     'band-and-stop-rows': {
-      kind: 'unsupported',
+      kind: 'different',
       reason:
-        'The look draws no stop row and no Resume, though the published session carries the stop. Only the Herdr sidebar shows it. No reason is recorded: issue #674.',
+        'Draws no band, since the look is a pane beside the terminal that lists what waits on the person. The stop draws as a banner at the top of Asks, with Resume while the host takes it from the look. A sign-in stop draws under the tab bar instead.',
     },
     'exchange-trigger': { kind: 'host' },
     'settle-window': { kind: 'full' },
@@ -34,9 +35,9 @@ export const HERDR: LookTable = {
     'turn-working': { kind: 'host' },
     'host-task-list': { kind: 'host' },
     'hooks-need-trust': {
-      kind: 'unsupported',
+      kind: 'different',
       reason:
-        'The session Codex publishes carries no hook-trust state, so the look shows no banner when Codex is not running the hooks. No reason is recorded: issue #681.',
+        "Shows the hook-trust banner only for a Codex chat whose hooks ran once in its Codex run, as when an update changed the plugin. A Codex in a Herdr app terminal publishes a chat only once the chat's SessionStart hook claims the terminal, so a chat whose hooks never ran publishes nothing.",
     },
     'compare-in-background': { kind: 'host' },
     'compare-page': { kind: 'host' },
@@ -49,19 +50,23 @@ export const HERDR: LookTable = {
       reason: 'Steps the fade in `NEW_STEPS` opaque colors, since GPUI glides no text color.',
     },
     'pending-answer-mark': { kind: 'full' },
-    'tab-symbols': {
-      kind: 'different',
-      reason:
-        'The tab row wraps its words onto a second line and never switches to symbols. No reason is recorded: issue #672.',
-    },
+    'tab-symbols': { kind: 'full' },
     'dim-pressed-button': {
       kind: 'different',
       reason:
         'An out button loses its fill and border and draws its label muted, since a filled button at 40% opacity drew the eye away from the buttons that still work.',
     },
+    'pressed-state': { kind: 'full' },
     'herdr-sidebar': { kind: 'host' },
     'herdr-look': { kind: 'host' },
     'herdr-open': { kind: 'host' },
+    'herdr-palette-open': { kind: 'full' },
+    'herdr-first-ask-open': { kind: 'host' },
+    'herdr-other-machines': {
+      kind: 'different',
+      reason:
+        "Reads and answers a session whose host runs on another Herdr machine, but refuses to open a path or a localhost link there, checks for a new publish every 2 seconds only while its pane is on screen, and keeps the last publish with a warning while the machine does not answer. A host on another machine cannot open the look beside its terminal, since that machine's herdr-app reaches only a Herdr window of its own.",
+    },
     'herdr-install': { kind: 'host' },
     'status-children': { kind: 'host' },
     'child-names': { kind: 'host' },
@@ -90,6 +95,7 @@ export const HERDR: LookTable = {
     'pr-order': { kind: 'full' },
     'pr-rank-again': { kind: 'full' },
     'clear-merged-and-closed-prs': { kind: 'full' },
+    'pr-closed-list': { kind: 'full' },
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': { kind: 'full' },
@@ -107,6 +113,7 @@ export const HERDR: LookTable = {
     },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
+    'supporting-text': { kind: 'full' },
     'status-parent-fold': {
       kind: 'different',
       reason:
@@ -115,30 +122,29 @@ export const HERDR: LookTable = {
     'seen-on-screen': {
       kind: 'different',
       reason:
-        'A row counts as seen only when it would show at every scroll position, since gpui-kit does not say how far a list has scrolled.',
+        'The look checks once a second which rows sit between its edge fades, and counts no look while the Herdr window lacks focus, since the app does not say whether such a window is in view.',
     },
     'status-idle-age': { kind: 'full' },
     'question-back-stays-open': { kind: 'host' },
     'collapse-rows': { kind: 'full' },
     'fold-all': { kind: 'full' },
-    'suggested-goal': {
-      kind: 'different',
-      reason:
-        'The offer is one centred line above its buttons, which take clicks only, since the empty Status has one text slot and selects no row.',
-    },
     'show-explanation': {
       kind: 'unsupported',
       reason: 'The Herdr app runs apart from the Claude Code terminal, so it cannot scroll that conversation.',
     },
-    'done-press-age': {
-      kind: 'different',
-      reason: 'A row whose press finished keeps showing when it arrived. No reason is recorded: issue #677.',
-    },
+    'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'host' },
+    'asks-below': { kind: 'host' },
     'record-earlier-answers': { kind: 'host' },
     'named-pr-link': { kind: 'full' },
-    'session-registry': { kind: 'host' },
+    'session-summary': { kind: 'host' },
     'press-preconditions': { kind: 'full' },
     'task-results': { kind: 'full' },
+    'stopped-session-send': { kind: 'full' },
+    'option-previews': { kind: 'full' },
+    'remote-resume': { kind: 'host' },
+    'scoped-inbox': { kind: 'full' },
+    'resume-all': { kind: 'full' },
+    'not-taking-presses': { kind: 'full' },
   },
 }

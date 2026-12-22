@@ -1,6 +1,7 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { w, world } from './hooks-world'
+import { promptIn } from './hooks-helpers'
 
 const APP_TERMINAL = { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' }
 const labelCalls = () => w.ran.filter(argv => argv[0] === 'hc' && argv[1] === 'label')
@@ -55,7 +56,8 @@ test('on exit, a report that is publishing the session when the exit starts leav
   await clock.settle()
 
   let release = () => {}
-  w.holdMove = () => new Promise<void>(r => (release = r))
+  w.holdMove = argv =>
+    argv.some(arg => arg.startsWith('/app/')) ? new Promise<void>(r => (release = r)) : Promise.resolve()
   void $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
   await clock.settle()
   const ended = $.session.end({ reason: 'other', sessionId: 'session-1' } as never)
@@ -73,9 +75,24 @@ test('after /clear, the inbox goes on publishing the session', async ($, on) => 
   world($, on, [], APP_TERMINAL)
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
   await clock.settle()
 
   expect(labelCalls().at(-1)).toContain('inbox.needs-you=1')
+})
+
+test('when the plugin is turned off, the inbox clears the terminal and removes the session file, and keeps the saved conversation', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], APP_TERMINAL)
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
+  await clock.settle()
+  const saved = w.stored.get('s:session-1')
+  await $.session.end({ reason: 'unload', sessionId: 'session-1' } as never)
+  await clock.settle()
+
+  expect(isSessionLabelCleared(labelCalls().at(-1) ?? [])).toBe(true)
+  expect(Object.keys(w.written).filter(path => path.startsWith('/app/'))).toEqual([])
+  expect(w.stored.get('s:session-1')).toEqual(saved)
 })

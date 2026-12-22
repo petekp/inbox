@@ -1,8 +1,7 @@
 import { PathBuilder, div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
-import { LINE_HEIGHT, SMALL_GAP } from './paint-theme'
-import { faintOf } from './paint-theme'
+import { LINE_HEIGHT, SMALL_GAP, faintOf } from './paint-theme'
 import type { Theme } from './paint-theme'
 import type { TextLevel } from '../../core/view/status-page-parts'
 
@@ -42,7 +41,7 @@ const OPEN_PATH = pathOf(true)
  */
 function chevronEl(isOpen: boolean, t: Theme, isLive: boolean, color: Theme['muted']): Element {
   const path = isOpen ? OPEN_PATH : FOLDED_PATH
-  const shape = (color: Theme['muted']) => window.paint_path(path, color).absolute().top(0).left(0).size(`${SIZE_PX}px`)
+  const shape = (c: Theme['muted']) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`)
 
   return div()
     .relative()
@@ -67,11 +66,17 @@ function chevronEl(isOpen: boolean, t: Theme, isLive: boolean, color: Theme['mut
 
 /**
  * A fold's chevron at the end of its line, after a gap, with the count of the rows it hides while folded, both at
- * `level`.
+ * `level`. The count's `fade` fades it as it goes or comes back, and `chevronFade` fades the chevron as its fold goes.
  */
 export function foldChevronEl(
   t: Theme,
-  fold: { isOpen: boolean; isLive: boolean; level: TextLevel; count?: { id: string; value: number } },
+  fold: {
+    isOpen: boolean
+    isLive: boolean
+    level: TextLevel
+    count?: { id: string; value: number; fade: (el: Element) => Element }
+    chevronFade?: (el: Element) => Element
+  },
 ): Element {
   const color = fold.level === 'faint' ? faintOf(t) : t.muted
 
@@ -81,17 +86,19 @@ export function foldChevronEl(
     .h(LINE_HEIGHT)
     .ml(SMALL_GAP)
     .text_color(color)
-    .child(chevronEl(fold.isOpen, t, fold.isLive, color))
+    .child((fold.chevronFade ?? (el => el))(chevronEl(fold.isOpen, t, fold.isLive, color)))
     .children(
       fold.count === undefined
         ? []
         : [
-            div()
-              // A hover text color takes effect only on an element with an id.
-              .id(fold.count.id)
-              .ml(SMALL_GAP)
-              .child(`${fold.count.value}`)
-              .when(fold.isLive, c => c.hover(x => x.text_color(t.foreground))),
+            fold.count.fade(
+              div()
+                // A hover text color takes effect only on an element with an id.
+                .id(fold.count.id)
+                .ml(SMALL_GAP)
+                .child(`${fold.count.value}`)
+                .when(fold.isLive, c => c.hover(x => x.text_color(t.foreground))),
+            ),
           ],
     )
 }

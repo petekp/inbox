@@ -1,6 +1,4 @@
-import { watch } from 'node:fs'
-import type { FSWatcher } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -8,44 +6,19 @@ import type { Run } from '../../core/domain/gh'
 import { pressFolder } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
-import { followPresses, isPublishedHere, pressDrainer, pressFileProblem } from '../../core/remote/herdr-app'
-import type { PressFiles, StartedFile } from '../../core/remote/herdr-app'
-import type { HerdrModResult, ModFiles } from '../../core/remote/herdr-install'
+import { followPresses, isPublishedHere, pressDrainer } from '../../core/remote/herdr-app'
+import { PRESS_POLL_MS } from '../../core/remote/herdr-app'
+import type { PressFound, StartedFile } from '../../core/remote/herdr-app'
+import { hasLateChanged, pressReads } from '../../core/remote/press-reads'
+import type { PressReads } from '../../core/remote/press-reads'
+import type { HerdrModResult } from '../../core/remote/herdr-install'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
-import type { SweepFiles } from '../../core/remote/herdr-sweep'
+import { localPressFolder } from '../../core/remote/local-provider'
+import { isSummaryHere, localPressDrainer } from '../../core/remote/local-press'
+import type { LocalPressOutcome } from '../../core/domain/session-tree'
+import { pressFiles, startFiles, unrefEvery, watchedPresses } from '../../node-host/press-files'
 import { sessionIdOf } from './host-context'
 import type { OmpContext } from './host-context'
-
-const pressFiles: PressFiles = {
-  list: folder => readdir(folder),
-  read: async path => {
-    const problem = pressFileProblem(await stat(path))
-    if (problem) throw new Error(problem)
-
-    return readFile(path, 'utf8')
-  },
-  move: (from, to) => rename(from, to),
-  remove: path => rm(path, { force: true }),
-}
-
-export const startFiles: ModFiles & SweepFiles = {
-  kind: path =>
-    lstat(path).then(
-      s => (s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'folder' : s.isFile() ? 'file' : 'other'),
-      () => null,
-    ),
-  read: path => readFile(path, 'utf8'),
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, text)
-  },
-  makeFolder: async path => void (await mkdir(path, { recursive: true })),
-  move: (from, to) => rename(from, to),
-  remove: path => rm(path, { force: true }),
-  removeFolder: path => rm(path, { recursive: true, force: true }),
-  list: async folder =>
-    (await readdir(folder, { withFileTypes: true })).filter(e => e.isFile() || e.isDirectory()).map(e => e.name),
-}
 
 /**
  * In a Herdr app terminal, keeps the inbox's mod in the app current with the copy beside the bundle, in
@@ -66,76 +39,115 @@ export const bundledHerdrMod = () => join(dirname(fileURLToPath(import.meta.url)
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-/** How omp follows the presses the Herdr look writes for the session it shows. */
+/** How omp follows the presses the Herdr look and scoped inboxes write for the session it shows. */
 export type OmpPresses = {
   /** Applies the presses for the session `ctx` shows, from now until the next `follow` or `stop`. */
   follow(ctx: OmpContext): void
+  /** Reads the followed press folders now, as when the session's summary first names this omp. */
+  wake(): void
+  /** When omp last read the Herdr look's presses for the session it follows, or undefined outside an app terminal. */
+  herdrReadAt(): number | undefined
   stop(): void
 }
 
+/** How omp applies a press file: the Herdr look's, or a scoped inbox's, whose outcome it records. */
+type OmpPressCalls = {
+  herdrFile(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
+  localPress(ctx: OmpContext, file: HerdrFile): Promise<StartedFile>
+  record(sessionId: string, id: string, outcome: LocalPressOutcome): void
+  /** Writes the session's summary once the presses it took are applied, and resolves once it is written. */
+  settled(sessionId: string): Promise<unknown>
+  /** Publishes the session again, as when its Herdr press reads went late or came back. */
+  republish(sessionId: string): void
+}
+
 /**
- * In a Herdr app terminal, applies the presses the Herdr look writes for the session omp shows, with `apply`. The
- * session's press folder is read at once, again once its watcher starts, on each change, and every `PRESS_POLL_MS` in
- * case the watcher missed a press. Outside an app terminal it does nothing.
+ * Applies the presses for the session omp shows: in a Herdr app terminal, those the Herdr look writes, and with a state
+ * folder, those a scoped inbox writes to `<stateFolder>/presses/<session>` while the session's summary names this omp.
+ * Each press folder is read at once, again once its watcher starts and half a second after that, on each change, at
+ * each `wake`, and every `PRESS_POLL_MS` in case the watcher missed a press.
  */
 export function ompPresses(
   target: HerdrTarget | null,
-  apply: (ctx: OmpContext, file: HerdrFile) => Promise<StartedFile>,
+  stateFolder: string | null,
+  calls: OmpPressCalls,
   log: (text: string) => void,
+  now = Date.now,
 ): OmpPresses {
-  let stopFollowing: (() => void) | null = null
+  let stops: (() => void)[] = []
+  let herdrReads: PressReads | null = null
+  const wakes = new Set<() => void>()
 
   const stop = () => {
-    stopFollowing?.()
-    stopFollowing = null
+    for (const each of stops) each()
+    stops = []
+  }
+  const wakesOf = (folder: string, isPrivate: boolean) => (wake: () => void) => {
+    const stopWatch = watchedPresses(folder, false, isPrivate, log)(wake)
+    wakes.add(wake)
+    return () => {
+      wakes.delete(wake)
+      stopWatch()
+    }
+  }
+  const follow = (
+    folderOf: () => string,
+    drain: (folder: string, found: PressFound) => Promise<void>,
+    isPrivate: boolean,
+    read?: () => void,
+  ) => {
+    let folder: string
+    try {
+      folder = folderOf()
+    } catch (err) {
+      return log(`Presses not read: ${message(err)}`)
+    }
+    stops.push(followPresses(found => drain(folder, found), wakesOf(folder, isPrivate), unrefEvery, log, read))
   }
 
   return {
     follow: ctx => {
       stop()
-      if (target?.kind !== 'terminal' || !target.appHome) return
-      const { appHome, terminal } = target
       const id = sessionIdOf(ctx)
-      let folder: string
-      try {
-        folder = pressFolder(appHome, id)
-      } catch (err) {
-        return log(`Herdr presses not read: ${message(err)}`)
+      herdrReads = null
+      if (target?.kind === 'terminal' && target.appHome) {
+        const { appHome, terminal } = target
+        const reads = pressReads(now())
+        herdrReads = reads
+        stops.push(unrefEvery(PRESS_POLL_MS, () => hasLateChanged(reads, now()) && calls.republish(id)))
+        const drain = pressDrainer(
+          pressFiles,
+          sessionId => isPublishedHere(path => readFile(path, 'utf8'), appHome, sessionId, 'omp', terminal),
+          (_id, file) => calls.herdrFile(ctx, file),
+          log,
+        )
+        follow(
+          () => pressFolder(appHome, id),
+          (folder, found) => drain(folder, id, found),
+          false,
+          () => (reads.at = now()),
+        )
       }
-      const drain = pressDrainer(
-        pressFiles,
-        sessionId => isPublishedHere(path => readFile(path, 'utf8'), appHome, sessionId, 'omp', terminal),
-        (_id, file) => apply(ctx, file),
-        log,
-      )
-      const watchFolder = (wake: () => void) => {
-        let isStopped = false
-        let watcher: FSWatcher | null = null
-        void mkdir(folder, { recursive: true })
-          .then(() => {
-            if (isStopped) return
-            watcher = watch(folder, () => wake())
-            watcher.on('error', err => log(`Herdr presses not watched: ${message(err)}`))
-            wake()
-          })
-          .catch((err: unknown) => log(`Herdr presses not watched: ${message(err)}`))
-
-        return () => {
-          isStopped = true
-          watcher?.close()
-        }
+      if (stateFolder) {
+        const drain = localPressDrainer(
+          pressFiles,
+          sessionId => isSummaryHere(path => readFile(path, 'utf8'), stateFolder, 'omp', sessionId, process.pid),
+          (_id, file) => calls.localPress(ctx, file),
+          calls.record,
+          sessionId => calls.settled(sessionId),
+          log,
+        )
+        follow(
+          () => localPressFolder(stateFolder, id),
+          (folder, found) => drain(folder, id, found),
+          true,
+        )
       }
-      stopFollowing = followPresses(
-        () => drain(appHome, id),
-        watchFolder,
-        (ms, fn) => {
-          const timer = setInterval(fn, ms)
-          timer.unref()
-          return () => clearInterval(timer)
-        },
-        log,
-      )
     },
+    wake: () => {
+      for (const wake of wakes) wake()
+    },
+    herdrReadAt: () => herdrReads?.at,
     stop,
   }
 }

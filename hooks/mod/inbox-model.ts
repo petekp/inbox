@@ -1,5 +1,6 @@
 import type { ModelCompleteResult } from 'claude-code'
 import type { CallReport } from '../../core/runtime/session-host'
+import { stopKindOf } from './claude'
 
 /** The model the mod's ledger and Status calls ask. */
 export const MODEL = 'sonnet'
@@ -11,6 +12,8 @@ export const MODEL = 'sonnet'
 export function callReport(r: ModelCompleteResult, model: string | null): CallReport {
   if (r.isAnswered) return { model }
   const error = r.reason === 'api-error' ? `api-error ${r.status ?? 'with no response'}: ${r.error}` : r.reason
+  const isSignInRefused = r.reason === 'api-error' && (r.status === 401 || stopKindOf(r.error, '') === 'sign-in')
+  if (isSignInRefused) return { model, error, cause: 'sign-in' }
 
   return { model, error, cause: r.reason === 'empty-reply' ? 'no-reply' : 'error' }
 }

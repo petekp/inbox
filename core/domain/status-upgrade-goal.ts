@@ -3,15 +3,7 @@ import { nameKey, namesOtherVersion, REMOVED_KEPT, STATUSES } from './status-lim
 
 type GoalFields = Pick<
   SessionStatus,
-  | 'goal'
-  | 'removedGoals'
-  | 'goalRemoved'
-  | 'milestones'
-  | 'nextMilestoneId'
-  | 'serves'
-  | 'goalRefused'
-  | 'suggestedGoal'
-  | 'noGoalFor'
+  'goal' | 'removedGoals' | 'goalRemoved' | 'milestones' | 'nextMilestoneId' | 'serves' | 'goalRefused' | 'noGoalFor'
 >
 
 const REFUSAL_LINES: readonly GoalRefusal['line'][] = ['goal', 'retire']
@@ -73,6 +65,7 @@ function milestoneOf(saved: unknown): Milestone | null {
   const changedAt = time(m?.changedAt)
   if (!m || typeof m.id !== 'string' || typeof m.name !== 'string' || !status || changedAt === null) return null
   const madeNextAt = time(m.madeNextAt)
+  const keptOpenAt = time(m.keptOpenAt)
 
   return {
     id: m.id,
@@ -83,6 +76,7 @@ function milestoneOf(saved: unknown): Milestone | null {
     changedAt,
     closedAt: time(m.closedAt) ?? (status === 'done' || status === 'dropped' ? changedAt : null),
     ...(madeNextAt === null ? {} : { madeNextAt }),
+    ...(keptOpenAt === null ? {} : { keptOpenAt }),
   }
 }
 
@@ -105,6 +99,7 @@ function goalRemovedOf(saved: unknown): GoalRemoved | null {
 
   return {
     goal,
+    removedAt: typeof r.removedAt === 'number' ? r.removedAt : goal.setAt,
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks),
@@ -118,12 +113,13 @@ export function droppedMilestoneIds(milestones: readonly Milestone[]): Set<strin
 
 /**
  * The goal's fields of a saved Status, with anything wrongly shaped left out. A Status saved before the goal loads
- * with none, so its page shows as before, with New. A link to a subject or milestone the Status no longer
+ * with none, so its page shows Set a goal. A link to a subject or milestone the Status no longer
  * holds, or to a dropped milestone, is dropped. A link an earlier build took from a subject to a milestone that names
  * another version, as "0.4.0 release" under "0.3.0 cut", loads as none, as the build now links it. A removed goal's
  * key is made again with the current `nameKey`, since an earlier build kept a trailing period in it. A saved proposal
  * is dropped, and the goals the person declined load as removed goals: the closest thing to a declined proposal now
- * that the call sets goals itself.
+ * that the call sets goals itself. A saved suggested goal is dropped too: no goal runs, so the next Status call is asked
+ * for the goal and infers it from the work as it stands then.
  */
 export function goalFields(o: Record<string, unknown>, subjects: readonly Subject[]): GoalFields {
   const milestones = milestonesOf(o.milestones)
@@ -157,7 +153,6 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
-    suggestedGoal: nonEmpty(o.suggestedGoal),
     ...(typeof o.noGoalFor === 'string' ? { noGoalFor: o.noGoalFor } : {}),
   }
 }

@@ -77,9 +77,9 @@ export function runOf(calls: CommandCalls): Run {
   }
 }
 
-/** Whether gh cannot start. It needs no folder, so it runs in `/`. */
-export async function isGhUnstartable(calls: CommandCalls): Promise<boolean> {
-  const r = await runOf(calls)(['gh', '--version'], { cwd: '/', timeoutMs: GH_TIMEOUT_MS })
+/** Whether gh, or with `name` glab, cannot start. It needs no folder, so it runs in `/`. */
+export async function isGhUnstartable(calls: CommandCalls, name: 'gh' | 'glab' = 'gh'): Promise<boolean> {
+  const r = await runOf(calls)([name, '--version'], { cwd: '/', timeoutMs: GH_TIMEOUT_MS })
 
   return r.code === UNSTARTABLE_CODE
 }

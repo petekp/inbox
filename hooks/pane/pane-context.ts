@@ -7,7 +7,8 @@ import type {
   RenderSurface,
   UiPressArgument,
 } from 'claude-code'
-import type { Draft, FoldKind, LastAction, PrViews, RowNote, Stop, Tab, Turns } from '../../types'
+import type { Tab } from '../../types'
+import type { Draft, FoldKind, LastAction, PressKind, PrViews, RowNote, Stop, Turns } from '../../types'
 import type { AnswerRow, DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { statusSelected } from '../../core/view/status-keys'
 import type { PressState } from '../../core/view/feedback'
@@ -15,6 +16,7 @@ import type { helpKeys } from '../../core/view/help'
 import type { Action, KeyAction, PressVia } from './pane-keys'
 import type { settledLayoutId } from './pane-selection'
 import type { RowPress } from '../../core/domain/presses'
+import type { BannerView } from '../../core/view/banners'
 import type { PrPress } from '../../core/view/pr-press'
 import type { prBlockRows, threadSentIn } from '../../core/view/pr-rows'
 import type { RowPart } from '../../core/view/row-parts'
@@ -22,6 +24,12 @@ import type { ModLook, NEEDS_YOU_GROUPS, RowView } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ShownTab, shownTabs } from '../../core/view/tabs'
+import type { PaneAskTabs } from './pane-asks'
+import type { PaneRowFrame } from './pane-row-frame'
+import type { PaneRowKeys } from './pane-row-keys'
+import type { PaneRowLines } from './pane-row-lines'
+import type { PaneRowParts } from './pane-row-parts'
+import type { PaneStatusLines } from './pane-status-lines'
 import type { TerminalSpan } from './terminal-text'
 import type { paletteFor, Tone } from './palettes'
 
@@ -102,6 +110,8 @@ export type PaneBase = {
   /** The Closed folds whose earlier lines the person opened. */
   closedAll: FoldKind[]
   statusUnfolded: string[]
+  /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
+  statusEarlier: Record<string, number>
   isHelpShown: boolean
   optionsShown: string[]
   termProgram: string | undefined
@@ -133,9 +143,12 @@ export type PaneBase = {
   /** The cursor's index. Its row draws open unless the person collapsed it. */
   at: number
   collapsed: ReadonlySet<string>
-  isOpenGuarded: boolean
+  /** Whether row `rowId` is the cursor's row and its press guard still holds. */
+  isRowGuarded: (rowId: string) => boolean
   statusKeyRow: ReturnType<typeof statusSelected>
   shownError: string | null
+  /** The banner under the tab bar while the session is not signed in, or null. */
+  signIn: BannerView | null
   /** The line under the tabs for a press whose row is gone, while it shows. */
   notice: { text: string; isError: boolean } | null
   keyList: ReturnType<typeof helpKeys>
@@ -157,7 +170,8 @@ export type PaneHandlers = {
   /** A click on a row's title: it opens a closed row, and collapses or expands the open one. */
   pressTitle: (id: string) => Promise<void>
   showTab: (tab: ShownTab) => Promise<void>
-  runPress: (p: RowPress | PrPress, via: PressVia) => Promise<void>
+  /** Runs a press of `kind`, which says whether it sends a message. */
+  runPress: (p: RowPress | PrPress, via: PressVia, kind?: PressKind) => Promise<void>
   readAgain: () => Promise<void>
   resume: () => Promise<void>
   showAsk: (askId: string) => Promise<void>
@@ -169,6 +183,22 @@ export type PaneHandlers = {
   /** Opens the Closed fold `kind`'s earlier lines. */
   showEarlier: (kind: FoldKind) => Promise<void>
   setStatusFold: (id: string, isOpen: boolean) => Promise<void>
+  showStatusEarlier: (id: string) => Promise<void>
   /** Folds the Status parent `id` by its name, or opens it. */
   toggleParent: (id: string) => Promise<void>
 }
+
+/** Shared context passed from `mod-pane-render` into `paneRowParts`. */
+export type PaneRowPartsCtx = PaneClient & PaneBase & PaneRowFrame & PaneRowLines
+
+/** Shared context passed from `mod-pane-render` into `paneRows`. */
+export type PaneRowsCtx = PaneRowPartsCtx & PaneRowKeys
+
+/** Shared context passed from `paneStatus` into `paneStatusGoal`. */
+export type PaneStatusGoalCtx = PaneBase & PaneStatusLines & PaneRowLines & PaneRowKeys & PaneRowFrame
+
+/** Shared context passed from `mod-pane-render` into `paneStatus`. */
+export type PaneStatusCtx = PaneClient &
+  PaneStatusGoalCtx &
+  Pick<PaneAskTabs, 'emptyState'> &
+  Pick<PaneRowParts, 'sections' | 'section' | 'foldRow' | 'foldButton' | 'desktopFoldLines' | 'desktopFoldLinesOf'>

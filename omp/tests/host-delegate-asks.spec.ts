@@ -10,7 +10,9 @@ afterEach(endWorld)
 const inTerminal = (labels: Record<string, string>) => {
   const appHome = join(w.dir, 'herdr-app')
   const herdrTarget = { kind: 'terminal', terminal: 't9', appHome, hc: ['hc'], herdrApp: ['herdr-app'] } as const
-  w.execResults.set('hc', { code: 0, stdout: JSON.stringify({ address: 't9', parent: 't1', labels }) })
+  const coordinator = { address: 't1', state: 'live', status: { app: 'omp' }, labels: { 'inbox.session': 's1' } }
+  const terminals = [{ address: 't9', parent: 't1', labels }, coordinator]
+  w.execResults.set('/bin/sh', { code: 0, stdout: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals } }) })
   createInbox(pi(), { ...deps(), herdrTarget })
 }
 
@@ -20,9 +22,10 @@ const FINDING = { kind: 'finding', finding_kind: 'issue', title: 'No lint script
 
 test('in a delegate’s Herdr app terminal, omp’s record tool refuses a question or task, records a finding, and the update adds no question', async () => {
   inTerminal({ 'fleet.domain': 'inbox', 'fleet.task': 'asks' })
-  await prompt('Add a greeting CLI')
+  const notes = await prompt('Add a greeting CLI')
 
-  expect(answerText(await record(QUESTION))).toMatch(/^Not recorded: this is a delegate session.*Herdr terminal t1/)
+  expect(JSON.stringify(notes)).toContain('This is a delegate session: record only findings')
+  expect(answerText(await record(QUESTION))).toMatch(/^Not recorded: this is a delegate session.*`hc send t1`/)
   expect(answerText(await record({ kind: 'task', ask: 'Sign in to npm' }))).toMatch(/^Not recorded: /)
   expect(answerText(await record(FINDING))).toMatch(/^Recorded\. /)
   await endAgent('Plan written. Which runtime?')

@@ -1,0 +1,83 @@
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { asksBelowReads } from '../../core/remote/asks-below'
+import { localStateFolder } from '../../core/remote/local-provider'
+import { summaryFiles } from '../../node-host/summary-files'
+import { herdrTarget } from '../../core/remote/herdr'
+import { NEXT_BUILD_MARK } from '../../core/view/banners'
+import { STATUS_REFRESH } from '../../node-host/detached-update'
+import { nodePreviewPages } from '../../node-host/preview-pages'
+import { sessionPreviews } from '../../core/runtime/preview-pages'
+import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
+import { questionHistoryPlace } from '../../node-host/question-history'
+import { run } from '../../node-host/run'
+import { nodeStatusRecords } from '../../node-host/status-record-files'
+import { eachOnWrite } from '../../node-host/summary-publish'
+import { herdrLog } from '../../node-host/herdr-log'
+import { agyCliDir, dataDir } from './data-dir'
+import { herdrOnWrite, summaryOnWrite } from './host'
+import { acpAsk } from './inbox-model'
+import { agyStore } from './state'
+import { refreshStatus, runUpdates } from './update'
+
+declare const VERSION: string
+
+/** `update.mjs <sessionId>` runs the session's updates, and `update.mjs <sessionId> status-refresh` its mid-turn Status call. */
+async function main() {
+  const sessionId = process.argv[2] ?? ''
+  const isStatusRefresh = process.argv[3] === STATUS_REFRESH
+  const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)))
+  const dir = dataDir(process.env)
+  agyStore.useQuestionHistory(questionHistoryPlace(process.env, dir, 'antigravity', agyStore.readState))
+  const { agyPath } = await agyStore.readState(dir, sessionId)
+  const ask = acpAsk({ agy: agyPath ?? 'agy', dir, personCliDir: agyCliDir(process.env), env: process.env })
+  const onWrite = eachOnWrite(
+    herdrOnWrite(process.env, run, dir, Date.now, pluginRoot, VERSION),
+    summaryOnWrite(process.env, dir, Date.now, null),
+  )
+  const isNextBuild = existsSync(join(pluginRoot, NEXT_BUILD_MARK))
+  const records = isNextBuild ? nodeStatusRecords('antigravity', dir, sessionId) : undefined
+  if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
+  else {
+    const target = herdrTarget(process.env)
+    const stateFolder = localStateFolder(process.env)
+    const delegate = resolveDelegateReader({
+      env: process.env,
+      herdrTarget: target,
+      run,
+      stateFolder,
+      localFiles: summaryFiles(versioned),
+    })
+    const asksBelow = asksBelowReads(target, run, summaryFiles(versioned), stateFolder)
+    const pages = nodePreviewPages(
+      process.env,
+      'antigravity',
+      join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
+      versioned,
+    )
+    const previews = sessionPreviews(pages, sessionId)
+    await runUpdates(
+      dir,
+      sessionId,
+      ask,
+      Date.now,
+      onWrite,
+      records,
+      () => delegate(sessionId),
+      versioned,
+      asksBelow,
+      previews,
+    )
+  }
+}
+
+const versioned = (text: string) => herdrLog(dataDir(process.env))(`agy ${VERSION}: ${text}`)
+const LOG_WAIT_MS = 500
+
+main().catch((err: unknown) => {
+  versioned(`update failed: ${err instanceof Error ? err.message : String(err)}`)
+  setTimeout(() => process.exit(0), LOG_WAIT_MS)
+})

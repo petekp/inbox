@@ -3,9 +3,11 @@ import { emptySession, upgradeSession, type SavedSession } from '../../core/view
 import { sessionToolFields, TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
-import type { AgentTool } from '../../core/runtime/tools'
+import type { AgentTool, SaveFailure } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
+import type { AskBelow } from '../../core/domain/ask-match'
+import { NO_FOUND_PATHS } from '../../core/domain/record-input'
 import { exclusiveKeys, orderedKeys } from '../../core/runtime/session-host'
 import { withDemoPresence } from '../../core/view/demo'
 
@@ -39,8 +41,14 @@ export function isCurrent(owner: Owner): boolean {
 
 export const MAX_TRIES = 20
 
-/** A session change that landed: the session it read and the one it wrote, and whether that session is the drawn one. */
-export type Changed = { before: Session; after: Session; isDrawn: boolean }
+/**
+ * A session change that landed: the session it read and the one it wrote, whether that session is the drawn one, and
+ * why it was not saved, or null when it was saved or needed no save.
+ */
+export type Changed = { before: Session; after: Session; isDrawn: boolean; unsaved: SaveFailure | null }
+
+/** What a commit wrote, and why it was not saved, or null when it was saved or needed no save. */
+export type Committed = { session: Session; unsaved: SaveFailure | null }
 
 export type SavedRecord = SavedSession & { savedAt: number }
 
@@ -50,8 +58,8 @@ export const sessionKey = (id: string) => `s:${id}`
 export const updating = exclusiveKeys()
 
 /**
- * The session a look draws: `session`, with the ledger, PR views, presses and turn counts of the sample while it shows,
- * and the sample's place and presence.
+ * The session a look draws: `session`, or while the sample shows, an empty session with the sample's ledger, PR views,
+ * presses, turn counts, place and presence, so no failure or update state of the real session shows on the sample.
  */
 export function drawnSession(
   session: Session,
@@ -60,10 +68,14 @@ export function drawnSession(
   now: number,
 ): Session {
   const { ledger, stop, prViews, lastActions, turns } = drawn
-  const collapsed = isDemo ? (drawn.collapsed ?? {}) : session.collapsed
-  const s = { ...session, ledger, stop, prViews, lastActions, collapsed, presence: { ...session.presence, ...turns } }
+  if (!isDemo) return { ...session, ledger, stop, prViews, lastActions, presence: { ...session.presence, ...turns } }
+  const sample = emptySession()
+  const collapsed = drawn.collapsed ?? {}
 
-  return isDemo ? withDemoPresence(s, now) : s
+  return withDemoPresence(
+    { ...sample, ledger, stop, prViews, lastActions, collapsed, presence: { ...sample.presence, ...turns } },
+    now,
+  )
 }
 
 /** The `CLAUDE_CODE_ENTRYPOINT` values the desktop app gives the Claude Code sessions it starts. */
@@ -87,8 +99,10 @@ export function answerToolCall(
   now: number,
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[],
+  below: readonly AskBelow[] = [],
+  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
 ) {
-  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier)
+  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier, below, foundPaths)
 }
 
 /** How the mod came to load a conversation: as the mod started, or after /clear, /resume or a fork in the session. */
@@ -120,25 +134,32 @@ export function withLoadedToolFields<S extends Session>(
   return toolFields === drawn.toolFields ? drawn : { ...drawn, toolFields }
 }
 
+/** Marks each message Claude Code still holds in its queue unconfirmed, once it may never run. */
+export function withQueuedUnconfirmed(lastActions: Record<string, LastAction>): Record<string, LastAction> {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, a]) => [
+      id,
+      a.delivery?.state === 'queued' ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } } : a,
+    ]),
+  )
+}
+
 /**
  * `loaded`, a saved session, brought back into the drawn conversation `drawn`. A message it still waited on reads
  * unconfirmed, and its sent records go.
  */
 export function broughtBack(drawn: Session, loaded: Session): Session {
-  const lastActions = Object.fromEntries(
-    Object.entries(loaded.lastActions).map(([id, a]) => [
-      id,
-      a.delivery?.state === 'queued' ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } } : a,
-    ]),
-  )
-  // The stop and the turn belong to the process that saved them. Whether a turn runs now is this process's.
+  const lastActions = withQueuedUnconfirmed(loaded.lastActions)
+  // The turn and most stops belong to the process that saved them. A sign-in stop holds for every process on the
+  // same login. Whether a turn runs now is this process's.
   const { isTurnRunning } = drawn.presence
+  const stop = loaded.stop?.kind === 'sign-in' ? loaded.stop : null
 
   return cutOffUpdate({
     ...loaded,
     lastActions,
     sent: [],
-    stop: null,
+    stop,
     turn: emptySession().turn,
     presence: { ...loaded.presence, isTurnRunning },
   })

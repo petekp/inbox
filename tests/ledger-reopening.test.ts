@@ -13,8 +13,12 @@ import {
 } from '../core/domain/ledger-close'
 import { addAgentItem, addFinding, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
-import { recordClose } from '../core/runtime/tools'
+import { recordClose, toolAnswer } from '../core/runtime/tools'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import type { Item } from '../types'
+
+const NO_PRESSES = { lastActions: {}, turnStartedAt: null }
+const NO_PR_VIEWS = { views: {}, branchRef: null }
 
 describe('reopening', () => {
   const item = (id: string, options: string[] = []): Item => ({
@@ -80,6 +84,121 @@ describe('reopening', () => {
     expect(
       recordClose(CLAUDE_CODE, expired, { id: 'f7', reason: 'x' }, 9, { lastActions: {}, turnStartedAt: null }).result,
     ).toContain('Not closed:')
+  })
+
+  test('the agent reopens a row it closed with an answer this turn by recording it again, and no other answered row', () => {
+    const ask = { kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'Memcached'] }
+    const recorded = toolAnswer(
+      CLAUDE_CODE,
+      { ...EMPTY, turn: 1 },
+      NO_PR_VIEWS,
+      'record',
+      ask,
+      1000,
+      NO_PRESSES,
+      TOOL_FIELDS,
+      null,
+    )
+    const record = (ledger: typeof EMPTY, turnStartedAt: number) =>
+      toolAnswer(
+        CLAUDE_CODE,
+        ledger,
+        NO_PR_VIEWS,
+        'record',
+        ask,
+        2000,
+        { lastActions: {}, turnStartedAt },
+        TOOL_FIELDS,
+        null,
+      )
+    const closedByAgent = closeByAgent(CLAUDE_CODE, recorded.ledger, 'i1', { answer: 'I ran npm login' }, 1500).ledger
+    expect(closedByAgent.closed.map(c => c.closedBy)).toEqual(['agent'])
+
+    const reopened = record(closedByAgent, 1200)
+    expect(reopened.result).toStartWith('Reopened: you closed it earlier in this turn.')
+    expect(reopened.personLine).toBe('Question: Which cache should the API use?')
+    expect(reopened.ledger.items.map(i => [i.id, i.ask])).toEqual([['i1', 'Which cache should the API use?']])
+    expect(reopened.ledger.closed).toEqual([])
+
+    const closedByPerson = closeItem(recorded.ledger, 'i1', { how: 'answered', outcome: 'Redis' }, 1500)
+    for (const [ledger, turnStartedAt] of [
+      [closedByAgent, 1600],
+      [closedByPerson, 1200],
+    ] as const)
+      expect(record(ledger, turnStartedAt).result).toStartWith('Not recorded: the user answered it')
+
+    const withWarnings = toolAnswer(
+      CLAUDE_CODE,
+      closedByAgent,
+      NO_PR_VIEWS,
+      'record',
+      { ...ask, steps: ['relative/file.ts'] },
+      2000,
+      { lastActions: {}, turnStartedAt: 1200 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect(withWarnings.result).toContain('Some steps were not an absolute file path or a link')
+
+    const closedTask = closeByAgent(
+      CLAUDE_CODE,
+      toolAnswer(
+        CLAUDE_CODE,
+        { ...EMPTY, turn: 1 },
+        NO_PR_VIEWS,
+        'record',
+        { kind: 'task', ask: 'Run login' },
+        1000,
+        NO_PRESSES,
+        TOOL_FIELDS,
+        null,
+      ).ledger,
+      'i1',
+      { answer: 'done' },
+      1500,
+    ).ledger
+    const wrongKind = toolAnswer(
+      CLAUDE_CODE,
+      closedTask,
+      NO_PR_VIEWS,
+      'record',
+      { kind: 'question', ask: 'Run login', options: ['Yes', 'No'] },
+      2000,
+      { lastActions: {}, turnStartedAt: 1200 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect(wrongKind.result).toStartWith('Not recorded:')
+    expect(wrongKind.ledger.items).toEqual([])
+  })
+
+  test('a different question about the subject of a row the agent closed with an answer this turn is a new row', () => {
+    const ask = { kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'Memcached'] }
+    const record = (ledger: typeof EMPTY, input: Record<string, unknown>, now: number) =>
+      toolAnswer(
+        CLAUDE_CODE,
+        ledger,
+        NO_PR_VIEWS,
+        'record',
+        input,
+        now,
+        { lastActions: {}, turnStartedAt: 1200 },
+        TOOL_FIELDS,
+        null,
+      )
+    const recorded = record({ ...EMPTY, turn: 1 }, ask, 1000)
+    const closed = closeByAgent(CLAUDE_CODE, { ...recorded.ledger, turn: 2 }, 'i1', { answer: 'Redis' }, 1500).ledger
+
+    const followUp = record(
+      closed,
+      { ...ask, ask: 'Which cache size should the API use?', options: ['1 GB', '4 GB'] },
+      2000,
+    )
+    expect(followUp.result).toStartWith('Recorded.')
+    expect(followUp.ledger.items.map(i => [i.id, i.ask])).toEqual([['i2', 'Which cache size should the API use?']])
+    expect(followUp.ledger.closed.map(c => [c.id, c.ask, c.outcome])).toEqual([
+      ['i1', 'Which cache should the API use?', 'Redis'],
+    ])
   })
 
   test('Claude and the per-turn update close findings with how and outcome, and the update closes one only as fixed', () => {
@@ -148,20 +267,6 @@ describe('reopening', () => {
     const pruned = pruneClosed(ledger, new Set())
     expect(pruned.closedFindings.length).toBe(13)
     expect(pruned.closedFindings[0]!.id).toBe('f1')
-  })
-
-  test('a finding added to a full list closes the oldest as expired, so it stays in Closed', () => {
-    const finding = { kind: 'issue' as const, title: '', detail: 'd', path: null, at: 1 }
-    const full = Array.from({ length: 30 }, (_, n) => n).reduce(
-      (l, n) => addFinding(l, { ...finding, title: `Problem number ${n}` }).ledger,
-      EMPTY,
-    )
-    const r = addFinding(full, { ...finding, title: 'One more problem', at: 7 })
-    expect([r.isAdded, r.expired?.id]).toEqual([true, 'f1'])
-    expect(r.ledger.findings.length).toBe(30)
-    expect(r.ledger.closedFindings.map(f => [f.id, f.how, f.outcome, f.closedAt])).toEqual([
-      ['f1', 'expired', 'list full', 7],
-    ])
   })
 
   test('a finding the person dismissed is not recorded again, but an expired or fixed one is', () => {

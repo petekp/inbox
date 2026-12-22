@@ -23,6 +23,15 @@ export function childStarted(
   )
 }
 
+/** The child with `ref` takes the first line of `name` as its name. */
+export function childRenamed(o: SessionStatus | null, ref: string, name: string): SessionStatus | null {
+  const named = childName(name)
+  const known = o?.children.find(c => c.ref === ref)
+  if (!o || !known || known.name === named) return o
+
+  return { ...o, children: o.children.map(c => (c === known ? { ...c, name: named } : c)) }
+}
+
 /** The first line of `text`, cut to `NAME_CHARS`. */
 function childName(text: string): string {
   return clipLabel(text.trim().split('\n')[0] ?? '', NAME_CHARS)

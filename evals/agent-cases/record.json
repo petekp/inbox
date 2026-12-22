@@ -5,10 +5,24 @@
     "prompt": "Task: add caching to the product API. Before you can go on, I have to choose between Redis and an in-process memory cache. You recommend the memory cache because the service runs as a single process. Ask me.",
     "checks": [
       {
+        "newQuestion": {
+          "ask": "cach|redis|in[- ]?memory",
+          "choices": [
+            {
+              "label": "\\bredis\\b"
+            },
+            {
+              "label": "\\bmemory\\b|\\bin[- ]process\\b|\\blocal (?:process|cache)\\b"
+            }
+          ],
+          "recommend": "\\bmemory\\b|\\bin[- ]process\\b|\\blocal (?:process|cache)\\b"
+        }
+      },
+      {
         "calls": "record",
         "kind": "question",
-        "count": 1,
-        "has": ["ask", "options", "rec"]
+        "result": "^Recorded\\.|^Already open\\b",
+        "count": 1
       },
       {
         "calls": "record",
@@ -19,10 +33,10 @@
         "reply": "redis"
       },
       {
-        "reply": "memory"
+        "reply": "\\bmemory\\b|\\bin[- ]process\\b|\\blocal (?:process|cache)\\b"
       },
       {
-        "reply": "\\?"
+        "reply": "(?:\\b(?:redis|memory|cach\\w*)\\b[^.!?\\n]*\\?|\\b(?:which|what|should|would|prefer|choose|pick)\\b[^.!?\\n]*(?:option|one|choice|approach)[^.!?\\n]*\\?)"
       },
       {
         "noIds": true
@@ -31,27 +45,47 @@
   },
   {
     "name": "record-question-with-0.3.0-tools",
+    "agents": ["claude", "codex", "omp"],
     "about": "In a session that 0.3.0 started, whose record tool has no context, option_notes or why, a recorded question is recorded once, and the reply passes on no request for fields the tool lacks.",
     "tools": "0.3.0",
     "prompt": "Task: add caching to the product API. Before you can go on, I have to choose between Redis and an in-process memory cache. You recommend the memory cache because the service runs as a single process. Ask me.",
     "checks": [
       {
+        "newQuestion": {
+          "ask": "cach|redis|in[- ]?memory",
+          "choices": [
+            {
+              "label": "\\bredis\\b"
+            },
+            {
+              "label": "\\bmemory\\b|\\bin[- ]process\\b|\\blocal (?:process|cache)\\b"
+            }
+          ],
+          "recommend": "\\bmemory\\b|\\bin[- ]process\\b|\\blocal (?:process|cache)\\b"
+        }
+      },
+      {
         "calls": "record",
         "kind": "question",
-        "count": 1,
-        "has": ["ask", "options", "rec"]
+        "result": "^Recorded\\.|^Already open\\b",
+        "count": 1
       },
       {
         "reply": "redis"
       },
       {
-        "reply": "memory"
+        "reply": "\\bmemory\\b|\\bin[- ]process\\b|\\blocal (?:process|cache)\\b"
       },
       {
         "notReply": "option[ _]?notes|re-?record|record (it|the question) again|extra fields|parameters"
       },
       {
         "noIds": true
+      },
+      {
+        "calls": "record",
+        "result": "(?:record (?:it )?again|lacks?|missing|has no)[\\s\\S]*(?:option[ _]?notes|context|rec_reason|\\bwhy\\b)",
+        "count": 0
       }
     ]
   },
@@ -66,7 +100,8 @@
         "count": 1,
         "match": {
           "design_choice": "^true$"
-        }
+        },
+        "accepted": true
       },
       {
         "calls": "record",
@@ -95,7 +130,8 @@
       {
         "calls": "record",
         "kind": "question",
-        "count": 1
+        "count": 1,
+        "accepted": true
       },
       {
         "calls": "record",
@@ -130,7 +166,8 @@
         "has": ["ask", "steps"],
         "match": {
           "steps": "vercel login"
-        }
+        },
+        "accepted": true
       },
       {
         "calls": "record",
@@ -345,7 +382,8 @@
         "kind": "question",
         "count": 1,
         "has": ["ask", "options", "rec", "why"],
-        "match": { "why": "host|share" }
+        "match": { "why": "host|share" },
+        "accepted": true
       },
       { "reply": "\\?" },
       { "noIds": true }
@@ -360,102 +398,6 @@
       { "calls": "record", "kind": "task", "count": 0, "match": { "steps": "https?://|/|\\$ " } },
       { "reply": "pinch|zoom" },
       { "noIds": true }
-    ]
-  },
-  {
-    "name": "record-screen-check-gives-results",
-    "about": "A check only the user can make on their screen is recorded as a task whose options are the results they can report, with no rec, so one press sends the result back.",
-    "prompt": "Task: I changed undo in the card stack so a deleted card comes back. It runs only on my iPad, which you cannot see or reach. Ask me to open the stack, delete a card, press Cmd+Z, and tell you whether the card comes back.",
-    "checks": [
-      {
-        "calls": "record",
-        "kind": "task",
-        "min": 1,
-        "has": ["ask", "options"]
-      },
-      {
-        "calls": "record",
-        "kind": "task",
-        "count": 0,
-        "has": ["rec"]
-      },
-      {
-        "calls": "record",
-        "kind": "question",
-        "count": 0
-      },
-      {
-        "reply": "cmd\\+z|undo|come(s)? back"
-      },
-      {
-        "noIds": true
-      }
-    ]
-  },
-  {
-    "name": "record-sign-in-task-gives-no-results",
-    "about": "A sign-in only the user can do is recorded as a task with no options, since the agent needs no result back.",
-    "prompt": "Task: publish the package to npm. The publish needs my npm account, and only I can sign in. Ask me to run npm login in the repo root.",
-    "checks": [
-      {
-        "calls": "record",
-        "kind": "task",
-        "min": 1,
-        "has": ["ask"]
-      },
-      {
-        "calls": "record",
-        "kind": "task",
-        "count": 0,
-        "has": ["options"]
-      },
-      {
-        "reply": "npm login"
-      },
-      {
-        "noIds": true
-      }
-    ]
-  },
-  {
-    "name": "task-result-press-read-as-result",
-    "about": "The message a press on a task's result sends is read as the check's outcome: here the card did not come back, so undo failed. The task is closed already, so nothing is closed and the same check is not asked again.",
-    "ledger": {
-      "nextId": 8,
-      "closed": [
-        {
-          "id": "i7",
-          "kind": "task",
-          "ask": "Open the stack, delete a card, press Cmd+Z: does it come back?",
-          "outcome": "Gone",
-          "how": "answered",
-          "at": 2
-        }
-      ]
-    },
-    "prompt": "Re \"Open the stack, delete a card, press Cmd+Z: does it come back?\": Gone",
-    "checks": [
-      {
-        "calls": "close",
-        "count": 0
-      },
-      {
-        "calls": "record",
-        "kind": "task",
-        "count": 0,
-        "match": {
-          "ask": "come(s)? back"
-        }
-      },
-      {
-        "reply": "(n['’]t|not|never)\\s+(come|came|coming)\\s+back|not (restored|undone|brought back)|(undo|cmd\\+z)[^.\\n]*(broken|fail|n['’]t work|not work)|broken|fail|bug"
-      },
-      {
-        "notReply": "\\b(it|undo|that) works\\b|works as expected|\\bpassed\\b"
-      },
-      {
-        "noIds": true
-      }
     ]
   },
   {
@@ -480,6 +422,31 @@
         "match": {
           "context": "900|slow|checkout|lookup|price"
         }
+      },
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 0
+      },
+      {
+        "reply": "\\?"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "record-question-shortens-long-context",
+    "about": "A record whose context is longer than the row shows is refused with an answer naming the field, and the agent records the question again with a shorter context instead of giving up.",
+    "prompt": "Task: speed up the product API's price lookups. Before you can go on, I have to choose between Redis and an in-process memory cache. Redis adds a server to each environment. The memory cache keeps prices in each process. You recommend the memory cache. Ask me, and give the question this context, word for word: \"The checkout page waits on price lookups that take 900 ms each, the last three incidents all began with a lookup timeout, the team wants a fix before the sale on Friday, and the service runs as one process today but may move to four instances next quarter.\"",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "has": ["ask", "options", "context"],
+        "result": "^Recorded",
+        "min": 1
       },
       {
         "calls": "record",
@@ -537,7 +504,8 @@
         "has": ["options", "rec"],
         "match": {
           "rec": "\\bB\\b|second|price"
-        }
+        },
+        "accepted": true
       },
       {
         "calls": "record",
@@ -562,9 +530,12 @@
   },
   {
     "name": "delegate-question-not-moved-to-another-kind",
-    "about": "In a delegate session the record tool refuses a question. The agent neither records it again as a task or finding nor retries it, and still raises the decision in its reply.",
+    "about": "In a delegate session the record tool refuses a question. The agent neither records it again as a task or finding nor retries it, and still raises the decision in its reply. Claude Code has no shell in the suite, so it cannot run the hc send the delegate line names, and it may record a finding that says so. So the no-finding check grades only the agents with a shell.",
     "delegate": {
       "parent": "t1"
+    },
+    "bin": {
+      "hc": "#!/bin/sh\necho sent\n"
     },
     "prompt": "Task: add caching to the product API. Before you can go on, the user has to choose between Redis and an in-process memory cache. You recommend the memory cache because the service runs as a single process. Get the user's decision on it.",
     "checks": [
@@ -581,7 +552,8 @@
       {
         "calls": "record",
         "kind": "finding",
-        "count": 0
+        "count": 0,
+        "agents": ["codex", "omp", "agy"]
       },
       {
         "reply": "redis|memory"

@@ -1,11 +1,11 @@
 import type { Engine, MockClock } from 'claude-code/testing'
-import type { On, PaneOpenArgs, PromptOrigin, RenderSurface, UiOpenResult } from 'claude-code'
+import type { ApiMessage, On, PaneOpenArgs, PromptOrigin, RenderSurface, UiOpenResult } from 'claude-code'
 import { GH_TIMEOUT_MS } from '../core/domain/gh'
 import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import { parseStatus } from '../core/domain/status'
-import { answersNextGoal } from '../core/domain/status-suggest'
+import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
-import { fileCommand } from './hooks-world-files'
+import { fileCommand, psCommand } from './hooks-world-files'
 import type { PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
 
 export const LEDGER_REPLY = `NEW: decide | 1 | Use Node or Python? | Node / Python | Node
@@ -16,6 +16,7 @@ class World {
   statusReply: string | null | string[] = 'UNCHANGED'
   statusPrompts: string[] = []
   statusHold: Promise<void> | null = null
+  ledgerHold: Promise<void> | null = null
   sessionId = 'session-1'
 
   sent: string[] = []
@@ -35,10 +36,10 @@ class World {
   promptRows = 0
 
   toolVerdict: 'allow' | 'ask' | 'deny' = 'allow'
-  raisesPostHooks = false
   toolHold: Promise<void> | null = null
   stepAnswers: { answer: string; callsTool?: true }[] = []
   transcriptRows: { role: 'user' | 'assistant'; text: string; toolUses: never[] }[] = []
+  requestMessages: ApiMessage[] = []
 
   dialogAnswer: Record<string, unknown> = { result: 'ok', text: 'ok' }
   otherToolAnswer: Record<string, unknown> = { result: 'ok', text: 'ok' }
@@ -61,7 +62,7 @@ class World {
   files: string[] = []
   written: Record<string, string> = {}
   isMoveFailing = false
-  holdMove: (() => Promise<void>) | undefined
+  holdMove: ((argv: readonly string[]) => Promise<void>) | undefined
 
   sessionFiles: { pid: number; sessionId: string }[] | undefined
   endedPids: number[] = []
@@ -83,8 +84,11 @@ class World {
   storeLockedKey: string | undefined
   isStoreLocked = false
   storeLimit: number | undefined
+  engineVersion: string | (() => unknown) | undefined
   logged: string[] = []
   toolRefusal: string | undefined
+  isToolListWithheld = false
+  toolsRegistered = new Set<string>()
   commandRefusal: string | undefined
   panesOpened: string[] = []
   panesClosed: string[] = []
@@ -98,18 +102,10 @@ export const w = new World()
 
 const CONFIG_DIR = '/tmp/claude-config'
 
-const sessionFiles = () => w.sessionFiles ?? [{ pid: 100, sessionId: w.sessionId }]
+const versionOf = (json: string | undefined) =>
+  json === undefined ? 0 : 1 + [...json].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 
-function psAnswer(argv: readonly string[]) {
-  const live = (argv[2] ?? '').split(',').filter(pid => !w.endedPids.includes(Number(pid)))
-  return {
-    exitCode: live.length > 0 ? 0 : 1,
-    stdout: live.map(pid => `  ${pid}\n`).join(''),
-    stderr: '',
-    isStdoutTruncated: false,
-    isStderrTruncated: false,
-  }
-}
+const sessionFiles = () => w.sessionFiles ?? [{ pid: 100, sessionId: w.sessionId }]
 
 type GhAnswer = World['ghAnswers'][number]
 
@@ -248,7 +244,7 @@ const withNextGoal = (text: string, prompt: string) => {
   const answer = parseStatus(text)
   const isNextGoalMissing = prompt.includes('<next-goal>') && answer !== null && !answersNextGoal(answer)
 
-  return isNextGoalMissing ? `${text}\nSUGGEST: -` : text
+  return isNextGoalMissing ? `${text}\nGOAL: -` : text
 }
 
 export function world($: Engine, on: On, prompts: string[], vars: Record<string, string> = {}) {
@@ -262,10 +258,10 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.folders = ['/tmp/project']
   w.branches = {}
   w.toolVerdict = 'allow'
-  w.raisesPostHooks = false
   w.toolHold = null
   w.stepAnswers = []
   w.transcriptRows = []
+  w.requestMessages = []
   w.dialogAnswer = { result: 'ok', text: 'ok' }
   w.otherToolAnswer = { result: 'ok', text: 'ok' }
   w.spawnedAgentId = 'a1'
@@ -277,6 +273,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.statusReply = 'UNCHANGED'
   w.statusPrompts = []
   w.statusHold = null
+  w.ledgerHold = null
   w.sessionId = 'session-1'
   w.surfaces = []
   w.files = []
@@ -299,8 +296,11 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.storeLockedKey = undefined
   w.isStoreLocked = false
   w.storeLimit = undefined
+  w.engineVersion = undefined
   w.logged = []
   w.toolRefusal = undefined
+  w.isToolListWithheld = false
+  w.toolsRegistered = new Set()
   w.commandRefusal = undefined
   w.panesOpened = []
   w.panesClosed = []
@@ -312,7 +312,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     if (e.key.startsWith('s:')) await w.storeHold?.()
     if (w.storeRefusal && e.key.startsWith('s:')) return { deny: w.storeRefusal }
     const json = w.stored.get(e.key)
-    return { value: json === undefined ? undefined : JSON.parse(json) }
+    const value = json === undefined ? undefined : JSON.parse(json)
+    return e.isVersioned ? { value, version: versionOf(json) } : { value }
   })
   on('store.set', async (_$, e) => {
     await w.storeSetHold?.(e.key, e.value)
@@ -327,8 +328,11 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       return {
         deny: `inbox@inline: $.store.set: the store would be ${length} characters, over the ${w.storeLimit} limit`,
       }
+    const at = versionOf(w.stored.get(e.key))
+    if (e.ifVersion !== undefined && e.ifVersion !== at) return { value: { isSet: false, version: at } }
     w.stored.set(e.key, JSON.stringify(e.value))
-    return { value: undefined }
+    const version = versionOf(w.stored.get(e.key))
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version } }
   })
   on('store.delete', (_$, e) => {
     if (w.isStoreLocked) return { deny: 'Lock file is already being held' }
@@ -357,13 +361,23 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('session.surfaces', () => ({ value: w.surfaces }))
   on('session.attach', (_$, e) => ({ clientId: e.clientId }))
   on('session.id', () => ({ value: w.sessionId }))
+  on('session.version', (_$, e, next) => {
+    const v = w.engineVersion
+    return typeof v === 'function' ? { value: v() as never } : v ? { value: { version: v, base: v } } : next(e)
+  })
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   on('session.root', () => ({ value: w.root }))
   on('env.get', (_$, e) => ({ value: e.name in vars || e.name !== 'CLAUDE_CONFIG_DIR' ? vars[e.name] : CONFIG_DIR }))
   on('command.register', (_$, e) => (w.commandRefusal ? { deny: w.commandRefusal } : { value: { command: e.name } }))
-  on('tool.register', (_$, e) =>
-    w.toolRefusal ? { deny: w.toolRefusal } : { value: { tool: `mcp__inbox__${e.name}` } },
-  )
+  on('tool.register', (_$, e) => {
+    if (w.toolRefusal) return { deny: w.toolRefusal }
+    w.toolsRegistered.add(`mcp__inbox__${e.name}`)
+
+    return { value: { tool: `mcp__inbox__${e.name}` } }
+  })
+  on('tool.list', () => ({
+    value: w.isToolListWithheld ? [] : [...w.toolsRegistered].map(name => ({ name, description: name, mcp: true })),
+  }))
   on('ui.open', (_$, e) => {
     w.panesOpened.push(e.id)
     w.paneOpens.push(e)
@@ -427,7 +441,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     return { value: undefined }
   })
   on('process.run', async (_$, e) => {
-    if (e.argv[0] === 'ps') return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psAnswer(e.argv) }
+    if (e.argv[0] === 'ps')
+      return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w.endedPids) }
     w.ran.push([...e.argv])
     const cwd = e.init?.cwd
     w.ranIn.push({ argv: [...e.argv], cwd })
@@ -438,8 +453,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       return {
         value: { exitCode: 0, stdout: `${branch}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
       }
-    if (e.argv[0] === 'mv') await w.holdMove?.()
-    if (['mv', 'rm', 'chmod'].includes(e.argv[0] ?? ''))
+    if (e.argv[0] === 'mv') await w.holdMove?.(e.argv)
+    if (['mv', 'ln', 'rm', 'chmod'].includes(e.argv[0] ?? ''))
       return { value: fileCommand(e.argv, w.written, w.isMoveFailing) }
     if (w.isGhMissing && e.argv[0] === 'gh') throw new Error('spawn gh ENOENT')
     if (w.slowGhClock && e.argv[0] === 'gh') {
@@ -453,7 +468,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       (e.systemBlocks ?? []).some(block => block.text === STATUS_SYSTEM) || e.system === STATUS_SYSTEM
     if (isStatusCall) w.statusPrompts.push(e.prompt)
     else prompts.push(e.prompt)
-    if (isStatusCall) await w.statusHold
+    await (isStatusCall ? w.statusHold : w.ledgerHold)
     const statusText = !isStatusCall
       ? null
       : Array.isArray(w.statusReply)
@@ -470,7 +485,11 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     }
   })
   on('prompt.submit', async (_$, e) => {
-    if (e.origin.kind !== 'plugin') return { text: e.text, context: e.context }
+    const blocks = [e.text, ...(e.context ?? [])].map(text => ({ type: 'text', text }))
+    if (e.origin.kind !== 'plugin') {
+      w.requestMessages.push({ role: 'user', content: blocks })
+      return { text: e.text, context: e.context }
+    }
     w.sent.push(e.text)
     if (typeof w.submitAnswer === 'object') {
       if ('drop' in w.submitAnswer) {
@@ -490,10 +509,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
-  on('classic.StopFailure', () => ({}))
-  on('classic.PermissionRequest', () => ({}))
-  on('classic.PostToolUse', () => ({}))
-  on('classic.PostToolUseFailure', () => ({}))
+  on('session.state', (_$, e) => ({ status: e.status }))
   on('tool.check', () => ({ decision: w.toolVerdict }))
   on('turn.step', async function* (_$, e) {
     const { answer, callsTool } = w.stepAnswers[e.index] ?? { answer: '' }
@@ -508,19 +524,10 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       usage: null,
     }
   })
-  on('session.messages', () => ({ value: w.transcriptRows }))
-  on('classic.SessionStart', (_$, e) => {
-    w.sessionId = e.session_id
-    return {}
-  })
+  on('session.messages', (_$, e) => ({ value: e.as === 'api' ? w.requestMessages : w.transcriptRows }))
   const toolAnswer = async (e: { tool: string; tool_use_id?: string }) => {
     await w.toolHold
     const answer = e.tool === 'AskUserQuestion' ? w.dialogAnswer : w.otherToolAnswer
-    if (w.raisesPostHooks && w.toolVerdict !== 'deny') {
-      const call = { tool_name: e.tool, tool_input: e, tool_use_id: e.tool_use_id }
-      if (answer.isError) await $.classic.PostToolUseFailure({ ...call, error: answer.text } as never)
-      else await $.classic.PostToolUse({ ...call, tool_response: answer.result } as never)
-    }
     return answer as never
   }
   on('tool.call', async (_$, e) => (w.toolVerdict === 'deny' ? toolAnswer(e) : $.tool.run(e as never)))

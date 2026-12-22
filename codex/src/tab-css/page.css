@@ -42,8 +42,8 @@ footer {
   margin-left: auto;
 }
 .demo-toggle {
-  padding: 0 var(--unit);
-  border-radius: 5px;
+  padding: 0 var(--pill-pad-x);
+  border-radius: var(--fill-radius);
   color: var(--muted);
 }
 .help-icon text {
@@ -53,6 +53,10 @@ footer {
 .demo-toggle:hover {
   color: var(--text);
   background: var(--hover);
+}
+.demo-toggle:active {
+  color: var(--text);
+  background: color-mix(in srgb, var(--key) calc(14% * var(--pressed-steps)), transparent);
 }
 /*
  * Help's sections share one pair of columns. A key or a mark starts at the text column, one step under its section's
@@ -67,6 +71,10 @@ footer {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
+}
+/* The section gap starts at a section's last line of text, so it takes in the padding under that line. */
+.help > section:not(:last-child) {
+  --last-row-pad: var(--row-pad);
 }
 .help .group-title {
   grid-column: 1 / -1;
@@ -97,6 +105,6 @@ footer {
 .help-marks .mark {
   padding-right: 0;
 }
-.earlier {
-  padding: var(--row-pad) var(--edge) var(--row-pad) var(--text-x);
+.earlier-line {
+  padding: var(--row-pad) var(--edge) var(--row-pad) calc(var(--text-x) - var(--pill-pad-x));
 }

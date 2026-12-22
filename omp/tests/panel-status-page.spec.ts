@@ -7,12 +7,16 @@ import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { EMPTY_STATUS_TEXT } from '../../core/view/empty-tab'
 import { sessionView } from '../../core/view/session-view'
 import { cellWidth } from '../../core/domain/text'
-import { PAGE_MARK_AT, PAGE_TEXT_AT } from '../src/panel-page'
+import { PAGE_MARK_AT, PAGE_TEXT_AT, pageNesting } from '../src/panel-page'
+import { STATUS_STEP_CELLS } from '../../core/view/layout'
 import { render } from '../src/panel'
 import type { Style } from '../src/panel'
 import { demoState } from '../src/demo'
 import { emptyState } from '../src/state'
 import { drawn, ESC, labelOf, NOW, onPage, screenOf, strip, style, text } from './panel-harness'
+import { emptySession } from '../../core/view/session-files'
+import { statusFoldIds } from '../../tests/view-contract'
+import { after } from '../../tests/status-helpers'
 
 const toneNamed: Style = { ...style, tone: (name, s) => `<${name}>${s}</${name}>` }
 
@@ -51,8 +55,7 @@ test('the Status page shows the head’s title and description, then its rows in
   const withWas = subjects.filter(r => r.was !== null && r.text !== null)
   expect(withWas.length).toBeGreaterThan(0)
   for (const row of withWas) {
-    const first = at(row.name) + (row.waitsOn ? 2 : 1)
-    if (row.waitsOn) expect(lines[at(row.name) + 1]).toContain(row.waitsOn!)
+    const first = at(row.name) + 1
     expect(lines[first]).toContain(row.text!)
     expect(lines[first + 1]).toContain(`Prev: ${row.was}`)
   }
@@ -163,13 +166,98 @@ test('no line on the Status page is wider than the panel', () => {
     for (const line of drawn(screen, onPage, width)) expect(cellWidth(strip(line))).toBeLessThanOrEqual(width)
 })
 
-test('on the Status page, a subject an open ask holds up draws what it waits on under its name, with no stall word', () => {
+test('on the Status page, the ask that holds up a subject hangs under its description with the ask’s mark, and the subject has no stall word', () => {
   const screen = noGoalScreen()
-  const held = screen.view.statusPage.rows.flatMap(r => (r.kind === 'subject' && r.waitsOn ? [r] : []))
+  const rows = screen.view.statusPage.rows
+  const held = rows.flatMap((r, n) => {
+    const ask = rows[n + 1]
+    return r.kind === 'subject' && r.text && ask?.kind === 'ask' ? [{ row: r, ask }] : []
+  })
   expect(held.length).toBeGreaterThan(0)
-  const drawnText = text(screen, onPage)
-  for (const row of held) {
-    expect(drawnText).toContain(row.waitsOn!)
+  const lines = text(screen, onPage).split('\n')
+  const at = (s: string) => lines.findIndex(l => l.includes(s))
+  for (const { row, ask } of held) {
+    expect(at(ask.text)).toBeGreaterThan(at(row.text!))
+    expect(lines[at(ask.text)]).toContain(`${ask.mark} ${ask.text}`)
     expect(row.stall).toBeNull()
   }
+})
+
+test('on the Status page, an idle subject’s stall word stays whole and no line runs past the panel, at narrow widths, and a number keeps its unit on its line', () => {
+  const state = emptyState('s1')
+  const days = 3 * 24 * 60 * 60_000
+  state.ledger = {
+    ...state.ledger,
+    overview: applyStatus(
+      null,
+      parseStatus('NEW: working | Keep note search under 100 ms | queue built')!,
+      NOW - days,
+      new Set(),
+    ),
+  }
+  const screen = screenOf({ view: sessionView(state, NOW, SETTLED_MS, NO_HOLDS) })
+
+  for (const width of [16, 20, 26, 27, 28, 60]) {
+    const lines = text(screen, onPage, width).split('\n')
+    expect(lines.filter(l => l.includes('idle 3d')).length).toBe(1)
+    const nameLines = lines.findIndex(l => l.includes('idle 3d')) - lines.findIndex(l => l.includes('Keep')) + 1
+    expect(nameLines).toBeLessThanOrEqual(STATUS_TEXT_LINES)
+    expect(lines.every(l => cellWidth(l) <= width)).toBe(true)
+    expect(lines.some(l => /\b100$/.test(l))).toBe(false)
+  }
+})
+
+test('in a narrow panel, a nested Status row wraps its text inside the edge', () => {
+  const width = 16
+  const lines = text(screenOf(), onPage, width).split('\n')
+  const at = lines.findIndex(l => l.includes('Revi'))
+
+  expect(at).toBeGreaterThan(-1)
+  expect(lines.slice(at, at + 3).every(l => l.length < width)).toBe(true)
+})
+
+test('the omp panel takes the full step while its deepest row keeps a long word, then the narrow step, then levels an open done fold, two cells sooner under a met goal', () => {
+  const full = { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
+  const narrow = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: false }
+  const level = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: true }
+
+  expect([22, 21, 20, 19].map(w => pageNesting(w))).toEqual([full, narrow, narrow, level])
+  expect([24, 23, 22, 21].map(w => pageNesting(w, true))).toEqual([full, narrow, narrow, level])
+})
+
+test('in a panel too narrow for the full step, a child steps in two cells with its mark after its arm, and keeps whole words', () => {
+  const lines = text(screenOf(), onPage, 21).split('\n')
+  const at = lines.findIndex(l => l.includes('Review the'))
+
+  expect(lines[at]).toContain('├─◎ Review the')
+  expect(lines[at + 1]).toContain('│   gesture code')
+})
+
+test('in a panel too narrow for the narrow step, an open done fold’s rows hang from the milestone level with the fold', () => {
+  const started = after(
+    null,
+    'HEAD: Import | Making CSV import ready to demo\nNEW: working | CSV import | bad rows skipped\nNEW: queued | Demo script | outline not started',
+    10,
+  )
+  const withGoal = after(started, 'GOAL: Import ready to demo | done Parsing works; queued Demo script', 20)
+  const doneWork = [
+    'SERVES: s2 | m2',
+    'NEW: working | Script outline | drafting',
+    'NEW: working | Voice over | recording',
+    'SERVES: s3 | m2',
+    'SERVES: s4 | m2',
+    'DONE: s3 | outline written',
+    'DONE: s4 | voice recorded',
+  ].join('\n')
+  const overview = { ...after(withGoal, doneWork, 30), lastLookAt: 40 }
+  const session = emptySession()
+  const view = sessionView({ ...session, ledger: { ...session.ledger, overview } }, 50, SETTLED_MS, NO_HOLDS)
+  const screen = screenOf({ view })
+  const lines = text(screen, { ...onPage, statusUnfolded: statusFoldIds(view.statusPage) }, 19).split('\n')
+
+  expect(lines.filter(l => /^ [├└]─/.test(l)).map(l => l.slice(3).trim())).toEqual([
+    '2 done v',
+    '✓ Script',
+    '✓ Voice over',
+  ])
 })

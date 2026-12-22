@@ -47,6 +47,7 @@ const ROW_FIELDS: Rules<RowView> & { pressAge: FieldRule<RowView> } = {
   item: notText('The record the row’s other fields come from.'),
   finding: notText('The record the row’s other fields come from.'),
   steps: BUTTON,
+  otherMachine: notText('It sets what the buttons do and what their results name, which steps and feedback show.'),
   state: text(r =>
     r.state.is === 'settled'
       ? [settledLabel(r.state.label, r.state.delivery, r.state.reply)]
@@ -75,7 +76,6 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     name: text(r => [r.name]),
     text: text(r => [r.text]),
     stall: text(r => [r.stall?.text ?? null]),
-    waitsOn: text(r => [r.waitsOn]),
     merged: text(r => [r.merged]),
     was: text(r => [r.was && `${WAS_PREFIX}${r.was}`]),
     hasChildren: STYLE,
@@ -93,6 +93,16 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     text: text(r => [r.text]),
     branch: STYLE,
   },
+  ask: {
+    depth: STYLE,
+    kind: KEY,
+    id: KEY,
+    mark: STYLE,
+    tone: STYLE,
+    text: text(r => [r.text]),
+    ask: BUTTON,
+    branch: STYLE,
+  },
   more: { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), branch: STYLE },
   fold: {
     depth: STYLE,
@@ -103,7 +113,8 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     text: text(r => [r.text]),
     subjectIds: KEY,
   },
-  'done-fold': { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), rows: NESTED },
+  'done-fold': { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), rows: NESTED, subjectIds: KEY },
+  earlier: { depth: STYLE, kind: KEY, id: KEY, foldId: KEY, text: text(r => [r.text]) },
   part: {
     depth: STYLE,
     kind: KEY,
@@ -129,31 +140,24 @@ const MILESTONE_FIELDS: Rules<MilestoneRow> = {
   foldCount: BUTTON,
   text: text(m => [m.text]),
   was: text(m => [m.was && `${WAS_PREFIX}${m.was}`]),
-  ask: BUTTON,
   rows: NESTED,
-  subject: text(m => (m.subject ? [m.subject.stall?.text ?? null, m.subject.waitsOn, m.subject.merged] : [])),
+  subject: text(m => (m.subject ? [m.subject.stall?.text ?? null, m.subject.merged] : [])),
 }
 
-type GoalPlace = { goal: GoalBlock; isOffered: boolean }
-
-const goalLine = (line: (g: GoalBlock) => string | null) =>
-  text<GoalPlace>(({ goal, isOffered }) => [isOffered ? null : line(goal)])
-
-const GOAL_FIELDS: Rules<GoalBlock, GoalPlace> = {
-  label: text(({ goal }) => [goal.label]),
+const GOAL_FIELDS: Rules<GoalBlock> = {
+  label: text(g => [g.label]),
   mark: STYLE,
-  text: goalLine(g => g.text),
+  text: text(g => [g.text]),
   isMet: STYLE,
-  was: goalLine(g => g.was && `${WAS_PREFIX}${g.was}`),
-  now: goalLine(g => g.now),
-  milestonesFold: text(({ goal }) => [goal.milestonesFold?.text ?? null]),
+  was: text(g => [g.was && `${WAS_PREFIX}${g.was}`]),
+  now: text(g => [g.now]),
+  milestonesFold: text(g => [g.milestonesFold?.text ?? null]),
   milestones: NESTED,
 }
 
 const PAGE_FIELDS: Rules<StatusPage> = {
   goal: NESTED,
   canRestoreGoal: BUTTON,
-  suggestedGoal: text(p => [p.suggestedGoal]),
   isEmpty: notText('It picks the empty tab’s text in place of the page.'),
   head: notText('Its words show as the goal’s `now` or as the first `part` row, whose rules check them.'),
   rows: NESTED,
@@ -196,7 +200,7 @@ export function statusTexts(page: StatusPage, d: Drawn, isUnfolded: (id: string)
 
   return [
     ...textsOf('page', PAGE_FIELDS, page, d),
-    ...(page.goal ? textsOf('goal', GOAL_FIELDS, { goal: page.goal, isOffered: page.suggestedGoal !== null }, d) : []),
+    ...(page.goal ? textsOf('goal', GOAL_FIELDS, page.goal, d) : []),
     ...shownMilestones(page.goal, isUnfolded).flatMap(m => [
       ...textsOf('milestone', MILESTONE_FIELDS, m, d),
       ...(m.foldId === null || isUnfolded(m.foldId) ? rowsOf(m.rows) : []),
@@ -235,7 +239,7 @@ export const LOOK_GAPS: Record<Look, Partial<Record<FieldName, FeatureId>>> = {
   desktop: {},
   codex: {},
   omp: {},
-  herdr: { 'row.pressAge': 'done-press-age' },
+  herdr: {},
 }
 
 const folded = (s: string): string => s.replace(/\s+/g, ' ').trim()

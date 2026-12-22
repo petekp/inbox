@@ -9,7 +9,7 @@ import { feedbackOf } from '../../core/view/feedback'
 import { earliestOf, heldReplies, isDrawnInPlace } from '../../core/view/timing'
 import type { Feedback, PressState } from '../../core/view/feedback'
 import type { RowView } from '../../core/view/rows'
-import { stepEffects } from '../../core/domain/help-steps'
+import { localEffects } from '../../core/domain/help-steps'
 import type { Effect } from '../../core/view/press-reducer'
 import { pendingResult } from '../../core/view/pressed'
 import { checkActions, threadActions } from '../../core/view/pr-tab'
@@ -78,11 +78,9 @@ const sendReply = (id: string, text: string) => pressRow({ action: 'type', id, t
 function rowKeys(r: RowView): { options: Key[]; keys: Key[]; more: Key[]; answerRow: AnswerRow | null } {
   const actions = ledgerActions(r, tabState.ui.optionsShown.includes(r.id), outOn(r.id)?.action ?? null, {
     press: (p, kind, by) => {
-      const step = p.action === 'step' ? r.steps[p.step] : undefined
+      const effects = kind === 'local' ? localEffects(r, p) : []
       const pending: Feedback | null =
-        kind === 'local' && r.item && step
-          ? { is: 'local', result: pendingResult(stepEffects(r.item, step), Date.now()) }
-          : null
+        effects.length > 0 ? { is: 'local', result: pendingResult(effects, Date.now()) } : null
       pressRow(p, by, { pending, kind })
     },
     reply: () => dispatch([{ type: 'open-field', id: r.id }]),
@@ -180,7 +178,7 @@ function prThreadRow(v: View, pr: PrView, t: PrThread): Row {
       pressRow({ action, ref: pr.ref, thread: t.id }, inputOf(e), { pending, kind: null })
   const where = threadWhere(t)
   const { rest } = commentParts(t.body)
-  const actions = splitFollowUps(threadActions(pr, t, pressesOf(v)))
+  const actions = splitFollowUps(threadActions(pr, t, pressesOf(v)).actions)
   const openEffect = prPressEffect(pr, { action: 'thread-open', ref: pr.ref, thread: t.id })
 
   return {
@@ -237,7 +235,7 @@ function prCheckRow(v: View, pr: PrView, c: PrCheck): Row {
     age: c.finishedAt === undefined ? undefined : shortAgo(v.at - c.finishedAt),
     body: () => <div class="muted">{ran}</div>,
     options: [],
-    keys: checkActions(pr, c, pressesOf(v)).map(a => prKey(id, pr, a)),
+    keys: checkActions(pr, c, pressesOf(v)).actions.map(a => prKey(id, pr, a)),
     more: [],
     feedback: feedbackOf(id, v.lastActions[id], undefined, v.turns, v.at),
   }

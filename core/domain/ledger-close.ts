@@ -19,7 +19,8 @@ function closedFindingRecord(finding: Finding, closing: Closing, now: number, as
  * own message, with that answer as its outcome, or one that is done or no
  * longer applies, with the agent's reason. A finding moves to
  * `closedFindings` the same way. `closed` is null when no open one has the id.
- * Its `how` is the stored value 'claude' for either agent.
+ * Its `how` is the stored value 'claude' for either agent. An item's record also says the agent closed it.
+ * An answer that reads as work done or overtaken, as "Superseded", is the agent's reason, not the user's answer.
  */
 export function closeByAgent(
   host: Host,
@@ -28,19 +29,47 @@ export function closeByAgent(
   how: { answer: string } | { reason: string },
   now: number,
 ): { ledger: Ledger; closed: { item: Item } | { finding: Finding } | null } {
-  const closing: Closing =
-    'answer' in how
-      ? { how: 'answered', outcome: how.answer }
-      : { how: 'claude', outcome: `closed by ${host.agent}: ${how.reason}` }
+  const text = 'answer' in how ? how.answer : how.reason
+  const isAnswer = 'answer' in how && !isWorkOutcome(how.answer)
+  const closing: Closing = isAnswer
+    ? { how: 'answered', outcome: text }
+    : { how: 'claude', outcome: `closed by ${host.agent}: ${text}` }
   const item = ledger.items.find(i => i.id === id)
-  if (item) return { ledger: closeItem(ledger, id, closing, now), closed: { item } }
+  if (item) return { ledger: closeItem(ledger, id, { ...closing, closedBy: 'agent' }, now), closed: { item } }
   const finding = ledger.findings.find(f => f.id === id)
   if (finding) return { ledger: closeFinding(ledger, id, closing, now), closed: { finding } }
 
   return { ledger, closed: null }
 }
 
-type Closing = Pick<Closed, 'how' | 'outcome'>
+/** The question or task the agent closed with a reason, which a later answer from the user can still give an outcome. */
+export function agentClosedAsk(ledger: Ledger, id: string): Closed | null {
+  const closed = ledger.closed.findLast(c => c.id === id)
+
+  return closed?.how === 'claude' ? closed : null
+}
+
+/**
+ * Gives a question or task the agent closed with a reason the user's answer, which arrived after that close. The row
+ * stays closed, now as answered at `now`, and a finding the question replaced reopens when the answer puts the work
+ * off, as `closeItem` does. Null when no such row has the id, or when the answer is an outcome of work.
+ */
+export function answerAgentClose(
+  ledger: Ledger,
+  id: string,
+  answer: string,
+  now: number,
+): { ledger: Ledger; closed: Closed } | null {
+  const closed = agentClosedAsk(ledger, id)
+  if (!closed || isWorkOutcome(answer)) return null
+  const answered: Closed = { ...closed, how: 'answered', outcome: answer, at: now }
+  const closedList = [...ledger.closed.filter(c => c !== closed), answered]
+  const findings = ledger.findings.map(f => (f.reopenedAt === closed.at ? { ...f, reopenedAt: now } : f))
+
+  return { ledger: reopenAskedFindings({ ...ledger, findings, closed: closedList }, [answered]), closed: answered }
+}
+
+type Closing = Pick<Closed, 'how' | 'outcome' | 'closedBy'>
 
 export function closeItem(ledger: Ledger, id: string, closing: Closing, now: number): Ledger {
   const records = ledger.items.filter(i => i.id === id).map(i => closedRecord(i, closing, now))
@@ -64,26 +93,39 @@ export function closeFinding(ledger: Ledger, id: string, closing: Closing, now: 
 }
 
 const SHARED_TITLE_WORDS = 2
-const PUT_OFF = /\b(?:not (?:now|yet)|put off|for later|postpone|defer)/i
+const PUT_OFF = /\b(?:not (?:now|yet)|for later|put (?:it |this )?off|postpone|defer)/i
+/** "Later" with at most two words before it, as "Maybe later", and not an answer that uses the word, as "Node 22 or later". */
+const LATER = /^\W*(?:[\w'’]+\W+){0,2}later\W*$/i
+/** A deferral the outcome rules out, as "Do not defer it". */
+const NOT_PUT_OFF = /\b(?:do not|don['’]?t|never)\s+(?:defer\w*|postpone\w*|put (?:it |this )?off)/gi
+
+function putsOff(outcome: string): boolean {
+  const rest = outcome.replace(NOT_PUT_OFF, '')
+
+  return PUT_OFF.test(rest) || LATER.test(rest)
+}
 
 /** A close that leaves the work undone: the person dismissed it, it expired or no longer applies, or they put it off. */
 function leavesWorkOpen(c: Pick<Closed, 'how' | 'outcome'>): boolean {
-  return c.how !== 'done' && (isLapsed(c) || PUT_OFF.test(c.outcome))
+  return c.how !== 'done' && (isLapsed(c) || putsOff(c.outcome))
 }
 
-/** Reopens each finding that a question now closed without the work done had replaced. */
+/**
+ * Reopens every finding that a question now closed without the work done had replaced. Its `reopenedAt` is the time of
+ * that close, so the question takes it back if it reopens.
+ */
 export function reopenAskedFindings(ledger: Ledger, closes: Closed[]): Ledger {
   return closes.filter(leavesWorkOpen).reduce((l, c) => {
-    const record = l.closedFindings.findLast(f => f.askedAs === c.id)
-    if (!record) return l
-    const reopened = reopenFinding(l, record.id)
+    const replaced = new Set(l.closedFindings.filter(f => f.askedAs === c.id).map(f => f.id))
+    const reopened = [...replaced].reduce(reopenFinding, l)
 
     return {
       ...reopened,
       findings: reopened.findings.map(f => {
+        if (!replaced.has(f.id)) return f
         const { askedAs: _askedAs, ...rest } = f
 
-        return f.id === record.id ? { ...rest, reopenedAt: c.at } : f
+        return { ...rest, reopenedAt: c.at }
       }),
     }
   }, ledger)
@@ -127,8 +169,8 @@ function idNumber(id: string): number {
 }
 
 /**
- * Order matters: answerNote reads the batch by position, and expiry
- * keeps the last MAX_OPEN items.
+ * Order matters: answerNote reads the batch by position, and expireOpen
+ * closes the oldest items the inbox model added first.
  */
 function inIdOrder<T extends { id: string }>(open: T[], entry: T): T[] {
   const at = open.findIndex(x => idNumber(x.id) > idNumber(entry.id))
@@ -139,12 +181,17 @@ function inIdOrder<T extends { id: string }>(open: T[], entry: T): T[] {
 /**
  * Reopens a closed item from the item its close record kept, and removes the
  * record. Unchanged when the item is open, or no record of it kept the item.
+ * The open findings its close gave back close again as replaced by it.
  */
 export function reopenItem(ledger: Ledger, id: string): Ledger {
-  const item = ledger.closed.findLast(c => c.id === id)?.item
-  if (!item || ledger.items.some(i => i.id === id)) return ledger
+  const record = ledger.closed.findLast(c => c.id === id)
+  const item = record?.item
+  if (!record || !item || ledger.items.some(i => i.id === id)) return ledger
+  const reopened = { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter(c => c.id !== id) }
 
-  return { ...ledger, items: inIdOrder(ledger.items, item), closed: ledger.closed.filter(c => c.id !== id) }
+  return reopened.findings
+    .filter(f => f.reopenedAt === record.at)
+    .reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: 'update' }, record.at, id), reopened)
 }
 
 /** Reopens a closed finding and removes its close record. Unchanged when it is open or has no record. */
@@ -162,6 +209,12 @@ export function reopenFinding(ledger: Ledger, id: string): Ledger {
 
 export const OVERTAKEN_OUTCOMES = 'no longer applies|replaced|superseded|moot'
 const OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, 'i')
+/** The close outcomes that are not the person's answer: the ledger prompt's "done:" and "no longer applies:", and the words `closedState` reads as overtaken. */
+const WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, 'i')
+
+export function isWorkOutcome(outcome: string): boolean {
+  return WORK_OUTCOME.test(outcome)
+}
 
 export type ClosedState = 'handled' | 'dismissed' | 'lapsed'
 

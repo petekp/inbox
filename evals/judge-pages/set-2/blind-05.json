@@ -1,0 +1,59 @@
+{
+  "id": "blind-05",
+  "breaks": "child-labels",
+  "na": ["no-restating", "was-lines", "goal", "milestones", "split"],
+  "note": "The handle alone does not identify the measurement.",
+  "page": {
+    "now": 1760000000000,
+    "overview": {
+      "head": {
+        "title": "Cloth storage preparation",
+        "description": ""
+      },
+      "subjects": [
+        {
+          "id": "s1",
+          "name": "Storage sleeve",
+          "status": "working",
+          "text": "Seams sewn. The opening still needs a hem.",
+          "was": null,
+          "merged": null,
+          "createdAt": 1759999990000,
+          "changedAt": 1759999999000,
+          "closedAt": null,
+          "into": null
+        }
+      ],
+      "children": [
+        {
+          "id": "c1",
+          "ref": "c1",
+          "kind": "subagent",
+          "name": "k7x",
+          "subjectId": "s1",
+          "startedAt": 1759999995000,
+          "endedAt": null,
+          "lastActivityAt": 1759999999000,
+          "delegateState": null
+        }
+      ],
+      "askSubjects": {},
+      "nextId": 20,
+      "nextChildId": 10,
+      "goal": null,
+      "milestones": [],
+      "nextMilestoneId": 10,
+      "serves": {},
+      "lastLookAt": null,
+      "changedAt": 1759999999000
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1759999999000,
+      "lastReplyAt": null
+    },
+    "items": []
+  },
+  "previous": null,
+  "scenario": "blind-cloth"
+}

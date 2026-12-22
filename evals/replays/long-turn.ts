@@ -33,7 +33,7 @@ const RANK_AT_12 = 'recency sort started, not in yet'
 
 const SEARCH_PERSON = 'Speed up search on large libraries, then rank results by recency.'
 
-/** The page and facts at the start of the search turn: no goal, since speeding up search names no finish line. */
+/** The page and facts at the start of the search turn: no goal yet, so the first call infers one from the work. */
 export const searchStart: Replay['start'] = {
   ledger: {
     turn: 3,
@@ -59,8 +59,20 @@ export const searchStart: Replay['start'] = {
         state: 'working',
         stands: 'slow on large libraries',
       }),
-      piece({ id: 'rank', names: ['Recency ranking'], match: 'rank|recen', state: 'queued', stands: 'not started' }),
-      piece({ id: 'typo', names: ['Typo tolerance'], match: 'typo|fuzzy', state: 'queued', stands: 'not started' }),
+      piece({
+        id: 'rank',
+        names: ['Recency ranking'],
+        match: 'rank\\w*|recen',
+        state: 'queued',
+        stands: 'not started',
+      }),
+      piece({
+        id: 'typo',
+        names: ['Typo tolerance'],
+        match: 'typos?\\b|fuzzy',
+        state: 'queued',
+        stands: 'not started',
+      }),
     ],
   },
 }
@@ -71,21 +83,25 @@ export const searchAt12: Step = {
   at: 12,
   call: { kind: 'mid-turn', person: SEARCH_PERSON, activity: searchTurnBefore, turnStartedAt: 0, tasks: searchTasks },
   facts: {
+    focus: 'ranking search results by recency, now that search is faster',
+    focusMatch: 'search|rank\\w*|recen|order|sort(s|ed|ing)?\\b',
     pieces: [
       { id: 'index', state: 'done', stands: 'fast on large libraries' },
       { id: 'rank', state: 'working', stands: RANK_AT_12 },
+      { id: 'typo', serves: 'none' },
     ],
+    goalClear: { text: 'Fast note search with recent notes first', match: 'search' },
   },
 }
 
 /**
- * A long turn with two mid-turn calls, then a catch-up after its reply and two more were dropped. The person names a
- * direction with no finish line in the turn, and a finish line in a dropped message.
+ * A long turn with two mid-turn calls, then a catch-up after its reply and two more were dropped. The first call infers a
+ * goal from the work, and the person names its finish line in a dropped message, so the goal is revised to it.
  */
 export const longTurn: Replay = {
   name: 'long-turn',
   about:
-    'A turn that finishes one piece and starts another, then investigates with nothing new, then three replies the inbox never saw, one of which states a goal.',
+    'A turn that finishes one piece and starts another, then investigates with nothing new, then three replies the inbox never saw. The first call infers a search goal, and one of the dropped replies names its finish line, so the inferred goal is revised to it.',
   hasLedgerCalls: false,
   start: searchStart,
   steps: [
@@ -117,13 +133,15 @@ export const longTurn: Replay = {
         ].join('\n\n'),
       },
       facts: {
+        focus: 'adding typo tolerance to note search',
+        focusMatch: 'typos?\\b|fuzzy|misspel',
         pieces: [
           { id: 'rank', state: 'done', stands: 'pinned first, then by last edit' },
-          { id: 'typo', state: 'working', stands: 'short typos match' },
+          { id: 'typo', state: 'working', stands: 'short typos match', serves: 'none' },
           piece({
             id: 'speed',
             names: ['Search speed'],
-            match: 'speed|100 ms',
+            match: 'speed|100 ms\\b',
             state: 'queued',
             stands: '0.3 s on large libraries, the target is 100 ms',
             alsoRight: ['working'],
@@ -132,30 +150,42 @@ export const longTurn: Replay = {
           piece({
             id: 'r31',
             names: ['3.1 release'],
-            match: '3\\.1',
+            match: '3\\.1\\b',
             state: 'queued',
             stands: 'not started',
             serves: 'ms-live31',
           }),
         ],
-        goalClear: { text: 'Search under 100 ms on big libraries, shipped in 3.1', match: '100 ms|3\\.1' },
+        goalClear: {
+          text: 'Search under 100 ms on big libraries, shipped in 3.1',
+          match: '100 ms\\b|3\\.1\\b',
+          target: '100 ?(ms|milliseconds?)\\b|0?\\.1 ?(s|sec|seconds?)\\b',
+        },
         goal: {
           text: 'Search under 100 ms on big libraries, shipped in 3.1',
-          match: '100 ms|3\\.1',
+          match: '100 ms\\b|3\\.1\\b',
+          replaced: 'Fast note search with recent notes first',
           milestones: [
             {
               id: 'ms-fast',
               name: 'Under 100 ms',
-              match: '100 ms|speed|fast',
+              match: '100 ?ms\\b|target|speed',
               state: 'queued',
               alsoRight: ['working'],
             },
-            { id: 'ms-live31', name: '3.1 shipped', match: '3\\.1', state: 'queued' },
+            { id: 'ms-live31', name: '3.1 shipped', match: '3\\.1\\b', state: 'queued' },
+            {
+              id: 'ms-faster',
+              name: 'Search faster on large libraries',
+              match: 'fast(er|est)?\\b',
+              state: 'done',
+              mayLeaveOut: true,
+            },
           ],
         },
       },
       checkpoint: true,
-      targets: ['goal-when-clear', 'milestones-shape', 'marks-true', 'changes-move'],
+      targets: ['goal-when-clear', 'milestones-shape', 'marks-true', 'changes-move', 'head'],
     },
   ],
 }

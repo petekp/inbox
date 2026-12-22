@@ -7,17 +7,20 @@ import {
   recommendedOption,
   repeatsClosed,
   repeatsSettled,
+  repeatedBelow,
   repeatsSubject,
   restates,
   sameAsk,
 } from './ask-match'
+import type { AskBelow } from './ask-match'
 import { namesSubject } from './ask-subject'
-import { asksAbout, closedRecord, closeFinding, OVERTAKEN_OUTCOMES, reopenAskedFindings } from './ledger-close'
-import { todoAsk, withHelp } from './reply-parse'
+import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
+import { expireOpen } from './ledger-expiry'
+import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
+import { changesDialogQuestion, withOptions } from './record-update'
+import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
 import type { Update } from './reply-parse'
 
-const MAX_OPEN = 20
-const STALE_AFTER = 12
 /**
  * A "no longer applies" close whose reason says nothing made the item moot, as "not related to this exchange". The
  * rule asks for what made it moot, and Sonnet at low effort writes these for unrelated items it should leave open.
@@ -30,8 +33,6 @@ const UNFOUNDED_MOOT =
  */
 const PUT_OFF =
   /^\s*(?:(?:the )?(?:user|person) )?(?:dismissed|declined|deferred (?:to|until|till|for)|postponed|put (?:it )?off|set aside|not now|later\b|can wait|won'?t fix|skipped)|\b(?:user|person) (?:said|says|asked|wants|chose|decided|declined|dismissed|deferred|put it off)\b/i
-export const EXPIRED = 'expired, unanswered'
-const MAX_FINDINGS = 30
 
 /** The recommendation of a question asked again: the stated one when it names one of `options`, else the old one when it still does. */
 function restatedRec(options: string[], old: string | null, stated: string | null): string | null {
@@ -61,17 +62,29 @@ export function applyExchangeUpdate(
   exchange: Exchange,
   now: number,
   promptAt: number,
+  below: readonly AskBelow[] = [],
 ): Ledger {
   const press = exchange.press
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === 'talk' ? press.id : null
+  const checked = exchangeChecked(ledger, update, [exchange])
+  const closed = checked.closed.filter(c => c.id !== talkedAboutId)
 
-  return applyUpdate(
-    ledger,
-    { ...update, closed: update.closed.filter(c => c.id !== talkedAboutId) },
-    now,
-    exchange.turn,
-    promptAt,
-  )
+  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below)
+}
+
+/**
+ * Applies a catch-up's answer, checked against `read`: the conversation it covers, as `conversationRead` gives it, or
+ * the exchanges it covers when there is no conversation to read. `promptAt` is when the catch-up began.
+ */
+export function applyCatchUp(
+  ledger: Ledger,
+  update: Update,
+  read: readonly Pick<Exchange, 'person' | 'reply'>[],
+  now: number,
+  promptAt: number,
+  below: readonly AskBelow[] = [],
+): Ledger {
+  return applyUpdate(ledger, exchangeChecked(ledger, update, read), now, ledger.turn, promptAt, below)
 }
 
 /**
@@ -82,41 +95,56 @@ export function withoutNewAsks(u: Update): Update {
   return { ...u, added: [], todos: [] }
 }
 
-/** The CLOSED outcome forms that are not the person's answer: systemText's "done:" and "no longer applies:", and the words closedState reads as overtaken. */
-const NOT_AN_ANSWER = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, 'i')
-
-function isPersonsAnswer(outcome: string): boolean {
-  return outcome.trim() !== '' && !NOT_AN_ANSWER.test(outcome)
-}
-
 /**
  * `promptAt` is when the update's prompt was built. A NEW line that repeats an
  * item closed since then is dropped: the person answered it while the model ran.
+ * An item the agent recorded or changed since then keeps what it recorded: CLOSED and UPDATE lines, and NEW lines that
+ * restate it, change nothing, since the model read the item as it was.
  * The agent closes the items it recorded with its close tool, so a CLOSED line
- * closes one of those only with the person's answer. A question back is not an
- * answer, so it closes no question. A NEW or TODO line whose ask names no subject,
- * as `namesSubject` says, adds nothing.
+ * closes one of those only with the person's answer. An answer meant for
+ * another open item, as `isAnswerForOther` says, closes nothing. A question back is not an
+ * answer, so it closes no question. A close of work done that copies an earlier
+ * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
+ * as `namesSubject` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
+ * `below`, as `repeatedBelow` says: that session asks the person itself.
  */
-export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number, promptAt = now): Ledger {
-  const stillAsked = new Set(u.updated.filter(c => c.options || c.rec).map(c => c.id))
+export function applyUpdate(
+  ledger: Ledger,
+  u: Update,
+  now: number,
+  turn: number,
+  promptAt = now,
+  below: readonly AskBelow[] = [],
+): Ledger {
+  const optionsOf = (c: Update['updated'][number]) => c.options ?? ledger.items.find(i => i.id === c.id)?.options ?? []
+  const stillAsked = new Set(
+    u.updated.filter(c => c.options || (c.rec && !withdrawsRec(c.rec, optionsOf(c)))).map(c => c.id),
+  )
   const isPutOffFinding = (c: Update['closed'][number]) =>
     ledger.findings.some(f => f.id === c.id) && PUT_OFF.test(c.outcome)
+  const isRecordedSince = (i: Item) => (i.reportedAt ?? 0) > promptAt || (i.from === 'record' && (i.at ?? 0) > promptAt)
+  const recordedSince = new Set(ledger.items.filter(isRecordedSince).map(i => i.id))
   const closing = new Map(
     u.closed
-      .filter(c => !stillAsked.has(c.id) && !UNFOUNDED_MOOT.test(c.outcome) && !isPutOffFinding(c))
+      .filter(c => !stillAsked.has(c.id) && !recordedSince.has(c.id))
+      .filter(c => !UNFOUNDED_MOOT.test(c.outcome) && !isPutOffFinding(c))
       .map(c => [c.id, c.outcome]),
   )
+  const updated = u.updated.filter(c => !recordedSince.has(c.id))
   const closed = [...ledger.closed]
   const items: Item[] = []
   for (const item of ledger.items) {
     const outcome = closing.get(item.id)
     const helps = u.helped.filter(h => h.id === item.id).reduce((all, h) => withHelp(all, h.help), item.helps)
-    const isQuestionBackOutcome =
-      outcome !== undefined && item.kind === 'question' && isQuestionBack(outcome, item.options)
+    const isQuestionBackOutcome = outcome !== undefined && isQuestionBack(outcome)
+    const isAnswer = outcome !== undefined && isPersonsAnswer(outcome)
     const isClosing =
-      outcome !== undefined && !isQuestionBackOutcome && (item.from !== 'record' || isPersonsAnswer(outcome))
+      outcome !== undefined &&
+      !isQuestionBackOutcome &&
+      !repeatsEarlierOutcome(closed, { id: item.id, outcome }) &&
+      (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== 'record')
     if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now))
-    else items.push(withUpdate({ ...item, helps }, u.updated))
+    else items.push(withUpdate({ ...item, helps }, updated))
   }
   const recordedThisTurn = new Set(
     [...ledger.items, ...ledger.closed.flatMap(c => c.item ?? [])]
@@ -128,16 +156,23 @@ export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number
   let added = 0
   const addedIds: (string | null)[] = []
   const created = new Set<string>()
-  for (const a of u.added) {
-    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings)) {
+  for (const [place, a] of u.added.entries()) {
+    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings) || repeatedBelow(below, a.ask)) {
       addedIds.push(null)
       continue
     }
     const at = matchOpen(items, a, created)
     const restated = items[at]
+    if (restated && recordedSince.has(restated.id)) {
+      addedIds.push(restated.id)
+      continue
+    }
     if (restated) {
+      const isRecKept = restated.from === 'record' && u.unsaidRecs?.has(place) === true
+      const isNewResults = restated.kind === 'task' && restated.options.length === 0 && a.options.length > 0
       items[at] = {
-        ...withRec(restated, restatedRec(restated.options, restated.rec, a.rec)),
+        ...withRec(restated, isRecKept ? restated.rec : restatedRec(restated.options, restated.rec, a.rec)),
+        ...(isNewResults ? { options: a.options } : {}),
         helps: a.helps.reduce((all, h) => withHelp(all, h), restated.helps),
         ...(a.isDesignChoice ? { isDesignChoice: true } : {}),
       }
@@ -165,15 +200,16 @@ export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number
     const isKnown =
       items.some(i => restates(i.ask, work)) ||
       ledger.findings.some(f => restates(f.title, work)) ||
-      repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt)
+      repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) ||
+      repeatedBelow(below, work) !== undefined
     if (isKnown || !namesSubject(work)) continue
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: 'update' })
     nextId += 1
     added += 1
   }
 
-  const kept = items.filter(i => i.from === 'record' || turn - i.turn <= STALE_AFTER).slice(-MAX_OPEN)
-  for (const i of items) if (!kept.includes(i)) closed.push(closedRecord(i, { outcome: EXPIRED, how: 'expired' }, now))
+  const { kept, expired } = expireOpen(items, turn, now)
+  closed.push(...expired)
 
   const askedBy = new Map<string, string>()
   for (const a of u.asked) {
@@ -187,7 +223,9 @@ export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number
   const { findings, closedFindings } = ledger.findings.reduce((l, f) => {
     const asker = askedBy.get(f.id)
     const outcome = closing.get(f.id)
-    if (outcome !== undefined) return closeFinding(l, f.id, { outcome, how: 'update' }, now)
+    const isRepeat =
+      outcome !== undefined && repeatsEarlierOutcome([...closed, ...l.closedFindings], { id: f.id, outcome })
+    if (outcome !== undefined && !isRepeat) return closeFinding(l, f.id, { outcome, how: 'update' }, now)
 
     return asker ? closeFinding(l, f.id, { outcome: `asked as ${asker}`, how: 'update' }, now, asker) : l
   }, ledger)
@@ -207,12 +245,23 @@ export function applyUpdate(ledger: Ledger, u: Update, now: number, turn: number
   )
 }
 
+/**
+ * `item` with the last UPDATE line `updated` has for it. New options drop what belonged to the old ones, as a record's
+ * do, and a recommendation that is not one of them. A line that would change the ask or options of a question that
+ * copies a dialog question is about another question, so it changes nothing.
+ */
 function withUpdate(item: Item, updated: Update['updated']): Item {
   const change = updated.findLast(c => c.id === item.id)
   if (!change || item.kind !== 'question') return item
   const options = change.options ?? item.options
+  const ask = change.options && change.ask ? change.ask : item.ask
+  if (changesDialogQuestion(item, { ask, options })) return item
+  const asked = withOptions({ ...item, ask }, options)
 
-  return withRec({ ...item, options }, restatedRec(options, item.rec, change.rec))
+  return withRec(
+    asked,
+    withdrawsRec(change.rec, asked.options) ? null : restatedRec(asked.options, asked.rec, change.rec),
+  )
 }
 
 /**
@@ -220,8 +269,8 @@ function withUpdate(item: Item, updated: Update['updated']): Item {
  * rewords an open item's ask, is skipped, so one thing shows in one list. So is
  * one that repeats a finding or an ask the person dismissed (`dismissed` is that record) as
  * `repeatsSubject` says; a finding that expired
- * or was closed as fixed can be recorded again. When the list is full, the
- * oldest finding closes as expired to make room.
+ * or was closed as fixed can be recorded again. Recording a finding closes no
+ * other finding.
  */
 export function addFinding(
   ledger: Ledger,
@@ -230,32 +279,28 @@ export function addFinding(
   ledger: Ledger
   id: string
   isAdded: boolean
-  expired: Finding | null
   dismissed: Pick<Closed, 'id' | 'outcome'> | null
 } {
   const same =
     ledger.findings.find(f => sameAsk(f.title, finding.title)) ?? ledger.items.find(i => restates(i.ask, finding.title))
-  if (same) return { ledger, id: same.id, isAdded: false, expired: null, dismissed: null }
+  if (same) return { ledger, id: same.id, isAdded: false, dismissed: null }
   const dismissed =
     ledger.closedFindings.findLast(f => f.how === 'dismissed' && repeatsSubject(f.title, finding.title)) ??
     ledger.closed.findLast(c => c.how === 'dismissed' && raisesOnly(c.ask, finding.title)) ??
     null
-  if (dismissed) return { ledger, id: dismissed.id, isAdded: false, expired: null, dismissed }
+  if (dismissed) return { ledger, id: dismissed.id, isAdded: false, dismissed }
   const id = `f${ledger.nextId}`
-  const expired = ledger.findings.length >= MAX_FINDINGS ? ledger.findings[0]! : null
-  const room = expired ? closeFinding(ledger, expired.id, { how: 'expired', outcome: 'list full' }, finding.at) : ledger
 
   return {
-    ledger: { ...room, findings: [...room.findings, { ...finding, id }], nextId: ledger.nextId + 1 },
+    ledger: { ...ledger, findings: [...ledger.findings, { ...finding, id }], nextId: ledger.nextId + 1 },
     id,
     isAdded: true,
-    expired,
     dismissed: null,
   }
 }
 
 type AgentItemResult =
-  | { ledger: Ledger; is: 'added'; id: string; expired: Item | null }
+  | { ledger: Ledger; is: 'added'; id: string }
   /** `newRec` is the recommendation the record changed the item to, or null when it kept the item's own. */
   | {
       ledger: Ledger
@@ -271,12 +316,43 @@ type AgentItemResult =
   /** `record` is the closed item it repeats, or the dismissed finding it raises again. */
   | { ledger: Ledger; is: 'closed'; record: Closed | ClosedFinding }
 
+function optionsKey(options: readonly string[]): string {
+  return options
+    .map(o => o.trim().toLowerCase())
+    .toSorted()
+    .join('\n')
+}
+
+/**
+ * The closed item or dismissed finding that `candidate` asks again, which the agent may not ask again unless the user
+ * brings it up. An item that expired or that the agent closed may be asked again. So may one the inbox closed when
+ * `candidate` gives other options and the outcome picked none of the old or new ones, as when the user put off a
+ * placeholder question until a concrete one came.
+ */
+export function settledRepeatOf(
+  ledger: Pick<Ledger, 'closed' | 'closedFindings'>,
+  candidate: Update['added'][number],
+): Closed | ClosedFinding | undefined {
+  const isPutOff = (c: Closed) => {
+    const before = c.item?.options ?? []
+    const isOtherChoice = candidate.options.length > 0 && optionsKey(candidate.options) !== optionsKey(before)
+
+    return isOtherChoice && recommendedOption([...before, ...candidate.options], c.outcome) === null
+  }
+  const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude' || (c.how === 'update' && isPutOff(c))
+
+  return (
+    ledger.closed.findLast(c => !isAskable(c) && repeatsSettled(c, candidate)) ??
+    dismissedFindingOf(ledger.closedFindings, candidate.ask)
+  )
+}
+
 /**
  * Adds a question or task the agent recorded. One that an open item restates adds its steps and its design-choice mark
  * to that item, gives it the recommendation when that names one of the item's options, and stamps its `reportedAt`.
- * One that repeats a closed item is skipped, unless that item expired or the agent closed it. So is one that raises a
- * finding the person dismissed.
- * The list keeps its newest MAX_OPEN items. A finding the new ask restates closes, so one thing shows in one list.
+ * One that repeats a closed item is skipped, unless `settledRepeatOf` says it may be asked again. So is one that raises
+ * a finding the person dismissed.
+ * Nothing expires when the agent records an item. A finding the new ask restates closes, so one thing shows in one list.
  */
 export function addAgentItem(
   ledger: Ledger,
@@ -288,7 +364,7 @@ export function addAgentItem(
   const open = matchOpen(ledger.items, candidate, recordedThisTurn)
   const openItem = ledger.items[open]
   if (openItem) {
-    const helps = entry.helps.reduce(withHelp, openItem.helps)
+    const helps = withRecordedHelps(openItem.helps, entry.helps)
     const isDesignChoice = openItem.isDesignChoice === true || entry.isDesignChoice === true
     const rec = restatedRec(openItem.options, openItem.rec, entry.rec)
     const reason =
@@ -309,24 +385,18 @@ export function addAgentItem(
       isNewReason: reason !== undefined && reason !== openItem.recReason,
     }
   }
-  const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude'
-  const repeated =
-    ledger.closed.findLast(c => !isAskable(c) && repeatsSettled(c, candidate)) ??
-    dismissedFindingOf(ledger.closedFindings, entry.ask)
+  const repeated = settledRepeatOf(ledger, candidate)
   if (repeated) return { ledger, is: 'closed', record: repeated }
 
   const id = `i${ledger.nextId}`
   const items = [...ledger.items, { ...entry, label: null, id, turn: ledger.turn, at: now, from: 'record' as const }]
-  const kept = items.slice(-MAX_OPEN)
-  const dropped = items.filter(i => !kept.includes(i))
-  const closed = [...ledger.closed, ...dropped.map(i => closedRecord(i, { outcome: EXPIRED, how: 'expired' }, now))]
   const asked = { ...entry, label: null }
   const restated = ledger.findings.filter(f => asksAbout(asked, f))
-  const base: Ledger = { ...ledger, items: kept, closed, nextId: ledger.nextId + 1, batchTurn: ledger.turn }
-  const next = reopenAskedFindings(
-    restated.reduce((l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: 'update' }, now, id), base),
-    closed.slice(ledger.closed.length),
+  const base: Ledger = { ...ledger, items, nextId: ledger.nextId + 1, batchTurn: ledger.turn }
+  const next = restated.reduce(
+    (l, f) => closeFinding(l, f.id, { outcome: `asked as ${id}`, how: 'update' }, now, id),
+    base,
   )
 
-  return { ledger: next, is: 'added', id, expired: dropped[0] ?? null }
+  return { ledger: next, is: 'added', id }
 }

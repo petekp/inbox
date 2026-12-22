@@ -7,15 +7,21 @@ import { tabState, handoff, root, instanceAbort } from './tab-state'
 import { noteShownRows, rowsInView, SUBJECTS_ATTRIBUTE } from './tab-shown'
 import type { Kept, Lists } from './tab-state'
 import type { DrawnPrs } from './tab-pr-steps'
+import { NO_FOLD } from './tab-closed-steps'
+import type { DrawnFolds } from './tab-closed-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { later, dispose, request, applyHost, READ_TIMEOUT_MS } from './tab-host'
 import type { HostContext } from './tab-host'
-import { measure, animateDraw } from './tab-motion'
+import { measure, animateDraw, holdSpaces } from './tab-motion'
+import { fadeGoalLabel, goalLabelShown } from './tab-goal-label'
+import { restCounts } from './tab-count-motion'
 import { wakeForMoves } from './tab-wake'
 import { applyPageVariables } from './tab-page-variables'
+import { freeGoalSpace, holdGoalSpace, setStatusStep } from './tab-goal-place'
 import './list-input'
-import { afterDraw, dispatch, drawnTab, openFresh, poll, read, selectedId } from './tab-ui'
+import { afterDraw, dispatch, drawnTab, openFresh, poll, read, redrawView, selectedId } from './tab-ui'
 import { restoreState } from './tab-swap'
+import { enterPlace, leavePlace } from './tab-places'
 import { foldAllHere } from './tab-fold-all'
 import { pressCollapseKey, tabRows } from './tab-rows'
 import { Banner } from './tab-parts'
@@ -37,10 +43,12 @@ const LOADING_DELAY_MS = 300
 function App({
   lists,
   prs,
+  folds,
   status,
 }: {
   lists: Lists | null
   prs: DrawnPrs | null
+  folds: DrawnFolds
   status: DrawnStatus | null
 }): ComponentChildren {
   if (!tabState.view || !lists)
@@ -68,15 +76,15 @@ function App({
       {tabState.ui.isHelpShown ? (
         <HelpPage version={helpVersionText(VERSION, v.isNextBuild === true)} />
       ) : shown === 'needsYou' ? (
-        <NeedsYou v={v} lists={lists} now={now} />
+        <NeedsYou v={v} lists={lists} folds={folds} now={now} />
       ) : shown === 'findings' ? (
-        <Findings v={v} lists={lists} now={now} />
+        <Findings v={v} lists={lists} folds={folds} now={now} />
       ) : shown === 'prs' ? (
         prs ? (
-          <Prs v={v} prs={prs} now={now} />
+          <Prs v={v} prs={prs} fold={folds.pr ?? NO_FOLD} now={now} />
         ) : null
       ) : (
-        <StatusTab v={v} drawn={status ?? { head: [], fold: [], goal: [], later: [], rows: [] }} />
+        <StatusTab v={v} drawn={status ?? { head: [], fold: [], goal: [], later: [], rows: [], folded: {} }} />
       )}
       <footer>
         {tabState.isDemo || !DEMO_BUTTON ? null : (
@@ -99,21 +107,40 @@ function draw() {
   if (tabState.isDisposed || !tabState.isActive) return
   const page = `${drawnTab()}${tabState.ui.isHelpShown ? ' help' : ''}`
   const isPageSwitch = drawnPage !== null && page !== drawnPage
+  const place = tabState.ui.isHelpShown ? 'help' : drawnTab()
+  const isPlaceSwitch = leavePlace(place)
   if (isPageSwitch) document.documentElement.classList.add('page-switched', 'page-switching')
   drawnPage = page
+  if (isPageSwitch) restCounts()
   const before = measure()
+  freeGoalSpace()
+  const goalLabel = goalLabelShown()
   const step = tabState.view ? stepLists(tabState.view) : null
   tabState.lastLists = step?.lists ?? null
   tabState.lastPrs = step?.prs ?? null
+  tabState.lastFolds = step?.folds ?? null
   tabState.lastStatus = step?.status ?? null
   tabState.lastBanners = step?.banners ?? null
-  wakeForMoves()
-  const app = () => <App lists={tabState.lastLists} prs={tabState.lastPrs} status={tabState.lastStatus} />
+  tabState.lastCounts = step?.counts ?? null
+  holdSpaces(step?.drawnAt ?? Date.now())
+  setStatusStep()
+  const app = () => (
+    <App
+      lists={tabState.lastLists}
+      prs={tabState.lastPrs}
+      folds={tabState.lastFolds ?? {}}
+      status={tabState.lastStatus}
+    />
+  )
   render(app(), root)
   if (settleAnswers(root)) render(app(), root)
+  wakeForMoves()
   watchAnswers()
+  holdGoalSpace()
   animateDraw(before, step?.changed ?? new Set(), step?.drawnAt ?? Date.now())
+  fadeGoalLabel(goalLabel)
   if (isPageSwitch) endPageSwitch()
+  if (isPlaceSwitch) enterPlace(place)
   noteStatusInView()
   const focusField = tabState.focusField
   const fieldToFocus = focusField !== null ? document.getElementById(`type-${focusField}`) : null
@@ -178,7 +205,7 @@ document.addEventListener(
     const target = e.target as HTMLElement | null
     if (target?.closest('input, textarea')) {
       const id = tabState.ui.typing
-      if (e.key === 'Escape' && target.tagName === 'INPUT' && id !== null)
+      if (e.key === 'Escape' && target.matches('input, textarea.field') && id !== null)
         dispatch([{ type: 'close-field', id, isDiscard: false }])
       return
     }
@@ -296,15 +323,31 @@ function startPage() {
   }, LOADING_DELAY_MS)
 }
 
+/** Reads the page's first view before it replaces the page that swaps to it, so its first draw has the rows. */
+async function preparePage(kept: Kept): Promise<boolean> {
+  if (tabState.isDisposed || !handoff || handoff.aborted) return false
+  restoreState(kept)
+  await read()
+
+  return tabState.serverView !== null
+}
+
+/**
+ * Shows the page in place of the one that swapped to it, with the state that page kept. It draws as a page after a
+ * switch does, at once, since the page it replaces already showed.
+ */
 function activatePage(kept: Kept) {
   if (tabState.isDisposed || !handoff || handoff.aborted) throw new Error('The new page stopped.')
   restoreState(kept)
+  redrawView()
   tabState.isActive = true
   applyPageVariables()
+  document.documentElement.classList.add('page-switched', 'page-switching')
   draw()
+  endPageSwitch()
 }
 
-if (handoff) handoff.ready({ initialize, activate: activatePage, start: startPage, dispose })
+if (handoff) handoff.ready({ initialize, prepare: preparePage, activate: activatePage, start: startPage, dispose })
 else {
   applyPageVariables()
   if (!restoreState()) openFresh()

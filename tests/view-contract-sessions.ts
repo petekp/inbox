@@ -123,7 +123,6 @@ function met(now: number, agent: string): Session {
           o.serves[x.id] === 'none' ? x : { ...x, status: 'done', closedAt: now - 40 * MIN, changedAt: now - 40 * MIN },
         ),
         children: o.children.filter(c => c.endedAt !== null),
-        suggestedGoal: 'Flick ships in the beta',
         changedAt: now - 3 * 60 * MIN,
         quietCalls: 5,
       },
@@ -223,11 +222,33 @@ function distinct(s: Session, now: number): Session {
   }
 }
 
+/** More finished subjects than an open done fold lists at first, so it ends in a Show earlier line. */
+export function longDoneFold(now: number, agent: string): Session {
+  const s = demoSession(now, agent)
+  const o = s.ledger.overview!
+  const done = Array.from({ length: 32 }, (_, n) =>
+    subject(`s${40 + n}`, 'done', `Old task ${n + 1}`, `finished part ${n + 1}`, now - (3 + n) * DAY),
+  )
+
+  return {
+    ...s,
+    ledger: {
+      ...s.ledger,
+      overview: {
+        ...o,
+        subjects: [...o.subjects, ...done],
+        serves: { ...o.serves, ...Object.fromEntries(done.map(x => [x.id, 'none' as const])) },
+      },
+    },
+  }
+}
+
 export function contractSessions(now: number, agent: string): { name: string; session: Session }[] {
   return [
     { name: 'goal under way', session: underWay(now, agent) },
     { name: 'goal met', session: met(now, agent) },
     { name: 'goal just set', session: justSet(now, agent) },
     { name: 'subjects in milestones’ places', session: inPlace(now, agent) },
+    { name: 'a done fold longer than it lists at first', session: longDoneFold(now, agent) },
   ].map(({ name, session }) => ({ name, session: distinct(session, now) }))
 }

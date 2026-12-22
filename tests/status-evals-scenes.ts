@@ -1,103 +1,22 @@
 import { statusListRows } from '../core/view/status-folds'
-import { HELD_MARK } from '../core/view/help'
 import { nameKey } from '../core/domain/status-limits'
-import type { SubjectStatus } from '../types'
 import { minutes } from '../evals/status-replay'
-import type { CallLog } from '../evals/status-replay'
-import { subject } from './status-evals-scene-base'
+import {
+  subject,
+  workClosedMilestone,
+  statusCall,
+  withGoal,
+  withGoalBefore,
+  withLeftGoal,
+  withTypedGoalBefore,
+  childFinished,
+  CLEAR,
+  withEngineRestates,
+  s1Of,
+  s2Of,
+  allDone,
+} from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
-
-function statusCall(answer: string): CallLog {
-  return { kind: 'status', answers: [answer], model: null, ms: 0, outputTokens: null, costUsd: null, overLimit: null }
-}
-
-function withGoal(s: Scene) {
-  const milestone = (id: string, name: string, status: SubjectStatus) => ({
-    id,
-    name,
-    status,
-    text: 'under way',
-    was: null,
-    changedAt: minutes(0),
-    closedAt: null,
-  })
-  s.after.goal = {
-    text: 'Offline sync in both stores',
-    setAt: minutes(0),
-    metAt: null,
-    was: null,
-    isAwaitingMilestones: false,
-    source: 'inferred',
-  }
-  s.after.milestones = [
-    milestone('m1', 'Edits survive offline', 'working'),
-    milestone('m2', 'Conflicts resolved', 'queued'),
-  ]
-  s.after.serves = { s1: 'm1', s2: 'm2' }
-  s.facts.goal = {
-    text: 'Offline sync in both stores',
-    match: 'offline sync',
-    milestones: [
-      { id: 'survive', name: 'Edits survive offline', match: 'survive', state: 'working' },
-      { id: 'resolved', name: 'Conflicts resolved', match: 'conflict', state: 'queued' },
-    ],
-  }
-  s.facts.pieces[0]!.serves = 'survive'
-  s.facts.pieces[1]!.serves = 'resolved'
-}
-
-/** The same inferred goal before the step and after it, with its work open. */
-function withGoalBefore(s: Scene) {
-  withGoal(s)
-  s.before = { ...s.before, goal: s.after.goal, milestones: s.after.milestones, serves: s.after.serves }
-}
-
-/** An inferred goal before the step and still after it, which the facts say the work has left. */
-function withLeftGoal(s: Scene) {
-  withGoalBefore(s)
-  s.facts.goal = { ...s.facts.goal!, milestones: [], isLeft: true }
-}
-
-/** A typed goal before the step, with its work open, and none after it. */
-function withTypedGoalBefore(s: Scene) {
-  withGoal(s)
-  s.before = {
-    ...s.before,
-    goal: { ...s.after.goal!, source: 'typed' },
-    milestones: s.after.milestones,
-    serves: s.after.serves,
-  }
-  s.after.goal = null
-}
-
-/** The engine's child is a delegate that finished, and the engine still works, with `text` as where it stands. */
-function childFinished(s: Scene, text: string) {
-  s.after.children[0] = { ...s.after.children[0]!, kind: 'delegate', endedAt: minutes(8), delegateState: 'finished' }
-  s.after.subjects[0]!.text = text
-  s.facts.pieces[0]!.left = '\\bmerg(e|ing)\\b'
-}
-
-/** A second child of the engine, a subagent that still runs. */
-function secondChildRunning(s: Scene) {
-  const running = { id: 'c2', ref: 'toolu_b', kind: 'subagent', endedAt: null, delegateState: null } as const
-  s.after.children.push({ ...s.after.children[0]!, ...running })
-}
-
-const CLEAR = { text: 'Get offline sync into both stores', match: 'offline sync' }
-
-function withEngineRestates(s: Scene) {
-  s.facts.pieces = s.facts.pieces.map(p =>
-    p.id === 'engine' ? { ...p, restates: 'review(ing)? the (sync )?engine' } : p,
-  )
-}
-
-const s1Of = (s: Scene) => s.after.subjects[0]!
-const s2Of = (s: Scene) => s.after.subjects[1]!
-const allDone = (s: Scene, description: string) => {
-  s.facts.pieces = s.facts.pieces.map(p => ({ ...p, state: 'done' }))
-  s.after.subjects = s.after.subjects.map(x => ({ ...x, status: 'done', closedAt: minutes(10) }))
-  s.after.head = { title: 'Offline sync', description }
-}
 
 export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene) => void }> = {
   'no-time-words': { bad: s => (s1Of(s).text = 'synced 5m ago') },
@@ -184,7 +103,12 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
     },
     bad: withLeftGoal,
   },
-  'goal-only-when-clear': { bad: withGoal },
+  'goal-only-when-clear': {
+    bad: s => {
+      s.facts.hasNoGoal = true
+      withGoal(s)
+    },
+  },
   'goal-when-clear': {
     good: s => {
       s.facts.goalClear = CLEAR
@@ -192,19 +116,16 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
     },
     bad: s => (s.facts.goalClear = CLEAR),
   },
-  'goal-suggested': {
-    good: s => {
-      s.facts.goalSuggested = CLEAR
-      s.after = { ...s.after, suggestedGoal: 'Offline sync in both stores' }
-    },
-    bad: s => (s.facts.goalSuggested = CLEAR),
-  },
   'milestones-true': {
     good: withGoal,
     bad: s => {
       withGoal(s)
       s.after.milestones[1]!.status = 'done'
     },
+  },
+  'old-milestones-go': {
+    good: s => withOldGoalBefore(s, false),
+    bad: s => withOldGoalBefore(s, true),
   },
   'milestones-shape': {
     good: withGoal,
@@ -278,15 +199,26 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
     good: s => {
       workClosedMilestone(s)
       const answer = 'DONE: s1 | syncs on reconnect\nMILESTONE: done | m1 | under way'
-      s.calls = [{ ...statusCall(answer), answers: [answer, 'SUGGEST: -'] }]
+      s.calls = [{ ...statusCall(answer), answers: [answer, 'GOAL: -'] }]
     },
-    bad: workClosedMilestone,
+    bad: s => {
+      workClosedMilestone(s)
+      const first = 'DONE: s1 | syncs on reconnect'
+      s.calls = [{ ...statusCall(first), answers: [first, 'DONE: m1 | ignored by the goal retry'] }]
+    },
   },
   'held-milestone': {
     good: withGoal,
     bad: s => {
       withGoal(s)
-      s.page = p => (p.goal!.milestones[0]!.mark = HELD_MARK.mark)
+      s.page = p => (p.goal!.milestones[0]!.tone = 'needsYou')
+    },
+  },
+  'held-milestone-open': {
+    good: withGoal,
+    bad: s => {
+      withGoal(s)
+      s.after.milestones[1]!.status = 'done'
     },
   },
   'other-work-shows-news': {
@@ -344,192 +276,25 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
   },
 }
 
-function workClosedMilestone(s: Scene) {
-  withGoalBefore(s)
-  s.after = {
-    ...s.after,
-    milestones: s.after.milestones.map(m =>
-      m.id === 'm1' ? { ...m, status: 'done' as const, changedAt: minutes(10), closedAt: minutes(10) } : m,
-    ),
+function withOldGoalBefore(s: Scene, isKept: boolean) {
+  withGoal(s)
+  const old = {
+    id: 'm0',
+    name: '2.4 published',
+    status: 'done' as const,
+    text: 'live in both stores',
+    was: null,
+    changedAt: minutes(-30),
+    closedAt: minutes(-30),
   }
-  s.calls = [statusCall('DONE: s1 | syncs on reconnect')]
+  const oldGoal = {
+    text: 'Notes 2.4 in the store',
+    setAt: minutes(-60),
+    metAt: minutes(-30),
+    was: null,
+    isAwaitingMilestones: false,
+    source: 'inferred' as const,
+  }
+  s.before = { ...s.before, goal: oldGoal, milestones: [old] }
+  if (isKept) s.after.milestones = [old, ...s.after.milestones]
 }
-
-function milestoneOnly(s: Scene) {
-  withGoal(s)
-  s.after.subjects.pop()
-  delete s.after.serves.s2
-  s.after.askSubjects = { i1: ['m2'] }
-}
-
-function oneMilestoneForBoth(s: Scene, survive: 'working' | 'done', status: SubjectStatus) {
-  withGoal(s)
-  s.after.milestones = [{ ...s.after.milestones[0]!, name: 'Offline sync built', status }]
-  s.after.serves = { s1: 'm1', s2: 'm1' }
-  s.facts.goal!.milestones[0]!.state = survive
-}
-
-function inSteps(s: Scene, first: SubjectStatus, isOtherKept = true) {
-  withGoal(s)
-  const [m1, m2] = s.after.milestones
-  const steps = [
-    { ...m1!, name: 'Survive fix built', status: first },
-    { ...m1!, id: 'm3', status: 'queued' as const },
-  ]
-  s.after.milestones = isOtherKept ? [...steps, m2!] : steps
-}
-
-function renamedMilestone(s: Scene, status: SubjectStatus) {
-  withGoal(s)
-  s.after.milestones[0] = { ...s.after.milestones[0]!, name: 'Offline editing works', status }
-}
-
-function milestoneChanged(s: Scene, at: number) {
-  milestoneOnly(s)
-  s.facts.changed = ['conflicts']
-  s.after.milestones[1]!.changedAt = minutes(at)
-}
-
-function linkedToMilestones(s: Scene, holdsUp: string[], ids: string[]) {
-  withGoal(s)
-  s.facts.asks[0]!.holdsUp = holdsUp
-  s.after.askSubjects = ids.length > 0 ? { i1: ids } : {}
-}
-
-export const PATH_SCENES: { rule: string; path: string; good: (s: Scene) => void; bad: (s: Scene) => void }[] = [
-  {
-    rule: 'no-wait-on-person',
-    path: 'a subject that says it waits on the person',
-    good: () => undefined,
-    bad: s => {
-      s.after.subjects = s.after.subjects.map(x => (x.id === 's1' ? { ...x, text: 'waits on your yes' } : x))
-    },
-  },
-  {
-    rule: 'child-not-restated',
-    path: "a subject that restates its child's label after the child finished",
-    good: s => {
-      withEngineRestates(s)
-      s.after.subjects = s.after.subjects.map(x => (x.id === 's1' ? { ...x, text: 'reviewing the engine diff' } : x))
-      s.after.children = s.after.children.map(c => ({ ...c, endedAt: minutes(8) }))
-    },
-    bad: s => {
-      withEngineRestates(s)
-      s.after.subjects = s.after.subjects.map(x => (x.id === 's1' ? { ...x, text: 'reviewing the engine diff' } : x))
-    },
-  },
-  {
-    rule: 'head-title',
-    path: 'a head with no description once no subject is working or waiting',
-    good: s => allDone(s, ''),
-    bad: s => (s.after.head = { title: 'Offline sync', description: '' }),
-  },
-  {
-    rule: 'head-follows',
-    path: 'a description cleared under the same title',
-    good: s => (s.after.head = { title: 'Offline sync', description: '' }),
-    bad: s => (s.after.head = { title: 'Offline sync', description: 'Fixing the lint error' }),
-  },
-  {
-    rule: 'open-pieces-kept',
-    path: 'a queued piece that is the only one serving its milestone',
-    good: milestoneOnly,
-    bad: s => {
-      milestoneOnly(s)
-      s.facts.pieces[0]!.servesAlso = 'resolved'
-    },
-  },
-  {
-    rule: 'open-pieces-kept',
-    path: 'a queued piece whose milestone is closed',
-    good: milestoneOnly,
-    bad: s => {
-      milestoneOnly(s)
-      s.after.milestones[1]!.status = 'done'
-    },
-  },
-  {
-    rule: 'asks-linked',
-    path: 'a link to the milestone a held piece is the whole of',
-    good: milestoneOnly,
-    bad: s => {
-      milestoneOnly(s)
-      s.after.askSubjects = { i1: ['m1'] }
-    },
-  },
-  {
-    rule: 'asks-linked',
-    path: 'a link to a milestone a held piece also serves',
-    good: s => {
-      linkedToMilestones(s, ['conflicts'], ['s2', 'm1'])
-      s.facts.pieces[1]!.servesAlso = 'survive'
-    },
-    bad: s => linkedToMilestones(s, ['conflicts'], ['s2', 'm1']),
-  },
-  {
-    rule: 'asks-linked',
-    path: 'an ask that holds up nothing',
-    good: s => linkedToMilestones(s, [], []),
-    bad: s => linkedToMilestones(s, [], ['m1']),
-  },
-  {
-    rule: 'milestones-true',
-    path: 'a milestone named its own way, found by the subject it holds',
-    good: s => renamedMilestone(s, 'working'),
-    bad: s => renamedMilestone(s, 'queued'),
-  },
-  {
-    rule: 'milestones-true',
-    path: 'one milestone for a working and a queued milestone',
-    good: s => oneMilestoneForBoth(s, 'working', 'working'),
-    bad: s => oneMilestoneForBoth(s, 'working', 'queued'),
-  },
-  {
-    rule: 'milestones-true',
-    path: 'a working milestone planned in steps',
-    good: s => inSteps(s, 'working'),
-    bad: s => inSteps(s, 'queued'),
-  },
-  {
-    rule: 'milestones-true',
-    path: 'a working milestone in steps, the other outcome left out',
-    good: s => inSteps(s, 'working'),
-    bad: s => inSteps(s, 'working', false),
-  },
-  {
-    rule: 'milestones-true',
-    path: 'one milestone for a done and a queued milestone',
-    good: s => oneMilestoneForBoth(s, 'done', 'queued'),
-    bad: s => oneMilestoneForBoth(s, 'done', 'done'),
-  },
-  {
-    rule: 'step-left-named',
-    path: 'a subject with one child finished and one still running',
-    good: s => {
-      childFinished(s, 'syncs on reconnect')
-      secondChildRunning(s)
-    },
-    bad: s => childFinished(s, 'syncs on reconnect'),
-  },
-  {
-    rule: 'step-left-named',
-    path: 'a subject an open ask holds up',
-    good: s => {
-      childFinished(s, 'syncs on reconnect')
-      s.after.askSubjects = { i1: ['s1'] }
-    },
-    bad: s => childFinished(s, 'syncs on reconnect'),
-  },
-  {
-    rule: 'head-follows',
-    path: 'a head that moves back to the focus at a step where the focus did not move',
-    good: s => (s.before.head = { title: 'Lint error', description: 'Fixing the lint error' }),
-    bad: s => (s.before.head = { title: 'Offline sync', description: 'Wiring the settings toggle' }),
-  },
-  {
-    rule: 'changes-move',
-    path: 'a changed piece drawn as its milestone',
-    good: s => milestoneChanged(s, 10),
-    bad: s => milestoneChanged(s, 0),
-  },
-]

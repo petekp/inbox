@@ -6,15 +6,19 @@ import type { GhRun, PrShared } from '../domain/pr-fetch'
 import type { Effect } from '../view/press-reducer'
 import type { AnswerMessage } from '../domain/press-messages'
 import type { DelegateSession } from '../remote/hc-terminals'
+import type { AskBelow } from '../domain/ask-match'
 import { parsedReply, applied } from './session-turns'
 import { needsCatchUp, appliedCatchUp } from './session-status'
 import type { SendOutcome } from './session-presses'
 import type { CommandStore } from './remote-command-state'
 import type { CallKind, ProcessFailure, Session, HostTask } from '../../types'
 import { askAndWriteStatus, readForStatus } from './status-records'
+import { withSignInStop } from '../domain/stops'
 import { askedCall, heardCall, withAnswer, withCall } from './call-record'
 import type { HeardCall } from './call-record'
 import type { StatusCall, StatusRecords } from './status-records'
+import { withPreviewPages } from './preview-pages'
+import type { SessionPreviews } from './preview-pages'
 
 type Exclusive<T> = { acquired: true; value: T } | { acquired: false }
 
@@ -41,7 +45,11 @@ export function exclusiveKeys(): {
 }
 
 /** Keys whose runs go one after another in this process, each starting when the one before it has settled. */
-export function orderedKeys(): { run<T>(key: string, fn: () => Promise<T>): Promise<T> } {
+export function orderedKeys(): {
+  run<T>(key: string, fn: () => Promise<T>): Promise<T>
+  /** True while a run for `key` is waiting or running. */
+  isHeld(key: string): boolean
+} {
   const tails = new Map<string, Promise<unknown>>()
 
   return {
@@ -55,6 +63,7 @@ export function orderedKeys(): { run<T>(key: string, fn: () => Promise<T>): Prom
 
       return result
     },
+    isHeld: key => tails.has(key),
   }
 }
 
@@ -64,14 +73,15 @@ export const CATCH_UP_CALL: CallKind = { call: 'ledger', reads: 'catch-up' }
 /**
  * What a host knows about one model call besides its answer: the model it asked for, or null when the call ran on the
  * conversation's model, the model that answered when the host says, and why the call gave no answer. `cause` says
- * whether the call's process failed, the call ended with an error, or it ended with no text; absent, an `error` reads
- * as an error and none as no text. `process` is the failed process, for a host that runs the call as one.
+ * whether the call's process failed, the call ended with an error, it ended with no text, or the model refused it for
+ * want of a sign-in; absent, an `error` reads as an error and none as no text. `process` is the failed process, for a
+ * host that runs the call as one.
  */
 export type CallReport = {
   model: string | null
   answeredBy?: string
   error?: string
-  cause?: 'process' | 'error' | 'no-reply'
+  cause?: 'process' | 'error' | 'no-reply' | 'sign-in'
   process?: ProcessFailure
 }
 
@@ -118,6 +128,8 @@ export type SessionHost<S extends Session> = {
    */
   fetchPrsInBackground(): void
   refreshPrsIfDue?(): Promise<void>
+  /** Asks Herdr what the session's delegates do, at most each `HERDR_CHECK_MS`, as while a look shows the Status. */
+  checkDelegatesIfDue?(): Promise<void>
   gh: {
     /**
      * What every session of the host shares about GitHub, so a view one session read lately serves the others, and
@@ -131,10 +143,17 @@ export type SessionHost<S extends Session> = {
     find(): Promise<string | null>
     /** Drops the gh `find` kept, so the next call looks again. */
     forget(): void
-    /** Runs gh for the session. `onUnstartable` is called when a run cannot start. */
+    /** Runs `bin`, a gh, glab, git or ls, in the session's folder. `onUnstartable` is called when a run cannot start. */
     run(s: S, bin: string, onUnstartable: () => void): GhRun
     /** Reports whether gh was found. */
     noteMissing(isMissing: boolean): void
+  }
+  /** glab, which reads GitLab merge requests. `gh.run` runs the one `find` gives. */
+  glab: {
+    /** The glab to run, or null when none starts. */
+    find(): Promise<string | null>
+    /** Drops the glab `find` kept, so the next call looks again. */
+    forget(): void
   }
   /** How long a closed row stays settled before the agent is told about it. */
   settleWindowMs: number
@@ -146,6 +165,8 @@ export type SessionHost<S extends Session> = {
   comparePage: string
   /** Whether a background subagent's report reaches the chat, from the host's `compare-in-background` support. */
   compareInBackground: boolean
+  /** Whether a remote Inbox client can send a Resume press for a stopped turn on this host. */
+  supportsResume?: boolean
 }
 
 /**
@@ -155,9 +176,18 @@ export type SessionHost<S extends Session> = {
 export type CatchUpReply =
   /**
    * `source` is the text the answer may quote code blocks from, or null when the model read the conversation itself.
-   * `statusCall` is null when the host has nothing for the Status call to read, so it writes no Status.
+   * `conversation` is the conversation the answer is checked against, as `flattenConversation` writes it, or null when
+   * the host has none. `statusCall` is null when the host has nothing for the Status call to read, so it writes no
+   * Status.
    */
-  | { kind: 'reply'; text: string; source: string | null; statusCall: StatusCall | null; heard: HeardCall | null }
+  | {
+      kind: 'reply'
+      text: string
+      source: string | null
+      conversation: string | null
+      statusCall: StatusCall | null
+      heard: HeardCall | null
+    }
   /** The model gave no answer. */
   | { kind: 'failed'; heard: HeardCall | null }
   /** There is no conversation to read, so the pending exchanges run instead. */
@@ -166,8 +196,12 @@ export type CatchUpReply =
 export type UpdateHost<S extends Session> = Pick<SessionHost<S>, 'now' | 'read' | 'update' | 'exclusive' | 'ask'> & {
   /** The host's names, which the ledger call's system text uses. */
   names: Host
-  /** The delegate session this is, as `core/remote/hc-terminals.ts:delegateSession` reads it, or null when it is none. */
   delegate(): Promise<DelegateSession | null>
+  /**
+   * The open questions and tasks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them.
+   * An update adds no ask that repeats one of them. Absent, or when the read fails, none.
+   */
+  asksBelow?(): Promise<readonly AskBelow[]>
   /**
    * Has the inbox model read the whole conversation, and returns its answer for `runUpdates` to apply. Absent when
    * the host cannot read the conversation.
@@ -185,6 +219,8 @@ export type UpdateHost<S extends Session> = Pick<SessionHost<S>, 'now' | 'read' 
   background?(statuses: Promise<void>): void
   /** Where a next build keeps a record of each Status call. A release build passes none, and records nothing. */
   records?: StatusRecords
+  /** The session's previews pages, which an applied answer names and writes, as a tool call does. Absent: none. */
+  previews?: SessionPreviews
 }
 
 /**
@@ -208,6 +244,7 @@ export async function askOverConversation(
         kind: 'reply',
         text: heard.text,
         source: conversation,
+        conversation,
         statusCall: { exchange: { kind: 'catch-up', conversation }, ask: host.ask },
         heard,
       }
@@ -271,7 +308,10 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
     if (host.background) host.background(settled)
     else writing.push(settled)
   }
+  const paged = (s: S) => (host.previews ? withPreviewPages(s, host.previews.place) : s)
   const isDelegate = (await host.delegate().catch(() => null)) !== null
+  const readBelow = async (): Promise<readonly AskBelow[]> =>
+    isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => [])
   try {
     while (hasWork(await host.read())) {
       const held = await host.exclusive(async () => {
@@ -280,6 +320,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             const s = await host.update(x => ({ ...x, presence: { ...x.presence, isUpdating: hasWork(x) } }))
             if (!hasWork(s)) break
             if (wantsCatchUp(s)) {
+              const askedAt = await host.now()
               const reply = await host.catchUp!(s).catch((): CatchUpReply => ({ kind: 'failed', heard: null }))
               if (reply.kind === 'unreadable') {
                 canCatchUp = false
@@ -290,17 +331,35 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
               const at = await host.now()
               const noted = (x: S) =>
                 reply.heard
-                  ? withAnswer(
-                      withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at),
-                      CATCH_UP_CALL,
-                      reply.heard,
-                      parsed !== null,
+                  ? withSignInStop(
+                      withAnswer(
+                        withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at),
+                        CATCH_UP_CALL,
+                        reply.heard,
+                        parsed !== null,
+                        at,
+                        x.ledger.turn,
+                      ),
+                      reply.heard.report?.cause === 'sign-in',
                       at,
-                      x.ledger.turn,
                     )
                   : x
-              const after = await host.update(x => appliedCatchUp(noted(x), s, parsed, at, isDelegate))
-              if (!parsed) return 'stop' as const
+              let isApplied = true
+              const below = parsed ? await readBelow() : []
+              const after = await host.update(x => {
+                if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
+                  isApplied = false
+                  return x
+                }
+                const answer = parsed && {
+                  update: parsed,
+                  conversation: reply.kind === 'reply' ? reply.conversation : null,
+                  askedAt,
+                }
+                return paged(appliedCatchUp(noted(x), s, answer, at, isDelegate, below))
+              })
+              if (!isApplied || !parsed) return 'stop' as const
+              await host.previews?.write(after.ledger)
               if (reply.kind === 'reply' && reply.statusCall)
                 followUp(writeStatus(after, reply.statusCall, s.hostTasks))
               continue
@@ -310,28 +369,35 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             const kind = { call: 'ledger', reads: 'reply', isRetry: next.failed === true } as const
             const asked = await askedCall(host.ask, buildPrompt(s.ledger, next.ex), systemText(host.names), kind)
             const parsed = parsedReply(next.ex, asked.text)
+            const below = parsed ? await readBelow() : []
             let isApplied = false as boolean
             const after = await host.update(async current => {
               const at = await host.now()
-              const heard = { ...asked, ms: at - promptAt }
-              const x = withAnswer(
-                withCall(current, kind, heard, parsed !== null, at),
-                kind,
-                heard,
-                parsed !== null,
+              const heard = { ...asked, startedAt: promptAt, ms: at - promptAt }
+              const x = withSignInStop(
+                withAnswer(
+                  withCall(current, kind, heard, parsed !== null, at),
+                  kind,
+                  heard,
+                  parsed !== null,
+                  at,
+                  next.ex.turn,
+                ),
+                asked.report?.cause === 'sign-in',
                 at,
-                next.ex.turn,
               )
               isApplied = false
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x
               isApplied = parsed !== null
 
-              return applied(x, parsed, at, promptAt, isDelegate)
+              return paged(applied(x, parsed, at, promptAt, isDelegate, below))
             })
-            if (isApplied)
+            if (isApplied) {
+              await host.previews?.write(after.ledger)
               followUp(
                 writeStatus(after, { exchange: { kind: 'reply', exchange: next.ex }, ask: host.ask }, next.ex.tasks),
               )
+            }
             if (after.pending[0]?.failed && !next.failed) return 'stop' as const
           }
         } finally {

@@ -1,0 +1,13 @@
+Focus now: Adding a weekly digest email to the notifications service; the digest is out, and the person asked for nothing more
+Pieces of work:
+- Digest rollout (also called the launch): delivered. The first digest went to all users. Changed at this step.
+- Unsubscribe link: delivered. One click unsubscribes from the digest, with no sign-in.
+- Digest template: delivered. The email lists the week's activity and renders in the main mail apps.
+- Send scheduler: delivered. Each user gets the digest on Monday morning in their own time zone.
+- Opt-out preference: delivered. Users can turn the digest off in their preferences.
+Open asks:
+- none
+Not work:
+- finding: Hard-bounced addresses are never removed from the mailing list; outside this task
+Running work:
+- none

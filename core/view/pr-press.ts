@@ -2,11 +2,13 @@ import type { LastAction, Ledger, PrCheck, PressKind, PrThread, PrView } from '.
 import type { Effect } from './press-reducer'
 import type { PrActionId, RowPress } from '../domain/presses'
 import { isAgain, outAction, pressFeedbackIn, pressOutAction } from './feedback'
-import type { ActionEmphasis } from './rows'
+import { isRetryRefused, sessionKeyOf, type OutsideSession } from './rows'
+import type { ActionEmphasis, SessionKey } from './rows'
 import type { PressState } from './feedback'
 import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
 import { failedSibling, isSameRun, runOf } from '../domain/pr-checks'
 import { checkKey } from '../domain/prs'
+import { forgeOfRepo, gitlabParts, glabHostname, prName, prNoun } from '../domain/forge'
 import { PR_READ_WAIT_MS } from './timing'
 
 /** Fetches every PR the session tracks. */
@@ -40,11 +42,11 @@ export function commentEffect(pr: PrView, t: PrThread): Effect {
 }
 
 export function prPageEffect(pr: PrView): Effect {
-  return { kind: 'open', target: pr.url, name: `PR #${pr.number}` }
+  return { kind: 'open', target: pr.url, name: prName(pr.ref, pr.number) }
 }
 
 export function logEffect(pr: PrView, check: PrCheck): Effect {
-  return { kind: 'open', target: check.url ?? pr.url, name: check.url ? 'the log' : `PR #${pr.number}` }
+  return { kind: 'open', target: check.url ?? pr.url, name: check.url ? 'the log' : prName(pr.ref, pr.number) }
 }
 
 export const RERUN_LABEL = 'Re-run'
@@ -69,10 +71,26 @@ export function sameRunChecks(pr: PrView, c: PrCheck): PrCheck[] {
 
 /**
  * The gh arguments that re-run a workflow run's failed and cancelled jobs, and the jobs that need them. GitHub keeps
- * the jobs that passed, and refuses the re-run while the run is still running.
+ * the jobs that passed, and refuses the re-run while the run is still running. On GitLab, the glab arguments that
+ * retry a pipeline's failed and cancelled jobs.
  */
 export function rerunArgs(e: Extract<Effect, { kind: 'rerun' }>): string[] {
-  return ['run', 'rerun', e.run, '--failed', '-R', e.repo]
+  if (forgeOfRepo(e.repo) === 'github') return ['run', 'rerun', e.run, '--failed', '-R', e.repo]
+  const { host, path } = gitlabParts(e.repo)
+
+  return [
+    'api',
+    '--hostname',
+    glabHostname(host),
+    '-X',
+    'POST',
+    `projects/${encodeURIComponent(path)}/pipelines/${e.run}/retry`,
+  ]
+}
+
+/** The label of the button that opens a PR's page: "Open PR", or "Open merge request" on GitLab. */
+export function openPrLabel(ref: string): string {
+  return `Open ${prNoun(ref)}`
 }
 
 /** A PR press that hands off a fix. */
@@ -113,14 +131,17 @@ export function isPrReadFirstPress(p: PrPress): p is PrReadFirstPress {
 
 /** The refresh a press runs before it applies, so its row reads "Refreshing PR #12…". */
 export function readFirstEffect(pr: PrView): Effect {
-  return { kind: 'refresh-prs', name: `PR #${pr.number}` }
+  return { kind: 'refresh-prs', name: prName(pr.ref, pr.number) }
 }
 
 /**
- * The open or refresh a PR press runs first: a Local press's open or refresh, or `readFirstEffect` for a press that
- * reads the PR first. Null for a press that only sends or marks, or whose row is gone.
+ * The open or refresh a PR press runs first: Refresh PRs' `PR_REFRESH`, a Local press's open, or `readFirstEffect`
+ * for a press that reads the PR first. Null for a press that only sends or marks, or whose row is gone. `pr` is null
+ * for a press of the tab's own lines, which belongs to no PR.
  */
-export function prPressEffect(pr: PrView, p: PrPress): Effect | null {
+export function prPressEffect(pr: PrView | null, p: PrPress): Effect | null {
+  if (p.action === 'pr-refresh') return PR_REFRESH
+  if (!pr) return null
   if (isPrReadFirstPress(p)) return readFirstEffect(pr)
   switch (p.action) {
     case 'thread-open': {
@@ -228,6 +249,20 @@ export function again(row: LastPress, action: PrActionId, label: string): string
 
 export function withOut(row: LastPress, actions: PlannedPrAction[]): PrAction[] {
   return actions.map(a => ({ ...a, isOut: a.press.action === row.out }))
+}
+
+/**
+ * A PR row's buttons in the order every look shows them. A look `outside` the session draws `sessionKey` before them,
+ * as `sessionKeyOf` gives it for the row's refused message, and drops Try again while it would be refused again.
+ */
+export type PrPlan = { actions: PrAction[]; sessionKey: SessionKey | null }
+
+export function prPlan(row: LastPress, actions: PrAction[], outside: OutsideSession | null): PrPlan {
+  const delivery = row.last?.delivery
+  const reason = delivery?.state === 'failed' ? delivery.reason : null
+  const shown = isRetryRefused(reason, outside) ? actions.filter(a => a.isRetry !== true) : actions
+
+  return { actions: shown, sessionKey: sessionKeyOf(reason, outside) }
 }
 
 export function retryAction(retry: { press: PrPress; kind: PressKind } | null): PlannedPrAction[] {

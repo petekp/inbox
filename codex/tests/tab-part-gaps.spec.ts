@@ -143,8 +143,8 @@ test('the Codex tab pads each part of an open question, task and finding partGap
       copies.clear()
       if (hasCopy) copies.set(row.id, { name: 'the reply', text: 'Keep it' })
       const draw = () => {
-        const { lists } = stepLists(view)
-        render(h(tab === 'findings' ? Findings : NeedsYou, { v: view, lists, now }), root)
+        const { lists, folds } = stepLists(view)
+        render(h(tab === 'findings' ? Findings : NeedsYou, { v: view, lists, folds, now }), root)
       }
       draw()
       if (settleAnswers(root)) draw()

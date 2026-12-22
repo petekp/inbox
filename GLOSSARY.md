@@ -2,7 +2,8 @@
 
 The inbox gathers what an agent session needs from the person, and what the
 agent noticed along the way, into one place beside the conversation. The agent
-runs in Claude Code, in Codex, or in omp.
+runs in Claude Code, in Codex, in omp, or in Antigravity's agy CLI, whose
+sessions show in the Herdr look.
 
 ## Language
 
@@ -42,7 +43,10 @@ its option's button. Stored as `Item.optionDescriptions`.
 **Design choice**:
 A question whose options the agent could try and show side by side, such as
 two layouts. The agent marks it when it records the question, and the inbox
-model marks a question it adds. Only these show Compare.
+model marks a question it adds. A recorded question whose two or more options
+each have a preview is a design choice too, even when the agent left it
+unmarked (`withBody` in `core/domain/question-checks.ts`). Only these show
+Compare.
 
 **Comparison page**:
 The page an agent makes after every Compare press. The agent writes the
@@ -50,6 +54,18 @@ comparison as JSON and appends it to a copy of the template
 `hooks/compare-page.html`. The page draws the pick first, then the choices with
 their measures, then the previews. The agent's reply has no table: it gives the
 pick, the reason, anything unexpected and the page's path.
+
+**Option preview**:
+An image, page or file that shows what picking one of a question's options
+looks like, as an absolute file path or an https link. The agent gives one for
+each option when it records the question. Stored as `Item.optionPreviews`.
+
+**Previews page**:
+The page with every option's preview side by side, which a question's Open
+previews button opens. The host writes it from the comparison page template
+when the agent records the question, and rewrites it at each later inbox tool
+call: record, close or order_prs. A closed question's page stays 14 days, so
+Undo finds it, and a page unchanged for 14 days is removed.
 
 **Task**:
 Something only the person can do, such as signing in. When the agent needs
@@ -67,7 +83,8 @@ A closed item or finding that stays in place while the person replies to it.
 A row is held when its reply field is open or its draft holds unsent words,
 and the reply began before the close. It shows why it closed, does not count
 toward Asks, and offers Reply and Discard. After its reply sends, it
-becomes a settled row. After Discard, it folds at once.
+becomes a settled row. When that reply is not confirmed, it stays held and
+reads "Reply not confirmed" with the reply's words. After Discard, it folds at once.
 
 **Settled row**:
 A row drawn in place with its result after the person pressed it or the agent
@@ -91,8 +108,8 @@ settled PR takes no tint.
 
 **Mark**:
 The glyph before a row or a group title that says where its work stands or what
-kind it is, such as ◆, waits on you. Each glyph means one thing wherever a look
-draws it. `core/view/help.ts:MARK_LEGEND` lists them all.
+kind it is, such as ? for a question to you, □ for a step only you can do, or ◆, waits on your answer or approval
+for something that is not one of your questions. Each glyph means one thing wherever a look draws it. `core/view/help.ts:MARK_LEGEND` lists them all.
 Help calls them Indicators.
 
 **Result mark**:
@@ -141,11 +158,11 @@ release. It has a name, a status, a few words on where it stands, and the time
 it last changed. Its status (a subject's status, not the Status tab) is one of
 working, queued, waits on others, done and dropped. The inbox model adds and changes subjects by id, and code keeps their
 times. The inbox model also links an open question or task to the subject it
-holds up. While that item is open, the subject's mark reads ◆ in place of its
-status's mark, and the item's Asks row reads "Holds up" and the subject's name.
-Its row then has a View question or View task button, which opens Asks with
-the oldest of those items selected, and a line under its name, in the needs-you
-tone, with that item's own words.
+holds up. While that item is open, the subject keeps its status's mark, drawn
+in the needs-you tone while an open question holds it up, else in the tasks tone, and the item's Asks row reads "Holds up" and the subject's name.
+The item then hangs under the subject's description on the tree connector, as a child does: the item's mark, ? for a
+question or □ for a task, its own words in that tone, and a View question or View task button, which opens Asks with
+that item selected (the oldest question while one is open, else the oldest task).
 _Avoid_: workstream, stream, item (an item is a question or task)
 
 **Goal**:
@@ -153,32 +170,29 @@ The one outcome the session's work is for, with a finish line someone could
 check, such as "2.5 in the store". It has 2 to 5 milestones. The Status draws
 it above the head, and the head becomes its Now line. It is met once every
 milestone it keeps is done, and a met goal stays until the next one is set.
-When a new goal replaces one, the old goal's text shows under the new one as
-"↩ Prev: ...", until the person has seen it. A milestone the plan changed shows
+When a new goal replaces one, the old goal's text shows under the new one, after
+its Now line, as "↩ Prev: ...", until the person has seen it. A milestone the plan changed shows
 its old text the same way. A milestone shows no word or age beside its name:
 its mark says whether it is done, under way or waiting.
 _Avoid_: target, objective
 
 **Inferred goal**:
 A goal the inbox model set from the session, from the person's words or the
-work itself, with no press. The model replaces it with the next goal once it is
-met, or once none of the work under its open milestones is open and the work
+work itself, with no press. It is the default: while work is open and no goal
+runs, the model sets its best guess at the outcome that work leads to, and the
+person can edit or remove it. The model replaces it with the next goal once it
+is met, or once none of the work under its open milestones is open and the work
 has moved on.
 
 **Typed goal**:
 A goal the person typed in the goal's field, or an inferred goal they edited.
 It stays until it is met.
 
-**Suggested goal**:
-The goal the inbox model offers while no goal is set or the goal is met, and
-the next goal is not clear enough to set. It shows at once in the goal's place,
-as a line in the goal text's style, "Next goal: …?", with Set goal and Edit after it. Set
-goal makes it an inferred goal. Edit opens the goal's field holding its words,
-and that field's Cancel shows the suggestion again.
-
 **Removed goal**:
 A goal the person cleared with the goal's Remove button. The inbox model does not set it
-again, in the same words or in other words.
+again, in the same words or in other words, and sets no other goal for the work it
+covered. It sets a goal again only once the work clearly changes, as when new work
+starts that the removed goal did not cover.
 
 **Milestone**:
 An outcome a goal needs, such as "Sync fixed". Subjects link to it with SERVES,
@@ -186,10 +200,11 @@ only when finishing the subject is part of the milestone's outcome. A subject
 the goal does not need sits under Other work, and so does one not linked to a
 milestone yet, while the goal shows milestones. Code closes a milestone
 once all its linked subjects are closed and one is done, and the model opens it
-again when work is left. Past 6 subjects, open or done, the model splits it by theme.
+again when work is left. Code opens it again while an open ask holds it up,
+itself or through a subject that serves it. An ask linked only through finished work
+shows under the first open milestone that work serves. Past 6 subjects, open or done, the model splits it by theme.
 A milestone with one subject, named like it, and no ask of its own draws that
-subject in its place, except once the milestone is done while that subject is
-still open.
+subject in its place when both are open or both are done.
 _Avoid_: step, phase
 
 **Child**:
@@ -207,10 +222,9 @@ _Avoid_: subitem, job
 The words after a Status subject's name when its work has stalled. An open
 subject with no change for a day or more, and no child of it running, reads
 how long it has been idle, as "idle 2d", muted. Other rows show no word. A
-row that waits on the person, such as a subject held by an open question or
-task, a milestone it holds up, or a delegate at a question or an approval,
-shows the ◆ mark in the needs-you tone, not a word; a held subject also
-draws the item's own words on a line under its name. The code calls the
+row that waits on the person shows no word. A subject held by an open question or
+task, or a milestone it holds up, draws its own mark in the needs-you tone, or in the tasks tone when only open
+tasks hold it up, with the item on its own line under it. A delegate at a question or an approval shows ◆. The code calls the
 words `stall`.
 _Avoid_: age
 
@@ -256,7 +270,8 @@ waiting for your permission", while the Asks tab lists the dialog as its first
 row. The
 terminal draws no band while Claude Code's dialog is open, so this shows in
 the desktop app and omp. When the session
-stops, a second line says why, with [Resume] after an API error. Codex has
+stops, a second line says why, with [Resume] after an API error. With no
+counts, a sign-in stop takes the place of the no-count text instead. Codex has
 no band. omp has a band with the same counts and no button, which says
 `/inbox` opens the panel.
 
@@ -285,11 +300,11 @@ only the marks. The ? tab at the right end of the tab row opens it, and so does 
 closing the inbox closes it.
 
 **Person's line**:
-The line the conversation shows under the agent's `record` or `close` call,
+The line under the agent's `record`, `close` or `order_prs` call,
 written for the person, such as "Question: Which cache should the API use?". A
 call that changed nothing shows none. The agent reads its own answer to the
 call, which Codex shows in place of the line. `personLine` in
-`core/runtime/tools.ts:ToolAnswer`.
+`core/runtime/tool-answer.ts:ToolAnswer`.
 
 **Pane**:
 The `/inbox` panel beside the conversation in Claude Code, with its Status,
@@ -322,8 +337,8 @@ agent. Until then it keeps its label, so its width holds.
 **Press check**:
 What must still hold when a host applies a press. A look takes each check
 from the view the person pressed in: the row's version, a hash of its
-content, and for Merge the PR's head commit. A Herdr press and a remote
-command also carry the time they stop being valid, 24 hours after the press.
+content, and for Merge the PR's head commit. Herdr presses and remote commands
+expire within 24 hours. A scoped press expires within two minutes.
 A press whose check fails sends nothing and saves nothing, and its row says
 why. `core/domain/preconditions.ts:Precondition`.
 
@@ -339,10 +354,16 @@ The conversation saves it as `Ledger.prOrder`.
 _Avoid_: ranking, as the stored thing
 
 **Changed since**:
-A ranked open PR whose status, waiting threads or failing or cancelled checks differ from
-what the PR order recorded for it. The order records each ranked PR's status
+A ranked open PR whose status changed or that gained a waiting thread or
+blocking check. Failed checks count. A cancelled check counts unless another
+check in the same run failed. The order records each ranked PR's status
 when it is set, or at the PR's first fetch after. The tab then reads "2 PRs
 changed since", with Rank again, which asks the agent to rank the PRs again.
+
+**Supervisor**:
+A root session with a live descendant other than a delegate. Herdr opens
+**Group** for its subtree. **This session** opens its own tabs. **All**
+includes unrelated sessions.
 
 ### Looks and hosts
 

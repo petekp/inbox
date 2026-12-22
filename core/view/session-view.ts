@@ -8,6 +8,8 @@ import type { PrOrderView } from './pr-order'
 import { prRefreshView } from './pr-refresh'
 import type { PrRefreshView } from './pr-refresh'
 import { prClearActions } from './pr-tab'
+import { closedPrs, drawnPrIds } from './pr-closed'
+import type { ClosedPr } from './pr-closed'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
 import { isPrRowId } from '../domain/presses'
@@ -20,12 +22,14 @@ import type { GhSync, SyncInputs, ViewSync } from './sync-state'
 import { isRowTab } from './tabs'
 import { drawnVersions, type DrawnVersions } from './press-preconditions'
 import { allRows } from './rows'
+import { closedShown } from './closed-fold'
 import { GOAL_KEYS_ID } from './status-keys'
 import { collapsedRows } from './collapse'
 import { statusPage } from './status-page'
 import type { InboxView } from './view'
 import type { StatusPage } from './status-page'
 import type { Holds } from './timing'
+import type { OtherMachine } from '../domain/other-machine'
 import type { ShownTab } from './tabs'
 import type { FoldKind, LastAction, RowNote, Session, Turns } from '../../types'
 import { withDrawableText } from '../domain/text'
@@ -49,6 +53,8 @@ type PrTab = {
   clear: PrAction[]
   /** When the oldest press still under way on a PR row began, or null. A settled PR block that was in place then waits for it. */
   pressOutSince: number | null
+  /** The Closed list at the end of the tab, newest first, with the PRs a look still draws as blocks. `closedPrs`. */
+  closed: ClosedPr[]
 }
 
 export type SessionView = InboxView & {
@@ -64,9 +70,9 @@ export type SessionView = InboxView & {
   drawnVersions: DrawnVersions
 }
 
-/** Drops a Local result still pending after `PRESS_TIMEOUT_MS`, whose press will not finish. */
+/** Drops a Local result pending for `PRESS_TIMEOUT_MS`, whose press will not finish, at the time `readWakeAt` gives. */
 function withoutStaleResult(last: LastAction, now: number): LastAction {
-  if (last.result?.state !== 'pending' || now - last.result.at <= PRESS_TIMEOUT_MS) return last
+  if (last.result?.state !== 'pending' || now - last.result.at < PRESS_TIMEOUT_MS) return last
   const { result: _result, ...rest } = last
 
   return rest
@@ -90,7 +96,10 @@ const STORED_KEYS: ReadonlySet<string> = new Set([
   'option',
 ])
 
-/** What every look draws for session `s`, with every other text in it drawable, as `drawableText` says. */
+/**
+ * What every look draws for session `s`, with every other text in it drawable, as `drawableText` says. `otherMachine`
+ * is the Herdr machine the session runs on, when a look on another computer shows it.
+ */
 export function sessionView(
   s: Session,
   now: number,
@@ -99,10 +108,12 @@ export function sessionView(
   notes: Record<string, RowNote> = {},
   canScrollConversation = false,
   inputs: SyncInputs = NO_SYNC_INPUTS,
+  otherMachine: OtherMachine | null = null,
 ): SessionView {
   const l = s.ledger
   const lastActions = withoutStalePending(s.lastActions, now)
   const sync = viewSync(s, now, inputs)
+  const collapsed = collapsedRows(s)
 
   const inbox = inboxView({
     ledger: l,
@@ -115,18 +126,21 @@ export function sessionView(
     now,
     ...holds,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
-    collapsed: collapsedRows(s),
+    collapsed,
     canScrollConversation,
+    otherMachine,
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
-  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID]
+  const { closed } = inbox.needsYou
+  const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map(c => c.id)
+  const rowIds = [...allRows(inbox).map(r => r.id), ...closedIds, GOAL_KEYS_ID, 'session']
   const view: SessionView = {
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn),
+    statusPage: statusPage(s, now, sync.turn, collapsed),
     sync,
     drawnVersions: drawnVersions(
       s,
@@ -150,7 +164,11 @@ export function showsRunningMark(
 ): boolean {
   if (isHelpShown) return MARK_LEGEND.some(m => m.isRunning)
   if (!isRowTab(shown)) return hasRunningMark(v.statusPage)
-  if (shown === 'prs') return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions)
+  if (shown === 'prs') {
+    const isClosedRunning =
+      isUnfolded('pr') && closedShown(v.prs.closed, drawnPrIds(v.prs.drawn)).some(d => d.mark.isRunning)
+    return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions) || isClosedRunning
+  }
 
   return isRowTabRunning(v, shown, isUnfolded) || v.sync.ledger.is === 'checking'
 }
@@ -200,5 +218,10 @@ function prTabOf(
     ),
     clear: prClearActions(s.prViews, s.ledger),
     pressOutSince,
+    closed: closedPrs(s.prViews, s.ledger, lastActions),
   }
 }
+
+/** Row or PR line `id`'s last action in `view` as a key, which changes whenever the host records a press on it. */
+export const lastActionKey = (view: Pick<SessionView, 'lastActions'> | null, id: string): string =>
+  JSON.stringify(view?.lastActions[id] ?? null)

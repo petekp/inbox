@@ -3,35 +3,20 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
+import { goalLeftFor } from '../core/domain/status-goal-gate'
 import { GOAL_LEFT_MS, namesOtherVersion } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
-import { statusPrompt } from '../core/domain/status-prompt'
+import { goalBlocks } from '../core/domain/status-prompt-goal'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import type { SessionStatus } from '../types'
+import { goalBlock, linked, MIN, NEW_WORK, NEXT } from './status-goal-gate-world'
 import { after, NO_ASKS } from './status-helpers'
 
-const MIN = 60_000
-const GOAL =
-  'GOAL: Notes 2.5 in the store | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published'
-const WORK = 'NEW: working | Launch crash | fix in review\nNEW: waits-on-other | Widget polish | handed off'
-const NEXT = 'GOAL: Notes 2.6 on TestFlight | working Share extension in; queued 2.6 beta up'
-const NEW_WORK = 'NEW: working | Share extension | links make notes'
-
-const exchange = {
-  person: 'Go on',
-  trigger: null,
-  activity: [],
-  reply: 'Done.',
-  turn: 3,
-  press: null,
-  screen: '',
-  tasks: [],
-}
-const goalBlock = (o: SessionStatus, now: number) =>
-  /<goal>\n([\s\S]*?)\n<\/goal>/.exec(statusPrompt({ last: o, asks: [], tasks: [], now }, exchange))?.[1] ?? null
-
-/** The goal with the crash fix under Cleanup done and the widget polish under Widgets in, both milestones open. */
-const linked = (): SessionStatus => after(null, `${WORK}\n${GOAL}\nSERVES: s1 | m2\nSERVES: s2 | m3`, 20 * MIN)
+const awaitingMilestones = (o: SessionStatus, text: string, at: number): SessionStatus => ({
+  ...o,
+  goal: { text, setAt: at, metAt: null, was: o.goal?.text ?? null, isAwaitingMilestones: true, source: 'inferred' },
+  serves: {},
+})
 
 /**
  * The shape that stuck a session: both served milestones done while their subjects stay open, the last milestone
@@ -80,6 +65,92 @@ test('the goal is met once every milestone left is done, and unmet when one open
   expect(reopened.goal?.metAt).toBeNull()
 })
 
+test('a milestone an open ask holds up, itself or through a subject that serves it, is not done: a DONE for it changes nothing, one saved done opens again with no text, and a DONE applies once the ask closes', () => {
+  const asks = new Set(['i1'])
+  const withGoal = after(
+    null,
+    'NEW: working | Import | CSV works\nGOAL: Import ready to demo | done Import works; working Error messages; queued Demo script',
+    20,
+  )
+  const held = after(withGoal, 'SERVES: s1 | m2\nLINK: i1 | s1', 30, asks)
+  const early = after(held, 'DONE: m2 | named\nDONE: m3 | written', 40, asks)
+  const saved = {
+    ...held,
+    milestones: held.milestones.map(m => (m.id === 'm2' ? { ...m, status: 'done' as const, closedAt: 35 } : m)),
+  }
+  const loaded = applyStatus(saved, parseStatus('NO CHANGE')!, 50, asks)
+  const answered = after(early, 'DONE: m2 | named', 60)
+  const replaced = after(
+    held,
+    'DONE: m2 | named\nDONE: m3 | written\nGOAL: Export ready | working Export works; queued Export docs',
+    45,
+    asks,
+  )
+  const direct = after(
+    after(withGoal, 'SERVES: s1 | m2\nLINK: i1 | m2', 30, asks),
+    'DONE: s1 | named\nSET: m2 | working | wording left',
+    40,
+    asks,
+  )
+  const typed = after(
+    setTypedGoal(after(null, 'NEW: working | Import | CSV works\nLINK: i1 | s1', 10, asks), 'Ship import', 15),
+    'GOAL: Ship import | done Import works; working Errors\nSERVES: s1 | Import works',
+    20,
+    asks,
+  )
+  const m2 = (o: SessionStatus | null) => o?.milestones.find(m => m.id === 'm2')
+
+  expect(m2(early)).toEqual(m2(held))
+  expect(early.goal?.metAt).toBeNull()
+  expect(m2(loaded)).toMatchObject({ status: 'working', text: '', changedAt: 50, closedAt: null })
+  expect(m2(answered)?.status).toBe('done')
+  expect(answered.goal?.metAt).toBe(60)
+  expect(replaced.goal?.text).toBe('Import ready to demo')
+  expect(m2(direct)).toMatchObject({ status: 'working', text: 'wording left' })
+  expect(typed.milestones.map(m => [m.name, m.status])).toEqual([
+    ['Import works', 'working'],
+    ['Errors', 'working'],
+  ])
+})
+
+test('work filed for later keeps its milestone from closing as done, beside delivered work too, and a DROP or DONE for the milestone still applies', () => {
+  const filed = after(linked(), 'DONE: s1 | filed for later', 30 * MIN)
+  const cut = after(linked(), 'DONE: s1 | Filed for later in an issue\nDROP: m2 | filed for later', 30 * MIN)
+  const twoPieces = after(linked(), 'NEW: working | Crash report | draft\nSERVES: s3 | m2', 25 * MIN)
+  const mixed = after(twoPieces, 'DONE: s1 | merged\nDONE: s3 | filed for later', 30 * MIN)
+  const deliveredFirst = after(after(twoPieces, 'DONE: s1 | merged', 30 * MIN), 'DONE: s3 | filed for later', 40 * MIN)
+  const queued = after(
+    after(twoPieces, 'DONE: s1 | merged', 30 * MIN),
+    'DONE: s3 | filed for later\nSET: m2 | queued | report filed',
+    40 * MIN,
+  )
+  const met = after(mixed, 'DONE: m2 | crash fix merged', 35 * MIN)
+  const reworded = after(linked(), 'DONE: s1 | issue filed for later', 30 * MIN)
+  const statusOf = (o: SessionStatus) => o.milestones.find(m => m.id === 'm2')?.status
+  const m2Line = (o: SessionStatus) =>
+    goalBlocks(o, 45 * MIN)
+      .join('\n')
+      .split('\n')
+      .find(line => line.startsWith('m2 |'))
+
+  expect(statusOf(filed)).toBe('working')
+  expect(statusOf(reworded)).toBe('working')
+  expect(m2Line(deliveredFirst)).toMatch(/ \| no open work$/)
+  expect(m2Line(twoPieces)).not.toMatch(/no open work/)
+  expect(statusOf(cut)).toBe('dropped')
+  expect(statusOf(mixed)).toBe('working')
+  expect(statusOf(deliveredFirst)).toBe('working')
+  expect(statusOf(queued)).toBe('queued')
+  expect(statusOf(met)).toBe('done')
+})
+
+test('work filed for later is no progress, so a goal whose last open work was filed reads as left from its last real step', () => {
+  const dropped = after(linked(), 'DROP: s2 | handed off for good', 25 * MIN)
+  const filed = after(dropped, 'DONE: s1 | filed for later', 30 * MIN)
+
+  expect(goalLeftFor(filed, 20 * MIN + GOAL_LEFT_MS)).toBe(GOAL_LEFT_MS)
+})
+
 test('a GOAL applies in the answer whose subject DONE closes the goal’s last milestone', () => {
   const o = after(
     linked(),
@@ -114,7 +185,7 @@ test('each refused GOAL or RETIRE line is saved with why, the next call reads it
     'Notes 2.5 in the store',
   )
   expect(line(`${NEW_WORK}\n${NEXT}`)).toBe(
-    "GOAL refused: the goal's work is still open: Launch crash, Widget polish. In the same answer, close that work with DONE or DROP, or write SERVES to - for work the goal does not need, then write GOAL again. When the person cut part of the goal's outcome, write GOAL for the new outcome instead: name again in the same words each milestone it keeps, and write SERVES to - for the work of each milestone it leaves out.",
+    "GOAL refused: the goal's work is still open: Launch crash, Widget polish. In the same answer, close that work with DONE or DROP, or write SERVES to - for work the goal does not need, then write GOAL again. When the person cut part of the goal's outcome or named one it lacks, write GOAL for the outcome the person gave instead: name again in the same words each milestone it keeps, add one for each outcome the person named, with SERVES for the work toward it, and write SERVES to - for the work of each milestone it leaves out.",
   )
   expect(line(`${NEW_WORK}\nGOAL: Notes 2.6 on TestFlight | working Share extension in`)).toBe(
     'GOAL refused: a goal needs 2 to 5 milestones.',
@@ -127,9 +198,13 @@ test('each refused GOAL or RETIRE line is saved with why, the next call reads it
       'DONE: s1 | merged\nDONE: s2 | landed\nDONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nRETIRE: shipped',
     ),
   ).toBe('RETIRE refused: the goal is met. It stays until GOAL sets the next one.')
-  expect(goalBlock(after(met, NEXT, at + MIN), at + MIN)?.split('\n')[1]).toBe(
-    "GOAL refused: no open subject is outside the goal, so there is no work for a new one. Write NEW for the new goal's work in the same answer.",
-  )
+  expect(after(met, NEXT, at + MIN).goal?.text).toBe('Notes 2.6 on TestFlight')
+  expect(
+    after(met, 'GOAL: Store release finished | done Review passed; done Build uploaded', at + MIN).goalRefused,
+  ).toEqual({
+    line: 'goal',
+    why: 'no-work',
+  })
   expect(goalBlock(after(typed, 'RETIRE: moved on', at + 2 * MIN), at + 2 * MIN)?.split('\n')[1]).toBe(
     'RETIRE refused: the person typed this goal, so it is theirs until it is met.',
   )
@@ -164,6 +239,34 @@ test('a refusal for work that moved shows only while the work has not left the g
 
   expect(o.goalRefused).toEqual({ line: 'retire', why: 'moved' })
   expect(goalBlock(o, later)).toBe('Notes 2.5 in the store (no work for 30m)')
+})
+
+test('an inferred goal a saved Status holds before its milestones is not read as left however long ago it was set', () => {
+  const met = after(
+    linked(),
+    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed',
+    20 * MIN,
+  )
+  const taken = awaitingMilestones(met, 'Notes 2.6 on TestFlight', 21 * MIN)
+  const later = 21 * MIN + 51 * MIN
+
+  expect(taken.goal).toMatchObject({ text: 'Notes 2.6 on TestFlight', source: 'inferred', isAwaitingMilestones: true })
+  expect(goalBlock(taken, later)).toBe('Notes 2.6 on TestFlight (just set)')
+  expect(after(taken, 'RETIRE: moved on', later).goal?.text).toBe('Notes 2.6 on TestFlight')
+})
+
+test('a goal still waiting for its milestones after a Status call read it can be read as left, and retired', () => {
+  const met = after(
+    linked(),
+    'DONE: m2 | merged\nDONE: m3 | landed\nDONE: m4 | live\nDONE: s1 | merged\nDONE: s2 | landed',
+    20 * MIN,
+  )
+  const read = { ...awaitingMilestones(met, 'Notes 2.6 on TestFlight', 21 * MIN), lastCallReadAt: 22 * MIN }
+  const later = 21 * MIN + 51 * MIN
+
+  expect(read.goal?.isAwaitingMilestones).toBe(true)
+  expect(goalBlock(read, later)).toBe('Notes 2.6 on TestFlight (just set, no work for 51m)')
+  expect(after(read, 'RETIRE: moved on', later).goal).toBeNull()
 })
 
 test('a SERVES line whose subject names another version than its milestone links it under none', () => {
@@ -212,66 +315,47 @@ test('a saved link from a subject to a milestone of another version loads as non
   expect(after(loaded, 'RETIRE: moved on', later).goal).toBeNull()
 })
 
-test('a GOAL that cuts part of an inferred goal replaces it while its work is open, and the kept milestones keep their work', () => {
-  const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
-  const at = 25 * MIN
-  const cut = 'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; queued Web release live'
-  const revised = after(o, `${cut}\nSERVES: s2 | -`, at)
-  const cleanup = revised.milestones.find(m => m.name === 'Cleanup done')!
-
-  expect(revised.goal).toMatchObject({ text: 'Notes 2.5 on the web', was: 'Notes 2.5 in the store', setAt: at })
-  expect(revised.milestones.map(m => m.name)).toEqual(['Sync fixed', 'Cleanup done', 'Web release live'])
-  expect(cleanup).toMatchObject({ text: 'crash fix in review' })
-  expect(revised.serves).toEqual({ s1: cleanup.id, s2: 'none' })
-  expect(after(o, cut, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(goalBlock(after(o, cut, at), at)?.split('\n')[1]).toBe(
-    "GOAL refused: it leaves this open work with no open milestone: Widget polish. If the person cut that work's milestone, write GOAL again with SERVES: s2 | - in the same answer. If that work is done, write DONE for it, then GOAL again. Else keep the goal and write no GOAL.",
-  )
-  expect(upgradeStatus(after(o, cut, at))?.goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(after(o, `${cut}\nSERVES: s2 | Cleanup done`, at).serves).toEqual({ s1: cleanup.id, s2: cleanup.id })
-})
-
-test('a milestone the GOAL line names dropped is cut and holds no work, and one it names done or the answer finished is not cut', () => {
+test("a GOAL that adds a milestone only another version's work serves does not revise the goal", () => {
   const o = linked()
-  const at = 25 * MIN
-  const dropped =
-    'GOAL: Notes 2.5 on the web | done Sync fixed; working Cleanup done; dropped Widgets in; queued 2.5 published'
-  const revised = after(o, `${dropped}\nSERVES: s2 | -`, at)
-  const finished = 'GOAL: Notes 2.5 shipped | working Widgets in; queued 2.5 published; queued Launch post'
-  const doneNamed = 'GOAL: Notes 2.5 on the web | done Cleanup done; queued Widgets in; queued Web release live'
-
-  expect(revised.goal?.text).toBe('Notes 2.5 on the web')
-  expect(revised.serves).toEqual({ s1: revised.milestones.find(m => m.name === 'Cleanup done')!.id, s2: 'none' })
-  expect(after(o, dropped, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(after(o, `DONE: s1 | merged\n${finished}`, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
-  expect(after(o, `DONE: m2 | merged\n${finished}`, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
-  expect(after(o, doneNamed, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s1'] })
-  expect(after(o, `DROP: m4 | cut\n${doneNamed.replace('done Cleanup', 'working Cleanup')}`, at).goal?.text).toBe(
-    'Notes 2.5 on the web',
-  )
-})
-
-test('a GOAL that cuts nothing or names none of the open work does not replace a goal with open work, and one that renames a milestone must send its work to Other work', () => {
-  const o = linked()
-  const at = 25 * MIN
-  const added =
-    'GOAL: Notes 2.5 with widgets in the store | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published; queued Tour built'
-  const renamed =
-    'GOAL: Notes 2.5 on the web | working Cleanup done; queued Widgets shipped\nSERVES: s2 | Widgets shipped'
-  const reworded = [
-    'GOAL: Notes 2.5 out | working Cleanup done; queued Widgets shipped; queued 2.5 published',
-    'SERVES: s1 | Cleanup done',
-    'SERVES: s2 | Widgets shipped',
+  const answer = [
+    'NEW: queued | Tour 2.6 | not started',
+    'GOAL: Notes 2.5 with a tour, published | done Sync fixed; working Cleanup done; queued Widgets in; queued 2.5 published; queued Tour 2.5 ready',
+    'SERVES: Tour 2.6 | Tour 2.5 ready',
   ].join('\n')
-  const unrelated = `${NEW_WORK}\n${NEXT}\nSERVES: s1 | -\nSERVES: s2 | -`
-  const typed = { ...o, goal: { ...o.goal!, source: 'typed' as const } }
-  const cut = 'GOAL: Notes 2.5 on the web | working Cleanup done; queued Web release live\nSERVES: s2 | -'
+  const sameVersion = answer.replaceAll('Tour 2.6', 'Tour')
+  const refused = after(o, answer, 25 * MIN)
 
-  expect(after(o, added, at).goalRefused).toEqual({ line: 'goal', why: 'no-work' })
-  expect(after(o, renamed, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(after(o, reworded, at).goalRefused).toEqual({ line: 'goal', why: 'work-open', unplaced: ['s2'] })
-  expect(after(o, `${NEW_WORK}\n${added}`, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
-  expect(after(o, unrelated, at).goalRefused).toEqual({ line: 'goal', why: 'work-open' })
-  expect(after(typed, `${NEW_WORK}\n${cut}`, at).goalRefused).toEqual({ line: 'goal', why: 'typed' })
-  expect(after(o, `${cut}\n${cut.replace('the web', 'the web and iPad')}`, at).goal?.text).toBe('Notes 2.5 on the web')
+  expect(refused.goal).toMatchObject({ text: 'Notes 2.5 in the store', setAt: o.goal?.setAt })
+  expect(refused.goalRefused).toEqual({ line: 'goal', why: 'work-open' })
+  expect(after(o, sameVersion, 25 * MIN).goal?.text).toBe('Notes 2.5 with a tour, published')
+})
+
+test('a NEW line written name first adds its work, so the SERVES lines after it link that work and the GOAL that needs it is taken', () => {
+  const before = [
+    'NEW: done | Search index | Large libraries search faster',
+    'GOAL: Fast note search with recency ranking and typo tolerance | done Large searches fast: Search takes 0.3 seconds; working Recent results first: Ranking not working yet; queued Typos handled: Not started',
+    'NEW: working | Recency ranking | Started, not working',
+    'NEW: queued | Typo tolerance | not started',
+    'SERVES: Recency ranking | Recent results first',
+    'SERVES: Typo tolerance | Typos handled',
+  ].join('\n')
+  const answer = [
+    'DONE: s2 | Pinned first, recent next',
+    'DONE: m2 | Pinned first, recent next',
+    'SET: s3 | working | Longer typos still miss',
+    'NEW: Search speed | queued | Under 100 ms needed',
+    'NEW: Version 3.1 | queued | Not published',
+    'HEAD: Note search | Adding typo tolerance',
+    'GOAL: Typo-tolerant search under 100 ms in 3.1 | done Large searches fast: Search takes 0.3 seconds; done Recent results first: Pinned first, recent next; working Typos handled: Longer typos still miss; queued Searches under 100 ms: Faster searches needed; queued Version 3.1 published: Not published',
+    'SERVES: s3 | Typos handled',
+    'SERVES: Search speed | Searches under 100 ms',
+    'SERVES: Version 3.1 | Version 3.1 published',
+    'NEXT: Searches under 100 ms',
+  ].join('\n')
+  const o = after(after(null, before, 0), answer, 10 * MIN)
+
+  expect(o.subjects.filter(s => s.status === 'queued').map(s => s.name)).toEqual(['Search speed', 'Version 3.1'])
+  expect(o.goalRefused).toBeNull()
+  expect(o.goal?.text).toBe('Typo-tolerant search under 100 ms in 3.1')
+  expect(o.milestones.map(m => `${m.status} ${m.name}`)).toContain('queued Searches under 100 ms')
 })

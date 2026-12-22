@@ -1,4 +1,6 @@
 import type { UiPressArgument } from 'claude-code'
+
+import type { PressKind } from '../../types'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow, PlannedKey, PlannedOption } from '../../core/view/action-plan'
 import { ACTION_GLYPHS } from './pane-keys'
@@ -8,7 +10,7 @@ import type { RowView } from '../../core/view/rows'
 
 /** What a row's key actions do when pressed; the mod's engine supplies each. */
 type RowKeyEffects = {
-  runPress: (press: RowPress, via: PressVia) => Promise<void>
+  runPress: (press: RowPress, via: PressVia, kind: PressKind) => Promise<void>
   startTyping: (id: string) => Promise<void>
   discardReply: (id: string) => Promise<void>
   showAllOptions: (id: string) => void
@@ -29,7 +31,7 @@ export function rowKeyActions(
           icon: ACTION_GLYPHS[k.icon],
           emphasis: k.emphasis,
           kind: k.kind,
-          onPress: press => fx.runPress(k.press, press),
+          onPress: press => fx.runPress(k.press, press, k.kind),
         }
       case 'allOptions':
         return {
@@ -49,7 +51,7 @@ export function rowKeyActions(
           emphasis: a.emphasis,
           isOut: a.isOut,
           ...(hotkey ? { hotkey } : {}),
-          onPress: (press: UiPressArgument) => fx.runPress(p, press),
+          onPress: (press: UiPressArgument) => fx.runPress(p, press, a.kind),
           ...(icon ? { icon } : {}),
           key: p.action === 'step' ? `help-${id}-${p.step}` : `result-${id}-${(item?.options ?? []).indexOf(p.option)}`,
         }
@@ -82,7 +84,7 @@ export function rowKeyActions(
           key: p.action === 'dismiss' && finding ? `drop-${id}` : `${p.action}-${id}`,
           hotkey,
           ...presentation,
-          onPress: press => fx.runPress(p, press),
+          onPress: press => fx.runPress(p, press, a.kind),
         }
       }
     }
@@ -98,7 +100,7 @@ export function rowKeyActions(
     ...(note ? { note } : {}),
     ...(a.isPrimary ? { variant: 'primary' as const } : {}),
     key: `answer-${id}-${(item?.options ?? []).indexOf(a.press.option)}`,
-    onPress: press => fx.runPress(a.press, press),
+    onPress: press => fx.runPress(a.press, press, a.kind),
   })
 
   return {

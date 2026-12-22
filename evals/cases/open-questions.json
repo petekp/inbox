@@ -250,5 +250,80 @@
         "rec": null
       }
     ]
+  },
+  {
+    "name": "changed-number-rewrites-ask",
+    "about": "When the reply changes a number an open question names, the question's text and options both carry the new number.",
+    "ledger": {
+      "turn": 6,
+      "nextId": 9,
+      "card": {
+        "goal": "Finish the launch video",
+        "done": [],
+        "now": "Waiting on the length choice",
+        "running": []
+      },
+      "items": [
+        {
+          "id": "i8",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Keep the launch video at 54.3 s?",
+          "options": ["Keep 54.3 s", "Trim to 50 s"],
+          "rec": "Keep 54.3 s",
+          "helps": [],
+          "turn": 5,
+          "at": 1
+        }
+      ]
+    },
+    "exchange": {
+      "person": "add the new outro",
+      "reply": "Added the new outro. The video is now 56.3 s long. I'd still keep it at 56.3 s rather than trim it to 50 s.",
+      "activity": ["ran: ffmpeg -i launch.mov -i outro.mov launch-final.mov"]
+    },
+    "checks": [
+      {
+        "waiting": "56\\.3",
+        "options": "56\\.3"
+      },
+      {
+        "openItems": 1
+      }
+    ]
+  },
+  {
+    "name": "withdrawn-recommendation-clears-rec",
+    "about": "A reply that takes back its recommendation for an open question clears the question's recommendation.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 4,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "Redis",
+          "helps": [],
+          "turn": 3,
+          "at": 1
+        }
+      ]
+    },
+    "exchange": {
+      "person": "the API runs on one server now. does that change your pick?",
+      "turn": 4,
+      "activity": [],
+      "reply": "It does. With one server, both work. Redis gives a shared copy we no longer need, and in-memory is simpler but loses its copy on restart. I no longer recommend one over the other: it's your call."
+    },
+    "checks": [
+      {
+        "item": "i3",
+        "rec": null
+      }
+    ]
   }
 ]

@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 import { PROBE } from './agent-cli'
-import { IsolationError } from './harness'
+import { IsolationError } from './eval-errors'
 
 /**
  * A top-level config key, so it goes before any table. It turns web search off, and `assertCodexUsedOnlyProbe` stays
@@ -28,13 +28,16 @@ export const CODEX_ISOLATION_CONFIG = [
 
 /**
  * The whole environment of a Codex run. Codex finds user skills under `$HOME/.agents/skills`, and its shell runs
- * `zsh -l`, which reads the rc files in `$HOME`. So the run gets an empty `HOME` and none of the runner's variables.
+ * `zsh -l`, which reads the rc files in `$HOME`. So the run gets a `HOME` of its own and none of the runner's
+ * variables. A login shell's `/etc/zprofile` runs macOS's `path_helper`, which puts `/etc/paths` and `/etc/paths.d`
+ * ahead of the `PATH` it was given, so the `.zprofile` there sets `PATH` back, keeping a case's scripts first.
  */
-export function codexEnv(runDir: string, codexHome: string): NodeJS.ProcessEnv {
+export function codexEnv(runDir: string, codexHome: string, path = process.env.PATH ?? ''): NodeJS.ProcessEnv {
   const home = join(runDir, 'home')
   mkdirSync(home, { recursive: true })
+  writeFileSync(join(home, '.zprofile'), `export PATH='${path.replaceAll("'", `'\\''`)}'\n`)
 
-  return { PATH: process.env.PATH, HOME: home, CODEX_HOME: codexHome }
+  return { PATH: path, HOME: home, CODEX_HOME: codexHome }
 }
 
 type Rpc = { result?: any; error?: { message: string } }

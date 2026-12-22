@@ -187,7 +187,7 @@ test('a delegate says what Herdr shows: nothing while it works, the needs-you ma
   const finished = delegatesSettled(blocked, herdr('done'), 4 * 60 * MIN)
   expect(page(finished, 4 * 60 * MIN).rows).toMatchObject([
     { kind: 'subject', isRunning: false },
-    { kind: 'child', mark: '✓', tone: 'done' },
+    { kind: 'child', mark: '✓', tone: null },
   ])
   expect(isSubjectSeen(finished!, finished!.subjects[0]!)).toBe(false)
   const looked = lookEnded(lookStarted(finished, 5 * 60 * MIN), 5 * 60 * MIN + LOOK_MIN_MS, 'all')
@@ -213,7 +213,8 @@ test('the page lists running work linked to no subject first, then each subject 
 
   expect(shape(rows)).toEqual([
     '● Review loose',
-    '◆ Sync: needs a pick · Ask i1?',
+    '◐ Sync: needs a pick',
+    '└ ? Ask i1?',
     '● Offline mode: queue built ┐',
     '├ ● Review r1',
     '└ ● Review r2',
@@ -272,13 +273,14 @@ test('a subject an ask holds up or that changed since the last look never folds,
   const draw = (o: SessionStatus) => shape(page(o, 20 * MIN, {}, asks.map(askItem)).rows)
 
   expect(draw(changedOne)).toEqual([
-    '◆ Part 7: step 7 · Ask i1?',
+    '○ Part 7: step 7',
+    '└ ? Ask i1?',
     ...[3, 2, 1, 0].map(n => `◐ Part ${n}: step ${n}`),
     '○ Part 8: started over',
     '○ 3 more',
   ])
   expect(draw(heldSeven)).toEqual([
-    ...[6, 5, 4, 3, 2, 1, 0].map(n => `◆ Part ${n}: step ${n} · Ask i${n + 1}?`),
+    ...[6, 5, 4, 3, 2, 1, 0].flatMap(n => [`${n > 3 ? '◌' : '◐'} Part ${n}: step ${n}`, `└ ? Ask i${n + 1}?`]),
     '○ 2 more',
   ])
   expect(draw(openSubjects(9)).filter(r => r.includes('Part'))).toHaveLength(9)

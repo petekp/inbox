@@ -24,10 +24,17 @@ export type TabsProps = OverCopy & {
   /** False when only the shown tab has its rounded frame, so the others take only their label's width. */
   isEachFramed: boolean
   columns: number
-  colors: { tab: string | null; raised: string; raisedText: string | null; muted: string | null }
+  colors: {
+    tab: string | null
+    raised: string
+    raisedText: string | null
+    muted: string | null
+    pressed: string | null
+  }
 }
 
-type State = { hover: string | null }
+/** The tab under the pointer, and the tab a press went down on while its button stays down. */
+type State = { hover: string | null; downOn: string | null }
 
 export const TAB_HEIGHT = 1.5
 export const TAB_COUNT_GAP = '  '
@@ -73,15 +80,26 @@ function tabAt(props: TabsProps, x: number, y: number): string | null {
 }
 
 /** The tab row, drawn by the Client or, until the Client posts, by the pane with its own elements. */
-export function tabsTree(props: TabsProps, { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>, hover: string | null) {
+export function tabsTree(
+  props: TabsProps,
+  { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
+  { hover, pressed }: { hover: string | null; pressed: string | null },
+) {
   const { colors } = props
 
   const tabBox = (tab: ClientTab) => {
     const isShown = tab.id === HELP_TAB_ID ? props.isHelpShown : !props.isHelpShown && tab.id === props.shown
     const isHovered = !isShown && tab.id === hover
     const isFramed = isShown || props.isEachFramed || tab.id === HELP_TAB_ID
-    const background = isShown ? colors.raised : isHovered && isFramed ? (colors.tab ?? colors.raised) : null
-    const onRaised = background !== null && background === colors.raised ? colors.raisedText : null
+    const isPressed = tab.id === pressed && !isShown && isFramed && colors.pressed !== null
+    const background = isPressed
+      ? colors.pressed
+      : isShown
+        ? colors.raised
+        : isHovered && isFramed
+          ? (colors.tab ?? colors.raised)
+          : null
+    const onRaised = background !== null && (isPressed || background === colors.raised) ? colors.raisedText : null
     const labelColor = onRaised ?? (isShown || isHovered ? null : colors.muted)
     const badge =
       tab.badge === null ? null : Text({ ...(tab.badgeColor ? { color: tab.badgeColor } : {}), children: tab.badge })
@@ -127,16 +145,28 @@ export function tabsTree(props: TabsProps, { Box, Text }: Pick<ClientElements, '
 
 const Tabs: ClientModule<TabsProps, State> = (props, surface) => {
   // Set on every call, so the listener reads this call's props; a later call replaces it.
+  // A press goes down on a tab and acts when the button comes up over that same tab.
   surface.onPointer(e => {
     const at = e.type === 'leave' ? null : tabAt(props, e.x, e.y)
-    if (at !== (surface.state?.hover ?? null)) surface.setState({ hover: at })
-    if (e.type !== 'down' || e.button === 'right' || at === null) return
+    const downOn = surface.state?.downOn ?? null
+    const isPressable = at === HELP_TAB_ID || (at !== null && (props.isHelpShown || at !== props.shown))
+    const isHeld = e.type === 'enter' || e.type === 'move'
+    const next = {
+      hover: at,
+      downOn: e.type === 'down' && e.button !== 'right' ? (isPressable ? at : null) : isHeld ? downOn : null,
+    }
+    if (next.hover !== (surface.state?.hover ?? null) || next.downOn !== downOn) surface.setState(next)
+    if (e.type !== 'up' || downOn === null || at !== downOn) return
     if (at === HELP_TAB_ID) surface.post({ isHelp: true })
-    else if (props.isHelpShown || at !== props.shown) surface.post({ tab: at })
+    else surface.post({ tab: at })
   })
   if (props.isOverCopy) surface.post({ isRunning: true })
 
-  return tabsTree(props, surface.elements, surface.state?.hover ?? null)
+  const state = surface.state
+  return tabsTree(props, surface.elements, {
+    hover: state?.hover ?? null,
+    pressed: state?.downOn != null && state.downOn === state.hover ? state.downOn : null,
+  })
 }
 
 export default Tabs

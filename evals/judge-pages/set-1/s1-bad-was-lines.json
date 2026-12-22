@@ -3,7 +3,84 @@
   "breaks": "was-lines",
   "na": ["child-labels", "no-restating", "goal", "milestones", "split"],
   "note": "Bad was-lines: the leaderboard only made progress in its planned order, so \"was: global board only\" names an earlier state, not a replaced plan or a merged piece.",
-  "page": "Add a daily challenge mode to Lantern Run\n\n● Challenge leaderboard\n  global and friends boards work\n  was: global board only\n── Seen\n○ Streak rewards\n  not started\n✓ 1 done",
-  "previous": "Add a daily challenge mode to Lantern Run\n\n● Daily challenge\n  seed generator works, untuned\n  was: hand-built levels\n── Seen\n○ Challenge leaderboard\n  not started\n○ Streak rewards\n  not started",
-  "facts": "Focus now: Adding a daily challenge mode to the Lantern Run mobile game\nPieces of work:\n- Challenge leaderboard: being worked on now. The global board and the friends board both list each day's scores; they were built in the planned order, the global board first. Changed at this step.\n- Daily challenge (also called the daily run): delivered. Each day's level is generated from a seed all players share, with tuned difficulty.\n- Streak rewards: not started yet. Rewards for playing the challenge many days in a row; nothing is built yet.\nOpen asks:\n- none\nNot work:\n- rule: Keep the game's download under 150 MB\nRunning work:\n- none"
+  "page": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Lantern Run daily challenge",
+        "description": "Building the daily game mode and its rewards"
+      },
+      "subjects": [
+        {
+          "id": "board",
+          "status": "working",
+          "name": "Challenge leaderboard",
+          "text": "global and friends boards work",
+          "changedAt": 1793102160000,
+          "was": "global board only"
+        },
+        {
+          "id": "daily",
+          "status": "done",
+          "name": "Daily challenge",
+          "text": "tuned seed generator",
+          "changedAt": 1793098800000,
+          "closedAt": 1793098800000
+        },
+        {
+          "id": "streaks",
+          "status": "queued",
+          "name": "Streak rewards",
+          "text": "not started",
+          "changedAt": 1793091600000
+        }
+      ],
+      "lastLookAt": 1793099400000
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1793101560000,
+      "lastReplyAt": null
+    }
+  },
+  "previous": {
+    "now": 1793102400000,
+    "overview": {
+      "head": {
+        "title": "Lantern Run daily challenge",
+        "description": "Building the daily game mode and its rewards"
+      },
+      "subjects": [
+        {
+          "id": "daily",
+          "status": "working",
+          "name": "Daily challenge",
+          "text": "seed generator works, untuned",
+          "changedAt": 1793102280000,
+          "was": "hand-built levels"
+        },
+        {
+          "id": "board",
+          "status": "queued",
+          "name": "Challenge leaderboard",
+          "text": "not started",
+          "changedAt": 1793097300000
+        },
+        {
+          "id": "streaks",
+          "status": "queued",
+          "name": "Streak rewards",
+          "text": "not started",
+          "changedAt": 1793097294000
+        }
+      ],
+      "lastLookAt": 1793099100000
+    },
+    "presence": {
+      "isTurnRunning": false,
+      "turnStartedAt": null,
+      "lastReplyAt": 1793102280000
+    }
+  },
+  "scenario": "lantern-delivery"
 }

@@ -35,7 +35,8 @@ export type RowProps = {
   }
 }
 
-type State = { hover: boolean; pressed: boolean }
+/** `isDown`: the left button went down on the row and has not come up. `isAll`: Option was held as it went down. */
+type State = { hover: boolean; isDown: boolean; isAll: boolean }
 
 const MIN_TITLE = 12
 /** How many pointer moves pass between two posts that tell the hooks module the pointer is still on the list. */
@@ -58,7 +59,7 @@ function clipAtSpace(text: string, max: number): string {
 export function rowTree(
   props: RowProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
-  { hover, pressed }: State,
+  { hover, pressed }: { hover: boolean; pressed: boolean },
   columns: number,
   padScale = 1,
 ) {
@@ -66,7 +67,7 @@ export function rowTree(
   const perLine = Math.floor(textCells * props.charsPerCell)
   const note = clipAtSpace(props.note, perLine)
   const background = pressed ? props.colors.pressed : hover ? props.colors.hover : null
-  const isRaised = background !== null && background === props.colors.hover
+  const isRaised = background !== null
   const color = (own: string | null) => (isRaised && props.colors.hoverText ? props.colors.hoverText : own)
   const ageColor = background ? props.colors.afterHover : props.colors.after
   const colored = (own: string | null) => {
@@ -125,23 +126,30 @@ export function rowTree(
 
 const Row: ClientModule<RowProps & OverCopy, State> = (props, surface) => {
   const hover = surface.state?.hover ?? false
-  const pressed = surface.state?.pressed ?? false
+  const isDown = surface.state?.isDown ?? false
   // Reads the state when an event arrives: a down and an up can both arrive before the next call.
   const set = (next: State) => {
-    if (next.hover !== (surface.state?.hover ?? false) || next.pressed !== (surface.state?.pressed ?? false))
+    const was = surface.state
+    if (
+      next.hover !== (was?.hover ?? false) ||
+      next.isDown !== (was?.isDown ?? false) ||
+      next.isAll !== (was?.isAll ?? false)
+    )
       surface.setState(next)
   }
+  // A press goes down here and acts when the button comes up over the row. Released elsewhere, it does nothing.
   surface.onPointer(e => {
-    if (e.type === 'leave') return set({ hover: false, pressed: false })
+    if (e.type === 'leave') return set({ hover: false, isDown: false, isAll: false })
     // While a button is held, moves arrive past the region's edges too. `surface.rows` rounds the
     // padded height down, as 1 for 1.5 lines, so the padding is added back.
     const inside = e.x >= 0 && e.x < surface.columns && e.y >= 0 && e.y < surface.rows + 2 * props.padY
-    if (e.type === 'down' && e.button === 'left') {
-      set({ hover: true, pressed: true })
-      surface.post({})
-    } else if (e.type === 'up') set({ hover: inside, pressed: false })
-    else if (e.type === 'move' || e.type === 'enter') {
-      set({ hover: inside, pressed: surface.state?.pressed ?? false })
+    const was = { isDown: surface.state?.isDown ?? false, isAll: surface.state?.isAll ?? false }
+    if (e.type === 'down' && e.button === 'left') set({ hover: true, isDown: true, isAll: e.alt === true })
+    else if (e.type === 'up') {
+      set({ hover: inside, isDown: false, isAll: false })
+      if (was.isDown && inside) surface.post({ isAll: was.isAll })
+    } else if (e.type === 'move' || e.type === 'enter') {
+      set({ hover: inside, isDown: was.isDown, isAll: was.isAll })
       if (e.type === 'enter' || ++movesSincePost >= MOVES_PER_POINTER_POST) {
         movesSincePost = 0
         surface.post({ isPointer: true })
@@ -150,7 +158,7 @@ const Row: ClientModule<RowProps & OverCopy, State> = (props, surface) => {
   })
   if (props.isOverCopy) surface.post({ isRunning: true })
 
-  return rowTree(props, surface.elements, { hover, pressed }, surface.columns || props.fallbackColumns)
+  return rowTree(props, surface.elements, { hover, pressed: isDown && hover }, surface.columns || props.fallbackColumns)
 }
 
 export default Row

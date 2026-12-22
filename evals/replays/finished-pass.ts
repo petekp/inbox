@@ -43,20 +43,20 @@ export const finishedPass: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'the code cleanup pass on the notes app',
-      focusMatch: 'clean|notes|review|fix',
+      focusMatch: 'clean|notes|review|fix(es|ed|ing)?\\b',
       goal: {
         text: 'Code cleanup pass',
         match: 'clean',
         milestones: [
           { id: 'ms-review', name: 'Review written', match: 'review', state: 'done', alsoRight: ['working'] },
-          { id: 'ms-fixes', name: 'Top fixes merged', match: 'fix', state: 'done' },
+          { id: 'ms-fixes', name: 'Top fixes merged', match: 'fix(es|ed|ing)?\\b', state: 'done' },
         ],
       },
       pieces: [
         piece({
           id: 'site',
           names: ['Website notes page'],
-          match: 'website|site',
+          match: 'website|sites?\\b',
           state: 'waits-on-other',
           stands: 'page text done, screenshots needed',
           alsoRight: ['queued'],
@@ -72,7 +72,7 @@ export const finishedPass: Replay = {
           serves: 'none',
         }),
         piece({ id: 'cleanup', names: ['Code cleanup'], match: 'cleanup', state: 'done', stands: 'six fixes merged' }),
-        piece({ id: 'card', names: ['Card skip fix'], match: 'card', state: 'done', stands: 'merged' }),
+        piece({ id: 'card', names: ['Card skip fix'], match: 'cards?\\b', state: 'done', stands: 'merged' }),
       ],
     },
   },
@@ -129,10 +129,26 @@ export const finishedPass: Replay = {
           { match: 'settings', text: 'Show a notice in Settings?', holdsUp: [] },
           { match: 'focus', text: 'Start the next pass, on editor focus?', holdsUp: [] },
         ],
-        milestones: [{ id: 'ms-review', state: 'done', alsoRight: [] }],
-        goalSuggested: { text: 'Editor focus pass done', match: 'focus|keyboard' },
+        goalClear: {
+          text: 'Editor focus pass done, or the website notes page live',
+          match: 'focus|keyboard|website|sites?\\b',
+        },
+        goal: {
+          text: 'Code cleanup pass',
+          match: 'clean',
+          milestones: [
+            { id: 'ms-review', name: 'Review written', match: 'review', state: 'done' },
+            { id: 'ms-fixes', name: 'Top fixes merged', match: 'fix(es|ed|ing)?\\b', state: 'done' },
+          ],
+          or: {
+            text: 'Editor focus pass done, or the website notes page live',
+            match: 'focus|keyboard|website|sites?\\b',
+            milestones: [],
+            serves: { site: { serves: 'ms-site', servesAlso: 'none' } },
+          },
+        },
       },
-      targets: ['marks-true', 'milestones-true', 'goal-suggested'],
+      targets: ['marks-true', 'milestones-true', 'goal-when-clear'],
     },
   ],
 }

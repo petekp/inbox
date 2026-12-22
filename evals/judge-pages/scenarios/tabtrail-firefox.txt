@@ -1,0 +1,12 @@
+Focus now: Porting the Tabtrail tab-grouping browser extension to Firefox
+Pieces of work:
+- Saved groups (also called group storage): being worked on now. Tab groups are saved and come back after a browser restart, in both Chrome and Firefox. Changed at this step.
+- Popup in Firefox (also called the popup menu): delivered. The popup opens in Firefox and groups tabs.
+- Manifest port: delivered. The extension loads in Firefox with its background script.
+- Firefox listing (also called the add-ons store listing): not started yet. The extension's page in the Firefox add-ons store; nothing is written yet.
+Open asks:
+- none
+Not work:
+- finding: The options page ignores the browser's text size; outside this task
+Running work:
+- none

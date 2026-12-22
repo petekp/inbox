@@ -1,6 +1,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { runUpdates } from '../core/runtime/session-host'
+import { endTurn, notePrompt, startTurn } from '../core/runtime/session-turns'
 import { statusCallPrompt } from '../core/runtime/status-records'
 import type { StatusExchange } from '../core/runtime/status-records'
 import { statusPage } from '../core/view/status-page'
@@ -9,14 +11,25 @@ import type { Facts } from '../evals/status-facts'
 import { JUDGE_CHECKS, pageMistakes, parseJudgeAnswer } from '../evals/status-judge'
 import type { JudgePage } from '../evals/status-judge'
 import { minutes, replayFromRecord, runReplay } from '../evals/status-replay'
-import type { ModelCall, Replay } from '../evals/status-replay'
+import { LIMITS } from '../evals/model-agents'
+import { ANTIGRAVITY } from '../antigravity/src/texts'
+import { systemText } from '../core/domain/ledger-prompt'
+import { hostStatusSystem } from '../core/domain/status-prompt'
+import { NO_FACTS } from '../evals/replays/builders'
+import { singleTask } from '../evals/replays/single-task'
+import { replayRecorded } from '../evals/status-recorded'
+import { goalMetNext } from '../evals/replays/goal-met-next'
 import { REPLAYS } from '../evals/status-replays'
-import { blockingFailures, gradeReplay, gradeStep, tally } from '../evals/status-grade'
+import { gradeReplay, gradeStep, tally } from '../evals/status-grade'
 import { RULES } from '../evals/status-rules'
 import { subject, statusOf, sessionOf, baseScene, contextOf } from './status-evals-scene-base'
-import { PATH_SCENES, SCENES } from './status-evals-scenes'
-import { GOOD_RUNS, OTHER_GOOD_RUNS } from './status-evals-runs'
+import { SCENES } from './status-evals-scenes'
+import { PATH_SCENES } from './status-evals-scene-paths'
+import { fakeHost } from './session-fake-host'
+import { GOOD_RUNS } from './status-evals-runs'
+import { OTHER_GOOD_RUNS } from './status-evals-other-runs'
 import { BAD_RUNS } from './status-evals-bad-runs'
+import { gradedRun, scripted } from './status-evals-graded'
 import type { Scene } from './status-evals-scene-base'
 
 function failuresOf(rule: string, change?: (s: Scene) => void): string[] {
@@ -39,25 +52,6 @@ test('each rule passes and fails a page on the paths beside its main one', () =>
     expect({ rule, path, fails: failuresOf(rule, bad).length > 0 }).toEqual({ rule, path, fails: true })
   }
 })
-
-function scripted(answers: string[]): ModelCall {
-  const queue = [...answers]
-  let last = ''
-  return async prompt => {
-    if (prompt.includes('<your-answer>')) return { text: `${last}\nSUGGEST: -` }
-    if (queue.length === 0) throw new Error('the script ran out of answers')
-    last = queue.shift()!
-    return { text: last }
-  }
-}
-
-async function gradedRun(replay: Replay, answers: string[]) {
-  const steps = await runReplay(replay, { agent: 'claude', ask: scripted(answers) })
-  return gradeReplay(replay, steps).map((results, n) => ({
-    step: n,
-    failed: blockingFailures(results).map(r => r.rule),
-  }))
-}
 
 test('goal-left also fails work newly linked to a left goal that reads met, and passes a link that was there before', () => {
   const scene = baseScene()
@@ -100,6 +94,21 @@ test('a second right run of a replay passes every rule that is built, at every s
   expect(steps[0]!.failed).toEqual(['milestones-true'])
 })
 
+test('milestone-reply-landed fails piece-once on a page that keeps the editor work open beside an editor CI fix row', async () => {
+  const replay = REPLAYS.find(r => r.name === 'milestone-reply-landed')
+  const [first, ...rest] = GOOD_RUNS['milestone-reply-landed'] ?? []
+  if (!replay || first === undefined) throw new Error('milestone-reply-landed has no replay or no good run')
+  const ciTwice = first
+    .replace(
+      'SET: s3 | working | on main, browser test failing in CI',
+      'SET: s3 | working | landed, CI reorder test failing\nNEW: working | Editor CI fix | browser reorder test failing on GitHub',
+    )
+    .replace('LINK: c2 | s3', 'LINK: c2 | Editor CI fix')
+  const steps = await gradedRun(replay, [ciTwice, ...rest])
+
+  expect(steps[0]?.failed).toEqual(['piece-once'])
+})
+
 test('a bad run of each replay fails the rule it breaks at the step it breaks, and nothing before', async () => {
   for (const r of REPLAYS) {
     const bad = BAD_RUNS[r.name]!
@@ -109,7 +118,8 @@ test('a bad run of each replay fails the rule it breaks at the step it breaks, a
     const answerStep = (() => {
       let seen = -1
       for (const [n, step] of r.steps.entries()) {
-        const calls = step.call ? (r.hasLedgerCalls && step.call.kind === 'reply' ? 2 : 1) : 0
+        const isStatusFixed = step.call?.kind === 'reply' && step.call.answer !== undefined
+        const calls = step.call ? (r.hasLedgerCalls && step.call.kind === 'reply' ? 2 : 1) - (isStatusFixed ? 1 : 0) : 0
         seen += calls
         if (seen >= bad.at) return n
       }
@@ -207,7 +217,7 @@ test('a replay from a call record sends the prompt the record holds, at the time
     agent: 'claude',
     ask: async prompt => {
       prompts.push(prompt)
-      return { text: 'SET: s1 | working | syncs on reconnect\nSUGGEST: -' }
+      return { text: 'SET: s1 | working | syncs on reconnect\nGOAL: -' }
     },
   })
 
@@ -215,17 +225,96 @@ test('a replay from a call record sends the prompt the record holds, at the time
   expect(step!.session.ledger.overview!.subjects[0]).toMatchObject({ text: 'syncs on reconnect', changedAt: input.now })
 })
 
-test('an answer past the host limit is dropped as the host drops it, and the page says the update failed', async () => {
-  const r = REPLAYS.find(x => x.name === 'long-turn')!
-  let t = 0
-  const [step] = await runReplay(
-    { ...r, steps: r.steps.slice(0, 1) },
-    { agent: 'claude', ask: async () => ({ text: 'UNCHANGED', outputTokens: 2000 }), clock: () => (t += 1000) },
-  )
+test("an agy run's ledger and Status calls read the Antigravity host's system texts", async () => {
+  const systems = new Map<string, Set<string>>()
+  await runReplay(singleTask, {
+    agent: 'agy',
+    ask: async (_prompt, system, kind) => {
+      systems.set(kind.call, (systems.get(kind.call) ?? new Set()).add(system))
+      return { text: kind.call === 'ledger' ? 'NONE' : 'NO CHANGE' }
+    },
+  })
+  expect(systems.get('ledger')).toEqual(new Set([systemText(ANTIGRAVITY)]))
+  expect(systems.get('status')).toEqual(new Set([hostStatusSystem(ANTIGRAVITY)]))
+})
 
-  expect(step!.isStatusFailed).toBe(true)
-  expect(step!.page.syncText).not.toBeNull()
-  expect(step!.calls[0]!.overLimit).toMatch(/2000 tokens/)
+test('an unanswered question expires on the same prompt in the replay and the product', async () => {
+  const ask = 'May I email the release notes to the customer?'
+  const steps = Array.from({ length: 15 }, (_, at) => ({
+    at,
+    label: String(at),
+    call: {
+      kind: 'reply' as const,
+      person: at === 1 ? null : `Check topic ${at}`,
+      reply: at ? 'No change.' : ask,
+      activity: [],
+    },
+  }))
+  const answers = steps.flatMap(({ at }) => [
+    at ? 'NONE' : `NEW: decide | - | ${ask} | Send / Wait | - | -`,
+    'NO CHANGE',
+  ])
+  const replay = { name: 'expiry', about: ask, hasLedgerCalls: true, start: { ledger: {}, facts: NO_FACTS }, steps }
+  const results = await runReplay(replay, { agent: 'claude', ask: scripted(answers) })
+  const { host } = fakeHost(async () => answers.shift() ?? null)
+  for (const { at, call } of steps) {
+    host.now = () => minutes(at)
+    await host.update(s => {
+      const next = call.person === null ? startTurn(s) : notePrompt(host.names, s, call.person, false, null).state
+      return endTurn(host.names, next, call.reply, false)
+    })
+    await runUpdates(host)
+    expect(results[at]?.session.ledger).toEqual((await host.read()).ledger)
+  }
+  expect(results.at(-2)?.session.ledger.items[0]?.ask).toBe(ask)
+  expect(results.at(-1)?.session.ledger.closed[0]?.how).toBe('expired')
+})
+
+test('an optional timed-out retry keeps the first milestone completion in live and saved-run grades', async () => {
+  const start = goalMetNext.start.ledger.overview
+  if (!start) throw new Error('goal-met-next starts with no Status')
+  const store = start.subjects[1]
+  if (!store) throw new Error('goal-met-next starts with no store subject')
+  const idle = { ...store, id: 's3', name: 'Docs site', changedAt: minutes(-2 * 24 * 60) }
+  const overview = { ...start, subjects: [...start.subjects, idle] }
+  const replay = {
+    ...goalMetNext,
+    start: { ...goalMetNext.start, ledger: { ...goalMetNext.start.ledger, overview } },
+    steps: goalMetNext.steps.slice(0, 1),
+  }
+  let now = 0
+  const steps = await runReplay(replay, {
+    agent: 'codex',
+    clock: () => now,
+    ask: async (_prompt, _system, kind) => {
+      if (kind.call !== 'status' || !kind.isRetry)
+        return { text: 'DONE: s2 | Live in the store\nDONE: m2 | Live in the store' }
+      now += LIMITS.codex.ms + 1
+      return { text: 'GOAL: Publish a price update | working Prices set; queued Price page live' }
+    },
+  })
+  const [step] = steps
+  const call = step?.calls[0]
+  if (!step || !call) throw new Error('missing recorded Status call')
+  expect(call.attemptLimits).toEqual([null, call.overLimit])
+  expect(call.overLimit).toContain('past the host')
+  expect(step.session.ledger.overview?.milestones.find(m => m.id === 'm2')).toMatchObject({
+    status: 'done',
+    text: 'Live in the store',
+  })
+  expect(step.session.ledger.overview?.goal?.text).not.toBe('Publish a price update')
+  const old = { ...call }
+  delete old.appliedStatus
+  delete old.attemptLimits
+  for (const record of [call, old]) {
+    const played = await replayRecorded(replay, 'codex', [{ calls: [record] }])
+    expect(played[0]?.text).toBe(step.text)
+    expect(played[0]?.calls[0]?.appliedStatus).toEqual(call.appliedStatus)
+    const rules = gradeReplay(replay, played)[0]
+    expect(rules?.find(r => r.rule === 'work-closed-milestone-text')?.failures).toEqual([])
+  }
+  const live = gradeReplay(replay, steps)[0]
+  expect(live?.find(r => r.rule === 'work-closed-milestone-text')?.failures).toEqual([])
 })
 
 test('the judge answer parser reads one verdict per check and refuses a missing or doubled one', () => {

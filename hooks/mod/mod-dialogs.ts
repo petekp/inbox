@@ -1,10 +1,10 @@
 import type { Dialog } from '../../types'
 import type { Mod } from './mod-ports'
-import { askedCalls, callKey, permissionText } from './mod-records'
-import { mod } from './mod-state'
-import { PERMISSION_FALLBACK_DELAY_MS } from '../../core/view/timing'
+import { askedCalls, callKey } from './mod-records'
+import { permissionText } from '../../core/domain/permission-text'
+import { mod, sessionState } from './mod-state'
 
-type DialogCalls = Pick<Mod, 'clock' | 'conversation' | 'publishStatus' | 'sendUi'> & {
+type DialogCalls = Pick<Mod, 'conversation' | 'publishStatus' | 'sendUi'> & {
   atoms: Pick<Mod['atoms'], 'dialogs'>
 }
 
@@ -15,7 +15,9 @@ export async function openDialog(m: DialogCalls, dialog: Dialog) {
 }
 
 export async function closeDialogs(m: DialogCalls, key: string | null) {
-  if (!(await m.atoms.dialogs.read()).some(d => key === null || d.key === key)) return
+  const closing = (await m.atoms.dialogs.read()).filter(d => key === null || d.key === key)
+  if (closing.length === 0) return
+  sessionState.isPermissionAnswered = true
   await m.atoms.dialogs.update(d => (key === null ? [] : d.filter(x => x.key !== key)))
   void m.publishStatus()
   void m.sendUi(['read']).catch(() => undefined)
@@ -29,30 +31,57 @@ export async function clearingDialog<T>(m: DialogCalls, key: string, run: () => 
   }
 }
 
+/** The row for a permission dialog that no call the inbox saw accounts for. session.state names no call. */
+const UNNAMED_ASK: Dialog = { kind: 'permission', text: 'a tool call', key: 'session.state permission prompt' }
+
 /**
- * Shows the permission row of the call `id` if its verdict is an ask and the call is still waiting
- * PERMISSION_FALLBACK_DELAY_MS later. The auto-mode classifier can settle an ask well within the delay, and the
- * verdict does not say whether a dialog or the classifier answers it. A query asks no PreToolUse hook, so an ask
- * that only a PreToolUse hook makes shows no row.
+ * tool.check: notes the call and whether its verdict is an ask. Its row shows only while session.state reports a
+ * permission dialog, since auto mode's classifier settles some asks with no dialog. A query asks no PreToolUse hook, so
+ * a call the query allows stays noted until it runs or ends, in case a PreToolUse hook asks.
  */
-export async function waitForPermission(m: DialogCalls, id: string, tool: string, rawInput: unknown) {
+export async function noteCheck(m: DialogCalls, id: string, tool: string, rawInput: unknown) {
   const input = (rawInput ?? {}) as Record<string, unknown>
-  const key = callKey(tool, input)
-  askedCalls.set(id, key)
+  askedCalls.set(id, null)
   try {
     const { decision } = await m.conversation.checkTool(tool, input)
-    if (decision !== 'ask') {
-      askedCalls.delete(id)
-      return
-    }
-    await m.clock.sleep(PERMISSION_FALLBACK_DELAY_MS)
-    if (!askedCalls.has(id) || mod.hasPermissionRequestHook) return
-    await openDialog(m, { kind: 'permission', text: permissionText(tool, input), key })
-    const wasAllowedWhileOpening = !askedCalls.has(id)
-    if (wasAllowedWhileOpening) await closeDialogs(m, key)
+    const row: Dialog = { kind: 'permission', text: permissionText(tool, input), key: callKey(tool, input) }
+    if (askedCalls.has(id)) askedCalls.set(id, { row, isAsk: decision === 'ask' })
   } catch {
     askedCalls.delete(id)
   }
+  await showAskedRow(m)
+}
+
+/** session.state: Claude Code opened a permission dialog, or no longer waits on one. */
+export async function sessionStateChanged(m: DialogCalls, state: { status: string; waitingFor?: string }) {
+  sessionState.isAskingPermission = state.status === 'waiting' && state.waitingFor === 'permission prompt'
+  if (sessionState.isAskingPermission) {
+    sessionState.isPermissionAnswered = false
+    return showAskedRow(m)
+  }
+  for (const row of (await m.atoms.dialogs.read()).filter(d => d.kind === 'permission')) await closeDialogs(m, row.key)
+}
+
+/**
+ * While a permission dialog is open and no permission row shows, shows the row of the oldest call whose verdict was an
+ * ask. session.state names no call, so the row takes the oldest. Another dialog can open as one closes, with no
+ * session.state between them, so each call that leaves the list shows the next.
+ *
+ * With no such call, the dialog may come from a PreToolUse hook, which the verdict query does not ask. Once every
+ * verdict is read, the row names the oldest noted call that has not run, else no call. It shows only until a
+ * dialog row closes in that dialog, and not beside a question row.
+ */
+export async function showAskedRow(m: DialogCalls) {
+  if (!mod.isOn || !sessionState.isAskingPermission) return
+  const open = await m.atoms.dialogs.read()
+  if (open.some(d => d.kind === 'permission')) return
+  const calls = [...askedCalls.values()]
+  const oldestAsk = calls.find(call => call?.isAsk)
+  const isVerdictPending = calls.includes(null)
+  const isQuestionOpen = open.length > 0
+  const mayGuessRow = !isVerdictPending && !isQuestionOpen && !sessionState.isPermissionAnswered
+  if (oldestAsk) await openDialog(m, oldestAsk.row)
+  else if (mayGuessRow) await openDialog(m, calls.find(call => call !== null)?.row ?? UNNAMED_ASK)
 }
 
 /**
@@ -68,11 +97,5 @@ export async function callAllowed(
   if (tool === 'AskUserQuestion') return
   if (id) askedCalls.delete(id)
   await closeDialogs(m, callKey(tool, input))
-}
-
-/** classic.PermissionRequest: a permission dialog opened. A question dialog opens from its own tool call. */
-export async function permissionAsked(m: DialogCalls, tool: string, rawInput: unknown) {
-  if (!mod.isOn || tool === 'AskUserQuestion') return
-  const input = (rawInput ?? {}) as Record<string, unknown>
-  await openDialog(m, { kind: 'permission', text: permissionText(tool, input), key: callKey(tool, input) })
+  await showAskedRow(m)
 }

@@ -1,5 +1,7 @@
 import type { SubjectStatus } from '../../types'
-import { NL, OPEN_STATUSES, STATUSES } from './status-limits'
+import { afterCorrections, standingRef } from './status-corrections'
+import type { Line } from './status-corrections'
+import { clipWords, NAME_KEPT, nameKey, NL, OPEN_STATUSES, STATUSES } from './status-limits'
 import type { OpenStatus } from './status-limits'
 
 /** One line of the Status call's answer. */
@@ -22,8 +24,8 @@ export type Op =
   | { kind: 'serves'; subject: string; milestone: string | null }
   /** Names the queued milestone the work takes up after the one under way. */
   | { kind: 'next'; ref: string }
-  /** The goal offered to the person while none runs, or null for none. */
-  | { kind: 'suggest'; text: string | null }
+  /** `GOAL: -`: no goal fits the work yet, the answer to the next-goal ask when the session has no open work. */
+  | { kind: 'no-goal' }
 
 /** A milestone as a GOAL line writes it: its status, its name, and where it stands, which is empty when the line gives none. */
 type GoalMilestone = { status: SubjectStatus; name: string; text: string }
@@ -32,10 +34,16 @@ type GoalMilestone = { status: SubjectStatus; name: string; text: string }
 export type StatusAnswer = { kind: 'unchanged' } | { kind: 'ops'; ops: Op[] }
 
 const LINE =
-  /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|SUGGEST)\s*(?::\s*(.*))?$/i
+  /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT)\s*(?::\s*(.*))?$/i
 
+const CORRECTION = /^\W*corrections?\b/i
 function fields(value: string): string[] {
   return value.split('|').map(f => f.trim())
+}
+
+/** Whether a field holds only the word "placeholder", which the model writes in a draft line it means to discard. */
+function isPlaceholder(field: string): boolean {
+  return /^placeholder$/i.test(field)
 }
 
 /** A status word as the model writes it, with spaces and underscores read as hyphens and the close forms of waits-on-other read as it. */
@@ -65,6 +73,21 @@ function goalMilestones(value: string | undefined): GoalMilestone[] {
   })
 }
 
+/**
+ * A GOAL line's text and the field that holds its milestones. The model sometimes writes `;` in place of the `|` after
+ * the goal's text, as `GOAL: outcome; working name: where it stands; queued name`. A line with no `|` then ends its
+ * text at the first `;` after which every part is a milestone with a known status, unless a part before it is one too.
+ */
+function goalFields(f: string[]): { text: string; milestones: string | undefined } {
+  const parts = (f[0] ?? '').split(';')
+  const isMilestone = (part: string) => goalMilestones(part).length > 0
+  const first = f.length > 1 ? -1 : parts.findIndex((_, n) => n > 0 && parts.slice(n).every(isMilestone))
+  const isTextAlone = first > 0 && !parts.slice(1, first).some(isMilestone)
+  if (!isTextAlone) return { text: f[0] ?? '', milestones: f[1] }
+
+  return { text: parts.slice(0, first).join(';').trim(), milestones: parts.slice(first).join(';') }
+}
+
 function opOf(key: string, f: string[]): Op | null {
   if (key === 'NOCHANGE' || key === 'UNCHANGED') return { kind: 'none' }
   if (key === 'NEW') {
@@ -88,7 +111,12 @@ function opOf(key: string, f: string[]): Op | null {
   if (key === 'WAS') return f[0] && f[1] ? { kind: 'was', ref: f[0], text: f[1] } : null
   if (key === 'HEAD') return f[0] ? { kind: 'head', title: f[0], description: f[1] ?? '' } : null
   if (key === 'LINK') return f[0] && f[1] ? { kind: 'link', ref: f[0], subject: f[1] } : null
-  if (key === 'GOAL') return f[0] ? { kind: 'goal', text: f[0], milestones: goalMilestones(f[1]) } : null
+  if (key === 'GOAL' && (f[0] === '-' || f[0]?.toLowerCase() === 'none')) return { kind: 'no-goal' }
+  if (key === 'GOAL') {
+    const { text, milestones } = goalFields(f)
+
+    return text ? { kind: 'goal', text, milestones: goalMilestones(milestones) } : null
+  }
   if (key === 'RETIRE') return { kind: 'retire', why: f[0] ?? '' }
   if (key === 'MILESTONE') {
     const status = anyStatus(f[0])
@@ -101,28 +129,51 @@ function opOf(key: string, f: string[]): Op | null {
     return f[0] && f[1] ? { kind: 'serves', subject: f[0], milestone: isNone ? null : f[1] } : null
   }
   if (key === 'NEXT') return f[0] ? { kind: 'next', ref: f[0] } : null
-  if (key === 'SUGGEST') {
-    const isNone = f[0] === '-' || f[0]?.toLowerCase() === 'none'
-
-    return f[0] ? { kind: 'suggest', text: isNone ? null : f[0] } : null
-  }
 
   return null
 }
 
-/** The ref of a line that sets where a subject stands, so a later such line for the same subject replaces it. */
-function standingRef(op: Op): string | null {
-  return op.kind === 'set' || op.kind === 'done' || op.kind === 'drop' ? op.ref.toLowerCase() : null
+/**
+ * A NEW line's fields in the order the prompt asks for, `status | name | text`. The model sometimes writes the name
+ * first, as `NEW: name | status | text`. The fields are swapped only when the first is not a status and the second is,
+ * so a line in the asked-for order reads the same even when its name is a status word.
+ */
+function newFields(f: string[]): string[] {
+  const [first, second, ...rest] = f
+  const isNameFirst = anyStatus(first) === null && anyStatus(second) !== null
+
+  return isNameFirst ? [second ?? '', first ?? '', ...rest] : f
 }
 
 /**
- * What the answer says after it takes lines back. A NO CHANGE line cancels every line before it, and of several lines
- * that set one subject's standing, only the last counts. A NEW and a DONE for the same name both stay, since writing
- * both is how work that started and finished in one exchange is reported.
+ * A line's operations. The prompt asks for a NEW line, then a DONE line, for work that started and finished in one
+ * exchange, and the model sometimes writes `NEW: done | name | text` in place of the pair. The parser accepts both,
+ * and reads that line as a working NEW and a DONE for that name.
  */
-function afterRetractions(ops: Op[]): Op[] {
-  const lastNone = ops.findLastIndex(o => o.kind === 'none')
-  const kept = ops.slice(lastNone + 1)
+function lineOps(key: string, given: string[]): Op[] {
+  const f = key === 'NEW' ? newFields(given) : given
+  const [status, name, text = ''] = f
+  const isNewDone = key === 'NEW' && statusWord(status) === 'done'
+  if (isNewDone && name) {
+    return [
+      { kind: 'new', status: 'working', name, text },
+      { kind: 'done', ref: name, text },
+    ]
+  }
+  const op = opOf(key, f)
+
+  return op === null ? [] : [op]
+}
+
+/**
+ * What the answer says after it takes lines back. A NO CHANGE line cancels every line before it, a correction takes
+ * back the lines it corrects, and of several lines that set one subject's standing, only the last counts. A NEW and a
+ * DONE for the same name both stay, since writing both is how work that started and finished in one exchange is
+ * reported.
+ */
+function afterRetractions(lines: Line[]): Op[] {
+  const lastNone = lines.findLastIndex(line => line.is === 'op' && line.op.kind === 'none')
+  const kept = afterCorrections(lines.slice(lastNone + 1))
   const lastStanding = new Map(kept.flatMap((o, n) => (standingRef(o) === null ? [] : [[standingRef(o)!, n] as const])))
 
   return kept.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)!) === n)
@@ -130,58 +181,112 @@ function afterRetractions(ops: Op[]): Op[] {
 
 /**
  * Parses the Status call's answer. A line that is not an operation is left out, so a stray line of prose does not
- * throw away the lines around it. Lines the answer takes back are left out too. Null when no line is an operation.
+ * throw away the lines around it. A line with a field that is only the word "placeholder" is a draft the model meant
+ * to discard, so it is not an operation. Lines the answer takes back are left out too. Null when no line is an operation.
  */
 export function parseStatus(text: string | null): StatusAnswer | null {
-  const all = (text ?? '').split(NL).flatMap(raw => {
+  const all = (text ?? '').split(NL).flatMap((raw): Line[] => {
+    if (CORRECTION.test(raw)) return [{ is: 'correction', text: raw.trim() }]
     const m = LINE.exec(raw.trim())
-    const op = m ? opOf(m[1]!.toUpperCase().replace(' ', ''), fields(m[2] ?? '')) : null
-    return op === null ? [] : [op]
+    const f = fields(m?.[2] ?? '')
+    const keyword = (m?.[1] ?? '').toUpperCase().replace(' ', '')
+    const ops = m && !f.some(isPlaceholder) ? lineOps(keyword, f) : []
+    return ops.map(op => ({ is: 'op', op, keyword }))
   })
-  if (all.length === 0) return null
+  if (!all.some(line => line.is === 'op')) return null
   const ops = afterRetractions(all)
 
   return ops.length === 0 ? { kind: 'unchanged' } : { kind: 'ops', ops }
 }
 
-/** The prompt that asks the Status call once more about what its answer left out, and which lines of the second answer to add. */
-export type StatusRetry = { prompt: string; keeps: (op: Op) => boolean }
+/**
+ * The prompt that asks the Status call once more about what its answer left out, and which lines of the second answer
+ * to add: `keeps` reads each line with the whole second answer. `dropFromFirst`, when given, drops ops from the first
+ * answer, reading each with the whole second answer, such as a refused GOAL line the second answer writes again.
+ */
+export type StatusRetry = {
+  prompt: string
+  keeps: (op: Op, answer: readonly Op[]) => boolean
+  dropFromFirst?: (op: Op, retried: readonly Op[]) => boolean
+}
 
 /**
- * The answer to apply after a retry: every line of `first`, and the lines of `retry` that `keeps` takes, so a retry
- * that answers only what it was asked keeps the lines the first answer wrote.
+ * The lines of a retry's answer that `keeps` takes, and each DONE for work a kept NEW line opened. A NEW and a DONE
+ * together report work that started and finished in one exchange, so keeping the NEW alone would leave it working.
+ */
+export function keptRetryOps(retried: readonly Op[], keeps: (op: Op, answer: readonly Op[]) => boolean): Op[] {
+  const key = (name: string) => nameKey(clipWords(name, NAME_KEPT))
+  const kept = retried.filter(op => keeps(op, retried))
+  const opened = new Set(kept.flatMap(op => (op.kind === 'new' ? [key(op.name)] : [])))
+
+  return retried.filter(op => kept.includes(op) || (op.kind === 'done' && opened.has(key(op.ref))))
+}
+
+/**
+ * The answer to apply after a retry: every line of `first` not dropped by `dropFromFirst`, and the lines of `retry`
+ * that `keptRetryOps` takes, so a retry that answers only what it was asked keeps the lines the first answer wrote.
  */
 export function withRetryLines(
   first: StatusAnswer,
   retry: StatusAnswer | null,
-  keeps: (op: Op) => boolean,
+  keeps: (op: Op, answer: readonly Op[]) => boolean,
+  dropFromFirst?: (op: Op, retried: readonly Op[]) => boolean,
 ): StatusAnswer {
-  const added = retry?.kind === 'ops' ? retry.ops.filter(keeps) : []
-  if (added.length === 0) return first
+  const retried = retry?.kind === 'ops' ? retry.ops : []
+  const added = keptRetryOps(retried, keeps)
+  const keptFirst =
+    first.kind === 'ops' ? (dropFromFirst ? first.ops.filter(op => !dropFromFirst(op, retried)) : first.ops) : []
+  const droppedAny = first.kind === 'ops' && keptFirst.length < first.ops.length
+  if (added.length === 0 && !droppedAny) return first
+  const ops = [...keptFirst, ...added]
 
-  return { kind: 'ops', ops: [...(first.kind === 'ops' ? first.ops : []), ...added] }
+  return ops.length === 0 ? { kind: 'unchanged' } : { kind: 'ops', ops }
 }
 
 /**
  * Asks the Status call through `ask`, and once more when the answer holds no operation, as `parseStatus` refuses it.
  * When `retryFor` gives a retry for an answer that parses, the call is asked once more with its prompt, and the lines
  * of the second answer it keeps are added to the first. A call that gives no text is not asked again. Returns the
- * answer to apply, null when none parsed, and the last call's result.
+ * answer to apply, null when none parsed, the text of that answer, and the last call's result.
  */
 export async function askStatus<T extends { text: string | null }>(
   ask: (prompt: string | null) => Promise<T>,
   retryFor: (answer: StatusAnswer, text: string) => StatusRetry | null = () => null,
-): Promise<{ answer: StatusAnswer | null; last: T }> {
+): Promise<{ answer: StatusAnswer | null; text: string | null; last: T }> {
   const first = await ask(null)
-  if (first.text === null) return { answer: null, last: first }
+  if (first.text === null) return { answer: null, text: null, last: first }
   const answer = parseStatus(first.text)
   if (answer === null) {
     const again = await ask(null)
-    return { answer: parseStatus(again.text), last: again }
+    return { answer: parseStatus(again.text), text: again.text, last: again }
   }
   const retry = retryFor(answer, first.text)
-  if (retry === null) return { answer, last: first }
+  if (retry === null) return { answer, text: first.text, last: first }
   const again = await ask(retry.prompt)
+  const retried = parseStatus(again.text)
+  const unmatched = new Map<string, number>()
+  for (const op of retried?.kind === 'ops' ? keptRetryOps(retried.ops, retry.keeps) : []) {
+    const key = JSON.stringify(op)
+    unmatched.set(key, (unmatched.get(key) ?? 0) + 1)
+  }
+  const kept = (again.text ?? '').split(NL).filter(line => {
+    const one = parseStatus(line)
+    const keys = one?.kind === 'ops' ? one.ops.map(op => JSON.stringify(op)) : []
+    const isAdded = keys.length > 0 && keys.every(key => (unmatched.get(key) ?? 0) > 0)
+    if (isAdded) for (const key of keys) unmatched.set(key, (unmatched.get(key) ?? 0) - 1)
+    return isAdded
+  })
 
-  return { answer: withRetryLines(answer, parseStatus(again.text), retry.keeps), last: again }
+  const merged = withRetryLines(answer, retried, retry.keeps, retry.dropFromFirst)
+  const retriedOps = retried?.kind === 'ops' ? retried.ops : []
+  const firstLines = first.text.split(NL).filter(line => {
+    if (!retry.dropFromFirst) return true
+    const one = parseStatus(line)
+    return !(one?.kind === 'ops' && one.ops.every(op => retry.dropFromFirst?.(op, retriedOps) ?? false))
+  })
+  while (kept.length > 0 && firstLines.length > 0 && CORRECTION.test(firstLines.at(-1)!)) firstLines.pop()
+  const mergedLines = [...firstLines, ...kept]
+  const text = merged.kind === 'unchanged' && mergedLines.length === 0 ? 'NO CHANGE' : mergedLines.join(NL)
+
+  return { answer: merged, text, last: again }
 }

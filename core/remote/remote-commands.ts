@@ -1,3 +1,8 @@
+import { REMOTE_PR_ACTIONS, isRemotePrPress } from './remote-press'
+import { withDrawnPrData } from './herdr-pr-data'
+import { isPrPress, pressRowId } from '../view/pr-press'
+import type { PrPress } from '../view/pr-press'
+import { isPrRowId } from '../domain/presses'
 import {
   blockRemoteDeferred,
   confirmRemoteDelivery,
@@ -12,8 +17,9 @@ import type { RemoteCommandRecord, Session } from '../../types'
 import type { RowPress } from '../domain/presses'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
 import { startPress } from '../runtime/host-press'
+import { pressOn } from '../runtime/session-presses'
 import { NO_HOLDS } from '../view/timing'
-import { PRESS_LIFETIME_MS } from '../domain/preconditions'
+import { canonical, PRESS_LIFETIME_MS, rowFields, rowVersion } from '../domain/preconditions'
 
 export type RemoteCommand = {
   format: 2
@@ -21,35 +27,30 @@ export type RemoteCommand = {
   id: string
   session: string
   issuedAt: number
+  expiresAt?: number
   expected: string
-  press: RowPress
+  press: RowPress | PrPress
 }
 
 const LIFETIME_MS = PRESS_LIFETIME_MS
 const MAX_COMMANDS = 128
 const MAX_COMMAND_BYTES = 128_000
+const PER_COMMAND_OUTCOME_BYTES = 512
 const OUTCOME_RESERVE_BYTES = 4096
 
-export function remoteRowVersion(s: Session, id: string): string {
-  if (id === 'goal') {
-    const overview = s.ledger.overview
-    return JSON.stringify([
-      overview?.goal ?? null,
-      overview?.goalRemoved ?? null,
-      overview?.suggestedGoal ?? null,
-      s.lastActions[id] ?? null,
-    ])
-  }
-  const item = s.ledger.items.find(row => row.id === id)
-  const normalized = item && Object.fromEntries(Object.entries(item).filter(([key]) => key !== 'dialog'))
-  return JSON.stringify([
-    normalized ?? null,
-    s.ledger.findings.find(row => row.id === id) ?? null,
-    s.ledger.closed.find(row => row.id === id) ?? null,
-    s.ledger.closedFindings.find(row => row.id === id) ?? null,
-    s.lastActions[id] ?? null,
-  ])
-}
+class StaleCommandError extends Error {}
+
+const remoteFields = (s: Session, id: string): unknown[] =>
+  id === 'session'
+    ? [s.stop, s.presence.turnsStarted, s.presence.isTurnRunning, s.lastActions.session ?? null]
+    : isPrRowId(id)
+      ? [
+          s.prViews,
+          s.ledger.prs,
+          s.ledger.prOrder,
+          Object.fromEntries(Object.entries(s.lastActions).filter(([key]) => isPrRowId(key))),
+        ]
+      : rowFields(s, id)
 
 async function digestText(text: string): Promise<string> {
   const subtle = crypto.subtle
@@ -60,25 +61,28 @@ async function digestText(text: string): Promise<string> {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+const ROW_DIGEST_PREFIX = 'row-sha256-v2:'
+
+/** A companion's row version: a SHA-256 of the same `rowFields` a look's `rowVersion` hashes. */
 export async function remoteRowDigest(s: Session, id: string): Promise<string> {
-  const row = JSON.parse(remoteRowVersion(s, id))
-  const canonical = JSON.stringify(row, (_key, value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.keys(value)
-            .sort()
-            .map(key => [key, value[key]]),
-        )
-      : value,
-  )
-  return `row-sha256-v1:${await digestText(canonical)}`
+  return ROW_DIGEST_PREFIX + (await digestText(canonical(remoteFields(s, id))))
 }
 
+export const isRemoteRowDigest = (value: string): boolean =>
+  value.startsWith(ROW_DIGEST_PREFIX) && /^[a-f0-9]{64}$/.test(value.slice(ROW_DIGEST_PREFIX.length))
+
+/**
+ * Whether the row a command presses is still as its look read it. The published file holds only the PR data
+ * `withDrawnPrData` keeps, so a PR row also matches on that. It matches on the whole data for a look that read all of it.
+ */
 async function matchesRow(s: Session, command: RemoteCommand): Promise<boolean> {
-  return (
-    command.expected === remoteRowVersion(s, command.press.id) ||
-    command.expected === (await remoteRowDigest(s, command.press.id))
-  )
+  const id = pressRowId(command.press)
+  const matches = async (held: Session) =>
+    command.expected ===
+      (id === 'session' || isPrRowId(id) ? canonical(remoteFields(held, id)) : rowVersion(held, id)) ||
+    command.expected === (await remoteRowDigest(held, id))
+
+  return (await matches(s)) || (isPrRowId(id) && (await matches(withDrawnPrData(s))))
 }
 
 /**
@@ -105,7 +109,7 @@ const rejected = (error: string): PressOutcome => ({
   wakesAfterSettle: false,
 })
 
-export const REMOTE_ACTIONS: readonly RowPress['action'][] = [
+export const LEGACY_REMOTE_ACTIONS: readonly RowPress['action'][] = [
   'type',
   'answer',
   'done',
@@ -114,16 +118,42 @@ export const REMOTE_ACTIONS: readonly RowPress['action'][] = [
   'dismiss',
   'discuss',
   'explain',
-  'compare',
   'issue',
   'discard',
+]
+export const REMOTE_ACTIONS: readonly (RowPress | PrPress)['action'][] = [
+  ...LEGACY_REMOTE_ACTIONS,
+  ...REMOTE_PR_ACTIONS,
+  'compare',
+  'step',
   'remove-goal',
   'restore-goal',
-  'take-goal',
+  'resume',
 ]
 
-export function supportsRemotePress(p: Pick<RowPress, 'action'>): boolean {
-  return REMOTE_ACTIONS.includes(p.action)
+function supportsRemotePress(p: RowPress | PrPress, host: Pick<PressHost<Session>, 'supportsResume'>): boolean {
+  if (p.action === 'resume') return host.supportsResume === true
+  return isPrPress(p) ? isRemotePrPress(p) : REMOTE_ACTIONS.includes(p.action)
+}
+
+function isAgentStep<S extends Session>(s: S, p: RowPress | PrPress, now: number, host: PressHost<S>): boolean {
+  if (p.action !== 'step') return true
+  const planned = pressOn(s, p, now, { settleWindowMs: host.settleWindowMs, holds: NO_HOLDS }, host)
+  return !('stale' in planned) && planned.effects.length > 0 && planned.effects.every(effect => effect.kind === 'send')
+}
+
+/**
+ * Why a press from another device or inbox must not run on `s`, or null when it may. Such a press makes only the actions
+ * in `REMOTE_ACTIONS`, Resume only on a host that supports it, and a step only when the step sends the agent a message,
+ * so it never opens a page or file on this machine.
+ */
+export function remotePressProblem<S extends Session>(
+  s: S,
+  p: RowPress | PrPress,
+  now: number,
+  host: PressHost<S>,
+): string | null {
+  return supportsRemotePress(p, host) && isAgentStep(s, p, now, host) ? null : 'This remote action is not supported.'
 }
 
 function isUnresolved(c: RemoteCommandRecord): boolean {
@@ -145,7 +175,8 @@ function fits(commands: Record<string, RemoteCommandRecord>): boolean {
   const count = Object.keys(commands).length
   return (
     count <= MAX_COMMANDS &&
-    new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * OUTCOME_RESERVE_BYTES <= MAX_COMMAND_BYTES
+    new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * PER_COMMAND_OUTCOME_BYTES <=
+      MAX_COMMAND_BYTES
   )
 }
 
@@ -164,21 +195,18 @@ async function settled<S extends Session>(
   command: RemoteCommand,
   outcome: PressOutcome,
 ): Promise<PressOutcome> {
-  if (outcome.error || outcome.isUnconfirmed)
+  if (outcome.note !== 'stale' && (outcome.error || outcome.isUnconfirmed))
     await host
-      .update(s => blockRemoteDeferred(s, command.id, command.press.id, 'This action could not be confirmed saved.'))
+      .update(s =>
+        blockRemoteDeferred(s, command.id, pressRowId(command.press), 'This action could not be confirmed saved.'),
+      )
       .catch(() => undefined)
   const s = await host.read()
   await store.update(log => {
     const c = log.commands[command.id]
     if (!c) return log
-    const state = outcome.isUnconfirmed
-      ? 'uncertain'
-      : outcome.error
-        ? 'failed'
-        : outcome.note === 'stale'
-          ? 'stale'
-          : 'applied'
+    const state =
+      outcome.note === 'stale' ? 'stale' : outcome.isUnconfirmed ? 'uncertain' : outcome.error ? 'failed' : 'applied'
     return remoteCommandState(
       withRecord(log, command.id, { ...c, state, error: outcome.error?.slice(0, 256) ?? null, runner: null }),
       s,
@@ -242,17 +270,18 @@ export async function startRemoteCommand<S extends Session>(
     const kept = { ...log.commands }
     const drop = (id: string) => {
       const record = kept[id]!
-      const at = issuedAt(id, record)
-      const retiredAt = record.timeWasValid === false ? Math.min(Math.floor(record.acceptedAt), at) : at
-      floor = Math.max(floor, retiredAt)
+      if (record.state !== 'refused' && record.state !== 'expired') {
+        const at = issuedAt(id, record)
+        const retiredAt = record.timeWasValid === false ? Math.min(Math.floor(record.acceptedAt), at) : at
+        floor = Math.max(floor, retiredAt)
+      }
       delete kept[id]
     }
     for (const [id, c] of Object.entries(kept)) {
-      const isRefusal = c.state === 'refused' || c.state === 'expired'
-      if (isRefusal || (!isUnresolved(c) && now - c.acceptedAt >= LIFETIME_MS)) drop(id)
+      if ((!isUnresolved(c) || c.state === 'uncertain') && now - c.acceptedAt >= LIFETIME_MS) drop(id)
     }
     const expired = !validTime || command.issuedAt <= floor
-    const supported = supportsRemotePress(command.press)
+    const supported = remotePressProblem(s, command.press, now, host) === null
     const stale = !expired && supported && !(await matchesRow(s, command))
     const record: RemoteCommandRecord = {
       payload,
@@ -267,7 +296,7 @@ export async function startRemoteCommand<S extends Session>(
           : stale
             ? 'This item changed before the action.'
             : null,
-      row: command.press.id,
+      row: pressRowId(command.press),
       deliveryId: null,
       delivered: false,
     }
@@ -305,12 +334,16 @@ export async function startRemoteCommand<S extends Session>(
   })
   if (!executing) return done(rejected('This command is already running or has an uncertain outcome.'))
   let isStarted = false
+  let becameStale = false
   const stamped: PressHost<S> = {
     ...host,
     update: async change => {
       let seq = 0
       const changed = await host.update(async s => {
-        if (!isStarted && !(await matchesRow(s, command))) throw new Error('This item changed before the action.')
+        if (!isStarted && !(await matchesRow(s, command))) {
+          becameStale = true
+          throw new StaleCommandError('This item changed before the action.')
+        }
         const next = withoutLegacy(await change(s))
         seq = (s.commandWrite?.seq ?? 0) + 1
         return {
@@ -329,12 +362,26 @@ export async function startRemoteCommand<S extends Session>(
       return changed
     },
   }
-  const failed = (error: unknown) => rejected(error instanceof Error ? error.message : 'Command outcome is uncertain.')
-  const expires = { kind: 'expires-at' as const, at: command.issuedAt + LIFETIME_MS }
+  const staleOutcome = (message: string): PressOutcome => ({
+    copy: null,
+    error: message,
+    note: 'stale',
+    isUnconfirmed: false,
+    isRowFailed: false,
+    wakesAfterSettle: false,
+  })
+  const failed = (error: unknown): PressOutcome =>
+    error instanceof StaleCommandError
+      ? staleOutcome(error.message)
+      : rejected(error instanceof Error ? error.message : 'Command outcome is uncertain.')
+  const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity)
+  const expires = { kind: 'expires-at' as const, at: deadline }
   const holds = { ...NO_HOLDS, shownSince: now }
   const started = await startPress(stamped, command.press, false, holds, command.id, [expires]).catch(
     (error: unknown) => failed(error),
   )
+  if (becameStale)
+    return done(await settled(host, store, command, staleOutcome('This item changed before the action.')))
   if (!('finish' in started)) return done(await settled(host, store, command, started))
   const finish = async () => settled(host, store, command, await started.finish().catch(failed))
   const isHeldUntilRun =

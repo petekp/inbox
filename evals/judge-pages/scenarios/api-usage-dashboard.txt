@@ -1,0 +1,12 @@
+Focus now: Building a usage dashboard that shows each API key's traffic; the person asked for it after the per-key rate limits were delivered
+Pieces of work:
+- Usage dashboard: being worked on now. It charts each key's requests by day. Changed at this step.
+- Overage alerts: not started yet. Emails to a customer whose key nears its limit; nothing is built yet.
+- Per-key limits (also called the rate limiter): delivered. Each API key is held to its plan's rate by a token bucket, in production.
+- Limit headers: delivered. Every response carries RateLimit headers.
+Open asks:
+- none
+Not work:
+- rule: Keep p99 gateway latency under 20 ms
+Running work:
+- none

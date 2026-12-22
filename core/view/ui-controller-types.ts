@@ -44,6 +44,7 @@ export type UiEvent =
   | { type: 'collapse'; id: string; isCollapsed: boolean }
   | { type: 'fold'; fold: FoldKind; isOpen: boolean }
   | { type: 'status-fold'; id: string; isOpen: boolean }
+  | { type: 'status-earlier'; id: string }
   | { type: 'earlier'; fold: FoldKind }
   | { type: 'show-options'; id: string }
   | { type: 'fold-all'; isOpening: boolean | null }
@@ -62,7 +63,8 @@ export type UiCommand =
   | { kind: 'read' }
   | { kind: 'focus-field'; id: string }
   | { kind: 'reveal'; tab: Tab; id: string; closedId: string | null }
-  | { kind: 'tab-shown'; tab: ShownTab }
+  /** `startsOver` when the look made the move, so the tab opens at its top rather than where the person left it. */
+  | { kind: 'tab-shown'; tab: ShownTab; startsOver: boolean }
   | { kind: 'demo-reply'; pressId: number }
 
 export type UiStep = { ui: UiState; commands: UiCommand[] }
@@ -92,9 +94,11 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     heldClose: {},
     restoring: null,
     collapses: {},
+    handOffOpened: null,
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],
+    statusEarlier: {},
     optionsShown: [],
     typing: null,
     drafts: {},

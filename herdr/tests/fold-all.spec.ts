@@ -1,12 +1,19 @@
-import { expect, test } from 'bun:test'
+import { expect, setSystemTime, test } from 'bun:test'
 
+import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { emptySession } from '../../core/view/session-files'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK, applyEvents } from '../src/controller'
 import { foldClickOpens } from '../src/fold-all'
 import { tabBlocks } from '../src/draw'
 import { keyMove } from '../src/keys'
+import { placesOn } from '../src/place'
+import { ScopeController } from '../src/scope-controller'
 import { NOW, demoScreen, uiOn } from './fixtures'
+import { allOf, openPanel } from './gpui-stand-in'
+import { NO_WAIT } from './host-tasks'
 
 const savedOf = (commands: UiCommand[]) =>
   commands.flatMap(c => (c.kind === 'save-collapse' ? [{ id: c.id, isCollapsed: c.isCollapsed }] : []))
@@ -34,4 +41,127 @@ test('an Option-click on a row title names the direction by the row that was cli
   expect(foldClickOpens({ is: 'collapse', id: 'a', isCollapsed: true }, ui)).toBe(false)
   expect(foldClickOpens({ is: 'collapse', id: 'a', isCollapsed: false }, ui)).toBe(true)
   expect(foldClickOpens({ is: 'nothing' }, ui)).toBeNull()
+})
+
+test('the w key on an All page that draws only Quiet folds it when open, as the sections drawn decide', async () => {
+  const now = 1_700_000_000_000
+  const envelope = { host: 'claude-code' as const, agent: 'Claude', sessionId: 's1', terminal: 't1', writtenAt: now }
+  const files = new Map([['/app/inbox/sessions/s1.json', JSON.stringify(herdrEnvelope(envelope, emptySession()))]])
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile: async (path: string) => files.get(path) ?? null,
+    writeTextFile: async () => null,
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  const io = {
+    ...{ now: () => now, random: () => 0.5, write: async () => null, isGone: async () => false },
+    ...{ claim: async () => true, wake: async () => undefined },
+  }
+  const controller = new ScopeController(placesOn(calls, io, () => io))
+  const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
+  controller.init({ scope: 'all' }, true, () => true, cx)
+  const terminal = { address: 't1', labels: { [SESSION_LABEL]: 's1', [HOME_LABEL]: '/app' } }
+  controller.syncTerminals(
+    [{ ...terminal, program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }],
+    true,
+    cx,
+    now,
+  )
+  await controller.provider.refresh(NO_WAIT, false, now)
+  const foldsDrawn = () =>
+    controller
+      .drawZoomed('t1', now)
+      .blocks.flatMap(b => (['all-prs', 'all-finds', 'scoped-quiet'].includes(b.id) ? [b.id] : []))
+
+  expect(foldsDrawn()).toEqual(['scoped-quiet'])
+  controller.toggleCollapse('scoped-quiet', cx)
+  foldsDrawn()
+  controller.toggleAllFolds(cx)
+
+  expect(controller.expandedFolds.has('scoped-quiet')).toBe(false)
+})
+
+test('an Option-click on a fold of an All page folds or opens every fold, the way the clicked fold goes', async () => {
+  const now = 1_700_000_000_000
+  const finding = {
+    id: 'f1',
+    kind: 'issue' as const,
+    title: 'Stale line',
+    detail: 'Seen in the list',
+    path: null,
+    at: now - 100,
+  }
+  const withFinding = { ...emptySession(), ledger: { ...emptySession().ledger, findings: [finding] } }
+  const fileOf = (sessionId: string, terminal: string, session: ReturnType<typeof emptySession>) =>
+    JSON.stringify(
+      herdrEnvelope({ host: 'claude-code', agent: 'Claude', sessionId, terminal, writtenAt: now }, session),
+    )
+  const files = new Map([
+    ['/app/inbox/sessions/s1.json', fileOf('s1', 't1', withFinding)],
+    ['/app/inbox/sessions/s2.json', fileOf('s2', 't2', emptySession())],
+  ])
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile: async (path: string) => files.get(path) ?? null,
+    writeTextFile: async () => null,
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  const io = {
+    ...{ now: () => now, random: () => 0.5, write: async () => null, isGone: async () => false },
+    ...{ claim: async () => true, wake: async () => undefined },
+  }
+  const controller = new ScopeController(placesOn(calls, io, () => io))
+  const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
+  controller.init({ scope: 'all' }, true, () => true, cx)
+  const program = { name: 'Claude Code', shell: false }
+  const terminals = ['s1', 's2'].map((s, i) => ({
+    address: `t${i + 1}`,
+    labels: { [SESSION_LABEL]: s, [HOME_LABEL]: '/app' },
+  }))
+  controller.syncTerminals(
+    terminals.map(t => ({ ...t, program })),
+    true,
+    cx,
+    now,
+  )
+  await controller.provider.refresh(NO_WAIT, false, now)
+  const toggleOf = (id: string) => {
+    const heading = controller.drawZoomed('t1', now).blocks.find(b => b.id === id)
+    const button = heading?.kind === 'heading' ? heading.buttons[0] : undefined
+    if (button === undefined) throw new Error(`no fold ${id}`)
+    return button
+  }
+  const folds = ['all-finds', 'scoped-quiet']
+  for (const id of folds) toggleOf(id)
+  controller.handleButton(toggleOf('all-finds'), cx, { isAll: true })
+  expect(folds.filter(id => controller.expandedFolds.has(id))).toEqual(folds)
+  controller.handleButton(toggleOf('scoped-quiet'), cx, { isAll: true })
+  expect(folds.filter(id => controller.expandedFolds.has(id))).toEqual([])
+  controller.handleButton(toggleOf('all-finds'), cx)
+  expect(folds.filter(id => controller.expandedFolds.has(id))).toEqual(['all-finds'])
+})
+
+test('an Option-click on a drawn fold of the All page opens every fold, and a plain click opens only its own', async () => {
+  const panel = await openPanel()
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  await panel.settle()
+  const clickOn = (id: string, modifiers: { alt?: boolean } = {}) => {
+    panel.paint()
+    setSystemTime(new Date(Date.now() + 1_000))
+    const node = allOf(panel.paint()).find(n => n.id === `button ${id}-toggle`)
+    if (node === undefined) throw new Error(`no fold ${id}`)
+    panel.click(node, modifiers)
+  }
+  const folds = ['all-prs', 'all-finds']
+  clickOn('all-finds', { alt: true })
+  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual(folds)
+  clickOn('all-prs', { alt: true })
+  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual([])
+  clickOn('all-finds')
+  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual(['all-finds'])
+  setSystemTime()
 })

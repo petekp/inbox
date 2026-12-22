@@ -20,13 +20,14 @@ export const OMP: Client = {
     'open-dialog-asks': {
       kind: 'different',
       reason:
-        "omp's ask dialog takes the place of the panel and the editor until it closes, so the panel cannot show while one waits. omp publishes the open dialog and its question, and the Herdr look lists it as an Asks row. omp's tool approval prompt raises no event an extension sees.",
+        "omp's ask dialog takes the place of the panel and the editor until it closes, so the panel cannot show while one waits. omp publishes the open dialog and its question, and the Herdr look lists it as an Asks row. From omp 19.4.2, a tool approval omp waits on is published the same way, from its `tool_approval_requested` and `tool_approval_resolved` events. An older omp sends neither, so it publishes no approval.",
     },
     'tool-output-urls': { kind: 'full' },
     'pr-link-from-output': { kind: 'full' },
     'pr-arrivals': { kind: 'full' },
     'prs-empty-hint': { kind: 'full' },
     'gh-signed-out-notice': { kind: 'full' },
+    'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': { kind: 'full' },
     'band-and-stop-rows': {
@@ -37,7 +38,7 @@ export const OMP: Client = {
     'exchange-trigger': {
       kind: 'different',
       reason:
-        "omp's `before_agent_start` event carries only the prompt text, so every turn has words and none reads as started by something else.",
+        "omp's `before_agent_start` event carries only the prompt text, and omp names no source for a turn a background job's result starts, so that turn reads as unknown.",
     },
     'settle-window': { kind: 'full' },
     'fold-on-typed-message': { kind: 'full' },
@@ -64,10 +65,21 @@ export const OMP: Client = {
       reason:
         'The panel already draws a follow-up such as Discuss dim, and has no dimmer style, so an out follow-up looks as it does at rest until it is focused. Its key still does nothing.',
     },
+    'pressed-state': {
+      kind: 'unsupported',
+      reason: 'The panel takes keys only, and a key press has no held state to draw.',
+    },
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
     'herdr-open': { kind: 'full' },
+    'herdr-palette-open': { kind: 'full' },
+    'herdr-first-ask-open': {
+      kind: 'different',
+      reason:
+        "omp's band shows what waits on the person in every session, so the panel and the Herdr look open only when asked.",
+    },
     'herdr-install': { kind: 'full' },
+    'herdr-other-machines': { kind: 'full' },
     'status-children': {
       kind: 'different',
       reason:
@@ -89,6 +101,7 @@ export const OMP: Client = {
     'pr-order': { kind: 'full' },
     'pr-rank-again': { kind: 'full' },
     'clear-merged-and-closed-prs': { kind: 'full' },
+    'pr-closed-list': { kind: 'full' },
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': {
@@ -104,6 +117,11 @@ export const OMP: Client = {
       reason:
         "omp draws muted text with the terminal's dim attribute, which terminals draw at about half strength, near the faint level's 3:1. So faint text there is dim too.",
     },
+    'supporting-text': {
+      kind: 'different',
+      reason:
+        "omp draws muted text with the terminal's dim attribute, and a terminal has no attribute between dim and plain. So supporting text there is dim, as muted text is.",
+    },
     'status-parent-fold': { kind: 'full' },
     'seen-on-screen': { kind: 'full' },
     'status-idle-age': { kind: 'full' },
@@ -113,7 +131,6 @@ export const OMP: Client = {
       kind: 'different',
       reason: 'The panel takes keys only, so the w key folds every fold or opens them all, and no click does.',
     },
-    'suggested-goal': { kind: 'full' },
     'remote-typed-reply-admission': { kind: 'full' },
     'remote-draft-retention': { kind: 'full' },
     'show-explanation': {
@@ -122,10 +139,27 @@ export const OMP: Client = {
     },
     'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'full' },
+    'asks-below': { kind: 'full' },
     'record-earlier-answers': { kind: 'full' },
     'named-pr-link': { kind: 'full' },
-    'session-registry': { kind: 'full' },
+    'session-summary': { kind: 'full' },
     'press-preconditions': { kind: 'full' },
     'task-results': { kind: 'full' },
+    'stopped-session-send': {
+      kind: 'different',
+      reason: 'The host holds no message after the person stops a turn, so it never refuses one for that.',
+    },
+    'option-previews': { kind: 'full' },
+    'remote-resume': { kind: 'full' },
+    'scoped-inbox': {
+      kind: 'unsupported',
+      reason: 'Draws one omp session overlay above its prompt; cross-session scopes run in Herdr and Exact.',
+    },
+    'resume-all': {
+      kind: 'unsupported',
+      reason:
+        'Draws one omp session, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions.',
+    },
+    'not-taking-presses': { kind: 'full' },
   },
 }

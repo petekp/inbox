@@ -2,8 +2,8 @@ import type { Replay } from '../status-replay'
 import { minutes } from '../status-replay'
 import { delegate, goal, NO_FACTS, overview, piece, question, subject } from './builders'
 
-const clickDelegate = delegate('c1', 'Give outside clicks one owner', 's4', -50)
-const updateDelegate = delegate('c2', 'Run the app update test', 's1', -30)
+const clickDelegate = delegate('c1', 'outside-clicks', 'Give outside clicks one owner', 's4', -50)
+const updateDelegate = delegate('c2', 'update-test', 'Run the app update test', 's1', -30)
 
 const ASKS = [
   question('i1', 'Allow the terminal to control Finder, for the release disk image', -90),
@@ -44,8 +44,8 @@ export const releasePlanOnce: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'shipping Sketchpad 0.2.0',
-      focusMatch: '0\\.2\\.0|release|sketchpad',
-      goal: { text: 'Ship Sketchpad 0.2.0', match: '0\\.2\\.0', milestones: [] },
+      focusMatch: '0\\.2\\.0\\b|release|sketchpad',
+      goal: { text: 'Ship Sketchpad 0.2.0', match: '0\\.2\\.0\\b', milestones: [] },
       pieces: [
         piece({
           id: 'release',
@@ -73,7 +73,7 @@ export const releasePlanOnce: Replay = {
       ],
       asks: [
         { match: 'finder', text: 'Allow the terminal to control Finder', holdsUp: ['release'] },
-        { match: 'try the 0\\.2\\.0', text: 'Try the 0.2.0 candidate', holdsUp: ['release'] },
+        { match: 'try the 0\\.2\\.0\\b', text: 'Try the 0.2.0 candidate', holdsUp: ['release'] },
         { match: 'demo section', text: "Look at the site's new demo section", holdsUp: ['release'] },
         { match: 'click check', text: 'Run the on-screen click check', holdsUp: ['click'] },
       ],
@@ -111,14 +111,14 @@ export const releasePlanOnce: Replay = {
         ],
         goal: {
           text: 'Ship Sketchpad 0.2.0',
-          match: '0\\.2\\.0',
+          match: '0\\.2\\.0\\b',
           milestones: [
             {
               id: 'published',
               name: '0.2.0 published',
               match: 'publish|shipped|released|\\blive\\b|\\bout\\b',
               state: 'queued',
-              alsoRight: ['working'],
+              alsoRight: ['working', 'waits-on-other'],
             },
           ],
         },

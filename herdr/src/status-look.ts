@@ -1,4 +1,5 @@
 import { HERDR_FORMAT } from '../../core/remote/herdr'
+import { PANEL_LABEL } from '../../core/remote/herdr-labels'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import type { ReportedLook } from '../../core/domain/status-children'
@@ -8,22 +9,47 @@ import type { StatusPage } from '../../core/view/status-page'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { SessionView } from '../../core/view/session-view'
 import type { Block } from './blocks'
-import type { ReadSession } from './files'
+import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Heights } from './heights'
-import { padOf, spacesOf } from './paint-space'
+import { padOf, spacesOf } from './paint-gaps'
 import { LINE_HEIGHT } from './paint-theme'
 import { newPressId, pressPath } from './press-file'
+import { addressOn, machineOf } from './machine'
 import type { QueueIo } from './press-queue'
 
+/** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */
+export const LIST_INPUT_STEP_MS = 250
 /** How often the look checks whether its Status is on screen. A look ends at the last check that found it shown. */
 export const LOOK_TICK_MS = 1_000
 /** How often the look reads its session again when no folder change came, and how long it waits to watch again. */
 export const REREAD_MS = 10_000
+
+/** How often the look reads a session on another machine, where Herdr cannot watch its folder. */
+export const REMOTE_REREAD_MS = 2_000
 /** Ages read in minutes, so the look draws again each minute. */
 export const AGE_TICK_MS = 60_000
 
 /** A check this long after the last one ends the look at the last one, as when the Mac slept with the Status shown. */
 const LOOK_GAP_MS = 3 * LOOK_TICK_MS
+
+/**
+ * The look's own pane: `knownPane`, the one its props lead to, else the tab's one inbox pane, else, among several, the
+ * one the `inbox.panel` label names on the terminal the look follows. A panel opened with no props has no known pane.
+ */
+export function ownPaneId(
+  knownPane: string | undefined,
+  panes: readonly { pane: string; tab: string; mod?: string | null }[],
+  tab: string,
+  terminals: readonly { address: string; labels?: Record<string, string> | null }[],
+  followed: string | null,
+): string | undefined {
+  if (knownPane) return knownPane
+  const inboxPanes = panes.filter(p => p.tab === tab && p.mod === 'inbox').map(p => p.pane)
+  if (inboxPanes.length === 1) return inboxPanes[0]
+  const labelled = terminals.find(t => t.address === followed)?.labels?.[PANEL_LABEL]
+  const pane = followed !== null && labelled !== undefined ? addressOn(machineOf(followed), labelled) : undefined
+  return pane !== undefined && inboxPanes.includes(pane) ? pane : undefined
+}
 
 /**
  * Whether the Herdr app shows the look's pane: it has a window and that window has focus, the pane's tab is the tab
@@ -34,11 +60,14 @@ export function isPaneShown(
   panes: readonly { pane: string; tab: string; zoomed: boolean }[],
   spaces: readonly { active: boolean; tabs: readonly { id: string; active: boolean; zoomed: boolean }[] }[],
   window: { active: boolean } | null,
+  tabId?: string | null,
 ): boolean {
   const own = panes.find(p => p.pane === paneId)
-  const tab = spaces.find(s => s.active)?.tabs.find(t => t.id === own?.tab)
+  const shownTabId = own?.tab ?? (paneId === undefined ? (tabId ?? undefined) : undefined)
+  const tab = spaces.find(s => s.active)?.tabs.find(t => t.id === shownTabId)
+  if (!own) return paneId === undefined && tabId != null && window?.active === true && tab?.active === true
 
-  return own !== undefined && window?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed)
+  return window?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed)
 }
 
 /**
@@ -57,7 +86,10 @@ export function statusPlaced(
   page: StatusPage,
   room: number,
 ): StatusPlaced | null {
-  const subjects = new Map(statusListRows(page).map(r => [r.id, seenSubjectIds(r)]))
+  const standIns = (page.goal?.milestones ?? []).flatMap(m =>
+    m.subject ? [[m.id, seenSubjectIds(m.subject)] as const] : [],
+  )
+  const subjects = new Map([...statusListRows(page).map(r => [r.id, seenSubjectIds(r)] as const), ...standIns])
   const rows: StatusPlaced['rows'] = []
   let y = 0
   for (const { block, above } of spacesOf(blocks, () => false)) {
@@ -72,15 +104,9 @@ export function statusPlaced(
   return { rows, height: y, room }
 }
 
-/**
- * The subjects whose row's first line is clear of the edge fades wherever the list is scrolled. gpui-kit does not tell
- * a mod how far a list has scrolled, so a row counts only when its first line is in view at the top of the scroll and
- * at its end.
- */
-export function surelyShown({ rows, height, room }: StatusPlaced): string[] {
-  const scrollEnd = Math.max(0, height - room)
-
-  return rows.filter(r => r.top >= scrollEnd && r.top + LINE_HEIGHT <= room).flatMap(r => r.subjects)
+/** The subjects whose row's first line lies between the edge fades with the list scrolled `scrollY` down. */
+export function inViewAt({ rows, room }: StatusPlaced, scrollY: number): string[] {
+  return rows.filter(r => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap(r => r.subjects)
 }
 
 /**
@@ -121,8 +147,8 @@ type Run = {
 
 /**
  * The look at the Status under way. Each draw says what it drew. Each check says whether the pane is shown, notes the
- * rows surely on screen once the drawn rows have rested a spring's settle time, and ends the look when the Status is no
- * longer shown. A row counts as shown when the host wrote the file the look drew, at the latest, so a subject that
+ * rows between the edge fades at the list's scroll then, once the drawn rows have rested a spring's settle time, and
+ * ends the look when the Status is no longer shown. A row counts as shown when the host wrote the file the look drew, at the latest, so a subject that
  * changed after that write does not count as seen before the look draws the change.
  */
 export class StatusLook {
@@ -136,8 +162,8 @@ export class StatusLook {
     this.drawn = drawn
   }
 
-  /** The look that ended at this check, if it showed the Status for `LOOK_MIN_MS`. */
-  check(isPaneShown: boolean, now: number): EndedLook | null {
+  /** The look that ended at this check, if it showed the Status for `LOOK_MIN_MS`. `scrollY` is how far the Status is scrolled. */
+  check(isPaneShown: boolean, now: number, scrollY = 0): EndedLook | null {
     const d = isPaneShown ? this.drawn : null
     const run = this.run
     const goesOn = d !== null && run?.sessionId === d.sessionId && now - run.lastShownAt <= LOOK_GAP_MS
@@ -156,7 +182,7 @@ export class StatusLook {
       this.run.drawnWrittenAt = d.writtenAt
       const isAtRest = d.placed !== null && now - this.restsFrom >= HEIGHT_SETTLE_MS
       const shownAt = Math.min(now, d.writtenAt)
-      for (const id of isAtRest && d.placed ? surelyShown(d.placed) : []) this.run.shown[id] = shownAt
+      for (const id of isAtRest && d.placed ? inViewAt(d.placed, scrollY) : []) this.run.shown[id] = shownAt
     }
 
     return ended

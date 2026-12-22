@@ -1,12 +1,15 @@
 import { milestoneRows, unfoldedRows } from '../../core/view/status-folds'
-import { shownMilestones } from '../../core/view/status-goal-page'
+import { goalNotes, shownMilestones } from '../../core/view/status-goal-page'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { WAS_LEVEL } from '../../core/view/status-page-parts'
 import { tabState } from './tab-state'
+import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
 import { isParentFolded } from './tab-status-fold'
 import { stepLines } from './tab-line-steps'
 import type { TextLine } from './tab-line-steps'
+import { milestoneFold, rowFold, stepFolded } from './tab-done-fold-steps'
+import type { DrawnFolded } from './tab-done-fold-steps'
 
 /** A line of the goal's list: a milestone, or a row under one. A done milestone folded to its name keeps its rows in its fold. */
 type GoalLine = { id: string; milestone: MilestoneRow } | { id: string; row: StatusRow }
@@ -25,13 +28,13 @@ export type DrawnStatus = {
   goal: GoalLine[]
   later: LaterLine[]
   rows: StatusRow[]
+  folded: DrawnFolded
 }
 
 /** The Later label, keyed by the milestone it sits above. A label that moves to another milestone leaves and enters. */
 type LaterLine = { id: string }
 
-export const statusRowMotion = (id: string) => `status-${id}`
-export const goalLineMotion = (id: string) => `goal-${id}`
+export { goalLineMotion, statusRowMotion }
 export const goalHeadMotion = (id: string) => `head-${id}`
 export const metFoldMotion = (id: string) => `met-${id}`
 export const laterMotion = (id: string) => `later-${id}`
@@ -57,14 +60,11 @@ const laterLines = (milestones: MilestoneRow[]): LaterLine[] => {
   return first ? [{ id: first.id }] : []
 }
 
-/** The lines under the goal's text: what it was and where it stands now. None under a suggestion. */
+/** The lines under the goal's text: where it stands now, then what it was. */
 function goalHead(page: StatusPage): TextLine[] {
-  const g = page.suggestedGoal === null ? page.goal : null
-
-  return [
-    ...(g?.was ? [{ id: GOAL_WAS_LINE, text: g.was, level: WAS_LEVEL }] : []),
-    ...(g?.now ? [{ id: 'now', text: g.now }] : []),
-  ]
+  return goalNotes(page.goal).map(n =>
+    n.kind === 'was' ? { id: GOAL_WAS_LINE, text: n.text, level: WAS_LEVEL } : { id: 'now', text: n.text },
+  )
 }
 
 /**
@@ -76,18 +76,26 @@ export function stepStatus(page: StatusPage, now: number, changed: Set<string>, 
   const fold = page.goal?.milestonesFold ?? null
   const milestones = goalMilestones(page)
 
+  const goal = stepLines(milestoneLines(milestones), last?.goal, goalLineMotion, now, changed, kept)
+  const rows = stepLines(
+    unfoldedRows(page.rows, () => false, isParentFolded),
+    last?.rows,
+    statusRowMotion,
+    now,
+    changed,
+    kept,
+  )
+  const folds = [
+    ...goal.flatMap(l => ('milestone' in l ? milestoneFold(l.milestone) : rowFold(l.row))),
+    ...rows.flatMap(rowFold),
+  ]
+
   return {
     head: stepLines(goalHead(page), last?.head, goalHeadMotion, now, changed, kept),
     fold: stepLines(fold ? [{ id: 'milestones', fold }] : [], last?.fold, metFoldMotion, now, changed, kept),
-    goal: stepLines(milestoneLines(milestones), last?.goal, goalLineMotion, now, changed, kept),
+    goal,
     later: stepLines(laterLines(milestones), last?.later, laterMotion, now, changed, kept),
-    rows: stepLines(
-      unfoldedRows(page.rows, () => false, isParentFolded),
-      last?.rows,
-      statusRowMotion,
-      now,
-      changed,
-      kept,
-    ),
+    rows,
+    folded: stepFolded(folds, last?.folded, now, changed, kept),
   }
 }

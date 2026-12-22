@@ -1,13 +1,22 @@
 import type { Item, Closed, PressKind, Finding } from '../../types'
 import { closedState } from '../domain/ledger-close'
 import type { ClosedState } from '../domain/ledger-close'
-import { ago } from '../domain/text'
+import { ago, cutLine } from '../domain/text'
 import { capitalized } from '../domain/press-labels'
 import type { HelpStep } from '../domain/help-steps'
+import type { OtherMachine } from '../domain/other-machine'
 import type { EarlierLine } from '../domain/earlier-answers'
 import type { RowPress } from '../domain/presses'
 import { offersUndo } from './pressed'
-import { RUNNING_MARK, SUBJECT_MARKS, CLOSED_MARKS, HELD_MARK, NEEDS_YOU_MARKS } from './help'
+import {
+  RUNNING_MARK,
+  SUBJECT_MARKS,
+  CLOSED_MARKS,
+  QUESTION_MARK,
+  NEEDS_YOU_MARKS,
+  TASK_MARK,
+  WAITS_ON_YOU_MARK,
+} from './help'
 import { canUndoClose, isUndoLeft } from './timing'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
@@ -29,8 +38,6 @@ export const NEEDS_YOU_GROUPS: {
   { kind: 'task', title: 'Tasks', list: 'tasks', mark: NEEDS_YOU_MARKS.task },
 ]
 
-export const CLOSED_SHOWN = 3
-
 export type ClosedDelivery = 'held' | 'sending' | 'queued' | 'unconfirmed' | { error: string; canUndo: boolean } | null
 
 export type RowState =
@@ -45,6 +52,8 @@ export type RowState =
       /** Whether this kind of close offers Undo while Undo lasts. `canUndo` is whether Undo is on offer now. */
       offersUndo: boolean
       delivery: ClosedDelivery
+      /** When the close's message left, once the host has recorded it. It reads Queued `QUEUED_AFTER_MS` after that. */
+      sentAt?: number
       closedAs: ClosedState
       /** The words of a reply sent after the close, which the label reads with. */
       reply?: string
@@ -87,9 +96,14 @@ export type ActionIcon = 'done' | 'retry' | 'open' | 'copy' | 'run'
 
 export const ROW_COPY = {
   retry: 'Try again',
+  goToSession: 'Go to session',
   send: 'Send',
   cancel: 'Cancel',
+  /** The key hint that adds a line in a text field, where a look names the key. */
+  newLine: 'new line',
   discard: 'Discard',
+  /** Added to a held row's closed line, so a collapsed held row says its draft waits. */
+  draftKept: 'Your draft is kept',
   clickField: 'Click the field to type',
   relevantFile: 'Relevant file: ',
   allOptions: (count: number) => `All ${count} options`,
@@ -97,22 +111,38 @@ export const ROW_COPY = {
   reopen: 'Reopen',
 } as const
 
+/**
+ * Why a message did not send when Claude Code held it after the person stopped the session. Claude Code holds plugin
+ * messages until the person types in that session, and a press from outside it, as in the Herdr look, does not count.
+ */
+export const STOPPED_REASON = 'you stopped this session. It takes inbox messages again after you write to it.'
+
+/** The button that shows the session a message was not sent to, so the person can type there. */
+export type SessionKey = { label: string; emphasis: 'normal' }
+
+/**
+ * A look that shows the session from outside it, as the Herdr look does. `isSendHeld` says Claude Code holds the
+ * inbox's messages after the person stopped the session. A press from such a look cannot carry the person's act past
+ * that hold.
+ */
+export type OutsideSession = { isSendHeld: boolean }
+
+/**
+ * Go to session for a message refused for `reason`, when the person stopped the session and the look shows the
+ * session from `outside` it. Null otherwise.
+ */
+export function sessionKeyOf(reason: string | null, outside: OutsideSession | null): SessionKey | null {
+  return outside && reason === STOPPED_REASON ? { label: ROW_COPY.goToSession, emphasis: 'normal' } : null
+}
+
+/** Whether Try again on a message refused for `reason` would be refused again, from a look `outside` the session. */
+export function isRetryRefused(reason: string | null, outside: OutsideSession | null): boolean {
+  return outside?.isSendHeld === true && reason === STOPPED_REASON
+}
+
 /** The stop banner's button: Resume, and Resuming… while its message is on its way. */
 export function resumeLabel(isSending: boolean): string {
   return isSending ? 'Resuming…' : 'Resume'
-}
-
-/**
- * The press a Closed line offers: Undo after its notification was refused, else Reopen on a row the person dismissed,
- * which stays reachable for the rest of the session. Reopening loses nothing, since a dismissal sent nothing.
- */
-export function closedLineAction(d: {
-  id: string
-  how: Closed['how']
-  delivery: ClosedDelivery
-}): { label: string; press: RowPress } | null {
-  if (canUndoRefused(d.delivery)) return { label: ROW_COPY.undo, press: { id: d.id, action: 'undo' } }
-  return d.how === 'dismissed' ? { label: ROW_COPY.reopen, press: { id: d.id, action: 'undo' } } : null
 }
 
 export type ActionView = {
@@ -143,6 +173,8 @@ export type RowView = {
   item: Item | null
   finding: Finding | null
   steps: HelpStep[]
+  /** The Herdr machine the session runs on, when a look on another computer shows it, else null. */
+  otherMachine: OtherMachine | null
   state: RowState
   feedback: Feedback | null
   actions: ActionView[]
@@ -230,13 +262,14 @@ export function replyHint(row: RowView, agent: string): string {
 
 /**
  * A look that fills the recommended answer's button passes `fits`, its own measure of whether a label fits that
- * button. Where "(recommended)" would not fit, the fill alone marks the recommended answer.
+ * button. Where "(recommended)" would not fit, the fill alone marks the recommended answer. A button whose press is
+ * out recommends nothing, since it takes no press.
  */
 export function actionLabel(
-  action: Pick<ActionView, 'label' | 'isPrimary'>,
+  action: Pick<ActionView, 'label' | 'isPrimary'> & { isOut?: boolean },
   fits?: (label: string) => boolean,
 ): string {
-  if (!action.isPrimary) return action.label
+  if (!action.isPrimary || action.isOut === true) return action.label
   const marked = `${action.label} (recommended)`
 
   return fits && !fits(marked) ? action.label : marked
@@ -270,7 +303,7 @@ export function isHandedOffDone(row: Pick<RowView, 'state' | 'feedback'>): boole
  * in the row's mark column. `isRunning` says the look draws its running mark in place of `text`, as on the Status,
  * while what the row sent is on its way.
  */
-export type ResultMark = { text: string; isRunning: boolean; tone?: 'done' | 'needsYou' }
+export type ResultMark = { text: string; isRunning: boolean; tone?: 'done' | 'needsYou' | 'tasks' }
 
 const RUNNING_RESULT: ResultMark = { text: RUNNING_MARK, isRunning: true }
 
@@ -291,14 +324,20 @@ export function rowResultMark(row: Pick<RowView, 'state' | 'feedback'>): ResultM
     : { text: '', isRunning: false }
 }
 
-export const ASK_MARK: ResultMark = { text: HELD_MARK.mark, isRunning: false, tone: HELD_MARK.tone }
+/** The mark an open row waits on the person with: ? on a question, □ on a task, ◆ on a dialog, none on a finding. */
+export function openMark(row: Pick<RowView, 'type'>): ResultMark | null {
+  if (row.type === 'finding') return null
+  const m = row.type === 'task' ? TASK_MARK : row.type === 'dialog' ? WAITS_ON_YOU_MARK : QUESTION_MARK
+
+  return { text: m.mark, isRunning: false, tone: m.tone }
+}
 
 /**
- * A row's mark in the mark column: its result mark, or ◆ on an open question or task, which waits on the person. A
- * running mark replaces ◆ while the agent works on the row.
+ * A row's mark in the mark column: its result mark, or on an open row its `openMark`, which waits on the person. A
+ * running mark replaces it while the agent works on the row.
  */
 export function rowMark(row: Pick<RowView, 'state' | 'feedback' | 'type'>): ResultMark | null {
-  return rowResultMark(row) ?? (row.state.is === 'open' && row.type !== 'finding' ? ASK_MARK : null)
+  return rowResultMark(row) ?? (row.state.is === 'open' ? openMark(row) : null)
 }
 
 export function allRows(v: InboxView): RowView[] {
@@ -307,30 +346,6 @@ export function allRows(v: InboxView): RowView[] {
 
 export function settledRowIds(rows: RowView[]): string[] {
   return rows.filter(r => r.state.is === 'settled').map(r => r.id)
-}
-
-/** The Closed lines a fold lists: the newest CLOSED_SHOWN, or every one once the person opened the earlier ones. */
-export function closedShown<T extends { id: string }>(
-  closed: readonly T[],
-  drawnSettled: ReadonlySet<string>,
-  isAllShown = false,
-): T[] {
-  const listed = closed.filter(d => !drawnSettled.has(d.id))
-
-  return isAllShown ? listed : listed.slice(0, CLOSED_SHOWN)
-}
-
-export function closedTotal(closed: { id: string }[], drawnSettled: ReadonlySet<string>): number {
-  return closed.filter(d => !drawnSettled.has(d.id)).length
-}
-
-export function foldLabel(total: number): string {
-  return `${total} closed`
-}
-
-/** The button under a Closed list that lists the rest of it, or null when the list shows every line. */
-export function earlierLabel(total: number, shown: number): string | null {
-  return total > shown ? `Show ${total - shown} earlier` : null
 }
 
 export function shortAgo(ms: number): string {
@@ -422,6 +437,9 @@ export function closedTitleTone(state: Pick<SettledState, 'delivery' | 'closedAs
   return state.closedAs === 'handled' ? 'done' : 'muted'
 }
 
+/** Why the agent refused a closed row's message, or null when it was not refused. */
+export const refusalOf = (delivery: ClosedDelivery): string | null => (isSendRefused(delivery) ? delivery.error : null)
+
 function isSendRefused(delivery: ClosedDelivery): delivery is { error: string; canUndo: boolean } {
   return delivery !== null && typeof delivery === 'object'
 }
@@ -432,7 +450,17 @@ export function settledLabel(label: string, delivery: ClosedDelivery, reply?: st
   return deliveryLabel(sendStepOf(delivery), label, reply)
 }
 
+const MAX_OUTCOME_CHARS = 120
+
+/**
+ * An outcome as a closed row shows it: whole, or cut at a word with an ellipsis when over `MAX_OUTCOME_CHARS`, so a
+ * long answer the person typed does not fill the row. The record keeps the whole text.
+ */
+export function shortOutcome(outcome: string): string {
+  return cutLine(outcome, t => t.length <= MAX_OUTCOME_CHARS)
+}
+
 /** A closed record's outcome as a look shows it. A finding a question replaced says where it went. */
 export function outcomeLabel(c: { outcome: string; askedAs?: string }): string {
-  return c.askedAs ? 'Now a question in Asks' : capitalized(c.outcome)
+  return c.askedAs ? 'Now a question in Asks' : capitalized(shortOutcome(c.outcome))
 }

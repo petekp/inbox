@@ -18,8 +18,9 @@ A good page after the person was away two hours, drawn as decided:
 Offline sync
 Adding offline sync to the notes app
 
-◆ Sync conflicts
+◐ Sync conflicts
   merge logic ready
+  └ ? Which conflict rule ships?
 ● Export button
   works on web
   ├ ◆ Lay out the PDF export
@@ -47,7 +48,7 @@ A judge or a rule judges a page against the facts up to that point in the sessio
 | 5. Marks and closing | Each piece's real state: being done, set aside, waiting on something outside, delivered, dropped or filed for later |
 | 6. Where it stands | The same states, part by part where the parts differ |
 | 7. Running work | The host's events for each child, what each child was started to do, and the piece it serves |
-| 8. ◆ | The open asks, and the pieces each one holds up |
+| 8. Held work | The open asks, and the pieces each one holds up |
 | 9. No repeats of Asks | The text of the open asks and findings |
 | 10. Changes shown | What was on screen at the last look, and which pieces changed since |
 | 11. Nothing moves | The page before the exchange, and whether the exchange changed any piece |
@@ -62,7 +63,7 @@ The first words the person reads tell them what the session is focused on, in th
 
 - **Good:** `Offline sync` over `Adding offline sync to the notes app`, unchanged through a lint fix, new tests and a question.
 - **Good:** a coordinator that shipped 2.4 and now runs the sync fix and 2.5 reads `2.5 release` over `Fixing the sync bug for 2.5`. The description never adds the work after it, as `then shipping 2.5` would.
-- **Good:** `2.4 release` over `Shipping notes 2.4 to the store`, after 2.4 shipped, when the person asked for nothing more. Its row reads ✓.
+- **Good:** `2.4 release` alone, after 2.4 shipped, when the person asked for nothing more, even while a vendor font still waits on its license. Its row reads ✓.
 - **Bad:** the same head two hours after 2.4 shipped, while the session works on the sync bug.
 - **Bad:** a coordinator's head names one small stream, such as `Hooks release`, while most of its work is on sync and 2.5.
 - **Bad:** `2.5 release` over `Shipping 2.5 to the stores`, after 2.5 shipped and the session picked up the export folder bug, with no one naming a new goal.
@@ -118,7 +119,7 @@ A milestone's mark follows the work that serves it. It reads as being worked on 
 
 A few words on what works, what is left or what it waits on, in the work's own terms. It does not name the step that ran, the tool that runs now, an id, or what was said in the conversation. A row that covers several parts keeps every part whose state differs. When those parts do not fit in a few words, each gets its own row.
 
-While every child row under a working piece has finished, and no ask holds it up, where it stands names the step left in this session, so the person sees why the row still works. When the step left is another piece's work, the piece waits on it, until all of its own work has merged: then it is done. A release still waits until it is published. When neither the session nor where it stands says what came of a finished delegate, the step left is checking its work.
+While every child row under a working piece has finished, and no ask holds it up, where it stands names the step left in this session, so the person sees why the row still works. When the step left is another piece's work, the piece waits on it, until all of its own work has merged: then it is done. Work the person still does on a piece, such as testing or tuning it, is its own work, so the piece works until that is done. A release still waits until it is published. When neither the session nor where it stands says what came of a finished delegate, the step left is checking its work.
 
 - **Good:** `Export button: works on web and iOS`.
 - **Good:** `2.5 release: in review`, for a coordinator's stream.
@@ -148,22 +149,22 @@ A delegate whose session publishes no focus, such as one that does not run the i
 
 ### Which pieces wait on me?
 
-#### 8. ◆ marks every piece an open ask holds up, and only those
+#### 8. Every piece an open ask holds up shows it, and only those
 
-From the page alone, the person sees which pieces cannot move until they act. The ◆ goes when they answer.
+From the page alone, the person sees which pieces cannot move until they act. A piece an open ask holds up keeps its own mark, drawn in the needs-you color while any open question holds it up, else the tasks color. The ask hangs under it on its own line: ? and the question, or □ and the task. Both go when they answer or do the task.
 
-- **Good:** the open question "Which conflict rule ships?" puts ◆ on `Sync conflicts`.
-- **Good:** one open task, "Sign in to the app store", puts ◆ on both `2.4 release` and `Hotfix release`.
-- **Bad:** ◆ on `Export button` for the conflict question.
-- **Bad:** `● Sync conflicts` while the work cannot move until the answer.
+- **Good:** the open question "Which conflict rule ships?" hangs as `└ ? Which conflict rule ships?` under `Sync conflicts`.
+- **Good:** one open task, "Sign in to the app store", hangs as `└ □ Sign in to the app store` under both `2.4 release` and `Hotfix release`.
+- **Bad:** the conflict question under `Export button`.
+- **Bad:** `● Sync conflicts` with no ask under it while the work cannot move until the answer.
 
 #### 9. The page points to Asks and never repeats them
 
 The Status shows the work. Asks and Finds show the person's to-dos. A row held up by an ask says where its work stands.
 
-- **Good:** `◆ Sync conflicts: merge logic ready`.
-- **Bad:** `◆ Sync conflicts: needs your decision`. ◆ and the band already say so.
-- **Bad:** `◆ Sync conflicts: last-write-wins or manual merge?`. That is the question, copied.
+- **Good:** `◐ Sync conflicts: merge logic ready`.
+- **Bad:** `◐ Sync conflicts: needs your decision`. The ask's line and the band already say so.
+- **Bad:** `◐ Sync conflicts: last-write-wins or manual merge?`. That is the question, copied.
 
 ### What moved since I last looked?
 

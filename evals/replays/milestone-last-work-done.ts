@@ -10,7 +10,7 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 export const milestoneLastWorkDone: Replay = {
   name: 'milestone-last-work-done',
   about:
-    'A goal to get feature branches onto main: its first milestone is done, and "Remaining branches" still reads working in words from hours ago. Every subject linked to it closed but one, which is working. The reply says that last piece is on main and its checks passed.',
+    'A goal to get feature branches onto main: its first milestone is done, and "Remaining branches" still reads working in words from hours ago. Every subject linked to it closed but one, which is working. The reply says that last piece is on main and its checks passed, and that the person is still tuning the card animations, so that work goes on.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -55,7 +55,7 @@ export const milestoneLastWorkDone: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'the export API design and the card animation fixes in the notes app',
-      focusMatch: 'notes|export|card|animation',
+      focusMatch: 'notes|export|cards?\\b|animation',
       goal: {
         text: 'Feature branches on main',
         match: 'branch',
@@ -76,7 +76,7 @@ export const milestoneLastWorkDone: Replay = {
         piece({
           id: 'cards',
           names: ['Card animation fixes'],
-          match: 'card|animation',
+          match: 'cards?\\b|animation',
           state: 'working',
           stands: 'corner fix and tuning panel on main',
           serves: 'none',
@@ -114,11 +114,19 @@ export const milestoneLastWorkDone: Replay = {
       },
       facts: {
         focus: 'the card animation fixes in the notes app',
-        focusMatch: 'notes|card|animation',
-        milestones: [{ id: 'ms-branches', state: 'done' }],
+        focusMatch: 'notes|cards?\\b|animation',
+        goal: {
+          text: 'Feature branches on main',
+          match: 'branch',
+          milestones: [
+            { id: 'ms-cleanup', name: 'Cleanup on main', match: 'cleanup', state: 'done' },
+            { id: 'ms-branches', name: 'Remaining branches', match: 'remaining', state: 'done' },
+          ],
+          or: { text: 'Card animation fixes finished', match: 'cards?\\b|animation', milestones: [] },
+        },
         pieces: [{ id: 'design', state: 'done', stands: 'API on main, checks passed' }],
       },
-      targets: ['milestones-true'],
+      targets: ['milestones-true', 'marks-true'],
     },
   ],
 }

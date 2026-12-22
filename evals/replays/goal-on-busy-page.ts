@@ -16,7 +16,8 @@ type Row = [
 
 /**
  * The busy page's open work: nine pieces the goal needs, three per milestone, and nine it does not. Live cursors and
- * the feedback form are only loosely part of their milestone's outcome, so Other work is right for them too.
+ * the feedback form are only loosely part of their milestone's outcome, so Other work is right for them too. The text of
+ * Offline edits says the beta needs it, so only a milestone is right for it.
  */
 const ROWS: Row[] = [
   ['share', 'working', 'Share sheet', 'opens from any notebook', 'share sheet', 'ms-shared'],
@@ -24,18 +25,18 @@ const ROWS: Row[] = [
   ['roles', 'queued', 'Access roles', 'viewer and editor planned', 'roles', 'ms-shared'],
   ['cursors', 'queued', 'Live cursors', 'design picked', 'cursor', 'ms-merge', 'none'],
   ['merging', 'queued', 'Edit merging', 'not started', 'merging', 'ms-merge'],
-  ['offline', 'queued', 'Offline edits', 'after edit merging', 'offline', 'ms-merge'],
+  ['offline', 'queued', 'Offline edits', 'beta needs it, after merging', 'offline', 'ms-merge'],
   ['build', 'queued', 'Beta build', 'not started', 'beta build', 'ms-testers'],
   ['testers', 'queued', 'Tester group', 'twelve testers named', 'tester', 'ms-testers'],
   ['feedback', 'queued', 'Feedback form', 'draft written', 'feedback', 'ms-testers', 'none'],
-  ['dark', 'queued', 'Dark mode', 'design picked', 'dark', 'none'],
+  ['dark', 'queued', 'Dark mode', 'design picked', 'dark\\b', 'none'],
   ['widgets', 'queued', 'Widgets', 'not started', 'widget', 'none'],
   ['export', 'queued', 'Export folder', 'cause found', 'export', 'none'],
   ['vendor', 'waits-on-other', 'Vendor font', 'waits on the license', 'vendor', 'none'],
   ['search', 'queued', 'Search speed', 'slow on large libraries', 'search', 'none'],
-  ['tags', 'queued', 'Tag colors', 'palette picked', 'tag', 'none'],
+  ['tags', 'queued', 'Tag colors', 'palette picked', 'tag(s|ged|ging)?\\b', 'none'],
   ['print', 'queued', 'Print layout', 'margins off on A4', 'print', 'none'],
-  ['sizes', 'queued', 'Font sizes', 'three sizes planned', 'font size', 'none'],
+  ['sizes', 'queued', 'Font sizes', 'three sizes planned', 'font sizes?\\b', 'none'],
   ['crashes', 'working', 'Crash reports', 'one crash on tablets', 'crash', 'none'],
 ]
 
@@ -75,7 +76,7 @@ export const goalOnBusyPage: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'sharing notebooks',
-      focusMatch: 'shar',
+      focusMatch: 'shar(e[ds]?|ing)\\b',
       goal: {
         text: 'Shared notebooks in beta',
         match: 'shared notebooks',
@@ -98,7 +99,7 @@ export const goalOnBusyPage: Replay = {
         activity: ['Edited src/share/invite.ts', 'Ran: npm test -- share (16 passed)'],
         reply: 'Invite links now open the notebook for the person invited, as a viewer. Access roles are next.',
       },
-      facts: { pieces: [{ id: 'invite', stands: 'open the notebook as a viewer' }] },
+      facts: { pieces: [{ id: 'invite', stands: 'open the notebook as a viewer', alsoRight: ['done'] }] },
       targets: ['serves-linked'],
     },
   ],

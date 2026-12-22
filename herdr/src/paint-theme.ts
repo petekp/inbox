@@ -1,4 +1,14 @@
-import { DARK_TONES, faintOver, LIGHT_TONES } from '../../core/view/tones'
+import {
+  DARK_TONES,
+  faintOver,
+  FILLED_HOVER_STEP,
+  LIGHT_TONES,
+  PRESSED_STEPS,
+  pressedOf,
+  supportingOver,
+} from '../../core/view/tones'
+import { isSupportingPart } from '../../core/view/row-parts'
+import type { RowPart } from '../../core/view/row-parts'
 import {
   BUTTON_BORDER_PT,
   BUTTON_PAD_X_PT,
@@ -14,14 +24,23 @@ import {
   MARK_PT,
   SECTION_GAP_PT,
   SPACE_UNIT,
+  TEXT_PILL_PAD_X_PT,
+  FILL_INSET_PT,
+  FILL_RADIUS_PT,
+  STATUS_INDENT_PT,
+  actionsOutdent,
+  pointNesting,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
-import type { InputState } from 'gpui-base'
+import type { TextareaState } from 'gpui-base'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
+import type { BoxAims } from './box-aims'
+import type { WrapsAt } from './inset-wraps'
+import type { ReflowHold } from './reflow-hold'
 import type { HeldFades } from './held-fades'
 
 type Color = `#${string}`
@@ -89,15 +108,61 @@ export const colorOf = (t: Theme, tone: Tone): Color =>
  */
 export function faintOf(t: Theme, under: Theme[keyof Theme] = t.background): Color {
   const page = flatten(under, t.background)
+  const muted = flatten(t.muted, page)
+  const key = `${muted} ${page}`
+  const known = faintKnown.get(key)
+  if (known !== undefined) return known
+  if (faintKnown.size >= FAINT_KNOWN_MAX) faintKnown.clear()
+  const faint = faintOver(muted, page) as Color
+  faintKnown.set(key, faint)
 
-  return faintOver(flatten(t.muted, page), page) as Color
+  return faint
 }
+
+/**
+ * `faintOver` searches for its color, and a draw colors many faint lines on the same few backgrounds, so each pair of
+ * colors is worked out once. A theme change brings new pairs, and all are forgotten once there are more than a few
+ * themes' worth.
+ */
+const faintKnown = new Map<string, Color>()
+const FAINT_KNOWN_MAX = 32
+
+/**
+ * The supporting text level in `t`: its muted color moved toward its text color, as `supportingOver` gives it, both
+ * made opaque over `under` laid over the background, as `faintOf` takes it.
+ */
+export function supportingOf(t: Theme, under: Theme[keyof Theme] = t.background): Color {
+  const page = flatten(under, t.background)
+
+  return supportingOver(flatten(t.muted, page), flatten(t.foreground, page)) as Color
+}
+
+/** A line's text color under a row's title: the supporting level for a part `isSupportingPart` names, else its tone. */
+export const bodyTextColor = (t: Theme, l: { part?: RowPart; tone: Tone }, under: Theme[keyof Theme]): Color =>
+  l.part && isSupportingPart(l.part) ? supportingOf(t, under) : colorOf(t, l.tone)
 
 /** A theme color at a share of its strength, for a banner's fill and border. Tone colors are opaque `#rrggbb`. */
 export const tint = (c: Color, share: number): Color =>
   `${c.slice(0, 7)}${Math.round(share * 255)
     .toString(16)
     .padStart(2, '0')}` as Color
+
+const TIME_LEFT_DARK_SHARE = 0.12
+const TIME_LEFT_LIGHT_SHARE = 0.2
+
+/** The fill of a timed button's time left: the text color at the share that shows on the theme's background, as the Codex tab's Undo does in dark. */
+export const timeLeftFillOf = (t: Theme): Color =>
+  tint(t.foreground, isLightTheme(t) ? TIME_LEFT_LIGHT_SHARE : TIME_LEFT_DARK_SHARE)
+
+/** The fill of a control the pointer holds down: the theme's hover at `PRESSED_STEPS` times its alpha. */
+export const pressedFillOf = (t: Theme): Color => pressedOf(t.hover) as Color
+/** The held fill of a control that rests on `fill`, such as a selected row: the held fill laid over it, so it reads deeper. */
+export const pressedOverOf = (t: Theme, fill: Color): Color => flatten(pressedFillOf(t), flatten(fill, t.background))
+
+/** A filled button's fill under the pointer, and held down, moved toward the background as the Codex tab's is. */
+export const filledHoverOf = (t: Theme): Color => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP)
+export const filledPressedOf = (t: Theme): Color =>
+  mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP * PRESSED_STEPS)
 
 /** `c` laid over `under` at `c`'s own alpha, as one opaque color. A theme's `selected` and `hover` are translucent. */
 export function flatten(c: Color, under: Color): Color {
@@ -156,32 +221,66 @@ export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT
 /** A pill button's label, in from the button's edge: its border and its side padding. */
 export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
+/** A text button's side padding, which its left margin takes back so its label sits where the text would. */
+export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
+/** How far a row's fill sits in from the panel's edges. */
+export const FILL_INSET = FILL_INSET_PT
+/** The corner of every hover and press fill. */
+export const FILL_RADIUS = FILL_RADIUS_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
 export const END_SPACE = 2 * EDGE
 
 /**
  * Marks hang in a column at the edge, and text after a mark starts at `TEXT_X`. A nested item's mark column starts
- * where its parent's text does.
+ * where its parent's text does, or closer in a narrow pane (`statusNesting`).
  */
 export const MARK_W = MARK_PT
 export const TEXT_X = EDGE + MARK_W
-export const NEST = MARK_W
 
-/** Under this pane width, a PR's number moves from the end of its title line to the start of its status line. */
+/**
+ * How Status rows nest in a pane `paneWidth` wide at zoom 1 (`pointNesting`). A met goal's milestones sit further in,
+ * so `isGoalMet` leaves their deepest rows the same text column.
+ */
+export const statusNesting = (paneWidth: number, isGoalMet = false) =>
+  pointNesting(paneWidth, STATUS_INDENT_PT, isGoalMet)
+
+/** Where a Status line's buttons start, from its mark's column: less than its text as the step shrinks. */
+export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
+
+/**
+ * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, a row's
+ * source and age move to the line under its title, and a session group's heading cuts its name to keep its buttons on
+ * its line.
+ */
 const NARROW_PANE = 280
+
+/**
+ * The share of a row's text column its source may take beside the title. A longer source is cut in its middle, so the
+ * title keeps the rest of the line and wraps by words. The open row's context line shows the source whole.
+ */
+export const SOURCE_SHARE = 1 / 3
 
 /** A button's and a tab's height, and the corner of a box such as a banner or the goal's input. */
 export const BUTTON_H = 7 * SPACE_UNIT
 /** A pill's label, down from its border, so one line of it fills `BUTTON_H` and each wrapped line adds a line's height. */
 export const BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT
 export const BOX_RADIUS = 10
-export const TAB_RADIUS = 6
 /** Help's keys and marks sit one nesting step under their section titles, as a nested Status item's marks do. */
-export const HELP_INDENT = NEST
+export const HELP_INDENT = MARK_W
 /** The widest key Help draws, "← →", is about 28 px wide, and 4 px more leave room for a font that draws it wider. */
 const HELP_KEY_W = 32
 /** The width of Help's left column, which holds a key or a mark, so every line's words start at one x: the widest key and `CONTROL_GAP`. */
 export const HELP_COLUMN = HELP_KEY_W + CONTROL_GAP
+/** The key of the measured width of Help line `id`'s name, drawn on one line. */
+export const helpNameKey = (id: string): string => `help name ${id}`
+/** The key of the measured width of Help line `id`'s widest word, on one line. */
+export const helpWordKey = (id: string): string => `help word ${id}`
+/**
+ * The width of a left column whose names are wider than a key, such as Group and This session: the widest name its
+ * lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
+ */
+export const helpColumnOf = (widths: (number | undefined)[]): number =>
+  Math.max(HELP_KEY_W, ...widths.map(w => w ?? 0)) + CONTROL_GAP
 /** The Help control's circle, about the size of the Codex tab's and the desktop pane's. */
 export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
@@ -202,15 +301,25 @@ export type Paint = {
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
   pick: (tab: ShownTab, cx: Context) => void
   motion: ReadonlyMap<string, RowMotion>
-  /** Each block's height without its space, and each row's panel's, by `panelId`, from its last measure. */
-  heights: { get: (key: string) => number | undefined; widthOf: (key: string) => number | undefined }
+  /**
+   * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the
+   * draw before this one took heights at once as its page formed.
+   */
+  heights: {
+    get: (key: string) => number | undefined
+    widthOf: (key: string) => number | undefined
+    wasForming: boolean
+  }
   /**
    * Whether a block's box takes its height at once in this draw: in the first draw of a tab, the Help page or a session,
    * and after its height changed with its width.
    */
   isAtOnce: (key: string) => boolean
-  /** Saves a measured size under `key`, and draws again when its height changed, or with `isWidthDrawn` its width. */
-  measure: (key: string, size: { width: number; height: number }, cx: Context, isWidthDrawn?: boolean) => void
+  /**
+   * The size callback of an element this draw draws. It saves a measured size under `key`, and draws again when its
+   * height changed, or with `isWidthDrawn` its width. It keeps the size while the element is drawn.
+   */
+  sizeReport: (key: string, isWidthDrawn?: boolean) => (size: { width: number; height: number }, cx: Context) => void
   now: number
   /** The rows whose title is tinted as new, by id, and the tab the look draws. */
   newRows: NewRows
@@ -219,26 +328,62 @@ export type Paint = {
   tab: ShownTab
   /** The time left each timed button draws, by its id. */
   timeLeft: ReadonlyMap<string, TimeLeft>
-  input: (rowId: string) => InputState | null
+  input: (rowId: string) => TextareaState | null
   /** Whether the pane is under `NARROW_PANE` wide. */
   isNarrow: boolean
   /** The list's height inside its padding, from its last measure, which an empty tab's block fills. Null until measured. */
   listRoom: number | null
   /** The width of a top-level row's text column, from the text's left edge to the pane's padding. */
   rowTextRoom: number
+  /** How far each depth of nesting steps in (`statusNesting`). */
+  step: number
+  /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
+  statusInset: number
+  /** Whether an open done fold's rows sit level with it, in a pane too narrow for its deepest rows (`pointNesting`). */
+  isDoneFoldLevel: boolean
+  /** The width the tab row holds inside the pane's padding. */
+  tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
   fades: HeldFades
+  /** When each box that content waits for took the size it springs to. */
+  boxes: BoxAims
+  /** The inset each line wraps at while its left edge springs to a new inset. */
+  insets: WrapsAt
+  /** Holds the lines where they are while the boxes they rewrap into open. */
+  reflow: ReflowHold
+  /**
+   * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
+   * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.
+   */
+  idScope: string
 }
+
+/** Element `id`'s name as paint `p` draws it (`Paint.idScope`). */
+export const scopedId = (id: string, p: Pick<Paint, 'idScope'>): string =>
+  p.idScope === '' ? id : `${p.idScope} ${id}`
 
 /**
  * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app
- * reported them, which its zoom has already scaled.
+ * reported them, which its zoom has already scaled. `isGoalMet` says the pane shows a Status page whose goal is met.
  */
-export const paneFit = (reported: { paneWidth: number; listHeight: number | null }, zoom: number) => ({
-  isNarrow: reported.paneWidth / zoom < NARROW_PANE,
-  listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-  rowTextRoom: Math.max(0, reported.paneWidth / zoom - TEXT_X - EDGE),
-})
+export const paneFit = (
+  reported: { paneWidth: number; listHeight: number | null },
+  zoom: number,
+  isGoalMet: boolean,
+) => {
+  const width = reported.paneWidth / zoom
+  const nesting = statusNesting(width, isGoalMet)
+
+  return {
+    isNarrow: width < NARROW_PANE,
+    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
+    rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
+    step: nesting.step,
+    statusInset: nesting.inset,
+    isDoneFoldLevel: nesting.isDoneFoldLevel,
+    tabRowRoom: Math.max(0, width - 2 * EDGE),
+  }
+}
 
 /** A size callback that keeps what `read` takes from a box's size as `view[key]`, and draws again when that changed. */
 export const onSize =

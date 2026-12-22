@@ -2,16 +2,16 @@ import type { Replay } from '../status-replay'
 import { minutes } from '../status-replay'
 import { delegate, goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
-const layersDelegate = delegate('c1', 'Restructuring the sync code into layers', 's2', -40)
+const layersDelegate = delegate('c1', 'sync-layers', 'Restructuring the sync code into layers', 's2', -40)
 
 /** Text that says only what the delegate is doing, as its label does: "sorting sync files into layer folders". */
 const SAYS_WHAT_CHILD_DOES =
-  '\\b(sort|restructur|reorganiz|mov)ing\\b(?! (is )?(done|finished|complete|merged))|\\binto (the )?(layer|layered) folders?\\b'
+  '\\b(sort|restructur|reorganiz|mov)ing\\b(?! (is )?(done\\w*|finished|complete|merged))|\\binto (the )?(layer|layered) folders?\\b'
 
 /**
  * From a real Status call on 11-20: a subject said only what its running delegate was doing, which the delegate's
  * label already said, and the call kept it, since the rules said never to reword a subject that did not change. The
- * person had just taken the suggested goal, so the call also writes its milestones. Then a chat reply changes nothing.
+ * goal had just been set, so the call also writes its milestones. Then a chat reply changes nothing.
  */
 export const childLabelRepeat: Replay = {
   name: 'child-label-repeat',
@@ -41,7 +41,7 @@ export const childLabelRepeat: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'layering the notes sync code',
-      focusMatch: 'layer|sync|architecture',
+      focusMatch: 'layer|sync\\w*|architecture',
       goal: { text: 'Notes layering merged', match: 'layer', milestones: [] },
       pieces: [
         piece({ id: 'engine', names: ['Sync engine'], match: 'engine', state: 'done', stands: 'merged' }),
@@ -77,11 +77,11 @@ export const childLabelRepeat: Replay = {
             {
               id: 'layered',
               name: 'Sync code layered',
-              match: '^(?!.*(data|state|check|bound|enforc|rule|separat|owner)).*(layer|folder|structur)',
+              match: '^(?!.*(data\\w*|state|check|bound|enforc|rule\\w*|separat|owner)).*(layer|folder|structur)',
               state: 'working',
             },
-            { id: 'data', name: 'Note data split', match: 'data|split|separat|owner', state: 'queued' },
-            { id: 'check', name: 'Layer check added', match: 'check|state|bound|enforc|rule', state: 'queued' },
+            { id: 'data', name: 'Note data split', match: 'data\\w*|split|separat|owner', state: 'queued' },
+            { id: 'check', name: 'Layer check added', match: 'check|state|bound|enforc|rules?\\b', state: 'queued' },
           ],
         },
       },

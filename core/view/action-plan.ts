@@ -1,20 +1,32 @@
 import type { Item, PressKind, Finding, LastAction, Tab } from '../../types'
 import { actionId, ISSUE_LABEL, SHOW_EXPLANATION_LABEL } from '../domain/press-labels'
 import { stepIconKind } from '../domain/help-steps'
+import { previewsLabel } from '../domain/option-previews'
 import type { HelpStep } from '../domain/help-steps'
+import type { OtherMachine } from '../domain/other-machine'
 import type { RowPress } from '../domain/presses'
 import type { PrPress } from './pr-press'
 import type { DrawnPr } from './pr-views'
 import { FINDING_GROUPS } from './help'
-import { ROW_COPY, OPTIONS_FOLD_AT, isWaitingRow, optionNote, optionReasonLine } from './rows'
-import type { RowState, ActionView, RowView, SettledState } from './rows'
+import {
+  ROW_COPY,
+  OPTIONS_FOLD_AT,
+  isRetryRefused,
+  isWaitingRow,
+  optionNote,
+  optionReasonLine,
+  refusalOf,
+  sessionKeyOf,
+  type OutsideSession,
+} from './rows'
+import type { RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
 import { pressOutAction, outAction, isAgain, fixLabel } from './feedback'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
 
 // The digits switch tabs, and the letters left out are the
 // keys of an Asks row's other actions and of moving the selection.
-const CHOICE_KEYS = [...'abcfghilm']
+export const CHOICE_KEYS = [...'abcfghilm']
 
 function showsCompare(item: Pick<Item, 'kind' | 'options' | 'isDesignChoice'>): boolean {
   return item.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2
@@ -33,7 +45,7 @@ const FOLLOW_UPS: ReadonlySet<RowPress['action']> = new Set([
   'dismiss',
   'discard',
 ])
-const ACTION_KEYS: Partial<Record<RowPress['action'], string>> = {
+export const ACTION_KEYS: Partial<Record<RowPress['action'], string>> = {
   done: 'd',
   address: 'a',
   issue: 'i',
@@ -41,6 +53,7 @@ const ACTION_KEYS: Partial<Record<RowPress['action'], string>> = {
   'show-explanation': 's',
   explain: 'e',
   compare: 'p',
+  previews: 'o',
   discuss: 'd',
   dismiss: 'x',
   discard: 'x',
@@ -76,7 +89,7 @@ function prUndos(prs: readonly DrawnPr[]): ShownUndo[] {
 }
 
 export function actionsOf(
-  row: { id: string; item: Item | null; finding: Finding | null; steps: HelpStep[] },
+  row: { id: string; item: Item | null; finding: Finding | null; steps: HelpStep[]; otherMachine: OtherMachine | null },
   last: LastAction | undefined,
   state: RowState,
   feedback: Feedback | null,
@@ -133,7 +146,9 @@ export function actionsOf(
       action({ action: 'type', id, text: '' }, 'Reply', 'handoff'),
       action({ action: 'discard', id }, ROW_COPY.discard, 'view'),
     ]
-  const stepActions = steps.map((s, n) => action({ action: 'step', id, step: n, label: s.label }, s.label, stepKind(s)))
+  const stepActions = steps.map((s, n) =>
+    action({ action: 'step', id, step: n, label: s.hostLabel ?? s.label }, s.label, stepKind(s)),
+  )
   const explainActions = [
     ...(isExplanationShown ? [action({ action: 'show-explanation', id }, SHOW_EXPLANATION_LABEL, 'local')] : []),
     action({ action: 'explain', id }, 'Explain', 'talk'),
@@ -172,6 +187,7 @@ export function actionsOf(
         isFolded: isFolding && n >= OPTIONS_FOLD_AT - 1,
       }),
     ),
+    ...(item.previewPage ? [action({ action: 'previews', id }, previewsLabel(row.otherMachine), 'local')] : []),
     ...stepActions,
     action({ action: 'type', id, text: '' }, 'Reply', 'mark'),
     ...explainActions,
@@ -224,7 +240,7 @@ export function entryId(x: DrawnEntry<{ id: string }>): string {
 }
 
 /** A listed row, whether it waits on the person, and whether they collapsed it, so no rule opens it for them. */
-export type RowWait = { id: string; isWaiting: boolean; isCollapsed?: boolean }
+export type RowWait = { id: string; isWaiting: boolean; isCollapsed?: boolean; isHeld?: boolean }
 
 const opensFor = (r: RowWait) => r.isWaiting && !r.isCollapsed
 
@@ -238,7 +254,12 @@ export function listWaits(v: InboxView): { needsYou: RowWait[]; findings: RowWai
   const waits = (entries: DrawnEntry<RowView>[]) =>
     entries.map(x =>
       'row' in x
-        ? { id: x.row.id, isWaiting: isWaitingRow(x.row), isCollapsed: collapsed.has(x.row.id) }
+        ? {
+            id: x.row.id,
+            isWaiting: isWaitingRow(x.row),
+            isCollapsed: collapsed.has(x.row.id),
+            isHeld: x.row.state.is === 'held',
+          }
         : { id: x.settled.id, isWaiting: false },
     )
 
@@ -251,13 +272,16 @@ export function firstWaiting(rows: RowWait[]): string | null {
 
 /**
  * The row to hold open once `added` arrive, or null to leave the cursor as it is. With no row picked, `picked` null,
- * it is the row open before they came (`keptOpen`). With the picked row collapsed, it is the first new row that waits.
+ * it is the row open before they came (`keptOpen`). With the picked row collapsed, or held for a reply the agent closed
+ * under it, it is the first new row that waits: a new ask goes before a draft on a closed row.
  */
 export function openOnArrival(rows: RowWait[], picked: string | null, added: readonly string[]): string | null {
   if (added.length === 0) return null
   if (picked === null) return keptOpen(rows, added)
 
-  return drawsOpen(rows, picked) ? null : firstWaiting(rows.filter(r => added.includes(r.id)))
+  const isPickedHeld = rows.find(r => r.id === picked)?.isHeld === true
+
+  return drawsOpen(rows, picked) && !isPickedHeld ? null : firstWaiting(rows.filter(r => added.includes(r.id)))
 }
 
 /** Whether the selected row `id` draws open: a collapsed row stays closed while it is selected. */
@@ -318,19 +342,28 @@ export type PlannedOption = {
 /**
  * A row's options, then its keys, then its follow-ups. A look draws each option as its button in the question's tree
  * with its note under it, in this order. Then it draws the keys, and the follow-ups in one group after them. A task's
- * results are keys after its steps, since a task has no tree of answers.
+ * results are keys after its steps, since a task has no tree of answers. A look `outside` the session, as the Herdr
+ * look is, draws `sessionKey` first among the keys on a row whose message did not send because the person stopped the
+ * session, and gets no Try again there while Claude Code still holds its messages.
  */
 export function rowKeyPlan(
   r: RowView,
   isAllShown: boolean,
-): { options: PlannedOption[]; keys: PlannedKey[]; more: ActionKey[]; answerRow: AnswerRow | null } {
+  outside: OutsideSession | null = null,
+): {
+  options: PlannedOption[]
+  keys: PlannedKey[]
+  more: ActionKey[]
+  answerRow: AnswerRow | null
+  sessionKey: SessionKey | null
+} {
   const shown = r.actions.filter(a => isAllShown || !a.isFolded)
   const folded = r.actions.length - shown.length
   const lastOption = shown.map(a => a.press.action).lastIndexOf('answer')
   const options: PlannedOption[] = []
   const keys: PlannedKey[] = []
   const more: ActionKey[] = []
-  const retry = r.feedback?.is === 'notSent' ? r.feedback.retry : null
+  const retry = r.feedback?.is === 'notSent' && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null
   if (retry) {
     const kind = r.actions.find(a => actionId(a.press) === actionId(retry))?.kind ?? 'talk'
     keys.push({ slot: 'retry', press: retry, kind, label: ROW_COPY.retry, emphasis: 'normal', icon: 'retry' })
@@ -359,7 +392,11 @@ export function rowKeyPlan(
       })
   }
 
-  return { options, keys, more, answerRow: answerRowOf(r, options) }
+  const notSent = r.feedback?.is === 'notSent' ? r.feedback.reason : null
+  const refusal = r.state.is === 'settled' ? refusalOf(r.state.delivery) : notSent
+  const sessionKey = sessionKeyOf(refusal, outside)
+
+  return { options, keys, more, answerRow: answerRowOf(r, options), sessionKey }
 }
 
 /** Widths in a look's own unit. `separator` is the extra room a look draws between the buttons and the follow-ups when they share a line. */

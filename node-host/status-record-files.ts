@@ -1,0 +1,22 @@
+import { readdir, rmdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import type { ClientId } from '../core/domain/client-features'
+import type { RecordFiles, StatusRecords } from '../core/runtime/status-records'
+import { atomicWritePrivateFile, removeFile } from './atomic-write'
+
+/** Node's file calls for a next build's Status call records. */
+const nodeRecordFiles: RecordFiles = {
+  write: atomicWritePrivateFile,
+  list: folder => readdir(folder).catch(() => []),
+  removeFiles: async paths => void (await Promise.all(paths.map(removeFile))),
+  removeFolder: path => rmdir(path),
+}
+
+/** A next build's Status call records for the session, in `overview-calls` beside the host's saved sessions. */
+export const nodeStatusRecords = (host: ClientId, dir: string, sessionId: string): StatusRecords => ({
+  host,
+  folder: join(dir, 'overview-calls'),
+  session: sessionId,
+  files: nodeRecordFiles,
+})

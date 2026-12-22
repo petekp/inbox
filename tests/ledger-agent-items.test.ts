@@ -6,7 +6,8 @@ import { EMPTY } from '../core/domain/ledger'
 import { closeByAgent, closeItem } from '../core/domain/ledger-close'
 import { addAgentItem, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
-import { recordClose, recordItem } from '../core/runtime/tools'
+import { recordItem } from '../core/runtime/record-tool'
+import { recordClose } from '../core/runtime/tools'
 import { TOOL_FIELDS, V0_3_TOOL_FIELDS } from '../core/domain/tool-schemas'
 
 describe('items the agent recorded', () => {
@@ -28,7 +29,7 @@ describe('items the agent recorded', () => {
     expect(answered.closed.map(c => [c.id, c.outcome, c.how])).toEqual([['i1', 'Redis', 'update']])
   })
 
-  test('a question back closes no question, from a CLOSED line or the close tool, while a named option closes it', () => {
+  test('a question back closes no question, from a CLOSED line or the close tool, while an answer worded as a question closes it', () => {
     const presses = { lastActions: {}, turnStartedAt: null }
     const asked = applyUpdate(
       { ...EMPTY, turn: 1 },
@@ -37,17 +38,18 @@ describe('items the agent recorded', () => {
       1,
     )
     for (const ledger of [recorded(), asked])
-      for (const outcome of ['Why not Memcached?', 'Is that the cheaper one?'])
+      for (const outcome of ['Why not Memcached?', 'How much does Redis cost?', 'When would we need Memcached?'])
         expect(applyUpdate(ledger, parseReply(`CLOSED: i1 | ${outcome}`)!, 2000, 1).items.map(i => i.id)).toEqual([
           'i1',
         ])
+    expect(applyUpdate(asked, parseReply('CLOSED: i1 | Sure, why not?')!, 2000, 1).items).toEqual([])
     const refused = recordClose(CLAUDE_CODE, recorded(), { id: 'i1', answer: 'Why not Memcached?' }, 2000, presses)
     expect(refused.result).toBe(
       'Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.',
     )
     expect(refused.ledger.items.map(i => i.id)).toEqual(['i1'])
     expect(refused.personLine).toBeNull()
-    for (const answer of ['Redis?', 'Redis', 'What you recommended'])
+    for (const answer of ['Redis?', 'Redis', 'What you recommended', 'Is that the cheaper one?', 'Sure, why not?'])
       expect(
         recordClose(CLAUDE_CODE, recorded(), { id: 'i1', answer }, 2000, presses).ledger.closed.map(c => c.outcome),
       ).toEqual([answer])
@@ -79,16 +81,16 @@ describe('items the agent recorded', () => {
     const input = { kind: 'question', ask: ask.ask, options: ask.options, rec: 'Redis', why: 'it survives restarts' }
     const bare = recordItem(CLAUDE_CODE, { ...EMPTY, turn: 1 }, input, 1000, TOOL_FIELDS)
     expect(bare.result).toBe(
-      'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the close tool. Never write one in a reply. It has no context or option_notes: record it again with context (why it came up) and option_notes (what picking each option does).',
+      'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply. It has no context or option_notes: record it again with id i1 and context (why it came up) and option_notes (what picking each option does).',
     )
     const body = { context: 'The price lookups are slow', option_notes: ['Adds a server', ''] }
     const halfNoted = recordItem(CLAUDE_CODE, { ...EMPTY, turn: 1 }, { ...input, ...body }, 1000, TOOL_FIELDS)
     expect(halfNoted.result).toContain(
-      'It has no note on "Memcached": record it again with option_notes (what picking each option does).',
+      'It has no note on "Memcached": record it again with id i1 and option_notes (what picking each option does, one per option in order).',
     )
     const enriched = recordItem(CLAUDE_CODE, bare.ledger, { ...input, ...body }, 1100, TOOL_FIELDS)
     expect(enriched.result).toBe(
-      'Already open, so this record updated it and gave it your context and gave its options your notes.',
+      'Already open as i1, "Which cache should the API use?", so this record updated it and gave it your context and gave its options your notes.',
     )
     expect(enriched.ledger.items[0]).toMatchObject({
       context: 'The price lookups are slow',
@@ -97,7 +99,7 @@ describe('items the agent recorded', () => {
     const renoted = recordItem(
       CLAUDE_CODE,
       enriched.ledger,
-      { ...input, options: ['memcached', 'redis'], option_notes: ['Keeps prices in memory'] },
+      { ...input, options: ['memcached', 'redis'], option_notes: ['Keeps prices in memory', ''] },
       1200,
       TOOL_FIELDS,
     )
@@ -109,12 +111,32 @@ describe('items the agent recorded', () => {
     const approval = { kind: 'question', ask: 'Approve the new settings layout?', options: ['Yes', 'No'] }
     const unseen = recordItem(CLAUDE_CODE, EMPTY, approval, 1000, TOOL_FIELDS)
     expect(unseen.result).toContain(
-      "The user can't approve what they can't see: when there is something to look at, record it again with a screenshot, page or file in steps.",
+      "The user can't approve what they can't see: when there is something to look at, record it again with id i1 and a screenshot, page or file in steps.",
     )
     const seen = recordItem(CLAUDE_CODE, EMPTY, { ...approval, steps: ['/tmp/settings.png'] }, 1000, TOOL_FIELDS)
     expect(seen.result).not.toContain("can't approve")
     const choice = recordItem(CLAUDE_CODE, EMPTY, input, 1000, TOOL_FIELDS)
     expect(choice.result).not.toContain("can't approve")
+  })
+
+  test('a record with text longer than its row shows is refused and names the field, and text that fits is kept whole', () => {
+    const input = { kind: 'question', ask: ask.ask, options: ask.options }
+    const fits = 'The app quit and reopened 32 s later, with no crash report, so '.padEnd(200, 'x')
+    const kept = recordItem(CLAUDE_CODE, { ...EMPTY, turn: 1 }, { ...input, context: fits }, 1000, TOOL_FIELDS)
+    expect(kept.ledger.items[0]?.context).toBe(fits)
+
+    const long = recordItem(CLAUDE_CODE, kept.ledger, { ...input, context: `${fits}y` }, 1100, TOOL_FIELDS)
+    expect(long.result).toBe("Not recorded: context has 201 characters, more than the 200 the user's row shows.")
+    expect(long.ledger).toBe(kept.ledger)
+    const note = recordItem(
+      CLAUDE_CODE,
+      EMPTY,
+      { ...input, option_notes: ['Adds a server', 'x'.repeat(121)] },
+      1000,
+      TOOL_FIELDS,
+    )
+    expect(note.result).toStartWith('Not recorded: item 2 of option_notes has 121 characters')
+    expect(note.ledger).toBe(EMPTY)
   })
 
   test('a record again in the turn that rewords the ask and adds context replaces the row, while another question stays its own', () => {
@@ -161,10 +183,10 @@ describe('items the agent recorded', () => {
     const old = (input: Record<string, unknown>) => recordItem(CLAUDE_CODE, EMPTY, input, 1000, V0_3_TOOL_FIELDS).result
     const question = { kind: 'question', ask: ask.ask, options: ask.options }
     expect(old({ ...question, rec: 'Redis' })).toBe(
-      'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+      'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
     )
     expect(old(question)).toBe(
-      'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the close tool. Never write one in a reply. It has no rec: when you can recommend an option, record it again with rec.',
+      'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply. It has no rec: when you can recommend an option, record it again with rec.',
     )
     expect(old({ kind: 'question', ask: 'Approve the new settings layout?', options: ['Yes', 'No'] })).toContain(
       "The user can't approve what they can't see",
@@ -201,6 +223,46 @@ describe('items the agent recorded', () => {
     ).not.toContain('It asks for a result')
   })
 
+  test('a task worded as a statement that asks the user to report one of named results is told to give them as options, and one the agent only needs done is not', () => {
+    const resultsNote = (ask: string) =>
+      recordItem(CLAUDE_CODE, EMPTY, { kind: 'task', ask }, 1000, TOOL_FIELDS).result.includes('It asks for a result')
+
+    expect(
+      [
+        'Run node greet.js in your terminal; report Hola or Hello',
+        'Open the stack and tell me whether the card comes back',
+        'Load the page on your phone and let me know if it loads or shows an error',
+        'Tell me if node greet.js prints Hola or Hello',
+        'Run the test and report: pass or fail',
+        'Say whether the card comes back or stays gone',
+        'Run node greet.js and say if it prints Hola or Hello',
+        'Open the page and tell Claude if it loads or shows an error',
+        'Let us know: pass or fail',
+      ].map(resultsNote),
+    ).toEqual([true, true, true, true, true, true, true, true, true])
+    expect(
+      [
+        'Run npm login in the repo root',
+        'Sign in to npm or create an account',
+        'Tell me once you have signed in with GitHub or Google',
+        'Report back after you run brew install or apt install',
+        'Confirm the 2FA prompt on your phone or security key',
+        'Confirm the payment in the Stripe dashboard or with the stripe CLI',
+        'Answer the security questions or use a backup code to sign in',
+        'Say yes or no in the terminal prompt that npm login shows',
+        'Tell the bot your org name or ID in the sign-in page',
+        'Reply to the reviewer on GitHub or in Slack',
+        'Let Sam know about the outage on Slack or by email',
+        'Confirm the 2FA prompt on your phone if GitHub sends one, or use a backup code',
+        'Answer the security questions if prompted, or use a recovery code',
+        'Sign in to npm and confirm the code if your phone or authenticator asks for one',
+        'Reply to the reviewer if they ask again, on GitHub or in Slack',
+        'Say yes if npm login asks to open the browser, or press Enter',
+        'Tell the bot your org name if it asks, or your org ID',
+      ].map(resultsNote),
+    ).toEqual(Array(17).fill(false))
+  })
+
   test("one stays open after 12 prompts, when the update's items expire", () => {
     const both = applyUpdate(recorded(), parseReply('NEW: do | - | Sign in to npm | - | -')!, 1500, 1)
     const later = applyUpdate({ ...both, turn: 14 }, parseReply('NONE')!, 2000, 14)
@@ -233,13 +295,14 @@ describe('items the agent recorded', () => {
       2300,
       TOOL_FIELDS,
     )
+    const open = 'Already open as i1, "Which cache should the API use?", so this record updated it'
     expect(
       [first, second, unstated, elsewhere].map(r => [r.ledger.items.map(i => i.rec), r.result, r.personLine]),
     ).toEqual([
-      [['Redis'], 'Already open, so this record updated it and changed its recommendation to Redis.', null],
-      [['Memcached'], 'Already open, so this record updated it and changed its recommendation to Memcached.', null],
-      [['Memcached'], 'Already open, so this record updated it.', null],
-      [['Memcached'], 'Already open, so this record updated it.', null],
+      [['Redis'], `${open} and changed its recommendation to Redis.`, null],
+      [['Memcached'], `${open} and changed its recommendation to Memcached.`, null],
+      [['Memcached'], `${open}.`, null],
+      [['Memcached'], `${open}. It kept its own options. To replace them, record it again with id i1.`, null],
     ])
   })
 
@@ -289,7 +352,7 @@ describe('items the agent recorded', () => {
     ).toBe('Closed: Retry loop never backs off')
   })
 
-  test('the agent can record again what it closed, but not what the person or the update closed', () => {
+  test('the agent can record again what it closed, or what the update put off with new options, but not what the person answered', () => {
     const closedByAgent = closeByAgent(
       CLAUDE_CODE,
       recorded(),
@@ -307,5 +370,13 @@ describe('items the agent recorded', () => {
       expect(
         recordItem(CLAUDE_CODE, closeItem(recorded(), 'i1', closing, 1500), ask, 2000, TOOL_FIELDS).result,
       ).toStartWith(result)
+    const concrete = { ...ask, options: ['Valkey', 'Redis', 'Memcached'] }
+    const after = (how: 'update' | 'answered', outcome: string) =>
+      addAgentItem(closeItem(recorded(), 'i1', { how, outcome }, 1500), concrete, 2000).is
+    expect([after('update', 'designs come later'), after('update', 'Redis'), after('answered', 'Redis')]).toEqual([
+      'added',
+      'closed',
+      'closed',
+    ])
   })
 })

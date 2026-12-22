@@ -1,12 +1,12 @@
 import type { Ledger } from '../../types'
-import { heardCall } from '../../core/runtime/call-record'
+import { heardCall, isSignInAnswered } from '../../core/runtime/call-record'
 import { catchUpPrompt, transcriptCatchUpPrompt } from '../../core/domain/catch-up-text'
 import { transcriptText } from './claude'
 import { callReport } from './inbox-model'
 import { systemText } from '../../core/domain/ledger-prompt'
 import { screen } from './mod-drawn'
 import { statusRecords } from './mod-engine-calls'
-import { modDelegate } from './mod-herdr'
+import { modAsksBelow, modDelegate } from './mod-delegate'
 import { askInboxModel } from './mod-host'
 import type { Mod } from './mod-ports'
 import { currentOwner, isCurrent, type Owner, resultsOrder } from './mod-sessions'
@@ -16,6 +16,7 @@ import { type Ask, CATCH_UP_CALL, type CatchUpReply, runUpdates } from '../../co
 import { claimedStatusRefresh } from '../../core/runtime/session-status'
 import { noteActivity as noteTurnActivity } from '../../core/runtime/session-turns'
 import { refreshStatus, type StatusCall, type StatusRecords } from '../../core/runtime/status-records'
+import { modSessionPreviews } from './mod-preview-pages'
 
 type UpdateCalls = Pick<
   Mod,
@@ -88,9 +89,17 @@ async function catchUpReply(m: UpdateCalls, owner: Owner): Promise<CatchUpReply>
   if (!forked.isAnswered && forked.reason === 'nothing-to-fork')
     return transcriptReply(m, owner, ledger, shown, transcript)
   const text = forked.isAnswered ? forked.text : null
-  const heard = { text, report: callReport(forked, null), thrown: null, ms: (await m.clock.now()) - forkedAt }
+  const heard = {
+    text,
+    report: callReport(forked, null),
+    thrown: null,
+    startedAt: forkedAt,
+    ms: (await m.clock.now()) - forkedAt,
+  }
 
-  return text === null ? { kind: 'failed', heard } : { kind: 'reply', text, source: null, statusCall, heard }
+  return text === null
+    ? { kind: 'failed', heard }
+    : { kind: 'reply', text, source: null, conversation: transcript || null, statusCall, heard }
 }
 
 /** The model's answer to a catch-up over the transcript, for a conversation with nothing to fork. */
@@ -110,7 +119,7 @@ async function transcriptReply(
 
   return heard.text === null
     ? { kind: 'failed', heard }
-    : { kind: 'reply', text: heard.text, source: transcript, statusCall, heard }
+    : { kind: 'reply', text: heard.text, source: transcript, conversation: transcript, statusCall, heard }
 }
 
 /**
@@ -132,19 +141,29 @@ export function updateLedger(m: UpdateCalls) {
   const owner = currentOwner()
   mod.queue = mod.queue.then(async () => {
     if (!isCurrent(owner)) return
+    const previews = await modSessionPreviews(m, owner.id)
     await runUpdates({
       ...m.hostOf(owner),
+      ...(previews ? { previews } : {}),
       names: CLAUDE_CODE,
-      delegate: () => modDelegate(m.herdr),
+      delegate: () => modDelegate(m.herdr, m, owner.id),
+      asksBelow: () => modAsksBelow(m),
       catchUp: () => catchUpReply(m, owner),
       inOrder: fn => resultsOrder.run(owner.id, fn),
       background: statuses => void statuses,
       records: recordsOf(m, owner),
     })
-    if (isCurrent(owner)) void m.publishStatus()
+    if (!isCurrent(owner)) return
+    await clearAnsweredSignIn(m, owner)
+    void m.publishStatus()
   })
   // A rejected link would skip every later update, so the chain swallows it.
   mod.queue = mod.queue.catch(() => undefined)
+}
+
+/** Clears a sign-in stop once a call that started after it was set gave an answer. */
+async function clearAnsweredSignIn(m: UpdateCalls, owner: Owner) {
+  await m.commit(owner, s => (isSignInAnswered(s) ? { ...s, stop: null } : s))
 }
 
 function recordsOf(m: UpdateCalls, owner: Owner): StatusRecords | undefined {

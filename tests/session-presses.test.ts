@@ -23,6 +23,9 @@ import { blockedPrHost, repliedTo } from './session-pr-helpers'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { rowVersion } from '../core/domain/preconditions'
 
+const ADDED =
+  'Already open as i1, "Which cache should the API use?", so this record updated it and added its new steps.'
+
 async function pressedCompare() {
   const { host } = fakeHost(async () => 'NONE')
   const call = async (tool: 'record' | 'close', args: Record<string, unknown>) => {
@@ -66,7 +69,7 @@ test('a record after the agent closed the question with a reason in its Compare 
   expect(await call('close', { id, reason: 'replaced by the compared copy' })).toMatch(
     /^Closed "Which cache should the API use\?"\./,
   )
-  expect(await call('record', compared)).toBe('Already open, so this record updated it and added its new steps.')
+  expect(await call('record', compared)).toBe(ADDED)
   const { ledger } = await host.read()
   expect(ledger.items.map(i => i.id)).toEqual([id])
   expect(ledger.closed.map(c => c.id)).toEqual([])
@@ -92,7 +95,7 @@ test('Compare reads Comparing… after its reply until the agent records the que
     return result
   }
   const turn = async (prompt: string, reply: string) => {
-    await host.update(s => notePrompt(CLAUDE_CODE, s, prompt, false).state)
+    await host.update(s => notePrompt(CLAUDE_CODE, s, prompt, false, null).state)
     await host.update(s => endTurn(CLAUDE_CODE, s, reply, false))
     await runUpdates(host)
   }
@@ -102,7 +105,7 @@ test('Compare reads Comparing… after its reply until the agent records the que
     options: ['Redis', 'In-memory'],
     design_choice: true,
   }
-  await host.update(s => notePrompt(CLAUDE_CODE, s, 'Add caching to the API', false).state)
+  await host.update(s => notePrompt(CLAUDE_CODE, s, 'Add caching to the API', false, null).state)
   await record(question)
   await host.update(s => endTurn(CLAUDE_CODE, s, 'Which cache should the API use?', false))
   await runUpdates(host)
@@ -126,9 +129,7 @@ test('Compare reads Comparing… after its reply until the agent records the que
   })
 
   const reported = await record({ ...question, steps: ['/tmp/project/.scratch/compare/caches.html', 'npm test'] })
-  expect(reported).toBe(
-    'Already open, so this record updated it and added its new steps. Some steps were not an absolute file path or a link, so they are left out.',
-  )
+  expect(reported).toBe(`${ADDED} Some steps were not an absolute file path or a link, so they are left out.`)
   expect(await row()).toEqual({
     feedback: '✓ Compared',
     actions: ['Redis', 'In-memory', 'Open caches.html', 'Reply', 'Explain', 'Compare again', 'Dismiss'],
@@ -289,7 +290,7 @@ test('Re-run asks gh to re-run the run, and the PR block says it started once th
     const s = await t.host.read()
     const pr = s.prViews.views[FIX_REF]!
     const presses = { lastActions: s.lastActions, turns: s.presence, now: await t.host.now() }
-    sibling.isOut = checkActions(pr, pr.checks[1]!, presses).find(a => a.label === 'Re-run')?.isOut
+    sibling.isOut = checkActions(pr, pr.checks[1]!, presses).actions.find(a => a.label === 'Re-run')?.isOut
     sibling.note = (await t.rerun('e2e-mac')).note
     sibling.block = await t.blockShows()
     isStarted = true

@@ -1,10 +1,10 @@
 import { prMarkId } from '../../core/view/pr-rows'
 import type { PrAction } from '../../core/view/pr-press'
 import type { TabView as View } from './core'
-import { stepRow, withLeaving } from '../../core/view/row-motion'
+import { drawsPanel, enteredByPress, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { tabState, drawnRows } from './tab-state'
-import { isUndoing } from './tab-press'
+import { isPressedRow, isUndoing } from './tab-press'
 import type { Row } from './tab-state'
 import { reducedMotion } from './tab-motion'
 import { openRowId } from './tab-ui'
@@ -12,6 +12,7 @@ import { prPlan } from './tab-rows'
 import type { PrBlockPlan } from './tab-rows'
 import { prLastLine } from './tab-pr-lines'
 import type { PressLine } from './tab-pr-lines'
+import { keepPanelLines, stepPanelLines } from './tab-panel-lines'
 
 export const PR_GROUPS = ['threads', 'checks', 'cancelled'] as const
 export type PrGroup = (typeof PR_GROUPS)[number]
@@ -35,8 +36,8 @@ export type DrawnPrBlock = PrBlockPlan & {
 export type OpenPrBlock = { block: DrawnPrBlock; tracks: Map<string, RowTrack> }
 
 /**
- * The PRs tab as the tab draws it: its blocks, the rows the view lists, the open row, and Clear merged and closed,
- * which keeps its last actions while it leaves.
+ * The PRs tab as the tab draws it: its blocks, the rows the view lists, the open row, and Clear merged and closed, which
+ * keeps its last actions while it leaves. `stepFolds` steps its Closed list.
  */
 export type DrawnPrs = {
   blocks: DrawnPrBlock[]
@@ -55,16 +56,18 @@ export const PR_CLEAR_MOTION = 'pr-clear'
  * the rows of the other tabs. A block moves as a row does: open while the view lists it open, settling to its settled
  * line when it is dismissed, opening again on Undo, and leaving from its place once the view no longer lists it. A
  * row the view no longer lists leaves from its place, and its group, title and all, leaves with its last row. A
- * block's press line and the tab's own buttons grow in when they show after the last draw drew the tab.
+ * block's press line and the tab's own buttons grow in when they show after the last draw drew the tab, and so does a
+ * block. A press line a press on its block brings shows faint at once (`enteredByPress`).
  */
 export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<string>): DrawnPrs {
   const { blocks, rows } = prPlan(v)
   const openId = openRowId('prs')
   const listed = new Set(rows.map(r => r.id))
   const last = tabState.lastPrs
-  const step = (id: string, target: RowTarget, isNew = false): RowTrack | null => {
+  const step = (id: string, target: RowTarget, isNew = false, isPressed = false): RowTrack | null => {
     const before = drawnRows.get(id)
-    const track = stepRow(before?.track, target, now, isNew, reducedMotion.matches)
+    const stepped = stepRow(before?.track, target, now, isNew, reducedMotion.matches)
+    const track = isPressed ? enteredByPress(stepped, now) : stepped
     if (!track) return null
     if (track !== before?.track) changed.add(id)
     drawnRows.set(id, { track })
@@ -82,10 +85,15 @@ export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<st
         r => !listed.has(r.id) && drawnRows.has(r.id),
       )
       const shown = entries.filter(r => step(r.id, !listed.has(r.id) ? 'gone' : r.id === openId ? 'open' : 'closed'))
+      for (const r of shown) {
+        const track = drawnRows.get(r.id)?.track
+        if (track && drawsPanel(track)) stepPanelLines(r, undefined, now, changed, kept)
+      }
       drawn[group] = step(prGroupMotion(id, group), b[group].length > 0 ? 'closed' : 'gone') ? shown : null
     }
     const line = prLastLine(v, b.pr)
-    const isLineShown = step(prLineMotion(id), line ? 'closed' : 'gone', lastBlock !== undefined) !== null
+    const isLineShown =
+      step(prLineMotion(id), line ? 'closed' : 'gone', lastBlock !== undefined, isPressedRow(id)) !== null
 
     return { ...b, drawn, line: isLineShown ? (line ?? lastBlock?.line ?? null) : null, wasOpen: null }
   }
@@ -105,7 +113,8 @@ export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<st
         : isUndoing(id)
           ? 'undoing'
           : 'settled'
-    const track = step(motion, target)
+    const isNew = last !== null && !last.blocks.some(x => prMarkId(x.pr.ref) === id)
+    const track = step(motion, target, isNew)
     if (!track) return []
     if (target === 'open') {
       const block = stepOpen(b, id)
@@ -113,7 +122,10 @@ export function stepPrs(v: View, now: number, changed: Set<string>, kept: Set<st
       drawnRows.set(motion, { track, openBlock: { block, tracks } })
       return [block]
     }
-    if (track.hasOpenForm && wasOpen) drawnRows.set(motion, { track, openBlock: wasOpen })
+    if (track.hasOpenForm && wasOpen) {
+      drawnRows.set(motion, { track, openBlock: wasOpen })
+      for (const r of PR_GROUPS.flatMap(g => wasOpen.block.drawn[g] ?? [])) keepPanelLines(r.id, kept)
+    }
     const empty = { threads: null, checks: null, cancelled: null }
 
     return [{ ...b, drawn: empty, line: null, wasOpen: track.hasOpenForm ? (wasOpen ?? null) : null }]

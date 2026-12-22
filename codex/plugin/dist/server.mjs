@@ -12,6 +12,15 @@ var IDLE_AFTER_MS = 24 * 60 * 6e4;
 var CHILD_KEPT_MS = 24 * 60 * 6e4;
 var OPEN_STATUSES = ["working", "queued", "waits-on-other"];
 var STATUSES = [...OPEN_STATUSES, "done", "dropped"];
+var UNIT_SYMBOLS = /* @__PURE__ */ new Set([
+  ...["ns", "us", "\xB5s", "\u03BCs", "ms", "s", "sec", "secs", "min", "mins", "h", "hr", "hrs"],
+  ...["", "k", "m", "g", "t"].flatMap((prefix) => [`${prefix}b`, `${prefix}b/s`, `${prefix}bps`, `${prefix}hz`]),
+  ...["kib", "mib", "gib", "tib", "px", "pt", "em", "rem", "dp", "dpi", "fps", "rpm", "%", "percent"]
+]);
+var UNIT_WORDS = ["nanosecond", "microsecond", "millisecond", "second", "minute", "hour", "day", "week", "month"];
+var PLURAL_UNIT_WORDS = new Set(
+  [...UNIT_WORDS, "byte", "kilobyte", "megabyte", "gigabyte", "terabyte", "pixel"].map((unit) => `${unit}s`)
+);
 var SUFFIXES = ["ing", "ed", "es", "s"];
 function stem(word) {
   if (/\d/.test(word)) return word;
@@ -22,6 +31,56 @@ function stem(word) {
 }
 
 // ../core/domain/ask-match.ts
+var GENERIC = /* @__PURE__ */ new Set([
+  "which",
+  "what",
+  "how",
+  "when",
+  "where",
+  "whether",
+  "why",
+  "who",
+  "pick",
+  "choose",
+  "select",
+  "prefer",
+  "want",
+  "decide",
+  "need",
+  "like",
+  "are",
+  "was",
+  "were",
+  "been",
+  "being",
+  "can",
+  "could",
+  "would",
+  "will",
+  "shall",
+  "might",
+  "may",
+  "must",
+  "does",
+  "did",
+  "has",
+  "have",
+  "had",
+  "new",
+  "current",
+  "existing",
+  "its",
+  "our",
+  "their",
+  "now",
+  "still",
+  "also",
+  "just",
+  "again",
+  "already",
+  "instead",
+  "yet"
+]);
 var SYNONYMS = [
   ["vanish", "disappear"],
   ["remove", "delete"],
@@ -29,28 +88,23 @@ var SYNONYMS = [
   ["config", "configuration"]
 ];
 var MEANING = new Map(SYNONYMS.flatMap((group) => group.map((w) => [stem(w), stem(group[0])])));
-
-// ../core/domain/ask-subject.ts
-var EMPTY_WORDS = new Set(
-  `a about above after again ahead all already also an and any anything are as at back be been before being below both
-but by can could did do does doing done each either else every everything first for from get go going had has have
-here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
-only or other others our out over own rest same should so some something soon still such sure than that the their
-them then there these they this those to today too until up us want was way we were what when where whether which who why
-will with would yes yet you your
-approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
-run merge push pull commit deploy ship publish open close post send file fix build make try test check
-review mark ready use take add remove delete update change apply land rebase install copy move create write draft
-edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
-pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
-code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
-    /\s+/
-  )
+function meaningOf(word) {
+  const s = stem(word);
+  return MEANING.get(s) ?? s;
+}
+var PASSING_ON = new Set(
+  ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
 );
+var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
 
 // ../core/domain/ledger-close.ts
 var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
 var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
+var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+
+// ../core/domain/ledger-expiry.ts
+var STALE_AFTER = 12;
+var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 
 // ../core/domain/text.ts
 var TERMINAL_CONTROL = new RegExp(
@@ -77,18 +131,83 @@ var GRAPHEME = new RegExp(
 );
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
 
-// ../core/domain/ledger-update.ts
-var NOT_AN_ANSWER = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+// ../core/domain/local-paths.ts
+var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
+var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
+function isAbsolutePath(path) {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+function isWindowsPath(path) {
+  return WINDOWS_ROOT.test(path);
+}
+function isAbsolutePathOn(hostPath, path) {
+  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
+}
+function homeFolder(env) {
+  const { HOME, USERPROFILE } = env;
+  const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
+  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
+  return home && isAbsolutePath(home) ? home : null;
+}
+function pathSeparator(path) {
+  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
+}
+function joinPath(base, ...names) {
+  const separator = pathSeparator(base);
+  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
+  return [folder, ...names].join(separator);
+}
+
+// ../core/domain/reply-parse.ts
+var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
+
+// ../core/domain/forge.ts
+function cliName(forge) {
+  return forge === "gitlab" ? "glab" : "gh";
+}
 
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 2e4;
 var UNSTARTABLE_CODE = -1;
 var TIMED_OUT_CODE = -2;
 
+// ../core/domain/pr-refs.ts
+var PR_VERB = [
+  String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`,
+  String.raw`open(?:s|ed|ing)?|creat(?:e|es|ed|ing)|push(?:es|ed|ing)?|updat(?:e|es|ed|ing)|clos(?:e|es|ed|ing)`
+].join("|");
+var BEFORE_NUMBER = String.raw`[\s*_(\[:]*`;
+var PR_WORD_BEFORE = {
+  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})${BEFORE_NUMBER}$`, "i"),
+  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})${BEFORE_NUMBER}$`, "i")
+};
+
+// ../core/domain/mr-query.ts
+var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`;
+var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
+var PAGE_SIZE = 100;
+var MR_FIELDS = `fragment MrFields on MergeRequest {
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
+  approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
+  author { username }
+  commits(first: 1) { nodes { committedDate } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`;
+
 // ../core/domain/pr-fetch.ts
 var CLOSED_PR_REFRESH_MS = 60 * 6e4;
 var LIMIT_RETRY_MS = 5 * 6e4;
-var GH_TIMED_OUT_TEXT = `gh did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
+function timedOutText(forge) {
+  return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
+}
+var GH_TIMED_OUT_TEXT = timedOutText("github");
 
 // ../core/view/tabs.ts
 var TAB_NAMES = [
@@ -109,18 +228,20 @@ var FINDING_GROUPS = {
   issue: { title: "Issues", mark: "\u25B2", tone: "issue" },
   opportunity: { title: "Opportunities", mark: "\u2726", tone: "opportunity" }
 };
+var QUESTION_MARK = { mark: "?", tone: "needsYou" };
 var NEEDS_YOU_MARKS = {
-  question: { mark: "?", tone: "needsYou" },
+  question: QUESTION_MARK,
   task: { mark: "\u2611", tone: "tasks" }
 };
 var SUBJECT_MARKS = {
   working: { mark: "\u25CF", tone: "working" },
   queued: { mark: "\u25CB", tone: null },
   "waits-on-other": { mark: "\u25CC", tone: null },
-  done: { mark: "\u2713", tone: "done" },
+  done: { mark: "\u2713", tone: null },
   dropped: { mark: "\u2717", tone: null }
 };
-var HELD_MARK = { mark: "\u25C6", tone: "needsYou" };
+var WAITS_ON_YOU_MARK = { mark: "\u25C6", tone: "needsYou" };
+var TASK_MARK = { mark: "\u25A1", tone: "tasks" };
 var RUNNING_FRAMES = ["\u25CF", "\u25C9", "\u25CE", "\u25C9"];
 var RUNNING_MARK = RUNNING_FRAMES[0];
 var IDLE_MARK = { mark: "\u25D0", tone: "working" };
@@ -130,7 +251,7 @@ var CLOSED_MARKS = {
   lapsed: SUBJECT_MARKS.dropped.mark
 };
 var PR_MARKS = {
-  waiting: { text: HELD_MARK.mark, tone: "needsYou" },
+  waiting: { text: WAITS_ON_YOU_MARK.mark, tone: "needsYou" },
   sent: { text: SUBJECT_MARKS.done.mark, tone: "done" },
   failing: { text: FINDING_GROUPS.issue.mark, tone: "error" },
   cancelled: { text: "\u2298", tone: null }
@@ -151,18 +272,29 @@ var MARK_LEGEND = [
     isRunning: false,
     words: "Waits on something other than you, such as a build or a review"
   },
-  { mark: HELD_MARK.mark, tone: HELD_MARK.tone, isRunning: false, words: "Waits on you" },
   {
-    mark: NEEDS_YOU_MARKS.question.mark,
-    tone: NEEDS_YOU_MARKS.question.tone,
+    mark: QUESTION_MARK.mark,
+    tone: QUESTION_MARK.tone,
     isRunning: false,
-    words: "A question the agent asked you"
+    words: "A question for you. The work it holds up takes its color."
+  },
+  {
+    mark: TASK_MARK.mark,
+    tone: TASK_MARK.tone,
+    isRunning: false,
+    words: "A step only you can do. The work it holds up takes its color."
   },
   {
     mark: NEEDS_YOU_MARKS.task.mark,
     tone: NEEDS_YOU_MARKS.task.tone,
     isRunning: false,
-    words: "A step only you can do"
+    words: "The group of steps only you can do"
+  },
+  {
+    mark: WAITS_ON_YOU_MARK.mark,
+    tone: WAITS_ON_YOU_MARK.tone,
+    isRunning: false,
+    words: "Waits on your answer or approval: a delegate, a permission or a review thread"
   },
   { mark: SUBJECT_MARKS.done.mark, tone: "done", isRunning: false, words: "Done, or handed to the agent" },
   { mark: SUBJECT_MARKS.dropped.mark, tone: null, isRunning: false, words: stoppedWords("dropped work") },
@@ -211,12 +343,83 @@ var NEEDS_YOU_GROUPS = [
   { kind: "question", title: "Questions", list: "questions", mark: NEEDS_YOU_MARKS.question },
   { kind: "task", title: "Tasks", list: "tasks", mark: NEEDS_YOU_MARKS.task }
 ];
-var ASK_MARK = { text: HELD_MARK.mark, isRunning: false, tone: HELD_MARK.tone };
 var QUEUED_RESULT = { text: SUBJECT_MARKS.queued.mark, isRunning: false };
 
 // ../core/view/session-files.ts
 var SESSION_FILE = /^[\w-]{1,100}\.json$/;
 var isSessionFile = (name) => SESSION_FILE.test(name);
+
+// ../core/remote/remote-press.ts
+var REMOTE_PR_ACTIONS = [
+  "thread-address",
+  "thread-draft",
+  "thread-discuss",
+  "pr-conflicts",
+  "pr-address-all",
+  "pr-merge",
+  "pr-dismiss",
+  "pr-undo",
+  "check-fix",
+  "check-rerun",
+  "pr-rank-again",
+  "pr-refresh",
+  "pr-clear-finished"
+];
+var GITHUB_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9][0-9]{0,15}$/;
+var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
+var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
+function isRemotePrPress(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const p = value;
+  if (typeof p.action !== "string" || !REMOTE_PR_ACTIONS.includes(p.action)) return false;
+  const tab = ["pr-rank-again", "pr-refresh", "pr-clear-finished"].includes(p.action);
+  const thread = p.action.startsWith("thread-");
+  const check = p.action.startsWith("check-");
+  const fields = tab ? ["action"] : thread ? ["action", "ref", "thread"] : check ? ["action", "ref", "check"] : ["action", "ref"];
+  if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key))) return false;
+  if (tab) return true;
+  if (typeof p.ref !== "string" || p.ref.length > 256 || !(GITHUB_REF.test(p.ref) || GITLAB_REF.test(p.ref)))
+    return false;
+  const target = thread ? p.thread : check ? p.check : null;
+  return target === null || typeof target === "string" && target.length > 0 && target.length <= 1024 && !/[\u0000-\u001f]/.test(target);
+}
+function isRemoteCommandPress(value) {
+  if (isRemotePrPress(value)) return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const p = value;
+  const actions = [
+    "type",
+    "answer",
+    "step",
+    "done",
+    "address",
+    "undo",
+    "dismiss",
+    "discuss",
+    "explain",
+    "compare",
+    "issue",
+    "discard",
+    "remove-goal",
+    "restore-goal",
+    "resume"
+  ];
+  if (typeof p.action !== "string" || !actions.includes(p.action) || typeof p.id !== "string") return false;
+  const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal"].includes(p.action);
+  const resume = p.id === "session" && p.action === "resume";
+  if (p.action === "resume" && !resume) return false;
+  if (!goal && !resume && !/^[if]\d{1,16}$/.test(p.id)) return false;
+  const fields = p.action === "type" ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
+  if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key))) return false;
+  if (p.action === "type" || p.action === "answer") {
+    const text = p.action === "type" ? p.text : p.option;
+    return typeof text === "string" && text.trim() !== "" && text.length <= 8e3;
+  }
+  return p.action !== "step" || typeof p.step === "number" && Number.isInteger(p.step) && p.step >= 0 && p.step < 256 && typeof p.label === "string" && p.label.trim() !== "" && p.label.length <= 256;
+}
+
+// ../core/remote/hc-terminals.ts
+var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
 
 // ../core/remote/herdr.ts
 var STATUS_TOKEN = "inbox";
@@ -231,24 +434,25 @@ var CLEARED_TOKENS = Object.fromEntries(
   [STATUS_TOKEN, STOP_TOKEN, FOCUS_TOKEN, ...Object.values(COUNT_TOKENS)].map((name) => [name, null])
 );
 function herdrAppHome(env) {
-  const home = env.HOME?.startsWith("/") ? env.HOME : null;
+  const home = homeFolder(env);
   const named = env.HERDR_APP_HOME;
-  return named ? named.startsWith("/") ? named : null : home && `${home}/.config/herdr-app`;
+  return named ? isAbsolutePathOn(home, named) ? named : null : home && joinPath(home, ".config", "herdr-app");
 }
 function herdrTarget(env) {
   const pane = env.HERDR_PANE_ID;
   if (pane) return { kind: "pane", pane };
   const terminal = env.HC_TERMINAL_ID;
   if (!terminal) return null;
-  const home = env.HOME?.startsWith("/") ? env.HOME : null;
+  const home = homeFolder(env);
   const appHome = herdrAppHome(env);
-  const installed = (name) => home ? [name, `${home}/.local/bin/${name}`] : [name];
+  const installed = (name) => home ? [name, joinPath(home, ".local", "bin", name)] : [name];
   return { kind: "terminal", terminal, appHome, hc: installed("hc"), herdrApp: installed("herdr-app") };
 }
 var HERDR_FORMAT = 1;
 
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
+var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
 var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 var isText = (x) => typeof x === "string" && x.length <= 1e3;
 function isPrecondition(x) {
@@ -258,8 +462,6 @@ function isPrecondition(x) {
       return isText(x.row) && isText(x.version);
     case "pr-head-sha":
       return isText(x.ref) && isText(x.sha);
-    case "git-tree-hash":
-      return isText(x.cwd) && isText(x.hash);
     case "expires-at":
       return typeof x.at === "number" && Number.isFinite(x.at);
     default:
@@ -272,7 +474,9 @@ function preconditionsOf(raw) {
 }
 
 // ../core/remote/herdr-press-file.ts
+var isRanPart = (x) => isRecord2(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
 var PRESS_TARGETS = {
+  resume: "id",
   answer: "id",
   type: "id",
   explain: "id",
@@ -286,9 +490,9 @@ var PRESS_TARGETS = {
   undo: "id",
   discard: "id",
   step: "id",
+  previews: "id",
   "remove-goal": "id",
   "restore-goal": "id",
-  "take-goal": "id",
   "thread-address": "ref",
   "thread-draft": "ref",
   "thread-discuss": "ref",
@@ -321,7 +525,9 @@ function holdsProblem(holds) {
 }
 function resultProblem(result) {
   if (result === void 0) return null;
-  return isRecord2(result) && (result.error === null || typeof result.error === "string") ? null : "result without error";
+  if (!isRecord2(result) || result.error !== null && typeof result.error !== "string") return "result without error";
+  const { parts } = result;
+  return parts === void 0 || Array.isArray(parts) && parts.every(isRanPart) ? null : "result with unreadable parts";
 }
 var isTime = (x) => typeof x === "number" && Number.isFinite(x);
 function lookProblem(look) {
@@ -345,8 +551,7 @@ function pressFile(text) {
     return valid ? { ok: true, file } : { ok: false, reason: "invalid remote viewer" };
   }
   if (file.format === 2 && file.kind === "command") {
-    const isGoalPress = isRecord2(file.press) && file.press.id === "goal";
-    const valid = typeof file.id === "string" && /^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(file.id) && typeof file.session === "string" && /^[\w-]{1,100}$/.test(file.session) && isTime(file.issuedAt) && Number.isSafeInteger(file.issuedAt) && file.issuedAt >= 0 && typeof file.expected === "string" && file.expected.length <= 16e3 && pressProblem(file.press) === null && isRecord2(file.press) && typeof file.press.id === "string" && (isGoalPress || /^[if]\d{1,16}$/.test(file.press.id)) && (file.press.action === "type" ? typeof file.press.text === "string" && file.press.text.trim() !== "" && file.press.text.length <= 8e3 : file.press.action === "answer" ? !isGoalPress && typeof file.press.option === "string" && file.press.option.length <= 8e3 && file.press.option.trim() !== "" : (isGoalPress ? ["remove-goal", "restore-goal", "take-goal"] : ["done", "address", "undo", "dismiss", "discuss", "explain", "compare", "issue", "discard"]).includes(String(file.press.action)));
+    const valid = typeof file.id === "string" && /^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(file.id) && typeof file.session === "string" && /^[\w-]{1,100}$/.test(file.session) && isTime(file.issuedAt) && Number.isSafeInteger(file.issuedAt) && file.issuedAt >= 0 && (file.expiresAt === void 0 || isTime(file.expiresAt) && Number.isSafeInteger(file.expiresAt) && file.expiresAt >= 0) && typeof file.expected === "string" && file.expected.length <= 16e3 && isRemoteCommandPress(file.press);
     return valid ? { ok: true, file } : { ok: false, reason: "invalid remote command" };
   }
   if (file.format !== HERDR_FORMAT) return { ok: false, reason: `unknown format ${String(file.format)}` };
@@ -357,6 +562,9 @@ function pressFile(text) {
   }
   if ("prsShown" in file) {
     return isRecord2(file.prsShown) && isTime(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };
+  }
+  if ("statusShown" in file) {
+    return isRecord2(file.statusShown) && isTime(file.statusShown.at) ? { ok: true, file } : { ok: false, reason: "statusShown without a time" };
   }
   if ("collapse" in file) {
     const c = file.collapse;
@@ -549,7 +757,7 @@ async function devBuild(dir2) {
   }
 }
 
-// src/detached-update.ts
+// ../node-host/detached-update.ts
 import { spawn } from "node:child_process";
 function detachedUpdate(dir2, env, script) {
   return (sessionId, mode) => {
@@ -562,9 +770,17 @@ function detachedUpdate(dir2, env, script) {
   };
 }
 
-// src/herdr-log.ts
-import { appendFile, mkdir as mkdir2, stat, writeFile } from "node:fs/promises";
+// ../node-host/herdr-log.ts
+import { appendFile, stat, writeFile as writeFile2 } from "node:fs/promises";
 import { join as join3 } from "node:path";
+
+// ../node-host/atomic-write.ts
+import { mkdir as mkdir2, rename, rm, unlink as unlink2, writeFile } from "node:fs/promises";
+async function ensurePrivateDir(dir2) {
+  await mkdir2(dir2, { recursive: true, mode: 448 });
+}
+
+// ../node-host/herdr-log.ts
 var HERDR_LOG_BYTES = 64 * 1024;
 function herdrLog(dir2) {
   const path = join3(dir2, "herdr.log");
@@ -575,29 +791,36 @@ function herdrLog(dir2) {
     );
     const line = `${(/* @__PURE__ */ new Date()).toISOString()} ${text}
 `;
-    await mkdir2(dir2, { recursive: true });
-    await (size > HERDR_LOG_BYTES ? writeFile(path, line) : appendFile(path, line));
+    await ensurePrivateDir(dir2);
+    await (size > HERDR_LOG_BYTES ? writeFile2(path, line, { mode: 384 }) : appendFile(path, line, { mode: 384 }));
   })().catch(() => void 0);
 }
 
-// src/run.ts
+// ../node-host/run.ts
 import { execFile } from "node:child_process";
-var run = (args, { cwd, timeoutMs, env, input }) => new Promise((resolve) => {
+var run = (args, { cwd, timeoutMs, env, input, signal }) => new Promise((resolve) => {
   const [file = "", ...rest] = args;
   try {
     const child = execFile(
       file,
       rest,
-      { cwd, env: { ...process.env, ...env }, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: "utf8" },
+      {
+        cwd,
+        env: { ...process.env, ...env },
+        timeout: timeoutMs,
+        maxBuffer: 32 * 1024 * 1024,
+        encoding: "utf8",
+        signal
+      },
       (err, stdout, stderr) => {
-        const signal = err?.killed ? void 0 : err?.signal ?? void 0;
+        const signal2 = err?.killed ? void 0 : err?.signal ?? void 0;
         const errorCode = typeof err?.code === "string" ? err.code : void 0;
         const error = errorCode && !stderr ? err.message : String(stderr);
         resolve({
           code: exitCodeOf(err),
           stdout: String(stdout),
           stderr: error,
-          ...signal ? { signal } : {},
+          ...signal2 ? { signal: signal2 } : {},
           ...errorCode ? { errorCode } : {}
         });
       }
@@ -621,11 +844,13 @@ function exitCodeOf(err) {
   return typeof err.code === "number" ? err.code : UNSTARTABLE_CODE;
 }
 
+// ../core/remote/codex-daemon.ts
+var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
+
 // src/shared-daemon.ts
 var PS_TIMEOUT_MS = 5e3;
 var INIT_PID = 1;
 var MAX_ANCESTORS = 6;
-var isSharedDaemon = (command) => /(^|\/)codex\s.*\bapp-server\b/.test(command) && /--managed-daemon\b|--listen[ =]unix:\/\//.test(command);
 async function isUnderSharedDaemon(pid, run2) {
   let current2 = pid;
   for (let level = 0; level < MAX_ANCESTORS && current2 > INIT_PID; level++) {
@@ -640,13 +865,17 @@ async function isUnderSharedDaemon(pid, run2) {
 }
 async function withoutSharedTerminal(env, run2, pid, log) {
   const where = env.HERDR_PANE_ID ?? env.HC_TERMINAL_ID;
-  if (!where) return;
-  if (!await isUnderSharedDaemon(pid, run2).catch(() => false)) return;
-  log(
-    `Herdr ${where} ignored: Codex runs this thread in a daemon shared by every Codex CLI, so ${where} is where the daemon started, not necessarily where this thread runs. The inbox reports to no terminal.`
-  );
+  if (!where && !env.INBOX_PARENT && !env.INBOX_ROLE) return false;
+  if (!await isUnderSharedDaemon(pid, run2).catch(() => false)) return false;
+  if (where)
+    log(
+      `Herdr ${where} ignored: Codex runs this thread in a daemon shared by every Codex CLI, so ${where} is where the daemon started, not necessarily where this thread runs. The inbox reports to no terminal.`
+    );
   delete env.HERDR_PANE_ID;
   delete env.HC_TERMINAL_ID;
+  delete env.INBOX_PARENT;
+  delete env.INBOX_ROLE;
+  return true;
 }
 
 // src/server-main.ts

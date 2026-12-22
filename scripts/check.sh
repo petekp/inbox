@@ -1,21 +1,25 @@
 #!/bin/sh
 # Checks the mod: formatting with Prettier, that no file is over its token
 # limit, with scripts/check-sizes.mjs, its plugin structure with
-# `claude plugin validate`, the imports and docs that keep the three looks in
+# `claude plugin validate`, the imports and docs that keep the looks in
 # step, and the plugin directory's rules for the hooks module, with
 # scripts/check-structure.mjs, that every export has an importer, with
-# scripts/check-exports.mjs, that the three plugin manifests give one version,
+# scripts/check-exports.mjs, that the plugin manifests give one version,
 # with scripts/check-versions.mjs, that the comparison page matches its parts, with
 # scripts/build-compare-page.mjs, that types/index.d.ts matches its parts, with
 # scripts/build-types.mjs, that the inbox tools' input types match their
-# schemas, with scripts/build-tool-inputs.mjs, its types with tsc, and its tests with
-# `claude plugin test`. Then the Codex plugin in codex/, the omp extension in
-# omp/ and the Herdr look in herdr/, each built into the working tree, and,
-# when the Herdr app is installed, a load of the built Herdr mod in the app's
-# own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
+# schemas, with scripts/build-tool-inputs.mjs, that no Codex server test waits on ticks, with
+# scripts/check-tick-waits.mjs, that the Herdr look resets no lock only in a finally block, with
+# scripts/check-finally-locks.mjs, that every hover and press fill in the Codex tab, the Herdr look and the desktop
+# pane is a rounded box, with scripts/check-fill-shape.mjs, its types with tsc, and its tests with
+# `claude plugin test`. Then that no Status replay pattern's short last word also matches longer words, with
+# scripts/check-replay-patterns.ts. Then the Codex plugin in codex/, the omp extension in
+# omp/, the Herdr look in herdr/ (each built into the working tree), the Exact
+# client tests in exact/tests, and, when the Herdr app is installed, a load of
+# the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh. Last, on a branch other than next or
 # main, that the branch's commits change no built bundle, with
-# scripts/bundles.sh. Exits 1 on any failure, and when a check cannot run.
+# scripts/bundles.sh. Exits 1 if a required check fails or cannot run.
 #
 # Needs node, bun, the claude CLI and the Herdr app, whose type files the
 # Herdr look's types check against. Prettier, TypeScript and esbuild come from
@@ -82,6 +86,9 @@ check "types parts" node "$DIR/scripts/build-types.mjs" --check
 # The inbox tools' inputs come from their schemas, not from the MCP tools of
 # the session that last wrote the engine types, which tsconfig.json leaves out.
 check "tool inputs" node "$DIR/scripts/build-tool-inputs.mjs" --check
+check "tick waits" node "$DIR/scripts/check-tick-waits.mjs"
+check "finally locks" node "$DIR/scripts/check-finally-locks.mjs"
+check "fill shape" node "$DIR/scripts/check-fill-shape.mjs"
 # Claude Code writes these types into this folder when a session loads the mod
 # from it, through --plugin-dir or CLAUDE_CODE_PLUGIN_DIRS, with or without -p.
 # A session that only starts here writes none. The types name no paths, so a
@@ -105,7 +112,17 @@ check "tests" claude plugin test "$DIR"
 cases=$(mktemp -d)
 check "eval cases" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-cases.ts" --bundle --platform=node \
     --format=esm --outfile="$2/check-cases.mjs" --log-level=warning && node "$2/check-cases.mjs" "$1"' _ "$DIR" "$cases"
+check "eval integrity" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-integrity.ts" --bundle --platform=node \
+    --format=esm --outfile="$2/check-integrity.mjs" --log-level=warning && node "$2/check-integrity.mjs" "$1"' _ "$DIR" "$cases"
 rm -rf "$cases"
+
+# The patterns the Status replays' facts match a page with, with no model calls.
+if command -v bun >/dev/null 2>&1; then
+    check "replay patterns" bun "$DIR/scripts/check-replay-patterns.ts"
+else
+    echo "  x replay patterns: not checked. Install Bun: https://bun.sh"
+    status=1
+fi
 
 # The Codex plugin in codex/: its bundles build, its types, and its tests. The
 # build writes into the working tree, and the tests run the built bundles. Its tools come from its own package.json.
@@ -132,6 +149,18 @@ else
     check "omp tests" bun test --cwd "$DIR/omp" tests
 fi
 
+# Antigravity runs its type check and tests here. Its local plugin build runs separately.
+if ! command -v bun >/dev/null 2>&1; then
+    echo "  x antigravity: not checked. Install Bun: https://bun.sh"
+    status=1
+elif [ ! -d "$DIR/antigravity/node_modules" ]; then
+    echo "  x antigravity: not checked. Install its tools once: bun install --cwd $DIR/antigravity --frozen-lockfile --ignore-scripts"
+    status=1
+else
+    check "antigravity types" npm --prefix "$DIR/antigravity" run --silent types
+    check "antigravity tests" bun test --cwd "$DIR/antigravity" tests
+fi
+
 # The Herdr look in herdr/: its mod builds, its types and its tests, which load the built mod. Its types check against
 # the type files of the Herdr app installed here, which herdr/herdr-types.ts copies in.
 if ! command -v bun >/dev/null 2>&1; then
@@ -146,16 +175,65 @@ else
     check "herdr tests" bun test --cwd "$DIR/herdr" tests
 fi
 
+# The Exact Web and iOS clients in exact/: types and unit tests for bridge projection, recovery, motion and local actions.
+if ! command -v bun >/dev/null 2>&1; then
+    echo "  x exact: not checked. Install Bun: https://bun.sh"
+    status=1
+elif [ -d "$DIR/exact/tests" ]; then
+    # app.contract.d.ts, which Git ignores, holds the types of this checkout's .contract files. Some of those files
+    # (motion.contract, app.forma) are also generated, by prepare-client.ts. The types are rebuilt when the file is
+    # missing or a .contract file is newer. The build needs the Exact framework and the packages exact/ installs from it.
+    contract="$DIR/exact/app.contract.d.ts"
+    exact_setup="bun run --cwd $DIR/exact setup, or in a worktree cp -c -R <main checkout>/.derived-data/exact-framework $DIR/.derived-data/, then bun install --cwd $DIR/exact --frozen-lockfile"
+    build_exact_types() {
+        bun "$DIR/exact/tools/prepare-client.ts" &&
+            (cd "$DIR/exact" && bun exact.mjs contract types app.contract -o app.contract.d.ts)
+    }
+    contract_is_stale() {
+        [ ! -f "$contract" ] || [ -n "$(find "$DIR/exact" -maxdepth 1 -name '*.contract' -newer "$contract" | head -n 1)" ]
+    }
+    if [ ! -d "$DIR/omp/node_modules/@types/bun" ]; then
+        :
+    elif ! contract_is_stale; then
+        check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
+    elif [ ! -d "$DIR/exact/node_modules/@exact" ] && ! bun install --cwd "$DIR/exact" --frozen-lockfile >/dev/null 2>&1; then
+        echo "  - exact types: skipped, the Exact framework is not installed here. Set it up once: $exact_setup"
+    else
+        check "exact contract types" build_exact_types
+        check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
+    fi
+    check "exact tests" bun test --cwd "$DIR/exact" tests
+fi
+
 # The Herdr app's own check loads the built mod once in the app's runtime, which lacks globals Bun has, such as Intl.
 # It runs on a copy of the mod folder, since it writes type files beside the mod. env -i leaves out HC_TERMINAL_ID and
 # every HERDR_ variable of the shell, and HOME and HERDR_APP_HOME both name the scratch folder, so no variable the
 # check reads names the real app home.
+# The check exits 0 when the mod starts timers or tasks it cannot end, and only warns that a reload stranded them. The
+# warning has to fail the step.
+herdr_app_check() {
+    app_log=$(mktemp)
+    if ! env -i PATH="$PATH" HOME="$herdr_scratch/home" HERDR_APP_HOME="$herdr_scratch/home" \
+        herdr-app check "$herdr_scratch/inbox" >"$app_log" 2>&1; then
+        cat "$app_log"
+        rm -f "$app_log"
+        return 1
+    fi
+    cat "$app_log"
+    if grep -q 'stranded script tasks' "$app_log"; then
+        echo "The mod starts background work while the app checks it, and the check ends before that work can finish."
+        echo "Start no timers or tasks when herdr.checking() is true, as herdr/src/background.ts does."
+        rm -f "$app_log"
+        return 1
+    fi
+    rm -f "$app_log"
+}
+
 if command -v herdr-app >/dev/null 2>&1; then
     herdr_scratch=$(mktemp -d)
     mkdir "$herdr_scratch/home" "$herdr_scratch/inbox"
-    cp "$DIR/herdr/mod/inbox/main.js" "$DIR/herdr/mod/inbox/mod.json" "$herdr_scratch/inbox/"
-    check "herdr app check" env -i PATH="$PATH" HOME="$herdr_scratch/home" HERDR_APP_HOME="$herdr_scratch/home" \
-        herdr-app check "$herdr_scratch/inbox"
+    cp "$DIR/herdr/mods/inbox/main.js" "$DIR/herdr/mods/inbox/mod.json" "$herdr_scratch/inbox/"
+    check "herdr app check" herdr_app_check
     rm -rf "$herdr_scratch"
     herdr_scratch=
 else
@@ -163,7 +241,7 @@ else
 fi
 
 # A short fixed-seed fuzz run of the Herdr look, the omp panel and the shared row stepper. It exits 0 when every failure
-# is one an open issue describes (KNOWN in fuzz/seeds.ts), no seed fails differently from its issue, and no seed whose issue is open passes. It runs only where the
+# is one an open issue describes (KNOWN in fuzz/known.ts), no seed fails differently from its issue, and no seed whose issue is open passes. It runs only where the
 # omp and herdr checks above could run, which already say what is missing. Its reports go to fuzz/out/, which Git ignores.
 if command -v bun >/dev/null 2>&1 && [ -d "$DIR/omp/node_modules" ] && [ -d "$DIR/herdr/node_modules" ]; then
     check "fuzz" "$DIR/scripts/fuzz.sh" --seed 1 --runs 12 --shrinks 0

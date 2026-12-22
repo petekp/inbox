@@ -1,16 +1,15 @@
-import type { Item, Milestone, SessionStatus, StatusGoal } from '../../types'
+import type { Item, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import { isOpen as isOpenStatus } from '../domain/status-limits'
-import { HELD_MARK, SUBJECT_MARKS } from './help'
+import { heldToneOf, SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
 import type { StatusRow } from './status-page'
-import { namedList, textBeyondName } from './status-page-parts'
+import { askRows, namedList, textBeyondName } from './status-page-parts'
 import { milestonePath, namesOnlyMilestoneUnderWay } from './status-path'
-import { hasRunningGoal } from '../domain/status-suggest'
 import type { PathLine, PathPlace, PathStep } from './status-path'
 
 /** A milestone under the goal, in the goal's path. Its name draws bold until the milestone is done or dropped. */
 export type MilestoneRow = {
-  /** The milestone's id, or the subject's id when `subject` is drawn in its place. */
+  /** The milestone's id, also while `subject` is drawn in its place. */
   id: string
   mark: string
   tone: StatusTone
@@ -34,13 +33,14 @@ export type MilestoneRow = {
   text: string | null
   /** The plan a change replaced, while the person has not seen it. */
   was: string | null
-  /** The oldest open ask that holds it up, which its View button opens. */
-  ask: { id: string; kind: Item['kind'] } | null
-  /** The work that serves it, drawn under it one step in. `statusPage` fills it. */
+  /**
+   * The work under the milestone, with its own ask first. An ask linked only through finished work goes to the
+   * first open milestone that work serves. A question takes precedence over a task on the same row.
+   */
   rows: StatusRow[]
   /**
-   * The subject drawn in its place, as `subjectInPlaceOf` finds it, or null. Its id, mark, name, text, was and ask are
-   * then the subject's, its rows are the subject's children, and a look draws the rest of the subject's row on it and
+   * The subject drawn in its place, as `subjectInPlaceOf` finds it, or null. Its id, mark, name, text and was are then
+   * the subject's, its rows are the subject's ask row and children, and a look draws the rest of the subject's row on it and
    * counts the subject seen while it shows. `statusPage` fills it.
    */
   subject: (StatusRow & { kind: 'subject' }) | null
@@ -57,8 +57,8 @@ export type GoalBlock = {
   /** The goal this one replaced, while the person has not seen it. */
   was: string | null
   /**
-   * What the session works on now, as "Now: " and the head's description, drawn under the goal's text and its was line.
-   * Null when it only names the milestone that reads "now", or holds every key word of a working subject's name.
+   * What the session works on now, as "Now: " and the head's description, drawn under the goal's text and before its was line.
+   * Null when it only names the milestone that reads "now", or only repeats a working subject's row in the goal.
    */
   now: string | null
   /**
@@ -69,21 +69,26 @@ export type GoalBlock = {
   milestones: MilestoneRow[]
 }
 
+/** A line under the goal's text: where the work stands now, or the goal this one replaced. */
+type GoalNote = { kind: 'now' | 'was'; text: string }
+
+/** The lines under the goal's text, in the order every look draws them: the Now line, then the goal before it, last. */
+export const goalNotes = (g: GoalBlock | null): GoalNote[] => [
+  ...(g?.now ? [{ kind: 'now' as const, text: g.now }] : []),
+  ...(g?.was ? [{ kind: 'was' as const, text: g.was }] : []),
+]
+
 /** The goal's parts of the Status page. */
 export type GoalParts = {
   goal: GoalBlock | null
   /** Whether Undo can bring back the goal the person removed. */
   canRestoreGoal: boolean
-  /** The goal the Status call offers while no goal is set or the goal is met, which the goal's place shows with Set goal and Edit. Null when none is. */
-  suggestedGoal: string | null
 }
 
 /** The heading of the goal's section while no goal is met: the same with a goal or without one. */
 export const GOAL_HEADING = 'Goal'
 /** The dim line under the goal's heading while no goal is set. */
 export const NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows where it's headed."
-/** The suggested goal as an offer in the goal text's style, in the line where "No goal yet" would draw, with its buttons after it. */
-export const suggestedGoalOffer = (text: string): string => `Next goal: “${text}”?`
 /** What starts the id of the fold a met goal's milestones start in, apart from row and milestone ids. */
 const MILESTONES_FOLD_PREFIX = 'goal-milestones'
 
@@ -116,18 +121,23 @@ export function metMilestonesFold(
     : null
 }
 
-/** The oldest open ask linked to `id`, a subject or a milestone. */
-export function oldestAsk(
+/**
+ * The open ask that hangs under work that `holds` hold up: the oldest question while one is open, else the oldest task.
+ * Its kind matches the tone of the work's mark.
+ */
+export function askSettingMark(holds: readonly Item[]): { id: string; kind: Item['kind'] } | null {
+  const oldestFirst = [...holds].sort((i, j) => (i.at ?? -Infinity) - (j.at ?? -Infinity))
+  const setter = oldestFirst.find(i => i.kind === 'question') ?? oldestFirst[0]
+
+  return setter ? { id: setter.id, kind: setter.kind } : null
+}
+
+/** The open asks linked to `id`, a subject or a milestone. */
+export const asksLinkedTo = (
   items: readonly Item[],
   links: Readonly<Record<string, readonly string[]>>,
   id: string,
-): { id: string; kind: Item['kind'] } | null {
-  const oldest = items
-    .filter(i => links[i.id]?.includes(id))
-    .sort((i, j) => (i.at ?? -Infinity) - (j.at ?? -Infinity))[0]
-
-  return oldest ? { id: oldest.id, kind: oldest.kind } : null
-}
+): Item[] => items.filter(i => links[i.id]?.includes(id))
 
 /**
  * Where an open milestone stands when the Status call has not said, while open work serves it: how many of the subjects
@@ -141,23 +151,45 @@ function workCountText(m: Milestone, o: SessionStatus): string | null {
   return isUnsaid ? `${done} of ${work.length} done` : null
 }
 
-function milestoneRow(step: PathStep, o: SessionStatus, items: readonly Item[]): MilestoneRow {
+export function heldWorkOf(o: SessionStatus | null, askId: string): (Subject | Milestone)[] {
+  const links = o?.askSubjects[askId]
+  if (!o || !links?.length) return []
+  const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones.filter(isOpenStatus) : []
+  const targets = [...o.subjects.filter(s => s.into === null && isOpenStatus(s)), ...milestones]
+  const direct = links.flatMap(id => targets.filter(work => work.id === id))
+  if (direct.length) return direct
+  const owner = milestones.find(m => links.some(id => o.serves[id] === m.id))
+  return owner ? [owner] : []
+}
+
+function milestoneRow(
+  step: PathStep,
+  o: SessionStatus,
+  items: readonly Item[],
+  heldWork: ReadonlyMap<string, (Subject | Milestone)[]>,
+): MilestoneRow {
   const m = step.milestone
   const isOpen = isOpenStatus(m)
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => (to === m.id ? [id] : [])))
+  const openServing = new Set(o.subjects.filter(s => servingIds.has(s.id) && isOpenStatus(s)).map(s => s.id))
+  // Any open ask linked to the milestone or its (even finished) serving work holds the milestone's tone;
+  // `ownHolds` below uses `heldWork` so the actionable ask row itself renders once on its resolved owner.
   const holds = items.filter(i => {
     const to = o.askSubjects[i.id] ?? []
     return to.some(id => id === m.id || servingIds.has(id))
   })
   const isHeld = isOpen && holds.length > 0
+  const ownHolds = holds.filter(i => {
+    const owners = heldWork.get(i.id) ?? []
+    return owners.some(work => work.id === m.id) && !owners.some(work => openServing.has(work.id))
+  })
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity)
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0)
-  const direct = oldestAsk(items, o.askSubjects, m.id)
-  const viaSubject = holds.sort((i, j) => (i.at ?? -Infinity) - (j.at ?? -Infinity))[0]
 
   return {
     id: m.id,
-    ...(isHeld ? HELD_MARK : SUBJECT_MARKS[m.status]),
+    ...SUBJECT_MARKS[m.status],
+    ...(isHeld ? { tone: heldToneOf(holds.map(i => i.kind)) } : {}),
     name: m.name,
     place: step.place,
     line: step.line,
@@ -168,8 +200,7 @@ function milestoneRow(step: PathStep, o: SessionStatus, items: readonly Item[]):
     foldCount: 0,
     text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
     was: isChanged ? m.was : null,
-    ask: !isHeld ? null : (direct ?? (viaSubject ? { id: viaSubject.id, kind: viaSubject.kind } : null)),
-    rows: [],
+    rows: isHeld ? askRows(m.id, askSettingMark(ownHolds), items, 1, null) : [],
     subject: null,
   }
 }
@@ -177,8 +208,7 @@ function milestoneRow(step: PathStep, o: SessionStatus, items: readonly Item[]):
 /** The goal block with its Now line and its milestones in path order, from the saved Status and the open asks. */
 export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalParts {
   const g = o?.goal ?? null
-  const suggestedGoal = o === null || hasRunningGoal(o) ? null : o.suggestedGoal
-  if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null, suggestedGoal }
+  if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null }
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt)
   const kept = o.milestones.filter(m => m.status !== 'dropped')
   const shown = o.milestones.filter(
@@ -188,7 +218,10 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalP
   const head = o.head
   const nowText = head ? head.description || head.title : null
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept)
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map(step => milestoneRow(step, o, items))
+  const heldWork = new Map(items.map(i => [i.id, heldWorkOf(o, i.id)]))
+  const milestones = g.isAwaitingMilestones
+    ? []
+    : milestonePath(shown).map(step => milestoneRow(step, o, items, heldWork))
 
   return {
     goal: {
@@ -203,6 +236,5 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalP
       milestones,
     },
     canRestoreGoal: false,
-    suggestedGoal,
   }
 }

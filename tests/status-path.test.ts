@@ -3,15 +3,16 @@ import { test } from './test-with-timeout'
 
 import { lastProgressAt } from '../core/domain/status-goal-gate'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { statusKeyRows } from '../core/view/status-keys'
-import { statusListRows } from '../core/view/status-folds'
+import { statusKeyRows, statusSelected } from '../core/view/status-keys'
+import { earlierId, statusListRows } from '../core/view/status-folds'
 import type { StatusRow } from '../core/view/status-page'
 import { milestoneRows } from '../core/view/status-folds'
 import { workJoints } from '../core/view/status-path'
+import { goalNotes } from '../core/view/status-goal-page'
 import { goalBlocks } from '../core/domain/status-prompt-goal'
 import { MILESTONE_SUBJECTS } from '../core/domain/status-limits'
 import type { SessionStatus } from '../types'
-import { after, opsOf, page, shape } from './status-helpers'
+import { after, askItem, opsOf, page, shape } from './status-helpers'
 
 const START = [
   'HEAD: Import | Making CSV import ready to demo',
@@ -89,6 +90,16 @@ test('the goal leaves out its Now line when it only names the milestone that rea
   expect(page(setTypedGoal(named, 'Demo on Friday', 50), 55).goal?.now).toBe('Now: Explaining errors')
 })
 
+test('under a goal that replaced another, the Now line comes first and the goal before it last', () => {
+  const named = after(planned(), 'HEAD: Errors | Explaining errors', 40)
+  const replaced = page(setTypedGoal(named, 'Demo on Friday', 50), 55).goal ?? null
+
+  expect(goalNotes(replaced)).toEqual([
+    { kind: 'now', text: 'Now: Explaining errors' },
+    { kind: 'was', text: 'Import ready to demo' },
+  ])
+})
+
 test('a done milestone the person has seen, with its work seen and finished, folds to its name with its work behind the fold', () => {
   const finished = after(after(planned(), 'SERVES: s3 | m1', 40), 'DONE: s3 | swapped', 50)
   const fresh = page({ ...finished, lastLookAt: 45 }, 60).goal?.milestones[0]
@@ -105,6 +116,15 @@ test('a done milestone the person has seen, with its work seen and finished, fol
       .find(t => t.id === 'm1')
       ?.keys.map(k => k.press),
   ).toEqual([{ action: 'toggle-fold', foldId: 'm1-done' }])
+  expect(
+    statusSelected(
+      seen,
+      earlierId('m1-done'),
+      id => id === 'm1-done',
+      () => false,
+      () => 1,
+    )?.id,
+  ).toBe('m1')
 })
 
 test('a milestone under Later shows only the work that cannot fold, and counts the rest, which take none of the open rows the page shows', () => {
@@ -131,7 +151,7 @@ test('NEXT names a milestone by id or by name, and the call reads the queued mil
     { kind: 'next', ref: 'Release notes' },
   ])
   expect(path(after(planned(), 'NEXT: Release notes', 40), 45)?.[2]?.[0]).toBe('Release notes')
-  expect(blocks).toMatch(/m3 \| queued \| Demo script \| - \| next \| no work linked\n/)
+  expect(blocks).toMatch(/m3 \| queued \| Demo script \| - \| next \| no open work\n/)
   expect(blocks).toMatch(/m4 \| queued \| Docs page \| -\n/)
   expect(goalBlocks(setTypedGoal(planned(), 'Demo on Friday', 40), 45).join('\n')).not.toMatch(/\| next/)
 })
@@ -214,4 +234,12 @@ test('a milestone’s work joins its mark column: the connector runs past each r
     { arm: 'tee', beside: 'to-next' },
     { arm: null, beside: 'to-next' },
   ])
+})
+
+test('a milestone linked only via a done serving subject whose ask is owned elsewhere stays unheld', () => {
+  const o = after(planned(), 'DONE: CSV import\nSERVES: s3 | -\nLINK: i1 | s1, s3', 40, new Set(['i1']))
+  const p = page(o, 50, {}, [askItem('i1')])
+  const m2 = p.goal?.milestones.find(m => m.id === 'm2')
+  expect(m2?.tone).toBeNull()
+  expect(m2?.rows.some(r => r.kind === 'ask')).toBe(false)
 })

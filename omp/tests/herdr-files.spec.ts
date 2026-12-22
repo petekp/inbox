@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { startFiles } from '../src/host-presses'
+import { startFiles } from '../../node-host/press-files'
 
 test(`omp's file calls read a link, a dangling link and a folder as their own kinds, and a move onto a mod leaves it whole`, async () => {
   const root = await mkdtemp(join(tmpdir(), 'inbox-herdr-files-'))

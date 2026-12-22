@@ -1,28 +1,27 @@
 import { makeCompanion } from './server-companion'
-import type { CompanionHandler } from './companion-protocol'
-import { delegatesSettled } from '../../core/domain/children'
-import type { RunWithInput } from './run'
-import { delegatesInHerdr, herdrCheckGate } from '../../core/remote/herdr'
+import type { CompanionHandler } from '../../core/remote/companion-protocol'
+import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { AskBelow } from '../../core/domain/ask-match'
 import type { PrPress } from '../../core/view/pr-press'
 import { noteText } from '../../core/view/press-reducer'
 import type { RowPress } from '../../core/domain/presses'
 import { preconditionsOf } from '../../core/domain/preconditions'
-import { statusChanged } from '../../core/runtime/session-status'
 import { recorded, withHolds } from '../../core/runtime/session-presses'
 import type { RowNote } from '../../types'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
+import type { LocalApply } from '../../node-host/local-presses'
 import { withCollapse } from '../../core/view/collapse'
 import { lookOnView, noteToolCall, viewOf } from './core'
 import type { TabView } from './core'
-import type { HooksTrust } from './hook-trust'
-import { codexStore } from './host'
+import type { HooksTrust } from '../../core/view/hooks-trust'
+import { sessionStore } from './state'
 import type { OnWrite } from './host'
 import { makeCatchUpOnOpen } from './server-catch-up'
 import { makeDemo } from './server-demo'
 import { makeSessionHost } from './server-host'
-import { linkedPrReads } from './server-pr-links'
+import { linkedPrReads } from '../../core/runtime/linked-pr-reads'
 import {
   holdsOf,
   listedToolFields,
@@ -37,15 +36,20 @@ import {
   turnOf,
 } from './server-tools'
 import { makeHooksTrustNow } from './server-trust'
-import { makeBackground } from './background'
+import { makeBackground } from '../../node-host/background'
 import { pruneSessions, readState, recordMatchesNow, updateState } from './state'
-import { readViewers } from './viewers'
+import { readViewers } from '../../node-host/viewer-files'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
 import { addsTabPr } from '../../core/runtime/host-prs'
+import { toolCallText } from '../../core/runtime/tool-answer'
 import type { SessionState } from './state'
 import { CODEX, inboxToolText } from './texts'
 import type { CodexHerdrAsk } from './server-herdr'
 import type { SteerResult, SteerTarget } from './app-steer'
+import { withPreviewPages } from '../../core/runtime/preview-pages'
+import type { PreviewPages } from '../../core/runtime/preview-pages'
+import { NO_FOUND_PATHS } from '../../core/domain/record-input'
+import { nodeFoundPaths } from '../../node-host/found-paths'
 
 export type ServerDeps = {
   dir: string
@@ -70,6 +74,8 @@ export type ServerDeps = {
   isNextBuild?: boolean
   /** The page template for a comparison, beside the handler's bundle. */
   comparePage: string
+  /** Where each session's previews pages go, and the write that fills them. Without it, no page is written. */
+  previewPages?: PreviewPages
   /**
    * Where a chat the inbox has not seen is caught up from when its tab opens. Without it, the chat catches up at its
    * first hook.
@@ -82,6 +88,8 @@ export type ServerDeps = {
   onWrite?: OnWrite
   /** Starts applying the presses the Herdr look writes, with `apply`. */
   followHerdrPresses?: (apply: (sessionId: string, file: HerdrFile) => Promise<StartedFile>) => void
+  /** Starts applying the presses scoped inboxes write, with `apply`. */
+  followLocalPresses?: (apply: LocalApply) => void
   /**
    * Starts calling `heard` with each session whose saved state changed, as when a hook saved it. The server then reads
    * the PRs when the save shows a PR on the tab that no read has tried.
@@ -89,8 +97,15 @@ export type ServerDeps = {
   followSaves?: (heard: (sessionId: string) => void) => void
   /** The question before the tab installs the inbox's Herdr mod. Without it, the tab never asks. */
   herdrAsk?: CodexHerdrAsk
-  /** The delegate session Codex runs as, as `core/remote/hc-terminals.ts:delegateSession` reads it. Without it, none. */
-  delegate?: () => Promise<DelegateSession | null>
+  delegate?: (sessionId: string) => Promise<DelegateSession | null>
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
+  /**
+   * The Codex session that runs in the Herdr app terminal the server runs in, from the terminal's claim. The server asks
+   * whether Codex runs the inbox's hooks for it as it starts, since a plugin update both stops the hooks and starts a new
+   * server. Without it, none.
+   */
+  herdrSession?: () => Promise<string | null>
 }
 
 type Message = { jsonrpc: '2.0'; id?: number | string; method?: string; params?: Record<string, unknown> }
@@ -106,8 +121,8 @@ export type PressReply = {
 }
 
 /**
- * Answers one message. `settled` resolves once the PR fetches, their state updates, the prune, the delegate check and
- * the reads of heard saves it started have ended.
+ * Answers one message. `settled` resolves once the PR fetches, their state updates, the prune, the delegate check, the
+ * reads of heard saves and the asks about the hooks' trust, with their saves, it started have ended.
  */
 export type Server = ((m: Message) => Promise<Record<string, unknown> | null>) & {
   settled(): Promise<void>
@@ -122,37 +137,29 @@ export function makeServer(given: ServerDeps): Server {
   const prunedFor = new Set<string>()
   /** Each chat's newest turn in its rollout, as its last view read it. */
   const newestTurns = new Map<string, string>()
-  const hooksTrustNow = makeHooksTrustNow(deps, newestTurns)
+  const background = makeBackground()
+  const hooksTrustNow = makeHooksTrustNow(deps, newestTurns, background.track)
+  const herdrSession = deps.herdrSession?.()
+  if (herdrSession)
+    background.track(herdrSession.then(async id => void (id && hooksTrustNow(await readState(dir, id), id))))
   const catchUpOnOpen = makeCatchUpOnOpen(deps)
 
   const currentPage = async () => (await deps.devPage?.()) ?? deps.tabHtml
-  const background = makeBackground()
-  const { wakeAfterSettle, fetchPrsNow, fetchPrsWhenDue, served, onPress, onHerdrFile } = makeSessionHost(
-    deps,
-    newestTurns,
-    hooksTrustNow,
-    currentPage,
-    background,
-  )
+  const {
+    wakeAfterSettle,
+    fetchPrsNow,
+    fetchPrsWhenDue,
+    checkDelegatesWhenDue,
+    served,
+    onPress,
+    onHerdrFile,
+    onLocalPress,
+  } = makeSessionHost(deps, newestTurns, hooksTrustNow, currentPage, background)
   const { demoOf, onDemoPress, collapseDemo } = makeDemo(deps, served)
   const linkedPrs = linkedPrReads(id => readState(dir, id), fetchPrsNow)
   deps.followHerdrPresses?.(onHerdrFile)
+  deps.followLocalPresses?.(onLocalPress)
   deps.followSaves?.(id => background.track(linkedPrs.heard(id)))
-
-  const isHerdrCheckDue = herdrCheckGate()
-
-  /**
-   * Asks Herdr about the running delegates at most each `HERDR_CHECK_MS` while the tab shows the Status, so a
-   * delegate's row follows Herdr while the session waits. The tab's next view shows the change.
-   */
-  function checkDelegatesWhenDue(id: string, s: SessionState) {
-    if (s.shownTab !== 'overview' || !isHerdrCheckDue(id, now())) return
-    background.track(
-      delegatesInHerdr(s.ledger.overview, deps.exec).then(states => {
-        if (states) return updateState(dir, id, x => statusChanged(x, o => delegatesSettled(o, states, now())), now)
-      }),
-    )
-  }
 
   async function callTool(
     name: string,
@@ -166,21 +173,30 @@ export function makeServer(given: ServerDeps): Server {
       case 'record':
       case 'close':
       case 'order_prs': {
-        let result = ''
-        let added = null as SessionState | null
-        const delegate = (await deps.delegate?.().catch(() => null)) ?? null
-        const earlier = name === 'record' ? await recordMatchesNow(args, now()) : []
-        await codexStore(dir, id, now, deps.onWrite).update(s => {
-          const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier)
-          result = r.result
-          if (addsTabPr(s, r.state)) added = r.state
-          return heard(r.state)
+        const answer = await toolCallText(name, async () => {
+          let result = ''
+          let added = null as SessionState | null
+          const [delegate, earlier, below, foundPaths] = await Promise.all([
+            name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
+            name === 'record' ? recordMatchesNow(args, now()) : [],
+            name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
+            name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
+          ])
+          const place = deps.previewPages?.placeOf(id) ?? null
+          const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
+            const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier, below, foundPaths)
+            result = r.result
+            if (addsTabPr(s, r.state)) added = r.state
+            return withPreviewPages(heard(r.state), place)
+          })
+          if (place) await deps.previewPages?.write(place, saved.ledger)
+          if (added) {
+            linkedPrs.asked(id, added)
+            fetchPrsNow(id)
+          }
+          return result
         })
-        if (added) {
-          linkedPrs.asked(added)
-          fetchPrsNow(id)
-        }
-        return text(result)
+        return text(answer)
       }
       case 'inbox': {
         const s = turn === undefined ? await readState(dir, id) : await updateState(dir, id, heard, now)
@@ -222,7 +238,7 @@ export function makeServer(given: ServerDeps): Server {
             args.demo === true
               ? await collapseDemo(id, row, isCollapsed, holds)
               : await served(
-                  await codexStore(dir, id, now, deps.onWrite).update(s => withCollapse(s, row, isCollapsed, now())),
+                  await sessionStore(dir, id, now, deps.onWrite).update(s => withCollapse(s, row, isCollapsed, now())),
                   id,
                   false,
                   holds,
@@ -233,9 +249,10 @@ export function makeServer(given: ServerDeps): Server {
         const holds = holdsOf(args)
         const when = preconditionsOf(args.when)
         if (when === null) return { ...text('when is not a list of known checks'), isError: true }
+        const pressedAt = typeof args.pressedAt === 'number' ? args.pressedAt : undefined
         const r = await (args.demo === true
-          ? onDemoPress(id, p, args.thread, holds)
-          : onPress(id, p, args.thread, holds, when))
+          ? onDemoPress(id, p, args.thread, holds, pressedAt)
+          : onPress(id, p, args.thread, holds, when, pressedAt))
         return { ...text(r.error ?? (r.note ? noteText() : 'Done')), structuredContent: r }
       }
     }

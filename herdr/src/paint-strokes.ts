@@ -1,9 +1,16 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import type { Block, PathSide } from './blocks'
-import type { PathLine } from '../../core/view/status-path'
-import { EDGE, LINE_HEIGHT, NEST, SMALL_GAP, flatten, mixInto } from './paint-theme'
-import type { Theme } from './paint-theme'
+import { pathColumn, runsIn, runsOn, stepOf } from './stroke-columns'
+import type { Column } from './stroke-columns'
+import type { Fade, StrokeFades } from './paint-stroke-fades'
+import { EDGE, LINE_HEIGHT, SMALL_GAP, flatten, mixInto } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
+
+/** What a stroke takes from the draw: the theme's colors and the nesting step. */
+type StrokePaint = Pick<Paint, 't' | 'step' | 'statusInset'>
+import { HEIGHT_SPRING } from '../../core/view/springs'
+import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 
 /**
  * The path's line and the nesting connectors: the text mixed into the panel's background at the Codex tab's `--tree-line`
@@ -17,198 +24,105 @@ export const lineColor = (t: Theme, under: Theme[keyof Theme] = t.background) =>
 /** Where the path's line runs: under the middle of a milestone's mark. */
 export const PATH_X = EDGE + 4
 
-/** A column a stroke takes at `depth`, dashed where it is the path's line into the milestone that reads next. */
-type Column = { depth: number; isDashed: boolean }
+/** How far block `b` and its strokes draw in from their place: a met goal's milestones' inset when it `isAtText`. */
+export const insetOf = (b: Block, p: Pick<Paint, 'statusInset'>): number => (b.isAtText ? p.statusInset : 0)
 
-/** Column `c` from `top`, down to `height` or to the end of its box, named `id` so its fade keeps its state. */
-function lineEl(id: string, c: Column, top: number, height: number | null, t: Theme): Element {
+/**
+ * Column `c` from `top`, down to `height` or to the end of its box, named `id` so its fade keeps its state. Its left
+ * edge springs, so a column that keeps its name while its row's nesting changes slides with the row.
+ */
+function lineEl(
+  id: string,
+  c: Column,
+  top: number,
+  height: number | null,
+  p: StrokePaint,
+  fade: Fade,
+  inset: number,
+): Element {
   const el = div()
     .id(id)
     .absolute()
-    .left(PATH_X + c.depth * NEST)
+    .left(inset + PATH_X + c.depth * p.step)
+    .spring('left', HEIGHT_SPRING)
     .top(top)
     .w(1)
     .border_l_1()
-    .border_color(lineColor(t))
+    .border_color(lineColor(p.t))
   const sized = height === null ? el.bottom(0) : el.h(height)
 
-  return c.isDashed ? sized.border_dashed() : sized
+  return fade(c.isDashed ? sized.border_dashed() : sized, id)
 }
 
-const pathColumn = (line: PathLine): Column[] => (line === null ? [] : [{ depth: 0, isDashed: line === 'to-next' }])
-
-/** The columns a block's strokes run in on from above it. */
-export function runsIn(b: Block): Column[] {
-  const path = 'path' in b ? b.path : undefined
-  const tree = 'tree' in b ? (b.tree ?? []) : []
-  const line = path === undefined ? null : path.is === 'work' ? path.line : path.above
-  const columns = tree.filter(s => s.is === 'past' || s.is === 'mid' || s.is === 'last')
-
-  return [...pathColumn(line), ...columns.map(s => ({ depth: s.depth, isDashed: false }))]
-}
-
-/** The columns a block's strokes run on to below it. */
-function runsOn(b: Block): Column[] {
-  const path = 'path' in b ? b.path : undefined
-  const tree = 'tree' in b ? (b.tree ?? []) : []
-  const line = path === undefined ? null : path.is === 'work' ? path.line : path.below
-  const columns = tree.filter(s => s.is === 'down' || s.is === 'past' || s.is === 'mid')
-
-  return [...pathColumn(line), ...columns.map(s => ({ depth: s.depth, isDashed: false }))]
-}
-
-const depthOf = (b: Block): number => ('depth' in b ? b.depth : 0)
-
-/** Whether a block's own mark or arm meets the column at `depth`, so the column ends or branches there. */
-function meetsAt(b: Block, depth: number): boolean {
-  const tree = 'tree' in b ? (b.tree ?? []) : []
-  const isMilestone = 'path' in b && b.path?.is === 'milestone'
-
-  return (isMilestone && depth === 0) || tree.some(s => s.depth === depth && s.is !== 'past')
-}
+/** The path's column, solid. */
+const PATH: Column = { depth: 0, isDashed: false }
 
 /**
- * The columns that run past each block where its own strokes do not run on below it: those the nearest block above
- * runs on, or has running past it, and the nearest block below runs in. A block nested deeper than a column, with no
- * stroke in it, is no nearest block for that column. A block between them that enters or leaves, as the Later label
- * or a last row whose column ends at its arm, then keeps the column whole across its gliding box, and so does each
- * row nested under the row above it. A block whose box is shutting is no neighbor.
+ * When each block's content starts to fade in, from `starts`, when each block's own box is nearly open, or null for one
+ * that does not wait for its space. Blocks that wait and that a column joins one to the next start to fade in when the
+ * last of them would, so they fade in together, and a short line's connector never shows while the taller line it joins
+ * is still hidden, nor a line that turned back before the one a column joins it to, whose new box opens a draw later. A
+ * block that has left (`hasLeft`), once its box has shut, is no block between them, as the copy a moved line leaves
+ * behind.
  */
-export function passingOf(blocks: Block[], isShut: (b: Block) => boolean): Column[][] {
-  const ins = blocks.map(runsIn)
-  const ons = blocks.map(runsOn)
-  const depths = [...new Set([...ins, ...ons].flat().map(c => c.depth))]
-  const out: Column[][] = []
-  const has = (cs: Column[] | undefined, depth: number) => cs?.some(c => c.depth === depth) === true
-  const isNearest = (j: number, depth: number) => {
-    const b = blocks[j]
-    if (!b || b.kind === 'gap' || isShut(b)) return false
+export function joinedStarts(
+  blocks: Block[],
+  passing: Column[][],
+  starts: (number | null)[],
+  hasLeft: boolean[],
+): (number | null)[] {
+  const depths = (cs: Column[], i: number) => new Set([...cs, ...(passing[i] ?? [])].map(c => c.depth))
+  const isJoined = (j: number, i: number) => {
+    const above = blocks[j]
+    const b = blocks[i]
+    if (!above || !b || starts[j] == null || starts[i] == null) return false
+    const ons = depths(runsOn(above), j)
 
-    return depthOf(b) <= depth || meetsAt(b, depth) || has(ins[j], depth) || has(ons[j], depth)
+    return [...depths(runsIn(b), i)].some(d => ons.has(d))
   }
-  const indices = blocks.map((_, j) => j)
-  for (const i of indices) {
-    const above = (depth: number) => indices.slice(0, i).findLast(j => isNearest(j, depth))
-    const below = (depth: number) => indices.slice(i + 1).find(j => isNearest(j, depth))
-    out.push(
-      depths.flatMap(depth => {
-        const from = above(depth)
-        const into = below(depth)
-        if (has(ons[i], depth) || from === undefined || into === undefined || !has(ins[into], depth)) return []
-        const c = [...(ons[from] ?? []), ...(out[from] ?? [])].find(o => o.depth === depth)
-
-        return c ? [c] : []
-      }),
-    )
+  const out: (number | null)[] = blocks.map(() => null)
+  let run: number[] = []
+  const endRun = () => {
+    const lastStart = Math.max(...run.map(j => starts[j] ?? -Infinity))
+    for (const j of run) out[j] = starts[j] == null ? null : lastStart
+    run = []
   }
+  for (const i of blocks.keys()) {
+    if (hasLeft[i]) continue
+    const last = run.at(-1)
+    if (last === undefined || !isJoined(last, i)) endRun()
+    run.push(i)
+  }
+  endRun()
 
   return out
-}
-
-/** Gives an element a block's fade, or leaves it as it is. */
-type Fade = (el: Element) => Element
-
-const NO_FADE: Fade = el => el
-
-/**
- * The fade each part of a block's strokes takes: its arms take the block's own, and a column, above the block's first
- * line or below it, takes the fade of the block it joins there.
- */
-type StrokeFades = { own: Fade; above: (depth: number) => Fade; below: (depth: number) => Fade }
-
-/** What a block of the list is to its strokes: whether it enters or leaves, and whether it has left. */
-type StrokeMove = { isMoving: boolean; isGone: boolean }
-
-/**
- * Who each block's strokes fade with, so a connector shows only while both things it joins show. A column that runs
- * from a block that stays to another that stays never fades, so it stays whole past a block that comes or goes. A
- * column that ends at a block that enters or leaves fades with that block, in the block's own box and in the box it
- * joins, as a fold's rows fade with the column from their parent. A block that stays and that a column only passes,
- * as a row nested beside it, joins nothing there: the column fades past it as it does at the blocks it joins. A block
- * that has left joins nothing.
- */
-export function strokeFadesOf(blocks: Block[], passing: Column[][], moves: StrokeMove[], fades: Fade[]): StrokeFades[] {
-  const depths = (cs: Column[], i: number) => new Set([...cs, ...(passing[i] ?? [])].map(c => c.depth))
-  const ins = blocks.map((b, i) => depths(runsIn(b), i))
-  const ons = blocks.map((b, i) => depths(runsOn(b), i))
-  const isPassed = (j: number, depth: number) => {
-    const b = blocks[j]
-
-    return b !== undefined && ins[j]?.has(depth) === true && ons[j]?.has(depth) === true && !meetsAt(b, depth)
-  }
-  const reach = (i: number, depth: number, by: 1 | -1): { stays: boolean; first: number | null } => {
-    let first: number | null = null
-    for (let j = i + by; j >= 0 && j < blocks.length; j += by) {
-      const move = moves[j]
-      if (move?.isGone) continue
-      if (!(by === 1 ? ins[j] : ons[j])?.has(depth)) break
-      if (!move?.isMoving && !isPassed(j, depth)) return { stays: true, first }
-      if (!move?.isMoving) continue
-      first ??= j
-      if (!(by === 1 ? ons[j] : ins[j])?.has(depth)) break
-    }
-
-    return { stays: false, first }
-  }
-
-  return blocks.map((_, i) => {
-    const own = fades[i] ?? NO_FADE
-    if (moves[i]?.isMoving) {
-      const isThrough = (depth: number) =>
-        ins[i]?.has(depth) === true &&
-        ons[i]?.has(depth) === true &&
-        reach(i, depth, -1).stays &&
-        reach(i, depth, 1).stays
-      const side = (depth: number) => (isThrough(depth) ? NO_FADE : own)
-
-      return { own, above: side, below: side }
-    }
-    const endOf = (depth: number, by: 1 | -1) => {
-      const { stays, first } = reach(i, depth, by)
-
-      return stays ? null : first
-    }
-    const side = (by: 1 | -1) => (depth: number) => {
-      const end = isPassed(i, depth) ? (endOf(depth, -1) ?? endOf(depth, 1)) : endOf(depth, by)
-
-      return end === null ? NO_FADE : (fades[end] ?? NO_FADE)
-    }
-
-    return { own, above: side(-1), below: side(1) }
-  })
-}
-
-/**
- * The columns a parent that stays runs down to rows that leave, once its own form has lost them, as a fold shuts: those
- * the next block, while it leaves, runs in under the parent's mark.
- */
-export function feedsOf(blocks: Block[], moves: StrokeMove[]): Column[][] {
-  return blocks.map((b, i) => {
-    if (moves[i]?.isMoving || moves[i]?.isGone) return []
-    const next = blocks.findIndex((_, j) => j > i && moves[j]?.isGone !== true)
-    const below = blocks[next]
-    if (!below || !moves[next]?.isMoving) return []
-    const depth = depthOf(b)
-    const own = new Set(runsOn(b).map(c => c.depth))
-
-    return runsIn(below).filter(c => c.depth === depth && !c.isDashed && !own.has(c.depth))
-  })
 }
 
 /** How far a nesting column reaches beside a block: to its end, to the arm, or from `lowerFrom` down. */
 type Reach = { isDashed: boolean; toEnd: boolean; toArm: boolean; lowerFrom: number | null }
 
-/** A column drawn across the space of the block drawn under `key`, which the column joins from above. */
-export const spaceColumnEl = (key: string, c: Column, f: StrokeFades, t: Theme): Element =>
-  f.above(c.depth)(lineEl(`space column ${key} ${c.depth}`, c, 0, null, t))
+/**
+ * A column drawn across the space of block `b`, drawn under `key`, which the column joins from above. It is named as
+ * `contentStrokeEls` names the block's strokes at its depth, so a column that turns from a nesting column into the
+ * path's line, or back, is a new line in the space too, as it is in the block.
+ */
+export const spaceColumnEl = (key: string, b: Block, c: Column, f: StrokeFades, p: StrokePaint): Element => {
+  const isPathLine = c.depth === 0 && 'path' in b && b.path !== undefined
+  const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`
+
+  return lineEl(id, c, 0, null, p, f.above(c.depth), insetOf(b, p))
+}
 
 /**
  * The path's line and the nesting connectors beside a block's content, each in the column under the marks of rows at
  * its depth, the column the path's line takes at depth 0. An arm starts a pixel right of its column, and a column that
- * ends at an arm takes the arm's row, so no two strokes cover the same pixel. Arms belong to their row and fade with it.
+ * ends at an arm takes the arm's row, so no two strokes cover the same pixel. An arm fades as `f.arm` says: with the
+ * column it meets above the block's first line, so it never shows without its column, or with its row where that
+ * column does not fade or while the row waits for its space.
  * A column fades above and below the block's first line as `f` says, split at the arm where the two differ. `top` is
- * the block's padding above its first line. Each stroke is named for the block's `key`, its depth and its part, never
- * for the row or column it serves, so a line keeps its name, and the state of its fade, while what it joins changes.
+ * the block's padding above its first line. Each stroke is named for the block's `key`, its step (`stepOf`) and its
+ * part, never for the row or column it serves, so a line keeps its name, and the state of its fade, while what it joins
+ * changes.
  * Each depth draws one upper and one lower part, the reach of every stroke at that depth, and a part it lacks at no
  * height, so it is there to fade when it shows.
  */
@@ -216,7 +130,7 @@ export function contentStrokeEls(
   key: string,
   b: Block,
   top: number,
-  t: Theme,
+  p: StrokePaint,
   f: StrokeFades,
   passes: Column[],
   feeds: Column[],
@@ -224,26 +138,37 @@ export function contentStrokeEls(
   const path = 'path' in b ? b.path : undefined
   const tree = 'tree' in b ? (b.tree ?? []) : []
   const armAt = Math.round(top + LINE_HEIGHT / 2)
+  /** Where a line leaving the block's first line downward starts: clear of a milestone's mark, else under the line. */
+  const downFrom = path?.is === 'milestone' ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT
+  const inset = insetOf(b, p)
   const idOf = (name: string, part: 'top' | 'bottom' | 'arm') => `stroke ${key} ${name} ${part}`
   const upper = (c: Column, name: string, height: number): Element =>
-    f.above(c.depth)(lineEl(idOf(name, 'top'), c, 0, height, t))
+    lineEl(idOf(name, 'top'), c, 0, height, p, f.above(c.depth), inset)
   const lower = (c: Column, name: string, from: number): Element =>
-    f.below(c.depth)(lineEl(idOf(name, 'bottom'), c, from, null, t))
+    lineEl(idOf(name, 'bottom'), c, from, null, p, f.below(c.depth), inset)
   const whole = (c: Column, name: string): Element[] => {
     const isSplit = f.above(c.depth) !== f.below(c.depth)
-    const abovePart = f.above(c.depth)(lineEl(idOf(name, 'top'), c, 0, isSplit ? armAt + 1 : null, t))
-    const belowPart = f.below(c.depth)(lineEl(idOf(name, 'bottom'), c, armAt + 1, isSplit ? null : 0, t))
+    const abovePart = lineEl(idOf(name, 'top'), c, 0, isSplit ? armAt + 1 : null, p, f.above(c.depth), inset)
+    const belowPart = lineEl(idOf(name, 'bottom'), c, armAt + 1, isSplit ? null : 0, p, f.below(c.depth), inset)
 
     return [abovePart, belowPart]
   }
-  const below = (c: Column, name: string): Element => lower(c, name, top + LINE_HEIGHT)
-  const pathEls = (side: PathSide): Element[] =>
-    side.is === 'work'
-      ? pathColumn(side.line).flatMap(c => whole(c, 'path'))
-      : [
-          ...pathColumn(side.above).map(c => upper(c, 'path', top)),
-          ...pathColumn(side.below).map(c => below(c, 'path')),
-        ]
+  const below = (c: Column, name: string): Element => lower(c, name, downFrom)
+  const lacking = (part: 'top' | 'bottom'): Element =>
+    lineEl(idOf('path', part), PATH, armAt + 1, 0, p, part === 'top' ? f.above(0) : f.below(0), inset)
+  const pathEls = (side: PathSide): Element[] => {
+    if (side.is === 'work') {
+      const [line] = pathColumn(side.line)
+      return line ? whole(line, 'path') : [lacking('top'), lacking('bottom')]
+    }
+    const [above] = pathColumn(side.above)
+    const [under] = pathColumn(side.below)
+
+    return [
+      above ? upper(above, 'path', armAt - PATH_MARK_CLEAR_PT) : lacking('top'),
+      under ? below(under, 'path') : lacking('bottom'),
+    ]
+  }
   const reaches = new Map<number, Reach>()
   const reachOf = (c: Column): Reach => {
     const r = reaches.get(c.depth) ?? { isDashed: true, toEnd: false, toArm: false, lowerFrom: null }
@@ -255,7 +180,7 @@ export function contentStrokeEls(
   const reachWhole = (c: Column) => void (reachOf(c).toEnd = true)
   const reachBelow = (c: Column) => {
     const r = reachOf(c)
-    r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, top + LINE_HEIGHT)
+    r.lowerFrom = Math.min(r.lowerFrom ?? Infinity, downFrom)
   }
   const arms = tree.flatMap(({ depth, is }): Element[] => {
     const c = { depth, isDashed: false }
@@ -264,19 +189,20 @@ export function contentStrokeEls(
     else if (is !== 'arm') reachWhole(c)
     if (is === 'down' || is === 'past') return []
 
-    return [
-      f.own(
-        div()
-          .id(`stroke ${key} arm ${depth}`)
-          .absolute()
-          .left(PATH_X + depth * NEST + 1)
-          .top(armAt)
-          .w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP)
-          .h(1)
-          .border_t_1()
-          .border_color(lineColor(t)),
-      ),
-    ]
+    const id = `stroke ${key} arm ${stepOf(b, depth)}`
+    const arm = div()
+      .id(id)
+      .absolute()
+      .left(inset + PATH_X + depth * p.step + 1)
+      .spring('left', HEIGHT_SPRING)
+      .top(armAt)
+      .w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP)
+      .spring('width', HEIGHT_SPRING)
+      .h(1)
+      .border_t_1()
+      .border_color(lineColor(p.t))
+
+    return [f.arm(depth)(arm, id)]
   })
   passes.forEach(reachWhole)
   feeds.forEach(reachBelow)
@@ -287,11 +213,11 @@ export function contentStrokeEls(
     const upperHeight = r.toEnd && !isSplit ? null : hasUpper ? armAt + 1 : 0
     const lowerFrom = r.toEnd ? armAt + 1 : (r.lowerFrom ?? armAt + 1)
     const lowerHeight = r.toEnd ? (isSplit ? null : 0) : r.lowerFrom === null ? 0 : null
-    const id = (part: 'top' | 'bottom') => `stroke ${key} column ${depth} ${part}`
+    const id = (part: 'top' | 'bottom') => `stroke ${key} column ${stepOf(b, depth)} ${part}`
 
     return [
-      f.above(depth)(lineEl(id('top'), c, hasUpper ? 0 : armAt + 1, upperHeight, t)),
-      f.below(depth)(lineEl(id('bottom'), c, lowerFrom, lowerHeight, t)),
+      lineEl(id('top'), c, hasUpper ? 0 : armAt + 1, upperHeight, p, f.above(depth), inset),
+      lineEl(id('bottom'), c, lowerFrom, lowerHeight, p, f.below(depth), inset),
     ]
   })
 

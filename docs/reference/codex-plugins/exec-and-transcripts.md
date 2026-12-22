@@ -150,7 +150,7 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
   - So the inbox sends its answer to a question linked to a dialog in this
     form, as it sends any press: into the running turn through the app's IPC
     socket when it can, else through `codex queue` ([app-socket.md](app-socket.md);
-    `codex/src/dialogs.ts:dialogReply`,
+    `codex/src/dialog-reply.ts:dialogReply`,
     `core/domain/dialogs.ts:linkDialogs`). An answer press first links the
     dialogs of the rollout's newest turn, so an answer pressed while the
     dialog's turn runs is linked too (`codex/src/server-host.ts:linkRunningDialogs`).

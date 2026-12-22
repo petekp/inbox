@@ -1,9 +1,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { parseStatus } from '../core/domain/status'
+import { askStatus, parseStatus } from '../core/domain/status'
 import { lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
+import { GOAL_LEFT_MS } from '../core/domain/status-limits'
 import { applyOps, applyStatus } from '../core/domain/status-ops'
+import { statusRetry } from '../core/domain/status-retry'
 import { opsOf, NO_ASKS, after, page } from './status-helpers'
 
 test('NO CHANGE keeps the list, an answer with no operation cannot be read, and a mixed answer keeps its operations', () => {
@@ -84,6 +86,37 @@ test('reads each operation, tolerating bullets, and takes SET with done as DONE'
   expect(opsOf('HEAD: Work offline |')).toEqual([{ kind: 'head', title: 'Work offline', description: '' }])
 })
 
+test('a GOAL line with ; in place of the | after its text is read as its text and milestones, and one whose parts are no milestones keeps its text', () => {
+  const malformed = 'GOAL: Search under 100 ms in 3.1; working Index rebuilt: rebuild under way; queued Ranking tuned'
+
+  expect(opsOf(`RETIRE: demo is off\n${malformed}`)).toEqual([
+    { kind: 'retire', why: 'demo is off' },
+    {
+      kind: 'goal',
+      text: 'Search under 100 ms in 3.1',
+      milestones: [
+        { status: 'working', name: 'Index rebuilt', text: 'rebuild under way' },
+        { status: 'queued', name: 'Ranking tuned', text: '' },
+      ],
+    },
+  ])
+  expect(opsOf('GOAL: Notes; images and PDFs')).toEqual([
+    { kind: 'goal', text: 'Notes; images and PDFs', milestones: [] },
+  ])
+  expect(
+    opsOf('GOAL: Notes 2.5; working Sync fixed; blocked Widgets in; queued Store review; queued 2.5 live'),
+  ).toEqual([
+    {
+      kind: 'goal',
+      text: 'Notes 2.5; working Sync fixed; blocked Widgets in; queued Store review; queued 2.5 live',
+      milestones: [],
+    },
+  ])
+  expect(after(null, `NEW: working | Search index | rebuilding\n${malformed}`, 10).goal?.text).toBe(
+    'Search under 100 ms in 3.1',
+  )
+})
+
 test('code dates each change, and a NEW for an open subject changes that subject instead', () => {
   const one = after(
     null,
@@ -140,6 +173,24 @@ test('a DONE may name a subject the same answer adds, even a name longer than th
 
   expect(done.subjects).toHaveLength(1)
   expect(done.subjects[0]).toMatchObject({ status: 'done', closedAt: 100 })
+})
+
+test('a NEW written as done adds the subject and closes it, alone or before its own DONE', () => {
+  expect(opsOf('NEW: done | Footer typo | fixed in settings footer')).toEqual([
+    { kind: 'new', status: 'working', name: 'Footer typo', text: 'fixed in settings footer' },
+    { kind: 'done', ref: 'Footer typo', text: 'fixed in settings footer' },
+  ])
+  const answer = [
+    'NEW: done | Footer typo | fixed in settings footer',
+    'DONE: Footer typo | fixed',
+    'NEW: working | Share sheet speed | loading attachments as they scroll',
+  ].join('\n')
+  const applied = applyOps(null, opsOf(answer), 100, NO_ASKS)
+
+  expect(applied.subjects).toMatchObject([
+    { name: 'Footer typo', status: 'done', closedAt: 100 },
+    { name: 'Share sheet speed', status: 'working' },
+  ])
 })
 
 test('a DROP INTO folds a subject into another, which names it, and a WAS keeps the replaced plan until the person has seen it', () => {
@@ -227,6 +278,7 @@ test('lines the answer takes back are left out: a NO CHANGE cancels the lines be
   expect(
     opsOf('NEW: working | Search | built\nDONE: Search | shipped\nDONE: s2 | one\nSET: s3 | queued | next'),
   ).toHaveLength(4)
+  expect(parseStatus('DONE: s2 | merged\nNO CHANGE\nNO CHANGE')).toEqual({ kind: 'unchanged' })
 })
 
 test('a SET or NEW whose status is a close form of waits-on-other is read as it', () => {
@@ -242,6 +294,18 @@ test('a SET or NEW whose status is a close form of waits-on-other is read as it'
   expect(parseStatus('SET: s1 | waiting-on-you | PR merged')).toBeNull()
 })
 
+test('a draft line with a placeholder name or text is not an operation, so the line it would replace stands', () => {
+  expect(
+    opsOf(
+      'NEW: working | Press gap | fix built\nDONE: Press gap | placeholder\nSET: s1 | waits-on-other | PR open\nSET: s1 | waiting on other | placeholder\nNEW: working | Placeholder | x\nNEW: working | Scope | placeholder\nDONE: s3 | placeholder replaces the demo',
+    ),
+  ).toEqual([
+    { kind: 'new', status: 'working', name: 'Press gap', text: 'fix built' },
+    { kind: 'set', ref: 's1', status: 'waits-on-other', text: 'PR open' },
+    { kind: 'done', ref: 's3', text: 'placeholder replaces the demo' },
+  ])
+})
+
 test('a NEW for follow-up work does not reopen a subject the same answer closed', () => {
   const start = after(null, 'NEW: working | Login page | being built', 100)
 
@@ -255,4 +319,63 @@ test('a NEW for follow-up work does not reopen a subject the same answer closed'
     200,
   )
   expect(folded.subjects.map(s => `${s.id} ${s.status}`)).toEqual(['s1 dropped', 's2 working', 's3 working'])
+})
+
+test('NO CHANGE prunes closed ask links from askSubjects', () => {
+  const asks = new Set(['i1'])
+  const linked = after(null, 'NEW: working | Login | waiting on choice\nLINK: i1 | s1', 100, asks)
+  expect(linked.askSubjects).toEqual({ i1: ['s1'] })
+  const unchanged = applyStatus(linked, parseStatus('NO CHANGE')!, 200, NO_ASKS)
+  expect(unchanged?.askSubjects).toEqual({})
+})
+
+test('a same-answer LINK holds a milestone open against GOAL or RETIRE in the same answer', () => {
+  const withGoal = after(
+    null,
+    'NEW: working | Import | CSV works\nGOAL: Import ready | done Import works; working Error messages',
+    20,
+  )
+  const readyToClose = after(withGoal, 'SERVES: s1 | m2', 25)
+  const asks = new Set(['i1'])
+  const nextGoal =
+    'NEW: working | Share extension | building\nGOAL: Notes 2.6 on TestFlight | working Share extension in; queued 2.6 beta up'
+  const at = 25 + GOAL_LEFT_MS
+  const heldByNewLink = after(readyToClose, `DONE: s1 | fixed\nLINK: i1 | m2\n${nextGoal}`, at, asks)
+  const retiredByNewLink = after(readyToClose, 'DONE: s1 | fixed\nLINK: i1 | m2\nRETIRE: shipped', at, asks)
+
+  expect(heldByNewLink.goal?.text).toBe('Import ready')
+  expect(heldByNewLink.goalRefused).toEqual({ line: 'goal', why: 'moved' })
+  expect(heldByNewLink.milestones.find(m => m.id === 'm2')?.status).toBe('working')
+  expect(retiredByNewLink.goal?.text).toBe('Import ready')
+  expect(retiredByNewLink.goalRefused).toEqual({ line: 'retire', why: 'moved' })
+})
+
+test('an isGoalWithoutWork retry drops the first answer’s refused GOAL line from ops and merged text', async () => {
+  const input = { last: null, asks: [], tasks: [], now: 1000 }
+  const firstText = 'HEAD: Work | Building it\nGOAL: Old goal | working A; queued B'
+  const runRetry = async (secondText: string) => {
+    const calls = [firstText, secondText]
+    let n = 0
+    return askStatus(async () => ({ text: calls[n++] ?? null }), statusRetry(input, '<prompt>', 'reply'))
+  }
+
+  const openNoGoal = await runRetry('NEW: working | Auth | adding login')
+  const openApplied = applyStatus(null, openNoGoal.answer!, 1000, NO_ASKS)
+  expect(openApplied?.goal).toBeNull()
+  expect(openApplied?.goalRefused).toBeNull()
+  expect(parseStatus(openNoGoal.text)).toEqual(openNoGoal.answer)
+
+  const openRevised = await runRetry(
+    'NEW: working | Auth | adding login\nGOAL: Auth ready | working Auth built; queued Docs',
+  )
+  const revisedApplied = applyStatus(null, openRevised.answer!, 1000, NO_ASKS)
+  expect(revisedApplied?.goal?.text).toBe('Auth ready')
+  expect(revisedApplied?.goalRefused).toBeNull()
+  expect(parseStatus(openRevised.text)).toEqual(openRevised.answer)
+
+  const finishedNoGoal = await runRetry('NEW: working | Auth | added login\nDONE: Auth | shipped')
+  const finishedApplied = applyStatus(null, finishedNoGoal.answer!, 1000, NO_ASKS)
+  expect(finishedApplied?.goal).toBeNull()
+  expect(finishedApplied?.goalRefused).toBeNull()
+  expect(parseStatus(finishedNoGoal.text)).toEqual(finishedNoGoal.answer)
 })

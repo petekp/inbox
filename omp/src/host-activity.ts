@@ -4,50 +4,91 @@ import { noteActivity, noteCommandOutput } from '../../core/runtime/session-turn
 import { claimedStatusRefresh, statusChanged } from '../../core/runtime/session-status'
 import {
   activityGate,
+  childRenamed,
   childStarted,
   childWorked,
   delegatesRan,
   delegatesStarted,
   delegatesTakenBack,
+  nameInWords,
   waitsOnDelegate,
 } from '../../core/domain/children'
 import { childEnded } from '../../core/domain/status-children'
 import { refreshStatus } from '../../core/runtime/status-records'
-import { activityOf, askOutcome, askQuestions } from './tool-calls'
-import type { SessionStatus } from '../../types'
-import { isUnattended, sessionIdOf } from './host-context'
+import { activityOf, askOutcome, askQuestions, permissionOf } from './tool-calls'
+import type { Dialog, SessionStatus } from '../../types'
+import { isRunContinuing, isUnattended, sessionIdOf } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
 import { textOfBlocks } from './omp-messages'
 import { addsTabPr } from '../../core/runtime/host-prs'
+
+type Block = { type: string; text?: string; id?: unknown; arguments?: Record<string, unknown> }
+
+type BranchEntry = {
+  id?: unknown
+  type?: unknown
+  message?: {
+    role?: unknown
+    toolName?: unknown
+    toolCallId?: unknown
+    content?: Block[]
+    isError?: unknown
+    details?: unknown
+  }
+}
 
 export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   const { deps, memory } = context
   const { change, updateHostFor, fetchPrsNow, notifyChanged } = sessions
 
   const isActivityWorthSaving = activityGate()
+  /** The label each subagent's row last took, by subagent id. */
+  const labels = new Map<string, string>()
+
+  /**
+   * omp's short label for a subagent. omp 19.4 writes it with a small model after the spawn, so it first rides a
+   * progress frame, and a `started` frame from a spawn or a restore carries none.
+   */
+  const labelOf = (description: unknown) => (typeof description === 'string' && description.trim() ? description : null)
+
+  /**
+   * omp ids a nested subagent `<parent id>.<own id>` and strips dots from an own id. Live, a grandchild's frames reach
+   * only its parent's session, but a restore revives it on the main session's bus.
+   */
+  const isOwnSubagent = (ref: unknown): ref is string => typeof ref === 'string' && !ref.includes('.')
+
+  const named = (o: SessionStatus | null, ref: string, label: string | null) =>
+    label === null ? o : childRenamed(o, ref, label)
 
   const onSubagentLifecycle = async (data: unknown) => {
-    const frame = data as { id?: unknown; agent?: unknown; description?: unknown; status?: unknown }
+    const frame = data as { id?: unknown; description?: unknown; status?: unknown }
     const id = memory.framesFor
     const ref = frame.id
-    if (!id || typeof ref !== 'string') return
+    if (!id || !isOwnSubagent(ref)) return
     const at = deps.now()
-    const label = typeof frame.description === 'string' && frame.description ? frame.description : frame.agent
-    const name = typeof label === 'string' ? label : 'subagent'
+    const label = labelOf(frame.description)
+    if (label !== null) labels.set(ref, label)
+    const started = (o: SessionStatus | null) => {
+      const name = label ?? o?.children.find(c => c.ref === ref)?.name ?? nameInWords(ref)
+      return childStarted(o, { ref, kind: 'subagent', name }, at)
+    }
     await change(id, s =>
-      statusChanged(s, o =>
-        frame.status === 'started' ? childStarted(o, { ref, kind: 'subagent', name }, at) : childEnded(o, ref, at),
-      ),
+      statusChanged(s, o => (frame.status === 'started' ? started(o) : childEnded(named(o, ref, label), ref, at))),
     ).catch(() => undefined)
   }
 
   const onSubagentProgress = async (data: unknown) => {
-    const ref = (data as { progress?: { id?: unknown } }).progress?.id
+    const progress = (data as { progress?: { id?: unknown; description?: unknown } }).progress
+    const ref = progress?.id
     const id = memory.framesFor
     const at = deps.now()
-    if (!id || typeof ref !== 'string' || !isActivityWorthSaving(ref, at)) return
-    await change(id, s => statusChanged(s, o => childWorked(o, ref, at))).catch(() => undefined)
+    if (!id || !isOwnSubagent(ref)) return
+    const label = labelOf(progress?.description)
+    const isNewLabel = label !== null && labels.get(ref) !== label
+    if (!isNewLabel && !isActivityWorthSaving(ref, at)) return
+    if (label !== null) labels.set(ref, label)
+    await change(id, s => statusChanged(s, o => childWorked(named(o, ref, label), ref, at))).catch(() => undefined)
   }
 
   /**
@@ -73,15 +114,21 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
   /** Each running bash call that waits on a delegate: its command, when it started, and the Status before it started. */
   const waits = new Map<string, { command: string; at: number; before: SessionStatus | null }>()
 
+  /** Each running call's tool and input, by `toolCallId`, which an approval event does not carry. */
+  const runningCalls = new Map<string, { tool: string; input: Record<string, unknown> }>()
+
   const onToolExecutionStart = async (
     event: { toolCallId: string; toolName: string; args: unknown },
     ctx: OmpContext,
   ) => {
     if (isUnattended(ctx)) return
+    runningCalls.set(event.toolCallId, { tool: event.toolName, input: (event.args ?? {}) as Record<string, unknown> })
     if (event.toolName === 'ask') {
       const question = askQuestions((event.args ?? {}) as Record<string, unknown>)[0]?.question ?? 'A question'
-      context.openAsks.set(sessionIdOf(ctx), { kind: 'question', text: question, key: event.toolCallId })
-      notifyChanged(sessionIdOf(ctx))
+      const id = sessionIdOf(ctx)
+      const open = context.openDialogs.get(id) ?? []
+      context.openDialogs.set(id, [...open, { kind: 'question', text: question, key: event.toolCallId }])
+      if (open.length === 0) notifyChanged(id)
       return
     }
     const args = (event.args ?? {}) as Record<string, unknown>
@@ -97,11 +144,8 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
 
   // A wait that ended with no tool_result never ran.
   const onToolExecutionEnd = async (event: { toolCallId: string }, ctx: OmpContext) => {
-    const id = sessionIdOf(ctx)
-    if (context.openAsks.get(id)?.key === event.toolCallId) {
-      context.openAsks.delete(id)
-      notifyChanged(id)
-    }
+    runningCalls.delete(event.toolCallId)
+    closeDialogs(sessionIdOf(ctx), dialog => dialog.key === event.toolCallId)
     const wait = waits.get(event.toolCallId)
     if (!wait) return
     waits.delete(event.toolCallId)
@@ -109,10 +153,78 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     await change(sessionIdOf(ctx), s => statusChanged(s, takenBack)).catch(() => undefined)
   }
 
-  const onAgentEnd = (event: { willContinue?: boolean }, ctx: OmpContext) => {
-    if (isUnattended(ctx) || event.willContinue) return
+  /** The entry each session's rewind aims at, from `session_before_tree` until its `session_tree`. */
+  const rewindTargets = new Map<string, unknown>()
+
+  const onSessionBeforeTree = (event: { preparation: { targetId: unknown } }, ctx: OmpContext) => {
+    rewindTargets.set(sessionIdOf(ctx), event.preparation.targetId)
+  }
+
+  /**
+   * From omp 19.4.9, a rewind onto an ask dialog's answer opens the dialog again. The new answer lands beside the old
+   * one rather than on the rewind's target, with no tool events, and omp then resumes the run.
+   */
+  const onSessionTree = async (event: { newLeafId: string | null }, ctx: OmpContext) => {
     const id = sessionIdOf(ctx)
-    if (context.openAsks.delete(id)) notifyChanged(id)
+    const target = rewindTargets.get(id)
+    rewindTargets.delete(id)
+    const branch = ctx.sessionManager.getBranch() as readonly BranchEntry[]
+    const leaf = branch.at(-1)
+    const result = leaf?.type === 'message' ? leaf.message : undefined
+    const isNewAnswer = leaf?.id === event.newLeafId && leaf?.id !== target
+    if (!isNewAnswer || result?.role !== 'toolResult' || result.toolName !== 'ask') return
+    const call = branch
+      .flatMap(e => (e.type === 'message' && Array.isArray(e.message?.content) ? e.message.content : []))
+      .findLast(block => block.type === 'toolCall' && block.id === result.toolCallId)
+    await onToolResult(
+      {
+        toolCallId: String(result.toolCallId),
+        toolName: 'ask',
+        input: call?.arguments ?? {},
+        content: Array.isArray(result.content) ? result.content : [],
+        isError: result.isError === true,
+        details: result.details,
+      },
+      ctx,
+    )
+  }
+
+  const onAgentEnd = (event: { willContinue?: boolean; awaitingAsyncWork?: boolean }, ctx: OmpContext) => {
+    if (isUnattended(ctx) || isRunContinuing(event)) return
+    runningCalls.clear()
+    const id = sessionIdOf(ctx)
+    if (context.openDialogs.delete(id)) notifyChanged(id)
+  }
+
+  /**
+   * omp 19.4.2 and later wait on the person's approval of a call. omp awaits each handler before its dialog opens, so this
+   * one only notes the dialog. A call run as a command inside `bash` raised no `tool_execution_start`, so its row names
+   * the tool alone.
+   */
+  const onToolApprovalRequested = (event: { toolCallId: string; toolName: string }, ctx: OmpContext) => {
+    if (isUnattended(ctx)) return
+    const id = sessionIdOf(ctx)
+    const call = runningCalls.get(event.toolCallId)
+    const text = permissionOf(event.toolName, call?.tool === event.toolName ? call.input : {})
+    const open = context.openDialogs.get(id) ?? []
+    context.openDialogs.set(id, [...open, { kind: 'permission', text, key: event.toolCallId }])
+    if (open.length === 0) notifyChanged(id)
+  }
+
+  /** The approval was answered, by the person, an extension or an abort. */
+  const onToolApprovalResolved = (event: { toolCallId: string }, ctx: OmpContext) => {
+    if (isUnattended(ctx)) return
+    closeDialogs(sessionIdOf(ctx), dialog => dialog.kind === 'permission' && dialog.key === event.toolCallId)
+  }
+
+  /** Closes the session's open dialogs that `isClosed` names, and redraws when the first one changed. */
+  function closeDialogs(id: string, isClosed: (dialog: Dialog) => boolean) {
+    const open = context.openDialogs.get(id) ?? []
+    const left = open.filter(dialog => !isClosed(dialog))
+    if (left.length === open.length) return
+    if (left.length > 0) context.openDialogs.set(id, left)
+    else context.openDialogs.delete(id)
+    notifyChanged(id)
   }
 
   // omp raises tool_result only for a call that ran, never for one it blocked.
@@ -161,5 +273,16 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     }).catch(() => undefined)
   }
 
-  return { onSubagentLifecycle, onSubagentProgress, onToolExecutionStart, onToolExecutionEnd, onToolResult, onAgentEnd }
+  return {
+    onSubagentLifecycle,
+    onSubagentProgress,
+    onToolExecutionStart,
+    onToolExecutionEnd,
+    onToolResult,
+    onSessionBeforeTree,
+    onSessionTree,
+    onAgentEnd,
+    onToolApprovalRequested,
+    onToolApprovalResolved,
+  }
 }

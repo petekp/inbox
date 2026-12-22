@@ -1,5 +1,6 @@
 import type { PrCheck, PrFetchFailure, PrThread, PrView } from '../../types'
-import { checkKey, parseRef } from './prs'
+import { checkKey } from './prs'
+import { parseRef } from './pr-refs'
 
 /** How many PRs one GraphQL query reads. GitHub counts a query's nodes, and 50 PRs stay well under its limit. */
 export const PRS_PER_QUERY = 50
@@ -250,7 +251,8 @@ function errorWords(e: GraphQlError, repo: string): string {
 
 /**
  * What the query's answer says about each PR of `refs`: its node, or why it could not be read. A missing PR, or a
- * repo the viewer cannot see, leaves its node null with its error. An error on a PR's threads keeps the node, and
+ * repo the viewer cannot see, leaves its node null with its error. `isNoPr` says GitHub read the repo and found no PR
+ * with that number, as for an issue's. An error on a PR's threads keeps the node, and
  * `threadsError` says why the threads are missing. Null when the JSON holds no data at all, as when the whole query
  * failed.
  */
@@ -259,7 +261,7 @@ export function readPrsAnswer(
   refs: string[],
 ): {
   viewer: string | undefined
-  prs: Record<string, { node: PrNode | null; error: string | null; threadsError: string | null }>
+  prs: Record<string, { node: PrNode | null; error: string | null; threadsError: string | null; isNoPr: boolean }>
 } | null {
   let answer: PrsAnswerJson
   try {
@@ -270,7 +272,10 @@ export function readPrsAnswer(
   const data = answer.data
   if (!data || typeof data !== 'object') return null
   const repos = [...new Set(refs.map(ref => parseRef(ref).repo))]
-  const prs: Record<string, { node: PrNode | null; error: string | null; threadsError: string | null }> = {}
+  const prs: Record<
+    string,
+    { node: PrNode | null; error: string | null; threadsError: string | null; isNoPr: boolean }
+  > = {}
   refs.forEach((ref, n) => {
     const { repo } = parseRef(ref)
     const repoField = data[repoAlias(repos.indexOf(repo))]
@@ -286,6 +291,7 @@ export function readPrsAnswer(
       node,
       error: node ? null : own ? errorWords(own, repo) : 'GitHub did not answer for it',
       threadsError: node && threads ? `could not read its review threads: ${errorWords(threads, repo)}` : null,
+      isNoPr: node === null && Boolean(repoField) && own?.type === 'NOT_FOUND' && own.path?.length === 2,
     }
   })
 

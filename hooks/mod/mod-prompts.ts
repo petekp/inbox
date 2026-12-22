@@ -1,26 +1,31 @@
-import type { Hook } from 'claude-code'
+import type { ApiContentBlock, Hook } from 'claude-code'
 
 import type { Session } from '../../types'
+import { modDelegateRead } from './mod-delegate'
 import { delegateRef, noticeApplied, taskNotice } from '../../core/domain/children'
-import { commandRowLine, readCommandRow } from './claude'
+import { SIGNED_IN_OUTPUT, commandRowLine, readCommandRow, slashCommandOutput } from './claude'
 import { withExplanationAwaited, withExplanationReply } from './explanation-reply'
 import { statusCarryText } from '../../core/domain/inbox-text'
 import { closeItem } from '../../core/domain/ledger-close'
 import { arrived, messageText, noteStored } from './mod-delivery'
 import { isPaneShown } from './mod-drawn'
-import { loadConversation } from './mod-load'
+import { loadConversation, sessionMoved } from './mod-load'
 import type { Mod } from './mod-ports'
 import { delegateWaits } from './mod-records'
 import { commitLedger } from './mod-session-write'
 import { conversation, currentOwner } from './mod-sessions'
+import { liftSendHold } from './mod-consent'
 import { mod, sessionState } from './mod-state'
 import { noteChild } from './mod-tool-calls'
+import { recheckAgentTools } from './mod-tools'
 import { setStop } from './mod-turns'
+import { updateLedger } from './mod-updates'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { tasksRunBy } from '../../core/domain/reply-parse'
-import { messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
+import { compacted, messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
+import { withSignInEnded } from '../../core/runtime/call-record'
 
 type PromptSubmitEvent = Parameters<Hook<'prompt.submit'>>[1]
 type SessionAppendEvent = Parameters<Hook<'session.append'>>[1]
@@ -52,16 +57,22 @@ async function notePrompt(
     isOwnTurn?: boolean
   } = {},
 ): Promise<string[]> {
-  const [now, isShown] = await Promise.all([m.clock.now(), isPaneShown(m)])
+  const owner = currentOwner()
+  const [now, isShown, leftInbox, delegate] = await Promise.all([
+    m.clock.now(),
+    isPaneShown(m),
+    inboxTextLeft(m),
+    modDelegateRead(m.herdr, m, owner.id),
+  ])
   await m.atoms.away.update(a => ({ ...a, lastActiveAt: now, isAway: false }))
   let notes: string[] = []
   let arrival: string | null | undefined
-  const owner = currentOwner()
   await m.commit(owner, s => {
-    const matched = match(s)
+    const matched = match(s.told.inbox !== null && s.told.inbox === leftInbox ? compacted(s) : s)
     arrival = matched.sentBy?.deliveryId
     const lastActions = withExplanationAwaited(s.lastActions, matched.state.lastActions, isOwnTurn)
-    const r = recordPrompt(CLAUDE_CODE, { ...matched.state, lastActions }, text, isShown, matched.sentBy, personSource)
+    const before = { ...matched.state, lastActions }
+    const r = recordPrompt(CLAUDE_CODE, before, text, isShown, matched.sentBy, personSource, delegate)
     notes = r.notes
     return isTyped ? messageTyped(r.state, now) : r.state
   })
@@ -86,18 +97,61 @@ async function closeTasksRunBy(m: Mod, command: string) {
   )
 }
 
-/** A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's. */
+/**
+ * The inbox text the agent last read, when the conversation no longer holds it, as after a compaction. On Team, Enterprise
+ * and managed sign-ins the engine's security guard skips a user mod's `session.compact` hook, so the mod reads the messages
+ * the next request is built from.
+ */
+async function inboxTextLeft(m: Mod): Promise<string | null> {
+  const { inbox } = (await m.atoms.session.read()).told
+  if (inbox === null) return null
+  const messages = await m.conversation.requestMessages().catch(() => null)
+  const isHeld = (messages ?? []).some(message =>
+    message.content.some(block => blockTexts(block).some(t => t.includes(inbox))),
+  )
+
+  return messages === null || isHeld ? null : inbox
+}
+
+/** A block's text. A prompt sent after a tool's result reaches the request inside that `tool_result` block's `content`. */
+function blockTexts(block: ApiContentBlock): string[] {
+  const { text, content } = block
+  if (typeof text === 'string') return [text]
+  if (typeof content === 'string') return [content]
+  return Array.isArray(content) ? content.flatMap(inner => (isBlock(inner) ? blockTexts(inner) : [])) : []
+}
+
+const isBlock = (value: unknown): value is ApiContentBlock =>
+  typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
+
+/**
+ * A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's.
+ * Counted in `promptHooksRunning` while it runs.
+ */
 export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
+  sessionState.promptHooksRunning++
+  try {
+    return await promptNotes(m, e)
+  } finally {
+    sessionState.promptHooksRunning--
+  }
+}
+
+async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   if (!mod.isOn) return []
-  // Where a guard skips classic.SessionStart, the first prompt after /clear, /resume or /branch is what shows the
-  // session has changed conversations. A reload that classic.SessionStart already did leaves the ids equal.
+  void recheckAgentTools(m)
+  // The engine skips a session.load hook that fails and swaps anyway, so the first prompt after /clear, /resume or
+  // /branch checks the id too. A reload that session.load already did leaves the ids equal.
   const sessionId = await m.conversation.id()
   if (sessionId !== conversation.id) {
     const reason = sessionState.endReason
     sessionState.endReason = null
     const parent = reason === 'resume' ? conversation.id : undefined
-    await loadConversation(m, sessionId, reason === 'clear' ? 'clear' : 'resume', parent || undefined)
+    const isFirstLoad = conversation.id === ''
+    const by = isFirstLoad ? 'mod-start' : reason === 'clear' ? 'clear' : 'resume'
+    await loadConversation(m, sessionId, by, parent || undefined)
   }
+  await sessionMoved(m)
   const origin = e.origin
   // send() already recorded this mod's own prompts.
   if (origin.kind === 'plugin' && origin.name === 'inbox') return []
@@ -109,6 +163,7 @@ export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<str
     )
   }
   const isTyped = origin.kind === 'composer' || origin.kind === 'bridge'
+  if (isTyped) liftSendHold()
   const isPersonsWords = isTyped || (origin.kind === 'plugin' && origin.asUser === true)
   if (!isPersonsWords) {
     if (!e.turnId) await m.commit(currentOwner(), s => ({ ...s, turn: { ...s.turn, trigger: origin.kind } }))
@@ -144,11 +199,20 @@ export async function replyStored(m: Mod, e: SessionAppendEvent) {
     await m.commit(currentOwner(), s => ({ ...s, lastActions: withExplanationReply(s.lastActions, e.uuid) }))
 }
 
-/** A command row is stored: a shell command and its output, or a slash command such as /login. */
+/** A command row is stored: a shell command and its output, or a slash command such as /login and its output. */
 export async function commandRowStored(m: Mod, e: SessionAppendEvent) {
   if (!mod.isOn || e.agentId) return
-  const row = readCommandRow(messageText(e.message))
+  const text = messageText(e.message)
+  const output = slashCommandOutput(text)
+  if (output !== null) {
+    const isLogin = sessionState.slashCommand === 'login'
+    sessionState.slashCommand = null
+    if (isLogin && SIGNED_IN_OUTPUT.test(output)) await signedIn(m)
+    return
+  }
+  const row = readCommandRow(text)
   if (!row) return
+  if (row.kind === 'slash') sessionState.slashCommand = row.name
   const line = commandRowLine(row)
   if (line) await notePerson(m, line)
   if (row.kind === 'shell') {
@@ -158,7 +222,16 @@ export async function commandRowStored(m: Mod, e: SessionAppendEvent) {
     // task here.
     if (sessionState.shellCommand && !row.stderr) await closeTasksRunBy(m, sessionState.shellCommand)
     sessionState.shellCommand = null
-  } else if (row.name === 'login' && (await m.atoms.session.read()).stop?.kind === 'sign-in') {
-    await setStop(m, null)
   }
+}
+
+/**
+ * A /login signed in: its stop clears, a call the sign-in refused no longer reads as held by it, and an update the
+ * missing sign-in held runs again.
+ */
+async function signedIn(m: Mod) {
+  if ((await m.atoms.session.read()).stop?.kind === 'sign-in') await setStop(m, null)
+  const now = await m.clock.now()
+  await m.commit(currentOwner(), s => withSignInEnded(s, now))
+  updateLedger(m)
 }

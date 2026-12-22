@@ -1,5 +1,8 @@
 import type { Closed, Earlier, Session } from '../../types'
+import type { ClientId } from './client-features'
+import { shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
+import { answersInFlight } from './last-actions'
 import { OVERTAKEN_OUTCOMES } from './ledger-close'
 
 /**
@@ -34,8 +37,6 @@ export type HistoryFile = {
   questions: HistoryQuestion[]
 }
 
-export type HistoryHost = 'claude-code' | 'codex' | 'omp'
-
 const DAY_MS = 24 * 60 * 60_000
 /** How long an answer stays in the history. */
 const HISTORY_KEEP_MS = 180 * DAY_MS
@@ -51,7 +52,7 @@ export const ROW_MEASUREMENT_MS = 21 * DAY_MS
 /** An update close that is not an answer: the forms the ledger prompt gives a close of work done or overtaken. */
 const NOT_AN_ANSWER = new RegExp(`^(?:done:|fix sent for |(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES}))`, 'i')
 
-export function historyFileName(host: HistoryHost, session: string): string {
+export function historyFileName(host: ClientId, session: string): string {
   return `${host}-${session.replace(/[^\w.-]/g, '_')}.json`
 }
 
@@ -69,28 +70,37 @@ const sameAnswer = (a: string, b: string) => a.trim().toLowerCase() === b.trim()
 
 /**
  * `previous` with the session's answered questions merged in. An answer whose question is open again leaves, and so
- * does one older than `HISTORY_KEEP_MS`.
+ * does one older than `HISTORY_KEEP_MS`. An answer whose message is unsent or still sending stays out, and leaves when
+ * an earlier save wrote it, since Undo can still take it back and another session's `record` answer would quote it.
  */
 export function questionHistory(
   previous: HistoryFile | null,
   s: Session,
-  place: { host: HistoryHost; session: string; repo: string | null },
+  place: { host: ClientId; session: string; repo: string | null },
   now: number,
 ): HistoryFile {
-  const answered = s.ledger.closed.filter(isAnswer).map((c): HistoryQuestion => ({
-    id: c.id,
-    ask: c.ask,
-    options: c.item?.options ?? [],
-    askedAt: c.item?.at ?? null,
-    answer: c.outcome,
-    answeredAt: c.at,
-    how: c.how,
-    isAfterReply: c.how === 'update' && s.lastActions[c.id]?.action === 'type',
-    earlier: c.item?.earlier ?? null,
-    isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(c.outcome, c.item.earlier.answer) : false,
-  }))
+  const inFlight = answersInFlight(s.ledger.closed, s)
+  const answered = s.ledger.closed
+    .filter(isAnswer)
+    .filter(c => !inFlight.has(c.id))
+    .map((c): HistoryQuestion => ({
+      id: c.id,
+      ask: c.ask,
+      options: c.item?.options ?? [],
+      askedAt: c.item?.at ?? null,
+      answer: c.outcome,
+      answeredAt: c.at,
+      how: c.how,
+      isAfterReply: c.how === 'update' && s.lastActions[c.id]?.action === 'type',
+      earlier: c.item?.earlier ?? null,
+      isAnsweredWithEarlier: c.item?.earlier
+        ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer))
+        : false,
+    }))
   const open = new Set(s.ledger.items.map(i => keyOf({ id: i.id, askedAt: i.at })))
   const byKey = new Map((previous?.questions ?? []).map(q => [keyOf(q), q]))
+  for (const c of s.ledger.closed)
+    if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }))
   for (const q of answered) byKey.set(keyOf(q), q)
   const questions = [...byKey.values()]
     .filter(q => !open.has(keyOf(q)) && now - q.answeredAt <= HISTORY_KEEP_MS)

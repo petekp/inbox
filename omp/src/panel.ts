@@ -1,12 +1,13 @@
-import type { Dialog, Stop } from '../../types'
+import type { Dialog, Session, Stop } from '../../types'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
 import type { BannerTone, ToneName } from '../../core/view/tones'
-import { ago } from '../../core/domain/text'
-import { DEMO_NOTICE, bannerOf, stopBanner, tabBarBanners, stopFix, stopText } from '../../core/view/banners'
+import { DEMO_NOTICE, bandStopLine, bannerOf, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
+import type { BannerView } from '../../core/view/banners'
+import type { UnsavedResume } from '../../core/view/scoped-resume'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
-import { bandCounts, bandIdleText, nothingMark } from '../../core/view/band'
+import { bandCounts, bandIdleText, isSignInOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
 import { withReadFailed } from '../../core/view/sync-state'
 import { statusSelected } from '../../core/view/status-keys'
@@ -15,18 +16,19 @@ import { noticeOf } from '../../core/view/ui-controller'
 import { shownTab } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { LookConfig, UiState } from '../../core/view/ui-controller-types'
-import { bannerLines, boxed, drawLine, leadPaint, paintMark } from './panel-draw'
+import { bannerLines, boxed, drawLine, herdrAskKeyLines, leadPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { entriesOf } from './panel-entries'
-import { selectedLine, withCollapses, withShared } from './panel-keys'
-import { AGENT, HERDR_ASK_ID, STOP_ID, linesOf } from './panel-lines'
+import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
+import { AGENT, STOP_ID, linesOf } from './panel-lines'
+import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { drawGoalPart, goalPartId, goalPartSubjects, workRowLines } from './panel-goal'
-import { drawPageRow } from './panel-page'
+import { drawPageRow, PAGE_MARK_AT, PAGE_TEXT_AT, pageNesting } from './panel-page'
 import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
-import { collapsedIn, fit, indented, spread } from './panel-text'
+import { collapsedIn, earlierPressesOf, fit, indented, spread } from './panel-text'
 
-/** Sends the message that resumes a stopped turn. The panel runs it, so the controller never sees it. */
+/** Runs Resume through the session's host. The panel runs it, so the controller never sees it. */
 type ResumePress = { action: 'resume' }
 /** An answer to the question before omp installs the inbox's Herdr mod. */
 type HerdrAskPress = { action: 'herdr-ask'; isYes: boolean }
@@ -34,7 +36,7 @@ type HerdrAskPress = { action: 'herdr-ask'; isYes: boolean }
 type OptionsPress = { action: 'all-options'; id: string }
 /** A press the panel runs itself, outside the shared controller. */
 export type LocalPress = ResumePress | HerdrAskPress
-export type PanelPress = RowPress | PrPress | LocalPress | OptionsPress
+export type PanelPress = RowPress | PrPress | ResumePress | OptionsPress
 
 /** What the panel draws: the session's view and the host facts the shared view does not hold. */
 export type PanelScreen = {
@@ -47,6 +49,8 @@ export type PanelScreen = {
   isFetchingPrs: boolean
   /** Why the last turn stopped, until the next turn starts. */
   stop: Stop | null
+  /** The session's sends still being recorded, which tell a Resume still on its way from one that went unconfirmed. */
+  sent?: Session['sent']
   /** The kind of omp's own dialog that waits on the person, or null. */
   openDialog?: Dialog['kind'] | null
   version: string
@@ -64,7 +68,7 @@ export type PanelScreen = {
 /** What the footer says about the model that runs the inbox update. */
 export type InboxModel = Pick<PanelScreen, 'modelName' | 'isSignedIn'>
 
-export type Tone = ToneName | 'key' | 'accent' | 'sep'
+export type Tone = ToneName | 'key' | 'accent' | 'sep' | 'code'
 
 /** The terminal styles the panel draws with. The host maps them onto the active omp theme. */
 export type Style = {
@@ -92,9 +96,14 @@ type PanelLocal = {
    * stays on the button with that press while the row's buttons change around it.
    */
   focus: { rowId: string; index: number; press?: PanelPress } | null
-  /** A Resume press for the stop that began at `stopAt`. */
-  resuming: { stopAt: number; is: 'sending' } | { stopAt: number; is: 'refused'; why: string } | null
-  /** A handed-off row the person opened again with Enter. Moving the cursor off it folds it again. */
+  /**
+   * A Resume press for the stop that began at `stopAt`, until the panel reads the session after it. The session's
+   * saved press then says whether it was sent, for every look.
+   */
+  resuming: { stopAt: number } | null
+  /** Why the last Resume press for the stop that began at `stopAt` could not be saved, until the next Resume press. */
+  resumeFailure: UnsavedResume | null
+  /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */
   pageTop: number
@@ -105,14 +114,21 @@ type PanelLocal = {
 /** The shared controller's state, from `reduceUi`, and what only the panel keeps. */
 export type PanelUi = UiState & PanelLocal
 
-export const NO_LOCAL: PanelLocal = { focus: null, resuming: null, opened: null, pageTop: 0, pageReveal: null }
+export const NO_LOCAL: PanelLocal = {
+  focus: null,
+  resuming: null,
+  resumeFailure: null,
+  opened: null,
+  pageTop: 0,
+  pageReveal: null,
+}
 
 /** A panel open since 0, as tests draw it. A live panel starts from its session's saved state. */
 export const INITIAL_UI: PanelUi = { ...freshUi(OMP_LOOK), shownSince: 0, ...NO_LOCAL }
 
 /** The controller's part of `ui`, which the host saves. */
 export function sharedOf(ui: PanelUi): UiState {
-  const { focus: _f, resuming: _r, opened: _o, pageTop: _t, pageReveal: _p, ...shared } = ui
+  const { focus: _f, resuming: _r, resumeFailure: _rf, opened: _o, pageTop: _t, pageReveal: _p, ...shared } = ui
 
   return shared
 }
@@ -142,20 +158,38 @@ export function drawPanel(
   height?: number,
   minHeight = 0,
 ): { lines: string[]; pageTop: number; isRevealed: boolean; shownSubjects: string[] } {
-  screen = withCollapses(screen, ui)
-  const d: Draw = { screen, ui, width, now, style }
-  const entries = entriesOf(screen, ui, ui.tab, now)
+  screen = withUnshownChanges(screen, ui)
+  const d: Draw = {
+    screen,
+    ui,
+    width,
+    now,
+    style,
+    nesting: pageNesting(width, screen.view.statusPage.goal?.isMet === true),
+  }
+  const entries = entriesOf(screen, ui, ui.tab, now, d.nesting.isDoneFoldLevel)
   const selected = selectedLine(linesOf(entries), ui)
   const rule = style.dim('─'.repeat(width))
   const error = footerError(ui.tab, screen.view.status, screen.view.statusPage)
-  const host = screen.herdrModFailure ? [bannerOf('herdr-mod-failed', screen.herdrModFailure)] : []
-  const banners = tabBarBanners(host, error, noticeOf(ui, now))
+  const ask = herdrAskBanner(screen.herdrAsk ?? null)
+  const host = [
+    ...(screen.herdrModFailure ? [bannerOf('herdr-mod-failed', screen.herdrModFailure)] : []),
+    ...(ask ? [ask] : []),
+  ]
+  const banners = tabBarBanners(signInBanner(screen.stop, 'omp'), host, error, noticeOf(ui, now))
+  const bannerDrawn = (b: BannerView) =>
+    bannerLines(
+      b,
+      width,
+      style,
+      b.kind === 'herdr-mod-ask' && screen.herdrAsk?.is === 'asking' ? herdrAskKeyLines(width, style) : [],
+    )
   const head = [
     ...(screen.isDemo ? bannerLines(bannerOf('demo', DEMO_NOTICE), width, style) : []),
     rule,
     tabBar(d),
     rule,
-    ...banners.flatMap(b => bannerLines(b, width, style)),
+    ...banners.flatMap(bannerDrawn),
   ]
   const body: string[] = []
   let selectedAt = [0, 0]
@@ -167,13 +201,14 @@ export function drawPanel(
           ui.statusSelection,
           id => ui.statusUnfolded.includes(id),
           collapsedIn(screen.view),
+          earlierPressesOf(ui),
         )
   let pageSelectedAt: number[] | null = null
   /** The line each subject a Status row stands for starts on. */
   const subjectAt: [string, number][] = []
   for (const e of entries) {
     if (e.kind === 'heading') {
-      const title = ` ${e.mark ? `${leadPaint(e.mark, e.mark.text, style)} ` : ''}${style.bold(e.text)}${e.count ? style.dim(` · ${e.count}`) : ''}`
+      const title = `${' '.repeat(1 + (e.at ?? 0))}${e.mark ? `${leadPaint(e.mark, e.mark.text, style)} ` : ''}${style.bold(e.text)}${e.count ? style.dim(` · ${e.count}`) : ''}`
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title)
     } else if (e.kind === 'page' || e.kind === 'goal') {
       const start = body.length
@@ -181,13 +216,15 @@ export function drawPanel(
       subjectAt.push(...seen.map(id => [id, start] as [string, number]))
       const id = e.kind === 'page' ? e.row.id : goalPartId(e.part)
       const isSelected = id !== null && id === pageSelected?.id
-      body.push(
-        ...(e.kind === 'page'
+      const at = e.isAtText ? PAGE_TEXT_AT - PAGE_MARK_AT : 0
+      const ed = { ...d, width: d.width - at }
+      const lines =
+        e.kind === 'page'
           ? e.joint
-            ? workRowLines(w => drawPageRow(e.row, { ...d, width: w }, isSelected), e.joint, d)
-            : drawPageRow(e.row, d, isSelected)
-          : drawGoalPart(e.part, d, isSelected)),
-      )
+            ? workRowLines(w => drawPageRow(e.row, { ...ed, width: w }, isSelected), e.joint, ed)
+            : drawPageRow(e.row, ed, isSelected)
+          : drawGoalPart(e.part, ed, isSelected)
+      body.push(...(at === 0 ? lines : lines.map(l => (l === '' ? l : ' '.repeat(at) + l))))
       if (isSelected) pageSelectedAt = [start, body.length - 1]
     } else if (e.kind === 'banner') body.push(...bannerLines(e.banner, width, style))
     else if (e.kind === 'key')
@@ -216,11 +253,18 @@ export function drawPanel(
     else {
       const isSelected = e.line.id === selected?.id
       const start = body.length
-      // The stop and the install question stay rows their buttons can focus, drawn as banners.
-      const bannerTone =
-        e.line.id === HERDR_ASK_ID ? 'ask' : e.line.id === STOP_ID && screen.stop ? stopBanner(screen.stop).tone : null
-      if (bannerTone)
-        body.push(...boxed(drawLine(e.line, isSelected, { ...d, width: width - 4 }), bannerTone, width, style))
+      // The stop stays a row its Resume button can focus, drawn as a banner.
+      if (e.line.id === STOP_ID && screen.stop)
+        body.push(
+          ...boxed(
+            drawLine(e.line, isSelected, { ...d, width: width - 4 }),
+            stopBanner(screen.stop, 'omp').tone,
+            width,
+            style,
+          ),
+        )
+      else if (e.at)
+        body.push(...drawLine(e.line, isSelected, { ...d, width: width - e.at }).map(l => ' '.repeat(e.at ?? 0) + l))
       else body.push(...drawLine(e.line, isSelected, d))
       if (isSelected) selectedAt = [start, body.length - 1]
     }
@@ -242,8 +286,8 @@ export function drawPanel(
   const shown = !isOverflowing
     ? body
     : isPage
-      ? pageWindow(body, pageTop, room, style)
-      : scrolled(body, selectedAt, room, style)
+      ? pageWindow(body, pageTop, room, width, style)
+      : scrolled(body, selectedAt, room, width, style)
 
   const isStatusShown = ui.tab === 'overview' && !ui.isHelpShown
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length }
@@ -286,12 +330,16 @@ export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
 export function bandLines(screen: PanelScreen, width: number, now: number, style: Style): string[] {
   const counts = bandCounts(screen.view).map(c => `${c.label} ${style.tone(c.id, String(c.count))}`)
   const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null })
-  const nothingDrawn = style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
+  const { stop } = screen
+  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, 'omp', now, false) : null
+  const nothingDrawn = signIn
+    ? `${style.tone('error', signIn.lead)} ${style.dim(signIn.fix)}`
+    : style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
   const left = ` ${counts.length > 0 ? counts.join(` ${style.tone('sep', '·')} `) : nothingDrawn}`
   const countLine = spread(left, style.dim('/inbox to open '), width)
-  const { stop } = screen
-  if (!stop) return [countLine]
-  const stopLine = ` ${style.tone('error', `Stopped ${ago(now - stop.at)}:`)} ${stopText(stop)}. ${style.dim(stopFix(stop))}`
+  if (!stop || signIn) return [countLine]
+  const { lead, why, fix } = bandStopLine(stop, 'omp', now, false)
+  const stopLine = ` ${[style.tone('error', lead), why, fix ? style.dim(fix) : ''].filter(Boolean).join(' ')}`
 
   return [countLine, fit(stopLine, width)]
 }

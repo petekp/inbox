@@ -16,7 +16,7 @@ import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { caseName, rowCases } from './row-part-cases'
 import type { RowCase, RowKind } from './row-part-cases'
 import { w, world } from './hooks-world'
-import { PANE, selectRow } from './hooks-helpers'
+import { click, PANE, selectRow } from './hooks-helpers'
 
 type Node = { type: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
 type Look = 'desktop' | 'terminal'
@@ -47,18 +47,24 @@ const idOf = (n: number) => `i${n + 1}`
 function feedbackOf(c: RowCase): LastAction | null {
   if (c.feedback === 'above')
     return {
+      kind: 'talk',
+      action: 'discuss',
+      text: 'Discuss',
+      at: NOW - 1000,
+      delivery: { state: 'failed', reason: 'The session ended', id: 'd1' },
+    }
+  if (c.feedback === 'under')
+    return {
       kind: 'local',
-      action: 'open',
-      text: 'Open',
+      action: 'step-0',
+      text: 'Open calibration.md',
       at: NOW - 1000,
       result: {
         state: 'failed',
+        parts: [{ kind: 'open', name: 'calibration.md', isCommand: false, error: 'it no longer exists' }],
         at: NOW - 1000,
-        parts: [{ kind: 'open', name: 'notes.md', isCommand: false, error: 'No such file' }],
       },
     }
-  if (c.feedback === 'under')
-    return { kind: 'talk', action: 'discuss', text: 'Discuss', at: NOW - 1000, turnsStarted: 0 }
 
   return null
 }
@@ -276,7 +282,7 @@ for (const look of ['desktop', 'terminal'] as const)
               tabs.findIndex(t => t.id === 'findings'),
             )
             .reduce((sum, t) => sum + t.width + gap, 0)
-          await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+          await click(pane, { x, y: 1, in: 'tabs' })
         }
         await settle()
       }
@@ -290,7 +296,7 @@ for (const look of ['desktop', 'terminal'] as const)
           const select = look === 'terminal' ? `title-${id}` : `select-${id}`
           if (await pane.find({ key: select }))
             if (look === 'terminal') await pane.press({ key: select })
-            else await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: select })
+            else await click(pane, { x: 0, y: 0, in: select })
           await settle()
           if (c.typing) {
             await pane.press({ key: `typekey-${id}` })

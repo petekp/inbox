@@ -4,7 +4,7 @@ import { SESSION_VERSION } from '../core/domain/session-version'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { statusPage } from '../core/view/status-page'
 import { w, world } from './hooks-world'
-import { PANE, replyField, selectRow, SAVED_SESSION } from './hooks-helpers'
+import { PANE, replyField, selectRow, SAVED_SESSION, promptIn } from './hooks-helpers'
 
 test('a session saved with no version, mid-turn, by a process that ended loads with no turn running, its Done message goes, and its next save writes the session version', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -70,16 +70,17 @@ test('resuming a session waits for its in-flight save before loading it', async 
   })
   await inSet
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const clearing = promptIn($, 'session-2')
+  await clock.settle()
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
   let loaded = false
-  const loading = $.classic.SessionStart({ source: 'resume', session_id: 'session-1' }).then(() => {
+  const loading = promptIn($, 'session-1').then(() => {
     loaded = true
   })
   await clock.settle()
   expect(loaded).toBe(false)
   release()
-  await Promise.all([loading, adding])
+  await Promise.all([clearing, loading, adding])
   await clock.settle()
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'tab-findings' })
@@ -109,10 +110,10 @@ test('a delayed saved-session read cannot replace a newer conversation', async (
     }
   }
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  const loadingOld = $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const loadingOld = promptIn($, 'session-2')
   await inRead
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-3' })
+  await promptIn($, 'session-3')
   const pane = await $.ui.mount(PANE)
   expect(await pane.find({ text: /Third session question/ })).toBeDefined()
   release()
@@ -148,10 +149,10 @@ test('a delayed saved-session application cannot poison the next load', async ($
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
   holdNext = true
-  const loadingOld = $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const loadingOld = promptIn($, 'session-2')
   await afterWrite
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  const loadingNew = $.classic.SessionStart({ source: 'resume', session_id: 'session-3' })
+  const loadingNew = promptIn($, 'session-3')
   release()
   await Promise.all([loadingOld, loadingNew])
   await clock.settle()
@@ -251,4 +252,47 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
     optionsShown: ['i1'],
   })
   expect(await replyField(pane, 'i2')).toBeDefined()
+})
+
+test('a record after a start that read no conversation id loads the conversation the engine now names and saves into it', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  w.sessionId = ''
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  w.sessionId = 'session-1'
+  const r = await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Sign in to npm' } as never)
+  await clock.settle()
+
+  expect(r.result).toStartWith('Recorded.')
+  expect(w.stored.has('s:')).toBe(false)
+  const saved = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  expect(saved.ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Use Node or Python?', 'Sign in to npm'])
+})
+
+test("a prompt that loads the conversation while the minute's tick loads it too saves the prompt into that conversation", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  w.sessionId = ''
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  const releases: (() => void)[] = []
+  w.storeHold = () => new Promise<void>(release => releases.push(release))
+  const prompt = promptIn($, 'session-1', 'Use Node')
+  await clock.advance(60_000)
+  w.storeHold = undefined
+  for (const release of releases) release()
+  await prompt
+  await clock.settle()
+
+  expect(w.stored.has('s:')).toBe(false)
+  const saved = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  expect([saved.turn.person, saved.ledger.items.map((i: { ask: string }) => i.ask)]).toEqual([
+    'Use Node',
+    ['Use Node or Python?'],
+  ])
 })

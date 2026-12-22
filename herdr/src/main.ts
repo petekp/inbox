@@ -1,6 +1,6 @@
-import { View, div } from 'gpui-kit'
+import { View } from 'gpui-kit'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
-import { InputState, Scrollbar, v_flex } from 'gpui-base'
+import { TextareaState } from 'gpui-base'
 import {
   appHome,
   exec,
@@ -11,9 +11,7 @@ import {
   props,
   readTextFile,
   run,
-  setShared,
   settings,
-  shared,
   spaces,
   terminals,
   theme,
@@ -21,14 +19,11 @@ import {
   window as herdrWindow,
   writeTextFile,
 } from 'herdr'
-import { publishedSessionPath, publishedSessionsFolder } from '../../core/remote/herdr'
-import type { SessionView } from '../../core/view/session-view'
+import * as herdr from 'herdr'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
-import { notesOf } from '../../core/view/ui-controller'
-import { readWakeAt } from '../../core/view/ui-controller-clock'
-import { holdsOf } from '../../core/view/ui-controller-reply'
-import { collapsedOf } from '../../core/view/ui-controller-selection'
-import { closed, newRowsOf, opened } from '../../core/view/ui-controller-tabs'
+import type { SessionView } from '../../core/view/session-view'
+import { closed, opened } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
@@ -36,113 +31,140 @@ import {
   HERDR_LOOK,
   applyEvents,
   buttonEvents,
-  buttonOf,
-  fieldHints,
   hostFactsOf,
-  isAnswerDraw,
+  NO_DRAW,
   isLookMove,
   keptLeft,
-  lookUiOf,
-  pressSending,
-  titleClickEvents,
+  keptQueues,
 } from './controller'
 import type { LastDraw, LeftSession } from './controller'
 import type { TabCell } from './draw'
-import { isSessionChange, readSessionFile } from './files'
-import type { ReadSession } from './files'
-import { follow } from './follow'
+import type { ReadSession } from '../../core/remote/herdr-read'
+import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, splitPaneOf, tabOf } from './follow'
+import { CodexDaemonAnswers } from './codex-daemon'
 import type { Followed } from './follow'
-import { helpBlocks } from './draw-help'
-import { isFieldDrawn, keyMove } from './keys'
-import { writeCollapse } from './collapse'
-import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
-import type { LinesAbove } from './held-line'
-import { NO_TRACKS, moveRows } from './motion'
-import { heldTabs } from './held-form'
-import { nextDrawAt } from './wake'
+import { handleMainKey } from './main-keys'
+import { isEnterEdit } from './enter-edit'
+import { isPinnedScope } from './scope'
+import { CollapseSaves } from './collapse'
+import { NO_LINES_ABOVE, type LinesAbove } from './held-line'
+import { NO_TRACKS, type Tracks } from './tracks'
+import { TabCounts } from './tab-counts'
+import { scheduleWake } from './wake'
+import { ReadGate, loadSession } from './reads'
+import type { Held, HeldRead, Unreachable } from './reads'
+import { SpentLeaves } from './spent-leaves'
+import { BoxAims } from './box-aims'
+import { InsetWraps } from './inset-wraps'
+import { ReflowHold } from './reflow-hold'
 import { HeldFades } from './held-fades'
-import type { Tracks } from './motion'
 import { Heights, zoomOf } from './heights'
-import { ownPaneOf, PaneWidth } from './pane-width'
-import { blockEl } from './paint-blocks'
-import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
-import { bannerEl, messageEl, scrollFadeEl, sessionNoteEl, tabsEl } from './paint-chrome'
-import { fitEl, spacedEls } from './paint-space'
-import { EDGE, END_SPACE, LINE, onSize, paneFit, TEXT } from './paint-theme'
-import type { Paint, Theme } from './paint-theme'
+import { MessageLook } from './paint-message'
+import { ListScroll } from './paint-list'
+import { renderInboxView } from './paint-scope'
+import { ScopeController } from './scope-controller'
+import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
-import { runHere } from './run-here'
-import { readView, screenOf } from './screen'
+import type { HereIo } from './run-here'
+import { REPLY_FIELD_LINES } from '../../core/view/layout'
+import { sendPress, settlePresses } from './look-presses'
+import { FetchedReads } from './fetched'
+import { ViewCache } from './view-cache'
+import type { ShownPress } from '../../core/view/shown-press'
 import { LookReports } from './look-reports'
-import { AGE_TICK_MS, LOOK_TICK_MS, REREAD_MS, isPaneShown, statusDrawn } from './status-look'
+import { isPaneShown, ownPaneId } from './status-look'
+import { startBackground } from './background'
+import { startPanelRequests } from './panel-requests'
+import { labelOwnPanel } from './own-panel-label'
 
-const { queueIo, hereIo } = herdrIo({ exec, hc, readTextFile, writeTextFile, home })
+const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
+
+/**
+ * Whether `herdr-app check` is loading the mod. Herdr apps before `checking()` have no such export, and a mod that
+ * names a missing export in an import fails to load, so this reads it from the module.
+ */
+const isChecking = (): boolean => (herdr as { checking?: () => boolean }).checking?.() ?? false
 
 type Timer = { cancel(): void }
-
-/** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */
-const LIST_INPUT_STEP_MS = 250
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
 export default class Inbox extends View {
   tab: string | null = null
   last: string | null = null
+  pane: string | undefined = undefined
   followed: Followed = { is: 'no-terminal' }
+  /** Whether the pane showed All or a fleet since it last drew its own session. The look reads nothing meanwhile. */
+  isReadPaused = false
   sessionId: string | null = null
-  read: ReadSession | null = null
+  place = placeOn(null)
+  read: HeldRead | null = null
+  unreachable: Unreachable | null = null
+  reads = new ReadGate()
   /** The shared controller's state for the session shown. */
   ui: UiState = freshUi(HERDR_LOOK)
   /** When the look began showing the session, and whether its first read opened it. */
   shownAt = Date.now()
   isOpened = false
   paneWidth = Infinity
-  width = new PaneWidth({
-    pane: () => ownPaneOf(props()?.pane, panes(), this.tab),
-    zoom: () => zoomOf(settings()),
-    shared,
-    setShared,
-    run,
-  })
   listHeight: number | null = null
   /** The controller states of the sessions the look left, by session id, and their presses still out. */
   left: Record<string, LeftSession> = {}
   queues: Record<string, PressQueue> = {}
-  input: { rowId: string; state: InputState } | null = null
+  input: { rowId: string; state: TextareaState } | null = null
   queue = new PressQueue(queueIo)
   tracks: Tracks = NO_TRACKS
-  drawnTabs: TabCell[] = []
+  tabCounts = new TabCounts()
   heights = new Heights()
+  viewCache = new ViewCache(() => {
+    const read = this.readSession
+    return read && { read, ui: this.ui, shown: this.queue.shown, machine: this.place.machine }
+  })
   tracksOf = ''
   /** The blocks of the last draw, whose buttons give a key's press its label and effects. */
   blocks: Block[] = []
-  lastDraw: LastDraw = { tab: 'needsYou', rows: null, pressed: [] }
+  lastDraw: LastDraw = NO_DRAW
   timeLeft: ReadonlyMap<string, TimeLeft> = new Map()
   linesAbove: LinesAbove = NO_LINES_ABOVE
   focus: FocusHandle | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
+  /** The view `track` settled on for this draw, or null when it settled none. */
+  shownView: ReturnType<ScopeController['settleScope']> | null = null
+  fetched = new FetchedReads()
+  /** The presses drawn applied when the controller last read the session. */
+  shownRead: readonly ShownPress[] = []
   /** The next read for the presses still out, the next draw for a move, and the controller's next wake. */
   outTimer: Timer | null = null
   drawTimer: Timer | null = null
+  message = new MessageLook()
   fades = new HeldFades()
+  boxes = new BoxAims()
+  insets = new InsetWraps()
+  reflow = new ReflowHold()
+  spentLeaves = new SpentLeaves()
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   look = new LookReports()
+  codexDaemon = new CodexDaemonAnswers(herdrRun)
+  collapses = new CollapseSaves()
+  scroll: ListScroll | null = null
+  scopes = new ScopeController(placeOn, {
+    isSessionTyping: () => this.ui.typing !== null,
+    onPin: () => this.syncInput(false),
+    onField: isMove => this.syncInput(isMove),
+    onMoved: () => {
+      this.movedAt = Date.now()
+    },
+  })
 
   init(_props: unknown, cx: Context): void {
     this.focus = cx.focus_handle()
-    cx.spawn(async cx => {
-      for (;;) {
-        const changed = await watchFolder(publishedSessionsFolder(appHome())).catch(() => null)
-        if (changed === null) await cx.sleep(REREAD_MS)
-        else if (this.sessionId && isSessionChange(changed, appHome(), this.sessionId)) this.load(this.sessionId, cx)
-      }
-    })
-    cx.timer.every(REREAD_MS, cx => this.sessionId && this.load(this.sessionId, cx))
-    cx.timer.every(AGE_TICK_MS, cx => cx.notify())
-    cx.timer.every(LOOK_TICK_MS, cx => cx.spawn(() => this.checkLook()))
+    this.scroll = new ListScroll()
+    this.scopes.init(props(), isChecking(), () => this.isOnScreen(), cx)
+    startBackground(this, { isChecking, appHome, watchFolder }, cx)
+    startPanelRequests(herdr, isChecking, cx)
   }
 
   get readSession(): Read | null {
@@ -151,9 +173,7 @@ export default class Inbox extends View {
 
   /** The session's view at `now`, with the rows and notes the controller holds, or null before a read. */
   viewAt(now: number): SessionView | null {
-    const read = this.readSession
-
-    return read && readView(read, now, holdsOf(this.ui, now), notesOf(this.ui))
+    return this.viewCache.at(now)
   }
 
   /**
@@ -163,15 +183,35 @@ export default class Inbox extends View {
   apply(events: UiEvent[], cx: Context, from: Button | null = null): void {
     const now = Date.now()
     const view = this.viewAt(now)
-    if (view === null) return
+    if (view === null) {
+      const help = events.find(e => e.type === 'show-help')
+      if (help) {
+        this.ui = { ...this.ui, isHelpShown: help.isShown }
+        cx.notify()
+      }
+      return
+    }
+    const isMove = events.some(isLookMove)
+    if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
+    if (isMove && this.movedAt <= this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, now)
     const applied = applyEvents(this.ui, view, events, now)
     this.ui = applied.ui
-    const isMove = events.some(isLookMove)
     if (isMove) this.movedAt = now
+    if (events.some(e => e.type === 'show-help' && e.isShown)) this.scroll?.startOver('help')
     this.syncInput(isMove)
     for (const c of applied.commands) this.run(c, from, cx)
-    this.schedule(applied.nextWakeAt, view, cx)
-    if (!this.endPresses(cx) && !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')) cx.notify()
+    scheduleWake(this, applied.nextWakeAt, view, cx)
+    this.viewCache.prepare(cx)
+    const isDrawn = !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')
+    if (!this.endPresses(cx) && !this.readShown(cx) && isDrawn) cx.notify()
+  }
+
+  /** Gives the controller a read when the presses the look draws applied changed, as their host's publish would. */
+  readShown(cx: Context): boolean {
+    const read = this.readSession
+    if (read === null || this.shownRead === this.queue.shown) return false
+    this.apply([{ type: 'read', host: hostFactsOf(read) }], cx)
+    return true
   }
 
   /** Gives the controller how the presses that ended since the last call went. Returns whether any had. */
@@ -189,12 +229,14 @@ export default class Inbox extends View {
   run(c: UiCommand, from: Button | null, cx: Context): void {
     const sessionId = this.sessionId
     const read = this.readSession
-    if (c.kind === 'press') this.send(c, from, cx)
+    const place = this.place
+    if (c.kind === 'press') sendPress(this, { appHome: place.appHome, machine: place.machine, hereIo }, c, from, cx)
     else if (c.kind === 'save-collapse' && sessionId && read) {
-      const to = { appHome: appHome(), sessionId }
+      const to = { appHome: place.appHome(), sessionId }
       const collapse = { isCollapsed: c.isCollapsed, at: Date.now() }
-      cx.spawn(() => writeCollapse(queueIo, to, read, c.id, collapse))
+      this.collapses.save({ io: place.io, to, read, row: c.id, collapse }, cx)
     } else if (c.kind === 'read' && sessionId) this.load(sessionId, cx)
+    else if (c.kind === 'tab-shown' && c.startsOver) this.scroll?.startOver(c.tab)
   }
 
   /**
@@ -202,14 +244,36 @@ export default class Inbox extends View {
    * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
    */
   syncInput(isMove: boolean): void {
-    const typing = this.ui.typing
+    const isZoomed = this.scopes.isPinned() || this.scopes.typing !== null
+    const typing = isZoomed ? this.scopes.typing : this.ui.typing
     if (this.input !== null && this.input.rowId === typing) return
     const hadField = this.input !== null
     this.releaseField()
     if (typing === null) return void (hadField && this.focus?.focus())
-    const state = InputState.new({ placeholder: this.hints[typing] ?? '', value: this.ui.drafts[typing]?.text ?? '' })
-    state.on('change', (_e, cx) => this.apply([{ type: 'edit-draft', id: typing, text: state.value() }], cx))
-    state.on('submit', (_e, cx) => this.apply(buttonEvents({ is: 'send', rowId: typing }, this.ui, 'key'), cx))
+    const state = TextareaState.new({
+      placeholder: (isZoomed ? this.scopes.typingHint : this.hints[typing]) ?? '',
+      value: isZoomed ? (this.scopes.drafts.get(typing) ?? '') : (this.ui.drafts[typing]?.text ?? ''),
+    })
+    state.set_auto_grow(1, REPLY_FIELD_LINES)
+    let text = state.value()
+    let before = text
+    state.on('change', (_e, cx) => {
+      before = text
+      text = state.value()
+      if (isZoomed) this.scopes.editDraft(typing, text, cx)
+      else this.apply([{ type: 'edit-draft', id: typing, text }], cx)
+    })
+    state.on('submit', (e, cx) => {
+      if (e.shift) return
+      if (isEnterEdit(before, text)) {
+        text = before
+        state.set_value(before)
+        if (isZoomed) this.scopes.editDraft(typing, text, cx)
+        else this.apply([{ type: 'edit-draft', id: typing, text }], cx)
+      }
+      if (isZoomed) this.scopes.sendDraft(typing, cx)
+      else this.apply(buttonEvents({ is: 'send', rowId: typing }, this.ui, 'key'), cx)
+    })
     this.input = { rowId: typing, state }
     if (isMove || this.focus?.is_focused()) state.focus()
   }
@@ -223,75 +287,107 @@ export default class Inbox extends View {
   /** The placeholder of each field the last draw offered, by row. */
   hints: Record<string, string> = {}
 
-  schedule(at: number | null, view: SessionView, cx: Context): void {
-    const readAt = at === null ? null : readWakeAt(this.ui, view, Date.now())
-    const isRead = readAt !== null && at !== null && readAt <= at
-    if (this.wake !== null && this.wake.at === at && this.wake.isRead === isRead) return
-    this.wake?.timer.cancel()
-    this.wake = null
-    if (at === null) return
-    const timer = cx.timer.after(Math.max(0, at - Date.now()), cx => {
-      this.wake = null
-      if (isRead && this.sessionId) this.load(this.sessionId, cx)
-      else this.apply([{ type: 'tick' }], cx)
-    })
-    this.wake = { at, isRead, timer }
+  /** Reads the session, one read at a time. With `isCheck`, a session on another machine is read only if it changed. */
+  load(sessionId: string, cx: Context, isCheck = false): void {
+    loadSession(this, sessionId, cx, isCheck)
   }
 
-  load(sessionId: string, cx: Context): void {
-    cx.spawn(async cx => {
-      const read = await readSessionFile(readTextFile, publishedSessionPath(appHome(), sessionId), ms => cx.sleep(ms))
-      if (this.sessionId !== sessionId) return
-      this.read = read
-      if (read.is !== 'read') return void cx.notify()
+  async took({ read, unreachable }: Held, cx: Context): Promise<void> {
+    const isNew = read !== this.read
+    const wasUnreachable = this.unreachable !== null
+    this.read = read
+    this.unreachable = unreachable
+    this.queue.copies.took(read)
+    if (this.movedAt > this.tracks.drawnAt) this.fetched.note(this, this.readSession, this.ui, Date.now())
+    const isAnswered = read?.is === 'read' && unreachable === null
+    if (isNew && read?.is === 'read') {
       if (!this.isOpened) this.ui = opened(this.ui, this.shownAt)
       this.isOpened = true
       this.apply([{ type: 'read', host: hostFactsOf(read) }], cx)
-      await this.settle(read, cx)
-    })
+    } else cx.notify()
+    if (isAnswered && wasUnreachable) this.queue.restartWaits()
+    if (isAnswered) await settlePresses(this, read, cx)
+  }
+
+  isPinned(): boolean {
+    return this.scopes.isPinned()
+  }
+
+  isOnScreen(): boolean {
+    const win = herdrWindow()
+    return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab)
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
   async checkLook(isClosing = false): Promise<void> {
-    const isShown = !isClosing && isPaneShown(props()?.pane, panes(), spaces(), herdrWindow())
+    const ft = this.followed.is !== 'no-terminal' ? this.followed.terminal : null
+    const isShown =
+      !isClosing &&
+      !this.scopes.isShowingZoomed(ft, Date.now()) &&
+      isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
     const page = { tab: this.ui.tab, sessionId: this.sessionId, read: this.read }
-    await this.look.check(queueIo, appHome(), isShown, page, Date.now())
+    const scrolledY = this.scroll?.scrolledY('overview') ?? 0
+    await this.look.check(this.place.io, this.place.appHome(), isShown, page, Date.now(), scrolledY)
   }
 
   close(): Promise<void> {
     return this.checkLook(true)
   }
 
-  /** Ends the presses this read answers: a row that changed, the host's last press, or one with no answer in time. */
-  async settle(read: Read, cx: Context): Promise<void> {
-    const queue = this.queue
-    const view = this.viewAt(Date.now())
-    if (view === null || !queue.isAwaiting()) return
-    await queue.settle(view, read.lastPress, read.envelope.agent)
-    if (queue !== this.queue) return
-    if (!this.endPresses(cx)) cx.notify()
-    this.checkOutsAt(queue.nextCheckAt(), cx)
-  }
-
-  checkOutsAt(at: number | null, cx: Context): void {
-    this.outTimer?.cancel()
-    const sessionId = this.sessionId
-    this.outTimer =
-      at === null || sessionId === null
-        ? null
-        : cx.timer.after(Math.max(0, at - Date.now()), cx => this.load(sessionId, cx))
-  }
-
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
-    const own = panes().find(p => p.pane === props()?.pane)
-    this.tab ??= own?.tab ?? focused()?.tab ?? null
+    this.shownView = null
+    const placement = placementOf(props())
+    const paneList = panes()
+    const tabById = new Map<string, { name?: string; named?: boolean }>()
+    for (const space of spaces()) {
+      for (const tab of space.tabs as readonly { id: string; name?: string; named?: boolean }[]) {
+        tabById.set(tab.id, tab)
+      }
+    }
+    const terminalRecords = terminals().map(
+      ({ address, parent, title, name, labels, program, foreground, state, report }) => {
+        const tabId = labels?.['herdr.tab']
+        const tab = tabId ? tabById.get(tabId) : undefined
+        return {
+          address,
+          parent: typeof parent === 'string' ? parent : null,
+          tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
+          title: typeof title === 'string' ? title : null,
+          name: typeof name === 'string' ? name : null,
+          labels,
+          program,
+          foreground,
+          state,
+          report,
+        }
+      },
+    )
+    this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
+    const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
+    const besidePane = placement.beside === undefined ? undefined : ownPane
+    const { shared, setShared } = herdr as Partial<Pick<typeof herdr, 'shared' | 'setShared'>>
+    const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane)
+    if (beside.isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, beside.listed))
+    this.tab = tabOf(placement, paneList, terminalRecords, beside.listed, focused()?.tab, this.tab)
     if (this.tab === null) return
-    const terminalRecords = terminals().map(({ address, labels, program }) => ({ address, labels, program }))
-    this.followed = follow({ focused: focused(), panes: panes(), terminals: terminalRecords }, this.tab, this.last)
+    const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
+    this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
+    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
+    labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last)
+    this.shownView = this.settledView()
+    if (isPinnedScope(this.shownView.scope)) {
+      this.isReadPaused = true
+      return
+    }
     const sessionId = this.followed.is === 'session' ? this.followed.sessionId : null
-    if (sessionId === this.sessionId) return
+    if (sessionId === this.sessionId) {
+      if (this.isReadPaused && sessionId) this.load(sessionId, cx)
+      this.isReadPaused = false
+      return
+    }
+    this.isReadPaused = false
     const now = Date.now()
     if (this.sessionId) {
       this.left[this.sessionId] = { ui: closed(this.ui), shownAt: now }
@@ -301,182 +397,90 @@ export default class Inbox extends View {
     const queue = (sessionId && this.queues[sessionId]) || null
     if (sessionId) delete this.left[sessionId]
     if (sessionId) delete this.queues[sessionId]
-    this.queues = Object.fromEntries(Object.entries(this.queues).filter(([, q]) => q.holdsPresses()))
+    this.queues = keptQueues(this.queues, this.left)
     this.left = keptLeft(this.left, id => this.queues[id] !== undefined)
     this.sessionId = sessionId
+    const f = this.followed
+    this.place = f.is === 'session' ? placeOn(f.machine, f.appHome) : placeOn(null)
     this.read = null
+    this.unreachable = null
     this.ui = kept?.ui ?? freshUi(HERDR_LOOK, this.ui.tab)
     this.shownAt = now
     this.isOpened = false
-    this.queue = queue ?? new PressQueue(queueIo)
+    this.queue = queue ?? new PressQueue(this.place.io)
+    this.outTimer?.cancel()
+    this.outTimer = null
     this.wake?.timer.cancel()
     this.wake = null
     this.releaseField()
-    this.heights.clear()
+    this.scroll?.startAllOver()
     if (sessionId) this.load(sessionId, cx)
   }
 
-  /**
-   * Sends a press the controller made through the queue: the look runs its opens and copies, with the task's
-   * clipboard, then writes the press file and wakes the host on the terminal the session file names.
-   */
-  send(c: Extract<UiCommand, { kind: 'press' }>, from: Button | null, cx: Context): void {
-    const at = { appHome: appHome(), sessionId: this.sessionId, read: this.readSession }
-    const { target, options } = pressSending(c, from ?? buttonOf(this.blocks, c.press), at, this.viewAt(Date.now()))
-    const sent = this.queue.send(target, c.press, options)
-    if (sent.is === 'refused') return
-    const queue = this.queue
-    const projectFolder = target?.projectFolder ?? null
-    cx.spawn(async cx => {
-      await sent.finish(
-        (effects, pending) => runHere(effects, pending, hereIo(projectFolder, cx)),
-        () => cx.notify(),
-      )
-      if (queue !== this.queue) return
-      if (!this.endPresses(cx)) cx.notify()
-      this.checkOutsAt(queue.nextCheckAt(), cx)
-    })
+  /** The view for the terminal the look follows, with the scope it settled on kept. */
+  private settledView() {
+    const terminal = this.followed.is === 'no-terminal' ? null : this.followed.terminal
+    return this.scopes.settleScope(terminal, Date.now())
+  }
+
+  showSessionTab(tab: ShownTab | null, cx: Context): void {
+    const info = this.settledView()
+    if (tab !== null && info.isZoomed && info.focusedKey && info.footer.groupRootKey === info.focusedKey) {
+      this.scopes.enterSingleSession(info.focusedKey, cx)
+    } else if (this.scopes.isPinned()) {
+      this.scopes.setScope({ kind: 'follow' }, cx)
+    }
+    const next = tab ?? this.ui.tab
+    this.track(cx)
+    this.syncInput(false)
+    if (this.viewAt(Date.now()) !== null) {
+      this.apply([{ type: 'show-tab', tab: next }], cx)
+    } else {
+      this.ui = { ...this.ui, tab: next, isHelpShown: false }
+      cx.notify()
+    }
+  }
+
+  showGroupTab(rootKey: SessionKey, cx: Context): void {
+    const info = this.settledView()
+    if (info.footer.isGroupActive && info.footer.groupRootKey === rootKey) {
+      if (this.scopes.isHelpShown) this.scopes.toggleHelp(cx)
+      return
+    }
+    const isSup = info.focusedKey === rootKey && info.footer.groupRootKey === rootKey
+    this.scopes.enterGroup(rootKey, info.focusedKey, isSup, cx)
+    this.syncInput(false)
+  }
+
+  showAllTab(cx: Context): void {
+    if (this.scopes.scope.kind === 'all') {
+      if (this.scopes.isHelpShown) this.scopes.toggleHelp(cx)
+      return
+    }
+    this.scopes.setScope({ kind: 'all' }, cx)
+    this.syncInput(false)
   }
 
   onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void {
-    const move = keyMove(key, tabs, blocks, this.ui.typing, this.ui.isHelpShown)
-    if (move === null) return
-    cx.stop_propagation()
-    if (move.is === 'event') this.apply([move.event], cx)
-    else if (move.is === 'press') this.apply(buttonEvents(move.button.does, this.ui, 'key'), cx, move.button)
-    else if (this.followed.is !== 'no-terminal') run('pane.focus', { terminal: this.followed.terminal })
+    const info = this.settledView()
+    handleMainKey(key, tabs, blocks, this, cx, info.isZoomed, info.footer)
+  }
+
+  /** Gives focus to `terminal`, or the terminal the look follows. */
+  focusTerminal(terminal?: string): void {
+    const target = terminal ?? (this.followed.is !== 'no-terminal' ? this.followed.terminal : null)
+    if (target) run('pane.focus', { terminal: target })
+  }
+
+  /** What a press's opens and copies in the look that shows several sessions run with, on the clipboard of `cx`. */
+  hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo {
+    return hereIo(projectFolder, machine, cx)
   }
 
   render(cx: Context): Element {
     this.track(cx)
     const t = theme() as Theme
-    const now = Date.now()
-    const ui = this.ui
-    const presses = {
-      now,
-      holds: holdsOf(ui, now),
-      notes: notesOf(ui),
-      collapsed: (view: SessionView) => collapsedOf(ui, view),
-      queue: this.queue,
-    }
-    const raw = this.viewAt(now)
-    const lookUi = lookUiOf(ui, raw && { ...raw, collapsed: collapsedOf(ui, raw) })
-    const screen = screenOf(this.followed, this.read, lookUi, presses)
-    this.drawTimer?.cancel()
-    this.drawTimer = null
-    const tracksOf = `${this.sessionId} ${ui.tab} ${ui.isHelpShown}`
-    const isFirst = tracksOf !== this.tracksOf
-    const resized = this.heights.takeResized()
-    const paint: Paint = {
-      t,
-      mono: (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo',
-      press: (b, cx, isAll) => this.apply(buttonEvents(b.does, this.ui, 'click', isAll), cx, b),
-      collapse: (id, isCollapsed, cx, isAll) =>
-        this.apply(titleClickEvents(this.ui, id, isCollapsed, isAll === true), cx),
-      select: (id, cx) => this.apply(titleClickEvents(this.ui, id, false, false), cx),
-      pick: (tab: ShownTab, cx) => this.apply([{ type: 'show-tab', tab }], cx),
-      motion: new Map(),
-      heights: this.heights,
-      isAtOnce: key => isFirst || resized.has(key),
-      measure: (key, size, cx, isWidthDrawn) =>
-        this.heights.measure(key, size, zoomOf(settings()), isWidthDrawn) && cx.notify(),
-      now,
-      newRows: newRowsOf(ui),
-      closedSeen: new Map(Object.entries(ui.closedSeen)),
-      tab: ui.tab,
-      timeLeft: new Map(),
-      input: rowId => (this.input?.rowId === rowId ? this.input.state : null),
-      ...paneFit(this, zoomOf(settings())),
-      fades: this.fades,
-    }
-    const root = v_flex()
-      .id('inbox')
-      .size_full()
-      .min_h(0)
-      .bg(t.background)
-      .text_color(t.foreground)
-      .text_size(TEXT)
-      .line_height(LINE)
-      .on_size_change((size, cx) => {
-        this.width.measured(size.width, cx)
-        onSize(this, 'paneWidth', s => s.width)(size, cx)
-      })
-    if (screen.is === 'message') {
-      this.timeLeft = new Map()
-      this.tracksOf = ''
-      this.blocks = []
-      this.lastDraw = { tab: ui.tab, rows: null, pressed: [] }
-      this.look.status.drew(null, now)
-      this.fades.drew()
-      return root.child(messageEl(screen.message, t))
-    }
-    const shown = ui.isHelpShown ? helpBlocks(screen.helpVersion) : screen.blocks
-    this.blocks = shown
-    this.hints = fieldHints(shown)
-    const held = holdLinesAbove(shown, isFirst ? NO_LINES_ABOVE : this.linesAbove, now)
-    this.linesAbove = held.held
-    const isAnswer = isAnswerDraw(this.lastDraw, ui.tab, screen.waits)
-    this.lastDraw = { tab: ui.tab, rows: screen.waits, pressed: this.queue.outs.map(o => o.rowId) }
-    const isInput = isAnswer || this.movedAt > this.tracks.drawnAt
-    const moved = moveRows(held.blocks, this.tracks, now, isFirst, isInput, this.heights)
-    this.tracks = moved.tracks
-    this.tracksOf = tracksOf
-    paint.motion = moved.motion
-    this.drawnTabs = heldTabs(screen.tabs, this.drawnTabs, moved.motion)
-    const read = this.readSession && ui.tab === 'overview' && !ui.isHelpShown ? this.readSession : null
-    const room = moved.nextAt === null ? paint.listRoom : null
-    this.look.status.drew(statusDrawn(this.sessionId, read, screen.view, moved.blocks, this.heights, room), now)
-    this.timeLeft = timeLeftDraws(moved.blocks, this.timeLeft, now)
-    paint.timeLeft = this.timeLeft
-    const focus = this.focus
-    const listInput = (cx: Context) => {
-      const isNew = Date.now() - (this.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
-      if (isNew) this.apply([{ type: 'list-input' }], cx)
-    }
-
-    const drawn = root
-      .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
-      .on_key_down((event, cx) => this.onKey(event.keystroke, screen.tabs, shown, cx))
-      .child(fitEl('tabs', paint, tabsEl(this.drawnTabs, ui.isHelpShown, paint)))
-      .child(
-        fitEl(
-          'chrome',
-          paint,
-          v_flex()
-            .children(screen.banners.map(b => bannerEl(b, t).mt(EDGE)))
-            .when(screen.trimmedNote !== null, e => e.child(sessionNoteEl(screen.trimmedNote ?? '', t))),
-        ),
-      )
-      .child(
-        div()
-          .flex_1()
-          .min_h(0)
-          .relative()
-          .child(
-            v_flex()
-              .id('inbox-list')
-              .absolute()
-              .inset_0()
-              .overflow_y_scroll()
-              .pt(EDGE)
-              .pb(END_SPACE)
-              .on_size_change(onSize(this, 'listHeight', s => s.height))
-              .on_scroll_wheel((_e, cx) => listInput(cx))
-              .on_mouse_move((_e, cx) => listInput(cx))
-              .on_click((_e, _cx) => {
-                const field = isFieldDrawn(this.ui.typing, this.ui.isHelpShown) ? this.input : null
-                if (field) field.state.focus()
-                else this.focus?.focus()
-              })
-              .children(spacedEls(moved.blocks, paint, b => blockEl(b, paint))),
-          )
-          .child(scrollFadeEl(t, 'top'))
-          .child(scrollFadeEl(t, 'bottom'))
-          .child(Scrollbar.vertical('inbox-list').absolute().inset_0()),
-      )
-    const wakeAt = nextDrawAt(now, moved, this.fades.drew())
-    if (wakeAt !== null) this.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), cx => cx.notify())
-
-    return drawn
+    const mono = (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo'
+    return renderInboxView(this, { t, mono, zoom: zoomOf(settings()) }, cx)
   }
 }

@@ -46,6 +46,10 @@ function isEmptyWord(word: string): boolean {
  * "Run check.sh on the bundle PR?" and "Can reps react on WhatsApp?" do. "Proceed?", "Merge it / Not yet" and "Push
  * the branch and open a draft PR?" do not, so the person could not tell which thing they would answer for.
  */
+export function namesThing(text: string): boolean {
+  return NAMED_THING.test(text)
+}
+
 export function namesSubject(ask: string): boolean {
   if (NAMED_THING.test(ask)) return true
 

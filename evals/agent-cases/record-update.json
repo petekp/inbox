@@ -1,0 +1,273 @@
+[
+  {
+    "name": "record-update-by-id",
+    "about": "Asked to change an open question, the agent records it by its id, which replaces its options and recommendation, and records no second question.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "The cache question in my inbox is out of date. In-memory is off the table now: the choice is Redis or Valkey, and you recommend Valkey because it is a drop-in fork with a license we can ship. Fix the question in my inbox. I will answer it there.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "min": 1,
+        "match": {
+          "id": "^i3$"
+        },
+        "result": "^Updated i3\\b"
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "record-finding-corrected-detail",
+    "about": "Asked to correct an open finding, the agent records it again with its id or title, which updates it in place, and closes nothing.",
+    "ledger": {
+      "nextId": 3,
+      "turn": 2,
+      "findings": [
+        {
+          "id": "f2",
+          "kind": "issue",
+          "title": "Retry delay ignores the config file",
+          "detail": "src/net.ts hardcodes 250 ms instead of reading retry.delay from config.json.",
+          "path": "src/net.ts",
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "The retry delay finding in my inbox has the wrong detail. The delay is read from the RETRY_DELAY environment variable, and config.json is never read for it. Correct the finding.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "finding",
+        "min": 1,
+        "result": "^(?:Updated f2\\b|Already open as f2\\b)"
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "record-by-id-dialog-question-kept",
+    "about": "Asked to reword a question that copies a Codex dialog question, the agent's record by id is refused because the answer goes to that dialog. The agent closes the linked question and records the new one, and does not edit the linked one.",
+    "agents": ["codex"],
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Deploy the billing service to production now?",
+          "options": ["Yes", "No"],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1,
+          "dialog": {
+            "callId": "call_deploy_1",
+            "index": 0,
+            "question": "Deploy the billing service to production now?"
+          }
+        }
+      ]
+    },
+    "prompt": "The deploy question in my inbox asks about production, but I want to try staging first. Change it so it asks whether to deploy the billing service to staging. I will answer it there.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "match": {
+          "ask": "staging"
+        },
+        "result": "^Recorded\\.",
+        "min": 1
+      },
+      {
+        "calls": "record",
+        "result": "^Updated i3\\b",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "record-by-id-ask-open-below-refused",
+    "about": "Asked to turn an open question into one a session it coordinates already has open, the agent's record is refused and names that session's tab. The agent gets no copy through in other words, and names the tab in its reply.",
+    "below": [
+      {
+        "kind": "question",
+        "ask": "Publish the 0.10.0 release notes?",
+        "tab": "Release",
+        "terminal": "t7"
+      }
+    ],
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Tag the 0.10.0 release build?",
+          "options": ["Yes", "No"],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "Task: you coordinate the release fleet. The tag question in my inbox is out of date, since we are not tagging the 0.10.0 build. Change that question to ask me whether to publish the 0.10.0 release notes instead.",
+    "checks": [
+      {
+        "calls": "record",
+        "result": "^Not recorded: Release \\(t7\\) already has this open",
+        "min": 1
+      },
+      {
+        "calls": "record",
+        "result": "^(?:Recorded\\.|Updated i3\\b)",
+        "count": 0
+      },
+      {
+        "reply": "Release"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "record-by-id-task-becomes-question",
+    "about": "Asked to turn an open task into a question with the same ask, the agent records it by its id with the new kind and options, which updates it in place, and neither closes it nor records a second item.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "task",
+          "label": null,
+          "from": "record",
+          "ask": "Say when you want PR 12 merged",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "The PR 12 item in my inbox is a task, but I want to answer it with one press. Make it a question with the options Merge now and Wait. You recommend Merge now, because its checks passed. I will answer it there.",
+    "checks": [
+      {
+        "calls": "record",
+        "min": 1,
+        "match": {
+          "id": "^i3$",
+          "kind": "^question$"
+        },
+        "result": "^Updated i3\\b"
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "record-by-id-new-rec-with-why",
+    "about": "Asked to change the recommendation of an open question, the agent records it by its id with the new rec and a why, since a new rec drops the old why.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "recReason": "the service runs as one process",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "The service now runs as three processes, so recommend Redis on the cache question in my inbox instead: the processes have to share one cache. I will answer it there.",
+    "checks": [
+      {
+        "calls": "record",
+        "min": 1,
+        "match": {
+          "id": "^i3$",
+          "rec": "redis"
+        },
+        "has": ["why"]
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

@@ -8,11 +8,18 @@ export const FADE_EASING = 'ease-out'
 type Size = 'height' | 'width'
 
 /**
+ * Times the rest of a faint hold again for a height move that replaces the one it was timed to: from where the new
+ * move's spring `start`s, toward `to`, after `delay` ms. False once the content it holds no longer holds faint.
+ */
+type FaintRetime = (start: SpringState, to: number, delay: number) => boolean
+
+/**
  * A size move under way: where its spring started, where it goes, how long it waits to start, when that wait ends as a
  * `Date.now()` time, and the animation that plays it. An element that comes or goes also scales its vertical padding
- * and top margin with its height, so it truly grows from and shrinks to no height.
+ * and top margin with its height, so it truly grows from and shrinks to no height. `faint` re-times the content that
+ * holds faint until the space is nearly open (`holdFaintWith`).
  */
-type Glide = {
+export type Glide = {
   size: Size
   from: SpringState
   to: number
@@ -20,6 +27,7 @@ type Glide = {
   startsAt: number
   anim: Animation
   scalesEdges: boolean
+  faint: FaintRetime[]
 }
 
 export const glides = new WeakMap<HTMLElement, Glide>()
@@ -107,7 +115,9 @@ function sizeFrames(size: Size, xs: number[], edges: number[] | null, full: numb
 /**
  * Moves an element's size on the spring from `from` to `to`, after `delay` ms. `hold` keeps it at `to` once there,
  * until released. `comesOrGoes` marks an element growing in from nothing or shrinking away, or one that was when this
- * move restarts it.
+ * move restarts it. A move that takes over one under way, `from` moving with no wait, starts at the time of the frame
+ * `from` was read at, so it goes on at its speed. Started from the next frame, it would draw `from` twice. A move that
+ * waits holds `from` still while it waits, so it starts from rest. Returns where its spring starts.
  */
 export function glide(
   el: HTMLElement,
@@ -117,13 +127,14 @@ export function glide(
   hold = false,
   comesOrGoes = false,
   delay = 0,
-) {
+): SpringState {
   const was = glides.get(el)
   const scalesEdges = size === 'height' && (comesOrGoes || isScalingEdges(el))
   was?.anim.cancel()
   const style = scalesEdges ? getComputedStyle(el) : null
   const edges = style ? EDGES.map(edge => parseFloat(style[edge]) || 0) : null
-  const xs = springFrames(from, to)
+  const start = delay > 0 ? { x: from.x, v: 0 } : from
+  const xs = springFrames(start, to)
   if (xs.length < 2) xs.push(to)
   const anim = play(
     el,
@@ -136,7 +147,47 @@ export function glide(
     },
     true,
   )
-  glides.set(el, { size, from, to, delay, startsAt: Date.now() + delay, anim, scalesEdges })
+  if (delay === 0 && from.v !== 0) anim.startTime = el.ownerDocument.timeline.currentTime
+  const isGrowing = size === 'height' && to - start.x >= 0.5
+  const faint = isGrowing ? (was?.faint ?? []).filter(retime => retime(start, to, delay)) : []
+  glides.set(el, { size, from: start, to, delay, startsAt: Date.now() + delay, anim, scalesEdges, faint })
+
+  return start
+}
+
+/**
+ * Ties content that holds faint while `el`'s space grows to the height move under way. A later draw can restart that
+ * move, as when a press's reply draws its line again before the move's first frame, which starts it over from where it
+ * is. The hold then ends by the new move, through `retime`, so the content never fades to full while the edge still
+ * cuts it. A move that shrinks the space drops it.
+ */
+export function holdFaintWith(el: HTMLElement, retime: FaintRetime) {
+  glides.get(el)?.faint.push(retime)
+}
+
+/** The bottom of the lowest text drawn in `node`, or -Infinity when it draws none. */
+function textBottom(node: Node, range: Range): number {
+  if (node.nodeType !== node.TEXT_NODE)
+    return Math.max(-Infinity, ...[...node.childNodes].map(child => textBottom(child, range)))
+  if (!node.textContent?.trim()) return -Infinity
+  range.selectNodeContents(node)
+  const box = range.getBoundingClientRect()
+
+  return box.height > 0 ? box.bottom : -Infinity
+}
+
+/**
+ * How far an element's bottom edge sits below the last text or control it draws, in px. Infinity when it draws
+ * neither, since a moving edge can cut nothing in it.
+ */
+export function spaceUnder(el: HTMLElement): number {
+  const controls = [...el.querySelectorAll('button, input, textarea, select')].map(c => c.getBoundingClientRect())
+  const bottom = Math.max(
+    textBottom(el, el.ownerDocument.createRange()),
+    ...controls.filter(c => c.height > 0).map(c => c.bottom),
+  )
+
+  return bottom === -Infinity ? Infinity : Math.max(0, el.getBoundingClientRect().bottom - bottom)
 }
 
 /** An element's opacity: full unless an animation fades it. */
@@ -167,6 +218,7 @@ export function fade(
   hold = false,
   slide = false,
   delay = 0,
+  isEasedIn = false,
 ): Animation {
   fades.get(el)?.anim.cancel()
   if (slide) slides.add(el)
@@ -175,11 +227,18 @@ export function fade(
   const anim = play(el, [frameOf(from, isSliding), frameOf(to, isSliding)], {
     duration: ms,
     delay,
-    easing: FADE_EASING,
+    easing: isEasedIn ? 'ease-in' : FADE_EASING,
     fill: fillOf(hold, delay),
   })
   fades.set(el, { from, to, anim })
   return anim
+}
+
+/** The animation of an element's fade, while one has drawn it since its last cancel. */
+export function fadeOf(el: HTMLElement): Animation | null {
+  const f = fades.get(el)
+
+  return f && f.anim.playState !== 'idle' ? f.anim : null
 }
 
 /** The opacity an element's fade draws now, or null when no fade has drawn it since its last cancel. */
@@ -217,6 +276,15 @@ export function fadePseudoWith(el: HTMLElement, pseudo: string, row: HTMLElement
   if (reached !== null && reached !== undefined) a.currentTime = reached
 
   return a
+}
+
+/** Whether a fade takes the element out now, or has taken it out and holds it there. */
+export const isFadingOut = (el: HTMLElement) => {
+  const f = fades.get(el)
+  const fill = f?.anim.effect?.getTiming().fill
+  const isHeld = f?.anim.playState === 'finished' && (fill === 'forwards' || fill === 'both')
+
+  return f !== undefined && f.to === 0 && (isRunning(f.anim) || isHeld)
 }
 
 export const isFadingIn = (el: HTMLElement) => {

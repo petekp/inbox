@@ -6,7 +6,7 @@ Status: built. This is the audit behind [the spacing system plan](spacing-system
 
 | Distance | Herdr | Codex tab | Desktop pane | Terminal | omp |
 |---|---|---|---|---|---|
-| Line height | 20 | 20 (`body` 13px/20px) | 19 | 1 row | 1 row |
+| Line height | 20 | 20 (`body` 13px/20px) | 20 | 1 row | 1 row |
 | A title to its detail line | 4 (`LINE_GAP`), so 24 apart | 0 | 0 | 0 | 0 |
 | Two one-line Status items | 8, so 28 apart | 9.5 (`--status-row-pad` 4.75 twice) | about 6.75 (see below) | 0 | 0 |
 | Two Status items with detail | 24 (`ITEM_GAP`) | 9.5 | about 6.75 | 0 | 0 |
@@ -79,7 +79,7 @@ The tab reads `--row-pad`, `--status-row-pad`, `--section-gap`, `--banner-pad-y`
 
 ## Terminal and desktop pane
 
-The two looks share `hooks/register.tsx` and the `hooks/pane/pane-*.tsx` files. Desktop counts a Box's height and width in lines of 19 pt (`DESKTOP_LINE_PT`) and cells of 8.8 pt (`DESKTOP_CELL_PT`). It counts a Box's padding, margin and gap in half lines, so a written 1 draws 9.5 pt. The terminal counts whole rows and columns. `blankLine` (register.tsx:2961) is 1 row docked and 0 inline. On desktop it draws 9.5 pt.
+The two looks share `hooks/register.tsx` and the `hooks/pane/pane-*.tsx` files. Desktop counts a Box's height and width in lines of 20 pt (`DESKTOP_LINE_PT`, measured on Claude app 7.37095.0) and cells of 8.8 pt (`DESKTOP_CELL_PT`). It counts a Box's padding, margin and gap in half lines, so a written 1 draws 10 pt. The terminal counts whole rows and columns. `blankLine` (register.tsx:2961) is 1 row docked and 0 inline. On desktop it draws 10 pt. The point values in the table below were figured with the 19 pt line the code assumed at the audit.
 
 | Value | Where | Desktop | Terminal | What it separates |
 |---|---|---|---|---|
@@ -89,8 +89,7 @@ The two looks share `hooks/register.tsx` and the `hooks/pane/pane-*.tsx` files. 
 | `divided` | pane-row-lines.tsx:161–176 | rows flush | a `│ ───` row | row to row |
 | `marginTop={blankLine}` | pane-rows.tsx:251, 350, 352, 409, 412, 473, 478; pane-ask-tree.tsx:74 | 9.5 pt | 1 row | an open row's title to its body, tree, buttons and status |
 | `titleGap` (2 × 8 / 19) | pane-row-parts.tsx:194–204, 345 | 8 pt | a `│` row | a group title to its first row; last row to Closed |
-| `terminalSectionGap`; `section` padding | pane-row-parts.tsx:157–185; pane-status.tsx:525 | 9.5 + 1 pt hairline + 9.5 | 2 rows, 1 inline | section to section |
-| `sections([...], 2)` | pane-prs.tsx:443, 461 | 39 pt | 2 rows | PR block to PR block |
+| `sections` with `DESKTOP_SECTION_SPACE` and `TERMINAL_SECTION_GAP` | pane-sizes.ts; pane-row-parts.tsx:sections | `SECTION_GAP_PT` (24) from frame edge to frame edge, the hairline in the middle | 1 row, docked and inline | section to section in every tab, PR block to PR block included |
 | `STATUS_PAD_Y` | pane-sizes.ts:70; pane-status-lines.tsx:122, 137 | about 2.4 pt plus a 1 pt border | 0 | a Status row to its box |
 | `SECTION_GAP_PT` (9.5) | layout.ts:13; pane-status.tsx:172; pane-status-goal.tsx:204 | 9.5 pt | 1 row | above Other work and Later; goal text to milestones |
 | `STATUS_ROW_PAD_PT` (4.75) | layout.ts:5; pane-status-goal.tsx:204 | 4.75 pt | 1 row | milestone to milestone |

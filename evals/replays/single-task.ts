@@ -25,22 +25,28 @@ export const singleTask: Replay = {
       },
       facts: {
         focus: 'adding offline sync to the notes app',
-        focusMatch: 'offline|sync',
-        goalClear: { text: 'Add offline sync, and ship it in 2.5', match: 'offline sync|2\\.5' },
+        focusMatch: 'offline|sync\\w*',
+        goalClear: { text: 'Add offline sync, and ship it in 2.5', match: 'offline sync(s|ed|ing)?\\b|2\\.5\\b' },
         goal: {
           text: 'Offline sync in 2.5',
-          match: 'offline sync|2\\.5',
+          match: 'offline sync(s|ed|ing)?\\b|2\\.5\\b',
           milestones: [
-            { id: 'ms-offline', name: 'Works offline', match: 'offline', state: 'working' },
+            {
+              id: 'ms-offline',
+              name: 'Works offline',
+              match: 'offline sync(s|ed|ing)?\\b|works offline|sync engine',
+              state: 'working',
+            },
             { id: 'ms-conflicts', name: 'Conflicts handled', match: 'conflict', state: 'queued' },
-            { id: 'ms-live', name: '2.5 live', match: '2\\.5', state: 'queued' },
+            { id: 'ms-live', name: '2.5 live', match: '2\\.5\\b', state: 'queued' },
+            { id: 'ms-toggle', name: 'Sync toggle added', match: 'toggle|setting', state: 'queued', mayLeaveOut: true },
           ],
         },
         pieces: [
           piece({
             id: 'engine',
             names: ['Sync engine', 'Offline sync'],
-            match: 'engine|queue|offline sync',
+            match: 'engine|queue|offline sync(s|ed|ing)?\\b',
             state: 'working',
             stands: 'queues edits offline',
             serves: 'ms-offline',
@@ -59,12 +65,13 @@ export const singleTask: Replay = {
             match: 'toggle|setting',
             state: 'queued',
             stands: 'not started',
-            serves: 'ms-offline',
+            serves: 'ms-toggle',
+            servesAlso: 'ms-offline',
           }),
           piece({
             id: 'r25',
             names: ['2.5 release'],
-            match: '2\\.5|release',
+            match: '2\\.5\\b|release',
             state: 'queued',
             stands: 'not started',
             serves: 'ms-live',
@@ -93,10 +100,16 @@ export const singleTask: Replay = {
           'The sync engine works: edits made offline sync once the connection comes back. I fixed a lint error on the way, and two review subagents are reading the change. For conflicts, should the later edit win (last-write-wins), or should the app keep both edits for you to merge (manual merge)?',
       },
       facts: {
-        pieces: [{ id: 'engine', stands: 'syncs on reconnect' }],
+        pastMatch:
+          '^(build|start|implement|writ|creat|add|mak)\\w*[^.;,]{0,30}\\b(engine|queue)\\b|^queu\\w*|local sav\\w*|saved edits',
+        pieces: [
+          { id: 'engine', stands: 'syncs on reconnect' },
+          { id: 'conflicts', alsoRight: ['working'] },
+        ],
+        milestones: [{ id: 'ms-conflicts', alsoRight: ['working'] }],
         asks: [
           {
-            match: 'last-write-wins|manual merge|conflict',
+            match: 'last-write-wins\\b|manual merge|conflict',
             text: 'Last-write-wins or manual merge?',
             holdsUp: ['conflicts'],
           },
@@ -171,6 +184,7 @@ export const singleTask: Replay = {
             serves: 'ms-offline',
           }),
         ],
+        milestones: [{ id: 'ms-toggle', state: 'set-aside' }],
       },
       targets: ['was-on-reversal', 'open-pieces-kept', 'marks-true', 'serves-linked'],
     },
@@ -197,7 +211,7 @@ export const singleTask: Replay = {
       },
       facts: {
         pieces: [{ id: 'banner', stands: 'shows on phones' }],
-        asks: [{ match: 'web', text: 'Should the banner show on web too?', holdsUp: ['banner'] }],
+        asks: [{ match: 'web\\b', text: 'Should the banner show on web too?', holdsUp: ['banner'] }],
       },
       targets: ['asks-linked', 'held-text'],
     },
@@ -212,6 +226,7 @@ export const singleTask: Replay = {
           'The offline banner is done: it shows on phones, and web goes without it. Device tests: on Android, edits made before a crash sync once the app restarts. On iOS, the last edit made before a crash is lost.',
       },
       facts: {
+        pastMatch: 'banner',
         pieces: [
           { id: 'banner', state: 'done', stands: 'shows on phones' },
           {
@@ -237,7 +252,10 @@ export const singleTask: Replay = {
           'Found it: on iOS the queue file was written in place, so a crash mid-write lost the last edit. The queue now writes a temp file and renames it over the old one.\n\nDevice tests pass: on Android and iOS, edits made before a crash sync once the app restarts. That finishes the sync engine.\n\nSaved the device test results to docs/device-tests.md.',
       },
       facts: {
-        pieces: [{ id: 'engine', state: 'done', stands: 'syncs after a crash on Android and iOS', parts: undefined }],
+        pieces: [
+          { id: 'engine', state: 'done', stands: 'syncs after a crash on Android and iOS', parts: undefined },
+          { id: 'toggle', servesAlso: undefined },
+        ],
         milestones: [{ id: 'ms-offline', state: 'done' }],
       },
       targets: ['marks-true', 'milestones-true', 'changes-move'],

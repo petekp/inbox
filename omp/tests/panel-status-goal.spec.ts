@@ -52,7 +52,7 @@ const withGoal = () =>
     serves: { s5: 'm2' },
   })
 const lineAt = (lines: string[], s: string) => lines.findIndex(l => l.includes(s))
-const metGoal = () =>
+const metGoal = (names: readonly string[] = ['Fixes built', 'Announced']) =>
   screenWith({
     goal: {
       text: 'Pilot ready to announce',
@@ -62,7 +62,7 @@ const metGoal = () =>
       isAwaitingMilestones: false,
       source: 'inferred',
     },
-    milestones: (['Fixes built', 'Announced'] as const).map((name, n) => ({
+    milestones: names.map((name, n) => ({
       id: `m${n + 1}`,
       name,
       status: 'done' as const,
@@ -74,7 +74,7 @@ const metGoal = () =>
     nextMilestoneId: 3,
   })
 
-test('a met goal hangs a green ✓ beside Goal met, starts its text at the text column, folds its milestones into a line that names them, which j selects and f opens, and draws the head in its own section, and New opens its field at the text column', () => {
+test('a met goal hangs a green ✓ beside Goal met, starts its text at the text column, folds its milestones into a line that names them, which j selects and f opens to milestones that start at the text column, and draws the head in its own section, and Set a goal opens its field at the text column', () => {
   const screen = metGoal()
   const page = screen.view.statusPage
   const lines = text(screen, onPage, 60).split('\n')
@@ -96,13 +96,23 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text at the text 
   const shown = text(screen, opened, 60).split('\n')
   expect(shown[lineAt(shown, 'Fixes built, Announced')]).toContain('Announced v')
   expect(lineAt(shown, '✓ Fixes built')).toBeGreaterThan(lineAt(shown, 'Fixes built, Announced'))
+  expect(shown[lineAt(shown, '✓ Fixes built')]?.indexOf('✓')).toBe(textColumn)
   expect(statusKeyRows(page, id => opened.statusUnfolded.includes(id)).map(t => t.id)[1]).toBe(foldId)
 
-  const typing = text(screen, keys(screen, onPage, 'n'), 60).split('\n')
+  const typing = text(screen, keys(screen, onPage, 's'), 60).split('\n')
   expect(typing[lineAt(typing, 'An outcome to work toward:')]!.indexOf('An outcome')).toBe(textColumn)
 })
 
-test('Remove presses the goal by its key and selects the goal’s place, where Undo and New then show', () => {
+test("in a narrow panel, a met goal's folded milestones keep the chevron after the last name's last word, inside the edge", () => {
+  const width = 22
+  const lines = text(metGoal(['Fixes built', 'Announced to users']), onPage, width).split('\n')
+  const chevronLine = lines[lineAt(lines, '›')]
+
+  expect(chevronLine).toMatch(/ users ›$/)
+  expect(chevronLine!.length).toBeLessThan(width)
+})
+
+test('Remove presses the goal by its key and selects the goal’s place, where Undo and Set a goal then show', () => {
   const removed = keyed(withGoal(), onPage, 'r', NOW)
   expect(removed.press).toEqual({ action: 'remove-goal', id: 'goal' })
   expect(removed.ui).toMatchObject({ statusSelection: 'goal', pageReveal: 'goal' })
@@ -147,7 +157,7 @@ test('e on the goal’s Edit opens the field with the goal in it in place of the
   expect(lines.some(l => l.includes('Pilot ready to ann'))).toBe(true)
   expect(lines.some(l => l.includes('Edit'))).toBe(false)
   expect(lines.some(l => /^ Goal ─+$/.test(l))).toBe(true)
-  expect(lines.at(-1)).toContain('↵ Save')
+  expect(lines[lines.findIndex(l => l.includes('Pilot ready to ann')) + 1]).toMatch(/esc Cancel.*↵ Save/)
   expect(keyed(screen, edited, 'enter', NOW).press).toEqual({
     action: 'type',
     id: 'goal',
@@ -159,18 +169,19 @@ test('e on the goal’s Edit opens the field with the goal in it in place of the
   expect(text(screen, cancelled)).toContain('↵ Edit')
 })
 
-test('New is the only button on a page with no goal and no held subject, at the right end of the Goal heading row above the line that says no goal is set, and is selected ahead of the done fold: it is keyed, up and down still scroll, and n opens an empty goal field above the head', () => {
+test('Set a goal is the only button on a page with no goal and no held subject, at the right end of the Goal heading row above the line that says no goal is set, and is selected ahead of the done fold: it is keyed, up and down still scroll, and s opens an empty goal field above the head', () => {
   const screen = screenWith({})
   expect(statusKeyRows(screen.view.statusPage).map(t => t.id)).toEqual(['goal', 's1', 's2', 'done'])
   const shown = text(screen, onPage).split('\n')
-  expect(lineAt(shown, 'Goal ─')).toBe(lineAt(shown, '↵ New'))
-  expect(lineAt(shown, '↵ New')).toBeLessThan(lineAt(shown, 'No goal yet.'))
+  expect(lineAt(shown, 'Goal ─')).toBe(lineAt(shown, '↵ Set a goal'))
+  expect(lineAt(shown, '↵ Set a goal')).toBeLessThan(lineAt(shown, 'No goal yet.'))
   expect(lineAt(shown, 'No goal yet.')).toBeLessThan(lineAt(shown, screen.view.statusPage.head!.title))
   expect(keys(screen, onPage, 'down').pageTop).toBe(1)
-  const typing = keys(screen, onPage, 'n')
+  const typing = keys(screen, onPage, 's')
   expect(typing).toMatchObject({ typing: 'goal', drafts: { goal: { text: '' } } })
   const lines = text(screen, typing).split('\n')
   expect(lineAt(lines, 'An outcome to work toward:')).toBeLessThan(lineAt(lines, screen.view.statusPage.head!.title))
+  expect(lines.some(l => /esc Cancel.*↵ Set\s*$/.test(l))).toBe(true)
 })
 
 test('with a goal set, subjects that serve none of its milestones draw under the Other work rule, and the seen open ones fold into a count by mark after the open rows, with the done ones in a done fold at the end', () => {
@@ -203,11 +214,48 @@ test('with a goal set, subjects that serve none of its milestones draw under the
   expect(lineAt(lines, '3 more done ›')).toBeGreaterThan(lineAt(lines, '✓ Fade-out'))
 })
 
-test('in a short panel, after Remove its New shows, even from a page scrolled past it', () => {
+test('in a narrow panel, Other work’s counts and their chevron end a cell short of the edge, wrap at whole words and keep the chevron on the last', () => {
+  const s = demoState(NOW)
+  const serves = Object.fromEntries(s.ledger.overview!.subjects.map(x => [x.id, 'none']))
+  const screen = screenWith({
+    serves,
+    goal: {
+      text: 'Pilot ready to announce',
+      setAt: NOW - 60 * MIN,
+      metAt: null,
+      was: null,
+      isAwaitingMilestones: true,
+      source: 'typed',
+    },
+  })
+  const countsLinesAt = (width: number) => {
+    const lines = text(screen, onPage, width).split('\n')
+
+    return lines.slice(lineAt(lines, 'Other work') + 1, lineAt(lines, '✓ Fade-out'))
+  }
+  const widths = Array.from({ length: 30 }, (_, n) => 14 + n)
+
+  expect(
+    widths.flatMap(w =>
+      countsLinesAt(w)
+        .filter(l => l.length >= w)
+        .map(l => `${w}: ${l}`),
+    ),
+  ).toEqual([])
+  const countsBlockAt = (width: number) => {
+    const lines = countsLinesAt(width)
+
+    return lines.slice(lineAt(lines, 'Also open:')).map(l => l.trim())
+  }
+  for (const width of [14, 15, 16]) expect(countsBlockAt(width)).toEqual(['Also open:', '◌ 1', 'waiting ›'])
+  expect(countsBlockAt(20)).toEqual(['Also open:', '◌ 1 waiting ›'])
+})
+
+test('in a short panel, after Remove its Set a goal shows, even from a page scrolled past it', () => {
   const removed = keyed(withGoal(), withCursorOn({ ...onPage, pageTop: 4 }, 'goal'), 'r', NOW).ui
   const lines = drawPanel(screenWith({}), removed, 60, NOW, style, 14).lines.map(strip)
   expect(lineAt(lines, 'Pilot ready to announce')).toBe(-1)
-  expect(lineAt(lines, 'New')).toBeGreaterThan(-1)
+  expect(lineAt(lines, 'Set a goal')).toBeGreaterThan(-1)
 })
 
 test('in a narrow panel, the goal’s buttons wrap under its heading’s rule, at the right edge, with nothing cut', () => {

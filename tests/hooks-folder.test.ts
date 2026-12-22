@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { Engine } from 'claude-code/testing'
 import type { TabsProps } from '../hooks/pane/tabs-client'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 const mountPane = ($: Engine, surface: 'terminal' | 'desktop') => $.ui.mount({ ...PANE, surface })
 
@@ -28,7 +28,7 @@ async function showPrs(pane: Awaited<ReturnType<typeof mountPane>>, surface: 'te
     )
     .reduce((sum, t) => sum + t.width + gap, 0)
 
-  return pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+  return click(pane, { x, y: 1, in: 'tabs' })
 }
 
 const savedPlace = () => JSON.parse(w.stored.get('s:session-1') ?? '{}').place
@@ -44,7 +44,7 @@ async function startInSpare($: Engine, clock: ReturnType<typeof mock.clock>) {
 
 async function moveToProject($: Engine, clock: ReturnType<typeof mock.clock>) {
   w.root = PROJECT
-  await $.classic.SessionStart({ source: 'startup', session_id: 'session-1' })
+  await $.prompt.submit({ text: 'add a greeting', wait: false, origin: { kind: 'composer' } })
   w.folders = [PROJECT]
   await clock.settle()
 }
@@ -117,8 +117,6 @@ for (const surface of ['terminal', 'desktop'] as const) {
     world($, on, [])
     w.branches = { '/tmp/project': 'main' }
     await $.session.start({ cwd: '/tmp/project', surface, isInteractive: true })
-    await clock.settle()
-    await $.classic.SessionStart({ source: 'startup', session_id: 'session-1' })
     await clock.settle()
     expect(w.ranIn.filter(r => r.argv[0] === 'gh')).toEqual([])
 

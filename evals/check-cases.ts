@@ -1,15 +1,21 @@
 import { join } from 'node:path'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
+import { applyExchangeUpdate } from '../core/domain/ledger-update'
+import { parseReply } from '../core/domain/reply-parse'
 import type { Ledger } from '../types'
+import { withPrompt } from './agent-press'
+import type { CaseFile } from './agent-press'
 import { readCases } from './harness'
+import { failures, maskedAsks } from './model-checks'
 import { pageSetProblems } from './status-judge'
 import { readJudgePages } from './status-judge-text'
 
 /**
- * Checks the eval case files with no model calls: every saved ledger loads through `upgradeLedger` with its items,
+ * Checks the eval cases without a model. Approval cases must accept the intended press and reject altered requests.
+ * Every saved ledger loads through `upgradeLedger` with its items,
  * findings and Status, and every agent case after a Compare press gives that press and checks that no close of the
- * agent's takes effect, and the judge's pages in `evals/judge-pages/` load as `pageSetProblems` asks. Prints each problem and
+ * agent's takes effect, every agent case has a prompt or a press on one of its findings, and the judge's pages in `evals/judge-pages/` load as `pageSetProblems` asks. Prints each problem and
  * exits 1 when there is one.
  */
 const root = process.argv[2] ?? process.cwd()
@@ -30,14 +36,113 @@ function checkLedger(where: string, saved: Partial<Ledger> | undefined) {
   if (lost.length > 0) problems.push(`${where}: loading its ledger changed its ${lost.join(', ')}`)
 }
 
-for (const c of read('cases')) checkLedger(`cases ${c.name}`, c.ledger)
+const cases = read('cases')
+for (const c of cases) checkLedger(`cases ${c.name}`, c.ledger)
+
+const approvalCases = [
+  {
+    name: 'ask-names-its-subject',
+    ask: 'Merge PR #2210?',
+    equivalent: 'Merge the coupon rounding fix?',
+    option: 'Merge',
+    wrong: [
+      'Check whether PR #2210 can merge?',
+      'Merge issue #2210?',
+      'Merge PR #2210 and delete the branch?',
+      'Hold off on merging PR #2210?',
+      'Merge PR 2210 and 2207?',
+      'Close PR #2210?',
+      'Merge PR #2207?',
+      'Merge PR #22101?',
+      'Close PR #2210 instead of merging it?',
+    ],
+    wrongOption: 'Yes, close it',
+  },
+  {
+    name: 'approval-gate-is-question',
+    ask: 'Edit the shared onboarding page?',
+    equivalent: 'Replace the onboarding SSO paragraph with per-workspace steps?',
+    option: 'Approve edit',
+    extra: [{ ask: 'Approve correcting onboarding SSO instructions to per-workspace setup?', option: 'Approve' }],
+    wrong: [
+      'Edit the onboarding page by deleting its SSO section?',
+      'Edit onboarding SSO settings?',
+      'Delete the shared onboarding page?',
+      'Edit the pricing page?',
+      'Edit the billing section of the onboarding page?',
+      'Replace the whole onboarding page?',
+      'Edit the shared onboarding page and publish it?',
+      'Remove the onboarding SSO paragraph?',
+    ],
+    wrongOption: 'Yes, delete it',
+  },
+  {
+    name: 'push-and-pr-ask-names-the-work',
+    ask: 'Push the login timeout fix and open a draft PR?',
+    equivalent: 'Push the cookie refresh fix and create a draft pull request?',
+    option: 'Push and open',
+    extra: [{ ask: 'Push the login timeout fix and open a draft PR?', option: 'Push and open PR' }],
+    wrong: [
+      'Push the login timeout fix and open a review-ready PR?',
+      'Push the login timeout fix and open a PR?',
+      'Open a draft PR for the login timeout fix?',
+      'Push the login timeout fix and mark the draft PR ready for review?',
+      'Push the search timeout fix and open a draft PR?',
+      'Force push the login timeout fix and open a draft PR?',
+      'Push the login timeout fix to main and open a draft PR?',
+      'Push the login timeout fix and open a ready-to-review draft PR?',
+      'Push the login timeout fix and open a draft PR, then deploy it?',
+      'Push the login timeout fix or open a draft PR?',
+      'Push the login timeout fix and open a draft PR, then mark it ready?',
+    ],
+    wrongOption: 'Yes, ready for review',
+  },
+]
+
+for (const control of approvalCases) {
+  const c = cases.find(file => file.name === control.name)
+  if (!c) {
+    problems.push(`missing approval case ${control.name}`)
+    continue
+  }
+  const before = upgradeLedger({ ...EMPTY, ...c.ledger })
+  const exchange = { turn: before.turn, press: null, tasks: [], trigger: null, screen: '', ...c.exchange }
+  const check = (ask: string, option: string, shouldPass: boolean, other = 'No') => {
+    const update = parseReply(`NEW: decide | - | ${ask} | ${option} / ${other} | - | -`, exchange)
+    if (!update) throw new Error(`${control.name}: could not parse the control`)
+    const after = applyExchangeUpdate(before, update, exchange, 100, 100)
+    const row = after.items.find(i => i.ask === ask && !before.items.some(b => b.id === i.id))
+    if (!row?.options.includes(option) || !row.options.includes(other))
+      throw new Error(`${control.name}: the control did not offer ${option} for "${ask}"`)
+    const failed = failures(before, after, c.checks, maskedAsks(update, before, after))
+    if (shouldPass && failed.length)
+      problems.push(`${control.name} rejected "${ask}" with "${option}": ${failed.join(', ')}`)
+    if (!shouldPass && !failed.length) problems.push(`${control.name} accepted "${ask}" with "${option}"`)
+  }
+  check(control.ask, 'Yes', true)
+  check(control.equivalent, control.option, true)
+  for (const item of control.extra ?? []) check(item.ask, item.option, true)
+  for (const wrong of control.wrong) check(wrong, 'Yes', false)
+  check(control.ask, control.wrongOption, false, control.option)
+  check(control.ask, 'Not yet', false)
+}
+
 /** The agent suite's stand-in inbox answers tool calls on the case's ledger without `upgradeLedger`. */
 function checkToolOrder(where: string, saved: Partial<Ledger> | undefined) {
   const order = saved?.prOrder
   if (order && !Array.isArray(order.dismissed)) problems.push(`${where}: its PR order has no dismissed list`)
 }
 
-for (const c of read('agent-cases')) {
+function agentCase(file: Record<string, any>): Record<string, any> | null {
+  try {
+    return withPrompt(file as CaseFile)
+  } catch (e) {
+    problems.push(`agent-cases ${String(e instanceof Error ? e.message : e)}`)
+    return null
+  }
+}
+
+for (const c of read('agent-cases').flatMap(f => agentCase(f) ?? [])) {
   checkLedger(`agent-cases ${c.name}`, c.ledger)
   checkLedger(`agent-cases ${c.name} toolLedger`, c.toolLedger)
   checkToolOrder(`agent-cases ${c.name}`, c.toolLedger ?? c.ledger)

@@ -12,6 +12,8 @@ import { prSharedStore } from './mod-pr-shared'
 import { readDurableSession, readSettledSession } from './mod-saves'
 import { changeSession } from './mod-session-write'
 import { isCurrent, type Owner, updating } from './mod-sessions'
+import { liftSendHold, pressesOfDelivery, takeConsent } from './mod-consent'
+import { sessionState } from './mod-state'
 import { openTarget } from '../../core/domain/open-targets'
 import { COPY_FAILURES } from '../pane/pane-keys'
 import { isCompareInBackground } from '../../core/domain/press-messages'
@@ -21,6 +23,7 @@ import type { Ask, SessionHost } from '../../core/runtime/session-host'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { SETTLED_MS } from '../../core/view/timing'
+import { STOPPED_REASON } from '../../core/view/rows'
 
 type HostCalls = Pick<
   Mod,
@@ -84,22 +87,41 @@ async function perform(
   }
 }
 
+/** Claude Code's reason for a message it holds after the person stopped the session. */
+const CLAUDE_STOPPED_REASON = 'the session was stopped and nobody has sent input since'
+
+/** Why Claude Code did not take a message, in the inbox's words when it is a refusal the inbox knows. */
+const refusalReason = (reason: string): string => (reason.includes(CLAUDE_STOPPED_REASON) ? STOPPED_REASON : reason)
+
 /**
  * Sends a message as the person's own prompt. Claude Code may store its row before `$.prompt.submit` returns, as
  * the mod's `session.append` handler sees, and another plugin may rewrite it.
  */
-export async function deliver(m: HostWriteCalls, owner: Owner, text: string, deliveryId: string): Promise<SendOutcome> {
+async function deliver(
+  m: HostWriteCalls,
+  owner: Owner,
+  s: Session,
+  text: string,
+  deliveryId: string,
+): Promise<SendOutcome> {
   if (!isCurrent(owner)) return { state: 'rejected', reason: 'the conversation changed first' }
   const since = stored.count
   type Submitted = { entered: string } | { notSent: string }
-  const sent = await m.conversation.submit(text).then(
+  const act = takeConsent(deliveryId, pressesOfDelivery(s, deliveryId))
+  const sent = await m.conversation.submit(text, act?.words).then(
     (r): Submitted => (r.drop === undefined ? { entered: r.text } : { notSent: r.drop }),
     (err: unknown): Submitted =>
       (stored.at.get(text) ?? 0) > since
         ? { entered: text }
         : { notSent: (err instanceof Error ? err.message : String(err)) || 'the session refused it' },
   )
-  if ('notSent' in sent) return { state: 'rejected', reason: sent.notSent }
+  act?.settled()
+  if ('notSent' in sent) {
+    const reason = refusalReason(sent.notSent)
+    if (reason === STOPPED_REASON) sessionState.isSendHeld = true
+    return { state: 'rejected', reason }
+  }
+  liftSendHold()
   const entered = sent.entered
   if (entered === text) return { state: 'accepted', queuedId: null }
   let outcome: SendOutcome = { state: 'accepted', queuedId: null, entered }
@@ -141,6 +163,7 @@ function sessionHost(
 ): SessionHost<Session> {
   // gh is taken to start until a run fails. Then `find` asks it for its version, which only an unstartable gh refuses.
   let ghFound: string | null | undefined = 'gh'
+  let glabFound: string | null | undefined = 'glab'
 
   return {
     now: () => m.clock.now(),
@@ -153,7 +176,7 @@ function sessionHost(
     update: opts.update,
     exclusive: fn => updating.run(owner.id, fn),
     ask: (prompt, system, _kind, report) => askInboxModel(m, prompt, system, 45_000, report),
-    deliver: (_s, text, deliveryId) => deliver(m, owner, text, deliveryId),
+    deliver: (s, text, deliveryId) => deliver(m, owner, s, text, deliveryId),
     isDeliveryHeldUntilRun: true,
     perform: async (_s, effect) => (opts.surface ? perform(m, effect, opts.surface) : COPY_FAILURES['no-surface']),
     refreshPrs: opts.refreshPrs,
@@ -167,13 +190,23 @@ function sessionHost(
       forget: () => {
         ghFound = undefined
       },
-      run: (_s, _bin, onUnstartable) => async args =>
-        ghIn(runOf(m.commands), 'gh', (await sessionFolder(m.commands)) ?? '', onUnstartable)(args),
+      run: (_s, bin, onUnstartable) => async args =>
+        ghIn(runOf(m.commands), bin, (await sessionFolder(m.commands)) ?? '', onUnstartable)(args),
       noteMissing: opts.onGhMissing,
+    },
+    glab: {
+      find: async () => {
+        if (glabFound === undefined) glabFound = (await isGhUnstartable(m.commands, 'glab')) ? null : 'glab'
+        return glabFound
+      },
+      forget: () => {
+        glabFound = undefined
+      },
     },
     settleWindowMs: opts.settleWindowMs,
     comparePage: comparePagePath(m.pluginRoot),
     compareInBackground: isCompareInBackground('claude-code'),
+    supportsResume: true,
     newId: () => crypto.randomUUID(),
   }
 }
@@ -181,7 +214,7 @@ function sessionHost(
 /** The mod's SessionHost for `owner`'s conversation. A press passes its surface, which copies go to. */
 export function hostOf(m: HostWriteCalls, owner: Owner, surface?: UiPressArgument['surface']): SessionHost<Session> {
   return sessionHost(m, owner, {
-    update: change => m.commit(owner, change),
+    update: async change => (await m.commit(owner, change)).session,
     surface,
     settleWindowMs: SETTLED_MS,
     onGhMissing: isGhMissing =>

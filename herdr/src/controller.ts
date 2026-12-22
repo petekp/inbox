@@ -2,6 +2,7 @@ import type { RowWait } from '../../core/view/action-plan'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import { ROW_COPY } from '../../core/view/rows'
+import { asksStop } from '../../core/view/banners'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import type { SessionView } from '../../core/view/session-view'
 import { isRowTab } from '../../core/view/tabs'
@@ -9,11 +10,16 @@ import type { ShownTab } from '../../core/view/tabs'
 import { PERSON_EVENTS, keptUiStates, reduceUi } from '../../core/view/ui-controller'
 import { selectedOf } from '../../core/view/ui-controller-selection'
 import type { HostFacts, InputKind, LookConfig, UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
+import { MAX_KEPT_UI } from '../../core/view/ui-controller-types'
 import type { Block, Button, Does, ViewChange } from './blocks'
 import type { LookUi } from './draw'
-import type { ReadSession } from './files'
+import type { ReadSession } from '../../core/remote/herdr-read'
+import { rowSignature } from './out'
+import type { Out } from './out'
 import { foldClickOpens } from './fold-all'
-import type { PressTarget } from './press-queue'
+import type { PressQueue, PressTarget } from './press-queue'
+import { readTarget } from './press-queue'
+import type { HeldRead } from './reads'
 
 /** The Herdr look pulses running marks on the GPU, steps title tints, and times Undo from the session's close. */
 export const HERDR_LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'steps', undoClock: 'session' }
@@ -31,10 +37,10 @@ export function applyEvents(ui: UiState, view: SessionView, events: readonly UiE
   return applied
 }
 
-/** What the published session says about its host. The look draws no stop, so nothing holds the Asks tab's place. */
+/** What the published session says about its host. The stop's banner at the top of Asks holds the tab's place. */
 export const hostFactsOf = (read: Extract<ReadSession, { is: 'read' }>): HostFacts => ({
   isFetchingPrs: read.isFetchingPrs,
-  hasAsksBlocker: false,
+  hasAsksBlocker: asksStop(read.session.stop) !== null,
   lastTypedMessageAt: read.session.presence.lastTypedMessageAt,
 })
 
@@ -46,6 +52,7 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   closedAll: ui.closedAll,
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
+  statusEarlier: ui.statusEarlier,
   typing: ui.typing,
 })
 
@@ -55,6 +62,7 @@ function changeEvents(c: ViewChange, ui: UiState, by: InputKind): UiEvent[] {
   if ('earlier' in c) return [{ type: 'earlier', fold: c.earlier }]
   if ('toggleFold' in c)
     return [{ type: 'status-fold', id: c.toggleFold, isOpen: !ui.statusUnfolded.includes(c.toggleFold) }]
+  if ('statusEarlier' in c) return [{ type: 'status-earlier', id: c.statusEarlier }]
   if ('showAsk' in c) return [{ type: 'show-ask', id: c.showAsk, by }]
 
   return [{ type: 'show-help', isShown: !ui.isHelpShown }]
@@ -114,7 +122,12 @@ export function buttonOf(blocks: readonly Block[], press: RowPress | PrPress): B
 export function pressSending(
   c: Extract<UiCommand, { kind: 'press' }>,
   b: Button | null,
-  at: { appHome: string; sessionId: string | null; read: Extract<ReadSession, { is: 'read' }> | null },
+  at: {
+    appHome: string
+    machine: string | null
+    sessionId: string | null
+    read: Extract<ReadSession, { is: 'read' }> | null
+  },
   view: SessionView | null,
 ) {
   const { sessionId, read } = at
@@ -123,11 +136,11 @@ export function pressSending(
       ? {
           appHome: at.appHome,
           sessionId,
-          terminal: read.envelope.terminal,
+          ...readTarget(read),
           view,
           holds: c.holds,
           when: c.when,
-          projectFolder: read.projectFolder,
+          machine: at.machine,
         }
       : null
   const p = c.press
@@ -169,20 +182,57 @@ export function keptLeft(
 }
 
 /**
- * The tab a draw showed, its rows, and the rows that had a press out, or null rows when it showed no inbox, as while
- * a session is read.
+ * The left sessions' press queues the look keeps: each with a press out, and each whose Copy result waits for its
+ * banner among the `MAX_KEPT_UI` sessions shown most recently.
  */
-export type LastDraw = { tab: ShownTab; rows: RowWait[] | null; pressed: string[] }
+export function keptQueues<Q extends Pick<PressQueue, 'holdsPresses' | 'copies'>>(
+  queues: Record<string, Q>,
+  left: Record<string, LeftSession>,
+): Record<string, Q> {
+  const byRecency = Object.entries(left).sort(([, a], [, b]) => b.shownAt - a.shownAt)
+  const recent = new Set(byRecency.slice(0, MAX_KEPT_UI).map(([id]) => id))
+  const isKept = (id: string, q: Q) => q.holdsPresses() || (recent.has(id) && q.copies.isHolding())
+
+  return Object.fromEntries(Object.entries(queues).filter(([id, q]) => isKept(id, q)))
+}
+
+/**
+ * A press the look had out at a draw: its id, its row, the row as the look drew it when pressed, and whether the opens
+ * and copies the look runs itself had ended.
+ */
+type DrawnOut = Pick<Out, 'pressId' | 'rowId' | 'before'> & { hasRun: boolean }
+
+/**
+ * What a draw showed: its tab, its rows, the presses out, and the last press the host's file named. Rows are null
+ * when it showed no inbox, as while a session is read.
+ */
+export type LastDraw = { tab: ShownTab; rows: RowWait[] | null; outs: DrawnOut[]; lastPressId: string | null }
+
+export const NO_DRAW: LastDraw = { tab: 'needsYou', rows: null, outs: [], lastPressId: null }
+
+/** What a draw of the inbox shows of the presses: its tab and rows, the presses out, and the host's last press. */
+export const drawOf = (tab: ShownTab, rows: RowWait[], outs: readonly Out[], read: HeldRead | null): LastDraw => ({
+  tab,
+  rows,
+  outs: outs.map(o => ({ pressId: o.pressId, rowId: o.rowId, before: o.before, hasRun: o.result !== null })),
+  lastPressId: (read?.is === 'read' && read.lastPress?.id) || null,
+})
 
 const waitsIn = (rows: RowWait[], id: string) => rows.some(r => r.id === id && r.isWaiting)
 
 /**
- * Whether this draw answers the person's press: a row that had a press out at the last draw of the same tab no longer
- * waits. Its moves are then the person's, so they glide at once.
+ * Whether this draw shows the answer to a press the look had out at the last draw: the opens and copies the look ran
+ * itself ended, the host's file names the press as its last for the first time, the press's row changed, or, on the
+ * same tab, its row no longer waits. What the answer brings is then the person's, so it shows and glides at once.
  */
-export function isAnswerDraw(last: LastDraw, tab: ShownTab, rows: RowWait[] | null): boolean {
-  const lastRows = last.tab === tab ? last.rows : null
+export function isAnswerDraw(last: LastDraw, now: LastDraw, view: SessionView | null): boolean {
+  const hasRun = (o: DrawnOut) => !o.hasRun && now.outs.some(n => n.pressId === o.pressId && n.hasRun)
+  const isNamed = (o: DrawnOut) => now.lastPressId === o.pressId && last.lastPressId !== o.pressId
+  const isChanged = (o: DrawnOut) => view !== null && rowSignature(view, o.rowId) !== o.before
+  if (last.outs.some(o => hasRun(o) || isNamed(o) || isChanged(o))) return true
+  const lastRows = last.tab === now.tab ? last.rows : null
+  const rows = now.rows
   if (rows === null || lastRows === null) return false
 
-  return last.pressed.some(id => waitsIn(lastRows, id) && !waitsIn(rows, id))
+  return last.outs.some(o => waitsIn(lastRows, o.rowId) && !waitsIn(rows, o.rowId))
 }

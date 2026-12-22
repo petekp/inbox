@@ -45,12 +45,22 @@ describe('herdrPanelOpener', () => {
 
     expect(await open(app, TARGET)).toEqual({
       isShown: true,
+      mayBeShown: true,
       text: 'Opened the inbox in Herdr, to the right of this terminal.',
     })
-    expect(app.ran.at(-2)).toEqual(['herdr-app', 'do', 'pane.split', '{"direction":"right","pane":"p1","mod":"inbox"}'])
+    expect(app.ran.at(-2)).toEqual([
+      'herdr-app',
+      'do',
+      'pane.split',
+      '{"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
+    ])
     expect(app.ran.at(-1)).toEqual(['hc', 'label', 't1', 'inbox.panel=p9'])
 
-    expect(await open(app, TARGET)).toEqual({ isShown: true, text: 'The inbox is already open in Herdr. Focused it.' })
+    expect(await open(app, TARGET)).toEqual({
+      isShown: true,
+      mayBeShown: true,
+      text: 'The inbox is already open in Herdr. Focused it.',
+    })
     expect(app.ran.at(-1)).toEqual(['herdr-app', 'do', 'pane.focus', '{"pane":"p9"}'])
 
     app.answers['herdr-app do pane.focus'] = { code: 1, stdout: '{"error":"no such pane"}' }
@@ -58,9 +68,145 @@ describe('herdrPanelOpener', () => {
     expect((await open(app, TARGET)).text).toBe('Opened the inbox in Herdr, to the right of this terminal.')
     expect(app.ran.slice(-3).map(argv => argv.slice(1).join(' '))).toEqual([
       'label t1 inbox.panel=',
-      'do pane.split {"direction":"right","pane":"p1","mod":"inbox"}',
+      'do pane.split {"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
       'label t1 inbox.panel=p10',
     ])
+  })
+
+  test('an open the person did not ask for gives the keys back to the pane that had them, before it labels the panel, only when the panel took them', async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'herdr-app status': { code: 0, stdout: '{"focused_pane":"p2"}' },
+      'herdr-app do pane.split': { code: 0, stdout: '{"pane":"p9"}' },
+    })
+    let focusedAfterSplit = '{"focused_pane":"p9"}'
+    const run: Run = (argv, opts) => {
+      if (argv[2] === 'pane.split') app.answers['herdr-app status'] = { code: 0, stdout: focusedAfterSplit }
+      if (argv[1] === 'ls') app.answers['herdr-app status'] = { code: 0, stdout: '{"focused_pane":"p2"}' }
+      return app.run(argv, opts)
+    }
+    const open = () => herdrPanelOpener({ hasOwnInbox: false })({ ...app, run }, TARGET, false)
+
+    expect((await open()).isShown).toBe(true)
+    expect(app.ran.slice(-4).map(argv => argv.slice(1).join(' '))).toEqual([
+      'do pane.split {"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
+      'status',
+      'do pane.focus {"pane":"p2"}',
+      'label t1 inbox.panel=p9',
+    ])
+
+    app.answers['hc get t1'] = { code: 0, stdout: '{"labels":{}}' }
+    focusedAfterSplit = '{"focused_pane":"p1"}'
+    await open()
+    expect(app.ran.at(-1)?.slice(1).join(' ')).toBe('label t1 inbox.panel=p9')
+
+    app.answers['herdr-app do pane.split'] = { code: TIMED_OUT_CODE }
+    focusedAfterSplit = '{"focused_pane":"p11"}'
+    expect((await open()).mayBeShown).toBe(true)
+    expect(app.ran.at(-1)?.slice(1).join(' ')).toBe('do pane.focus {"pane":"p2"}')
+  })
+
+  test('with no focused pane read before the split, the keys go back to the terminal only when the panel took them', async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'herdr-app status': { code: 1, stderr: 'no window' },
+      'herdr-app do pane.split': { code: 0, stdout: '{"pane":"p9"}' },
+    })
+    const run: Run = (argv, opts) => {
+      if (argv[2] === 'pane.split') app.answers['herdr-app status'] = { code: 0, stdout: '{"focused_pane":"p9"}' }
+      return app.run(argv, opts)
+    }
+
+    await herdrPanelOpener({ hasOwnInbox: false })({ ...app, run }, TARGET, false)
+    expect(app.ran.slice(-3).map(argv => argv.slice(1).join(' '))).toEqual([
+      'status',
+      'do pane.focus {"pane":"p1"}',
+      'label t1 inbox.panel=p9',
+    ])
+
+    app.answers['herdr-app status'] = { code: 1 }
+    await herdrPanelOpener({ hasOwnInbox: false })(app, TARGET, false)
+    expect(app.ran.filter(argv => argv[2] === 'pane.focus')).toHaveLength(1)
+  })
+
+  test('an open the person did not ask for checks a known panel without focusing it, and splits only once it is gone', async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'hc get t1': { code: 0, stdout: JSON.stringify({ labels: { 'inbox.panel': 'p7' } }) },
+      'herdr-app do pane.resize': { code: 1, stdout: '{"error":"that pane isn\'t on screen"}' },
+    })
+    const open = herdrPanelOpener({ hasOwnInbox: false })
+
+    expect(await open(app, TARGET, false)).toEqual({
+      isShown: true,
+      mayBeShown: true,
+      text: 'The inbox is already open in Herdr, to the right of this terminal.',
+    })
+    expect(app.ran.at(-1)?.slice(1).join(' ')).toBe('do pane.resize {"pane":"p7","direction":"right","px":0}')
+
+    app.answers['herdr-app do pane.resize'] = { code: 1, stdout: '{"error":"no pane \\"p7\\""}' }
+    app.answers['herdr-app do pane.split'] = { code: 0, stdout: '{"pane":"p9"}' }
+    expect((await open(app, TARGET, false)).isShown).toBe(true)
+    expect(app.ran.some(argv => argv[2] === 'pane.focus' && argv[3] === '{"pane":"p7"}')).toBe(false)
+    expect(app.ran.at(-1)?.slice(1).join(' ')).toBe('label t1 inbox.panel=p9')
+  })
+
+  test("an open the person did not ask for splits nothing when another terminal of the tab has a panel, and the person's own open still does", async () => {
+    const app = herdrApp({
+      'herdr-app ls': {
+        code: 0,
+        stdout: JSON.stringify({
+          spaces: [
+            {
+              tabs: [
+                {
+                  terminals: [
+                    { terminal: 't3', pane: 'p3' },
+                    { terminal: 't1', pane: 'p1' },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      },
+      'hc get t1': { code: 0, stdout: '{"labels":{}}' },
+      'hc get t3': { code: 0, stdout: JSON.stringify({ labels: { 'inbox.panel': 'p5' } }) },
+      'herdr-app do pane.split': { code: 0, stdout: '{"pane":"p9"}' },
+    })
+
+    expect((await herdrPanelOpener({ hasOwnInbox: false })(app, TARGET, false)).isShown).toBe(true)
+    expect(app.ran.some(argv => argv[2] === 'pane.split')).toBe(false)
+
+    expect((await herdrPanelOpener({ hasOwnInbox: false })(app, TARGET)).text).toBe(
+      'Opened the inbox in Herdr, to the right of this terminal.',
+    )
+  })
+
+  test("the person's open made while an unasked one runs waits for it, then focuses the panel it opened", async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'herdr-app status': { code: 0, stdout: '{"focused_pane":"p2"}' },
+      'herdr-app do pane.split': { code: 0, stdout: '{"pane":"p9"}' },
+    })
+    const open = herdrPanelOpener({ hasOwnInbox: false })
+
+    const [unasked, asked] = await Promise.all([open(app, TARGET, false), open(app, TARGET)])
+    expect([unasked.text, asked.text]).toEqual([
+      'Opened the inbox in Herdr, to the right of this terminal.',
+      'The inbox is already open in Herdr. Focused it.',
+    ])
+    expect(app.ran.at(-1)).toEqual(['herdr-app', 'do', 'pane.focus', '{"pane":"p9"}'])
+  })
+
+  test('a host with no inbox of its own says why the panel did not open, and never says it opened one here', async () => {
+    const app = herdrApp({ 'herdr-app ls': { code: 0, stdout: '{"spaces":[]}' } })
+
+    expect(await herdrPanelOpener({ hasOwnInbox: false })(app, TARGET)).toEqual({
+      isShown: false,
+      mayBeShown: false,
+      text: "Couldn't open the inbox: herdr-app ls lists no pane for terminal t1.",
+    })
   })
 
   test('a fresh opener focuses the panel the terminal label names, and a focus that fails for another reason leaves that panel and splits nothing', async () => {
@@ -71,6 +217,7 @@ describe('herdrPanelOpener', () => {
 
     expect(await herdrPanelOpener()(app, TARGET)).toEqual({
       isShown: true,
+      mayBeShown: true,
       text: 'The inbox is already open in Herdr. Focused it.',
     })
     expect(app.ran.at(-1)).toEqual(['herdr-app', 'do', 'pane.focus', '{"pane":"p7"}'])
@@ -78,6 +225,7 @@ describe('herdrPanelOpener', () => {
     app.answers['herdr-app do pane.focus'] = { code: 1, stdout: '{"error":"pane is not focusable"}' }
     expect(await herdrPanelOpener()(app, TARGET)).toEqual({
       isShown: true,
+      mayBeShown: true,
       text: 'The inbox is already open in Herdr, to the right of this terminal.',
     })
     expect(app.ran.some(argv => argv[2] === 'pane.split')).toBe(false)
@@ -94,6 +242,47 @@ describe('herdrPanelOpener', () => {
       'Opened the inbox in Herdr, to the right of this terminal.',
       'Opened the inbox in Herdr, to the right of this terminal.',
     ])
+    expect(app.ran.filter(argv => argv[2] === 'pane.split')).toHaveLength(1)
+  })
+
+  test('a Herdr that refuses the beside prop gets the split again without props, and the panel opens', async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'herdr-app do pane.split': { code: 0, stdout: '{"pane":"p9"}' },
+    })
+    const refusesProps: Run = async (argv, options) => {
+      const isSplitWithProps = argv[2] === 'pane.split' && argv[3]?.includes('"props"') === true
+      if (!isSplitWithProps) return app.run(argv, options)
+      app.ran.push(argv)
+      return { code: 1, stdout: '{"error":"pane.split: unknown argument(s): props"}', stderr: '' }
+    }
+
+    expect((await herdrPanelOpener()({ ...app, run: refusesProps }, TARGET)).text).toBe(
+      'Opened the inbox in Herdr, to the right of this terminal.',
+    )
+    expect(app.ran.filter(argv => argv[2] === 'pane.split').map(argv => argv[3])).toEqual([
+      '{"direction":"right","pane":"p1","mod":"inbox","props":{"beside":"t1"}}',
+      '{"direction":"right","pane":"p1","mod":"inbox"}',
+    ])
+    expect(app.ran.at(-1)).toEqual(['hc', 'label', 't1', 'inbox.panel=p9'])
+
+    app.answers['herdr-app do pane.split'] = { code: 1, stdout: '{"error":"no such pane p1"}' }
+    app.ran.length = 0
+    expect((await herdrPanelOpener()({ ...app, run: refusesProps }, TARGET)).text).toBe(
+      'Opened the inbox here, since Herdr did not split the pane: pane.split: unknown argument(s): props.',
+    )
+    expect(app.ran.filter(argv => argv[2] === 'pane.split')).toHaveLength(2)
+  })
+
+  test('a split Herdr refuses for any other reason runs once', async () => {
+    const app = herdrApp({
+      'herdr-app ls': { code: 0, stdout: LS },
+      'herdr-app do pane.split': { code: 1, stdout: '{"error":"pane.split: unknown argument(s): bogus"}' },
+    })
+
+    expect((await herdrPanelOpener()(app, TARGET)).text).toBe(
+      'Opened the inbox here, since Herdr did not split the pane: pane.split: unknown argument(s): bogus.',
+    )
     expect(app.ran.filter(argv => argv[2] === 'pane.split')).toHaveLength(1)
   })
 

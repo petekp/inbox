@@ -16,7 +16,7 @@ import { rowKeyPlan } from '../core/view/action-plan'
 import { statusKeyPlan, statusKeyRows } from '../core/view/status-keys'
 import { shownTabs } from '../core/view/tabs'
 import { world } from './hooks-world'
-import { PANE, openTitle } from './hooks-helpers'
+import { click, PANE, openTitle } from './hooks-helpers'
 
 const inOrder = (drawn: string[], plan: string[]) => {
   let at = 0
@@ -56,9 +56,12 @@ test('no two buttons on a row share a hotkey, for every row kind in the demo', a
   const isSent = threadSentIn(lastActions)
   const presses = { lastActions, turns, now: 1_000_000 }
   const prRows = Object.values(prViews.views).flatMap(pr => [
-    { id: `PR #${pr.number}`, actions: prBlockActions(pr, isSent, prViews.branchRef, presses, { is: 'fresh' }) },
-    ...waitingThreads(pr).map(t => ({ id: prThreadId(pr, t), actions: threadActions(pr, t, presses) })),
-    ...blockingChecks(pr).map(c => ({ id: prCheckId(pr, c), actions: checkActions(pr, c, presses) })),
+    {
+      id: `PR #${pr.number}`,
+      actions: prBlockActions(pr, isSent, prViews.branchRef, presses, { is: 'fresh' }).actions,
+    },
+    ...waitingThreads(pr).map(t => ({ id: prThreadId(pr, t), actions: threadActions(pr, t, presses).actions })),
+    ...blockingChecks(pr).map(c => ({ id: prCheckId(pr, c), actions: checkActions(pr, c, presses).actions })),
   ])
   const rows = [
     ...itemRows,
@@ -154,7 +157,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
             bar.findIndex(t => t.id === tab.id),
           )
           .reduce((sum, t) => sum + t.width + gap, 0)
-        await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+        await click(pane, { x, y: 1, in: 'tabs' })
       }
       await clock.settle()
       for (const row of tab.rows) {
@@ -164,7 +167,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
         } else if (look === 'terminal' && (await pane.find({ key: `title-${row.id}` }))) {
           await pane.press({ key: `title-${row.id}` })
         } else if (look === 'desktop' && (await pane.find({ key: `select-${row.id}` }))) {
-          await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: `select-${row.id}` })
+          await click(pane, { x: 0, y: 0, in: `select-${row.id}` })
         }
         if (await pane.find({ key: `all-options-${row.id}` })) await pane.press({ key: `all-options-${row.id}` })
         await clock.settle()
@@ -193,14 +196,14 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
           bar.findIndex(t => t.id === 'prs'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
-    const prs = Object.values(prViews.views)
+    const prs = Object.values(prViews.views).filter(pr => ledger.prs.includes(pr.ref))
     const isSent = threadSentIn(lastActions)
     const presses = { lastActions, turns, now: 1_000_000 }
     for (const pr of prs) {
-      const labels = prBlockActions(pr, isSent, prViews.branchRef, presses, { is: 'fresh' }).map(a => a.label)
+      const labels = prBlockActions(pr, isSent, prViews.branchRef, presses, { is: 'fresh' }).actions.map(a => a.label)
       const { buttons } = await drawn()
       expect(
         buttons.filter(b => b.key.endsWith(`-${pr.ref}`)).map(b => b.label),
@@ -208,8 +211,16 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       ).toEqual(labels)
     }
     const prRows = prs.flatMap(pr => [
-      ...waitingThreads(pr).map(t => ({ id: prThreadId(pr, t), labels: threadActions(pr, t, presses) })),
-      ...blockingChecks(pr).map(c => ({ id: prCheckId(pr, c), labels: checkActions(pr, c, presses) })),
+      ...waitingThreads(pr).map(t => ({
+        id: prThreadId(pr, t),
+        labels: threadActions(pr, t, presses).actions,
+        url: t.reply?.url || t.url,
+      })),
+      ...blockingChecks(pr).map(c => ({
+        id: prCheckId(pr, c),
+        labels: checkActions(pr, c, presses).actions,
+        url: null,
+      })),
     ])
     let checked = 0
     for (const row of prRows) {
@@ -217,13 +228,15 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       const selectKey = look === 'terminal' ? `title-${row.id}` : `select-${row.id}`
       if (!(await pane.find({ key: selectKey }))) continue
       if (look === 'terminal') await pane.press({ key: selectKey })
-      else await pane.pointer({ type: 'down', x: 0, y: 0, button: 'left', in: selectKey })
+      else await click(pane, { x: 0, y: 0, in: selectKey })
       await clock.settle()
       const { controls } = await drawn()
       const labels = [...row.labels.filter(a => !a.isFollowUp), ...row.labels.filter(a => a.isFollowUp)].map(
         a => a.label,
       )
       expect(inOrder(controls, labels), `${look} ${row.id}: ${controls.join(', ')}`).toBe(true)
+      const links = (await pane.findAll({ type: 'Link' })).map(l => l.props.href)
+      expect(links, `${look} ${row.id} links`).toEqual(look === 'desktop' && row.url ? [row.url] : [])
       checked++
     }
     expect(checked, `${look} PR rows checked`).toBeGreaterThan(1)
@@ -237,7 +250,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
           bar.findIndex(t => t.id === 'overview'),
         )
         .reduce((sum, t) => sum + t.width + gap, 0)
-      await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+      await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
     const page = statusPage({ ledger, presence: emptySession().presence }, 1_000_000)
@@ -256,6 +269,6 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
     await pane.press({ key: `show-ask-${page.rows.find(r => statusKeyPlan(r).length > 0)!.id}` })
     await clock.settle()
     expect(await pane.find({ key: 'status-head' }), `${look} View leaves the Status`).toBeUndefined()
-    expect(await pane.find({ key: 'view-d17' }), `${look} View selects the oldest ask`).toBeDefined()
+    expect(await pane.find({ key: 'view-d17' }), `${look} View selects the ask that sets the mark`).toBeDefined()
   }
 })

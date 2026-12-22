@@ -3,32 +3,45 @@ import { EMPTY } from '../domain/ledger'
 import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
+import type { AskBelow } from '../domain/ask-match'
+import type { DelegateRead } from '../remote/hc-terminals'
 import { addActivity } from '../domain/catch-up-text'
 import { carryText, promptNotes, screenText, START_TITLE } from '../domain/inbox-text'
 import { guidanceText } from '../domain/model-text'
 import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
-import { linkedPrs } from '../domain/pr-fetch'
+import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
 import { isDismissed } from '../view/pr-views'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
-import { prRefs } from '../domain/prs'
+import { prRefs, replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Ledger, Press, Session } from '../../types'
 import { NO_TURN } from '../view/session-files'
-import { repliedAtTurnEnd } from '../domain/last-actions'
+import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
 
 /**
  * A resumed conversation still holds the guidance from
  * its start, so it gets only where the session stands. Null when that is empty.
  */
 export function startContext(host: Host, s: Session, source: string | undefined): string | null {
-  const carried = carryText(s.ledger, START_TITLE)
+  const carried = carryText(s.ledger, START_TITLE, unsentAnswers(s.ledger.closed, s.lastActions))
   const parts = [source === 'resume' ? null : guidanceText(host), carried].filter((x): x is string => x !== null)
 
   return parts.length > 0 ? parts.join('\n\n') : null
 }
 
+/**
+ * A compaction replaces the conversation with a summary, which may drop the inbox text the agent read beside earlier
+ * prompts. So the next prompt carries the open items with their ids, and the recent closes, again. The closes the agent
+ * read before stay noted, so that prompt lists them apart from the new ones.
+ */
+export function compacted<S extends Session>(s: S): S {
+  return { ...s, told: { ...s.told, inbox: null } }
+}
+
 export function cleared<S extends Session>(s: S): S {
+  const nextTurn = s.presence.turnsStarted + 1
+
   return {
     ...s,
     hostTasks: [],
@@ -42,33 +55,41 @@ export function cleared<S extends Session>(s: S): S {
       hasDroppedReply: false,
       failedAttempts: 0,
       isConversationUnreadable: false,
-      turnsApplied: s.presence.turnsStarted,
+      turnsStarted: nextTurn,
+      turnsApplied: nextTurn,
       isTurnRunning: false,
+      isUpdating: false,
     },
     lastActions: {},
     stop: null,
     overviewFailure: null,
+    overviewTurn: nextTurn,
     lastOverviewCallAt: null,
   }
 }
 
-/** A message a press sent, matched to a prompt that arrived. `press` is null for a message no row press sent. */
-/** The press that sent a message that arrived, and the delivery id the message went out with, if it had one. */
+/**
+ * The press that sent a message that arrived, or null for a message no row press sent, and the delivery id the message
+ * went out with, if it had one.
+ */
 export type SentBy = { press: Press | null; deliveryId?: string | null }
 
 /**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
- * A host that tells its own sends apart from the person's words calls the parts below instead.
+ * A host that tells its own sends apart from the person's words calls the parts below instead. `delegate` names the
+ * session that started this one, or is null when this is not a delegate session.
  */
 export function notePrompt<S extends Session>(
   host: Host,
   s: S,
   text: string,
   isOpen: boolean,
+  delegate: DelegateRead,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
   const matched = matchSent(s, text)
+  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate)
 
-  return { ...recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy), sentBy: matched.sentBy }
+  return { ...r, sentBy: matched.sentBy }
 }
 
 /** `s` with the press message `text` marked arrived, as when its prompt reaches a hook. */
@@ -78,12 +99,12 @@ export function withSentArrived<S extends Session>(s: S, text: string): S {
 
 /**
  * Matches an arrived prompt to the message a press sent, by its text, since a
- * prompt's arrival carries only that. An uncertain earlier attempt blocks a
- * same-text match with a later send.
+ * prompt's arrival carries only that.
  */
 function matchSent<S extends Session>(s: S, text: string): { state: S; sentBy: SentBy | null } {
   const sameText = (a: string) => a.trim() === text.trim()
   const matchingAt = s.sent.findIndex(x => sameText(x.text))
+  if (s.sent[matchingAt]?.phase === 'uncertain') return uncertainArrival(s, matchingAt, sameText)
   const matching = matchingAt >= 0 ? s.sent[matchingAt] : undefined
   // A host's own send can arrive before its delivery returns, while its record still reads attempting.
   const isMatchable =
@@ -133,13 +154,38 @@ function matchSent<S extends Session>(s: S, text: string): { state: S; sentBy: S
 }
 
 /**
+ * An arrival whose earliest same-text record, at `firstAt`, is an uncertain attempt. Either that message or the next
+ * send with the same text may be the one that arrived, so the arrival takes both records and confirms neither, and each
+ * later send with that text reads not confirmed.
+ */
+function uncertainArrival<S extends Session>(
+  s: S,
+  firstAt: number,
+  sameText: (text: string) => boolean,
+): { state: S; sentBy: SentBy | null } {
+  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text))
+  const lastActions = s.sent
+    .slice(firstAt + 1)
+    .reduce(
+      (actions, later) =>
+        sameText(later.text) && later.row !== null
+          ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId)
+          : actions,
+      s.lastActions,
+    )
+
+  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null }
+}
+
+/**
  * Marks the main agent's turn as running since `at`, or since a time the host did not say. A subagent's turn does not
  * call it. A turn already running keeps the start it has.
  */
 export function turnStarted<S extends Session>(s: S, at: number | null): S {
   const startedAt = s.presence.isTurnRunning ? (s.presence.turnStartedAt ?? at) : at
+  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn
 
-  return { ...s, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } }
+  return { ...s, turn, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } }
 }
 
 /**
@@ -167,10 +213,26 @@ export function messageTyped<S extends Session>(s: S, at: number): S {
 
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
- * its next start.
+ * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.
  */
 export function cutOffTurn<S extends Session>(s: S, now: number): S {
-  return s.presence.isTurnRunning ? turnEnded(s, null, now) : s
+  if (!s.presence.isTurnRunning) return s
+  const ended = turnEnded(s, null, now)
+
+  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } }
+}
+
+/**
+ * Drops a cut-off turn's words and activity, so they never join a new prompt's. When no catch-up has read them yet,
+ * marks the ledger `behind`, so one does.
+ */
+function withoutCutOffTurn<S extends Session>(s: S): S {
+  const { cutOff } = s.turn
+  if (!cutOff) return s
+  const { ledgerState } = s.presence
+  const isBehind = ledgerState === 'current' && !cutOff.isRead
+
+  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? 'behind' : ledgerState } }
 }
 
 /**
@@ -188,25 +250,39 @@ export function placed<S extends Session>(s: S, folder: string, git: GitPlace): 
   return isSame ? s : { ...s, place }
 }
 
-/** Counts a turn that started, and clears the stop the last turn ended with. */
+/**
+ * Counts a turn that started, and clears the stop the last turn ended with. A cut-off turn whose words a catch-up read
+ * leaves them out of the new turn, which keeps only what started it.
+ */
 export function startTurn<S extends Session>(s: S): S {
-  return { ...s, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null }
+  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn
+
+  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null }
 }
 
 /**
  * Records a prompt's words for the turn and returns what the agent reads beside it: the questions a numbered answer
- * refers to, and the inbox when it changed.
+ * refers to, and the inbox when it changed. A prompt after a cut-off turn starts a turn of its own.
  */
 export function recordPrompt<S extends Session>(
   host: Host,
-  s: S,
+  current: S,
   text: string,
   isOpen: boolean,
   sentBy: SentBy | null,
-  personSource: 'prompt' | 'command' = 'prompt',
+  personSource: 'prompt' | 'command',
+  delegate: DelegateRead,
 ): { state: S; notes: string[] } {
+  const s = withoutCutOffTurn(current)
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 }
-  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told)
+  const r = promptNotes(
+    host,
+    ledger,
+    { text, isPress: sentBy !== null, isOpen },
+    s.told,
+    unsentAnswers(s.ledger.closed, s.lastActions),
+    delegate,
+  )
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
   const person = personSource === 'command' ? s.turn.person : promptPerson
 
@@ -230,11 +306,11 @@ export function noteActivity<S extends Session>(s: S, line: string | null): S {
 
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g
 
-const PR_CREATE = /\bgh\s+pr\s+create\b/
+const PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/
 
 /**
  * What a finished shell command's output tells the inbox: an activity line for each local URL it printed, and, for
- * `gh pr create`, the PRs it named.
+ * `gh pr create` or `glab mr create`, the PRs it named.
  */
 export function commandFindings(command: string, output: string): { lines: string[]; prRefs: string[] } {
   return {
@@ -244,23 +320,32 @@ export function commandFindings(command: string, output: string): { lines: strin
 }
 
 /** Links the PRs of `refs` the ledger does not track yet. Those it tracks keep their place. */
-export function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
+function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
   const fresh = refs.filter(ref => !ledger.prs.includes(ref))
 
   return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) }
+}
+
+/** Links the PRs of `refs`, which a `gh pr create` or `glab mr create` of this session made, and records them as made. */
+export function withMadePrs(ledger: Ledger, refs: string[]): Ledger {
+  const made = ledger.madePrs ?? []
+  const fresh = refs.filter(ref => !made.includes(ref))
+  const linked = withNewPrRefs(ledger, refs)
+
+  return fresh.length === 0 ? linked : { ...linked, madePrs: [...made, ...fresh] }
 }
 
 /** Notes a finished shell command's findings: its activity lines, and its PRs linked to the session. */
 export function noteCommandOutput<S extends Session>(s: S, command: string, output: string): S {
   const found = commandFindings(command, output)
   const noted = found.lines.reduce((x, line) => noteActivity(x, line), s)
-  const ledger = withNewPrRefs(noted.ledger, found.prRefs)
+  const ledger = withMadePrs(noted.ledger, found.prRefs)
 
   return ledger === noted.ledger ? noted : { ...noted, ledger }
 }
 
 /**
- * Links each PR the reply names, except one the person or a fetch dismissed, so a merged PR an agent mentions stays
+ * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent mentions stays
  * off the PRs tab. Queues the turn's exchange for the inbox model. A turn with no reply queues nothing unless
  * `queuesEmptyReply` is set, as for a turn whose question dialog the person dismissed. `tab` names the tab the
  * inbox shows, for the model's note on what the person sees.
@@ -272,10 +357,18 @@ export function endTurn<S extends Session>(
   isOpen: boolean,
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
-  const refs = prRefs(reply).filter(ref => !isDismissed(s.lastActions, ref))
+  const { tracked, repo } = sessionPrs(s)
+  const named = replyPrRefs(
+    reply,
+    repo,
+    tracked.map(t => t.ref),
+  )
+  const isKept = (ref: string) => !isDismissed(s.lastActions, ref)
+  const links = named.links.filter(isKept)
+  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger
   const base = {
     ...s,
-    ledger: refs.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, refs) } : s.ledger,
+    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
     turn: NO_TURN,
   }
   if (reply.trim() === '' && !queuesEmptyReply) return base
@@ -295,14 +388,14 @@ export function endTurn<S extends Session>(
 
 /** The model's answer for `ex`, parsed. Null when there is no answer or it cannot be read. */
 export function parsedReply(ex: Exchange, reply: string | null): Update | null {
-  return reply === null ? null : parseReply(reply, [ex.reply, ...ex.activity].join('\n'))
+  return reply === null ? null : parseReply(reply, ex)
 }
 
 /**
  * Applies the model's parsed answer for the oldest pending exchange, and drops that exchange. An answer that could not
  * be read is null: an exchange whose first update failed stays pending, marked failed, for the next update to try
  * again. The Status call's answer goes in separately, through `appliedStatus`. In a delegate session the answer adds no
- * question or task.
+ * question or task, and it adds none that repeats one of `below`, the open asks of the sessions under this one.
  */
 export function applied<S extends Session>(
   s: S,
@@ -310,6 +403,7 @@ export function applied<S extends Session>(
   now: number,
   promptAt: number,
   isDelegate: boolean,
+  below: readonly AskBelow[] = [],
 ): S {
   const next = s.pending[0]
   if (!next) return s
@@ -321,7 +415,7 @@ export function applied<S extends Session>(
       presence: { ...s.presence, ledgerState: 'failed', failedAttempts: s.presence.failedAttempts + 1 },
     }
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt) : s.ledger
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below) : s.ledger
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed
   const isCurrent = !hasDroppedReply
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1

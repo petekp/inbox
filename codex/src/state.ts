@@ -1,31 +1,14 @@
-import { readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
 
-import { KEPT_SESSIONS } from '../../core/domain/ledger'
 import type { CallFailure, CallKind, Child, Exchange, Session } from '../../types'
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
-import {
-  emptySession,
-  isSessionFile,
-  missingAsNull,
-  sessionFile,
-  staleSessionFiles,
-  upgradeSession,
-  NO_CALL_FAILURES,
-} from '../../core/view/session-files'
-import { pruned } from '../../core/runtime/session-presses'
-import type { AnswerDoc } from '../../core/domain/earlier-answers'
-import { historyStep, recordMatches } from '../../core/runtime/history-store'
-import type { HistoryPlace } from '../../core/runtime/history-store'
+import { emptySession, upgradeSession, NO_CALL_FAILURES } from '../../core/view/session-files'
 import { diagnosticLines } from './diagnostics'
-import { tryWithLock, withLock } from './lock'
-import { readViewers, removeViewers } from './viewers'
-import { codexCommandStore, commandsPath, removeCommands } from './command-log'
-import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
-import { herdrLog } from './herdr-log'
+import { isPidRunning } from '../../node-host/pid'
+import { sessionFileStore, statePath } from '../../node-host/session-state'
 import { isShownTab } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
+import type { HooksTrust } from '../../core/view/hooks-trust'
 
 /** A failed `codex exec` call as builds before `callFailures` saved it, with the fields each build added. */
 type SavedModelFailure = {
@@ -113,10 +96,23 @@ export type SessionState = Session & {
    */
   delegateCalls: DelegateCall[]
   /**
+   * The activity line of each of the running turn's shell calls that names `apply_patch`, by the call's `tool_use_id`.
+   * Codex 0.175.0 and later also run the `apply_patch` hooks for a patch inside a shell call, after the shell call's
+   * hooks, and name the shell call as `parent_tool_use_id`. The patch's `edited` lines then replace this line.
+   */
+  shellLines: Record<string, string>
+  /**
    * The newest report Herdr took from a hook or an update: its key from `herdrReportKey`, and its `seq`. Each runs in
    * its own process, so this is how a later one knows its report would change nothing.
    */
   herdrReport?: { key: string; seq: number }
+  /**
+   * Whether the inbox panel opened beside the session's Herdr app terminal, at the person's `$inbox` or at the first
+   * question or task, so it opens on its own at most once per session.
+   */
+  herdrPanelOpened?: boolean
+  /** When the session's last open at the first ask failed. Only a question or task that came after it tries again. */
+  herdrPanelFailedAt?: number
   /**
    * The process id of the Inbox tab's server while it runs a PR fetch for this chat. The hooks and updates publish the
    * chat for the Herdr look from their own processes, so the server saves it for them. Codex only.
@@ -128,12 +124,23 @@ export type SessionState = Session & {
    */
   turnReadFailedAt?: number
   /**
+   * Why Codex does not run the inbox's hooks, from the server's last clear answer for this chat's folder. The hooks and
+   * updates publish the chat for the Herdr look from their own processes, so the server saves it for them. A hook that
+   * runs clears it, since Codex runs only the hooks it trusts. Codex only.
+   */
+  hooksTrust?: HooksTrust
+  /**
    * When a hook, an update or the MCP server in Herdr last changed this state, in ms, and always above the change
    * before it. Each of their changes sets it, even one that changes nothing else. A report to a Herdr pane carries it as
    * `seq`, so Herdr drops a report of an earlier state that arrives after a later one. A session published for the
    * Herdr look carries it as its `writtenAt`.
    */
   writtenAt?: number
+  /**
+   * When `SessionEnd` ended this chat, or null while it runs. Every Codex process writes the chat's session summary on
+   * each change, so the summary stays gone only while this is set. The next `SessionStart` clears it.
+   */
+  endedAt: number | null
 }
 
 type DelegateCall = { command: string; at: number; before: Child[] }
@@ -181,22 +188,14 @@ export function emptyState(sessionId: string): SessionState {
     coveredTurn: null,
     openCatchUpKey: null,
     delegateCalls: [],
+    shellLines: {},
+    endedAt: null,
   }
 }
 
 /** Whether a server saved a PR fetch for this chat and still runs. A server that quit mid-fetch leaves its id behind. */
 export function isPrFetchRunning(s: SessionState): boolean {
-  if (s.prFetchPid === undefined) return false
-  try {
-    process.kill(s.prFetchPid, 0)
-    return true
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code !== 'ESRCH'
-  }
-}
-
-export function statePath(dir: string, sessionId: string): string {
-  return join(dir, 'sessions', sessionFile(sessionId))
+  return s.prFetchPid !== undefined && isPidRunning(s.prFetchPid)
 }
 
 /** State an earlier build saved, with the keys it kept for session checks and the claim send-back. */
@@ -264,99 +263,7 @@ function coveredBefore(heard: Heard, person: string | null): string | null {
   return heard.promptTurns.at(person === null ? -1 : -2) ?? null
 }
 
-async function readSaved(dir: string, sessionId: string): Promise<{ state: SessionState; isSaved: boolean }> {
-  const saved = await readFile(statePath(dir, sessionId), 'utf8').catch(missingAsNull)
+const store = sessionFileStore({ empty: emptyState, upgrade: upgraded })
 
-  return saved === null
-    ? { state: emptyState(sessionId), isSaved: false }
-    : { state: upgraded(JSON.parse(saved), sessionId), isSaved: true }
-}
-
-/** A session's saved state. A missing file is a new session; a file that cannot be read or converted throws. */
-export async function readState(dir: string, sessionId: string): Promise<SessionState> {
-  return (await readSaved(dir, sessionId)).state
-}
-
-let questionHistory: HistoryPlace | null = null
-
-/**
- * Turns on the question history for this process's saves: each save then searches it for the questions it adds and
- * records the questions it closes. Only the entry points turn it on, so a test never reaches the person's history.
- */
-export function useQuestionHistory(place: HistoryPlace | null): void {
-  questionHistory = place
-}
-
-/** The earlier answers the `record` answer lists for a call, from this process's question history. */
-export function recordMatchesNow(input: Record<string, unknown>, now: number): Promise<AnswerDoc[]> {
-  return recordMatches(questionHistory, input, now)
-}
-
-/** Changes a session under its lock. Every save prunes it with `pruned`. */
-export async function updateState(
-  dir: string,
-  sessionId: string,
-  change: (s: SessionState) => SessionState | Promise<SessionState>,
-  now: () => number = Date.now,
-): Promise<SessionState> {
-  const path = statePath(dir, sessionId)
-
-  return withLock(`${path}.lock`, async () => {
-    const { state: current, isSaved } = await readSaved(dir, sessionId)
-    const changed = await historyStep(questionHistory, sessionId, current, await change(current), Date.now())
-    if (isSaved && changed === current) return current
-    const commands = codexCommandStore(dir, sessionId, now)
-    const log = herdrLog(dir)
-    const next = await movedLegacyCommands(
-      commands,
-      pruned(changed, now(), (await readViewers(dir, sessionId)).leases),
-      log,
-    )
-    const tmp = `${path}.${process.pid}.tmp`
-    await writeFile(tmp, JSON.stringify(next))
-    await rename(tmp, path)
-    await followCommandRows(commands, commandsPath(dir, sessionId), next, log)
-
-    return next
-  })
-}
-
-/**
- * Deletes the oldest saved sessions beyond the newest `KEPT_SESSIONS`, ranked by when the file was last saved.
- * Only readable files of a version this build supports count and can go, and the `keep` session never does. A file
- * whose lock or update lock is held, or that was saved again since the ranking, stays.
- */
-export async function pruneSessions(dir: string, keep: string): Promise<void> {
-  const folder = join(dir, 'sessions')
-  const names = (await readdir(folder)).filter(isSessionFile)
-  if (names.length <= KEPT_SESSIONS) return
-  const readable = await Promise.all(
-    names.map(async name => {
-      const path = join(folder, name)
-      try {
-        const { mtimeMs } = await stat(path)
-        upgraded(JSON.parse(await readFile(path, 'utf8')), name.slice(0, -'.json'.length))
-        return { name, path, mtimeMs }
-      } catch {
-        return null
-      }
-    }),
-  )
-  for (const { name, path, mtimeMs } of staleSessionFiles(
-    readable.filter(f => f !== null),
-    keep,
-  )) {
-    try {
-      await tryWithLock(`${path}.updating`, () =>
-        tryWithLock(`${path}.lock`, async () => {
-          if ((await stat(path)).mtimeMs !== mtimeMs) return
-          await unlink(path)
-          await removeViewers(dir, name.slice(0, -'.json'.length))
-          await removeCommands(dir, name.slice(0, -'.json'.length))
-        }),
-      )
-    } catch {
-      continue
-    }
-  }
-}
+export { statePath }
+export const { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore } = store

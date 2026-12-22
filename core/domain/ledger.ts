@@ -1,8 +1,9 @@
 import type { Closed, ClosedFinding, Finding, Item, Ledger, PrOrder } from '../../types'
 
 import { recommendedOption } from './ask-match'
-import { EXPIRED } from './ledger-update'
+import { EXPIRED } from './ledger-expiry'
 import { readKind } from './reply-parse'
+import { commandStepForm } from './step-forms'
 import { upgradeStatus } from './status-upgrade'
 
 /** How many saved sessions each host keeps; the newest by save time. */
@@ -100,6 +101,7 @@ function upgradeItem(item: Item): Item {
     at: item.at ?? null,
     rec: recommendedOption(item.options, item.rec),
     from: item.from ?? 'update',
+    helps: item.helps.map(commandStepForm),
   }
 }
 

@@ -1,0 +1,264 @@
+import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
+import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
+import { NEXT_FRAME_MS } from './block-glide'
+import type { RowTrack } from '../../core/view/row-motion'
+import type { Glide } from './block-glide'
+import type { Block, StatusLine } from './blocks'
+
+/** The parts of a Status line, or of a label heading, that fade on their own as they change. */
+export type StatusPart = 'mark' | 'name' | 'under' | 'buttons'
+
+type LabelHeading = Extract<Block, { kind: 'heading' }>
+
+/** A block whose parts fade on their own as they change: a Status line, or a label heading, as the goal's with its buttons. */
+type Parted = StatusLine | LabelHeading
+
+const isParted = (b: Block): b is Parted => b.kind === 'status' || (b.kind === 'heading' && b.isLabel)
+
+const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
+  mark: s => (s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
+  name: s => (s.kind === 'heading' ? s.text : `${s.name} ${s.nameTone ?? ''}`),
+  under: s => (s.kind === 'heading' ? '' : s.under.map(l => l.text).join('\n')),
+  buttons: s => s.buttons.map(b => b.label).join('\n'),
+}
+const STATUS_PARTS = Object.keys(PART_KEYS) as StatusPart[]
+
+const changedParts = (was: Parted, b: Parted): StatusPart[] =>
+  STATUS_PARTS.filter(part => PART_KEYS[part](was) !== PART_KEYS[part](b))
+
+/**
+ * A block that changes form and has no motion of its own for it. A block that keeps its id and changes kind, as a PR's
+ * block does when a fetch finds the PR closed and it becomes a settled row, fades whole, and `parts` is null. So does a
+ * note or a line whose text changes, as a PR's order line when the agent orders the PRs again. A Status
+ * line fades only the `parts` that change, as its mark when the ask that held it up closes, or an ask line's words when
+ * another ask takes its place. So does a label heading, as the goal's Undo when a Status answer sets a goal. What
+ * changes fades out from `since` until `outUntil`, which a part that starts to change meanwhile puts off until it has
+ * faded out too. The new form, `to`, draws from `inAt`, null until then, and what is new fades in once the block's box
+ * is nearly at its new height, from `fromHeight`. `isBack` says the change turned back to the former form while it
+ * faded out, so that form fades back in at once. `isInput` says the change came in a draw that follows the person's
+ * input, so the new form shows faint at once instead of hidden.
+ */
+export type BlockSwap = {
+  from: Block
+  to: Block
+  parts: StatusPart[] | null
+  outUntil: number
+  since: number
+  inAt: number | null
+  isBack: boolean
+  isInput: boolean
+  fromHeight: number | undefined
+}
+
+/**
+ * How a block that changes form draws in this draw: what changes fades out while `isOut`, and `inWaitMs` is how long
+ * a Status line's new parts wait to fade in after the block's box takes its new height, null while they wait for the
+ * line to measure them.
+ */
+export type BlockSwapMotion = {
+  from: Block
+  /** The key the new form of a block that keeps its kind measures under, as `formKeyOf` says, or null. */
+  formKey: string | null
+  parts: StatusPart[] | null
+  isOut: boolean
+  isFirst: boolean
+  isInput: boolean
+  inWaitMs: number | null
+  fromHeight: number | undefined
+}
+
+/** When a change of form ends: its new form has measured, its box has settled and what is new has faded in. */
+export const endsAt = (s: Pick<BlockSwap, 'inAt'>): number =>
+  (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS
+
+/**
+ * A note's, a rule's or a line's text, which changes the whole block, or null for a block whose text has motion of its
+ * own. A rule's text changes as the Status head does with no goal above it.
+ */
+const wordsOf = (b: Block): string | null =>
+  b.kind === 'note' || b.kind === 'rule' ? b.text : b.kind === 'line' ? `${b.text ?? ''}\n${b.under ?? ''}` : null
+
+/**
+ * The parts of `was` that change in `b`: null when the whole block changes, as when it changes kind or a note's or a
+ * line's text changes.
+ */
+function partsOf(was: Block, b: Block): StatusPart[] | null {
+  if (was.kind !== b.kind) return null
+  if (isParted(was) && isParted(b)) return changedParts(was, b)
+  return wordsOf(was) !== wordsOf(b) ? null : []
+}
+
+const isFormOf = (s: BlockSwap, b: Block): boolean => partsOf(s.from, b)?.length === 0
+
+const isOtherForm = (was: Block, b: Block): boolean => partsOf(was, b)?.length !== 0
+
+function startSwap(
+  was: Block,
+  b: Block,
+  parts: StatusPart[] | null,
+  now: number,
+  isInput: boolean,
+  height: number | undefined,
+): BlockSwap {
+  const isAdded = isParted(was) && parts !== null && parts.every(part => PART_KEYS[part](was) === '')
+
+  return {
+    from: was,
+    to: b,
+    parts,
+    since: now,
+    outUntil: now + NEXT_FRAME_MS + LEAVE_FADE_MS,
+    inAt: isAdded || isInput ? now : null,
+    isBack: false,
+    isInput,
+    fromHeight: height,
+  }
+}
+
+/**
+ * Whether a change of form may start in a block whose box glided as `glide` in its last draw, `track` its state then:
+ * once its box neither enters nor leaves, or at once for a change the person's input brings to a box that shows its
+ * content as it enters, so that change shows faint while the box grows, as it does at rest.
+ */
+export const isSwapStartable = (
+  last: { glide: Glide | null; track: RowTrack } | undefined,
+  now: number,
+  isInput: boolean,
+): boolean =>
+  last !== undefined &&
+  (last.glide === null || now >= last.glide.endsAt || (isInput && last.glide.isShown && last.track.state !== 'leaving'))
+
+/**
+ * The change of form in this draw, from the last one, the block last drawn, `was`, the block the view gives, `b`, and
+ * the height `was` measured. A change starts only where `isSwapStartable` lets it, `isStartable`. A Status line
+ * whose changed parts were all empty has nothing to fade out, so its new parts come at once. In a draw that follows
+ * the person's input, `isInput`, the change shows at once, as a press's answer does: a Status part takes its new form,
+ * and a block that changes kind, a note or a line skips its fade out and shows its new form faint until its box is
+ * nearly at the new height, so the box cuts it only while it is that faint.
+ */
+export function stepBlockSwap(
+  last: BlockSwap | null,
+  was: Block | undefined,
+  b: Block,
+  now: number,
+  isStartable: boolean,
+  isInput: boolean,
+  height: number | undefined,
+): BlockSwap | null {
+  const live = last !== null && now < endsAt(last) ? last : null
+  if (live?.inAt === null) {
+    if (isFormOf(live, b)) return { ...live, to: b, inAt: now, isBack: true }
+    if (isInput && isOtherForm(live.to, b)) {
+      return partsOf(live.from, b) === null ? startSwap(live.from, b, null, now, true, live.fromHeight) : null
+    }
+    const more = live.from.kind === b.kind && isParted(live.from) && isParted(b) ? changedParts(live.from, b) : null
+    const added = live.parts && more ? more.filter(part => !live.parts?.includes(part)) : []
+    const parts = live.parts && more && [...live.parts, ...added]
+    const outUntil = added.length > 0 ? Math.max(live.outUntil, now + LEAVE_FADE_MS) : live.outUntil
+    return { ...live, to: b, parts, outUntil, inAt: now >= outUntil ? now : null }
+  }
+  const parts = was === undefined ? [] : partsOf(was, b)
+  if (was === undefined || !isStartable || parts?.length === 0) return live
+  if (isInput && parts !== null) return live
+
+  return startSwap(was, b, parts, now, isInput, height)
+}
+
+/**
+ * Whether a block whose box still glides keeps its last drawn form, `was`, for now. While the box shows its content
+ * (`isShown`), a change that would fade its form, as a Status head's new text, waits for the box to come to rest and
+ * then fades as `stepBlockSwap` says, so the growing box never cuts new text that shows whole. A change the person's
+ * input brings starts at once (`isSwapStartable`), and one in a box that hides its content draws at once.
+ */
+export const waitsForBoxRest = (
+  live: BlockSwap | null,
+  was: Block | undefined,
+  b: Block,
+  isShown: boolean,
+  isInput: boolean,
+): boolean => live === null && was !== undefined && isShown && !isInput && partsOf(was, b)?.length !== 0
+
+/** `b` with the parts of `from` that fade out in place of its own. */
+function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
+  const held = (part: StatusPart) => parts.includes(part)
+  if (b.kind === 'heading' || from.kind === 'heading') {
+    if (b.kind !== 'heading' || from.kind !== 'heading') return from
+    return {
+      ...b,
+      mark: held('mark') ? from.mark : b.mark,
+      text: held('name') ? from.text : b.text,
+      buttons: held('buttons') ? from.buttons : b.buttons,
+    }
+  }
+  return {
+    ...b,
+    mark: held('mark') ? from.mark : b.mark,
+    name: held('name') ? from.name : b.name,
+    nameTone: held('name') ? from.nameTone : b.nameTone,
+    under: held('under') ? from.under : b.under,
+    buttons: held('buttons') ? from.buttons : b.buttons,
+  }
+}
+
+/** The block drawn for `b` while its form changes: until its new form's first draw, its former form, or a Status line's former parts. */
+export function swapDrawn(s: BlockSwap | null, b: Block): Block {
+  if (s === null || s.inAt !== null) return b
+  return s.parts !== null && isParted(s.from) && isParted(b) ? withPartsOf(b, s.from, s.parts) : s.from
+}
+
+/**
+ * The key the new form of a block that keeps its kind measures under while it fades in, whether it changes whole or
+ * only some of a Status line's parts. The block's own key keeps its former form's height until Herdr reports the new
+ * one a draw later, so the new form would fade in as if its box held still.
+ */
+const formKeyOf = (s: BlockSwap): string | null =>
+  s.inAt !== null && s.from.kind === s.to.kind ? `swapped ${s.to.id} ${s.since}` : null
+
+/**
+ * How a block that changes form draws, `heightOf` giving each key's measured height. A Status line's new parts wait to
+ * fade in until its new form has measured under `formKey`, then until its box is nearly at that height.
+ */
+export function blockSwapMotion(
+  s: BlockSwap | null,
+  now: number,
+  heightOf: (key: string) => number | undefined,
+): BlockSwapMotion | null {
+  if (!s) return null
+  const formKey = formKeyOf(s)
+  const height = heightOf(formKey ?? s.to.id)
+  const isWaiting = s.inAt === null || (!s.isBack && now === s.inAt)
+
+  return {
+    from: s.from,
+    formKey,
+    parts: s.parts,
+    isOut: s.inAt === null,
+    isFirst: s.since === now,
+    isInput: s.isInput,
+    fromHeight: s.fromHeight,
+    inWaitMs: isWaiting
+      ? null
+      : s.isBack
+        ? 0
+        : height === undefined
+          ? null
+          : enterDelayMs(height, { x: s.fromHeight ?? height, v: 0 }),
+  }
+}
+
+export const blockSwapTimes = (s: Pick<BlockSwap, 'since' | 'outUntil' | 'inAt'> | null): number[] =>
+  s === null ? [] : s.inAt === null ? [s.since + NEXT_FRAME_MS, s.outUntil] : [s.inAt + NEXT_FRAME_MS, endsAt(s)]
+
+/**
+ * The fade of what changes in a block that changes form, with `inAt` when what is new fades in, or null while it waits
+ * to measure.
+ */
+export const swapPartFade = (
+  m: Pick<BlockSwapMotion, 'isOut' | 'isFirst' | 'isInput'>,
+  inAt: number | null,
+): { opacity: number; duration: number; startsAt?: number } =>
+  m.isOut
+    ? { opacity: m.isFirst ? 1 : 0, duration: LEAVE_FADE_MS }
+    : inAt === null
+      ? { opacity: m.isInput ? FAINT_OPACITY : 0, duration: 0 }
+      : { opacity: 1, duration: ENTER_FADE_MS, startsAt: inAt }

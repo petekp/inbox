@@ -56,7 +56,7 @@ Notes per event:
   transcript while it runs." `reason` is always `other`. It does not run for
   subagents. The example payload has `"session_id": "thr_123"`.
   (L/hooks#sessionend) The inbox's SessionEnd hook asks for the most time, 3
-  seconds, and removes the session's Herdr file (codex/src/herdr-terminal.ts).
+  seconds, and removes the session's Herdr file (node-host/herdr-terminal.ts).
 - **Interrupt.** "doesn't run for idle threads or subagents". "Hook output
   can't prevent the interruption or restart the turn." (L/hooks#interrupt)
 - **PermissionRequest.** "runs when Codex is about to ask for approval, such
@@ -144,6 +144,12 @@ Notes per event:
   feedback". `updatedMCPToolOutput` is parsed but unsupported.
   (L/hooks#posttooluse)
 - **UserPromptSubmit** can block with `decision: "block"` or exit 2.
+  Checked live on Codex CLI 0.164.0 on 2026-12-19, with the inbox's plugin:
+  a block with a `reason` shows "Blocked by hook" and the reason, and no
+  model call runs. A plugin's skill mention, such as `$inbox:open`, reaches
+  the hook as typed. Picking it from the `$` menu takes one Enter, and a
+  second Enter sends it. A plugin lists its skills folder with `"skills"` in
+  `.codex-plugin/plugin.json`.
   (L/hooks#userpromptsubmit)
 - **Stop.** `decision: "block"` "tells Codex to continue and automatically
   creates a new continuation prompt that acts as a new user prompt, using

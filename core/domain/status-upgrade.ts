@@ -36,12 +36,22 @@ function wasAndMerged(was: unknown, merged: unknown): Pick<Subject, 'was' | 'mer
   return { was: typeof was === 'string' ? was : null, merged: typeof merged === 'string' ? merged : null }
 }
 
+/**
+ * When a closed subject with no known start was created: just before it closed. Most work opens in one answer and
+ * closes in a later one, so such work closes its milestone, as it did before subjects saved when they opened.
+ */
+export function createdBeforeClosing(closedAt: number): number {
+  return closedAt - 1
+}
+
 function subjectOf(saved: unknown): Subject | null {
   const s = saved as Partial<Record<keyof Subject, unknown>> | null
   const status = STATUSES.find(x => x === s?.status) ?? DROPPED_STATUSES[String(s?.status)]
   const changedAt = time(s?.changedAt)
   const keptAt = time(s?.keptAt)
+  const openedAt = time(s?.openedAt)
   if (!s || typeof s.id !== 'string' || typeof s.name !== 'string' || !status || changedAt === null) return null
+  const closedAt = time(s.closedAt) ?? (status === 'done' || status === 'dropped' ? changedAt : null)
 
   return {
     id: s.id,
@@ -49,9 +59,10 @@ function subjectOf(saved: unknown): Subject | null {
     status,
     text: text(s.text),
     ...wasAndMerged(s.was, s.merged),
-    createdAt: time(s.createdAt) ?? changedAt,
+    createdAt: time(s.createdAt) ?? (closedAt === null ? changedAt : createdBeforeClosing(closedAt)),
     changedAt,
-    closedAt: time(s.closedAt) ?? (status === 'done' || status === 'dropped' ? changedAt : null),
+    closedAt,
+    ...(openedAt === null ? {} : { openedAt }),
     ...(keptAt === null ? {} : { keptAt }),
     into: typeof s.into === 'string' ? s.into : null,
   }
@@ -100,8 +111,11 @@ function headOfGoal(goal: unknown): StatusHead | null {
 function headOf(saved: unknown): StatusHead | null {
   const h = saved as Partial<Record<keyof StatusHead, unknown>> | null | undefined
   const title = text(h?.title)
+  const description = text(h?.description)
+  const describedAt = time(h?.describedAt)
+  if (title === '') return null
 
-  return title === '' ? null : { title, description: text(h?.description) }
+  return description !== '' && describedAt !== null ? { title, description, describedAt } : { title, description }
 }
 
 /**

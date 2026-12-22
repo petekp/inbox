@@ -1,17 +1,14 @@
-import type { Closed, FoldKind } from '../../types'
+import type { FoldKind } from '../../types'
 import type { RowPress } from '../../core/domain/presses'
-import type { ClosedDelivery, ResultMark, RowView } from '../../core/view/rows'
+import type { OutsideSession, ResultMark, RowView } from '../../core/view/rows'
+import { closedLineView } from '../../core/view/closed-line'
+import type { ClosedLineView } from '../../core/view/closed-line'
 import {
   NEEDS_YOU_GROUPS,
   ROW_COPY,
   actionLabel,
   fieldExit,
   replyHint,
-  closedLineAction,
-  closedShown,
-  closedTotal,
-  earlierLabel,
-  foldLabel,
   isWaitingRow,
   rowMark,
   rowTitle,
@@ -23,11 +20,17 @@ import {
 } from '../../core/view/rows'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { RowWait } from '../../core/view/action-plan'
-import { stepEffects } from '../../core/domain/help-steps'
-import { groupEmptyText, tabBarBanners } from '../../core/view/banners'
+import { localEffects } from '../../core/domain/help-steps'
+import { bannerOf, groupEmptyText, tabBarBanners } from '../../core/view/banners'
+import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
+import type { HooksTrust } from '../../core/view/hooks-trust'
+import { stopBlocks } from './draw-stop'
+import { pressReadingBlocks } from './draw-press-reading'
+import type { PressReadingScreen } from './draw-press-reading'
+import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
-import { feedbackTone, rowFeedbackText } from '../../core/view/feedback'
+import { feedbackTone, rowAgeAt, rowFeedbackText, stoppedWarningOf } from '../../core/view/feedback'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import type { SessionView } from '../../core/view/session-view'
@@ -36,14 +39,16 @@ import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS, isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import type { PressKind } from '../../types'
-import { button, emptyBlock } from './blocks'
-import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
-import { prTabBlocks } from './draw-prs'
-import { prRowWaits } from '../../core/view/pr-rows'
+import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
+import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
+import { outsideOf, prTabBlocks } from './draw-prs'
+import { closedFoldBlocks } from './draw-closed'
+import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { statusBlocks } from './draw-status'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
+import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 
 /** The look's name for its texts, which follow the desktop look's words, not the terminal's. */
 const LOOK = 'herdr'
@@ -59,6 +64,7 @@ export type LookUi = {
   closedAll: FoldKind[]
   optionsShown: string[]
   statusUnfolded: string[]
+  statusEarlier: Record<string, number>
   typing: string | null
 }
 
@@ -72,6 +78,20 @@ export type LookScreen = {
   isGhMissing: boolean
   /** Whether the host has a PR fetch running, from the published file. */
   isFetchingPrs: boolean
+  /** Whether Claude Code holds the inbox's messages after the person stopped the session, from the published file. */
+  isSendHeld: boolean
+  /** The turn's stop, which the Asks tab draws at its top, or null while the session runs or has not stopped. */
+  stop: StopScreen | null
+  /** The banner under the tabs while the session is not signed in, or null. */
+  signIn: BannerView | null
+  /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
+  hooksTrust: HooksTrust | null
+  /** The result of a press whose row the tab no longer shows, while it shows. */
+  pressNote: { text: string; isError: boolean } | null
+  /** The session's host stopped reading its presses, which every tab says at its top, or null. */
+  pressReading: PressReadingScreen | null
+  /** Whether the pane is too narrow for the Status page's deepest rows, so an open done fold's rows sit level with it. */
+  isDoneFoldLevel?: boolean
 }
 
 const markOf = (m: ResultMark | null): Mark | null =>
@@ -81,15 +101,14 @@ const markOf = (m: ResultMark | null): Mark | null =>
 function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string): Does {
   if (press.action === 'type') return { is: 'type', rowId: row.id, text: '', hint: replyHint(row, agent) }
   if (press.action === 'discard') return { is: 'leave', rowId: row.id, isDiscard: true }
-  const step = press.action === 'step' ? row.steps[press.step] : undefined
-  const effects = kind === 'local' && row.item && step ? stepEffects(row.item, step) : []
+  const effects = kind === 'local' ? localEffects(row, press) : []
 
   return { is: 'press', press, effects, kind }
 }
 
 /** The row's buttons in the plan's order: its options, which the tree draws, then its keys, then its follow-ups. */
-function rowButtons(row: RowView, isAllShown: boolean, agent: string): Button[] {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown)
+function rowButtons(row: RowView, isAllShown: boolean, agent: string, outside: OutsideSession): Button[] {
+  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, outside)
   const answers = options.map((o, n): Button => ({
     ...button(
       `${row.id} ${n}`,
@@ -100,10 +119,12 @@ function rowButtons(row: RowView, isAllShown: boolean, agent: string): Button[] 
     ),
     isOut: o.action.isOut,
     isOption: true,
+    ...(o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}),
   }))
 
   return [
     ...answers,
+    ...sessionButtons(row.id, sessionKey),
     ...[...keys, ...more].map((k, n): Button => {
       const id = `${row.id} ${options.length + n}`
       if (k.slot === 'allOptions')
@@ -122,10 +143,10 @@ function rowButtons(row: RowView, isAllShown: boolean, agent: string): Button[] 
 }
 
 /**
- * A settled row's Undo, as the plan's `undo` action gives it while Undo lasts. Once it ends, the button keeps its place
- * hidden, as the Codex tab hides a spent Undo, so the row does not change shape before it folds. The panel draws Undo on
- * a line of its own, so a hidden one is an empty line. A row whose message waits for the agent stays until the agent
- * takes it, so it drops the place from `undoPlaceEndsAt` rather than hold that empty line.
+ * A settled row's Undo, as the plan's `undo` action gives it while Undo lasts. The panel draws Undo on a line of its
+ * own. Once Undo ends, the button keeps its place and its label, muted and taking no press, so the row neither changes
+ * shape before it folds nor shows an empty line. A row whose message waits for the agent stays until the agent takes
+ * it, so from `undoPlaceEndsAt` its spent Undo leaves: `SpentLeaves` fades it out while its place holds, then closes its place.
  */
 function undoButtons(row: RowView, agent: string, now: number): Button[] {
   if (row.state.is !== 'settled') return []
@@ -141,26 +162,39 @@ function undoButtons(row: RowView, agent: string, now: number): Button[] {
       },
     ]
 
-  const isWaitingForAgent = row.state.delivery === 'queued' && now >= undoPlaceEndsAt(row.state)
+  if (!row.state.offersUndo) return []
+  const leftAt = row.state.delivery === 'queued' ? undoPlaceEndsAt(row.state) : null
+  const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {}
 
-  return row.state.offersUndo && !isWaitingForAgent
-    ? [{ ...button(id, ROW_COPY.undo, 'quiet'), isHidden: true, runsOutAt }]
-    : []
+  return [{ ...button(id, ROW_COPY.undo, 'quiet'), isSpent: true, ...leaving, runsOutAt }]
 }
 
-/** An open field's buttons: Send, or the goal's Save, then Discard for a held reply or Cancel. */
+/** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */
 function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send): Field {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
 
   return {
     rowId,
-    buttons: [
-      button(`${rowId} send`, send, 'primary', { is: 'send', rowId }),
-      button(`${rowId} leave`, leave, 'quiet', { is: 'leave', rowId, isDiscard }),
-    ],
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, send, FIELD_EMPHASIS.submit, { is: 'send', rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: 'leave', rowId, isDiscard }),
+    }),
   }
 }
 
+/** The kinds of the row's planned buttons, which say whether a press sends a message. */
+function plannedKinds(row: RowView, isAllShown: boolean, outside: OutsideSession): { kind: PressKind }[] {
+  const { options, keys, more } = rowKeyPlan(row, isAllShown, outside)
+
+  return [
+    ...options.map(o => ({ kind: o.action.kind })),
+    ...[...keys, ...more].flatMap(k =>
+      'action' in k ? [{ kind: k.action.kind }] : 'kind' in k ? [{ kind: k.kind }] : [],
+    ),
+  ]
+}
+
+/** The row's lines under its title. */
 function rowBody(row: RowView, isAllShown: boolean): BodyLine[] {
   const options = rowKeyPlan(row, isAllShown).options.map((o, n): BodyLine[] => [
     { part: 'answer', optionId: `${row.id} ${n}`, text: '', tone: 'muted' },
@@ -183,7 +217,7 @@ function rowBody(row: RowView, isAllShown: boolean): BodyLine[] {
     ...holdsUp.flatMap((_, branch) => branchLines(branch)),
     { part: 'context', text: row.contextLine ?? '', tone: 'muted', ...contextTree },
     { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted', ...contextTree },
-    { part: 'detail', text: row.detail ?? '', tone: null },
+    { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
     ...options.flatMap((_, n) => branchLines(holdsUp.length + n)),
   ]
@@ -199,6 +233,14 @@ function sideBySideOf(row: RowView, isAllShown: boolean): Pick<RowBlock, 'sideBy
     : {}
 }
 
+/** How long ago the row's press was made, once it has an age, else how long ago the row arrived. A settled row draws none. */
+function rowAge(row: RowView, now: number): string | null {
+  if (row.state.is === 'settled') return null
+  const at = rowAgeAt(row.feedback, row.at)
+
+  return at === null ? null : shortAgo(now - at)
+}
+
 function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: LookScreen): RowBlock {
   const { state, feedback: f } = row
   const isSettled = state.is === 'settled'
@@ -208,6 +250,9 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
   const isCollapsed = screen.view.collapsed.includes(row.id)
   const isOpen = isSelected && !isCollapsed
   const isTyping = ui.typing === row.id
+  const warning = isOpen
+    ? stoppedWarningOf(screen.isSendHeld, plannedKinds(row, isAllShown, outsideOf(screen)), text)
+    : null
 
   return {
     kind: 'row',
@@ -215,7 +260,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     depth: 0,
     mark: markOf(rowMark(row)),
     title: rowTitle(row, LOOK),
-    age: row.at === null ? null : shortAgo(screen.now - row.at),
+    age: rowAge(row, screen.now),
     feedback: text && f ? { text, tone: feedbackTone(f), source: f } : null,
     settled: isSettled
       ? {
@@ -232,52 +277,20 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     body: isOpen ? rowBody(row, isAllShown) : [],
     ...(isOpen ? sideBySideOf(row, isAllShown) : {}),
     buttons: isSettled
-      ? [...rowButtons(row, isAllShown, screen.agent), ...undoButtons(row, screen.agent, screen.now)]
+      ? [...rowButtons(row, isAllShown, screen.agent, outsideOf(screen)), ...undoButtons(row, screen.agent, screen.now)]
       : isOpen
-        ? rowButtons(row, isAllShown, screen.agent).filter(b => !isTyping || b.isOption)
+        ? rowButtons(row, isAllShown, screen.agent, outsideOf(screen)).filter(b => !isTyping || b.isOption)
         : [],
     field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === 'discard') : null,
+    ...(warning && { warning }),
   }
 }
 
-type ClosedLine = {
-  id: string
-  how: Closed['how']
-  title: string
-  at: number
-  outcomeLabel: string
-  delivery: ClosedDelivery
-  mark: ResultMark
-}
-
-type Group = { kind: FoldKind; title: string; mark: Mark | null; rows: RowView[]; closed: ClosedLine[] }
-
-function closedBlock(d: ClosedLine, now: number): RowBlock {
-  const action = closedLineAction(d)
-  const closedDoes: Does = action ? { is: 'press', press: action.press, effects: [], kind: null } : { is: 'nothing' }
-
-  return {
-    kind: 'row',
-    id: `closed ${d.id}`,
-    depth: 1,
-    mark: markOf(d.mark),
-    title: d.title,
-    age: shortAgo(now - d.at),
-    feedback: { text: settledLabel(d.outcomeLabel, d.delivery), tone: 'muted', source: null },
-    settled: null,
-    isDim: true,
-    isSelectable: false,
-    isSelected: false,
-    body: [],
-    buttons: action ? [button(`closed ${d.id} 0`, action.label, 'quiet', closedDoes)] : [],
-    field: null,
-  }
-}
+type Group = { kind: FoldKind; title: string; mark: Mark | null; rows: RowView[]; closed: ClosedLineView[] }
 
 /** A group: its heading with the count that waits, its rows, then its Closed fold, open or shut. */
 function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: LookScreen): Block[] {
   const settled = new Set(g.rows.filter(r => r.state.is === 'settled').map(r => r.id))
-  const total = closedTotal(g.closed, settled)
   const count = waitingCount(g.rows)
   const out: Block[] = [
     {
@@ -302,33 +315,23 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
       isStrong: false,
       depth: 0,
     })
-  if (total === 0) return out
-  const isOpen = ui.unfolded.includes(g.kind)
-  out.push({
-    kind: 'fold',
-    id: `fold ${g.kind}`,
-    depth: 0,
-    text: foldLabel(total),
-    isOpen,
-    change: { closedFold: g.kind },
-  })
-  if (!isOpen) return out
-  const shown = closedShown(g.closed, settled, ui.closedAll.includes(g.kind))
-  out.push(...shown.map(d => closedBlock(d, screen.now)))
-  const earlier = earlierLabel(total, shown.length)
-  if (earlier) out.push({ kind: 'more', id: `earlier ${g.kind}`, depth: 1, text: earlier, change: { earlier: g.kind } })
 
-  return out
+  return [...out, ...closedFoldBlocks(g.kind, g.closed, settled, ui, screen.now)]
 }
 
-function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: number): Group[] {
+function groupsOf(
+  view: SessionView,
+  tab: 'needsYou' | 'findings',
+  shownSince: number,
+  outside: OutsideSession,
+): Group[] {
   if (tab === 'needsYou')
     return NEEDS_YOU_GROUPS.map(g => ({
       kind: g.kind,
       title: g.title,
       mark: { text: g.mark.mark, tone: g.mark.tone, isRunning: false },
       rows: view.needsYou[g.list].filter(r => isDrawnInPlace(r, shownSince)),
-      closed: view.needsYou.closed[g.list].map(d => ({ ...d, title: d.ask })),
+      closed: view.needsYou.closed[g.list].map(d => closedLineView(d, outside)),
     }))
 
   return (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING_GROUPS)[]).map(kind => ({
@@ -336,7 +339,7 @@ function groupsOf(view: SessionView, tab: 'needsYou' | 'findings', shownSince: n
     title: FINDING_GROUPS[kind].title,
     mark: { text: FINDING_GROUPS[kind].mark, tone: FINDING_GROUPS[kind].tone, isRunning: false },
     rows: view.findings.rows.filter(r => r.finding?.kind === kind && isDrawnInPlace(r, shownSince)),
-    closed: view.findings.closed.filter(f => f.kind === kind).map(f => ({ ...f, at: f.closedAt })),
+    closed: view.findings.closed.filter(f => f.kind === kind).map(f => closedLineView(f, outside)),
   }))
 }
 
@@ -346,29 +349,31 @@ const waitsOf = (groups: Group[], collapsed: string[]): RowWait[] =>
     .map(r => ({ id: r.id, isWaiting: isWaitingRow(r), isCollapsed: collapsed.includes(r.id) }))
 
 /** The rows a tab lists, in order, whether each waits on the person, and whether the person collapsed it. */
-export function rowWaits({ view, shownSince }: LookScreen, tab: ShownTab): RowWait[] {
+export function rowWaits(screen: LookScreen, tab: ShownTab): RowWait[] {
+  const { view, shownSince } = screen
   if (tab === 'prs') return prRowWaits(openPrViews(view.prs.drawn), view.lastActions, view.collapsed)
 
-  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince), view.collapsed)
+  return tab === 'overview' ? [] : waitsOf(groupsOf(view, tab, shownSince, outsideOf(screen)), view.collapsed)
 }
 
 function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'findings'): Block[] {
-  const groups = groupsOf(screen.view, tab, screen.shownSince)
-  const empty = emptyTab(screen.view, {
-    tab,
-    agent: screen.agent,
-    drawn: groups.filter(g => g.rows.length > 0 || g.closed.length > 0).length,
-    hasBlocker: false,
-  })
+  const groups = groupsOf(screen.view, tab, screen.shownSince, outsideOf(screen))
+  const stop = tab === 'needsYou' ? stopBlocks(screen.stop, screen.now) : []
+  const drawn = groups.filter(g => g.rows.length > 0 || g.closed.length > 0).length
+  const empty = emptyTab(screen.view, { tab, agent: screen.agent, drawn, hasBlocker: stop.length > 0 })
   if (empty) return [emptyBlock(tab, empty)]
+  if (drawn === 0) return stop
 
-  return groups.flatMap((g, n): Block[] => [
-    ...(n > 0 ? [{ kind: 'rule', id: `rule ${g.kind}`, text: null } as const] : []),
-    ...groupBlocks(g, ui, ui.selected, screen),
-  ])
+  return [
+    ...stop,
+    ...groups.flatMap((g, n): Block[] => [
+      ...(n > 0 ? [{ kind: 'rule', id: `rule ${g.kind}`, text: null } as const] : []),
+      ...groupBlocks(g, ui, ui.selected, screen),
+    ]),
+  ]
 }
 
-export type TabCell = { id: ShownTab; label: string; badge: string | null; isSelected: boolean }
+export type TabCell = { id: ShownTab; label: string; symbol: string; badge: string | null; isSelected: boolean }
 
 export function tabCells(screen: Pick<LookScreen, 'view'>, tab: ShownTab): TabCell[] {
   const { view } = screen
@@ -377,6 +382,7 @@ export function tabCells(screen: Pick<LookScreen, 'view'>, tab: ShownTab): TabCe
   return shownTabs().map(t => ({
     id: t.id,
     label: t.label,
+    symbol: t.symbol,
     badge: tabBadge(t.id, counts),
     isSelected: t.id === tab,
   }))
@@ -386,20 +392,28 @@ export function tabCells(screen: Pick<LookScreen, 'view'>, tab: ShownTab): TabCe
 export function chrome(screen: LookScreen, tab: ShownTab): { banners: BannerView[] } {
   const error = footerError(tab, screen.view.status, screen.view.statusPage)
 
-  return { banners: tabBarBanners([], error, null) }
+  const host = screen.hooksTrust ? [bannerOf('hooks-trust', HOOKS_TRUST_TEXT[screen.hooksTrust])] : []
+
+  return { banners: tabBarBanners(screen.signIn, host, error, screen.pressNote) }
 }
 
 export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
+  return [...pressReadingBlocks(screen.pressReading), ...tabListBlocks(screen, ui)]
+}
+
+function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
     return statusBlocks(screen.view, {
       isUnfolded: id => ui.statusUnfolded.includes(id),
       isCollapsed: id => screen.view.collapsed.includes(id),
+      presses: id => ui.statusEarlier[id] ?? 0,
       goalField,
+      isDoneFoldLevel: screen.isDoneFoldLevel === true,
     })
   }
-  if (ui.tab === 'prs') return prTabBlocks(screen, ui.selected)
+  if (ui.tab === 'prs') return prTabBlocks(screen, ui)
 
   return rowTabBlocks(screen, ui, ui.tab)
 }

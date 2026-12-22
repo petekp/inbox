@@ -3,27 +3,79 @@ import { cellWidth } from '../../core/domain/text'
 import { fitTabs, tabName, type TabNaming } from '../../core/view/tabs'
 import {
   DESKTOP_LINE_PT,
+  LINE_PT,
   LIST_GAP_PT,
   LIST_MARGIN_PT,
   QUIET_BUTTON_GAP_PT,
   ROW_PAD_PT,
+  REPLY_FIELD_LINES,
   SECTION_GAP_PT,
+  TEXT_PILL_PAD_X_PT,
 } from '../../core/view/layout'
 import { TAB_COUNT_GAP } from './tabs-client'
 
-export const REPLY_ROWS = 3
-export const DESKTOP_REPLY_ROWS = 2
-/** The Claude app's Input keeps this width whatever room its Box gives, unless an `overflow="hidden"` Box shrinks it. */
-export const DESKTOP_FIELD_PT = 180
+/** The terminal field's height between one row and `REPLY_FIELD_LINES`. */
+const TERMINAL_FIELD_MIDDLE_ROWS = 3
+/**
+ * The fewest rows a desktop field draws. The Claude app's one-row Input keeps its 180 pt width whatever room its Box
+ * gives, and a field of several rows in a column Box stretches to the column's width (app 18.35363.2).
+ */
+const DESKTOP_FIELD_MIN_ROWS = 2
+/**
+ * The Claude app's Input always draws its submit button beside the field, an empty one for an empty `submitLabel`:
+ * 24 pt wide, 7 pt right of the field, whose focus ring reaches 2 pt past its border (app 18.35363.2, engine 2.1.335).
+ */
+export const DESKTOP_EMPTY_SUBMIT_PT = 24
+export const DESKTOP_FIELD_BUTTON_GAP_PT = 7
+export const DESKTOP_FIELD_RING_PT = 2
+/**
+ * How much narrower an Input's text runs than the field, in points: its padding on both sides. The text starts 11.5 pt
+ * in from the field's left border on app 18.35363.2; the right side is taken to match.
+ */
+const DESKTOP_FIELD_TEXT_INSET_PT = 23
 
 /**
  * The rows a text field needs to show `text` whole, from 1 up to `most`: each of its lines takes the rows `lineRows`
  * counts, and at least one.
  */
-export function fieldRows(text: string, lineRows: (line: string) => number, most: number): number {
+function fieldRows(text: string, lineRows: (line: string) => number, most: number): number {
   const rows = text.split('\n').reduce((n, line) => n + Math.max(1, lineRows(line)), 0)
 
   return Math.min(most, rows)
+}
+
+/**
+ * The rows a terminal field takes for `text`, beside the hint the engine draws for submit label `label`: 1 while it
+ * fits one row of `textColumns` beside `⏎ label`, then `TERMINAL_FIELD_MIDDLE_ROWS`, then `REPLY_FIELD_LINES`. A
+ * field of several rows wraps at its Box's `boxColumns` less the hint, and a line that fills that room wraps too
+ * (Claude Code 2.1.337), so its lines count in one column less. The hint changes with the pane's width, so those rows
+ * count beside its longest form, and a field may show a spare row rather than scroll early.
+ */
+export function terminalFieldRows(
+  text: string,
+  label: string,
+  { textColumns, boxColumns }: { textColumns: number; boxColumns: number },
+  lineRows: (line: string, columns: number) => number,
+): number {
+  const besideSubmit = Math.max(1, textColumns - cellWidth(`⏎ ${label}`) - 1)
+  if (fieldRows(text, line => lineRows(line, besideSubmit), 2) === 1) return 1
+  const besideHint = Math.max(1, boxColumns - cellWidth(`⏎ ${label} · \\⏎ new line`) - 2)
+  const rows = fieldRows(text, line => lineRows(line, besideHint), REPLY_FIELD_LINES)
+
+  return rows <= TERMINAL_FIELD_MIDDLE_ROWS ? TERMINAL_FIELD_MIDDLE_ROWS : REPLY_FIELD_LINES
+}
+/**
+ * The rows a desktop field `fieldPt` wide takes for `text`: the rows its lines wrap to, from
+ * `DESKTOP_FIELD_MIN_ROWS` up to `REPLY_FIELD_LINES`.
+ */
+export function desktopFieldRows(
+  text: string,
+  fieldPt: number,
+  lineRows: (line: string, pt: number) => number,
+): number {
+  const rows = fieldRows(text, line => lineRows(line, fieldPt - DESKTOP_FIELD_TEXT_INSET_PT), REPLY_FIELD_LINES)
+
+  return Math.max(DESKTOP_FIELD_MIN_ROWS, rows)
 }
 export const DESKTOP_WIDE_AT = 50
 export const DESKTOP_TAB_PAD = '\u00a0'.repeat(3)
@@ -58,6 +110,8 @@ export const DESKTOP_CELL_PT = 8.8
 export const DESKTOP_BUTTON_PAD_CELLS = 0.7
 /** The gap between two follow-ups' labels, `Reply` included: `QUIET_BUTTON_GAP_PT` in cells. */
 export const DESKTOP_LINK_GAP_CELLS = QUIET_BUTTON_GAP_PT / DESKTOP_CELL_PT
+/** How far a text control's fill reaches past its label on each side: `TEXT_PILL_PAD_X_PT` in cells. */
+export const DESKTOP_PILL_PAD_CELLS = TEXT_PILL_PAD_X_PT / DESKTOP_CELL_PT
 /** Cells a line of links keeps free past their estimated widths when it decides where to wrap. */
 export const DESKTOP_LINK_SLACK_CELLS = 0.5
 export const UNDO_CELLS = 9
@@ -82,6 +136,13 @@ export const DESKTOP_HAIR_PT = 1
 /** `DESKTOP_HAIR_PT`, across in cells and down in lines. */
 export const DESKTOP_HAIR_CELLS = DESKTOP_HAIR_PT / DESKTOP_CELL_PT
 export const DESKTOP_HAIR_LINES = DESKTOP_HAIR_PT / DESKTOP_LINE_PT
+/** The transparent border of a desktop row frame, which adds to the space around the frame. */
+export const DESKTOP_FRAME_BORDER_PT = 1
+export const DESKTOP_FRAME_BORDER_LINES = DESKTOP_FRAME_BORDER_PT / DESKTOP_LINE_PT
+/** `DESKTOP_FRAME_BORDER_PT` in cells. */
+export const DESKTOP_FRAME_BORDER_CELLS = DESKTOP_FRAME_BORDER_PT / DESKTOP_CELL_PT
+/** A desktop frame's padding `padY` and its border on one side, as written: where its first line starts. */
+export const desktopFrameEdge = (padY: number) => padY + 2 * DESKTOP_FRAME_BORDER_LINES
 /**
  * Where the Status tab's tree line runs on desktop, in cells from a row's mark column: under the middle of a subject's
  * mark, which the Claude app 3.6556 draws 6.4 pt into the column, where a cell is 8.8 pt.
@@ -96,8 +157,13 @@ export const desktopPads = (p: { above: number; below: number }) => ({
   padY: desktopPad(p.above),
   padBelow: desktopPad(p.below),
 })
-/** The margin on each side of the hairline between two desktop sections: half of `SECTION_GAP_PT`, as written. */
-export const DESKTOP_SECTION_SPACE = desktopPad(SECTION_GAP_PT / 2)
+/**
+ * The margin on each side of the hairline between two desktop sections, as written: half of `SECTION_GAP_PT`, less half
+ * the hairline and the border of the frame on that side, so the frames' content sits `SECTION_GAP_PT` apart.
+ */
+export const DESKTOP_SECTION_SPACE = desktopPad((SECTION_GAP_PT - DESKTOP_HAIR_PT) / 2 - DESKTOP_FRAME_BORDER_PT)
+/** The blank lines between sections in the terminal, in every tab: `SECTION_GAP_PT` in whole lines. */
+export const TERMINAL_SECTION_GAP = Math.round(SECTION_GAP_PT / LINE_PT)
 /** A one-line Status row frame's padding on desktop: half of `LIST_GAP_PT` drawn above and below. */
 export const STATUS_PAD_Y = desktopPad(LIST_GAP_PT / 2)
 /** How far a row frame's transparent border insets its content on each side, in points, measured on app 3.6556.2. */

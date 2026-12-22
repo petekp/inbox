@@ -6,13 +6,17 @@ export function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 }
 
+const folded = (text: string) => text.normalize('NFKC').trim().toLowerCase()
+
 /**
- * The option a recommendation names: the one whose words all appear in it,
- * the longest when several do. "Symlink into a PATH folder" names "Symlink
- * into PATH".
+ * The option a recommendation names: the one it is, whatever its case, or else the one whose words all appear in
+ * it, the longest when several do. "Symlink into a PATH folder" names "Symlink into PATH". Words alone cannot tell
+ * "C#" from "C++", and an option of symbols has none.
  */
 export function recommendedOption(options: string[], rec: string | null): string | null {
   if (!rec) return null
+  const exact = options.find(option => option === rec) ?? options.find(option => folded(option) === folded(rec))
+  if (exact !== undefined) return exact
   const named = new Set(words(rec))
   let best: string | null = null
   for (const option of options) {
@@ -25,16 +29,16 @@ export function recommendedOption(options: string[], rec: string | null): string
   return best ?? (byLabel ? (options.find(o => label(o) === byLabel) ?? null) : null)
 }
 
-const QUESTION_WORD = /^\s*(?:what|why|how|which|where|who)\b/i
+const QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i
 
 /**
  * Whether an answer to a question is a question back, which leaves the question open. It ends with a question
- * mark and starts with a question word or names no option, so "Why not Redis?" asks while "Redis?" picks Redis.
+ * mark and starts with a question word, so "Why not Redis?" asks while "Redis?" and "Sure, why not?" answer.
  */
-export function isQuestionBack(answer: string, options: string[]): boolean {
+export function isQuestionBack(answer: string): boolean {
   const text = answer.trim()
 
-  return text.endsWith('?') && (QUESTION_WORD.test(text) || recommendedOption(options, text) === null)
+  return text.endsWith('?') && QUESTION_WORD.test(text)
 }
 
 const FILLER = new Set([
@@ -112,6 +116,7 @@ const GENERIC = new Set([
   'will',
   'shall',
   'might',
+  'may',
   'must',
   'does',
   'did',
@@ -199,6 +204,62 @@ export function repeatsSubject(a: string, b: string): boolean {
   const isRestated = sharesKeyWords(xStems, yStems) === true
 
   return sameAsk(a, b) || (isRestated && !contrasts(x, y) && (within(x, yStems) || within(y, xStems)))
+}
+
+/**
+ * An open question or task of a session under this one in its fleet: a session it started, or one such a session
+ * started, at any depth. `tab` and `terminal` name the Herdr tab and terminal that session runs in. `ask` is cut as the
+ * session's summary cuts it: at most its length, ending in "…" when cut.
+ */
+export type AskBelow = { kind: 'question' | 'task'; ask: string; tab: string; terminal: string }
+
+/**
+ * The stems of words a session uses to pass on another session's ask: who asks or waits, and for what. "approving"
+ * passes an ask on as "approve" does.
+ */
+const PASSING_ON = new Set(
+  ['ask', 'need', 'wait', 'whether', 'approve', 'approval', 'decide', 'decision', 'answer', 'input'].map(meaningOf),
+)
+
+/** The stems of GENERIC, so "picks" fits any ask as "pick" does. */
+const GENERIC_STEMS = new Set([...GENERIC].map(meaningOf))
+
+/** `text` cut as a summary cut `cut`, when `cut` ends in "…": to its length, with "…" in place of the rest. */
+function cutLike(text: string, cut: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim()
+
+  return cut.endsWith('…') && clean.length > cut.length ? `${clean.slice(0, cut.length - 1)}…` : clean
+}
+
+/**
+ * Whether `ask` repeats `below`'s ask with no subject of its own. Leaving out the words that pass an ask on, PASSING_ON
+ * and the words of `below`'s tab and terminal, the two share most key words and hold no CONTRASTS, and every key word
+ * of `ask` is in `below`'s ask or is GENERIC, by its stem. So "Herdr Setup asks whether to merge PR 1480" repeats "Merge PR 1480
+ * into next now that CI is green?", while "Close PR 1480 and delete its branch?" does not repeat "Close PR 1480?".
+ */
+function addsNoSubject(below: AskBelow, ask: string): boolean {
+  const stemsOf = (words: Set<string>) => new Set([...words].map(meaningOf))
+  const naming = stemsOf(keyWords(`${below.tab} ${below.terminal}`))
+  const theirs = keyWords(below.ask)
+  const mine = new Set(
+    [...keyWords(cutLike(ask, below.ask))].filter(w => !PASSING_ON.has(meaningOf(w)) && !naming.has(meaningOf(w))),
+  )
+  const theirStems = stemsOf(theirs)
+  const isRestated = sharesKeyWords(theirStems, stemsOf(mine)) === true
+
+  return (
+    isRestated &&
+    !contrasts(theirs, mine) &&
+    [...mine].every(w => GENERIC.has(w) || GENERIC_STEMS.has(meaningOf(w)) || theirStems.has(meaningOf(w)))
+  )
+}
+
+/**
+ * The ask in `below` that a new question or task repeats, of either kind: first one in the same words, then one it adds
+ * no subject to, as `addsNoSubject` says.
+ */
+export function repeatedBelow(below: readonly AskBelow[], ask: string): AskBelow | undefined {
+  return below.find(b => sameAsk(b.ask, cutLike(ask, b.ask))) ?? below.find(b => addsNoSubject(b, ask))
 }
 
 export function sameAsk(a: string, b: string): boolean {
@@ -297,7 +358,7 @@ export function raisesOnly(a: string, b: string): boolean {
 }
 
 /** The answer the inbox model offers when an ask names no choices. It asks for the same question again, with them. */
-export const LIST_CHOICES = 'List the choices'
+const LIST_CHOICES = 'List the choices'
 
 export function isAskedForChoices(c: Closed): boolean {
   return c.how === 'answered' && c.outcome.trim().toLowerCase() === LIST_CHOICES.toLowerCase()

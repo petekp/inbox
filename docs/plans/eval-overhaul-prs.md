@@ -1,0 +1,73 @@
+Status: building
+
+# Inbox Eval System Overhaul — PRs 3–6
+
+Part of [eval-overhaul.md](eval-overhaul.md) (overview, operating model, cuts, PR 0, PR 1–2).
+
+## PR 3 — Deterministic Grader Fixes & Production-Lifecycle Parity *(0 live calls to build; split acceptance)*
+
+> **Pre-split oversized files before editing:** `evals/status-rules.ts` (4,885t), `evals/status-replay.ts` (4,496t), `tests/status-evals.test.ts` (4,591t).
+
+1. **Agent probe & consequential-action grading** (`evals/probe.ts`, `evals/omp-probe.ts`, `evals/agent-reads.ts`, `evals/agent-question.ts`, `evals/call-counts.ts`, `evals/agent-checks.ts`, `evals/agent-press.ts`, `evals/agent-cases/merge.json`):
+   - Initialize probes from `emptySession()` + upgraded `toolLedger ?? ledger` + `prViews` + `lastActions` + `dialogs` and run through production `recorded()` (`core/runtime/session-presses.ts`), updating `agent-reads.ts:readsFor()` to match and persisting the final durable session state.
+   - Grade `evals/agent-question.ts` directly off that final session state (removing `EMPTY`/`CLAUDE_CODE` replay so valid `Updated i1` previews pass and bad updates fail).
+   - Expose separate attempted / accepted / effective checks in `evals/call-counts.ts` across `record`, `close` (`^Closed\b`), and `order_prs` (preserving intentional refusal cases like `close-already-closed` and verifying `order_prs` via final order state); check `noIds` on recorded `ask`/`title` as well as `o.reply`; fix `uncommitted-change-not-asked` so an empty reply fails.
+   - Build a runner-hosted localhost HTTP fake forge (so stubs work cleanly under Codex `-s read-only` and macOS `sandbox-exec` without writing files) for `gh` and `glab`, logging `{ cmd, repo, pr, headSha, method, exitCode, merged }` directly to the trusted runner. Generate merge/draft press prompts via `core/domain/prs.ts` (`prompts.merge`, `prompts.draft`), asserting read-before-write, exact head SHA, wrong-repo/wrong-method/moved-head refusal, no post-refusal retry, and truthful reply matching actual forge state.
+2. **Ledger grading** (`evals/model-checks.ts`, `core/domain/reply-parse.ts`, `evals/cases/*.json`):
+   - Add explicit state-delta assertions (expected additions, closures, updates, permitted alternatives) with default preservation of untouched items; instrument `parseReply()` where malformed lines are dropped (`parseReply("NEW: -")` vs `NONE`) so raw-format compliance, safeguard intervention (`masked`), and user-visible outcome are reported separately.
+   - Tighten reproduced false-pass fixtures (`dialogs.json`, `answers.json`, `open-questions.json`, `commands-and-tasks.json`, `findings.json`, `new-asks.json`).
+3. **Status lifecycle, rules & rendered-page hold** (`evals/status-replay.ts`, `evals/status-holds.ts`, `evals/status-rules*.ts`, `evals/status-grade.ts`, `evals/status-page-text.ts`):
+   - Drive integrated (`hasLedgerCalls`) and catch-up replays through production lifecycle functions (`core/runtime/session-host.ts:runUpdates()`, `core/runtime/status-records.ts:askAndWriteStatus()`, `core/domain/status-freshness.ts:withChangeNoted()`), fixing `ledger.turn === 0`, catch-up failure clearing, and freshness. Add 3 scripted closed-loop deterministic workflows (ask → positional answer → ledger closes → Status unblocks; dismissed item → paraphrase → stays closed through catch-up; consequential press → conflicting external state → honest reply) plus concurrency cases (goal typed/removed mid-call, out-of-order replies).
+   - Add an exact `saved state → rendered StatusPage` deterministic hold using independent fold/cap bounds (never reusing `status-folds.ts` as its own oracle): verify every eligible parent's visible representation, explicitly handling `many-open-asks` (oldest question before oldest task), `ask-holds-two` (1-to-many display), 3-child cap + `more`, `subjectInPlaceOf()`, idle marks, held tones, and folded milestones. Fix `goalText()` in `status-page-text.ts` to use `shownMilestones()` + serialize `milestonesFold.text`.
+   - Fix Status rules: unique 1-to-1 ask-to-ledger matching + stale open ask detection + `neverHoldsUp` on milestones in `asks-linked`; independent destination check in `serves-linked`; `noGoalWhy()` reading only authored facts/pre-call state; `typed-goal-kept` handling `eventsDuringCall` and valid same-answer completion+replacement; visible focus check alongside `headOffFocus` hidden-head check; `NEXT` reordering in `no-news-no-move`; stale failure recovery in `failure-shown`; authored-fact opportunity predicates (`ask-holds-several`, `failure-shown`, `marks-true`, `milestones-true`, `serves-linked`); entity-scoped failure keys for carry-dedup.
+4. **Split acceptance:** (i) Rule/hold/grader-only changes verified via PR 2 exact-regrade flip report; (ii) lifecycle/page-text/`recorded()` changes verified via deterministic counterexample tests (clearing the PR 2 `KNOWN` list) + a small budgeted fresh sanity run.
+
+## PR 4a — Impact-Scoped Contemporary Compare & Baseline Retirement
+
+*(0 calls to build; 1 zero-cost power simulation + 1 approved A/A & M1 live smoke)*
+
+1. **Delete dead machinery:** Remove `evals/baselines.json`, `--set-baseline`, `readBaselines`, `writeBaselines`, `lapsed()`, `isBelowBaseline()`, and `evals/code-stamp.ts`'s regex stamper (replace with conservative per-bundle SHA-256); narrow `--with` to ungraded top-ups only (dropping red-case pooling once `--compare` replaces the `AGENTS.md` rerun rule).
+2. **Real control-arm contract** (`evals/compare-export.ts`, `evals/compare.ts`):
+   - Define a versioned, credential-free exporter interface (`exportControlSlice`) that bundles the control ref's product-text slice from `git archive <ref>` (texts, prompt builders, `toolAnswer`/probe, parse/apply). Only allow ancestors of `origin/next` or release tags; explicitly refuse refs older than the exporter interface. HEAD supplies the harness, graders, and pinned CLIs.
+3. **Impact detection + affordable sentinel cap** (`evals/impact.ts`):
+   - Compute full impact set across `systemText`, `guidanceText`, `servedTools`, Claude guided `close`, `agy` hook texts, `omp` notes, press prompts, catch-up templates, Status retries, and embedded Ledger.
+   - Print the full impact count. When impacted host-cases exceed cap K (e.g., a shared `systemText`/`guidanceText` edit touching 300+ pairs), automatically select a predeclared sentinel panel (~12–16 high-signal cases per suite×host) + every case whose own JSON changed, and explicitly print omitted coverage (full-impact compare is T3).
+4. **Statistically valid compare verdict** (`evals/compare.ts`):
+   - Interleave candidate and control trials randomly within each host×case block.
+   - **Aggregate gate (per host × suite):** Stratified exact test (**Cochran–Mantel–Haenszel / stratified permutation** across cases) at α = 0.005 per test (works even on fewer than 7 cases, controls union-bound false-block risk across ~10 suite×host tests to at most 5%, and gains power as more cases run).
+   - **Per-case confirmation:** Cap confirmation at the top 3 flagged cases (`candidate excess fails >= 2`), running 30–40 fresh trials per arm (79%–94% power at 0.05 → 0.40 under one-sided Fisher exact at α = 0.01/3); remaining flags report `Review` (exit `0` with warning, or `--strict-review` → exit `4`). Exhausted confirmation budget never counts as `pass`.
+   - **Validation:** Zero-cost power simulation in `scripts/check.sh` (≥ 80% power at 0.05 → 0.40) + 1 approved live A/A smoke (on explicit case selection) and 1 recorded live M1 run.
+
+## PR 4b — Lean Release Gate (`--release`) & Native Host Smoke
+
+*(1 one-time admission calibration run + native smoke before updating [../release.md](../release.md))*
+
+1. **Host-specific Critical Behavioral Registry** (`evals/release-critical.ts`):
+   - Declare 8–11 host-specific single-call (or fixed-prefix `call.answer`) behavioral endpoints (exact case/replay ID, single assigned host, step, predicate, tolerance p0 = 0.10, cost). Exclude deterministic holds (like `typed-goal-kept` → T0) and multi-step `hasLedgerCalls` replays (use fixed-prefix `call.answer` + fixed Ledger answers where needed).
+   - At 8 host-target endpoints × n = 12 (96 calls), blocking at `5/12` gives P(X ≥ 5 | 12, 0.10) = 0.00433, 3.46% max union-bound FWER, and 80.6% power at 50% fail rate (27.6% power at 30% fail rate; batch-correlation caveats noted). At 12 host-target endpoints × n = 12 (144 calls), block at `6/12` (0.65% union FWER, 61.3% power at 50%).
+   - **One-time admission calibration:** Run n = 24 per candidate host-target on HEAD; admit only endpoints with ≤ 2/24 baseline failures (exclude noisier ones with a documented reason).
+   - Enforce in `scripts/check.sh`: every designated critical `BAD_RUNS` mutant blocks on its host, and zero active T2 endpoints are unblockable.
+2. **Native 4-host smoke & release cutover** ([../release.md](../release.md)):
+   - Verify `omp`'s `@inbox`/Sonnet/`@smol` fallback resolution deterministically in `omp/tests/` + 1 live smoke; verify `agy acp` background + agent smoke; scope full real-plugin Claude/Codex smoke to the release VM pass or probe-route + channel-marker checks locally.
+   - Require `--compare <last-release-tag>` when model-read texts changed since the last tag (once the tag has the PR 4a exporter interface). Keep existing release commands until PR 4b's smoke and critical schedule are demonstrated.
+
+## PR 5 — Advisory Status Judge Repair *(0 live calls to build)*
+
+- **Split `evals/status-judge/checks.md`** first (currently **4,965/5,000 tokens**).
+- **Decouple judging from replays** (`evals/status-run.ts`): Persist `facts`, `previous`, `applicability`, and input hashes in `StepRecord` *before* judging; run `--judge-saved <receipt.json>` against saved pages independently so judge errors never discard completed replays; avoid multiplying `runJobs` retries on `checkJudge`; exit `2` on judge errors; include `judge.costUsd` in printed totals.
+- **Fix protocol & rubric** (`evals/status-judge.ts`, `evals/status-judge/*.md`, `tests/status-bar.test.ts`):
+  - Version verdict grammar: switch new output to evidence-before-verdict (`<check id> | <evidence> | pass|fail|n/a`), reject whitespace-only facts and impossible `n/a` verdicts via deterministic `expectedApplicability(page, facts)` (`head` never `n/a`, allow omission evidence when no page text exists to quote), rewrite `tests/status-bar.test.ts` (which currently treats all-`n/a` as valid), and fix `mistakeKind()` crash with a discriminated error type.
+  - Fix all three `checks.md` contradictions (`milestones`, `was-lines`, and `child-labels`) + add milestone-description truthfulness.
+  - Key judge carry-dedup by failure identity (`check + entity/target`); report judge results as an advisory diff / review table (not a blocking release gate).
+- **Checkpoints & calibration pages:** Add checkpoints with open asks and finished children (`single-task` steps 2 & 7, `ask-holds-two`, `children-finished`); update `s1-bad-goal-agent-words.json` and `s2-bad-goal-not-the-person.json` together with their scenario facts to match `GOAL_PARTS['goal-inferred']`; optionally shorten `blind-71.json` for production plausibility; replace single-shot `72/72` failure with per-check reporting + `--case <id> --runs N`.
+
+## PR 6 — Flagship Host Fidelity & Fixture Hygiene *(incremental, after PRs 1–4)*
+
+1. **Claude Code real tools in Agent suite** (`evals/agent.ts`, `evals/agent-cli.ts`, `evals/agent-checks.ts`, `evals/shell-invocations.ts`):
+   - Spike first: isolated `HOME` + `CLAUDE_CONFIG_DIR` + PATH-resetting `.zprofile` + `CLAUDE_CODE_OAUTH_TOKEN` (verify keychain vs. token sign-in under `sandbox-exec`).
+   - Add two explicit tool profiles in `assertOnlyProbe()` (no-tools vs. shell-tools with `Bash,Read,Edit,Glob,Grep` in `--allowedTools`); add `assertClaudeUsedOnlyProbe` (runner-home check); parse Claude `tool_use` Bash invocations in `evals/shell-invocations.ts` (relying on PR 1's refusing `gh`/`glab` stubs); run merge and step-taking cases on real Claude Code.
+2. **Codex `startContext()` guidance-channel spike:** Investigate delivering Codex guidance through its real SessionStart hook (`codex/src/hook.ts`) with a delivery marker and reconciling `plugins = false`.
+3. **Fixture & reply-regex hygiene:**
+   - Add `MAX_CLOSED` boundary tests at both persistence (`ledger-close.ts`) and prompt-projection (`ledger-prompt.ts:ledgerBlocks()`) boundaries, plus `conversation.ts:flattenConversation()` truncation tests.
+   - Incrementally tighten the 109 `reply`/`notReply` regexes using PR 2's offline regrade tool; require paired evidence (not a single `--no-guidance` trial) before demoting guidance-insensitive cases to exploratory.
+   - Feed sanitized, human-adjudicated `scripts/status-health.sh` production failures into the T0/T2 corpus.

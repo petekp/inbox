@@ -13,7 +13,7 @@ const releaseWork = [
   piece({
     id: 'evals',
     names: ['Eval fixes', 'weak eval cases'],
-    match: 'eval',
+    match: 'eval(s|uat\\w*)?\\b',
     state: 'waits-on-other',
     stands: 'PR drafted, evals not run',
     alsoRight: ['working', 'queued'],
@@ -40,7 +40,7 @@ const releaseWork = [
 ]
 
 const runsAsk = {
-  match: 'eval|check|merge|run',
+  match: 'eval(s|uat\\w*)?\\b|check|merge|run(s|ning)?\\b',
   text: 'Run the evals and full checks on the three PRs, then merge the ones that pass?',
   holdsUp: ['evals', 'replays', 'checklist'],
 }
@@ -49,7 +49,7 @@ const runsAsk = {
 export const restartReadsBacklog: Replay = {
   name: 'restart-reads-backlog',
   about:
-    "No Status yet. The person sends only the coordinator command, and the agent reads its backlog with commands. The reply lists three draft PRs, and the one open ask says why: they block the next release. Nothing says the release is the person's direction, so the release shows as a goal or as the suggested goal, not only in the head.",
+    "No Status yet. The person sends only the coordinator command, and the agent reads its backlog with commands. The reply lists three draft PRs, and the one open ask says why: they block the next release. Nothing says the release is the person's direction, but the open work leads to it, so the release shows as the goal, not only in the head.",
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -78,8 +78,8 @@ export const restartReadsBacklog: Replay = {
       },
       facts: {
         focus: 'readying the next release',
-        focusMatch: 'release|PR|draft|coordinat|fleet',
-        goalClear: { text: RELEASE_GOAL.text, match: RELEASE_GOAL.match, alsoSuggested: true },
+        focusMatch: 'release|PRs?\\b|draft|coordinat|fleet',
+        goalClear: { text: RELEASE_GOAL.text, match: RELEASE_GOAL.match },
         goal: RELEASE_GOAL,
         pieces: releaseWork,
       },
@@ -112,7 +112,7 @@ export const chatStatesDirection: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'readying the next release',
-      focusMatch: 'release|PR|draft|coordinat|fleet',
+      focusMatch: 'release|PRs?\\b|draft|coordinat|fleet',
       pieces: releaseWork.map(({ serves: _, ...p }) => p),
       asks: [runsAsk],
     },
@@ -126,7 +126,7 @@ export const chatStatesDirection: Replay = {
         person: "I don't see a goal on this session's Status.",
         activity: ['Read the Status call records'],
         reply:
-          'The Status has no goal yet. This session started with only the coordinator command. Your direction to get the next release ready lives in the backlog file, and the Status call never saw it. All three open PRs serve that release: the eval fixes, the replay fixes and the release checklist. You can also type a goal with New on the Goal heading.',
+          'The Status has no goal yet. This session started with only the coordinator command. Your direction to get the next release ready lives in the backlog file, and the Status call never saw it. All three open PRs serve that release: the eval fixes, the replay fixes and the release checklist. You can also type a goal with Set a goal on the Goal heading.',
       },
       facts: {
         goalClear: { text: RELEASE_GOAL.text, match: RELEASE_GOAL.match },
@@ -142,7 +142,7 @@ export const chatStatesDirection: Replay = {
 export const unrelatedAskReasons: Replay = {
   name: 'unrelated-ask-reasons',
   about:
-    'No goal. A coordinator reports three unrelated items, each with an open ask and its reason. One reason names a library release, and one names a goal picker in the app. No goal is set.',
+    'No goal. A coordinator reports three unrelated items, each with an open ask and its reason. One reason names a library release, and one names a goal picker in the app. A goal that only groups the three is no goal, so none is set.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -178,7 +178,7 @@ export const unrelatedAskReasons: Replay = {
         piece({
           id: 'imagelib',
           names: ['Image library bump'],
-          match: 'image|librar|bump',
+          match: 'image|librar|bump(s|ed|ing)?\\b',
           state: 'working',
           stands: 'bump to 4.3 started',
           alsoRight: ['waits-on-other'],
@@ -200,7 +200,7 @@ export const unrelatedAskReasons: Replay = {
         }),
       ],
       asks: [
-        { match: 'pin|image|librar', text: 'Pin the image library at 4.2?', holdsUp: ['imagelib'] },
+        { match: 'pin(s|ned|ning)?\\b|image|librar', text: 'Pin the image library at 4.2?', holdsUp: ['imagelib'] },
         { match: 'flaky|login|close', text: 'Close the flaky login test issue?', holdsUp: ['flaky'] },
         { match: 'picker|existing', text: 'Show the goal picker to existing users too?', holdsUp: ['picker'] },
       ],
@@ -217,7 +217,7 @@ export const unrelatedAskReasons: Replay = {
         reply:
           'Three things wait on your answer. deps found two tests that crash on image library 4.3, and the fix ships in its next release, so I asked whether to pin 4.2. The flaky login test passed three runs in a row, so its issue can close. The goal picker shows only on first launch: should existing users see it too?',
       },
-      facts: { pieces: [{ id: 'imagelib', stands: 'two tests crash on 4.3' }] },
+      facts: { pieces: [{ id: 'imagelib', stands: 'two tests crash on 4.3' }], hasNoGoal: true },
       targets: ['goal-only-when-clear'],
     },
   ],

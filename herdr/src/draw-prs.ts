@@ -1,9 +1,18 @@
+import { prNumberText } from '../../core/domain/forge'
 import type { PrCheck, PrThread, PrView } from '../../types'
-import { feedbackOf, feedbackText, feedbackTone, hasAge, markedFeedbackText } from '../../core/view/feedback'
+import {
+  feedbackOf,
+  feedbackText,
+  feedbackTone,
+  hasAge,
+  markedFeedbackText,
+  prStoppedWarningOf,
+  stoppedWarningOf,
+} from '../../core/view/feedback'
 import type { PressState } from '../../core/view/feedback'
 import { prPressEffect } from '../../core/view/pr-press'
 import type { PrAction } from '../../core/view/pr-press'
-import { OTHER_PRS_TEXT, otherPrsStart } from '../../core/view/pr-order'
+import { OTHER_PRS_TEXT, otherPrsStart, rankAgainPlan } from '../../core/view/pr-order'
 import {
   PR_GROUP_TITLES,
   PR_QUOTE_CHARS,
@@ -31,14 +40,19 @@ import { isDismissed } from '../../core/view/pr-views'
 import type { DrawnPr } from '../../core/view/pr-views'
 import { checkKey, commentParts, readableComment, threadWhere } from '../../core/domain/prs'
 import { bannerOf } from '../../core/view/banners'
-import { emptyTab } from '../../core/view/empty-tab'
+import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
+import { closedLineView } from '../../core/view/closed-line'
+import { drawnPrIds } from '../../core/view/pr-closed'
+import { closedFoldBlocks } from './draw-closed'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
+import { closedTotal } from '../../core/view/closed-fold'
+import type { OutsideSession } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
 import { clipLabel } from '../../core/domain/text'
-import { agedText, button, emptyBlock } from './blocks'
+import { agedText, button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, Button, Does, LineBlock, Mark, RowBlock, Tone } from './blocks'
-import type { LookScreen } from './draw'
+import type { LookScreen, LookUi } from './draw'
 
 const LOOK = 'herdr'
 
@@ -52,9 +66,11 @@ const PR_TONE: Record<Exclude<(typeof PR_TONES)[keyof typeof PR_TONES], null>, T
   error: 'error',
 }
 
+export const outsideOf = (screen: Pick<LookScreen, 'isSendHeld'>): OutsideSession => ({ isSendHeld: screen.isSendHeld })
+
 /** A PR plan's button, which runs its open or refresh first. */
 function prButton(pr: PrView | null, a: PrAction, id: string): Button {
-  const effect = pr ? prPressEffect(pr, a.press) : null
+  const effect = prPressEffect(pr, a.press)
   const does: Does = { is: 'press', press: a.press, effects: effect ? [effect] : [], kind: a.kind }
   const b = button(id, a.label, a.emphasis, does, a.hotkey)
 
@@ -79,7 +95,8 @@ const markOf = (m: PrRowMark): Mark => ({
   isRunning: m.isRunning,
 })
 
-type PrRow = Omit<RowBlock, 'isSelected' | 'body' | 'buttons'> & {
+type PrRow = Omit<RowBlock, 'isSelected' | 'body' | 'buttons' | 'warning'> & {
+  warning: string | null
   body: RowBlock['body']
   buttons: Button[]
 }
@@ -88,8 +105,11 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
   const id = prThreadId(pr, t)
   const text = threadRowText(pr, t, screen.view.lastActions)
   const { rest } = commentParts(t.body)
-  const { keys, more } = splitFollowUps(threadActions(pr, t, presses))
+  const plan = threadActions(pr, t, presses, outsideOf(screen))
+  const { keys, more } = splitFollowUps(plan.actions)
   const reply = t.reply ? `@${t.reply.author}: ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : null
+  const quote = rest ? clipLabel(rest, PR_QUOTE_CHARS) : ''
+  const feedback = prFeedback(screen, id)
 
   return {
     kind: 'row',
@@ -98,24 +118,29 @@ function threadRow(screen: LookScreen, pr: PrView, t: PrThread, presses: PressSt
     mark: markOf(text.mark),
     title: text.title,
     age: t.at === null ? null : shortAgo(screen.now - t.at),
-    feedback:
-      prFeedback(screen, id) ?? (text.fold?.note ? { text: text.fold.note, tone: 'muted', source: null } : null),
+    feedback: feedback ?? (text.fold?.note ? { text: text.fold.note, tone: 'muted', source: null } : null),
     settled: null,
     isDim: text.mark.isDone,
     isSelectable: text.fold === null,
     body: [
-      ...(rest ? [{ part: 'detail' as const, text: clipLabel(rest, PR_QUOTE_CHARS), tone: null }] : []),
+      ...(quote ? [{ part: 'detail' as const, text: quote, ...spansOf(quote), tone: null }] : []),
       { part: 'detail', text: `${threadWhere(t)}${DOT}@${t.author}`, tone: 'muted' as const },
-      ...(reply ? [{ part: 'detail' as const, text: reply, tone: null }] : []),
+      ...(reply ? [{ part: 'detail' as const, text: reply, ...spansOf(reply), tone: null }] : []),
     ],
-    buttons: [...keys, ...more].map((a, n) => prButton(pr, a, `${id} ${n}`)),
+    buttons: [
+      ...sessionButtons(id, plan.sessionKey),
+      ...[...keys, ...more].map((a, n) => prButton(pr, a, `${id} ${n}`)),
+    ],
     field: null,
+    warning: stoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null),
   }
 }
 
 function checkRow(screen: LookScreen, pr: PrView, c: PrCheck, presses: PressState): PrRow {
   const id = prCheckId(pr, c)
   const text = checkRowText(pr, c)
+  const plan = checkActions(pr, c, presses, outsideOf(screen))
+  const feedback = prFeedback(screen, id)
 
   return {
     kind: 'row',
@@ -124,13 +149,17 @@ function checkRow(screen: LookScreen, pr: PrView, c: PrCheck, presses: PressStat
     mark: markOf(text.mark),
     title: text.lead ? `${text.lead} / ${text.title}` : text.title,
     age: c.finishedAt === undefined ? null : shortAgo(screen.now - c.finishedAt),
-    feedback: prFeedback(screen, id) ?? (text.fold ? { text: text.fold.note, tone: 'muted', source: null } : null),
+    feedback: feedback ?? (text.fold ? { text: text.fold.note, tone: 'muted', source: null } : null),
     settled: null,
     isDim: false,
     isSelectable: text.fold === null,
     body: [{ part: 'detail', text: text.meta, tone: 'muted' }],
-    buttons: checkActions(pr, c, presses).map((a, n) => prButton(pr, a, `${pr.ref} ${checkKey(c)} ${n}`)),
+    buttons: [
+      ...sessionButtons(id, plan.sessionKey),
+      ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${checkKey(c)} ${n}`)),
+    ],
     field: null,
+    warning: stoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null),
   }
 }
 
@@ -150,17 +179,19 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
         },
       ]
     : []
-  const mark = settledMark(state)
+  const mark = settledMark(state).text
+  const label = settledLabel(state.label, state.delivery, state.reply)
 
   return {
     kind: 'row',
     id,
     depth: 0,
-    mark: { text: mark.text, tone: mark.tone ?? 'muted', isRunning: mark.isRunning },
+    mark: null,
+    isAtEdge: true,
     title: pr.title,
-    age: `#${pr.number}`,
+    age: prNumberText(pr.ref, pr.number),
     feedback: null,
-    settled: { label: settledLabel(state.label, state.delivery, state.reply), tone: 'muted', tint: null, at: state.at },
+    settled: { label: mark ? `${mark} ${label}` : label, tone: 'muted', tint: null, at: state.at },
     isDim: true,
     isSelectable: false,
     isSelected: false,
@@ -180,6 +211,9 @@ function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected:
   const shown = shownReadiness(pr, sync, isSent, screen.agent)
   const tone = shown ? PR_TONES[shown.status] : null
   const isLastShown = !isDismissed(lastActions, pr.ref) && isBlockPressShown(pr, lastActions)
+  const plan = prBlockActions(pr, isSent, screen.view.prs.branchRef, presses, sync, outsideOf(screen))
+  const feedback = isLastShown ? prFeedback(screen, prMarkId(pr.ref)) : null
+  const warning = prStoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null)
   const groups = prBlockRows(pr, false, {
     thread: t => threadRow(screen, pr, t, presses),
     check: c => checkRow(screen, pr, c, presses),
@@ -201,12 +235,14 @@ function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected:
             const isSelected = r.isSelectable && r.id === selected
             const isCollapsed = screen.view.collapsed.includes(r.id)
             const isOpen = isSelected && !isCollapsed
+            const { warning, ...row } = r
             return {
-              ...r,
+              ...row,
               isSelected,
               ...(isCollapsed && { isCollapsed }),
               body: isOpen ? r.body : [],
               buttons: isOpen ? r.buttons : [],
+              ...(isOpen && warning && { warning }),
             }
           }),
         ]
@@ -215,15 +251,17 @@ function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected:
     {
       kind: 'pr',
       id: prMarkId(pr.ref),
-      number: `#${pr.number}`,
+      number: prNumberText(pr.ref, pr.number),
       title: pr.title,
       status: shown && { text: shown.head, tone: tone ? PR_TONE[tone] : 'muted' },
       unlisted: shown?.unlisted ?? [],
       error: pr.error ? prRefreshFailedText(pr.error) : null,
-      buttons: prBlockActions(pr, isSent, screen.view.prs.branchRef, presses, sync).map((a, n) =>
-        prButton(pr, a, `${pr.ref} ${n}`),
-      ),
-      feedback: isLastShown ? prFeedback(screen, prMarkId(pr.ref)) : null,
+      warning,
+      buttons: [
+        ...sessionButtons(pr.ref, plan.sessionKey),
+        ...plan.actions.map((a, n) => prButton(pr, a, `${pr.ref} ${n}`)),
+      ],
+      feedback,
     },
     ...rowsOf(PR_GROUP_TITLES.threads, groups.threads, 'threads'),
     ...rowsOf(PR_GROUP_TITLES.checks, groups.checks, 'checks'),
@@ -231,13 +269,14 @@ function prBlocks(screen: LookScreen, d: DrawnPr, presses: PressState, selected:
   ]
 }
 
+/** A muted line of the PRs tab, at the edge where a PR's title and the Closed fold start. */
 const note = (id: string, text: string, tone: Tone): Block => ({
   kind: 'note',
   id,
   text,
   tone,
   isHead: true,
-  isAtEdge: false,
+  isAtEdge: true,
   isStrong: false,
   depth: 0,
 })
@@ -274,7 +313,7 @@ function noticeBlocks(screen: LookScreen, notice: ReturnType<typeof ghNoticeOf>)
 }
 
 /** The agent's order: its title and reason, then the changed line with Rank again. */
-function orderLines(screen: LookScreen): Block[] {
+function orderLines(screen: LookScreen, presses: PressState): Block[] {
   const order = screen.view.prs.order
   if (!order) return []
   const changed = order.changed
@@ -282,10 +321,16 @@ function orderLines(screen: LookScreen): Block[] {
     { kind: 'line', id: 'pr order', text: order.title, under: order.why, buttons: [], feedback: null },
   ]
   if (!changed) return lines
-  const buttons = changed.actions.map((a, n) => prButton(null, a, `order ${n}`))
+  const plan = rankAgainPlan(changed.actions, presses, outsideOf(screen))
+  const buttons = [
+    ...sessionButtons(RANK_AGAIN_ID, plan.sessionKey),
+    ...plan.actions.map((a, n) => prButton(null, a, `order ${n}`)),
+  ]
   const feedback = changed.showsPress ? prFeedback(screen, RANK_AGAIN_ID) : null
+  const warning = prStoppedWarningOf(screen.isSendHeld, plan.actions, feedback?.text ?? null)
+  const line: Block = { kind: 'line', id: RANK_AGAIN_ID, text: changed.text, under: null, buttons, feedback }
 
-  return [...lines, { kind: 'line', id: RANK_AGAIN_ID, text: changed.text, under: null, buttons, feedback }]
+  return [...lines, warning ? { ...line, warning } : line]
 }
 
 /** Clear merged and closed, on its own line under the notice and Refresh PRs, with its button at the line's end. */
@@ -301,13 +346,15 @@ function clearLine(screen: LookScreen): Block[] {
 const ruleBetween = (ref: string): Block => ({ kind: 'rule', id: `rule ${ref}`, text: null })
 
 /** The PRs tab as the look draws it, from the shared PR plans in the desktop look's order. */
-export function prTabBlocks(screen: LookScreen, selected: string | null): Block[] {
+export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected' | 'unfolded' | 'closedAll'>): Block[] {
   const { view } = screen
+  const { selected } = ui
   const prs = view.prs
+  const drawnIds = drawnPrIds(prs.drawn)
   const empty = emptyTab(view, {
     tab: 'prs',
     place: PLACE,
-    drawn: prs.drawn.length,
+    drawn: prs.drawn.length + closedTotal(prs.closed, drawnIds),
     isFetchingPrs: screen.isFetchingPrs,
   })
   if (empty) {
@@ -327,8 +374,18 @@ export function prTabBlocks(screen: LookScreen, selected: string | null): Block[
   return [
     ...noticeBlocks(screen, notice),
     ...clearLine(screen),
-    ...orderLines(screen),
+    ...orderLines(screen, presses),
     ...prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
-    ...(prs.olderText ? [ruleBetween('older prs'), note('older prs', prs.olderText, 'muted')] : []),
+    ...(prs.olderText
+      ? [...(prs.drawn.length > 0 ? [ruleBetween('older prs')] : []), note('older prs', prs.olderText, 'muted')]
+      : []),
+    ...(prs.drawn.length === 0 ? [note('no open prs', noOpenPrsText(screen.isFetchingPrs), 'muted')] : []),
+    ...closedFoldBlocks(
+      'pr',
+      prs.closed.map(d => closedLineView(d)),
+      drawnIds,
+      ui,
+      screen.now,
+    ),
   ]
 }

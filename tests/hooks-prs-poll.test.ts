@@ -3,6 +3,9 @@ import { test } from './test-with-timeout'
 import type { Engine, MockClock } from 'claude-code/testing'
 import { w, world } from './hooks-world'
 import { PANE } from './hooks-helpers'
+import { BLOCKED_PR } from './session-helpers'
+import { prSharedStore } from '../hooks/mod/mod-pr-shared'
+import type { PrShared } from '../core/domain/pr-fetch'
 
 const PR_12_VIEW = JSON.stringify({
   number: 12,
@@ -206,4 +209,62 @@ test('Open PR opens the PR’s page and reads the PR again, so the tab shows a c
 
   expect(w.ran).toContainEqual(['open', 'https://github.com/acme/greet/pull/12'])
   expect(await pane.find({ text: /Linked work, renamed$/ })).toBeDefined()
+})
+
+test('a write of the shared PR views keeps a view another session wrote between its read and its write', async () => {
+  const theirs = { ...BLOCKED_PR, ref: 'acme/app#7', fetchedAt: 1_000_000 }
+  const ours = { ...BLOCKED_PR, ref: 'acme/greet#12', fetchedAt: 1_000_000 }
+  let stored: PrShared = { views: {}, limit: null }
+  let version = 1
+  let isTheirsWritten = false
+  const writeTheirs = () => {
+    isTheirsWritten = true
+    stored = { ...stored, views: { ...stored.views, [theirs.ref]: theirs } }
+    version++
+  }
+  const shared = prSharedStore({
+    store: {
+      get: async () => stored,
+      set: async (_key, value) => {
+        stored = value as PrShared
+        version++
+      },
+      delete: async () => undefined,
+      keys: async () => ['gh:shared'],
+      versions: async () => ({
+        get: async () => {
+          const read = { value: stored, version }
+          if (!isTheirsWritten) writeTheirs()
+          return read
+        },
+        set: async (_key, value, ifVersion) => {
+          if (ifVersion !== version) return { isSet: false }
+          stored = value as PrShared
+          version++
+          return { isSet: true }
+        },
+      }),
+    },
+    sleep: async () => undefined,
+    log: () => undefined,
+  })
+
+  await shared.write(cur => ({ ...cur, views: { ...cur.views, [ours.ref]: ours } }))
+
+  expect(Object.keys(stored.views).sort()).toEqual(['acme/app#7', 'acme/greet#12'])
+})
+
+const sharedRefs = () => Object.keys(JSON.parse(w.stored.get('gh:shared') ?? '{"views":{}}').views).sort()
+
+test('on Claude Code before 2.1.333, whose store keeps no versions, a PR fetch still shares its PR views', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.engineVersion = '2.1.332'
+  w.ghAnswers.push({ match: isPr12View, stdout: PR_12_VIEW }, NO_THREADS)
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await linkPr12($)
+  await clock.settle()
+
+  expect(sharedRefs()).toEqual(['acme/greet#12'])
 })

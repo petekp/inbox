@@ -4,6 +4,7 @@ import { countsText } from '../core/view/status-folds'
 import { WAS_LABEL } from '../core/view/status-page'
 import { mergedLine, STALL_GAP } from '../core/view/status-page-parts'
 import type { StatusPage, StatusRow, StatusStall } from '../core/view/status-page'
+import { goalNotes } from '../core/view/status-goal-page'
 import type { MilestoneRow } from '../core/view/status-goal-page'
 import { milestoneRows } from '../core/view/status-folds'
 import { LATER_TEXT } from '../core/view/status-path'
@@ -33,12 +34,18 @@ function rowText(r: StatusRow): string[] {
       const branch = r.branch === null ? '  ' : `${'  '.repeat(r.depth - 1)}  ${r.branch === 'last' ? '└' : '├'} `
       return [`${branch}${r.mark} ${r.name}`]
     }
+    case 'ask': {
+      const branch = r.branch === null ? pad : `${'  '.repeat(r.depth - 1)}  ${r.branch === 'last' ? '└' : '├'} `
+      return [`${branch}${r.mark} ${r.text}`]
+    }
     case 'more':
       return [r.branch === null ? `  ${r.text}` : `${'  '.repeat(r.depth - 1)}  └ ${r.text}`]
     case 'fold':
       return [`${pad}${r.mark} ${r.text}`]
     case 'done-fold':
       return [`${pad}› ${r.text}`]
+    case 'earlier':
+      return [`${pad}${r.text}`]
     case 'part':
       return [r.text === null ? '──' : `── ${r.text}`, ...(r.description ? [r.description] : [])]
     case 'counts':
@@ -58,19 +65,19 @@ function milestoneText(m: MilestoneRow): string[] {
     `${m.mark} ${nameLine(m.name, m.subject?.stall ?? null)}${fold}`,
     ...(m.text ? [`  ${m.text}`] : []),
     ...(m.subject?.merged ? [`  ${mergedLine(m.subject.merged, () => true)}`] : []),
+    ...(m.was ? [`  ${WAS_LABEL}${m.was}`] : []),
     ...milestoneRows(m, () => false).flatMap(rowText),
   ]
 }
 
-/** The goal with its Now line and its milestones, each with its rows under it, in the order the looks draw them. */
+/** The goal with its Now and Prev lines and its milestones, each with its rows under it, in the order the looks draw them. */
 function goalText(page: StatusPage): string[] {
   const g = page.goal
   const goal = g
     ? [
         g.label,
         g.text,
-        ...(g.was ? [`${WAS_LABEL}${g.was}`] : []),
-        ...(g.now ? [g.now] : []),
+        ...goalNotes(g).map(n => (n.kind === 'was' ? `${WAS_LABEL}${n.text}` : n.text)),
         ...g.milestones.flatMap(milestoneText),
       ]
     : []
@@ -80,13 +87,10 @@ function goalText(page: StatusPage): string[] {
 
 /** The Status page as plain text, in the order every look draws it, with no styling. */
 export function pageText(page: StatusPage): string {
-  if (page.isEmpty) return `${EMPTY_STATUS_TEXT.title}\n${EMPTY_STATUS_TEXT.hint}`
+  const lines = page.isEmpty
+    ? [EMPTY_STATUS_TEXT.title, EMPTY_STATUS_TEXT.hint]
+    : [...goalText(page), ...(page.rows.length > 0 ? ['', ...page.rows.flatMap(rowText)] : [])]
+  if (page.syncText) lines.push('', page.syncText)
 
-  const goal = goalText(page)
-
-  return [
-    ...goal,
-    ...(page.rows.length > 0 ? ['', ...page.rows.flatMap(rowText)] : []),
-    ...(page.sync.is === 'stale' && page.sync.why === 'failed' && page.syncText ? ['', page.syncText] : []),
-  ].join('\n')
+  return lines.join('\n')
 }

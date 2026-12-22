@@ -23,6 +23,7 @@ export const CLAUDE_CODE: Client = {
     'pr-arrivals': { kind: 'full' },
     'prs-empty-hint': { kind: 'full' },
     'gh-signed-out-notice': { kind: 'full' },
+    'gitlab-mrs': { kind: 'full' },
     'link-open-rule': { kind: 'full' },
     'fork-ledger': { kind: 'full' },
     'band-and-stop-rows': { kind: 'full' },
@@ -56,10 +57,22 @@ export const CLAUDE_CODE: Client = {
       reason:
         "The desktop app's Button has no disabled state. `dimColor` fades only its label, and a click still shows the native press highlight before the shared press path ignores it.",
     },
+    'pressed-state': {
+      kind: 'different',
+      reason:
+        "The terminal cannot draw a held press: it has no Clients, and the engine draws a Button inverse under the pointer. In the desktop app a row, title, fold, Status parent line, tab, follow-up link and Undo take the pressed fill, and a native Button shows the app's own press.",
+    },
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
     'herdr-open': { kind: 'full' },
+    'herdr-palette-open': { kind: 'full' },
+    'herdr-first-ask-open': {
+      kind: 'different',
+      reason:
+        'The band shows what waits on the person in every session, so the inbox pane and the Herdr look open only when asked.',
+    },
     'herdr-install': { kind: 'full' },
+    'herdr-other-machines': { kind: 'full' },
     'status-children': { kind: 'full' },
     'child-names': { kind: 'full' },
     'status-failed-warning': { kind: 'full' },
@@ -77,6 +90,7 @@ export const CLAUDE_CODE: Client = {
     'pr-order': { kind: 'full' },
     'pr-rank-again': { kind: 'full' },
     'clear-merged-and-closed-prs': { kind: 'full' },
+    'pr-closed-list': { kind: 'full' },
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': {
@@ -93,6 +107,11 @@ export const CLAUDE_CODE: Client = {
       reason:
         "Desktop draws faint text in one translucent color for both of the app's themes, at 3:1 on each. The ANSI themes, and a theme the mod does not know, draw it in the muted theme key.",
     },
+    'supporting-text': {
+      kind: 'different',
+      reason:
+        "Desktop and the ANSI themes draw supporting text in the muted theme key. A theme key cannot be mixed, and no one color sits between the desktop app's muted and text colors in both its themes.",
+    },
     'status-parent-fold': { kind: 'full' },
     'seen-on-screen': { kind: 'full' },
     'status-idle-age': { kind: 'full' },
@@ -103,7 +122,6 @@ export const CLAUDE_CODE: Client = {
       reason:
         'The engine binds a hotkey by its letter and ignores Shift, so the terminal folds every fold or opens them all with the w key. The desktop pane takes no keys, so it reads an Option-click on a fold: the Claude app reports `alt` on a click, which a VM run showed. The engine types say the pointer event of a Client carries the modifier keys the terminal reported held, and no terminal run has shown an Option-click folding all there.',
     },
-    'suggested-goal': { kind: 'full' },
     'remote-typed-reply-admission': { kind: 'full' },
     'remote-draft-retention': { kind: 'full' },
     'show-explanation': {
@@ -113,10 +131,29 @@ export const CLAUDE_CODE: Client = {
     },
     'done-press-age': { kind: 'full' },
     'delegate-asks': { kind: 'full' },
+    'asks-below': { kind: 'full' },
     'record-earlier-answers': { kind: 'full' },
     'named-pr-link': { kind: 'full' },
-    'session-registry': { kind: 'full' },
+    'session-summary': { kind: 'full' },
     'press-preconditions': { kind: 'full' },
     'task-results': { kind: 'full' },
+    'stopped-session-send': {
+      kind: 'different',
+      reason:
+        "A press in the pane carries the person's act, so its message goes through the hold. A message no press backs reads that the person stopped the session, with no Go to session, since the person is already in it.",
+    },
+    'option-previews': { kind: 'full' },
+    'remote-resume': { kind: 'full' },
+    'scoped-inbox': {
+      kind: 'unsupported',
+      reason:
+        'Draws one conversation inside the Claude Code terminal or desktop pane; cross-session scopes run in Herdr and Exact.',
+    },
+    'resume-all': {
+      kind: 'unsupported',
+      reason:
+        'Draws one conversation, which has no All scope; Resume all in Herdr and Exact resumes its stopped sessions.',
+    },
+    'not-taking-presses': { kind: 'full' },
   },
 }

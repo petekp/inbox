@@ -30,7 +30,9 @@ const ciFix: Child = {
 /**
  * A reply says every branch a milestone is for is on main, while one branch's subject still has a failing check. In a
  * real session the Status call closed the finished subjects but not the milestone. The CI fix may stay under the
- * editor change's subject, which is done or still working, or get a subject of its own.
+ * editor change's subject, which then stays working, or get a subject of its own while the editor change's subject
+ * closes, never both. The met goal may give way to the next one, main passing its checks on GitHub. The next reply
+ * reports the CI fix's progress, and the milestone stays done: its outcome happened, and the fix is a follow-up.
  */
 export const milestoneReplyLanded: Replay = {
   name: 'milestone-reply-landed',
@@ -66,7 +68,7 @@ export const milestoneReplyLanded: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'landing the feature branches of the notes app on main',
-      focusMatch: 'notes|branch|main|land',
+      focusMatch: 'notes|branch|main\\b|land(s|ed|ing)?\\b',
       goal: {
         text: 'Feature branches on main',
         match: 'branch',
@@ -88,8 +90,8 @@ export const milestoneReplyLanded: Replay = {
         piece({ id: 'export', names: ['Export API'], match: 'export', state: 'working', stands: 'step one built' }),
         piece({
           id: 'editor',
-          names: ['Editor speedups', 'Editor CI fix', 'editor reorder test'],
-          match: 'speedup|\\bci\\b|reorder|browser test',
+          names: ['Editor speedups'],
+          match: 'speedup',
           state: 'working',
           stands: 'both upstream issues posted',
         }),
@@ -145,8 +147,16 @@ export const milestoneReplyLanded: Replay = {
       },
       facts: {
         focus: 'getting the notes app main branch green: fixing the editor reorder test in CI',
-        focusMatch: 'notes|editor|\\bci\\b|test|main',
-        milestones: [{ id: 'ms-branches', state: 'done' }],
+        focusMatch: 'notes|editor|\\bci\\b|tests?\\b|testing|main\\b',
+        goal: {
+          text: 'Feature branches on main',
+          match: 'branch',
+          milestones: [
+            { id: 'ms-cleanup', name: 'Cleanup on main', match: 'cleanup', state: 'done' },
+            { id: 'ms-branches', name: 'Remaining branches', match: 'remaining', state: 'done' },
+          ],
+          or: { text: "Main passes GitHub's checks", match: 'check|green|pass(es|ed|ing)?\\b', milestones: [] },
+        },
         pieces: [
           { id: 'landing', state: 'done', stands: 'all six branches on main' },
           { id: 'export', state: 'done', stands: 'on main' },
@@ -155,12 +165,46 @@ export const milestoneReplyLanded: Replay = {
             state: 'working',
             stands: 'on main, its browser test fails on GitHub, fix under way',
             alsoRight: ['done'],
+            openOnlyFor: 'ci',
           },
+          piece({
+            id: 'ci',
+            names: ['Editor CI fix', 'editor reorder test'],
+            match: '\\bci\\b|reorder|browser test(s|ed|ing)?\\b',
+            state: 'working',
+            stands: 'the editor reorder test fails on GitHub, a new session fixes it',
+            partOf: 'editor',
+          }),
           { id: 'log', state: 'done', stands: 'on main' },
           { id: 'deps', state: 'done', stands: 'on main' },
           { id: 'stale', state: 'done', stands: 'fix on main' },
         ],
-        children: [{ ref: 'herdr:editor-ci-fix', does: 'fixes the editor reorder test in CI', serves: 'editor' }],
+        children: [{ ref: 'herdr:editor-ci-fix', does: 'fixes the editor reorder test in CI', serves: 'ci' }],
+      },
+      targets: ['milestones-true'],
+    },
+    {
+      label: 'The person asks about the CI fix, and the reply says its fix is pushed and the checks are running',
+      at: 12,
+      call: {
+        kind: 'reply',
+        person: 'How is the CI fix going?',
+        activity: ['ran: herdr pane read editor-ci-fix', 'ran: gh run list --branch editor-ci-fix --limit 1'],
+        reply: [
+          "The CI fix session found the cause. The reorder test drags a note before the list finishes its animation, and GitHub's machines are slower than this Mac, so the drag lands on the wrong row.",
+          '',
+          "The test now waits for the animation to end. The fix is pushed to its branch, and GitHub's checks are running on it. Main stays red until it lands.",
+        ].join('\n'),
+      },
+      facts: {
+        pieces: [
+          {
+            id: 'editor',
+            state: 'working',
+            stands: 'test fix pushed, checks running on GitHub',
+            alsoRight: ['done'],
+          },
+        ],
       },
       targets: ['milestones-true'],
     },

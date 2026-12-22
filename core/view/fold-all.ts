@@ -10,7 +10,7 @@ import type { ShownTab } from './tabs'
 
 /** Every fold a tab draws, by kind of fold. */
 type TabFolds = {
-  /** The Closed folds of Asks and Finds, by group. */
+  /** The Closed folds of Asks and Finds, by group, and the PRs tab's. */
   closed: FoldKind[]
   /** The Status's done folds, by id: a done fold, a done milestone folded to its name, a met goal's milestones. */
   statusFolds: string[]
@@ -26,9 +26,6 @@ type FoldState = {
   statusUnfolded: readonly string[]
   collapsed: readonly string[]
 }
-
-/** The Closed and Status folds the person has open. The view says which rows and parents are collapsed. */
-type OpenFolds = Pick<FoldState, 'unfolded' | 'statusUnfolded'>
 
 /** The change that folds or opens every fold of a tab: each list as it should be saved, and the collapses that change. */
 type FoldAllChange = {
@@ -58,10 +55,16 @@ const statusFoldsOf = (view: SessionView): Pick<TabFolds, 'statusFolds' | 'paren
 }
 
 /** The folds `tab` draws in `view`. A row that has settled draws no collapse, so it is left out. */
-function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
+export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
   const none: TabFolds = { closed: [], statusFolds: [], parents: [], rows: [] }
   if (tab === 'overview') return { ...none, ...statusFoldsOf(view) }
-  if (tab === 'prs') return { ...none, rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map(r => r.id) }
+  if (tab === 'prs') {
+    return {
+      ...none,
+      closed: view.prs.closed.length > 0 ? ['pr'] : [],
+      rows: prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map(r => r.id),
+    }
+  }
   const live = new Set(
     (tab === 'needsYou' ? [...view.needsYou.questions, ...view.needsYou.tasks] : view.findings.rows)
       .filter(r => r.state.is !== 'settled')
@@ -92,30 +95,41 @@ function isAnyFoldOpen(folds: TabFolds, state: FoldState): boolean {
 }
 
 /**
+ * Which way a fold-all goes: the way `isOpening` names, as a click on a fold does. A key names none, so it folds every
+ * fold while any is open, and else opens them all.
+ */
+export function isFoldAllOpening(isAnyOpen: boolean, isOpening: boolean | null): boolean {
+  return isOpening ?? !isAnyOpen
+}
+
+/**
  * What it takes to open every fold of the tab, or fold every one. The lists keep the folds of other tabs as they were,
  * and `collapses` holds only the rows and parents whose state changes.
  */
-function foldAll(folds: TabFolds, state: FoldState, isOpening: boolean): FoldAllChange {
+export function foldAll(folds: TabFolds, state: FoldState, isOpening: boolean | null): FoldAllChange {
+  const opening = isFoldAllOpening(isAnyFoldOpen(folds, state), isOpening)
   const set = <T>(list: readonly T[], these: readonly T[]) =>
-    isOpening ? [...list, ...these.filter(t => !list.includes(t))] : list.filter(t => !these.includes(t))
+    opening ? [...list, ...these.filter(t => !list.includes(t))] : list.filter(t => !these.includes(t))
   const collapsible = [...folds.parents, ...folds.rows]
 
   return {
     unfolded: set(state.unfolded, folds.closed),
     statusUnfolded: set(state.statusUnfolded, folds.statusFolds),
     collapses: collapsible.flatMap(id =>
-      state.collapsed.includes(id) === isOpening ? [{ id, isCollapsed: !isOpening }] : [],
+      state.collapsed.includes(id) === opening ? [{ id, isCollapsed: !opening }] : [],
     ),
   }
 }
 
 /**
- * `foldAll` for the folds `tab` draws in `view`. `isOpening` is the direction a click on a fold names. A key names none,
- * so it folds every fold while any is open, and else opens them all.
+ * `foldAll` for the folds `tab` draws in `view`, from the folds as drawn. `isOpening` is the direction a click on a
+ * fold names. A key names none, so it folds every fold while any is open, and else opens them all.
  */
-export function foldAllOn(view: SessionView, tab: ShownTab, open: OpenFolds, isOpening: boolean | null): FoldAllChange {
-  const folds = tabFolds(view, tab)
-  const state = { ...open, collapsed: view.collapsed }
-
-  return foldAll(folds, state, isOpening ?? !isAnyFoldOpen(folds, state))
+export function foldAllOn(
+  view: SessionView,
+  tab: ShownTab,
+  drawn: FoldState,
+  isOpening: boolean | null,
+): FoldAllChange {
+  return foldAll(tabFolds(view, tab), drawn, isOpening)
 }

@@ -2,8 +2,10 @@ import { expect, test } from 'bun:test'
 
 import { SETTLED_MS, NO_HOLDS, PRESS_GUARD_MS } from '../../core/view/timing'
 import { shownTabs } from '../../core/view/tabs'
+import { cellWidth } from '../../core/domain/text'
 import { statusKeyPlan, statusKeyRows } from '../../core/view/status-keys'
-import { statusListRows } from '../../core/view/status-folds'
+import { DONE_FOLD_PAGE, statusListRows } from '../../core/view/status-folds'
+import { longDoneFold } from '../../tests/view-contract-sessions'
 import type { StatusRow } from '../../core/view/status-page'
 import { sessionView } from '../../core/view/session-view'
 import { demoState } from '../src/demo'
@@ -66,11 +68,20 @@ test('on a Status page taller than the panel, each ↑↓ press shows one more o
   expect(keys(screen, down, 'up', 'up', 'up').pageTop).toBe(0)
 })
 
-test('on the Status page, a subject an open ask holds up draws View, named for the ask’s kind, under its text in the plan’s order, and only the selected row draws it focused and keyed', () => {
+test('in a narrow panel, the ↓ line drops words from its end so it ends a cell short of the edge', () => {
+  const width = 16
+  const lines = drawPanel(screenOf(), onPage, width, NOW, style, 30).lines.map(strip)
+  const more = lines.find(l => l.includes('↓'))
+
+  expect(more).toMatch(/^ {2}↓ \d+ more$/)
+  expect(cellWidth(more ?? '')).toBeLessThan(width)
+})
+
+test('on the Status page, the ask under a subject it holds up draws View, named for the ask’s kind, under its words in the plan’s order, and only the selected row draws it focused and keyed', () => {
   const screen = goallessScreen()
   const page = screen.view.statusPage
-  const held = page.rows.filter(r => r.kind === 'subject' && statusKeyPlan(r).length > 0)
-  expect(statusKeyRows(page).map(t => t.id)).toEqual(['goal', 's2', 's3', 's1', 'done'])
+  const held = page.rows.filter(r => r.kind === 'ask')
+  expect(statusKeyRows(page).map(t => t.id)).toEqual(['goal', 's2', 's2-ask', 's3-ask', 's1', 'done'])
   const lines = text(screen, onPage).split('\n')
   const nameAt = (row: StatusRow) => lines.findIndex(l => l.includes(labelOf(row)))
   const buttonAt = (row: StatusRow) => lines.findIndex((l, n) => n > nameAt(row) && l.includes('View '))
@@ -93,12 +104,13 @@ test('on the Status page, a subject an open ask holds up draws View, named for t
   expect(moved[buttonAt(held[1]!)]).toContain('↵ View question')
   expect(cursorOf(keys(screen, second, 'j'))).toBe('s1')
   expect(cursorOf(keys(screen, second, 'j', 'j', 'j'))).toBe('goal')
-  expect(cursorOf(keys(screen, onPage, 'k'))).toBe('goal')
+  expect(cursorOf(keys(screen, onPage, 'k'))).toBe('s2')
+  expect(cursorOf(keys(screen, onPage, 'k', 'k'))).toBe('goal')
   expect(text(screen, onPage).split('\n').at(-1)).toContain('j k select')
   expect(text(unheldScreen(), onPage)).not.toContain('View ')
 })
 
-test('View on a Status row shows Asks with the oldest ask that holds it up selected, by its key or Enter, sends nothing, and holds the ask’s buttons through a second Enter', () => {
+test('View on a Status row shows Asks with the ask that sets its mark selected, by its key or Enter, sends nothing, and holds the ask’s buttons through a second Enter', () => {
   const screen = goallessScreen()
   for (const key of ['v', 'enter']) {
     const result = keyed(screen, onPage, key, NOW)
@@ -201,7 +213,9 @@ const foldedScreen = (screen: ReturnType<typeof screenOf>, ...ids: string[]) => 
 
 test('on the Status page, j reaches a subject with rows under it, f folds them behind › and their count and a second f opens them, with no Fold button drawn', () => {
   const screen = goallessScreen()
-  const parent = screen.view.statusPage.rows.find(r => r.kind === 'subject' && r.foldCount > 0 && r.hasChildren)!
+  const parent = screen.view.statusPage.rows.find(
+    r => r.kind === 'subject' && r.foldCount > 0 && r.hasChildren && r.ask === null,
+  )!
   if (parent.kind !== 'subject') throw new Error('expected a subject')
   const rows = screen.view.statusPage.rows
   const after = rows.slice(rows.indexOf(parent) + 1)
@@ -245,4 +259,21 @@ test('on the Status page, f folds a milestone’s rows behind its name, keeps it
   const first = folded.find(l => l.includes(milestone.name))!
   expect(first).toContain(`› ${milestone.foldCount}`)
   expect(folded.length).toBeLessThan(before.length)
+})
+
+test('on the Status page, Enter on Show earlier at the end of an open done fold lists its rest at once', () => {
+  const screen = screenOf({ view: sessionView(longDoneFold(NOW, 'Claude'), NOW, SETTLED_MS, NO_HOLDS) })
+  const fold = screen.view.statusPage.rows.find(r => r.kind === 'done-fold')
+  if (fold?.kind !== 'done-fold') throw new Error('no done fold')
+  const oldest = fold.rows.at(-1)
+  if (!oldest) throw new Error('an empty done fold')
+  const opened = withCursorOn({ ...onPage, statusUnfolded: [fold.id] }, `${fold.id}-earlier`)
+  expect(text(screen, opened)).toContain(`Show ${fold.rows.length - DONE_FOLD_PAGE} earlier`)
+  expect(text(screen, opened)).not.toContain(labelOf(oldest))
+
+  const pressed = keys(screen, opened, 'enter')
+
+  expect(pressed.statusEarlier).toEqual({ [fold.id]: 1 })
+  expect(text(screen, pressed)).not.toMatch(/Show \d+ earlier/)
+  expect(text(screen, pressed)).toContain(labelOf(oldest))
 })

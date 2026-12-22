@@ -1,7 +1,11 @@
 import { linkDialogs } from '../domain/dialogs'
 import { isBlankLedger } from '../domain/ledger'
-import { applyUpdate, withoutNewAsks } from '../domain/ledger-update'
+import { reopenItem } from '../domain/ledger-close'
+import { answersInFlight } from '../domain/last-actions'
+import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
+import { conversationRead } from '../domain/conversation'
 import type { Update } from '../domain/reply-parse'
+import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
 import type { ReportedLook, ShownRows } from '../domain/status-children'
 import { applyStatus } from '../domain/status-ops'
@@ -21,7 +25,7 @@ export function isStatusCallCurrent(s: Session, appliedAfter: number): boolean {
  * Writes the Status call's answer for an update that is already applied. `appliedAfter` is the session's
  * `turnsApplied` when the update landed. The answer is dropped unless `isStatusCallCurrent`. A saved failure stays
  * until a catch-up call writes (`isCatchUp` also covers a run that cannot catch up), since only a catch-up reads the exchange the failed call missed. `readAt` is when the call read the
- * Status.
+ * Status. `readSetAt` is when the goal the call read was set, and `readRemovedAt` when the person made the removal it read.
  */
 export function appliedStatus<S extends Session>(
   s: S,
@@ -31,9 +35,11 @@ export function appliedStatus<S extends Session>(
   readSetAt: number | null = s.ledger.overview?.goal?.setAt ?? null,
   isCatchUp = false,
   readAt = now,
+  readRemovedAt: number | null = s.ledger.overview?.goalRemoved?.removedAt ?? null,
 ): S {
   if (!isStatusCallCurrent(s, appliedAfter)) return s
-  const applied = applyStatus(s.ledger.overview, answer, now, new Set(s.ledger.items.map(i => i.id)), readSetAt)
+  const askIds = new Set(s.ledger.items.map(i => i.id))
+  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt)
 
   return {
     ...s,
@@ -151,13 +157,16 @@ export function hasLedger(s: Session): boolean {
 
 /**
  * A forked conversation continues its parent's ledger: items, findings, Status and closed records, and the agent's task list. It takes
- * nothing else, since presses, queued messages, the stop and the running turn belong to the parent. A fork that
- * already has turns or a Status keeps its own.
+ * nothing else, since presses, queued messages, the stop and the running turn belong to the parent. An answer whose
+ * message is unsent or still sending in the parent is open again in the fork: Undo or a failed send in the parent can
+ * still take it back, and the fork's agent never gets it. A fork that already has turns or a Status keeps its own.
  */
 export function forkedFrom<S extends Session>(child: S, parent: Session): S {
   if (!isBlankLedger(child.ledger)) return child
+  const inFlight = answersInFlight(parent.ledger.closed, parent)
+  const ledger = [...inFlight].reduce(reopenItem, parent.ledger)
 
-  return { ...child, ledger: parent.ledger, hostTasks: parent.hostTasks }
+  return { ...child, ledger, hostTasks: parent.hostTasks }
 }
 
 /** Whether the inbox has recorded nothing of the session: no turn counted, no exchange waiting, an empty ledger. */
@@ -176,30 +185,45 @@ export function isUnseen(s: Session): boolean {
 const pendingKey = (p: Session['pending'][number]) => `${p.turnsStarted}:${p.ex.turn}`
 
 /**
- * Applies the model's answer to a catch-up over the whole conversation. `begun` is the session when the catch-up
- * began. The answer covers the exchanges pending then and the turns started then, whether or not it applied, so
- * an exchange that ended during the catch-up still waits. A catch-up that applied clears `failed`, including the
- * warning for a dropped reply. In a delegate session the answer adds no question or task.
+ * A catch-up's answer: its update, the conversation it covers as `flattenConversation` writes it, or null when the host
+ * has none, and when it began.
+ */
+type CatchUpAnswer = { update: Update; conversation: string | null; askedAt: number }
+
+/**
+ * Applies the model's answer to a catch-up over the whole conversation, or null when it gave none. `begun` is the
+ * session when the catch-up began. The answer covers the exchanges pending then and the turns started then, whether or
+ * not it applied, so an exchange that ended during the catch-up still waits. The answer is checked against the
+ * conversation, or against those exchanges when there is no conversation. A catch-up that applied clears `failed`,
+ * including the warning for a dropped reply, and marks a turn cut off before it began as read. In a delegate session
+ * the answer adds no question or task, and it adds none that repeats one of `below`, the open asks of the sessions
+ * under this one.
  */
 export function appliedCatchUp<S extends Session>(
   s: S,
   begun: Session,
-  parsed: Update | null,
+  answer: CatchUpAnswer | null,
   now: number,
   isDelegate: boolean,
+  below: readonly AskBelow[] = [],
 ): S {
   const covered = new Set(begun.pending.map(pendingKey))
-  const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
+  const update = (a: CatchUpAnswer) => (isDelegate ? withoutNewAsks(a.update) : a.update)
+  const read = (a: CatchUpAnswer) =>
+    a.conversation === null ? begun.pending.map(p => p.ex) : conversationRead(a.conversation)
+  const { cutOff } = s.turn
+  const isCutOffTurnRead = answer !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted
 
   return linkDialogs({
     ...s,
-    ledger: update ? applyUpdate(s.ledger, update, now, s.ledger.turn, now) : s.ledger,
+    ledger: answer ? applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below) : s.ledger,
     pending: s.pending.filter(p => !covered.has(pendingKey(p))),
+    turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
       ...s.presence,
-      ledgerState: parsed ? 'current' : 'failed',
-      hasDroppedReply: parsed ? false : s.presence.hasDroppedReply,
-      failedAttempts: parsed ? 0 : s.presence.failedAttempts + 1,
+      ledgerState: answer ? 'current' : 'failed',
+      hasDroppedReply: answer ? false : s.presence.hasDroppedReply,
+      failedAttempts: answer ? 0 : s.presence.failedAttempts + 1,
       isConversationUnreadable: false,
       turnsApplied: Math.max(s.presence.turnsApplied, begun.presence.turnsStarted),
     },

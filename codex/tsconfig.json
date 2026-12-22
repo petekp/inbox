@@ -14,5 +14,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "tests", "../core/domain/ledger.ts", "../evals"]
+  "include": ["src", "tests", "../core/domain/ledger.ts", "../evals"],
+  "exclude": ["../evals/results"]
 }

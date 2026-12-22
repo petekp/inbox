@@ -1,14 +1,14 @@
 import type { UiScrollBlock } from 'claude-code'
-import type { Closed, FoldKind, LastAction, PrView, RowNote, Tab } from '../../types'
+import type { FoldKind, LastAction, PrView, RowNote, Tab } from '../../types'
 import { prRowWaits } from '../../core/view/pr-rows'
 import type { DrawnPr } from '../../core/view/pr-views'
-import { NEEDS_YOU_GROUPS, type ResultMark, type settledLabel } from '../../core/view/rows'
 import { drawnLists } from '../../core/view/action-plan'
 import { type InboxView } from '../../core/view/view'
 import { SETTLED_MS } from '../../core/view/timing'
 
 export const RESIZE_SCROLL_MS = 100
-export const FOLD_KINDS: FoldKind[] = [...NEEDS_YOU_GROUPS.map(g => g.kind), 'issue', 'opportunity']
+const IS_FOLD_KIND: Record<FoldKind, true> = { question: true, task: true, issue: true, opportunity: true, pr: true }
+export const FOLD_KINDS = Object.keys(IS_FOLD_KIND) as FoldKind[]
 /**
  * The Undo the inline terminal keeps in view after a press closed row `rowId`. Its block follows where the cursor went:
  * below the closed row scrolls the Undo to the top, above it to the bottom.
@@ -68,10 +68,4 @@ export function tabRowIds(view: InboxView, prViews: PrView[]): Record<Tab, strin
   ).byTab
 
   return { ...listed, prs: prRowWaits(prViews, {}).map(r => r.id) }
-}
-
-export type ClosedLine = Pick<Closed, 'id' | 'ask' | 'at' | 'how'> & {
-  outcomeLabel: string
-  delivery: Parameters<typeof settledLabel>[1]
-  mark: ResultMark
 }

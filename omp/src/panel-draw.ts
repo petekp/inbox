@@ -1,8 +1,10 @@
 import type { BannerTone } from '../../core/view/tones'
+import type { CellNesting } from '../../core/view/layout'
 import { ago, cellWidth } from '../../core/domain/text'
-import { actionLabel, replyHint } from '../../core/view/rows'
+import { actionLabel, fieldExit, replyHint, ROW_COPY } from '../../core/view/rows'
 import { actionLines } from '../../core/view/action-plan'
 import { isStatusUnderActions } from '../../core/view/feedback'
+import { SENDING } from '../../core/view/unshown-press'
 import { resultGlyph, runningMark } from '../../core/view/timing'
 import { closedTitleClock, newRowIn, steppedTitleTint } from '../../core/view/arrivals'
 import { UNDO_KEY } from '../../core/view/help'
@@ -10,17 +12,39 @@ import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import type { BannerView } from '../../core/view/banners'
+import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import type { ResultMark } from '../../core/view/rows'
 import { askTreeLines } from './panel-ask-tree'
-import { AGENT, LEAD_CELLS, focusOf, isShut } from './panel-lines'
+import { AGENT, LEAD_AT, LEAD_CELLS, OFF_TREE_LEAD_AT, focusOf, isShut } from './panel-lines'
 import type { ButtonFace, Lead, Line } from './panel-lines'
-import { cutSettledTitle, cutTitle, fit, indented, spread, titleLines, visibleLength, wrapText } from './panel-text'
+import {
+  cutSettledLabel,
+  cutSettledTitle,
+  cutTitle,
+  fieldKeysLine,
+  fieldTextLines,
+  fit,
+  indented,
+  inlineIndented,
+  spread,
+  titleLines,
+  visibleLength,
+  wrapText,
+} from './panel-text'
 import type { PanelScreen, PanelUi, Style, Tone } from './panel'
 
 /** The tint a row's title, lead and mark take, at its strength now. */
 type Tint = { tone: 'key' | 'done' | 'muted' | 'error'; share: number }
 
-export type Draw = { screen: PanelScreen; ui: PanelUi; width: number; now: number; style: Style }
+/** `nesting` is how the Status rows step in at the panel's width, which a row drawn narrower keeps. */
+export type Draw = {
+  screen: PanelScreen
+  ui: PanelUi
+  width: number
+  now: number
+  style: Style
+  nesting: CellNesting
+}
 
 /** `inner` in a rounded box in the tone, filled with its tint. Each inner line fits `width - 4` cells. */
 export function boxed(inner: string[], tone: BannerTone, width: number, s: Style): string[] {
@@ -40,8 +64,8 @@ const BODY_LINES = 8
 
 const LEAD_TONES: Record<BannerTone, Tone> = { error: 'error', warning: 'needsYou', notice: 'key', ask: 'key' }
 
-/** A banner's lines: its lead in bold, in the tone's color, then its body, wrapped inside the box. */
-export function bannerLines(b: BannerView, width: number, s: Style): string[] {
+/** A banner's lines: its lead in bold, in the tone's color, then its body, wrapped inside the box, then `under`. */
+export function bannerLines(b: BannerView, width: number, s: Style, under: string[] = []): string[] {
   const text = b.body ? `${b.lead} ${b.body}` : b.lead
   const lead = (w: string) => s.tone(LEAD_TONES[b.tone], s.bold(w))
   let leadWords = b.lead.split(/\s+/).length
@@ -52,7 +76,24 @@ export function bannerLines(b: BannerView, width: number, s: Style): string[] {
       .join(' '),
   )
 
-  return boxed(lines, b.tone, width, s)
+  return boxed([...lines, ...under], b.tone, width, s)
+}
+
+/**
+ * The Herdr install question's answers as one line of keys, or one line each when they do not fit beside each other
+ * inside a banner `width` wide. Install is underlined and marked, as omp marks a recommended answer.
+ */
+export function herdrAskKeyLines(width: number, s: Style): string[] {
+  const room = width - 4
+  const cells = HERDR_ASK_BUTTONS.map(a => {
+    const face: ButtonFace = { label: a.label, key: a.hotkey, isRecommended: a.isYes, isFollowUp: false }
+    const mark = a.isYes ? labelMark(face, room, s) : ''
+
+    return buttonCell(face, false, s, mark).trimEnd()
+  })
+  const together = cells.join('  ')
+
+  return visibleLength(together) <= room ? [together] : cells
 }
 
 /** Cells an unfocused button's label starts in from its cell's edge: a space, then its key and a space if it has one. */
@@ -64,7 +105,7 @@ function buttonCell(b: ButtonFace, isFocused: boolean, s: Style, mark = ''): str
 
 /** A button's cell as lines no wider than `room`. A label too long for one line wraps, each line after the first starting under the first. */
 function buttonCellLines(b: ButtonFace, isFocused: boolean, s: Style, mark: string, room: number): string[] {
-  const head = isFocused ? ' ↵ ' : b.key ? ` ${b.key} ` : ' '
+  const head = isFocused ? (b.isOut ? '   ' : ' ↵ ') : b.key ? ` ${b.key} ` : ' '
   const isQuiet = !isFocused && (b.isFollowUp || b.isQuiet)
   const text = isQuiet ? b.label : `${b.label}${mark}`
   const labelRoom = room - head.length - 1
@@ -89,7 +130,7 @@ function buttonCellLines(b: ButtonFace, isFocused: boolean, s: Style, mark: stri
 function labelMark(b: ButtonFace, room: number, s: Style): string {
   const fits = (label: string) => visibleLength(buttonCell({ ...b, label }, true, s)) <= room
 
-  return actionLabel({ label: b.label, isPrimary: b.isRecommended }, fits).slice(b.label.length)
+  return actionLabel({ label: b.label, isPrimary: b.isRecommended, isOut: b.isOut }, fits).slice(b.label.length)
 }
 
 /** The buttons under the tree: all but the answers, which the tree draws. */
@@ -190,8 +231,15 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const status = line.status
     ? `  ${line.status.tone ? s.tone(line.status.tone, line.status.text) : s.dim(line.status.text)}${s.dim(line.status.rest)}`
     : ''
+  const source = line.feedback?.source ?? null
+  const isFinishedLocal = source?.is === 'local' && source.result.state !== 'pending'
+  const isLineItsOwnButton = line.buttons.length === 0
   const statusUnder =
-    line.feedback && line.settled === null && !isShut(line, ui) && isStatusUnderActions(line.feedback.source, isOpen)
+    line.feedback &&
+    line.settled === null &&
+    !isShut(line, ui) &&
+    isStatusUnderActions(source, isOpen) &&
+    !(isLineItsOwnButton && isFinishedLocal)
       ? line.feedback
       : null
   const clock = line.settled
@@ -203,11 +251,6 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const tintShare = steppedTitleTint(clock, now)
   const tint: Tint | undefined = tintTone && tintShare > 0 ? { tone: tintTone, share: tintShare } : undefined
   const mark = markText(line.mark, now, s, line.settled ? tint : undefined)
-  const after = line.settled
-    ? `  ${mark}${line.settled.tone === 'done' ? s.tone('done', line.settled.label) : s.dim(line.settled.label)}${line.settled.undo ? `  ${s.dim(`${UNDO_KEY} Undo`)}` : ''}`
-    : line.feedback && !statusUnder
-      ? `  ${mark}${feedbackPaint(line.feedback.tone, s)(line.feedback.text)}`
-      : ''
   // omp marks a selected item with ❯, its `nav.cursor` symbol, and draws a fold's chevron as › and v.
   const cursor = isSelected ? s.tone('accent', '❯') : ' '
   // A row on its group's tree puts its arm under the heading's mark, in the column the cursor takes on other lines, so
@@ -216,22 +259,34 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const head = isOnTree
     ? `${cursor}${s.dim(line.tree === 'mid' ? '├─' : '└─')} ${lead}`
     : `${line.tree === 'off' ? ' ' : ''} ${' '.repeat(pad)}${cursor} ${lead}`
-  const age = line.age !== null && line.settled === null ? s.dim(ago(now - line.age)) : ''
+  const age = line.isSending
+    ? s.dim(SENDING)
+    : line.age !== null && line.settled === null
+      ? s.dim(ago(now - line.age))
+      : ''
   const besideAge = age ? width - visibleLength(`  ${age} `) : width
+  const settledLabel = line.settled
+    ? cutSettledLabel(
+        line.settled.label,
+        besideAge -
+          visibleLength(head) -
+          visibleLength(`  ${mark}`) -
+          (line.settled.undo ? visibleLength(`  ${UNDO_KEY} Undo`) : 0),
+      )
+    : ''
+  const after = line.settled
+    ? `  ${mark}${line.settled.tone === 'done' ? s.tone('done', settledLabel) : s.dim(settledLabel)}${line.settled.undo ? `  ${s.dim(`${UNDO_KEY} Undo`)}` : ''}`
+    : line.feedback && !statusUnder
+      ? `  ${mark}${feedbackPaint(line.feedback.tone, s)(line.feedback.text)}`
+      : ''
   const paintTitle = (text: string) => {
-    const own = line.isDim
-      ? s.dim(text)
-      : line.titleTone
-        ? s.tone(line.titleTone, s.bold(text))
-        : isOpen
-          ? s.bold(text)
-          : text
+    const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text
     return tint ? s.tint(tint.tone, tint.share, own) : own
   }
   // The lines under a row on the tree draw in the room right of its trunk, or of the space left of a last row's arm.
   const gutter = line.tree === 'mid' ? ` ${s.dim('│')} ` : line.tree === 'last' ? '   ' : ''
   const room = width - visibleLength(gutter)
-  const leadAt = (isOnTree ? 4 : line.tree === 'off' ? 4 + pad : 3 + pad) - visibleLength(gutter)
+  const leadAt = (isOnTree ? 4 : line.tree === 'off' ? OFF_TREE_LEAD_AT + pad : LEAD_AT + pad) - visibleLength(gutter)
   const indent = leadAt + (line.lead === null ? 0 : LEAD_CELLS)
   const titleRoom = besideAge - visibleLength(head)
   const isRowLine = line.row !== null && line.settled === null && status === ''
@@ -262,8 +317,14 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const tree = isOpen ? askTreeLines(line, leadAt, room, s, answerCell, buttonLabelCells) : []
   if (tree.length > 0) out.push(...tree)
   else if (holdsUp) out.push(fit(`${' '.repeat(indent)}${s.dim(holdsUp)}`, room))
-  if (line.body && isOpen) out.push(...indented(line.body, indent, room, BODY_LINES, t => t))
-  if (line.detail && (isOpen || line.isDetailShown)) out.push(...indented(line.detail, indent, room, 4, s.dim))
+  if (line.body && isOpen) out.push(...inlineIndented(line.body, indent, room, BODY_LINES, t => t, s))
+  const isAgentDetail = line.row !== null
+  if (line.detail && (isOpen || line.isDetailShown))
+    out.push(
+      ...(isAgentDetail
+        ? inlineIndented(line.detail, indent, room, 4, s.dim, s)
+        : indented(line.detail, indent, room, 4, s.dim)),
+    )
   if (!isOpen) return lines(out)
   if (line.file) out.push(' '.repeat(indent) + s.tone('accent', line.file))
   // As in the terminal, an open reply field replaces the row's buttons: Enter sends, so no button reads as focused.
@@ -272,9 +333,12 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   if (ui.typing === line.id) {
     const hint = line.row ? replyHint(line.row, AGENT) : 'Your reply'
     const text = ui.drafts[line.id]?.text ?? ''
-    out.push(' '.repeat(indent) + s.dim(`${hint}:`))
-    const field = wrapText(`${text}\u0000`, Math.max(10, room - indent - 1))
-    out.push(...field.map(l => ' '.repeat(indent) + l.replace('\u0000', s.inverse(' '))))
+    const leave = line.row ? ROW_COPY[fieldExit(line.row)] : ROW_COPY.cancel
+    out.push(
+      ' '.repeat(indent) + s.dim(`${hint}:`),
+      ...fieldTextLines(text, indent, room, s),
+      fieldKeysLine({ leave, submit: ROW_COPY.send }, indent, room, s),
+    )
   }
   if (statusUnder) {
     const markCells = mark ? 2 : 0

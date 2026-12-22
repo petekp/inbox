@@ -16,7 +16,7 @@ that updates the inbox after each reply, reads two.
 | `guidanceText`, the "# Inbox" system prompt section | Claude | Every turn | What the inbox shows; when to record a question, a task or a finding; the latest inbox line is the current state; when to close |
 | `record` description and fields | Claude | Every turn | What each kind of item is; what happens to a finding; the bar; the fields |
 | `close` description and fields | Claude | Every turn | Where the id comes from; answer or reason |
-| Inbox line (`inboxText`, `closedText`) | Claude | Beside a prompt, when the inbox changed | Open items and findings with ids; what closed since, with when to ask again |
+| Inbox line (`inboxText`, `closedText`) | Claude | Beside a prompt, when the inbox changed | Open items and findings with ids; what closed since, with when to ask again. An answer the person gave in the inbox is listed only once its own message has reached the agent. |
 | Answer line (`answerNote`) | Claude | Beside a prompt that answers numbered items | Which items the numbers mean |
 | Start-of-context block (`carryText`) | Claude | At session start and after compaction | Goal, done, now, open items, findings, recently closed; a later inbox line replaces it |
 | Button messages | Claude, as your message | When you press | One action on one item, finding or PR row |
@@ -42,7 +42,7 @@ that updates the inbox after each reply, reads two.
   Ask it again if it still matters", not as settled. The inbox model no longer
   sees expired items among the settled ones, so a question asked again shows
   again.
-- A dismissed question carries "Ask it again only if the user brings it up" on
+- A dismissed question carries "Do not record it again. If the user brings it up, ask it in your reply." on
   its own line.
 - `record` answers a new row with its close id, since the inbox line lists a
   row recorded this turn only from the next turn. The answer adds that a close

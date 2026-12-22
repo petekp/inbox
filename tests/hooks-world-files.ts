@@ -1,6 +1,6 @@
-const answer = (exitCode: number, stderr = '') => ({
+const answer = (exitCode: number, stderr = '', stdout = '') => ({
   exitCode,
-  stdout: '',
+  stdout,
   stderr,
   isStdoutTruncated: false,
   isStderrTruncated: false,
@@ -14,9 +14,21 @@ export function fileCommand(argv: readonly string[], written: Record<string, str
   }
   const paths = argv.slice(argv.indexOf('--') + 1)
   const [from = '', to = ''] = paths
+  if (argv[0] === 'ln') {
+    const text = written[from]
+    if (to in written) return answer(1, `ln: ${to}: File exists\n`)
+    if (text === undefined) return answer(1, `ln: ${from}: No such file or directory\n`)
+    written[to] = text
+    return answer(0)
+  }
   if (argv[0] === 'mv' && isMoveFailing) return answer(1, 'mv: rename failed')
   if (argv[0] === 'mv') written[to] = written[from] ?? ''
   for (const path of argv[0] === 'mv' ? [from] : paths) delete written[path]
 
   return answer(0)
+}
+
+export function psCommand(argv: readonly string[], endedPids: readonly number[]) {
+  const live = (argv[2] ?? '').split(',').filter(pid => !endedPids.includes(Number(pid)))
+  return answer(live.length > 0 ? 0 : 1, '', live.map(pid => `  ${pid}\n`).join(''))
 }

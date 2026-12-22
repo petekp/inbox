@@ -24,12 +24,16 @@
 }
 .fold {
   display: block;
-  margin: var(--list-margin) 0 0 calc(var(--text-x) - var(--unit));
-  padding: 0 var(--unit);
-  border-radius: 5px;
+  margin: var(--list-margin) 0 0 calc(var(--text-x) - var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
+  border-radius: var(--fill-radius);
   color: var(--muted);
 }
 .fold:hover {
+  color: var(--text);
+}
+.fold:active {
+  background: var(--row-pressed);
   color: var(--text);
 }
 .fold .fold-end {
@@ -58,6 +62,9 @@
 .outcome {
   color: var(--age);
 }
+.outcome.tone-error {
+  color: var(--error);
+}
 .settled-head {
   display: flex;
   align-items: center;
@@ -80,6 +87,8 @@
 }
 .row.settled.was-open {
   transition: background-color var(--fade);
+  /* The fill covers the height the entry holds while the form it leaves fades, and shrinks with it. */
+  height: 100%;
   @starting-style {
     background-color: var(--selected);
   }
@@ -87,7 +96,7 @@
 .settled-line {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* A settled row's title and its result each take one line, cut with an ellipsis, in every look, so the list does not
    jump when the row folds into the one-line Closed fold. */
@@ -149,13 +158,18 @@
     transform: scaleX(0);
   }
 }
-/* "Show 4 earlier" lists the rest of a Closed fold. Its whole line takes the click. */
+/* "Show 4 earlier" lists the rest of a Closed fold. It is a pill around its label, as the fold is. */
 button.earlier {
   display: block;
-  width: 100%;
+  padding: 0 var(--pill-pad-x);
+  border-radius: var(--fill-radius);
   text-align: left;
   color: var(--muted);
 }
 button.earlier:hover {
+  color: var(--text);
+}
+button.earlier:active {
+  background: var(--row-pressed);
   color: var(--text);
 }

@@ -1,1 +1,1 @@
-{"place":"none"}
+{"place":"none","palette":[{"title":"Open inbox","command":"pane.split","args":{"direction":"right","mod":"inbox"},"words":"agent questions tasks findings"}]}

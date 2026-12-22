@@ -13,7 +13,6 @@ import { sessionView } from '../../core/view/session-view'
 import { demoState } from '../src/demo'
 import { INITIAL_UI } from '../src/panel'
 import type { PanelUi } from '../src/panel'
-import { HERDR_ASK_ID } from '../src/panel-lines'
 import {
   buttonLine,
   buttonLines,
@@ -40,7 +39,7 @@ test('a selected row draws its buttons in the shared key plan order', () => {
   expect(rows.length).toBeGreaterThan(5)
   for (const row of rows) {
     const tab = row.type === 'finding' ? 'findings' : 'needsYou'
-    const drawnRow = text(screen, { ...onRow(row), tab, opened: row.id })
+    const drawnRow = text(screen, { ...onRow(row), tab, handOffOpened: { tab, id: row.id } })
     let from = 0
     for (const label of plannedLabels(row)) {
       const at = drawnRow.indexOf(label, from)
@@ -254,26 +253,29 @@ test('the rows of an Asks, Finds or PR group hang from the mark of its heading, 
   ]
   for (const { ui, groups } of tabs) {
     const lines = text(screen, ui, 120).split('\n')
-    const isArm = (l: string | undefined) => l?.[1] === '├' || l?.[1] === '└'
-    const headings = lines.flatMap((l, n) => (/^ [^ ├└│]/.test(l) && isArm(lines[n + 1]) ? [n] : []))
+    const isArm = (l: string | undefined, at: number) => l?.[at] === '├' || l?.[at] === '└'
+    const headings = lines.flatMap((l, n) => {
+      const at = l.search(/[^ ]/)
+      return at > 0 && !'├└│❯'.includes(l.charAt(at)) && isArm(lines[n + 1], at) ? [{ n, at }] : []
+    })
     expect(headings.length, ui.tab).toBe(groups)
-    for (const [k, heading] of headings.entries()) {
-      const last = lines.findIndex((l, n) => n > heading && l[1] === '└')
-      const end = headings[k + 1] ?? lines.length
+    for (const [k, { n: heading, at }] of headings.entries()) {
+      const last = lines.findIndex((l, n) => n > heading && l[at] === '└')
+      const end = headings[k + 1]?.n ?? lines.length
       expect(
-        lines.slice(heading + 1, last).every(l => l[1] === '├' || l[1] === '│'),
+        lines.slice(heading + 1, last).every(l => l[at] === '├' || l[at] === '│'),
         lines[heading],
       ).toBe(true)
       expect(
-        lines.slice(last + 1, end).some(l => isArm(l) || l[1] === '│'),
+        lines.slice(last + 1, end).some(l => isArm(l, at) || l[at] === '│'),
         lines[heading],
       ).toBe(false)
     }
     expect(
-      lines.some(l => /^❯[├└]─ /.test(l)),
+      lines.some(l => /^ *❯[├└]─ /.test(l)),
       ui.tab,
     ).toBe(true)
-    expect(lines.filter(l => l.startsWith(' │ ')).length, ui.tab).toBeGreaterThan(1)
+    expect(lines.filter(l => /^ +│ /.test(l)).length, ui.tab).toBeGreaterThan(1)
   }
 })
 
@@ -312,15 +314,15 @@ test('PR buttons follow the shared plan order for the block, its threads and its
   const { pr } = prs.drawn[0]!
   const isSent = threadSentIn(lastActions)
   const presses = { lastActions, turns, now: NOW }
-  const block = prBlockActions(pr, isSent, prs.branchRef, presses, prSyncOf(screen.view.sync, pr.ref))
+  const block = prBlockActions(pr, isSent, prs.branchRef, presses, prSyncOf(screen.view.sync, pr.ref)).actions
   expect(block.slice(0, 2).map(a => a.label)).toEqual(['Try again', 'Resolve conflicts'])
   const lines = text(screen, withCursorOn({ ...INITIAL_UI, tab: 'prs' }, prMarkId(ref))).split('\n')
   expect(lines.findIndex(l => l.includes('Refresh PRs'))).toBeLessThan(lines.findIndex(l => l.includes(pr.title)))
   expect(lines.join('\n')).toContain('Last refresh failed: HTTP 502')
   const plans = [
     block,
-    ...waitingThreads(pr).map(t => threadActions(pr, t, presses)),
-    ...blockingChecks(pr).map(c => checkActions(pr, c, presses)),
+    ...waitingThreads(pr).map(t => threadActions(pr, t, presses).actions),
+    ...blockingChecks(pr).map(c => checkActions(pr, c, presses).actions),
   ]
   expect(plans.length).toBeGreaterThan(3)
   let ui: PanelUi = withCursorOn({ ...INITIAL_UI, tab: 'prs' }, prMarkId(pr.ref))
@@ -352,37 +354,41 @@ test('a row keeps its age at a narrow width and beside a long outcome, and its t
     expect(strip(line).length).toBeLessThanOrEqual(48)
 })
 
-test('the Herdr install question sits above the Asks rows, its buttons and their y and q keys answer it once', () => {
-  const asking = herdrAskOf('/app', undefined, null)
+test('the Herdr install question is a banner under the tab bar on every tab, and y and q answer it from any of them', () => {
+  const asking = herdrAskOf('/app', null, null)
   const screen = screenOf({ herdrAsk: asking })
-  const onAsk: PanelUi = withCursorOn({ ...INITIAL_UI }, HERDR_ASK_ID)
-  const lines = text(screen, INITIAL_UI).split('\n')
-  const askAt = lines.findIndex(l => l.includes("Install the inbox's Herdr mod?"))
 
-  expect(askAt).toBeGreaterThan(-1)
-  expect(askAt).toBeLessThan(lines.findIndex(l => l.includes(firstQuestion(screen).title)))
-  const install = keyed(screen, onAsk, 'enter', NOW)
-  expect(install.press).toEqual({ action: 'herdr-ask', isYes: true })
-  expect(install.ui.focus).toBe(null)
-  expect(keyed(screen, keys(screen, onAsk, 'right'), 'enter', NOW).press).toEqual({
-    action: 'herdr-ask',
-    isYes: false,
-  })
+  for (const tab of ['needsYou', 'findings', 'prs', 'overview'] as const) {
+    const ui: PanelUi = { ...INITIAL_UI, tab }
+    const lines = text(screen, ui).split('\n')
+    const tabsAt = lines.findIndex(l => l.includes('[1]'))
+    const askAt = lines.findIndex(l => l.includes("Install the inbox's Herdr mod?"))
 
-  expect(text(screen, INITIAL_UI)).toMatch(/Install \(recommended\) +q .*Don't install/)
-  expect(keyed(screen, INITIAL_UI, 'y', NOW).press).toEqual({ action: 'herdr-ask', isYes: true })
-  expect(keyed(screen, INITIAL_UI, 'q', NOW).press).toEqual({ action: 'herdr-ask', isYes: false })
+    expect(tabsAt).toBeGreaterThan(-1)
+    expect(askAt).toBeGreaterThan(tabsAt)
+    expect(text(screen, ui)).toMatch(/y Install \(recommended\) +q Don't install/)
+    expect(keyed(screen, ui, 'y', NOW).press).toEqual({ action: 'herdr-ask', isYes: true })
+    expect(keyed(screen, ui, 'q', NOW).press).toEqual({ action: 'herdr-ask', isYes: false })
+  }
+  const onFinds: PanelUi = { ...INITIAL_UI, tab: 'findings' }
+  expect(keyed(screen, onFinds, 'y', NOW).ui.tab).toBe('findings')
+  expect(text(screen, onFinds)).toMatch(/y install · q don't install · /)
 
   const saving = screenOf({ herdrAsk: answeringOf(asking, false) })
-  expect(text(saving, onAsk)).toContain('Saving the answer…')
-  expect(keyed(saving, onAsk, 'y', NOW).press).toBeUndefined()
-  expect(keyed(saving, onAsk, 'enter', NOW).press?.action).not.toBe('herdr-ask')
+  expect(text(saving, INITIAL_UI)).toContain('Saving the answer…')
+  expect(text(saving, INITIAL_UI)).not.toContain("q Don't install")
+  expect(keyed(saving, INITIAL_UI, 'y', NOW).press).toBeUndefined()
+  expect(keyed(saving, INITIAL_UI, 'q', NOW).press).toBeUndefined()
+
+  const answered = screenOf({ herdrAsk: { is: 'answered', text: '✓ Installed the inbox mod in Herdr.' } })
+  expect(text(answered, { ...INITIAL_UI, tab: 'prs' })).toContain('✓ Installed the inbox mod in Herdr.')
+  expect(keyed(screenOf(), INITIAL_UI, 'y', NOW).press).toBeUndefined()
 })
 
 test('the w key folds every fold of the shown tab, then opens them all, and saves each row it collapses', () => {
   const screen = screenOf()
   const ids = [...screen.view.needsYou.questions, ...screen.view.needsYou.tasks]
-    .filter(r => r.state.is !== 'settled')
+    .filter(r => r.state.is !== 'settled' && r.state.is !== 'handedOff')
     .map(r => r.id)
   expect(ids.length).toBeGreaterThan(1)
   const folded = keyed(screen, withCursorOn({ ...INITIAL_UI }, ids[0]!), 'w', NOW)

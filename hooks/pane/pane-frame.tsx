@@ -12,12 +12,13 @@ import {
   desktopTabSizes,
   FRAMED_TAB_LAYOUTS,
   INLINE_TAB_GAPS,
-  RAIL_GUTTER,
-  TAB_PAD,
+  TERMINAL_SECTION_GAP,
 } from './pane-sizes'
 import { fitTabs, isRowTab, tabName, type ShownTab, type TabNaming } from '../../core/view/tabs'
 import { TAB_HEIGHT, tabLinesOf, tabsTree, type TabsProps } from './tabs-client'
-import { isClientNew } from './client-copy'
+import { countHover, nameHover, selectedCountColor } from './palettes'
+import { paneRail } from './pane-rail'
+import { isClientNew, withCopy } from './client-copy'
 import { cellWidth } from '../../core/domain/text'
 import type { BannerTone } from '../../core/view/tones'
 
@@ -32,10 +33,12 @@ export function paneFrame(
     pal,
     look,
     isInline,
+    blankLine,
     Text,
     isNarrowDesktop,
     Box,
     shownError,
+    signIn,
     notice,
     tabText,
     termProgram,
@@ -57,10 +60,12 @@ export function paneFrame(
       | 'pal'
       | 'look'
       | 'isInline'
+      | 'blankLine'
       | 'Text'
       | 'isNarrowDesktop'
       | 'Box'
       | 'shownError'
+      | 'signIn'
       | 'notice'
       | 'tabText'
       | 'termProgram'
@@ -110,12 +115,13 @@ export function paneFrame(
           raised: pal.raised,
           raisedText: pal.raisedText ?? null,
           muted: pal.muted,
+          pressed: pal.pressed ?? null,
         },
         isOverCopy: isClientNew('tabs'),
       }
     : null
   const leadColor: Record<BannerTone, string | undefined> = {
-    error: pal.tone.error ?? pal.mark.error,
+    error: pal.tone.error,
     warning: pal.tone.needsYou ?? pal.mark.needsYou,
     notice: pal.key,
     ask: pal.key,
@@ -176,6 +182,7 @@ export function paneFrame(
     )
   }
   const statusLines = tabBarBanners(
+    signIn,
     [
       ...(mod.toolsRefused ? [bannerOf('tools-refused', TOOLS_REFUSED_TEXT)] : []),
       ...(mod.herdrModFailure ? [bannerOf('herdr-mod-failed', mod.herdrModFailure)] : []),
@@ -263,7 +270,9 @@ export function paneFrame(
                   {HELP_COPY.icon}
                 </Text>
               ) : (
-                <Text color={pal.muted}>{HELP_COPY.icon}</Text>
+                <Text color={pal.muted} hover={nameHover(pal)}>
+                  {HELP_COPY.icon}
+                </Text>
               )}
             </Button>
             {pad ? (
@@ -309,14 +318,14 @@ export function paneFrame(
         flexGrow={1}
         columnGap={isInline ? inlineTabs.layout : look === 'desktop' ? 2 : framedTabs.layout.gap}
       >
-        {hasClient && tabProps ? (
-          <elements.Client key="tabs" module="./tabs-client.tsx" height={desktopTabLines ?? 0} props={tabProps} />
-        ) : null}
-        {tabProps?.isOverCopy ? (
-          <Box key="tabs-by-pane" position="absolute" top={0} left={0}>
-            {tabsTree(tabProps, { Box, Text }, null)}
-          </Box>
-        ) : null}
+        {hasClient && tabProps
+          ? withCopy(
+              Box,
+              tabProps.isOverCopy,
+              <elements.Client key="tabs" module="./tabs-client.tsx" height={desktopTabLines ?? 0} props={tabProps} />,
+              () => tabsTree(tabProps, { Box, Text }, { hover: null, pressed: null }),
+            )
+          : null}
         {tabProps
           ? null
           : tabList.map(t => {
@@ -376,7 +385,7 @@ export function paneFrame(
                         {label}
                       </Text>
                       {badge !== null ? (
-                        <Text bold color={tabTone(id) ?? pal.raisedText} backgroundColor={pal.raised}>
+                        <Text bold color={selectedCountColor(pal, id, tabTone(id))} backgroundColor={pal.raised}>
                           {' '}
                           {badge}
                         </Text>
@@ -409,11 +418,16 @@ export function paneFrame(
                   <Box flexDirection="row" backgroundColor={pal.tab}>
                     {pad ? <Button plain key={`tab-${id}-before`} label={pad} hover={raise} onPress={show} /> : null}
                     <Button plain key={`tab-${id}`} label={label} hover={raise} onPress={show}>
-                      <Text color={pal.muted}>{label}</Text>
+                      <Text color={pal.muted} hover={nameHover(pal)}>
+                        {label}
+                      </Text>
                     </Button>
                     {badge !== null ? (
                       <Button plain key={`tab-${id}-count`} hover={raise} onPress={show}>
-                        <Text color={tabTone(id)}> {badge}</Text>
+                        <Text color={tabTone(id)} hover={countHover(pal, id)}>
+                          {' '}
+                          {badge}
+                        </Text>
                       </Button>
                     ) : null}
                     {pad ? <Button plain key={`tab-${id}-after`} label={pad} hover={raise} onPress={show} /> : null}
@@ -434,70 +448,34 @@ export function paneFrame(
       {tabProps ? null : helpTabEl}
     </Box>
   )
-  const helpFill = ' '.repeat(railWidth - cellWidth(HELP_COPY.icon) - TAB_PAD.length)
-  const rail = (
-    <Box flexDirection="column" flexShrink={0} paddingLeft={1} marginRight={RAIL_GUTTER}>
-      {tabList.map(({ id, label }) => {
-        const badge = badgeOf(id)
-        const fill = ' '.repeat(railWidth - cellWidth(tabText(id, label)) - TAB_PAD.length)
-        if (isTabSelected(id))
-          return (
-            <Text key={`rail-${id}`} backgroundColor={pal.raised}>
-              {TAB_PAD}
-              <Text bold color={pal.raisedText} backgroundColor={pal.raised}>
-                {label}
-              </Text>
-              {badge !== null ? (
-                <Text bold color={tabTone(id) ?? pal.raisedText} backgroundColor={pal.raised}>
-                  {' '}
-                  {badge}
-                </Text>
-              ) : null}
-              {fill}
-            </Text>
-          )
-        const show = () => void showTab(id)
-
-        return (
-          <Box key={`rail-${id}`} flexDirection="row">
-            <Button plain key={`tab-${id}-before`} label={TAB_PAD} hover={raise} onPress={show} />
-            <Button plain key={`tab-${id}`} label={label} hover={raise} onPress={show}>
-              <Text color={pal.muted}>{label}</Text>
-            </Button>
-            {badge !== null ? (
-              <Button plain key={`tab-${id}-count`} hover={raise} onPress={show}>
-                <Text color={tabTone(id)}> {badge}</Text>
-              </Button>
-            ) : null}
-            <Button plain key={`tab-${id}-after`} label={fill} hover={raise} onPress={show} />
-          </Box>
-        )
-      })}
-      <Box key="rail-help" flexDirection="row" marginTop={1}>
-        {[
-          ['tab-help-before', TAB_PAD],
-          ['tab-help', HELP_COPY.icon],
-          ['tab-help-after', helpFill],
-        ].map(([key, label]) => (
-          <Button plain key={key} label={label} {...(isHelpShown ? {} : { hover: raise })} onPress={toggleHelp}>
-            {isHelpShown ? (
-              <Text bold={key === 'tab-help'} color={pal.raisedText} backgroundColor={pal.raised}>
-                {label}
-              </Text>
-            ) : key === 'tab-help' ? (
-              <Text color={pal.muted}>{label}</Text>
-            ) : null}
-          </Button>
-        ))}
-      </Box>
-    </Box>
-  )
+  const rail = (top: number) =>
+    paneRail({
+      top,
+      tabList,
+      badgeOf,
+      pal,
+      Box,
+      Text,
+      Button,
+      tabText,
+      tabTone,
+      raise,
+      railWidth,
+      isHelpShown,
+      isTabSelected,
+      showTab,
+      toggleHelp,
+    })
+  /** The space between the banners and the tabs above them, and between the banners and the tab's page below them. */
+  const statusGap = hasRail ? 0 : look === 'desktop' ? blankLine : TERMINAL_SECTION_GAP
   const statusBlock = statusLines.some(Boolean) ? (
     <Box
       flexDirection="column"
       rowGap={look === 'desktop' ? (2 * BANNER_GAP_PT) / DESKTOP_LINE_PT : isInline ? 0 : 1}
       paddingX={hasRail ? 1 : isInline ? 2 : 1}
-      paddingTop={hasRail ? 0 : 1}
+      paddingTop={statusGap}
+      // The tab's page pads `blankLine` above itself, except beside the rail.
+      paddingBottom={hasRail ? 0 : statusGap - blankLine}
     >
       {statusLines}
     </Box>

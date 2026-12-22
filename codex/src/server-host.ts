@@ -10,10 +10,10 @@ import { openTarget } from '../../core/domain/open-targets'
 import type { PathProbe } from '../../core/domain/open-targets'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
-import { turnEnded, turnStarted } from '../../core/runtime/session-turns'
+import { cutOffTurn, turnStarted } from '../../core/runtime/session-turns'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
-import type { Background } from './background'
+import type { Background } from '../../node-host/background'
 import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { PrShared } from '../../core/domain/pr-fetch'
@@ -23,28 +23,34 @@ import { NO_CONVERSATION_SCROLL } from '../../core/runtime/session-host'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { NO_HOLDS } from '../../core/view/timing'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
+import { startLocalPress } from '../../core/remote/local-press'
+import type { LocalApply } from '../../node-host/local-presses'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import { isPressFile } from '../../core/remote/herdr-press-file'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { Holds } from '../../core/view/timing'
-import { copyToClipboard } from './clipboard'
+import { copyToClipboard } from '../../node-host/clipboard'
 import { viewOf } from './core'
 import type { TabView } from './core'
-import { answerMessage, noteTurnDialogs } from './dialogs'
-import type { HooksTrust } from './hook-trust'
-import { codexStore } from './host'
+import { answerMessage } from './dialog-reply'
+import { noteTurnDialogs } from './dialogs'
+import type { HooksTrust } from '../../core/view/hooks-trust'
+import { sessionStore } from './state'
 import type { PressReply, ServerDeps } from './server'
 import { pageName } from './server-tools'
 import { SETTLE_WINDOW_MS } from './settle'
 import { readState, updateState } from './state'
-import { codexViewerStore } from './viewers'
-import { codexCommandStore } from './command-log'
+import { fileViewerStore } from '../../node-host/viewer-files'
+import { lockedCommandStore } from '../../node-host/session-state'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
 import { withRolloutArrivals } from './rollout-arrivals'
 import { hasUserMessageSince, newestTurnEvent, turnIn, withCurrentRollout } from './transcript'
 import { isAppSession } from './rollout-rows'
 import { reconcileUpdateStatus } from './update'
+import { delegatesSettled } from '../../core/domain/children'
+import { delegatesInHerdr, herdrCheckGate } from '../../core/remote/herdr'
+import { statusChanged } from '../../core/runtime/session-status'
 
 const ROLLOUT_LOOKUP_MS = 60_000
 
@@ -57,6 +63,7 @@ export function makeSessionHost(
 ) {
   const { dir, now } = deps
   const gh = ghFinder(deps.exec)
+  const glab = ghFinder(deps.exec, 'glab')
   const prFetches = prFetchTracker(now, id => {
     background.track(
       hostFor(id).update(s => {
@@ -108,9 +115,9 @@ export function makeSessionHost(
   const hostFor = (id: string): Omit<SessionHost<SessionState>, 'ask'> & { viewers: ViewerStore } => {
     let preparedCli: string | undefined
     return {
-      ...codexStore(dir, id, now, deps.onWrite),
-      viewers: codexViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
-      commands: codexCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
+      ...sessionStore(dir, id, now, deps.onWrite),
+      viewers: fileViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
+      commands: lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       prepare: async s => {
         preparedCli = s.cliPath ?? (await deps.fallbackCli())
       },
@@ -119,9 +126,10 @@ export function makeSessionHost(
         e.kind === 'scroll'
           ? NO_CONVERSATION_SCROLL
           : e.kind === 'copy'
-            ? copyToClipboard(deps.exec, e.text)
+            ? copyToClipboard(e.text, deps.exec)
             : open(s, e.target),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await readState(dir, id), true),
+      checkDelegatesIfDue: async () => checkDelegatesWhenDue(id, await readState(dir, id), true),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(id),
       gh: {
@@ -138,6 +146,7 @@ export function makeSessionHost(
           isGhMissing = isMissing
         },
       },
+      glab: { find: glab.find, forget: glab.forget },
       settleWindowMs: SETTLE_WINDOW_MS,
       newId: randomUUID,
       answerMessage,
@@ -177,7 +186,7 @@ export function makeSessionHost(
         const isRunning = newest.kind === 'started'
         if (isRunning === s.presence.isTurnRunning) return isFailureChanged ? s : arrived
 
-        return isRunning ? turnStarted(s, null) : turnEnded(s, null, now())
+        return isRunning ? turnStarted(s, null) : cutOffTurn(s, now())
       },
       now,
     )
@@ -194,6 +203,21 @@ export function makeSessionHost(
     background.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true)))
   }
 
+  const isHerdrCheckDue = herdrCheckGate()
+
+  /**
+   * Asks Herdr about the running delegates at most each `HERDR_CHECK_MS` while a look shows the Status, so a
+   * delegate's row follows Herdr while the session waits. The look's next view shows the change.
+   */
+  function checkDelegatesWhenDue(id: string, s: SessionState, shown = s.shownTab === 'overview') {
+    if (!shown || !isHerdrCheckDue(id, now())) return
+    background.track(
+      delegatesInHerdr(s.ledger.overview, deps.exec).then(states => {
+        if (states) return updateState(dir, id, x => statusChanged(x, o => delegatesSettled(o, states, now())), now)
+      }),
+    )
+  }
+
   function fetchPrsWhenDue(id: string, s: SessionState, shown = s.shownTab === 'prs') {
     const seen = { ...s, prViews: { ...s.prViews, isGhMissing } }
     const run = prFetches.fetchWhenDue(id, seen, shown, () => fetchPrs(hostFor(id), true))
@@ -203,22 +227,20 @@ export function makeSessionHost(
   const served = async (s: SessionState, id: string, isDemo = false, holds: Holds = NO_HOLDS): Promise<TabView> => {
     const loadError = deps.loadError?.()
     const current = !isDemo && s.presence.isUpdating ? await reconcileUpdateStatus(dir, id) : s
-    const view = viewOf(
-      { ...current, prViews: { ...current.prViews, isGhMissing: !isDemo && isGhMissing } },
-      now(),
-      holds,
-      {
-        ...NO_SYNC_INPUTS,
-        isFetchingPrs: !isDemo && prFetches.isFetching(id),
-        turnReadFailedAt: isDemo ? null : (current.turnReadFailedAt ?? null),
-        isDemo,
-      },
-    )
+    const session = { ...current, prViews: { ...current.prViews, isGhMissing: !isDemo && isGhMissing } }
+    const inputs = {
+      ...NO_SYNC_INPUTS,
+      isFetchingPrs: !isDemo && prFetches.isFetching(id),
+      turnReadFailedAt: isDemo ? null : (current.turnReadFailedAt ?? null),
+      isDemo,
+    }
+    const view = viewOf(session, now(), holds, inputs)
     const trust = isDemo ? null : hooksTrustNow(current, id)
     const herdrAsk = isDemo ? null : await deps.herdrAsk?.view().catch(() => null)
 
     return {
       ...view,
+      source: { session, holds, inputs },
       ...(trust ? { hooksTrust: trust } : {}),
       ...(herdrAsk ? { herdrAsk } : {}),
       thread: id,
@@ -257,16 +279,20 @@ export function makeSessionHost(
       setTimeout(() => void wakeAfterSettle(id).catch(() => undefined), SETTLE_WINDOW_MS).unref()
   }
 
-  /** Applies a press from the tab, which sends what `when` the host checks before it applies the press. */
+  /**
+   * Applies a press from the tab, which sends what `when` the host checks before it applies the press, and `pressedAt`
+   * for a press it draws applied from the press.
+   */
   async function onPress(
     id: string,
     p: RowPress | PrPress,
     thread: unknown,
     holds: Holds,
     when: readonly Precondition[] = [],
+    pressedAt?: number,
   ): Promise<PressReply> {
     await beforePress(id, p)
-    const outcome = await press(hostFor(id), p, thread !== id, holds, undefined, when)
+    const outcome = await press(hostFor(id), p, thread !== id, holds, undefined, when, pressedAt)
     wakeAfterPress(id, outcome)
     const { isUnconfirmed, wakesAfterSettle: _wakes, ...rest } = outcome
 
@@ -285,8 +311,18 @@ export function makeSessionHost(
     const pressed =
       file.format === 2 ? (file.kind === 'command' ? file.press : null) : isPressFile(file) ? file.press : null
     if (pressed) await beforePress(id, pressed)
+    void readState(dir, id)
+      .then(s => hooksTrustNow(s, id))
+      .catch(() => undefined)
 
     return startedFile(await startHerdrFile(hostFor(id), file, id), outcome => wakeAfterPress(id, outcome))
+  }
+
+  /** Applies a press a scoped inbox wrote, as `startLocalPress` says. Gives what waits for the agent's turn to end. */
+  const onLocalPress: LocalApply = async (id, file, record) => {
+    if (isPressFile(file)) await beforePress(id, file.press)
+
+    return startedFile(await startLocalPress(hostFor(id), file, record), outcome => wakeAfterPress(id, outcome))
   }
 
   const files: PathProbe = {
@@ -299,5 +335,14 @@ export function makeSessionHost(
   }
   const open = (s: SessionState, target: string) => openTarget(deps.exec, files, target, s.root, s.home)
 
-  return { wakeAfterSettle, fetchPrsNow, fetchPrsWhenDue, served, onPress, onHerdrFile }
+  return {
+    wakeAfterSettle,
+    fetchPrsNow,
+    fetchPrsWhenDue,
+    checkDelegatesWhenDue,
+    served,
+    onPress,
+    onHerdrFile,
+    onLocalPress,
+  }
 }

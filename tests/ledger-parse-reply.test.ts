@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 
 import { EMPTY } from '../core/domain/ledger'
 import { applyUpdate } from '../core/domain/ledger-update'
-import { parseReply } from '../core/domain/reply-parse'
+import { parseReply, withHelp } from '../core/domain/reply-parse'
 import { REPLY } from './ledger-helpers'
 
 describe('parseReply', () => {
@@ -102,6 +102,7 @@ describe('parseReply', () => {
       '{ "env": {} }',
       '```',
       'Then run `! node --version` and `npm login`. Docs: https://example.com/tokens',
+      'Open http://localhost:3000/oauth, not http://example.com/oauth.',
     ].join('\n')
     const u = parseReply(
       [
@@ -115,6 +116,8 @@ describe('parseReply', () => {
         'HELP: new 2 | open | ~/somewhere/else.md | -',
         'HELP: new 2 | run | npm login | -',
         'HELP: i4 | link | https://example.com/tokens | token page',
+        'HELP: i5 | link | http://localhost:3000/oauth | sign-in page',
+        'HELP: i5 | link | http://example.com/oauth | -',
       ].join('\n'),
       reply,
     )
@@ -126,11 +129,32 @@ describe('parseReply', () => {
     expect(u?.added[1]?.helps).toEqual([{ kind: 'terminal', command: 'npm login', name: null }])
     expect(u?.helped).toEqual([
       { id: 'i4', help: { kind: 'link', url: 'https://example.com/tokens', name: 'token page' } },
+      { id: 'i5', help: { kind: 'link', url: 'http://localhost:3000/oauth', name: 'sign-in page' } },
     ])
   })
 
-  test("only a command that signs in or asks for a password is the person's to run on its own", () => {
-    const commands: [string, 'run' | 'terminal'][] = [
+  test('a HELP command for another computer or an app link takes the form a recorded step takes', () => {
+    const settings = 'x-apple.systempreferences:com.apple.preference.security'
+    const reply = `On your Mac, open \`${settings}\`, then on the build Mac run \`On the build Mac: tool --info\`.`
+    const u = parseReply(
+      [`HELP: i2 | terminal | ${settings} | -`, 'HELP: i2 | run | On the build Mac: tool --info | -'].join('\n'),
+      reply,
+    )
+    expect(u?.helped.map(h => h.help)).toEqual([
+      { kind: 'link', url: settings, name: null },
+      { kind: 'terminal', command: 'tool --info', name: null, computer: 'the build Mac' },
+    ])
+  })
+
+  test('a Copy step and a step for another computer that copy the same command do not both show', () => {
+    const elsewhere = { kind: 'terminal' as const, command: 'npm login', name: null, computer: 'Mac A' }
+    const copy = { kind: 'copy' as const, text: 'npm login', name: null }
+    expect(withHelp([elsewhere], copy)).toEqual([elsewhere])
+    expect(withHelp([copy], elsewhere)).toEqual([elsewhere])
+  })
+
+  test("only a command that signs in, asks for a password or runs on another computer is the person's to run on its own", () => {
+    const commands: [string, 'run' | 'terminal' | 'copy'][] = [
       ['gh auth status', 'run'],
       ['npm test -- src/auth', 'run'],
       ['git log -- auth/', 'run'],
@@ -143,6 +167,9 @@ describe('parseReply', () => {
       ['sudo apt install jq', 'terminal'],
       ['make build && sudo make install', 'terminal'],
       ['ssh-add ~/.ssh/id_ed25519', 'terminal'],
+      ['ssh build-mac sudo reboot', 'terminal'],
+      ['/feedback', 'copy'],
+      ['/model opus', 'copy'],
     ]
     for (const [command, kind] of commands) {
       const u = parseReply(`NEW: decide | - | Run it? | Yes / No | -\nHELP: new 1 | run | ${command} | -`, command)
@@ -173,6 +200,41 @@ describe('parseReply', () => {
       reply,
     )
     expect(u?.added[0]?.helps).toEqual([{ kind: 'run', command: './scripts/load.sh', name: 'load script' }])
+  })
+
+  test('a local import offered for later creates no task or finding link and keeps the next question intact', () => {
+    const exchange = {
+      reply:
+        'The script imports the CSV into the local database. Run `./scripts/load.sh` when you want the data loaded.',
+      activity: ['opened schema.md'],
+    }
+    const answer = [
+      'NEW: do | - | Run the load script to fill the local database | - | -',
+      'HELP: new 1 | terminal | ./scripts/load.sh | Load',
+      'ASKED: f4 | new 1',
+      'NEW: decide | - | Which database schema should staging use? | New / Old | -',
+      'HELP: new 2 | open | schema.md | Schema',
+      'ASKED: f5 | new 2',
+    ].join('\n')
+    const update = parseReply(answer, exchange)
+    expect(update?.added.map(i => [i.kind, i.ask, i.helps])).toEqual([
+      ['question', 'Which database schema should staging use?', [{ kind: 'open', path: 'schema.md' }]],
+    ])
+    expect(update?.asked).toEqual([{ id: 'f5', item: 0 }])
+    expect(
+      parseReply(answer, { ...exchange, reply: 'Only your device can access that CSV. ' + exchange.reply })?.added[0]
+        ?.helps[0]?.kind,
+    ).toBe('terminal')
+    expect(
+      parseReply(answer, { reply: 'Run the import on the warehouse kiosk.', activity: [exchange.reply] })?.added[0]
+        ?.kind,
+    ).toBe('task')
+    const mixed = parseReply('NEW: do | - | Run scripts/SeedDb.sh to seed the local db | - | -', {
+      activity: [],
+      reply:
+        'See other/SeedDb.sh too. When ready, run `./scripts/SeedDb.sh` if you want to seed the local database data.',
+    })
+    expect(mixed?.added).toEqual([])
   })
 
   test('reads only the last answer when the model corrects itself and answers again', () => {
@@ -274,6 +336,22 @@ describe('parseReply', () => {
       ].join('\n'),
     )
     expect(u?.added.map(a => a.ask)).toEqual(['Keep tabs / spaces as they are?'])
+  })
+
+  test('a question whose ask names choices is kept unless its options are exactly those choices', () => {
+    const u = parseReply(
+      [
+        'NEW: decide | - | Pick Vitest / Jest for the tests | Vitest / Jest | Vitest | -',
+        'NEW: decide | - | Merge now / after review | Now / After review | - | -',
+        'NEW: decide | - | 東京 / 大阪、どちらに移しますか？ | 東京 / 大阪 | - | -',
+        'NEW: decide | - | Push / Not yet | push / not yet | - | -',
+      ].join('\n'),
+    )
+    expect(u?.added.map(a => a.ask)).toEqual([
+      'Pick Vitest / Jest for the tests',
+      'Merge now / after review',
+      '東京 / 大阪、どちらに移しますか？',
+    ])
   })
 
   test('returns null for prose with no keys', () => {

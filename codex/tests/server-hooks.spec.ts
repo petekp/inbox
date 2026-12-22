@@ -21,6 +21,56 @@ test('Codex’s own tool calls reach their session through the turn metadata', a
   assert.equal((await readState(dir, 's1')).ledger.findings[0]?.title, 'No lint script')
 })
 
+test('two chats served by one server process each keep their own inbox, whichever way their calls name the chat', async () => {
+  const dir = tempDir()
+  const handle = makeServer({
+    comparePage: '/plugin/dist/compare-page.html',
+    dir,
+    now: () => 1000,
+    exec: fakeRunner(() => ({ code: 0, stdout: '', stderr: '' })).exec,
+    tabHtml: '',
+    fallbackCli: async () => 'codex',
+  })
+  const call = (name: string, args: Record<string, unknown>, meta: Record<string, unknown>) =>
+    handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: meta } }) as Promise<{
+      result: { content: { text: string }[]; structuredContent?: { needsYou: { questions: { title: string }[] } } }
+    }>
+  const model = (chat: string) => ({
+    'x-codex-turn-metadata': { session_id: chat, thread_id: chat, turn_id: `${chat}-t1` },
+  })
+  const question = (ask: string) => ({ kind: 'question', ask, options: ['Yes', 'No'], rec: 'Yes' })
+
+  await Promise.all([
+    call('record', question('Ship chat A?'), model('a')),
+    call('record', question('Ship chat B?'), model('b')),
+    call('record', question('Tag chat A?'), { threadId: 'a' }),
+    call('record', question('Tag chat B?'), { thread_id: 'b' }),
+  ])
+  const [inboxA, inboxB, viewA, viewB] = await Promise.all([
+    call('inbox', {}, model('a')),
+    call('inbox', {}, model('b')),
+    call('inbox_view', {}, { thread_id: 'a' }),
+    call('inbox_view', {}, { threadId: 'b' }),
+  ])
+  await handle.settled()
+
+  const asks = async (chat: string) => (await readState(dir, chat)).ledger.items.map(i => i.ask).sort()
+  assert.deepEqual(await asks('a'), ['Ship chat A?', 'Tag chat A?'])
+  assert.deepEqual(await asks('b'), ['Ship chat B?', 'Tag chat B?'])
+  for (const ask of [/Ship chat A\?/, /Tag chat A\?/]) assert.match(inboxA.result.content[0]?.text ?? '', ask)
+  for (const ask of [/Ship chat B\?/, /Tag chat B\?/]) assert.match(inboxB.result.content[0]?.text ?? '', ask)
+  assert.doesNotMatch(inboxA.result.content[0]?.text ?? '', /chat B/)
+  assert.doesNotMatch(inboxB.result.content[0]?.text ?? '', /chat A/)
+  assert.deepEqual(viewA.result.structuredContent?.needsYou.questions.map(q => q.title).sort(), [
+    'Ship chat A?',
+    'Tag chat A?',
+  ])
+  assert.deepEqual(viewB.result.structuredContent?.needsYou.questions.map(q => q.title).sort(), [
+    'Ship chat B?',
+    'Tag chat B?',
+  ])
+})
+
 test("a question Codex records before this build lists the tools is asked only for what 0.3.0's record takes, and after the list for its context, notes and reason", async () => {
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('inbox.listedToolFields')]
   const { handle, call } = await setup(0)
@@ -29,7 +79,7 @@ test("a question Codex records before this build lists the tools is asked only f
   const before = await call('record', { ...question, ask: 'Which cache should the API use?' }, meta)
   assert.match(
     before.result.content[0]?.text ?? '',
-    /^Recorded\. The user sees it in [^.]+\. Its close id is i\d+\. A close id is only for the close tool\. Never write one in a reply\.$/,
+    /^Recorded\. The user sees it in [^.]+\. Its close id is i\d+\. A close id is only for the inbox tools\. Never write one in a reply\.$/,
   )
   await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
   const after = await call('record', { ...question, ask: 'Which queue should jobs use?' }, meta)
@@ -101,7 +151,7 @@ test('a chat says why Codex is not running the inbox’s hooks from Codex’s ho
         params: { name: 'inbox_view', arguments: {}, _meta: { thread_id: 's1' } },
       })) as { result: { structuredContent: { hooksTrust?: string } } }
     ).result.structuredContent.hooksTrust
-  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const settle = () => handle.settled()
 
   assert.equal(await view(), undefined)
   await settle()
@@ -191,7 +241,7 @@ test('each chat folder gets its own answer about the hooks’ trust, and each ch
       })) as { result: { structuredContent: { hooksTrust?: string } } }
     ).result.structuredContent.hooksTrust
 
-  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const settle = () => handle.settled()
   const asksFor = (folder: string) => asked.filter(f => f === folder).length
 
   for (const thread of ['a', 'b', 'c']) await view(thread)
@@ -227,7 +277,39 @@ test('a chat whose folder is not known yet asks Codex’s hook list for the home
     method: 'tools/call',
     params: { name: 'inbox_view', arguments: {}, _meta: { thread_id: 'new' } },
   })
-  await new Promise(resolve => setImmediate(resolve))
+  await handle.settled()
 
   assert.deepEqual(asked, [homedir()])
+})
+
+test('a clear answer about the hooks is saved to the chat its Herdr terminal runs as the server starts, a failed one keeps it, and a trusted one or a hook clears it, even a hook that runs while Codex answers', async () => {
+  const dir = tempDir()
+  await updateState(dir, 's1', s => ({ ...s, root: '/repo', cliPath: '/apps/codex' }))
+  const saved = async () => (await readState(dir, 's1')).hooksTrust
+  const startAnswering = async (answer: () => Promise<'modified' | 'trusted' | null>) => {
+    await makeServer({
+      comparePage: '/plugin/dist/compare-page.html',
+      dir,
+      now: () => 1000,
+      exec: fakeRunner(() => ({ code: 0, stdout: '', stderr: '' })).exec,
+      tabHtml: '',
+      fallbackCli: async () => 'codex',
+      hooksTrust: answer,
+      herdrSession: async () => 's1',
+    }).settled()
+  }
+
+  await startAnswering(async () => 'modified')
+  assert.equal(await saved(), 'modified')
+  await startAnswering(async () => null)
+  assert.equal(await saved(), 'modified')
+  assert.equal(noteHook(await readState(dir, 's1'), 'prompt', 2000, 't1').hooksTrust, undefined)
+  await startAnswering(async () => 'trusted')
+  assert.equal(await saved(), undefined)
+
+  await startAnswering(async () => {
+    await updateState(dir, 's1', s => noteHook(s, 'prompt', 1500, 't2'))
+    return 'modified'
+  })
+  assert.equal(await saved(), undefined)
 })

@@ -1,12 +1,14 @@
 import { expect, setSystemTime, test } from 'bun:test'
 
 import { prMarkId } from '../../core/view/pr-rows'
-import { ENTER_FADE_MS, LEAVE_FADE_MS, ROW_STATE_MS } from '../../core/view/row-motion'
+import { ENTER_FADE_MS, FAINT_OPACITY, LEAVE_FADE_MS, ROW_STATE_MS } from '../../core/view/row-motion'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
 import { tabBlocks, tabCells } from '../src/draw'
-import { NEXT_FRAME_MS } from '../src/block-glide'
-import { NO_TRACKS, moveRows } from '../src/motion'
+import { HOLD_MS, NEXT_FRAME_MS } from '../src/block-glide'
+import { swapPartFade } from '../src/block-swap'
+import { moveRows } from '../src/motion'
+import { NO_TRACKS } from '../src/tracks'
 import { heldTabs } from '../src/held-form'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { NOW, demoScreen, dismissedPr, dismissedSession, uiOn } from './fixtures'
@@ -109,17 +111,24 @@ test('a leaving group keeps its place among the blocks that remain, its heading 
   expect([...goneGroup].map(id => leaving.motion.get(id)?.state)).toEqual(['leaving', 'leaving', 'leaving', 'leaving'])
 })
 
-test('a PR dismissed and then undone changes form in place, never drawn twice and never fading in or out', () => {
+test('a PR dismissed and then undone by a press shows its new form faint at once, in place, never drawn twice', () => {
   const ref = 'acme/visor#29'
   const id = prMarkId(ref)
   const open = tabBlocks(demoScreen(), uiOn('prs'))
   const first = moveRows(open, NO_TRACKS, NOW, true)
-  const dismissed = moveRows(dismissedPr(ref).blocks, first.tracks, NOW + 1, false)
+  const dismissed = moveRows(dismissedPr(ref).blocks, first.tracks, NOW + 1, false, true)
   expect(dismissed.blocks.filter(b => b.id === id).map(b => b.kind)).toEqual(['row'])
-  expect(dismissed.motion.get(id)).toMatchObject({ state: 'settling', box: null })
-  const undone = moveRows(open, dismissed.tracks, NOW + 2, false)
+  const dismissedSwap = dismissed.motion.get(id)?.blockSwap
+  expect(dismissedSwap).toMatchObject({ isOut: false, inWaitMs: null })
+  expect(dismissedSwap && swapPartFade(dismissedSwap, null).opacity).toBe(FAINT_OPACITY)
+  const undone = moveRows(open, dismissed.tracks, NOW + 2, false, true)
   expect(undone.blocks.filter(b => b.id === id).map(b => b.kind)).toEqual(['pr'])
-  expect(undone.motion.get(id)).toMatchObject({ state: 'closing', box: null, closing: null })
+  expect(undone.motion.get(id)).toMatchObject({
+    state: 'closing',
+    box: null,
+    closing: null,
+    blockSwap: { isOut: false },
+  })
 })
 
 const openRow = (blocks: Block[]) => rowsOf(blocks).find(r => r.isSelected)?.id
@@ -221,7 +230,7 @@ test('the row a publish moves the selection to keeps its last form while another
   expect(d12?.isSelected).toBe(false)
   expect(leaves.motion.get('d12')?.state).not.toBe('opening')
   expect(leaves.motion.get('d11')).toMatchObject({ state: 'closing', isHeightHeld: true })
-  const opens = moveRows(after, leaves.tracks, leaves.tracks.holdsUntil, false)
+  const opens = moveRows(after, leaves.tracks, NOW + HOLD_MS, false)
   expect(opens.motion.get('d12')).toMatchObject({ state: 'opening', isStart: true })
   expect(opens.motion.get('d11')).toMatchObject({ state: 'closing', isHeightHeld: false })
 })
@@ -296,7 +305,7 @@ test('a click on a collapsed row’s title fades its panel in once its space is 
     panel.measure(() => ({ width: 300, height: 40 }))
     const rowId = openRow([...panel.panel.tracks.rows.values()].map(r => r.block))
     for (const move of ['collapse', 'expand']) {
-      const title = allOf(panel.paint()).find(n => n.id === `title ${rowId}`)!
+      const title = allOf(panel.paint()).find(n => n.id === `title press ${rowId}`)!
       tick()
       panel.click(title)
       if (move !== 'collapse') continue

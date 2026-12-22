@@ -1,0 +1,14 @@
+Goal: The visiting class can examine both the fired tile and the printed firing chart together.
+Milestones:
+- Fired tile available for display: being worked on now.
+- Printed firing chart available for display: not started yet.
+Focus now: Freeing the cooling tile from the kiln shelf
+Pieces of work:
+- Shelf liner trimming: being worked on now. The liner still needs trimming so the tile can be lifted out intact. It serves the milestone Fired tile available for display.
+- Apron strap repair: not started yet. Scheduled for next month. The goal does not need it.
+Open asks:
+- none
+Not work:
+- none
+Running work:
+- none

@@ -1,15 +1,16 @@
-import type { Elements, RenderInput, RenderSurface } from 'claude-code'
+import type { Elements, RenderInput, RenderSurface, SiteScroll } from 'claude-code'
 
 import type { Tab } from '../../types'
 import { drawnLists, latestUndo, rowsIn, tabUndos } from '../../core/view/action-plan'
 import { bannerOf, DEMO_NOTICE } from '../../core/view/banners'
 import { helpKeys, UNDO_KEY } from '../../core/view/help'
 import { setDemo } from './mod-demo'
-import { drawnState, later } from './mod-drawn'
-import { closeField } from './mod-pane-input'
+import { drawnOf, drawnReads, later } from './mod-drawn'
+import { closeField, endFieldLeaves } from './mod-pane-input'
 import { noteStatusTop, paneHandlers, paneViewKeys, restoreDesktopFocus } from './mod-pane-handlers'
 import { matchPaneEscape, paneDrawnOnDesktop, paneOpened } from './mod-pane-open'
-import { scrollToOpenRow } from './mod-pane-scroll'
+import { followRailOffset, scrollToOpenRow } from './mod-pane-scroll'
+import { keepBuild, paneInputs, paneVersions, placedAgain } from './mod-pane-reuse'
 import type { Mod } from './mod-ports'
 import { cancelUndoScroll, paneState } from './mod-state'
 import { currentOwner } from './mod-sessions'
@@ -18,18 +19,20 @@ import { landTerminalFrame } from './mod-ui-loop'
 import { herdrAskKeys } from '../pane/pane-herdr-ask'
 import { lookOf, paletteFor } from '../pane/palettes'
 import { paneAskRows, paneAskTabs } from '../pane/pane-asks'
-import type { PaneClient, Row } from '../pane/pane-context'
+import type { PaneBase, PaneClient, Row } from '../pane/pane-context'
 import { paneFrame } from '../pane/pane-frame'
 import { paneHelp } from '../pane/pane-help'
 import {
   closeKeysWithoutRow,
+  FOCUS_REST_KEY,
   KEY_BINDING_SUFFIX,
   openedField,
   openFields,
   paneHasKeys,
   undoKey,
 } from '../pane/pane-keys'
-import { panePrBlocks, panePrRows } from '../pane/pane-prs'
+import { panePrRows } from '../pane/pane-pr-rows'
+import { panePrBlocks } from '../pane/pane-prs'
 import { paneRowFrame } from '../pane/pane-row-frame'
 import { paneRowKeys } from '../pane/pane-row-keys'
 import { paneRowLines } from '../pane/pane-row-lines'
@@ -47,11 +50,12 @@ import { statusKeyRows, statusSelected } from '../../core/view/status-keys'
 import { isRowTab, type ShownTab, shownTabs, tabBadge } from '../../core/view/tabs'
 import { glued } from '../pane/terminal-text'
 import { cellWidth } from '../../core/domain/text'
-import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { noticeOf, rowErrorOf } from '../../core/view/ui-controller'
-import { collapsedOf, selectedOf } from '../../core/view/ui-controller-selection'
+import { collapsedOf, isGuardedRow, selectedOf, selectRestored } from '../../core/view/ui-controller-selection'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { footerError } from '../../core/view/view'
+import { withUnshownReplies } from '../../core/view/unshown-press'
+import { signInBanner } from '../../core/view/banners'
 import { endClientDrawing, startClientDrawing } from '../pane/client-copy'
 
 /** Draws the inbox pane in the terminal and desktop looks, from the drawn session and the controller's state. */
@@ -78,33 +82,42 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     paneState.isInlineTerminalPane = isInline
     if (!isInline && paneState.pendingUndoScroll) cancelUndoScroll()
   }
-  const blankLine = isInline ? 0 : 1
+  const blankLine: 0 | 1 = isInline ? 0 : 1
   const space =
     look === 'desktop'
       ? { rowPad: 2 * DESKTOP_ROW_PAD, settledPad: 2 * DESKTOP_ROW_PAD, buttonGap: 1, isFoldGapped: false }
       : { rowPad: blankLine, settledPad: 0, buttonGap: 2, isFoldGapped: true }
-  const [drawn, theme, termProgram] = await Promise.all([
-    drawnState(m, canScrollConversation),
+  const [reads, theme, termProgram, , versions, askedAt] = await Promise.all([
+    drawnReads(m),
     m.atoms.theme.read(),
     m.setup.terminalProgram(),
     // A redraw loop on desktop blocks clicks, so only the terminal draws running marks and Undo in frames.
     look === 'terminal' ? m.atoms.runningFrame.read() : null,
+    paneVersions(m, e),
+    m.clock.now(),
   ])
+  const inputs = paneInputs(e, versions, reads[1])
+  const placed = placedAgain(e, inputs, askedAt)
+  if (placed) return placed
+  const drawn = drawnOf(reads, canScrollConversation)
   const { prViews: prState, lastActions, notes, turns, stop, isDemo, showsDemoNotices, isUnread, now } = drawn
   if (hasClient) startClientDrawing()
   paneState.paintedVersions = { owner: currentOwner(), versions: drawn.view.drawnVersions }
   // The pane can draw before the controller hears that it opened, so the first frame shows the tab the open moves to.
   const opening: UiEvent[] = [{ type: 'opened' }, { type: 'read', host: hostFactsOf(drawn) }]
   const isOpenUnheard = paneState.isOpenUnheard && drawn.ui.shownSince === null
-  const ui = isOpenUnheard ? applyUiEvents(drawn.ui, drawn.view, opening, now).ui : drawn.ui
+  const heard = isOpenUnheard ? applyUiEvents(drawn.ui, drawn.view, opening, now).ui : drawn.ui
+  // The pane can draw a session before the controller reads it, so the first frame that lists an Undo's row selects it.
+  const ui = selectRestored(heard, drawn.view, now).ui
   if (paneState.isOpenWaiting) {
     paneState.isOpenWaiting = false
     later(m, 0, () => paneOpened(m))
   }
-  if (look === 'terminal') landTerminalFrame(m, ui, drawn.view, now)
-  // A collapse the person made draws at once, before its save reaches the view.
-  const view = { ...drawn.view, collapsed: collapsedOf(ui, drawn.view) }
-  const { typing, drafts, unfolded, isHelpShown, optionsShown, statusSelection, statusUnfolded, closedAll } = ui
+  // A collapse the person made draws at once, before its save reaches the view, and so does a reply's Send.
+  const view = withUnshownReplies({ ...drawn.view, collapsed: collapsedOf(ui, drawn.view) }, ui.pressesOut)
+  if (look === 'terminal') landTerminalFrame(m, ui, view, now)
+  const { typing, drafts, unfolded, isHelpShown, optionsShown, statusSelection, statusUnfolded, statusEarlier } = ui
+  const { closedAll } = ui
   const shownTab: ShownTab = ui.tab
   const tab: Tab = isRowTab(shownTab) ? shownTab : 'needsYou'
   const isStatusShown = shownTab === 'overview'
@@ -115,6 +128,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   // Escape, or a click outside the pane, closes the field and keeps its draft, as Cancel does.
   if (isKeyboardHandedBack && typing !== null) later(m, 0, () => closeField(m, typing))
   if ((typing === null) !== paneState.paneClosesOnEscape) later(m, 0, () => matchPaneEscape(m))
+  endFieldLeaves(typing)
   const size = isInline ? `${e.props.bodyColumns}x${e.props.scroll.bodyRows}` : null
   if (e.surface === 'terminal') paneState.terminalInlineSize = size
   if (size !== null && paneState.inlineSize !== null && size !== paneState.inlineSize) {
@@ -138,16 +152,69 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
 
   const client: PaneClient = hasClient ? { hasClient: true, elements } : { hasClient: false, elements }
   const handlers = paneHandlers(m)
-  const { itemRow, findingRow } = paneAskRows(
-    { now, look, isInline, Text, pal, optionsShown, Box, terminalText, inlineText },
-    handlers,
-  )
   const isThreadSent = threadSentIn(lastActions)
   const presses = { lastActions, turns, now }
-  const { prKeyAction, checkRow, threadRow } = panePrRows(
-    { Text, pal, presses, Link, Box, Markdown, terminalText, lastActions, look, now },
-    handlers,
-  )
+  const shownError = footerError(shownTab, view.status, view.statusPage)
+  const signIn = signInBanner(stop, 'claude-code')
+  const notice = noticeOf(ui, now)
+  const keyList = helpKeys(look)
+  const keyColumn = Math.max(0, ...keyList.map(k => cellWidth(k.keys))) + 2
+  const rowError = (id: string) => rowErrorOf(ui, id, now)
+  const shared = {
+    ...client,
+    e,
+    ui,
+    Box,
+    Button,
+    Text,
+    Link,
+    Markdown,
+    Input,
+    look,
+    isNarrowDesktop,
+    isAgeInSide,
+    isAgeDropped,
+    glued,
+    isInline,
+    blankLine,
+    space,
+    prState,
+    lastActions,
+    notes,
+    rowError,
+    turns,
+    stop,
+    view,
+    isUnread,
+    now,
+    typing,
+    drafts,
+    unfolded,
+    closedAll,
+    statusUnfolded,
+    statusEarlier,
+    isHelpShown,
+    optionsShown,
+    termProgram,
+    tab,
+    shownTab,
+    tabList,
+    settledLayout,
+    pal,
+    inlineText,
+    terminalText,
+    raise,
+    raiseEdge,
+    isThreadSent,
+    presses,
+    shownError,
+    signIn,
+    notice,
+    keyList,
+    keyColumn,
+  }
+  const { itemRow, findingRow } = paneAskRows(shared, handlers)
+  const { prKeyAction, checkRow, threadRow } = panePrRows(shared, handlers)
 
   // The Status and Help draw no rows, so none are built while either shows.
   const isListShown = !isStatusShown && !isHelpShown
@@ -186,336 +253,68 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const listColumns = e.props.bodyColumns - 2 - (hasRail ? railWidth + RAIL_GUTTER : 0)
   const ids = rows[tab].map(r => r.id)
   const indexOf = new Map(ids.map((id, n) => [id, n]))
-  const guard = ui.selection[tab].guard
   const at = isListShown ? ids.indexOf(selectedOf(ui, drawn.view, tab) ?? '') : -1
-  const isOpenGuarded = !isStatusShown && guard !== null && now < guard.at + PRESS_GUARD_MS
+  const isRowGuarded = (rowId: string) => !isStatusShown && isGuardedRow(ui, tab, rowId, now)
   const isStatusUnfolded = (id: string) => statusUnfolded.includes(id)
   const isStatusCollapsed = (id: string) => view.collapsed.includes(id)
+  const earlierPresses = (id: string) => statusEarlier[id] ?? 0
   const statusKeyRow = isStatusShown
-    ? statusSelected(view.statusPage, statusSelection, isStatusUnfolded, isStatusCollapsed)
+    ? statusSelected(view.statusPage, statusSelection, isStatusUnfolded, isStatusCollapsed, earlierPresses)
     : null
-  const statusPressRows = isStatusShown ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed) : []
+  const statusPressRows = isStatusShown
+    ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed, earlierPresses)
+    : []
 
-  const {
-    desktopColumnPt,
-    desktopRowTextPt,
-    desktopLabel,
-    keyRow,
-    keyBindings,
-    keyLines,
-    terminalKeyCells,
-    actionRows,
-    rowActions,
-    fieldActions,
-    keyedButton,
-    answersFit,
-  } = paneRowKeys(
-    { ...client, listColumns, isOpenGuarded, look, Button, Box, pal, Text, space, Input, typing },
-    handlers,
-  )
-  const {
-    feedbackLabel,
-    pressLine,
-    pressedAge,
-    branch,
-    desktopHairline,
-    columnsFor,
-    markWidth,
-    treeRow,
-    divided,
-    withDoneText,
-    feedbackColor,
-    unselectedLine,
-    ToneSvg,
-    svgCell,
-    runningDot,
-    gutterMark,
-    toned,
-    sideAge,
-    rowClientProps,
-    withSideAge,
-    markGlyph,
-  } = paneRowLines({
-    ...client,
-    lastActions,
-    notes,
-    rowError: id => rowErrorOf(ui, id, now),
-    turns,
-    now,
-    look,
-    isAgeDropped,
-    pal,
-    Box,
-    Text,
-    e,
-    isInline,
-    isAgeInSide,
-    listColumns,
-    Button,
-  })
-  const { desktopFrame } = paneRowFrame({ space, Box })
-  const rowFns = paneRows(
-    {
-      ...client,
-      ui,
-      indexOf,
-      at,
-      collapsed: new Set(view.collapsed),
-      Box,
-      space,
-      Text,
-      pal,
-      Input,
-      typing,
-      drafts,
-      look,
-      now,
-      isAgeInSide,
-      listColumns,
-      isInline,
-      e,
-      optionsShown,
-      blankLine,
-      Button,
-      settledLayout,
-      shownTab,
-      columnsFor,
-      gutterMark,
-      toned,
-      rowClientProps,
-      feedbackLabel,
-      pressedAge,
-      withDoneText,
-      feedbackColor,
-      sideAge,
-      withSideAge,
-      unselectedLine,
-      branch,
-      desktopHairline,
-      rowActions,
-      desktopRowTextPt,
-      keyLines,
-      keyRow,
-      fieldActions,
-      actionRows,
-      keyedButton,
-      answersFit,
-      desktopFrame,
-    },
-    handlers,
-  )
-
-  const shownError = footerError(shownTab, view.status, view.statusPage)
-
-  const notice = noticeOf(ui, now)
-
-  const keyList = helpKeys(look)
-  const keyColumn = Math.max(0, ...keyList.map(k => cellWidth(k.keys))) + 2
-
-  const { banner, tabs, rail, statusBlock, isTabRowFit, desktopTabLines } = paneFrame(
-    {
-      ...client,
-      e,
-      tabList,
-      badgeOf,
-      shownTab,
-      pal,
-      look,
-      isInline,
-      Text,
-      isNarrowDesktop,
-      Box,
-      shownError,
-      notice,
-      tabText,
-      termProgram,
-      Button,
-      tabTone,
-      raiseEdge,
-      raise,
-      railWidth,
-      hasRail,
-      isHelpShown,
-      space,
-    },
-    handlers,
-  )
-
-  const {
-    groupEmpty,
-    groupTitle,
-    section,
-    sections,
-    terminalSectionGap,
-    titleGap,
-    foldButton,
-    foldRow,
-    desktopFoldLines,
-    desktopFoldLinesOf,
-    closedFold,
-    undoPlace,
-    settledContent,
-    settledRow,
-  } = paneRowParts(
-    {
-      ...client,
-      ui,
-      look,
-      listColumns,
-      Text,
-      pal,
-      Box,
-      blankLine,
-      isInline,
-      space,
-      now,
-      Button,
-      settledLayout,
-      desktopFrame,
-      treeRow,
-      ToneSvg,
-      desktopHairline,
-      markGlyph,
-      markWidth,
-    },
-    handlers,
-  )
-  const { emptyState, needsYouView, findingsView } = paneAskTabs(
-    {
-      listColumns,
-      look,
-      isInline,
-      Box,
-      Text,
-      blankLine,
-      pal,
-      needsYouGroups,
-      view,
-      isUnread,
-      unfolded,
-      closedAll,
-      Button,
-      stop,
-      glued,
-      now,
-      findingEntries,
-      lists,
-      divided,
-      runningDot,
-      ...rowFns,
-      settledRow,
-      closedFold,
-      section,
-      groupTitle,
-      titleGap,
-      groupEmpty,
-      sections,
-      banner,
-    },
-    handlers,
-  )
-
-  const { prsView } = panePrBlocks({
-    look,
-    pal,
-    Text,
-    Box,
-    blankLine,
-    isThreadSent,
-    lastActions,
-    prState,
-    presses,
-    space,
-    Button,
-    view,
+  const keyFns = paneRowKeys({ ...shared, listColumns, isRowGuarded }, handlers)
+  const { keyBindings, rowActions } = keyFns
+  const lineFns = paneRowLines({ ...shared, listColumns })
+  const frameFns = paneRowFrame(shared)
+  const base: PaneClient & PaneBase = {
+    ...shared,
+    lists,
+    needsYouGroups,
+    findingEntries,
+    prGroups,
     prOrderKeys,
     prRefreshKeys,
     prClearKeys,
-    prGroups,
-    section,
-    undoPlace,
-    settledContent,
-    groupTitle,
-    titleGap,
-    sections,
-    desktopFrame,
-    markGlyph,
-    divided,
-    pressLine,
+    badgeOf,
+    tabTone,
+    tabText,
+    hasRail,
+    railWidth,
+    listColumns,
+    indexOf,
+    at,
+    collapsed: new Set(view.collapsed),
+    isRowGuarded,
+    statusKeyRow,
+  }
+  const rowCtx = { ...base, ...lineFns, ...keyFns, ...frameFns }
+  const rowFns = paneRows(rowCtx, handlers)
+  const { banner, tabs, rail, statusBlock, isTabRowFit, desktopTabLines } = paneFrame(base, handlers)
+  const partFns = paneRowParts({ ...base, ...lineFns, ...frameFns }, handlers)
+  const { emptyState, needsYouView, findingsView } = paneAskTabs(
+    { ...base, ...lineFns, ...rowFns, ...partFns, banner },
+    handlers,
+  )
+  const { prsView } = panePrBlocks({
+    ...base,
+    ...lineFns,
+    ...keyFns,
+    ...frameFns,
+    ...partFns,
     ...rowFns,
     prKeyAction,
-    desktopLabel,
-    desktopRowTextPt,
-    listColumns,
-    keyRow,
     emptyState,
     banner,
   })
-
-  const statusLines = paneStatusLines({
-    Box,
-    Text,
-    pal,
-    look,
-    listColumns,
-    terminalText,
-    desktopColumnPt,
-    markWidth,
-    branch,
-    desktopHairline,
-  })
+  const statusLines = paneStatusLines({ ...base, ...keyFns, ...lineFns })
   const { statusKeys, statusView, statusTops } = paneStatus(
-    {
-      ...client,
-      terminalText,
-      Button,
-      e,
-      listColumns,
-      look,
-      Box,
-      Text,
-      pal,
-      statusKeyRow,
-      view,
-      isInline,
-      ...statusLines,
-      Input,
-      typing,
-      drafts,
-      markWidth,
-      markGlyph,
-      desktopFrame,
-      keyRow,
-      keyLines,
-      terminalKeyCells,
-      emptyState,
-      sections,
-      terminalSectionGap,
-      section,
-      foldRow,
-      foldButton,
-      desktopFoldLines,
-      desktopFoldLinesOf,
-      statusUnfolded,
-    },
+    { ...rowCtx, ...statusLines, ...partFns, emptyState },
     handlers,
   )
-
-  const { helpView } = paneHelp({
-    pal,
-    keyList,
-    Box,
-    keyColumn,
-    Text,
-    hasRail,
-    ToneSvg,
-    svgCell,
-    markGlyph,
-    markWidth,
-    section,
-    groupTitle,
-    sections,
-  })
+  const { helpView } = paneHelp({ ...base, ...lineFns, ...partFns })
 
   const selectedId = isListShown ? (ids[at] ?? null) : null
   const viewKeys = paneViewKeys(m, {
@@ -541,13 +340,13 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     ...(statusRowKeys.some(k => k.hotkey === UNDO_KEY)
       ? []
       : [
-          undoKey(isListShown ? latestUndo(tabUndos(tab, lists, shownPrs)) : null, () =>
-            m.sendUi([{ type: 'undo-key' }]),
-          ),
+          undoKey(isListShown ? latestUndo(tabUndos(tab, lists, shownPrs)) : null, async () => {
+            await m.sendUi([{ type: 'undo-key' }])
+          }),
         ]),
   ]
 
-  if (isStatusShown && !isHelpShown && !isDemo)
+  const noteStatus = (scroll: SiteScroll, at: number) =>
     noteStatusTop({
       look,
       hasRail,
@@ -558,8 +357,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       showsDemoNotices,
       blankLine,
       tops: statusTops(),
-      scroll: e.props.scroll,
-      now,
+      scroll,
+      now: at,
     })
   const tabView = isHelpShown
     ? helpView()
@@ -570,19 +369,20 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         : tab === 'prs'
           ? prsView()
           : needsYouView()
-  const tree = (
-    <Box flexDirection="column" minHeight={e.props.scroll.bodyRows} backgroundColor={pal.body}>
-      {showsDemoNotices ? (
-        <Box flexDirection="column" paddingX={isInline ? 2 : 1} marginBottom={blankLine}>
-          {banner(bannerOf('demo', DEMO_NOTICE), {
-            action: <Button key="hide-demo" label="Hide demo" onPress={() => void setDemo(m, false)} />,
-          })}
-        </Box>
-      ) : null}
+  const demoNotice = showsDemoNotices ? (
+    <Box flexDirection="column" paddingX={isInline && !hasRail ? 2 : 1} marginBottom={blankLine}>
+      {banner(bannerOf('demo', DEMO_NOTICE), {
+        action: <Button key="hide-demo" label="Hide demo" onPress={() => void setDemo(m, false)} />,
+      })}
+    </Box>
+  ) : null
+  const tree = (scroll: SiteScroll) => (
+    <Box flexDirection="column" minHeight={scroll.bodyRows} backgroundColor={pal.body}>
       {hasRail ? (
         <Box flexDirection="row" flexGrow={1}>
-          {rail}
+          {rail(scroll.offset)}
           <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+            {demoNotice}
             {statusBlock}
             <Box flexDirection="column" paddingRight={1} flexGrow={1}>
               {tabView}
@@ -591,6 +391,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         </Box>
       ) : (
         [
+          demoNotice,
           tabs,
           statusBlock,
           <Box flexDirection="column" paddingX={1} paddingTop={blankLine} flexGrow={1}>
@@ -601,6 +402,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       {/* Desktop takes no keys: a Button's hotkey does nothing there, so it gets neither the list of keys nor the hidden Buttons. */}
       {look === 'desktop' ? null : (
         <Box display="none">
+          <Button key={FOCUS_REST_KEY} plain label="Inbox" onPress={() => undefined} />
           {keyBindings(viewKeys)}
           {keyBindings([...rowKeys, ...herdrAskKeys()], KEY_BINDING_SUFFIX)}
         </Box>
@@ -608,7 +410,15 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     </Box>
   )
   endClientDrawing()
-  if (look === 'desktop') restoreDesktopFocus(m, tree)
+  const place = (scroll: SiteScroll, at: number) => {
+    if (isStatusShown && !isHelpShown && !isDemo) noteStatus(scroll, at)
+    if (hasRail) followRailOffset(m)
+    const placedTree = tree(scroll)
+    if (look === 'desktop') restoreDesktopFocus(m, placedTree)
 
-  return tree
+    return placedTree
+  }
+  keepBuild(e, inputs, askedAt, place)
+
+  return place(e.props.scroll, now)
 }

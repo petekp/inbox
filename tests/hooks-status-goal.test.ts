@@ -82,13 +82,13 @@ test('a met goal hangs a ✓ beside Goal met, folds its finished milestones into
   expect(await desktop.find({ key: 'goal-m1-name' })).toBeUndefined()
 })
 
-test('Remove goal leaves the Goal heading with the line that says no goal is set and offers Undo, which brings the goal back, then New, which opens an empty goal field that sets the typed goal and waits for its milestones', async ($, on) => {
+test('Remove goal leaves the Goal heading with the line that says no goal is set and offers Undo, which brings the goal back, then Set a goal, which opens an empty goal field that sets the typed goal and waits for its milestones', async ($, on) => {
   const { clock, pane } = await statusShown($, on)
 
   await pane.press({ key: 'remove-goal-goal-key' })
   await clock.settle()
   expect(await pane.find({ key: 'goal-text' })).toBeUndefined()
-  expect((await pane.find({ key: 'goal-heading' }))?.text).toMatch(/^Goal ─+u: Undo · n: New$/)
+  expect((await pane.find({ key: 'goal-heading' }))?.text).toMatch(/^Goal ─+u: Undo · s: Set a goal$/)
   expect((await pane.find({ key: 'goal-none' }))?.text).toBe(NO_GOAL_TEXT)
   expect(await pane.find({ key: 'status-head' })).toBeDefined()
   expect((await pane.find({ key: 'restore-goal-goal' }))?.text).toBe('u: Undo')
@@ -99,7 +99,7 @@ test('Remove goal leaves the Goal heading with the line that says no goal is set
   expect((await pane.find({ key: 'goal-m1-name' }))?.text).toBe('Fixes built')
   await pane.press({ key: 'remove-goal-goal-key' })
   await clock.settle()
-  expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('n: New')
+  expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('s: Set a goal')
 
   await pane.press({ key: 'type-goal-goal-key' })
   await clock.settle()
@@ -141,7 +141,7 @@ test('the goal’s Edit opens the field with the goal in it in place of the goal
   expect((await pane.find({ key: 'goal-text' }))?.text).toBe('Pilot ready to announce')
 })
 
-test('New on the empty Status page sets the typed goal before any Status call', async ($, on) => {
+test('Set a goal on the empty Status page sets the typed goal before any Status call', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -150,38 +150,10 @@ test('New on the empty Status page sets the typed goal before any Status call', 
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
 
-  expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('n: New')
+  expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('s: Set a goal')
   await pane.press({ key: 'type-goal-goal-key' })
   await clock.settle()
   await pane.input({ key: await replyKey(pane, 'goal'), text: 'Greeting CLI on npm' })
   await clock.settle()
   expect((await pane.find({ key: 'goal-text' }))?.text).toBe('Greeting CLI on npm')
-})
-
-test('the suggested goal shows at once as an offer with Set goal and Edit inline after it, Edit opens the field with its words, and Cancel shows it again', async ($, on) => {
-  const { clock, pane } = await statusShown($, on, `${INFERRING.split('\nGOAL')[0]}\nSUGGEST: Pilot ready to announce`)
-  expect((await pane.find({ key: 'goal-offer' }))?.text).toMatch(
-    /^Next goal: “Pilot ready to announce”\?\s*s: Set goal · e: Edit$/,
-  )
-  expect((await pane.find({ key: 'goal-heading-title' }))?.text).toMatch(/^Goal ─+$/)
-
-  await pane.press({ key: 'type-goal-goal-key' })
-  await clock.settle()
-  expect(await replyField(pane, 'goal')).toMatchObject({
-    props: { value: 'Pilot ready to announce', submitLabel: 'set' },
-  })
-  expect(await pane.find({ key: 'goal-offer' })).toBeUndefined()
-  await pane.press({ key: 'cancel-goal' })
-  await clock.settle()
-  expect(await pane.find({ key: 'goal-offer' })).toBeDefined()
-  expect(w.sent).toEqual([])
-})
-
-test('Set on the suggested goal makes it the goal', async ($, on) => {
-  const { clock, pane } = await statusShown($, on, `${INFERRING.split('\nGOAL')[0]}\nSUGGEST: Pilot ready to announce`)
-  await pane.press({ key: 'take-goal-goal-key' })
-  await clock.settle()
-  expect((await pane.find({ key: 'goal-text' }))?.text).toBe('Pilot ready to announce')
-  expect(await pane.find({ key: 'goal-offer' })).toBeUndefined()
-  expect(w.sent).toEqual([])
 })

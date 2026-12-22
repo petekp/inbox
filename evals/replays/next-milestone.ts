@@ -2,7 +2,7 @@ import { minutes } from '../status-replay'
 import type { Replay } from '../status-replay'
 import { NO_FACTS, overview, piece, subject } from './builders'
 
-const RELEASE = { text: 'Notes 2.4 released', match: '2\\.4' }
+const RELEASE = { text: 'Notes 2.4 released', match: '2\\.4\\b' }
 const CONFLICTS = { id: 'ms-conflicts', name: 'Sync conflicts resolved', match: 'conflict' }
 const EXPORT = { id: 'ms-export', name: 'Export button shipped', match: 'export' }
 const MIGRATE = { id: 'ms-migrate', name: 'Old notes migrated', match: 'migrat|old notes' }
@@ -29,7 +29,7 @@ export const nextMilestone: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'resolving sync conflicts',
-      focusMatch: 'sync|conflict|2\\.4',
+      focusMatch: 'sync\\w*|conflict|2\\.4\\b',
       pieces: [
         piece({
           id: 'conflicts',
@@ -55,6 +55,7 @@ export const nextMilestone: Replay = {
           'Plan for 2.4: sync conflicts first, then the export button, then the release to the store. I am still on the conflicts: the merge rule handles edits on both devices, and deletes are next.',
       },
       facts: {
+        focus: 'getting 2.4 out, starting with the sync conflicts',
         goalClear: RELEASE,
         goal: {
           ...RELEASE,

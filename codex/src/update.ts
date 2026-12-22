@@ -4,50 +4,46 @@ import {
   copyFile,
   lstat,
   mkdir,
-  readdir,
   readFile,
   readlink,
   rename,
   rm,
-  rmdir,
   stat,
   symlink,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { screenText } from '../../core/domain/inbox-text'
 import {
   askOverConversation,
-  orderedKeys,
   reconcileUpdateStatus as reconcileStatus,
   runUpdates as runSessionUpdates,
 } from '../../core/runtime/session-host'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { AskBelow } from '../../core/domain/ask-match'
+import type { SessionPreviews } from '../../core/runtime/preview-pages'
 import type { Ask } from '../../core/runtime/session-host'
 import { refreshStatus as refreshSessionStatus } from '../../core/runtime/status-records'
-import type { StatusRecords, RecordFiles } from '../../core/runtime/status-records'
+import type { StatusRecords } from '../../core/runtime/status-records'
 import { screenTabOf } from '../../core/view/tabs'
 import { isTabOpen } from './core'
-import { codexStore } from './host'
+import { sessionStore } from './state'
 import type { OnWrite } from './host'
-import { statePath } from './state'
-import { withLock } from './lock'
+import { statusCallsInOrder } from '../../node-host/session-state'
 import type { SessionState } from './state'
 import type { ProcessFailure } from '../../types'
 import { CODEX } from './texts'
 import { readRollout, withCurrentRollout } from './transcript'
-import type { RunWithInput } from './run'
-import { diagnosticLines } from './diagnostics'
+import type { RunWithInput } from '../../node-host/run'
+import { diagnosticLines, failureLine } from './diagnostics'
 
 /** The inbox model, at low reasoning effort. gpt-6-luna is faster but closed a finding the reply only mentioned. */
 export const MODEL = 'gpt-6.1-sol'
 const TIMEOUT_MS = 120_000
 /** How long a results call waits for the earlier ones: a few calls at their longest. */
 const RESULTS_WAIT_MS = 4 * TIMEOUT_MS
-/** Keeps one process's results calls in the order they arrived. The file lock orders them across processes. */
-const resultsOrder = orderedKeys()
 
 /** A release that drops one of these rejects it by name, so askModel drops any name rejected and tries again. */
 const OFF = [
@@ -77,7 +73,7 @@ const OFF = [
  * where the person's own Codex never reads it. Null when the person has no `auth.json`, as with a keyring sign-in, or
  * when the link cannot be made: the model then runs in their own home.
  */
-async function modelHome(dir: string, personHome: string): Promise<string | null> {
+async function modelHome(dir: string, personHome: string, keepSignIn: boolean): Promise<string | null> {
   const auth = join(personHome, 'auth.json')
   const hasSignInFile = await access(auth).then(
     () => true,
@@ -90,7 +86,7 @@ async function modelHome(dir: string, personHome: string): Promise<string | null
     await mkdir(home, { recursive: true })
     const isLinked = (await readlink(link).catch(() => null)) === auth
     if (isLinked) return home
-    await keepNewerSignIn(link, auth)
+    if (keepSignIn) await keepNewerSignIn(link, auth)
     const made = `${link}.${randomUUID()}`
     await symlink(auth, made)
     await rename(made, link)
@@ -117,13 +113,23 @@ async function keepNewerSignIn(link: string, auth: string): Promise<void> {
  * when the command failed and `no-reply` when it exited 0 and wrote no reply. `personHome` is the person's Codex home,
  * which holds their sign-in.
  */
-export function codexAsk(exec: RunWithInput, cli: string, dir: string, personHome: string): Ask {
+export function codexAsk(
+  exec: RunWithInput,
+  cli: string,
+  dir: string,
+  personHome: string,
+  opts: { strictHome?: boolean; keepSignIn?: boolean } = {},
+): Ask {
+  const strictHome = opts.strictHome ?? false
+  const keepSignIn = opts.keepSignIn ?? true
   return async (prompt, instructions, _kind, report) => {
     const work = join(dir, 'exec')
     const system = join(dir, `inbox-system-${createHash('sha256').update(instructions).digest('hex').slice(0, 12)}.md`)
     const out = join(work, `reply-${randomUUID()}.txt`)
     await mkdir(work, { recursive: true })
-    const home = await modelHome(dir, personHome)
+    const home = await modelHome(dir, personHome, keepSignIn)
+    if (strictHome && home === null)
+      throw new Error(`Codex eval needs a linkable auth.json in ${join(personHome, 'auth.json')}`)
     if ((await readFile(system, 'utf8').catch(() => '')) !== instructions) await writeFile(system, instructions)
     let off = [...OFF]
     for (let tries = 0; tries <= OFF.length; tries += 1) {
@@ -139,6 +145,9 @@ export function codexAsk(exec: RunWithInput, cli: string, dir: string, personHom
           '--skip-git-repo-check',
           '-s',
           'read-only',
+          // Since 0.174, `codex exec` takes the approval policy from the config, which defaults to asking on request.
+          '-c',
+          'approval_policy="never"',
           '-C',
           work,
           '-m',
@@ -177,7 +186,10 @@ export function codexAsk(exec: RunWithInput, cli: string, dir: string, personHom
         timeoutMs: r.code === TIMED_OUT_CODE ? TIMEOUT_MS : null,
       }
       const error = `codex exec ${endOf(process)}${process.stderr ? `: ${process.stderr}` : ''}`
-      report?.({ model: MODEL, error, cause: r.code === 0 ? 'no-reply' : 'process', process })
+      const isSignInRefused =
+        process.timeoutMs === null && process.signal === null && SIGN_IN_REFUSED.test(failureLine(process.stderr))
+      const cause = r.code === 0 ? 'no-reply' : isSignInRefused ? 'sign-in' : 'process'
+      report?.({ model: MODEL, error, cause, process })
 
       return null
     }
@@ -186,6 +198,12 @@ export function codexAsk(exec: RunWithInput, cli: string, dir: string, personHom
     return null
   }
 }
+
+/**
+ * What the line where `codex exec` says why it failed reads when the API refused it for want of a sign-in: a 401 with no
+ * sign-in at all, or a sign-in whose refresh expired.
+ */
+const SIGN_IN_REFUSED = /\b401 Unauthorized\b|not logged in|(?:log|sign) in again|codex login/i
 
 /** How a failed call ended, as "timed out after 120 s", "was ended by SIGTERM" or "failed with ENOENT". */
 function endOf(f: ProcessFailure): string {
@@ -200,35 +218,7 @@ function endOf(f: ProcessFailure): string {
 }
 
 export const reconcileUpdateStatus = (dir: string, sessionId: string): Promise<SessionState> =>
-  reconcileStatus(codexStore(dir, sessionId, Date.now))
-
-/** Runs `fn` once the session's earlier Status calls have finished, in this process and in any other. */
-const inOrderFor =
-  (dir: string, sessionId: string) =>
-  <T>(fn: () => Promise<T>): Promise<T> =>
-    resultsOrder.run(statePath(dir, sessionId), () =>
-      withLock(`${statePath(dir, sessionId)}.results`, fn, RESULTS_WAIT_MS),
-    )
-
-const recordFiles: RecordFiles = {
-  write: async (path, text) => {
-    await mkdir(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.tmp`
-    await writeFile(tmp, text)
-    await rename(tmp, path)
-  },
-  list: folder => readdir(folder).catch(() => []),
-  removeFiles: async paths => void (await Promise.all(paths.map(p => rm(p, { force: true })))),
-  removeFolder: path => rmdir(path),
-}
-
-/** A next build's Status call records for the session, in the plugin's data folder. */
-export const statusRecords = (dir: string, sessionId: string): StatusRecords => ({
-  host: 'codex',
-  folder: join(dir, 'overview-calls'),
-  session: sessionId,
-  files: recordFiles,
-})
+  reconcileStatus(sessionStore(dir, sessionId, Date.now))
 
 /** Runs the Status call that a hook claimed for the running turn. */
 export const refreshStatus = (
@@ -240,10 +230,10 @@ export const refreshStatus = (
   records?: StatusRecords,
 ): Promise<void> =>
   refreshSessionStatus({
-    ...codexStore(dir, sessionId, now, onWrite),
+    ...sessionStore(dir, sessionId, now, onWrite),
     ask,
     names: CODEX,
-    inOrder: inOrderFor(dir, sessionId),
+    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
   })
 
@@ -255,16 +245,20 @@ export const runUpdates = (
   onWrite?: OnWrite,
   records?: StatusRecords,
   delegate: () => Promise<DelegateSession | null> = async () => null,
+  asksBelow?: () => Promise<readonly AskBelow[]>,
+  previews?: SessionPreviews,
 ): Promise<void> => {
-  const store = codexStore(dir, sessionId, now, onWrite)
+  const store = sessionStore(dir, sessionId, now, onWrite)
 
   return runSessionUpdates({
     ...store,
     ask,
     names: CODEX,
-    inOrder: inOrderFor(dir, sessionId),
+    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
     delegate,
+    ...(asksBelow ? { asksBelow } : {}),
+    ...(previews ? { previews } : {}),
     catchUp: async s => {
       const isMoved = (await withCurrentRollout(s)) !== s
       const path = isMoved ? (await store.update(withCurrentRollout)).transcriptPath : s.transcriptPath

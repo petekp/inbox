@@ -1,10 +1,21 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { KEPT_SESSIONS } from '../../core/domain/ledger'
 import { SESSION_VERSION } from '../../core/domain/session-version'
+import { withCommandLog } from '../src/command-log'
 import { exclusiveRun, pruneSessions, readState, statePath, updateState } from '../src/state'
 import type { OmpState } from '../src/state'
 import { freshUi } from '../../core/view/ui-controller-types'
@@ -58,6 +69,16 @@ test('a failed update leaves the saved state and does not block the next one', a
   ).rejects.toThrow('boom')
   await updateState(dir, 's1', s => withTurns(s.presence.turnsStarted + 1)(s))
   expect((await readState(dir, 's1')).presence.turnsStarted).toBe(2)
+})
+
+test('a save leaves the session file readable only by its owner, also when an older build saved it for all', async () => {
+  const dir = tempDir()
+  const mode = () => statSync(statePath(dir, 's1')).mode & 0o777
+  await updateState(dir, 's1', withTurns(1))
+  expect(mode()).toBe(0o600)
+  chmodSync(statePath(dir, 's1'), 0o644)
+  await updateState(dir, 's1', withTurns(2))
+  expect(mode()).toBe(0o600)
 })
 
 test('a second exclusive run is refused while one holds the session', async () => {
@@ -143,6 +164,25 @@ test('pruning removes the oldest sessions beyond the kept count and never the cu
   expect(await present('s1')).toBe(false)
   expect(await present('s2')).toBe(false)
   expect(await present(`s${total - 1}`)).toBe(true)
+})
+
+test('pruning leaves a session while a change to its command log is in flight, then removes it', async () => {
+  const dir = tempDir()
+  const total = KEPT_SESSIONS + 2
+  for (let n = 0; n < total; n++) {
+    await updateState(dir, `s${n}`, withTurns(n))
+    const at = new Date(1_700_000_000_000 + n * 1000)
+    utimesSync(statePath(dir, `s${n}`), at, at)
+  }
+  let release = () => {}
+  const inFlight = withCommandLog(dir, 's1', () => new Promise<void>(resolve => (release = resolve)))
+  await pruneSessions(dir, 's0')
+  expect(existsSync(statePath(dir, 's1'))).toBe(true)
+  expect(existsSync(statePath(dir, 's2'))).toBe(false)
+  release()
+  await inFlight
+  await pruneSessions(dir, 's0')
+  expect(existsSync(statePath(dir, 's1'))).toBe(false)
 })
 
 test('a session 0.6.0 saved loads with its ledger and held rows, and with no kept panel state', async () => {

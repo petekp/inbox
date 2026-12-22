@@ -4,16 +4,9 @@ import { partAttrs } from './tab-part-gap'
 import { closedTitleTone, DOT, settledMark, fieldExit, settledLabel, shortAgo } from '../../core/view/rows'
 import { entryId } from '../../core/view/action-plan'
 import { isRowTab } from '../../core/view/tabs'
-import {
-  feedbackText,
-  feedbackTone,
-  hasAge,
-  holdsStatusWhileOut,
-  isFailure,
-  isStatusUnderActions,
-  type FeedbackTone,
-} from '../../core/view/feedback'
-import { dropHeldAfter, heldAfterIds, holdAfter, type AfterLine } from './tab-held-after'
+import { isFailure, isStatusUnderActions, rowAgeAt } from '../../core/view/feedback'
+import { dropHeldAfter, heldAfterIds, holdAfter, type DrawnAfter } from './tab-held-after'
+import { isPressUnderWay } from '../../core/view/held-line'
 import type { RowView } from '../../core/view/rows'
 import { TAB_OF } from './arrivals'
 import { closedTitleClock, newRowIn } from '../../core/view/arrivals'
@@ -21,34 +14,41 @@ import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { InputKind } from '../../core/view/ui-controller-types'
 import type { Group } from './arrivals'
 import type { TabView as View } from './core'
-import { LEAVE_FADE_MS, drawsFormLeft, drawsPanel, stepRow, withLeaving } from '../../core/view/row-motion'
+import { drawsPanel, enteredByPress, stepFormLeft, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
-import { tabState, SENDING, copies, entering, drawnRows } from './tab-state'
+import { SENDING } from '../../core/view/unshown-press'
+import { tabState, copies, entering, drawnRows } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
 import { reducedMotion } from './tab-motion'
-import { dispatch, drawnTab, errorOf, isGuarded, openRowId, pressRow } from './tab-ui'
-import { isUndoing, outOn, outPending } from './tab-press'
+import { dispatch, drawnTab, errorOf, isGuarded, isRowGuarded, openRowId, pressRow } from './tab-ui'
+import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
 import { stepPrs } from './tab-pr-steps'
 import type { DrawnPrs } from './tab-pr-steps'
 import { stepStatus } from './tab-status-steps'
+import { stepFolds } from './tab-closed-steps'
+import type { DrawnFolds } from './tab-closed-steps'
 import { bannerMotion, lineMotion, stepLines } from './tab-line-steps'
-import type { BannerLine, TextLine } from './tab-line-steps'
-import { tabBanners } from './tab-chrome'
+import type { BannerLine } from './tab-line-steps'
+import { countMotion } from './tab-count-motion'
+import type { CountLine } from './tab-count-motion'
+import { tabBanners, tabCountLines } from './tab-chrome'
 import type { DrawnStatus } from './tab-status-steps'
-import {
-  feedbackLabel,
-  noteOf,
-  isFeedbackShown,
-  markClassOf,
-  MarkGlyph,
-  pulseInStep,
-  ResultMarkView,
-  UndoPlace,
-} from './tab-parts'
+import { markClassOf, MarkGlyph, pulseInStep, ResultMarkView, UndoPlace } from './tab-parts'
 import { TitleTint } from './tab-title-tint'
-import { SettledTitlePart, TitlePart } from './tab-title-cut'
-import { StatusLines, statusLinesOf, statusMotion, type StatusLine } from './tab-status-part'
+import { SettledResultPart, SettledTitlePart, TitlePart } from './tab-title-cut'
+import { StatusLines } from './tab-status-part'
+import {
+  drawnPresses,
+  keepLeftPanelLines,
+  leftPanelLines,
+  pressLines,
+  pressMotion,
+  pressOf,
+  startPanelLines,
+  statusLines,
+  stepPanelLines,
+} from './tab-panel-lines'
 import { Sep } from './tab-parted'
 
 const LIST_OF = { question: 'questions', task: 'tasks', finding: 'findings' } as const
@@ -56,8 +56,10 @@ const LIST_OF = { question: 'questions', task: 'tasks', finding: 'findings' } as
 export function stepLists(v: View): {
   lists: Lists
   prs: DrawnPrs | null
+  folds: DrawnFolds
   status: DrawnStatus | null
   banners: BannerLine[]
+  counts: CountLine[]
   changed: Set<string>
   drawnAt: number
 } {
@@ -67,13 +69,11 @@ export function stepLists(v: View): {
   const openId = isRowTab(t) ? openRowId(t) : undefined
   const changed = new Set<string>()
   const kept = new Set<string>()
+  startPanelLines()
   const prs = t === 'prs' ? stepPrs(v, now, changed, kept) : null
   const status = t === 'overview' ? stepStatus(v.statusPage, now, changed, kept) : null
   const banners = stepLines(tabBanners(v), tabState.lastBanners ?? undefined, bannerMotion, now, changed, kept)
-  const lastPressLines = new Map(pressLines)
-  const lastStatusLines = new Map(statusLines)
-  pressLines.clear()
-  statusLines.clear()
+  const counts = stepLines(tabCountLines(v), tabState.lastCounts ?? undefined, countMotion, now, changed, kept)
   for (const group of (Object.keys(LIST_OF) as Group[]).filter(g => TAB_OF[g] === t)) {
     const listed = lists[LIST_OF[group]]
     const listedIds = new Set(listed.map(entryId))
@@ -93,26 +93,27 @@ export function stepLists(v: View): {
           : id === openId
             ? 'open'
             : 'closed'
-      const track = stepRow(before?.track, target, now, entering.has(id), reducedMotion.matches)
-      if (!track) continue
+      const moved = stepRow(before?.track, target, now, entering.has(id), reducedMotion.matches)
+      const stepped = isPressedRow(id) ? enteredByPress(moved, now) : moved
+      if (!stepped) continue
+      const drawnRow = stepFormLeft(
+        before,
+        stepped,
+        lastOf.get(id),
+        now,
+        last => 'row' in last !== 'row' in x,
+        left => 'row' in left && 'row' in x && panelLinesOf(left.row) === panelLinesOf(x.row),
+      )
+      const { track, left } = drawnRow
       if (track !== before?.track) changed.add(id)
-      const left = formLeftOf(before, track, lastOf.get(id), x, now)
-      drawnRows.set(id, left ? { track, left } : { track })
+      drawnRows.set(id, drawnRow)
       kept.add(id)
       drawn.push(x)
       const ownRow = drawsPanel(track) && 'row' in x ? x.row : null
       if (!ownRow && !outOn(id)) dropHeldAfter(id)
+      keepLeftPanelLines(id, ownRow !== null && left !== undefined && 'row' in left)
       const panelRow = ownRow ?? (left && 'row' in left && track.hasOpenForm ? left.row : null)
-      if (panelRow) {
-        const { text, tone } = statusUnderOf(panelRow, ownRow ? undefined : drawnPresses.get(panelRow.id))
-        const lines = text ? [{ id: panelRow.id, text, tone }] : []
-        pressLines.set(panelRow.id, stepLines(lines, lastPressLines.get(panelRow.id), pressMotion, now, changed, kept))
-        const status = statusLinesOf(panelRow.id, statusTextOf(panelRow))
-        statusLines.set(
-          panelRow.id,
-          stepLines(status, lastStatusLines.get(panelRow.id), statusMotion, now, changed, kept),
-        )
-      }
+      if (panelRow) stepPanelLines(panelRow, ownRow ? undefined : drawnPresses.get(panelRow.id), now, changed, kept)
     }
     lists[LIST_OF[group]] = drawn
   }
@@ -120,31 +121,31 @@ export function stepLists(v: View): {
     ...g,
     entries: lists.findings.filter(x => ('row' in x ? x.row.kind : x.settled.finding?.kind) === g.kind),
   }))
+  const folds = stepFolds(v, t, lists, prs, now, changed, kept)
   for (const id of [...drawnRows.keys()]) if (!kept.has(id)) drawnRows.delete(id)
   for (const id of [...drawnPresses.keys()]) if (!drawnRows.has(id)) drawnPresses.delete(id)
+  for (const id of [...drawnErrors.keys()]) if (!drawnRows.has(id)) drawnErrors.delete(id)
+  for (const id of [...leftPanelLines.keys()]) if (!drawnRows.has(id)) leftPanelLines.delete(id)
   for (const id of heldAfterIds()) if (!drawnRows.has(id)) dropHeldAfter(id)
-  return { lists, prs, status, banners, changed, drawnAt: now }
+  return { lists, prs, folds, status, banners, counts, changed, drawnAt: now }
 }
 
-/**
- * The entry of the form a row leaves as it changes between its settled form and another, `last`, the entry the tab
- * drew before `x`, while `drawsFormLeft` holds. A move that keeps the change's start keeps the form it leaves. A change
- * turned back while the form it leaves still fades out draws its new form at once.
- */
-function formLeftOf(
-  before: { track: RowTrack; left?: Entry } | undefined,
-  track: RowTrack,
-  last: Entry | undefined,
-  x: Entry,
-  now: number,
-): Entry | undefined {
-  if (!drawsFormLeft(track, now)) return undefined
-  if (before?.track.since === track.since) return before.left
-  const isLeftFading = before?.left !== undefined && now - before.track.since < LEAVE_FADE_MS
-  const isFormChanged = last !== undefined && 'row' in last !== 'row' in x
-
-  return isFormChanged && !isLeftFading ? last : undefined
-}
+/** The lines an open row's panel draws, less its status lines, which come and go on their own. */
+const panelLinesOf = (row: Row): string =>
+  JSON.stringify([
+    row.view && [
+      row.view.detail,
+      row.view.fileName,
+      row.view.steps,
+      row.view.optionDescriptions,
+      row.view.holdsUpLine,
+      row.view.contextLine,
+      row.view.earlierLine,
+    ],
+    row.holdsUp,
+    [row.options, row.keys, row.more].map(keys => keys.map(k => k.label)),
+    row.typing !== undefined,
+  ])
 
 const undo = (r: RowView, by: InputKind) => pressRow({ action: 'undo', id: r.id }, by)
 
@@ -155,57 +156,9 @@ export function rowActions(row: Row): { options: Key[]; keys: Key[]; more: Key[]
   return { options: row.options, keys: row.keys, more: row.more }
 }
 
-/**
- * A row's press as its line draws it: whether one is out or still sending, and the status it shows. A Mark press out
- * keeps the status the row drew before it, as `holdsStatusWhileOut` says, and only its side column reads "Sending…".
- */
-function pressOf(row: Row): Press {
-  const out = outOn(row.id)
-  const isStatusOut = out !== null && !holdsStatusWhileOut(out.kind)
-  const pending = outPending(tabState.view, row.id, out !== null && !isStatusOut)
-  const isSending = out !== null && out.pending === null
-  const isStatusSending = isSending && isStatusOut
-  const f = isFeedbackShown(row) ? row.feedback : null
-  const label = isStatusSending ? null : pending ? feedbackText(pending, 'codex') : f ? feedbackLabel(row) : null
-  const tone: FeedbackTone = isStatusOut ? 'muted' : feedbackTone(f)
-
-  return { isStatusOut, pending, isSending, isStatusSending, f, label, tone }
-}
-
-type Press = {
-  /** A press is out and its status takes the row's. */
-  isStatusOut: boolean
-  pending: ReturnType<typeof outPending>
-  isSending: boolean
-  /** The press is sending and its status takes the row's: the line draws none until the reply. */
-  isStatusSending: boolean
-  f: Row['feedback']
-  label: string | null
-  tone: FeedbackTone
-  /** The status the row's line drew after its title, which the form a row leaves keeps. */
-  after?: AfterLine | null
-}
-
-/** The press each row's line last drew, which the form a row leaves keeps while it fades out. */
-const drawnPresses = new Map<string, Press>()
-
-/** The status an open row draws under its buttons, while its press is out, and its tone. */
-function statusUnderOf(row: Row, press = pressOf(row)): { text: string | null; tone: FeedbackTone } {
-  const { pending, isStatusSending, f, label, tone } = press
-
-  return { text: !isStatusSending && isStatusUnderActions(pending ?? f, true) ? label : null, tone }
-}
-
-const pressLines = new Map<string, (TextLine & { tone: FeedbackTone })[]>()
-const pressMotion = (id: string) => `press-${id}`
-
-const statusLines = new Map<string, StatusLine[]>()
-
-const statusTextOf = (row: Row) => ({ foldNote: row.fold?.note ?? null, note: noteOf(row.id), error: errorOf(row.id) })
-
 /** What a row's line and side column draw, in its open form or its closed one. */
 type LineForm = {
-  last: AfterLine | null
+  last: DrawnAfter | null
   side: string | null | undefined
   /** The row's status goes under its buttons, or its press sends with no status yet. */
   isStatusUnder: boolean
@@ -248,15 +201,15 @@ export function ListRow({
   )
 
   const press = isLeft ? (drawnPresses.get(row.id) ?? pressOf(row)) : pressOf(row)
-  const { isStatusOut, pending, isSending, isStatusSending, f, label, tone } = press
-  const ageAt = !isStatusOut && f && hasAge(f) ? f.at : null
+  const { pending, isSending, isStatusSending, f, label, tone } = press
+  const ageAt = rowAgeAt(row.feedback, null)
   const lineForm = (isOpen: boolean): LineForm => {
     const statusUnder = !isStatusSending && isStatusUnderActions(pending ?? f, isOpen) ? label : null
     const text = statusUnder ? null : label
     const side = isSending ? SENDING : ageAt !== null ? shortAgo(now - ageAt) : row.age
 
     return {
-      last: text ? { text, tone, isHidden: false } : null,
+      last: text ? { text, tone, isHidden: false, isLeaving: false } : null,
       side,
       isStatusUnder: isStatusSending || statusUnder !== null,
     }
@@ -268,7 +221,16 @@ export function ListRow({
       ? press.after
       : shown.last
     : isOpenForm
-      ? holdAfter(row.id, shown.last, shown.isStatusUnder, isFailure(pending ?? f))
+      ? holdAfter(
+          row.id,
+          shown.last,
+          {
+            isStatusUnder: shown.isStatusUnder,
+            isFailed: isFailure(pending ?? f),
+            isPressUnderWay: outOn(row.id) !== null || isPressUnderWay(pending ?? f),
+          },
+          Date.now(),
+        )
       : shown.last
   const drawn = { ...shown, last: heldLast }
   if (!isLeft) drawnPresses.set(row.id, { ...press, after: drawn.last })
@@ -276,8 +238,9 @@ export function ListRow({
   const closed = isClosing ? lineForm(false) : null
   const after = (form: LineForm, only?: 'open' | 'closed') => {
     if (!form.last) return null
-    const { text, tone: lastTone, isHidden } = form.last
-    const place = only === 'open' ? 'part open-only' : only === 'closed' ? 'part closed-only' : 'part'
+    const { text, tone: lastTone, isHidden, isLeaving } = form.last
+    const where = only === 'open' ? 'part open-only' : only === 'closed' ? 'part closed-only' : 'part'
+    const place = isLeaving ? `${where} leaving` : where
 
     return (
       <span class={isHidden ? `${place} held-hidden` : place} aria-hidden={isHidden ? 'true' : undefined}>
@@ -349,29 +312,30 @@ export function ListRow({
           drawn.side
         )}
       </span>
-      {isSelected || isClosing ? <Panel row={row} isClosing={isClosing} /> : null}
+      {isSelected || isClosing ? <Panel row={row} isClosing={isClosing} isLeft={isLeft} /> : null}
     </div>
   )
 }
 
-function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
+function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLeft: boolean }) {
   const { keys, more } = rowActions(row)
   const copied = copies.get(row.id)
   const isTyping = !!row.typing && tabState.ui.typing === row.id
-  const status = statusLines.get(row.id)?.[0]
+  const kept = isLeft ? leftPanelLines.get(row.id) : undefined
+  const status = (kept?.status ?? statusLines.get(row.id))?.[0]
   const bodyEnd: RowPart = row.body ? (row.bodyEnd?.() ?? 'detail') : 'title'
   const actionsAbove: RowPart = status ? 'status' : bodyEnd
-  const lines = pressLines.get(row.id) ?? []
+  const lines = kept?.press ?? pressLines.get(row.id) ?? []
   const actionsPart = isTyping ? 'field' : 'buttons'
 
   return (
-    <div class={isClosing ? 'panel closing' : 'panel'} inert={isClosing}>
+    <div class={`panel${isClosing ? ' closing' : ''}${isRowGuarded(row.id) ? ' guarded' : ''}`} inert={isClosing}>
       {row.body ? (
         <div class="body" {...(row.bodyEnd ? {} : partAttrs('title', 'detail'))}>
           {row.body()}
         </div>
       ) : null}
-      {status ? <StatusLines line={status} above={bodyEnd} under={actionsPart} /> : null}
+      {status ? <StatusLines line={status} above={bodyEnd} under={actionsPart} hasMotion={!kept} /> : null}
       <RowActions
         part={partAttrs(actionsAbove, actionsPart)}
         keys={keys}
@@ -383,7 +347,8 @@ function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
                 id: row.id,
                 hint: row.typing.hint,
                 draft: () => tabState.ui.drafts[row.id]?.text ?? '',
-                onDraft: text => dispatch([{ type: 'edit-draft', id: row.id, text }], { isDrawn: false }),
+                onDraft: (text, isResized) =>
+                  dispatch([{ type: 'edit-draft', id: row.id, text }], { isDrawn: isResized }),
                 send: row.typing.send,
                 exit: row.view ? fieldExit(row.view) : 'cancel',
                 onExit: () =>
@@ -400,7 +365,7 @@ function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
           key={l.id}
           class={l.tone === 'muted' ? 'muted' : `tone-${l.tone}`}
           {...partAttrs(n === 0 ? actionsPart : 'result', 'result')}
-          {...lineMotion(pressMotion(l.id))}
+          {...(kept ? {} : lineMotion(pressMotion(l.id)))}
         >
           {l.text}
         </div>
@@ -417,7 +382,7 @@ function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
               tabState.draw()
             }}
           >
-            Close
+            <span class="key-label">Close</span>
           </button>
         </div>
       ) : null}
@@ -425,7 +390,18 @@ function Panel({ row, isClosing }: { row: Row; isClosing: boolean }) {
   )
 }
 
-function SettledView({ settled: r, wasOpen }: { settled: RowView; wasOpen: boolean }) {
+/** The error each settled row last drew. The form a settled row leaves keeps it while it fades. */
+const drawnErrors = new Map<string, string | null>()
+
+function SettledView({
+  settled: r,
+  wasOpen,
+  isLeft = false,
+}: {
+  settled: RowView
+  wasOpen: boolean
+  isLeft?: boolean
+}) {
   const { state } = r
   if (state.is !== 'settled') return null
   const now = Date.now()
@@ -433,7 +409,8 @@ function SettledView({ settled: r, wasOpen }: { settled: RowView; wasOpen: boole
   const tone = closedTitleTone(state)
   const seen = new Map(Object.entries(tabState.ui.closedSeen))
   const clock = tone === 'muted' ? undefined : closedTitleClock(seen, r.id, state.at, now)
-  const error = errorOf(r.id)
+  const error = isLeft ? (drawnErrors.get(r.id) ?? null) : errorOf(r.id)
+  if (!isLeft) drawnErrors.set(r.id, error)
 
   return (
     <div class={wasOpen ? 'row settled was-open' : 'row settled'}>
@@ -442,10 +419,7 @@ function SettledView({ settled: r, wasOpen }: { settled: RowView; wasOpen: boole
         <div class="settled-head">
           <div class="settled-line parted">
             <SettledTitlePart title={r.title} tint={clock} tone={tone} />
-            <span class="part settled-result">
-              <Sep />
-              <span class="outcome-label">{settledLabel(state.label, state.delivery, state.reply)}</span>
-            </span>
+            <SettledResultPart text={settledLabel(state.label, state.delivery, state.reply)} />
             {error ? (
               <span class="part tone-error">
                 <Sep />
@@ -489,7 +463,7 @@ export function Entries({ entries, now }: { entries: Entry[]; now: number }) {
                 {'row' in left ? (
                   <ListRow row={left.row} track={leftTrack(track)} now={now} onSelect={() => undefined} isLeft />
                 ) : (
-                  <SettledView settled={left.settled} wasOpen={false} />
+                  <SettledView settled={left.settled} wasOpen={false} isLeft />
                 )}
               </div>
             ) : null}

@@ -2,6 +2,10 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import type { Session } from '../types'
 import { PRESS_GUARD_MS } from '../core/view/timing'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { appliedCatchUp } from '../core/runtime/session-status'
+import { cutOffTurn, noteActivity, recordPrompt, startTurn, turnStarted } from '../core/runtime/session-turns'
+import { emptySession } from '../core/view/session-files'
 import { w, world } from './hooks-world'
 import { PANE } from './hooks-helpers'
 
@@ -188,6 +192,47 @@ test('after a failed update, the next reply catches up over the whole conversati
   expect((await pane.find({ key: 'fold-issue' }))?.props.label).toBe('1 closed\u00a0›')
 })
 
+test('a forked catch-up takes no answer when only another agent wrote to the agent', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  on('model.fork', () => ({
+    value: {
+      isAnswered: true,
+      text: 'CLOSED: i1 | Yes',
+      usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    },
+  }))
+  const said = (role: 'user' | 'assistant', text: string) => ({ role, text, toolUses: [] as never[] })
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({
+    tool: 'mcp__inbox__record',
+    kind: 'question',
+    ask: 'Deploy the billing service?',
+    options: ['Yes', 'No'],
+  })
+  await clock.advance(1)
+  w.ledgerReply = 'not a ledger'
+  for (const [turnId, text] of [
+    ['t1', '<hc from=lead>status?</hc>'],
+    ['t2', '<hc from=lead>any news?</hc>'],
+  ] as const) {
+    await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+    w.transcriptRows = [...w.transcriptRows, said('user', text), said('assistant', 'Waiting for approval.')]
+    await $.turn.complete({
+      answer: 'Waiting for approval.',
+      durationMs: 5,
+      isAborted: false,
+      turnId,
+      reason: 'answer',
+    })
+    await clock.settle()
+  }
+
+  const pane = await $.ui.mount(PANE)
+  expect(await pane.find({ key: 'row-i1' })).toBeDefined()
+})
+
 test('a failed forked catch-up is saved with no model, since the fork runs on the conversation’s model', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
@@ -253,4 +298,67 @@ test('a reload that cuts off the end-of-turn hook catches up on load, and a suba
 
   const pane = await $.ui.mount(PANE)
   expect(await pane.find({ text: /Push the branch to origin\?/ })).toBeDefined()
+})
+
+test('a prompt after a reload cut off a turn reads only its own words, since the load caught up over the cut-off turn', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  const prompts: string[] = []
+  world($, on, prompts)
+  let forks = 0
+  on('model.fork', () => {
+    forks++
+    return {
+      value: {
+        isAnswered: true,
+        text: 'NEW: decide | - | Push the branch to origin? | yes / no | yes',
+        usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      },
+    }
+  })
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'add a greeting cli', turnId: 't1' })
+  await $.turn.complete({ answer: 'Plan ready.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  await $.prompt.submit({ text: 'write the tests first', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'write the tests first', turnId: 't2' })
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(forks).toBe(1)
+
+  await $.prompt.submit({ text: 'name it greet', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'name it greet', turnId: 't3' })
+  await $.turn.complete({ answer: 'Named it greet.', durationMs: 5, isAborted: false, turnId: 't3', reason: 'answer' })
+  await clock.settle()
+
+  expect(forks).toBe(1)
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('name it greet')
+  expect(prompts[1]).not.toContain('write the tests first')
+})
+
+test('turnStarted clears cutOff on a resumed no-prompt turn so later steered prompts keep live activity and ledger currency', () => {
+  const started = turnStarted(
+    recordPrompt(CLAUDE_CODE, startTurn(emptySession()), 'Initial request', false, null, 'prompt', null).state,
+    100,
+  )
+  const cut = cutOffTurn(started, 200)
+  const preRestartCatchUp = { ...cut, presence: { ...cut.presence, pendingCatchUp: 0 } }
+  const resumedLive = turnStarted(noteActivity(startTurn(cut), 'Ran npm test'), 300)
+  expect(resumedLive.turn.cutOff).toBeUndefined()
+
+  const emptyUpdate = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
+  const afterCatchUp = appliedCatchUp(
+    resumedLive,
+    preRestartCatchUp,
+    { update: emptyUpdate, conversation: null, askedAt: 350 },
+    350,
+    false,
+  )
+  const steered = recordPrompt(CLAUDE_CODE, afterCatchUp, 'Also check edge cases', false, null, 'prompt', null).state
+
+  expect(steered.turn.person).toBe('Initial request\n\nAlso check edge cases')
+  expect(steered.turn.activity).toEqual(['Ran npm test'])
+  expect(steered.presence.ledgerState).toBe('current')
 })

@@ -2,15 +2,15 @@ import type { PrOrder, PrView, RankedPrStatus } from '../../types'
 import { ago } from '../domain/text'
 import { blockingChecks } from '../domain/pr-checks'
 import { checkKey, inPrOrder, rankOf, readiness, waitingThreads } from '../domain/prs'
-import { DOT } from './rows'
+import { DOT, type OutsideSession } from './rows'
 import { isShownSince } from './timing'
 import type { PressState } from './feedback'
 import type { PrLinks } from '../domain/pr-fetch'
 import { RANK_AGAIN_ID } from './pr-rows'
 import { openPrViews } from './pr-views'
 import type { DrawnPr } from './pr-views'
-import { lastPressOf, withOut } from './pr-press'
-import type { LastPress, PrAction } from './pr-press'
+import { lastPressOf, prPlan, withOut } from './pr-press'
+import type { LastPress, PrAction, PrPlan } from './pr-press'
 
 export const RANK_AGAIN_LABEL = 'Rank again'
 
@@ -65,7 +65,6 @@ export function withOrderStatuses<L extends PrLinks>(links: L, views: Record<str
   return { ...links, prOrder: { ...order, statuses: { ...statuses, ...Object.fromEntries(added) } } }
 }
 
-/** Whether a ranked PR changed since the order recorded its status: a new status, waiting thread or failing check. */
 function hasChanged(was: RankedPrStatus, is: RankedPrStatus): boolean {
   return (
     is.status !== was.status ||
@@ -129,6 +128,11 @@ export function prOrderView(
         }
       : null,
   }
+}
+
+/** The changed line's plan: its buttons, and Go to session after the stopped session refused Rank again. */
+export function rankAgainPlan(actions: PrAction[], presses: PressState, outside: OutsideSession | null): PrPlan {
+  return prPlan(lastPressOf(presses, RANK_AGAIN_ID), actions, outside)
 }
 
 /**

@@ -221,7 +221,7 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
     assert.equal((undo?.result as { structuredContent: { note: string | null } }).structuredContent.note, 'stale')
     state = notePrompt(await readState(dir, 's1'), state.sent[0]!.text, now).state
     const isOutcomeLost = failure === 'queue'
-    assert.equal(state.sent.length, isOutcomeLost ? 1 : 0)
+    assert.equal(state.sent.length, 0)
     assert.deepEqual(
       viewOf(state, now).needsYou.closed.tasks.map(c => c.delivery),
       isOutcomeLost ? ['unconfirmed', 'unconfirmed'] : [null, null],

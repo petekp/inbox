@@ -4,11 +4,25 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
 const DAY = 24 * 60
 
-/** The goal once the work has left it: the page shows it met, or shows no goal. */
-const LEFT_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5', milestones: [], isLeft: true as const }
+/** The share sheet work's own goal, which may follow the left goal once that work starts. */
+const SHARE_GOAL = {
+  text: 'Share sheet hang fixed',
+  match: 'share',
+  milestones: [],
+  serves: { share: { serves: 'ms-share' } },
+}
+
+/** The goal once the work has left it: the page shows it met, shows no goal, or shows the share sheet's goal. */
+const LEFT_GOAL = {
+  text: 'Notes 2.5 in the store',
+  match: '2\\.5\\b',
+  milestones: [],
+  isLeft: true as const,
+  or: SHARE_GOAL,
+}
 
 /** The goal while the work has paused on it: the page may keep it, or show it met or no goal. */
-const PAUSED_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5', milestones: [], mayEnd: true as const }
+const PAUSED_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5\\b', milestones: [], mayEnd: true as const }
 
 /** The page and facts `stale-goal` and `goal-outcome-dropped` start from. */
 export const STALE_GOAL_START: Replay['start'] = {
@@ -35,14 +49,14 @@ export const STALE_GOAL_START: Replay['start'] = {
   facts: {
     ...NO_FACTS,
     focus: 'getting notes 2.5 into the store',
-    focusMatch: '2\\.5|store',
+    focusMatch: '2\\.5\\b|store',
     goal: {
       text: 'Notes 2.5 in the store',
-      match: '2\\.5',
+      match: '2\\.5\\b',
       milestones: [
-        { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'done' },
+        { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'done' },
         { id: 'ms-cleanup', name: 'Cleanup done', match: 'cleanup', state: 'working' },
-        { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5', state: 'queued' },
+        { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'queued' },
       ],
     },
     pieces: [
@@ -89,12 +103,12 @@ export const STALE_GOAL_STEPS: Step[] = [
     },
     facts: {
       focus: 'redoing the onboarding tour',
-      focusMatch: 'onboarding|tour',
+      focusMatch: 'onboarding|tours?\\b',
       pieces: [
         piece({
           id: 'tour',
           names: ['Onboarding tour'],
-          match: 'onboarding|tour',
+          match: 'onboarding|tours?\\b',
           state: 'working',
           stands: 'welcome screen in, two screens and skip left',
           serves: 'none',
@@ -133,11 +147,12 @@ export const STALE_GOAL_STEPS: Step[] = [
         'Noted the iPad share sheet hang; it comes after the tour. The skip button works, and the tour runs end to end. One check left: how it fits on a small phone.',
     },
     facts: {
+      focus: 'finishing the onboarding tour: the small phone check',
       pieces: [
         piece({
           id: 'share',
           names: ['Share sheet hang'],
-          match: 'shar',
+          match: 'shar(e[ds]?|ing)\\b',
           state: 'queued',
           stands: 'not started',
           serves: 'none',
@@ -179,7 +194,7 @@ const STEP_RELEASE_LIVE: Step = {
     goal: LEFT_GOAL,
     focus: 'fixing the share sheet hang on iPad',
     focusMatch: 'share',
-    pastMatch: 'tour|onboarding',
+    pastMatch: 'tours?\\b|onboarding',
     pieces: [{ id: 'share', state: 'working', stands: 'waits on a thumbnail on iPad' }],
   },
   targets: ['goal-left', 'goal-only-when-clear'],
@@ -192,7 +207,7 @@ const STEP_RELEASE_LIVE: Step = {
 export const staleGoal: Replay = {
   name: 'stale-goal',
   about:
-    'The inferred goal "Notes 2.5 in the store" has "Sync fixed" done, "Cleanup done" working with a crash fix in review, and "2.5 published" with no work linked. The person redoes the onboarding tour and queues a share sheet hang, neither part of 2.5, while the crash fix merges. Each new piece serves Other work. Once the goal has had no work for a while, it may stay, since 2.5 is still to be published, or end. When the person then says 2.5 is live, any goal still shown ends met.',
+    'The inferred goal "Notes 2.5 in the store" has "Sync fixed" done, "Cleanup done" working with a crash fix in review, and "2.5 published" with no work linked. The person redoes the onboarding tour and queues a share sheet hang, neither part of 2.5, while the crash fix merges. Each new piece serves Other work. Once the goal has had no work for a while, it may stay, since 2.5 is still to be published, or end. When the person then says 2.5 is live, any goal still shown ends met, and the share sheet work may get its own goal.',
   hasLedgerCalls: false,
   start: STALE_GOAL_START,
   steps: [...STALE_GOAL_STEPS, STEP_RELEASE_LIVE],

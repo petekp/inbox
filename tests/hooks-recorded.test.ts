@@ -1,8 +1,7 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { w, world } from './hooks-world'
-import { BAND, PANE, SAVED_SESSION } from './hooks-helpers'
-import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { BAND, PANE, SAVED_SESSION, promptIn } from './hooks-helpers'
 
 test('the guidance reaches Claude in the close tool’s description and nowhere else, and every inbox tool loads with the session', async ($, on) => {
   mock.clock(on, { now: 1_000_000 })
@@ -36,25 +35,25 @@ test("Claude is asked for a question's context, notes and reason in a new conver
       })
     ).result
   const recorded = (id: string) =>
-    `Recorded. The user sees it in the /inbox pane. Its close id is ${id}. A close id is only for the close tool. Never write one in a reply.`
+    `Recorded. The user sees it in the /inbox pane. Its close id is ${id}. A close id is only for the inbox tools. Never write one in a reply.`
   const fullAsk = (id: string) =>
-    `${recorded(id)} It has no context or option_notes: record it again with context (why it came up) and option_notes (what picking each option does). It has no why: record it again with why, so the user sees your reason.`
+    `${recorded(id)} It has no context or option_notes: record it again with id ${id} and context (why it came up) and option_notes (what picking each option does). It has no why: record it again with id ${id} and why, so the user sees your reason.`
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   expect(await recordAsk('Which cache should the API use?')).toBe(fullAsk('i1'))
   await clock.settle()
   turns = 3
   await $.session.end({ reason: 'resume', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   expect(await recordAsk('Which queue should jobs use?')).toBe(recorded('i2'))
   await clock.settle()
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+  await promptIn($, 'session-1')
   expect(await recordAsk('Which log store should we use?')).toBe(fullAsk('i2'))
 })
 
-test("a conversation /resume opens with no saved inbox state is asked only for what 0.3.0's record takes, one /clear begins is asked for everything while the turn count still names the last conversation, and a fork asks as its parent's saved record says", async ($, on) => {
-  const clock = mock.clock(on, { now: 1_000_000 })
+test('a conversation /clear begins is asked for everything while the turn count still names the last conversation', async ($, on) => {
+  mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('session.turns', () => ({ value: 3 }))
   const recordAsk = async (ask: string) =>
@@ -68,23 +67,14 @@ test("a conversation /resume opens with no saved inbox state is asked only for w
       })
     ).result
   const recorded = (id: string) =>
-    `Recorded. The user sees it in the /inbox pane. Its close id is ${id}. A close id is only for the close tool. Never write one in a reply.`
+    `Recorded. The user sees it in the /inbox pane. Its close id is ${id}. A close id is only for the inbox tools. Never write one in a reply.`
   const fullAsk = (id: string) =>
-    `${recorded(id)} It has no context or option_notes: record it again with context (why it came up) and option_notes (what picking each option does). It has no why: record it again with why, so the user sees your reason.`
+    `${recorded(id)} It has no context or option_notes: record it again with id ${id} and context (why it came up) and option_notes (what picking each option does). It has no why: record it again with id ${id} and why, so the user sees your reason.`
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   expect(await recordAsk('Which cache should the API use?')).toBe(fullAsk('i1'))
-  await clock.settle()
-  await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-3' })
-  expect(await recordAsk('Which queue should jobs use?')).toBe(recorded('i1'))
-  await clock.settle()
-  w.stored.set('s:session-3', JSON.stringify({ ...SAVED_SESSION, toolFields: TOOL_FIELDS }))
-  await $.session.end({ reason: 'resume', sessionId: 'session-3', resume: { id: 'session-3' } })
-  await $.classic.SessionStart({ source: 'fork', session_id: 'session-4' })
-  expect(await recordAsk('Which log store should we use?')).toBe(fullAsk('i2'))
 })
 
 test('a finding Claude records while the pane shows an empty tab brings the pane to it, and Fix hands it to Claude, settles its row as the choice made until its Undo ends, then moves it to the Closed fold even when Claude’s reply leaves it open', async ($, on) => {
@@ -105,7 +95,7 @@ test('a finding Claude records while the pane shows an empty tab brings the pane
     path: 'src/api.ts',
   })
   expect(r.result).toBe(
-    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the Finds tab of the /inbox pane. Its close id is f1. A close id is only for the inbox tools. Never write one in a reply. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it, not even that you left it alone. Its detail holds the rest.',
   )
   await clock.settle()
   expect(await pane.find({ text: /Retry loop never backs off/ })).toBeDefined()
@@ -166,15 +156,15 @@ test('a question Claude records waits in the pane with its recommendation, a rep
   } as const
   const r = await $.tool.call(question)
   expect(r.result).toBe(
-    'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
   )
   await clock.settle()
   expect(await pane.find({ text: /Which cache should the API use\?/ })).toBeDefined()
   expect((await $.tool.call({ ...question, ask: 'Which cache should the API use?' })).result).toBe(
-    'Already open, so this record updated it.',
+    'Already open as i1, "Which cache should the API use?", so this record updated it.',
   )
   expect((await $.tool.call({ ...question, ask: 'Which cache should it use?', rec: 'Memcached' })).result).toBe(
-    'Not recorded: rec must be one of the options.',
+    'Not recorded: rec "Memcached" is none of the options, which are "Redis", "In-memory". Copy one exactly, or give its index from 0.',
   )
 
   const task = await $.tool.call({
@@ -184,12 +174,12 @@ test('a question Claude records waits in the pane with its recommendation, a rep
     steps: ['npm login', 'Then tell me when it is done.'],
   })
   expect(task.result).toBe(
-    'Recorded. The user sees it in the /inbox pane. Its close id is i2. A close id is only for the close tool. Never write one in a reply. Some steps were not a command, a file path or a link, so they are left out.',
+    'Recorded. The user sees it in the /inbox pane. Its close id is i2. A close id is only for the inbox tools. Never write one in a reply.',
   )
 
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', answer: 'Redis' })
   expect((await $.tool.call(question)).result).toBe(
-    'Not recorded: the user answered it (Redis). Ask it again only if they bring it up.',
+    'Not recorded: the user answered it (Redis). Do not record it again. If they bring it up, ask it in your reply.',
   )
 
   const placement = { tool: 'mcp__inbox__record', kind: 'question', ask: 'Where should the job run?' } as const
@@ -207,7 +197,7 @@ test('a question Claude records waits in the pane with its recommendation, a rep
       })
     ).result,
   ).toBe(
-    'Recorded. The user sees it in the /inbox pane. Its close id is i4. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox pane. Its close id is i4. A close id is only for the inbox tools. Never write one in a reply.',
   )
 })
 
@@ -253,7 +243,7 @@ test("the result under a record or close call reads the person's line, nothing w
     await (
       await resultRow(0, true)
     ).find({
-      text: 'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+      text: 'Recorded. The user sees it in the /inbox pane. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
     }),
   ).toBeDefined()
 })

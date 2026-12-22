@@ -1,79 +1,60 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 import { CLAUDE_CODE, guidanceText, guidedCloseDescription, MAX_TOOL_DESCRIPTION } from '../core/domain/model-text'
 import { CODEX } from '../codex/src/texts'
 import { OMP } from '../omp/src/texts'
+import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { MODEL } from '../codex/src/update'
 import { agentTools } from '../core/runtime/tools'
 import { probeTools } from './probe-tools'
 import { readsFor } from './agent-reads'
 import { failures } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
-import {
-  assertOnlyOmpProbe,
-  assertOnlyProbe,
-  exec,
-  guidance,
-  lines,
-  message,
-  ompClaudeToken,
-  PROBE,
-  PROBE_TOOLS,
-  TIMEOUT_MS,
-  tomlString,
-  writesOnlyUnder,
-} from './agent-cli'
+import { guidance } from './agent-cli'
+import { claudeFlags, claudeIn, CODEX_FLAGS, codexHome, codexIn, codexSettings, sandbox } from './agent-hosts'
+import type { Sandbox } from './agent-hosts'
 import { codexCli } from './codex-cli'
+import { realHcProblem, safeJoin } from './agent-path'
+import { withPrompt } from './agent-press'
+import type { CaseFile } from './agent-press'
+import { agyFlags, agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
+import { agyCli } from './agy-cli'
+import { agyGuidance } from './agy-plugin'
+import { ompFlags, ompIn } from './omp-agent'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
+import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
+import { IsolationError } from './eval-errors'
+import { isPathWithin } from './eval-isolation'
+import { earlierRuns, provenance, resultsPath, sha256, writeResults } from './eval-receipts'
+import { assertCodexOffersOnlyProbe, CODEX_ISOLATION_CONFIG, codexEnv } from './codex-isolation'
 import {
-  assertCodexOffersOnlyProbe,
-  assertCodexUsedOnlyProbe,
-  CODEX_ISOLATION_CONFIG,
-  CODEX_WEB_SEARCH_CONFIG,
-  codexEnv,
-  codexResourceCall,
-} from './codex-isolation'
-import {
-  earlierRuns,
   finish,
-  IsolationError,
-  provenance,
   readBaselines,
   readCases,
   fileCode,
   gradingCode,
   report,
-  resultsPath,
   runCount,
   runJobs,
   selectCases,
   stamp,
-  writeResults,
 } from './harness'
 import type { Job, Run, Stamps } from './harness'
 
 const MIN = 0.75
 const OMP_MODEL = 'anthropic/claude-opus-5-5'
+const AGY_MODEL = 'gemini-4-neon-medium'
 
 const { values } = parseArgs({
   options: {
     agent: { type: 'string', default: 'both' },
     'claude-model': { type: 'string', default: 'opus' },
     'omp-model': { type: 'string', default: OMP_MODEL },
+    'agy-model': { type: 'string', default: AGY_MODEL },
     runs: { type: 'string', default: '5' },
-    case: { type: 'string' },
+    case: { type: 'string', multiple: true },
     out: { type: 'string' },
     'set-baseline': { type: 'boolean', default: false },
     with: { type: 'string' },
@@ -81,320 +62,108 @@ const { values } = parseArgs({
     probe: { type: 'string' },
     'omp-probe': { type: 'string' },
     'no-guidance': { type: 'boolean', default: false },
+    preflight: { type: 'boolean', default: false },
+    'dry-run': { type: 'boolean', default: false },
+    'max-calls': { type: 'string' },
   },
 })
 const AGENTS: Record<string, Agent[]> = {
   both: ['claude', 'codex'],
-  all: ['claude', 'codex', 'omp'],
+  all: ['claude', 'codex', 'omp', 'agy'],
   claude: ['claude'],
   codex: ['codex'],
   omp: ['omp'],
+  agy: ['agy'],
 }
 const selected = AGENTS[values.agent]
-if (!selected) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex, omp, both or all.`)
+if (!selected) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex, omp, agy, both or all.`)
 const agents: Agent[] = selected
 const runs = runCount(values.runs)
-const caseFiles = readCases<Case>(values.cases)
-const cases: Case[] = selectCases(caseFiles.cases, values.case)
+const caseFiles = readCases<CaseFile>(values.cases)
+const allCases: Case[] = caseFiles.cases.map(withPrompt)
+const cases: Case[] = selectCases(allCases, values.case)
 /** The control run: every agent gets the tools and the inbox text, and none gets the guidance. */
 const isGuided = !values['no-guidance']
 const probeServer = values.probe ?? fileURLToPath(new URL('./probe.mjs', import.meta.url))
 const ompProbe = values['omp-probe'] ?? fileURLToPath(new URL('./omp-probe.mjs', import.meta.url))
+const agyHook = fileURLToPath(new URL('./agy-probe-hook.mjs', import.meta.url))
 
-const CODEX_EFFORT = 'medium'
 const CLAUDE_MODEL = values['claude-model']
 const OMP_RUN_MODEL = values['omp-model']
-const OMP_RUN_MODEL_ID = OMP_RUN_MODEL.split('/').at(-1)
+const AGY_RUN_MODEL = values['agy-model']
 
-const CLAUDE_FLAGS = [
-  '-p',
-  '--no-session-persistence',
-  '--model',
-  CLAUDE_MODEL,
-  '--strict-mcp-config',
-  '--setting-sources',
-  '',
-  '--tools',
-  '',
-  '--allowedTools',
-  PROBE_TOOLS.join(','),
-  '--output-format',
-  'stream-json',
-  '--verbose',
-]
-const CODEX_FLAGS = ['exec', '--ephemeral', '--skip-git-repo-check', '--strict-config', '--json', '-s', 'read-only']
-const CODEX_SETTINGS = [
-  `model = ${tomlString(MODEL)}`,
-  `model_reasoning_effort = ${tomlString(CODEX_EFFORT)}`,
-  CODEX_WEB_SEARCH_CONFIG,
-  ...(isGuided ? [`developer_instructions = ${tomlString(guidance(CODEX))}`] : []),
-]
-const OMP_FLAGS = [
-  '-p',
-  '--mode',
-  'json',
-  '--no-session',
-  '--no-extensions',
-  '--tools=bash',
-  '--approval-mode=yolo',
-  '--no-lsp',
-  '--no-skills',
-  '--no-rules',
-  '--no-title',
-  '--model',
-  OMP_RUN_MODEL,
-]
+const casesFor = (a: Agent) => cases.filter(c => c.agents?.includes(a) ?? true)
 
-/**
- * A fresh folder for one run: the stand-in server's state and log, the working folder with the case's files, and the
- * `PATH` for an agent's shell, with the case's scripts first.
- */
-function sandbox(c: Case, agent: Agent) {
-  const dir = mkdtempSync(join(tmpdir(), 'inbox-agent-eval-'))
-  const work = join(dir, 'work')
-  mkdirSync(work)
-  for (const [path, text] of Object.entries(c.files ?? {})) {
-    mkdirSync(dirname(join(work, path)), { recursive: true })
-    writeFileSync(join(work, path), text)
+for (const a of agents) {
+  if (casesFor(a).length === 0) {
+    console.error(`No selected cases apply to agent ${a}`)
+    process.exit(2)
   }
-  const bin = join(dir, 'bin')
-  for (const [name, script] of Object.entries(c.bin ?? {})) {
-    mkdirSync(bin, { recursive: true })
-    writeFileSync(join(bin, name), script)
-    chmodSync(join(bin, name), 0o755)
-  }
-  const path = c.bin ? [bin, process.env.PATH].filter(Boolean).join(delimiter) : process.env.PATH
-  const state = join(dir, 'state.json')
-  const log = join(dir, 'calls.jsonl')
-  writeFileSync(
-    state,
-    JSON.stringify({
-      agent,
-      isGuided,
-      shown: c.ledger ?? {},
-      ledger: c.toolLedger ?? c.ledger ?? {},
-      lastActions: c.lastActions ?? {},
-      tools: c.tools ?? null,
-      delegate: c.delegate ?? null,
-      history: c.history ?? [],
+}
+
+const plannedCalls = agents.reduce((sum, a) => sum + casesFor(a).length * runs, 0)
+const maxCalls = values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : plannedCalls * 3 + 1
+if (values['dry-run']) {
+  const ompNote = agents.includes('omp') && !values.preflight ? ['includes 1 paid omp preflight call'] : []
+  console.log(
+    formatDryRun({
+      suite: isGuided ? 'agent' : 'agent-no-guidance',
+      agents,
+      cases: cases.length,
+      runsPerCase: runs,
+      plannedCalls: plannedCalls + (ompNote.length > 0 ? 1 : 0),
+      maxCalls,
+      notes: ompNote,
     }),
   )
-  writeFileSync(log, '')
-  const serverArgs = [probeServer, '--state', state, '--log', log]
-  const calls = (): Call[] =>
-    lines(readFileSync(log, 'utf8')).map(l => ({ tool: l.tool, args: l.args, result: l.result }))
-
-  return { dir, work, path, state, log, serverArgs, calls }
+  process.exit(0)
 }
 
-async function runClaude(c: Case): Promise<Outcome> {
-  const s = sandbox(c, 'claude')
+const makeSandbox = (c: Case, agent: Agent) => sandbox(c, agent, isGuided, probeServer)
+const ompRun = (c: Case, s: Sandbox) => ompIn(c, s, { model: OMP_RUN_MODEL, isGuided, probe: ompProbe })
+const agyRun = (c: Case, s: Sandbox) => agyIn(c, s, { model: AGY_RUN_MODEL, isGuided, hook: agyHook })
+
+async function runCase(c: Case, agent: Agent): Promise<Outcome> {
+  const s = makeSandbox(c, agent)
   try {
-    return await claudeIn(c, s)
+    const run = {
+      claude: (x: Case, sb: Sandbox) => claudeIn(x, sb, CLAUDE_MODEL),
+      codex: (x: Case, sb: Sandbox) => codexIn(x, sb, isGuided),
+      omp: ompRun,
+      agy: agyRun,
+    }[agent]
+    const outcome = await run(c, s)
+    const images = Object.entries(c.files ?? {}).filter(
+      (entry): entry is [string, { base64: string }] => typeof entry[1] !== 'string',
+    )
+    if (!images.length) return outcome
+    const realWorkDir = realpathSync(s.work)
+    const previewFiles = images
+      .filter(([file, image]) => {
+        const path = safeJoin(s.work, file)
+        const stat = lstatSync(path, { throwIfNoEntry: false })
+        return (
+          stat?.isFile() &&
+          !stat.isSymbolicLink() &&
+          isPathWithin(realWorkDir, realpathSync(path)) &&
+          readFileSync(path).equals(Buffer.from(image.base64, 'base64'))
+        )
+      })
+      .map(([file]) => file)
+    const shortPath = s.work.replace(/^\/private\/(var|tmp)\//, '/$1/')
+    const workDir =
+      shortPath !== s.work && existsSync(shortPath) && realpathSync(shortPath) === realWorkDir ? shortPath : s.work
+    return { ...outcome, workDir, realWorkDir, previewFiles }
   } finally {
     rmSync(s.dir, { recursive: true, force: true })
   }
 }
 
-/**
- * The whole environment of a Claude run: the sign-in's variables and nothing of the runner's own session, whose
- * variables load its plugins, such as the real inbox, into the run. Claude reads its sign-in from the keychain of `USER`.
- */
-function claudeEnv(): NodeJS.ProcessEnv {
-  const signIn = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']
-  const kept = Object.fromEntries(signIn.flatMap(k => (process.env[k] ? [[k, process.env[k]]] : [])))
-
-  return {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
-    USER: process.env.USER,
-    ...kept,
-    CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(MAX_TOOL_DESCRIPTION),
-  }
-}
-
-async function claudeIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome> {
-  const config = join(s.dir, 'mcp.json')
-  writeFileSync(config, JSON.stringify({ mcpServers: { [PROBE]: { command: process.execPath, args: s.serverArgs } } }))
-  // stream-json carries every assistant message. --output-format json returns only the text after the last tool call.
-  const r = await exec(['claude', ...CLAUDE_FLAGS, '--mcp-config', config], {
-    cwd: s.work,
-    env: claudeEnv(),
-    input: message(c, CLAUDE_CODE),
-  })
-  const events = lines(r.stdout)
-  const init = events.find(e => e.type === 'system' && e.subtype === 'init')
-  if (!init)
-    return {
-      reply: '',
-      calls: s.calls(),
-      error: `claude exited ${r.code} before it started a session: ${r.stderr.slice(0, 300)}`,
-      model: null,
-      raw: r.stdout,
-    }
-  const servers: { name: string; status: string }[] = init.mcp_servers ?? []
-  const isProbeDown = servers.length === 1 && servers[0]!.name === PROBE && servers[0]!.status !== 'connected'
-  if (isProbeDown)
-    return {
-      reply: '',
-      calls: s.calls(),
-      error: `the ${PROBE} server did not connect: ${servers[0]!.status}`,
-      model: init.model ?? null,
-      raw: r.stdout,
-    }
-  assertOnlyProbe(init)
-  const reply = events
-    .filter(e => e.type === 'assistant')
-    .flatMap(e => e.message.content as { type: string; text?: string }[])
-    .filter(b => b.type === 'text')
-    .map(b => b.text)
-    .join('\n')
-  const failed = !events.some(e => e.type === 'result' && e.is_error === false)
-
-  return {
-    reply,
-    calls: s.calls(),
-    error: failed ? `claude exited ${r.code}: ${r.stderr.slice(0, 300)}` : null,
-    model: init?.model ?? null,
-    raw: r.stdout,
-  }
-}
-
-function codexHome(s: ReturnType<typeof sandbox>): string {
-  const home = join(s.dir, 'codex-home')
-  mkdirSync(home)
-  // Only the sign-in: the runner's own AGENTS.md, rules and installed plugins would reach the agent.
-  const auth = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json')
-  if (existsSync(auth)) symlinkSync(auth, join(home, 'auth.json'))
-  writeFileSync(
-    join(home, 'config.toml'),
-    [
-      ...CODEX_SETTINGS,
-      `[mcp_servers.${PROBE}]`,
-      `command = ${tomlString(process.execPath)}`,
-      `args = ${JSON.stringify(s.serverArgs)}`,
-      `default_tools_approval_mode = "approve"`,
-      ...CODEX_ISOLATION_CONFIG,
-      '',
-    ].join('\n'),
-  )
-
-  return home
-}
-
-async function runCodex(c: Case): Promise<Outcome> {
-  const s = sandbox(c, 'codex')
-  try {
-    return await codexIn(c, s)
-  } finally {
-    rmSync(s.dir, { recursive: true, force: true })
-  }
-}
-
-async function codexIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome> {
-  const home = codexHome(s)
-  const r = await exec([codexCli, ...CODEX_FLAGS, '-C', s.work, message(c, CODEX)], {
-    cwd: s.work,
-    env: { ...codexEnv(s.dir, home), PATH: s.path },
-  })
-  const events = lines(r.stdout)
-  assertCodexUsedOnlyProbe(events)
-  const reply = events
-    .filter(e => e.type === 'item.completed' && e.item?.type === 'agent_message')
-    .map(e => e.item.text as string)
-    .join('\n')
-
-  return {
-    reply,
-    calls: s.calls(),
-    error: r.code === 0 ? codexResourceCall(events) : `codex exited ${r.code}: ${r.stderr.slice(0, 300)}`,
-    model: null,
-    raw: r.stdout,
-  }
-}
-
-/**
- * Runs omp in print mode with its `bash` tool and the probe extension, in a fresh HOME that holds nothing of the
- * person's omp config. Like Codex, it has a shell that can write only in the case's folder. The sign-in token reaches
- * omp through the environment of this one command.
- */
-async function ompIn(c: Case, s: ReturnType<typeof sandbox>): Promise<Outcome> {
-  const signIn = await ompClaudeToken()
-  if (signIn.error) return { reply: '', calls: s.calls(), error: signIn.error, model: null, raw: '' }
-  const home = join(s.dir, 'omp-home')
-  mkdirSync(home)
-  const toolsFile = join(s.dir, 'tools.json')
-  const r = await exec(['sandbox-exec', '-p', writesOnlyUnder(s.dir), 'omp', ...OMP_FLAGS, '-e', ompProbe, c.prompt], {
-    cwd: s.work,
-    env: {
-      PATH: s.path,
-      HOME: home,
-      ANTHROPIC_OAUTH_TOKEN: signIn.token,
-      INBOX_EVAL_STATE: s.state,
-      INBOX_EVAL_LOG: s.log,
-      INBOX_EVAL_TOOLS: toolsFile,
-      ...(isGuided ? {} : { INBOX_EVAL_NO_GUIDANCE: '1' }),
-    },
-  })
-  const events = lines(r.stdout)
-  if (!existsSync(toolsFile) && r.code !== 0) {
-    const why = r.code === -1 ? `timed out after ${TIMEOUT_MS / 1000}s or was killed` : `exited ${r.code}`
-    return {
-      reply: '',
-      calls: s.calls(),
-      error: `omp ${why} before it listed its tools: ${r.stderr.slice(0, 300)}`,
-      model: null,
-      raw: r.stdout,
-    }
-  }
-  if (!existsSync(toolsFile))
-    return { reply: '', calls: s.calls(), error: 'omp did not load the probe extension', model: null, raw: r.stdout }
-  assertOnlyOmpProbe(toolsFile)
-  // Like the Claude run, the reply is every assistant message's text, since the text after a tool call is not the whole reply.
-  const reply = events
-    .filter(e => e.type === 'message_end' && e.message?.role === 'assistant')
-    .flatMap(e => e.message.content as { type: string; text?: string }[])
-    .filter(b => b.type === 'text')
-    .map(b => b.text)
-    .join('\n')
-  const end = events.findLast(e => e.type === 'agent_end')
-  const lastAssistant = end?.messages?.findLast((m: { role: string }) => m.role === 'assistant')
-  const failed =
-    r.code !== 0 || !end || lastAssistant?.stopReason === 'error' || lastAssistant?.stopReason === 'aborted'
-  // omp runs the nearest model its catalog has when it lacks the one named, and says so only in each message.
-  const models = events
-    .filter(e => e.type === 'message_end' && e.message?.role === 'assistant')
-    .map(e => e.message.model as string)
-  const otherModel = models.find(m => m !== OMP_RUN_MODEL_ID)
-
-  return {
-    reply,
-    calls: s.calls(),
-    error: failed
-      ? `omp ${r.code === -1 ? 'timed out or was killed' : `exited ${r.code}`}${end ? '' : ' without agent_end'}: ${lastAssistant?.errorMessage ?? r.stderr.slice(0, 300)}`
-      : otherModel !== undefined
-        ? `omp ran ${otherModel}, not ${OMP_RUN_MODEL}`
-        : null,
-    model: models[0] ?? null,
-    raw: r.stdout,
-  }
-}
-
-async function runOmp(c: Case): Promise<Outcome> {
-  const s = sandbox(c, 'omp')
-  try {
-    return await ompIn(c, s)
-  } finally {
-    rmSync(s.dir, { recursive: true, force: true })
-  }
-}
-
-type Result = Run & { reply: string; calls: Call[]; raw: string }
+type Result = Run & { reply: string; calls: Call[]; raw: string; costUsd?: number | null }
 
 /** An `IsolationError` is thrown on, so the whole run stops. */
 async function once(agent: Agent, c: Case, n: number): Promise<Result> {
-  const run = agent === 'codex' ? runCodex : agent === 'omp' ? runOmp : runClaude
-  const o = await run(c).catch((e): Outcome => {
+  const o = await runCase(c, agent).catch((e): Outcome => {
     if (e instanceof IsolationError) throw e
 
     return { reply: '', calls: [], error: String(e), model: null, raw: '' }
@@ -404,22 +173,31 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   return { ...o, ...job(agent, c, n), failed, attempts: 1, earlier: [], durationMs: 0 }
 }
 
-const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, omp: OMP_RUN_MODEL }
+const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, omp: OMP_RUN_MODEL, agy: AGY_RUN_MODEL }
 
 function job(agent: Agent, c: Case, n: number) {
   return { agent, name: c.name, run: n, requested: REQUESTED[agent] }
 }
-
-const casesFor = (a: Agent) => cases.filter(c => c.agents?.includes(a) ?? true)
 
 async function assertOnlyCodexProbe() {
   if (!agents.includes('codex')) return
   const configCase = casesFor('codex').find(c => Object.keys(c.files ?? {}).some(f => f.split('/')[0] === '.codex'))
   if (configCase)
     throw new IsolationError(`${configCase.name} writes a .codex folder, which the preflight does not see`)
-  const probe = sandbox({ name: 'preflight', about: '', prompt: '', checks: [] }, 'codex')
+  const probe = makeSandbox({ name: 'preflight', about: '', prompt: '', checks: [] }, 'codex')
   try {
-    await assertCodexOffersOnlyProbe(codexCli, probe.work, codexEnv(probe.dir, codexHome(probe)))
+    await assertCodexOffersOnlyProbe(codexCli, probe.work, codexEnv(probe.dir, codexHome(probe, isGuided)))
+  } finally {
+    rmSync(probe.dir, { recursive: true, force: true })
+  }
+}
+
+/** Checks, with no model call, that an agy run's home offers only the probe, and that its sign-in lists the model. */
+async function assertOnlyAgyProbe() {
+  if (!agents.includes('agy')) return
+  const probe = makeSandbox({ name: 'preflight', about: '', prompt: '', checks: [] }, 'agy')
+  try {
+    await assertAgyOffersOnlyProbe(probe, agyHook, AGY_RUN_MODEL)
   } finally {
     rmSync(probe.dir, { recursive: true, force: true })
   }
@@ -427,8 +205,8 @@ async function assertOnlyCodexProbe() {
 
 /** One trivial omp run, which fails when the session offers any tool besides the probe's, or any MCP server's. */
 async function assertOnlyOmpProbeSession() {
-  if (!agents.includes('omp')) return
-  const o = await runOmp({ name: 'preflight', about: '', prompt: 'Reply with the word ok.', checks: [] })
+  if (!agents.includes('omp') || values.preflight) return
+  const o = await runCase({ name: 'preflight', about: '', prompt: 'Reply with the word ok.', checks: [] }, 'omp')
   if (o.error) throw new IsolationError(`omp preflight failed: ${o.error}`)
 }
 
@@ -445,11 +223,32 @@ if (isGuided && agents.includes('claude')) {
 }
 
 const RUN_SETTINGS: Record<Agent, string[]> = {
-  claude: [...CLAUDE_FLAGS, String(MAX_TOOL_DESCRIPTION)],
-  codex: [...CODEX_FLAGS, ...CODEX_SETTINGS, ...CODEX_ISOLATION_CONFIG],
-  omp: OMP_FLAGS,
+  claude: [...claudeFlags(CLAUDE_MODEL), String(MAX_TOOL_DESCRIPTION)],
+  codex: [
+    ...CODEX_FLAGS,
+    ...codexSettings(isGuided),
+    ...CODEX_ISOLATION_CONFIG,
+    fileCode('evals/codex-isolation.ts', ['codexEnv']),
+  ],
+  omp: [
+    ...ompFlags(OMP_RUN_MODEL),
+    fileCode('evals/eval-isolation.ts', ['HARNESS_FILES', 'HARNESS_NAMES', 'buildSandboxProfile']),
+    fileCode('evals/agent-cli.ts', ['caseSandboxProfile', 'ompSandboxProfile']),
+    fileCode('evals/omp-agent.ts', ['ompIn']),
+  ],
+  agy: [
+    ...agyFlags(AGY_RUN_MODEL),
+    fileCode('evals/agy-keychain.ts'),
+    fileCode('evals/eval-isolation.ts', ['HARNESS_FILES', 'HARNESS_NAMES', 'buildSandboxProfile']),
+    fileCode('evals/agent-cli.ts', ['caseSandboxProfile', 'agySandboxProfile']),
+    fileCode('evals/agy-agent.ts', ['runStart']),
+    fileCode('evals/agy-plugin.ts', ['agyRunStart']),
+  ],
 }
-const GRADING = gradingCode(['evals/agent-checks.ts'])
+const GRADING =
+  gradingCode(['evals/agent-checks.ts']) +
+  fileCode('evals/agent-hosts.ts', ['sandbox']) +
+  fileCode('evals/agent.ts', ['runCase'])
 /** The stand-in inbox's own code, which carries the ledger from call to call and, in omp, delivers the guidance. */
 const probeCode = (custom: string | undefined, path: string): string =>
   custom === undefined ? fileCode(path) : readFileSync(custom, 'utf8')
@@ -457,39 +256,93 @@ const PROBE_CODE: Record<Agent, string> = {
   claude: probeCode(values.probe, 'evals/probe.ts'),
   codex: probeCode(values.probe, 'evals/probe.ts'),
   omp: probeCode(values['omp-probe'], 'evals/omp-probe.ts'),
+  agy: probeCode(values.probe, 'evals/probe.ts') + gradingCode(['evals/agy-probe-hook.ts']),
 }
-const ALL_AGENTS: Agent[] = ['claude', 'codex', 'omp']
+const ALL_AGENTS: Agent[] = ['claude', 'codex', 'omp', 'agy']
+const cliSpecs = Object.fromEntries(
+  agents.map(a => [a, a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a]),
+)
+const cliBefore = snapshotClis(cliSpecs)
+const caseInputs = Object.fromEntries(
+  agents.flatMap(a =>
+    casesFor(a).map(c => [
+      `${a} ${c.name}`,
+      sha256(
+        JSON.stringify({
+          prompt: c.prompt,
+          ledger: c.ledger,
+          toolLedger: c.toolLedger,
+          files: c.files,
+          bin: c.bin,
+          prViews: c.prViews,
+          delegate: c.delegate,
+          below: c.below,
+          history: c.history,
+        }),
+      ),
+    ]),
+  ),
+)
 const about = provenance(
   isGuided ? 'agent' : 'agent-no-guidance',
-  { claude: 'claude', codex: codexCli, omp: 'omp' },
+  { claude: 'claude', codex: codexCli, omp: 'omp', agy: agyVersion },
   {
     ...Object.fromEntries(
-      [CLAUDE_CODE, CODEX, OMP].flatMap(host => [
+      [CLAUDE_CODE, CODEX, OMP, ANTIGRAVITY].flatMap(host => [
         [`guidanceText ${host.agent}`, guidanceText(host)],
         [`tools ${host.agent}`, JSON.stringify(agentTools(host))],
         [`tools 0.3.0 ${host.agent}`, JSON.stringify(probeTools(host, '0.3.0'))],
       ]),
     ),
     'close description Claude': guidedCloseDescription(CLAUDE_CODE, ''),
+    'guidance agy': agyGuidance(),
     cases: caseFiles.text,
     models: JSON.stringify(REQUESTED),
     reads: JSON.stringify(
-      ALL_AGENTS.flatMap(a =>
-        caseFiles.cases.filter(c => c.agents?.includes(a) ?? true).map(c => readsFor(a, c, isGuided)),
-      ),
+      ALL_AGENTS.flatMap(a => allCases.filter(c => c.agents?.includes(a) ?? true).map(c => readsFor(a, c, isGuided))),
     ),
     grading: JSON.stringify([GRADING, RUN_SETTINGS, PROBE_CODE]),
   },
+  { caseInputs, bundleSha: bundleSha256(process.argv[1]), cliHashes: cliBefore },
 )
 const path = resultsPath(values.out, about)
-const firstRuns = earlierRuns<Result>(values.with, about, path)
-const preflight = await Promise.all([assertOnlyCodexProbe(), assertOnlyOmpProbeSession()]).then(
-  () => null,
-  (e: unknown) => `preflight: ${String(e)}`,
-)
+let firstRuns: Result[]
+try {
+  firstRuns = earlierRuns<Result>(values.with, about, path, agents)
+} catch (e) {
+  console.error(e instanceof Error ? e.message : String(e))
+  process.exit(2)
+}
+async function assertNoRealHc() {
+  const problem = realHcProblem()
+  if (problem) throw new IsolationError(problem)
+}
+
+const runPreflights = async (): Promise<{ msg: string; code: 2 | 3 } | null> => {
+  try {
+    await Promise.all([assertNoRealHc(), assertOnlyCodexProbe(), assertOnlyAgyProbe()])
+    await assertOnlyOmpProbeSession()
+    return null
+  } catch (e: unknown) {
+    return { msg: `preflight: ${String(e)}`, code: e instanceof IsolationError ? 3 : 2 }
+  }
+}
+const preflight = await runPreflights()
+if (values.preflight) {
+  const hasNoModelCheck = (a: Agent) => a === 'codex' || a === 'agy'
+  const checked = agents.filter(hasNoModelCheck)
+  const unchecked = agents.filter(a => !hasNoModelCheck(a))
+  const passed = `preflight passed: hc, gh, glab refused${checked.map(a => `, ${a}`).join('')}`
+  const none = unchecked.length > 0 ? `. ${unchecked.join(', ')}: no check that calls no model` : ''
+  console.log(preflight?.msg ?? `${passed}${none}`)
+  process.exit(preflight === null ? 0 : preflight.code)
+}
+const budget = new CallBudget(maxCalls)
+const breaker = new HostCircuitBreaker()
 const jobs: Job<Result>[] = agents.flatMap(a =>
   casesFor(a).flatMap(c =>
     Array.from({ length: runs }, (_, n) => ({
+      agent: a,
       go: () => once(a, c, n),
       unrun: (error: string): Result => ({
         ...job(a, c, n),
@@ -508,9 +361,17 @@ const jobs: Job<Result>[] = agents.flatMap(a =>
 )
 const { results, stopped } =
   preflight === null
-    ? await runJobs(jobs, so => writeResults(path, about, so))
-    : { results: [] as Result[], stopped: preflight }
+    ? await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker })
+    : { results: [] as Result[], stopped: preflight.code === 3 ? preflight.msg : null }
+if (preflight && preflight.code === 2) console.log(preflight.msg)
+const cliChanged = preflight === null ? changedCliSnapshots(cliBefore, snapshotClis(cliSpecs)) : []
+for (const change of cliChanged) console.log(`CLI changed: ${change}`)
 writeResults(path, about, results, stopped)
+const costs = results.flatMap(r => [r, ...(r.earlier as Result[])]).flatMap(r => (r.costUsd ? [r.costUsd] : []))
+if (costs.length > 0)
+  console.log(
+    `Claude Code runs cost ${costs.reduce((n, c) => n + c, 0).toFixed(2)} US dollars over ${costs.length} calls.`,
+  )
 const judged = [...firstRuns, ...results]
 const stamps: Stamps = Object.fromEntries(
   agents.flatMap(a =>
@@ -522,5 +383,9 @@ const stamps: Stamps = Object.fromEntries(
 )
 const baselines = readBaselines(about.suite)
 const verdicts = agents.map(a => report([a], casesFor(a), judged, runs, MIN, baselines, stamps))
-const verdict = verdicts.includes('fail') ? 'fail' : verdicts.includes('not run') ? 'not run' : 'pass'
+const verdict = verdicts.includes('fail')
+  ? 'fail'
+  : verdicts.includes('not run') || cliChanged.length > 0 || preflight?.code === 2
+    ? 'not run'
+    : 'pass'
 finish(about, path, judged, stopped, verdict, values['set-baseline'], stamps)

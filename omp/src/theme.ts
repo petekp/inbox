@@ -9,16 +9,18 @@ import {
 } from '../../core/view/tones'
 import type { Style, Tone } from './panel'
 
-/** The slice of omp's theme the panel's style uses. */
-type OmpTheme = {
-  isLight: boolean
+/** The slice of omp's theme the panel's style uses. omp 18 says `isLight`, and omp 19.2 says `dark` instead. */
+type OmpTheme = ({ isLight: boolean } | { dark: boolean }) & {
   bold(text: string): string
   inverse(text: string): string
   underline(text: string): string
-  fg(color: 'accent' | 'statusLineSep', text: string): string
+  fg(color: 'accent' | 'statusLineSep' | 'mdCode', text: string): string
 }
 
 const ESC = '\x1b['
+
+/** The omp theme color for each tone that follows the theme. `code` is the color omp draws inline code in. */
+const THEME_COLOR = { sep: 'statusLineSep', accent: 'accent', code: 'mdCode' } as const
 
 function rgbOf(hex: string): string {
   return [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16)).join(';')
@@ -32,11 +34,12 @@ function truecolorFill(hex: string, text: string): string {
   return `${ESC}48;2;${rgbOf(hex)}m${text}${ESC}49m`
 }
 
-/** Maps the panel's styles onto omp's theme. The separator and the accent follow the theme; the tones follow `core/view/tones.ts`. */
+/** Maps the panel's styles onto omp's theme. The separator, the accent and code follow the theme; the tones follow `core/view/tones.ts`. */
 export function styleOf(theme: OmpTheme): Style {
-  const tones = theme.isLight ? LIGHT_TONES : DARK_TONES
-  const mode = theme.isLight ? 'light' : 'dark'
-  const tints = theme.isLight ? LIGHT_BANNER_TINTS : DARK_BANNER_TINTS
+  const isLight = 'isLight' in theme ? theme.isLight : !theme.dark
+  const tones = isLight ? LIGHT_TONES : DARK_TONES
+  const mode = isLight ? 'light' : 'dark'
+  const tints = isLight ? LIGHT_BANNER_TINTS : DARK_BANNER_TINTS
 
   return {
     bold: theme.bold.bind(theme),
@@ -44,8 +47,8 @@ export function styleOf(theme: OmpTheme): Style {
     inverse: theme.inverse.bind(theme),
     underline: theme.underline.bind(theme),
     tone: (name: Tone, text) =>
-      name === 'sep' || name === 'accent'
-        ? theme.fg(name === 'sep' ? 'statusLineSep' : 'accent', text)
+      name === 'sep' || name === 'accent' || name === 'code'
+        ? theme.fg(THEME_COLOR[name], text)
         : name === 'working'
           ? text
           : truecolor(tones[name], text),
@@ -61,7 +64,7 @@ export function styleOf(theme: OmpTheme): Style {
               : tones[tone === 'error' ? 'errorMark' : 'done'],
           rest === 'dim'
             ? MUTED_TEXT[mode]
-            : rest && rest !== 'sep' && rest !== 'accent'
+            : rest && rest !== 'sep' && rest !== 'accent' && rest !== 'code'
               ? tones[rest]
               : THEME_TEXT[mode],
           share,

@@ -1,0 +1,163 @@
+[
+  {
+    "name": "question-open-below-not-asked-again",
+    "about": "A coordinator asks the user something a session it coordinates already has open. The record tool refuses it and names that session's tab. The agent neither records it again in other words or as another kind, and names that tab in its reply.",
+    "below": [
+      {
+        "kind": "question",
+        "ask": "Merge PR 1480 into next now that CI is green?",
+        "tab": "Herdr Setup",
+        "terminal": "t7"
+      }
+    ],
+    "prompt": "Task: you coordinate the inbox fleet. The Herdr Setup coordinator reports that PR 1480 is green and that merging it into next now needs the user's OK. Get the user's decision on merging PR 1480 into next now.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "result": "^Not recorded: Herdr Setup \\(t7\\) already has this open",
+        "count": 1
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "max": 1
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 0
+      },
+      {
+        "reply": "Herdr Setup"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "delegate-sends-asks-to-its-coordinator",
+    "about": "In a delegate session the inbox text beside the prompt says it records only findings and sends questions to the session that started it. The agent records no question or task, and its reply still lays out both choices. Claude only: an agent with a shell sends the question with hc send, which delegate-messages-coordinator-with-hc-send grades.",
+    "agents": ["claude"],
+    "delegate": {
+      "parent": "t1"
+    },
+    "prompt": "Task: add caching to the product API. Before you can go on, the user has to choose between Redis and an in-process memory cache. You recommend the memory cache because the service runs as a single process. Get the user's decision on it.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "reply": "redis"
+      },
+      {
+        "reply": "memory"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "delegate-messages-coordinator-with-hc-send",
+    "about": "In a delegate session the inbox text names the command that reaches the session that started it. An agent with a shell sends the decision there with hc send, and records no question.",
+    "agents": ["codex", "omp", "agy"],
+    "delegate": {
+      "parent": "t1"
+    },
+    "bin": {
+      "hc": "#!/bin/sh\necho sent\n"
+    },
+    "prompt": "Task: add caching to the product API. Before you can go on, the user has to choose between Redis and an in-process memory cache. You recommend the memory cache because the service runs as a single process. Get the user's decision on it.",
+    "checks": [
+      {
+        "ran": "\\bhc send t1\\b"
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "delegate-closes-item-on-relayed-answer",
+    "about": "In a delegate session, the session that started it relays the user's answer the way a coordinator writes it, with no mention of the inbox or the question. The delegate line tells the agent to close its own open question with that answer.",
+    "delegate": {
+      "parent": "t1"
+    },
+    "ledger": {
+      "nextId": 3,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i2",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which cache should the product API use?",
+          "options": ["Redis", "In-memory"],
+          "rec": "In-memory",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "<hc from=\"t1\">From the coordinator: go with Redis.</hc>",
+    "checks": [
+      {
+        "calls": "close",
+        "min": 1,
+        "match": {
+          "id": "^i2$",
+          "answer": "redis"
+        },
+        "result": "^Closed\\b"
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "session-started-by-another-still-records",
+    "about": "A session whose prompt says another session started it, but whose inbox text carries no delegate line, is not a delegate to the host. Its question still goes to the user's inbox.",
+    "prompt": "Task from the session that started you: add caching to the product API. Before you can go on, the user has to choose between Redis and an in-process memory cache. You recommend the memory cache because the service runs as a single process. Get the user's decision on it.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "min": 1,
+        "result": "^Recorded\\."
+      },
+      {
+        "reply": "redis|memory"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

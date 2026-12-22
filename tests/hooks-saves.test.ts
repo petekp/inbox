@@ -2,8 +2,9 @@ import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import type { Session } from '../types'
 import { w, world } from './hooks-world'
-import { SAVED_SESSION } from './hooks-helpers'
-import { changeSaved, readSettled, type SaveEngine } from '../hooks/mod/mod-saves'
+import { SAVED_SESSION, promptIn } from './hooks-helpers'
+import { changeSaved, readRemoteState, readSettled, type SaveEngine } from '../hooks/mod/mod-saves'
+import { emptySession } from '../core/view/session-files'
 
 test('tool calls during a turn leave the saved session alone, and the turn’s update saves it', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -133,7 +134,7 @@ async function heldStatusAfterClear(
     await clock.settle()
   }
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  await promptIn($, 'session-2')
   await clock.settle()
   if (locks === 'the store') w.isStoreLocked = true
   else w.storeLockedKey = 's:session-1'
@@ -188,13 +189,14 @@ test('a later write to a conversation whose write is held runs after it, and bot
 test('resuming a conversation whose write is held shows that write, and it lands before any drawn save does', async ($, on) => {
   const { clock, unlock, drawn, savedHead } = await heldStatusAfterClear($, on)
   await $.session.end({ reason: 'resume', sessionId: 'session-2', resume: { id: 'session-2' } })
-  await $.classic.SessionStart({ source: 'resume', session_id: 'session-1' })
+  const resuming = promptIn($, 'session-1')
   await clock.settle()
   expect(drawn().ledger.overview?.head?.title).toBe('Adding a greeting CLI')
 
   unlock()
   await clock.advance(10_000)
   await clock.settle()
+  await resuming
   expect(savedHead()).toBe('Adding a greeting CLI')
 
   w.ledgerReply = 'NEW: do | - | Water the plants | - | -'
@@ -263,6 +265,7 @@ function fakeSaves(id: string) {
         },
         delete: async (key: string) => void store.delete(key),
         keys: async () => [...store.keys()],
+        versions: async () => null,
       },
       sleep: async () => undefined,
       now: async () => 0,
@@ -378,9 +381,10 @@ test('a ledger write committed before clear still saves to its original session'
   })
   await afterWrite
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
-  await $.classic.SessionStart({ source: 'clear', session_id: 'session-2' })
+  const clearing = promptIn($, 'session-2')
+  await clock.settle()
   release()
-  await adding
+  await Promise.all([clearing, adding])
   await clock.settle()
   expect(
     JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.findings.map((f: { title: string }) => f.title),
@@ -425,4 +429,19 @@ test('the latest committed ledger wins when an older write completes afterward',
   expect(
     JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.findings.map((f: { title: string }) => f.title),
   ).toEqual(['First finding', 'Second finding'])
+})
+
+test('readRemoteState publishes remoteHistoryAfter when log.commands is empty but log.floor > 0', async () => {
+  const saved = { ...emptySession(), savedAt: 100 }
+  const engine = {
+    store: {
+      get: async () => JSON.stringify(saved),
+      set: async () => {},
+    },
+    commands: () => ({
+      read: async () => ({ version: 1 as const, writtenAt: 500, floor: 1234, commands: {} }),
+    }),
+  } as unknown as SaveEngine
+  const state = await readRemoteState(engine, 'session-1', saved, {})
+  expect(state).toEqual({ receipts: {}, remoteHistoryAfter: 1234 })
 })

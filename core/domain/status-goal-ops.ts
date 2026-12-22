@@ -1,7 +1,7 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import type { Op } from './status'
-import { goalRefusal, goalRevision, hasWorkForGoal } from './status-goal-gate'
-import { forgetSeenWas, withWorkDoneMilestones, withWorkStartedMilestones } from './status-milestone-work'
+import { goalRefusal, goalRevision, hasWorkForGoal, isGoalMet } from './status-goal-gate'
+import { forgetSeenWas, withHeldMilestonesOpen, withWorkDoneMilestones, withoutLinksTo } from './status-milestone-work'
 import {
   clipWords,
   DESCRIPTION_KEPT,
@@ -188,22 +188,29 @@ export function withRestatedGoalAsMilestones(o: SessionStatus | null, ops: Op[],
 /**
  * The goal a GOAL line sets, with its milestones as it wrote them, each with where it stands when the line gives it.
  * Each open milestone of the goal before it that the line names again with an open status carries on into the new one
- * of that name: its open subjects and asks stay linked to it, and while its status is the same and the line gives it no
- * text, it keeps where it stands. Every other link goes.
+ * of that name: its open subjects and asks stay linked to it. A line that revises the goal, as `goalRevision` says,
+ * also carries a done milestone it names again, and one it names again as done, with every subject linked to it, so
+ * finished work stays under its milestone. While a carried milestone's status is the same and the line gives it no
+ * text, it keeps where it stands and when it closed. Every other link goes. A revision judged each milestone it carries
+ * after the answer's subject lines, so one it carries as open is kept open at `now`: work closed by then does not close
+ * it. A new goal's milestones close as `withWorkDoneMilestones` says.
  */
 function inferredGoal(
   o: SessionStatus,
   text: string,
   named: readonly { name: string; status: Milestone['status']; text: string }[],
   now: number,
+  isRevision: boolean,
 ): SessionStatus {
-  const earlier = (name: string) => o.milestones.find(m => isOpen(m) && nameKey(m.name) === nameKey(name))
+  const isCarriedFrom = (m: Pick<Milestone, 'status'>) => (isRevision ? m.status !== 'dropped' : isOpen(m))
+  const earlier = (name: string) => o.milestones.find(m => isCarriedFrom(m) && nameKey(m.name) === nameKey(name))
   const carried = new Map<string, string>()
   const milestones: Milestone[] = named.map((m, n) => {
     const id = `m${o.nextMilestoneId + n}`
-    const was = earlier(m.name)
+    const was = isCarriedFrom(m) ? earlier(m.name) : undefined
     const isSame = was !== undefined && was.status === m.status
-    if (was && isOpen(m)) carried.set(was.id, id)
+    const isKeptOpen = isRevision && was !== undefined && isOpen(m)
+    if (was) carried.set(was.id, id)
     return {
       id,
       name: m.name,
@@ -211,7 +218,8 @@ function inferredGoal(
       text: m.text || (isSame ? was.text : ''),
       was: null,
       changedAt: now,
-      closedAt: isOpen(m) ? null : now,
+      closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
+      ...(isKeptOpen ? { keptOpenAt: now } : {}),
     }
   })
   const goal: StatusGoal = {
@@ -223,7 +231,7 @@ function inferredGoal(
     source: 'inferred',
   }
   const serves = o.subjects.flatMap(s => {
-    const to = isOpen(s) ? carried.get(o.serves[s.id] ?? '') : undefined
+    const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? '') : undefined
     return to ? [[s.id, to] as const] : []
   })
   const askSubjects = Object.entries(o.askSubjects).map(([ask, ids]) => [ask, ids.map(id => carried.get(id) ?? id)])
@@ -244,9 +252,25 @@ function inferredGoal(
 }
 
 /**
+ * Whether a GOAL line names the goal `o` holds: its text restates the goal's, or it lists the milestones `held` holds,
+ * by name and with dropped ones left out.
+ */
+function namesGoal(o: SessionStatus, op: Extract<Op, { kind: 'goal' }>, held: SessionStatus = o): boolean {
+  const milestones = op.milestones
+    .slice(0, MILESTONES_MAX)
+    .flatMap(m => (m.status === 'dropped' ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]))
+
+  return (
+    o.goal !== null &&
+    (restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), o.goal.text) || hasGoalMilestones(held, milestones))
+  )
+}
+
+/**
  * Why a GOAL line may not set the goal as `o` stands, or null when it may, apart from the gate `goalRefusal` keeps. A
  * line that revises the goal needs no work outside it, since the goal's own open work moves to it, and it restates the
- * goal's milestones only when it names those the answer found.
+ * goal's milestones only when it names those the answer found. Nor does a goal after a met one with a milestone still
+ * to come, which may be the next outcome the finished work leads to, such as shipping it, before that work starts.
  */
 function goalLineRefusal(
   o: SessionStatus,
@@ -254,17 +278,16 @@ function goalLineRefusal(
   revisedFrom: SessionStatus | null,
 ): GoalRefusal['why'] | null {
   const text = clipWords(op.text, DESCRIPTION_KEPT)
-  const milestones = op.milestones
-    .slice(0, MILESTONES_MAX)
-    .flatMap(m => (m.status === 'dropped' ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]))
   const g = o.goal
-  const isCurrent = g !== null && (restatesGoal(text, g.text) || hasGoalMilestones(revisedFrom ?? o, milestones))
+  const isCurrent = namesGoal(o, op, revisedFrom ?? o)
   const isPrevious = g?.was != null && restatesGoal(text, g.was)
   const isRemoved = o.removedGoals.some(key => restatesGoal(text, key))
   if (op.milestones.length < MILESTONES_MIN) return 'few-milestones'
   if (isCurrent || isPrevious || isRemoved) return 'restates'
 
-  return revisedFrom !== null || hasWorkForGoal(o) ? null : 'no-work'
+  const isNextAfterMet = isGoalMet(o) && op.milestones.some(m => m.status !== 'done' && m.status !== 'dropped')
+
+  return revisedFrom !== null || isNextAfterMet || hasWorkForGoal(o) ? null : 'no-work'
 }
 
 /**
@@ -273,7 +296,8 @@ function goalLineRefusal(
  * lines. A revision that leaves open work with no place is refused with that work. It also needs `MILESTONES_MIN` milestones, and restates neither the goal, in its
  * words or its milestones, nor the goal it replaced, nor a removed one. RETIRE clears the goal when `goalRefusal` allows it, so
  * never a goal the same answer set. The gate reads the milestones as the answer's subject lines close them, so a GOAL
- * may follow the DONE that finishes the goal's last work. A refused line is saved for the next call to read.
+ * may follow the DONE that finishes the goal's last work, but not a DONE for a milestone an open ask in `askIds` holds
+ * up. A refused line is saved for the next call to read.
  * Milestones and links need a goal. A SERVES line whose subject names another version than its milestone, as "2.6
  * beta" under "2.5 published", links the subject under none: another version's work is never part of the outcome.
  */
@@ -282,11 +306,28 @@ export function applyGoalOp(
   op: Extract<Op, { kind: 'goal' | 'retire' | 'milestone' | 'serves' }>,
   now: number,
   findSubject: (ref: string) => Subject | null,
+  askIds: ReadonlySet<string>,
   start: SessionStatus = o,
   servesLines: readonly Extract<Op, { kind: 'serves' }>[] = [],
+  linkLines: readonly Extract<Op, { kind: 'link' }>[] = [],
 ): SessionStatus {
   if (op.kind === 'goal' || op.kind === 'retire') {
-    const settled = o.goal?.isAwaitingMilestones ? o : withWorkDoneMilestones(o, now)
+    const withNewLinks =
+      linkLines.length === 0
+        ? o
+        : {
+            ...o,
+            askSubjects: linkLines.reduce<Record<string, string[]>>(
+              (links, l) => {
+                const linked = findSubject(l.subject) ?? linkableMilestone(o, l.subject)
+                return linked ? { ...links, [l.ref]: linksWith(links[l.ref] ?? [], linked.id) } : links
+              },
+              { ...o.askSubjects },
+            ),
+          }
+    const settled = o.goal?.isAwaitingMilestones
+      ? o
+      : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start])
     const milestones =
       op.kind === 'goal'
         ? op.milestones
@@ -296,7 +337,8 @@ export function applyGoalOp(
     const placed = new Map(
       servesLines.flatMap(l => {
         const s = findSubject(l.subject)
-        return s ? [[s.id, l.milestone] as const] : []
+        const target = l.milestone === null ? null : (findMilestone(settled, l.milestone)?.name ?? l.milestone)
+        return s ? [[s.id, target] as const] : []
       }),
     )
     const unplaced = op.kind === 'goal' ? goalRevision(settled, start, milestones, placed) : null
@@ -307,7 +349,7 @@ export function applyGoalOp(
     if (why !== null) return { ...o, goalRefused: { line: op.kind, why, ...(ids.length > 0 ? { unplaced: ids } : {}) } }
     if (op.kind === 'retire') return withoutGoal(o)
 
-    return inferredGoal(o, clipWords(op.text, DESCRIPTION_KEPT), milestones, now)
+    return inferredGoal(o, clipWords(op.text, DESCRIPTION_KEPT), milestones, now, unplaced !== null)
   }
   if (o.goal === null) return o
   if (op.kind === 'milestone') return addMilestone(o, op, now)
@@ -320,74 +362,41 @@ export function applyGoalOp(
 }
 
 /**
- * The goal once an answer has applied. A typed goal carries the milestones of the goal before it until an answer from a
- * call that read this goal applies: that answer keeps up to `MILESTONES_MAX` of the milestones it names in `named` and
- * has not dropped, in the order of the lines that first name them, which is its plan, and the rest go. While the goal waits, the carried milestones do not count toward that limit. Until it keeps one, the goal still waits for its milestones. Otherwise each milestone whose linked work closed is
- * closed, as `withWorkDoneMilestones` says, and each queued one whose linked work is under way starts. The was line goes once the person has seen it,
- * and the goal is met while every milestone that is not dropped is done. Met follows the milestones, so a milestone
- * that opens again unmeets it. `readSetAt` is when the goal the call read was set, or null when it read none: a call
- * that read an earlier goal wrote for that goal.
+ * Whether `op` belongs to a refused GOAL line, as the Status `last` stands without it: the line, or a MILESTONE or
+ * SERVES line for a milestone `last` lacks.
  */
-export function settleGoal(
-  saved: SessionStatus,
-  now: number,
-  readSetAt: number | null,
-  named: ReadonlyMap<string, number>,
-): SessionStatus {
-  const g = saved.goal
-  if (g === null) return saved
-  const o = g.isAwaitingMilestones ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
-  const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt
-  const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt
-  const milestones = isAnswerForNewGoal
-    ? o.milestones
-        .filter(m => named.has(m.id) && m.status !== 'dropped')
-        .sort((x, y) => named.get(x.id)! - named.get(y.id)!)
-        .slice(0, MILESTONES_MAX)
-    : o.milestones
-  const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0)
-  const kept = milestones.filter(m => m.status !== 'dropped')
-  const isMet = !isAwaiting && kept.length > 0 && kept.every(m => m.status === 'done')
-  const was = isSeen ? null : g.was
-  const metAt = isMet ? (g.metAt ?? now) : null
-  const isSame =
-    milestones.length === o.milestones.length &&
-    was === g.was &&
-    isAwaiting === g.isAwaitingMilestones &&
-    metAt === g.metAt
-  if (isSame) return o
-  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } }
-
-  return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled
+export function isRefusedGoalPart(last: SessionStatus, op: Op): boolean {
+  if (op.kind === 'goal') return true
+  if (op.kind === 'milestone') return findMilestone(last, op.name) === null
+  return op.kind === 'serves' && op.milestone !== null && findMilestone(last, op.milestone) === null
 }
+
+/**
+ * Whether a GOAL line names another goal than the one `o` runs, as `namesGoal` reads it. The MILESTONE and SERVES lines
+ * beside such a line when code refuses it belong to the refused goal.
+ */
+export const namesOtherGoal = (o: SessionStatus, op: Extract<Op, { kind: 'goal' }>): boolean => !namesGoal(o, op)
 
 /** An ask's links with `id` added after the others, once. */
 export const linksWith = (ids: readonly string[], id: string): string[] => (ids.includes(id) ? [...ids] : [...ids, id])
-
-/** Links to milestones that `milestones` no longer holds, dropped so their subjects count as not linked yet. */
-function withoutLinksTo(o: SessionStatus, milestones: readonly Milestone[]): SessionStatus {
-  const ids = new Set(milestones.map(m => m.id))
-  const isKept = (to: string) => to === 'none' || !/^m\d+$/.test(to) || ids.has(to)
-  const askLinks = Object.entries(o.askSubjects).map(([ask, to]): [string, string[]] => [ask, to.filter(isKept)])
-
-  return {
-    ...o,
-    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0)),
-  }
-}
 
 /** The Status with no goal: its milestones go, and so do the links to them. */
 function withoutGoal(o: SessionStatus): SessionStatus {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, [])
 }
 
-/** Remove goal: the goal goes, the call is told not to set it again, and Undo can bring it back. */
-export function removeGoal(o: SessionStatus): SessionStatus {
+/** Remove goal at `now`: the goal goes, the call is told not to set it again, and Undo can bring it back. */
+export function removeGoal(o: SessionStatus, now: number): SessionStatus {
   const g = o.goal
   if (g === null) return o
   const removedGoals = [...o.removedGoals.filter(k => k !== nameKey(g.text)), nameKey(g.text)]
-  const goalRemoved = { goal: g, milestones: o.milestones, serves: o.serves, askSubjects: o.askSubjects }
+  const goalRemoved = {
+    goal: g,
+    removedAt: now,
+    milestones: o.milestones,
+    serves: o.serves,
+    askSubjects: o.askSubjects,
+  }
 
   return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved }
 }
@@ -430,5 +439,5 @@ export function setTypedGoal(o: SessionStatus, text: string, now: number): Sessi
     source: 'typed',
   }
 
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {}, suggestedGoal: null }
+  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} }
 }

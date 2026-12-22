@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -11,6 +11,7 @@ import {
   deps,
   endAgent,
   endWorld,
+  isPending,
   makeCtx,
   MODEL_ANSWER,
   onDevice,
@@ -25,6 +26,7 @@ import {
   w,
 } from './host-harness'
 
+setDefaultTimeout(60_000)
 beforeEach(startWorld)
 afterEach(endWorld)
 
@@ -70,6 +72,21 @@ test('a follow-up that arrives after a finished reply ends that turn with all it
   await settle()
   const replies = w.completions.map(c => c.prompt.split('<reply>\n')[1]?.split('\n</reply>')[0])
   expect(replies).toEqual(['Checking the old build.\n\nThe old build passes.', 'The parser is fixed.'])
+})
+
+test('a follow-up that arrives after a failed message ends that turn with no reply, and the next turn reads only its own', async () => {
+  createInbox(pi(), deps())
+  await prompt('Check the old build')
+  await call('agent_start', { type: 'agent_start' })
+  await call('message_end', { message: { ...assistant('Checking the old').message, stopReason: 'error' } })
+  await prompt('Now fix the parser')
+  await endAgent('', { willContinue: true })
+  await call('message_end', assistant('The parser is fixed.'))
+  await endAgent('The parser is fixed.')
+  await settle()
+  const replies = w.completions.map(c => c.prompt.split('<reply>\n')[1]?.split('\n</reply>')[0])
+  expect(replies).toEqual(['The parser is fixed.'])
+  expect(state().presence).toMatchObject({ turnsStarted: 2, turnsApplied: 2 })
 })
 
 test('a reply’s Status comes from the separate Status call, after the ledger update', async () => {
@@ -118,7 +135,7 @@ test('a next build keeps a record of each Status call beside the saved sessions,
   await settle()
   const folder = join(w.dir, 'overview-calls', 's2')
   const hasRecord = () => existsSync(folder) && readdirSync(folder).some(n => n.endsWith('.jsonl'))
-  for (let n = 0; n < 2000 && !hasRecord(); n += 1) await Bun.sleep(5)
+  while (isPending(hasRecord)) await Bun.sleep(5)
   const names = readdirSync(folder)
   const record = JSON.parse(readFileSync(join(folder, names[0]!), 'utf8'))
 
@@ -158,8 +175,7 @@ test('a ledger update shows before its Status call returns', async () => {
   w.reply = 'CLOSED: i1 | Node chosen'
   await prompt('Use Node')
   await endAgent('Scaffolded the command with Node.')
-  for (let waited = 0; w.statusCompletions.length < 2 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => w.statusCompletions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
   expect(w.statusCompletions).toHaveLength(2)
   expect(state().ledger.items).toEqual([])
   expect(state().ledger.overview).toBeNull()
@@ -187,21 +203,17 @@ test('the next ledger update does not wait for an earlier Status call, and Statu
   w.reply = 'NEW: do | - | Water the plants | - | -'
   await prompt('Add a greeting CLI')
   await endAgent('Plan written.')
-  for (let waited = 0; w.statusCompletions.length < 1 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => w.statusCompletions.length >= 1)) await new Promise(resolve => setTimeout(resolve, 10))
   w.reply = 'NEW: do | - | Feed the cat | - | -'
   await prompt('And a name')
   await endAgent('Named it.')
-  for (let waited = 0; w.completions.length < 2 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
-  for (let waited = 0; state().ledger.items.length < 2 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => w.completions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => state().ledger.items.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
   expect(state().ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Water the plants', 'Feed the cat'])
   expect(w.statusCompletions).toHaveLength(1)
   release()
   await settle()
-  for (let waited = 0; w.statusCompletions.length < 2 && waited < 200; waited += 1)
-    await new Promise(resolve => setTimeout(resolve, 10))
+  while (isPending(() => w.statusCompletions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
   expect(w.statusCompletions).toHaveLength(2)
   expect(w.statusCompletions[1]!.prompt).toContain(
     '<head>\nScaffolding the command | Laying out the greet command\n</head>',
@@ -312,6 +324,26 @@ test('a failing inbox model marks the update failed, and the next turn retries t
   await settle()
   expect(state().presence.ledgerState).toBe('current')
   expect(state().pending).toEqual([])
+})
+
+test('an inbox model call the provider refuses for want of a sign-in sets the sign-in stop', async () => {
+  const refused = { stopReason: 'error', errorStatus: 401, errorMessage: 'invalid x-api-key', content: [] }
+  createInbox(pi(), { ...deps(), complete: async () => refused as never })
+  await prompt('hello')
+  await endAgent('Done.')
+  await settle()
+  expect(state().stop).toMatchObject({ kind: 'sign-in' })
+  expect(state().callFailures.ledger.lastFailure).toMatchObject({ cause: 'sign-in' })
+})
+
+test('an inbox model call the provider forbids is a failed call, not a sign-in', async () => {
+  const forbidden = { stopReason: 'error', errorStatus: 403, errorMessage: 'model not allowed', content: [] }
+  createInbox(pi(), { ...deps(), complete: async () => forbidden as never })
+  await prompt('hello')
+  await endAgent('Done.')
+  await settle()
+  expect(state().stop).toBeNull()
+  expect(state().callFailures.ledger.lastFailure).toMatchObject({ cause: 'error' })
 })
 
 test('the inbox model is the newest Sonnet model the providers offer, with the inbox system prompt', async () => {

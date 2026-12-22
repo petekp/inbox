@@ -7,6 +7,7 @@ import { makeServer } from '../src/server'
 import { POLL_MS } from '../src/settle'
 import TAB_HTML from '../src/tab.html'
 import { fakeRunner, hookDeps, input, removeTempDir, rolloutCopy, tempDir } from './helpers'
+import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
 test('the built tab starts without randomUUID and reloads without losing its host or reusing numeric request IDs', async () => {
@@ -57,7 +58,7 @@ test('the built tab starts without randomUUID and reloads without losing its hos
   let pollsAnswered = 0
   let acknowledgements = 0
   let holdPresses = false
-  const heldPresses: (() => void)[] = []
+  const heldPresses: (() => Promise<void>)[] = []
   host.parent.postMessage = message => {
     const request = message as Parameters<typeof handle>[0]
     if (request.method === 'ui/notifications/initialized') {
@@ -79,15 +80,18 @@ test('the built tab starts without randomUUID and reloads without losing its hos
         ? Promise.resolve({ jsonrpc: '2.0', id: request.id, result: {} })
         : handle({ ...request, params: { ...request.params, _meta: { thread_id: 'renderer' } } })
     if (request.params?.name === 'inbox_view') void response.then(() => pollsAnswered++)
-    const deliver = () =>
-      void response.then(data => queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data }))))
+    const deliver = async () => {
+      const data = await response
+      queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data })))
+      await pause(0)
+    }
     if (holdPresses && request.params?.name === 'inbox_press') heldPresses.push(deliver)
-    else deliver()
+    else void deliver()
   }
   const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 280 && !ready(); n++) await pause(25)
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await pause(25)
   }
   const button = (label: string) => [...host.document.querySelectorAll('button')].find(b => b.textContent === label)
   try {
@@ -101,7 +105,7 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     let hostEvents = 0
     document.addEventListener('host-check', () => hostEvents++)
     button('Reply')!.click()
-    const input = document.querySelector('input')!
+    const input = document.querySelector('textarea')!
     input.value = 'Keep these exact words'
     input.dispatchEvent(new host.Event('input', { bubbles: true }))
     const workingRoot = document.getElementById('app')
@@ -111,11 +115,11 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     )
     await until(() => button('Try again') !== undefined)
     assert.ok(document.getElementById('app') === workingRoot, 'the tab root was replaced')
-    assert.equal(document.querySelector('input')?.value, 'Keep these exact words')
+    assert.equal(document.querySelector('textarea')?.value, 'Keep these exact words')
     assert.ok(document.activeElement === input, 'the reply field has focus')
     html = TAB_HTML.replace('</head>', '<meta name="test-page" content="next"></head>')
-    await until(() => initialized === 2 && host.document.querySelector('input')?.value === 'Keep these exact words')
-    assert.ok(host.document.activeElement === host.document.querySelector('input'), 'the reply field has focus')
+    await until(() => initialized === 2 && host.document.querySelector('textarea')?.value === 'Keep these exact words')
+    assert.ok(host.document.activeElement === host.document.querySelector('textarea'), 'the reply field has focus')
     assert.ok(host.document === document, 'page replacement preserves the host document')
     assert.ok(host.document.body === body, 'page replacement preserves the host body')
     assert.ok(hostControl.isConnected)
@@ -137,32 +141,33 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     assert.equal(new Set(requestIds).size, requestIds.length)
     assert.ok(requestIds.every((id, n) => n === 0 || id > requestIds[n - 1]!))
     button('Cancel')!.click()
-    assert.ok(document.querySelector('input') === null, 'the reply field is still drawn')
+    assert.ok(document.querySelector('textarea') === null, 'the reply field is still drawn')
     button('Reply')!.click()
-    assert.equal(document.querySelector('input')?.value, 'Keep these exact words')
+    assert.equal(document.querySelector('textarea')?.value, 'Keep these exact words')
     button('Send')!.click()
     await until(() => document.getElementById('app')?.textContent?.includes('Reply not confirmed') ?? false)
     assert.ok(document.querySelector('.row.selected') === null, 'the answered row is still open')
     ;(document.querySelector('.row button.line') as { click(): void } | null)?.click()
     assert.match(document.querySelector('.row.selected')?.textContent ?? '', /Check the build/)
     button('Reply')!.click()
-    assert.equal(document.querySelector('input')?.value, 'Keep these exact words')
+    assert.equal(document.querySelector('textarea')?.value, 'Keep these exact words')
     holdPresses = true
-    const first = document.querySelector('input')!
+    const first = document.querySelector('textarea')!
     first.value = 'First overlapping reply'
     first.dispatchEvent(new host.Event('input', { bubbles: true }))
     button('Send')!.click()
     await until(() => heldPresses.length === 1)
     button('Reply')!.click()
-    const second = document.querySelector('input')!
+    const second = document.querySelector('textarea')!
     second.value = 'Second overlapping reply'
     second.dispatchEvent(new host.Event('input', { bubbles: true }))
     button('Send')!.click()
     await until(() => heldPresses.length === 2)
-    heldPresses[0]!()
-    await pause(40)
+    let isFirstTaken = false
+    void heldPresses[0]!().then(() => (isFirstTaken = true))
+    await until(() => isFirstTaken)
     assert.match(document.getElementById('app')?.textContent ?? '', /Sending…/)
-    heldPresses[1]!()
+    void heldPresses[1]!()
     await until(() => !(document.getElementById('app')?.textContent?.includes('Sending…') ?? false))
   } finally {
     await host.happyDOM.close()
@@ -234,8 +239,8 @@ test('the built tab keeps polling after a view it cannot draw, so a queued Expla
   }
   const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   const until = async (ready: () => boolean) => {
-    for (let n = 0; n < 400 && !ready(); n++) await pause(25)
-    assert.ok(ready())
+    const isPending = pendingCheck(ready)
+    while (isPending()) await pause(25)
   }
   const text = () => host.document.getElementById('app')?.textContent ?? ''
   const button = (label: string) => [...host.document.querySelectorAll('button')].find(b => b.textContent === label)

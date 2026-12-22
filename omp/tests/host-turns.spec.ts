@@ -134,22 +134,40 @@ test('in a Herdr app terminal, the shown session is published and labelled, a sw
   expect(readdirSync(join(appHome, 'inbox/sessions'))).toEqual([])
 })
 
-test('in a Herdr app terminal, the published session names an open ask dialog from its start until its call ends', async () => {
+test('in a Herdr app terminal, the published session names the open ask dialog omp shows, the first a reply started, until its call ends', async () => {
   const appHome = join(w.dir, 'herdr-app')
   const target = { kind: 'terminal', terminal: 't1', appHome, hc: ['hc'], herdrApp: ['herdr-app'] } as const
   createInbox(pi(), { ...deps(), herdrTarget: target })
   const published = () => JSON.parse(readFileSync(join(appHome, 'inbox/sessions/s1.json'), 'utf8'))
+  const ask = (toolCallId: string, question: string) =>
+    call('tool_execution_start', { toolCallId, toolName: 'ask', args: { questions: [{ question, options: [] }] } })
 
   await call('session_start', { type: 'session_start' })
   await settle()
   expect(published().openDialog).toBeUndefined()
-  await call('tool_execution_start', { toolCallId: 'a1', toolName: 'ask', args: {} })
+  await ask('a1', 'Deploy now?')
+  await ask('a2', 'Which region?')
   await settle()
-  expect(published()).toMatchObject({ openDialog: 'question', openDialogText: 'A question' })
+  expect(published()).toMatchObject({ openDialog: 'question', openDialogText: 'Deploy now?' })
   await call('tool_execution_end', { toolCallId: 'a1' })
+  await settle()
+  expect(published()).toMatchObject({ openDialog: 'question', openDialogText: 'Which region?' })
+  await call('tool_execution_end', { toolCallId: 'a2' })
   await settle()
   expect(published().openDialog).toBeUndefined()
   expect(published().openDialogText).toBeUndefined()
+})
+
+test('in a Herdr pane, a tool approval omp waits on leads the sidebar line until it is answered', async () => {
+  createInbox(pi(), { ...deps(), herdrTarget: { kind: 'pane', pane: 'p1' } })
+  await call('session_start', { type: 'session_start' })
+  await call('tool_execution_start', { toolCallId: 'b1', toolName: 'bash', args: { command: 'npm test' } })
+  await call('tool_approval_requested', { type: 'tool_approval_requested', toolCallId: 'b1', toolName: 'bash' })
+  await settle()
+  expect(herdrReports().at(-1)?.tokens.inbox).toBe('Allow npm test?')
+  await call('tool_approval_resolved', { type: 'tool_approval_resolved', toolCallId: 'b1', approved: true })
+  await settle()
+  expect(herdrReports().at(-1)?.tokens.inbox).toBeNull()
 })
 
 test('in a Herdr pane, an open ask leads the sidebar line until the turn ends', async () => {
@@ -195,8 +213,8 @@ test('in a Herdr pane, each change reports the tab counts, a stop replaces them 
   await settle()
   expect(herdrReports().at(-1)?.tokens).toEqual({
     ...cleared,
-    inbox: '! Signed out: /login',
-    'inbox-stop': '! Signed out: /login',
+    inbox: '! Not signed in',
+    'inbox-stop': '! Not signed in',
   })
   await call('turn_start', { type: 'turn_start' })
   await settle()
@@ -234,13 +252,6 @@ test('a stop is a usage limit, a sign-in or an API error, from the failed messag
   expect(await stopOf({ role: 'assistant', content: [], stopReason: 'aborted' }, isUsageLimit, 5)).toBeNull()
 })
 
-test('Resume sends Continue to the agent', async () => {
-  const inbox = createInbox(pi(), deps())
-  w.isIdle = true
-  expect(await inbox.resume(makeCtx())).toBeNull()
-  expect(w.sent).toEqual([{ text: 'Continue', options: undefined }])
-})
-
 test('a subagent runs as a child from its started frame to its end, its progress moves its activity, and a new session start ends one left running', async () => {
   createInbox(pi(), deps())
   type Saved = { name: string; endedAt: number | null; lastActivityAt: number }
@@ -260,8 +271,29 @@ test('a subagent runs as a child from its started frame to its end, its progress
   await call('session_start', { type: 'session_start' })
   expect(running()).toEqual([
     ['Map the repo', false],
-    ['task', false],
+    ['Reader', false],
   ])
+})
+
+test('a subagent is named by its id in words until omp sends its label, keeps the label when a restore starts it again, and a restored grandchild adds no row', async () => {
+  createInbox(pi(), deps())
+  const rows = (): [string, boolean][] =>
+    state().ledger.overview.children.map((c: { name: string; endedAt: number | null }) => [c.name, c.endedAt === null])
+  await call('session_start', { type: 'session_start' })
+  await call('task:subagent:lifecycle', { id: 'MapRepo', agent: 'task', status: 'started' })
+  expect(rows()).toEqual([['Map Repo', true]])
+  await call('task:subagent:progress', { progress: { id: 'MapRepo' } })
+  await call('task:subagent:progress', { progress: { id: 'MapRepo', description: 'Maps the repository layout' } })
+  expect(rows()).toEqual([['Maps the repository layout', true]])
+
+  await call('session_start', { type: 'session_start' })
+  expect(rows()).toEqual([['Maps the repository layout', false]])
+  await call('task:subagent:lifecycle', { id: 'MapRepo', agent: 'MapRepo', status: 'started' })
+  await call('task:subagent:lifecycle', { id: 'MapRepo.Inner', agent: 'MapRepo.Inner', status: 'started' })
+  await call('task:subagent:progress', { progress: { id: 'MapRepo.Inner', description: 'Lists folders' } })
+  expect(rows()).toEqual([['Maps the repository layout', true]])
+  await call('task:subagent:lifecycle', { id: 'MapRepo', agent: 'MapRepo', status: 'completed' })
+  expect(rows()).toEqual([['Maps the repository layout', false]])
 })
 
 test('a Herdr report that failed before the person switched sessions is retried with the session now shown', async () => {
@@ -363,4 +395,51 @@ test('the agent task list at a reply is the latest todo entry on the branch, inc
   await endAgent('Done.')
   await settle()
   expect(state().hostTasks).toEqual([])
+})
+
+test('a run that waits on a background job ends its turn at the pause, the job result starts a counted turn, and a repeated end adds none', async () => {
+  createInbox(pi(), deps())
+  await prompt('Spawn a child')
+  await call('agent_start', { type: 'agent_start' })
+  await endAgent('The child is running.', { willContinue: true, awaitingAsyncWork: true })
+  await settle()
+  expect(state().presence).toMatchObject({ isTurnRunning: false, turnsStarted: 1 })
+  expect(w.completions.at(-1)?.prompt).toContain('The child is running.')
+
+  await call('agent_start', { type: 'agent_start' })
+  expect(state().presence).toMatchObject({ isTurnRunning: true, turnsStarted: 2 })
+  await endAgent('The child finished.', { awaitingAsyncWork: true })
+  await settle()
+  expect(state().presence.isTurnRunning).toBe(false)
+  expect(w.completions.at(-1)?.prompt).toContain('The child finished.')
+
+  const calls = w.completions.length
+  await endAgent('The child finished.')
+  await settle()
+  expect(w.completions.length).toBe(calls)
+  expect(state().presence.turnsStarted).toBe(2)
+})
+
+test('/clear drops the session rows and Status, and a reply that ends across it stays out', async () => {
+  createInbox(pi(), deps())
+  await prompt('Ask me about the database')
+  await call('agent_start', { type: 'agent_start' })
+  await record({ kind: 'question', ask: 'Which database should the app use?', options: ['SQLite', 'Postgres'] })
+  await endAgent('I asked about the database.')
+  await settle()
+  expect(state().ledger.items.length).toBe(1)
+
+  await call('session_clear', { type: 'session_clear' })
+  expect(state().ledger.items).toEqual([])
+  expect(state().presence.isTurnRunning).toBe(false)
+
+  await prompt('Start the API')
+  await call('agent_start', { type: 'agent_start' })
+  const calls = w.completions.length
+  const ended = endAgent('The API is started.')
+  await call('session_clear', { type: 'session_clear' })
+  await ended
+  await settle()
+  expect(w.completions.length).toBe(calls)
+  expect(state().pending).toEqual([])
 })

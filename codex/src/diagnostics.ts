@@ -12,6 +12,18 @@ const DIAGNOSTIC = new RegExp(
   `${TIME}(?:(?:ERROR|WARNING|error|warning):|(?:ERROR|WARN)\\s|Unknown feature flag: |[\\w ]*stream error:)`,
 )
 
+const WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`)
+
+/**
+ * The line where codex says why the call failed: the last diagnostic line that is not a warning, or the last line when
+ * every line is one. An earlier line can be from a retry that later failed another way, or from the echoed prompt.
+ */
+export function failureLine(diagnostics: string): string {
+  const lines = diagnostics.split('\n').filter(Boolean)
+
+  return lines.findLast(line => !WARNING.test(line)) ?? lines.at(-1) ?? ''
+}
+
 /**
  * The end of the diagnostic lines in a `codex exec` call's stderr. Its stderr can also hold the call's prompt and the
  * model's reasoning and reply, so every line that is not a diagnostic is left out.

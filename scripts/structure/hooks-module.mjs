@@ -9,8 +9,7 @@ const PERMISSION_HOOKS = {
   'tool.check': {
     fixedVerdicts: ['deny', 'ask'],
     fixedAnswers: "`decision: 'deny'` or `decision: 'ask'`",
-    verdictElsewhere:
-      ' To act on the verdict, get it from a $.tool.check query outside the hook, as waitForPermission does.',
+    verdictElsewhere: ' To act on the verdict, get it from a $.tool.check query outside the hook, as noteCheck does.',
   },
   'classic.PermissionRequest': {
     fixedVerdicts: ['deny'],

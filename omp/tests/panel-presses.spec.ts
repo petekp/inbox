@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
 import { SETTLED_MS, NO_HOLDS, PRESS_GUARD_MS } from '../../core/view/timing'
+import { allRows } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { demoSource, demoState } from '../src/demo'
@@ -9,6 +10,7 @@ import { holdsOf } from '../../core/view/ui-controller-reply'
 import { INITIAL_UI } from '../src/panel'
 import type { PanelScreen, PanelUi } from '../src/panel'
 import { applyEvents } from '../src/panel-keys'
+import { inputKey } from '../src/panel-view'
 import { prMarkId } from '../../core/view/pr-rows'
 import {
   cursorOf,
@@ -56,6 +58,34 @@ test('text typed or pasted into the reply field drops its terminal controls, so 
   expect(keyed(screen, ui, 'enter', NOW).press).toEqual({ action: 'type', id: row.id, text: 'Ship it!' })
 })
 
+test('Shift+Enter, Ctrl+J and a pasted line break each add a line to the reply, and Enter sends it with them', () => {
+  const screen = screenOf()
+  const row = firstQuestion(screen)
+  let ui = keyed(screen, onRow(row), 't', NOW).ui
+  ui = keyed(screen, ui, 'a', NOW, 'a').ui
+  ui = keyed(screen, ui, 'shift+enter', NOW).ui
+  ui = keyed(screen, ui, 'b', NOW, 'b').ui
+  ui = keyed(screen, ui, 'ctrl+j', NOW).ui
+  ui = keyed(screen, ui, '', NOW, 'c\r\nd').ui
+  expect(keyed(screen, ui, 'enter', NOW).press).toEqual({ action: 'type', id: row.id, text: 'a\nb\nc\nd' })
+})
+
+test('the line feed Ctrl+J sends adds a line even where omp names it Enter, and Enter sends', () => {
+  const namesBothEnter = (raw: string) => (raw === '\r' || raw === '\n' ? 'enter' : undefined)
+  const screen = screenOf()
+  const row = firstQuestion(screen)
+  let ui = keyed(screen, onRow(row), 't', NOW).ui
+  ui = keyed(screen, ui, 'a', NOW, 'a').ui
+  const lineFeed = keyed(screen, ui, inputKey('\n', namesBothEnter), NOW)
+  expect(lineFeed.press).toBeUndefined()
+  ui = keyed(screen, lineFeed.ui, 'b', NOW, 'b').ui
+  expect(keyed(screen, ui, inputKey('\r', namesBothEnter), NOW).press).toEqual({
+    action: 'type',
+    id: row.id,
+    text: 'a\nb',
+  })
+})
+
 test('Enter in an empty reply field sends nothing', () => {
   const screen = screenOf()
   const ui = keyed(screen, onRow(firstQuestion(screen)), 't', NOW).ui
@@ -100,13 +130,43 @@ test('Discard on a held row drops the draft and records the discard', () => {
   expect(result.ui.discarded.d11).toBe(NOW)
 })
 
-test('a held row’s close label has no ✓, so it draws muted, not in the done color', () => {
+test('Esc in a held row’s reply field discards the draft, as its label says, and the closed row leaves Asks', () => {
   const state = demoState(NOW)
   state.ledger = closeItem(state.ledger, 'd11', { how: 'claude', outcome: 'closed by omp: answered in chat' }, NOW)
   const holds = { replies: { d11: NOW }, discarded: {}, shownSince: NOW, listInput: null }
   const held = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
+  let ui = keyed(held, onRow(waiting(held, 'd11')), 't', NOW).ui
+  ui = keyed(held, ui, 'o', NOW, 'o').ui
+  expect(text(held, ui)).toContain('esc Discard')
+  const discarded = keyed(held, ui, 'escape', NOW).ui
+  expect(discarded.typing).toBeNull()
+  expect(discarded.drafts.d11).toBeUndefined()
+  expect(discarded.discarded.d11).toBe(NOW)
+  const after = { ...held, view: sessionView(state, NOW, SETTLED_MS, holdsOf(discarded, NOW)) }
+  expect(allRows(after.view).some(r => r.id === 'd11')).toBe(false)
+})
+
+test('a held row’s close label has no ✓, so it draws muted, not in the done color', () => {
+  const state = demoState(NOW)
+  state.ledger = closeItem(state.ledger, 'd11', { how: 'claude', outcome: 'closed by omp: answered in chat' }, NOW)
+  const holds = { replies: { d11: NOW }, drafted: ['d11'], discarded: {}, shownSince: NOW, listInput: null }
+  const held = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
   const line = drawn(held, INITIAL_UI).find(l => l.includes('Closed by omp: answered in chat'))
-  expect(line).toContain(`${ESC}2mClosed by omp: answered in chat${ESC}22m`)
+  expect(line).toContain(`${ESC}2mClosed by omp: answered in chat · Your draft is kept${ESC}22m`)
+})
+
+test('a settled row’s long label is cut at a word with an ellipsis, not in the middle of one', () => {
+  const state = demoState(NOW)
+  const reason = 'Use the staging box for a week, then move the queue once alerts stay quiet'
+  state.ledger = closeItem(state.ledger, 'd14', { how: 'claude', outcome: reason }, NOW)
+  const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
+  const screen = { ...screenOf(), view: sessionView(state, NOW, SETTLED_MS, holds) }
+  const shown = /Put on the…\s+✓ (.*…)/.exec(text(screen, INITIAL_UI, 60))?.[1]
+  expect(shown).toBeDefined()
+  const words = (shown ?? '').slice(0, -1)
+  expect(reason.startsWith(words)).toBe(true)
+  expect(reason.charAt(words.length)).toBe(' ')
+  expect(words.length).toBeGreaterThan(20)
 })
 
 async function afterPresses(...presses: Parameters<ReturnType<typeof demoSource>['press']>[0][]) {
@@ -153,13 +213,13 @@ test('a row closed with Done shows its label and Undo, u returns the undo press,
   const screen = await demo.screen()
   const out = text(screen, INITIAL_UI)
   expect(out).toMatch(/Put on the glasses and pair them with this Mac\s+✓ Done\s+u Undo/)
-  expect(out).toContain('1 closed')
+  expect(out).toContain('2 closed')
   for (const width of [30, 46])
-    expect(text(screen, INITIAL_UI, width), `at ${width} columns`).toMatch(/Put on the.*… {2}✓ Do/)
+    expect(text(screen, INITIAL_UI, width), `at ${width} columns`).toMatch(/Put on the.*… {2}✓ Done/)
   expect(keyed(screen, INITIAL_UI, 'u', NOW).press).toEqual({ action: 'undo', id: 'd14' })
   const later = text(await demo.advance(), INITIAL_UI)
   expect(later).not.toContain('Put on the glasses')
-  expect(later).toContain('2 closed')
+  expect(later).toContain('3 closed')
 })
 
 test('a settled row is skipped when moving and the selection leaves it', async () => {
@@ -187,7 +247,7 @@ test('after the replies to two presses, the row handed off reads Still open, the
   expect(out).toContain('Asks 7')
 })
 
-test('an opened handed-off row whose reply is on its way starts the status under its buttons with the running mark', () => {
+function handedOffScreen() {
   const base = screenOf()
   const row = firstQuestion(base)
   const handedOff: RowView = {
@@ -196,11 +256,36 @@ test('an opened handed-off row whose reply is on its way starts the status under
     feedback: { is: 'queued', label: 'Queued reply: go with B', at: NOW },
   }
   const questions = base.view.needsYou.questions.map(r => (r.id === row.id ? handedOff : r))
-  const screen = { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } }
-  const lines = text(screen, { ...onRow(row), opened: row.id }).split('\n')
+
+  return { row, screen: { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } } }
+}
+
+test('an opened handed-off row whose reply is on its way starts the status under its buttons with the running mark', () => {
+  const { row, screen } = handedOffScreen()
+  const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
   const status = lines.findIndex(l => l.includes('Queued reply: go with B'))
   expect(lines[status]).toMatch(/[●◉◎] Queued reply: go with B/)
   expect(status).toBeGreaterThan(lines.findLastIndex(l => /Reply|Explain|Dismiss/.test(l)))
+})
+
+test('Enter and z open a collapsed handed-off row without saving a collapse', () => {
+  const { row, screen } = handedOffScreen()
+  expect(text(screen, onRow(row))).not.toContain('t Reply')
+  for (const key of ['enter', 'z']) {
+    const opened = keyed(screen, onRow(row), key)
+    expect(opened.commands.filter(c => c.kind === 'save-collapse')).toEqual([])
+    expect(text(screen, opened.ui)).toContain('t Reply')
+  }
+})
+
+test('an opened handed-off row draws its options, so Enter answers with the option it shows focused', () => {
+  const { row, screen } = handedOffScreen()
+  const rec = row.item?.rec
+  if (!rec) throw new Error('the first question has no recommended option')
+  const opened = { ...onRow(row), handOffOpened: { tab: 'needsYou' as const, id: row.id } }
+  expect(text(screen, opened)).toContain(rec)
+  const answered = keyed(screen, opened, 'enter')
+  expect(answered.commands.find(c => c.kind === 'press')).toMatchObject({ press: { action: 'answer', option: rec } })
 })
 
 async function afterReply() {

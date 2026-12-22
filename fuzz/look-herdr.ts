@@ -4,9 +4,12 @@ import { SESSION_LABEL } from '../core/remote/herdr-labels'
 import type { Painted } from '../herdr/tests/gpui-stand-in'
 import type { Block } from '../herdr/src/blocks'
 import type { Step } from '../herdr/tests/frames'
+import { frameAt } from '../herdr/tests/frame-grid'
 import type { SessionView } from '../core/view/session-view'
+import { notesOf } from '../core/view/ui-controller'
+import { holdsOf } from '../core/view/ui-controller-reply'
 import type { LookUi } from '../herdr/src/draw'
-import type { Case, Ev } from './case'
+import { type Case, type Ev, missedClick } from './case'
 import { fuzzHost } from './host'
 import { isAgentEv, runAgent } from './agent'
 
@@ -33,14 +36,22 @@ mock.module('herdr', () => ({
 }))
 
 const motion = await import('../herdr/src/motion')
+const { readView } = await import('../herdr/src/screen')
+const { withReadShown } = await import('../herdr/src/shown-press')
 const realMoveRows = motion.moveRows
 let wasInput = false
+let wasAnswer = false
 let wasFirst = false
+let wasMoved = false
+let wasFetched: ReadonlySet<string> = new Set()
 mock.module('../herdr/src/motion', () => ({
   ...motion,
   moveRows: (...args: Parameters<typeof realMoveRows>) => {
+    wasMoved = true
     wasFirst = args[3]
     wasInput = args[4] ?? false
+    wasAnswer = args[8] ?? false
+    wasFetched = args[6] ?? new Set()
     return realMoveRows(...args)
   },
 }))
@@ -54,6 +65,7 @@ const { publishedSessionPath } = await import('../core/remote/herdr')
 const { pressFile } = await import('../core/remote/herdr-press-file')
 const { REREAD_MS, AGE_TICK_MS } = await import('../herdr/src/status-look')
 const { lookUiOf } = await import('../herdr/src/controller')
+const { fetchedIds } = await import('../herdr/src/fetched')
 
 export const START = Date.UTC(2026, 10, 10, 12)
 
@@ -66,23 +78,44 @@ export type HerdrDraw = {
   view: SessionView | null
   ui: LookUi
   isMessage: boolean
+  /** The blocks a read changed in this draw, none in the host's answer to a press. */
+  fetched: ReadonlySet<string>
 }
 
-/** `notes` says what each event did, such as the button a click pressed. */
+/** `notes` says what each event did, such as the button a click pressed. `missed` names each labelled click that found no target. */
 export type HerdrRun = {
   draws: HerdrDraw[]
   steps: Step[]
   /** The times of the draws that showed a new page, a tab, Help or session, which the view draws at rest. */
   pageAt: number[]
+  /** The times of the draws that followed the person's key, click or typing. */
+  inputAt: number[]
+  /** Each key, click or typing, by its index in the case and the time it started. */
+  inputStarts: { after: number; at: number }[]
+  /** The time each event of the case acted, by its index: a wait's start, and a person's input after `INPUT_GAP_MS`. */
+  eventAt: number[]
+  /** The times the agent's or host's own events of the case acted, as a record or a close. */
+  agentAt: number[]
+  /** Each press and the host's answer to it: the draw's time, the block pressed and the press's label or key. */
+  presses: Press[]
+  /** The blocks a read changed in each draw that was not the host's answer to a press, by the draw's time. */
+  fetchedAt: Map<number, ReadonlySet<string>>
   notes: string[]
+  missed: string[]
   error: { at: number; after: number; message: string } | null
 }
+
+/**
+ * A press, or the host taking its press file: when it came, the index of the case's event it came in, the index of
+ * the first draw after it, the block pressed and the press's label or key.
+ */
+export type Press = { at: number; after: number; draw: number; block: string; label: string; by: 'person' | 'host' }
 
 type Timer = { at: number; every: number | null; fn: (cx: unknown) => void; isCancelled: boolean }
 
 /**
- * The time between the draw a person sees and their input, so the view takes the input as a move after that draw, as it
- * always is live. Input targets that draw's tree.
+ * The time between the frame a person sees and their input, so the view takes the input as a move after that frame, as
+ * it always is live. Input targets that frame's tree.
  */
 const INPUT_GAP_MS = 1
 
@@ -113,41 +146,94 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     timers.push(t)
     return { cancel: () => void (t.isCancelled = true) }
   }
+  const lateMs = c.lateMs ?? 0
   Object.assign(p.cx, {
     timer: {
-      after: (ms: number, fn: Timer['fn']) => add(ms, fn, null),
-      every: (ms: number, fn: Timer['fn']) => add(ms, fn, ms),
+      after: (ms: number, fn: Timer['fn']) => add(ms + lateMs, fn, null),
+      every: (ms: number, fn: Timer['fn']) => add(ms + lateMs, fn, ms),
     },
   })
   add(REREAD_MS, () => p.panel.sessionId && p.panel.load(p.panel.sessionId, p.cx as never), REREAD_MS)
-  add(AGE_TICK_MS, () => {}, AGE_TICK_MS)
+  add(AGE_TICK_MS, () => p.panel.viewCache.prepare(p.cx as never, true), AGE_TICK_MS)
   await settle()
 
   const draws: HerdrDraw[] = []
   const notes: string[] = []
+  const missed: string[] = []
   const steps: Step[] = []
   const pageAt: number[] = []
+  const inputAt: number[] = []
+  const inputStarts: HerdrRun['inputStarts'] = []
+  const eventAt: number[] = []
+  const agentAt: number[] = []
+  const presses: Press[] = []
+  /** The block and label of each press file the look wrote, by path, so the host's answer names them. */
+  const pressed = new Map<string, Pick<Press, 'block' | 'label'>>()
+  const fetchedAt = new Map<number, ReadonlySet<string>>()
+  let drawnRead = p.panel.readSession
   let after = -1
+  let wasMessage = false
+  /**
+   * Whether a change waits for the next frame to draw it, the event it came after (a person's input if one came, else the
+   * first), and whether it was a person's input. The Herdr app draws once per frame, however many reads and timers come
+   * within it. A person's input first draws what is due and waits for the frame that shows it, so it acts on the screen
+   * as drawn and its own draw lands in the next frame.
+   */
+  let isDrawDue = false
+  let dueAfter = after
+  let isInputDue = false
+  const drawSoon = (isInput = false) => {
+    if (!isDrawDue || (isInput && !isInputDue)) dueAfter = after
+    isDrawDue = true
+    isInputDue ||= isInput
+  }
+  /** Draws what is due, unless the clock moves next to `to` within the same frame. */
+  const drawDue = (to = Infinity) => {
+    if (!isDrawDue || frameAt(clock - START) >= to - START) return
+    isDrawDue = false
+    draw()
+  }
   const draw = () => {
     wasInput = false
+    wasAnswer = false
     wasFirst = false
+    wasMoved = false
+    wasFetched = new Set()
     const root = p.paint()
     const isInput = wasInput
-    if (wasFirst && pageAt.at(-1) !== clock - START) pageAt.push(clock - START)
+    const isMessageShown = !wasMoved && !wasMessage
+    wasMessage = !wasMoved
+    if ((wasFirst || isMessageShown) && pageAt.at(-1) !== clock - START) pageAt.push(clock - START)
     const blocks = p.panel.blocks
-    const view = p.panel.viewAt(clock)
+    const read = p.panel.readSession
+    const fetched = isInput ? [...wasFetched] : [...fetchedIds(p.panel, drawnRead, read, p.panel.ui, clock)]
+    drawnRead = read
+    if (fetched.length > 0) fetchedAt.set(clock - START, new Set([...(fetchedAt.get(clock - START) ?? []), ...fetched]))
+    const shownRead = read && withReadShown(read, p.panel.queue.shown)
+    const view =
+      shownRead && readView(shownRead, clock, holdsOf(p.panel.ui, clock), notesOf(p.panel.ui), p.panel.place.machine)
+    if (isInputDue) inputAt.push(clock - START)
+    isInputDue = false
     draws.push({
       at: clock - START,
-      after,
+      after: dueAfter,
       root,
       blocks,
       view,
       ui: lookUiOf(p.panel.ui, view),
       isMessage: p.panel.readSession === null,
+      fetched: new Set(fetched),
     })
     const last = steps.at(-1)
-    if (last && last[0] === clock - START) steps.pop()
-    steps.push(isInput ? [clock - START, blocks, 'input'] : [clock - START, blocks])
+    const isSameMs = last !== undefined && last[0] === clock - START
+    if (isSameMs) steps.pop()
+    const kind =
+      (isInput && !wasAnswer) || (isSameMs && last[2] === 'input')
+        ? 'input'
+        : isInput || (isSameMs && last[2] === 'answer')
+          ? 'answer'
+          : null
+    steps.push(kind ? [clock - START, blocks, kind] : [clock - START, blocks])
   }
   const reread = async () => {
     if (!isPublished) return
@@ -162,6 +248,8 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       files.delete(path)
       const read = pressFile(f.text)
       if (!read.ok) continue
+      const from = pressed.get(path)
+      if (from) presses.push({ ...from, at: clock - START, after, draw: draws.length, by: 'host' })
       const started = startedFile(await startHerdrFile(host, read.file, 's1'), outcome => {
         if (outcome.wakesAfterSettle) add(WAKE_AFTER_MS, () => void wakeAfterSettle(host), null)
       })
@@ -182,6 +270,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   const wait = async (ms: number) => {
     const end = clock + ms
     for (let guard = 0; guard < 400; guard++) {
+      drawDue(Math.min(nextDue(), end))
       const at = nextDue()
       if (at > end) break
       clock = Math.max(clock, at)
@@ -195,37 +284,89 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       await settle()
       await takePresses()
       await reread()
-      draw()
+      drawSoon()
     }
+    drawDue(end)
     clock = end
     setSystemTime(new Date(clock))
   }
 
-  draw()
+  /**
+   * Draws what is due, moves the clock to the frame that shows the last draw, and draws what came due on the way, which
+   * that frame shows too.
+   */
+  const waitForShown = async () => {
+    drawDue()
+    const shownAt = START + frameAt(draws.at(-1)?.at ?? clock - START)
+    if (shownAt <= clock) return
+    await wait(shownAt - clock)
+    drawDue()
+  }
+
+  drawSoon()
+  drawDue()
   try {
     for (const [i, e] of c.events.entries()) {
+      if (isPersonEv(e)) await waitForShown()
       after = i
-      notes.push((await apply(e)) ?? '')
+      const filesBefore = new Set(files.keys())
+      const outBefore = new Set(Object.keys(p.panel.ui.pressesOut))
+      const target = { block: null as string | null }
+      const startedAt = clock - START
+      const drawsBefore = draws.length
+      if (isPersonEv(e)) inputStarts.push({ after: i, at: startedAt })
+      eventAt.push(startedAt + (isPersonEv(e) ? INPUT_GAP_MS : 0))
+      if (!isPersonEv(e) && e.is !== 'wait') agentAt.push(startedAt)
+      notes.push((await apply(e, target)) ?? '')
       await settle()
+      const outNow = Object.entries(p.panel.ui.pressesOut).filter(([id]) => !outBefore.has(id))
+      const block = target.block ?? outNow[0]?.[1].rowId ?? null
+      if (block !== null && (e.is === 'click' || e.is === 'key')) {
+        const label = e.is === 'key' ? e.key : (notes.at(-1)?.match(/"(.*)"/)?.[1] ?? '')
+        presses.push({ at: startedAt, after: i, draw: drawsBefore, block, label, by: 'person' })
+        for (const path of files.keys())
+          if (path.includes('/presses/') && !filesBefore.has(path)) pressed.set(path, { block, label })
+      }
       await reread()
-      draw()
+      drawSoon(isPersonEv(e))
     }
     after = c.events.length
     await wait(restMs)
-    draw()
+    drawSoon()
+    drawDue()
   } catch (err) {
     return {
       draws,
       steps,
       pageAt,
+      inputAt,
+      inputStarts,
+      eventAt,
+      agentAt,
+      presses,
+      fetchedAt,
       notes,
+      missed,
       error: { at: clock - START, after, message: err instanceof Error ? (err.stack ?? err.message) : String(err) },
     }
   }
 
-  return { draws, steps, pageAt, notes, error: null }
+  return {
+    draws,
+    steps,
+    pageAt,
+    inputAt,
+    inputStarts,
+    eventAt,
+    agentAt,
+    presses,
+    fetchedAt,
+    notes,
+    missed,
+    error: null,
+  }
 
-  async function apply(e: Ev): Promise<string | void> {
+  async function apply(e: Ev, target: { block: string | null }): Promise<string | void> {
     if (e.is === 'wait') return wait(e.ms)
     if (isAgentEv(e)) return runAgent(host, e)
     if (e.is === 'end') {
@@ -251,19 +392,45 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     if (e.on === 'row' || e.on === 'tab') {
       const targets = nodes.filter(n => n.id?.startsWith(e.on === 'row' ? 'row ' : 'tab ') && n.click !== null)
       const target = pickOf(targets, e)
-      if (!target) return `no ${e.on} to click`
+      if (!target) return noTarget(e)
       p.click(target)
       return `clicked ${target.id}`
     }
     const selected = p.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
     const row = selected && nodes.find(n => n.id === `row ${selected.id}`)
-    const buttons = row ? allOf(row).filter(n => n.click !== null && n.label !== null) : []
-    const button = pickOf(buttons, e)
-    if (!button) return 'no button to click'
+    const own = row ? allOf(row).filter(n => n.click !== null && n.label !== null) : []
+    const others = nodes.filter(
+      n => n.id?.startsWith('button ') && n.click !== null && n.label !== null && !own.includes(n) && isVisible(n),
+    )
+    const button = pickOf([...own, ...others], e)
+    if (!button) return noTarget(e)
     p.click(button)
-    return `clicked "${button.label}" on ${row?.id}`
+    target.block = own.includes(button) ? (selected?.id ?? null) : blockOfNode(button)
+    return `clicked "${button.label}" on ${target.block ?? 'the list'}`
+  }
+
+  function noTarget(e: Extract<Ev, { is: 'click' }>): string {
+    if (e.label !== undefined) missed.push(missedClick(e, after))
+    return `no ${e.on} to click`
   }
 }
+
+/**
+ * Whether a person can see a node: no box around it is set to no opacity. A box set to no height is not hidden, since a
+ * box that fits its content holds no height until Herdr measures it a draw later.
+ */
+function isVisible(n: Painted): boolean {
+  for (let up: Painted | null = n; up; up = up.parent) if (up.style.opacity === 0) return false
+  return true
+}
+
+/** The block a drawn node belongs to: the id of the nearest box around it, as the frame stand-in names a text's block. */
+function blockOfNode(n: Painted): string | null {
+  for (let up: Painted | null = n; up; up = up.parent) if (up.id?.startsWith('box ')) return up.id.slice(4)
+  return null
+}
+
+const isPersonEv = (e: Ev): boolean => e.is === 'key' || e.is === 'click' || e.is === 'type'
 
 function pickOf(targets: Painted[], e: { n: number; label?: string }): Painted | undefined {
   const { label } = e

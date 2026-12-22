@@ -1,0 +1,20 @@
+Goal: Ridgeline 3.2 approved in the App Store
+Milestones:
+- Route sharing built: delivered. Changed at this step.
+- Crash fixes in: being worked on now. Changed at this step.
+- Build submitted: not started yet.
+- Approved by Apple: not started yet.
+Focus now: Getting Ridgeline 3.2, a trail map app for iPhone, approved in the App Store
+Pieces of work:
+- Resume crash (also called the crash on resume): being worked on now. The crash when the app resumes during a recording is reproduced; the fix is half written. It serves the milestone Crash fixes in. Changed at this step.
+- Route sharing (also called share a route link): delivered. Shared route links open in the app, or on the web without it. It serves the milestone Route sharing built. Changed at this step.
+- Elevation crash (also called the elevation chart crash): delivered. The elevation chart no longer crashes on routes with no altitude data. It serves the milestone Crash fixes in.
+- 3.2 submission (also called submitting 3.2): not started yet. The 3.2 build goes to App Review once the resume crash is fixed. It serves the milestone Build submitted.
+- Strava import (also called importing Strava routes): being worked on now. A spike that reads Strava route files; the person wants it later and not in 3.2. The goal does not need it. Changed at this step.
+- Map icon refresh (also called new map icons): not started yet. New icons for trailheads and huts; not started. The goal does not need it.
+Open asks:
+- "Ship the route link previews switched on in 3.2, or behind a flag?" holds up 3.2 submission
+Not work:
+- rule: No TestFlight builds go out on Fridays
+Running work:
+- none

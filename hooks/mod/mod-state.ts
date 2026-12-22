@@ -3,11 +3,14 @@ import type { PendingUndoScroll } from '../pane/pane-selection'
 import type { DemoSent } from '../../core/runtime/press-effects'
 import type { ModLook } from '../../core/view/rows'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
+import type { PressReads } from '../../core/remote/press-reads'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { DrawnVersions } from '../../core/view/press-preconditions'
 import type { Owner } from './mod-sessions'
 import type { ShownClient } from '../pane/held-clients'
 import { memoryViewerStores } from '../../core/runtime/remote-viewers'
+import type { Resumed } from '../../core/view/banners'
+import { resumeNote, type UnsavedResume } from '../../core/view/scoped-resume'
 
 class PaneState {
   /** The shared controller's events run one batch at a time, each on the state the last batch saved. */
@@ -59,9 +62,14 @@ class PaneState {
   runningClients = new Set<string>()
   /** The props each drawn title and links Client last drew with, by key, which a row settled with Undo keeps running. */
   shownClients = new Map<string, ShownClient>()
+  /** Each desktop Send that waits for the pane to draw without its row's field, by row id. */
+  fieldLeaves = new Map<string, (() => void)[]>()
   /** The row whose field opened while the keys stayed elsewhere, as over text in the prompt. */
   fieldWithoutKeys: string | null = null
   herdrCheckTimer: Timer | null = null
+  /** The inline terminal pane's draws, so only the last of a burst draws once more to read the window's offset. */
+  railDraws = 0
+  isRailRedraw = false
 }
 
 export const paneState = new PaneState()
@@ -81,8 +89,10 @@ class SessionState {
   /** Why the last conversation ended, until the next conversation loads. */
   endReason: string | null = null
   stepTexts: string[] = []
-  /** True once an API error has set this turn's stop. */
-  hasStopFromError = false
+  /** True while session.state reports that Claude Code waits on a permission dialog. */
+  isAskingPermission = false
+  /** True once a dialog row closed, until session.state reports a permission dialog again. */
+  isPermissionAnswered = false
   turnBox: string | null = null
   isDialogDismissed = false
   loadRevision = 0
@@ -90,15 +100,33 @@ class SessionState {
   isConversationLoading = true
   applyingConversation: Promise<void> = Promise.resolve()
   isReadingAgain = false
-  resuming: { is: 'sending' } | { is: 'refused'; why: string } | null = null
-  stopGeneration = 0
+  /**
+   * Why the last Resume press could not be saved, for the stop that began at `stopAt` after `turnsStarted` turns, until
+   * the next Resume press or load.
+   */
+  resumeFailure: (UnsavedResume & { turnsStarted: number }) | null = null
+  /** From the person's stop until they type in the session, while Claude Code holds every message the mod sends. */
+  isSendHeld = false
+  /** How many prompt.submit hooks run now. Claude Code refuses a prompt.submit made inside one, so held messages wait for the turn's end. */
+  promptHooksRunning = 0
   saving: Promise<void> = Promise.resolve()
   /** How many changes went to a saved session that is not drawn, so a load can tell its read is out of date. */
   savedWrites = 0
   shellCommand: string | null = null
+  /** The slash command whose output row comes next. Claude Code stores both rows once the command ends. */
+  slashCommand: string | null = null
 }
 
 export const sessionState = new SessionState()
+
+/**
+ * The note under a stop's Resume, as `resumeNote` says, with the press this process could not save while no turn has
+ * started since.
+ */
+export function resumeNoteHere(stopAt: number, turnsStarted: number, resumed: Resumed): ReturnType<typeof resumeNote> {
+  const local = sessionState.resumeFailure
+  return resumeNote(stopAt, resumed, local?.turnsStarted === turnsStarted ? local : null)
+}
 
 export function resetTurn() {
   sessionState.stepTexts = []
@@ -110,8 +138,6 @@ class ModState {
   isOn = false
   turningOn: Promise<void> | null = null
   intervals: Timer[] = []
-  /** True once a classic.PermissionRequest hook has run, which makes the tool.check fallback unnecessary. */
-  hasPermissionRequestHook = false
   queue: Promise<void> = Promise.resolve()
   toolsRefused = false
   version: string | null = null
@@ -127,6 +153,10 @@ class ModState {
   prFetchEndedAt: number | undefined
   /** Stops following the presses the Herdr look writes, in a Herdr app terminal. */
   stopHerdrPresses: (() => void) | null = null
+  /** When the mod last read the Herdr look's presses, from when it turned on. */
+  herdrReads: PressReads | null = null
+  /** Stops following the presses scoped inboxes write. */
+  stopLocalPresses: (() => void) | null = null
   /** Why the last turn-on could not install or update the inbox's Herdr mod, or null. */
   herdrModFailure: string | null = null
   /** The question before the mod installs the inbox's Herdr mod, while it shows. */

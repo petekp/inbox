@@ -37,6 +37,8 @@ export type PressOut = {
   action: string
   isReply: boolean
   at: number
+  /** The row's last action when it was pressed, as `lastActionKey` gives it, so a look can tell when a view shows the press. */
+  lastBefore: string
   /** The input that pressed. A click that closes its row guards the row the cursor moves to. */
   by: InputKind
 }
@@ -76,9 +78,17 @@ export type UiState = {
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
   restoring: { id: string; at: number; by: InputKind } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
+  /**
+   * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open
+   * it, and folds again once the cursor leaves it.
+   */
+  handOffOpened: { tab: Tab; id: string } | null
   unfolded: FoldKind[]
+  /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
   closedAll: FoldKind[]
   statusUnfolded: string[]
+  /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
+  statusEarlier: Record<string, number>
   optionsShown: string[]
 
   typing: string | null
@@ -121,6 +131,8 @@ declare module 'claude-code' {
       redraw: number
       /** A fresh value redraws only the pane, for the next frame of a running mark. */
       runningFrame: number
+      /** A fresh value asks the inline pane again, so its tab column reads where the window stands after the engine's own scrolls. */
+      railCheck: number
       /** The line the person sees under each inbox tool call that has one, by the call's `tool_use_id`. */
       personLines: Record<string, string>
       /** Builds before the shared session kept the session in these fields. `upgradeDrawn` moves them into `session`. */

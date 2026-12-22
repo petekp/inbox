@@ -3,7 +3,7 @@ import { bandCounts, isMaybeStale } from '../view/band'
 import { MAYBE_STALE_TEXT } from '../view/banners'
 import { delegateRef, hasRunningDelegate, onceEvery } from '../domain/children'
 import { delegatesInHc } from './hc-terminals'
-import { SESSION_LABEL } from './herdr-labels'
+import { HOME_LABEL, SESSION_LABEL } from './herdr-labels'
 import { sessionFile } from '../view/session-files'
 import { UNSTARTABLE_CODE } from '../domain/gh'
 import type { Run } from '../domain/gh'
@@ -12,6 +12,7 @@ import { isWaitingRow } from '../view/rows'
 import { dialogTitle } from '../view/dialog-row'
 import { ROW_TABS } from '../view/tabs'
 import { clipLabel, drawableText } from '../domain/text'
+import { homeFolder, isAbsolutePathOn, joinPath } from '../domain/local-paths'
 
 /**
  * The pane tokens the inbox reports to Herdr, by name. A null value clears its token. Herdr takes token names of up to
@@ -122,7 +123,7 @@ export function herdrCheckGate(): (session: string, now: number) => boolean {
 function stopLine(stop: Stop): string {
   switch (stop.kind) {
     case 'sign-in':
-      return '! Signed out: /login'
+      return '! Not signed in'
     case 'billing':
       return '! Billing problem'
     case 'usage-limit':
@@ -222,7 +223,8 @@ type HerdrReport = { target: HerdrTarget; tokens: HerdrTokens; session: string |
 
 function reportCommand(r: HerdrReport, hc = 'hc'): string[] {
   if (r.target.kind === 'pane') return paneReport(r.target.pane, r.tokens, r.seq)
-  const labels = { [SESSION_LABEL]: r.session ?? '', ...herdrLabels(r.tokens) }
+  const home = r.session === null ? '' : (r.target.appHome ?? '')
+  const labels = { [SESSION_LABEL]: r.session ?? '', [HOME_LABEL]: home, ...herdrLabels(r.tokens) }
 
   return [
     hc,
@@ -352,8 +354,9 @@ function reportProblem(r: HerdrReport, result: Awaited<ReturnType<Run>> | null):
  * Where a host reports: a pane of Herdr's terminal multiplexer, which sets `HERDR_PANE_ID`, or a terminal of the Herdr
  * app, which sets `HC_TERMINAL_ID`. Null outside Herdr. An app terminal also names the app's settings folder, where
  * the host publishes its session, and the `hc` and `herdr-app` commands to try in order: the one on `PATH`, then the
- * one in `~/.local/bin`, where Herdr's installer puts it. The settings folder is null when `HERDR_APP_HOME` or `HOME` is not an
- * absolute path, since a host's file calls and its `mv` can resolve a relative one against different folders.
+ * one in `~/.local/bin`, where Herdr's installer puts it. The home folder is `HOME`, else Windows's `USERPROFILE`. The
+ * settings folder is null when `HERDR_APP_HOME` or the home folder is not an absolute path, since a host's file calls
+ * and its `mv` can resolve a relative one against different folders.
  */
 export type HerdrTarget =
   | { kind: 'pane'; pane: string }
@@ -361,10 +364,10 @@ export type HerdrTarget =
 
 /** The Herdr app's settings folder: `HERDR_APP_HOME`, else `~/.config/herdr-app`. Null unless it is an absolute path. */
 export function herdrAppHome(env: Readonly<Record<string, string | undefined>>): string | null {
-  const home = env.HOME?.startsWith('/') ? env.HOME : null
+  const home = homeFolder(env)
   const named = env.HERDR_APP_HOME
 
-  return named ? (named.startsWith('/') ? named : null) : home && `${home}/.config/herdr-app`
+  return named ? (isAbsolutePathOn(home, named) ? named : null) : home && joinPath(home, '.config', 'herdr-app')
 }
 
 export function herdrTarget(env: Readonly<Record<string, string | undefined>>): HerdrTarget | null {
@@ -372,10 +375,10 @@ export function herdrTarget(env: Readonly<Record<string, string | undefined>>): 
   if (pane) return { kind: 'pane', pane }
   const terminal = env.HC_TERMINAL_ID
   if (!terminal) return null
-  const home = env.HOME?.startsWith('/') ? env.HOME : null
+  const home = homeFolder(env)
   const appHome = herdrAppHome(env)
 
-  const installed = (name: string) => (home ? [name, `${home}/.local/bin/${name}`] : [name])
+  const installed = (name: string) => (home ? [name, joinPath(home, '.local', 'bin', name)] : [name])
 
   return { kind: 'terminal', terminal, appHome, hc: installed('hc'), herdrApp: installed('herdr-app') }
 }
@@ -398,17 +401,17 @@ export const HERDR_FORMAT = 1
 
 /** The folder hosts publish their sessions to for the Herdr look, under the app's settings folder. */
 export function publishedSessionsFolder(appHome: string): string {
-  return `${appHome}/inbox/sessions`
+  return joinPath(appHome, 'inbox', 'sessions')
 }
 
 /** Where a host publishes a session for the Herdr look. Throws for an unsafe id. */
 export function publishedSessionPath(appHome: string, sessionId: string): string {
-  return `${publishedSessionsFolder(appHome)}/${sessionFile(sessionId)}`
+  return joinPath(publishedSessionsFolder(appHome), sessionFile(sessionId))
 }
 
 /** The folder the Herdr look writes a session's presses to. Throws for an unsafe id. */
 export function pressFolder(appHome: string, sessionId: string): string {
   sessionFile(sessionId)
 
-  return `${appHome}/inbox/presses/${sessionId}`
+  return joinPath(appHome, 'inbox', 'presses', sessionId)
 }

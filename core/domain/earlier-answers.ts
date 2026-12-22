@@ -1,5 +1,6 @@
 import type { Earlier, Item } from '../../types'
-import { clipLabel } from './text'
+import { RECORD_LIMITS } from './field-limits'
+import { cutLine } from './text'
 
 /** An answer the person gave to an earlier question. `key` names the question across hosts and sessions. */
 export type AnswerDoc = { key: string; ask: string; answer: string; at: number; repo: string | null }
@@ -16,12 +17,18 @@ const K1 = 1.2
 const B = 0.75
 /**
  * The least share of the best score a question could reach that a match needs before the row or the `record` answer
- * shows it. Set on the measurement behind docs/plans/repeated-questions.md, where it shows the line on about a quarter
- * of question rows whether the history is weeks or days old.
+ * shows it. docs/plans/repeated-questions.md gives the measurement it was set on.
  */
-const RELATIVE_FLOOR = 0.22
-/** The most characters an earlier ask or answer keeps on an item, since closed records copy the item. */
-const EARLIER_TEXT_CHARS = 200
+const RELATIVE_FLOOR = 0.21
+/**
+ * The most characters of an earlier ask or answer an item keeps and a row draws: the `record` limit on an ask. An ask
+ * and an answer can be longer, since a typed dialog answer and the ledger model's closing text have no limit, so a
+ * longer one is cut at a word with an ellipsis, as `field-limits.ts` refuses a longer `record` field and shows why.
+ */
+const EARLIER_TEXT_CHARS = RECORD_LIMITS.ask
+
+/** `text` as an item keeps it, and as an earlier answer is compared with a repeat of it. */
+export const shortText = (text: string) => cutLine(text.trim(), t => t.length <= EARLIER_TEXT_CHARS)
 
 const STOP_WORDS = new Set(
   `a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
@@ -57,10 +64,10 @@ export function answerIndex(docs: AnswerDoc[]): AnswerIndex {
 
 /**
  * The earlier answers that best match `question`'s ask and options, best first, at most `top`, each with its score as
- * a share of the best score the question could reach: each of its terms the history holds at full weight. Only matches
- * that reach `RELATIVE_FLOOR` and share a term that holds a letter count, so a match on numbers alone, such as a PR
- * number against a version's digits, never counts. A shared number still adds to the score of a match that also shares
- * a word. `skip` is the key of the question itself, whose own answer never counts.
+ * a share of the best score the question could reach: each of its terms the history holds at full weight. A match
+ * counts only when its shared terms that hold a letter reach `RELATIVE_FLOOR` on their own, so a shared number, such
+ * as a PR number against a version's digits, never carries a match. A shared number still adds to the score of a match
+ * that counts, which ranks the matches. `skip` is the key of the question itself, whose own answer never counts.
  */
 export function rankedEarlier(
   index: AnswerIndex,
@@ -70,7 +77,7 @@ export function rankedEarlier(
 ): { doc: AnswerDoc; score: number }[] {
   const n = index.docs.length
   const scores = new Map<number, number>()
-  const sharesWord = new Set<number>()
+  const letterScores = new Map<number, number>()
   let reachable = 0
   for (const term of new Set(searchTerms([question.ask, ...question.options].join(' ')))) {
     const posted = index.postings.get(term)
@@ -79,9 +86,10 @@ export function rankedEarlier(
     reachable += weight * (K1 + 1)
     const isWord = /[a-z]/.test(term)
     for (const [doc, count] of posted) {
-      if (isWord) sharesWord.add(doc)
       const norm = 1 - B + (B * index.lengths[doc]!) / index.averageLength
-      scores.set(doc, (scores.get(doc) ?? 0) + (weight * count * (K1 + 1)) / (count + K1 * norm))
+      const added = (weight * count * (K1 + 1)) / (count + K1 * norm)
+      scores.set(doc, (scores.get(doc) ?? 0) + added)
+      if (isWord) letterScores.set(doc, (letterScores.get(doc) ?? 0) + added)
     }
   }
   if (reachable === 0) return []
@@ -89,11 +97,11 @@ export function rankedEarlier(
   return [...scores]
     .flatMap(([i, score]) => {
       const doc = index.docs[i]
-      return doc && doc.key !== skip && sharesWord.has(i) ? [{ doc, score: score / reachable }] : []
+      const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR
+      return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : []
     })
     .toSorted((a, b) => b.score - a.score)
     .slice(0, top)
-    .filter(match => match.score >= RELATIVE_FLOOR)
 }
 
 /** The best of `rankedEarlier`, or null when none reaches the floor. */
@@ -110,8 +118,8 @@ export function earlierOf(match: { doc: AnswerDoc; score: number }, isShown: boo
   const { doc } = match
 
   return {
-    ask: clipLabel(doc.ask, EARLIER_TEXT_CHARS),
-    answer: clipLabel(doc.answer, EARLIER_TEXT_CHARS),
+    ask: shortText(doc.ask),
+    answer: shortText(doc.answer),
     at: doc.at,
     repo: doc.repo,
     score: Math.round(match.score * 1000) / 1000,
@@ -143,8 +151,8 @@ export function earlierLineOf(earlier: Earlier | undefined, now: number): Earlie
 
   return {
     lead: 'You answered ',
-    answer: earlier.answer,
-    rest: ` ${agoText(now - earlier.at)}${where} to “${earlier.ask}”`,
+    answer: shortText(earlier.answer),
+    rest: ` ${agoText(now - earlier.at)}${where} to “${shortText(earlier.ask)}”`,
   }
 }
 

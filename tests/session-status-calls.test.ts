@@ -94,6 +94,7 @@ test('a failed Status call makes the next reply catch up over the conversation o
       kind: 'reply' as const,
       text: LEDGER_REPLY,
       source: 'Person: go',
+      conversation: 'Person: go',
       statusCall: { exchange: { kind: 'catch-up' as const, conversation: 'Person: go' }, ask },
       heard: null,
     }
@@ -121,6 +122,7 @@ test('a Status call that keeps failing catches up at the next reply, then waits 
       kind: 'reply' as const,
       text: LEDGER_REPLY,
       source: 'Person: go',
+      conversation: 'Person: go',
       statusCall: { exchange: { kind: 'catch-up' as const, conversation: 'Person: go' }, ask: async () => null },
       heard: null,
     }
@@ -186,9 +188,11 @@ test('a claimed Status call reads the running turn’s work with no reply and wr
   const prompts: string[] = []
   const { host } = fakeHost(async prompt => {
     prompts.push(prompt)
-    return 'HEAD: Work offline | Letting the app work without a connection\nNEW: working | Offline mode | queue built\nSUGGEST: -'
+    return 'HEAD: Work offline | Letting the app work without a connection\nNEW: working | Offline mode | queue built\nGOAL: -'
   })
-  await host.update(s => noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited sync.ts'))
+  await host.update(s =>
+    noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false, null).state, 'edited sync.ts'),
+  )
   await refreshStatus(host)
   const written = await host.read()
 
@@ -210,7 +214,7 @@ test('a running turn that passes forty activity lines still shows its latest wor
   })
   const lines = Array.from({ length: 45 }, (_, i) => `edited file-${i}.ts`)
   await host.update(s => {
-    let active = notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state
+    let active = notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false, null).state
     for (const line of [...lines, lines[10]!]) active = noteActivity(active, line)
     return active
   })
@@ -225,7 +229,9 @@ test('a running turn that passes forty activity lines still shows its latest wor
 
 test('a Status call stamps its changes when the update applies them, and reports the time before it read the session as its read time', async () => {
   const { host } = fakeHost(async () => 'NEW: working | Offline mode | queue built')
-  await host.update(s => noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited sync.ts'))
+  await host.update(s =>
+    noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false, null).state, 'edited sync.ts'),
+  )
   let beforeRead = 0
   let beforeUpdate = 0
   await refreshStatus({
@@ -315,7 +321,9 @@ test('a failed Status call’s record holds the error the host reported, and a r
     return null
   })
   const { writes, written, files } = writtenOnce()
-  await host.update(s => noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited sync.ts'))
+  await host.update(s =>
+    noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false, null).state, 'edited sync.ts'),
+  )
   await refreshStatus({ ...host, records: { host: 'omp', folder: '/records', session: 's1', files: files(true) } })
   await written
   const record = JSON.parse(writes[0]!.text) as StatusRecord

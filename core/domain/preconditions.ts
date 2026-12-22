@@ -1,22 +1,46 @@
 import type { Session } from '../../types'
+import { prName } from './forge'
+import { capitalized } from './press-labels'
 
 /**
  * What must still hold when a host applies a press, or it sends nothing: the row as the look drew it, the head commit
- * of the PR the look drew, the files of a work tree, or a time the press must run before.
+ * of the PR the look drew, or a time the press must run before.
  */
 export type Precondition =
   | { kind: 'row-version'; row: string; version: string }
   | { kind: 'pr-head-sha'; ref: string; sha: string }
-  | { kind: 'git-tree-hash'; cwd: string; hash: string }
   | { kind: 'expires-at'; at: number }
 
 /** How long a press written for a host to apply later stays good: a Herdr look's press file or a companion's command. */
 export const PRESS_LIFETIME_MS = 24 * 60 * 60_000
 
+/** How long a press made across sessions or machines (Scoped Inbox / remote clients) stays good before expiring. */
+export const REMOTE_PRESS_EXPIRY_MS = 2 * 60_000
+
+/** Clamps or appends an `expires-at` precondition so remote presses never fire after `expiryMs`. */
+export function withRemoteExpiry(
+  when: readonly Precondition[],
+  now: number,
+  expiryMs: number = REMOTE_PRESS_EXPIRY_MS,
+): Precondition[] {
+  const deadline = now + expiryMs
+  let hasExpiry = false
+  const next = when.map(c => {
+    if (c.kind !== 'expires-at') return c
+    hasExpiry = true
+    return { kind: 'expires-at' as const, at: Math.min(c.at, deadline) }
+  })
+
+  return hasExpiry ? next : [...next, { kind: 'expires-at', at: deadline }]
+}
+
+/** What a row's version reads of a session. */
+type RowSource = Pick<Session, 'ledger' | 'stop'> & { presence: Pick<Session['presence'], 'turnsStarted'> }
+
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 /** JSON with each object's keys sorted and undefined fields left out, so two copies of a row read alike. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(v => (v === undefined ? 'null' : canonical(v))).join(',')}]`
   if (!isRecord(value)) return JSON.stringify(value) ?? 'null'
   const fields = Object.keys(value)
@@ -43,40 +67,43 @@ function hash(text: string): string {
 }
 
 /**
- * A short hash of row `id` as the person sees it: its open item without the Codex dialog it copies, its finding, and
- * its newest closed record and closed finding. Its last press is left out, so a second press on the row acts. The
- * goal's row hashes only the goal's text, the removed goal and the suggested goal, since the Status call rewrites the
- * goal's other fields routinely.
+ * Row `id` as the person sees it, which a press checks before it acts: its open item without the Codex dialog it
+ * copies, its finding, and its newest closed record and closed finding. Its last press is left out, so a second press
+ * on the row acts. The goal's row holds only the goal's text and the removed goal, since the Status
+ * call rewrites the goal's other fields routinely. The session's row, which Resume presses, holds its stop and how
+ * many turns started, so a Resume drawn for one stop never continues past another.
  */
-export function rowVersion(s: Pick<Session, 'ledger'>, id: string): string {
+export function rowFields(s: RowSource, id: string): unknown[] {
+  if (id === 'session') return [s.stop, s.presence.turnsStarted]
   const l = s.ledger
   if (id === 'goal') {
     const o = l.overview
 
-    return hash(canonical([o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null, o?.suggestedGoal ?? null]))
+    return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null]
   }
   const item = l.items.find(row => row.id === id)
 
-  return hash(
-    canonical([
-      item ? { ...item, dialog: undefined } : null,
-      l.findings.find(row => row.id === id) ?? null,
-      l.closed.findLast(row => row.id === id) ?? null,
-      l.closedFindings.findLast(row => row.id === id) ?? null,
-    ]),
-  )
+  return [
+    item ? { ...item, dialog: undefined } : null,
+    l.findings.find(row => row.id === id) ?? null,
+    l.closed.findLast(row => row.id === id) ?? null,
+    l.closedFindings.findLast(row => row.id === id) ?? null,
+  ]
+}
+
+/** A short hash of row `id`'s `rowFields`, which a look's press carries. */
+export function rowVersion(s: RowSource, id: string): string {
+  return hash(canonical(rowFields(s, id)))
 }
 
 /**
  * Why a press must not run, as its row reads it, from the first of `when` that no longer holds on the saved session
- * `s` at `now`, or null when all hold. A PR head check passes while the saved view has no head. A work tree check
- * refuses unless `treeHash` reads the tree.
+ * `s` at `now`, or null when all hold. A PR head check passes while the saved view has no head.
  */
 export function refusal(
-  s: Pick<Session, 'ledger' | 'prViews'>,
+  s: RowSource & Pick<Session, 'prViews'>,
   when: readonly Precondition[] | undefined,
   now: number,
-  treeHash?: (cwd: string) => string | null,
 ): string | null {
   for (const c of when ?? []) {
     if (c.kind === 'row-version' && rowVersion(s, c.row) !== c.version)
@@ -84,11 +111,9 @@ export function refusal(
     if (c.kind === 'pr-head-sha') {
       const pr = s.prViews.views[c.ref]
       if (pr?.headSha !== undefined && pr.headSha !== c.sha)
-        return `PR #${pr.number} has new commits since you pressed. Nothing was sent.`
+        return `${capitalized(prName(c.ref, pr.number))} has new commits since you pressed. Nothing was sent.`
     }
     if (c.kind === 'expires-at' && now >= c.at) return 'This press is too old to run. Nothing was sent.'
-    if (c.kind === 'git-tree-hash' && (treeHash?.(c.cwd) ?? null) !== c.hash)
-      return 'Files changed since you pressed. Nothing was run.'
   }
 
   return null
@@ -103,8 +128,6 @@ function isPrecondition(x: unknown): x is Precondition {
       return isText(x.row) && isText(x.version)
     case 'pr-head-sha':
       return isText(x.ref) && isText(x.sha)
-    case 'git-tree-hash':
-      return isText(x.cwd) && isText(x.hash)
     case 'expires-at':
       return typeof x.at === 'number' && Number.isFinite(x.at)
     default:

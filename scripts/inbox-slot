@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Let one heavy job at a time run on this Mac: ./scripts/check.sh, or the inbox-ui VM.
+"""Let one heavy job at a time run on this Mac, such as ./scripts/check.sh, and boot the inbox-ui VM through the vm-slot script.
 
   inbox-slot run [--for WHAT] [--no-wait] -- COMMAND [ARGS...]
   inbox-slot take --pid PID [--for WHAT] [--no-wait]
   inbox-slot release [--pid PID]
+  inbox-slot vm start [--vm NAME] [--holder LABEL] [--on MAC] [--no-wait]
+  inbox-slot vm stop [--vm NAME] [--holder LABEL] [--on MAC]
   inbox-slot status
 
 One rule decides who gets the slot: it is free, or its holder's tracked process
@@ -18,14 +20,34 @@ take waits until the slot is free, then records the holder: its terminal
 (HC_TERMINAL_ID, when set), the process to track, what the slot is for and the
 time. --no-wait fails at once, exit 1, naming the holder. Taking again with the
 pid that already holds it succeeds. --pid is required: pass a process that lives
-as long as the job, such as the VM's. The caller's own shell would end with the
-call and release the slot at once. Use take for the VM, and release when it is
-shut down.
+as long as the job. The caller's own shell would end with the call and release
+the slot at once.
+
+The slot is for jobs such as check.sh. The VM has its own place, kept by the
+vm-slot script: one VM per Mac, and a hold ends after 2 hours unless it is
+renewed. So check.sh and the VM do not exclude each other.
+
+vm start runs `vm-slot take NAME --holder LABEL` for the VM (default inbox-ui),
+and passes --on and --no-wait through. vm-slot boots the VM with no window,
+waits for the guest, and prints the Mac, tart's pid, the log and how to reach
+the guest. The log, which holds the VNC address, is vm-slot-NAME.log in
+$FLEET_STATE_DIR on that Mac. A person signs in through VNC or Screen Sharing.
+Run it from the session's own Mac, never inside ssh to the M2: from there
+vm-slot cannot reach the M4 Max.
+
+vm stop runs `vm-slot stop NAME --holder LABEL`, which shuts the guest down.
+
+vm-slot comes from VM_SLOT, else PATH.
+
+--holder passes vm-slot a label for who holds the VM, such as a terminal name,
+and vm-slot's status command shows it. Pass it whenever HC_TERMINAL_ID is not set, as
+over SSH.
 
 release clears a hold made by take: the one recorded for your terminal, or for
 --pid. It never clears a hold made by run, which clears itself.
 
-status prints the holder and how long it has held the slot. It changes nothing.
+status prints the slot's holder, by terminal or pid, and how long it has held
+the slot. It changes nothing. It does not see the VM: vm-slot's status command does.
 
 When the holder's terminal is the caller's own, the waiting, refusal and status
 messages say so. For a take hold they name `inbox-slot release`. For a run hold
@@ -35,12 +57,13 @@ The record is inbox-slot.json in $FLEET_STATE_DIR, which defaults to
 ~/.local/state/fleet.
 
 Exit status: 0 done, 1 the slot is held or the hold is not yours, 2 the command
-could not run. run exits with the command's own status.
+could not run, or vm-slot could not run. run exits with the command's own status.
 """
 import argparse
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -49,11 +72,14 @@ from contextlib import contextmanager
 STATE_DIR = os.environ.get("FLEET_STATE_DIR") or os.path.expanduser("~/.local/state/fleet")
 SLOT_FILE = os.path.join(STATE_DIR, "inbox-slot.json")
 POLL_SECONDS = 2
-PS_TIME = "%a %b %d %H:%M:%S %Y"
 
 
 class Refused(Exception):
     pass
+
+
+class BadPid(Refused):
+    """The command was wrong, not the slot: exit 2."""
 
 
 def process_start(pid):
@@ -84,7 +110,8 @@ def holder():
             record = json.load(f)
     except (FileNotFoundError, ValueError):
         return None
-    return record if process_start(record["pid"]) == record["pid_started"] else None
+    started = process_start(record["pid"])
+    return record if started is not None and started == record["pid_started"] else None
 
 
 def write(record):
@@ -102,7 +129,14 @@ def write(record):
 
 def describe(record):
     terminal = record["terminal"]
-    who = f"terminal {terminal}" if terminal else f"pid {record['pid']}"
+    # inbox-slot before vm-slot wrote a "holder" label, and a checkout on that version can still hold the slot.
+    label = record.get("holder")
+    if label and terminal:
+        who = f"{label} (terminal {terminal})"
+    elif terminal:
+        who = f"terminal {terminal}"
+    else:
+        who = label or f"pid {record['pid']}"
     return f"{who} for {record['purpose']}, held for {age(record['taken_at'])}, tracking pid {record['pid']}"
 
 
@@ -120,6 +154,7 @@ def own_hold_note(record):
 
 
 def take(purpose, pid, wait, kind):
+    """Wait for the slot, then record the hold."""
     if not process_start(pid):
         raise Refused(f"process {pid} is not running")
     announced = False
@@ -128,12 +163,13 @@ def take(purpose, pid, wait, kind):
             current = holder()
             if current is None or current["pid"] == pid:
                 write({
-                    "terminal": os.environ.get("HC_TERMINAL_ID"), "purpose": purpose, "pid": pid, "kind": kind,
+                    "terminal": os.environ.get("HC_TERMINAL_ID"),
+                    "purpose": purpose, "pid": pid, "kind": kind,
                     "pid_started": process_start(pid),
                     "taken_at": current["taken_at"] if current else time.time(),
                 })
                 print(f"took the slot for {purpose}")
-                return
+                return pid
         if not wait:
             raise Refused(f"the slot is held by {describe(current)}{own_hold_note(current)}")
         if not announced:
@@ -157,6 +193,25 @@ def release(pid):
             raise Refused(f"the slot is held by {describe(current)}, and no take of yours made that hold")
         write(None)
         print("released the slot")
+
+
+def find_vm_slot():
+    """The vm-slot script: VM_SLOT, else PATH."""
+    candidate = os.environ.get("VM_SLOT") or shutil.which("vm-slot")
+    if not candidate or not os.access(candidate, os.X_OK):
+        raise BadPid("vm-slot not found or not executable: put the vm-slot script on PATH or set VM_SLOT to its path")
+    return candidate
+
+
+def vm_slot(action, args):
+    command = [find_vm_slot(), action, args.vm]
+    if args.holder:
+        command += ["--holder", args.holder]
+    if args.on:
+        command += ["--on", args.on]
+    if getattr(args, "no_wait", False):
+        command.append("--no-wait")
+    return subprocess.run(command).returncode
 
 
 def run_command(args):
@@ -184,6 +239,16 @@ def main():
     rel = sub.add_parser("release")
     rel.add_argument("--pid", type=int, help="the process the hold tracks; defaults to the hold for your terminal")
     sub.add_parser("status")
+    vm = sub.add_parser("vm").add_subparsers(dest="vm_action", required=True)
+    start = vm.add_parser("start")
+    start.add_argument("--vm", default="inbox-ui", help="the VM to boot")
+    start.add_argument("--holder", help="who holds the VM, such as a terminal name; vm-slot's status command shows it")
+    start.add_argument("--no-wait", action="store_true", help="fail at once when no Mac has a free place")
+    stop = vm.add_parser("stop")
+    stop.add_argument("--vm", default="inbox-ui", help="the VM to stop")
+    stop.add_argument("--holder", help="the label the VM was taken with")
+    for p in (start, stop):
+        p.add_argument("--on", choices=("m4max", "m2"), help="use only this Mac")
     args = parser.parse_args()
     try:
         if args.command_name == "run":
@@ -192,6 +257,8 @@ def main():
             if not args.command:
                 raise Refused("give the command to run after --")
             return run_command(args)
+        if args.command_name == "vm":
+            return vm_slot("stop" if args.vm_action == "stop" else "take", args)
         if args.command_name == "take":
             take(args.purpose, args.pid, not args.no_wait, "take")
         elif args.command_name == "release":
@@ -202,7 +269,7 @@ def main():
         return 0
     except Refused as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
-        return 1
+        return 2 if isinstance(refusal, BadPid) else 1
     except OSError as error:
         print(f"inbox-slot: could not run: {error}", file=sys.stderr)
         return 2

@@ -19,6 +19,7 @@ export type FeatureId =
   | 'pr-arrivals'
   | 'prs-empty-hint'
   | 'gh-signed-out-notice'
+  | 'gitlab-mrs'
   | 'link-open-rule'
   | 'fork-ledger'
   | 'band-and-stop-rows'
@@ -38,10 +39,14 @@ export type FeatureId =
   | 'pending-answer-mark'
   | 'tab-symbols'
   | 'dim-pressed-button'
+  | 'pressed-state'
   | 'herdr-sidebar'
   | 'herdr-look'
   | 'herdr-open'
+  | 'herdr-palette-open'
+  | 'herdr-first-ask-open'
   | 'herdr-install'
+  | 'herdr-other-machines'
   | 'status-children'
   | 'child-names'
   | 'status-failed-warning'
@@ -59,6 +64,7 @@ export type FeatureId =
   | 'pr-order'
   | 'pr-rank-again'
   | 'clear-merged-and-closed-prs'
+  | 'pr-closed-list'
   | 'pr-check-rerun'
   | 'pr-fetch-notice'
   | 'help-page'
@@ -68,23 +74,48 @@ export type FeatureId =
   | 'status-named-fold'
   | 'status-parent-fold'
   | 'status-faint-text'
+  | 'supporting-text'
   | 'seen-on-screen'
   | 'status-idle-age'
   | 'question-back-stays-open'
   | 'collapse-rows'
   | 'fold-all'
-  | 'suggested-goal'
   | 'show-explanation'
   | 'done-press-age'
   | 'delegate-asks'
+  | 'asks-below'
   | 'record-earlier-answers'
   | 'named-pr-link'
-  | 'session-registry'
+  | 'session-summary'
   | 'press-preconditions'
   | 'task-results'
+  | 'stopped-session-send'
+  | 'option-previews'
+  | 'remote-resume'
+  | 'scoped-inbox'
+  | 'resume-all'
+  | 'not-taking-presses'
 
-/** A host. Terminal and desktop share `claude-code`, since both run the mod. */
-export type ClientId = 'claude-code' | 'codex' | 'omp'
+/** The hosts. Terminal and desktop share `claude-code`, since both run the mod. */
+const CLIENT_IDS = ['claude-code', 'codex', 'omp', 'antigravity'] as const
+
+/** A host. */
+export type ClientId = (typeof CLIENT_IDS)[number]
+
+/** Whether `id` names a host this build knows. A look older than a host reads an id it does not know. */
+export const isClientId = (id: string): id is ClientId => CLIENT_IDS.some(known => known === id)
+
+/** The name each host's agent goes by, in its guidance and on a page that lists sessions. */
+export const AGENT_NAMES: Record<ClientId, string> = {
+  'claude-code': 'Claude',
+  codex: 'Codex',
+  omp: 'omp',
+  antigravity: 'Antigravity',
+}
+
+/** The agent a host id names, such as the `app` an agent reports to Herdr. Null for an id no host uses. */
+export const agentNameOfApp = (app: unknown): string | null =>
+  typeof app === 'string' && isClientId(app) ? AGENT_NAMES[app] : null
 
 /**
  * The parity record: how each host supports each feature. `full` means the host does what the shared flow
@@ -102,10 +133,10 @@ export type Client = { support: Record<FeatureId, Support> }
 
 /**
  * A look with no host of its own: it draws the session a host publishes, so a host's id never names it. Exact's web and
- * iOS clients join this list as `exact-web` and `exact-ios` once they ship, each with its own table and Differences on
- * purpose parts named `differences-<id>`.
+ * iOS clients join this list as `exact-web` and `exact-ios` (private / not yet publicly announced), each with its own
+ * table and Differences on purpose parts named `differences-<id>`.
  */
-export type PublishedLookId = 'herdr'
+export type PublishedLookId = 'herdr' | 'exact-web' | 'exact-ios'
 
 /**
  * How a published look supports a feature. `host` means the publishing host does all of it and the look has no part,

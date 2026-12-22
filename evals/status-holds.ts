@@ -1,7 +1,6 @@
-import { HELD_MARK } from '../core/view/help'
+import { heldToneOf } from '../core/view/help'
 import { findMilestone, restatesGoal } from '../core/domain/status-goal-ops'
 import { isNumberOnly, isOpen } from '../core/domain/status-limits'
-import { parseStatus } from '../core/domain/status'
 import type { Op } from '../core/domain/status'
 import { drawnStatusRows } from '../core/view/status-folds'
 import type { MilestoneRow } from '../core/view/status-goal-page'
@@ -33,14 +32,14 @@ function listIds(page: StatusPage, isOther: (id: string) => boolean): { main: st
     : { main: ids(page.rows.slice(0, start)), other: ids(page.rows.slice(start)) }
 }
 
-/**
- * Whether a subject belongs under Other work: the goal does not need it, or the goal shows milestones and it serves
- * none of them.
- */
 /** The id of the saved milestone a page milestone draws, which is not the row's own id when a subject is drawn in its place. */
 const savedMilestoneId = (serves: Record<string, string>, row: MilestoneRow) =>
   row.subject ? (serves[row.id] ?? row.id) : row.id
 
+/**
+ * Whether a subject belongs under Other work: the goal does not need it, or the goal shows milestones and it serves
+ * none of them.
+ */
 function isOtherWork(serves: Record<string, string>, page: StatusPage, id: string): boolean {
   const shown = new Set((page.goal?.milestones ?? []).map(m => savedMilestoneId(serves, m)))
   const to = serves[id]
@@ -121,13 +120,8 @@ export const HOLD_RULES: Rule[] = [
       const o = result.session.ledger.overview
       const was = before.overview
       if (!o || !was) return []
-      const ops = result.calls
-        .filter(c => c.kind === 'status' && c.overLimit === null)
-        .flatMap(c => c.answers)
-        .flatMap(a => {
-          const parsed = parseStatus(a)
-          return parsed?.kind === 'ops' ? parsed.ops : []
-        })
+      const answer = result.calls.find(c => c.kind === 'status')?.appliedStatus
+      const ops = answer?.kind === 'ops' ? answer.ops : []
       const wasOpen = (id: string) => was.milestones.some(x => x.id === id && isOpen(x))
       return o.milestones
         .filter(m => m.status === 'done' && m.text.trim() !== '' && wasOpen(m.id))
@@ -138,7 +132,7 @@ export const HOLD_RULES: Rule[] = [
   hold({
     id: 'held-milestone',
     property: 15,
-    text: 'A milestone shows ◆ exactly while it is open and an open ask holds it up, itself or through a subject that serves it.',
+    text: 'A milestone draws its mark in a held color exactly while it is open and an open ask holds it up, itself or through a subject that serves it: the needs-you color while an open question does, else the tasks color.',
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       if (!o) return []
@@ -146,16 +140,36 @@ export const HOLD_RULES: Rule[] = [
         const m = o.milestones.find(x => x.id === savedMilestoneId(o.serves, row))
         if (!m) return [`"${row.name}" is drawn with no saved milestone`]
         const serving = Object.keys(o.serves).filter(id => o.serves[id] === m.id)
-        const isHeld =
-          isOpen(m) &&
-          result.session.ledger.items.some(i => {
-            const to = o.askSubjects[i.id] ?? []
-            return to.some(id => id === m.id || serving.includes(id))
-          })
-        const isDrawnHeld = row.mark === HELD_MARK.mark
-        if (isDrawnHeld === isHeld) return []
-        return [`"${m.name}" ${isDrawnHeld ? 'shows ◆ with no open ask' : 'is held and shows no ◆'}`]
+        const holds = result.session.ledger.items.filter(i => {
+          const to = o.askSubjects[i.id] ?? []
+          return to.some(id => id === m.id || serving.includes(id))
+        })
+        const isHeld = isOpen(m) && holds.length > 0
+        const drawnHeldTone = row.tone === 'needsYou' || row.tone === 'tasks' ? row.tone : null
+        const heldTone = isHeld ? heldToneOf(holds.map(i => i.kind)) : null
+        if (drawnHeldTone === heldTone) return []
+        return [
+          heldTone === null
+            ? `"${m.name}" draws in the ${drawnHeldTone} color with no open ask`
+            : `"${m.name}" is held and draws in ${drawnHeldTone ?? 'no held color'} where its asks give ${heldTone}`,
+        ]
       })
+    },
+  }),
+  hold({
+    id: 'held-milestone-open',
+    property: 15,
+    text: 'A milestone an open ask holds up, itself or through a subject that serves it, is not done.',
+    failures: ({ result }) => {
+      const o = result.session.ledger.overview
+      if (!o?.goal || o.goal.isAwaitingMilestones) return []
+      const isHeld = (id: string) => {
+        const ids = new Set([id, ...Object.keys(o.serves).filter(s => o.serves[s] === id)])
+        return result.session.ledger.items.some(i => (o.askSubjects[i.id] ?? []).some(to => ids.has(to)))
+      }
+      return o.milestones
+        .filter(m => m.status === 'done' && isHeld(m.id))
+        .map(m => `"${m.name}" is done while an open ask holds it up`)
     },
   }),
   hold({

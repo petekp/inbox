@@ -1,24 +1,90 @@
-import { faintCloseFades, titleFades } from '../../core/view/row-motion'
+import {
+  ENTER_FADE_MS,
+  enterDelayMs,
+  FAINT_OPACITY,
+  SLIDE_PX,
+  faintCloseFades,
+  faintWhileGrowingFades,
+  titleFades,
+  turnBackFades,
+} from '../../core/view/row-motion'
 import type { FadeStep } from '../../core/view/row-motion'
-import { fade, fadeShown, opacityOf, stopFadeOut } from './tab-glide'
+import type { SpringState } from '../../core/view/springs'
+import { fade, fadeOf, fadeShown, holdFaintWith, isOpeningShort, opacityOf, stopFadeOut } from './tab-glide'
 
 /**
  * Fades an element from `from` through `steps` after `delay` ms, each step once the one before it ends. A step before
- * the last that the element has already passed on its way to the last step's opacity is skipped. A fade that replaces
- * a step cancels it, which ends the steps after it. A step that ends short of full holds there.
+ * the last that the element has already passed on its way to the last step's opacity is skipped. A step eases in when
+ * it `isEasedIn`, else out, and its animation takes the step's `name` as its id. A fade that replaces a step cancels
+ * it, which ends the steps after it. A step that ends short of full holds there. `onStep` gets each step's animation
+ * as it starts, and whether it is the last step.
  */
-export function fadeThrough(el: HTMLElement, from: number, steps: FadeStep[], delay: number) {
+function fadeThrough(
+  el: HTMLElement,
+  from: number,
+  steps: readonly FadeStep[],
+  delay: number,
+  onStep: (anim: Animation, isLast: boolean) => void = () => undefined,
+) {
   const [step, ...rest] = steps
   if (!step) return
   const end = steps.at(-1)!.to
-  const isPassed = (step.to - from) * (end - from) <= 0
-  if (isPassed && rest.length > 0) return fadeThrough(el, from, rest, delay)
-  const anim = fade(el, from, step.to, step.ms, rest.length > 0 || step.to < 1, false, delay)
+  const isPassed = (step.to - from) * (end - from) < 0
+  if (isPassed && rest.length > 0) return fadeThrough(el, from, rest, delay, onStep)
+  const anim = fade(el, from, step.to, step.ms, rest.length > 0 || step.to < 1, false, delay, step.isEasedIn === true)
+  if (step.name) anim.id = step.name
+  onStep(anim, rest.length === 0)
   if (rest.length > 0)
     anim.finished.then(
-      () => fadeThrough(el, step.to, rest, 0),
+      () => fadeThrough(el, step.to, rest, 0, onStep),
       () => {},
     )
+}
+
+/**
+ * Fades each element of `shown` from the opacity paired with it, in the steps of `faintWhileGrowingFades` while
+ * `box`'s space opens to `height` px from `from`, after `delay` ms, so it holds faint until the space stays within
+ * `slackPx` of open. The hold follows the space's move: when a later draw restarts it, the elements whose fade is still
+ * one of these faint steps hold until the new move nearly opens (`holdFaintWith`). Another fade, as a close's, ends
+ * the hold for its element. `onFull` gets how long from now they start to fade to full, each
+ * time that is set.
+ */
+export function fadeFaintWhileGrowing(
+  box: HTMLElement,
+  shown: readonly (readonly [HTMLElement, number])[],
+  height: number,
+  from: SpringState,
+  delay: number,
+  slackPx = SLIDE_PX / 2,
+  onFull: (delay: number) => void = () => undefined,
+) {
+  const faintSteps = new WeakSet<Animation>()
+  const holdsFaint = (anim: Animation, isLast: boolean) => {
+    if (!isLast) faintSteps.add(anim)
+  }
+  const fadeAll = (pairs: readonly (readonly [HTMLElement, number])[], steps: FadeStep[], wait: number) => {
+    for (const [el, opacity] of pairs) fadeThrough(el, opacity, steps, wait, holdsFaint)
+    onFull(wait + steps.slice(0, -1).reduce((ms, step) => ms + step.ms, 0))
+  }
+  fadeAll(shown, faintWhileGrowingFades(height, from, slackPx), delay)
+  const retime = (start: SpringState, to: number, wait: number) => {
+    const held = shown
+      .map(([el]) => el)
+      .filter(el => {
+        const anim = fadeOf(el)
+
+        return anim !== null && faintSteps.has(anim)
+      })
+    if (held.length === 0) return false
+    fadeAll(
+      held.map(el => [el, opacityOf(el)] as const),
+      faintWhileGrowingFades(to, start, slackPx),
+      wait,
+    )
+
+    return true
+  }
+  holdFaintWith(box, retime)
 }
 
 /** A panel's Holds up line, the first branch of its tree, which the closed line draws in the same place. */
@@ -58,8 +124,16 @@ export function shownPanel(el: HTMLElement): HTMLElement | null {
 }
 
 /**
- * Fades a faint turned-back panel out in the steps of `faintCloseFades`. The panel and its fading parts each carry the
- * turned-back fade, so the panel holds the opacity it shows and each part steps so that the two together follow the
+ * Whether a closing row's panel, `shown`, holds faint while its row's space, at `from`, is still short of open, as one
+ * Undo brought back. It then fades out as its space shuts (`fadeFaintPanel`). A panel that shows more fades out while
+ * its space holds.
+ */
+export const isFaintShort = (el: HTMLElement, shown: HTMLElement, from: SpringState): boolean =>
+  isOpeningShort(el, from) && opacityOf(shown) <= FAINT_OPACITY + 0.01
+
+/**
+ * Fades a faint panel out in the steps of `faintCloseFades`. The panel and its fading parts each carry the fade
+ * that brought them back, so the panel holds the opacity it shows and each part steps so that the two together follow the
  * steps.
  */
 export function fadeFaintPanel(part: HTMLElement) {
@@ -98,7 +172,7 @@ export function closeHoldsUp(part: HTMLElement, isFaded: boolean) {
  * fades in with the panel, or, when a close it turns back had faded it out, holds until then and fades in over the
  * whole fade, while the closed form fades out over its second half. A fade out that has not yet dimmed it stops.
  */
-export function openHoldsUp(part: HTMLElement, delay: number) {
+function openHoldsUp(part: HTMLElement, delay: number) {
   const closed = part.parentElement?.querySelector<HTMLElement>(CLOSED_HOLDS_UP)
   if (!closed) return
   const { taken, left } = titleFades(true)
@@ -108,4 +182,46 @@ export function openHoldsUp(part: HTMLElement, delay: number) {
     if (opacity < 0.99) fade(el, opacity, 1, taken.ms, false, false, delay + taken.delayMs)
     else stopFadeOut(el)
   }
+}
+
+/**
+ * Fades an opening row's panel in once its space is nearly open, counted from where the space is. A panel the row
+ * still drew as it closed turns back at once, from the opacity it shows, in one fade timed to its space (`turnBackFades`),
+ * and one that still shows whole stops its fade out. A panel the form the row leaves still showed, at `leftShown`, as when
+ * Undo brings a row back while its open form fades out, fades back from that opacity in the steps of
+ * `faintWhileGrowingFades`, and so does a panel a press brings (`isFaint`), as Undo shown at its press does.
+ */
+export function openPanel(
+  part: HTMLElement,
+  wasDrawn: boolean,
+  delay: number,
+  target: number,
+  from: SpringState,
+  leftShown: number,
+  isFaint: boolean,
+) {
+  const row = part.parentElement?.closest<HTMLElement>('[data-motion]')
+  if (!wasDrawn && (leftShown > 0.01 || isFaint) && row) {
+    if (!isFaint && leftShown > FAINT_OPACITY) {
+      const steps = turnBackFades(target, from, leftShown)
+      for (const el of [part, ...trunkBeside(part)]) fadeThrough(el, leftShown, steps, delay)
+      openHoldsUp(part, delay)
+      return
+    }
+    const shown = [part, ...trunkBeside(part)].map(el => [el, leftShown] as const)
+    fadeFaintWhileGrowing(row, shown, target, from, delay, undefined, fullAt => openHoldsUp(part, fullAt))
+    return
+  }
+  if (!wasDrawn) {
+    const shows = delay + enterDelayMs(target, from)
+    for (const el of [part, ...trunkBeside(part)]) fade(el, 0, 1, ENTER_FADE_MS, false, false, shows)
+    openHoldsUp(part, shows)
+    return
+  }
+  for (const el of new Set([part, ...fadingParts(part), ...trunkBeside(part)])) {
+    const opacity = opacityOf(el)
+    if (opacity < 0.99) fadeThrough(el, opacity, turnBackFades(target, from, opacity), delay)
+    else stopFadeOut(el)
+  }
+  openHoldsUp(part, delay)
 }

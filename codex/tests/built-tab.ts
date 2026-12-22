@@ -1,0 +1,95 @@
+import { Window } from 'happy-dom'
+import type { LastAction, Ledger } from '../../types'
+import { updateState } from '../src/state'
+import { makeServer } from '../src/server'
+import TAB_HTML from '../src/tab.html'
+import { fakeRunner, removeTempDir, tempDir } from './helpers'
+import { pendingCheck } from './pending'
+import { task } from './row-actions-fixtures'
+
+export async function builtTab(
+  items: Ledger['items'],
+  lastActions: Record<string, LastAction>,
+  { isPressHeld = false } = {},
+) {
+  const dir = tempDir()
+  const { ledger } = task()
+  await updateState(dir, 'renderer', state => ({
+    ...state,
+    ledger: { ...ledger, items },
+    lastActions,
+    heard: { ...state.heard, startAt: 1 },
+    presence: { ...state.presence, turnsStarted: 1, turnsApplied: 1 },
+  }))
+  const runner = fakeRunner(() => ({ code: 1, stdout: '', stderr: 'No external commands in this test' }))
+  const handle = makeServer({
+    comparePage: '/plugin/dist/compare-page.html',
+    dir,
+    now: Date.now,
+    exec: runner.exec,
+    tabHtml: TAB_HTML,
+    fallbackCli: async () => '/codex',
+    build: SERVER_BUILD,
+  })
+  const page = await handle({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'ui://inbox/view' } })
+  const resource = page!.result as { contents: { text: string }[] }
+  const host = new Window({
+    url: 'https://inbox.test/',
+    settings: {
+      enableJavaScriptEvaluation: true,
+      suppressInsecureJavaScriptEnvironmentWarning: true,
+      device: { prefersReducedMotion: 'reduce' },
+    },
+  })
+  const heldPresses: (() => void)[] = []
+  let answeredPresses = 0
+  host.parent.postMessage = message => {
+    const request = message as Parameters<typeof handle>[0]
+    if (typeof request.id !== 'number') return
+    const isPress = (request.params as { name?: string } | undefined)?.name === 'inbox_press'
+    const answer = () => {
+      const response =
+        request.method === 'ui/initialize'
+          ? Promise.resolve({ jsonrpc: '2.0', id: request.id, result: {} })
+          : handle({ ...request, params: { ...request.params, _meta: { thread_id: 'renderer' } } })
+      void response.then(data =>
+        queueMicrotask(() => {
+          host.dispatchEvent(new host.MessageEvent('message', { data }))
+          if (isPress) answeredPresses++
+        }),
+      )
+    }
+    if (isPressHeld && isPress) heldPresses.push(answer)
+    else answer()
+  }
+  const document = host.document
+  const rowWith = (text: string) => [...document.querySelectorAll('.row')].find(r => r.textContent?.includes(text))
+  const close = async () => {
+    await host.happyDOM.close()
+    await removeTempDir(dir, handle)
+  }
+  const until = async (isDrawn: () => boolean) => {
+    const isPending = pendingCheck(isDrawn)
+    try {
+      while (isPending()) await new Promise<void>(resolve => setTimeout(resolve, 25))
+    } catch (error) {
+      await close()
+      throw error
+    }
+  }
+  document.write(resource.contents[0]!.text)
+  const asksTab = () => document.querySelector('.tab[title="Asks"]') as { click(): void } | null
+  await until(() => asksTab() !== null)
+  asksTab()?.click()
+
+  return {
+    dir,
+    document,
+    rowWith,
+    until,
+    heldPresses: () => heldPresses.length,
+    answeredPresses: () => answeredPresses,
+    releasePresses: () => heldPresses.splice(0).forEach(answer => answer()),
+    close,
+  }
+}

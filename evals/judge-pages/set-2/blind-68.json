@@ -1,0 +1,88 @@
+{
+  "id": "blind-68",
+  "breaks": null,
+  "na": ["child-labels", "no-restating", "was-lines"],
+  "note": "The drawn page follows the recorded workshop or collection state.",
+  "page": {
+    "now": 1760000000000,
+    "overview": {
+      "head": {
+        "title": "Removing the cooling tile from the kiln shelf",
+        "description": ""
+      },
+      "subjects": [
+        {
+          "id": "s1",
+          "name": "Shelf liner trim",
+          "status": "working",
+          "text": "The liner still needs a narrow cut around the cooling tile.",
+          "was": null,
+          "merged": null,
+          "createdAt": 1759999990000,
+          "changedAt": 1759999999000,
+          "closedAt": null,
+          "into": null
+        },
+        {
+          "id": "s2",
+          "name": "Apron strap repair",
+          "status": "queued",
+          "text": "Set aside until next month.",
+          "was": null,
+          "merged": null,
+          "createdAt": 1759999990000,
+          "changedAt": 1759999999000,
+          "closedAt": null,
+          "into": null
+        }
+      ],
+      "children": [],
+      "askSubjects": {},
+      "nextId": 20,
+      "nextChildId": 10,
+      "goal": {
+        "text": "Visitors can examine the fired tile alongside its printed firing chart.",
+        "setAt": 1759999990000,
+        "metAt": null,
+        "was": null,
+        "isAwaitingMilestones": false,
+        "source": "typed"
+      },
+      "milestones": [
+        {
+          "id": "m1",
+          "name": "Fired tile ready to display",
+          "status": "working",
+          "text": "Still cooling.",
+          "was": null,
+          "changedAt": 1759999999000,
+          "closedAt": null
+        },
+        {
+          "id": "m2",
+          "name": "Printed firing chart ready for display",
+          "status": "queued",
+          "text": "No print yet.",
+          "was": null,
+          "changedAt": 1759999999000,
+          "closedAt": null
+        }
+      ],
+      "nextMilestoneId": 10,
+      "serves": {
+        "s1": "m1",
+        "s2": "none"
+      },
+      "lastLookAt": null,
+      "changedAt": 1759999999000
+    },
+    "presence": {
+      "isTurnRunning": true,
+      "turnStartedAt": 1759999999000,
+      "lastReplyAt": null
+    },
+    "items": []
+  },
+  "previous": null,
+  "scenario": "blind-bench"
+}

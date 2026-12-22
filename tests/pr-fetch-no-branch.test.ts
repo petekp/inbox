@@ -26,28 +26,49 @@ const NO_BRANCH_ANSWERS = {
   'a branch with no PR': 'no pull requests found for branch "main"',
 }
 
-function hostOf(prLookup: { exitCode: number; stderr: string }, start: Session = emptySession()) {
+type Lookup = { exitCode: number; stderr: string; stdout?: string }
+
+function hostOf(
+  prLookup: Lookup,
+  start: Session = emptySession(),
+  {
+    gitDir = null,
+    author = 'me',
+    isReadFailing = false,
+    noPrs = [],
+  }: { gitDir?: string[] | null; author?: string; isReadFailing?: boolean; noPrs?: string[] } = {},
+) {
   let state = start
+  const git = async () =>
+    gitDir ? { exitCode: 0, stdout: '/p/.git\n', stderr: '' } : { exitCode: 128, stdout: '', stderr: 'fatal' }
+  const ls = async () => ({ exitCode: 0, stdout: ['.', '..', 'HEAD', ...(gitDir ?? [])].join('\n'), stderr: '' })
   const run = async (args: string[]) => {
     if (args[0] === 'pr' && args[1] === 'view')
-      return { exitCode: prLookup.exitCode, stdout: '', stderr: prLookup.stderr }
+      return { exitCode: prLookup.exitCode, stdout: prLookup.stdout ?? '', stderr: prLookup.stderr }
+    if (args[1] === 'graphql' && isReadFailing) return { exitCode: 1, stdout: '', stderr: 'gh: HTTP 502: Bad gateway' }
     if (args[1] === 'graphql') {
       const query = args[3]?.slice('query='.length) ?? ''
-      const node = (number: string, repo: string) => ({
-        node: prNodeOf({
-          number: Number(number),
-          title: 'Work',
-          url: `https://github.com/${repo}/pull/${number}`,
-          state: 'OPEN',
-        }),
-      })
+      const node = (number: string, repo: string) =>
+        noPrs.includes(number)
+          ? null
+          : {
+              node: prNodeOf(
+                {
+                  number: Number(number),
+                  title: 'Work',
+                  url: `https://github.com/${repo}/pull/${number}`,
+                  state: 'OPEN',
+                },
+                { author: { login: author } },
+              ),
+            }
 
       return { exitCode: 0, stdout: prsAnswerOf(query, node, 'me'), stderr: '' }
     }
 
     return { exitCode: 1, stdout: '', stderr: `unexpected gh run: ${args.join(' ')}` }
   }
-  const host: Pick<SessionHost<Session>, 'now' | 'read' | 'update' | 'gh'> = {
+  const host: Pick<SessionHost<Session>, 'now' | 'read' | 'update' | 'gh' | 'glab'> = {
     now: () => NOW,
     read: async () => state,
     update: async change => (state = await change(state)),
@@ -55,9 +76,10 @@ function hostOf(prLookup: { exitCode: number; stderr: string }, start: Session =
       shared: { read: async () => NO_PR_SHARED, write: async () => undefined },
       find: async () => 'gh',
       forget: () => {},
-      run: () => run,
+      run: (_s, bin) => (bin === 'git' ? git : bin === 'ls' ? ls : run),
       noteMissing: () => {},
     },
+    glab: { find: async () => null, forget: () => {} },
   }
   const pressHost = {
     ...host,
@@ -115,7 +137,8 @@ const BRANCH_PR = 'acme/app#7'
 
 for (const [place, stderr] of Object.entries(NO_BRANCH_ANSWERS)) {
   const hasNoPr = place === 'a branch with no PR'
-  test(`a session in ${place} ${hasNoPr ? 'drops' : 'keeps'} its known branch PR and shows no notice`, async () => {
+  const where = place === 'a detached HEAD' ? 'a detached HEAD git cannot read' : place
+  test(`a session in ${where} ${hasNoPr ? 'drops' : 'keeps'} its known branch PR and shows no notice`, async () => {
     const base = emptySession()
     const start: Session = { ...base, prViews: { ...base.prViews, branchRef: BRANCH_PR } }
     const { host, state } = hostOf({ exitCode: 1, stderr }, start)
@@ -125,3 +148,69 @@ for (const [place, stderr] of Object.entries(NO_BRANCH_ANSWERS)) {
     expect(ghNoticeOf(gh(state()))).toBeNull()
   })
 }
+
+const withBranchPr = (): Session => {
+  const base = emptySession()
+  return { ...base, prViews: { ...base.prViews, branchRef: BRANCH_PR } }
+}
+
+test('a detached HEAD keeps the known branch PR only while a rebase or a bisect is in progress', async () => {
+  const detached = { exitCode: 1, stderr: NO_BRANCH_ANSWERS['a detached HEAD'] }
+  const cases: [string[], string | null][] = [
+    [['config', 'index'], null],
+    [['rebase-merge'], BRANCH_PR],
+    [['rebase-apply'], BRANCH_PR],
+    [['BISECT_LOG'], BRANCH_PR],
+  ]
+  for (const [gitDir, kept] of cases) {
+    const { host, state } = hostOf(detached, withBranchPr(), { gitDir })
+    await fetchPrs(host, true)
+    expect([gitDir, state().prViews.branchRef]).toEqual([gitDir, kept])
+    expect(state().prViews.failure ?? null).toBeNull()
+  }
+})
+
+test('the branch PR is on the PRs tab only when the person wrote it', async () => {
+  const found = { exitCode: 0, stderr: '', stdout: JSON.stringify({ url: 'https://github.com/acme/app/pull/7' }) }
+  const drawn = (s: Session) => sessionView(s, NOW, 0).prs.drawn.map(d => d.pr.ref)
+
+  const mine = hostOf(found)
+  await fetchPrs(mine.host, true)
+  expect([mine.state().prViews.branchRef, drawn(mine.state())]).toEqual([BRANCH_PR, [BRANCH_PR]])
+
+  const theirs = hostOf(found, emptySession(), { author: 'pat' })
+  await fetchPrs(theirs.host, true)
+  expect([theirs.state().prViews.branchRef, drawn(theirs.state())]).toEqual([null, []])
+})
+
+const FOUND = { exitCode: 0, stderr: '', stdout: JSON.stringify({ url: 'https://github.com/acme/app/pull/7' }) }
+
+test('a newly found branch PR stays off the tab until a read says who wrote it', async () => {
+  const { host, state } = hostOf(FOUND, emptySession(), { author: 'pat', isReadFailing: true })
+  await fetchPrs(host, true)
+  expect(state().prViews.branchRef).toBeNull()
+})
+
+test('a branch PR the session made stays on the tab whoever GitHub says wrote it', async () => {
+  const base = emptySession()
+  const start: Session = { ...base, ledger: { ...base.ledger, madePrs: [BRANCH_PR] } }
+  const { host, state } = hostOf(FOUND, start, { author: 'bot' })
+  await fetchPrs(host, true)
+  expect(state().prViews.branchRef).toBe(BRANCH_PR)
+  expect(sessionView(state(), NOW, 0).prs.drawn.map(d => d.pr.ref)).toEqual([BRANCH_PR])
+})
+
+test('a linked number GitHub has no PR for leaves the tab with no unread row, unless the session made it', async () => {
+  const base = emptySession()
+  const ledger = { ...base.ledger, prs: ['acme/app#4521', 'acme/app#1', 'acme/app#9'], madePrs: ['acme/app#9'] }
+  const { host, state } = hostOf(
+    { exitCode: 1, stderr: NO_BRANCH_ANSWERS['a branch with no PR'] },
+    { ...base, ledger },
+    {
+      noPrs: ['4521', '9'],
+    },
+  )
+  await fetchPrs(host, true)
+  expect(state().ledger.prs).toEqual(['acme/app#1', 'acme/app#9'])
+  expect(state().prViews.unread ?? {}).toEqual({ 'acme/app#9': 'not found on GitHub, or no access to acme/app' })
+})

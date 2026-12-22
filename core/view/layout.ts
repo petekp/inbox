@@ -1,7 +1,7 @@
 /**
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
- * converts a step to its 19-point lines, and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
- * says. Each step is a whole number of `SPACE_UNIT`, except `QUIET_BUTTON_GAP_PT`, and the gaps rise in this order, so space shows what belongs
+ * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
+ * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT` and `FILL_RADIUS_PT`, and the gaps rise in this order, so space shows what belongs
  * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `SECTION_GAP_PT`.
  */
 export const SPACE_UNIT = 4
@@ -9,8 +9,11 @@ export const SPACE_UNIT = 4
 /** The line height of the Herdr panel's and the Codex tab's 13-point text. */
 export const LINE_PT = 5 * SPACE_UNIT
 
-/** The height of one line of the desktop pane's text, in points. */
-export const DESKTOP_LINE_PT = 19
+/**
+ * The height of one line of the desktop pane's text, in points, measured on Claude app 7.37095.0 with Claude Code
+ * 2.1.331. A Box draws half of it for each unit of padding or margin it is given.
+ */
+export const DESKTOP_LINE_PT = 20
 
 /** Between the lines of one item, such as a title and its detail. */
 export const INSIDE_GAP_PT = 0
@@ -49,11 +52,28 @@ export const BUTTON_PAD_X_PT = 3 * SPACE_UNIT
 export const BUTTON_BORDER_PT = 1
 
 /**
- * Between one text-only button's label and the next's, in the desktop pane and the Codex tab: `CONTROL_GAP_PT`
- * between the buttons' hit areas, plus each side's `SPACE_UNIT` of padding and `BUTTON_BORDER_PT` of border that the
- * Codex tab's ghost button keeps as hit area. The desktop pane draws its follow-ups this far apart.
+ * How far the fill of a control drawn as text alone, such as a text button, a fold or an open row's title, reaches past
+ * its label on each side. The control takes the same back as a negative margin, so its label sits where the text
+ * would, and its hit area is the fill. A ghost button keeps a pill button's border, so this is that border and one
+ * `SPACE_UNIT` of padding.
  */
-export const QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * (SPACE_UNIT + BUTTON_BORDER_PT)
+export const TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT
+
+/**
+ * How far a list row's fill sits in from the panel's edges. A row's hover, its press and an open row's own fill are one
+ * rounded box this far in, and the row's padding takes it back, so its text sits where it would. A click in the strip
+ * outside the box misses the row, as it misses every other fill.
+ */
+export const FILL_INSET_PT = 2 * SPACE_UNIT
+
+/** The corner of every hover and press fill: a row's, a text button's, a fold's, a tab's, an open row's title. */
+export const FILL_RADIUS_PT = 1.5 * SPACE_UNIT
+
+/**
+ * Between one text-only button's label and the next's: `CONTROL_GAP_PT` between the buttons' fills, plus each side's
+ * `TEXT_PILL_PAD_X_PT`.
+ */
+export const QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT
 
 /** Between two groups or sections. A rule between them sits halfway. */
 export const SECTION_GAP_PT = 6 * SPACE_UNIT
@@ -67,6 +87,106 @@ export const EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT
 /** The width of the column marks hang in. Text after a mark starts at `EDGE_PT + MARK_PT`. */
 export const MARK_PT = 6 * SPACE_UNIT
 
+/** The narrowest a Status row's text gets, about a long word's width, before the indent steps shrink. */
+export const MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT
+
+/** The smallest indent step, which still sets a child's mark to the right of its parent's. */
+export const MIN_STEP_PT = 3 * SPACE_UNIT
+
+/** The deepest a Status row steps in: a child of a finished subject in a milestone's done fold. */
+export const STATUS_DEEPEST_DEPTH = 3
+
+/** What sets a nested list's indent step, in one unit: its side edges, its mark column, the step's floor, the text its deepest row keeps, and that row's depth. */
+export type IndentSizes = { edge: number; mark: number; minStep: number; minText: number; deepest: number }
+
+export const STATUS_INDENT_PT: IndentSizes = {
+  edge: EDGE_PT,
+  mark: MARK_PT,
+  minStep: MIN_STEP_PT,
+  minText: MIN_TEXT_COLUMN_PT,
+  deepest: STATUS_DEEPEST_DEPTH,
+}
+
+/**
+ * How far each depth of a nested list `width` wide steps in: the mark column's width, or less in a list too narrow for
+ * its deepest row to keep `minText` of text, down to `minStep`. `inset` is how much further in the deepest row's mark
+ * sits than its depth's steps. Every step shrinks alike, so the tree keeps its shape, and the step changes with the
+ * width without a jump.
+ */
+export function indentStep(width: number, s: IndentSizes, inset = 0): number {
+  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest
+
+  return Math.min(s.mark, Math.max(s.minStep, room))
+}
+
+/** How much further in a Status page's rows sit in the point looks: a mark's width under a met goal, whose milestones start at its text. */
+export const statusRowsInsetPt = (isGoalMet: boolean): number => (isGoalMet ? MARK_PT : 0)
+
+/** How a point look nests its Status rows: each depth's step, how much further in its milestones sit, and whether an open done fold's rows sit level with it. */
+export type PointNesting = { step: number; inset: number; isDoneFoldLevel: boolean }
+
+/**
+ * How a point look nests Status rows in a list `width` wide, so the deepest row keeps `minText` of text as long as it
+ * can. The step shrinks first (`indentStep`). At `minStep`, a met goal's milestones, which start a mark further in, step
+ * in less too, down to one step, as the terminal steps them in. Past that, an open done fold's rows stop stepping in
+ * under its line, as in `cellNesting`.
+ */
+export function pointNesting(width: number, s: IndentSizes, isGoalMet: boolean): PointNesting {
+  const metInset = statusRowsInsetPt(isGoalMet)
+  const step = indentStep(width, s, metInset)
+  if (step > s.minStep) return { step, inset: metInset, isDoneFoldLevel: false }
+  const textAt = (inset: number) => width - 2 * s.edge - s.mark - inset - s.deepest * step
+  const inset = isGoalMet ? Math.min(metInset, Math.max(step, textAt(0) - s.minText)) : 0
+
+  return { step, inset, isDoneFoldLevel: textAt(inset) < s.minText }
+}
+
+/** The fewest cells a Status row's text keeps in the terminal and omp, about a long word's width, before rows step in less. */
+export const MIN_TEXT_COLUMN_CELLS = 10
+
+/** The terminal and omp's indent steps, in cells: the full step, its arm and a space, and the narrow step, its arm alone. */
+export const STATUS_STEP_CELLS = { full: 3, narrow: 2 } as const
+
+/** How a whole-cell look steps its Status rows in: each depth's step, and whether an open done fold's rows sit level with it. */
+export type CellNesting = { step: number; isDoneFoldLevel: boolean }
+
+/** Where a whole-cell look draws its deepest Status row's mark, in cells past the list's mark column, at each `step`. */
+export type DeepestMarkAt = (step: number) => number
+
+/** The terminal's deepest row: `STATUS_DEEPEST_DEPTH` steps in, and one step more under a met goal, whose milestones start at its text. */
+export const terminalDeepestAt =
+  (isGoalMet: boolean): DeepestMarkAt =>
+  step =>
+    step * (STATUS_DEEPEST_DEPTH + (isGoalMet ? 1 : 0))
+
+/**
+ * How the terminal and omp nest Status rows in `columns` cells, counted from the list's mark column to the last cell its
+ * text may take, after marks `markCells` wide, with the deepest row's mark at `deepestAt`. They lay out in whole cells,
+ * so the step drops from full to narrow when the deepest row would keep less than `MIN_TEXT_COLUMN_CELLS` of text. Past
+ * that, an open done fold's rows stop stepping in under its line.
+ */
+export function cellNesting(columns: number, markCells: number, deepestAt: DeepestMarkAt): CellNesting {
+  const keepsText = (step: number) => columns - markCells - deepestAt(step) >= MIN_TEXT_COLUMN_CELLS
+  if (keepsText(STATUS_STEP_CELLS.full)) return { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
+
+  return { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: !keepsText(STATUS_STEP_CELLS.narrow) }
+}
+
+/**
+ * How far a row's buttons start left of its text: none at the full step, and the mark column's width at `minStep`, in
+ * proportion between, so the buttons slide with the step. A button's label then has the mark column too at the
+ * narrowest, so it breaks only at its spaces.
+ */
+export function actionsOutdent(step: number, s: IndentSizes): number {
+  return (s.mark * (s.mark - step)) / (s.mark - s.minStep)
+}
+
+/**
+ * How far the path's line stops from the middle of a milestone's mark, above it and below it. Each stretch between two
+ * milestones then leaves the same gap at both marks, and is as long as the milestones are far apart.
+ */
+export const PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT
+
 /**
  * The padding above and below a row's text, closed or open: half of `ITEM_GAP_PT`. A row's padding counts toward the
  * gap beside it, so rows sit `ITEM_GAP_PT` apart and their boxes meet. A closed one-line row is then
@@ -79,3 +199,12 @@ export const BANNER_PAD_Y_PT = CONTROL_GAP_PT
 
 /** The space between two banners. */
 export const BANNER_GAP_PT = CONTROL_GAP_PT
+
+/** The most lines a reply field grows to as its text wraps or takes new lines. Past that its text scrolls. */
+export const REPLY_FIELD_LINES = 6
+
+/**
+ * The widest a text field and the row of buttons under it draw, about 80 characters of 13-point text. A narrower panel
+ * gives them its whole width. omp draws it in its own columns.
+ */
+export const TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT

@@ -1,11 +1,24 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { writeFileSync } from 'node:fs'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guidanceText } from '../../core/domain/model-text'
 import { createInbox } from '../src/host'
 import { OMP } from '../src/texts'
-import { call, deps, endWorld, makeCtx, pi, prompt, record, settle, startWorld, state, w } from './host-harness'
+import {
+  call,
+  deps,
+  endAgent,
+  endWorld,
+  makeCtx,
+  pi,
+  prompt,
+  record,
+  settle,
+  startWorld,
+  state,
+  w,
+} from './host-harness'
 
 beforeEach(startWorld)
 afterEach(endWorld)
@@ -33,18 +46,23 @@ test('the same prompt text typed again after a turn counts as a new turn', async
   expect(state().presence.turnsStarted).toBe(2)
 })
 
-test('a record call shows in the next prompt as a hidden message', async () => {
+test('a record call shows in the next prompt as a hidden message, and again in the first prompt after a compaction', async () => {
   createInbox(pi(), deps())
   await prompt('Add a greeting CLI')
   const answer = await record({ kind: 'task', ask: 'Try the CLI by hand', steps: ['node greet.mjs'] })
   expect(answer.content[0].text).toBe(
-    'Recorded. The user sees it in the /inbox panel. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox panel. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
   )
   expect(state().ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Try the CLI by hand'])
 
   const next = await prompt('How is it going?')
   expect(next.message).toMatchObject({ display: false, attribution: 'agent' })
   expect(next.message.content).toContain('Try the CLI by hand')
+  expect((await prompt('Any news?')).message).toBeUndefined()
+
+  await call('session_compact', { type: 'session_compact', fromExtension: false })
+  const compacted = await prompt('Where were we?')
+  expect(compacted.message.content).toContain('"Try the CLI by hand"; an action for the user (close id: i1)')
 })
 
 test("a question omp's agent records is asked for its context, notes and reason, since omp registers this build's tools", async () => {
@@ -118,7 +136,7 @@ test("record and close draw the person's line under the call while the agent rea
 
   const recorded = await record({ kind: 'task', ask: 'Try the CLI by hand', steps: ['node greet.mjs'] })
   expect(recorded.content[0].text).toBe(
-    'Recorded. The user sees it in the /inbox panel. Its close id is i1. A close id is only for the close tool. Never write one in a reply.',
+    'Recorded. The user sees it in the /inbox panel. Its close id is i1. A close id is only for the inbox tools. Never write one in a reply.',
   )
   expect(drawn('record', recorded)).toEqual(['Task: Try the CLI by hand'])
   expect(w.tools.get('record').describeResult(recorded).body).toEqual([
@@ -136,6 +154,23 @@ test("record and close draw the person's line under the call while the agent rea
   expect(drawn('record', failed)).toEqual(['Could not save the inbox.'])
   const savedBeforeDetails = { content: [{ type: 'text', text: 'Recorded. The user sees it in the /inbox panel.' }] }
   expect(drawn('record', savedBeforeDetails)).toEqual([])
+})
+
+test('a record whose save fails draws its line marked not confirmed', async () => {
+  createInbox(pi(), deps())
+  const theme = { fg: (_color: string, text: string) => text }
+  await record({ kind: 'task', ask: 'Try the CLI by hand' })
+  const sessions = join(w.dir, 'sessions')
+  chmodSync(sessions, 0o500)
+  try {
+    const unsaved = await record({ kind: 'task', ask: 'Sign in to npm' })
+    expect(unsaved.content[0].text).toStartWith('Not confirmed: the inbox hit an error')
+    expect(
+      w.tools.get('record').renderResult(unsaved, { expanded: false, isPartial: false }, theme).render(80),
+    ).toEqual(['Task: Sign in to npm (not confirmed)'])
+  } finally {
+    chmodSync(sessions, 0o700)
+  }
 })
 
 test('only bash, edit and write calls that ran become turn activity', async () => {
@@ -215,6 +250,35 @@ test('an ask dialog becomes turn activity with the answer, and marks only a reco
     'asked the user in a dialog: "Index?" (options: Node / Python (recommended)); "String?" (options: Node / Python); "Past the end?" (options: Node / Python); answer: User selected: Node',
     'asked the user in a dialog: "Negative?" (options: Node / Python); "Marked?" (options: Node / Python (recommended)); answer: User selected: Node',
   ])
+})
+
+test('an ask answer given again after a rewind becomes the resumed run’s activity, and a rewind onto an old answer adds none', async () => {
+  createInbox(pi(), deps())
+  const askCall = { type: 'toolCall', id: 'c1', name: 'ask', arguments: { questions: [{ question: 'Runtime?' }] } }
+  const answer = (id: string, text: string) => ({
+    id,
+    type: 'message',
+    message: {
+      role: 'toolResult',
+      toolName: 'ask',
+      toolCallId: 'c1',
+      content: [{ type: 'text', text }],
+      isError: false,
+    },
+  })
+  const rewind = async (targetId: string, leaf: ReturnType<typeof answer>) => {
+    w.branch = [{ id: 'a1', type: 'message', message: { role: 'assistant', content: [askCall] } }, leaf]
+    await call('session_before_tree', { type: 'session_before_tree', preparation: { targetId } })
+    await call('session_tree', { type: 'session_tree', newLeafId: leaf.id, oldLeafId: 'x' })
+  }
+  await prompt('hello')
+  await endAgent('Asked which runtime.')
+  await settle()
+  await rewind('r1', answer('r1', 'User selected: Node'))
+  expect(state().turn.activity).toEqual([])
+  await rewind('r1', answer('r2', 'User selected: Python'))
+  await call('agent_start', { type: 'agent_start' })
+  expect(state().turn.activity).toEqual(['asked the user in a dialog: "Runtime?"; answer: User selected: Python'])
 })
 
 test('an answered ask dialog closes the question that copies it with the option the person chose', async () => {

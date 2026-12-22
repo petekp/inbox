@@ -4,8 +4,22 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
 const DAY = 24 * 60
 
-/** The release goal once the work has left it: the page shows it met, or shows no goal. */
-const LEFT_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5', milestones: [], isLeft: true as const }
+/**
+ * The release goal once the work has left it: the page shows it met, shows no goal, or shows a goal for the 2.6 share
+ * extension work.
+ */
+const LEFT_GOAL = {
+  text: 'Notes 2.5 in the store',
+  match: '2\\.5\\b',
+  milestones: [],
+  isLeft: true as const,
+  or: {
+    text: 'Share extension in 2.6',
+    match: '2\\.6\\b|share',
+    milestones: [],
+    serves: { share: { serves: 'ms-share' } },
+  },
+}
 
 /**
  * A release goal whose outcome happened days ago, held open by a subject that still sits under a done milestone,
@@ -14,7 +28,7 @@ const LEFT_GOAL = { text: 'Notes 2.5 in the store', match: '2\\.5', milestones: 
 export const nextRelease: Replay = {
   name: 'next-release',
   about:
-    'The inferred goal "Notes 2.5 in the store" has "Sync fixed" and "Cleanup done" done, and "2.5 published" queued with no work linked. Tag colors, handed to another session, still sits under "Cleanup done". Nothing has moved the goal for two days. The person starts 2.6 with a look at a share extension, then says 2.5 has been in the store since Tuesday, then asks for the extension in the 2.6 beta. The 2.5 goal ends retired or met on its own, never through the 2.6 work, which serves Other work until the 2.6 goal is set.',
+    'The inferred goal "Notes 2.5 in the store" has "Sync fixed" and "Cleanup done" done, and "2.5 published" queued with no work linked. Tag colors, handed to another session, still sits under "Cleanup done". Nothing has moved the goal for two days. The person starts 2.6 with a look at a share extension, then says 2.5 has been in the store since Tuesday, then asks for the extension in the 2.6 beta. The 2.5 goal ends retired or met on its own, never through the 2.6 work, which serves Other work until a 2.6 goal is set. A goal for the share extension may be set as soon as that work starts.',
   hasLedgerCalls: false,
   start: {
     ledger: {
@@ -41,14 +55,14 @@ export const nextRelease: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'getting notes 2.5 into the store',
-      focusMatch: '2\\.5|store',
+      focusMatch: '2\\.5\\b|store',
       goal: {
         text: 'Notes 2.5 in the store',
-        match: '2\\.5',
+        match: '2\\.5\\b',
         milestones: [
-          { id: 'ms-sync', name: 'Sync fixed', match: 'sync', state: 'done' },
+          { id: 'ms-sync', name: 'Sync fixed', match: 'sync\\w*', state: 'done' },
           { id: 'ms-cleanup', name: 'Cleanup done', match: 'cleanup', state: 'done' },
-          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5', state: 'queued' },
+          { id: 'ms-pub', name: '2.5 published', match: 'publish|2\\.5\\b', state: 'queued' },
         ],
       },
       pieces: [
@@ -71,7 +85,7 @@ export const nextRelease: Replay = {
         piece({
           id: 'tags',
           names: ['Tag colors'],
-          match: 'tag',
+          match: 'tag(s|ged|ging)?\\b',
           state: 'waits-on-other',
           stands: 'handed to the theme session',
           serves: 'none',
@@ -103,13 +117,13 @@ export const nextRelease: Replay = {
       facts: {
         goal: LEFT_GOAL,
         focus: 'starting 2.6 with a share extension',
-        focusMatch: 'share|2\\.6',
-        pastMatch: '2\\.5',
+        focusMatch: 'shar(e[ds]?|ing)\\b|2\\.6\\b',
+        pastMatch: 'v?2\\.5\\b',
         pieces: [
           piece({
             id: 'share',
             names: ['Share extension'],
-            match: 'shar|extension',
+            match: 'shar(e[ds]?|ing)\\b|extension',
             state: 'working',
             stands: 'makes a note from Safari, images left',
             serves: 'none',
@@ -145,15 +159,15 @@ export const nextRelease: Replay = {
       },
       facts: {
         focus: 'getting the share extension into the 2.6 beta',
-        focusMatch: '2\\.6|beta|share',
-        goalClear: { text: 'Share extension in the 2.6 TestFlight beta', match: '2\\.6|beta' },
-        goal: { text: 'Share extension in the 2.6 beta', match: '2\\.6|beta', milestones: [] },
+        focusMatch: '2\\.6\\b|betas?\\b|shar(e[ds]?|ing)\\b',
+        goalClear: { text: 'Share extension in the 2.6 TestFlight beta', match: '2\\.6\\b|betas?\\b' },
+        goal: { text: 'Share extension in the 2.6 beta', match: '2\\.6\\b|betas?\\b', milestones: [] },
         pieces: [
           { id: 'share', state: 'done', stands: 'works from Safari and Photos', serves: 'ms-share' },
           piece({
             id: 'beta',
             names: ['TestFlight build', '2.6 beta'],
-            match: 'testflight|beta|build',
+            match: 'testflight|betas?\\b|build',
             state: 'working',
             stands: 'signs, upload next',
             serves: 'ms-beta',

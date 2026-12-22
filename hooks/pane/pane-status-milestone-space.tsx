@@ -54,5 +54,12 @@ export function paneMilestoneSpace({
   const spaceAboveOf = (milestones: MilestoneRow[], n: number) =>
     isSpacedAbove(milestones, n, isUnfolded, isCollapsed) ? [gap(milestones, n)] : []
 
-  return { spaceAboveOf, laterLines }
+  /** The padding under the last of `milestones` on desktop, in points, which a section's space below counts. */
+  const padUnderLast = (milestones: MilestoneRow[]) => {
+    const last = milestones.at(-1)
+
+    return look === 'desktop' && last ? padUnder(last) : 0
+  }
+
+  return { spaceAboveOf, laterLines, padUnderLast }
 }

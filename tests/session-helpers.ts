@@ -6,7 +6,7 @@ import type { PrView, Session } from '../types'
 export const LEDGER_REPLY = 'NEW: decide | 1 | Use Node or Python? | Node / Python | Node'
 
 export const finishTurn = (s: Session, reply: string) =>
-  endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, 'go', false).state, reply, false)
+  endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, 'go', false, null).state, reply, false)
 
 export const answer = parseStatus(
   'HEAD: Work offline | Letting the app work without a connection\nNEW: working | Offline mode | queue built',

@@ -1,3 +1,4 @@
+import { isRemoteCommandPress } from './remote-press'
 import type { RemoteViewerUpdate } from '../runtime/remote-viewers'
 import type { RemoteCommand } from './remote-commands'
 import { HERDR_FORMAT } from './herdr'
@@ -17,12 +18,21 @@ export type PressFile = {
   holds: Holds
   /**
    * The outcome of the opens and copies the look ran itself, in the terms of a host's `perform`: why they could not run,
-   * or null. Without it, the host runs them.
+   * or null, and what each one was. A look before `parts` wrote none. Without a result, the host runs them.
    */
-  result?: { error: string | null }
+  result?: { error: string | null; parts?: RanPart[] }
   /** What must still hold when the host applies the press, from the view the look drew. A look before it wrote none. */
   when?: Precondition[]
 }
+
+/** An open or a copy the look ran for a press, as a row's result names it. */
+export type RanPart = { kind: 'open' | 'copy'; name: string; isCommand: boolean }
+
+const isRanPart = (x: unknown): x is RanPart =>
+  isRecord(x) &&
+  (x.kind === 'open' || x.kind === 'copy') &&
+  typeof x.name === 'string' &&
+  typeof x.isCommand === 'boolean'
 
 /** A look at the Status the Herdr look drew, written once the look ended. It has no press. */
 type LookFile = { format: typeof HERDR_FORMAT; id: string; look: ReportedLook }
@@ -37,12 +47,18 @@ export type CollapseFile = {
 /** A report, written while the Herdr look shows a session's PRs tab, that it shows it at `at`. */
 type PrsShownFile = { format: typeof HERDR_FORMAT; id: string; prsShown: { at: number } }
 
+/** A report, written while the Herdr look shows a session's Status, that it shows it at `at`. */
+type StatusShownFile = { format: typeof HERDR_FORMAT; id: string; statusShown: { at: number } }
+
 /** A file the Herdr look writes to a session's press folder. */
-export type HerdrFile = PressFile | LookFile | CollapseFile | PrsShownFile | RemoteCommand | RemoteViewerUpdate
+export type HerdrFile =
+  PressFile | LookFile | CollapseFile | PrsShownFile | StatusShownFile | RemoteCommand | RemoteViewerUpdate
 
 export const isLookFile = (file: HerdrFile): file is LookFile => 'look' in file
 
 export const isPrsShownFile = (file: HerdrFile): file is PrsShownFile => 'prsShown' in file
+
+export const isStatusShownFile = (file: HerdrFile): file is StatusShownFile => 'statusShown' in file
 
 export const isPressFile = (file: HerdrFile): file is PressFile => file.format === HERDR_FORMAT && 'press' in file
 
@@ -54,12 +70,15 @@ export const fileTime = (file: HerdrFile) =>
       ? file.look.endedAt
       : isPrsShownFile(file)
         ? file.prsShown.at
-        : isPressFile(file)
-          ? file.pressedAt
-          : file.collapse.at
+        : isStatusShownFile(file)
+          ? file.statusShown.at
+          : isPressFile(file)
+            ? file.pressedAt
+            : file.collapse.at
 
 /** The field that names what each press acts on: a row's `id`, a PR's `ref`, or none for the PRs tab's own buttons. */
 const PRESS_TARGETS: Record<RowPress['action'] | PrPress['action'], 'id' | 'ref' | null> = {
+  resume: 'id',
   answer: 'id',
   type: 'id',
   explain: 'id',
@@ -73,9 +92,9 @@ const PRESS_TARGETS: Record<RowPress['action'] | PrPress['action'], 'id' | 'ref'
   undo: 'id',
   discard: 'id',
   step: 'id',
+  previews: 'id',
   'remove-goal': 'id',
   'restore-goal': 'id',
-  'take-goal': 'id',
   'thread-address': 'ref',
   'thread-draft': 'ref',
   'thread-discuss': 'ref',
@@ -120,7 +139,10 @@ function holdsProblem(holds: unknown): string | null {
 function resultProblem(result: unknown): string | null {
   if (result === undefined) return null
 
-  return isRecord(result) && (result.error === null || typeof result.error === 'string') ? null : 'result without error'
+  if (!isRecord(result) || (result.error !== null && typeof result.error !== 'string')) return 'result without error'
+  const { parts } = result
+
+  return parts === undefined || (Array.isArray(parts) && parts.every(isRanPart)) ? null : 'result with unreadable parts'
 }
 
 const isTime = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
@@ -170,7 +192,6 @@ export function pressFile(text: string): { ok: true; file: HerdrFile } | { ok: f
     return valid ? { ok: true, file: file as RemoteViewerUpdate } : { ok: false, reason: 'invalid remote viewer' }
   }
   if (file.format === 2 && file.kind === 'command') {
-    const isGoalPress = isRecord(file.press) && file.press.id === 'goal'
     const valid =
       typeof file.id === 'string' &&
       /^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(file.id) &&
@@ -179,23 +200,11 @@ export function pressFile(text: string): { ok: true; file: HerdrFile } | { ok: f
       isTime(file.issuedAt) &&
       Number.isSafeInteger(file.issuedAt) &&
       file.issuedAt >= 0 &&
+      (file.expiresAt === undefined ||
+        (isTime(file.expiresAt) && Number.isSafeInteger(file.expiresAt) && file.expiresAt >= 0)) &&
       typeof file.expected === 'string' &&
       file.expected.length <= 16000 &&
-      pressProblem(file.press) === null &&
-      isRecord(file.press) &&
-      typeof file.press.id === 'string' &&
-      (isGoalPress || /^[if]\d{1,16}$/.test(file.press.id)) &&
-      (file.press.action === 'type'
-        ? typeof file.press.text === 'string' && file.press.text.trim() !== '' && file.press.text.length <= 8000
-        : file.press.action === 'answer'
-          ? !isGoalPress &&
-            typeof file.press.option === 'string' &&
-            file.press.option.length <= 8000 &&
-            file.press.option.trim() !== ''
-          : (isGoalPress
-              ? ['remove-goal', 'restore-goal', 'take-goal']
-              : ['done', 'address', 'undo', 'dismiss', 'discuss', 'explain', 'compare', 'issue', 'discard']
-            ).includes(String(file.press.action)))
+      isRemoteCommandPress(file.press)
     return valid ? { ok: true, file: file as RemoteCommand } : { ok: false, reason: 'invalid remote command' }
   }
   if (file.format !== HERDR_FORMAT) return { ok: false, reason: `unknown format ${String(file.format)}` }
@@ -208,6 +217,11 @@ export function pressFile(text: string): { ok: true; file: HerdrFile } | { ok: f
     return isRecord(file.prsShown) && isTime(file.prsShown.at)
       ? { ok: true, file: file as PrsShownFile }
       : { ok: false, reason: 'prsShown without a time' }
+  }
+  if ('statusShown' in file) {
+    return isRecord(file.statusShown) && isTime(file.statusShown.at)
+      ? { ok: true, file: file as StatusShownFile }
+      : { ok: false, reason: 'statusShown without a time' }
   }
   if ('collapse' in file) {
     const c = file.collapse

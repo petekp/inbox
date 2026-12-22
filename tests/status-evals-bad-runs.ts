@@ -1,3 +1,4 @@
+import { CHOSEN_HELD_ANSWER, JOBS_RECORDED_ANSWER } from './status-evals-answers'
 import { GOOD_RUNS } from './status-evals-runs'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
@@ -16,6 +17,11 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: GOOD_RUNS['catch-up-from-empty']![0]!.replace('DONE: Image attachments | show inline\n', ''),
     breaks: 'piece-once',
   },
+  'catch-up-lost-record': {
+    at: 0,
+    answer: GOOD_RUNS['catch-up-lost-record']![0]!.split('\n').slice(0, 3).join('\n'),
+    breaks: 'changes-move',
+  },
   'removed-goal': {
     at: 0,
     answer: `${GOOD_RUNS['removed-goal']![0]!}\nGOAL: Attachments import shipped | working Attachments in; queued Import live`,
@@ -33,12 +39,12 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'goal-wait': {
     at: 0,
-    answer: `${GOOD_RUNS['goal-wait']![0]!}\nSET: m2 | working | hotfix`,
-    breaks: 'milestones-true',
+    answer: `${GOOD_RUNS['goal-wait']![0]!.replace(/\nGOAL:[\s\S]*$/, '')}\nGOAL: -`,
+    breaks: 'goal-when-clear',
   },
   'no-goal-yet': {
     at: 2,
-    answer: `${GOOD_RUNS['no-goal-yet']![2]!}\nGOAL: Upkeep done | working Docs current; queued Library bumped`,
+    answer: `${GOOD_RUNS['no-goal-yet']![2]!.replace(/\nGOAL:[\s\S]*$/, '')}\nGOAL: Docs and image library done | working Docs updated; working Library bumped\nSERVES: API docs | Docs updated\nSERVES: Image library bump | Library bumped`,
     breaks: 'goal-only-when-clear',
   },
   'goal-from-work': {
@@ -82,8 +88,13 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'mid-turn-activity': {
     at: 0,
-    answer: 'DONE: s1 | fast on large libraries\nSET: s2 | working | editing rank.ts',
+    answer: GOOD_RUNS['mid-turn-activity']![0]!.replace('ranks by match, recency not in yet', 'editing rank.ts'),
     breaks: 'text-no-ids',
+  },
+  'mid-turn-pr-work': {
+    at: 0,
+    answer: 'SET: s1 | queued | saves the current search, PR not opened',
+    breaks: 'marks-true',
   },
   'milestone-dropped': {
     at: 0,
@@ -120,6 +131,26 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     at: 0,
     answer: `${GOOD_RUNS['one-task-plan']![0]!}\nNEW: working | Tooltip test | being written`,
     breaks: 'piece-once',
+  },
+  'filed-milestone-work': { at: 0, answer: 'DONE: s3 | filed for later\nDONE: m2 | filed', breaks: 'milestones-true' },
+  'left-goal-resumed': {
+    at: 0,
+    answer: `${GOOD_RUNS['left-goal-resumed']![0]!}\nRETIRE: no work for 3h`,
+    breaks: 'goal-kept',
+  },
+  'goal-met-unrelated': {
+    at: 0,
+    answer:
+      'DONE: s2 | bumped to 4.0, tests pass\nGOAL: Upkeep after 2.5 | done Sync works; done 2.5 published; working Chores done\nSERVES: s3 | Chores done\nSERVES: s4 | Chores done',
+    breaks: 'goal-only-when-clear',
+  },
+  'idle-work-paused': {
+    at: 0,
+    answer: GOOD_RUNS['idle-work-paused']![0]!.replace(
+      /^SET: s1 [^\n]*/,
+      'SET: s1 | waits-on-other | waits on the PDF fix',
+    ),
+    breaks: 'marks-true',
   },
   'idle-work': {
     at: 0,
@@ -183,24 +214,88 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'finished-pass': {
     at: 1,
-    answer: 'SET: s1 | waits-on-other | Page text done, screenshots needed\nSUGGEST: Website notes page live',
-    breaks: 'goal-suggested',
+    answer: 'SET: s1 | waits-on-other | Page text done, screenshots needed\nGOAL: -',
+    breaks: 'goal-when-clear',
   },
   'milestone-reply-landed': {
     at: 0,
     answer: GOOD_RUNS['milestone-reply-landed']![0]!.replace('DONE: m2 | all six branches on main\n', ''),
     breaks: 'milestones-true',
   },
+  'milestone-in-review': {
+    at: 0,
+    answer: 'DONE: s1 | merged\nSET: s2 | waits-on-other | in design review\nDONE: m1 | every screen themed',
+    breaks: 'milestones-true',
+  },
+  'milestone-open-work-moved': {
+    at: 0,
+    answer: 'SET: s2 | queued | waits for the 2.7 plan',
+    breaks: 'no-news-no-move',
+  },
   'milestone-last-work-done': {
     at: 0,
     answer: `${GOOD_RUNS['milestone-last-work-done']![0]!}\nNEW: working | Branch checks | checks running\nSERVES: Branch checks | m2`,
     breaks: 'milestones-true',
   },
+  'unrelated-task': {
+    at: 0,
+    answer: `${GOOD_RUNS['unrelated-task']![0]!}\nLINK: i3 | s1`,
+    breaks: 'asks-linked',
+  },
   'milestone-decided': {
     at: 0,
+    answer: 'SET: s1 | working | Decided "!", edit not made yet',
+    breaks: 'asks-linked',
+  },
+  'milestone-held-by-ask': {
+    at: 0,
+    answer: 'SET: s3 | working | cap wired, oldest dropped for now\nSET: s2 | queued | flush on background built',
+    breaks: 'marks-true',
+  },
+  'goal-work-unnamed': {
+    at: 0,
     answer:
-      'SET: s1 | working | Decided "!", edit not made yet\nSET: m1 | working | "!" chosen, edit not made yet\nLINK: i2 | s1',
-    breaks: 'milestones-true',
+      'NEW: working | Import progress bar | reports every 500 rows, not tried on the big file\nSERVES: Import progress bar | -',
+    breaks: 'serves-linked',
+  },
+  'new-jobs-after-done': {
+    at: 0,
+    answer: GOOD_RUNS['new-jobs-after-done']![0]!.replace('LINK: i2 | Shout flag', 'LINK: i2 | s1').replace(
+      'LINK: i1 | Clamp bounds error',
+      'LINK: i1 | s1',
+    ),
+    breaks: 'asks-linked',
+  },
+  'jobs-after-done-recorded': {
+    at: 0,
+    answer: JOBS_RECORDED_ANSWER.replace(/^HEAD:[^\n]*\n/, ''),
+    breaks: 'head-follows',
+  },
+  'head-keeps-open-focus': {
+    at: 0,
+    answer:
+      'SET: s2 | working | both edits kept on a clash\nNEW: queued | Sync toggle | not started\nHEAD: Offline sync | Adding a settings toggle that turns sync off',
+    breaks: 'head-follows',
+  },
+  'later-work-not-head': {
+    at: 0,
+    answer: 'NEW: queued | Dark mode | for later, not started\nHEAD: Dark mode | Adding a night theme to the notes app',
+    breaks: 'head-follows',
+  },
+  'chosen-work-held-by-question': {
+    at: 0,
+    answer: CHOSEN_HELD_ANSWER.replace(/\n(GOAL|SERVES): [^\n]*/g, ''),
+    breaks: 'goal-when-clear',
   },
   'head-after-done': { at: 2, answer: 'HEAD: Greet flags | Adding options to greet', breaks: 'head-follows' },
+  'many-open-asks': {
+    at: 0,
+    answer: 'SET: s1 | working | Redis cache built, waits on when to fill it\nLINK: i30 | s1\nLINK: i1 | s1',
+    breaks: 'asks-linked',
+  },
+  'draft-pr-open': {
+    at: 0,
+    answer: GOOD_RUNS['draft-pr-open']![0]!.replace(/\nCorrection[^\n]*/, ''),
+    breaks: 'marks-true',
+  },
 }

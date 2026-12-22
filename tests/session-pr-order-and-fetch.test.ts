@@ -25,7 +25,7 @@ const openPr = (number: number): PrView => ({
   checks: [],
 })
 
-test('an order_prs call ranks its PRs above the rest, tracks one the session lacks past the PR limit without linking it, ranks a merged PR no longer and takes it off a tab no look shows, keeps a dismissed PR’s place for Undo, and an empty call clears it', () => {
+test('an order_prs call ranks its PRs above the rest, tracks one the session lacks past the PR limit without linking it, ranks a merged PR no longer and takes it off a tab no look shows, keeps a dismissed PR’s place for Undo and does not count it as new to the tab, and an empty call clears it', () => {
   const linked = Array.from({ length: MAX_PRS + 3 }, (_, n) => n + 1)
   const base = emptySession()
   const s: Session = {
@@ -44,7 +44,7 @@ test('an order_prs call ranks its PRs above the rest, tracks one the session lac
     null,
   )
   expect(order.personLine).toBe('PR order: Merge in this order, 3 PRs')
-  expect(order.result).toContain('1 of them was not in the tab yet')
+  expect(order.result).toContain('#20 was not in the tab yet.')
   expect(order.state.ledger.prs).toEqual(s.ledger.prs)
   const fetched = withFetchedPrs(order.state, { 'acme/app#20': openPr(20) }, null, false, 1)
   const tab = (x: Session) => sessionView(x, at + 2 * 60_000, 1000, NO_HOLDS).prs
@@ -82,6 +82,19 @@ test('an order_prs call ranks its PRs above the rest, tracks one the session lac
     [3, true],
     [1, true],
   ])
+  const reorderedAfterDismiss = recorded(
+    CLAUDE_CODE,
+    dismissed,
+    'order_prs',
+    { repo: 'acme/app', numbers: [20, 3], label: 'Merge in this order', why: '#20 is smaller.' },
+    at,
+    TOOL_FIELDS,
+    null,
+  ).result
+  expect(reorderedAfterDismiss).not.toContain('not in the tab yet')
+  expect(reorderedAfterDismiss).toContain(
+    '#20 was dismissed from the tab and stays off it. Its line in the Closed list at the end of',
+  )
   const undone = press(dismissed, { action: 'pr-undo', ref: 'acme/app#20' })
   expect(ranks(undone).slice(0, 3)).toEqual(ranks(fetched).slice(0, 3))
   const onlyRanked = recorded(
@@ -195,7 +208,7 @@ const pressed = (s: Session, p: Parameters<typeof applyPrPress>[3], at: number) 
   return { ...s, ledger: r.ledger, lastActions }
 }
 
-test('after the order is cleared a dismissed PR stays off the tab, and Undo links it again only if the session had linked it', () => {
+test('after the order is cleared a dismissed PR stays off the tab, and Undo links it again, even one only the order showed', () => {
   const s = linkedSession([1, 2])
   const at = 1_000_000
   const ordered = orderedAndFetched(s, [40, 2], at)
@@ -214,7 +227,7 @@ test('after the order is cleared a dismissed PR stays off the tab, and Undo link
   expect(undone.ledger.prs).toEqual(s.ledger.prs)
   expect(drawnNumbers(undone, at)).toContain(40)
   expect(drawnNumbers(clear(undone), at)).not.toContain(40)
-  expect(pressed(clear(rankedGone), { action: 'pr-undo', ref: 'acme/app#40' }, at)).toBeNull()
+  expect(pressed(clear(rankedGone), { action: 'pr-undo', ref: 'acme/app#40' }, at)?.ledger.prs).toContain('acme/app#40')
 })
 
 test('a fetch that finds a ranked PR merged settles its block as Merged under the ranked PRs, keeps it in the order for Undo, and Undo keeps it on the tab for good', () => {

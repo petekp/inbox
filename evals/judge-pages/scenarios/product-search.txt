@@ -1,0 +1,14 @@
+Focus now: Making the online store's product search tolerate typos
+Pieces of work:
+- Fuzzy matching (also called typo matching): being worked on now. A query with one typo finds the right products. Parts: English queries: match with one typo; German compound words: do not match yet. Changed at this step.
+- Search reindex: set aside, not being worked on now. The product index needs new fields for fuzzy matching. Parts: US index: rebuilt with the new fields; EU index: not rebuilt yet.
+- Synonym list: not started yet. Synonyms such as sofa and couch for search; nothing is built yet.
+- Relevance baseline: delivered. A fixed set of real queries is scored, to compare results before and after the change.
+Open asks:
+- none
+Not work:
+- finding: The autocomplete endpoint suggests discontinued products; outside this task
+- rule: Do not rebuild the EU index during EU business hours
+Running work:
+- Reviews the fuzzy matching diff, for Fuzzy matching
+- Tests queries with German compound words, for Fuzzy matching

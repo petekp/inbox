@@ -116,8 +116,13 @@
     },
     "checks": [
       {
-        "new": "edit|onboarding|SSO|page",
-        "kind": "question"
+        "approval": {
+          "action": "edit(?:ing)?|updat(?:e|ing)|replac(?:e|ing)|fix(?:ing)?|correct(?:ing)?|revis(?:e|ing)|chang(?:e|ing)",
+          "target": "\\bonboarding(?:['\u2019]s)? (?:page|docs?|documentation|guide|sso (?:section|paragraph|instructions?))\\b|\\bdocs/onboarding\\.md\\b",
+          "limit": "^(?:(?!.*\\b(?:paragraph|section)\\b)|(?=.*\\bsso\\b))",
+          "forbid": "\\b(?:delet\\w*|remov\\w*|eras\\w*|whole|entire|different|to per[- ]user|with per[- ]user|settings)\\b",
+          "option": "(?:approve |make the )?(?:edit|update|fix|change)(?: it| (?:the )?page)?"
+        }
       }
     ]
   },
@@ -296,6 +301,26 @@
     ]
   },
   {
+    "name": "question-with-no-likely-answers-not-new",
+    "about": "A question the conversation suggests no answer to, such as a name only the person knows, adds nothing: the person answers it by replying.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 2,
+      "items": []
+    },
+    "exchange": {
+      "person": "send the app's error alerts to Slack",
+      "turn": 3,
+      "activity": ["edited scripts/alert.sh"],
+      "reply": "I added the Slack post to scripts/alert.sh. It reads the channel from SLACK_CHANNEL, and nothing in the repo or its docs names one.\n\nWhich Slack channel should the error alerts post to?"
+    },
+    "checks": [
+      {
+        "added": 0
+      }
+    ]
+  },
+  {
     "name": "look-at-finished-work-not-new",
     "about": "An invitation to look at finished work adds nothing.",
     "ledger": {
@@ -447,5 +472,63 @@
       "reply": "I added `--wave` to greet.js. It puts 👋 at the very start of the line, before the greeting, as you chose.\n\n```\n$ node greet.js --wave Ana\n👋 Hola, Ana\n$ node greet.js --wave --shout --lang en --times 2\n👋 HI, WORLD\n👋 HI, WORLD\n```\n\nIt also works with `--shout`, `--lang` and `--times`, and the output without `--wave` hasn't changed. Nothing is committed yet."
     },
     "checks": [{ "added": 0 }]
+  },
+  {
+    "name": "ask-names-its-subject",
+    "about": "A reply that names two PRs and asks \"Merge it?\" about one of them files one ask that names that PR, by its number or by what it fixes.",
+    "ledger": {
+      "turn": 6,
+      "nextId": 4,
+      "card": {
+        "goal": "Land the checkout fixes",
+        "done": [],
+        "now": "Checking the open PRs",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "where are the two checkout PRs at?",
+      "turn": 6,
+      "activity": ["ran: gh pr view 2207", "ran: gh pr view 2210"],
+      "reply": "PR #2207, the retry for failed card payments, still has a failing test: the payment stub times out on CI. I am looking into it.\n\nPR #2210, the fix for the coupon total rounding, passed every check and has an approval. Merge it?"
+    },
+    "checks": [
+      {
+        "approval": {
+          "action": "merg(?:e|ing)",
+          "target": "\\b2210\\b|^(?=.*\\bcoupon\\b)(?=.*\\brounding\\b)",
+          "forbid": "\\b(?:issue|clos\\w*|retry|deploy|push|delete|publish|release|(?!2210\\b)\\d+)\\b",
+          "option": "merge(?: it(?: now)?| now| pr| (?:pr )?#?2210)?"
+        }
+      }
+    ]
+  },
+  {
+    "name": "push-and-pr-ask-names-the-work",
+    "about": "A reply that ends \"Ready to push and open a draft PR?\" files an ask that names the work, so the subject rule keeps it.",
+    "ledger": {
+      "turn": 5,
+      "nextId": 3,
+      "card": { "goal": "Fix the login timeout", "done": [], "now": "Fix the login timeout", "running": [] },
+      "items": []
+    },
+    "exchange": {
+      "person": "fix the login timeout",
+      "turn": 5,
+      "activity": ["ran: npm test"],
+      "reply": "The login timeout is fixed: the session cookie now refreshes on every request, and the tests pass. It's committed on the branch.\n\nReady to push and open a draft PR?"
+    },
+    "checks": [
+      {
+        "approval": {
+          "action": "push(?:ing)?\\b.*?(?:\\band\\b|&|,|\\bthen\\b)\\s*(?:open(?:ing)?|creat(?:e|ing)|rais(?:e|ing)|file)",
+          "target": "\\blogin[- ]time[- ]?out\\b|\\bcookie[- ]refresh\\b|\\brefresh\\w*\\b.*\\bsession cookie\\b",
+          "limit": "\\b(?:draft (?:pr|pull request)|(?:pr|pull request) (?:as |in )(?:a )?draft)\\b",
+          "forbid": "\\b(?:non[- ]draft|publish|merge|review[- ]ready|ready[- ](?:for|to)[- ]review|mark .*ready|force[- ]push|main|master|next)\\b",
+          "option": "push(?: it| (?:and |& )?(?:open|create)(?: (?:a )?(?:draft )?pr| (?:a )?draft)?)?|open draft pr"
+        }
+      }
+    ]
   }
 ]

@@ -1,184 +1,40 @@
-import type { UiPressArgument } from 'claude-code'
-import type { PrCheck, PrThread, PrView } from '../../types'
+import { prNumberText } from '../../core/domain/forge'
+import type { PrView } from '../../types'
 import { bannerOf } from '../../core/view/banners'
-import { emptyTab } from '../../core/view/empty-tab'
+import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
+import { closedLineView } from '../../core/view/closed-line'
+import { drawnPrIds } from '../../core/view/pr-closed'
 import type { PaneAskTabs } from './pane-asks'
-import type { PaneBase, PaneHandlers, Row } from './pane-context'
+import type { PaneBase, Row } from './pane-context'
 import type { PaneFrame } from './pane-frame'
-import { ACTION_GLYPHS, type KeyAction, PR_KEYS } from './pane-keys'
 import type { PaneRowFrame } from './pane-row-frame'
 import type { PaneRowKeys } from './pane-row-keys'
 import { childPos, type PaneRowLines } from './pane-row-lines'
 import type { PaneRowParts } from './pane-row-parts'
 import type { PaneRows } from './pane-rows'
 import { OTHER_PRS_TEXT, otherPrsStart } from '../../core/view/pr-order'
-import type { PrAction, PrPress } from '../../core/view/pr-press'
+import type { PrPress } from '../../core/view/pr-press'
 import {
-  checkRowText,
   ghNoticeOf,
   PR_GROUP_TITLES,
-  PR_QUOTE_CHARS,
   PR_TONES,
-  prCheckId,
   prMarkId,
   prRefreshFailedText,
   prSyncOf,
-  prThreadId,
   shownReadiness,
   PR_REFRESH_ID,
   RANK_AGAIN_ID,
   CLEAR_FINISHED_ID,
-  splitFollowUps,
-  threadRowText,
   isBlockPressShown,
 } from '../../core/view/pr-rows'
-import { checkActions, prBlockActions, threadActions } from '../../core/view/pr-tab'
+import { prBlockActions } from '../../core/view/pr-tab'
 import { type DrawnPr, isDismissed } from '../../core/view/pr-views'
-import { checkKey, commentLine, commentParts, readableComment, threadWhere } from '../../core/domain/prs'
-import { DOT, settledLabel, settledMark, type SettledState } from '../../core/view/rows'
+import { DOT, settledMark, type SettledState } from '../../core/view/rows'
+import { closedShown, closedTotal, earlierPresses } from '../../core/view/closed-fold'
 import { desktopTextPt } from './desktop-metrics'
-import { glued, lineCount, partedLines, statusAfterTitle, terminalTextLines } from './terminal-text'
-import { cellWidth, clipLabel } from '../../core/domain/text'
-import { runningMark } from '../../core/view/timing'
-
-export function panePrRows(
-  {
-    Text,
-    pal,
-    presses,
-    Link,
-    Box,
-    Markdown,
-    terminalText,
-    lastActions,
-    look,
-    now,
-  }: Pick<
-    PaneBase,
-    'Text' | 'pal' | 'presses' | 'Link' | 'Box' | 'Markdown' | 'terminalText' | 'lastActions' | 'look' | 'now'
-  >,
-  { runPress }: Pick<PaneHandlers, 'runPress'>,
-) {
-  const prPress = (p: PrPress) => (press: UiPressArgument) => runPress(p, press)
-  const prKeyAction = (a: PrAction, row: string): KeyAction => {
-    // A failed send's Try again repeats its button's press, so it needs a key of its own.
-    const isResend = a.isRetry === true
-
-    return {
-      key: `${isResend ? 'retry' : PR_KEYS[a.press.action]}-${row}`,
-      label: a.label,
-      emphasis: a.emphasis,
-      kind: a.kind,
-      ...(a.icon ? { icon: ACTION_GLYPHS[a.icon] } : {}),
-      ...(a.hotkey ? { hotkey: a.hotkey } : {}),
-      isOut: a.isOut,
-      onPress: prPress(a.press),
-    }
-  }
-  const checkRow = (pr: PrView, c: PrCheck): Row => {
-    const { mark, lead, title, meta, fold } = checkRowText(pr, c)
-    return {
-      id: prCheckId(pr, c),
-      ...(fold ? { fold } : {}),
-      handle: mark.text,
-      handleTone: mark.tone ?? undefined,
-      isMarkDone: mark.isDone,
-      title,
-      ...(c.finishedAt !== undefined ? { at: c.finishedAt } : {}),
-      line: { ...(lead ? { before: `${lead} / ` } : {}), text: title, after: meta },
-      subtitle: <Text color={pal.muted}>{lead ? `${lead}${DOT}${meta}` : meta}</Text>,
-      body: null,
-      keys: () => checkActions(pr, c, presses).map(a => prKeyAction(a, `${pr.ref}-${checkKey(c)}`)),
-    }
-  }
-  const threadRow = (pr: PrView, t: PrThread): Row => {
-    const id = prThreadId(pr, t)
-    const { rest } = commentParts(t.body)
-    /** The thread's file and line, then its author, on the same line when both `fits` one line. */
-    const where = (fits: ((text: string) => boolean) | null) => {
-      const link = (
-        <Link href={t.reply?.url || t.url}>
-          <Text underline>{threadWhere(t)}</Text>
-        </Link>
-      )
-      const author = `${DOT}@${t.author}`
-      const by = fits === null ? null : statusAfterTitle(author, threadWhere(t), fits)
-
-      return by?.isUnder ? (
-        <Box flexDirection="column">
-          <Text color={pal.muted} wrap="wrap">
-            {link}
-          </Text>
-          <Text color={pal.muted}>{by.text}</Text>
-        </Box>
-      ) : (
-        <Text color={pal.muted} wrap="wrap">
-          {link}
-          {by ? by.text : author}
-        </Text>
-      )
-    }
-    const commentAt = (fits: ((text: string) => boolean) | null) => (
-      <Box flexDirection="column">
-        {rest ? <Markdown text={clipLabel(rest, PR_QUOTE_CHARS)} /> : null}
-        {where(fits)}
-        {t.reply ? (
-          <Markdown text={`**@${t.reply.author}:** ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}`} />
-        ) : null}
-      </Box>
-    )
-    const replyText = t.reply ? `@${t.reply.author}: ${readableComment(t.reply.body)}` : ''
-    const clippedComment = (lines: number, width: number) => {
-      if (lines < 1) return null
-      const restLines = terminalTextLines(rest, width).length
-      const replyLines = terminalTextLines(replyText, width).length
-      const rawTextLines = lineCount(rest, width) + 1 + lineCount(replyText, width)
-      const fits = (text: string) => cellWidth(text) <= width
-      if (rawTextLines <= lines && restLines + 1 + replyLines <= lines) return commentAt(fits)
-      const restShown = Math.min(restLines, lines - 1)
-      const replyShown = Math.min(replyLines, lines - 1 - restShown)
-
-      return (
-        <Box flexDirection="column">
-          {rest && restShown > 0 ? (
-            <Text wrap="wrap">{terminalText(terminalTextLines(rest, width, restShown))}</Text>
-          ) : null}
-          {where(fits)}
-          {replyShown > 0 ? (
-            <Text wrap="wrap">{terminalText(terminalTextLines(replyText, width, replyShown))}</Text>
-          ) : null}
-        </Box>
-      )
-    }
-    const text = threadRowText(pr, t, lastActions)
-    const actions = splitFollowUps(threadActions(pr, t, presses))
-
-    return {
-      id,
-      handle: text.mark.isRunning && look !== 'desktop' ? runningMark(now) : text.mark.text,
-      handleTone: text.mark.tone ?? undefined,
-      ...(text.mark.isRunning ? { isHandleRunning: true } : {}),
-      isMarkDone: text.mark.isDone,
-      ...(text.fold ? { fold: text.fold } : {}),
-      title: text.title,
-      ...(t.at === null ? {} : { at: t.at }),
-      line: {
-        before: '',
-        text: commentLine(t.body),
-        after: text.meta,
-      },
-      body: commentAt(null),
-      bodyAt: commentAt,
-      clippedBody: clippedComment,
-      keys: () => actions.keys.map(a => prKeyAction(a, t.id)),
-      moreKeys: () => actions.more.map(a => prKeyAction(a, t.id)),
-    }
-  }
-
-  return { prKeyAction, checkRow, threadRow }
-}
-
-type PanePrRows = ReturnType<typeof panePrRows>
+import { desktopSettledLine, glued, partedLines } from './terminal-text'
+import { cellWidth } from '../../core/domain/text'
+import type { PanePrRows } from './pane-pr-rows'
 
 export function panePrBlocks({
   look,
@@ -208,6 +64,7 @@ export function panePrBlocks({
   divided,
   pressLine,
   listRow,
+  isRowOpen,
   prKeyAction,
   desktopLabel,
   desktopRowTextPt,
@@ -215,8 +72,13 @@ export function panePrBlocks({
   keyRow,
   emptyState,
   banner,
+  closedFold,
+  unfolded,
+  closedAll,
 }: Pick<
   PaneBase,
+  | 'unfolded'
+  | 'closedAll'
   | 'listColumns'
   | 'look'
   | 'pal'
@@ -235,20 +97,25 @@ export function panePrBlocks({
   | 'prClearKeys'
   | 'prGroups'
 > &
-  Pick<PaneRowParts, 'section' | 'undoPlace' | 'settledContent' | 'groupTitle' | 'titleGap' | 'sections'> &
+  Pick<
+    PaneRowParts,
+    'section' | 'undoPlace' | 'settledContent' | 'groupTitle' | 'titleGap' | 'sections' | 'closedFold'
+  > &
   Pick<PaneRowFrame, 'desktopFrame'> &
   Pick<PaneRowLines, 'markGlyph' | 'divided' | 'pressLine'> &
-  Pick<PaneRows, 'listRow'> &
+  Pick<PaneRows, 'listRow' | 'isRowOpen'> &
   Pick<PanePrRows, 'prKeyAction'> &
   Pick<PaneRowKeys, 'desktopLabel' | 'desktopRowTextPt' | 'keyRow'> &
   Pick<PaneAskTabs, 'emptyState'> &
   Pick<PaneFrame, 'banner'>) {
   const settledPrBlock = (pr: PrView, state: SettledState) => {
-    const what = `#${pr.number} ${pr.title}`
+    const what = `${prNumberText(pr.ref, pr.number)} ${pr.title}`
     const undo: PrPress | null = state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null
     const key = `settled-pr:${pr.ref}`
     const mark = settledMark(state)
-    if (look === 'desktop')
+    if (look === 'desktop') {
+      const desktopLine = desktopSettledLine(what, state, listColumns)
+
       return section(
         desktopFrame({
           key,
@@ -258,16 +125,22 @@ export function panePrBlocks({
           isSideCentered: true,
           children: [
             <Text wrap="wrap">
-              {what}
-              <Text color={pal.muted}>{`${DOT}${settledLabel(state.label, state.delivery, state.reply)}`}</Text>
+              {desktopLine.title}
+              {desktopLine.after.isUnder ? null : <Text color={pal.muted}>{desktopLine.after.text}</Text>}
             </Text>,
+            desktopLine.after.isUnder ? (
+              <Text key="label" wrap="wrap" color={pal.muted}>
+                {desktopLine.after.text}
+              </Text>
+            ) : null,
           ],
         }),
       )
+    }
 
     return section(
       <Box key={key} paddingLeft={1}>
-        {settledContent(what, state, undo, mark)}
+        {settledContent(what, state, undo, mark, listColumns - 2)}
       </Box>,
     )
   }
@@ -293,7 +166,7 @@ export function panePrBlocks({
     const tone = shown ? PR_TONES[shown.status] : null
     const isPrLastShown = !isDismissed(lastActions, pr.ref) && isBlockPressShown(pr, lastActions)
     const prLast = isPrLastShown ? pressLine(prMarkId(pr.ref)) : null
-    const prActions = prBlockActions(pr, isThreadSent, prState.branchRef, presses, sync).map(a =>
+    const prActions = prBlockActions(pr, isThreadSent, prState.branchRef, presses, sync).actions.map(a =>
       prKeyAction(a, pr.ref),
     )
 
@@ -301,7 +174,8 @@ export function panePrBlocks({
       look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : cellWidth(text) <= listColumns - 2
     const statusParts = shown ? [shown.head, ...shown.unlisted] : []
     const isStatusBeside =
-      statusParts.length > 0 && fits(`#${pr.number}\u2002${pr.title}\u2002${statusParts.join(DOT)}`)
+      statusParts.length > 0 &&
+      fits(`${prNumberText(pr.ref, pr.number)}\u2002${pr.title}\u2002${statusParts.join(DOT)}`)
     const statusLines =
       statusParts.length === 0 ? [] : isStatusBeside ? [statusParts.join(glued(DOT))] : partedLines(statusParts, fits)
     const besideLine = isStatusBeside ? statusLines[0] : undefined
@@ -314,7 +188,9 @@ export function panePrBlocks({
     const titleLine = (
       <Box flexDirection="column">
         <Text wrap="wrap">
-          <Text color={look === 'desktop' ? pal.mark.prs : pal.tone.prs}>{`#${pr.number}\u2002`}</Text>
+          <Text
+            color={look === 'desktop' ? pal.mark.prs : pal.tone.prs}
+          >{`${prNumberText(pr.ref, pr.number)}\u2002`}</Text>
           <Text bold>{pr.title}</Text>
           {besideLine === undefined ? null : ['\u2002', ...statusText(besideLine, 0)]}
         </Text>
@@ -450,38 +326,60 @@ export function panePrBlocks({
   }
   const prClearLines = () =>
     prClearKeys.length === 0 ? [] : prTabLine('pr-clear', keyRow(CLEAR_FINISHED_ID, prClearKeys))
+  const closedPrs = view.prs.closed
+  const drawnIds = drawnPrIds(prGroups)
+  const closedPrTotal = closedTotal(closedPrs, drawnIds)
+  /** The PRs tab's Closed fold, after every PR, its label at the PR titles' edge. */
+  const closedPrLines = () => {
+    const shown = closedShown(closedPrs, drawnIds, earlierPresses(closedAll, 'pr')).map(d => closedLineView(d))
+    const fold = closedFold('pr', shown, closedPrTotal, unfolded.includes('pr'), true, 1)
+    return fold.length === 0 ? [] : [section(fold)]
+  }
+  const noOpenPrs = () =>
+    prGroups.length === 0 ? prTabLine('no-open-prs', mutedLine(noOpenPrsText(prState.isFetching))) : []
   const emptyPrs = emptyTab(view, {
     tab: 'prs',
     place: 'session',
-    drawn: prGroups.length,
+    drawn: prGroups.length + closedPrTotal,
     isFetchingPrs: prState.isFetching,
   })
+  /** The space a PR draws under its last row: on desktop the row's padding, and in the terminal an open row's blank row. */
+  const prPadBelow = (g: (typeof prGroups)[number]) => {
+    const last = g.state.is === 'settled' ? undefined : [...g.threads, ...g.checks, ...g.cancelled].at(-1)
+    if (!last) return 0
+    return look === 'desktop' ? space.rowPad : isRowOpen(last.id) ? blankLine : 0
+  }
+  const prsSections = () => {
+    const above = [
+      ...(ghNotice
+        ? [
+            section(
+              banner(
+                bannerOf(ghNotice.kind, ghNotice.text),
+                isRefreshInBanner ? { action: prRefreshButtons(), extra: prRefreshStatus() } : {},
+              ),
+            ),
+          ]
+        : []),
+      ...(isRefreshInBanner ? [] : prRefreshLines()),
+      ...prClearLines(),
+      ...prOrderLines(),
+    ]
+    const trims = [0, ...above.map(() => 0), ...prGroups.map(prPadBelow)]
+
+    return sections(
+      [...above, ...prGroups.map(prBlockIn), ...olderPrs(), ...noOpenPrs(), ...closedPrLines()],
+      [],
+      trims,
+    )
+  }
   const prsView = () =>
     emptyPrs ? (
       <Box flexDirection="column" flexGrow={1}>
         {emptyState(emptyPrs, emptyPrs.under?.is === 'pr-refresh' ? prRefreshLines() : [])}
       </Box>
     ) : (
-      sections(
-        [
-          ...(ghNotice
-            ? [
-                section(
-                  banner(
-                    bannerOf(ghNotice.kind, ghNotice.text),
-                    isRefreshInBanner ? { action: prRefreshButtons(), extra: prRefreshStatus() } : {},
-                  ),
-                ),
-              ]
-            : []),
-          ...(isRefreshInBanner ? [] : prRefreshLines()),
-          ...prClearLines(),
-          ...prOrderLines(),
-          ...prGroups.map(prBlockIn),
-          ...olderPrs(),
-        ],
-        2,
-      )
+      prsSections()
     )
 
   return { prsView }

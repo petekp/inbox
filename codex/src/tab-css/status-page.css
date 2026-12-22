@@ -1,7 +1,7 @@
 /* The head starts where the list's marks do. */
 .status-head {
   padding: 0 var(--edge) 0 var(--mark-x);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* Each row pads half the gap above it and half the gap below it, which the list sets from `statusRowPads` as
    `--status-row-pad` and `--status-row-pad-below`. A row with no neighbor pads half of `list`, or half of `item` when
@@ -30,11 +30,7 @@
   }
 }
 .status-page .content {
-  overflow-wrap: anywhere;
-}
-/* A row `--depth` steps in. Each step is the mark column's width, so a row sits under the text of the row it hangs from. */
-.status-page .row {
-  padding-left: calc(var(--mark-x) + var(--depth, 0) * var(--step));
+  overflow-wrap: break-word;
 }
 .status-page .content > .actions {
   margin-top: var(--control-gap);
@@ -48,61 +44,23 @@
 .status-page .unbroken {
   white-space: nowrap;
 }
-/* The tree line runs under the middle of a subject's mark, and its arm reaches to a child's mark, a step in. Its color is
-   opaque, the text's share mixed into the page's background, so where an arm meets a column no pixel draws twice as dark. */
-.status-page .list {
-  --step: calc(var(--text-x) - var(--mark-x));
-  --mark-middle: 5.5px;
-  --arm-gap: 2px;
-  --tree-x: calc(var(--mark-x) + var(--mark-middle));
-  --tree-line: color-mix(in srgb, var(--text) 20%, var(--bg));
+/* A stall word too wide for the column wraps at its own space. Its words hold no-break spaces otherwise. */
+.status-page .unbroken .stall-words {
+  white-space: normal;
 }
-/* A row sets its own --tree-line for the Asks tab's trees. On the Status the row takes the list's, so every stroke is one color. */
-.status-page .row {
-  --tree-line: inherit;
+/* A last word wider than the column breaks inside itself rather than run past the edge. */
+.status-page .unbroken .last.wider-than-column {
+  white-space: normal;
 }
-.status-page .row.has-children,
-.status-page .row.branch-mid,
-.status-page .row.branch-last {
-  position: relative;
-}
-.status-page .row.has-children::before,
-.status-page .row.branch-mid::before,
-.status-page .row.branch-last::before {
-  content: '';
-  position: absolute;
-  left: calc(var(--tree-x) + var(--depth, 0) * var(--step));
-  border-left: 1px solid var(--tree-line);
-}
-.status-page .row.branch-mid::before,
-.status-page .row.branch-last::before {
-  left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));
-}
-.status-page .row.has-children::before {
-  top: calc(var(--status-row-pad) + 1lh);
-  bottom: 0;
-}
-.status-page .row.branch-mid::before {
-  top: 0;
-  bottom: 0;
-}
-.status-page .row.branch-last::before {
-  top: 0;
-  height: calc(var(--status-row-pad) + 0.5lh);
-}
-.status-page .row.branch-mid::after,
-.status-page .row.branch-last::after {
-  content: '';
-  position: absolute;
-  left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));
-  top: calc(var(--status-row-pad) + 0.5lh);
-  width: calc(var(--text-x) - var(--tree-x) - var(--arm-gap));
-  border-top: 1px solid var(--tree-line);
-}
-/* A section ends half of `section` under its last row's text, counting the row's padding. */
+/* A section starts half of `section` over its first row's text and ends half of `section` under its last row's text,
+   counting the rows' padding. */
 .status-page section {
+  padding-top: calc(var(--section-gap) / 2 - var(--first-row-pad, 0px));
   padding-bottom: calc(var(--section-gap) / 2 - var(--last-row-pad, 0px));
-  transition: padding-bottom var(--settle);
+  transition:
+    padding-top var(--settle),
+    padding-bottom var(--settle);
+  transition-delay: var(--leave-wait, 0ms);
 }
 /* While every milestone leaves, the goal's section ends as it will without them, once their fade ends. */
 .status-page section[data-step='leaving'] {
@@ -139,23 +97,81 @@
   width: calc(var(--text-x) - var(--mark-x) - var(--control-gap));
   padding-right: 0;
 }
-.status-page .status-head.goal.marked {
-  padding-left: var(--text-x);
+/* A met goal's lines start at the text column, under its heading's title. They slide there on `left` rather than
+   padding, so the words wrap at the new width once instead of on every frame of the move. They wrap at the narrower
+   width from the move's start and widen only once the slide back has settled, so no word passes the right edge. The
+   place comes from `data-goal-at`, which `tab-goal-place.ts` sets once each line that wraps taller has room. */
+.status-page .status-head.goal {
+  position: relative;
+  left: 0;
+  transition:
+    left var(--settle),
+    padding-right 0s var(--settle-time);
+}
+html[data-goal-at='text'] .status-page .status-head.goal {
+  left: calc(var(--text-x) - var(--mark-x));
+  padding-right: calc(var(--edge) + var(--text-x) - var(--mark-x));
+  transition: left var(--settle);
+}
+/* While the tab measures where a goal move wraps its lines tallest, the goal's place and the step do not transition,
+   so the lines never start to move. Other transitions on the page run on, the space above the milestones too. */
+html[data-goal-measure],
+html[data-goal-measure] .status-page .status-head.goal {
+  transition: none !important;
+}
+html[data-goal-measure] .status-page .list.milestones {
+  transition: margin-top var(--settle) var(--list-gap-wait) !important;
 }
 /* The line a met goal's milestones fold into, at the text column under its text. */
 .status-page .milestones-fold {
   margin-top: var(--control-gap);
   padding: 0 var(--edge) 0 var(--text-x);
 }
+/* A met goal's milestones start at the text column too: their marks, their path and their work sit one mark in. They
+   slide there with the goal's text, and wrap as it does while they move. The space above them glides after
+   `--list-gap-wait`. */
+.status-page .list.milestones {
+  --list-gap-wait: var(--leave-wait, 0ms);
+  position: relative;
+  left: 0;
+  transition:
+    left var(--settle),
+    padding-right 0s var(--settle-time),
+    margin-top var(--settle) var(--list-gap-wait);
+}
+html[data-goal-at='text'] .status-page .list.milestones {
+  left: var(--mark);
+  padding-right: var(--mark);
+  transition:
+    left var(--settle),
+    margin-top var(--settle) var(--list-gap-wait);
+}
 .status-page .goal-heading .goal-rule {
   flex: 1 0 32px;
   border-top: 1px solid var(--soft);
 }
+/* Remove moves whole under Edit when the two do not fit on one line. Each button carries the dot after it, and the
+   buttons reach past the heading's text edge by one dot, which they clip, so no line ends in a dot. The clip leaves room
+   for a button's focus ring. */
 .status-page .goal-heading .goal-actions {
+  --goal-sep-w: calc(var(--control-gap) + 0.3em);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--control-gap);
   margin-left: auto;
+  margin-right: calc(-1 * var(--goal-sep-w));
+  clip-path: inset(-8px calc(var(--goal-sep-w) - 5px) -8px -8px);
+}
+.status-page .goal-heading .goal-action {
+  display: flex;
+  align-items: center;
+}
+.status-page .goal-heading .goal-sep {
+  flex: none;
+  width: var(--goal-sep-w);
+  padding-left: var(--control-gap);
 }
 .status-page .goal-heading .actions {
   margin: 0;
@@ -167,20 +183,6 @@
 .status-head .actions {
   margin-top: var(--control-gap);
 }
-.status-head .goal-offer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--control-gap);
-}
-.status-head .goal-offer .offer-actions {
-  display: flex;
-  align-items: center;
-  white-space: pre;
-}
-.status-head .goal-offer .actions {
-  margin: 0;
-}
 /* Keeps the field's top margin inside, so clipping the box while it glides does not move the field. */
 .status-head .goal-text {
   display: flow-root;
@@ -190,7 +192,6 @@
    own name than to the next milestone. */
 .status-head.goal + .list {
   margin-top: calc(var(--item-gap) / 2);
-  transition: margin-top var(--settle);
 }
 /* The list's space above grows from none when its milestones enter, and shrinks once their fade ends when they all
    leave, so the rows below never jump by it. */
@@ -200,8 +201,8 @@
   }
 }
 .status-page section[data-step='leaving'] > .status-head.goal + .list {
+  --list-gap-wait: var(--leave-fade-time);
   margin-top: 0;
-  transition-delay: var(--leave-fade-time);
 }
 @property --space-above {
   syntax: '<length>';
@@ -209,12 +210,14 @@
   initial-value: 0px;
 }
 /* The space above a milestone glides as its class changes, over the time a row's height takes to settle, so it closes with
-   the rows that fold. The path's line reads the same variable, so it follows. */
+   the rows that fold. While a block that leaves holds its space, a space that starts to move waits for it (`--leave-wait`),
+   as every space on the page does. The path's line reads the same variable, so it follows. */
 .status-page .milestone-group {
   position: relative;
   --space-above: 0px;
   padding-top: var(--space-above);
   transition: --space-above var(--settle);
+  transition-delay: var(--leave-wait, 0ms);
 }
 .status-page .milestone-group.spaced {
   --space-above: var(--space-size, calc(var(--item-gap) - var(--list-gap)));
@@ -240,12 +243,14 @@
    rows leave, as the rows do. The arm of a row that comes or goes alone fades through `arm-entering` or `arm-leaving`,
    and the column the row passes beside stays. A part of a column that runs on only to rows that come or go fades with
    them, as the part of a tee's column below its arm does while the last row enters or leaves. The entering and leaving rules name each connector's own selector, so
-   they outrank that connector's fade in. */
+   they outrank that connector's fade in. The path's line between milestones fades the same way, through its group. */
 .status-page .row.milestone.connector-down::before,
 .status-page .work-joint::before,
 .status-page .work-joint::after,
 .status-page .joint-below::before,
-.status-page .row.has-children::before {
+.status-page .row.has-children::before,
+.status-page .milestone-group.path-continues::before,
+.status-page .milestone-group.path-to-next::before {
   transition: opacity var(--enter-fade);
 }
 @starting-style {
@@ -253,7 +258,9 @@
   .status-page .work-joint::before,
   .status-page .work-joint::after,
   .status-page .joint-below::before,
-  .status-page .row.has-children::before {
+  .status-page .row.has-children::before,
+  .status-page .milestone-group.path-continues::before,
+  .status-page .milestone-group.path-to-next::before {
     opacity: 0;
   }
 }
@@ -261,28 +268,31 @@
 .status-page .row.has-children.connector-entering::before,
 .status-page .work-joint.connector-entering::before,
 .status-page .joint-below.connector-entering::before,
-.status-page .work-joint.arm-entering::after {
+.status-page .work-joint.arm-entering::after,
+.status-page .milestone-group.connector-entering::before {
   transition: none;
 }
 .status-page .connector-leaving::before,
 .status-page .row.milestone.connector-down.connector-leaving::before,
 .status-page .row.has-children.connector-leaving::before,
+.status-page .milestone-group.connector-leaving::before,
 .status-page .arm-leaving::after {
   opacity: 0;
   transition: opacity var(--leave-fade);
 }
-/* The path's line, from under a milestone's mark to the next milestone's mark, through the space above that one. */
+/* The path's line, from under a milestone's mark to the next milestone's mark, through the space above that one. It stops
+   `--path-mark-clear` from the middle of each mark. */
 .status-page .milestone-group.path-continues::before,
 .status-page .milestone-group.path-to-next::before {
   content: '';
   position: absolute;
   left: var(--tree-x);
-  top: calc(var(--space-above) + var(--status-row-pad) + 1lh);
-  bottom: calc(-1 * var(--next-row-pad, var(--status-row-pad)));
+  top: calc(var(--space-above) + var(--status-row-pad) + 0.5lh + var(--path-mark-clear));
+  bottom: calc(var(--path-mark-clear) - 0.5lh - var(--next-row-pad, var(--status-row-pad)));
   border-left: 1px solid var(--tree-line);
 }
 .status-page .milestone-group.gap-under::before {
-  bottom: calc(-1 * var(--next-space, 0px) - var(--next-row-pad, var(--status-row-pad)));
+  bottom: calc(var(--path-mark-clear) - 0.5lh - var(--next-space, 0px) - var(--next-row-pad, var(--status-row-pad)));
 }
 /* Dashes of whole pixels from the line's top. A dashed border stretches its dashes to fit the line, which blurs their ends. */
 .status-page .milestone-group.path-to-next::before {
@@ -306,7 +316,7 @@
   border-left: 1px solid var(--tree-line);
 }
 .status-page .row.milestone.connector-down::before {
-  top: calc(var(--status-row-pad) + 1lh);
+  top: calc(var(--status-row-pad) + 0.5lh + var(--path-mark-clear));
   bottom: 0;
 }
 .status-page .work-joint.beside-connector::before {
@@ -342,7 +352,7 @@
   position: absolute;
   left: var(--tree-x);
   top: calc(var(--status-row-pad) + 0.5lh);
-  width: calc(var(--text-x) - var(--tree-x) - var(--arm-gap));
+  width: var(--arm-width);
   border-top: 1px solid var(--tree-line);
 }
 .status-page .milestone-name > * {
@@ -354,23 +364,21 @@
 .status-page .milestone-name .bold .stall {
   font-weight: 400;
 }
-/* A done milestone folded to its name: the name where other milestones' names start, its chevron after it. */
+/* A done milestone folded to its name: the name where other milestones' names start, its chevron after the name's last
+   word, as a parent's is. */
 .status-page .milestone-fold {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--unit);
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
   margin: 0;
   padding: 0;
+  text-align: start;
 }
+/* The space before the chevron sets its gap, as on a parent's name. */
 .status-page .milestone-fold .icon {
   margin-left: 0;
 }
-.status-page .name-fold {
-  color: var(--faint);
-}
-.status-page .name-fold:hover {
-  color: var(--text);
-}
+.status-page .name-fold,
 .still .status-page .name-fold:not(:active):hover {
   color: var(--faint);
 }
@@ -383,6 +391,7 @@
   padding-bottom: calc(var(--head-gap) - var(--row-below-pad, calc(var(--item-gap) / 2)));
   margin-top: calc(var(--section-gap) - var(--row-above-pad, calc(var(--item-gap) / 2)) - var(--status-row-pad));
   transition: margin-top var(--settle);
+  transition-delay: var(--leave-wait, 0ms);
 }
 /* A part that starts its section sits under the section's own space, without its padding above. Rows leaving above it
    (inert) do not count, so it glides up as they close, once their fade ends, rather than jumping when they go. */
@@ -423,39 +432,40 @@
 .empty .actions,
 .empty .keys,
 .empty .goal-field {
-  justify-content: center;
-}
-.goal-field {
-  flex-wrap: wrap;
-}
-.goal-field input {
-  flex: 1 1 18em;
-}
-.field-keys {
-  display: flex;
-  gap: var(--control-gap);
+  width: 100%;
+  margin-inline: auto;
 }
 /* A done fold draws as the Closed fold does: its count at the text column, its chevron after it. */
 .status-page .row.fold-row {
   display: block;
 }
 .status-page .fold-row .fold {
-  margin: 0 0 0 calc(var(--text-x) - var(--mark-x) - var(--unit));
+  margin: 0 0 0 calc(var(--text-x) - var(--mark-x) - var(--pill-pad-x));
 }
 /* A parent's name line takes the click that folds its rows. Its chevron and count sit after the name, at the name's level
    (muted, or faint once the row is done), and brighten while the line is hovered. */
 .status-page .parent-name {
-  margin: 0 calc(-1 * var(--unit));
-  padding: 0 var(--unit);
-  border-radius: 5px;
+  margin: 0 calc(-1 * var(--pill-pad-x));
+  padding: 0 var(--pill-pad-x);
+  border-radius: var(--fill-radius);
 }
-.status-page .parent-name:hover .parent-chevron {
+.status-page .parent-name:hover .parent-chevron,
+.status-page .milestone-fold:hover .parent-chevron {
   color: var(--text);
 }
-.still .status-page .parent-name:not(:active):hover .parent-chevron {
+.status-page .parent-name:active {
+  background: var(--row-pressed);
+}
+.status-page .parent-name:active .parent-chevron,
+.status-page .milestone-fold:active .parent-chevron {
+  color: var(--text);
+}
+.still .status-page .parent-name:not(:active):hover .parent-chevron,
+.still .status-page .milestone-fold:not(:active):hover .parent-chevron {
   color: var(--muted);
 }
-.still .status-page .parent-name:not(:active):hover .parent-chevron.faint {
+.still .status-page .parent-name:not(:active):hover .parent-chevron.faint,
+.still .status-page .milestone-fold:not(:active):hover .parent-chevron.faint {
   color: var(--faint);
 }
 .status-page .parent-name:focus-visible {
@@ -476,4 +486,9 @@
 /* Faint is the floor text reads at, so a faint count takes no further fade. */
 .status-page .parent-chevron.faint .parent-count {
   opacity: 1;
+}
+
+/* Show earlier at the end of a done fold starts where its rows' names start, as a more line does. */
+.status-page button.earlier {
+  margin-inline: calc(-1 * var(--pill-pad-x));
 }

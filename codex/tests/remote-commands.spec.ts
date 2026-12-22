@@ -2,99 +2,16 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { test } from 'node:test'
-import { demoSession } from '../../core/view/demo'
-import { upgradeSession } from '../../core/view/session-files'
-import { remoteRowVersion, startRemoteCommand } from '../../core/remote/remote-commands'
+import { remoteRowDigest, startRemoteCommand } from '../../core/remote/remote-commands'
+import { rowVersion } from '../../core/domain/preconditions'
 import type { RemoteCommand } from '../../core/remote/remote-commands'
-import { commandsOf, EMPTY_LOG, remoteReceipts, withLegacy, withRecord } from '../../core/runtime/remote-command-state'
+import { EMPTY_LOG, withLegacy, withRecord } from '../../core/runtime/remote-command-state'
 import type { CommandLog } from '../../core/runtime/remote-command-state'
-import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
-import { pruned } from '../../core/runtime/session-presses'
-import { fakeHostWith } from '../../tests/session-script'
-import { memoryCommandStore } from '../../tests/memory-command-store'
-import { codexCommandStore, commandsPath } from '../src/command-log'
+import { lockedCommandStore } from '../../node-host/session-state'
+import { commandsPath } from '../../node-host/command-log'
 import { tempDir } from './helpers'
+import { remoteCommandFixture as fixture } from './remote-commands-fixture'
 import type { Delivery } from '../../types'
-
-let fixtures = 0
-
-function fixture(isRunning?: (runner: { id: string }) => boolean) {
-  const key = `fixture-${fixtures++}`
-  let now = 1_000_000
-  let state = demoSession(now, 'Claude')
-  const question = state.ledger.items.find(row => row.kind === 'question')
-  if (!question) throw new Error('The demo session has no question.')
-  question.id = 'i1'
-  let durable = structuredClone(state)
-  let writing = Promise.resolve()
-  let sequence = 0
-  const store = memoryCommandStore(isRunning)
-  let allowedUpdates = Infinity
-  const commands = {
-    ...store,
-    update: (...args: Parameters<typeof store.update>) => {
-      if (allowedUpdates-- <= 0) return Promise.reject(new Error('The log cannot be written.'))
-      return store.update(...args)
-    },
-  }
-  const built = fakeHostWith({
-    read: async () => state,
-    update: change => {
-      const result = writing.then(async () => {
-        state = await movedLegacyCommands(commands, pruned(await change(state), now), () => undefined)
-        durable = structuredClone(state)
-        await followCommandRows(commands, key, state, () => undefined)
-        return state
-      })
-      writing = result.then(
-        () => undefined,
-        () => undefined,
-      )
-      return result
-    },
-    exclusive: async fn => ({ acquired: true, value: await fn() }),
-  })(async () => null)
-  built.host.now = () => now
-  built.host.readDurable = async () => structuredClone(durable)
-  built.host.commands = commands
-  const command = (text = 'Fixture reply'): RemoteCommand => {
-    now++
-    return {
-      format: 2,
-      kind: 'command',
-      id: `${now.toString(36)}-fixture-operation-${sequence++}`,
-      session: 's1',
-      issuedAt: now,
-      expected: remoteRowVersion(state, 'i1'),
-      press: { action: 'type', id: 'i1', text },
-    }
-  }
-  const run = async (c: RemoteCommand) => {
-    const started = await startRemoteCommand(built.host, c, 's1')
-    return started.is === 'waiting' ? started.finish() : started.outcome
-  }
-  return {
-    ...built,
-    commands,
-    command,
-    run,
-    receipt: async (id: string) => remoteReceipts(await commandsOf(commands, state))[id],
-    state: () => state,
-    durable: () => durable,
-    allowUpdates: (count: number) => {
-      allowedUpdates = count
-    },
-    setState: (next: typeof state) => {
-      state = next
-    },
-    advance: (ms: number) => {
-      now += ms
-    },
-    restart: () => {
-      state = upgradeSession(durable)
-    },
-  }
-}
 
 async function setRowDelivery(f: ReturnType<typeof fixture>, delivery: Delivery) {
   await f.host.update(s => {
@@ -118,6 +35,33 @@ function arrived(log: CommandLog, id: string): CommandLog {
   return withRecord(log, id, { ...c, delivered: true, pendingDelivery: false })
 }
 
+test("a companion's second press on a row acts with the version it read before its first", async () => {
+  for (const versionOf of [rowVersion, remoteRowDigest]) {
+    const f = fixture()
+    const expected = await versionOf(f.state(), 'i1')
+    const explain = await f.run({ ...f.command(), expected, press: { action: 'explain', id: 'i1' } })
+    const compare = await f.run({ ...f.command(), expected, press: { action: 'compare', id: 'i1' } })
+    assert.deepEqual([explain.error, explain.note, compare.error, compare.note], [null, null, null, null])
+    assert.equal(f.delivered.length, 2)
+  }
+})
+
+test('a companion Done on a task from an earlier turn applies with no message pending, and one from this turn waits for its message', async () => {
+  const receipts = []
+  for (const turnsLater of [1, 0]) {
+    const f = fixture()
+    f.setState({ ...f.state(), ledger: { ...f.state().ledger, turn: f.state().ledger.turn + turnsLater } })
+    const done = { ...f.command(), press: { action: 'done' as const, id: 'i1' } }
+    await f.run(done)
+    const { state, pendingDelivery, delivered } = (await f.receipt(done.id)) ?? {}
+    receipts.push({ state, pendingDelivery, delivered })
+  }
+  assert.deepEqual(receipts, [
+    { state: 'applied', pendingDelivery: false, delivered: false },
+    { state: 'applied', pendingDelivery: true, delivered: false },
+  ])
+})
+
 test('compacted history rejects an old command even when its row returns to its original state', async () => {
   const f = fixture()
   const first = f.command()
@@ -128,7 +72,7 @@ test('compacted history rejects an old command even when its row returns to its 
   const log = await f.commands.read()
   assert.equal(log.commands[first.id], undefined)
   assert.ok(log.floor >= first.issuedAt)
-  assert.equal(remoteRowVersion(f.state(), 'i1'), first.expected)
+  assert.equal(rowVersion(f.state(), 'i1'), first.expected)
   f.restart()
   await f.run(first)
   assert.equal(f.delivered.length, 1)
@@ -138,7 +82,7 @@ test('compacted history rejects an old command even when its row returns to its 
 test('a full unresolved history retains its pending commands and publishes a durable refusal', async () => {
   const f = fixture()
   const attempted: RemoteCommand[] = []
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 140; i++) {
     await f.host.update(s => ({ ...s, lastActions: {} }))
     const next = f.command(`Pending reply ${i}`)
     attempted.push(next)
@@ -159,14 +103,18 @@ test('a full unresolved history retains its pending commands and publishes a dur
   assert.equal((await f.receipt(last.id))?.state, 'refused')
 })
 
-test('an expired request gets a saved outcome without executing', async () => {
+test('an expired request keeps its outcome after another command and a restart', async () => {
   const f = fixture()
   const c = f.command()
   f.advance(2 * 24 * 60 * 60_000)
   await f.run(c)
+  assert.equal(f.delivered.length, 0)
+  const next = f.command()
+  await f.run(next)
+  assert.equal((await f.receipt(next.id))?.state, 'applied')
   f.restart()
   assert.equal((await f.receipt(c.id))?.state, 'expired')
-  assert.equal(f.delivered.length, 0)
+  assert.equal(f.delivered.length, 1)
 })
 
 for (const ambiguous of [false, true]) {
@@ -211,7 +159,7 @@ test('eviction covers a completed command whose timestamp is ahead of the host c
   await f.run(future)
   await f.host.update(s => ({ ...s, lastActions: {} }))
   await f.commands.update(log => arrived(log, future.id))
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 140; i++) {
     await f.host.update(s => ({ ...s, lastActions: {} }))
     await f.run(f.command(`Queued ${i}`))
   }
@@ -231,10 +179,12 @@ test('an invalid far-future refusal cannot poison the admission cutoff', async (
   await f.run(future)
   assert.equal(f.delivered.length, 0)
   assert.equal((await f.receipt(future.id))?.state, 'expired')
+  f.advance(2 * 24 * 60 * 60_000)
   const current = f.command()
   await f.run(current)
   assert.equal(f.delivered.length, 1)
   assert.equal((await f.receipt(current.id))?.state, 'applied')
+  assert.equal(await f.receipt(future.id), undefined)
   assert.ok((await f.commands.read()).floor < futureAt)
 })
 
@@ -347,7 +297,7 @@ test('a command whose delivery id the log cannot take sends nothing', async () =
 
 test('an unreadable command log is moved aside, and the log that replaces it refuses every earlier command', async () => {
   const dir = tempDir()
-  const store = codexCommandStore(dir, 's1', () => 5_000)
+  const store = lockedCommandStore(dir, 's1', () => 5_000)
   const path = commandsPath(dir, 's1')
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, '{ not a log')
@@ -356,4 +306,93 @@ test('an unreadable command log is moved aside, and the log that replaces it ref
   assert.equal(readFileSync(`${path}.unreadable-5000`, 'utf8'), '{ not a log')
   assert.equal(JSON.parse(readFileSync(path, 'utf8')).floor, 5_000)
   assert.ok(existsSync(path))
+})
+
+test('evicting a refused command with forward clock skew or overflow does not advance the cutoff', async () => {
+  const f = fixture()
+  const base = f.command()
+  const skewAt = base.issuedAt + 20_000
+  const unsupported = {
+    ...base,
+    issuedAt: skewAt,
+    id: `${skewAt.toString(36)}-skewed-unsupported-fixture`,
+    press: { action: 'open', id: 'i1' } as unknown as RemoteCommand['press'],
+  }
+  await f.run(unsupported)
+  assert.equal((await f.receipt(unsupported.id))?.state, 'refused')
+  for (let i = 0; i < 140; i++) {
+    await f.host.update(s => ({ ...s, lastActions: {} }))
+    await f.run(f.command(`Fill ${i}`))
+  }
+  const log = await f.commands.read()
+  assert.equal(log.commands[unsupported.id], undefined)
+  assert.ok(log.floor < skewAt)
+  const concurrent = {
+    ...f.command(),
+    issuedAt: base.issuedAt + 15_000,
+    id: `${(base.issuedAt + 15_000).toString(36)}-concurrent-fixture`,
+  }
+  await f.host.update(s => ({ ...s, lastActions: {} }))
+  await f.run(concurrent)
+  assert.notEqual((await f.receipt(concurrent.id))?.state, 'expired')
+})
+
+test('a row that changes between admission and first update settles as stale instead of uncertain', async () => {
+  const f = fixture()
+  const first = f.command()
+  const baseUpdate = f.host.update.bind(f.host)
+  let raced = false
+  f.host.update = change =>
+    baseUpdate(async s => {
+      if (!raced) {
+        raced = true
+        return change({
+          ...s,
+          ledger: { ...s.ledger, items: s.ledger.items.map(i => ({ ...i, ask: 'Changed concurrently?' })) },
+        })
+      }
+      return change(s)
+    })
+  const outcome = await f.run(first)
+  assert.equal(outcome.note, 'stale')
+  assert.equal(outcome.isUnconfirmed, false)
+  assert.equal((await f.receipt(first.id))?.state, 'stale')
+  assert.equal(f.delivered.length, 0)
+})
+
+test('an uncertain command retires after the command lifetime so it cannot wedge the log', async () => {
+  const f = fixture()
+  const c = f.command()
+  await f.commands.update(log =>
+    withRecord(log, c.id, {
+      payload: 'sha256-v1:old',
+      timeWasValid: true,
+      issuedAt: c.issuedAt,
+      acceptedAt: c.issuedAt,
+      state: 'uncertain',
+      error: 'lost',
+      row: 'i1',
+      deliveryId: null,
+      delivered: false,
+    }),
+  )
+  f.advance(2 * 24 * 60 * 60_000)
+  await f.run(f.command())
+  const log = await f.commands.read()
+  assert.equal(log.commands[c.id], undefined)
+  assert.ok(log.floor >= c.issuedAt)
+})
+
+test('followCommandRows updates pendingDelivery when the session turn advances', async () => {
+  const f = fixture()
+  const task = f.state().ledger.items.find(i => i.kind === 'task')!
+  const cmd = {
+    ...f.command(),
+    expected: rowVersion(f.state(), task.id),
+    press: { action: 'done' as const, id: task.id },
+  }
+  await f.run(cmd)
+  assert.equal((await f.receipt(cmd.id))?.pendingDelivery, true)
+  await f.host.update(s => ({ ...s, ledger: { ...s.ledger, turn: s.ledger.turn + 1 } }))
+  assert.equal((await f.commands.read()).commands[cmd.id]?.pendingDelivery, false)
 })

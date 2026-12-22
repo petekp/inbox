@@ -1,20 +1,21 @@
 import { delegatesSettled } from '../../core/domain/children'
 import { runOf } from './mod-commands'
 import { isPaneShown, readUi, redraw } from './mod-drawn'
-import { followDelegates as followHerdrDelegates, openInHerdr } from './mod-herdr'
+import { checkDelegates, followDelegates as followHerdrDelegates, openInHerdr } from './mod-herdr'
+import type { HerdrAgent } from '../../core/remote/herdr'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
-import { scrollToOpenRow } from './mod-pane-scroll'
+import { scrollToTabStart } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { wakeForHeldSends } from './mod-press-run'
 import { findPrs } from './mod-prs'
 import { currentOwner } from './mod-sessions'
 import { cancelUndoScroll, paneState } from './mod-state'
 import type { RenderSurface } from 'claude-code'
-import { fieldKey, openedField, openFields, paneHasKeys } from '../pane/pane-keys'
+import { fieldKey, FOCUS_REST_KEY, openedField, openFields, paneHasKeys } from '../pane/pane-keys'
 import { takeShownRows } from '../pane/pane-status-shown'
 import { upgradeSession } from '../../core/view/session-files'
 import { statusChanged, withLook } from '../../core/runtime/session-status'
-import { isRowTab, type ShownTab } from '../../core/view/tabs'
+import type { ShownTab } from '../../core/view/tabs'
 
 type PaneOpenCalls = Pick<
   Mod,
@@ -81,28 +82,42 @@ export async function syncLook(m: PaneOpenCalls, isOpen?: boolean) {
   followDelegates(m, isShown)
 }
 
-function followDelegates(m: PaneOpenCalls, isShown: boolean) {
-  followHerdrDelegates(isShown, paneState, m.herdr, () => {
-    const owner = currentOwner()
-    return {
-      run: runOf(m.commands),
-      now: () => m.clock.now(),
-      ownerId: owner.id,
-      overview: async () => upgradeSession(await m.atoms.session.read()).ledger.overview,
-      isStatusShown: async () =>
-        (await readUi(m)).tab === 'overview' && (await isPaneShown(m)) && !(await m.atoms.demo.read()),
-      settle: (agents, at) => m.commit(owner, s => statusChanged(s, o => delegatesSettled(o, agents, at))),
-    }
-  })
+function delegateCallsOf(m: PaneOpenCalls) {
+  const owner = currentOwner()
+  return {
+    run: runOf(m.commands),
+    now: () => m.clock.now(),
+    ownerId: owner.id,
+    overview: async () => upgradeSession(await m.atoms.session.read()).ledger.overview,
+    isStatusShown: async () =>
+      (await readUi(m)).tab === 'overview' && (await isPaneShown(m)) && !(await m.atoms.demo.read()),
+    settle: (agents: ReadonlyMap<string, HerdrAgent>, at: number) =>
+      m.commit(owner, s => statusChanged(s, o => delegatesSettled(o, agents, at))),
+  }
 }
 
-/** Opens the open pane again, without asking for the keyboard, once a reply field opened or closed. */
+function followDelegates(m: PaneOpenCalls, isShown: boolean) {
+  followHerdrDelegates(isShown, paneState, m.herdr, () => delegateCallsOf(m))
+}
+
+/** Asks Herdr about the session's delegates if a check is due, as while the pane shows the Status. */
+export function checkDelegatesIfDue(m: PaneOpenCalls): Promise<void> {
+  return checkDelegates(delegateCallsOf(m), m.herdr)
+}
+
+/**
+ * Opens the open pane again, without asking for the keyboard, once a reply field opened or closed. A field that closed
+ * held the focus ring, and Claude Code moves it onto another element, whose mark stays while the selection moves. So
+ * when the terminal pane keeps the keys, the ring goes to a hidden Button.
+ */
 export async function matchPaneEscape(m: PaneOpenCalls) {
   const closesOnEscape = (await readUi(m)).typing === null
   if (closesOnEscape === paneState.paneClosesOnEscape) return
   paneState.paneClosesOnEscape = closesOnEscape
   if ((await m.pane.find()) === undefined) return
   await m.pane.open(closesOnEscape ? { closeOnEscape: true } : {})
+  const isFieldClosed = closesOnEscape && paneState.paneClosesOnEscape
+  if (isFieldClosed && paneHasKeys.get('terminal') === true) await m.pane.focus(FOCUS_REST_KEY)
 }
 
 /** How long a press waits for the desktop app to draw the pane again before it counts the pane as hidden. */
@@ -194,9 +209,9 @@ export async function showTab(m: PaneOpenCalls, tab: ShownTab) {
   await m.sendUi([{ type: 'show-tab', tab }])
 }
 
-/** The controller showed `tab`: the look follows it, and a row tab scrolls to its open row. */
+/** The controller showed `tab`: the look follows it, a row tab scrolls to its open row and the Status to its start. */
 export async function tabShown(m: PaneOpenCalls, tab: ShownTab) {
   cancelUndoScroll()
   void m.syncLook()
-  if (isRowTab(tab)) await scrollToOpenRow(m, tab)
+  await scrollToTabStart(m, tab)
 }

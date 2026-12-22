@@ -10,6 +10,14 @@
   grid-template-columns: calc(var(--text-x) - var(--mark-x)) minmax(0, 1fr) auto;
   padding: var(--row-pad) var(--edge) var(--row-pad) var(--mark-x);
 }
+/* A list item's fill, its hover, its press and an open row's own, is a rounded box `--fill-inset` in from the panel's
+   edges. The padding takes the inset back, so the row's text sits where it would. Status rows draw no fill. */
+.row:is(.collapsed, .selected, .closing, .settled) {
+  margin-inline: var(--fill-inset);
+  padding-left: calc(var(--mark-x) - var(--fill-inset));
+  padding-right: calc(var(--edge) - var(--fill-inset));
+  border-radius: var(--fill-radius);
+}
 .row.selected {
   --row-bg: var(--selected);
   background-color: var(--row-bg);
@@ -41,6 +49,13 @@
 .mark-shape {
   width: 8px;
   height: 8px;
+  overflow: visible;
+}
+/* An open task's box, as large as the Tasks heading's checked box. */
+.task-shape {
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
   overflow: visible;
 }
 .mark.tasks {
@@ -107,6 +122,11 @@
   width: 100%;
   min-width: 0;
 }
+.row > .content > .line {
+  margin-inline: calc(-1 * var(--pill-pad-x));
+  padding-inline: var(--pill-pad-x);
+  width: calc(100% + 2 * var(--pill-pad-x));
+}
 .line .text {
   min-width: 0;
 }
@@ -134,10 +154,6 @@
 .line .after.tone-done {
   color: var(--done);
 }
-.row.selected .line,
-.row.closing .line {
-  display: block;
-}
 .row.selected .line .text:not(.short) .title-part,
 .row.closing .line .text:not(.short) .title-part {
   display: block;
@@ -146,8 +162,8 @@
 .row .line .text.short {
   position: absolute;
   top: 0;
-  left: 0;
-  width: calc(100% + var(--sep-w));
+  left: var(--pill-pad-x);
+  width: calc(100% - 2 * var(--pill-pad-x) + var(--sep-w));
   opacity: 0;
   pointer-events: none;
 }
@@ -201,12 +217,23 @@
 .part.held-hidden {
   visibility: hidden;
 }
+.part.leaving {
+  animation: fade-out var(--leave-fade) forwards;
+}
 .quote,
 .pre-line {
   white-space: pre-line;
 }
 .row.collapsed:hover {
   background-color: var(--row-hover);
+}
+.row.collapsed:active {
+  background-color: var(--row-pressed);
+  transition: none;
+}
+.row.selected > .content > .line:active {
+  border-radius: var(--fill-radius);
+  background-color: var(--row-pressed);
 }
 .still .row.collapsed:not(:active):hover {
   background-color: transparent;
@@ -218,7 +245,7 @@
   font-weight: 600;
 }
 .body {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .body p {
   margin-block: 0;
@@ -240,11 +267,8 @@
 .body .tree p {
   margin: 0;
 }
-.body .tree .context-line {
-  color: var(--muted);
-}
 /*
- * The tree hangs from the ◆ in the mark column. The ◆'s cell draws the line down to its row's end, and each branch
+ * The tree hangs from the ?, ◆ or □ in the mark column. The mark's cell draws the line down to its row's end, and each branch
  * of the tree draws the rest from the top of its own block to its tick, `--tree-x` left of the text column.
  */
 .body .tree {
@@ -284,6 +308,10 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+}
+/* An answer and its note size to their text but stay within the column, so a word wider than it breaks. */
+.body .tree > p.option-choice > * {
+  max-width: 100%;
 }
 .body .tree > p.option-choice.tree-last::before {
   height: var(--above);
@@ -381,7 +409,11 @@ code {
   text-align: start;
   max-width: 100%;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+/* The button keeps room for its longest word, and the label breaks that word only when the column is narrower still. */
+.key-label {
+  min-width: 0;
 }
 .key:not(:disabled):hover {
   background: var(--soft);
@@ -397,7 +429,7 @@ code {
   color: var(--bg);
 }
 .key.primary:not(:disabled):hover {
-  background: color-mix(in srgb, var(--text) 82%, var(--bg));
+  background: var(--primary-hover);
 }
 .key .icon {
   flex: none;
@@ -408,10 +440,11 @@ code {
    text edge. A shift, unlike a negative margin, leaves the line's width alone, so a short label never wraps inside
    itself. */
 .key.ghost {
-  padding: 0 var(--unit);
+  padding: 0 calc(var(--pill-pad-x) - var(--button-border));
   position: relative;
-  left: calc(-1 * (var(--unit) + var(--button-border)));
+  left: calc(-1 * var(--pill-pad-x));
   border-color: transparent;
+  border-radius: var(--fill-radius);
   background: none;
   color: var(--muted);
 }
@@ -419,7 +452,19 @@ code {
   background: none;
   color: var(--text);
 }
-.key.out {
+/* A button whose press is out, or in a row that ignores clicks, shows no press. */
+.key:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--key-pressed);
+}
+.key.primary:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--primary-pressed);
+}
+.key.ghost:not(:disabled, .out, .panel.guarded *):active {
+  background: var(--row-pressed);
+  color: var(--text);
+}
+.key.out,
+.panel.guarded .key {
   opacity: 0.4;
 }
 .actions {
@@ -427,9 +472,18 @@ code {
   flex-direction: column;
   gap: var(--control-gap);
 }
+/* A text field spans the row up to the widest a field draws, with its buttons on the row under it at its right edge. */
 form {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  gap: var(--control-gap);
+  max-width: var(--text-field-max-width);
+}
+/* Cancel moves whole under Send when the two do not fit on one line. */
+.field-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--control-gap);
 }
 input {
@@ -443,7 +497,22 @@ input {
   border-radius: 10px;
   padding: var(--unit) calc(3 * var(--unit));
 }
-input::placeholder {
+/* A text field one line tall is as tall as an input: the line, the unit's padding and the border. */
+textarea.field {
+  flex: none;
+  min-width: 0;
+  font: inherit;
+  line-height: var(--line);
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in oklab, var(--text) 15%, transparent);
+  border-radius: 10px;
+  padding: var(--unit) calc(3 * var(--unit));
+  resize: none;
+  overflow-y: auto;
+}
+input::placeholder,
+textarea.field::placeholder {
   color: var(--muted);
 }
 /* The radius again, since :focus-visible sets 4px. */

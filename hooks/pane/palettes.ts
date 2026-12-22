@@ -11,7 +11,10 @@ import {
   LIGHT_TONES,
   FAINT_TEXT,
   faintOver,
+  SUPPORTING_TEXT,
+  supportingOver,
   MUTED_TEXT,
+  pressedOf,
   THEME_BACKGROUND,
   THEME_TEXT,
 } from '../../core/view/tones'
@@ -37,8 +40,16 @@ type Palette = {
   tab?: string
   raised: string
   raisedText?: string
+  /** The tabs whose tone reads under 3:1 on `raised`, so their count draws in `raisedText` when selected or hovered. */
+  plainOnRaised?: Tab[]
+  /** Whether `muted` reads under `FAINT_TEXT_CONTRAST` on `raised`, so a hovered tab's name draws in `raisedText`. */
+  plainNameOnRaised?: boolean
   selection?: string
+  /** The fill of a control the pointer holds down, in a palette whose Clients draw one: `core/view/tones.ts:pressedOf` of `raised`. */
+  pressed?: string
   muted: string
+  /** The supporting text level, a step brighter than `muted`: `core/view/tones.ts:supportingOver`. */
+  supporting: string
   /** The faint text level, a step below `muted`: `core/view/tones.ts:faintOver`. */
   faint: string
   /** Faint text on `selection`, as `selectionLine` is a connector there: `core/view/tones.ts:faintOver` over it. */
@@ -48,7 +59,7 @@ type Palette = {
   line: string
   selectionLine?: string
   divider: string
-  tone: Partial<Record<Tone, string>>
+  tone: Partial<Record<Tone, string>> & { error: string }
   mark: Record<Tone, string>
   /** The background a palette of hex colors is drawn for, which a fade moves toward. Theme keys have none. */
   under?: string
@@ -75,6 +86,7 @@ const DARK_PALETTE: Palette = {
   raised: '#4c4c4c',
   selection: DARK_SELECTION,
   muted: MUTED_TEXT.dark,
+  supporting: SUPPORTING_TEXT.dark,
   faint: FAINT_TEXT.dark,
   age: '#a3a3a3',
   key: DARK_TONES.key,
@@ -94,6 +106,7 @@ const LIGHT_PALETTE: Palette = {
   raised: '#d0d0d0',
   selection: LIGHT_SELECTION,
   muted: MUTED_TEXT.light,
+  supporting: SUPPORTING_TEXT.light,
   faint: FAINT_TEXT.light,
   age: '#666666',
   key: LIGHT_TONES.key,
@@ -109,13 +122,16 @@ const DARK_ANSI_PALETTE: Palette = {
   body: 'inverseText',
   raised: 'inactive',
   raisedText: 'inverseText',
+  plainNameOnRaised: true,
   muted: 'inactive',
+  supporting: 'inactive',
   faint: 'inactive',
   age: 'inactive',
   key: 'suggestion',
   line: 'userMessageBackground',
   divider: 'userMessageBackground',
-  tone: {},
+  tone: { error: 'error', done: DONE, needsYou: NEEDS_YOU, findings: FINDINGS, prs: PRS },
+  plainOnRaised: ['needsYou', 'findings', 'prs'],
   mark: {
     needsYou: NEEDS_YOU,
     issue: ISSUE,
@@ -135,12 +151,14 @@ const LIGHT_ANSI_PALETTE: Palette = {
   raised: 'text',
   raisedText: 'userMessageBackgroundHover',
   muted: 'inactive',
+  supporting: 'inactive',
   faint: 'inactive',
   age: 'inactive',
   key: 'suggestion',
   line: 'userMessageBackground',
   divider: 'userMessageBackground',
-  tone: {},
+  tone: { error: 'error', done: DONE, needsYou: 'error', findings: FINDINGS, prs: 'suggestion' },
+  plainOnRaised: ['prs'],
   // Red, magenta, blue, green and text: the theme's yellow and cyan fall under 3:1 on bright white, so a wait and an issue
   // share red here.
   mark: {
@@ -172,6 +190,7 @@ const PALETTES: Record<string, Palette> = {
     tab: '#dcdcdc',
     raised: '#c8c8c8',
     muted: '#545454',
+    supporting: supportingOver('#545454', THEME_TEXT.light),
     faint: faintOver('#545454', THEME_BACKGROUND.light),
     selectionFaint: faintOver('#545454', LIGHT_SELECTION),
     age: '#5e5e5e',
@@ -188,12 +207,17 @@ const THEME_KEY_PALETTE: Palette = {
   raised: 'subtle',
   raisedText: 'text',
   muted: 'inactive',
+  supporting: 'inactive',
   faint: 'inactive',
   age: 'inactive',
   key: 'remember',
   line: 'subtle',
   divider: 'subtle',
-  tone: {},
+  tone: { error: 'error', done: DONE, needsYou: NEEDS_YOU, findings: FINDINGS, prs: PRS },
+  // Auto resolves to a light or a dark theme, and each tone reads under 3:1 on `subtle` in one of them.
+  plainOnRaised: ['needsYou', 'findings', 'prs'],
+  // `inactive` reads under 3:1 on `subtle` in both.
+  plainNameOnRaised: true,
   mark: {
     needsYou: NEEDS_YOU,
     issue: ISSUE,
@@ -222,11 +246,15 @@ const DESKTOP_SELECTION_FAINT = 'rgba(123, 121, 116, 0.88)'
  * app resolves a hex the same in both its themes, so one orange serves: 4.7:1 on the dark page, 3.7:1 on white.
  */
 const DESKTOP_NEEDS_YOU = '#cf6a00'
+const DESKTOP_RAISED = 'rgba(128, 120, 105, 0.14)'
 const DESKTOP_PALETTE: Palette = {
-  raised: 'rgba(128, 120, 105, 0.14)',
+  raised: DESKTOP_RAISED,
   raisedText: 'text',
-  selection: 'rgba(128, 120, 105, 0.14)',
+  selection: DESKTOP_RAISED,
+  pressed: pressedOf(DESKTOP_RAISED),
   muted: 'inactive',
+  // A theme key cannot be mixed, and no one color sits between the app's muted and text colors in both its themes.
+  supporting: 'inactive',
   faint: DESKTOP_FAINT,
   selectionFaint: DESKTOP_SELECTION_FAINT,
   age: DESKTOP_AGE,
@@ -261,6 +289,18 @@ const DESKTOP_PALETTE: Palette = {
  */
 export function lookOf(surface: RenderSurface): ModLook {
   return surface === 'desktop' ? 'desktop' : 'terminal'
+}
+/** What replaces a tab count's tone while the count sits on `raised` and the tone would not read there. */
+export function countHover(pal: Palette, id: string) {
+  const isPlain = pal.plainOnRaised?.some(tab => tab === id) ?? false
+  return isPlain && pal.raisedText ? { color: pal.raisedText } : undefined
+}
+/** What replaces a tab name's muted color while the pointer is on it. */
+export function nameHover(pal: Palette) {
+  return pal.plainNameOnRaised ? { color: pal.raisedText } : undefined
+}
+export function selectedCountColor(pal: Palette, id: string, tone: string | undefined) {
+  return countHover(pal, id)?.color ?? tone ?? pal.raisedText
 }
 export function paletteFor(theme: string, look: ModLook): Palette {
   return look === 'desktop' ? DESKTOP_PALETTE : (PALETTES[theme] ?? THEME_KEY_PALETTE)

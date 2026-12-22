@@ -7,12 +7,16 @@
       "env_vars": [
         "PATH",
         "HOME",
+        "USERPROFILE",
         "CODEX_HOME",
         "CODEX_CLI_PATH",
         "CODEX_MCP_NODE_PATH",
         "HC_TERMINAL_ID",
         "HC_TERMINAL_SOCKET",
-        "HERDR_APP_HOME"
+        "HERDR_APP_HOME",
+        "XDG_STATE_HOME",
+        "INBOX_PARENT",
+        "INBOX_ROLE"
       ],
       "default_tools_approval_mode": "approve"
     }

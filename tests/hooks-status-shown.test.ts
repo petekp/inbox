@@ -169,3 +169,46 @@ const ONE_LINE_DESCRIPTION = 'Building the command that greets a person by the n
 test('in the terminal, a Status head description that fills one line from the mark column counts as one line, so the first subject under it counts as seen', async ($, on) => {
   expect(await seenUnderHead($, on, ONE_LINE_DESCRIPTION, 12)).toEqual(['s1'])
 })
+
+const seenAfterLook = async ($: Engine, on: On, surface: 'terminal' | 'desktop') => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+  let seen: unknown = null
+  on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
+    seen = (e.value as { ledger: { overview: unknown } }).ledger.overview
+    return next(e)
+  })
+  await $.session.start({ cwd: '/tmp/project', surface, isInteractive: true })
+  w.statusReply = [
+    'NEW: working | CSV import | bad rows skipped',
+    'NEW: queued | Demo script | outline not started',
+    'NEW: working | Dark mode | toggle drawn',
+    'GOAL: Import ready to demo | done Parsing works; working Errors explained; queued Demo script',
+    'SERVES: s2 | m3',
+    'SERVES: s3 | m3',
+    'DONE: s2 | Demo script',
+  ].join('\n')
+  await $.prompt.submit({ text: 'build it', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  const pane = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, scroll: { offset: 0, bodyRows: 400 } } })
+  const showTab = (tab: string) =>
+    surface === 'terminal' ? pane.press({ key: `tab-key-${tab}` }) : pane.post({ tab }, { in: 'tabs' })
+  await showTab('overview')
+  await clock.settle()
+  await clock.advance(LOOK_MIN_MS)
+  await showTab('needsYou')
+  await clock.settle()
+  const o = seen as unknown as SessionStatus
+
+  return o.subjects.filter(x => isSubjectSeen(o, x)).map(x => x.id)
+}
+
+test('a look at the terminal Status that showed a done fold counts as seen the new work it holds', async ($, on) => {
+  expect(await seenAfterLook($, on, 'terminal')).toContain('s2')
+})
+
+test('a look at the desktop Status that showed a done fold counts as seen the new work it holds', async ($, on) => {
+  expect(await seenAfterLook($, on, 'desktop')).toContain('s2')
+})

@@ -3,16 +3,19 @@
 Part of [the glossary](GLOSSARY.md).
 
 **Look**:
-One of the five ways the inbox is drawn: `terminal` in the Claude Code
+One of the five public ways the inbox is drawn: `terminal` in the Claude Code
 terminal, `desktop` in the pane of the Claude desktop app's Code sessions,
 `codex` in the Codex tab, `omp` in omp's panel, and `herdr` in a pane of the
-Herdr app. `core/view/rows.ts:Look`.
+Herdr app (`core/view/rows.ts:Look`). The private, unannounced Exact Web
+(`exact-web`) and Exact iOS (`exact-ios`) looks in `exact/` also draw published
+sessions and opted-in Codex companion sessions through `PUBLISHED_LOOKS`.
 _Avoid_: client, surface
 
 **Host**:
 The program that runs the inbox code. Claude Code runs the mod, which draws
 the terminal and desktop looks. Codex runs the plugin, which draws the Codex
-tab. omp runs the extension in `omp/`, which draws the omp panel. The Herdr
+tab. omp runs the extension in `omp/`, which draws the omp panel. The
+Antigravity CLI (agy) publishes its sessions to Herdr. The Herdr
 look has no host of its own: a host running in a Herdr app terminal publishes
 its session, and the Herdr app runs the mod in `herdr/`, which draws it.
 
@@ -75,7 +78,7 @@ tool schemas when the conversation resumes on a later build, so the mod saves
 the list as `Session.toolFields`. Only a conversation the mod saw start gets
 this build's list. A fork gets its parent's, and any other conversation with no
 saved list gets 0.3.0's. Codex takes the list from the server's last
-`tools/list` answer, and omp registers this build's tools.
+`tools/list` answer. omp and agy use this build's tool fields.
 `core/domain/tool-schemas.ts:TOOL_FIELDS`, `V0_3_TOOL_FIELDS`.
 
 The engine has two terms of its own. Its `surface` is where Claude Code runs,

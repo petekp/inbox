@@ -73,7 +73,6 @@ test('a Herdr delegate runs as a child from the command that starts it until a w
 test('a herdr agent command that was blocked adds no delegate row and leaves an ended one ended, and the same prompt once it ran adds one', async ($, on) => {
   mock.clock(on, { now: 1_000_000 })
   world($, on, [])
-  w.raisesPostHooks = true
   const delegates = () => childrenOf(w.stored).map(c => [c.name, c.endedAt === null])
   const bash = (command: string, use: string) => $.tool.call({ tool: 'Bash', command, tool_use_id: use } as never)
 
@@ -97,7 +96,6 @@ test('a herdr agent command that was blocked adds no delegate row and leaves an 
 test('a herdr wait shows its delegate running while it waits, for a delegate with no row yet, and ends it once it returns', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
-  w.raisesPostHooks = true
   const delegates = () => childrenOf(w.stored).map(c => [c.name, c.endedAt === null])
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
@@ -130,17 +128,18 @@ test('while the Status shows a running delegate, the inbox asks Herdr each HERDR
   await $.prompt.submit({ text: 'hand it off', wait: false, origin: { kind: 'composer' } })
   await $.tool.call({ tool: 'Bash', command: 'herdr agent prompt fixer "fix it"' })
   await clock.advance(HERDR_CHECK_MS)
-  answer('working')
+  answer('blocked')
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
   const asked = herdrAsks()
   expect(asked).toBeGreaterThan(0)
+  expect(childrenOf(w.stored).map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'blocked']])
 
-  answer('blocked')
+  answer('working')
   await clock.advance(HERDR_CHECK_MS)
   await clock.settle()
-  expect(childrenOf(w.stored).map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'blocked']])
+  expect(childrenOf(w.stored).map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'working']])
   expect(await pane.find({ text: /fixer/ })).toBeDefined()
 
   await pane.press({ key: 'tab-key-needsYou' })
@@ -156,20 +155,23 @@ test('a delegate named by an id draws the focus its own session publishes to Her
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
+  const agentList = (agents: object[]) =>
+    w.ghAnswers.unshift({
+      match: argv => argv.join(' ') === 'herdr agent list',
+      stdout: JSON.stringify({ id: 'q', result: { type: 'agent_list', agents } }),
+    })
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'hand it off', wait: false, origin: { kind: 'composer' } })
   await $.tool.call({ tool: 'Bash', command: 'herdr agent prompt pdfx2 "lay out the export"' })
+  agentList([{ name: 'pdfx2', agent_status: 'blocked' }])
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
   expect(await pane.find({ text: /pdfx2/ })).toBeDefined()
 
   const pdfx2 = { name: 'pdfx2', agent_status: 'working', tokens: { 'inbox-focus': 'Lay out the PDF export' } }
-  w.ghAnswers.unshift({
-    match: argv => argv.join(' ') === 'herdr agent list',
-    stdout: JSON.stringify({ id: 'q', result: { type: 'agent_list', agents: [pdfx2] } }),
-  })
+  agentList([pdfx2])
   await clock.advance(HERDR_CHECK_MS)
   await clock.settle()
   expect(await pane.find({ text: /Lay out the PDF export/ })).toBeDefined()
@@ -179,13 +181,14 @@ test('in a Herdr app terminal, a turn’s end shows the hc terminals that are ch
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], { HC_TERMINAL_ID: 't9', HOME: '/home/person' })
   const terminals = [
-    { address: 't1', name: 'fixer', parent: 't9', status: 'working' },
-    { address: 't2', name: 'notes', parent: 't9' },
+    { address: 't9', labels: {} },
+    { address: 't1', name: 'fixer', parent: 't9', status: { app: 'claude-code', state: 'working' }, labels: {} },
+    { address: 't2', name: 'notes', parent: 't9', status: null, labels: {} },
   ]
   w.statusReply = 'NEW: working | Export | layout next\nLINK: c1 | s1'
   w.ghAnswers.push({
-    match: argv => argv.join(' ') === 'hc ls --json',
-    stdout: JSON.stringify({ terminals }),
+    match: argv => argv[0] === '/bin/sh' && String(argv.at(-1)).includes('terminal.list'),
+    stdout: JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals } }),
   })
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })

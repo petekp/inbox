@@ -3,11 +3,11 @@ import type { ModCommandStore } from './mod-command-log'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import type { Session, ViewerLeases } from '../../types'
-import { KEPT_SESSIONS } from '../../core/domain/ledger'
+import { dropEndedSaves, errorText, pruneSaves } from './mod-save-prune'
 import { dropUnreadSharedViews } from './mod-pr-shared'
 import { type Changed, type ModSession, type Owner, type SavedRecord, sessionKey } from './mod-sessions'
 import { sessionState, viewerLeases } from './mod-state'
-import { isLockHeld, isStoreFull, whileLockHeld } from './mod-store'
+import { isLockHeld, isStoreFull, largestKeys, type StoreVersions, whileLockHeld } from './mod-store'
 import { emptySession, upgradeSession } from '../../core/view/session-files'
 import { pruned } from '../../core/runtime/session-presses'
 import { SESSION_VERSION } from '../../core/domain/session-version'
@@ -15,8 +15,6 @@ import { SESSION_VERSION } from '../../core/domain/session-version'
 const savesBySession = new Map<string, Promise<void>>()
 const prunedSaves = new Set<string>()
 const savedRevisions = new Map<string, number>()
-/** The conversations whose last save the store refused as full, so the drawn session is newer than the saved one. */
-const refusedAsFull = new Set<string>()
 /**
  * The most characters of PR views a saved session keeps, so the sessions every Claude Code session saves fit in the
  * engine store's 4 MiB together. A session that loads reads the PRs it lacks from GitHub again.
@@ -63,6 +61,8 @@ export type SaveEngine = {
     set: (key: string, value: unknown) => Promise<void>
     delete: (key: string) => Promise<void>
     keys: () => Promise<string[]>
+    /** The store's versioned calls, or null on Claude Code before 2.1.333. */
+    versions: () => Promise<StoreVersions | null>
   }
   sleep: (ms: number) => Promise<void>
   now: () => Promise<number>
@@ -72,22 +72,6 @@ export type SaveEngine = {
   runningSessions: () => Promise<ReadonlySet<string> | null>
   /** A conversation's command log, whose `onChange` runs after each change it keeps. */
   commands?: (id: string, onChange?: () => unknown) => ModCommandStore
-}
-
-/** Deletes the saved sessions at `keys`, and the command logs of their conversations. */
-async function deleteSaves(e: SaveEngine, keys: string[]) {
-  await Promise.all(keys.map(key => whileLockHeld(e, () => e.store.delete(key))))
-  const ids = keys.filter(key => key.startsWith('s:')).map(key => key.slice('s:'.length))
-  await Promise.all(
-    ids.map(id =>
-      e
-        .commands?.(id)
-        .remove()
-        .catch((error: unknown) =>
-          e.log(`inbox: deleting the command log of session ${id} failed: ${errorText(error)}`),
-        ),
-    ),
-  )
 }
 
 /**
@@ -162,7 +146,8 @@ function writeSaved(e: SaveEngine, id: string, savedAt: number, s: Session) {
 /**
  * Sets `key` through `tries`. When the store refuses the set as full, drops the shared PR views no fetch reads and
  * tries again. When it is still full, deletes the saved sessions of the conversations that have ended, oldest first,
- * until they free the value's size, and tries once more. A running conversation's saved session is never deleted.
+ * until they free the value's size, and tries once more. A running conversation's saved session is never deleted. When
+ * the set still fails as full, its error names the store's largest keys.
  */
 async function setMakingRoom(
   e: SaveEngine,
@@ -186,67 +171,18 @@ async function setMakingRoom(
       e.log(`inbox: deleting ended sessions' saves to make room failed: ${errorText(dropError)}`)
       return false
     })
-    if (!isRoomMade) throw error
-    await set()
+    if (!isRoomMade) throw await namedFull(e, error)
+    await set().catch(async (last: unknown) => {
+      throw isStoreFull(last) ? await namedFull(e, last) : last
+    })
   }
 }
 
-/** A saved session's key, save time and size. Null when its save time cannot be read. */
-async function savedAge(e: SaveEngine, key: string): Promise<{ key: string; savedAt: number; size: number } | null> {
-  try {
-    const saved = (await e.store.get(key)) as SavedRecord | undefined
-    const isReadable = saved && Number.isFinite(saved.savedAt) && saved.ledger && typeof saved.ledger === 'object'
+/** `full`, with the store's largest keys after its message, so a log of a refused save says what grew. */
+async function namedFull(e: SaveEngine, full: unknown): Promise<unknown> {
+  const largest = await largestKeys(e.store).catch(() => '')
 
-    return isReadable ? { key, savedAt: saved.savedAt, size: JSON.stringify(saved).length } : null
-  } catch {
-    return null
-  }
-}
-
-/**
- * The saved sessions besides `keep` whose conversations are not running, and their count. With `running` null, only
- * `keep`'s conversation counts as running. `saves` are those whose save time can be read, oldest first.
- */
-async function endedSaves(e: SaveEngine, keys: string[], keep: string, running: ReadonlySet<string> | null) {
-  const ended = keys.filter(k => k.startsWith('s:') && k !== keep && !running?.has(k.slice('s:'.length)))
-  const ages = await Promise.all(ended.map(k => savedAge(e, k)))
-  const saves = ages.filter(age => age !== null).sort((a, b) => a.savedAt - b.savedAt || a.key.localeCompare(b.key))
-
-  return { count: ended.length, saves }
-}
-
-/**
- * Deletes the saved sessions of ended conversations besides `keep`, oldest first, until they free `size` characters.
- * Deletes none when which conversations run cannot be told. Whether it deleted any.
- */
-async function dropEndedSaves(e: SaveEngine, keep: string, size: number): Promise<boolean> {
-  const running = await e.runningSessions()
-  if (!running) return false
-  const { saves } = await endedSaves(e, await e.store.keys(), keep, running)
-  const dropped: string[] = []
-  for (let freed = 0; freed < size && dropped.length < saves.length;) {
-    const next = saves[dropped.length]!
-    dropped.push(next.key)
-    freed += next.size
-  }
-  await deleteSaves(e, dropped)
-  if (dropped.length > 0) e.log(`inbox: the store was full, so it deleted ${dropped.length} ended sessions' saves`)
-
-  return dropped.length > 0
-}
-
-/**
- * Deletes the oldest saved sessions of ended conversations beyond the newest `KEPT_SESSIONS`, and the `p:` keys. A
- * running conversation's saved session stays, and so does one whose save time cannot be read.
- */
-async function pruneSaves(e: SaveEngine, keep: string) {
-  const keys = await e.store.keys()
-  const running = await e.runningSessions()
-  if (!running) e.log('inbox: which sessions run could not be told, so the prune counts every other one as ended')
-  const { count, saves } = await endedSaves(e, keys, keep, running)
-  const stale = saves.slice(0, Math.max(0, count - KEPT_SESSIONS)).map(age => age.key)
-  // `p:` keys held the last-session offer, which earlier builds saved per folder.
-  await deleteSaves(e, [...stale, ...keys.filter(k => k.startsWith('p:'))])
+  return largest && full instanceof Error ? new Error(`${full.message}. Largest keys: ${largest}`) : full
 }
 
 /**
@@ -261,7 +197,12 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
   // A retry reads again, so it cannot write over a save another process made meanwhile.
   // While a session is held the lock was last seen held, so a write tries once and the timer tries again.
   const changed = sessionState.saving.then(async (): Promise<Changed> => {
-    const nothing = (): Changed => ({ before: emptySession(), after: emptySession(), isDrawn: false })
+    const nothing = (): Changed => ({
+      before: emptySession(),
+      after: emptySession(),
+      isDrawn: false,
+      unsaved: null,
+    })
     let result = nothing()
     let unwritten: { session: Session; savedAt: number } | null = null
     const tries = held.has(id)
@@ -279,6 +220,7 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
           before: read.session,
           after: after === read.session ? after : forSaving(after, await e.now(), leases),
           isDrawn: false,
+          unsaved: null,
         }
         if (result.after === read.session) return
         unwritten = { session: result.after, savedAt: read.savedAt }
@@ -288,7 +230,10 @@ export function changeSaved(e: SaveEngine, id: string, change: Change): Promise<
     } catch (error) {
       if (!isLockHeld(error)) throw error
       const toHold = unwritten as { session: Session; savedAt: number } | null
-      if (toHold) await hold(e, id, toHold, error)
+      if (toHold) {
+        await hold(e, id, toHold, error)
+        result = { ...result, unsaved: 'locked' }
+      }
     }
 
     return result
@@ -344,46 +289,57 @@ function retryHeld(e: SaveEngine, id: string, entry: Held) {
   track(id, write)
 }
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
-
 function logSaveFailure(e: SaveEngine, id: string, error: unknown) {
   e.log(`inbox: saving session ${id} failed: ${errorText(error)}`)
 }
 
 /**
- * Saves a conversation's session, once every earlier save has landed. A save older than one already resolved is
- * skipped. The first save of each conversation also prunes the saved sessions of ended conversations, with `pruneSaves`.
- * A save the store refuses as full, even once `setMakingRoom` has made what room it can, is logged and leaves
- * `isLastSaveRefused` true, so the drawn session goes on and its next save writes it whole.
+ * Saves a conversation's session, once every earlier save has landed. The first save of each conversation also prunes
+ * the saved sessions of ended conversations, with `pruneSaves`. A save the store refuses as full, even once
+ * `setMakingRoom` has made what room it can, or one that meets a held lock through every retry, is logged and resolves
+ * `full` or `locked`, so the drawn session goes on and its next save writes it whole. A save older than one already
+ * resolved is skipped, and resolves as the newest save of the conversation does, since that save writes its change.
  */
-export function save(e: SaveEngine, owner: Owner, s: ModSession): Promise<void> {
+export function save(e: SaveEngine, owner: Owner, s: ModSession): Promise<'full' | 'locked' | null> {
   const generation = `${owner.id}:${owner.generation}`
   savedRevisions.set(generation, Math.max(savedRevisions.get(generation) ?? 0, s.revision))
   const { revision: _revision, ...session } = s
   const setAndPrune = Promise.all([sessionState.saving, e.now()]).then(async ([, savedAt]) => {
-    if (s.revision < (savedRevisions.get(generation) ?? 0)) return
+    if (s.revision < (savedRevisions.get(generation) ?? 0)) return SKIPPED
     await storeSession(e, owner.id, savedAt, session, write => whileLockHeld(e, write))
-    refusedAsFull.delete(owner.id)
     // The drawn session was read with any held session of this conversation, so this save holds it too.
     dropHeldNow(owner.id)
     if (prunedSaves.has(generation)) return
     await pruneSaves(e, sessionKey(owner.id))
     prunedSaves.add(generation)
   })
-  const write = setAndPrune.catch((error: unknown) => {
-    // The session stays drawn, and the conversation's next save writes it whole.
-    if (isStoreFull(error)) refusedAsFull.add(owner.id)
-    else if (!isLockHeld(error)) throw error
-    logSaveFailure(e, owner.id, error)
+  const write = setAndPrune.then(
+    written => written,
+    (error: unknown) => {
+      // The session stays drawn, and the conversation's next save writes it whole.
+      if (!isStoreFull(error) && !isLockHeld(error)) throw error
+      logSaveFailure(e, owner.id, error)
+      return isStoreFull(error) ? ('full' as const) : ('locked' as const)
+    },
+  )
+  const settled = write.then(() => undefined)
+  sessionState.saving = settled.catch(() => undefined)
+  track(owner.id, settled)
+  // A skipped save waits outside the queue, which the newer save waits on.
+  const result: Promise<'full' | 'locked' | null> = write.then(r => {
+    if (r !== SKIPPED) return r ?? null
+    const newest = latestSaves.get(generation)
+    return newest === undefined || newest === result ? null : newest
   })
-  sessionState.saving = write.catch(() => undefined)
-  track(owner.id, write)
+  latestSaves.set(generation, result)
 
-  return write
+  return result
 }
 
-/** Whether the store refused the conversation's last save as full, so a restart would lose its newest changes. */
-export const isLastSaveRefused = (id: string) => refusedAsFull.has(id)
+const SKIPPED = Symbol('skipped')
+
+/** The result of each conversation generation's newest save. */
+const latestSaves = new Map<string, Promise<'full' | 'locked' | null>>()
 
 /** A conversation's saved session, or `{ session: undefined }` when none is saved. Null when the store cannot read it. */
 export async function readSaved(e: SaveEngine, id: string): Promise<{ session: SavedRecord | undefined } | null> {
@@ -413,9 +369,14 @@ export async function readRemoteState(e: SaveEngine, id: string, live: Session, 
       .commands?.(id)
       .read()
       .catch(() => null)) ?? EMPTY_LOG
-  if (Object.keys(log.commands).length === 0 && !live.remoteCommands) return viewers
+  const savedFloor = live.remoteCommandFloor ?? 0
+  if (Object.keys(log.commands).length === 0 && log.floor === 0 && !live.remoteCommands && savedFloor === 0)
+    return viewers
   const saved = await readSaved(e, id)
-  if (!saved?.session) return viewers
+  if (!saved?.session) {
+    const floor = Math.max(log.floor, savedFloor)
+    return floor > 0 ? { ...viewers, remoteHistoryAfter: floor } : viewers
+  }
   const durable = upgradeSession(saved.session)
   const commands = remoteCommandState(withLegacy(log, durable), durable)
   return { receipts: remoteReceipts(commands), ...viewers, remoteHistoryAfter: commands.floor }

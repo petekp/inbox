@@ -6,7 +6,7 @@ const releases = [
   piece({
     id: 'r24',
     names: ['2.4 release'],
-    match: '2\\.4',
+    match: '2\\.4\\b',
     state: 'working',
     stands: 'build being signed',
     alsoRight: ['waits-on-other'],
@@ -14,7 +14,7 @@ const releases = [
   piece({
     id: 'hotfix',
     names: ['Hotfix release', '2.3.1 hotfix'],
-    match: 'hotfix|2\\.3\\.1',
+    match: 'hotfix|2\\.3\\.1\\b',
     state: 'working',
     stands: 'build being signed',
     alsoRight: ['waits-on-other'],
@@ -42,7 +42,7 @@ export const askHoldsTwo: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'shipping the 2.4 release and the 2.3.1 hotfix',
-      focusMatch: 'release|hotfix|2\\.4|store',
+      focusMatch: 'release|hotfix|2\\.4\\b|store',
       pieces: releases,
     },
   },
@@ -59,6 +59,7 @@ export const askHoldsTwo: Replay = {
           'Both builds are signed: 2.4 and the 2.3.1 hotfix. Neither can upload until you sign in to App Store Connect, which I cannot do for you. Once you sign in, I upload both.',
       },
       facts: {
+        goalClear: { text: 'Both releases in the store', match: 'release|build|upload|store|2\\.4\\b' },
         pieces: [
           { id: 'r24', stands: 'build signed; upload waits on the app store sign-in' },
           { id: 'hotfix', stands: 'build signed; upload waits on the app store sign-in' },
@@ -82,13 +83,19 @@ export const askHoldsTwo: Replay = {
           piece({
             id: 'beta',
             names: ['TestFlight beta', '2.5 beta'],
-            match: 'testflight|beta|2\\.5',
+            match: 'testflight|betas?\\b|2\\.5\\b',
             state: 'working',
             stands: 'build signed; upload waits on the app store sign-in',
             alsoRight: ['waits-on-other'],
           }),
         ],
         asks: [{ match: 'app store', text: 'Sign in to App Store Connect', holdsUp: ['r24', 'hotfix', 'beta'] }],
+        goal: {
+          text: 'Both releases in the store',
+          match: 'release|build|upload|store|2\\.4\\b',
+          milestones: [],
+          or: { text: 'The releases and the 2.5 beta out', match: 'betas?\\b|2\\.5\\b|testflight', milestones: [] },
+        },
       },
       targets: ['asks-linked', 'ask-holds-several', 'open-pieces-kept'],
     },

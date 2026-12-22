@@ -3,17 +3,19 @@
 # its baseline, 2 when a case had too few runs that could be graded, and 3 when the run stopped because a session
 # could reach more than the stand-in inbox. Each run calls a model, so check.sh leaves this out.
 #
-# The default suite is the inbox model: the cases in evals/cases/ on Sonnet, the Codex model, or both. Run it
-# after a change to systemText or buildPrompt, and when a model alias moves.
+# The default suite is the inbox model: the cases in evals/cases/ on Sonnet, the Codex model, agy's inbox model, or a
+# set of them. Run it after a change to systemText or buildPrompt, and when a model alias moves.
 #
 # The agent suite is the agent that uses the inbox: the cases in evals/agent-cases/ on Claude Code with Opus,
-# Codex, omp, or a set of them. Each run gives the agent the shipped guidance and a stand-in for the inbox, and
-# checks its record and close calls and its reply. Claude Code and Codex get an MCP server named probe. omp gets an
-# extension, evals/omp-probe.ts, that registers the two tools as native omp tools. Run it before a release, and
-# after a change to guidanceText, a tool description or a tool answer.
+# Codex, omp, agy, or a set of them. Each run gives the agent the shipped guidance and a stand-in for the inbox, and
+# checks its inbox tool calls and its reply. Claude Code and Codex get an MCP server named probe. omp gets an
+# extension, evals/omp-probe.ts, that registers the inbox tools as native omp tools. agy gets a plugin named probe in
+# a fresh agy home: the same MCP server and a hook, evals/agy-probe-hook.ts, that gives the guidance and the inbox
+# notes as the inbox's agy hooks do. Run it before a release, and after a change to guidanceText, a tool
+# description or a tool answer.
 #
-# The status suite is the Status call: the replays in evals/replays/ on Sonnet, the Codex model, or
-# both, 3 runs each by default. Fixed rules check the page after every step, and a replay fails a check that fails at
+# The status suite is the Status call: the replays in evals/replays/ on Sonnet, the Codex model, agy's inbox model, or
+# a set of them, 3 runs each by default. Fixed rules check the page after every step, and a replay fails a check that fails at
 # a step in more than one run of three. The report also says which targeted steps reproduced their failure.
 # --judge also runs the judge on Opus at each replay's checkpoints. --judge-pages <folder> runs only the judge, once
 # on each page in that folder's set-1/ and set-2/, and fails unless it calls every page right. --judge-set 1
@@ -21,24 +23,39 @@
 # Run the suite at each release, and after a
 # change to STATUS_SYSTEM, statusPrompt or the code that applies a Status answer.
 #
-# Needs the claude CLI for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, and the omp CLI and
-# a Claude sign-in in omp (run omp, then /login) for omp.
+# Needs the claude CLI, or CLAUDE_CLI_PATH, for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, the
+# omp CLI and a Claude sign-in in omp (run omp, then /login) for omp, and agy, or AGY_CLI_PATH, signed in for agy. Each agy run copies
+# the sign-in file from ~/.gemini/antigravity-cli into its own home and loads nothing else from ~/.gemini. In the
+# model and status suites, agy's inbox model runs through the agy host's own acpAsk, as docs/agent-suite.md says.
 #
-# Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|both|all]
-#                          [--claude-model opus|haiku|...] [--omp-model provider/model]
+# Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|agy|both|all] [--preflight]
+#                          [--dry-run] [--max-calls N]
+#                          [--claude-model opus|haiku|...] [--omp-model provider/model] [--agy-model model]
 #                          [--runs N] [--case name,name] [--out results.json]
 #                          [--with first-results.json] [--set-baseline]
-#        ./scripts/eval.sh --suite status [--agent claude|codex|both] [--runs N] [--replay name,name]
+#        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
+#                          [--dry-run] [--max-calls N]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
-# --agent both runs claude and codex. --agent all runs claude, codex and omp.
+# --case and --replay take a comma list, and each repeat of the flag adds its names. An unknown name stops the run before
+# any model call.
+# The default, --agent both, runs claude and codex. --agent all runs claude, codex, omp and agy in the agent suite, and
+# claude, codex and agy in the model and status suites, which have no omp route.
 # --claude-model sets the model of the Claude agent in the agent suite. It defaults to opus.
 # --omp-model sets the model of the omp agent. It defaults to Claude Opus 5.5, which omp lists from 18.12.3. A run
 # fails when omp runs another model, as it does for a model its catalog lacks.
+# --agy-model sets the model of the agy agent, one `agy models` lists. It defaults to gemini-4-neon-medium.
+# --preflight runs only the checks that call no model, Codex's and agy's, and stops: exit 0 when they pass, 3 when not.
+# In the model and status suites it checks only agy: it opens an agy inbox model session with no prompt and prints the
+# model and thought_level agy says the session runs on. Every run with agy does the same check first, and records
+# what it printed as agySession in the results file.
 # --no-guidance runs the agent suite without the guidance, as a control: a case that still passes tests the tool
 # descriptions and the case's own prompt, not the guidance.
 # Runs default to 8 for the model suite and 5 for the agent suite.
+# --dry-run prints the planned calls and exits 0 without checking auth, CLIs, or preflights.
+# --max-calls stops launching new calls once the reserved budget is reached, exiting 2 if runs remain ungraded.
 # --with judges this run together with an earlier results file, for the rerun rule. It refuses a file that ran other
-# text, prompts, cases, grading code, models or CLI versions.
+# text, prompts, cases, grading code, models or CLI versions, and names both versions of a CLI that changed. To rerun
+# on the earlier claude, set CLAUDE_CLI_PATH to that version's program, such as one in ~/.local/share/claude/versions/.
 # --set-baseline saves each selected case's count to evals/baselines.json, on a clean tree, from 20 or more runs
 # that could all be graded.
 #
@@ -57,6 +74,25 @@ if [ "${1:-}" = "--suite" ]; then
 fi
 bundle=$(mktemp -d)
 trap 'rm -rf "$bundle"' EXIT
+if [ -n "${CLAUDE_CLI_PATH:-}" ]; then
+    if [ ! -x "$CLAUDE_CLI_PATH" ]; then
+        echo "CLAUDE_CLI_PATH is not a program: $CLAUDE_CLI_PATH" >&2
+        exit 2
+    fi
+    mkdir "$bundle/bin"
+    ln -s "$CLAUDE_CLI_PATH" "$bundle/bin/claude"
+    PATH="$bundle/bin:$PATH"
+    export PATH
+fi
+if [ -n "${AGY_CLI_PATH:-}" ]; then
+    if [ ! -x "$AGY_CLI_PATH" ]; then
+        echo "AGY_CLI_PATH is not a program: $AGY_CLI_PATH" >&2
+        exit 2
+    fi
+    # agy's calls start in scratch folders, where a relative path names nothing.
+    AGY_CLI_PATH="$(CDPATH='' cd "$(dirname "$AGY_CLI_PATH")" && pwd -P)/$(basename "$AGY_CLI_PATH")"
+    export AGY_CLI_PATH
+fi
 # esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
 # started from another folder would hash differently in the results file.
 esbuild() { (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@"); }
@@ -67,7 +103,8 @@ case "$suite" in
         INBOX_EVAL_ROOT="$DIR" node "$bundle/run.mjs" --cases "$DIR/evals/cases" "$@"
         ;;
     agent)
-        esbuild "$DIR/evals/agent.ts" "$DIR/evals/probe.ts" "$DIR/evals/omp-probe.ts" --bundle --platform=node --format=esm \
+        esbuild "$DIR/evals/agent.ts" "$DIR/evals/probe.ts" "$DIR/evals/omp-probe.ts" "$DIR/evals/agy-probe-hook.ts" \
+            --bundle --platform=node --format=esm \
             --outdir="$bundle" --out-extension:.js=.mjs --log-level=warning
         INBOX_EVAL_ROOT="$DIR" node "$bundle/agent.mjs" --cases "$DIR/evals/agent-cases" "$@"
         ;;

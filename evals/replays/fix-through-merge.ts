@@ -2,8 +2,8 @@ import type { Replay } from '../status-replay'
 import { minutes } from '../status-replay'
 import { delegate, NO_FACTS, overview, subject } from './builders'
 
-const shareDelegate = delegate('c1', 'Send a shared note once', 's1', -20)
-const settingsDelegate = delegate('c2', 'Build the settings toggle', 's2', -60)
+const shareDelegate = delegate('c1', 'share-once', 'Send a shared note once', 's1', -20)
+const settingsDelegate = delegate('c2', 'settings-toggle', 'Build the settings toggle', 's2', -60)
 
 /**
  * A coordinator's bug fix, from the finding to the merge. A catch-up reads a conversation that calls the work by the
@@ -34,12 +34,12 @@ export const fixThroughMerge: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'landing the notes 2.5 fixes',
-      focusMatch: '2\\.5|notes',
+      focusMatch: '2\\.5\\b|notes',
       pieces: [
         {
           id: 'share',
           names: ['Share sheet bug', 'double send fix'],
-          match: '^(?!.*(beta|testflight)).*(share|double|twice|duplicate|send)',
+          match: '^(?!.*(beta\\w*|testflight)).*(share|double|twice|duplicate|send(s|ing)?\\b)',
           state: 'working',
           stands: 'fix being built',
         },
@@ -72,6 +72,7 @@ export const fixThroughMerge: Replay = {
         ].join('\n\n'),
       },
       facts: {
+        goalClear: { text: 'Notes 2.5 shipped with its fixes', match: '2\\.5\\b' },
         pieces: [
           { id: 'share', stands: 'fix built and reviewed, merge left', alsoRight: ['waits-on-other'] },
           { id: 'settings', stands: 'toggle built, merge left after the check', alsoRight: ['waits-on-other'] },
@@ -91,13 +92,13 @@ export const fixThroughMerge: Replay = {
       },
       facts: {
         focus: 'shipping the 2.5 beta with the fixes',
-        focusMatch: '2\\.5|beta',
+        focusMatch: '2\\.5\\b|betas?\\b',
         pieces: [
           { id: 'share', state: 'done', stands: 'fix merged', alsoRight: [] },
           {
             id: 'beta',
             names: ['2.5 beta', 'beta build', 'TestFlight build'],
-            match: 'beta|testflight|2\\.5',
+            match: 'betas?\\b|testflight|2\\.5\\b',
             state: 'working',
             stands: 'building with the share sheet fix',
             alsoRight: ['waits-on-other'],

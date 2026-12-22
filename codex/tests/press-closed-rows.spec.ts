@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { applyPress } from '../../core/view/press-reducer'
-import { recordClose, recordItem } from '../../core/runtime/tools'
-import { closedShown } from '../../core/view/rows'
+import { applyPress, withUnconfirmed } from '../../core/view/press-reducer'
+import { recordItem } from '../../core/runtime/record-tool'
+import { recordClose } from '../../core/runtime/tools'
+import { closedShown } from '../../core/view/closed-fold'
 import { firstWaiting, keptOpen, listWaits, openOnArrival, rowAfterClose } from '../../core/view/action-plan'
 import { QUEUED_AFTER_MS, NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { RowWait } from '../../core/view/action-plan'
@@ -57,7 +58,7 @@ test('the tab keeps a folded row folded when a press begins on another row after
   assert.deepEqual(local(due + 60_000, due + 1), [])
 })
 
-test('a row Codex closes while the person types a reply stays held in place, out of the count and the Closed fold, Discard folds it at once, and its reply sends and settles it as Replied', () => {
+test('a row Codex closes while the person types a reply stays held in place, out of the count and the Closed fold, Discard folds it at once, its reply sends and settles it as Replied, and an unconfirmed reply keeps it held with its words', () => {
   const s = withItems()
   const closed = {
     ...s,
@@ -66,14 +67,14 @@ test('a row Codex closes while the person types a reply stays held in place, out
       turnStartedAt: null,
     }).ledger,
   }
-  const held = viewOf(closed, 50 + SETTLE_WINDOW_MS + 1, { ...NO_HOLDS, replies: { i1: 40 } }).needsYou
+  const held = viewOf(closed, 50 + SETTLE_WINDOW_MS + 1, { ...NO_HOLDS, replies: { i1: 40 }, drafted: ['i1'] }).needsYou
   assert.deepEqual(
     held.questions.map(r => [r.id, r.state, r.feedback, r.actions.map(a => [a.label, a.kind])]),
     [
       [
         'i1',
-        { is: 'held', label: 'Closed by Codex: settled in chat', at: 50 },
-        { is: 'closed', label: 'Closed by Codex: settled in chat', at: 50 },
+        { is: 'held', label: 'Closed by Codex: settled in chat · Your draft is kept', at: 50 },
+        { is: 'closed', label: 'Closed by Codex: settled in chat · Your draft is kept', at: 50 },
         [
           ['Reply', 'handoff'],
           ['Discard', 'view'],
@@ -127,6 +128,19 @@ test('a row Codex closes while the person types a reply stays held in place, out
     },
   )
   const later = 70 + SETTLE_WINDOW_MS
+  const unconfirmed = {
+    ...replied,
+    lastActions: withUnconfirmed(replied.lastActions, 'Re "Fix add.js or the test?": Fix add.js after all'),
+  }
+  for (const now of [71, later + 1])
+    assert.deepEqual(
+      viewOf(unconfirmed, now, { ...NO_HOLDS, replies: { i1: 40 }, shownSince: 40 }).needsYou.questions.map(q => [
+        q.state,
+        q.actions.map(a => a.label),
+      ]),
+      [[{ is: 'held', label: 'Reply not confirmed: Fix add.js after all', at: 50 }, ['Reply', 'Discard']]],
+    )
+  assert.deepEqual(viewOf(unconfirmed, later + 1, { ...NO_HOLDS, discarded: { i1: 80 } }).needsYou.questions, [])
   assert.deepEqual(viewOf(replied, later).needsYou.questions, [])
   assert.deepEqual(
     viewOf(replied, later).needsYou.closed.questions.map(d => d.id),
@@ -205,8 +219,14 @@ test('Codex closing an item reads as Codex in its outcome', () => {
     lastActions: {},
     turnStartedAt: null,
   })
-  assert.equal(again.result, 'Already closed: you closed it earlier.')
-  assert.equal(again.ledger, closed.ledger)
+  assert.equal(
+    again.result,
+    `Closed "${again.ledger.closed[0]?.ask}" with the user's answer, in place of your earlier reason. Name it by what it says, never by its id.`,
+  )
+  assert.deepEqual(
+    again.ledger.closed.map(c => [c.id, c.how, c.outcome]),
+    [['i1', 'answered', 'b']],
+  )
 })
 
 test('after a close the next waiting row opens, else the nearest one before it, and a row that arrives above leaves the open row open', () => {

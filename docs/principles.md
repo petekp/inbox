@@ -4,7 +4,7 @@ This doc says what the inbox is for and how to decide how it should behave. Read
 
 ## What the inbox is
 
-People now run many agent sessions at once, in the terminal, the Claude app, Codex and omp. Each session is a long, noisy thread. The important parts are easy to miss: a question the agent asked an hour ago, a risk it noticed in passing, a PR waiting on review, how far along the work is. The person can't hold all of it in their head.
+People now run many agent sessions at once, in the terminal, the Claude app, Codex, omp and Herdr. Each session is a long, noisy thread. The important parts are easy to miss: a question the agent asked an hour ago, a risk it noticed in passing, a PR waiting on review, how far along the work is. The person can't hold all of it in their head.
 
 The inbox holds it for them. Next to each session it shows what waits on the person, what the agent noticed that deserves their attention, and where the work stands against its goal. The agent keeps it current. The person glances at it, acts in one press when something needs them, and goes back to their other work.
 
@@ -68,13 +68,15 @@ Every press shows that it registered, as soon as it is pressed. Without that, pe
 
 ### 7. A correctable guess beats a question
 
-Every question costs the person attention. When the inbox or an agent can infer something reliably from the work, it acts and lets the person correct it. A goal is inferred from the work itself, not only from what the person typed. When there isn't enough to go on yet, it waits rather than guess wildly, and it never hands the inferring back to the person.
+Every question costs the person attention. When the inbox or an agent can infer something from the work, it acts and lets the person correct it. Push the limits of what you think the model is capable of handling.
 
-The inbox is an intelligent surface, not a rigid form. Design for judgment: rules that tell the model what matters, and code checks that stop the obvious mistakes, such as setting a goal for one small fix.
+The goal shows how. Inferring the person's goal is the default posture, with the option to edit. The inbox model sets its best guess at the outcome the open work leads to, from the person's words or the work itself, and the person can edit or remove it. A guess that is a little off costs one edit, while no goal leaves the person without the session's direction. The model sets no goal only while no work is open, as in plain chat. It never hands the inferring back to the person.
+
+The inbox is an intelligent surface, not a rigid form. Design for judgment: rules that tell the model what matters, and code checks only where they stop a clear mistake, such as replacing a goal the person typed.
 
 ### 8. The person's explicit choices win
 
-What the person set or dismissed stays that way. The person can dismiss any row with one press, and need not deal with it. A goal they typed is not replaced before it is met. A question they dismissed does not come back in other words. The model closes a finding when it is fixed, never because the person said it can wait.
+What the person set or dismissed stays that way. The person can dismiss any row with one press, and need not deal with it. A goal they typed is not replaced before it is met. A goal they removed does not come back, and no other goal takes its place, until the work clearly changes. A question they dismissed does not come back in other words. The model closes a finding when it is fixed, never because the person said it can wait.
 
 The inbox also stays in its lane. Text it sends an agent says what a press means and nothing more. It may state the limits of the press's own act, such as "don't post it" on a drafted reply, but never the person's general workflow, such as whether to ask before pushing. Examples in the guidance agents read use steps people rarely hand to an agent, such as merging or messaging someone. It does not set policy the person decides elsewhere, such as whether to reply to review comments. Where another tool already does a job well, such as routing links to a browser, the inbox leaves it to that tool.
 
@@ -84,13 +86,13 @@ An inbox that is stale, or wrongly empty, is worse than none: the person stops b
 
 ### 10. Native to each host, the same everywhere
 
-Each look feels native to its host app: the terminal, the Claude app's pane, the Codex tab, omp's panel. Each uses its host's own controls. Under the look, the behavior is the same: the same words, the same actions in the same order, the same states. A host with no buttons, such as omp's key-driven panel, offers the same actions as keys. Switching between hosts should feel natural. A difference not written down in [looks.md](looks.md) "Differences on purpose", with a real host limit as its reason, is drift.
+Each look feels native to its host app: the terminal, the Claude app's pane, the Codex tab, omp's panel and the Herdr pane. Each uses its host's own controls. Under the look, the behavior is the same: the same words, the same actions in the same order, the same states. A host with no buttons, such as omp's key-driven panel, offers the same actions as keys. Switching between hosts should feel natural. A difference not written down in [looks.md](looks.md) "Differences on purpose", with a real host limit as its reason, is drift.
 
 Design every feature for every host from the start. Doing a host later is not a reason to leave it out.
 
 ### 11. Details are the product
 
-The whole drawn shape of a control takes the click, not only its label. Nothing jumps or flickers, and no text is cut as its space moves, save faint text in a panel that turns back: a space closes as soon as its content has faded, and content fades in once its space has opened. The person's own moves follow this rule too. A row they open waits only while the panel of the row they close fades, about 120 to 136 ms, whether the selection moves up or down. A row they open again while it still closes grows at once unless another row's panel is still fading. Its panel fades back in at once, from the opacity it shows. While its space grows back, the panel stays under 0.5 opacity, so the edge of the space cuts its text only while it is faint. It fades on to full once its space is nearly open. A row closed again before then steps its faint panel down to 0.2 opacity at once, and fades it out as its space shuts from where it is. Other content waits for its space. Where the host can animate, every change that moves or resizes something glides. It starts from where things are, carries what sits below along with it, and turns back from wherever it is. The desktop app is click-first; keys are a convenience, never the only way. Aim for the best result the platform allows, not the smallest change. When a limit seems to block that, check whether the limit is real before designing around it.
+The whole drawn shape of a control takes the click, not only its label. Nothing jumps or flickers, and no text that shows is cut as its space moves: a space closes as soon as its content has faded, and content fades in once its space has opened. The person's own moves follow this rule too. A row they open waits only while the panel of the row they close fades, about 120 to 136 ms, whether the selection moves up or down. A row they open again while it still closes grows at once unless another row's panel is still fading. Its panel fades back in at once, from the opacity it shows, in one fade that reaches full as its space comes to rest. It never holds still partway. A panel that shows faint eases in, so it stays under 0.2 opacity while the edge of its space crosses its text. In the last frames of that fade, at most 5, about 80 ms, the edge can still cut the panel's last lines at up to about 0.45 opacity. A row closed again while its panel still shows faint shuts its space at once, and the panel fades out as the space shuts. A row whose panel shows more fades the panel out from the opacity it shows, then shuts. Other content waits for its space. Where the host can animate, every change that moves or resizes something glides. It starts from where things are, carries what sits below along with it, and turns back from wherever it is. The desktop app is click-first; keys are a convenience, never the only way. Aim for the best result the platform allows, not the smallest change. When a limit seems to block that, check whether the limit is real before designing around it.
 
 ### 12. Plain words
 
@@ -102,8 +104,8 @@ Write every label, row, question and explanation in plain, short, spoken words, 
 - **Collapse over show-everything.** Fold what's handled, keep it reachable.
 - **Native look, shared behavior.** The host owns the look; the inbox owns the words, order and states.
 - **Agent first, person when needed.** The agent does what it can. The person sees only what only they can do or decide, with a recommendation. Don't be overly cautious: when the agent is allowed to run a step, it runs it instead of making a task.
-- **Agent-managed, person in control.** The agent keeps the goal current. The person can always set it, and their choice wins.
-- **One session at a time.** Each session has its own inbox. A coordinator shows its children's asks as its own and rolls up their work. Views across sessions come later. A question's earlier answer is the first such view: it can come from any session, project or host, and it shows only on the person's own row.
+- **Agent-managed, person in control.** The inbox model infers the goal and keeps it current without asking. The person can edit or remove it at any time, and their choice wins.
+- **Each session owns its inbox.** In Herdr a supervisor opens on Group, with its own asks and those of its children. This session opens its own tabs. All includes unrelated sessions. Viewing several sessions keeps their ledgers separate and leaves each child's Status unread. A question's earlier answer can come from any session, project or host, and shows only on the person's own row.
 
 ## What we reject
 

@@ -1,10 +1,12 @@
 import type { Child, GoalSource, Item, Milestone, SessionStatus, Subject, SubjectStatus } from '../../types'
 import type { Facts, Piece } from '../status-facts'
+import { createdBeforeClosing } from '../../core/domain/status-upgrade'
 import { minutes } from '../status-replay'
 
 export function subject(id: string, status: SubjectStatus, name: string, text: string, changedAt: number): Subject {
   const isClosed = status === 'done' || status === 'dropped'
   const at = minutes(changedAt)
+  const createdAt = isClosed ? createdBeforeClosing(at) : at
 
   return {
     id,
@@ -13,7 +15,7 @@ export function subject(id: string, status: SubjectStatus, name: string, text: s
     text,
     was: null,
     merged: null,
-    createdAt: at,
+    createdAt,
     changedAt: at,
     closedAt: isClosed ? at : null,
     into: null,
@@ -39,10 +41,11 @@ export function goal(text: string, setAt: number, source: GoalSource = 'inferred
   return { text, setAt: minutes(setAt), metAt: null, was: null, isAwaitingMilestones: false, source }
 }
 
-export function delegate(id: string, name: string, subjectId: string, startedAt: number): Child {
+/** A delegate Herdr runs as `handle`, named `name` from its session's focus. */
+export function delegate(id: string, handle: string, name: string, subjectId: string, startedAt: number): Child {
   return {
     id,
-    ref: `herdr:${name}`,
+    ref: `herdr:${handle}`,
     kind: 'delegate',
     name,
     subjectId,
@@ -85,7 +88,6 @@ export function overview(o: Pick<SessionStatus, 'head' | 'subjects'> & Partial<S
     nextMilestoneId: 1,
     serves: {},
     goalRefused: null,
-    suggestedGoal: null,
     changedAt: null,
     quietCalls: 0,
     ...o,
