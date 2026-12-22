@@ -2,7 +2,7 @@
 
 Status: built. The `launch` cut tells the story below with Pete's captions. Its sample project is Visor, an agent you wear in AR glasses. Its takes were recorded in the VM on `next` at `0d70fbf`, version 0.10.1, and every press in them is a click.
 
-An 87-second video. It shows how much an agent's thread asks you to track, then shows the inbox taking that over: in Claude Code in Herdr first, then side by side in three more apps. It has no voiceover. Short captions carry the words, so it works muted in a feed. Every press is a click, and the pointer is on screen.
+An 83-second video. It shows how much an agent's thread asks you to track, then shows the inbox taking that over: in Claude Code in Herdr first, then side by side in three more apps. It has no voiceover. Short captions carry the words, so it works muted in a feed. Every press is a click, and the pointer is on screen.
 
 Pete chose to make the full cut first. A 30-second cut could follow, with beats 2, 7, 8, 12 and 13.
 

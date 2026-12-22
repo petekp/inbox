@@ -46,6 +46,8 @@ export class ListScroll {
   private readonly handles: ReadonlyMap<ListPlace, ScrollHandle>
   private readonly edges = new Map<ListPlace, ListEdges>()
   private readonly sessions = new SessionPlaces()
+  /** The places to scroll to their tops when they next draw. */
+  private readonly startingOver = new Set<ListPlace>()
   private shown: ListPlace | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
 
@@ -60,7 +62,17 @@ export class ListScroll {
 
   /** Scrolls `place` to its top when it next draws. The list's first child is the space above the rows, at its top. */
   startOver(place: ListPlace): void {
-    this.handles.get(place)?.scroll_to_item(0)
+    this.startingOver.add(place)
+  }
+
+  /**
+   * Scrolls the places asked for since the last finished draw to their tops, and reads the edges of `place`, the list
+   * a finished draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place.
+   */
+  drew(cx: ReadClock, place: ListPlace): void {
+    for (const over of this.startingOver) this.handles.get(over)?.scroll_to_item(0)
+    this.startingOver.clear()
+    this.watch(cx, place)
   }
 
   /** The place of `tab` of the session `homeKey` names. */
@@ -125,7 +137,6 @@ type ListParts = {
   p: Paint
   scroll: ListScroll | null
   place: ListPlace
-  cx: Context
   rows: Element[]
   onHeight: (size: { width: number; height: number }, cx: Context) => void
   /** What a wheel or a pointer move over the list runs. */
@@ -135,16 +146,15 @@ type ListParts = {
 
 /**
  * The list in the pane's room under the tabs and banners, with its fades and its scroll bar. Each fade shows while rows
- * sit past its edge. A draw, a wheel or a pointer move over the list reads the edges again.
+ * sit past its edge. A finished draw, a wheel or a pointer move over the list reads the edges again.
  */
-export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }: ListParts): Element {
+export function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
   const used = (cx: Context) => {
     scroll?.watch(cx)
     onUse(cx)
   }
-  scroll?.watch(cx, place)
 
   return div()
     .flex_1()

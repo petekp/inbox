@@ -4,49 +4,36 @@ import type { TextareaState } from 'gpui-base'
 import { bannerOf } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
-import type { ShownGroup } from './background'
 import type { Block, Button } from './blocks'
-import type { BoxAims } from './box-aims'
-import type { InsetWraps } from './inset-wraps'
-import type { ReflowHold } from './reflow-hold'
 import { NO_DRAW, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
-import type { LastDraw } from './controller'
 import { helpBlocks } from './draw-help'
 import { bannerBlocks } from './draw-scoped-tree'
 import type { TabCell } from './draw'
-import { FetchedReads, fittedScreen } from './fetched'
+import { copied, nextMemory, type DrawMemory } from './draw-memory'
+import { fittedScreen } from './fetched'
 import type { Followed } from './follow'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
-import type { LinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
-import { HeldFades } from './held-fades'
-import { Heights } from './heights'
 import type { ListPlace } from './list-places'
 import { moveRows } from './motion'
 import { ownTabCells, withGroupTab } from './page-tabs'
 import { barEl, otherTerminalEl, type BackCount } from './paint-bar'
 import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
 import type { ListScroll } from './paint-list'
-import type { MessageLook } from './paint-message'
 import { onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import type { PaneWidth } from './pane-width'
+import type { Redraw } from './redraw'
 import type { RefusalNotice } from './refusal-notice'
 import { scopedViewOf } from './scope'
 import type { ScopedList } from './scoped-list'
 import { CODEX_ON_SHARED_DAEMON, helpVersionOf } from './screen'
 import type { SessionPage } from './session-page'
-import { SpentLeaves } from './spent-leaves'
 import { LIST_INPUT_STEP_MS, statusDrawn } from './status-look'
 import type { LookReports } from './look-reports'
-import { TabCounts } from './tab-counts'
 import { timeLeftDraws } from './time-left'
-import type { TimeLeft } from './time-left'
-import type { Tracks } from './tracks'
 import { nextDrawAt } from './wake'
-
-type Timer = { cancel(): void }
 
 /** Hosts the GPUI element tree and motion pass for `Inbox.render()`. */
 type InboxRenderHost = {
@@ -57,28 +44,11 @@ type InboxRenderHost = {
   width: PaneWidth
   listHeight: number | null
   input: { rowId: string; state: TextareaState; hasKeys: boolean } | null
-  tracks: Tracks
-  tracksOf: string
-  tabCounts: TabCounts
-  backCounts: TabCounts<BackCount>
-  heights: Heights
-  blocks: Block[]
-  hints: Record<string, string>
-  lastDraw: LastDraw
-  timeLeft: ReadonlyMap<string, TimeLeft>
-  linesAbove: LinesAbove
+  drawn: DrawMemory
   focus: FocusHandle | null
   movedAt: number
-  shownGroup: ShownGroup | null
   notice: RefusalNotice
-  fetched: FetchedReads
-  drawTimer: Timer | null
-  message: MessageLook
-  fades: HeldFades
-  boxes: BoxAims
-  insets: InsetWraps
-  reflow: ReflowHold
-  spentLeaves: SpentLeaves
+  redraw: Redraw
   look: LookReports
   scroll: ListScroll | null
   /** Whether the open text field is not the one the page has open. */
@@ -86,6 +56,7 @@ type InboxRenderHost = {
   /** Whether the open text field went while the person typed in it. */
   isFieldLost: boolean
   syncInput(isMove: boolean, isByPerson: boolean, hadKeys: boolean): void
+  releaseLeftFields(): void
   takeKeys(cx: Context): void
   focusTerminal(terminal?: string): void
   hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
@@ -143,9 +114,10 @@ export function renderInboxView(
   const { ui } = page
   const shownList = isHelpShown ? null : pages.shown
   const list = shownList?.list ?? null
-  host.drawTimer?.cancel()
-  host.drawTimer = null
-  host.heights.startDraw()
+  const last = host.drawn
+  const next = nextMemory(last)
+  const status = copied(host.look.status)
+  next.heights.startDraw()
   const view = page.viewCache.drawn(now, cx)
   const look = { page, followed: pages.followed, paneWidth: host.paneWidth, listHeight: host.listHeight }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
@@ -153,7 +125,10 @@ export function renderInboxView(
   const screen = fitted?.screen ?? null
   const scopedView = shownList && scopedViewOf(pages.sessions, shownList.scope)
   const scoped = scopedView && list ? list.draw(scopedView, now, pages.sessions.followedKey) : null
-  host.shownGroup =
+  const rows = scoped?.drawn ?? null
+  next.page = page
+  next.view = isInboxShown ? view : null
+  next.shownGroup =
     scopedView && list && scopedView.scope.kind === 'fleet'
       ? {
           view: scopedView,
@@ -161,20 +136,12 @@ export function renderInboxView(
           areFindingsOpen: list.expandedFolds.has('all-finds'),
         }
       : null
-  if (host.isFieldStale()) {
-    const hadKeys = host.input?.hasKeys ?? false
-    // GPUI cannot move focus during render.
-    cx.timer.after(0, next => {
-      host.syncInput(false, false, hadKeys)
-      next.notify()
-    })
-  }
   const activeTab = isInboxShown ? ui.tab : 'overview'
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
-  const isFirst = tracksOf !== host.tracksOf
-  const resized = host.heights.takeResized()
+  const isFirst = tracksOf !== last.tracksOf
+  const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
   const moveFrom = <A extends unknown[]>(move: (...args: A) => void) => {
@@ -187,7 +154,7 @@ export function renderInboxView(
     list,
     isHelpShown,
     place,
-    typing: isHelpShown ? null : list ? list.typing : pages.typingOn(page),
+    typing: isHelpShown ? null : rows ? rows.typing : pages.typingOn(page),
   }
   const paint: Paint = {
     t,
@@ -203,11 +170,11 @@ export function renderInboxView(
     open: moveFrom((key, openCx) => pages.open(key, openCx)),
     leftKey: pages.stack.leftKey,
     motion: new Map(),
-    heights: host.heights,
+    heights: next.heights,
     isAtOnce: key => isForming || resized.has(key),
     sizeReport: (key, isWidthDrawn) => {
-      host.heights.drawn(key)
-      return (size, measureCx) => host.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify()
+      next.heights.drawn(key)
+      return (size, measureCx) => host.drawn.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify()
     },
     now,
     newRows: newRowsOf(ui),
@@ -216,10 +183,10 @@ export function renderInboxView(
     timeLeft: new Map(),
     input: rowId => (host.input?.rowId === rowId ? host.input.state : null),
     ...fit,
-    fades: host.fades,
-    boxes: host.boxes,
-    insets: host.insets,
-    reflow: host.reflow,
+    fades: next.fades,
+    boxes: next.boxes,
+    insets: next.insets,
+    reflow: next.reflow,
     idScope: '',
   }
   host.width.windowWidth = window.viewport_size().width
@@ -240,31 +207,44 @@ export function renderInboxView(
     bar: barEl(
       {
         bar,
-        count: host.backCounts.draw(backCells, motion, now, isTopFirst)[0] ?? null,
+        count: next.backCounts.draw(backCells, motion, now, isTopFirst)[0] ?? null,
         isHelpShown,
         onBack: moveFrom(backCx => pages.back(backCx)),
         onHelp: moveFrom(helpCx => pages.toggleHelp(helpCx)),
       },
       paint,
     ),
-    tabs: host.tabCounts.draw(cells, motion, now, isTopFirst),
+    tabs: next.tabCounts.draw(cells, motion, now, isTopFirst),
     otherTerminal:
       otherTerminal !== null && !isHelpShown ? otherTerminalEl(() => host.focusTerminal(otherTerminal), paint) : null,
     banners: bannersOf(screen?.is === 'inbox' ? screen.banners : [], refusal),
     note: host.isFieldLost ? FIELD_LOST : screen?.is === 'inbox' ? screen.trimmedNote : null,
   })
-  const wakeAfter = (wakeAt: number | null) => {
-    if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())
+  const finish = (wakeAt: number | null, listPlace: ListPlace | null) => {
+    host.drawn = next
+    host.look.status = status
+    if (rows) list?.drew(rows)
+    host.releaseLeftFields()
+    if (host.isFieldStale()) {
+      const hadKeys = host.input?.hasKeys ?? false
+      // GPUI cannot move focus during render.
+      cx.timer.after(0, fieldCx => {
+        host.syncInput(false, false, hadKeys)
+        fieldCx.notify()
+      })
+    }
+    if (listPlace !== null) host.scroll?.drew(cx, listPlace)
+    host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)
   }
 
   if (screen?.is === 'message') {
-    host.timeLeft = new Map()
-    host.tracksOf = ''
-    host.blocks = []
-    host.lastDraw = { ...NO_DRAW, tab: ui.tab }
-    host.look.status.drew(null, now)
+    next.timeLeft = new Map()
+    next.tracksOf = ''
+    next.blocks = []
+    next.lastDraw = { ...NO_DRAW, tab: ui.tab }
+    status.drew(null, now)
     const refusal = host.notice.draw(() => false, now)
-    const message = host.message.draw(screen.message, paint, key => resized.has(key))
+    const message = next.message.draw(screen.message, paint, key => resized.has(key))
     const drawn = messageScreenEl({
       root,
       focus: host.focus,
@@ -273,13 +253,13 @@ export function renderInboxView(
       paint,
       onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: [] }, key, keyCx),
     })
-    host.boxes.drew()
-    host.insets.drew(now)
-    const wakes = [host.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter(at => at !== null)
-    wakeAfter(wakes.length > 0 ? Math.min(...wakes) : null)
+    next.boxes.drew()
+    next.insets.drew(now)
+    const wakes = [next.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter(at => at !== null)
+    finish(wakes.length > 0 ? Math.min(...wakes) : null, null)
     return drawn
   }
-  host.message.forget()
+  next.message.forget()
   const sourceBlocks = isHelpShown
     ? helpBlocks(helpVersionOf(page.readSession), hasGroup)
     : scoped
@@ -289,49 +269,46 @@ export function renderInboxView(
           ...scoped.blocks,
         ]
       : (screen?.blocks ?? [])
-  const shown = host.spentLeaves.drew(sourceBlocks, now, isFirst)
-  host.blocks = shown
-  host.hints = fieldHints(shown)
+  const shown = next.spentLeaves.drew(sourceBlocks, now, isFirst)
+  next.blocks = shown
+  next.hints = fieldHints(shown)
   const thisDraw = drawOf(
     activeTab,
     screen?.waits ?? [],
     isInboxShown ? page.queue.outs : [],
     isInboxShown ? page.read : null,
   )
-  const isAnswer = isInboxShown && isAnswerDraw(host.lastDraw, thisDraw, page.entry?.view ?? null)
-  host.lastDraw = thisDraw
-  const isOwnMove = host.movedAt > host.tracks.drawnAt
+  const isAnswer = isInboxShown && isAnswerDraw(last.lastDraw, thisDraw, page.entry?.view ?? null)
+  next.lastDraw = thisDraw
+  const isOwnMove = host.movedAt > last.tracks.drawnAt
   const isInput = isAnswer || isOwnMove
-  isForming = host.heights.isForming(isFirst, now, isInput)
-  const lastAbove = isFirst ? NO_LINES_ABOVE : host.linesAbove
+  isForming = next.heights.isForming(isFirst, now, isInput)
+  const lastAbove = isFirst ? NO_LINES_ABOVE : last.linesAbove
   const isAnsweredOnly = isAnswer && !isOwnMove
-  const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, host.fades)
-  const fetched = host.fetched.drew(isInboxShown ? page.readSession : null, isAnswer, now)
+  const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, next.fades)
+  const fetched = next.fetched.drew(isInboxShown ? page.readSession : null, isAnswer, now)
   const moved = moveRows(
     held.blocks,
-    host.tracks,
+    last.tracks,
     now,
     isFirst,
     isInput,
-    host.heights,
+    next.heights,
     fetched,
     isForming,
     isAnsweredOnly,
   )
-  host.linesAbove = heldAsDrawn(held, lastAbove, moved)
-  host.tracks = moved.tracks
-  host.tracksOf = tracksOf
+  next.linesAbove = heldAsDrawn(held, lastAbove, moved)
+  next.tracks = moved.tracks
+  next.tracksOf = tracksOf
   paint.motion = moved.motion
   const refusal = host.notice.draw(id => shown.some(b => b.id === id), now)
   const top = topOf(moved.motion, isFirst, refusal?.text ?? null)
   const read = ui.tab === 'overview' ? page.readSession : null
   const room = moved.nextAt === null ? paint.listRoom : null
-  host.look.status.drew(
-    screen ? statusDrawn(page.entry, read, screen.view, moved.blocks, host.heights, room) : null,
-    now,
-  )
-  host.timeLeft = timeLeftDraws(moved.blocks, host.timeLeft, now)
-  paint.timeLeft = host.timeLeft
+  status.drew(screen ? statusDrawn(page.entry, read, screen.view, moved.blocks, next.heights, room) : null, now)
+  next.timeLeft = timeLeftDraws(moved.blocks, last.timeLeft, now)
+  paint.timeLeft = next.timeLeft
 
   const tabShown = list ? 'group' : ui.tab
   const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, tabShown) ?? 'all')
@@ -341,15 +318,15 @@ export function renderInboxView(
     if (isNew && isInboxShown) page.apply([{ type: 'list-input' }], listCx)
   }
 
+  const listPlace = isHelpShown ? 'help' : pagePlace
   const drawn = listScreenEl({
     root,
     focus: host.focus,
     top,
-    listPlace: isHelpShown ? 'help' : pagePlace,
+    listPlace,
     blocks: moved.blocks,
     paint,
     scroll: host.scroll,
-    cx,
     onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
@@ -359,20 +336,19 @@ export function renderInboxView(
       else host.takeKeys(clickCx)
     },
   })
-  host.boxes.drew()
-  host.insets.drew(now)
-  wakeAfter(
-    nextDrawAt(now, moved, [
-      host.fades.drew(),
-      held.nextAt,
-      host.tabCounts.nextAt,
-      host.backCounts.nextAt,
-      host.insets.nextAt,
-      host.reflow.nextAt,
-      scoped?.wakeAt ?? null,
-      refusal?.endsAt ?? null,
-    ]),
-  )
+  next.boxes.drew()
+  next.insets.drew(now)
+  const wakeAt = nextDrawAt(now, moved, [
+    next.fades.drew(),
+    held.nextAt,
+    next.tabCounts.nextAt,
+    next.backCounts.nextAt,
+    next.insets.nextAt,
+    next.reflow.nextAt,
+    scoped?.wakeAt ?? null,
+    refusal?.endsAt ?? null,
+  ])
+  finish(wakeAt, listPlace)
 
   return drawn
 }

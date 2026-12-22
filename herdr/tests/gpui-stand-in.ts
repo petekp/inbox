@@ -8,6 +8,7 @@ import { keepRead } from '../src/entry-reads'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
+import { checkMotionIds, type MotionIds } from './motion-ids'
 import { StandInScroll } from './scroll-stand-in'
 
 export { StandInScroll } from './scroll-stand-in'
@@ -196,9 +197,12 @@ function standInContext() {
 }
 
 const NODE = Symbol('painted')
+export const elements = { made: 0, stopAt: Infinity }
 const SINGLE_USE = 'element was already added to a parent; elements are single-use values'
 
 function element(field: StandInField | null = null, flow: Painted['flow'] = 'column'): unknown {
+  elements.made += 1
+  if (elements.made > elements.stopAt) throw new Error('interrupted')
   const node: Painted = {
     id: null,
     label: null,
@@ -322,58 +326,6 @@ export class SizeReports {
       node.onSize?.(size, cx as never)
     }
   }
-}
-
-const motionOf = (n: Painted): string[] => [...n.transitions.keys(), ...n.springs].sort()
-
-const AT_NO_SIZE = ', at no size'
-
-const drawsNothing = (n: Painted): boolean =>
-  (n.style.h === 0 && !motionOf(n).includes('height')) || (n.style.w === 0 && !motionOf(n).includes('width'))
-
-function drawnBy(n: Painted): string {
-  let anchor: Painted | null = n.parent
-  while (anchor && anchor.id === null) anchor = anchor.parent
-  const textOf = (k: Painted): string => (k.text ?? '') + k.kids.map(textOf).join('')
-  const what = n.style.isAbsolute ? `a stroke at x ${n.style.left ?? 0}` : `"${textOf(n)}"`
-
-  return `${what} in ${anchor?.id ?? 'the root'}, moving ${motionOf(n).join(' and ')}`
-}
-
-export type MotionIds = { drawn: Map<string, string>; clearAt: Map<string, number> }
-
-export function checkMotionIds(root: Painted, last: MotionIds | null, now: number): MotionIds {
-  const moving = allOf(root).filter(n => motionOf(n).length > 0)
-  const unnamed = moving.find(n => n.id === null)
-  if (unnamed) throw new Error(`an element with no id moves ${drawnBy(unnamed)}, so gpui-kit loses its move`)
-  const restarts = moving.filter(n => motionOf(n).some(m => m !== 'left'))
-  const drawn = new Map(restarts.map(n => [n.id ?? '', drawnBy(n) + (drawsNothing(n) ? AT_NO_SIZE : '')]))
-  const isFadeOnly = (n: Painted) =>
-    n.style.isAbsolute === true || motionOf(n).every(m => m === 'opacity' || m === 'left')
-  const clearAt = new Map(
-    restarts
-      .filter(n => n.style.opacity === 0 && isFadeOnly(n))
-      .map(n => [
-        n.id ?? '',
-        last?.clearAt.get(n.id ?? '') ?? now + (n.delays.get('opacity') ?? 0) + (n.transitions.get('opacity') ?? 0),
-      ]),
-  )
-  if (last === null) return { drawn, clearAt }
-  const placeOf = (what: string) => (what.endsWith(AT_NO_SIZE) ? what.slice(0, -AT_NO_SIZE.length) : what)
-  const countOf = (all: Map<string, string>, what: string, except = '') =>
-    [...all].filter(([id, w]) => id !== except && placeOf(w) === what).length
-  const isOnly = (id: string, what: string) => countOf(drawn, what, id) === 1 && countOf(last.drawn, what) === 1
-  const isEmptied = (id: string) => (drawn.get(id) ?? AT_NO_SIZE).endsWith(AT_NO_SIZE)
-  const isFadedOut = (id: string) => (last.clearAt.get(id) ?? Infinity) <= now
-  const gone = [...last.drawn].filter(
-    ([id, what]) => !what.endsWith(AT_NO_SIZE) && !isFadedOut(id) && isEmptied(id) && isOnly(id, what),
-  )
-  for (const [was, what] of gone) {
-    const to = [...drawn].find(([id, w]) => placeOf(w) === what && !last.drawn.has(id))?.[0]
-    if (to !== undefined) throw new Error(`${was} became ${to} while it drew ${what}, so gpui-kit restarts its move`)
-  }
-
-  return { drawn, clearAt }
 }
 
 type HostCall = { on?: string | null }
@@ -507,8 +459,7 @@ export async function openPanel(built?: InboxClass) {
     }
   }
 
-  const press = (key: string) => {
-    const root = paint()
+  const press = (key: string, root = paint()) => {
     allOf(root)
       .find(n => n.keyDown !== null)
       ?.keyDown?.({ keystroke: key }, cx)
@@ -525,10 +476,10 @@ export async function openPanel(built?: InboxClass) {
   }
 
   const publish = (session: Session, also: Partial<ReadFile> = {}) => {
-    const { page } = panel
-    const { entry, readSession } = page
-    if (entry === null || readSession === null) throw new Error('the panel read no session')
-    return keepRead(entry, { ...readSession, session, ...also }, cx, panel.readHooks(cx as never))
+    const entry = panel.scopes.provider.entryOf(`herdr:local:${copyPlace.agentSession}`)
+    const read = entry?.held.read
+    if (!entry || read?.is !== 'read') throw new Error('no session read')
+    return keepRead(entry, { ...read, session, published: session, ...also }, cx, panel.readHooks(cx as never))
   }
 
   const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)

@@ -20,8 +20,8 @@ type PagesPane = PagePane & {
   /** What runs on the terminal the look follows. */
   readonly atTerminal: Followed
   scopes: ScopeController
-  /** Lets go of the open text field, whose page is leaving. */
-  releaseField(): void
+  /** Stops using the open text field when it is on another page than the one on top. */
+  leaveField(): void
   /** Scrolls every tab of a session's page to its top. */
   startSessionOver(homeKey: HomeKey): void
   startHelpOver(): void
@@ -50,6 +50,8 @@ export class PanePages {
   sessions: Sessions
   private path: Page[] = [{ is: 'none' }]
   private leftPage: SessionPage
+  /** How the page on top came into view, until the look has brought it there. Herdr can stop the draw that does. */
+  private entering: Move | null = null
   /** The list of sessions the page shows, All's or a Group tab's, with what it lists. Null on a session's own tabs. */
   shown: { list: ScopedList; scope: Scope } | null = null
   /** Whether the session on top has a Group tab. */
@@ -94,11 +96,10 @@ export class PanePages {
   sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
     if (isMoved) this.stack = followTerminal(this.stack, this.sessions)
-    const { page } = this
     const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
     if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, base: 'all' }
     this.settle('follow', cx)
-    if (isMoved && this.page !== page) this.pane.releaseField()
+    if (isMoved) this.pane.leaveField()
     this.kept = keptPages(this.kept, [this.page, this.leftPage], page => this.listedOf(page) !== undefined)
   }
 
@@ -185,7 +186,7 @@ export class PanePages {
     const now = Date.now()
     this.path = pathOf(stack, sessions)
     for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
-    const isEntered = this.show(this.top.is === 'session' ? this.top.key : null, move, now)
+    this.show(this.top.is === 'session' ? this.top.key : null, move, now)
 
     const { page, top } = this
     const { key } = page
@@ -196,39 +197,41 @@ export class PanePages {
     this.hasGroup = isRunningOthers || this.heldGroup !== null
     page.settleGroup(this.hasGroup, key !== null && sessions.unread.length === 0)
 
-    const left = this.list
-    this.shown =
+    const shown: { list: ScopedList; scope: Scope } | null =
       top.is === 'all'
         ? { list: pane.scopes.all, scope: EVERY_SESSION }
         : key !== null && page.isGroupPicked === true
           ? { list: pane.scopes.groupOf(key), scope: { kind: 'fleet', rootKey: key } }
           : null
-    if (left !== this.list) left?.leave()
+    if (shown?.list !== this.list) this.list?.leave()
+    this.shown = shown
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
-    if (isEntered) page.enter(cx, move === 'back')
+    if (this.entering === null) return
+    page.enter(cx, this.entering === 'back')
+    this.entering = null
   }
 
-  /** Puts the page of session `key` on top, or one with no session. Gives whether that was another page. */
-  private show(key: SessionKey | null, move: Move, now: number): boolean {
+  /** Puts the page of session `key` on top, or one with no session. */
+  private show(key: SessionKey | null, move: Move, now: number): void {
     const { pane, page: left } = this
     const entry = key === null ? undefined : pane.scopes.provider.entryOf(key)
     const known = entry
       ? this.kept.get(entry.homeKey)
       : [...this.kept.values()].find(p => key !== null && p.key === key)
-    if (known === left || (known === undefined && entry === undefined && left.key === null)) return false
+    if (known === left || (known === undefined && entry === undefined && left.key === null)) return
     left.leave(now)
     const ui = move === 'open' ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, left.ui.tab)
     const page = known ?? new SessionPage(entry ?? null, pane, ui)
     page.shownAt = now
-    this.page = page
-    this.leftPage = left
     const { homeKey } = page
     if (homeKey !== null) {
       this.kept = new Map(this.kept).set(homeKey, page)
       if (move !== 'back') pane.startSessionOver(homeKey)
     }
-    return true
+    this.entering = move
+    this.leftPage = left
+    this.page = page
   }
 
   /** What runs on the terminal of the page's session, or on the terminal the look follows for a page with none. */

@@ -35,8 +35,8 @@ export const NO_SIZES: Sizes = { get: () => undefined, widthOf: () => undefined 
  * The size each list block and each row's panel last measured, by key, at zoom 1, the scale every size the look sets
  * is in. A block's box draws at its measured height so a change to its content glides from the old height to the new
  * one. A size stays while an element that reports it is drawn, since gpui-kit reports a size again only when it
- * changes. A size the last draw neither read nor drew an element for goes, since gpui-kit reports an element's size
- * afresh when it is drawn again.
+ * changes. A size the last finished draw neither read nor drew an element for goes, since gpui-kit reports an
+ * element's size afresh when it is drawn again.
  */
 export class Heights {
   private sizes = new Map<string, Size>()
@@ -55,8 +55,8 @@ export class Heights {
   }
 
   /**
-   * Forgets the sizes the last draw neither read nor drew an element for, and starts noting this draw's. A size the
-   * draw reads stays, as the width of a copy drawn only until it measured.
+   * Forgets the sizes the last finished draw neither read nor drew an element for, and starts noting this draw's. A
+   * size the draw reads stays, as the width of a copy drawn only until it measured.
    */
   startDraw() {
     for (const key of this.sizes.keys()) if (!this.drawnKeys.has(key)) this.sizes.delete(key)

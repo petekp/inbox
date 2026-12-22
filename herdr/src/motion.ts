@@ -1,4 +1,4 @@
-import { LEAVE_FADE_MS, placeAfter, stepRow } from '../../core/view/row-motion'
+import { LEAVE_FADE_MS, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { RowTarget, RowTrack } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { Block } from './blocks'
@@ -202,25 +202,28 @@ export function moveRows(
     const track = closeAfterTurnBack(stepped, old, now)
     if (track) add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : (old?.springId ?? null))
   }
-  const shown = blocks.map(b => waiting.get(b.id) ?? b)
-  was.order.forEach((id, i) => {
+  const lastDrawn: Block[] = []
+  const leaving = new Set<string>()
+  for (const id of was.order) {
     const old = was.rows.get(id)
     const copyId = copies.get(id)
-    if (!old || (copyId === undefined && (isDrawn.has(id) || rows.has(id)))) return
+    if (!old) continue
+    const block = copyId === undefined ? old.block : { ...old.block, id: copyId }
+    lastDrawn.push(block)
+    if (copyId === undefined && (isDrawn.has(id) || rows.has(id))) continue
     const isGliding = old.glide !== null && now < old.glide.endsAt
     const track = stepRow(old.track, 'gone', now) ?? (isGliding ? old.track : null)
-    if (!track) return
-    const block = copyId === undefined ? old.block : { ...old.block, id: copyId }
+    if (!track) continue
     add(block, track, old, old.springId ?? (copyId === undefined ? null : id))
-    shown.splice(
-      placeAfter(
-        shown.map(b => b.id),
-        was.order.slice(0, i).map(above => copies.get(above) ?? above),
-      ),
-      0,
-      block,
-    )
-  })
+    leaving.add(block.id)
+  }
+  const listed = blocks.map(b => waiting.get(b.id) ?? b)
+  const shown = withLeaving(
+    listed,
+    lastDrawn,
+    b => b.id,
+    b => leaving.has(b.id),
+  )
   const isStarting = [...motion.values()].some(m => m.isStart)
   if (isStarting)
     for (const id of carriesReshape) {

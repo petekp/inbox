@@ -424,13 +424,13 @@ test("A terminal's session change forgets its old page's sizes once the new page
   const sizeOf = () => ({ width: 300, height: 20 })
   panel.measure(sizeOf)
   const oldKeys = allOf(panel.paint()).flatMap(n =>
-    n.id?.startsWith('title ') && panel.panel.heights.get(n.id) !== undefined ? [n.id] : [],
+    n.id?.startsWith('title ') && panel.panel.drawn.heights.get(n.id) !== undefined ? [n.id] : [],
   )
   copyPlace.agentSession = 's-other'
   await panel.settle()
   panel.measure(sizeOf)
   panel.paint()
-  const keptOldKeys = oldKeys.filter(k => panel.panel.heights.get(k) !== undefined)
+  const keptOldKeys = oldKeys.filter(k => panel.panel.drawn.heights.get(k) !== undefined)
   copyPlace.agentSession = 's1'
 
   expect(oldKeys.length).toBeGreaterThan(0)
