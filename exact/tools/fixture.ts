@@ -154,7 +154,7 @@ const files = {
   write: async (path: string, text: string) => {
     await mkdir(dirname(path), { recursive: true })
     let out = text
-    if (process.env.INBOX_FIXTURE_TRIMMED === '1' && path.endsWith('.json')) {
+    if (process.env.INBOX_FIXTURE_TRIMMED === '1') {
       try {
         const parsed = JSON.parse(text) as Record<string, unknown>
         if (parsed && typeof parsed === 'object' && 'format' in parsed)

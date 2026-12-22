@@ -4,6 +4,8 @@ import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-gro
 import { createHash } from 'node:crypto'
 import type { Scope, SessionKey, SessionSummary } from '../../core/domain/session-tree'
 import { buildSessionTree, sessionDisplayName } from '../../core/domain/session-tree'
+import { plural } from '../../core/domain/text'
+import { plainInline } from '../../core/view/inline'
 import { groupEmptyText } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
@@ -106,7 +108,7 @@ function projectStatusRows(
     if (row.kind === 'ask') {
       const { askRow } = row
       const id = scopedAskId(askRow)
-      return makeStatusLine(`scoped-status-ask ${askRow.key}`, askRow.ask.title, {
+      return makeStatusLine(`scoped-status-ask ${askRow.key}`, plainInline(askRow.ask.title), {
         kind: 'ask',
         depth: row.depth,
         mark: scopedAskMark(askRow).text,
@@ -130,14 +132,14 @@ function projectStatusRows(
     }
     if (row.kind === 'delegate') {
       const { delegate } = row
-      return makeStatusLine(row.id, delegate.name, {
+      return makeStatusLine(row.id, plainInline(delegate.name), {
         kind: 'child',
         depth: row.depth,
         mark: row.mark.text,
         color: toneColor(row.mark.tone),
         isMutedName: true,
         level: 'muted',
-        detail: delegate.summary ?? '',
+        detail: delegate.summary ? plainInline(delegate.summary) : '',
         running: row.mark.isRunning,
         branch,
         jointBeside,
@@ -147,8 +149,8 @@ function projectStatusRows(
     const { node, mark } = row
     const tone = mark.tone === 'warning' ? 'needsYou' : mark.tone
     const detail = node.orphanedUnder
-      ? `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`
-      : (node.goal ?? node.head?.title ?? '')
+      ? `Parent ${sessionDisplayName(node.orphanedUnder.name)} (${node.orphanedUnder.reason})`
+      : plainInline(node.goal ?? node.head?.title ?? '')
     const sessionTarget = idOf(node.sessionKey)
     return makeStatusLine(row.id, scopedNodeTitle(node, scoped.scope, localHost), {
       depth: node.depth,
@@ -208,7 +210,7 @@ export function buildScopeEntries(
     project: '',
     location: '',
     host: 'scope',
-    agent: live.length > 0 ? `${live.length} active` : `${combined.length} sessions`,
+    agent: live.length > 0 ? `${live.length} active` : plural(combined.length, 'session', 'sessions'),
     state: anyWaiting ? 'waiting' : anyWorking ? 'working' : 'active',
     reason: '',
     asks: totalAsks,
@@ -466,7 +468,7 @@ export function projectScopedSnapshot(input: {
     statusHasGoal: true,
     statusIsMet: scoped.counts.asks === 0 && scoped.counts.running === 0 && scoped.canSayNothingNeeded,
     statusTitle: scopeName,
-    statusDetail: `${scoped.counts.sessions} sessions · ${scoped.counts.running} running · ${scoped.counts.asks} waiting`,
+    statusDetail: `${plural(scoped.counts.sessions, 'session', 'sessions')} · ${scoped.counts.running} running · ${scoped.counts.asks} waiting`,
     statusNotes: [],
     statusOffer: '',
     statusHeadingActions: [],

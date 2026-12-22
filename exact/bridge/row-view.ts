@@ -30,8 +30,7 @@ import type { OutsideSession, RowView } from '../../core/view/rows'
 import { closedLineView } from '../../core/view/closed-line'
 import type { SessionView } from '../../core/view/session-view'
 import type { Effect } from '../../core/view/press-reducer'
-import { stepEffects } from '../../core/domain/help-steps'
-import { previewEffects } from '../../core/domain/option-previews'
+import { localEffects as rowLocalEffects } from '../../core/domain/help-steps'
 import { pendingResult } from '../../core/view/pressed'
 import { feedbackText } from '../../core/view/feedback'
 import type { RowPress } from '../../core/domain/presses'
@@ -150,13 +149,7 @@ function actionPlan(
       }
     const a = p.slot === 'retry' ? { ...p, isOut: false, isPrimary: false } : p.action
     const isLocal = a.kind === 'local'
-    const effects = !isLocal
-      ? []
-      : a.press.action === 'step' && row.item && row.steps[a.press.step]
-        ? stepEffects(row.item, row.steps[a.press.step]!)
-        : a.press.action === 'previews' && row.item
-          ? previewEffects(row.item)
-          : []
+    const effects = !isLocal ? [] : rowLocalEffects(row, a.press)
     const localEffects = effects.filter((effect): effect is Exclude<Effect, { kind: 'send' }> => effect.kind !== 'send')
     const canRunLocally =
       isLocal &&

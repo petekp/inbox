@@ -12,6 +12,7 @@ import type { ViewPreferences } from './collapse-view'
 import type { CurrentView } from './view'
 import type { Result } from '../app.contract'
 import { entryAttention } from './local-sessions'
+import { sessionDisplayName } from '../../core/domain/session-tree'
 
 export type DesktopBinding = { source: 'codex'; socket: string; profile: string; session: string }
 type Endpoint = { socket: string; profile: string; name: string }
@@ -191,7 +192,7 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
               entry: {
                 id,
                 session: row.id,
-                name: row.name,
+                name: sessionDisplayName(row.name),
                 project: previous?.project ?? '',
                 location: previous?.location ?? '',
                 host: host.name || hostname(),
@@ -212,7 +213,7 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
             entry: {
               id,
               session: row.id,
-              name: row.name,
+              name: sessionDisplayName(row.name),
               project: basename(row.project),
               location: row.project,
               host: host.name || hostname(),
@@ -316,7 +317,7 @@ export async function desktopView(
       published: read.session,
       agent: 'Codex',
       signInHost: 'codex',
-      name: read.name,
+      name: sessionDisplayName(read.name),
       connected: true,
       waiting: false,
       writtenAt: read.writtenAt,

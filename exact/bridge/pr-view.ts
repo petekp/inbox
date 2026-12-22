@@ -174,9 +174,9 @@ export function projectPrs(
       line('pr:order', view.prs.order.title, {
         kind: 'heading',
         detail: [view.prs.order.why, view.prs.order.changed?.text].filter(Boolean).join(' · '),
+        openDetail: orderWarning ?? '',
         controls: controls(orderPlan?.actions ?? []),
-        feedback: [orderFeedback.feedback, orderWarning].filter(Boolean).join(' · '),
-        failed: orderFeedback.failed,
+        ...orderFeedback,
       }),
     )
   }
@@ -217,8 +217,8 @@ export function projectPrs(
               ])
             : []
           : controls(blockPlan?.actions ?? [], prPageEffect(pr)),
-        feedback: [blockFeedback.feedback, blockWarning].filter(Boolean).join(' · '),
-        failed: blockFeedback.failed,
+        openDetail: blockWarning ?? '',
+        ...blockFeedback,
       }),
     )
     if (pr.error) rows.push(line(`${pr.ref}-error`, `Last refresh failed: ${pr.error}`, { failed: true }))
@@ -233,7 +233,7 @@ export function projectPrs(
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
           folded: !!text.fold,
           quote: parts(clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS)),
-          openDetail: `${threadWhere(t)} · @${t.author}`,
+          openDetail: [`${threadWhere(t)} · @${t.author}`, warning].filter(Boolean).join('\n'),
           reply: parts(
             t.reply ? `**@${t.reply.author}:** ${clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS)}` : '',
           ),
@@ -242,8 +242,7 @@ export function projectPrs(
           running: text.mark.isRunning,
           href: effectLink(commentEffect(pr, t)),
           controls: controls(plan.actions, commentEffect(pr, t)),
-          feedback: [fb.feedback, warning].filter(Boolean).join(' · '),
-          failed: fb.failed,
+          ...fb,
         })
       },
       check: c => {
@@ -253,7 +252,7 @@ export function projectPrs(
         const warning = stoppedWarningOf(isSendHeld, plan.actions, fb.feedback || null)
         return line(prCheckId(pr, c), [text.lead, text.title].filter(Boolean).join(' · '), {
           kind: 'check',
-          openDetail: text.meta,
+          openDetail: [text.meta, warning].filter(Boolean).join('\n'),
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
           folded: !!text.fold,
           mark: text.mark.text,
@@ -261,8 +260,7 @@ export function projectPrs(
           running: text.mark.isRunning,
           href: effectLink(logEffect(pr, c)),
           controls: controls(plan.actions, logEffect(pr, c)),
-          feedback: [fb.feedback, warning].filter(Boolean).join(' · '),
-          failed: fb.failed,
+          ...fb,
         })
       },
     })

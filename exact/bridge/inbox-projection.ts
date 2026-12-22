@@ -9,6 +9,7 @@ import { remoteRowDigest } from '../../core/remote/remote-commands'
 import { emptyTab } from '../../core/view/empty-tab'
 import { withDialogRow, type OpenDialog } from '../../core/view/dialog-row'
 import type { OtherMachine } from '../../core/domain/other-machine'
+import { sessionDisplayName } from '../../core/domain/session-tree'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { footerError } from '../../core/view/view'
 import { projectRowGroups } from './row-view'
@@ -152,7 +153,7 @@ export async function projectInbox(
       collapsed: collapsedView.collapsed,
       collapses: collapsedView.collapses,
       session: source.sessionId,
-      name: source.name,
+      name: sessionDisplayName(source.name, 'Agent session'),
       connected: source.connected,
       updatedAt: source.writtenAt,
       serverNow: now,

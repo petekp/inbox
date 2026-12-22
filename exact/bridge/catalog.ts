@@ -6,6 +6,7 @@ import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { agentNameOfApp } from '../../core/domain/client-features'
+import { sessionDisplayName } from '../../core/domain/session-tree'
 import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
@@ -102,7 +103,7 @@ async function restoreCatalog(selected: SessionBinding) {
       entry: {
         id,
         session: b.session,
-        name: e.name,
+        name: sessionDisplayName(e.name, 'Agent session'),
         project: e.project,
         location: typeof e.location === 'string' ? e.location : '',
         host: e.host,

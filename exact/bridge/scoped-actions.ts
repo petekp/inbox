@@ -1,4 +1,5 @@
 import { FINDING_GROUPS } from '../../core/view/help'
+import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 import { shortAgo } from '../../core/view/rows'
 import { scopedSubLineage, type ScopedGroup } from '../../core/view/scoped-groups'
 import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
@@ -58,7 +59,7 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     padBottom: 4,
     spaceAbove: 0,
     inset: 0,
-    pathClear: 0,
+    pathClear: PATH_MARK_CLEAR_PT,
     pathLine: '',
     pathAbove: '',
     jointArm: '',

@@ -122,7 +122,7 @@ test('a child labelled only with its parent is a delegate, so the picker lists n
 })
 
 test('an unlabelled supervisor without inbox.session does not produce a Fleet in the session list', () => {
-  const supervisor = { ...entry('', 'unavailable'), id: 'herdr-unlabelled', name: 'Supervisor' }
+  const supervisor = { ...entry('', 'active'), id: 'herdr-unlabelled', name: 'Supervisor' }
   const child = entry('s-child', 'waiting', 1)
   const bindings = new Map([
     [

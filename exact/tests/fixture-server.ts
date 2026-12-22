@@ -5,7 +5,18 @@ import { join, resolve } from 'node:path'
 import type { Result } from '../app.contract'
 import { VIEW_SCHEMA } from '../wire-schema'
 
-export async function startFixture(options: { protocol?: '1' | '2'; agent?: string; stopped?: boolean } = {}) {
+export async function startFixture(
+  options: {
+    protocol?: '1' | '2'
+    agent?: string
+    stopped?: boolean
+    openDialog?: boolean
+    sendHeld?: boolean
+    trimmed?: boolean
+    hooksTrust?: 'modified' | 'removed'
+    longAges?: boolean
+  } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), 'inbox-client-fixture-'))
   let child: ReturnType<typeof Bun.spawn> | null = null
   const stop = async () => {
@@ -30,6 +41,11 @@ export async function startFixture(options: { protocol?: '1' | '2'; agent?: stri
           INBOX_DIST: join(root, 'unused-dist'),
           ...(options.agent && { INBOX_FIXTURE_AGENT: options.agent }),
           ...(options.stopped && { INBOX_FIXTURE_STOPPED: '1' }),
+          ...(options.openDialog && { INBOX_FIXTURE_OPEN_DIALOG: '1' }),
+          ...(options.sendHeld && { INBOX_FIXTURE_SEND_HELD: '1' }),
+          ...(options.trimmed && { INBOX_FIXTURE_TRIMMED: '1' }),
+          ...(options.hooksTrust && { INBOX_FIXTURE_HOOKS_TRUST: options.hooksTrust }),
+          ...(options.longAges && { INBOX_FIXTURE_LONG_AGES: '1' }),
         },
         stdout: log,
         stderr: log,
