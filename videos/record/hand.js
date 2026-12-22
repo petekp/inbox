@@ -1,6 +1,7 @@
 // Runs in the VM. Reads one command per line on stdin, posts it as input events at once, and
-// replies "ok <command>" on stdout. One long-lived process keeps each press within a few
-// milliseconds of the driver's log, which starting osascript per press would not.
+// replies "ok <time> <command>" on stdout, with the VM's host clock in seconds, the clock record.swift
+// stamps its frames with. One long-lived process sends each press at once, which starting osascript
+// per press would not.
 //
 //   osascript -l JavaScript hand.js
 //
@@ -10,6 +11,7 @@
 //   click <x> <y>       moves the pointer there and clicks
 //   move <x> <y>        moves the pointer there
 //   type <text>         types the text
+//   clock               does nothing, so its reply gives the time
 //   scroll <x> <y> <n>  moves the pointer there and turns the wheel n lines, up when n is positive
 //   drag <x> <y> <x2> <y2>  presses at x y, moves to x2 y2 in steps and lets go there, as in resizing a pane
 ObjC.import('CoreGraphics')
@@ -115,6 +117,7 @@ function perform(line) {
   const [verb, ...rest] = line.split(' ')
   if (verb === 'key') return key(rest[0])
   if (verb === 'type') return type(rest.join(' '))
+  if (verb === 'clock') return
   const [x, y, lines] = rest.map(Number)
   mouse($.kCGEventMouseMoved, x, y)
   if (verb === 'move') return
@@ -161,7 +164,7 @@ function run() {
       if (!line) continue
       try {
         perform(line)
-        reply(`ok ${line}`)
+        reply(`ok ${$.NSProcessInfo.processInfo.systemUptime} ${line}`)
       } catch (e) {
         reply(`error ${line}: ${e.message}`)
       }

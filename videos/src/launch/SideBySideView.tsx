@@ -3,6 +3,7 @@ import { AppLabel } from '../shared/AppLabel'
 import { Caption } from '../shared/Caption'
 import { isCaptured } from '../shared/captures'
 import { Footage } from '../shared/Footage'
+import type { Segment } from '../shared/Footage'
 import { between, clamp01, easeInOut, fit } from '../shared/geometry'
 import type { Point } from '../shared/geometry'
 import { BAND, PICTURE } from '../shared/layout'
@@ -12,24 +13,31 @@ import { continuing } from '../shared/terminal-time'
 import { END_CARD_LEAD, FPS, frames, HEIGHT, WIDTH } from '../shared/video'
 import { label, Picture } from './Picture'
 import { TAKE_INFO, toClip } from './SoloView'
-import { LOOKS, takeClip, WINDOWS } from './timeline'
-import type { Placed, SideBySideBeat } from './timeline'
+import { COLUMNS, takeClip, WINDOW_CORNER, WINDOWS } from './timeline'
+import type { Placed, SideBySideBeat, SoloBeat } from './timeline'
 
-/** The space around each window in beat 11's wide shot, as a share of the window's width. */
+/** The space around each window in beat 12's wide shot, as a share of the window's width. */
 const WIDE_MARGIN = 0.05
 
-/** The share of its column's width each app's rows fill once beat 11 has pushed in. */
+/** The share of its column's width each app's rows fill once beat 12 has pushed in. */
 const ROWS_SHARE = 0.9
-/** The space above the tabs once beat 11 has pushed in, in pixels. */
+/** The space above the tabs once beat 12 has pushed in, in pixels. */
 const ROWS_TOP = 36
-/** How far above its window an app's label sits in beat 11's wide shot, to the label's middle, in pixels. */
+/** How far above its window an app's label sits in beat 12's wide shot, to the label's middle, in pixels. */
 const LABEL_GAP = 44
-/** How long the columns that slide in take to arrive, in seconds. */
-const SLIDE_IN = 0.9
+/**
+ * The drawn pointer fades out in place this long after the last click, in seconds. In the takes it moves off the rows,
+ * which here would carry it out of its column.
+ */
+const POINTER_LEAVES = { after: 0.25, fades: 0.3 }
+/** How long the three columns take to slide in as beat 11's window slides off, in seconds. */
+const SLIDE_IN = 1.2
+/** How far beat 11's window slides, in pixels: just out of the frame, so the columns close up behind it. */
+const SLIDE_OUT = 1640
 
 /**
- * Beat 11. When it follows a recorded beat, the terminal shrinks from that beat's full frame into the left column,
- * dissolving from that beat's take to its own, and the other two columns slide in after it.
+ * Beat 12. When it follows a recorded beat, that beat's window leaves to the left with the three columns
+ * right behind it, so there is a window on screen all through the change.
  */
 export function SideBySideView(props: {
   beat: SideBySideBeat
@@ -38,13 +46,15 @@ export function SideBySideView(props: {
   hasCaptions: boolean
 }) {
   const { beat, previous, t, hasCaptions } = props
-  const width = WIDTH / LOOKS.length
+  const width = WIDTH / COLUMNS.length
   const height = HEIGHT - BAND
   const fromSolo = previous?.kind === 'solo' ? previous : undefined
   const before = fromSolo && continuing(fromSolo.footage, fromSolo.length)
+  const arrived = fromSolo ? easeInOut((t - (beat.landAt - SLIDE_IN)) / SLIDE_IN) : 1
   return (
     <AbsoluteFill>
-      {LOOKS.map((look, i) => {
+      {fromSolo && before && arrived < 1 && <Leaving solo={fromSolo} footage={before} shift={-arrived * SLIDE_OUT} />}
+      {COLUMNS.map((look, i) => {
         const window = WINDOWS[look]
         const take = beat.takes?.[look]
         const takeStart = take === undefined ? undefined : TAKE_INFO[take]?.beatStartsAt
@@ -66,21 +76,7 @@ export function SideBySideView(props: {
           h: (span * height) / width,
         }
         const shown = between(whole, rows, progress)
-        const isShrinking = i === 0 && fromSolo !== undefined
-        const shrunk = isShrinking ? easeInOut(t / beat.landAt[look]) : 1
-        const boxWidth = WIDTH + (width - WIDTH) * shrunk
-        const column = fit({ x: 0, y: 0, w: width, h: height }, shown)
-        // The terminal starts where beat 10 left it: the whole window, in the picture above the caption band.
-        const full = fit({ x: 0, y: 0, w: PICTURE.w, h: PICTURE.h }, { x: 0, y: 0, w: window.width, h: window.height })
-        const scale = full.scale + (column.scale - full.scale) * shrunk
-        const x = full.x + (column.x - full.x) * shrunk
-        const y = full.y + (column.y - full.y) * shrunk
-        const arrived =
-          i === 0 || !fromSolo ? 1 : Easing.out(Easing.cubic)(clamp01((t - (beat.landAt[look] - SLIDE_IN)) / SLIDE_IN))
-        // Beat 10's take gives way to this beat's while the terminal is moving fastest, under a brief blur, so two
-        // inboxes never show at once at full size.
-        const leftOver = 1 - easeInOut((t - 0.32) / 0.22)
-        const swapBlur = isShrinking ? 6 * Math.sin(Math.PI * clamp01((t - 0.22) / 0.42)) : 0
+        const { scale, x, y } = fit({ x: 0, y: 0, w: width, h: height }, shown)
         // As the end card starts, each column's rows dim, blur and sink back, left first, as its streams pull out.
         const fading = easeInOut((t - (beat.length - END_CARD_LEAD) - i * 0.12) / 0.6)
         const map = toClip(isRecorded ? take : undefined, window.width)
@@ -89,38 +85,36 @@ export function SideBySideView(props: {
           return { x: x + c.x * scale, y: y + c.y * scale }
         }
         const states = beat.states[look]
-        const clicks = pointerMarks(states, onScreen)
+        const clicks = pointerMarks(states, onScreen).filter(c => c.press !== false)
+        const pointerLeft = clamp01((t - (clicks.at(-1)?.at ?? Infinity) - POINTER_LEAVES.after) / POINTER_LEAVES.fades)
         return (
           <div
             key={look}
             style={{
               position: 'absolute',
               inset: 0,
-              opacity: arrived * (1 - fading),
+              opacity: 1 - fading,
               filter: fading > 0 ? `blur(${fading * 12}px) brightness(${1 - 0.5 * fading})` : undefined,
               transformOrigin: `${(i + 0.5) * width}px ${BAND + height / 2}px`,
-              // A column that slides in starts at the frame's right edge, so it never crosses the terminal as it shrinks.
-              transform: `translateX(${(1 - arrived) * (WIDTH - i * width)}px) scale(${1 - 0.06 * fading})`,
+              transform: `translateX(${(1 - arrived) * WIDTH}px) scale(${1 - 0.06 * fading})`,
             }}
           >
             <AppLabel
               {...label(look)}
               left={i * width}
-              width={boxWidth}
+              width={width}
               middle={Math.max(BAND / 2, BAND + y - LABEL_GAP)}
-              opacity={1 - clamp01((t - startsAt) / (beat.pushInLength * 0.35))}
             />
-            <div
-              style={{ position: 'absolute', left: i * width, top: BAND, width: boxWidth, height, overflow: 'hidden' }}
-            >
+            <div style={{ position: 'absolute', left: i * width, top: BAND, width, height, overflow: 'hidden' }}>
               <div
                 style={{
                   position: 'absolute',
                   width: window.width,
                   height: window.height,
+                  borderRadius: WINDOW_CORNER,
+                  overflow: 'hidden',
                   transformOrigin: '0 0',
                   transform: `translate(${x}px, ${y}px) scale(${scale})`,
-                  filter: swapBlur > 0.05 ? `blur(${swapBlur / scale}px)` : undefined,
                 }}
               >
                 {isRecorded ? (
@@ -140,20 +134,11 @@ export function SideBySideView(props: {
                     inbox={window.inbox}
                   />
                 )}
-                {isShrinking && before && leftOver > 0 && (
-                  <div style={{ position: 'absolute', inset: 0, opacity: leftOver }}>
-                    <Footage
-                      segments={[before]}
-                      length={0.6}
-                      width={window.width}
-                      height={window.height}
-                      clip={takeClip}
-                    />
-                  </div>
-                )}
               </div>
               {t >= startsAt + beat.pushInLength && (
-                <Pointer from={onScreen(beat.pointerFrom[look])} clicks={clicks} t={t} />
+                <div style={{ opacity: 1 - pointerLeft }}>
+                  <Pointer from={onScreen(beat.pointerFrom[look])} clicks={clicks} t={t} />
+                </div>
               )}
             </div>
           </div>
@@ -162,6 +147,34 @@ export function SideBySideView(props: {
       {hasCaptions && (
         <Caption text={beat.caption} t={t} from={beat.captionFrom} to={beat.length - END_CARD_LEAD + 0.3} />
       )}
+    </AbsoluteFill>
+  )
+}
+
+/** The beat before's window, whole in the picture above the caption band, `shift` pixels from its place. */
+function Leaving({ solo, footage, shift }: { solo: SoloBeat; footage: Segment; shift: number }) {
+  const window = WINDOWS[solo.look]
+  const at = fit(PICTURE, { x: 0, y: 0, w: window.width, h: window.height })
+  const map = toClip(footage.take, window.width)
+  const lastMove = solo.states.findLast(s => s.move ?? s.click)
+  const rest = map(lastMove?.move ?? lastMove?.click ?? solo.pointerFrom)
+  return (
+    <AbsoluteFill style={{ transform: `translateX(${shift}px)` }}>
+      <AppLabel {...label(solo.look)} left={0} width={WIDTH} />
+      <div
+        style={{
+          position: 'absolute',
+          width: window.width,
+          height: window.height,
+          borderRadius: WINDOW_CORNER,
+          overflow: 'hidden',
+          transformOrigin: '0 0',
+          transform: `translate(${at.x}px, ${at.y}px) scale(${at.scale})`,
+        }}
+      >
+        <Footage segments={[footage]} length={SLIDE_IN} width={window.width} height={window.height} clip={takeClip} />
+      </div>
+      <Pointer from={{ x: at.x + rest.x * at.scale, y: at.y + rest.y * at.scale }} clicks={[]} t={0} />
     </AbsoluteFill>
   )
 }

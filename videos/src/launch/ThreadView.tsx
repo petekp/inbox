@@ -1,7 +1,8 @@
 import { Easing } from 'remotion'
 
 import { SANS } from '../shared/fonts'
-import { floodRange, LINE_IN, promptText, threadLines } from './thread'
+import { HERDR_PANE, HerdrWindow } from './HerdrWindow'
+import { floodRange, isWorking, LINE_IN, promptText, sessionTitle, threadLines } from './thread'
 import type { Mark, ThreadStarts, TimedLine } from './thread'
 
 const MONO = '"SF Mono", Menlo, monospace'
@@ -10,9 +11,10 @@ const FONT = 24
 const CHAR = FONT * 0.6
 const LINE = 34
 const WINDOW = { x: 100, y: 36, w: 1720, h: 860 }
-const TITLE = 48
-const PAD = 32
-const VIEW_W = WINDOW.w - 2 * PAD
+const PAD = 28
+const LEFT = HERDR_PANE.left + PAD
+const RIGHT = HERDR_PANE.right + PAD
+const VIEW_W = WINDOW.w - LEFT - RIGHT
 
 export const MARKS: Record<Mark, { fill: string; bar: string; label: string }> = {
   question: { fill: 'rgba(245, 180, 40, 0.26)', bar: '#f5b428', label: 'Question' },
@@ -25,6 +27,9 @@ const ease = (p: number) => Easing.inOut(Easing.cubic)(Math.min(1, Math.max(0, p
 const easeOut = (p: number) => Easing.out(Easing.cubic)(Math.min(1, Math.max(0, p)))
 const progress = (t: number, from: number, length: number) => Math.min(1, Math.max(0, (t - from) / length))
 
+/** The space under the prompt, in pixels. */
+const PROMPT_GAP = 28
+
 /** A camera on the thread: the content's y at the viewport's top, and how many content pixels fill its height. */
 type Camera = { top: number; height: number }
 const blend = (a: Camera, b: Camera, p: number): Camera => ({
@@ -33,25 +38,26 @@ const blend = (a: Camera, b: Camera, p: number): Camera => ({
 })
 
 /**
- * The drawn thread at second `t` of the video, for beats 1 to 6. Its window rises in as beat 1 starts. `leaving`, from
- * 0 to 1, draws it leaving as beat 7 starts.
+ * The drawn thread at second `t` of the video, for beats 1 to 6: Claude Code in Herdr, with no inbox. Its window rises in at `arrivesAt`, or is there from
+ * the start without it. `leaving`, from 0 to 1, draws it leaving as beat 7 starts.
  */
-export function ThreadView({ starts, t, leaving = 0 }: { starts: ThreadStarts; t: number; leaving?: number }) {
-  const arriving = easeOut(progress(t, starts['starts-simple'], 0.7))
+export function ThreadView(props: { starts: ThreadStarts; t: number; arrivesAt?: number; leaving?: number }) {
+  const { starts, t, arrivesAt, leaving = 0 } = props
+  const arriving = arrivesAt === undefined ? 1 : easeOut(progress(t, arrivesAt, 0.7))
   const left = ease(leaving)
   const lines = threadLines(starts)
   const shown = lines.reduce((sum, l) => sum + Math.min(1, Math.max(0, (t - l.appear) / LINE_IN)), 0)
   const prompt = promptText(starts, t)
   const promptRows = Math.max(1, prompt.split('\n').length)
-  const promptHeight = promptRows * LINE + 40
-  const viewHeight = WINDOW.h - TITLE - promptHeight - 16
+  const promptHeight = promptRows * LINE + 32
+  const viewHeight = WINDOW.h - HERDR_PANE.top - promptHeight - PROMPT_GAP - 16
 
   const follow: Camera = { top: Math.max(0, shown * LINE - viewHeight), height: viewHeight }
   const flood = floodRange()
   const whole: Camera = { top: -LINE, height: flood.to * LINE + 2 * LINE }
   const unsaid = lines.findIndex(l => l.mark === 'unsaid')
   const unsaidCenter = (unsaid + 1) * LINE
-  const pushedIn: Camera = { top: unsaidCenter - viewHeight / 2.5, height: viewHeight / 1.25 }
+  const pushedIn: Camera = { top: unsaidCenter - viewHeight / 2.24, height: viewHeight / 1.12 }
   const followAtBuried: Camera = {
     top: Math.max(0, lines.filter(l => l.appear <= starts.buried).length * LINE - viewHeight),
     height: viewHeight,
@@ -68,30 +74,27 @@ export function ThreadView({ starts, t, leaving = 0 }: { starts: ThreadStarts; t
   const x = scale < 1 ? (VIEW_W - VIEW_W * scale) / 2 : 0
 
   return (
-    <div
+    <HerdrWindow
+      width={WINDOW.w}
+      height={WINDOW.h}
+      title={sessionTitle(starts, t)}
+      isWorking={isWorking(starts, t)}
+      t={t}
       style={{
-        position: 'absolute',
         left: WINDOW.x,
         top: WINDOW.y,
-        width: WINDOW.w,
-        height: WINDOW.h,
         opacity: arriving * (1 - left),
         transform: `translateY(${(1 - arriving) * 40}px) scale(${(0.97 + 0.03 * arriving) * (1 - 0.06 * left)})`,
-        borderRadius: 18,
-        overflow: 'hidden',
-        backgroundColor: '#1d1d1f',
-        boxShadow: '0 30px 80px rgba(0, 0, 0, 0.55)',
         fontFamily: MONO,
         fontSize: FONT,
         color: '#e8e8ea',
       }}
     >
-      <TitleBar />
       <div
         style={{
           position: 'absolute',
-          left: PAD,
-          top: TITLE + 8,
+          left: LEFT,
+          top: HERDR_PANE.top + 8,
           width: VIEW_W,
           height: viewHeight,
           overflow: 'hidden',
@@ -124,30 +127,7 @@ export function ThreadView({ starts, t, leaving = 0 }: { starts: ThreadStarts; t
         />
       </div>
       <Prompt text={prompt} rows={promptRows} height={promptHeight} t={t} />
-    </div>
-  )
-}
-
-function TitleBar() {
-  return (
-    <div
-      style={{
-        height: TITLE,
-        backgroundColor: '#2a2a2d',
-        display: 'flex',
-        alignItems: 'center',
-        paddingLeft: 22,
-        gap: 10,
-        fontFamily: SANS,
-        fontSize: 20,
-        color: '#b9b9c0',
-      }}
-    >
-      {['#ff5f57', '#febc2e', '#28c840'].map(color => (
-        <div key={color} style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: color }} />
-      ))}
-      <div style={{ flex: 1, textAlign: 'center', marginRight: 90 }}>visor — claude</div>
-    </div>
+    </HerdrWindow>
   )
 }
 
@@ -168,7 +148,7 @@ function LineView({ line, previous, t }: { line: TimedLine; previous: TimedLine 
       return <div style={base} />
     case 'user':
       return (
-        <div style={{ ...base, backgroundColor: '#333336', color: '#f2f2f4' }}>
+        <div style={{ ...base, backgroundColor: '#2b2f32', color: '#f2f2f4' }}>
           <span style={{ color: '#9a9aa2' }}>{'❯ '}</span>
           {line.text}
         </div>
@@ -216,12 +196,10 @@ const THINKING_LABEL_COLUMN = 16
 /** A label's height in beat 3, and the least space between two labels, in pixels. */
 const CHIP_HEIGHT = 42
 const CHIP_GAP = 8
-/** The height of "Unmentioned insight" once it settles in beat 4, in pixels. */
-const SETTLED_LABEL_HEIGHT = 50
 
 /**
  * A label beside each run of marked lines, drawn at screen size. In beat 3 the labels pop in one after another, top to
- * bottom. As beat 4 starts, all but "Unmentioned insight" leave one after another, and that one grows and moves up
+ * bottom. As beat 4 starts, all but "Unmentioned insight" leave one after another, and that one moves up
  * beside the short "∴ Thinking…" line above its lines as the camera pushes in. It leaves as beat 5 starts.
  */
 function MarkLabels(props: {
@@ -291,10 +269,10 @@ function MarkLabels(props: {
           ? ease(progress(t, starts['by-hand'], 0.4))
           : ease(progress(t, starts['never-said'] + 0.05 * n, 0.3))
         const side = sides[n]!.chip
-        const size = stays ? 24 + 6 * moving : 24
-        const height = stays ? CHIP_HEIGHT + (SETTLED_LABEL_HEIGHT - CHIP_HEIGHT) * moving : CHIP_HEIGHT
+        const size = 24
+        const height = CHIP_HEIGHT
         const thinking = textAt(r.from - 1, THINKING_LABEL_COLUMN)
-        const settled = { x: thinking.x, y: thinking.y + (thinking.height - SETTLED_LABEL_HEIGHT) / 2 }
+        const settled = { x: thinking.x, y: thinking.y + (thinking.height - CHIP_HEIGHT) / 2 }
         const at = stays
           ? { x: side.x + (settled.x - side.x) * moving, y: side.y + (settled.y - side.y) * moving }
           : side
@@ -367,12 +345,13 @@ function Prompt({ text, rows, height, t }: { text: string; rows: number; height:
     <div
       style={{
         position: 'absolute',
-        left: PAD,
-        right: PAD,
-        bottom: 0,
+        left: LEFT,
+        right: RIGHT,
+        bottom: PROMPT_GAP,
         height,
-        borderTop: '2px solid #3a3a3e',
-        paddingTop: 16,
+        borderTop: '1.5px solid #717476',
+        borderBottom: '1.5px solid #717476',
+        paddingTop: 14,
         boxSizing: 'border-box',
       }}
     >

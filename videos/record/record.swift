@@ -1,8 +1,9 @@
-// Records one window with ScreenCaptureKit into an H.264 movie, and writes the host time of the
+// Records one window, or a whole display, with ScreenCaptureKit into an H.264 movie, and writes the host time of the
 // movie's first frame beside it. Python's time.monotonic() reads the same clock, so the driver's
 // log lines up with the frames.
 //
 //   record <window title> <out.mov> [seconds]      stops after that long, or on SIGINT or SIGTERM
+//   record --display <out.mov> [seconds]           records the main display, as in a VM that boots with no window
 //
 // Frames arrive only when the window changes, so the movie has a variable frame rate. The cut
 // resamples it to the video's frame rate.
@@ -13,7 +14,7 @@ import Foundation
 import ScreenCaptureKit
 
 // Its state is touched only on `queue`, where ScreenCaptureKit delivers the frames.
-final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
+final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let writer: AVAssetWriter
     private let input: AVAssetWriterInput
     private let sidecar: URL
@@ -43,6 +44,8 @@ final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
         ])
         input.expectsMediaDataInRealTime = true
         writer.add(input)
+        // Written as it goes, so a recording cut short still opens.
+        writer.movieFragmentInterval = CMTime(value: 5, timescale: 1)
         sidecar = url.deletingPathExtension().appendingPathExtension("json")
         self.info = info
         super.init()
@@ -69,6 +72,13 @@ final class Recorder: NSObject, SCStreamOutput, @unchecked Sendable {
         }
     }
 
+    // The system can end a stream by itself. A new stream then carries on in the same movie, and the log says when.
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        print("record: the stream stopped at \(CMClockGetTime(CMClockGetHostTimeClock()).seconds): \(error)")
+        fflush(stdout)
+        streamEnded.signal()
+    }
+
     func finish() async {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async {
@@ -89,16 +99,21 @@ func fail(_ message: String) -> Never {
 _ = NSApplication.shared
 
 let args = CommandLine.arguments
-guard args.count >= 3 else { fail("usage: record <window title> <out.mov> [seconds]") }
+guard args.count >= 3 else { fail("usage: record <window title>|--display <out.mov> [seconds]") }
 let title = args[1]
 let out = URL(fileURLWithPath: args[2])
 let limit = args.count > 3 ? Double(args[3]) : nil
 
-let stop = DispatchSemaphore(value: 0)
+// `streamEnded` wakes the wait below, for a stop the person asked for and for a stream the system ended.
+let streamEnded = DispatchSemaphore(value: 0)
+nonisolated(unsafe) var isStopAsked = false
 for sig in [SIGINT, SIGTERM] {
     signal(sig, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-    source.setEventHandler { stop.signal() }
+    source.setEventHandler {
+        isStopAsked = true
+        streamEnded.signal()
+    }
     source.resume()
     // Kept alive for the life of the process.
     _ = Unmanaged.passRetained(source)
@@ -107,13 +122,24 @@ for sig in [SIGINT, SIGTERM] {
 Task {
     do {
         let content = try await SCShareableContent.current
-        guard let window = content.windows.first(where: { $0.title == title && $0.isOnScreen }) else {
-            fail("record: no window titled \(title) on screen")
+        let filter: SCContentFilter
+        let size: CGSize
+        if title == "--display" {
+            guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else {
+                fail("record: no main display")
+            }
+            filter = SCContentFilter(display: display, excludingWindows: [])
+            size = display.frame.size
+        } else {
+            guard let window = content.windows.first(where: { $0.title == title && $0.isOnScreen }) else {
+                fail("record: no window titled \(title) on screen")
+            }
+            filter = SCContentFilter(desktopIndependentWindow: window)
+            size = window.frame.size
         }
-        let filter = SCContentFilter(desktopIndependentWindow: window)
         let scale = Double(filter.pointPixelScale)
-        let width = Int(window.frame.width * scale)
-        let height = Int(window.frame.height * scale)
+        let width = Int(size.width * scale)
+        let height = Int(size.height * scale)
         let config = SCStreamConfiguration()
         config.width = width
         config.height = height
@@ -125,22 +151,26 @@ Task {
         config.queueDepth = 8
         let info: [String: Any] = [
             "window": title,
-            "points": [window.frame.width, window.frame.height],
+            "points": [size.width, size.height],
             "pixels": [width, height],
         ]
         let recorder = try Recorder(url: out, width: width, height: height, info: info)
-        let stream = SCStream(filter: filter, configuration: config, delegate: nil)
-        try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: recorder.sampleQueue)
-        try await stream.startCapture()
-        print("recording \(width)x\(height)")
-        fflush(stdout)
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            DispatchQueue.global().async {
-                if let limit { _ = stop.wait(timeout: .now() + limit) } else { stop.wait() }
-                done.resume()
+        let deadline: DispatchTime = limit.map { .now() + $0 } ?? .distantFuture
+        var isOver = false
+        while !isOver {
+            let stream = SCStream(filter: filter, configuration: config, delegate: recorder)
+            try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: recorder.sampleQueue)
+            try await stream.startCapture()
+            print("recording \(width)x\(height)")
+            fflush(stdout)
+            isOver = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+                DispatchQueue.global().async {
+                    let isTimeUp = streamEnded.wait(timeout: deadline) == .timedOut
+                    done.resume(returning: isTimeUp || isStopAsked)
+                }
             }
+            if isOver { try? await stream.stopCapture() }
         }
-        try await stream.stopCapture()
         await recorder.finish()
         print("wrote \(out.path), \(recorder.count) frames")
         exit(0)

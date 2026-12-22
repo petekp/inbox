@@ -8,7 +8,12 @@ import type { Look } from './timeline'
 /** An app's label: its icon and name. */
 export const label = (look: Look) => ({ name: LOOK_NAMES[look], icon: appIcon(look) })
 
-const LOOK_COLORS: Record<Look, string> = { terminal: '#16241a', desktop: '#2a1f16', codex: '#161e2c' }
+const LOOK_COLORS: Record<Look, string> = {
+  herdr: '#101417',
+  terminal: '#16241a',
+  desktop: '#2a1f16',
+  codex: '#161e2c',
+}
 
 /** A captured still when the state has one, else a placeholder that names the app and what it shows. */
 export function Picture(props: {
