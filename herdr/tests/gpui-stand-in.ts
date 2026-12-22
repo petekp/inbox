@@ -450,7 +450,8 @@ export const appModules = {
     exec: (command: string, args: readonly string[]) =>
       tasks.call(async () => {
         const isTakenCheck = command === 'test' && args[0] === '-e' && takenFiles.has(args[1] ?? '')
-        return { code: isTakenCheck ? 1 : 0, stdout: '', stderr: '' }
+        const opened = command === 'sh' && args[2] === 'sh' ? `file\n-\n${args[3]}\nend` : ''
+        return { code: isTakenCheck ? 1 : 0, stdout: opened, stderr: '' }
       }),
     hc: () => tasks.call(async () => null),
     run() {},
