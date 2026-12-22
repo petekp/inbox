@@ -1,7 +1,7 @@
 // What a recorded question carries besides its ask and options, and what a recorded question or task lacks.
 
 import type { Help, Item } from '../../types'
-import { words } from './ask-match'
+import { words } from './ask-words'
 import { descriptionsFor } from './dialogs'
 import { hasPreviews, isPreviewStep, previewsOf } from './option-previews'
 

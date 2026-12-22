@@ -1,5 +1,6 @@
 import type { Exchange, Help, Item, Ledger } from '../../types'
-import { keyWords, recommendedOption, words } from './ask-match'
+import { recommendedOption } from './ask-match'
+import { keyWords, words } from './ask-words'
 import { baseName } from './open-targets'
 import { isUsableLink } from './private-host'
 import { commandStepForm, promptCommandHelp } from './step-forms'

@@ -191,7 +191,7 @@ describe('requests on a prompt where the agent recorded a question', () => {
     }
   })
 
-  test('a rewording that adds a condition, a target or the choices repeats the recorded request', () => {
+  test('a rewording that adds a condition or the choices, or leaves out a target, repeats the recorded request', () => {
     for (const [ask, options, repeat] of [
       [
         'Should I add a feature flag for the new cache?',
@@ -206,5 +206,47 @@ describe('requests on a prompt where the agent recorded a question', () => {
       const change = update(`NEW: decide | - | ${repeat} | ${options.join(' / ')} | -`)
       expect(applyUpdate(base, change, 6, 1).items.map(i => i.ask)).toEqual([ask])
     }
+  })
+
+  test('a request that differs by one telling word or a new target gets its own row', () => {
+    const line = (ask: string) => `NEW: decide | - | ${ask} | Yes / No | -`
+    for (const [ask, distinct] of [
+      ['Delete the old API keys?', 'Delete the live API keys?'],
+      ['Update existing rows?', 'Update all rows?'],
+      ['Approve the vendor contract?', 'Send the vendor contract?'],
+      ['Run the migration?', 'Run the migration on production?'],
+      ['Share the report?', 'Share the report with the board?'],
+    ] as const) {
+      const base = recorded(ask, ['Yes', 'No'], null)
+      const dismissed = closeItem(base, 'i1', { how: 'dismissed', outcome: 'dismissed' }, 3)
+      expect(applyUpdate(base, update(line(distinct)), 6, 1).items.map(i => i.ask)).toEqual([ask, distinct])
+      expect(applyUpdate(dismissed, update(line(distinct)), 6, 1, 2).items.map(i => i.ask)).toEqual([distinct])
+    }
+
+    const numbered = recorded('Merge PR #42?', ['Yes', 'No'], null)
+    const sameNumber = update(line('Merge PR #42 into next?'))
+    expect(applyUpdate(numbered, sameNumber, 6, 1).items).toEqual(numbered.items)
+  })
+
+  test('an answer to the recorded question leaves room for the next step on the same prompt', () => {
+    const base = recorded('Merge PR #42?', ['Yes', 'No'], null)
+    const next = update('NEW: decide | - | Merge PR #42 into main? | Yes / No | -')
+    const answered = closeItem(base, 'i1', { how: 'answered', outcome: 'Yes' }, 3)
+    const dismissed = closeItem(base, 'i1', { how: 'dismissed', outcome: 'dismissed' }, 3)
+    expect(applyUpdate(answered, next, 6, 1, 4).items.map(i => i.ask)).toEqual(['Merge PR #42 into main?'])
+    expect(applyUpdate(dismissed, next, 6, 1, 4).items).toEqual([])
+  })
+
+  test('a later prompt can record an edit after an update of the same thing was dismissed', () => {
+    const base = recorded('Update the lodash patch?', ['Yes', 'No'], null)
+    const dismissed = closeItem(base, 'i1', { how: 'dismissed', outcome: 'dismissed' }, 3)
+    const edit = {
+      kind: 'question' as const,
+      ask: 'Edit the lodash patch?',
+      options: ['Yes', 'No'],
+      rec: null,
+      helps: [],
+    }
+    expect(only(addAgentItem({ ...dismissed, turn: 2 }, edit, 6).ledger).ask).toBe(edit.ask)
   })
 })

@@ -1,5 +1,6 @@
 import type { Closed, Exchange, Item, Ledger } from '../../types'
-import { keyWords, recommendedOption, words } from './ask-match'
+import { recommendedOption } from './ask-match'
+import { keyWords, words } from './ask-words'
 import { namesThing } from './ask-subject'
 import { isAgentMessage } from './conversation'
 import { isWorkOutcome } from './ledger-close'

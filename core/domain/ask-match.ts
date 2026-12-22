@@ -1,10 +1,7 @@
 import type { Closed, ClosedFinding, Item } from '../../types'
 import type { Update } from './reply-parse'
-import { stem } from './status-limits'
-
-export function words(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
-}
+import { rewordsRequest } from './ask-request'
+import { contrasts, GENERIC, keyWords, meaningOf, words } from './ask-words'
 
 const folded = (text: string) => text.normalize('NFKC').trim().toLowerCase()
 
@@ -41,28 +38,6 @@ export function isQuestionBack(answer: string): boolean {
   return text.endsWith('?') && QUESTION_WORD.test(text)
 }
 
-const FILLER = new Set([
-  'the',
-  'and',
-  'for',
-  'with',
-  'use',
-  'into',
-  'from',
-  'that',
-  'this',
-  'your',
-  'you',
-  'should',
-  'make',
-  'add',
-  'all',
-])
-
-export function keyWords(text: string): Set<string> {
-  return new Set(words(text).filter(w => /\p{N}/u.test(w) || (w.length > 2 && !FILLER.has(w))))
-}
-
 export function restates(a: string, b: string): boolean {
   return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b)
 }
@@ -82,108 +57,6 @@ function sharesKeyWords(x: Set<string>, y: Set<string>): boolean | null {
   if (numbers(x) !== '' && numbers(y) !== '' && numbers(x) !== numbers(y)) return false
 
   return fewer >= 2 ? shared / fewer >= 0.7 : null
-}
-
-/**
- * Key words that fit an ask or a finding about anything, so they never tell two apart: question words, verbs of
- * choosing, auxiliaries, words that point at the thing in context, and adverbs of time.
- */
-const GENERIC = new Set([
-  'which',
-  'what',
-  'how',
-  'when',
-  'where',
-  'whether',
-  'why',
-  'who',
-  'pick',
-  'choose',
-  'select',
-  'prefer',
-  'want',
-  'decide',
-  'need',
-  'like',
-  'are',
-  'was',
-  'were',
-  'been',
-  'being',
-  'can',
-  'could',
-  'would',
-  'will',
-  'shall',
-  'might',
-  'may',
-  'must',
-  'does',
-  'did',
-  'has',
-  'have',
-  'had',
-  'new',
-  'current',
-  'existing',
-  'its',
-  'our',
-  'their',
-  'now',
-  'still',
-  'also',
-  'just',
-  'again',
-  'already',
-  'instead',
-  'yet',
-])
-
-const STATES = new Set(['new', 'current', 'existing', 'old', 'previous'])
-const QUESTIONS = new Set(['how', 'when', 'where', 'why', 'who', 'whether'])
-const PAST = new Set(['was', 'were', 'did', 'had'])
-const FUTURE = new Set(['will', 'shall'])
-
-/**
- * Pairs of word groups that tell two asks apart when one ask's own words hold a word from one group and the other's
- * hold a word from the other: "Migrate new accounts to SSO?" and "Migrate existing accounts to SSO?" are two asks.
- */
-const CONTRASTS: [ReadonlySet<string>, ReadonlySet<string>][] = [
-  [STATES, STATES],
-  [QUESTIONS, QUESTIONS],
-  [PAST, FUTURE],
-]
-
-function contrasts(x: Set<string>, y: Set<string>): boolean {
-  const onlyX = [...x].filter(w => !y.has(w))
-  const onlyY = [...y].filter(w => !x.has(w))
-  const holds = (own: string[], group: ReadonlySet<string>) => own.some(w => group.has(w))
-
-  return CONTRASTS.some(
-    ([one, other]) => (holds(onlyX, one) && holds(onlyY, other)) || (holds(onlyX, other) && holds(onlyY, one)),
-  )
-}
-
-/**
- * Groups of words that name the same thing in an ask or a finding about code, so swapping one for another keeps the
- * subject. Each word is matched by its stem, so "vanished" counts as "vanish". A group holds only words that mean the
- * same in every context: a pair like "slow" and "laggy" stays out when one can name a different problem.
- */
-const SYNONYMS = [
-  ['edit', 'update'],
-  ['vanish', 'disappear'],
-  ['remove', 'delete'],
-  ['folder', 'directory', 'directories'],
-  ['config', 'configuration'],
-]
-
-const MEANING = new Map(SYNONYMS.flatMap(group => group.map(w => [stem(w), stem(group[0]!)])))
-
-/** A word cut to its stem, with a SYNONYMS word replaced by the first word of its group. */
-function meaningOf(word: string): string {
-  const s = stem(word)
-
-  return MEANING.get(s) ?? s
 }
 
 /**
@@ -269,110 +142,6 @@ export function sameAsk(a: string, b: string): boolean {
   return norm(a) !== '' && norm(a) === norm(b)
 }
 
-/** Words that open a condition or a reason, which runs to the end of the ask: "before merging", "now that CI is green". */
-const CLAUSE_OPENERS = new Set(['before', 'after', 'once', 'when', 'if', 'because', 'since', 'until', 'while'])
-const PREPOSITIONS = new Set(['to', 'into', 'onto', 'in', 'on', 'for', 'with', 'via', 'by', 'from', 'at', 'as'])
-const JOINS = new Set(['and', 'or', 'then'])
-/** Words of asking, which carry no action or target. "Send" names no way of sending, so "email" beside it does. */
-const ASKING = new Set([
-  ...GENERIC,
-  ...FILLER,
-  ...'a an i we me it is be do of s d ok okay ready please approve approval go ahead old previous live send'.split(' '),
-])
-for (const word of ['when', 'how', 'why', 'who']) ASKING.delete(word)
-/** Words for where a thing goes. They add nothing once two questions offer the same places. */
-const PLACING = new Set(['host', 'store', 'put', 'place', 'locate', 'region', 'location'].map(meaningOf))
-
-/** What an ask asks for. `subject` maps each word to whether it only stands in a phrase after a preposition. */
-type Request = { subject: Map<string, boolean>; phrases: Map<string, Set<string>>; clause: string[] }
-
-function requestOf(ask: string): Request {
-  const all = words(ask.replace(/\b(?:pull request|pr)\s*#?(?=\d)/gi, ''))
-  const start = all.findIndex(w => !ASKING.has(w) && w !== 'to')
-  const request: Request = { subject: new Map(), phrases: new Map(), clause: [] }
-  let phrase: string | null = null
-  for (const [i, word] of all.entries()) {
-    if (start < 0 || i < start) continue
-    const opensClause = i > start && (CLAUSE_OPENERS.has(word) || (word === 'now' && all[i + 1] === 'that'))
-    if (opensClause) {
-      const meanings = all
-        .slice(i + 1)
-        .filter(w => !ASKING.has(w))
-        .map(meaningOf)
-      request.clause = [word, ...meanings]
-      request.phrases.set(word, new Set(meanings))
-      break
-    }
-    if (JOINS.has(word)) phrase = null
-    else if (PREPOSITIONS.has(word)) phrase = word
-    else if (!ASKING.has(word)) {
-      const meaning = meaningOf(word)
-      request.subject.set(meaning, phrase !== null && phrase !== 'with' && request.subject.get(meaning) !== false)
-      if (phrase) request.phrases.set(phrase, (request.phrases.get(phrase) ?? new Set()).add(meaning))
-    }
-  }
-
-  return request
-}
-
-const isWithin = (inner: Iterable<string>, outer: { has(word: string): boolean }) => [...inner].every(w => outer.has(w))
-
-/** Whether one preposition leads to different things, as in "Deploy staging to production?" and its reverse. */
-function pointsElsewhere(a: Request, b: Request): boolean {
-  return [...a.phrases].some(([preposition, x]) => {
-    const y = b.phrases.get(preposition)
-
-    return y !== undefined && !(isWithin(x, y) && isWithin(y, x))
-  })
-}
-
-type Choice = Pick<Item, 'ask' | 'options'>
-
-/** The words of the options an ask lists itself, as "Ireland or US East?" does, or none when it leaves one out. */
-function listedOptions({ ask, options }: Choice): Set<string> {
-  const text = ` ${words(ask).join(' ')} `
-  const isListed = options.length > 1 && options.every(o => text.includes(` ${words(o).join(' ')} `))
-
-  return new Set(isListed ? options.flatMap(words).map(meaningOf) : [])
-}
-
-/** Whether both ask to pick from a list and offer one same option. "US East" and "us-east-1" are the same option. */
-function offersSameChoice(a: Choice, b: Choice): boolean {
-  const isPick = (c: Choice) => /^\W*(?:which|what|where)\b/i.test(c.ask) || listedOptions(c).size > 0
-  const names = (c: Choice) => c.options.map(o => `${words(o).join(' ')} `)
-
-  return isPick(a) && isPick(b) && names(a).some(x => names(b).some(y => x.startsWith(y) || y.startsWith(x)))
-}
-
-/**
- * Whether `candidate` rewords the request `item` holds. Both name the same action and target in any order, and only
- * one of them may add a condition or a phrase after a preposition: "Merge PR #42 into next?" and "OK to merge #42 now
- * that CI is green?". Any other word only one has makes a new request, as in "Push the fix and open a draft PR?". When
- * both offer the same choice, the options they list don't count, and `candidate` may name less than `item` does.
- */
-function rewordsRequest(item: Choice, candidate: Choice): boolean {
-  if (contrasts(keyWords(item.ask), keyWords(candidate.ask))) return false
-  const [a, b] = [requestOf(item.ask), requestOf(candidate.ask)]
-  if (a.clause.length > 0 && b.clause.length > 0)
-    for (const r of [a, b]) for (const word of r.clause) r.subject.set(word, false)
-  const isSameChoice = offersSameChoice(item, candidate)
-  if (isSameChoice)
-    for (const [r, c] of [
-      [a, item],
-      [b, candidate],
-    ] as const)
-      for (const word of [...listedOptions(c), ...PLACING]) {
-        r.subject.delete(word)
-        for (const phrase of r.phrases.values()) phrase.delete(word)
-      }
-  if (a.subject.size === 0 || b.subject.size === 0 || pointsElsewhere(a, b)) return false
-  const onlyIn = (r: Request, other: Request) => [...r.subject].filter(([word]) => !other.subject.has(word))
-  const [onlyA, onlyB] = [onlyIn(a, b), onlyIn(b, a)]
-  const isDetail = (left: [string, boolean][]) => left.every(([, isInPhrase]) => isInPhrase)
-
-  return (onlyB.length === 0 && (isSameChoice || isDetail(onlyA))) || (onlyA.length === 0 && isDetail(onlyB))
-}
-
 /**
  * The open item `a` repeats. Items in `sameBatch` came from the same writer and turn as `a` and count as distinct
  * asks, so they match only on the same words or label: "Which license do you prefer?" and "Which Node version do you
@@ -435,7 +204,8 @@ export function repeatsClosed(
   closedFindings: ClosedFinding[] = [],
   turn?: number,
 ): boolean {
-  const isRecent = (c: Closed) => c.at >= since || (c.item?.from === 'record' && c.item.turn === turn)
+  const isRecent = (c: Closed) =>
+    c.at >= since || (c.item?.from === 'record' && c.item.turn === turn && c.how !== 'answered')
   const recent = closed.filter(c => isRecent(c) && !isAskedForChoices(c))
   const settled = closed.filter(c => !isRecent(c) && c.how !== 'expired')
 
