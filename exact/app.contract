@@ -54,7 +54,7 @@ component App
   resource viewport = exactViewport() as shape Viewport
   resource page = exactPage() as shape Page
   resource time = exactTime() as shape Clock
-  resource inbox = loadInbox(selectedSession) with activePlace.folds, activePlace.collapsed, activePlace.collapses, viewMode when selectedSession != "" as shape Inbox else empty()
+  resource inbox = loadInbox(selectedSession) with activePlace.folds, activePlace.earlier, activePlace.collapsed, activePlace.collapses, viewMode when selectedSession != "" as shape Inbox else empty()
   mutation navigationSaved as shape Receipt queue refreshes savedNavigation
   derive compact = page.navigationType != "" and viewport.width >= 600
   derive wideWeb = page.navigationType != "" and viewport.width >= 960
@@ -63,6 +63,7 @@ component App
   derive activePlace = placeFor(places, selectedSession)
   derive expanded = nav.tab == "findings" ? activePlace.findsExpanded : activePlace.asksExpanded
   derive heldReplies = drafts.filter(d => d.session == selectedSession and (d.text.trim() != "" or d.id == replyId)).map(d => d.row)
+  derive draftedReplies = drafts.filter(d => d.session == selectedSession and d.text.trim() != "").map(d => d.row)
   derive draftSessions = drafts.filter(d => d.text.trim() != "").map(d => d.session)
   derive matches = matchingSessions(directory.entries, selectedSession, draftSessions, search)
   derive matchingInbox = current(inbox) and inbox.key == selectedSession
@@ -126,7 +127,7 @@ component App
     after(1, renewViewer)
   task heartbeat when connView.heartbeatActive
     every(15000, renewViewer)
-  task viewerChanged when selectedSession != "" key=`${selectedSession}:${disconnected}:${isVisible}:${isOnline}:${helpShown}:${nav.tab}:${heldReplies.join(",")}:${visibleStatus.join(",")}:${statusSample}`
+  task viewerChanged when selectedSession != "" key=`${selectedSession}:${disconnected}:${isVisible}:${isOnline}:${helpShown}:${nav.tab}:${heldReplies.join(",")}:${draftedReplies.join(",")}:${visibleStatus.join(",")}:${statusSample}`
     after(1, renewViewer)
   task activity when interaction > 0 key=interaction
     after(1, interacted)
@@ -161,7 +162,7 @@ component App
       heartbeatQueued = true
     else
       heartbeatQueued = false
-      send viewerAck = heartbeat(selectedSession, isVisible and isOnline and not inSessions and not helpShown, nav.tab, heldReplies, (nav.tab == "status" and matchingInbox and statusSample == statusSampleKey ? visibleStatus : []), inbox.updatedAt, time.epochAtZero + performanceNow(), listActive)
+      send viewerAck = heartbeat(selectedSession, isVisible and isOnline and not inSessions and not helpShown, nav.tab, heldReplies, draftedReplies, (nav.tab == "status" and matchingInbox and statusSample == statusSampleKey ? visibleStatus : []), inbox.updatedAt, time.epochAtZero + performanceNow(), listActive)
   action sampleStatus
     statusSample = statusSampleKey
     let bounds = frame(`content-${top(nav).id}`)
@@ -225,7 +226,7 @@ component App
                 if e.name == "sessions" and wideWeb
                   text "Choose a session from the list." padding=24 color="-exact-secondary-label"
                 else
-                  InboxBody(wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=prGuarded, onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=viewport.prefersReducedMotion, inbox=inbox, showAutoReconnect=connView.showAutoReconnect, showReconnecting=connView.showReconnecting, isOffline=isOffline, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, matching=matchingInbox and visualFrame.session == selectedSession, draftsLoaded=draftsLoaded, connection=connectionLabel, readError=readError, actionError=(foldErrorSession == selectedSession and foldError != "" ? foldError : mutationError), receiptError=(submittedSession == selectedSession and receiptId != "" ? receiptError : ""), selected=selected, openAsk=statusOpenAsk, statusGuarded=statusGuarded, optionsShown=activePlace.options, folds=activePlace.folds, earlier=activePlace.earlier, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, busy=(pending(sent) or pending(forgotten)), saved=drafts.filter(d => d.session == selectedSession and d.text.trim() != "" and (d.id != replyId or not replyVisible)), replyOpen=replyVisible, replyTitle=replyTitle, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=canSendReply, replyMessage=replyNotice, onScroll=scrolled(e.id, t.name), onToggle=clickRow, onFold=clickFold, onEarlier=showEarlier, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply)
+                  InboxBody(wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=prGuarded, onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=viewport.prefersReducedMotion, inbox=inbox, showAutoReconnect=connView.showAutoReconnect, showReconnecting=connView.showReconnecting, isOffline=isOffline, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, matching=matchingInbox and visualFrame.session == selectedSession, draftsLoaded=draftsLoaded, connection=connectionLabel, readError=readError, actionError=(foldErrorSession == selectedSession and foldError != "" ? foldError : mutationError), receiptError=(submittedSession == selectedSession and receiptId != "" ? receiptError : ""), selected=selected, openAsk=statusOpenAsk, statusGuarded=statusGuarded, optionsShown=activePlace.options, folds=activePlace.folds, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, busy=(pending(sent) or pending(forgotten)), saved=drafts.filter(d => d.session == selectedSession and d.text.trim() != "" and (d.id != replyId or not replyVisible)), replyOpen=replyVisible, replyTitle=replyTitle, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=canSendReply, replyMessage=replyNotice, onScroll=scrolled(e.id, t.name), onToggle=clickRow, onFold=clickFold, onEarlier=showEarlier, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply)
       LocalOpenTarget(sequence=localSequence, index=localIndex, onOpened=localOpened)
       if not wideWeb
         ScopeSheet(open=inSessions, entries=matches, search=search, selected=selectedSession, error=dirError, loading=(not current(directory) and dirError == ""), restoreTop=listRestore, onScroll=listScrolled(false), onSearch=searchSessions, onSelect=selectSession, onClose=closeSessions)

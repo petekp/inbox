@@ -6,7 +6,7 @@ import type { FoldKind } from '../../types'
 import type { changeFolds as ChangeFolds } from '../client-shared'
 
 const isFoldKind = (id: string): id is FoldKind =>
-  NEEDS_YOU_GROUPS.some(group => group.kind === id) || Object.hasOwn(FINDING_GROUPS, id)
+  NEEDS_YOU_GROUPS.some(group => group.kind === id) || Object.hasOwn(FINDING_GROUPS, id) || id === 'pr'
 const kindOf = (id: string): FoldKind | null =>
   NEEDS_YOU_GROUPS.find(group => group.list === id)?.kind ?? (isFoldKind(id) ? id : null)
 const idOf = (kind: FoldKind): string => NEEDS_YOU_GROUPS.find(group => group.kind === kind)?.list ?? kind

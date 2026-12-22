@@ -1,7 +1,7 @@
 import { FINDING_GROUPS } from '../../core/view/help'
 import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 import { shortAgo } from '../../core/view/rows'
-import { scopedSubLineage, type ScopedGroup } from '../../core/view/scoped-groups'
+import { scopedRowSource, type ScopedGroup } from '../../core/view/scoped-groups'
 import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
 import type { RowPress } from '../../core/domain/presses'
@@ -16,7 +16,7 @@ import {
   scopedPrButtons,
 } from '../../core/view/scoped-plan'
 import type { Effect } from '../../core/view/press-reducer'
-import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
+import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
 import { inlineParts, toneColor } from './row-view'
 
@@ -67,6 +67,7 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     hasChildren: false,
     foldCount: 0,
     foldOpen: true,
+    countMarks: [],
     actions: [],
     ask: '',
     ...values,
@@ -189,18 +190,6 @@ function makeScopedButton(o: {
   }
 }
 
-function scopedAttribution(
-  row: ScopedAskRow | ScopedFindingRow,
-  opts?: { group?: ScopedGroup; localHost?: string | null },
-): string {
-  const sub = scopedSubLineage(row, opts?.group)
-  const origin = scopedRowOrigin(row.host, row.shownAgent, opts?.localHost)
-  const parts: string[] = []
-  if (sub.length > 0) parts.push(sub.join(' › '))
-  if (origin) parts.push(origin)
-  return parts.join(' · ')
-}
-
 export function askRowToInboxRow(
   row: ScopedAskRow,
   catalogId: string,
@@ -246,7 +235,7 @@ export function askRowToInboxRow(
   const optionButtons = buttons.slice(0, orderedOptions.length)
 
   const { text: mark, tone } = scopedAskMark(row)
-  const sourceAttribution = scopedAttribution(row, opts)
+  const sourceAttribution = opts?.group ? (scopedRowSource(row, opts.group, opts.localHost) ?? '') : ''
   const ageText = ask.at > 0 ? shortAgo(Math.max(0, now - ask.at)) : ''
   const builtOptions = orderedOptions.map((opt, idx) => ({
     id: `${idx}:${opt}`,
@@ -266,7 +255,7 @@ export function askRowToInboxRow(
     kind: ask.kind === 'task' ? 'task' : 'question',
     title: ask.title,
     detail: ask.context ?? '',
-    context: sourceAttribution,
+    context: row.goal ?? '',
     recommendation: ask.recReason ? `${ask.rec ?? 'Recommended'}: ${ask.recReason}` : '',
     feedback: ask.feedback?.text ?? '',
     feedbackTone: ask.feedback?.tone ?? '',
@@ -278,9 +267,7 @@ export function askRowToInboxRow(
     allActions: buttons,
     titleParts: inlineParts(ask.title),
     detailParts: ask.context ? inlineParts(ask.context) : [],
-    contextParts: sourceAttribution
-      ? [{ id: '0', text: sourceAttribution, bold: false, italic: false, code: false, strike: false, href: '' }]
-      : [],
+    contextParts: row.goal ? inlineParts(row.goal) : [],
     holdsUpParts: ask.holdsUp.length > 0 ? inlineParts(`Holds up ${ask.holdsUp.join(', ')}`) : [],
     earlierParts: [],
     options: builtOptions,
@@ -288,6 +275,7 @@ export function askRowToInboxRow(
     replyHint: `Reply to ${sessionDisplayName(row.sessionName)}…`,
     fileLabel: '',
     fileName: '',
+    source: sourceAttribution,
     age: ageText,
     markTone: tone,
     markColor: toneColor(tone),
@@ -337,7 +325,7 @@ export function findingRowToInboxRow(
       actions,
     }),
   )
-  const sourceText = scopedAttribution(f, opts)
+  const sourceText = opts?.group ? (scopedRowSource(f, opts.group, opts.localHost) ?? '') : ''
   const groupInfo = FINDING_GROUPS[f.finding.kind]
   return {
     id: `scoped:${f.key}`,
@@ -349,7 +337,7 @@ export function findingRowToInboxRow(
     kind: 'finding',
     title: f.finding.title,
     detail: f.finding.detail ?? '',
-    context: sourceText,
+    context: '',
     recommendation: '',
     feedback: f.finding.feedback?.text ?? '',
     feedbackTone: f.finding.feedback?.tone ?? '',
@@ -361,9 +349,7 @@ export function findingRowToInboxRow(
     allActions: buttons,
     titleParts: inlineParts(f.finding.title),
     detailParts: f.finding.detail ? inlineParts(f.finding.detail) : [],
-    contextParts: sourceText
-      ? [{ id: '0', text: sourceText, bold: false, italic: false, code: false, strike: false, href: '' }]
-      : [],
+    contextParts: [],
     holdsUpParts: [],
     earlierParts: [],
     options: [],
@@ -371,6 +357,7 @@ export function findingRowToInboxRow(
     replyHint: `Reply to ${sessionDisplayName(f.sessionName)}…`,
     fileLabel: '',
     fileName: '',
+    source: sourceText,
     age: f.finding.at > 0 ? shortAgo(Math.max(0, now - f.finding.at)) : '',
     markTone: groupInfo.tone,
     markColor: toneColor(groupInfo.tone),
@@ -503,6 +490,8 @@ export function projectScopedPrs(
       number: prNumberText(pr.ref, pr.number),
       isFirstBlock: lines.length === 0,
       detail: `${owner} · ${pr.status}${extra}`,
+      unlisted: '',
+      age: '',
       quote: [],
       reply: [],
       mark: '',

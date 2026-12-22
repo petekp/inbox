@@ -4,8 +4,8 @@ import type { Result } from '../app.contract'
 import type { StatusOptions } from './status-view'
 
 type Entry = Result<'loadInbox'>['collapses'][number]
-export type ViewPreferences = StatusOptions & { collapses: Entry[] }
-export const NO_VIEW_PREFERENCES: ViewPreferences = { folds: [], collapsed: [], collapses: [] }
+export type ViewPreferences = StatusOptions & { earlier?: string[]; collapses: Entry[] }
+export const NO_VIEW_PREFERENCES: ViewPreferences = { folds: [], earlier: [], collapsed: [], collapses: [] }
 
 function readCollapse(text: string): RowCollapse {
   if (text.length > 16384) throw new Error('Saved collapse state is too large.')
