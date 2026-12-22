@@ -29,10 +29,12 @@
 # model and status suites, agy's inbox model runs through the agy host's own acpAsk, as docs/agent-suite.md says.
 #
 # Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|agy|both|all] [--preflight]
+#                          [--dry-run] [--max-calls N]
 #                          [--claude-model opus|haiku|...] [--omp-model provider/model] [--agy-model model]
 #                          [--runs N] [--case name,name] [--out results.json]
 #                          [--with first-results.json] [--set-baseline]
 #        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
+#                          [--dry-run] [--max-calls N]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
 # --case and --replay take a comma list, and each repeat of the flag adds its names. An unknown name stops the run before
 # any model call.
@@ -49,6 +51,8 @@
 # --no-guidance runs the agent suite without the guidance, as a control: a case that still passes tests the tool
 # descriptions and the case's own prompt, not the guidance.
 # Runs default to 8 for the model suite and 5 for the agent suite.
+# --dry-run prints the planned calls and exits 0 without checking auth, CLIs, or preflights.
+# --max-calls stops launching new calls once the reserved budget is reached, exiting 2 if runs remain ungraded.
 # --with judges this run together with an earlier results file, for the rerun rule. It refuses a file that ran other
 # text, prompts, cases, grading code, models or CLI versions, and names both versions of a CLI that changed. To rerun
 # on the earlier claude, set CLAUDE_CLI_PATH to that version's program, such as one in ~/.local/share/claude/versions/.

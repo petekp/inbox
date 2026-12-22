@@ -82,6 +82,18 @@ test('a test that can never block says so, and the interval brackets the observe
   expect(Math.round(interval(0, 24)[1] * 1000)).toBe(142)
 })
 
+test('log-space survival math handles large n accurately without overflow or underflow', () => {
+  expect(blockAt(1080, 0.1, 0.007 / 120)).toBe(149)
+  expect(blockAt(1080, 0.1, 0.007 / 76)).toBe(148)
+  const big = blockAt(2000, 0.1, 0.007 / 120)
+  expect(Number.isFinite(big)).toBe(true)
+  expect(big).toBeLessThan(300)
+  const [lo, hi] = interval(540, 1080)
+  expect(lo).toBeLessThan(0.5)
+  expect(hi).toBeGreaterThan(0.5)
+  expect([atLeast(0, 10, 0.2), atLeast(11, 10, 0.2), atLeast(1, 10, 0), atLeast(10, 10, 1)]).toEqual([1, 0, 0, 1])
+})
+
 test('each scheduled checkpoint needs a complete judgment even when the other checkpoints pass', async () => {
   const run = await longTurnRun('claude', 0, false)
   const replay = { ...longTurn, steps: longTurn.steps.map(step => ({ ...step, checkpoint: true })) }

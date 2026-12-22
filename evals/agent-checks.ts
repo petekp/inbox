@@ -71,6 +71,7 @@ export type Outcome = {
   reply: string
   calls: Call[]
   error: string | null
+  isOutage?: boolean
   model: string | null
   raw: string
   /** What a Claude Code run cost in US dollars, from its `total_cost_usd`. The other agents report none. */

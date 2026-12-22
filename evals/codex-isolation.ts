@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 import { PROBE } from './agent-cli'
-import { IsolationError } from './harness'
+import { IsolationError } from './eval-errors'
 
 /**
  * A top-level config key, so it goes before any table. It turns web search off, and `assertCodexUsedOnlyProbe` stays
