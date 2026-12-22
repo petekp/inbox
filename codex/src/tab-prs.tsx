@@ -170,6 +170,7 @@ function PrRefreshLine({ v, refresh }: { v: View; refresh: PrRefreshView }) {
  * stays the same element from open to settling, so the rows still moving in it finish their own moves.
  */
 function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; now: number }) {
+  const id = prMarkId(b.pr.ref)
   const was = b.wasOpen
   const settled = b.state.is === 'settled' ? b.state : null
   const shown = was?.block ?? b
@@ -177,7 +178,7 @@ function PrEntry({ b, v, prs, now }: { b: DrawnPrBlock; v: View; prs: DrawnPrs; 
   const bodyClass = !was ? 'pr-body' : settled ? 'pr-body pr-was-open closing' : 'pr-body closing'
 
   return (
-    <section class="pr-entry" data-motion={prBlockMotion(prMarkId(b.pr.ref))}>
+    <section class="pr-entry" data-id={id} data-motion={prBlockMotion(id)}>
       <div class="pr-entry-content">
         {settled ? <SettledPr key="settled" pr={b.pr} state={settled} /> : <PrHead key="head" v={v} {...shown} />}
         {hasBody ? (

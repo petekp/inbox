@@ -62,6 +62,8 @@ export class SessionPage {
   private isReturn = false
   /** The next read for the presses still out, and the controller's next wake. */
   outTimer: Timer | null = null
+  /** The row or PR the controller moved to, until a draw shows its tab. */
+  private revealed: { tab: ShownTab; id: string } | null = null
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
   readonly viewCache = new ViewCache(() => {
     const { readSession: read, ui, queue, machine } = this
@@ -262,7 +264,15 @@ export class SessionPage {
     if (c.kind === 'press') sendPress(this, this.pane, c, from, cx)
     else if (c.kind === 'save-collapse') this.saveCollapse(c.id, c.isCollapsed, cx)
     else if (c.kind === 'read') this.load(cx)
+    else if (c.kind === 'reveal') this.revealed = { tab: c.tab, id: c.id }
     else if (c.kind === 'tab-shown' && c.startsOver && this.isCurrent()) this.pane.startOver(this, c.tab)
+  }
+
+  /** The row or PR of the tab on show that the controller moved to since the last call, or null. */
+  takeRevealed(): string | null {
+    const { revealed } = this
+    this.revealed = null
+    return revealed?.tab === this.ui.tab ? revealed.id : null
   }
 
   private saveCollapse(row: string, isCollapsed: boolean, cx: LookContext): void {

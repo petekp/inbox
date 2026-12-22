@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T22:09:42.370Z. 784794 characters follow.
+// Built at 2026-12-22T22:43:53.874Z. 788079 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -430,6 +430,11 @@ function stem(word) {
 }
 function stems(text) {
   return new Set([...words(text)].map(stem));
+}
+function isNamedAlike(a, b) {
+  const [x, y] = [stems(a), stems(b)];
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
+  return short.size > 0 && [...short].every((w) => long.has(w));
 }
 function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
@@ -1713,6 +1718,41 @@ function helpKeys(look) {
   }
 }
 
+// ../core/view/status-links.ts
+var NO_LINK_TARGETS = { prs: [], knownPrs: [], findings: [], repo: null };
+var LINK_ROWS = 2;
+var MIN_SHARED_WORDS = 2;
+function namesFinding(name, title) {
+  const [a, b] = [[...stems(name)], [...stems(title)]];
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word));
+  return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
+}
+var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
+function linksOf(work, targets) {
+  const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
+  const named = namedPrs(text, targets.knownPrs, targets.repo).map((ref) => ref.toLowerCase());
+  const prs = targets.prs.filter((pr) => named.includes(pr.ref.toLowerCase())).map((pr) => ({
+    mark: "",
+    tone: null,
+    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+    to: { tab: "prs", id: pr.id },
+    viewLabel: `View ${prNoun(pr.ref)}`
+  }));
+  const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
+    const { mark, tone } = FINDING_GROUPS[f.kind];
+    return { mark, tone, text: f.title, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
+  });
+  return [...prs, ...findings].slice(0, LINK_ROWS);
+}
+var linkRows = (parentId, links, depth, lastBranch) => links.map((link, n) => ({
+  kind: "link",
+  id: `${parentId}-${link.to.id}`,
+  depth,
+  ...link,
+  branch: lastBranch !== null && n < links.length - 1 ? "mid" : lastBranch
+}));
+
 // ../core/view/status-page-parts.ts
 var LISTED_NAMES = 2;
 var namedFoldMore = (n) => `+${n} more`;
@@ -1829,7 +1869,9 @@ function partRows(shown, c, depth) {
     const isWorkRunning = isRunning || under.some((ch) => ch.endedAt === null);
     const lone = isOpen(x) && isNamedLikeSubject(x, under) ? under[0] : null;
     const carried = lone ? carriedByChild(lone, c.isHeld(x)) : null;
-    const hasChildren = under.length > 0 && lone === null;
+    const hasChildRows = under.length > 0 && lone === null;
+    const links = linkRows(x.id, c.linksOf(x), depth + 1, hasChildRows ? "mid" : "last");
+    const hasChildren = hasChildRows || links.length > 0;
     const asks = askRows(x.id, c.askSettingMarkOf(x), c.items, depth + 1, hasChildren ? "mid" : "last");
     const ownMark = isIdle ? IDLE_MARK : SUBJECT_MARKS[x.status];
     const ownStall = subjectStall(x, c.isHeld(x), isWorkRunning, c.now);
@@ -1850,7 +1892,7 @@ function partRows(shown, c, depth) {
       foldCount: lone === null ? under.length : 0,
       ask: asks[0]?.ask ?? null
     });
-    rows.push(...asks);
+    rows.push(...asks, ...links);
     if (lone === null)
       rows.push(...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? "last" : "mid", depth + 1)));
     const hidden = under.slice(CHILD_ROWS);
@@ -1919,19 +1961,19 @@ function statusListRows(page, isCollapsed = NONE_COLLAPSED) {
 // ../core/view/status-keys.ts
 var GOAL_KEYS_ID = "goal";
 var VIEW_ASK_LABELS = { question: "View question", task: "View task" };
-function viewAsk(ask) {
-  return {
-    press: { action: "show-ask", askId: ask.id },
-    label: VIEW_ASK_LABELS[ask.kind],
-    hotkey: "v",
-    kind: "view",
-    emphasis: "normal"
-  };
-}
+var viewRow = (tab, id, label) => ({
+  press: { action: "show-row", tab, id },
+  label,
+  hotkey: "v",
+  kind: "view",
+  emphasis: "normal"
+});
 function statusKeyPlan(row) {
   if (row.kind === "counts")
     return [toggleFold(row.id, countsText(row.counts))];
-  return row.kind === "ask" ? [viewAsk(row.ask)] : [];
+  if (row.kind === "ask")
+    return [viewRow("needsYou", row.ask.id, VIEW_ASK_LABELS[row.ask.kind])];
+  return row.kind === "link" ? [viewRow(row.to.tab, row.to.id, row.viewLabel)] : [];
 }
 var toggleFold = (foldId, label) => ({
   press: { action: "toggle-fold", foldId },
@@ -4799,11 +4841,6 @@ function holdsEveryWordOf(text, name) {
   const words = stems(name);
   return words.size > 0 && [...words].every((w) => said.has(w));
 }
-function isNamedAlike(a, b) {
-  const [x, y] = [stems(a), stems(b)];
-  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
-  return short.size > 0 && [...short].every((w) => long.has(w));
-}
 function withoutRepeatedNow(page, o, isCollapsed) {
   const g = page.goal;
   const nowText = o?.head ? o.head.description || o.head.title : null;
@@ -4844,10 +4881,7 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
   const [row, ...under] = subjectRows;
   if (row?.kind !== "subject")
     return m;
-  const work = [
-    ...under.map((r) => r.kind === "child" || r.kind === "more" || r.kind === "ask" ? { ...r, branch: null } : r),
-    ...rest
-  ];
+  const work = [...under.map((r) => ("branch" in r) ? { ...r, branch: null } : r), ...rest];
   return {
     ...m,
     mark: row.mark,
@@ -4928,6 +4962,7 @@ function buildGoalWithRows(args) {
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false;
     const isRepeatId = (id) => o?.subjects.some((x) => x.id === id && isRepeat(x)) ?? false;
     const workRows = (q) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId);
+    const ownLinks = (drawn) => linkRows(m.id, milestone ? ctx.linksOf(milestone) : [], 1, null).filter((link) => !drawn.some((r) => r.kind === "link" && r.to.id === link.to.id));
     const hasOwnAsk = m.rows.length > 0;
     const canStandIn = looseCount(m) === 0 && !hasOwnAsk;
     const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null;
@@ -4947,10 +4982,13 @@ function buildGoalWithRows(args) {
         named: p.named.filter(isOtherClosed),
         foldedOpen: p.foldedOpen.filter(isOther)
       };
-      const asSubject = milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0), workRows(rest), workCount(rest));
+      const subjectRows = partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0);
+      const restRows = workRows(rest);
+      const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest));
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
     }
-    const rows = [...m.rows, ...looseRows(m.id, 1), ...workRows(p)];
+    const work = workRows(p);
+    const rows = [...m.rows, ...ownLinks(work), ...looseRows(m.id, 1), ...work];
     return isSeenDone(m, p) ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) };
   };
   const partOf = (n) => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] };
@@ -4968,7 +5006,7 @@ var WAS_LABEL = "Prev: ";
 var WAS_MARK = "↩";
 var WAS_PREFIX = `${WAS_MARK} ${WAS_LABEL}`;
 var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
-function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
+function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO_LINK_TARGETS) {
   const o = s.ledger.overview;
   const sync = statusSync(s);
   const look = o?.lastLookAt ?? null;
@@ -5044,11 +5082,12 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
+    linksOf: (work) => isOpen(work) ? linksOf(work, targets) : [],
     running,
     isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
     now
   };
-  const foldCtx = { ...ctx, running: [] };
+  const foldCtx = { ...ctx, running: [], linksOf: () => [] };
   const loose = running.flatMap((child) => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? ""))
       return [];
@@ -5148,6 +5187,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
+  const { tracked, repo } = sessionPrs(s);
   const { closed } = inbox.needsYou;
   const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map((c) => c.id);
   const rowIds = [...allRows(inbox).map((r) => r.id), ...closedIds, GOAL_KEYS_ID, "session"];
@@ -5156,7 +5196,12 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, collapsed),
+    statusPage: statusPage(s, now, sync.turn, collapsed, {
+      prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
+      knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
+      findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
+      repo
+    }),
     sync,
     drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr))
   };
@@ -5449,8 +5494,21 @@ function selectRow(ui, view, tab, id, by, now) {
   const heldClose = without(ui.heldClose, tab);
   return { ...withCursor(ui, tab, { id, index, guard }), typing, heldClose };
 }
+function stepStartOnPr(view, id, by, ids) {
+  const prs = openPrViews(view.prs.drawn);
+  const at = prs.findIndex((pr) => prMarkId(pr.ref) === id);
+  if (at < 0)
+    return null;
+  const rowsOf = (views) => new Set(prRowWaits(views, view.lastActions).map((r) => r.id));
+  const [before, after] = [rowsOf(prs.slice(0, at)), rowsOf(prs.slice(at))];
+  const firstAfter = ids.findIndex((x) => after.has(x));
+  const gap = firstAfter >= 0 ? firstAfter : ids.findLastIndex((x) => before.has(x)) + 1;
+  return by === 1 ? gap - 1 : gap;
+}
 function stepSelection(ui, view, by, ids, now) {
-  const at = ids.indexOf(selectedOf(ui, view, ui.tab) ?? "");
+  const selected = selectedOf(ui, view, ui.tab) ?? "";
+  const listedAt = ids.indexOf(selected);
+  const at = listedAt < 0 ? stepStartOnPr(view, selected, by, ids) ?? listedAt : listedAt;
   const next = steppedIndex(at, by, ids.length);
   const id = ids[next];
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
@@ -5936,7 +5994,7 @@ function dueDemoReplies(ui, now) {
 var PERSON_EVENTS = new Set([
   "show-tab",
   "show-help",
-  "show-ask",
+  "show-row",
   "select",
   "step",
   "title-press",
@@ -5993,13 +6051,16 @@ function withHoldsRead(before, step, now) {
   const hasRead = step.commands.some((c) => c.kind === "read");
   return isChanged && !hasRead ? { ...step, commands: [...step.commands, { kind: "read" }] } : step;
 }
-function showAsk(ui, view, id, by, now) {
-  const shown = shownTab(ui, "needsYou", now);
-  const index = tabWaits(shown, view, "needsYou").findIndex((r) => r.id === id);
-  const selected = withCursor(shown, "needsYou", { id, index, guard: { by, at: now } });
+function showRow(ui, view, tab, id, by, now) {
+  const shown = shownTab(ui, tab, now);
+  const isCollapsed = collapsedOf(shown, view).includes(id);
+  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown);
+  const index = tabWaits(opened.ui, view, tab).findIndex((r) => r.id === id);
+  const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } });
   const commands = [
-    { kind: "tab-shown", tab: "needsYou", startsOver: false },
-    { kind: "reveal", tab: "needsYou", id, closedId: null }
+    ...opened.commands,
+    { kind: "tab-shown", tab, startsOver: false },
+    { kind: "reveal", tab, id, closedId: null }
   ];
   return withCommands(selected, ...commands);
 }
@@ -6025,8 +6086,8 @@ function handle(ui, view, e, now) {
       return withCommands(shownTab(ui, e.tab, now), { kind: "tab-shown", tab: e.tab, startsOver: false });
     case "show-help":
       return withCommands(helpShown(ui, e.isShown, now));
-    case "show-ask":
-      return showAsk(ui, view, e.id, e.by, now);
+    case "show-row":
+      return showRow(ui, view, e.tab, e.id, e.by, now);
     case "select":
       return withCommands(selectRow(ui, view, e.tab, e.id, e.by, now));
     case "step":
@@ -6818,7 +6879,7 @@ function changeEvents(c, ui, by) {
     return [{ type: "earlier", fold: c.earlier }];
   if ("toggleFold" in c)
     return [{ type: "status-fold", id: c.toggleFold, isOpen: !ui.statusUnfolded.includes(c.toggleFold) }];
-  return [{ type: "show-ask", id: c.showAsk, by }];
+  return [{ type: "show-row", ...c.showRow, by }];
 }
 function buttonEvents(d, ui, by, isAll = false) {
   const opening = isAll ? foldClickOpens(d, ui) : null;
@@ -7724,7 +7785,7 @@ var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // ../core/view/status-gaps.ts
 function isOneLineStatusRow(r) {
-  if (r.kind === "ask")
+  if (r.kind === "ask" || r.kind === "link")
     return false;
   if (r.kind !== "subject")
     return true;
@@ -7754,8 +7815,8 @@ var markOf3 = (mark, tone, isRunning) => ({
 });
 function doesOf(k) {
   const p = k.press;
-  if (p.action === "show-ask")
-    return { is: "view", change: { showAsk: p.askId } };
+  if (p.action === "show-row")
+    return { is: "view", change: { showRow: { tab: p.tab, id: p.id } } };
   if (p.action === "toggle-fold")
     return { is: "view", change: { toggleFold: p.foldId } };
   if (p.action === "toggle-collapse")
@@ -7804,17 +7865,16 @@ function rowBlocks(row, isUnfolded, isCollapsed) {
       }
     ];
   }
-  if (row.kind === "ask")
+  if (row.kind === "ask" || row.kind === "link")
     return [
       {
         kind: "status",
         id: row.id,
         depth: row.depth,
-        mark: markOf3(row.mark, row.tone, false),
+        mark: row.mark ? { text: row.mark, tone: row.tone, isRunning: false } : null,
         name: row.text,
         isBold: false,
-        nameLevel: "plain",
-        nameTone: row.tone,
+        ...row.kind === "ask" ? { nameLevel: "plain", nameTone: row.tone } : { nameLevel: "muted" },
         stall: null,
         under: [],
         buttons: keyButtons(row.id, statusKeyPlan(row)),
@@ -11713,7 +11773,6 @@ var firstMemory = (pages) => ({
   timeLeft: new Map,
   linesAbove: NO_LINES_ABOVE,
   tabCounts: new TabCounts,
-  backCounts: new TabCounts,
   heights: new Heights,
   fetched: new FetchedReads,
   message: new MessageLook,
@@ -11727,7 +11786,6 @@ var firstMemory = (pages) => ({
 var nextMemory = (last) => ({
   ...last,
   tabCounts: copied(last.tabCounts),
-  backCounts: copied(last.backCounts),
   heights: copied(last.heights),
   fetched: copied(last.fetched),
   message: copied(last.message),
@@ -12934,11 +12992,6 @@ function groupAsks(tree, key) {
   const node = tree.byKey.get(key);
   return node === undefined ? 0 : subtreeAsks(node);
 }
-function ownAsks(tree, key) {
-  const node = tree.byKey.get(key);
-  return node === undefined ? 0 : asksAt(node);
-}
-var allAsks = ({ summaries }) => summaries.reduce((sum, s) => sum + (s.state === "ended" ? 0 : s.asks.length), 0);
 function sessionNameOf(tree, key) {
   const node = tree.byKey.get(key);
   return node === undefined ? null : sessionDisplayName(node.summary.name);
@@ -13234,6 +13287,7 @@ class SessionPage {
   isOpened = false;
   isReturn = false;
   outTimer = null;
+  revealed = null;
   wake = null;
   viewCache = new ViewCache(() => {
     const { readSession: read, ui, queue, machine } = this;
@@ -13401,8 +13455,15 @@ class SessionPage {
       this.saveCollapse(c.id, c.isCollapsed, cx);
     else if (c.kind === "read")
       this.load(cx);
+    else if (c.kind === "reveal")
+      this.revealed = { tab: c.tab, id: c.id };
     else if (c.kind === "tab-shown" && c.startsOver && this.isCurrent())
       this.pane.startOver(this, c.tab);
+  }
+  takeRevealed() {
+    const { revealed } = this;
+    this.revealed = null;
+    return revealed?.tab === this.ui.tab ? revealed.id : null;
   }
   saveCollapse(row, isCollapsed, cx) {
     const read = this.readSession;
@@ -13613,21 +13674,6 @@ class PanePages {
     const isOther = page.key !== null && page.key !== this.sessions.followedKey;
     return isOther && followed.is === "session" ? followed.terminal : null;
   }
-  asksOn(page) {
-    if (page.is === "all")
-      return allAsks(this.sessions);
-    if (page.is === "none")
-      return 0;
-    const { tree } = this.sessions;
-    return isSupervisor(tree, page.key) ? groupAsks(tree, page.key) : ownAsks(tree, page.key);
-  }
-  countsAsksOf(above, page) {
-    if (above.is !== "session" || page.is !== "session")
-      return above.is === "all";
-    const { tree } = this.sessions;
-    const isRunBy = liveAncestorsOf(tree, page.key).some((node) => node.summary.sessionKey === above.key);
-    return isRunBy && isSupervisor(tree, above.key);
-  }
   nameOf(page) {
     if (page.is === "all")
       return "All sessions";
@@ -13637,14 +13683,9 @@ class PanePages {
   get bar() {
     const { top, isHelpShown } = this;
     const above = isHelpShown ? top : this.path.at(-2);
-    const isCounted = !isHelpShown && above !== undefined && this.countsAsksOf(above, top);
-    const asksHere = isCounted ? this.asksOn(top) : 0;
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? {
-        label: above.is === "all" ? "All" : this.nameOf(above),
-        asks: Math.max(0, this.asksOn(above) - asksHere)
-      } : null
+      back: above ? { label: above.is === "all" ? "All" : this.nameOf(above) } : null
     };
   }
 }
@@ -13824,6 +13865,13 @@ function edgesOf(scroll) {
 }
 var EDGES = "list edges";
 var EDGE_READ_LEASE_MS = 1000;
+var CHILDREN_BEFORE = 1;
+function lastUnder(blocks, at) {
+  if (blocks[at]?.kind !== "pr")
+    return at;
+  const next = blocks.findIndex((b, i) => i > at && b.kind !== "heading" && b.kind !== "row");
+  return (next < 0 ? blocks.length : next) - 1;
+}
 
 class ListScroll {
   near;
@@ -13833,6 +13881,7 @@ class ListScroll {
   sessions = new SessionPlaces;
   startingOver = new Set;
   shown = null;
+  landing = null;
   reads = new ReadGate(EDGE_READ_LEASE_MS);
   constructor(near) {
     this.near = near;
@@ -13844,13 +13893,25 @@ class ListScroll {
   startOver(place) {
     this.startingOver.add(place);
   }
-  drew(cx, place) {
+  drew(cx, place, blocks, revealed) {
     for (const over of this.startingOver) {
       this.lastReads.set(over, this.readAt(over));
       this.handles.get(over)?.scroll_to_item(0);
     }
     this.startingOver.clear();
+    this.land(place, blocks, place === this.shown ? null : revealed);
     this.watch(cx, place);
+  }
+  land(place, blocks, opened) {
+    const id = opened ?? (this.landing?.place === place ? this.landing.id : null);
+    this.landing = null;
+    const at = blocks.findIndex((b) => b.id === id);
+    if (id === null || at < 0)
+      return;
+    if (opened !== null)
+      this.landing = { place, id };
+    const block = opened !== null ? lastUnder(blocks, at) + 1 : at - 1;
+    this.handles.get(place)?.scroll_to_item(CHILDREN_BEFORE + block);
   }
   placeOf(homeKey, tab) {
     const { place, taken } = this.sessions.of(homeKey, tab);
@@ -13904,7 +13965,7 @@ class ListScroll {
     const isMoved = this.readAt(place).y !== y;
     this.lastReads.set(place, { y, height });
     const isEdgeChanged = was.isAbove !== now.isAbove || was.isBelow !== now.isBelow;
-    return { isMoved, isDue: isEdgeChanged || this.near().isShortAt(place, y, height) };
+    return { isMoved, isDue: isEdgeChanged || this.landing !== null || this.near().isShortAt(place, y, height) };
   }
 }
 function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }) {
@@ -14874,15 +14935,14 @@ import { h_flex as h_flex4 } from "gpui-base";
 var BACK_MAX_W = 130;
 var NARROW_BACK_MAX_W = 64;
 var helpIconEl = (t, isSelected) => h_flex4().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-function backEl(back, { count, onBack }, p) {
+function backEl(back, onBack, p) {
   const { t } = p;
-  const waiting = back.asks > 0 ? `, ${back.asks} waiting` : "";
-  return h_flex4().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}${waiting}`).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div11().min_w(0).max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`)).children(count === null || count.badge === null ? [] : [countEl(count, "needsYou", p)]);
+  return h_flex4().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div11().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
 }
 function barEl(parts, p) {
-  const { bar, isHelpShown, onHelp } = parts;
+  const { bar, isHelpShown, onBack, onHelp } = parts;
   const { t } = p;
-  return h_flex4().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).gap_x(CONTROL_GAP).items_center().border_b(1).border_color(t.border).children(bar.back ? [backEl(bar.back, parts, p)] : []).child(div11().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex4().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  return h_flex4().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).gap_x(CONTROL_GAP).items_center().border_b(1).border_color(t.border).child(h_flex4().flex_1().children(bar.back ? [backEl(bar.back, onBack, p)] : [])).child(div11().id("page-title").min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex4().flex_1().justify_end().child(h_flex4().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown))));
 }
 function otherTerminalEl(onGo, p) {
   const { t } = p;
@@ -16019,11 +16079,9 @@ function renderInboxView(host, env, cx) {
   const hasTabs = !isHelpShown && page.key !== null && (hasGroup || screen?.is === "inbox");
   const own = hasTabs ? ownTabCells(view, ui) : [];
   const cells = hasTabs && hasGroup ? withGroupTab(own, pages.groupAsks, list !== null) : own;
-  const backCells = bar.back ? [{ id: "back", badge: bar.back.asks > 0 ? String(bar.back.asks) : null }] : [];
   const topOf = (motion, isTopFirst, refusal) => ({
     bar: barEl({
       bar,
-      count: next.backCounts.draw(backCells, motion, now, isTopFirst)[0] ?? null,
       isHelpShown,
       onBack: (backCx) => host.movePage(place, (to) => to.back(backCx), backCx),
       onHelp: (helpCx) => host.movePage(place, (to) => to.toggleHelp(helpCx), helpCx)
@@ -16033,14 +16091,14 @@ function renderInboxView(host, env, cx) {
     banners: bannersOf(screen?.is === "inbox" ? screen.banners : [], refusal),
     note: host.isFieldLost ? FIELD_LOST : screen?.is === "inbox" ? screen.trimmedNote : null
   });
-  const finish = (wakeAt, listPlace) => {
+  const finish = (wakeAt, listPlace, blocks) => {
     host.drawn = next;
     host.look.status = status;
     if (rows)
       list?.drew(rows);
     host.turned(cx);
     if (listPlace !== null)
-      host.scroll?.drew(cx, listPlace);
+      host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : null);
     host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx);
   };
   if (screen?.is === "message") {
@@ -16062,7 +16120,7 @@ function renderInboxView(host, env, cx) {
     next.boxes.drew();
     next.insets.drew(now);
     const wakes = [next.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter((at) => at !== null);
-    finish(wakes.length > 0 ? Math.min(...wakes) : null, null);
+    finish(wakes.length > 0 ? Math.min(...wakes) : null, null, []);
     return drawn;
   }
   next.message.forget();
@@ -16145,14 +16203,13 @@ function renderInboxView(host, env, cx) {
     next.fades.drew(),
     held.nextAt,
     next.tabCounts.nextAt,
-    next.backCounts.nextAt,
     next.insets.nextAt,
     next.reflow.nextAt,
     next.near.nextAt,
     scoped?.wakeAt ?? null,
     refusal?.endsAt ?? null
   ]);
-  finish(wakeAt, listPlace);
+  finish(wakeAt, listPlace, moved.blocks);
   return drawn;
 }
 

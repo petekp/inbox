@@ -97,6 +97,10 @@ export const EXACT_IOS: LookTable = {
       kind: 'different',
       reason: 'Help opens from the header button without keyboard shortcuts since iOS is touch-first.',
     },
+    'status-view-link': {
+      kind: 'different',
+      reason: 'View takes taps only, with no key, since Status is touch-driven on iOS.',
+    },
     'status-view-ask': {
       kind: 'different',
       reason: 'View takes taps only, with no key, since Status is touch-driven on iOS.',

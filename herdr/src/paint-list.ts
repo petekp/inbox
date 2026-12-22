@@ -2,6 +2,7 @@ import { div } from 'gpui-kit'
 import type { Context, Element } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
+import type { Block } from './blocks'
 import type { LookTab } from './draw'
 import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
 import type { NearView } from './near-view'
@@ -37,6 +38,17 @@ function edgesOf(scroll: ScrollHandle): ListEdges {
 const EDGES = 'list edges'
 const EDGE_READ_LEASE_MS = 1_000
 
+/** The list's children before its blocks: the space above them. */
+const CHILDREN_BEFORE = 1
+
+/** The index of the last block drawn under the one at `at`: a PR's last row, or the block itself. */
+function lastUnder(blocks: readonly Block[], at: number): number {
+  if (blocks[at]?.kind !== 'pr') return at
+  const next = blocks.findIndex((b, i) => i > at && b.kind !== 'heading' && b.kind !== 'row')
+
+  return (next < 0 ? blocks.length : next) - 1
+}
+
 /** The part of a context that reads the list later and draws again. */
 type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: number): Promise<void>; notify(): void }
 
@@ -54,6 +66,8 @@ export class ListScroll {
   /** The places to scroll to their tops when they next draw. */
   private readonly startingOver = new Set<ListPlace>()
   private shown: ListPlace | null = null
+  /** The block whose top a finished draw is to bring into view, once the draw before it brought in the end of what is under it. */
+  private landing: { place: ListPlace; id: string } | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
 
   /**
@@ -75,15 +89,33 @@ export class ListScroll {
 
   /**
    * Scrolls the places asked for since the last finished draw to their tops, and reads `place`, the list a finished
-   * draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place.
+   * draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place. `revealed` is the block
+   * the controller moved to since the last finished draw, or null. A move within the list leaves the list where it is.
    */
-  drew(cx: ReadClock, place: ListPlace): void {
+  drew(cx: ReadClock, place: ListPlace, blocks: readonly Block[], revealed: string | null): void {
     for (const over of this.startingOver) {
       this.lastReads.set(over, this.readAt(over))
       this.handles.get(over)?.scroll_to_item(0)
     }
     this.startingOver.clear()
+    this.land(place, blocks, place === this.shown ? null : revealed)
     this.watch(cx, place)
+  }
+
+  /**
+   * Brings block `opened`, which the person opened from another tab, into view with what is under it, or its top when
+   * they are taller than the window. gpui-kit scrolls the least it can and takes one request a draw. So the first asks
+   * for the child after the last one to show, and the next draw asks for the child before the block. The two outer
+   * children take the edge fades.
+   */
+  private land(place: ListPlace, blocks: readonly Block[], opened: string | null): void {
+    const id = opened ?? (this.landing?.place === place ? this.landing.id : null)
+    this.landing = null
+    const at = blocks.findIndex(b => b.id === id)
+    if (id === null || at < 0) return
+    if (opened !== null) this.landing = { place, id }
+    const block = opened !== null ? lastUnder(blocks, at) + 1 : at - 1
+    this.handles.get(place)?.scroll_to_item(CHILDREN_BEFORE + block)
   }
 
   /** The place of `tab` of the session `homeKey` names. */
@@ -139,7 +171,7 @@ export class ListScroll {
 
   /**
    * Reads where the shown list is. `isMoved` says it scrolled since its last read. `isDue` says it needs a draw: an edge
-   * changed, or it is near blocks the last draw left out.
+   * changed, it is near blocks the last draw left out, or a block still has to be brought into view.
    */
   read(): { isMoved: boolean; isDue: boolean } {
     const place = this.shown
@@ -154,7 +186,7 @@ export class ListScroll {
     this.lastReads.set(place, { y, height })
     const isEdgeChanged = was.isAbove !== now.isAbove || was.isBelow !== now.isBelow
 
-    return { isMoved, isDue: isEdgeChanged || this.near().isShortAt(place, y, height) }
+    return { isMoved, isDue: isEdgeChanged || this.landing !== null || this.near().isShortAt(place, y, height) }
   }
 }
 

@@ -31,7 +31,7 @@ import type { PressReply } from './server'
 import { POLL_MS } from './settle'
 import { closingFolds, copies, drawnRows, entering, instanceAbort, localOuts, tabState } from './tab-state'
 import { callTool, cancelTimer, later, READ_TIMEOUT_MS } from './tab-host'
-import { revealSelected } from './tab-wake'
+import { revealRow } from './tab-wake'
 import { PAGE, swapPage } from './tab-swap'
 import { takeShownRows } from './tab-shown'
 import { startOver } from './tab-places'
@@ -85,8 +85,9 @@ export const selectedId = (t: Tab): string | null => {
 /** Scrolls to the row the controller revealed, once it draws open. tab.tsx calls it after each draw. */
 export function afterDraw() {
   if (pendingReveal === null || isLeaving(pendingReveal.closedId)) return
+  const { id } = pendingReveal
   pendingReveal = null
-  revealSelected()
+  revealRow(id)
 }
 
 /** A refused press's text on row `id`, while it shows. */

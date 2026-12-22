@@ -1,0 +1,105 @@
+import type { Finding, PrView } from '../../types'
+import { prNoun, prNumberText } from '../domain/forge'
+import { namedPrs } from '../domain/pr-refs'
+import { stems } from '../domain/status-limits'
+import { FINDING_GROUPS } from './help'
+import type { StatusBranch } from './status-page'
+
+type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title'> & { id: string }
+
+/** The rows on the other tabs that Status work can name. */
+export type LinkTargets = {
+  /** The PRs the PRs tab draws open, each with the id its block takes there. */
+  prs: readonly LinkedPr[]
+  /** Every PR the session tracks, so a bare number two of them share names neither. */
+  knownPrs: string[]
+  /** The findings the Finds tab still lists. */
+  findings: readonly Finding[]
+  /** The repository a bare PR number means when no tracked PR has it. */
+  repo: string | null
+}
+
+export const NO_LINK_TARGETS: LinkTargets = { prs: [], knownPrs: [], findings: [], repo: null }
+
+/** The row a link opens: its tab and the id its cursor takes. */
+type StatusLinkTarget = { tab: 'prs' | 'findings'; id: string }
+
+/**
+ * A PR or finding that open work names, hung under the subject or milestone that names it, with a button that opens it.
+ * It follows the work's ask row and sits before its children. A fold on the work hides it. `mark` is empty for a PR.
+ * `branch` is its place in a subject's tree, as a child's, and null under a milestone.
+ */
+export type StatusLinkRow = {
+  kind: 'link'
+  id: string
+  depth: number
+  mark: string
+  tone: 'issue' | 'opportunity' | null
+  text: string
+  to: StatusLinkTarget
+  /** Its button's label, as "View PR", or "View merge request" on GitLab. */
+  viewLabel: string
+  branch: StatusBranch | null
+}
+
+export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'to' | 'viewLabel'>
+
+/** The most links drawn under one subject or milestone. */
+const LINK_ROWS = 2
+
+/** The fewest key words that match a name to a finding's title, since one shared word is too weak a match. */
+const MIN_SHARED_WORDS = 2
+
+/**
+ * Whether a subject's or milestone's name and a finding's title name the same problem: the key words of the shorter run
+ * together, in order, in the longer, and are at least half of its key words.
+ */
+function namesFinding(name: string, title: string): boolean {
+  const [a, b] = [[...stems(name)], [...stems(title)]]
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a]
+  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word))
+
+  return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn
+}
+
+/** A number that counts something other than PRs, as in "Option #1" or "Phase #2". */
+const COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi
+
+/** The PRs that `work` names in its name or text, then the findings its name is like. */
+export function linksOf(work: { name: string; text: string }, targets: LinkTargets): StatusLink[] {
+  const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, ' ')
+  const named = namedPrs(text, targets.knownPrs, targets.repo).map(ref => ref.toLowerCase())
+  const prs = targets.prs
+    .filter(pr => named.includes(pr.ref.toLowerCase()))
+    .map((pr): StatusLink => ({
+      mark: '',
+      tone: null,
+      text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+      to: { tab: 'prs', id: pr.id },
+      viewLabel: `View ${prNoun(pr.ref)}`,
+    }))
+  const findings = targets.findings
+    .filter(f => namesFinding(work.name, f.title))
+    .map((f): StatusLink => {
+      const { mark, tone } = FINDING_GROUPS[f.kind]
+
+      return { mark, tone, text: f.title, to: { tab: 'findings', id: f.id }, viewLabel: 'View finding' }
+    })
+
+  return [...prs, ...findings].slice(0, LINK_ROWS)
+}
+
+/** The link rows under the row `parentId`. `lastBranch` is the last one's branch, and null when none takes a branch. */
+export const linkRows = (
+  parentId: string,
+  links: readonly StatusLink[],
+  depth: number,
+  lastBranch: StatusBranch | null,
+): StatusLinkRow[] =>
+  links.map((link, n) => ({
+    kind: 'link',
+    id: `${parentId}-${link.to.id}`,
+    depth,
+    ...link,
+    branch: lastBranch !== null && n < links.length - 1 ? 'mid' : lastBranch,
+  }))
