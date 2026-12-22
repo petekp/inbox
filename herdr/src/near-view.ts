@@ -1,0 +1,127 @@
+import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
+import { NEXT_FRAME_MS } from './block-glide'
+import { isOpenRow, type Block } from './blocks'
+import type { ListPlace } from './list-places'
+import { trackedTimes } from './tracked-times'
+import type { Tracks } from './tracks'
+
+/** A block of the list, the space above it, and its measured height, undefined until it measured. */
+export type ListItem = { block: Block; above: number; height: number | undefined }
+
+/** What the list draws in order: the block at `index`, or a space as tall as the blocks left out there. */
+export type ListPart = { is: 'block'; index: number } | { is: 'space'; id: string; height: number }
+
+/** The part of a list on screen. Lengths are the ones the look sets, at zoom 1. */
+export type ListView = {
+  place: ListPlace
+  /** How far down the list is scrolled. */
+  y: number
+  height: number
+  /** The space above the first block, and under the last one. */
+  start: number
+  end: number
+  /** Names the width and zoom the blocks wrap at. A height measured at another one is an estimate. */
+  wrapsAt: string
+}
+
+/** A block's height, with what it was measured from. */
+type Kept = { form: string; wrapsAt: string; height: number }
+
+/** The height an unmeasured block counts as: one line, so a first draw leaves no room unfilled. */
+const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
+
+/** How many unmeasured blocks away from the view one draw adds, to measure them. */
+const MEASURED_PER_DRAW = 24
+
+/**
+ * Chooses the blocks All and Group draw: those within one screen of the view, and a space of the same height for the
+ * rest. A block that moves and an open row are always drawn, so a move keeps its boxes and an open row its field.
+ *
+ * It keeps each block's height by place, so a page the person goes back to opens where it was. A height holds while the
+ * block reads the same at the same width. A block above the view with no such height is drawn, so the rows on screen do
+ * not shift later. The blocks below it are measured a few at a time in the next draws, so the scroll bar is true.
+ */
+export class NearView {
+  private readonly kept = new Map<ListPlace, ReadonlyMap<string, Kept>>()
+  private last: { place: ListPlace; wrapsAt: string; forms: ReadonlyMap<string, string> } | null = null
+  /** Where the nearest blocks left out above and below the view end and start. */
+  private drawn = { from: -Infinity, to: Infinity }
+  /** When the look draws again to draw more blocks, or null. */
+  nextAt: number | null = null
+
+  /** Whether the list, scrolled to `y`, is near blocks the last draw left out. */
+  isShortAt(place: ListPlace, y: number, height: number): boolean {
+    if (this.last?.place !== place) return false
+    return y - height / 2 < this.drawn.from || y + height * 1.5 > this.drawn.to
+  }
+
+  /** Notes that a draw shows a list this does not cut, or none. */
+  forget(): void {
+    this.last = null
+    this.nextAt = null
+  }
+
+  /** The parts one draw shows. A page's first draw shows only the blocks in view, so it opens sooner. */
+  partsOf(items: readonly ListItem[], view: ListView, tracks: Tracks, now: number, isFirst: boolean): ListPart[] {
+    const { place, wrapsAt } = view
+    const last = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last.forms : null
+    const was = this.kept.get(place)
+    const forms = new Map<string, string>()
+    const kept = new Map<string, Kept>()
+    let y = view.start
+    const placed = items.map(({ block, above, height }) => {
+      const form = JSON.stringify(block)
+      const old = was?.get(block.id)
+      const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt
+      const isMeasured = height !== undefined && last?.get(block.id) === form
+      const known = isMeasured ? { form, wrapsAt, height } : old
+      if (known) kept.set(block.id, known)
+      const top = y
+      y += above + (known?.height ?? UNMEASURED)
+      return { block, form, top, bottom: y, isMeasured: isMeasured || isKept }
+    })
+    this.kept.set(place, kept)
+
+    const from = Math.min(view.y, Math.max(0, y + view.end - view.height))
+    const to = view.y + view.height
+    const reach = isFirst ? 0 : view.height
+    let toMeasure = isFirst ? 0 : MEASURED_PER_DRAW
+    let isLeftUnmeasured = false
+    const isDrawn = placed.map(({ block, top, bottom, isMeasured }) => {
+      const isNear = bottom > from - reach && top < to + reach
+      const isOpen = block.kind === 'row' && isOpenRow(block)
+      if (isNear || isOpen || !isStill(tracks, block.id, now)) return true
+      if (isMeasured) return false
+      if (top < from) return true
+      if (toMeasure > 0) return toMeasure-- > 0
+      isLeftUnmeasured = true
+      return false
+    })
+
+    const parts: ListPart[] = []
+    this.drawn = { from: -Infinity, to: Infinity }
+    placed.forEach(({ block, form, top, bottom }, index) => {
+      if (isDrawn[index]) {
+        forms.set(block.id, form)
+        parts.push({ is: 'block', index })
+        return
+      }
+      if (bottom <= from) this.drawn.from = bottom
+      else if (this.drawn.to === Infinity) this.drawn.to = top
+      const space = parts.at(-1)
+      if (space?.is === 'space') space.height += bottom - top
+      else parts.push({ is: 'space', id: block.id, height: bottom - top })
+    })
+    this.last = { place, wrapsAt, forms }
+    this.nextAt = isLeftUnmeasured || (isFirst && forms.size < items.length) ? now + NEXT_FRAME_MS : null
+
+    return parts
+  }
+}
+
+/** Whether nothing of block `id` moves or is about to. */
+function isStill(tracks: Tracks, id: string, now: number): boolean {
+  const tracked = tracks.rows.get(id)
+
+  return tracked !== undefined && trackedTimes(tracked).every(at => at <= now)
+}

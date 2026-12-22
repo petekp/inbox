@@ -38,6 +38,7 @@ import type { TextareaState } from 'gpui-base'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
+import type { ListItem, ListPart } from './near-view'
 import type { LookTab } from './draw'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
@@ -359,6 +360,8 @@ export type Paint = {
   insets: WrapsAt
   /** Holds the lines where they are while the boxes they rewrap into open. */
   reflow: ReflowHold
+  /** The parts of the list this draw shows, or null for every block. */
+  partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
   /**
    * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
    * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.

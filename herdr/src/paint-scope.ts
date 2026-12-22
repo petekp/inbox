@@ -28,7 +28,7 @@ import { barEl, otherTerminalEl, type BackCount } from './paint-bar'
 import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
 import type { ListScroll } from './paint-list'
 import type { MessageLook } from './paint-message'
-import { onSize, paneFit } from './paint-theme'
+import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import type { PaneWidth } from './pane-width'
@@ -189,6 +189,7 @@ export function renderInboxView(
     place,
     typing: isHelpShown ? null : list ? list.typing : pages.typingOn(page),
   }
+  const listScroll = list ? host.scroll : null
   const paint: Paint = {
     t,
     mono,
@@ -220,6 +221,7 @@ export function renderInboxView(
     boxes: host.boxes,
     insets: host.insets,
     reflow: host.reflow,
+    partsOf: null,
     idScope: '',
   }
   host.width.windowWidth = window.viewport_size().width
@@ -335,6 +337,19 @@ export function renderInboxView(
 
   const tabShown = list ? 'group' : ui.tab
   const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, tabShown) ?? 'all')
+  if (listScroll) {
+    const { y, height } = listScroll.readAt(pagePlace)
+    const heightBeforeRead = (host.listHeight ?? window.viewport_size().height) / zoom
+    const listView = {
+      place: pagePlace,
+      y,
+      height: height > 0 ? height : heightBeforeRead,
+      start: EDGE,
+      end: END_SPACE,
+      wrapsAt: `${host.paneWidth} ${zoom}`,
+    }
+    paint.partsOf = items => listScroll.near.partsOf(items, listView, moved.tracks, now, isFirst)
+  } else host.scroll?.near.forget()
   const listInput = (listCx: Context) => {
     if (list) return list.sentReplies.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
@@ -369,6 +384,7 @@ export function renderInboxView(
       host.backCounts.nextAt,
       host.insets.nextAt,
       host.reflow.nextAt,
+      host.scroll?.near.nextAt ?? null,
       scoped?.wakeAt ?? null,
       refusal?.endsAt ?? null,
     ]),

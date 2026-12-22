@@ -4,6 +4,7 @@ import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { LookTab } from './draw'
 import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
+import { NearView } from './near-view'
 import { scrollFadeEl } from './paint-chrome'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
@@ -14,6 +15,9 @@ const LIST_ID = 'inbox-list'
 
 /** Whether rows sit above the list's window and below it, so the fade at that edge shows. */
 type ListEdges = { isAbove: boolean; isBelow: boolean }
+
+/** How far a list was scrolled when last read, and the height of its window, which is 0 before its first layout. */
+type ListRead = { y: number; height: number }
 
 /** A list's edges before its first read. A fade drawn at an end lies over the list's empty space there, so it cannot be seen. */
 const UNREAD_EDGES: ListEdges = { isAbove: true, isBelow: true }
@@ -45,6 +49,8 @@ type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: 
 export class ListScroll {
   private readonly handles: ReadonlyMap<ListPlace, ScrollHandle>
   private readonly edges = new Map<ListPlace, ListEdges>()
+  private readonly lastReads = new Map<ListPlace, ListRead>()
+  readonly near = new NearView()
   private readonly sessions = new SessionPlaces()
   private shown: ListPlace | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
@@ -61,6 +67,7 @@ export class ListScroll {
   /** Scrolls `place` to its top when it next draws. The list's first child is the space above the rows, at its top. */
   startOver(place: ListPlace): void {
     this.handles.get(place)?.scroll_to_item(0)
+    this.lastReads.set(place, { ...this.readAt(place), y: 0 })
   }
 
   /** The place of `tab` of the session `homeKey` names. */
@@ -80,13 +87,18 @@ export class ListScroll {
     return this.edges.get(place) ?? UNREAD_EDGES
   }
 
+  /** Where `place` was when last read. */
+  readAt(place: ListPlace): ListRead {
+    return this.lastReads.get(place) ?? { y: 0, height: 0 }
+  }
+
   /** How far down `place` was scrolled at the last layout. Read it in a task or an event, after layout. */
   scrolledY(place: ListPlace): number {
     return this.handles.get(place)?.offset().y ?? 0
   }
 
   /**
-   * Reads the shown list's edges a frame from now, once its layout has run, and draws again only when one changed. A
+   * Reads the shown list a frame from now, once its layout has run, and draws again only when `read` asks for it. A
    * read already waiting stands for this one, so a scroll reads at most once a frame. `place` names the list a draw shows.
    * A read Herdr refuses to start or to wait for is skipped, and the next draw or scroll reads.
    */
@@ -101,23 +113,31 @@ export class ListScroll {
         } finally {
           this.reads.release(lease)
         }
-        if (this.readEdges()) cx.notify()
+        if (this.read().isDue) cx.notify()
       })
     } catch {
       this.reads.release(lease)
     }
   }
 
-  /** Reads the shown list's edges, and gives whether they changed since its last read. */
-  private readEdges(): boolean {
+  /**
+   * Reads where the shown list is. `isMoved` says it scrolled since its last read. `isDue` says it needs a draw: an edge
+   * changed, or it is near blocks the last draw left out.
+   */
+  read(): { isMoved: boolean; isDue: boolean } {
     const place = this.shown
     const handle = place === null ? undefined : this.handles.get(place)
-    if (place === null || handle === undefined) return false
+    if (place === null || handle === undefined) return { isMoved: false, isDue: false }
     const was = this.edgesAt(place)
     const now = edgesOf(handle)
     this.edges.set(place, now)
+    const y = handle.offset().y
+    const { height } = handle.viewport_size()
+    const isMoved = this.readAt(place).y !== y
+    this.lastReads.set(place, { y, height })
+    const isEdgeChanged = was.isAbove !== now.isAbove || was.isBelow !== now.isBelow
 
-    return was.isAbove !== now.isAbove || was.isBelow !== now.isBelow
+    return { isMoved, isDue: isEdgeChanged || this.near.isShortAt(place, y, height) }
   }
 }
 
@@ -135,13 +155,20 @@ type ListParts = {
 
 /**
  * The list in the pane's room under the tabs and banners, with its fades and its scroll bar. Each fade shows while rows
- * sit past its edge. A draw, a wheel or a pointer move over the list reads the edges again.
+ * sit past its edge. A draw, a wheel or a pointer move over the list reads the list again. While the person drags the
+ * scroll bar the list gets no pointer moves, so the window's are read.
  */
 export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
+  /** Draws at once when a move needs it, then reads again once the list has moved. */
+  const moved = (cx: Context, isWatchedStill: boolean) => {
+    const read = scroll?.read()
+    if (read?.isDue) cx.notify()
+    if (read?.isMoved || isWatchedStill) scroll?.watch(cx)
+  }
   const used = (cx: Context) => {
-    scroll?.watch(cx)
+    moved(cx, true)
     onUse(cx)
   }
   scroll?.watch(cx, place)
@@ -161,6 +188,9 @@ export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }:
         .on_scroll_wheel((_e, cx) => used(cx))
         .on_mouse_move((_e, cx) => used(cx))
         .on_click((_e, cx) => onClick(cx))
+        .on_window_mouse_move((e, cx) => {
+          if (e.pressed_button === 'left') moved(cx, false)
+        })
         .child(div().flex_none().h(EDGE))
         .children([...rows, div().flex_none().h(END_SPACE)]),
     )

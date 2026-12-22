@@ -8,6 +8,7 @@ import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { padOf, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
+import type { ListPart } from './near-view'
 import { isCopyId, panelId, prHeadId, restId, titleId } from './heights'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
 import { heldLineDrop, lineRise } from './held-line'
@@ -254,7 +255,7 @@ function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint) {
  * go on a box named for the block, since gpui-kit keys a transition to its element's identity, and an element with no
  * id takes its place in the tree as its identity, which shifts as blocks enter or leave above it. The list scrolls in a
  * box of fixed height, and a block that could shrink loses its space, or the end of its text, whenever the list
- * overflows.
+ * overflows. A list with `partsOf` draws a plain space for the blocks it leaves out.
  */
 export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint) => Element): Element[] {
   const { blocks, p } = paint.reflow.begin(shown, paint)
@@ -325,16 +326,21 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     (e, id, otherwise, isFollowing) => goingEl(e, id, p, x => otherwise(x, id), isFollowing),
   )
   const feeds = feedsOf(drawn, moves)
+  const items = spaces.map((s, i) => ({ ...s, height: heights[i] }))
+  const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
   const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
-  return spaces.map((s, i) => {
+  return parts.map(part => {
+    if (part.is === 'space') return div().id(`left out ${part.id}`).flex_none().h(part.height)
+    const i = part.index
+    const s = spaces[i]
+    const look = looks[i]
+    const f = strokeFades[i]
+    if (!s || !look || !f) throw new Error(`no look for block ${i}`)
     const b = s.block
     const passes = passing[i] ?? []
     const comesIn = runsIn(b)
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
-    const look = looks[i]
-    const f = strokeFades[i]
-    if (!look || !f) throw new Error(`no look for block ${b.id}`)
     const { m, fade, slide } = look
     const key = m?.springId ?? b.id
     const inset = insetOf(b, p)
