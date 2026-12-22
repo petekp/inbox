@@ -270,6 +270,8 @@ test('a reply taken back while All covered its page opens its field again on the
   await reread(panel)
   openByName(panel, HERE)
   await panel.settle()
+  panel.paint()
+  await panel.settle()
   expect([panel.panel.page.ui.typing, panel.panel.input?.state.value()]).toEqual(['d13', 'Ship it'])
 })
 

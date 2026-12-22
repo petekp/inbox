@@ -187,6 +187,8 @@ test('a second reply with new words while the first is out is refused by the que
   panel.click(buttonOf(panel, 'd13', 'Send'))
   expect(panel.panel.page.queue.lines.d13?.text).toBe('Not sent: the last press of this button has not finished.')
   expect(panel.panel.page.ui.typing).toBe('d13')
+  panel.paint()
+  panel.panel.syncInput(false)
   expect(panel.panel.input?.state.value()).toBe('Use the network')
 })
 

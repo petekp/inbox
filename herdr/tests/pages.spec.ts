@@ -9,9 +9,12 @@ import {
   WORKER,
   type Panel,
   buttonOf,
+  fileOf,
   found,
   goTo,
   keyOf,
+  nameOn,
+  now,
   openByName,
   openedOn,
   pageRow,
@@ -144,6 +147,54 @@ test("work in another tab brings the pane back to its terminal's session, and le
   toAll(panel)
   panel.panel.checkTab(panel.cx as never)
   expect(titleOf(panel)).toBe('All sessions')
+})
+
+test('a press on the bar or a name acts only while the page it was drawn on is on top', async () => {
+  const panel = await openedOn(LEAD)
+  openByName(panel, WORKER)
+  const back = found(panel.paint(), 'back')
+  panel.click(back)
+  panel.click(back)
+  expect(titleOf(panel)).toBe(LEAD.address)
+  const root = panel.paint()
+  const names = [WORKER, SAME_ID].map(a => nameOn(root, a))
+  for (const name of names) panel.click(name)
+  expect(titleOf(panel)).toBe(WORKER.address)
+  press(panel, 'back')
+  expect(titleOf(panel)).toBe(LEAD.address)
+})
+
+test("an ended agent's page stays until another terminal has focus or a session starts in its terminal", async () => {
+  const panel = await openedOn(WORKER)
+  const others = [LEAD, SAME_ID].map(a => terminalOf(a))
+  const messageOf = () => allOf(panel.paint()).flatMap(n => n.text ?? [])
+  setExtraTerminals([...others, terminalOf(WORKER, AT_SHELL)])
+  expect([titleOf(panel), messageOf()]).toEqual([WORKER.address, expect.arrayContaining(['The session ended'])])
+  setExtraTerminals([...others, { ...terminalOf(WORKER, AT_SHELL), labels: {} }])
+  expect([titleOf(panel), messageOf()]).toEqual([WORKER.address, expect.arrayContaining(['The session ended'])])
+  const started = { ...WORKER, id: 's-next' }
+  sessionFiles.set(pathOf(started), fileOf(started, now()))
+  setExtraTerminals([
+    ...others,
+    { ...terminalOf(started), labels: { ...terminalOf(started).labels, 'inbox.title': 'next' } },
+  ])
+  await goTo(panel, started)
+  expect(titleOf(panel)).toBe('next')
+  setExtraTerminals([...others, terminalOf(started, AT_SHELL)])
+  panel.paint()
+  focusTerminal('t2')
+  expect(titleOf(panel)).toBe('All sessions')
+})
+
+test('the number beside back leaves out the asks of the page only when the page above counts them', async () => {
+  const panel = await openedOn(LEAD)
+  const asks = panel.panel.pages.groupAsks / 3
+  openByName(panel, WORKER)
+  expect(backOf(panel)).toBe(`‹ ${LEAD.address}${asks * 2}`)
+  const delegate = terminalOf(WORKER)
+  setExtraTerminals([terminalOf(LEAD), { ...delegate, labels: { ...delegate.labels, 'fleet.role': 'delegate' } }])
+  panel.paint()
+  expect(panel.panel.pages.bar.back).toEqual({ label: LEAD.address, asks })
 })
 
 test('Help covers a page with the same back, and going back shows the page as it was', async () => {

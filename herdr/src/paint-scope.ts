@@ -84,6 +84,7 @@ type InboxRenderHost = {
   /** Whether the open text field is not the one the page has open. */
   isFieldStale(): boolean
   syncInput(isMove: boolean): void
+  takeKeys(): void
   focusTerminal(terminal?: string): void
   hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
   /** Presses `button` on the page and list it was drawn on. */
@@ -95,7 +96,15 @@ type InboxRenderHost = {
 export type DrawnOn = { page: SessionPage; list: ScopedList | null }
 
 /** What a key acts on: the page one draw showed, with its tabs and blocks. */
-export type DrawnKeys = DrawnOn & { tabs: TabCell[]; blocks: Block[]; isHelpShown: boolean }
+export type DrawnKeys = DrawnOn & {
+  tabs: TabCell[]
+  blocks: Block[]
+  isHelpShown: boolean
+  /** The row whose text field was open, or null. */
+  typing: string | null
+  /** Names the page on top at the draw. */
+  place: string
+}
 
 /** The note at the top of All for a followed Codex the look cannot place, whose own page would say so. */
 const terminalNotes = (at: Followed): Block[] =>
@@ -161,6 +170,13 @@ export function renderInboxView(
   const isFirst = tracksOf !== host.tracksOf
   const resized = host.heights.takeResized()
   let isForming = false
+  const { place } = pages
+  const moveFrom = <A extends unknown[]>(move: (...args: A) => void) => {
+    return (...args: A): void => {
+      if (pages.place === place) move(...args)
+    }
+  }
+  const drawnOn = { page, list, isHelpShown, place, typing: isHelpShown ? null : (list ?? ui).typing }
   const paint: Paint = {
     t,
     mono,
@@ -171,8 +187,8 @@ export function renderInboxView(
         : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), collapseCx),
     select: (id, selectCx) =>
       list ? list.selectRow(id, selectCx) : page.apply(titleClickEvents(page.ui, id, false, false), selectCx),
-    pick: (tab, pickCx) => pages.pick(tab, pickCx),
-    open: (key, openCx) => pages.open(key, openCx),
+    pick: moveFrom((tab, pickCx) => pages.pick(tab, pickCx)),
+    open: moveFrom((key, openCx) => pages.open(key, openCx)),
     leftKey: pages.stack.leftKey,
     motion: new Map(),
     heights: host.heights,
@@ -214,8 +230,8 @@ export function renderInboxView(
         bar,
         count: host.backCounts.draw(backCells, motion, now, isTopFirst)[0] ?? null,
         isHelpShown,
-        onBack: backCx => pages.back(backCx),
-        onHelp: helpCx => pages.toggleHelp(helpCx),
+        onBack: moveFrom(backCx => pages.back(backCx)),
+        onHelp: moveFrom(helpCx => pages.toggleHelp(helpCx)),
       },
       paint,
     ),
@@ -243,7 +259,7 @@ export function renderInboxView(
       top: topOf(new Map(), true, refusal?.text ?? null),
       message: message.el,
       paint,
-      onKey: (key, keyCx) => host.onKey({ page, list, tabs: cells, blocks: [], isHelpShown }, key, keyCx),
+      onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: [] }, key, keyCx),
     })
     host.boxes.drew()
     host.insets.drew(now)
@@ -322,13 +338,13 @@ export function renderInboxView(
     paint,
     scroll: host.scroll,
     cx,
-    onKey: (key, keyCx) => host.onKey({ page, list, tabs: cells, blocks: shown, isHelpShown }, key, keyCx),
+    onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
     onListClick: () => {
       const field = isHelpShown ? null : host.input
       if (field) field.state.focus()
-      else host.focus?.focus()
+      else host.takeKeys()
     },
   })
   host.boxes.drew()

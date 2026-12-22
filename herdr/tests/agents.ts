@@ -95,11 +95,15 @@ export function toAll(panel: Panel) {
   panel.paint()
 }
 
-export function openByName(panel: Panel, a: Agent) {
+export function nameOn(root: Painted, a: Agent): Painted {
   const ids = [`open scoped-group-root:${keyOf(a)}`, `open scoped-group:${keyOf(a)}`, `fold scoped-node ${keyOf(a)}`]
-  const name = allOf(panel.paint()).find(n => n.click !== null && ids.includes(n.id ?? ''))
+  const name = allOf(root).find(n => n.click !== null && ids.includes(n.id ?? ''))
   if (name === undefined) throw new Error(`the name of ${a.address} is not drawn as a press`)
-  panel.click(name)
+  return name
+}
+
+export function openByName(panel: Panel, a: Agent) {
+  panel.click(nameOn(panel.paint(), a))
   panel.paint()
 }
 

@@ -1,4 +1,4 @@
-import { sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
 import { HELP_COPY } from '../../core/view/help'
 import { freshUi } from '../../core/view/ui-controller-types'
 import { helpShown } from '../../core/view/ui-controller-tabs'
@@ -86,17 +86,32 @@ export class PanePages {
 
   /**
    * Takes what Herdr lists now. `followedKey` is the session on the terminal the look follows, and `isMoved` says the
-   * person went to another terminal, rather than closed the one they were on.
+   * person went to another terminal, rather than closed the one they were on. All stays while a reply on it is open,
+   * also when a session starts in the followed terminal.
    */
   sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
     if (isMoved) this.stack = followTerminal(this.stack, this.sessions)
-    this.settle('follow', cx)
+    const isStaying = !isMoved && this.top.is === 'all' && this.isReplyOpen
+    this.settle('follow', cx, isStaying)
     this.kept = keptPages(this.kept, [this.page, this.leftPage], page => this.listedOf(page) !== undefined)
   }
 
-  /** The person went to another tab, so the pane shows its own terminal's session when they come back. */
+  /** Whether the person has a reply open on the page, for a session that can still take it. */
+  private get isReplyOpen(): boolean {
+    const { page, list } = this
+    if (list !== null) return list.typing !== null
+    return page.ui.typing !== null && this.followed.is === 'session'
+  }
+
+  /** Names the page on top, so a press can tell whether the page it was drawn on still is. */
+  get place(): string {
+    return JSON.stringify([this.top, this.isHelpShown])
+  }
+
+  /** The person went to another tab, so the pane shows its own terminal's session, once no reply is open. */
   leaveTab(cx: LookContext): void {
+    if (this.isReplyOpen) return
     const next = followTerminal(this.stack, this.sessions)
     if (JSON.stringify(next) === JSON.stringify(this.stack)) return
     this.stack = next
@@ -149,10 +164,11 @@ export class PanePages {
     return listed?.homeKey === page.homeKey ? listed : undefined
   }
 
-  private settle(move: Move, cx: LookContext): void {
+  /** Works out the page to show and brings it into view. With `isStaying`, the page on top stays. */
+  private settle(move: Move, cx: LookContext, isStaying = false): void {
     const { stack, sessions, pane } = this
     const now = Date.now()
-    this.path = pathOf(stack, sessions)
+    if (!isStaying) this.path = pathOf(stack, sessions)
     for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
     const isEntered = this.show(this.top.is === 'session' ? this.top.key : null, move, now)
 
@@ -194,14 +210,16 @@ export class PanePages {
       this.kept = new Map(this.kept).set(homeKey, page)
       if (move !== 'back') pane.startSessionOver(homeKey)
     }
-    pane.releaseField()
+    if (move === 'follow') pane.releaseField()
     return true
   }
 
   /** What runs on the terminal of the page's session, or on the terminal the look follows for a page with none. */
   get followed(): PageFollowed {
     const { entry } = this.page
-    if (entry === null || entry.sessionKey === this.sessions.followedKey) return this.pane.atTerminal
+    const { atTerminal } = this.pane
+    const isAtTerminal = entry?.sessionKey === this.sessions.followedKey && atTerminal.is !== 'no-inbox'
+    if (entry === null || isAtTerminal) return atTerminal
     if (this.listedOf(this.page) === undefined) return { is: 'gone' }
     const { terminal, sessionId, machine, agent, place } = entry
     if (entry.ended) return { is: 'ended', terminal }
@@ -222,6 +240,14 @@ export class PanePages {
     return isSupervisor(tree, page.key) ? groupAsks(tree, page.key) : ownAsks(tree, page.key)
   }
 
+  /** Whether the asks `above` counts include those of `page`, which it leads back from. */
+  private countsAsksOf(above: Page, page: Page): boolean {
+    if (above.is !== 'session' || page.is !== 'session') return above.is === 'all'
+    const { tree } = this.sessions
+    const isRunBy = liveAncestorsOf(tree, page.key).some(node => node.summary.sessionKey === above.key)
+    return isRunBy && isSupervisor(tree, above.key)
+  }
+
   private nameOf(page: Page): string {
     if (page.is === 'all') return 'All sessions'
     const ownName = this.page.entry === null ? 'Inbox' : sessionDisplayName(this.page.entry.name)
@@ -231,7 +257,8 @@ export class PanePages {
   get bar(): Bar {
     const { top, isHelpShown } = this
     const above = isHelpShown ? top : this.path.at(-2)
-    const asksHere = isHelpShown ? 0 : this.asksOn(top)
+    const isCounted = !isHelpShown && above !== undefined && this.countsAsksOf(above, top)
+    const asksHere = isCounted ? this.asksOn(top) : 0
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
       back: above

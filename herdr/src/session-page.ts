@@ -108,10 +108,13 @@ export class SessionPage {
 
   /**
    * Opens the page on its Group tab once the session is known to run another, and on its own tabs once every session
-   * was read and it runs none. After that only the person's pick changes tabs, and a Group tab that went stays closed.
+   * was read and it runs none, or once the person types on them. After that only the person's pick changes tabs, and a
+   * Group tab that went stays closed.
    */
   settleGroup(hasGroup: boolean, isEveryRead: boolean): void {
-    if (this.isGroupPicked === null) this.isGroupPicked = hasGroup || (isEveryRead ? false : null)
+    const isTyping = this.ui.typing !== null
+    if (this.isGroupPicked === null && (isTyping || (isEveryRead && !hasGroup))) this.isGroupPicked = false
+    else if (this.isGroupPicked === null) this.isGroupPicked = hasGroup || null
     else if (!hasGroup) this.isGroupPicked = false
   }
 

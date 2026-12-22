@@ -43,19 +43,24 @@ A session is named by its `SessionKey`, which holds its machine. On another mach
 | The person works in another tab for a second or more | The same as focusing another terminal, so the pane shows its own terminal's session when they come back |
 | The followed terminal closes, so the look follows another | No change to the stack. Only a page of `home` changes |
 | **Go to it** is pressed | Herdr focuses that terminal, and the focus does the rest |
-| The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses |
-| The followed terminal has no session | `home` is All alone |
+| The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses. The followed terminal's session stays until the person focuses another terminal or a new session starts there |
+| The followed terminal has had no session since it took focus | `home` is All alone |
+| Anything but a move of the person's, while a reply is open on the page | The page, its tab and the keys stay. The change waits until the reply closes |
 | No session is live anywhere | Today's message page, such as "No inbox in this terminal" |
 
 All under `home` is not a choice. After a stop at a plain terminal, the next terminal with a session shows that session.
 
-Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A supervisor counts the asks of the sessions it runs as its own.
+Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A supervisor counts the asks of the sessions it runs as its own. The asks of this page are taken off only when the page above counts them.
+
+A press on the bar, a tab or a session's name acts only while the page it was drawn on is on top. So two quick clicks do not go back two pages.
+
+When a row closes on All or Group while the person types on it, its field goes. The keys then do nothing until the person presses escape or clicks, so the rest of the words press no button.
 
 ### Keys
 
 - `backspace` goes back, and `enter` opens the session of the selected row on All or Group. Today `enter` does nothing on a selected row there: the look handles no such key, and no row button has it as its hotkey. In an open reply field both keys go to the field, as today. The keys Herdr binds by default all use cmd, ctrl, alt or a function key, so both reach the look.
 - 1 to 4 open Status to PRs on every session page, and 5 opens Group. No number opens All, which `backspace` reaches.
-- ← and → move between the tabs of one page. Escape closes Help, and elsewhere returns to the terminal, as today.
+- ← and → move between the tabs of one page. They do nothing under Help, which is a page with no tabs. Escape closes Help, and elsewhere returns to the terminal, as today.
 - A session with no ask or finding has no row to select, so only a click opens it from All.
 
 ## One path for a session page
