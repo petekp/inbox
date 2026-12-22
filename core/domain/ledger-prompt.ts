@@ -4,7 +4,7 @@ import { MAX_CLOSED } from './ledger-close'
 import { expiredReason } from './ledger-expiry'
 import type { Host } from './model-text'
 import { WITHDRAWN_REC } from './reply-parse'
-import { clipMiddle, clipReply, numberBlocks } from './text'
+import { clipMiddle, numberBlocks } from './text'
 
 export const NL = '\n'
 
@@ -90,7 +90,7 @@ export function exchangeBlocks(ex: Exchange): string[] {
   return [
     `<person>${NL}${clipMiddle(person, 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(ex.activity.join(NL), 2500, 500)}${NL}</activity>`,
-    `<reply>${NL}${clipReply(numberBlocks(ex.reply), 12000, 4000)}${NL}</reply>`,
+    `<reply>${NL}${clipMiddle(numberBlocks(ex.reply), 40000, 12000)}${NL}</reply>`,
   ]
 }
 

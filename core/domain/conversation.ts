@@ -1,11 +1,13 @@
 import type { Exchange } from '../../types'
-import { clip, clipReply } from './text'
+import { clip, clipMiddle } from './text'
 
 const NL = '\n'
 
 const TRANSCRIPT_MAX = 80_000
 
-const MESSAGE_MAX = 6000
+const PERSON_MESSAGE_MAX = 6000
+
+const AGENT_MESSAGE_MAX = 24_000
 
 /**
  * One message of a conversation, as the inbox model reads it. `activity` holds a line for each thing the agent did
@@ -22,10 +24,11 @@ export function flattenConversation(turns: Turn[]): string {
   for (const turn of turns) {
     const text = turn.text.trim()
     if (turn.role === 'person') {
-      if (text && !text.startsWith('inbox:')) lines.push(`Person: ${turn.isVerbatim ? text : clip(text, MESSAGE_MAX)}`)
+      if (text && !text.startsWith('inbox:'))
+        lines.push(`Person: ${turn.isVerbatim ? text : clip(text, PERSON_MESSAGE_MAX)}`)
       continue
     }
-    if (text) lines.push(`Agent: ${turn.isVerbatim ? text : clipReply(text, MESSAGE_MAX, MESSAGE_MAX)}`)
+    if (text) lines.push(`Agent: ${turn.isVerbatim ? text : clipMiddle(text, AGENT_MESSAGE_MAX, 8000)}`)
     for (const line of turn.activity) lines.push(`Agent ${line}`)
   }
   const kept: string[] = []
