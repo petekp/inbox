@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit'
-import type { Color, Element } from 'gpui-kit'
+import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
@@ -196,15 +196,15 @@ const countsEl = (
  * A fold's name as the words of a wrapping row, its last word and the chevron one item (`lastWordEl`), so the chevron
  * follows the last word on that word's line, or drops below a word that fills its line.
  */
-function namedFoldEl(text: string, chevron: Element, color: Color): Element {
+function namedFoldEl(text: string, chevron: Element, t: Theme): Element {
   const words = text.split(' ').filter(word => word)
 
   return h_flex()
     .flex_wrap()
     .min_w(0)
     .children([
-      ...wordEls(words.slice(0, -1).join(' '), color),
-      lastWordEl(statusPartEl(words.at(-1) ?? '').text_color(color), [chevron]),
+      ...wordEls(words.slice(0, -1).join(' '), t.muted),
+      lastWordEl(statusPartEl(words.at(-1) ?? '').text_color(t.muted), [chevron]),
     ])
 }
 
@@ -219,16 +219,14 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     does: { is: 'view', change: b.change },
   }
   const fold = b.kind === 'fold' ? b : null
-  const mark = fold?.mark
-  const color = fold?.level === 'faint' ? faintOf(t) : t.muted
   const chevronOf = (f: Extract<Block, { kind: 'fold' }>) =>
-    foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: f.level ?? 'muted' })
+    foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: 'muted' })
   const text =
     fold === null
       ? div().min_w(0).whitespace_normal().child(b.text)
       : fold.counts
         ? countsEl(fold.counts, chevronOf(fold), t)
-        : namedFoldEl(b.text, chevronOf(fold), color)
+        : namedFoldEl(b.text, chevronOf(fold), t)
 
   const line = h_flex()
     .id(`fold press ${b.id}`)
@@ -237,14 +235,13 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .px(TEXT_PILL_PAD_X)
     .mx(-TEXT_PILL_PAD_X)
     .rounded(FILL_RADIUS)
-    .text_color(color)
+    .text_color(t.muted)
     .accessibility_label(b.text)
     .when(!isInert, e => e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt)))
-    .when(mark !== undefined, e => e.child(markEl(mark ?? null, t)))
     .child(text)
 
-  return nestedEl(h_flex(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p)
-    .pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE)
+  return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)
+    .pl(fold?.isAtEdge === true ? EDGE : TEXT_X)
     .py(padOf(b))
     .items_start()
     .child(line)

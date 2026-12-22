@@ -16,16 +16,16 @@ import {
 import type { Drawn } from './pane-status-tops'
 import type { PaneStatusPath } from './pane-status-path'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
-import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { paneGoalField, uncounted } from './pane-status-goal-field'
-import { GOAL_KEYS_ID, goalKeyPlan, milestoneKeyPlan, type StatusKey } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, goalKeyPlan, type StatusKey } from '../../core/view/status-keys'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, STALL_GAP, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
 import { levelSpan } from './terminal-text'
-import { isParentCollapsed, milestoneRows, withDoneFoldsLevel } from '../../core/view/status-folds'
-import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
+import { isParentCollapsed, milestoneRows, shownMilestones } from '../../core/view/status-folds'
+import type { IsCollapsed } from '../../core/view/status-folds'
 import type { PaneStatusParent } from './pane-status-parent'
 import { workJoints } from '../../core/view/status-path'
 
@@ -56,7 +56,6 @@ export function paneStatusGoal(
     statusNameLine,
     statusPageText,
     statusTextWidth,
-    isDoneFoldLevel,
     desktopBlockWidth,
     fitsStatusLine,
     markGlyph,
@@ -73,24 +72,20 @@ export function paneStatusGoal(
     keysRow,
     statusKeys,
     statusPartLine,
-    isUnfolded,
     isCollapsed,
-    presses,
     parentName,
     pathAt,
     seenTops,
   }: {
     statusRowLine: StatusRowLine
-    /** Each subject `r` stands for, with its first line in a row padded `padY` above. */
+    /** Each subject and delegate `r` stands for, with its first line in a row padded `padY` above. */
     seenTops: (r: StatusRow, padY: number) => Drawn['tops']
     statusKeys: (t: StatusKeyTarget) => KeyAction[]
     /** Draws rows as given, with no fold opened. */
     drawRows: (rows: StatusRow[], pads?: { above: number; below: number }[]) => Drawn[]
     keysRow: (t: StatusKeyTarget, width: number) => Drawn[]
     statusPartLine: (id: string, text: string, isFirst: boolean) => Drawn
-    isUnfolded: (id: string) => boolean
     isCollapsed: IsCollapsed
-    presses: EarlierPresses
     parentName: PaneStatusParent['parentName']
     /** The goal's path, its milestones' mark column `depth` steps in. */
     pathAt: (depth: number) => PaneStatusPath
@@ -153,14 +148,12 @@ export function paneStatusGoal(
     look,
     Box,
     statusPartLine,
-    isUnfolded,
     isCollapsed,
   })
   /** A milestone frame's padding above and below on desktop: half of its own gap, as a subject with no neighbor pads. */
   const milestonePad = (m: MilestoneRow) => desktopPad(milestonePadPt(m))
   /**
-   * The milestone's line, `depth` steps in: its mark, then its name, or the fold of a done milestone folded to its name.
-   * A subject drawn in its place adds what a subject's row draws.
+   * The milestone's line, `depth` steps in: its mark, then its name. A subject drawn in its place adds what a subject's row draws.
    */
   const milestoneLine = (m: MilestoneRow, depth: number): Drawn => {
     const x = m.subject
@@ -170,16 +163,6 @@ export function paneStatusGoal(
       m.tone ? pal.mark[m.tone] : pal.muted,
       m.tone ?? undefined,
     )
-    if (m.foldId !== null) {
-      const fold = pathAt(depth).foldedName(
-        { ...m, foldId: m.foldId },
-        { text: m.mark, color: (m.tone ? pal.mark[m.tone] : pal.muted) ?? null },
-        milestonePadPt(m),
-      )
-      return look === 'desktop'
-        ? fold
-        : statusRowLine({ key: `status-${m.id}`, depth, mark, content: [fold], isSelected: isSelected(m.id) })
-    }
     const isRowSelected = isSelected(m.id)
     const name = {
       ...levelSpan(m.name, nameLevelOf(m, m.isMuted ? 'muted' : 'plain'), isRowSelected),
@@ -212,7 +195,6 @@ export function paneStatusGoal(
         ...(m.was
           ? [statusPageText(`goal-${m.id}-was`, [levelSpan(`${WAS_PREFIX}${m.was}`, WAS_LEVEL, isRowSelected)], depth)]
           : []),
-        ...keysRow({ id: m.id, keys: milestoneKeyPlan(m) }, depth === 0 ? blockWidth : insetWidth),
       ],
       isSelected: isRowSelected,
     })
@@ -225,11 +207,7 @@ export function paneStatusGoal(
    */
   const milestoneLines = (m: MilestoneRow, depth: number): Drawn[] => {
     const path = pathAt(depth)
-    const unleveled = milestoneRows(m, isUnfolded, isCollapsed, presses)
-    const rows = (isDoneFoldLevel ? withDoneFoldsLevel(unleveled) : unleveled).map(r => ({
-      ...r,
-      depth: r.depth + depth,
-    }))
+    const rows = milestoneRows(m, isCollapsed).map(r => ({ ...r, depth: r.depth + depth }))
     const joints = workJoints(rows, m.line)
     const line = milestoneLine(m, depth)
     const isConnectorDown = rows.length > 0 && m.line === null
@@ -420,22 +398,24 @@ export function paneStatusGoal(
 
     return [
       block(`status-${GOAL_KEYS_ID}`, body, isSelected(GOAL_KEYS_ID)),
-      ...milestonesFoldLine(g),
+      ...milestonesLine(g),
       // A met goal's milestones start at its text column, one step in.
-      ...milestoneSection(shownMilestones(g, isUnfolded), mark === null ? 0 : 1),
+      ...milestoneSection(shownMilestones(g), mark === null ? 0 : 1),
     ]
   }
-  /** The line a met goal's milestones fold into, at the text column, as a done milestone folded to its name draws. */
-  const milestonesFoldLine = (g: GoalBlock | null): Drawn[] => {
-    const fold = g?.milestonesFold ?? null
-    if (fold === null) return []
-    const line = pathAt(0).foldedName({ id: fold.id, foldId: fold.id, name: fold.text })
+  /** The line that names a met goal's milestones, at the text column. */
+  const milestonesLine = (g: GoalBlock | null): Drawn[] => {
+    const text = g?.milestonesLine ?? null
 
-    return [
-      look === 'desktop'
-        ? line
-        : statusRowLine({ key: `status-${fold.id}`, mark: null, content: [line], isSelected: isSelected(fold.id) }),
-    ]
+    return text === null
+      ? []
+      : [
+          statusRowLine({
+            key: 'goal-milestones',
+            mark: null,
+            content: [muted('goal-milestones-text', text, insetWidth)],
+          }),
+        ]
   }
   /** Set a goal, or the field it opened, with no frame, for the empty page's centred column. */
   const setGoalBare = (setGoal: { keys: StatusKey[]; isFieldOpen: boolean }, page: StatusPage): Drawn[] =>
@@ -450,7 +430,7 @@ export function paneStatusGoal(
       : setGoal.keys.length === 0
         ? []
         : keysLine({ id: GOAL_KEYS_ID, keys: setGoal.keys })
-  const goalPadBelow = (g: GoalBlock | null) => padUnderLast(g ? shownMilestones(g, isUnfolded) : [])
+  const goalPadBelow = (g: GoalBlock | null) => padUnderLast(g ? shownMilestones(g) : [])
 
   return { goalSection, setGoalBare, isTypingGoal, goalPadBelow }
 }

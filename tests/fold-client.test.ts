@@ -78,11 +78,8 @@ test('a counts fold wraps between units with the dot ending a line, never starti
   expect(texts.join('').replaceAll('\u00a0', ' ')).toBe(countsText(counts))
 })
 
-test('a fold on a Status line widens its mark column by a cell, as a Status row does, and draws the line’s mark there', () => {
+test('a fold on a Status line widens its mark column by a cell, as a Status row does', () => {
   const plain = { ...BASE, label: 'Glances found by gaze', isUnfolded: false, chevron: '›' }
   expect(firstWidth(draw(plain))).toBe(BASE.markCells)
-  expect(firstWidth(draw({ ...plain, status: { mark: null } }))).toBe(BASE.markCells + 1)
-  const milestone = draw({ ...plain, status: { mark: { text: '✓', color: null } } })
-  expect(firstWidth(milestone)).toBe(BASE.markCells + 1)
-  expect(collect(milestone)[0]).toBe('✓')
+  expect(firstWidth(draw({ ...plain, isStatusLine: true }))).toBe(BASE.markCells + 1)
 })

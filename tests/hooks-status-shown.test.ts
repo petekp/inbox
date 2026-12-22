@@ -53,7 +53,7 @@ test('a look at a desktop Status that fits the pane’s window counts every subj
   expect(look.seen).toEqual(look.ids)
 })
 
-test('a look at the terminal Status that showed a named fold counts as seen the work it stands for', async ($, on) => {
+test('a look at the terminal Status that showed a named fold counts as seen the work it names, and not the work it only counts', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -79,7 +79,7 @@ test('a look at the terminal Status that showed a named fold counts as seen the 
   await clock.settle()
 
   const o = seen as unknown as SessionStatus
-  expect(o.subjects.filter(x => !isSubjectSeen(o, x)).map(x => x.name)).toEqual([])
+  expect(o.subjects.filter(x => !isSubjectSeen(o, x))).toHaveLength(1)
 })
 
 test('a look at the terminal Status counts as seen only the subjects whose first line was in the pane’s window, at any of its scrolls', async ($, on) => {
@@ -187,7 +187,14 @@ const seenAfterLook = async ($: Engine, on: On, surface: 'terminal' | 'desktop')
     'GOAL: Import ready to demo | done Parsing works; working Errors explained; queued Demo script',
     'SERVES: s2 | m3',
     'SERVES: s3 | m3',
+    'NEW: working | Fonts | being picked',
+    'NEW: working | Icons | being drawn',
+    'SERVES: s4 | m3',
+    'SERVES: s5 | m3',
     'DONE: s2 | Demo script',
+    'DONE: s3 | toggle ships',
+    'DONE: s4 | fonts picked',
+    'DONE: s5 | icons drawn',
   ].join('\n')
   await $.prompt.submit({ text: 'build it', wait: false, origin: { kind: 'composer' } })
   await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
@@ -205,10 +212,10 @@ const seenAfterLook = async ($: Engine, on: On, surface: 'terminal' | 'desktop')
   return o.subjects.filter(x => isSubjectSeen(o, x)).map(x => x.id)
 }
 
-test('a look at the terminal Status that showed a done fold counts as seen the new work it holds', async ($, on) => {
-  expect(await seenAfterLook($, on, 'terminal')).toContain('s2')
+test('a look at the terminal Status counts as seen the finished work it drew as rows and the work it named in one line', async ($, on) => {
+  expect(await seenAfterLook($, on, 'terminal')).toEqual(expect.arrayContaining(['s2', 's3', 's4', 's5']))
 })
 
-test('a look at the desktop Status that showed a done fold counts as seen the new work it holds', async ($, on) => {
-  expect(await seenAfterLook($, on, 'desktop')).toContain('s2')
+test('a look at the desktop Status counts as seen the finished work it drew as rows and the work it named in one line', async ($, on) => {
+  expect(await seenAfterLook($, on, 'desktop')).toEqual(expect.arrayContaining(['s2', 's3', 's4', 's5']))
 })

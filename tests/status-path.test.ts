@@ -3,10 +3,9 @@ import { test } from './test-with-timeout'
 
 import { lastProgressAt } from '../core/domain/status-goal-gate'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { statusKeyRows, statusSelected } from '../core/view/status-keys'
-import { earlierId, statusListRows } from '../core/view/status-folds'
+import { statusKeyRows } from '../core/view/status-keys'
+import { statusListRows } from '../core/view/status-folds'
 import type { StatusRow } from '../core/view/status-page'
-import { milestoneRows } from '../core/view/status-folds'
 import { workJoints } from '../core/view/status-path'
 import { goalNotes } from '../core/view/status-goal-page'
 import { goalBlocks } from '../core/domain/status-prompt-goal'
@@ -100,31 +99,17 @@ test('under a goal that replaced another, the Now line comes first and the goal 
   ])
 })
 
-test('a done milestone the person has seen, with its work seen and finished, folds to its name with its work behind the fold', () => {
+test('a done milestone the person has seen, with its work seen and finished, shows its name alone and takes no key', () => {
   const finished = after(after(planned(), 'SERVES: s3 | m1', 40), 'DONE: s3 | swapped', 50)
   const fresh = page({ ...finished, lastLookAt: 45 }, 60).goal?.milestones[0]
   const seen = page({ ...finished, lastLookAt: 70 }, 80)
   const m1 = seen.goal?.milestones[0]
 
-  expect(fresh).toMatchObject({ foldId: null, isMuted: true, isBold: false })
-  expect(m1).toMatchObject({ name: 'Parsing works', foldId: 'm1-done', text: null, isMuted: true })
-  expect(milestoneRows(m1!, () => false)).toEqual([])
-  expect(shape(milestoneRows(m1!, () => true))).toEqual(['✓ Logo refresh'])
+  expect(fresh).toMatchObject({ isMuted: true, isBold: false })
+  expect(shape(fresh?.rows ?? [])).toEqual(['✓ Logo refresh: swapped'])
+  expect(m1).toMatchObject({ name: 'Parsing works', text: null, isMuted: true, foldCount: 0, rows: [] })
   expect(statusListRows(seen).some(r => r.id === 's3')).toBe(false)
-  expect(
-    statusKeyRows(seen)
-      .find(t => t.id === 'm1')
-      ?.keys.map(k => k.press),
-  ).toEqual([{ action: 'toggle-fold', foldId: 'm1-done' }])
-  expect(
-    statusSelected(
-      seen,
-      earlierId('m1-done'),
-      id => id === 'm1-done',
-      () => false,
-      () => 1,
-    )?.id,
-  ).toBe('m1')
+  expect(statusKeyRows(seen).some(t => t.id === 'm1')).toBe(false)
 })
 
 test('a milestone under Later shows only the work that cannot fold, and counts the rest, which take none of the open rows the page shows', () => {

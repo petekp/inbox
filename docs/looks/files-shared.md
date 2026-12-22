@@ -79,7 +79,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/tool-schemas.ts` | Shared module. The input schemas of the record, close and order_prs tools, with the description of each argument the agent reads. Their tool fields: this build's in `TOOL_FIELDS`, 0.3.0's in `V0_3_TOOL_FIELDS`, and a session's in `sessionToolFields`. |
 | `core/view/demo.ts` | Shared module. Sample data for `/inbox demo` and the Codex demo. |
 | `core/view/demo-prs.ts` | Shared module. Sample PR views for the shared demo session, and the records of its PRs tab's Closed list. |
-| `core/domain/demo-delegates.ts` | Shared module. Builds the finished delegates the demo session holds. |
+| `core/domain/demo-delegates.ts` | Shared module. Builds the finished delegate the demo session holds. |
 | `core/domain/dialogs.ts` | Shared module. Notes the questions of a Codex dialog, or of a dialog the person answered or dismissed, and links each to the inbox question that copies it: a Codex dialog's link, the dialog's option descriptions, and the close of an answered dialog's copy with the person's answer. |
 | `core/view/layout.ts` | Shared module. Sizes the desktop look and the Codex tab share. |
 | `core/view/field-buttons.ts` | Shared module. The order and emphasis of an open text field's buttons, which every look draws on the row under the field: the way out, then the primary submit. |

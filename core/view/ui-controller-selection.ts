@@ -280,21 +280,10 @@ export function setFold(ui: UiState, fold: FoldKind, isOpen: boolean): UiState {
   }
 }
 
-/**
- * Opens or folds a Status fold. Opening forgets its Show earlier presses, so a done fold lists only its newest rows. A
- * fold that closes keeps them, so its rows stay as shown while they fade.
- */
+/** Opens or folds a Status fold. */
 export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState {
-  return {
-    ...ui,
-    statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen),
-    statusEarlier: isOpen ? withoutEarlier(ui.statusEarlier, [id]) : ui.statusEarlier,
-  }
+  return { ...ui, statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen) }
 }
-
-/** `presses` without the folds `ids` names. */
-const withoutEarlier = (presses: Record<string, number>, ids: readonly string[]) =>
-  Object.fromEntries(Object.entries(presses).filter(([id]) => !ids.includes(id)))
 
 /**
  * Opens or folds every fold of the shown tab, as `foldAllOn` says. Opening leaves a row whose reply waits on the agent
@@ -309,10 +298,6 @@ export function foldAll(ui: UiState, view: SessionView, isOpening: boolean | nul
     ...ui,
     unfolded: change.unfolded,
     statusUnfolded: change.statusUnfolded,
-    statusEarlier: withoutEarlier(
-      ui.statusEarlier,
-      change.statusUnfolded.filter(id => !ui.statusUnfolded.includes(id)),
-    ),
     closedAll: ui.closedAll.filter(k => change.unfolded.includes(k)),
   }
 

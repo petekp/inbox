@@ -1,7 +1,6 @@
-import { isChildRunning, isChildShown, isSubjectSeen } from '../core/domain/status-children'
+import { isChildShown, isSubjectSeen } from '../core/domain/status-children'
 import { IDLE_AFTER_MS, isOpen, OPEN_SUBJECTS, stems } from '../core/domain/status-limits'
 import { askMarkOf, heldToneOf, IDLE_MARK, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from '../core/view/help'
-import type { MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
 import { CHILD_ROWS, namedList } from '../core/view/status-page-parts'
 import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '../types'
@@ -27,7 +26,6 @@ function expectedAskOf(holds: readonly Item[]): Item | null {
 type DrawnSubject = {
   row: StatusRow & { kind: 'subject' }
   under: StatusRow[]
-  inMilestone: MilestoneRow | null
 }
 
 /**
@@ -45,12 +43,12 @@ function collectDrawnSubjects(page: StatusPage): {
   const openFoldIds = new Set<string>()
   const countsSubjectIds = new Set<string>()
 
-  const record = (row: StatusRow & { kind: 'subject' }, under: StatusRow[], inMilestone: MilestoneRow | null) => {
+  const record = (row: StatusRow & { kind: 'subject' }, under: StatusRow[]) => {
     if (drawn.has(row.id)) duplicates.push(row.id)
-    else drawn.set(row.id, { row, under, inMilestone })
+    else drawn.set(row.id, { row, under })
   }
 
-  const scanList = (rows: readonly StatusRow[], inMilestone: MilestoneRow | null) => {
+  const scanList = (rows: readonly StatusRow[]) => {
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]
       if (!r) continue
@@ -65,7 +63,7 @@ function collectDrawnSubjects(page: StatusPage): {
         if (!next || next.depth <= r.depth) break
         if (next.depth === r.depth + 1) under.push(next)
       }
-      record(r, under, inMilestone)
+      record(r, under)
     }
   }
 
@@ -73,23 +71,19 @@ function collectDrawnSubjects(page: StatusPage): {
     if (m.subject) {
       const under: StatusRow[] = []
       let restStart = 0
-      if (m.foldId === null) {
-        while (restStart < m.rows.length) {
-          const r = m.rows[restStart]
-          if (!r || (r.kind !== 'ask' && r.kind !== 'child' && r.kind !== 'more')) break
-          under.push(r)
-          restStart++
-        }
-        record(m.subject, under, m)
-        scanList(m.rows.slice(restStart), m)
-      } else {
-        record(m.subject, [], m)
+      while (restStart < m.rows.length) {
+        const r = m.rows[restStart]
+        if (!r || (r.kind !== 'ask' && r.kind !== 'child' && r.kind !== 'more')) break
+        under.push(r)
+        restStart++
       }
-    } else if (m.foldId === null) {
-      scanList(m.rows, m)
+      record(m.subject, under)
+      scanList(m.rows.slice(restStart))
+    } else {
+      scanList(m.rows)
     }
   }
-  scanList(page.rows, null)
+  scanList(page.rows)
   return { drawn, duplicates, openFoldIds, countsSubjectIds }
 }
 
@@ -103,7 +97,7 @@ function checkSubjectRow(
   now: number,
 ): string[] {
   const problems: string[] = []
-  const { row, under, inMilestone } = entry
+  const { row, under } = entry
   const holds = isOpen(s) ? items.filter(i => o.askSubjects[i.id]?.includes(s.id)) : []
   const isHeld = holds.length > 0
   const expectedAsk = expectedAskOf(holds)
@@ -131,8 +125,8 @@ function checkSubjectRow(
     if (row.ask !== null || askRows.length > 0) problems.push(`"${s.name}" shows an ask row with no holding ask`)
   }
 
-  // 2. Idle mark & running state (when not shrunk inside a done milestone fold).
-  if (isOpen(s) && !(inMilestone && inMilestone.foldId !== null)) {
+  // 2. Idle mark & running state.
+  if (isOpen(s)) {
     const expectedRunning = s.status === 'working' && !isHeld && (isTurnRunning || underChildren.some(isChildWorking))
     if (lone) {
       if (lone.delegateState === 'blocked' && row.mark !== WAITS_ON_YOU_MARK.mark)
@@ -181,7 +175,6 @@ function checkMilestones(
   page: StatusPage,
   items: readonly Item[],
   shownChildren: readonly Child[],
-  now: number,
   drawn: Map<string, DrawnSubject>,
 ): string[] {
   const problems: string[] = []
@@ -200,24 +193,21 @@ function checkMilestones(
     if (!eligibleIds.has(m.id)) problems.push(`ineligible milestone "${m.name}" appeared on rendered page`)
   }
 
-  // Met-goal milestones fold invariant.
-  const isMilestoneWorkClosed = (m: Milestone) => {
+  // Seen done milestones, and the line that names a met goal's milestones once the person has seen them all.
+  const isSeenDone = (m: Milestone) => {
     const serving = o.subjects.filter(s => s.into === null && o.serves[s.id] === m.id)
-    if (serving.some(isOpen)) return false
-    return !shownChildren.some(c => isChildRunning(c, now) && serving.some(s => s.id === c.subjectId))
+    const isWorkSeen = serving.every(s => !isOpen(s) && isSubjectSeen(o, s))
+    const hasShownChildren = shownChildren.some(c => serving.some(s => s.id === c.subjectId))
+    return m.status === 'done' && look !== null && m.changedAt <= look && isWorkSeen && !hasShownChildren
   }
-  const wantMetFold =
-    g.metAt !== null &&
-    rendered.length > 0 &&
-    rendered.every(m => m.place === 'done') &&
-    eligible.every(isMilestoneWorkClosed)
-  const fold = page.goal?.milestonesFold ?? null
-  if (wantMetFold) {
+  const wantLine = g.metAt !== null && rendered.length > 0 && eligible.every(isSeenDone)
+  const line = page.goal?.milestonesLine ?? null
+  if (wantLine) {
     const wantText = namedList(rendered.map(m => m.name))
-    if (!fold || fold.text !== wantText)
-      problems.push(`met goal milestones fold mismatch: got "${fold?.text ?? 'none'}", expected "${wantText}"`)
-  } else if (fold !== null) {
-    problems.push(`met goal milestones folded ("${fold.text}") while open/running work or non-done milestones remain`)
+    if (line !== wantText)
+      problems.push(`met goal milestones line mismatch: got "${line ?? 'none'}", expected "${wantText}"`)
+  } else if (line !== null) {
+    problems.push(`met goal milestones drawn in one line ("${line}") before the person has seen them all done`)
   }
 
   // Per-milestone checks: subjectInPlaceOf, own asks, and held tones.
@@ -246,7 +236,7 @@ function checkMilestones(
     })
 
     // Own ask row (when not drawn as subjectInPlaceOf).
-    if (!mRow.subject && mRow.foldId === null) {
+    if (!mRow.subject) {
       const topAsks = mRow.rows.filter((r): r is StatusRow & { kind: 'ask' } => r.kind === 'ask' && r.depth === 1)
       const wantOwnAsk = expectedAskOf(ownHolds)
       if (wantOwnAsk) {
@@ -286,7 +276,7 @@ function checkMilestones(
         problems.push(
           `milestone "${m.name}" in-place mark ${mRow.mark} disagrees with subject mark ${mRow.subject.mark}`,
         )
-      if (mRow.foldId === null && mRow.text !== mRow.subject.text)
+      if (!isSeenDone(m) && mRow.text !== mRow.subject.text)
         problems.push(`milestone "${m.name}" in-place text disagrees with subject text`)
       const wantTone = allHolds.length > 0 ? heldToneOf(allHolds.map(i => i.kind)) : mRow.subject.tone
       if (mRow.tone !== wantTone)
@@ -299,7 +289,7 @@ function checkMilestones(
 /**
  * Exact `saved state -> rendered StatusPage` deterministic hold using independent fold/cap bounds.
  * Verifies eligible parents, `many-open-asks`, `ask-holds-two`, 3-child cap + `more`, `subjectInPlaceOf`,
- * idle marks, held tones, folded milestones, and each row's mark, name, text and milestone without calling `status-folds.ts`.
+ * idle marks, held tones, a met goal's milestones line, and each row's mark, name, text and milestone without calling `status-folds.ts`.
  */
 export function renderedPageFailures(session: Session, page: StatusPage, now: number): string[] {
   const o = session.ledger.overview
@@ -359,7 +349,7 @@ export function renderedPageFailures(session: Session, page: StatusPage, now: nu
   }
 
   // Open fold rows must never fold a single row ("1 more").
-  const allFoldRows = [...page.rows, ...(page.goal?.milestones ?? []).flatMap(m => (m.foldId === null ? m.rows : []))]
+  const allFoldRows = [...page.rows, ...(page.goal?.milestones ?? []).flatMap(m => m.rows)]
   for (const r of allFoldRows) {
     if (r.kind === 'fold' && /(?:^|-)open$/.test(r.id)) {
       const count = Number(r.text.match(/^(\d+) more$/)?.[1] ?? 0)
@@ -367,6 +357,6 @@ export function renderedPageFailures(session: Session, page: StatusPage, now: nu
     }
   }
 
-  problems.push(...checkMilestones(o, page, items, shownChildren, now, drawn), ...rowFailures(o, page, shownChildren))
+  problems.push(...checkMilestones(o, page, items, shownChildren, drawn), ...rowFailures(o, page, shownChildren))
   return problems
 }

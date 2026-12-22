@@ -161,11 +161,6 @@ export const CODEX: Client = {
       reason:
         "The goal's buttons take clicks only, as View does: the Codex Status has no row selection and is used by clicking.",
     },
-    'status-done-fold': {
-      kind: 'different',
-      reason:
-        'A done fold takes clicks only, as View does: the Codex Status has no row selection and is used by clicking.',
-    },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },

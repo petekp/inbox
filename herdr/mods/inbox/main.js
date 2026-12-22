@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T09:01:13.915Z. 773841 characters follow.
+// Built at 2026-12-22T10:04:48.009Z. 766374 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -1720,8 +1720,10 @@ function namedList(names) {
   return [...names.slice(0, LISTED_NAMES), ...hidden > 0 ? [namedFoldMore(hidden)] : []].join(", ");
 }
 var NAMED_FOLD_TEXT = { done: "Done: ", dropped: "Dropped: " };
+var closedAtOf = (w) => w.kind === "subject" ? w.subject.closedAt ?? w.subject.changedAt : w.child.endedAt ?? w.child.startedAt;
+var newestClosedFirst = (work) => [...work].sort((x, y) => closedAtOf(y) - closedAtOf(x));
 var namedFolds = (prefix, named, depth) => ["done", "dropped"].flatMap((status) => {
-  const closed = named.filter((x) => x.status === status);
+  const closed = named.filter((w) => (w.kind === "subject" ? w.subject.status : "done") === status).map((w) => w.kind === "subject" ? w.subject : w.child);
   return closed.length === 0 ? [] : [
     {
       kind: "fold",
@@ -1729,7 +1731,7 @@ var namedFolds = (prefix, named, depth) => ["done", "dropped"].flatMap((status) 
       depth,
       ...SUBJECT_MARKS[status],
       text: `${NAMED_FOLD_TEXT[status]}${namedList(closed.map((x) => x.name))}`,
-      subjectIds: closed.map((x) => x.id)
+      workIds: closed.slice(0, LISTED_NAMES).map((x) => x.id)
     }
   ];
 });
@@ -1803,28 +1805,6 @@ function childRow(c, branch, depth, text = null) {
     branch
   };
 }
-function finishedRows(done, settled, c, depth) {
-  const rows = [
-    ...done.map((x) => ({ at: x.closedAt ?? x.changedAt, rows: partRows([x], c, depth) })),
-    ...settled.map((ch) => ({
-      at: ch.endedAt ?? ch.lastActivityAt ?? ch.startedAt,
-      rows: [childRow(ch, null, depth, finishedLine(ch, c.now))]
-    }))
-  ];
-  return rows.sort((x, y) => y.at - x.at).flatMap((r) => r.rows);
-}
-function unplacedChildren(children, c) {
-  const unshown = c.running.filter((x) => x.subjectId === null || !c.shownIds.has(x.subjectId)).map((child) => {
-    const subject = c.subjects.find((y) => y.id === child.subjectId);
-    return { child, milestoneId: subject === undefined ? null : c.milestoneOf(subject) };
-  });
-  const isFoldedFinished = (l) => l.child.delegateState === "finished" && l.milestoneId === null;
-  const settled = [
-    ...children.filter((x) => c.isSettled(x) && !c.subjects.some((y) => y.id === x.subjectId)),
-    ...unshown.filter(isFoldedFinished).map((l) => l.child)
-  ].sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0));
-  return { loose: unshown.filter((l) => !isFoldedFinished(l)), settled };
-}
 function askWords(items, ask) {
   const item = items.find((i) => i.id === ask?.id);
   if (item === undefined)
@@ -1837,12 +1817,9 @@ function askRows(parentId, ask, items, depth, branch) {
     return [];
   return [{ kind: "ask", id: `${parentId}-ask`, depth, ...askMarkOf(ask.kind), text, ask, branch }];
 }
-function partRows(shown, c, depth, afterOpen = [], afterClosed = []) {
+function partRows(shown, c, depth) {
   const rows = [];
-  const firstClosed = shown.findIndex((x) => !isOpen(x));
-  for (const [i, x] of shown.entries()) {
-    if (i === firstClosed)
-      rows.push(...afterOpen);
+  for (const x of shown) {
     const under = c.running.filter((ch) => ch.subjectId === x.id);
     const shownUnder = under.slice(0, CHILD_ROWS);
     const isMore = under.length > CHILD_ROWS;
@@ -1886,9 +1863,6 @@ function partRows(shown, c, depth, afterOpen = [], afterClosed = []) {
         branch: "last"
       });
   }
-  if (firstClosed === -1)
-    rows.push(...afterOpen);
-  rows.push(...afterClosed);
   return rows;
 }
 
@@ -1914,25 +1888,6 @@ var COUNTS_LABEL = "Also open: ";
 var countsText = (counts) => `${COUNTS_LABEL}${counts.map((c) => `${c.mark} ${c.text}`).join(STALL_GAP)}`;
 var COUNTS_GAP = STALL_GAP.replace(" ", " ");
 var NONE_COLLAPSED = () => false;
-var DONE_FOLD_PAGE = 30;
-var earlierId = (foldId) => `${foldId}-earlier`;
-var NO_EARLIER = () => 0;
-function doneFoldRows(fold, presses = NO_EARLIER) {
-  const shown = DONE_FOLD_PAGE * (1 + presses(fold.id));
-  const left = fold.rows.length - shown;
-  if (left <= 0)
-    return fold.rows;
-  return [
-    ...fold.rows.slice(0, shown),
-    {
-      kind: "earlier",
-      id: earlierId(fold.id),
-      foldId: fold.id,
-      depth: fold.depth + 1,
-      text: `Show ${Math.min(left, DONE_FOLD_PAGE)} earlier`
-    }
-  ];
-}
 function withoutCollapsed(rows, isCollapsed) {
   let hiddenBelow = null;
   return rows.flatMap((r) => {
@@ -1942,187 +1897,22 @@ function withoutCollapsed(rows, isCollapsed) {
     return [r];
   });
 }
-function withDoneFoldsLevel(rows) {
-  let foldAt = null;
-  return rows.map((r) => {
-    if (foldAt !== null && r.depth > foldAt)
-      return { ...r, depth: r.depth - 1 };
-    foldAt = r.kind === "done-fold" ? r.depth : null;
-    return r;
-  });
-}
 var askRowsOf = (rows) => rows.filter((r) => r.kind === "ask" && r.depth === 1);
 var hasTreeDown = (r, isCollapsed) => r.ask !== null || r.hasChildren && !isParentCollapsed(r, isCollapsed);
-function unfoldedRows(rows, isUnfolded, isCollapsed = NONE_COLLAPSED, presses = NO_EARLIER) {
-  return withoutCollapsed(rows, isCollapsed).flatMap((r) => !isUnfolded(r.id) ? [r] : r.kind === "done-fold" ? [r, ...doneFoldRows(r, presses)] : r.kind === "counts" ? [r, ...r.rows] : [r]);
+function unfoldedRows(rows, isUnfolded, isCollapsed = NONE_COLLAPSED) {
+  return withoutCollapsed(rows, isCollapsed).flatMap((r) => r.kind === "counts" && isUnfolded(r.id) ? [r, ...r.rows] : [r]);
 }
+var shownMilestones = (g) => g === null || g.milestonesLine !== null ? [] : g.milestones;
 var isParentCollapsed = (p, isCollapsed) => p.foldCount > 0 && isCollapsed(p.id);
-function milestoneRows(m, isUnfolded, isCollapsed = NONE_COLLAPSED, presses = NO_EARLIER) {
-  if (m.foldId !== null)
-    return isUnfolded(m.foldId) ? doneFoldRows({ id: m.foldId, depth: 0, rows: m.rows }, presses) : [];
-  return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : unfoldedRows(m.rows, isUnfolded, isCollapsed, presses);
+function milestoneRows(m, isCollapsed = NONE_COLLAPSED) {
+  return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : withoutCollapsed(m.rows, isCollapsed);
 }
-var listRows = (milestones, rows) => [
-  ...milestones.flatMap((m) => [
-    ...m.subject ? [{ ...m.subject, foldCount: 0 }] : [],
-    ...m.foldId === null ? m.rows : []
-  ]),
-  ...rows
-];
 function statusListRows(page, isCollapsed = NONE_COLLAPSED) {
-  const milestones = (page.goal?.milestones ?? []).map((m) => isParentCollapsed(m, isCollapsed) ? { ...m, rows: askRowsOf(m.rows) } : m);
-  return withoutCollapsed(listRows(milestones, page.rows), isCollapsed);
-}
-
-// ../core/view/status-path.ts
-var LATER_TEXT = "Later";
-function milestonePath(shown) {
-  const done = shown.filter((m) => m.status === "done").sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt));
-  const underWay = shown.filter((m) => m.status === "working" || m.status === "waits-on-other");
-  const [next, ...later] = shown.filter((m) => m.status === "queued");
-  const dropped = shown.filter((m) => m.status === "dropped");
-  const onPath = [...done, ...underWay, ...next ? [next] : []];
-  const lineBelow = (n) => n >= onPath.length - 1 ? null : onPath[n + 1] === next ? "to-next" : "continues";
-  const pathSteps = onPath.map((m, n) => ({
-    milestone: m,
-    place: m === next ? "next" : m.status === "done" ? "done" : "now",
-    line: lineBelow(n),
-    startsLater: false
-  }));
-  const afterPath = [...later, ...dropped].map((m, n) => ({
-    milestone: m,
-    place: m.status === "dropped" ? "dropped" : "later",
-    line: null,
-    startsLater: n === 0 && later.length > 0
-  }));
-  return [...pathSteps, ...afterPath];
-}
-function namesOnlyMilestoneUnderWay(nowText, milestones) {
-  const said = stems(nowText);
-  return said.size > 0 && milestones.filter((m) => m.status === "working").some((m) => {
-    const row = stems(`${m.name} ${m.text}`);
-    return [...said].every((w) => row.has(w));
-  });
-}
-function workJoints(rows, line) {
-  const top = Math.min(...rows.map((r) => r.depth));
-  const last = rows.findLastIndex((r) => r.depth === top);
-  return rows.map((r, n) => {
-    const arm = r.depth !== top ? null : line === null && n === last ? "elbow" : "tee";
-    if (line !== null)
-      return { arm, beside: line };
-    return { arm, beside: n < last ? "connector" : null };
-  });
-}
-function isSpacedAbove(milestones, n, isUnfolded, isCollapsed = () => false) {
-  const drawsNameOnly = (m) => m.text === null && m.was === null && milestoneRows(m, isUnfolded, isCollapsed).length === 0;
-  const above = milestones[n - 1];
-  const m = milestones[n];
-  return above === undefined || m === undefined || m.startsLater || !drawsNameOnly(above);
-}
-
-// ../core/view/status-goal-page.ts
-var goalNotes = (g) => [
-  ...g?.now ? [{ kind: "now", text: g.now }] : [],
-  ...g?.was ? [{ kind: "was", text: g.was }] : []
-];
-var GOAL_HEADING = "Goal";
-var NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows where it's headed.";
-var MILESTONES_FOLD_PREFIX = "goal-milestones";
-var MET_LABEL = "Goal met";
-function shownMilestones(g, isUnfolded) {
-  if (g === null)
-    return [];
-  return g.milestonesFold !== null && !isUnfolded(g.milestonesFold.id) ? [] : g.milestones;
-}
-function metMilestonesFold(g, milestones, isWorkClosed) {
-  const isFolded = g.metAt !== null && milestones.length > 0 && milestones.every((m) => m.place === "done" && isWorkClosed(m));
-  return isFolded ? { id: `${MILESTONES_FOLD_PREFIX}-${g.setAt}-${g.metAt}`, text: namedList(milestones.map((m) => m.name)) } : null;
-}
-function askSettingMark(holds) {
-  const oldestFirst = [...holds].sort((i, j) => (i.at ?? -Infinity) - (j.at ?? -Infinity));
-  const setter = oldestFirst.find((i) => i.kind === "question") ?? oldestFirst[0];
-  return setter ? { id: setter.id, kind: setter.kind } : null;
-}
-var asksLinkedTo = (items, links, id) => items.filter((i) => links[i.id]?.includes(id));
-function workCountText(m, o) {
-  const work = o.subjects.filter((s) => s.status !== "dropped" && o.serves[s.id] === m.id);
-  const done = work.filter((s) => s.status === "done").length;
-  const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
-  return isUnsaid ? `${done} of ${work.length} done` : null;
-}
-function heldWorkOf(o, askId) {
-  const links = o?.askSubjects[askId];
-  if (!o || !links?.length)
-    return [];
-  const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones.filter(isOpen) : [];
-  const targets = [...o.subjects.filter((s) => s.into === null && isOpen(s)), ...milestones];
-  const direct = links.flatMap((id) => targets.filter((work) => work.id === id));
-  if (direct.length)
-    return direct;
-  const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
-  return owner ? [owner] : [];
-}
-function milestoneRow(step, o, items, heldWork) {
-  const m = step.milestone;
-  const isOpen2 = isOpen(m);
-  const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
-  const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
-  const holds = items.filter((i) => {
-    const to = o.askSubjects[i.id] ?? [];
-    return to.some((id) => id === m.id || servingIds.has(id));
-  });
-  const isHeld = isOpen2 && holds.length > 0;
-  const ownHolds = holds.filter((i) => {
-    const owners = heldWork.get(i.id) ?? [];
-    return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
-  });
-  const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
-  const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
-  return {
-    id: m.id,
-    ...SUBJECT_MARKS[m.status],
-    ...isHeld ? { tone: heldToneOf(holds.map((i) => i.kind)) } : {},
-    name: m.name,
-    place: step.place,
-    line: step.line,
-    startsLater: step.startsLater,
-    isBold: isOpen2,
-    isMuted: step.place === "later" || step.place === "dropped" || step.place === "done",
-    foldId: null,
-    foldCount: 0,
-    text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
-    was: isChanged ? m.was : null,
-    rows: isHeld ? askRows(m.id, askSettingMark(ownHolds), items, 1, null) : [],
-    subject: null
-  };
-}
-function goalPage(o, items) {
-  const g = o?.goal ?? null;
-  if (o === null || g === null)
-    return { goal: null, canRestoreGoal: o?.goalRemoved != null };
-  const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
-  const kept = o.milestones.filter((m) => m.status !== "dropped");
-  const shown = o.milestones.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
-  const isMet = g.metAt !== null;
-  const head = o.head;
-  const nowText = head ? head.description || head.title : null;
-  const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
-  const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork));
-  return {
-    goal: {
-      label: isMet ? MET_LABEL : GOAL_HEADING,
-      mark: isMet ? { mark: SUBJECT_MARKS.done.mark, tone: "success" } : null,
-      text: g.text,
-      isMet,
-      was: isWasShown ? g.was : null,
-      now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
-      milestonesFold: null,
-      milestones
-    },
-    canRestoreGoal: false
-  };
+  const underGoal = shownMilestones(page.goal).flatMap((m) => [
+    ...m.subject ? [{ ...m.subject, foldCount: 0 }] : [],
+    ...milestoneRows(m, isCollapsed)
+  ]);
+  return [...underGoal, ...withoutCollapsed(page.rows, isCollapsed)];
 }
 
 // ../core/view/status-keys.ts
@@ -2138,18 +1928,6 @@ function viewAsk(ask) {
   };
 }
 function statusKeyPlan(row) {
-  if (row.kind === "done-fold")
-    return [toggleFold(row.id, row.text)];
-  if (row.kind === "earlier")
-    return [
-      {
-        press: { action: "show-earlier", foldId: row.foldId },
-        label: row.text,
-        hotkey: "f",
-        kind: "view",
-        emphasis: "quiet"
-      }
-    ];
   if (row.kind === "counts")
     return [toggleFold(row.id, countsText(row.counts))];
   return row.kind === "ask" ? [viewAsk(row.ask)] : [];
@@ -2161,9 +1939,6 @@ var toggleFold = (foldId, label) => ({
   kind: "view",
   emphasis: "quiet"
 });
-function milestoneKeyPlan(m) {
-  return m.foldId === null ? [] : [toggleFold(m.foldId, m.name)];
-}
 var REMOVE_GOAL = {
   press: { action: "remove-goal" },
   label: "Remove",
@@ -3560,19 +3335,15 @@ function drawnPrs(prState, links, lastActions, placing) {
 // ../core/view/fold-all.ts
 var statusFoldsOf = (view) => {
   const page = view.statusPage;
-  const milestones = page.goal?.milestones ?? [];
+  const milestones = shownMilestones(page.goal);
   const rows = [...milestones.flatMap((m) => m.rows), ...page.rows];
-  const listed = rows.flatMap((r) => r.kind === "done-fold" || r.kind === "counts" ? [r, ...r.rows] : [r]);
-  const foldIds = [
-    ...page.goal?.milestonesFold ? [page.goal.milestonesFold.id] : [],
-    ...milestones.flatMap((m) => m.foldId === null ? [] : [m.foldId]),
-    ...listed.filter((r) => r.kind === "done-fold" || r.kind === "counts").map((r) => r.id)
-  ];
+  const listed = rows.flatMap((r) => r.kind === "counts" ? [r, ...r.rows] : [r]);
+  const foldIds = rows.filter((r) => r.kind === "counts").map((r) => r.id);
   const parentIds = [
     ...milestones.filter((m) => m.foldCount > 0).map((m) => m.id),
     ...listed.filter((r) => r.kind === "subject" && r.foldCount > 0).map((r) => r.id)
   ];
-  return { statusFolds: [...new Set(foldIds)], parents: [...new Set(parentIds)] };
+  return { statusFolds: foldIds, parents: [...new Set(parentIds)] };
 };
 function tabFolds(view, tab) {
   const none = { closed: [], statusFolds: [], parents: [], rows: [] };
@@ -3646,7 +3417,6 @@ function freshUi(config, tab = "needsYou") {
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],
-    statusEarlier: {},
     optionsShown: [],
     typing: null,
     drafts: {},
@@ -3853,13 +3623,8 @@ function setFold(ui, fold, isOpen) {
   };
 }
 function setStatusFold(ui, id, isOpen) {
-  return {
-    ...ui,
-    statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen),
-    statusEarlier: isOpen ? withoutEarlier(ui.statusEarlier, [id]) : ui.statusEarlier
-  };
+  return { ...ui, statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen) };
 }
-var withoutEarlier = (presses, ids) => Object.fromEntries(Object.entries(presses).filter(([id]) => !ids.includes(id)));
 function foldAll2(ui, view, isOpening, now) {
   const drawn = { unfolded: ui.unfolded, statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) };
   const change = foldAllOn(view, ui.tab, drawn, isOpening);
@@ -3869,7 +3634,6 @@ function foldAll2(ui, view, isOpening, now) {
     ...ui,
     unfolded: change.unfolded,
     statusUnfolded: change.statusUnfolded,
-    statusEarlier: withoutEarlier(ui.statusEarlier, change.statusUnfolded.filter((id) => !ui.statusUnfolded.includes(id))),
     closedAll: ui.closedAll.filter((k) => change.unfolded.includes(k))
   };
   return collapses.reduce((acc, c) => {
@@ -4486,6 +4250,150 @@ function prClearActions(prState, links) {
   ];
 }
 
+// ../core/view/status-path.ts
+var LATER_TEXT = "Later";
+function milestonePath(shown) {
+  const done = shown.filter((m) => m.status === "done").sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt));
+  const underWay = shown.filter((m) => m.status === "working" || m.status === "waits-on-other");
+  const [next, ...later] = shown.filter((m) => m.status === "queued");
+  const dropped = shown.filter((m) => m.status === "dropped");
+  const onPath = [...done, ...underWay, ...next ? [next] : []];
+  const lineBelow = (n) => n >= onPath.length - 1 ? null : onPath[n + 1] === next ? "to-next" : "continues";
+  const pathSteps = onPath.map((m, n) => ({
+    milestone: m,
+    place: m === next ? "next" : m.status === "done" ? "done" : "now",
+    line: lineBelow(n),
+    startsLater: false
+  }));
+  const afterPath = [...later, ...dropped].map((m, n) => ({
+    milestone: m,
+    place: m.status === "dropped" ? "dropped" : "later",
+    line: null,
+    startsLater: n === 0 && later.length > 0
+  }));
+  return [...pathSteps, ...afterPath];
+}
+function namesOnlyMilestoneUnderWay(nowText, milestones) {
+  const said = stems(nowText);
+  return said.size > 0 && milestones.filter((m) => m.status === "working").some((m) => {
+    const row = stems(`${m.name} ${m.text}`);
+    return [...said].every((w) => row.has(w));
+  });
+}
+function workJoints(rows, line) {
+  const top = Math.min(...rows.map((r) => r.depth));
+  const last = rows.findLastIndex((r) => r.depth === top);
+  return rows.map((r, n) => {
+    const arm = r.depth !== top ? null : line === null && n === last ? "elbow" : "tee";
+    if (line !== null)
+      return { arm, beside: line };
+    return { arm, beside: n < last ? "connector" : null };
+  });
+}
+function isSpacedAbove(milestones, n, isCollapsed = () => false) {
+  const drawsNameOnly = (m) => m.text === null && m.was === null && milestoneRows(m, isCollapsed).length === 0;
+  const above = milestones[n - 1];
+  const m = milestones[n];
+  return above === undefined || m === undefined || m.startsLater || !drawsNameOnly(above);
+}
+
+// ../core/view/status-goal-page.ts
+var goalNotes = (g) => [
+  ...g?.now ? [{ kind: "now", text: g.now }] : [],
+  ...g?.was ? [{ kind: "was", text: g.was }] : []
+];
+var GOAL_HEADING = "Goal";
+var NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows where it's headed.";
+var MET_LABEL = "Goal met";
+function metMilestonesLine(milestones) {
+  const isEveryDone = milestones.length > 0 && milestones.every((m) => m.place === "done");
+  return isEveryDone ? namedList(milestones.map((m) => m.name)) : null;
+}
+function askSettingMark(holds) {
+  const oldestFirst = [...holds].sort((i, j) => (i.at ?? -Infinity) - (j.at ?? -Infinity));
+  const setter = oldestFirst.find((i) => i.kind === "question") ?? oldestFirst[0];
+  return setter ? { id: setter.id, kind: setter.kind } : null;
+}
+var asksLinkedTo = (items, links, id) => items.filter((i) => links[i.id]?.includes(id));
+function workCountText(m, o) {
+  const work = o.subjects.filter((s) => s.status !== "dropped" && o.serves[s.id] === m.id);
+  const done = work.filter((s) => s.status === "done").length;
+  const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
+  return isUnsaid ? `${done} of ${work.length} done` : null;
+}
+function heldWorkOf(o, askId) {
+  const links = o?.askSubjects[askId];
+  if (!o || !links?.length)
+    return [];
+  const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones.filter(isOpen) : [];
+  const targets = [...o.subjects.filter((s) => s.into === null && isOpen(s)), ...milestones];
+  const direct = links.flatMap((id) => targets.filter((work) => work.id === id));
+  if (direct.length)
+    return direct;
+  const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
+  return owner ? [owner] : [];
+}
+function milestoneRow(step, o, items, heldWork) {
+  const m = step.milestone;
+  const isOpen2 = isOpen(m);
+  const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
+  const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
+  const holds = items.filter((i) => {
+    const to = o.askSubjects[i.id] ?? [];
+    return to.some((id) => id === m.id || servingIds.has(id));
+  });
+  const isHeld = isOpen2 && holds.length > 0;
+  const ownHolds = holds.filter((i) => {
+    const owners = heldWork.get(i.id) ?? [];
+    return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
+  });
+  const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
+  const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
+  return {
+    id: m.id,
+    ...SUBJECT_MARKS[m.status],
+    ...isHeld ? { tone: heldToneOf(holds.map((i) => i.kind)) } : {},
+    name: m.name,
+    place: step.place,
+    line: step.line,
+    startsLater: step.startsLater,
+    isBold: isOpen2,
+    isMuted: step.place === "later" || step.place === "dropped" || step.place === "done",
+    foldCount: 0,
+    text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
+    was: isChanged ? m.was : null,
+    rows: isHeld ? askRows(m.id, askSettingMark(ownHolds), items, 1, null) : [],
+    subject: null
+  };
+}
+function goalPage(o, items) {
+  const g = o?.goal ?? null;
+  if (o === null || g === null)
+    return { goal: null, canRestoreGoal: o?.goalRemoved != null };
+  const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
+  const kept = o.milestones.filter((m) => m.status !== "dropped");
+  const shown = o.milestones.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
+  const isMet = g.metAt !== null;
+  const head = o.head;
+  const nowText = head ? head.description || head.title : null;
+  const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
+  const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork));
+  return {
+    goal: {
+      label: isMet ? MET_LABEL : GOAL_HEADING,
+      mark: isMet ? { mark: SUBJECT_MARKS.done.mark, tone: "success" } : null,
+      text: g.text,
+      isMet,
+      was: isWasShown ? g.was : null,
+      now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
+      milestonesLine: null,
+      milestones
+    },
+    canRestoreGoal: false
+  };
+}
+
 // ../core/domain/ledger-expiry.ts
 var STALE_AFTER = 12;
 var EXPIRED = "expired, unanswered";
@@ -5032,18 +4940,15 @@ function isChildRunning(c, now) {
 function isFinishedAfter(c, at) {
   return c.delegateState === "finished" && c.endedAt !== null && (at === null || c.endedAt > at);
 }
-function isChildSettled(c, now, lastLookAt) {
-  return c.delegateState === "finished" && c.endedAt !== null && lastLookAt !== null && c.endedAt <= lastLookAt && now - c.endedAt < CHILD_KEPT_MS;
-}
-function isChildShown(c, now, lastLookAt) {
-  return isChildRunning(c, now) || isFinishedAfter(c, lastLookAt);
+function isChildShown(c, now, seenAt) {
+  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
 }
 var LOOK_MIN_MS = 5000;
-function subjectSeenAt(o, id) {
+function workSeenAt(o, id) {
   return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
 }
 function isSubjectSeen(o, s) {
-  const seenAt = subjectSeenAt(o, s.id);
+  const seenAt = workSeenAt(o, s.id);
   return seenAt !== null && s.changedAt <= seenAt;
 }
 
@@ -5079,16 +4984,6 @@ function subjectInPlaceOf(o, m, items) {
 function doneRepeatOf(o, m) {
   return (x) => isOpen(m) && x.into === null && o.serves[x.id] === m.id && x.status === "done" && isNamedAlike(m.name, x.name);
 }
-function doneRepeatPlaces(unseen, isRepeat, rowCount) {
-  const keepsRow = (x) => textBeyondName(x.name, x.text) !== null;
-  const ordered = [...unseen.filter((x) => isRepeat(x) && keepsRow(x)), ...unseen.filter((x) => !isRepeat(x))];
-  const past = ordered.slice(rowCount);
-  return {
-    rows: ordered.slice(0, rowCount),
-    named: past.filter((x) => !isRepeat(x)),
-    folded: [...unseen.filter((x) => isRepeat(x) && !keepsRow(x)), ...past.filter(isRepeat)]
-  };
-}
 function isTitleRepeated(title, subjects, rows) {
   const drawnIds = new Set(rows.flatMap((r) => r.kind === "subject" ? [r.id] : []));
   const work = subjects.filter((x) => x.into === null);
@@ -5100,8 +4995,8 @@ function headPart(head, goal, subjects, rows) {
   if (head === null || goal !== null && !goal.isMet)
     return [];
   const title = goal === null && isTitleRepeated(head.title, subjects, rows) ? null : head.title;
-  const hasContentUnder = rows.length > 0 || goal === null && head.description !== null;
-  return hasContentUnder && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description, isTitle: true }] : [];
+  const isPageSubject = goal === null && (head.description !== null || subjects.length > 0);
+  return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description, isTitle: true }] : [];
 }
 var isHeldTone = (tone) => tone === "needsYou" || tone === "tasks";
 function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
@@ -5117,7 +5012,6 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
     mark: row.mark,
     tone: isHeldTone(m.tone) ? m.tone : row.tone,
     name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
-    foldId: null,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
     was: row.was,
@@ -5127,7 +5021,6 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
 }
 
 // ../core/view/status-page-build.ts
-var NEW_CLOSED_ROWS = 2;
 function openFoldRows(prefix, foldedOpen, ctx, depth) {
   if (foldedOpen.length === 0)
     return [];
@@ -5140,111 +5033,95 @@ function openFoldRows(prefix, foldedOpen, ctx, depth) {
       depth,
       ...SUBJECT_MARKS.queued,
       text: `${foldedOpen.length} more`,
-      subjectIds: []
+      workIds: []
     }
   ];
 }
-function doneFoldRows2(prefix, done, newClosed, foldCtx, depth, settled, foldsAlone) {
-  if (done.length + settled.length === 0)
-    return [];
-  if (done.length + settled.length === 1 && !foldsAlone)
-    return [
-      ...partRows(done, foldCtx, depth),
-      ...settled.map((c) => childRow(c, null, depth, finishedLine(c, foldCtx.now)))
-    ];
-  return [
-    {
-      kind: "done-fold",
-      id: `${prefix}done`,
-      depth,
-      text: `${done.length + settled.length}${newClosed.some((x) => x.status === "done") ? " more" : ""} done`,
-      rows: finishedRows(done, settled, foldCtx, depth + 1),
-      subjectIds: done.filter(foldCtx.isNew).map((x) => x.id)
-    }
-  ];
+function closedWorkRows(prefix, p, ctx, depth) {
+  const rows = p.closed.flatMap((w) => w.kind === "subject" ? partRows([w.subject], ctx, depth) : [childRow(w.child, null, depth, finishedLine(w.child, ctx.now))]);
+  return [...rows, ...namedFolds(prefix, p.named, depth)];
 }
-function foldedPartRows(prefix, p, ctx, foldCtx, depth, settled = [], foldsAlone = false) {
+function partWithFolds(prefix, p, ctx, depth) {
   return [
-    ...partRows(p.shown, ctx, depth, openFoldRows(prefix, p.foldedOpen, ctx, depth), namedFolds(prefix, p.named, depth)),
-    ...doneFoldRows2(prefix, p.foldedDone, p.newClosed, foldCtx, depth, settled, foldsAlone)
+    ...partRows(p.open, ctx, depth),
+    ...openFoldRows(prefix, p.foldedOpen, ctx, depth),
+    ...closedWorkRows(prefix, p, ctx, depth)
   ];
 }
 function buildOtherRows(args) {
-  const { hasMilestones, otherShown, otherFolded, otherUnseenClosed, otherNewClosed, settled, looseRows } = args;
-  const { ctx, foldCtx, isUnneeded, pageOrder } = args;
-  const otherCountedSubjects = otherFolded.filter((x) => isOpen(x) && isUnneeded(x) && isCounted(x));
-  const otherCounts = countsByMark(otherCountedSubjects);
-  const afterOtherOpen = [
-    ...openFoldRows("other-", otherFolded.filter((x) => isOpen(x) && !isUnneeded(x)), ctx, 0),
-    ...otherCounts.length === 0 ? [] : [
+  const { other, looseRows, ctx, foldCtx, isUnneeded, pageOrder } = args;
+  const counted = other.foldedOpen.filter((x) => isUnneeded(x) && isCounted(x));
+  const counts = countsByMark(counted);
+  const neededFolded = other.foldedOpen.filter((x) => !isUnneeded(x));
+  return [
+    ...looseRows,
+    ...partRows(other.open, ctx, 0),
+    ...openFoldRows("other-", neededFolded, ctx, 0),
+    ...counts.length === 0 ? [] : [
       {
         kind: "counts",
         id: "other-counts",
         depth: 0,
-        counts: otherCounts,
-        rows: partRows([...otherCountedSubjects].sort(pageOrder), foldCtx, 1)
+        counts,
+        rows: partRows([...counted].sort(pageOrder), foldCtx, 1)
       }
-    ]
-  ];
-  return [
-    ...hasMilestones ? looseRows(null, 0) : [],
-    ...partRows(otherShown, ctx, 0, afterOtherOpen, namedFolds("other-", otherUnseenClosed.slice(NEW_CLOSED_ROWS), 0)),
-    ...doneFoldRows2("other-", otherFolded.filter((x) => x.status === "done"), otherNewClosed, foldCtx, 0, hasMilestones ? settled : [], false)
+    ],
+    ...closedWorkRows("other-", other, ctx, 0)
   ];
 }
 var withoutRepeatedNames = (rows, isRepeat) => rows.map((r) => r.kind === "subject" && isRepeat(r.id) && r.text ? { ...r, name: r.text, text: null } : r);
 function buildGoalWithRows(args) {
-  const { o, items, g, underMilestones, loose, looseRows, running, look, now, isNew, ctx, foldCtx } = args;
+  const { o, items, g, underMilestones, loose, looseRows, look, isNew, ctx, foldCtx } = args;
   if (!g)
     return null;
-  const isWorkClosed = (m, p) => p.foldedOpen.length === 0 && !p.shown.some(isOpen) && !running.some((c) => isChildRunning(c, now) && (p.shown.some((x) => x.id === c.subjectId) || loose.some((l) => l.child === c && l.milestoneId === m.id)));
-  const workCount = (p) => p.shown.length + p.named.length + p.foldedOpen.length + p.foldedDone.length;
-  const isAllSeen = (m, p) => p.shown.length + p.named.length + p.foldedOpen.length === 0 && !loose.some((l) => l.milestoneId === m.id);
+  const looseCount = (m) => loose.filter((l) => l.milestoneId === m.id).length;
+  const workCount = (p) => p.open.length + p.closed.length + p.named.length + p.foldedOpen.length;
+  const milestoneOf = (m) => o?.milestones.find((x) => x.id === m.id);
+  const isSeenDone = (m, p) => {
+    const hasNoWorkLeft = workCount(p) + looseCount(m) === 0;
+    const isSeen = look !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= look;
+    return m.place === "done" && isSeen && hasNoWorkLeft;
+  };
   const withRows = (m, p) => {
-    const milestone = o?.milestones.find((x) => x.id === m.id);
+    const milestone = milestoneOf(m);
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false;
     const isRepeatId = (id) => o?.subjects.some((x) => x.id === id && isRepeat(x)) ?? false;
-    const partFoldRows = (q) => withoutRepeatedNames(foldedPartRows(`${m.id}-`, q, ctx, foldCtx, 1, [], q.foldedDone.some(isRepeat)), isRepeatId);
-    const hasLooseWork = loose.some((l) => l.milestoneId === m.id);
+    const workRows = (q) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId);
     const hasOwnAsk = m.rows.length > 0;
-    const inPlace = o && milestone && !hasLooseWork && !hasOwnAsk ? subjectInPlaceOf(o, milestone, items) : null;
-    const changedAt = milestone?.changedAt ?? Infinity;
-    const isShrunk = m.place === "done" && look !== null && changedAt <= look && isAllSeen(m, p);
-    const shrunk = (row, done) => ({
+    const canStandIn = looseCount(m) === 0 && !hasOwnAsk;
+    const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null;
+    const nameOnly = (row) => ({
       ...row,
       text: null,
       isMuted: true,
-      foldId: done.length > 0 ? `${m.id}-done` : null,
       foldCount: 0,
-      rows: finishedRows(done, [], foldCtx, 1)
+      rows: []
     });
     if (inPlace) {
       const isOther = (x) => x.id !== inPlace.id;
+      const isOtherClosed = (w) => w.kind === "delegate" || isOther(w.subject);
       const rest = {
-        shown: p.shown.filter(isOther),
-        newClosed: p.newClosed.filter(isOther),
-        named: p.named.filter(isOther),
-        foldedOpen: p.foldedOpen.filter(isOther),
-        foldedDone: p.foldedDone.filter(isOther)
+        open: p.open.filter(isOther),
+        closed: p.closed.filter(isOtherClosed),
+        named: p.named.filter(isOtherClosed),
+        foldedOpen: p.foldedOpen.filter(isOther)
       };
-      const asSubject = milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0), partFoldRows(rest), workCount(rest));
-      return isShrunk ? shrunk(asSubject, rest.foldedDone) : asSubject;
+      const asSubject = milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0), workRows(rest), workCount(rest));
+      return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
     }
-    const rows = [...m.rows, ...looseRows(m.id, 1), ...partFoldRows(p)];
-    return isShrunk ? shrunk(m, p.foldedDone) : {
-      ...m,
-      rows,
-      foldCount: rows.length === 0 ? 0 : workCount(p) + loose.filter((l) => l.milestoneId === m.id).length
-    };
+    const rows = [...m.rows, ...looseRows(m.id, 1), ...workRows(p)];
+    return isSeenDone(m, p) ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) };
   };
+  const partOf = (n) => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] };
   return {
     ...g,
-    milestonesFold: o?.goal ? metMilestonesFold(o.goal, g.milestones, (m) => isWorkClosed(m, underMilestones[g.milestones.indexOf(m)])) : null,
-    milestones: g.milestones.map((m, n) => withRows(m, underMilestones[n]))
+    milestonesLine: g.isMet && g.milestones.every((m, n) => isSeenDone(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
+    milestones: g.milestones.map((m, n) => withRows(m, partOf(n)))
   };
 }
 
 // ../core/view/status-page.ts
+var NEW_CLOSED_ROWS = 2;
 var OTHER_WORK = "Other work";
 var WAS_LABEL = "Prev: ";
 var WAS_MARK = "↩";
@@ -5272,9 +5149,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const hasMilestones = milestoneIds.size > 0;
   const isUnneeded = (x) => servedBy(x) === "none";
   const isOther = (x) => isUnneeded(x) || hasMilestones && milestoneOf(x) === null;
-  const running = (o?.children ?? []).filter((c) => isChildShown(c, now, look)).sort((x, y) => (y.lastActivityAt ?? y.startedAt) - (x.lastActivityAt ?? x.startedAt));
+  const running = (o?.children ?? []).filter((c) => isChildShown(c, now, o === null ? null : workSeenAt(o, c.id))).sort((x, y) => (y.lastActivityAt ?? y.startedAt) - (x.lastActivityAt ?? x.startedAt));
   const hasChildRow = (x) => running.some((c) => c.subjectId === x.id);
-  const unseenClosedOf = (part) => part.filter((x) => !isOpen(x) && isNew(x)).sort((x, y) => (y.closedAt ?? 0) - (x.closedAt ?? 0));
   const needed = subjects.filter((x) => !isUnneeded(x));
   const main = needed.filter((x) => !isOther(x));
   const other = subjects.filter(isOther);
@@ -5284,28 +5160,43 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const open = needed.filter((x) => isOpen(x) && !isFoldedUnderLater(x)).sort(pageOrder);
   const foldable = open.filter(canFold);
   const folded = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open.length - foldable.length)));
-  const split = (part, isLater = false, isRepeat = () => false) => {
-    const places = doneRepeatPlaces(unseenClosedOf(part), isRepeat, NEW_CLOSED_ROWS);
-    const isFoldedOpen = (x) => isOpen(x) && (folded.includes(x) || isLater && canFold(x));
+  const isFoldedOther = (x) => isUnneeded(x) ? canFold(x) : folded.includes(x);
+  const finishedAlone = running.flatMap((child) => {
+    const holder = subjects.find((x) => x.id === child.subjectId);
+    const isHeldByRow = holder !== undefined && (isOpen(holder) || isNew(holder));
+    return isChildRunning(child, now) || isHeldByRow ? [] : [{ child, milestoneId: holder === undefined ? null : milestoneOf(holder) }];
+  });
+  const finishedUnder = (milestoneId) => finishedAlone.filter((l) => l.milestoneId === milestoneId).map((l) => l.child);
+  const split = (part, finished, isFolded, isRepeat = () => false) => {
+    const newClosed = part.filter((x) => !isOpen(x) && isNew(x));
+    const asWork = (subject) => ({ kind: "subject", subject });
+    const unseenClosed = [
+      ...newestClosedFirst(newClosed.filter(isRepeat).map(asWork)),
+      ...newestClosedFirst([
+        ...newClosed.filter((x) => !isRepeat(x)).map(asWork),
+        ...finished.map((child) => ({ kind: "delegate", child }))
+      ])
+    ];
+    const openWork = part.filter(isOpen);
     return {
-      shown: [...part.filter((x) => isOpen(x) && !isFoldedOpen(x)), ...places.rows].sort(pageOrder),
-      newClosed: places.rows,
-      named: places.named,
-      foldedOpen: part.filter(isFoldedOpen),
-      foldedDone: [...places.folded, ...part.filter((x) => x.status === "done" && !isNew(x))]
+      open: openWork.filter((x) => !isFolded(x)).sort(pageOrder),
+      closed: unseenClosed.slice(0, NEW_CLOSED_ROWS),
+      named: unseenClosed.slice(NEW_CLOSED_ROWS),
+      foldedOpen: openWork.filter(isFolded)
     };
   };
-  const top = split(main.filter((x) => milestoneOf(x) === null));
+  const isFoldedMain = (x) => folded.includes(x);
+  const finishedApart = finishedUnder(null);
+  const top = split(main.filter((x) => milestoneOf(x) === null), hasMilestones ? [] : finishedApart, isFoldedMain);
   const underMilestones = (goalParts.goal?.milestones ?? []).map((m) => {
     const milestone = o?.milestones.find((x) => x.id === m.id);
-    return split(main.filter((x) => milestoneOf(x) === m.id), m.place === "later", o && milestone ? doneRepeatOf(o, milestone) : undefined);
+    return split(main.filter((x) => milestoneOf(x) === m.id), finishedUnder(m.id), m.place === "later" ? (x) => isFoldedMain(x) || canFold(x) : isFoldedMain, o && milestone ? doneRepeatOf(o, milestone) : undefined);
   });
-  const otherUnseenClosed = unseenClosedOf(other);
-  const otherNewClosed = otherUnseenClosed.slice(0, NEW_CLOSED_ROWS);
-  const isOtherFolded = (x) => !isOpen(x) ? x.status === "done" && !isNew(x) : isUnneeded(x) ? !isHeld(x) && !isNew(x) && !hasChildRow(x) : folded.includes(x);
-  const otherFolded = other.filter(isOtherFolded);
-  const otherShown = [...other.filter((x) => isOpen(x) && !otherFolded.includes(x)), ...otherNewClosed].sort(pageOrder);
-  const shownIds = new Set([...top.shown, ...underMilestones.flatMap((p) => p.shown), ...otherShown].map((x) => x.id));
+  const otherWork = split(other, hasMilestones ? finishedApart : [], isFoldedOther);
+  const shownIds = new Set([top, ...underMilestones, otherWork].flatMap((p) => [
+    ...p.open.map((x) => x.id),
+    ...p.closed.flatMap((w) => w.kind === "subject" ? [w.subject.id] : [])
+  ]));
   const ctx = {
     isNew,
     isHeld,
@@ -5317,22 +5208,16 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     now
   };
   const foldCtx = { ...ctx, running: [] };
-  const { loose, settled } = unplacedChildren(o?.children ?? [], {
-    subjects,
-    shownIds,
-    milestoneOf,
-    isSettled: (c) => isChildSettled(c, now, look),
-    running
+  const loose = running.flatMap((child) => {
+    if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? ""))
+      return [];
+    const holder = subjects.find((x) => x.id === child.subjectId);
+    return [{ child, milestoneId: holder === undefined ? null : milestoneOf(holder) }];
   });
   const looseRows = (milestoneId, depth) => loose.filter((l) => l.milestoneId === milestoneId).map((l) => childRow(l.child, null, depth));
   const otherRows = buildOtherRows({
-    hasMilestones,
-    otherShown,
-    otherFolded,
-    otherUnseenClosed,
-    otherNewClosed,
-    settled,
-    looseRows,
+    other: otherWork,
+    looseRows: hasMilestones ? looseRows(null, 0) : [],
     ctx,
     foldCtx,
     isUnneeded,
@@ -5342,7 +5227,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
   const g = goalParts.goal;
   const listRows = [
     ...hasMilestones ? [] : looseRows(null, 0),
-    ...foldedPartRows("", top, ctx, foldCtx, 0, hasMilestones ? [] : settled),
+    ...partWithFolds("", top, ctx, 0),
     ...otherRows.length > 0 ? [
       { kind: "part", id: "other", depth: 0, text: OTHER_WORK, description: null, isTitle: false },
       ...otherRows
@@ -5360,9 +5245,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     underMilestones,
     loose,
     looseRows,
-    running,
     look,
-    now,
     isNew,
     ctx,
     foldCtx
@@ -5377,8 +5260,10 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     syncText: statusSyncText(sync, now)
   }, o, (id) => collapsed.includes(id));
 }
-function seenSubjectIds(row) {
-  return row.kind === "subject" ? [row.id] : row.kind === "fold" || row.kind === "done-fold" ? row.subjectIds : [];
+function seenWorkIds(row) {
+  if (row.kind === "fold")
+    return row.workIds;
+  return row.kind === "subject" || row.kind === "child" ? [row.id] : [];
 }
 
 // ../core/view/session-view.ts
@@ -5763,7 +5648,6 @@ var PERSON_EVENTS = new Set([
   "collapse",
   "fold",
   "status-fold",
-  "status-earlier",
   "earlier",
   "show-options",
   "fold-all",
@@ -5789,7 +5673,6 @@ function resetUi(ui, now) {
     unfolded: ui.unfolded,
     closedAll: ui.closedAll,
     statusUnfolded: ui.statusUnfolded,
-    statusEarlier: ui.statusEarlier,
     optionsShown: ui.optionsShown
   };
 }
@@ -5861,8 +5744,6 @@ function handle(ui, view, e, now) {
       return withCommands(setFold(ui, e.fold, e.isOpen));
     case "status-fold":
       return withCommands(setStatusFold(ui, e.id, e.isOpen));
-    case "status-earlier":
-      return withCommands({ ...ui, statusEarlier: { ...ui.statusEarlier, [e.id]: (ui.statusEarlier[e.id] ?? 0) + 1 } });
     case "earlier":
       return withCommands({ ...ui, closedAll: [...ui.closedAll, e.fold] });
     case "show-options":
@@ -7215,7 +7096,7 @@ function upgradeStatus(saved) {
     nextId: Math.max(time2(o.nextId) ?? 1, subjects.length + 1),
     nextChildId: Math.max(time2(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time2(o.lastLookAt),
-    missedInLastLook: missedOf(o.missedInLastLook, new Set(subjects.map((s) => s.id))),
+    missedInLastLook: missedOf(o.missedInLastLook, new Set([...subjects, ...children].map((w) => w.id))),
     look: lookAt === null ? null : { startedAt: lookAt },
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
     changedAt: time2(o.changedAt),
@@ -8258,7 +8139,6 @@ var lookUiOf = (ui, view) => ({
   closedAll: ui.closedAll,
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
-  statusEarlier: ui.statusEarlier,
   typing: ui.typing
 });
 function changeEvents(c, ui, by) {
@@ -8270,8 +8150,6 @@ function changeEvents(c, ui, by) {
     return [{ type: "earlier", fold: c.earlier }];
   if ("toggleFold" in c)
     return [{ type: "status-fold", id: c.toggleFold, isOpen: !ui.statusUnfolded.includes(c.toggleFold) }];
-  if ("statusEarlier" in c)
-    return [{ type: "status-earlier", id: c.statusEarlier }];
   if ("showAsk" in c)
     return [{ type: "show-ask", id: c.showAsk, by }];
   return [{ type: "show-help", isShown: !ui.isHelpShown }];
@@ -9577,7 +9455,7 @@ function lineRise(r, now, heights) {
 var NO_TRACKS = { rows: new Map, order: [], drawnAt: 0 };
 
 // src/reshape-hold.ts
-var isTreeKind = (b) => b.kind === "status" || b.kind === "note" || b.kind === "fold";
+var isTreeKind = (b) => b.kind === "status" || b.kind === "note";
 var isReshaped = (was, b) => isTreeKind(was) && isTreeKind(b) && was.kind === b.kind && (was.depth !== b.depth || JSON.stringify([was.tree, was.path]) !== JSON.stringify([b.tree, b.path]));
 var holdsShape = (was, b, isHolding) => isHolding && isReshaped(was, b);
 
@@ -9971,11 +9849,10 @@ var geometryOf = (blocks, p) => ({
   step: p.step,
   room: p.rowTextRoom,
   inset: p.statusInset,
-  atText: new Map(blocks.map((b) => [b.id, b.isAtText === true])),
-  isDoneFoldLevel: p.isDoneFoldLevel
+  atText: new Map(blocks.map((b) => [b.id, b.isAtText === true]))
 });
 var hasAtText = (g) => [...g.atText.values()].some((at) => at);
-var movesLines = (from, to) => Math.abs(from.step - to.step) >= STEP_EPSILON || Math.abs(from.inset - to.inset) >= STEP_EPSILON || from.isDoneFoldLevel !== to.isDoneFoldLevel || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at);
+var movesLines = (from, to) => Math.abs(from.step - to.step) >= STEP_EPSILON || Math.abs(from.inset - to.inset) >= STEP_EPSILON || [...to.atText].some(([id, at]) => (from.atText.get(id) ?? at) !== at);
 var isReflowed = (b) => b.kind !== "pr" && (b.kind !== "row" || b.tree !== undefined && b.depth > 0);
 function heldAt(b, isAtText) {
   if (b.isAtText === true === isAtText)
@@ -10029,16 +9906,9 @@ class ReflowHold {
       p: {
         ...p,
         step: shown.step,
-        statusInset: hasAtText(shown) ? shown.inset : to.inset,
-        isDoneFoldLevel: shown.isDoneFoldLevel
+        statusInset: hasAtText(shown) ? shown.inset : to.inset
       }
     };
-  }
-  levelFor(isDoneFoldLevel, room, now) {
-    const shown = this.shown;
-    const w = this.waiting;
-    const isMoving = shown === null || shown.room !== room || w !== null && w.movesAt !== null && now >= w.movesAt;
-    return isMoving ? isDoneFoldLevel : shown.isDoneFoldLevel;
   }
   copyOf(b) {
     const paint = this.copyPaint;
@@ -10379,7 +10249,7 @@ var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
 var MARK_PT = 6 * SPACE_UNIT;
 var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
 var MIN_STEP_PT = 3 * SPACE_UNIT;
-var STATUS_DEEPEST_DEPTH = 3;
+var STATUS_DEEPEST_DEPTH = 2;
 var STATUS_INDENT_PT = {
   edge: EDGE_PT,
   mark: MARK_PT,
@@ -10396,10 +10266,9 @@ function pointNesting(width, s, isGoalMet) {
   const metInset = statusRowsInsetPt(isGoalMet);
   const step = indentStep(width, s, metInset);
   if (step > s.minStep)
-    return { step, inset: metInset, isDoneFoldLevel: false };
-  const textAt = (inset) => width - 2 * s.edge - s.mark - inset - s.deepest * step;
-  const inset = isGoalMet ? Math.min(metInset, Math.max(step, textAt(0) - s.minText)) : 0;
-  return { step, inset, isDoneFoldLevel: textAt(inset) < s.minText };
+    return { step, inset: metInset };
+  const roomPastText = width - 2 * s.edge - s.mark - s.deepest * step - s.minText;
+  return { step, inset: isGoalMet ? Math.min(metInset, Math.max(step, roomPastText)) : 0 };
 }
 function actionsOutdent(step, s) {
   return s.mark * (s.mark - step) / (s.mark - s.minStep);
@@ -10643,7 +10512,6 @@ var paneFit = (reported, zoom, isGoalMet) => {
     rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
     step: nesting.step,
     statusInset: nesting.inset,
-    isDoneFoldLevel: nesting.isDoneFoldLevel,
     tabRowRoom: Math.max(0, width - 2 * EDGE)
   };
 };
@@ -12963,8 +12831,6 @@ function doesOf2(k) {
     return { is: "view", change: { showAsk: p.askId } };
   if (p.action === "toggle-fold")
     return { is: "view", change: { toggleFold: p.foldId } };
-  if (p.action === "show-earlier")
-    return { is: "view", change: { statusEarlier: p.foldId } };
   if (p.action === "toggle-collapse")
     return { is: "nothing" };
   if (p.action === "type-goal")
@@ -12990,7 +12856,7 @@ function underLines(text, merged) {
   return [...text ? [text] : [], ...muted(merged ? mergedLine(merged, (t) => cellWidth(t) <= MERGED_CELLS) : null)];
 }
 var wasLine = (was) => was ? `${WAS_PREFIX}${was}` : null;
-function rowBlocks(row, isUnfolded, isCollapsed, presses) {
+function rowBlocks(row, isUnfolded, isCollapsed) {
   if (row.kind === "subject") {
     const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged);
     return [
@@ -13058,29 +12924,17 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
       { kind: "rule", id: row.id, text: row.text, ...row.isTitle && row.text ? { isTitle: true } : {} },
       ...row.description ? [{ ...note2(`${row.id} description`, row.description, "muted"), isAtEdge: true }] : []
     ];
-  if (row.kind === "earlier")
-    return [
-      {
-        kind: "more",
-        id: earlierBlockId(row, presses),
-        depth: row.depth,
-        text: row.text,
-        change: { statusEarlier: row.foldId }
-      }
-    ];
-  if (row.kind === "done-fold" || row.kind === "counts")
+  if (row.kind === "counts")
     return [
       {
         kind: "fold",
         id: row.id,
         depth: row.depth,
-        text: row.kind === "counts" ? countsText(row.counts) : row.text,
-        ...row.kind === "counts" ? {
-          counts: {
-            label: COUNTS_LABEL,
-            items: row.counts.map((c) => ({ mark: markOf3(c.mark, c.tone, false), text: c.text }))
-          }
-        } : {},
+        text: countsText(row.counts),
+        counts: {
+          label: COUNTS_LABEL,
+          items: row.counts.map((c) => ({ mark: markOf3(c.mark, c.tone, false), text: c.text }))
+        },
         isOpen: isUnfolded(row.id),
         change: { toggleFold: row.id }
       }
@@ -13100,30 +12954,16 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
     }
   ];
 }
-var withGap = (b, gap) => gap != null && (b.kind === "status" || b.kind === "note" || b.kind === "fold" || b.kind === "more") ? { ...b, gapAbove: gap } : b;
-var earlierBlockId = (row, presses) => `${row.id} ${presses(row.foldId)}`;
-function listBlocks(rows, isUnfolded, isCollapsed, presses) {
+var withGap = (b, gap) => gap != null && (b.kind === "status" || b.kind === "note" || b.kind === "fold") ? { ...b, gapAbove: gap } : b;
+function listBlocks(rows, isUnfolded, isCollapsed) {
   const gaps = statusGaps(rows);
-  return rows.map((r, n) => rowBlocks(r, isUnfolded, isCollapsed, presses).map((b, k) => k === 0 ? withGap(b, gaps[n]) : b));
+  return rows.map((r, n) => rowBlocks(r, isUnfolded, isCollapsed).map((b, k) => k === 0 ? withGap(b, gaps[n]) : b));
 }
-function milestoneBlock(m, lineAbove, hasWork, isUnfolded, isCollapsed) {
+function milestoneBlock(m, lineAbove, hasWork, isCollapsed) {
   const x = m.subject;
   const mark = markOf3(m.mark, m.tone, x?.isRunning ?? false);
   const path = { is: "milestone", above: lineAbove, below: m.line };
   const tree = hasWork && m.line === null ? { tree: [{ depth: 0, is: "down" }] } : {};
-  if (m.foldId !== null)
-    return {
-      kind: "fold",
-      id: m.id,
-      depth: 0,
-      text: m.name,
-      isOpen: isUnfolded(m.foldId),
-      change: { toggleFold: m.foldId },
-      level: textLevelOf(m),
-      mark,
-      path,
-      ...tree
-    };
   return {
     kind: "status",
     id: m.id,
@@ -13135,7 +12975,7 @@ function milestoneBlock(m, lineAbove, hasWork, isUnfolded, isCollapsed) {
     stall: x?.stall ?? null,
     under: underLines(m.text ? { text: m.text, level: textLevelOf(m) } : null, x?.merged ?? null),
     was: wasLine(m.was),
-    buttons: keyButtons(m.id, milestoneKeyPlan(m)),
+    buttons: [],
     ...foldOf(m, isCollapsed),
     path,
     ...tree
@@ -13149,7 +12989,7 @@ function jointStroke({ arm, beside }) {
   return arm === null ? null : { depth: 0, is: "arm" };
 }
 function besidePath(b, line, joint) {
-  if (b.kind !== "status" && b.kind !== "fold" && b.kind !== "note" && b.kind !== "more")
+  if (b.kind !== "status" && b.kind !== "note")
     return b;
   const stroke = joint ? jointStroke(joint) : null;
   return {
@@ -13180,7 +13020,7 @@ var headTitle = (id, text) => ({
   isStrong: true
 });
 function goalBlocks(page, ui) {
-  const { isUnfolded, isCollapsed, presses, goalField } = ui;
+  const { isUnfolded, isCollapsed, goalField } = ui;
   const g = page.goal;
   const heading = {
     kind: "heading",
@@ -13199,35 +13039,24 @@ function goalBlocks(page, ui) {
     headTitle("goal text", g.text),
     ...goalNotes(g).map((n) => n.kind === "was" ? { ...headNote("goal was", `${WAS_PREFIX}${n.text}`, "muted"), level: WAS_LEVEL } : headNote("goal now", n.text, "muted"))
   ].map(atText);
-  const fold = g.milestonesFold;
-  const foldLine = fold ? [
-    {
-      kind: "fold",
-      id: fold.id,
-      depth: 0,
-      text: fold.text,
-      isOpen: isUnfolded(fold.id),
-      change: { toggleFold: fold.id }
-    }
-  ] : [];
-  const shown = shownMilestones(g, isUnfolded);
+  const milestonesLine = g.milestonesLine === null ? [] : [note2("goal milestones", g.milestonesLine, "muted")];
+  const shown = shownMilestones(g);
   const path = shown.flatMap((m, n) => {
-    const unleveled = milestoneRows(m, isUnfolded, isCollapsed, presses);
-    const rows = ui.isDoneFoldLevel ? withDoneFoldsLevel(unleveled) : unleveled;
+    const rows = milestoneRows(m, isCollapsed);
     const joints = workJoints(rows, m.line);
     return [
-      ...isSpacedAbove(shown, n, isUnfolded, isCollapsed) ? [{ kind: "gap", id: `gap ${m.id}`, ...n > 0 ? { isMilestoneStep: true } : {} }] : [],
+      ...isSpacedAbove(shown, n, isCollapsed) ? [{ kind: "gap", id: `gap ${m.id}`, ...n > 0 ? { isMilestoneStep: true } : {} }] : [],
       ...m.startsLater ? [{ kind: "rule", id: "goal later", text: LATER_TEXT }] : [],
-      milestoneBlock(m, shown[n - 1]?.line ?? null, rows.length > 0, isUnfolded, isCollapsed),
-      ...listBlocks(rows, isUnfolded, isCollapsed, presses).map((bs, k) => bs.map((b) => besidePath(b, m.line, joints[k]))).flat()
+      milestoneBlock(m, shown[n - 1]?.line ?? null, rows.length > 0, isCollapsed),
+      ...listBlocks(rows, isUnfolded, isCollapsed).map((bs, k) => bs.map((b) => besidePath(b, m.line, joints[k]))).flat()
     ];
   });
   const milestones = g.mark ? path.map((b) => ({ ...b, isAtText: true })) : path;
-  return [heading, ...lines, ...foldLine, ...milestones];
+  return [heading, ...lines, ...milestonesLine, ...milestones];
 }
 function statusBlocks(view, ui) {
   const page = view.statusPage;
-  const { isUnfolded, isCollapsed, presses } = ui;
+  const { isUnfolded, isCollapsed } = ui;
   const empty = emptyTab(view, { tab: "overview", isGoalFieldOpen: ui.goalField !== null });
   if (empty) {
     const setGoal = empty.under?.is === "set-goal" ? empty.under : null;
@@ -13241,7 +13070,7 @@ function statusBlocks(view, ui) {
     return [emptyBlock("overview", empty, parts)];
   }
   const top = goalBlocks(page, ui);
-  const rows = listBlocks(unfoldedRows(page.rows, isUnfolded, isCollapsed, presses), isUnfolded, isCollapsed, presses).flat();
+  const rows = listBlocks(unfoldedRows(page.rows, isUnfolded, isCollapsed), isUnfolded, isCollapsed).flat();
   const isGapNeeded = rows.length > 0 && page.rows[0]?.kind !== "part";
   return isGapNeeded ? [...top, { kind: "gap", id: "gap rows" }, ...rows] : [...top, ...rows];
 }
@@ -13485,9 +13314,7 @@ function tabListBlocks(screen, ui) {
     return statusBlocks(screen.view, {
       isUnfolded: (id) => ui.statusUnfolded.includes(id),
       isCollapsed: (id) => screen.view.collapsed.includes(id),
-      presses: (id) => ui.statusEarlier[id] ?? 0,
-      goalField,
-      isDoneFoldLevel: screen.isDoneFoldLevel === true
+      goalField
     });
   }
   if (ui.tab === "prs")
@@ -13597,8 +13424,7 @@ function screenOf(followed, read, ui, o) {
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
-    pressReading: pressReadingOf(read, o.queue.copies),
-    isDoneFoldLevel: o.isDoneFoldLevel === true
+    pressReading: pressReadingOf(read, o.queue.copies)
   };
   const parts = chrome(screen, ui.tab);
   return {
@@ -13622,7 +13448,7 @@ var withReadShown = (read, shown) => shown.length === 0 ? read : {
 };
 
 // src/fetched.ts
-function screenAt(look, read, ui, sessionView, now, isDoneFoldLevel = false) {
+function screenAt(look, read, ui, sessionView, now) {
   const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut);
   const collapsed = (v) => collapsedOf(ui, v);
   const presses = {
@@ -13632,16 +13458,14 @@ function screenAt(look, read, ui, sessionView, now, isDoneFoldLevel = false) {
     collapsed,
     queue: look.queue,
     pressNote: noticeOf(ui, now),
-    unreachable: look.unreachable,
-    isDoneFoldLevel
+    unreachable: look.unreachable
   };
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) });
   return screenOf(look.followed, read, lookUi, presses);
 }
 function fittedScreen(look, ui, view, now, zoom) {
   const fit = paneFit(look, zoom, showsMetGoal(view && { is: "inbox", view }, ui));
-  const isLevel = look.reflow.levelFor(fit.isDoneFoldLevel, fit.rowTextRoom, now);
-  return { fit, screen: screenAt(look, look.read, ui, view, now, isLevel) };
+  return { fit, screen: screenAt(look, look.read, ui, view, now) };
 }
 var NONE_FETCHED = new Set;
 function fetchedIds(look, from, to, ui, now) {
@@ -15405,11 +15229,11 @@ var countsEl = (counts, chevron, t) => {
   const head = h_flex14().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
   return partedEl([head, ...rest], t.muted);
 };
-function namedFoldEl(text, chevron, color) {
+function namedFoldEl(text, chevron, t) {
   const words = text.split(" ").filter((word) => word);
   return h_flex14().flex_wrap().min_w(0).children([
-    ...wordEls(words.slice(0, -1).join(" "), color),
-    lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(color), [chevron])
+    ...wordEls(words.slice(0, -1).join(" "), t.muted),
+    lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(t.muted), [chevron])
   ]);
 }
 function foldEl(b, p, isInert) {
@@ -15423,12 +15247,10 @@ function foldEl(b, p, isInert) {
     does: { is: "view", change: b.change }
   };
   const fold = b.kind === "fold" ? b : null;
-  const mark = fold?.mark;
-  const color = fold?.level === "faint" ? faintOf(t) : t.muted;
-  const chevronOf = (f) => foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: f.level ?? "muted" });
-  const text = fold === null ? div25().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), color);
-  const line = h_flex14().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(color).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).when(mark !== undefined, (e) => e.child(markEl(mark ?? null, t))).child(text);
-  return nestedEl(h_flex14(), `fold ${b.id}`, mark === undefined ? b.depth : 0, p).pl(mark === undefined && fold?.isAtEdge !== true ? TEXT_X : EDGE).py(padOf(b)).items_start().child(line);
+  const chevronOf = (f) => foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: "muted" });
+  const text = fold === null ? div25().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
+  const line = h_flex14().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).child(text);
+  return nestedEl(h_flex14(), `fold ${b.id}`, b.depth, p).pl(fold?.isAtEdge === true ? EDGE : TEXT_X).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -15535,8 +15357,8 @@ function isPaneShown(paneId, panes, spaces, window2, tabId) {
   return window2?.active === true && tab?.active === true && (!tab.zoomed || own.zoomed);
 }
 function statusPlaced(blocks, heightOf, page, room) {
-  const standIns = (page.goal?.milestones ?? []).flatMap((m) => m.subject ? [[m.id, seenSubjectIds(m.subject)]] : []);
-  const subjects = new Map([...statusListRows(page).map((r) => [r.id, seenSubjectIds(r)]), ...standIns]);
+  const standIns = (page.goal?.milestones ?? []).flatMap((m) => m.subject ? [[m.id, seenWorkIds(m.subject)]] : []);
+  const work = new Map([...statusListRows(page).map((r) => [r.id, seenWorkIds(r)]), ...standIns]);
   const rows = [];
   let y = 0;
   for (const { block, above } of spacesOf(blocks, () => false)) {
@@ -15544,15 +15366,15 @@ function statusPlaced(blocks, heightOf, page, room) {
     if (height === undefined)
       return null;
     y += above;
-    const ids = subjects.get(block.id) ?? [];
+    const ids = work.get(block.id) ?? [];
     if (ids.length > 0)
-      rows.push({ top: y + padOf(block), subjects: ids });
+      rows.push({ top: y + padOf(block), work: ids });
     y += height;
   }
   return { rows, height: y, room };
 }
 function inViewAt({ rows, room }, scrollY) {
-  return rows.filter((r) => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap((r) => r.subjects);
+  return rows.filter((r) => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap((r) => r.work);
 }
 function statusDrawn(sessionId, read, view, blocks, heights, room) {
   if (sessionId === null || read === null)

@@ -44,7 +44,6 @@ export type UiEvent =
   | { type: 'collapse'; id: string; isCollapsed: boolean }
   | { type: 'fold'; fold: FoldKind; isOpen: boolean }
   | { type: 'status-fold'; id: string; isOpen: boolean }
-  | { type: 'status-earlier'; id: string }
   | { type: 'earlier'; fold: FoldKind }
   | { type: 'show-options'; id: string }
   | { type: 'fold-all'; isOpening: boolean | null }
@@ -98,7 +97,6 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     unfolded: [],
     closedAll: [],
     statusUnfolded: [],
-    statusEarlier: {},
     optionsShown: [],
     typing: null,
     drafts: {},

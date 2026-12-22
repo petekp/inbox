@@ -93,8 +93,8 @@ export const MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT
 /** The smallest indent step, which still sets a child's mark to the right of its parent's. */
 export const MIN_STEP_PT = 3 * SPACE_UNIT
 
-/** The deepest a Status row steps in: a child of a finished subject in a milestone's done fold. */
-export const STATUS_DEEPEST_DEPTH = 3
+/** The deepest a Status row steps in: a child of a subject under a milestone. */
+export const STATUS_DEEPEST_DEPTH = 2
 
 /** What sets a nested list's indent step, in one unit: its side edges, its mark column, the step's floor, the text its deepest row keeps, and that row's depth. */
 export type IndentSizes = { edge: number; mark: number; minStep: number; minText: number; deepest: number }
@@ -122,23 +122,21 @@ export function indentStep(width: number, s: IndentSizes, inset = 0): number {
 /** How much further in a Status page's rows sit in the point looks: a mark's width under a met goal, whose milestones start at its text. */
 export const statusRowsInsetPt = (isGoalMet: boolean): number => (isGoalMet ? MARK_PT : 0)
 
-/** How a point look nests its Status rows: each depth's step, how much further in its milestones sit, and whether an open done fold's rows sit level with it. */
-export type PointNesting = { step: number; inset: number; isDoneFoldLevel: boolean }
+/** How a point look nests its Status rows: each depth's step, and how much further in its milestones sit. */
+export type PointNesting = { step: number; inset: number }
 
 /**
  * How a point look nests Status rows in a list `width` wide, so the deepest row keeps `minText` of text as long as it
  * can. The step shrinks first (`indentStep`). At `minStep`, a met goal's milestones, which start a mark further in, step
- * in less too, down to one step, as the terminal steps them in. Past that, an open done fold's rows stop stepping in
- * under its line, as in `cellNesting`.
+ * in less too, down to one step, as the terminal steps them in.
  */
 export function pointNesting(width: number, s: IndentSizes, isGoalMet: boolean): PointNesting {
   const metInset = statusRowsInsetPt(isGoalMet)
   const step = indentStep(width, s, metInset)
-  if (step > s.minStep) return { step, inset: metInset, isDoneFoldLevel: false }
-  const textAt = (inset: number) => width - 2 * s.edge - s.mark - inset - s.deepest * step
-  const inset = isGoalMet ? Math.min(metInset, Math.max(step, textAt(0) - s.minText)) : 0
+  if (step > s.minStep) return { step, inset: metInset }
+  const roomPastText = width - 2 * s.edge - s.mark - s.deepest * step - s.minText
 
-  return { step, inset, isDoneFoldLevel: textAt(inset) < s.minText }
+  return { step, inset: isGoalMet ? Math.min(metInset, Math.max(step, roomPastText)) : 0 }
 }
 
 /** The fewest cells a Status row's text keeps in the terminal and omp, about a long word's width, before rows step in less. */
@@ -146,9 +144,6 @@ export const MIN_TEXT_COLUMN_CELLS = 10
 
 /** The terminal and omp's indent steps, in cells: the full step, its arm and a space, and the narrow step, its arm alone. */
 export const STATUS_STEP_CELLS = { full: 3, narrow: 2 } as const
-
-/** How a whole-cell look steps its Status rows in: each depth's step, and whether an open done fold's rows sit level with it. */
-export type CellNesting = { step: number; isDoneFoldLevel: boolean }
 
 /** Where a whole-cell look draws its deepest Status row's mark, in cells past the list's mark column, at each `step`. */
 export type DeepestMarkAt = (step: number) => number
@@ -160,16 +155,14 @@ export const terminalDeepestAt =
     step * (STATUS_DEEPEST_DEPTH + (isGoalMet ? 1 : 0))
 
 /**
- * How the terminal and omp nest Status rows in `columns` cells, counted from the list's mark column to the last cell its
+ * The step the terminal and omp nest Status rows by in `columns` cells, counted from the list's mark column to the last cell its
  * text may take, after marks `markCells` wide, with the deepest row's mark at `deepestAt`. They lay out in whole cells,
- * so the step drops from full to narrow when the deepest row would keep less than `MIN_TEXT_COLUMN_CELLS` of text. Past
- * that, an open done fold's rows stop stepping in under its line.
+ * so the step drops from full to narrow when the deepest row would keep less than `MIN_TEXT_COLUMN_CELLS` of text.
  */
-export function cellNesting(columns: number, markCells: number, deepestAt: DeepestMarkAt): CellNesting {
-  const keepsText = (step: number) => columns - markCells - deepestAt(step) >= MIN_TEXT_COLUMN_CELLS
-  if (keepsText(STATUS_STEP_CELLS.full)) return { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
+export function cellStep(columns: number, markCells: number, deepestAt: DeepestMarkAt): number {
+  const textAtFull = columns - markCells - deepestAt(STATUS_STEP_CELLS.full)
 
-  return { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: !keepsText(STATUS_STEP_CELLS.narrow) }
+  return textAtFull >= MIN_TEXT_COLUMN_CELLS ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow
 }
 
 /**

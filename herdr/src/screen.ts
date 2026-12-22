@@ -174,8 +174,6 @@ type LookPresses = {
   pressNote?: { text: string; isError: boolean } | null
   /** Since when the session's machine has not answered, or null while it answers. */
   unreachable?: Unreachable | null
-  /** Whether the pane is too narrow for the Status page's deepest rows (`LookScreen.isDoneFoldLevel`). */
-  isDoneFoldLevel?: boolean
 }
 
 /** What the look draws now for the terminal it follows, with the session it read for it. */
@@ -203,7 +201,6 @@ export function screenOf(
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
     pressReading: pressReadingOf(read, o.queue.copies),
-    isDoneFoldLevel: o.isDoneFoldLevel === true,
   }
 
   const parts = chrome(screen, ui.tab)

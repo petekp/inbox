@@ -87,8 +87,6 @@ export type UiState = {
   /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
   closedAll: FoldKind[]
   statusUnfolded: string[]
-  /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
-  statusEarlier: Record<string, number>
   optionsShown: string[]
 
   typing: string | null

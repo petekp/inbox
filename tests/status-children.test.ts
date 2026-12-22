@@ -219,7 +219,6 @@ test('the page lists running work linked to no subject first, then each subject 
     '├ ● Review r1',
     '└ ● Review r2',
     '○ Docs: outline ready',
-    '✓ Fade-out',
   ])
 })
 
@@ -321,7 +320,7 @@ test('a subject with a child row under it never folds, so its child stays under 
   expect(draw(sevenWithChildren).at(-1)).toBe('○ 2 more')
 })
 
-test('a running child of a done subject in the done fold shows once, at the top of the list', () => {
+test('a running child of a done subject the person has seen shows once, at the top of the list', () => {
   const now = 100 * MIN
   const done = after(null, 'NEW: working | Offline mode | queue built\nNEW: working | Sync retry | drafted', 10 * MIN)
   const seen = lookEnded(
@@ -332,10 +331,8 @@ test('a running child of a done subject in the done fold shows once, at the top 
   const child = { ref: 't1', kind: 'subagent' as const, name: 'Review', startedAt: 40 * MIN, endedAt: null }
   const o = after(withChild(seen, { ...child, lastActivityAt: now - MIN }, now), 'LINK: c1 | s1', 50 * MIN)
   const rows = page(o, now).rows
-  const drawn = rows.flatMap(r => (r.kind === 'done-fold' ? r.rows : [r]))
 
-  expect(rows.some(r => r.kind === 'done-fold')).toBe(true)
-  expect(drawn.filter(r => r.kind === 'child').map(r => r.depth)).toEqual([0])
+  expect(rows.map(r => [r.kind, r.depth])).toEqual([['child', 0]])
 })
 
 test('a child row says what its work does: a delegate shows the focus its session publishes to Herdr, else its name in words, and a subagent its description', () => {

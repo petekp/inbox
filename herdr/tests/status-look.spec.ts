@@ -5,7 +5,7 @@ import { pressFile } from '../../core/remote/herdr-press-file'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import { statusListRows } from '../../core/view/status-folds'
-import { seenSubjectIds } from '../../core/view/status-page'
+import { seenWorkIds } from '../../core/view/status-page'
 import type { StatusDrawn } from '../src/status-look'
 import { PANEL_LABEL } from '../../core/remote/herdr-labels'
 import { BESIDE_PANES_KEY } from '../src/follow'
@@ -24,7 +24,7 @@ function demoPlaced(room: number) {
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview'))
   const placed = statusPlaced(blocks, () => BLOCK_HEIGHT, screen.view.statusPage, room)
-  const subjects = statusListRows(screen.view.statusPage).flatMap(seenSubjectIds)
+  const subjects = statusListRows(screen.view.statusPage).flatMap(seenWorkIds)
 
   return { placed: placed!, subjects, blocks, screen }
 }
@@ -38,7 +38,7 @@ test('every subject row on the Status counts as on screen when the whole list fi
 test('in a list that scrolls, the rows whose first line lies between the edge fades at the current scroll count', () => {
   const room = 250
   const lastTop = 200 + room - LINE_HEIGHT
-  const rows = [0, 199, 200, lastTop, lastTop + 1].map((top, i) => ({ top, subjects: [`s${i}`] }))
+  const rows = [0, 199, 200, lastTop, lastTop + 1].map((top, i) => ({ top, work: [`s${i}`] }))
   expect(inViewAt({ rows, height: 1_000, room }, 200)).toEqual(['s2', 's3'])
   expect(inViewAt({ rows, height: 1_000, room }, 0)).toEqual(['s0', 's1', 's2'])
 })
@@ -104,7 +104,7 @@ const drawnOf = (sessionId: string, placed: StatusDrawn['placed'], writtenAt = N
   placed,
 })
 
-const fitting = { rows: [{ top: 0, subjects: ['a'] }], height: 40, room: 400 }
+const fitting = { rows: [{ top: 0, work: ['a'] }], height: 40, room: 400 }
 
 function checksEverySecond(look: InstanceType<typeof StatusLook>, from: number, to: number) {
   const ended = []
@@ -171,7 +171,7 @@ test('rows count only once their places stayed the same for a springâ€™s settle 
   expect(shownAfter([], [NOW + 7_000])).toEqual({})
   expect(shownAfter([[at, fitting]], [at + HEIGHT_SETTLE_MS])).toEqual({ a: at + HEIGHT_SETTLE_MS })
   expect(shownAfter([[at, fitting]], [at + HEIGHT_SETTLE_MS - 1])).toEqual({})
-  const moved = { ...fitting, rows: [{ top: 8, subjects: ['a'] }] }
+  const moved = { ...fitting, rows: [{ top: 8, work: ['a'] }] }
   const later = at + HEIGHT_SETTLE_MS - 1
   expect(
     shownAfter(
@@ -309,7 +309,7 @@ test('the Inbox view counts the Status rows between the edge fades at the listâ€
   const between = (y: number) =>
     placed.rows
       .filter(r => r.top >= y && r.top + LINE_HEIGHT <= y + room)
-      .flatMap(r => r.subjects)
+      .flatMap(r => r.work)
       .sort()
 
   const atMiddle = await shownWith(scrollY)

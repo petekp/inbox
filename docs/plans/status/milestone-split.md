@@ -7,7 +7,7 @@ A milestone can collect far more work than one outcome. One session's "Fixes mer
 The mark `too big, N subjects, room for R` goes on an open milestone that more than `MILESTONE_SUBJECTS` subjects serve, open or done, when two or more of them are open and the goal has room for another milestone. `tooBigMilestones` in `core/domain/status-prompt-goal.ts` decides it, and R is how many more milestones the goal can hold.
 
 - The limit is 6, as many as the open subjects the page keeps (`OPEN_SUBJECTS`). Past it, the milestone collects whatever work comes along instead of naming one outcome.
-- Done subjects count, since a catch-all milestone grows by collecting finished work. The page folds the done ones the person has seen into one "N done" row, but the milestone still names no single outcome.
+- Done subjects count, since a catch-all milestone grows by collecting finished work. The page leaves out the done ones the person has seen, but the milestone still names no single outcome.
 - Two or more must be open, so a split moves real work. A milestone with one open subject left is nearly finished, and splitting that subject off would give a milestone named after one subject.
 - With no room, nothing can be split, so the mark stays off rather than ask every call for a move it cannot make.
 

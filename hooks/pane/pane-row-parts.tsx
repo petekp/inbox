@@ -5,7 +5,6 @@ import { RESULT_MARK_CELLS, toneSvg } from './desktop-svg'
 import { closedTitleTint } from './pane-title-tint'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import type { CountsUnits } from '../../core/view/status-folds'
-import type { FoldProps } from './fold-client'
 import { foldClient } from './pane-row-clients'
 import { heldClients } from './held-clients'
 import { LIST_MARGIN_PT, ROW_PAD_PT } from '../../core/view/layout'
@@ -303,7 +302,7 @@ export function paneRowParts(
     padY = DESKTOP_ROW_PAD,
     units?: CountsUnits,
     textAt: number = ROW_COLUMNS.tree.textAt,
-    status?: FoldProps['status'],
+    isStatusLine = false,
   ) =>
     hasClient ? (
       <Box key={`fold-row-${key}`} position="relative" width="100%">
@@ -316,7 +315,7 @@ export function paneRowParts(
           isUnfolded,
           chevron: foldGlyph(isUnfolded),
           padY,
-          ...(status ? { status } : {}),
+          ...(isStatusLine ? { isStatusLine } : {}),
           colors: {
             rest: isInline ? null : (pal.card ?? null),
             text: pal.age,
@@ -338,7 +337,6 @@ export function paneRowParts(
   /** The lines a desktop fold row takes: its chevron's height, in the pane's scroll rows. */
   const desktopFoldLinesOf = (lines: number, padPt = ROW_PAD_PT): Lines | null =>
     hasClient && 'Svg' in elements ? exactly((2 * padPt + lines * DESKTOP_LINE_PT) / DESKTOP_ROW_PT) : null
-  const desktopFoldLines = desktopFoldLinesOf(1)
   /** The button that lists the rest of a Closed fold. */
   const earlierButton = (kind: FoldKind, label: string) => (
     <Button plain dimColor key={`earlier-${kind}`} label={label} onPress={() => void showEarlier(kind)} />
@@ -505,7 +503,6 @@ export function paneRowParts(
     titleGap,
     foldButton,
     foldRow,
-    desktopFoldLines,
     desktopFoldLinesOf,
     closedFold,
     undoPlace,

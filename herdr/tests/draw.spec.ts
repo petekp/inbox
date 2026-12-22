@@ -226,11 +226,11 @@ test('the Status page draws the goal’s and each row’s buttons in their plans
   }
 })
 
-test('the Status page draws the goal’s milestones on a path: a seen done one as its fold, the line from each to the next and beside its work, dashed into the next one, and Later above the ones that wait', () => {
+test('the Status page draws the goal’s milestones on a path: a seen done one as its name, the line from each to the next and beside its work, dashed into the next one, and Later above the ones that wait', () => {
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview'))
   const drawn = screen.view.statusPage.goal!.milestones.map(m => blocks.find(b => b.id === m.id)!)
-  expect(drawn.map(b => b.kind)).toEqual(['fold', 'status', 'status', 'status', 'status'])
+  expect(drawn.map(b => b.kind)).toEqual(['status', 'status', 'status', 'status', 'status'])
   expect(drawn.map(b => ('path' in b ? b.path : null))).toEqual([
     { is: 'milestone', above: null, below: 'continues' },
     { is: 'milestone', above: 'continues', below: 'continues' },
@@ -242,39 +242,35 @@ test('the Status page draws the goal’s milestones on a path: a seen done one a
   expect(blocks.findIndex(b => b.id === 'goal later')).toBe(blocks.findIndex(b => b.id === 'm5') - 1)
 })
 
-test('a met goal draws a ✓ in the success tone beside its Goal met label, its lines at the text column, and its milestones folded into a line that names them with the chevron after, which opens to the milestones, and its field at the text column', () => {
+test('a met goal draws a ✓ in the success tone beside its Goal met label, its lines at the text column, and one line that names its milestones in place of them, and its field at the text column', () => {
   const s = demoSession(NOW, AGENT)
   const o = s.ledger.overview!
   const met = {
     ...o,
     goal: { ...o.goal!, metAt: NOW },
     milestones: o.milestones.map(m => ({ ...m, status: 'done' as const })),
-    subjects: o.subjects.map(x => ({ ...x, status: 'done' as const, closedAt: NOW - 1 })),
+    subjects: o.subjects.map(x => (x.id === 's2' ? x : { ...x, status: 'done' as const, closedAt: NOW - 1 })),
+    serves: { ...o.serves, s2: 'none' },
     children: [],
     lastLookAt: NOW,
   }
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
   const view = sessionView({ ...s, ledger: { ...s.ledger, overview: met } }, NOW, SETTLED_MS, holds)
   const screen = { ...demoScreen(), view }
-  const fold = view.statusPage.goal!.milestonesFold!
-  const shut = tabBlocks(screen, uiOn('overview'))
-  const open = tabBlocks(screen, uiOn('overview', { statusUnfolded: [fold.id] }))
+  const names = view.statusPage.goal?.milestonesLine
+  const drawn = tabBlocks(screen, uiOn('overview'))
   const milestoneIds = view.statusPage.goal!.milestones.map(m => m.id)
 
-  expect(shut.find(b => b.id === 'goal heading')).toMatchObject({
+  expect(drawn.find(b => b.id === 'goal heading')).toMatchObject({
     text: 'Goal met',
     mark: { text: '✓', tone: 'success' },
   })
-  expect(shut.find(b => b.id === 'goal text')).toMatchObject({ isAtEdge: false })
-  expect(shut.find(b => b.id === fold.id)).toMatchObject({
-    kind: 'fold',
-    text: fold.text,
-    isOpen: false,
-  })
-  expect(shut.some(b => milestoneIds.includes(b.id))).toBe(false)
-  expect(open.find(b => b.id === fold.id)).toMatchObject({ isOpen: true })
-  expect(open.filter(b => milestoneIds.includes(b.id)).map(b => b.id)).toEqual(milestoneIds)
-  expect(shut.find(b => b.id === 'head')).toMatchObject({ kind: 'rule', isTitle: true })
+  expect(drawn.find(b => b.id === 'goal text')).toMatchObject({ isAtEdge: false })
+  expect(names).toBeTruthy()
+  expect(drawn.filter(b => 'text' in b && b.text === names)).toHaveLength(1)
+  expect(drawn.some(b => b.kind === 'fold')).toBe(false)
+  expect(drawn.some(b => milestoneIds.includes(b.id))).toBe(false)
+  expect(drawn.find(b => b.id === 'head')).toMatchObject({ kind: 'rule', isTitle: true })
   expect(tabBlocks(screen, uiOn('overview', { typing: 'goal' })).find(b => b.id === 'goal field')).toMatchObject({
     isAtEdge: false,
   })

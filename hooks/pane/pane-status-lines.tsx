@@ -16,7 +16,7 @@ import { STATUS_TEXT_LINES, type StatusBranch, type StatusStall } from '../../co
 import { statusNameSpans } from './status-name-spans'
 import { desktopSpanLines, type TerminalSpan, terminalSpanLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
-import { cellNesting, terminalDeepestAt } from '../../core/view/layout'
+import { cellStep, terminalDeepestAt } from '../../core/view/layout'
 import { paneDesktopTree } from './pane-desktop-tree'
 import { desktopTextLines } from './pane-status-tops'
 import type { Drawn, Lines } from './pane-status-tops'
@@ -38,14 +38,12 @@ export function paneStatusLines({
   Pick<PaneRowLines, 'markWidth' | 'branch' | 'desktopHairline'>) {
   /** Where a Status row's mark sits in the terminal: in the head's column, so the list lines up with it. */
   const statusMarkAt = TREE_LINE_AT
-  /** How the terminal nests Status rows in this list's width. */
-  const nesting = cellNesting(
+  /** How far each depth of a Status row steps in on the terminal, in cells. */
+  const statusStep = cellStep(
     listColumns - 1 - statusMarkAt,
     markWidth,
     terminalDeepestAt(view.statusPage.goal?.isMet === true),
   )
-  /** How far each depth of a Status row steps in on the terminal, in cells. */
-  const statusStep = nesting.step
   /** The text column of a Status line at `depth`, in cells on the terminal and in points on desktop. */
   const statusTextWidth = (depth: number) =>
     look === 'desktop'
@@ -137,7 +135,6 @@ export function paneStatusLines({
   return {
     statusMarkAt,
     statusStep,
-    isDoneFoldLevel: look === 'terminal' && nesting.isDoneFoldLevel,
     fitsStatusLine,
     statusTextWidth,
     desktopBlockWidth,

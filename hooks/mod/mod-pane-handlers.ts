@@ -89,7 +89,6 @@ export function paneHandlers(m: Mod): PaneHandlers {
     setFold: (fold, isOpen) => sendEvent({ type: 'fold', fold, isOpen }),
     showEarlier: fold => sendEvent({ type: 'earlier', fold }),
     setStatusFold: (id, isOpen) => sendEvent({ type: 'status-fold', id, isOpen }),
-    showStatusEarlier: id => sendEvent({ type: 'status-earlier', id }),
     runPress: runButtonPress,
     readAgain: () => readAgain(m),
     resume: () => resume(m),

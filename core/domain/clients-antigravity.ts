@@ -143,10 +143,6 @@ export const ANTIGRAVITY: Client = {
       kind: 'different',
       reason: "The goal's buttons take clicks only, since the Status page selects no row.",
     },
-    'status-done-fold': {
-      kind: 'different',
-      reason: 'A done fold takes clicks only, since the Status page selects no row.',
-    },
     'status-named-fold': { kind: 'full' },
     'status-parent-fold': {
       kind: 'different',
