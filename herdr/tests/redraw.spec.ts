@@ -125,7 +125,7 @@ async function longListOn(clock: HostTasks) {
   Object.assign(scroll, at)
   panel.panel.scroll?.read()
   draw()
-  await clock.advance(10_000)
+  await clock.advance(100)
   const sizes: number[] = []
   const { paint } = panel
   panel.paint = () => {
@@ -138,7 +138,7 @@ async function longListOn(clock: HostTasks) {
   }
   pane.stopNext(1)
   draw()
-  await clock.advance(10_000)
+  await clock.advance(200)
   const [, short = 0, wide = 0] = sizes
   expect(wide).toBeGreaterThan(short)
   draws.length = 0
@@ -160,11 +160,11 @@ test('a list whose wider draw is always stopped rests on the rows in view, with 
   const { draws, draw, sizes, short, wait, stopWider } = await longListOn(new HostTasks(false))
   stopWider()
   draw()
-  await wait(60)
+  await wait(10)
   expect([draws.filter(d => !d.isFinished).length, draws.at(-1)?.isFinished, sizes.at(-1)]).toEqual([4, true, short])
   const rested = draws.length
   draw()
-  await wait(60)
+  await wait(10)
   expect(draws.slice(rested).map(d => d.isFinished)).toEqual([true])
 })
 
@@ -173,13 +173,13 @@ test('a list at rest after its last try tries the wider draw again as soon as it
   const { draws, draw, scroll, sizes, short, wide, wait, lookCheck, stopWider } = await longListOn(clock)
   stopWider()
   draw()
-  while (draws.filter(d => !d.isFinished).length < 4) await clock.advance(50)
-  while (!draws.at(-1)?.isFinished) await clock.advance(50)
-  expect(sizes.at(-1)).toBe(short)
+  const stops = () => draws.filter(d => !d.isFinished).length
+  for (let i = 0; i < 100 && (stops() < 4 || !draws.at(-1)?.isFinished); i++) await clock.advance(50)
+  expect([stops(), sizes.at(-1)]).toEqual([4, short])
   elements.stopAt = Infinity
   Object.assign(scroll, { y: 30 })
   lookCheck()
-  await wait(10)
+  await wait(1)
   expect(sizes.at(-1)).toBeGreaterThanOrEqual(wide)
 })
 
@@ -191,7 +191,7 @@ test('a short draw and the wider one after it use up one try, so a list drawn in
   await clock.advance(1_000)
   expect(draws.filter(d => !d.isFinished).length).toBe(3)
   elements.stopAt = Infinity
-  await wait(10)
+  await wait(2)
   expect([draws.at(-1)?.isFinished, sizes.at(-1)]).toEqual([true, wide])
 })
 
