@@ -11,7 +11,7 @@ import { InsetWraps } from './inset-wraps'
 import type { BackCount } from './paint-bar'
 import { MessageLook } from './paint-message'
 import { ReflowHold } from './reflow-hold'
-import type { SessionPage } from './session-page'
+import type { PanePages } from './pane-pages'
 import { SpentLeaves } from './spent-leaves'
 import { TabCounts } from './tab-counts'
 import type { TimeLeft } from './time-left'
@@ -23,9 +23,12 @@ import { NO_TRACKS, type Tracks } from './tracks'
  * `nextMemory`, and the look takes that copy once the draw has finished.
  */
 export type DrawMemory = {
-  /** The session page drawn, and the view of it the draw showed, or null for a draw that showed no session's view. */
-  page: SessionPage | null
+  /** The pages, with the one drawn on top. */
+  pages: PanePages
+  /** The view of its session the draw showed, or null for a draw that showed no session's view. */
   view: SessionView | null
+  /** The terminal the draw followed. */
+  terminal: string | null
   /** The Group tab drawn, or null. */
   shownGroup: ShownGroup | null
   /** The blocks drawn, whose buttons give a key's press its label and effects. */
@@ -49,9 +52,10 @@ export type DrawMemory = {
   spentLeaves: SpentLeaves
 }
 
-export const firstMemory = (): DrawMemory => ({
-  page: null,
+export const firstMemory = (pages: PanePages): DrawMemory => ({
+  pages,
   view: null,
+  terminal: null,
   shownGroup: null,
   blocks: [],
   hints: {},

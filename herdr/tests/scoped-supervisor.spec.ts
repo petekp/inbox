@@ -348,6 +348,7 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
   expect(panel.panel.pages.isHelpShown).toBe(true)
   expect(allOf(helpPainted).some(n => n.id === 'page-bar')).toBe(true)
   panel.press('escape')
+  panel.paint()
   expect(panel.panel.pages.isHelpShown).toBe(false)
   focusTerminal('t1')
 })

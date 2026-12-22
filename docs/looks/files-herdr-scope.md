@@ -8,7 +8,8 @@ The pane shows one page of a stack at a time: All sessions, then a session, then
 | --- | --- |
 | `herdr/src/fold-all.ts` | Herdr adapter. `isScopedFold` and `scopedFoldsIn` name the sections Group or All folds behind a heading, and `scopedFoldAll` applies a fold-all, by key or by an Option-click on a section, to the ones the page draws. `foldClickOpens` says whether an Option-click on a fold opens every fold or folds them all. |
 | `herdr/src/nav-stack.ts` | Herdr adapter. The stack of pages: which sessions the person opened, whether Help shows, and which session they came back from. `pathOf` works the pages out from that and the live sessions. It makes no Herdr call. |
-| `herdr/src/pane-pages.ts` | Herdr adapter. `PanePages` holds the stack and the `SessionPage` of each session it shows, and gives the page on top, its list, its tabs and the bar's name and way back. |
+| `herdr/src/terminal-records.ts` | Herdr adapter. `terminalRecordsOf`: what the look reads of each terminal Herdr lists, with the name the person gave its tab. |
+| `herdr/src/pane-pages.ts` | Herdr adapter. `PanePages` holds the stack and the `SessionPage` of each session it shows, and gives the page on top, its list, its tabs and the bar's name and way back. A move or a draw changes a copy, which the look takes as a draw of it finishes, since Herdr can stop a draw. |
 | `herdr/src/page-tabs.ts` | Herdr adapter. A session page's tabs with their counts, and the Group tab before them for a supervisor. |
 | `herdr/src/list-places.ts` | Herdr adapter. The places whose scroll position the look keeps: All, Help, and five tabs for each of the last `SCROLLED_SESSIONS` sessions shown. |
 | `herdr/src/scope.ts` | Herdr adapter. `sessionsAt` gives every session the look lists, with the tree that says which runs which. `scopedViewOf` gives what All or a Group shows of them, and `groupAsks`, `ownAsks` and `allAsks` count their asks. |

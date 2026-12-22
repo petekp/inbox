@@ -4,6 +4,7 @@ import { beforeEach, expect, test } from 'bun:test'
 import { emptySession } from '../../core/view/session-files'
 import {
   AT_SHELL,
+  HERE,
   LEAD,
   SAME_ID,
   WORKER,
@@ -15,6 +16,7 @@ import {
   found,
   goTo,
   keyOf,
+  nameOn,
   now,
   openByName,
   openedOn,
@@ -25,6 +27,7 @@ import {
   scopedRow,
   startedAfresh,
   terminalOf,
+  toAll,
 } from './agents'
 import {
   allOf,
@@ -59,7 +62,6 @@ function openReply(panel: Panel, row: string) {
 const drawTwice = async (panel: Panel) => {
   panel.paint()
   await panel.settle()
-  panel.panel.syncInput(false)
   panel.paint()
 }
 
@@ -198,6 +200,7 @@ test("a reply on an opened page whose session ends closes with the line, and esc
   panel.press('escape')
   expect(isLossSaid(panel)).toBe(false)
   panel.press('backspace')
+  panel.paint()
   expect(panel.panel.page.key).toBe(keyOf(LEAD))
 })
 
@@ -240,9 +243,12 @@ test('escape closes a reply whose session file went bad, and the other keys then
   await drawTwice(panel)
   expect(panel.panel.input).toBeNull()
   panel.press('?')
+  panel.paint()
   expect(panel.panel.pages.isHelpShown).toBe(true)
   panel.press('?')
+  panel.paint()
   panel.press('backspace')
+  panel.paint()
   expect(panel.panel.page.key).toBe(keyOf(LEAD))
 })
 
@@ -272,14 +278,17 @@ test('work in another tab leaves a page with an open reply in place, also once t
   const field = openReply(panel, pageRow('d13'))
   focusTerminal('t9', 'elsewhere')
   panel.panel.checkTab(panel.cx as never)
+  panel.paint()
   expect([panel.panel.page.key, keysHolder()]).toEqual([keyOf(WORKER), field])
   panel.press('escape')
   panel.panel.checkTab(panel.cx as never)
+  panel.paint()
   expect(panel.panel.page.key).toBe(keyOf(WORKER))
   focusTerminal(LEAD.address)
   panel.panel.checkTab(panel.cx as never)
   focusTerminal('t9', 'elsewhere')
   panel.panel.checkTab(panel.cx as never)
+  panel.paint()
   expect(panel.panel.page.key).toBe(keyOf(LEAD))
 })
 
@@ -289,7 +298,71 @@ test('going back with a reply open gives the look the keys', async () => {
   await panel.settle()
   openReply(panel, pageRow('d13'))
   panel.click(found(panel.paint(), 'back'))
+  await drawTwice(panel)
   expect([panel.panel.input, keysHolder()]).toEqual([null, 'panel'])
+})
+
+const COVERED: { by: string; at: Agent; cover: (panel: Panel) => void; go: (panel: Panel) => void; to: Agent }[] = [
+  {
+    by: "a click on a session's name on All",
+    at: HERE,
+    cover: toAll,
+    go: panel => panel.click(nameOn(panel.paint(), WORKER)),
+    to: WORKER,
+  },
+  {
+    by: "a click on a session's name on All, after a move to another terminal",
+    at: HERE,
+    cover: toAll,
+    go: panel => {
+      focusTerminal(LEAD.address)
+      panel.click(nameOn(panel.paint(), WORKER))
+    },
+    to: WORKER,
+  },
+  {
+    by: 'back from a session opened on the Group tab',
+    at: LEAD,
+    cover: panel => {
+      panel.click(found(panel.paint(), 'tab group'))
+      openByName(panel, WORKER)
+    },
+    go: panel => panel.click(found(panel.paint(), 'back')),
+    to: LEAD,
+  },
+]
+
+for (const { by, at, cover, go, to } of COVERED) {
+  test(`the enter after ${by} sends no half-typed reply of the page it covered, and the draft stays`, async () => {
+    const panel = await openedOn(at)
+    if (at === LEAD) panel.click(found(panel.paint(), 'tab needsYou'))
+    openReply(panel, pageRow('d13'))
+    const { page } = panel.panel
+    cover(panel)
+    await drawTwice(panel)
+    go(panel)
+    const field = panel.panel.input?.state as unknown as StandInField | undefined
+    field?.submit()
+    await panel.settle()
+    expect(pressesSent()).toEqual([])
+    await drawTwice(panel)
+    expect([panel.panel.page.key, panel.panel.input, keysHolder()]).toEqual([keyOf(to), null, 'panel'])
+    expect(page.ui.drafts.d13?.text).toBe('Ship')
+  })
+}
+
+test('a reply left on Asks for the Group tab does not take the keys once the last worker ends', async () => {
+  const panel = await openedOn(LEAD)
+  panel.click(found(panel.paint(), 'tab needsYou'))
+  openReply(panel, pageRow('d13'))
+  const { page } = panel.panel
+  panel.click(found(panel.paint(), 'tab group'))
+  await drawTwice(panel)
+  setExtraTerminals([terminalOf(LEAD)])
+  await reread(panel)
+  await drawTwice(panel)
+  expect([panel.panel.pages.list, panel.panel.input, page.ui.typing]).toEqual([null, null, null])
+  expect(page.ui.drafts.d13?.text).toBe('Ship')
 })
 
 test('Reply on an old draw of a Group tab opens no field once its supervisor shows again', async () => {
@@ -311,5 +384,6 @@ test('the enter that sends a reply on a Group tab opens no session, and the next
   await panel.settle()
   expect([pressesSent().length, panel.panel.page.key]).toEqual([1, keyOf(LEAD)])
   panel.press('enter')
+  panel.paint()
   expect(panel.panel.page.key).not.toBe(keyOf(LEAD))
 })

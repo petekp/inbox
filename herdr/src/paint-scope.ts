@@ -37,7 +37,8 @@ import { nextDrawAt } from './wake'
 
 /** Hosts the GPUI element tree and motion pass for `Inbox.render()`. */
 type InboxRenderHost = {
-  pages: PanePages
+  /** The pages for this draw to show. */
+  nextPages(): PanePages
   /** What runs on the terminal the look follows. */
   atTerminal: Followed
   paneWidth: number
@@ -51,12 +52,10 @@ type InboxRenderHost = {
   redraw: Redraw
   look: LookReports
   scroll: ListScroll | null
-  /** Whether the open text field is not the one the page has open. */
-  isFieldStale(): boolean
   /** Whether the open text field went while the person typed in it. */
   isFieldLost: boolean
-  syncInput(isMove: boolean, isByPerson: boolean, hadKeys: boolean): void
-  releaseLeftFields(): void
+  turned(cx: Context): void
+  movePage(place: string, move: (pages: PanePages) => void, cx: Context): void
   takeKeys(cx: Context): void
   focusTerminal(terminal?: string): void
   hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
@@ -109,7 +108,7 @@ export function renderInboxView(
 ): Element {
   const { t, mono, zoom } = env
   const now = Date.now()
-  const { pages } = host
+  const pages = host.nextPages()
   const { page, isHelpShown, isInboxShown } = pages
   const { ui } = page
   const shownList = isHelpShown ? null : pages.shown
@@ -126,8 +125,9 @@ export function renderInboxView(
   const scopedView = shownList && scopedViewOf(pages.sessions, shownList.scope)
   const scoped = scopedView && list ? list.draw(scopedView, now, pages.sessions.followedKey) : null
   const rows = scoped?.drawn ?? null
-  next.page = page
+  next.pages = pages
   next.view = isInboxShown ? view : null
+  next.terminal = host.atTerminal.is === 'no-terminal' ? null : host.atTerminal.terminal
   next.shownGroup =
     scopedView && list && scopedView.scope.kind === 'fleet'
       ? {
@@ -144,11 +144,6 @@ export function renderInboxView(
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
-  const moveFrom = <A extends unknown[]>(move: (...args: A) => void) => {
-    return (...args: A): void => {
-      if (pages.place === place) move(...args)
-    }
-  }
   const drawnOn = {
     page,
     list,
@@ -166,8 +161,8 @@ export function renderInboxView(
         : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), collapseCx),
     select: (id, selectCx) =>
       list ? list.selectRow(id, selectCx) : page.apply(titleClickEvents(page.ui, id, false, false), selectCx),
-    pick: moveFrom((tab, pickCx) => pages.pick(tab, pickCx)),
-    open: moveFrom((key, openCx) => pages.open(key, openCx)),
+    pick: (tab, pickCx) => host.movePage(place, to => to.pick(tab, pickCx), pickCx),
+    open: (key, openCx) => host.movePage(place, to => to.open(key, openCx), openCx),
     leftKey: pages.stack.leftKey,
     motion: new Map(),
     heights: next.heights,
@@ -209,8 +204,8 @@ export function renderInboxView(
         bar,
         count: next.backCounts.draw(backCells, motion, now, isTopFirst)[0] ?? null,
         isHelpShown,
-        onBack: moveFrom(backCx => pages.back(backCx)),
-        onHelp: moveFrom(helpCx => pages.toggleHelp(helpCx)),
+        onBack: backCx => host.movePage(place, to => to.back(backCx), backCx),
+        onHelp: helpCx => host.movePage(place, to => to.toggleHelp(helpCx), helpCx),
       },
       paint,
     ),
@@ -224,15 +219,7 @@ export function renderInboxView(
     host.drawn = next
     host.look.status = status
     if (rows) list?.drew(rows)
-    host.releaseLeftFields()
-    if (host.isFieldStale()) {
-      const hadKeys = host.input?.hasKeys ?? false
-      // GPUI cannot move focus during render.
-      cx.timer.after(0, fieldCx => {
-        host.syncInput(false, false, hadKeys)
-        fieldCx.notify()
-      })
-    }
+    host.turned(cx)
     if (listPlace !== null) host.scroll?.drew(cx, listPlace)
     host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)
   }
