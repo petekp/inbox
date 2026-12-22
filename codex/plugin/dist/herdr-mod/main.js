@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T10:15:31.525Z. 766707 characters follow.
+// Built at 2026-12-22T10:37:26.225Z. 771562 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4892,10 +4892,6 @@ function drawnVersions(s, rowIds, prs) {
     prHeads: Object.fromEntries(prs.flatMap((pr) => pr.headSha === undefined ? [] : [[pr.ref, pr.headSha]]))
   };
 }
-function withRowVersionsOf(view, s) {
-  const rows = Object.fromEntries(Object.keys(view.drawnVersions.rows).map((id) => [id, rowVersion(s, id)]));
-  return { ...view, drawnVersions: { ...view.drawnVersions, rows } };
-}
 function drawnPreconditions(view, p) {
   if (isPrPress(p)) {
     const sha = "ref" in p && p.action === "pr-merge" ? view.drawnVersions.prHeads[p.ref] : undefined;
@@ -5286,7 +5282,7 @@ var STORED_KEYS = new Set([
   "finding",
   "option"
 ]);
-function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null) {
+function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null, versionsOf = s) {
   const l = s.ledger;
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
@@ -5317,7 +5313,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     prs,
     statusPage: statusPage(s, now, sync.turn, collapsed),
     sync,
-    drawnVersions: drawnVersions(s, rowIds, prs.drawn.map((d) => d.pr))
+    drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr))
   };
   return withDrawableText(view, (key) => STORED_KEYS.has(key));
 }
@@ -7611,7 +7607,7 @@ class ReadGate {
 function loadSession(look, sessionId, cx, isCheck) {
   look.reads.run(sessionId, isCheck, cx, async (runCx, check, lease) => {
     const place = look.place;
-    const got = await place.read(sessionId, runCx, check);
+    const got = await place.read(sessionId, runCx, check ? look.read : null);
     const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease);
     const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null;
     if (held !== null)
@@ -8795,7 +8791,8 @@ async function writeCollapse(io, to, read, row, c) {
 var MOVED_FROM = "~from ";
 var MOVED_TO = "~to ";
 var copyIdOf = (id, at) => `${id}${MOVED_FROM}${at}`;
-var originalKey = (key) => key.replace(new RegExp(`${MOVED_FROM}\\d+$`), "");
+var COPY_END = new RegExp(`${MOVED_FROM}\\d+$`);
+var originalKey = (key) => key.includes(MOVED_FROM) ? key.replace(COPY_END, "") : key;
 var isCopyId = (id) => originalKey(id) !== id;
 function zoomOf(settings) {
   const zoom = settings.zoom;
@@ -13399,12 +13396,12 @@ function messageOf(followed, read, unreachable) {
     return unreadableMessage(cause, followed.agent);
   return null;
 }
-var readView = (read, now, holds, notes, machine) => withRowVersionsOf(withDialogRow(sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
+var readView = (read, now, holds, notes, machine) => withDialogRow(sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
   ...NO_SYNC_INPUTS,
   isReadFailed: read.isReadFailed,
   isFetchingPrs: read.isFetchingPrs,
   turnReadFailedAt: read.turnReadFailedAt
-}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }), read.openDialog, read.envelope.agent), read.published);
+}, machine === null ? null : { name: machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }, read.published), read.openDialog, read.envelope.agent);
 function screenOf(followed, read, ui, o) {
   const unreachable = o.unreachable ?? null;
   const shown = messageOf(followed, read, unreachable);
@@ -16418,6 +16415,10 @@ function drawnStateOf(entry) {
 function isUnread(entry) {
   return entry.held.read === null && entry.readable === null && entry.held.unreachable === null;
 }
+function buildView(entry, read, now) {
+  entry.view = readView(read, now, NO_HOLDS, {}, entry.machine);
+  entry.viewEndsAt = readWakeAt(freshUi(HERDR_LOOK), entry.view, now);
+}
 
 class HerdrProvider {
   placeOn;
@@ -16536,7 +16537,7 @@ class HerdrProvider {
         }
       } else {
         const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended };
-        const unread = { ...facts, readable: null, view: null };
+        const unread = { ...facts, readable: null, view: null, viewEndsAt: null };
         this.sessions.set(sessionKey, {
           ...unread,
           terminal: t.address,
@@ -16589,8 +16590,7 @@ class HerdrProvider {
             continue;
           const drawnBefore = drawnStateOf(entry);
           try {
-            const isHeld = entry.held.read !== null;
-            const got = await entry.place.read(entry.sessionId, clock, isCheck && isHeld);
+            const got = await entry.place.read(entry.sessionId, clock, isCheck ? entry.held.read : null);
             if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease))
               continue;
             const readNow = Date.now();
@@ -16600,12 +16600,16 @@ class HerdrProvider {
               if (nextHeld.read?.is === "missing") {
                 entry.readable = null;
                 entry.view = null;
+                entry.viewEndsAt = null;
               }
               if (nextHeld.read?.is === "read") {
                 entry.readable = nextHeld.read;
-                entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine);
+                buildView(entry, nextHeld.read, readNow);
               }
             }
+            const isViewOver = nextHeld === null && entry.viewEndsAt !== null && entry.viewEndsAt <= readNow;
+            if (isViewOver && entry.readable !== null)
+              buildView(entry, entry.readable, readNow);
             const read = entry.held.read;
             const view = entry.view;
             const canSettle = read?.is === "read" && view !== null && entry.held.unreachable === null;
@@ -16615,7 +16619,7 @@ class HerdrProvider {
               if (!this.reads.holds(lease))
                 continue;
             }
-            if (nextHeld !== null || isSettling)
+            if (nextHeld !== null || isViewOver || isSettling)
               entry.summary = heldSummary(entry, readNow);
             if (drawnStateOf(entry) !== drawnBefore) {
               changed = true;
@@ -16875,8 +16879,9 @@ function drawAllScreen(o) {
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey);
     const rootRead = rootEntry?.readable ?? null;
-    const page = rootEntry?.view?.statusPage;
-    const ovFail = rootEntry?.view ? footerError("overview", rootEntry.view.status, rootEntry.view.statusPage) : null;
+    const sync = rootEntry?.view?.statusPage.sync;
+    const page = sync ? { sync, syncText: statusSyncText(sync, now) } : null;
+    const ovFail = rootEntry?.view ? footerError("overview", rootEntry.view.status, page) : null;
     if (ovFail) {
       const isStaleTime = page?.sync.is === "stale" && page.sync.why === "quiet" && ovFail === page.syncText;
       const b = bannerOf("update-failed", ovFail);
@@ -17685,11 +17690,28 @@ function within(p, ms, clock) {
   });
 }
 function placesOn(calls, local, ioOn) {
+  const fileOf = new WeakMap;
+  const heldFileOf = (held) => held === null ? undefined : fileOf.get(held);
   const here = {
     machine: null,
     io: local,
     appHome: calls.appHome,
-    read: (sessionId, clock) => readSessionFile(calls.readTextFile, publishedSessionPath(calls.appHome(), sessionId), (ms) => clock.sleep(ms))
+    async read(sessionId, clock, held = null) {
+      const heldText = heldFileOf(held);
+      let text = null;
+      const readChanged = async (path) => {
+        text = null;
+        text = await calls.readTextFile(path);
+        return text === heldText ? null : text;
+      };
+      const path = publishedSessionPath(calls.appHome(), sessionId);
+      const read = await readSessionFile(readChanged, path, (ms) => clock.sleep(ms));
+      if (text !== null && text === heldText)
+        return { is: "unchanged" };
+      if (text !== null)
+        fileOf.set(read, text);
+      return read;
+    }
   };
   const asked = new Map;
   function remote(machine, labelledHome) {
@@ -17697,7 +17719,6 @@ function placesOn(calls, local, ioOn) {
       const [command = "", ...args] = argv;
       return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, clock);
     };
-    const lastSum = new Map;
     async function homeOf(clock) {
       const known = labelledHome ?? asked.get(machine);
       if (known !== undefined)
@@ -17715,7 +17736,7 @@ function placesOn(calls, local, ioOn) {
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, isCheck = false) {
+      async read(sessionId, clock, held = null) {
         if (labelledHome !== null && isWindowsPath(labelledHome))
           return WINDOWS_MACHINE;
         const home = await homeOf(clock);
@@ -17726,7 +17747,7 @@ function placesOn(calls, local, ioOn) {
         if (typeof summed === "string")
           return { is: "unreachable", why: summed };
         const sum = summed.code === 0 ? summed.stdout.split(" ").slice(0, 2).join(" ") : "";
-        if (isCheck && sum !== "" && sum === lastSum.get(path))
+        if (sum !== "" && sum === heldFileOf(held))
           return { is: "unchanged" };
         let failure = null;
         const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
@@ -17738,11 +17759,9 @@ function placesOn(calls, local, ioOn) {
         const isUnreadableThere = summed.code === CKSUM_READ_FAILED;
         if (failure !== null && !isUnreadableThere)
           return { is: "unreachable", why: failure };
-        const isHeldBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
-        if (isHeldBySum)
-          lastSum.set(path, sum);
-        else
-          lastSum.delete(path);
+        const isKnownBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
+        if (isKnownBySum)
+          fileOf.set(read, sum);
         return read;
       }
     };
@@ -17872,6 +17891,63 @@ function checkOutsAt(look, at, cx) {
   look.outTimer = at === null || sessionId === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => look.load(sessionId, cx));
 }
 
+// src/ages.ts
+var DAY_MS3 = 24 * 60 * 60000;
+var wholeDays = (ms) => Math.floor(ms / DAY_MS3);
+var isPrReadOld = (ms) => ms >= PR_FRESH_MS;
+function agesOf({ ledger, stop }, view, unfolded) {
+  const prs = view.prs.drawn.map((d) => d.pr);
+  const { questions, tasks } = view.needsYou.closed;
+  const closed = [
+    ...unfolded.includes("question") ? questions : [],
+    ...unfolded.includes("task") ? tasks : [],
+    ...view.findings.closed.filter((d) => unfolded.includes(d.kind)),
+    ...unfolded.includes("pr") ? view.prs.closed : []
+  ];
+  const closedIds = new Set([...ledger.closed, ...ledger.closedFindings].map((c) => c.id));
+  const presses = Object.entries(view.lastActions).filter(([id]) => !closedIds.has(id));
+  const sync = view.sync.status;
+  const childEnds = (ledger.overview?.children ?? []).map((c) => c.endedAt);
+  const agos = [
+    ...allRows(view).map((r) => rowAgeAt(r.feedback, r.at)),
+    ...closed.map((d) => closedLineView(d).at),
+    ...presses.map(([, last]) => last.at),
+    ...prs.flatMap((pr) => [...(pr.threads ?? []).map((t) => t.at), ...(pr.checks ?? []).map((c) => c.finishedAt)]),
+    ...childEnds,
+    sync.is === "stale" ? sync.since : null,
+    ledger.prOrder?.at,
+    stop?.at
+  ];
+  return [
+    [ago, agos],
+    [agoText, ledger.items.map((i) => i.earlier?.at)],
+    [wholeDays, (ledger.overview?.subjects ?? []).map((s) => s.changedAt)],
+    [isPrReadOld, prs.map((pr) => pr.fetchedAt)]
+  ];
+}
+var hasAgeTurned = (s, view, unfolded, since, now) => agesOf(s, view, unfolded).some(([read, times]) => times.some((at) => at != null && read(now - at) !== read(since - at)));
+function hasPageAgeTurned({ view, areFindingsOpen, rootSync }, since, now) {
+  const times = [
+    ...view.asks.map((row) => row.ask.at),
+    ...areFindingsOpen ? view.findings.map((row) => row.finding.at) : []
+  ];
+  const hasRowTurned = times.some((at) => ago(now - at) !== ago(since - at));
+  return hasRowTurned || rootSync !== null && statusSyncText(rootSync, now) !== statusSyncText(rootSync, since);
+}
+
+// src/view-inputs.ts
+var viewInputsOf = (ui, now) => ({ holds: holdsOf(ui, now), notes: notesOf(ui) });
+var placingTimes = ({ ledger, lastActions }) => [
+  ...ledger.closed.map(closedAt),
+  ...ledger.closedFindings.map(closedAt),
+  ...Object.values(lastActions).map((last) => last.at)
+];
+function viewInputsKey({ holds, notes }, times) {
+  const { shownSince, listInput, ...whole } = holds;
+  const placedSince = shownSince === null ? null : earliestOf(times.filter((at) => at >= shownSince));
+  return JSON.stringify([whole, notes, placedSince, placedSince === null ? null : listInput]);
+}
+
 // src/view-cache.ts
 class ViewCache {
   shown;
@@ -17890,10 +17966,9 @@ class ViewCache {
     const s = this.shown();
     if (s === null)
       return null;
-    const k = this.kept;
-    const isBuilt = k === null || !isSameShown(k, s);
-    const views = isBuilt ? this.build(s, now) : k;
-    if (isBuilt || this.timer === null)
+    const last = this.kept;
+    const views = this.keptFor(s, now) ?? this.build(s, now);
+    if (views !== last || this.timer === null)
       this.wakeAt(views.until, now, cx);
     return views;
   }
@@ -17907,6 +17982,13 @@ class ViewCache {
     const views = isFresh ? this.build(s, now) : this.current(s, now);
     this.wakeAt(views.until, now, cx);
   }
+  turnAges(since, cx) {
+    const k = this.kept;
+    if (k === null || !hasAgeTurned(k.read.session, k.view, k.ui.unfolded, since, Date.now()))
+      return;
+    this.prepare(cx, true);
+    cx.notify();
+  }
   wakeAt(until, now, cx) {
     this.timer?.cancel();
     this.timer = until === Infinity ? null : cx.timer.after(Math.max(0, until - now), (cx) => {
@@ -17919,18 +18001,33 @@ class ViewCache {
     return s === null ? null : this.current(s, now);
   }
   current(s, now) {
+    const k = this.keptFor(s, now);
+    return k !== null && now < k.until ? k : this.build(s, now);
+  }
+  keptFor(s, now) {
     const k = this.kept;
-    return k !== null && isSameShown(k, s) && now < k.until ? k : this.build(s, now);
+    if (k === null || k.read !== s.read || k.shown !== s.shown || k.machine !== s.machine)
+      return null;
+    if (k.ui === s.ui)
+      return k;
+    if (k.inputsKey !== viewInputsKey(viewInputsOf(s.ui, now), k.times))
+      return null;
+    const until = now < k.until ? readWakeAt(s.ui, k.view, now) ?? Infinity : k.until;
+    this.kept = { ...k, ui: s.ui, until };
+    return this.kept;
   }
   build({ read, ui, shown, machine }, now) {
-    const holds = holdsOf(ui, now);
-    const published = readView(read, now, holds, notesOf(ui), machine);
-    const view = shown.length === 0 ? published : readView(withReadShown(read, shown), now, holds, notesOf(ui), machine);
-    this.kept = { read, ui, shown, machine, view, published, until: readWakeAt(ui, view, now) ?? Infinity };
+    const inputs = viewInputsOf(ui, now);
+    const viewOf = (r) => readView(r, now, inputs.holds, inputs.notes, machine);
+    const readShown = withReadShown(read, shown);
+    const published = viewOf(read);
+    const view = readShown === read ? published : viewOf(readShown);
+    const times = [...placingTimes(read.session), ...readShown === read ? [] : placingTimes(readShown.session)];
+    const until = readWakeAt(ui, view, now) ?? Infinity;
+    this.kept = { read, ui, shown, machine, view, published, until, times, inputsKey: viewInputsKey(inputs, times) };
     return this.kept;
   }
 }
-var isSameShown = (k, s) => k.read === s.read && k.ui === s.ui && k.shown === s.shown && k.machine === s.machine;
 
 // src/look-reports.ts
 var SHOWN_REPORT_MS = { prs: 30000, overview: HERDR_CHECK_MS / 2 };
@@ -17992,11 +18089,19 @@ function startBackground(look, app, cx) {
     return;
   const watch = sessionWatch(look, app);
   watch(cx);
+  let agesAt = Date.now();
   cx.timer.every(REREAD_MS, (cx) => {
     watch(cx);
     look.collapses?.retry(cx);
-    if (!look.isPinned?.() && look.sessionId && look.place.machine === null)
-      look.load(look.sessionId, cx);
+    const since = agesAt;
+    agesAt = Date.now();
+    if (isGroupAgeTurned(look, since, agesAt))
+      cx.notify();
+    if (look.isPinned?.() || !look.sessionId)
+      return;
+    look.viewCache.turnAges(since, cx);
+    if (look.place.machine === null)
+      reread(look, look.sessionId, cx);
   });
   cx.timer.every(REMOTE_REREAD_MS, (cx) => {
     const sessionId = look.sessionId;
@@ -18020,6 +18125,14 @@ function startBackground(look, app, cx) {
     }
   });
 }
+function isGroupAgeTurned({ shownView, scopes }, since, now) {
+  if (shownView === null || shownView.coreScope.kind !== "fleet")
+    return false;
+  const { scoped, coreScope } = shownView;
+  const rootSync = scopes.provider.entryOf(coreScope.rootKey)?.view?.statusPage.sync ?? null;
+  return hasPageAgeTurned({ view: scoped, areFindingsOpen: scopes.expandedFolds.has("all-finds"), rootSync }, since, now);
+}
+var reread = (look, sessionId, cx) => look.load(sessionId, cx, look.queue?.isAwaiting() !== true);
 function startWatch(app) {
   const call = app.watchFolder(publishedSessionsFolder(app.appHome()));
   const answer = call.then((files) => ({ files }), () => ({ files: null }));
@@ -18055,7 +18168,7 @@ function sessionWatch(look, app) {
             if (changed === null)
               await cx.sleep(REREAD_MS);
             else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
-              look.load(look.sessionId, cx);
+              reread(look, look.sessionId, cx);
           }
         } finally {
           watching?.call.cancel?.();
