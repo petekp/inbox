@@ -405,18 +405,15 @@ test('row and Resume versions hash the session as its host published it, not as 
   expect(versions.get(rowId)).toBe(await remoteRowDigest(published, rowId))
 })
 
-test('projectStatus gives a done fold the unseen subjects it holds as seen', () => {
-  const work = [
-    'NEW: working | CSV import | bad rows skipped',
-    'NEW: queued | Demo script | outline not started',
-    'NEW: working | Dark mode | toggle drawn',
-    'GOAL: Import ready to demo | done Parsing works; working Errors explained; queued Demo script',
-  ].join('\n')
-  const o = {
-    ...after(after(null, work, 10), 'SERVES: s2 | m3\nSERVES: s3 | m3\nDONE: s2 | Demo script', 30),
-    lastLookAt: 20,
-  }
-  const { statusRows } = projectStatus(page(o, 50))
+test('projectStatus reports the subjects a named line stands for as seen, and draws no finished work already seen', () => {
+  const names = ['CSV import', 'Dark mode', 'Demo script', 'Export', 'Login']
+  const started = after(null, names.map(n => `NEW: working | ${n} | under way`).join('\n'), 10)
+  const done = after(started, 'DONE: s1 | shipped\nDONE: s2 | shipped\nDONE: s3 | shipped\nDONE: s4 | shipped', 30)
+  const seenIn = (lastLookAt: number) =>
+    projectStatus(page({ ...done, lastLookAt }, 50)).statusRows.flatMap(r => (r.kind === 'fold' ? [r.seen] : []))
 
-  expect(statusRows.find(r => r.kind === 'done-fold' && r.id === 'm3-done')?.seen).toEqual(['s2'])
+  expect(seenIn(20).map(ids => ids.length)).toEqual([2])
+  expect(seenIn(40)).toEqual([])
+  const drawn = projectStatus(page({ ...done, lastLookAt: 40 }, 50)).statusRows
+  expect(drawn.filter(r => names.includes(r.title)).map(r => r.title)).toEqual(['Login'])
 })

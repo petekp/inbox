@@ -1,19 +1,13 @@
-import { NameLine } from './tab-status-name'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import type { StatusRow } from '../../core/view/status-page'
 import { padsWithoutLeaving } from '../../core/view/leave-hold'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import type { WorkJoint } from '../../core/view/status-path'
-import { closingFolds, entering, tabState } from './tab-state'
-import { clickFold, foldMotion, toggleStatusFold } from './tab-fold-all'
-import { goalLineMotion, laterMotion, metFoldMotion } from './tab-status-steps'
+import { goalLineMotion, laterMotion, metLineMotion } from './tab-status-steps'
 import { connectorClass, connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-line-steps'
 import type { ConnectorMotion } from './tab-line-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { rowPads, StatusLine } from './tab-status-line'
-import { useContext } from 'preact/hooks'
-import type { DrawnFolded } from './tab-done-fold-steps'
-import { FoldedRows, milestoneFoldKey, milestoneFoldedMotion } from './tab-done-fold-steps'
 import { MilestoneLine } from './tab-status-milestone'
 import type { RowPad } from './tab-status-line'
 import { isParentFolded } from './tab-status-fold'
@@ -98,33 +92,13 @@ export function milestoneGroups(lines: DrawnStatus['goal']): MilestoneGroupLines
   return groups
 }
 
-/** How the connector under a done milestone moves while its fold opens or shuts, as its list fades with it. */
-function foldConnectorMotion(fold: string | null, motion: string): ConnectorMotion {
-  if (fold === null) return null
-  if (tabState.ui.statusUnfolded.includes(fold)) return entering.has(`closed-${motion}`) ? 'entering' : null
-
-  return closingFolds.has(motion) ? 'leaving' : null
-}
-
-/** A done milestone's fold: its motion key, and its rows while its list is drawn. Null and undefined for any other milestone. */
-function shownRows({ m }: MilestoneGroupLines, drawnFolded: DrawnFolded) {
-  const fold = m.foldId
-  const motion = fold === null ? null : foldMotion(fold)
-  const folded = fold === null ? undefined : drawnFolded[milestoneFoldKey(fold)]
-
-  return { motion, folded }
-}
-
 /**
  * The padding under a group once the rows that leave it have gone, so a space computed from it, such as the space above
  * the next milestone, moves as they leave rather than after they are dropped.
  */
-export function padBelowStaying(group: MilestoneGroupLines, drawnFolded: DrawnFolded): number {
-  const { motion, folded } = shownRows(group, drawnFolded)
-  const isFoldShutting = motion !== null && closingFolds.has(motion)
-  const isFoldedLeaving = isLeavingLine(milestoneFoldedMotion)
-  const stayingFolded = isFoldShutting ? [] : (folded ?? []).filter(r => !isFoldedLeaving(r))
-  const staying = [...group.rows.filter(r => !isLeavingLine(goalLineMotion)(r)), ...stayingFolded]
+export function padBelowStaying(group: MilestoneGroupLines): number {
+  const isLeaving = isLeavingLine(goalLineMotion)
+  const staying = group.rows.filter(r => !isLeaving(r))
 
   return milestoneGroupPadBelow(group.m, staying)
 }
@@ -156,7 +130,6 @@ function MilestoneGroup({
   nextSpace: number | null
 }) {
   const { m, rows } = group
-  const { motion, folded } = shownRows(group, useContext(FoldedRows))
   const joints = workJoints(rows, m.line)
   const columns = columnMotions(rows, joints)
   const isLeaving = isLeavingLine(goalLineMotion)
@@ -165,21 +138,8 @@ function MilestoneGroup({
     padsWithoutLeaving(rows, isLeaving, rs => milestoneRowPads(m, rs)),
     isLeaving,
   )
-  const foldJoints = workJoints(folded ?? [], m.line)
-  const isFoldedLeaving = isLeavingLine(milestoneFoldedMotion)
-  const foldPads = folded
-    ? rowPads(
-        folded,
-        padsWithoutLeaving(folded, isFoldedLeaving, rs => milestoneRowPads(m, rs)),
-        isFoldedLeaving,
-      )
-    : []
-  const connectorState =
-    motion === null || rows.length > 0
-      ? connectorMotion(rows.map(r => goalLineMotion(r.id)))
-      : foldConnectorMotion(m.foldId, motion)
-  const hasRowsUnder = rows.length > 0 || (folded?.length ?? 0) > 0
-  const connector = hasRowsUnder && m.line === null ? { motion: connectorState } : null
+  const connector =
+    rows.length > 0 && m.line === null ? { motion: connectorMotion(rows.map(r => goalLineMotion(r.id))) } : null
   const classes = [
     'milestone-group',
     isOneLineMilestone(m) ? '' : 'long',
@@ -195,23 +155,7 @@ function MilestoneGroup({
       style={groupStyle(next, space, nextSpace)}
       {...(groupMotion ? { 'data-step': groupMotion } : {})}
     >
-      <div class="fold-block" {...lineMotion(goalLineMotion(m.id))}>
-        <MilestoneLine m={m} connector={connector} />
-        {folded && motion !== null ? (
-          <div class="fold-rows" data-motion={`closed-${motion}`}>
-            {folded.map((r, n) => (
-              <JointedLine
-                key={r.id}
-                row={r}
-                joint={foldJoints[n]}
-                motion={milestoneFoldedMotion(r.id)}
-                under={rowsUnder(folded, n, milestoneFoldedMotion)}
-                pad={foldPads[n]}
-              />
-            ))}
-          </div>
-        ) : null}
-      </div>
+      <MilestoneLine m={m} motion={goalLineMotion(m.id)} connector={connector} />
       {rows.map((r, n) => (
         <JointedLine
           key={r.id}
@@ -228,21 +172,19 @@ function MilestoneGroup({
 }
 
 /** The Later label's inline spacing: the padding of the group above it and of the milestone under it. */
-function laterStyle(above: MilestoneGroupLines | undefined, m: MilestoneRow, drawnFolded: DrawnFolded) {
+function laterStyle(above: MilestoneGroupLines | undefined, m: MilestoneRow) {
   return {
     '--row-below-pad': `${milestonePadPt(m)}px`,
-    ...(above ? { '--row-above-pad': `${padBelowStaying(above, drawnFolded)}px` } : {}),
+    ...(above ? { '--row-above-pad': `${padBelowStaying(above)}px` } : {}),
   }
 }
 
 export function MilestoneList({ lines, later }: { lines: DrawnStatus['goal']; later: DrawnStatus['later'] }) {
-  const isUnfolded = (id: string) => tabState.ui.statusUnfolded.includes(id)
-  const drawnFolded = useContext(FoldedRows)
   const groups = milestoneGroups(lines)
   const milestones = groups.map(g => g.m)
   const spaces = groups.map((g, n) => {
     const above = groups[n - 1]
-    return above ? milestoneSpacePt(padBelowStaying(above, drawnFolded), g.m) : null
+    return above ? milestoneSpacePt(padBelowStaying(above), g.m) : null
   })
 
   return (
@@ -253,7 +195,7 @@ export function MilestoneList({ lines, later }: { lines: DrawnStatus['goal']; la
               <div
                 key={laterMotion(group.m.id)}
                 class="row part-line"
-                style={laterStyle(groups[n - 1], group.m, drawnFolded)}
+                style={laterStyle(groups[n - 1], group.m)}
                 {...lineMotion(laterMotion(group.m.id))}
               >
                 <div class="part-rule">{LATER_TEXT}</div>
@@ -264,9 +206,9 @@ export function MilestoneList({ lines, later }: { lines: DrawnStatus['goal']; la
           key={group.m.id}
           group={group}
           next={milestones[n + 1]}
-          isSpaced={n > 0 && !group.m.startsLater && isSpacedAbove(milestones, n, isUnfolded, isParentFolded)}
+          isSpaced={n > 0 && !group.m.startsLater && isSpacedAbove(milestones, n, isParentFolded)}
           motion={connectorMotion([goalLineMotion(group.m.id)])}
-          isGapUnder={isSpacedAbove(milestones, n + 1, isUnfolded, isParentFolded) && n + 1 < milestones.length}
+          isGapUnder={isSpacedAbove(milestones, n + 1, isParentFolded) && n + 1 < milestones.length}
           space={spaces[n] ?? null}
           nextSpace={spaces[n + 1] ?? null}
         />,
@@ -275,24 +217,11 @@ export function MilestoneList({ lines, later }: { lines: DrawnStatus['goal']; la
   )
 }
 
-/**
- * The line a met goal's milestones fold into, at the text column, as a done milestone folded to its name draws. The
- * milestones it opens to draw in the goal's list, each growing in and leaving as a stepped line does.
- */
-export function MilestonesFold({ line: { id, fold } }: { line: DrawnStatus['fold'][number] }) {
+/** The line that names a met goal's milestones, at the text column under its text. */
+export function MilestonesLine({ line }: { line: DrawnStatus['milestonesLine'][number] }) {
   return (
-    <div class="milestones-fold" {...lineMotion(metFoldMotion(id))}>
-      <button
-        type="button"
-        class="fold milestone-fold"
-        onClick={e => clickFold(e, tabState.ui.statusUnfolded.includes(fold.id), () => toggleStatusFold(fold.id))}
-      >
-        <NameLine
-          name={fold.text}
-          stall={null}
-          chevron={{ isFolded: !tabState.ui.statusUnfolded.includes(fold.id), count: null, level: 'muted' }}
-        />
-      </button>
+    <div class="milestones-line muted" {...lineMotion(metLineMotion(line.id))}>
+      {line.text}
     </div>
   )
 }

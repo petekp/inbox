@@ -44,6 +44,30 @@ function searchTerms(text: string): string[] {
   )
 }
 
+const THREAD_NUMBERS =
+  /(?:(?<repo>[\w.-]+\/[\w.-]+)?[#!]|\/(?:pull|issues|merge_requests)\/|\b(?:pr|pull request|merge request|mr|issue)[\s-]*)(?<number>\d+)\b|\b(?:prs|pull requests|merge requests|mrs|issues)\s*(?<list>\d+(?:(?:\s*,)?\s*(?:and|or|&)?\s*\d+)*)\b/gi
+
+/** A PR or issue an ask names, with its repo when the ask gives one, as "acme/web#46" does. */
+type Thread = { number: string; repo: string | null }
+
+/** The PRs and issues `ask` names, as "Merge #46, and merge #48 together with #49?" names 46, 48 and 49. */
+function threadsOf(ask: string): Thread[] {
+  return [...ask.matchAll(THREAD_NUMBERS)].flatMap(({ groups }) =>
+    ((groups?.['number'] ?? groups?.['list'])?.match(/\d+/g) ?? []).map(number => ({
+      number,
+      repo: groups?.['repo']?.toLowerCase() ?? null,
+    })),
+  )
+}
+
+function namesOtherThreads(a: Thread[], b: Thread[]): boolean {
+  const isSame = (x: Thread, y: Thread) =>
+    x.number === y.number && (x.repo === null || y.repo === null || x.repo === y.repo)
+  const areAllIn = (inner: Thread[], outer: Thread[]) => inner.every(x => outer.some(y => isSame(x, y)))
+
+  return a.length > 0 && b.length > 0 && !(areAllIn(a, b) && areAllIn(b, a))
+}
+
 export function answerIndex(docs: AnswerDoc[]): AnswerIndex {
   const postings = new Map<string, [number, number][]>()
   const lengths = docs.map((d, n) => {
@@ -67,7 +91,9 @@ export function answerIndex(docs: AnswerDoc[]): AnswerIndex {
  * a share of the best score the question could reach: each of its terms the history holds at full weight. A match
  * counts only when its shared terms that hold a letter reach `RELATIVE_FLOOR` on their own, so a shared number, such
  * as a PR number against a version's digits, never carries a match. A shared number still adds to the score of a match
- * that counts, which ranks the matches. `skip` is the key of the question itself, whose own answer never counts.
+ * that counts, which ranks the matches. An earlier question that names other PR or issue numbers than this one names
+ * never matches: "Merge #46?" is no answer to "Merge #47?". `skip` is the key of the question itself, whose own answer
+ * never counts.
  */
 export function rankedEarlier(
   index: AnswerIndex,
@@ -93,12 +119,14 @@ export function rankedEarlier(
     }
   }
   if (reachable === 0) return []
+  const asked = threadsOf(question.ask)
 
   return [...scores]
     .flatMap(([i, score]) => {
       const doc = index.docs[i]
       const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR
-      return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : []
+      const isMatch = doc && doc.key !== skip && isLetterScoreEnough && !namesOtherThreads(asked, threadsOf(doc.ask))
+      return isMatch ? [{ doc, score: score / reachable }] : []
     })
     .toSorted((a, b) => b.score - a.score)
     .slice(0, top)

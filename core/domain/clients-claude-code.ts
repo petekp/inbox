@@ -100,7 +100,6 @@ export const CLAUDE_CODE: Client = {
     },
     'status-view-ask': { kind: 'full' },
     'status-goal': { kind: 'full' },
-    'status-done-fold': { kind: 'full' },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': {
       kind: 'different',

@@ -342,8 +342,6 @@ export type Paint = {
   step: number
   /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
   statusInset: number
-  /** Whether an open done fold's rows sit level with it, in a pane too narrow for its deepest rows (`pointNesting`). */
-  isDoneFoldLevel: boolean
   /** The width the tab row holds inside the pane's padding. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
@@ -383,7 +381,6 @@ export const paneFit = (
     rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
     step: nesting.step,
     statusInset: nesting.inset,
-    isDoneFoldLevel: nesting.isDoneFoldLevel,
     tabRowRoom: Math.max(0, width - 2 * EDGE),
   }
 }

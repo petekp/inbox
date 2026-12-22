@@ -127,6 +127,11 @@ var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
 );
 var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
+var PLAIN_ASKING = new Set(
+  `a an the i we you me my our your its their this that these those which what whether should shall can could would will
+may might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into
+onto in on of for with it use`.split(/\s+/)
+);
 
 // ../core/domain/ledger-close.ts
 var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";

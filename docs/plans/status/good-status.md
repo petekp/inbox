@@ -29,7 +29,6 @@ Adding offline sync to the notes app
   in store review
 ✓ Sync engine
   syncs on reconnect
-▸ 2 more done
 ```
 
 The question "Which conflict rule ships?" waits in Asks, and its row there reads "Holds up Sync conflicts".
@@ -174,7 +173,7 @@ Back after a break, the person learns from the page what finished, started, stal
 
 - **Good:** the sample page above. The conflicts work and the sync engine changed since the look, and the export did not.
 - **Bad:** 2.4 shipped, but `2.4 release` still reads `in store review`.
-- **Bad:** six pieces finished while the person was away. The page names two and folds the release into "▸ 4 more done".
+- **Bad:** six pieces finished while the person was away. The page names two and leaves the release out.
 - **Bad:** forty pieces finished. The person saw the first six rows and left, and the page now treats all forty as seen.
 
 #### 11. Nothing moves that did not change

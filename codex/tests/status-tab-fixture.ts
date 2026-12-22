@@ -1,7 +1,7 @@
 import { viewOf } from '../src/core'
 import { demoState } from '../src/demo'
 import type { SessionState } from '../src/state'
-import { SUBJECTS_ATTRIBUTE } from '../src/tab-shown'
+import { WORK_ATTRIBUTE } from '../src/tab-shown'
 
 export const HOUR = 60 * 60_000
 
@@ -32,19 +32,6 @@ export function setOverview(state: SessionState, overview: Overview) {
   state.ledger = { ...state.ledger, overview }
 }
 
-export function withFinishedUnderPinch(state: SessionState, now: number) {
-  const overview = demoOverview(now)
-  setOverview(state, {
-    ...overview,
-    subjects: [
-      ...overview.subjects,
-      finished('s9', 'Pressure curve', now - 2 * HOUR),
-      finished('s10', 'Pinch sound', now - 3 * HOUR),
-    ],
-    serves: { ...overview.serves, s9: 'm2', s10: 'm2' },
-  })
-}
-
 export function withSecondUnderFade(overview: Overview, now: number): Overview {
   return {
     ...overview,
@@ -63,12 +50,6 @@ export function milestoneOf(state: SessionState, id: string) {
   const m = goalOf(state).milestones.find(x => x.id === id)
   if (!m) throw new Error(`no milestone ${id}`)
   return m
-}
-
-export function doneFoldOf(state: SessionState, milestone: string) {
-  const fold = milestoneOf(state, milestone).rows.find(r => r.kind === 'done-fold')
-  if (!fold) throw new Error(`milestone ${milestone} has no done fold`)
-  return fold
 }
 
 export async function openStatus(
@@ -90,17 +71,14 @@ export async function openStatus(
   }
 }
 
-export const subjectRow = (id: string) => document.querySelector<HTMLElement>(`[${SUBJECTS_ATTRIBUTE}="${id}"]`)
+export const workRow = (id: string) => document.querySelector<HTMLElement>(`[${WORK_ATTRIBUTE}="${id}"]`)
 
 export const holds = (id: string) => (el: HTMLElement | null) => {
-  const row = subjectRow(id)
+  const row = workRow(id)
   return el !== null && row !== null && el.contains(row)
 }
 
 export const movedEl = (key: string) => document.querySelector<HTMLElement>(`[data-motion="${key}"]`)
-
-export const parentName = (text: string) =>
-  Array.from(document.querySelectorAll<HTMLElement>('.parent-name')).find(el => el.textContent?.includes(text))
 
 export async function waitOut(after: (ms: number) => Promise<void>, ms: number) {
   for (let t = 0; t <= ms; t += 100) await after(100)

@@ -358,6 +358,20 @@ function searchTerms(text3) {
     (w) => !STOP_WORDS.has(w) && (w.length > 1 || /\d/.test(w))
   );
 }
+var THREAD_NUMBERS = /(?:(?<repo>[\w.-]+\/[\w.-]+)?[#!]|\/(?:pull|issues|merge_requests)\/|\b(?:pr|pull request|merge request|mr|issue)[\s-]*)(?<number>\d+)\b|\b(?:prs|pull requests|merge requests|mrs|issues)\s*(?<list>\d+(?:(?:\s*,)?\s*(?:and|or|&)?\s*\d+)*)\b/gi;
+function threadsOf(ask) {
+  return [...ask.matchAll(THREAD_NUMBERS)].flatMap(
+    ({ groups }) => ((groups?.["number"] ?? groups?.["list"])?.match(/\d+/g) ?? []).map((number) => ({
+      number,
+      repo: groups?.["repo"]?.toLowerCase() ?? null
+    }))
+  );
+}
+function namesOtherThreads(a, b) {
+  const isSame = (x, y) => x.number === y.number && (x.repo === null || y.repo === null || x.repo === y.repo);
+  const areAllIn = (inner, outer) => inner.every((x) => outer.some((y) => isSame(x, y)));
+  return a.length > 0 && b.length > 0 && !(areAllIn(a, b) && areAllIn(b, a));
+}
 function answerIndex(docs) {
   const postings = /* @__PURE__ */ new Map();
   const lengths = docs.map((d, n) => {
@@ -393,10 +407,12 @@ function rankedEarlier(index, question, skip, top) {
     }
   }
   if (reachable === 0) return [];
+  const asked = threadsOf(question.ask);
   return [...scores].flatMap(([i, score]) => {
     const doc = index.docs[i];
     const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR;
-    return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : [];
+    const isMatch = doc && doc.key !== skip && isLetterScoreEnough && !namesOtherThreads(asked, threadsOf(doc.ask));
+    return isMatch ? [{ doc, score: score / reachable }] : [];
   }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
 function bestEarlier(index, question, skip) {
@@ -904,7 +920,10 @@ function matchOpen(items, a, sameBatch = /* @__PURE__ */ new Set(), turn) {
   });
 }
 function repeatsClosed(closed, a, since, closedFindings = [], turn) {
-  const isRecent = (c) => c.at >= since || c.item?.from === "record" && c.item.turn === turn && c.how !== "answered";
+  const isRecent = (c) => {
+    const isRecordedNow = c.item?.from === "record" && c.item.turn === turn;
+    return isRecordedNow ? c.at >= since || c.how !== "answered" : c.at >= since && c.how !== "dismissed";
+  };
   const recent = closed.filter((c) => isRecent(c) && !isAskedForChoices(c));
   const settled = closed.filter((c) => !isRecent(c) && c.how !== "expired");
   return matchOpen(recent, a, void 0, turn) >= 0 || a.label !== null && recent.some((c) => c.label === a.label) || settled.some((c) => repeatsSettled(c, a)) || dismissedFindingOf(closedFindings, a.ask) !== void 0;
@@ -923,10 +942,46 @@ var LIST_CHOICES = "List the choices";
 function isAskedForChoices(c) {
   return c.how === "answered" && c.outcome.trim().toLowerCase() === LIST_CHOICES.toLowerCase();
 }
+var PLAIN_ASKING = new Set(
+  `a an the i we you me my our your its their this that these those which what whether should shall can could would will
+may might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into
+onto in on of for with it use`.split(/\s+/)
+);
+var ASKS_FOR_YES = /^\W*(?:(?:is it|are you|do i have your)\s+)?(?:ready|happy|good|fine|ok|okay|approval)\s+(?:(?:for|with) me(?:\s+to)?|to)\s|\bgo ahead(?:\s+(?:and|with))?\b|\bproceed with\b/gi;
+var GOES_WITH = /\bgo with\b|^\W*Go with\b/g;
+var REASON = /\s(?:now that|because)\s+([^,;:]+)$/i;
+var MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i;
+var LAST_CLAUSE = /\s(?:before|after|once|when|if|because|since|until|while|now that)\s+([^,;:]+)$/i;
+var CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i;
+var requestText = (ask) => ask.replace(ASKS_FOR_YES, " ").replace(GOES_WITH, " ").replace(/\busing\b/gi, "with").replace(/\bpull request(s?)\b/gi, "PR$1").replace(/\bPRs?\s*#?(?=\d)/gi, "#");
+function withoutClause(text3, opener) {
+  const clause = opener.exec(text3);
+  return clause && !CARRIES_MORE.test(clause[1] ?? "") ? text3.slice(0, clause.index) : text3;
+}
+function withoutMergeTarget(dismissed, candidate) {
+  const isMergeOfPr = [dismissed, candidate].every((text3) => /\bmerge\b/i.test(text3) && /#\d/.test(text3));
+  return isMergeOfPr && !MERGE_TARGET.test(candidate) ? dismissed.replace(MERGE_TARGET, " ") : dismissed;
+}
+var tellingWords = (text3) => new Set(
+  words2(text3).filter((w) => !PLAIN_ASKING.has(w)).map(meaningOf)
+);
+function repeatsDismissed(c, a) {
+  if (c.kind !== a.kind) return false;
+  const options = c.item?.options ?? [];
+  const again2 = requestText(a.ask);
+  const first = withoutMergeTarget(withoutClause(requestText(c.ask), REASON), again2);
+  const dismissed = tellingWords(first);
+  const known = /* @__PURE__ */ new Set([...dismissed, ...tellingWords(options.join(" "))]);
+  const candidate = tellingWords(again2);
+  const isWhole = [...dismissed].every((w) => candidate.has(w));
+  const addsNothing = [...tellingWords(withoutClause(again2, LAST_CLAUSE))].every((w) => known.has(w));
+  return isWhole && addsNothing && rewordsRequest({ ask: first, options }, { ...a, ask: again2 });
+}
 function repeatsSettled(c, a) {
   if (isAskedForChoices(c)) return false;
-  if (c.how === "answered") return c.id === a.label || sameAsk(c.ask, a.ask);
-  return c.id === a.label || sameAsk(c.ask, a.ask) || c.kind === a.kind && repeatsSubject(c.ask, a.ask);
+  if (c.id === a.label || sameAsk(c.ask, a.ask)) return true;
+  if (c.how === "answered") return false;
+  return c.how === "dismissed" ? repeatsDismissed(c, a) : c.kind === a.kind && repeatsSubject(c.ask, a.ask);
 }
 
 // ../core/domain/ledger-close.ts
@@ -1056,22 +1111,54 @@ function isAnswer(c) {
 }
 var keyOf = (q) => `${q.id}@${q.askedAt ?? ""}`;
 var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-function questionHistory(previous, s, place, now) {
+var ANSWERED_BEFORE = /^answered before:\s*/i;
+var bareAnswer = (text3) => shortText(
+  text3.trim().replace(ANSWERED_BEFORE, "").replace(/^["“](.*?)["”]?\.?$/s, "$1").replace(/\.$/, "")
+);
+function mayReuseEarlier(c, s) {
+  if (!isAnswer(c)) return false;
+  if (ANSWERED_BEFORE.test(c.outcome.trim())) return true;
+  const { turn } = s.ledger;
+  const isAnsweredInDialog = s.dialogQuestions.some(
+    (q) => q.turn === turn && q.answer !== void 0 && sameAnswer(bareAnswer(q.answer), bareAnswer(c.outcome))
+  );
+  return c.closedBy === "agent" && c.item?.turn === turn && !isAnsweredInDialog;
+}
+function answerOf(c, isReuse, saved, earlier) {
+  const isRepeat = (a) => a.answeredAt < c.at && sameAnswer(bareAnswer(a.answer), bareAnswer(c.outcome));
+  const reused = saved && isRepeat(saved) ? saved : isReuse ? earlier.find(isRepeat) : void 0;
+  if (reused) return { answer: reused.answer, answeredAt: reused.answeredAt };
+  return ANSWERED_BEFORE.test(c.outcome.trim()) ? null : { answer: c.outcome, answeredAt: c.at };
+}
+function questionHistory(previous, s, place, now, listedFor = () => []) {
   const inFlight = answersInFlight(s.ledger.closed, s);
-  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).map((c) => ({
-    id: c.id,
-    ask: c.ask,
-    options: c.item?.options ?? [],
-    askedAt: c.item?.at ?? null,
-    answer: c.outcome,
-    answeredAt: c.at,
-    how: c.how,
-    isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
-    earlier: c.item?.earlier ?? null,
-    isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer)) : false
-  }));
+  const saved = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
+  const answerTo = (c) => {
+    const { item } = c;
+    const isReuse = mayReuseEarlier(c, s);
+    const found = item && isReuse ? listedFor(item) : [];
+    const known = found.map((e) => ({ answer: e.answer, answeredAt: e.at }));
+    return answerOf(c, isReuse, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known);
+  };
+  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).flatMap((c) => {
+    const given = answerTo(c);
+    if (!given) return [];
+    return [
+      {
+        id: c.id,
+        ask: c.ask,
+        options: c.item?.options ?? [],
+        askedAt: c.item?.at ?? null,
+        ...given,
+        how: c.how,
+        isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
+        earlier: c.item?.earlier ?? null,
+        isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(given.answer), shortText(c.item.earlier.answer)) : false
+      }
+    ];
+  });
   const open2 = new Set(s.ledger.items.map((i) => keyOf({ id: i.id, askedAt: i.at })));
-  const byKey = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
+  const byKey = new Map(saved);
   for (const c of s.ledger.closed)
     if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }));
   for (const q of answered) byKey.set(keyOf(q), q);
@@ -2583,18 +2670,21 @@ function isUsableLink(url) {
   return url.protocol === "https:" || url.protocol === "http:" && isLocal;
 }
 
-// ../core/domain/reply-parse.ts
-var NL3 = "\n";
-var MAX_HELPS = 3;
-function readKind(kind) {
-  return kind === "task" || kind === "do" ? "task" : "question";
-}
+// ../core/domain/reply-parse-help.ts
 var NEEDS_PERSON = /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i;
 var OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/;
 var PERSON_ONLY_REASON = /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i;
-var WITHDRAWN_REC = "withdrawn";
-function withdrawsRec(rec, options) {
-  return rec?.trim().toLowerCase() === WITHDRAWN_REC && recommendedOption([...options], rec) === null;
+function escaped(text3) {
+  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function commandText(text3) {
+  return text3.trim().replace(/^!\s*/, "");
+}
+function helpFields(tail, source) {
+  const whole = tail.join("|").trim();
+  if (tail.length <= 1 || source !== null && source.includes(commandText(whole.replace(/^`|`$/g, ""))))
+    return { help: whole, name: null };
+  return { help: tail.slice(0, -1).join("|").trim(), name: dash(tail.at(-1)) };
 }
 function readHelp(kind, value, name, blocks, source) {
   const isQuoted = (text3) => source === null || source.includes(text3);
@@ -2628,17 +2718,16 @@ function readHelp(kind, value, name, blocks, source) {
   }
   return null;
 }
-function helpFields(tail, source) {
-  const whole = tail.join("|").trim();
-  if (tail.length <= 1 || source !== null && source.includes(commandText(whole.replace(/^`|`$/g, ""))))
-    return { help: whole, name: null };
-  return { help: tail.slice(0, -1).join("|").trim(), name: dash(tail.at(-1)) };
+
+// ../core/domain/reply-parse.ts
+var NL3 = "\n";
+var MAX_HELPS = 3;
+function readKind(kind) {
+  return kind === "task" || kind === "do" ? "task" : "question";
 }
-function escaped(text3) {
-  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function commandText(text3) {
-  return text3.trim().replace(/^!\s*/, "");
+var WITHDRAWN_REC = "withdrawn";
+function withdrawsRec(rec, options) {
+  return rec?.trim().toLowerCase() === WITHDRAWN_REC && recommendedOption([...options], rec) === null;
 }
 function commandOf(help) {
   if (isCommand(help)) return help.command;
@@ -2755,6 +2844,7 @@ function parseReply(text3, evidence = null) {
   const helps = [];
   const asks = [];
   const todos = [];
+  const droppedLines = [];
   let seen = 0;
   const lines = text3.split(NL3);
   const newLines = [];
@@ -2768,9 +2858,11 @@ function parseReply(text3, evidence = null) {
     if (key === "CLOSED" || key === "FIXED") {
       const [id, outcome] = value.split("|").map((s) => s.trim());
       if (id && /^f\d/.test(id) === (key === "FIXED")) closed.push({ id, outcome: outcome ?? "" });
+      else droppedLines.push(raw.trim());
     } else if (key === "ASKED") {
       const [id, target2] = value.split("|").map((s) => s.trim());
       if (id && /^f\d+$/.test(id) && target2) asks.push({ id, target: target2 });
+      else droppedLines.push(raw.trim());
     } else if (key === "NEW") {
       const fields2 = value.split("|");
       const isLabelWords = /\s/.test((fields2[1] ?? "").trim());
@@ -2784,6 +2876,7 @@ function parseReply(text3, evidence = null) {
       const options = readKind(kind) === "task" && given.length < 2 ? [] : given;
       if (!ask || readKind(kind) === "question" && isOnlyItsAnswers(ask, options)) {
         newLines.push(void 0);
+        droppedLines.push(raw.trim());
         continue;
       }
       const isDesignChoice = isDesignField && last !== null && readKind(kind) === "question";
@@ -2797,18 +2890,21 @@ function parseReply(text3, evidence = null) {
         ...isDesignChoice ? { isDesignChoice } : {}
       };
       newLines.push(item);
-    } else if (key === "TODO" && value && !isTakenUp(value, source)) {
-      todos.push(value);
+    } else if (key === "TODO") {
+      if (!value) droppedLines.push(raw.trim());
+      else if (!isTakenUp(value, source)) todos.push(value);
     } else if (key === "UPDATE") {
       const [target2, options, rec, ask] = value.split("|").map(dash);
       const id = target2?.match(/\b(i\d+)\b/)?.[1];
       const choices = options ? options.split(/\s+\/\s+/).filter(Boolean) : null;
       if (id) updated.push({ id, options: choices, rec: rec ?? null, ask: ask ?? null });
+      else droppedLines.push(raw.trim());
     } else if (key === "HELP") {
       const [target2, kind, ...tail] = value.split("|");
       const { help, name } = helpFields(tail, source);
       const parsed4 = readHelp((kind ?? "").trim(), help, name, blocks, source);
       if (parsed4 && target2) helps.push({ target: target2.trim(), help: parsed4 });
+      else droppedLines.push(raw.trim());
     }
   }
   for (const { target: target2, help } of helps) {
@@ -2828,7 +2924,7 @@ function parseReply(text3, evidence = null) {
     const item = n ? added.indexOf(newLines[Number(n[1]) - 1]) : target2.match(/\b(i\d+)\b/)?.[1];
     if (item !== void 0 && item !== -1) asked.push({ id, item });
   }
-  return seen === 0 ? null : { closed, added, helped, updated, asked, todos };
+  return seen === 0 ? null : { closed, added, helped, updated, asked, todos, ...droppedLines.length > 0 ? { droppedLines } : {} };
 }
 function readsAsChoices(field) {
   const text3 = field.trim();
@@ -7431,7 +7527,10 @@ async function writeHistory(place, id, s, now) {
   const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
   if (isNothingToWrite) return;
   const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
-  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now);
+  const isReuse = s.ledger.closed.some((c) => mayReuseEarlier(c, s));
+  const index = isReuse ? indexOf(place, await readHistory(place), now) : null;
+  const listedFor = (item) => index ? rankedEarlier(index, item, answerKey(place.host, id, item.id), RECORD_MATCHES).map((m) => m.doc) : [];
+  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now, listedFor);
   if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
 }
 async function seeded(place, now) {

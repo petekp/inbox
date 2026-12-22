@@ -2,9 +2,9 @@ import type { Child } from '../../types'
 
 const MIN = 60_000
 
-/** A delegate under no subject that finished `hoursAgo` hours ago, after an hour's work. */
-export function finishedDelegate(now: number, id: string, name: string, hoursAgo: number, summary?: string): Child {
-  const endedAt = now - hoursAgo * 60 * MIN
+/** A delegate under no subject that finished `minutesAgo` minutes ago, after an hour's work. */
+export function finishedDelegate(now: number, id: string, name: string, minutesAgo: number, summary?: string): Child {
+  const endedAt = now - minutesAgo * MIN
   const startedAt = endedAt - 60 * MIN
 
   return {

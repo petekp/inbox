@@ -1,6 +1,7 @@
 import type { SessionStatus } from '../types'
 import type { Facts } from './status-facts'
 import { ASK_RULES } from './status-rules-asks'
+import { FINISHED_RULES } from './status-rules-finished'
 import { GOAL_RULES } from './status-rules-goal'
 import { HEAD_RULES } from './status-rules-head'
 import { WORK_RULES } from './status-rules-work'
@@ -51,4 +52,11 @@ export type RuleResult = {
   until: string | null
 }
 
-export const RULES: Rule[] = [...WORK_RULES, ...HEAD_RULES, ...ASK_RULES, ...GOAL_RULES, ...HOLD_RULES]
+export const RULES: Rule[] = [
+  ...WORK_RULES,
+  ...FINISHED_RULES,
+  ...HEAD_RULES,
+  ...ASK_RULES,
+  ...GOAL_RULES,
+  ...HOLD_RULES,
+]

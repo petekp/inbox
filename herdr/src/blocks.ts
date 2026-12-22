@@ -43,7 +43,6 @@ export type ViewChange =
   | { closedFold: FoldKind }
   | { earlier: FoldKind }
   | { toggleFold: string }
-  | { statusEarlier: string }
   | { showAsk: string }
   | { toggleHelp: true }
 
@@ -379,9 +378,8 @@ type BlockKind =
   | PrBlock
   | LineBlock
   /**
-   * A Closed fold or a Status done fold, which the person opens and shuts, with its chevron after its label. A done
-   * milestone folded to its name also draws its `mark` in the mark column; any other fold starts at the text column,
-   * or at the edge when `isAtEdge`, as the PRs tab's Closed fold starts at the PR titles' edge.
+   * A Closed fold or Other work's counts, which the person opens and shuts, with its chevron after its label. It starts
+   * at the text column, or at the edge when `isAtEdge`, as the PRs tab's Closed fold starts at the PR titles' edge.
    */
   | {
       kind: 'fold'
@@ -392,26 +390,18 @@ type BlockKind =
       change: ViewChange
       /** Other work's counts fold: its words are drawn as `label`, then each mark in its tone with its count. `text` still names it. */
       counts?: { label: string; items: { mark: Mark; text: string }[] }
-      /** The label's level: muted, or faint for a done milestone folded to its name. */
-      level?: TextLevel
       /** A Closed fold's count, which its `text` names. */
       total?: number
       isAtEdge?: boolean
-      mark?: Mark
-      path?: PathSide
-      tree?: TreeStroke[]
       gapAbove?: number
     }
-  /** A line that shows more of an open Closed list or Status done fold, as "Show 4 earlier". */
+  /** A line that shows more of an open Closed list, as "Show 4 earlier". */
   | {
       kind: 'more'
       id: string
       depth: number
       text: string
       change: ViewChange
-      gapAbove?: number
-      path?: PathSide
-      tree?: TreeStroke[]
     }
   /**
    * A line of text. `isHead` keeps it close to the head's other lines, as the Status page's head does. `isAtEdge` starts it

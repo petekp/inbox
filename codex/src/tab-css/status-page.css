@@ -122,8 +122,8 @@ html[data-goal-measure] .status-page .status-head.goal {
 html[data-goal-measure] .status-page .list.milestones {
   transition: margin-top var(--settle) var(--list-gap-wait) !important;
 }
-/* The line a met goal's milestones fold into, at the text column under its text. */
-.status-page .milestones-fold {
+/* The line that names a met goal's milestones, at the text column under its text. */
+.status-page .milestones-line {
   margin-top: var(--control-gap);
   padding: 0 var(--edge) 0 var(--text-x);
 }
@@ -364,24 +364,6 @@ html[data-goal-at='text'] .status-page .list.milestones {
 .status-page .milestone-name .bold .stall {
   font-weight: 400;
 }
-/* A done milestone folded to its name: the name where other milestones' names start, its chevron after the name's last
-   word, as a parent's is. */
-.status-page .milestone-fold {
-  display: inline-block;
-  vertical-align: top;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  text-align: start;
-}
-/* The space before the chevron sets its gap, as on a parent's name. */
-.status-page .milestone-fold .icon {
-  margin-left: 0;
-}
-.status-page .name-fold,
-.still .status-page .name-fold:not(:active):hover {
-  color: var(--faint);
-}
 /* "Other work" at the mark column, as the Goal heading is, then a solid rule to the tab's edge. The head's title takes its place, with its
    description under it. It sits `section` under the item above and `head` over the row under it, each side counting the
    rows' padding, which the list sets as `--row-above-pad` and `--row-below-pad`. */
@@ -435,7 +417,7 @@ html[data-goal-at='text'] .status-page .list.milestones {
   width: 100%;
   margin-inline: auto;
 }
-/* A done fold draws as the Closed fold does: its count at the text column, its chevron after it. */
+/* Other work's counts fold draws as the Closed fold does: its counts at the text column, its chevron after them. */
 .status-page .row.fold-row {
   display: block;
 }
@@ -449,23 +431,19 @@ html[data-goal-at='text'] .status-page .list.milestones {
   padding: 0 var(--pill-pad-x);
   border-radius: var(--fill-radius);
 }
-.status-page .parent-name:hover .parent-chevron,
-.status-page .milestone-fold:hover .parent-chevron {
+.status-page .parent-name:hover .parent-chevron {
   color: var(--text);
 }
 .status-page .parent-name:active {
   background: var(--row-pressed);
 }
-.status-page .parent-name:active .parent-chevron,
-.status-page .milestone-fold:active .parent-chevron {
+.status-page .parent-name:active .parent-chevron {
   color: var(--text);
 }
-.still .status-page .parent-name:not(:active):hover .parent-chevron,
-.still .status-page .milestone-fold:not(:active):hover .parent-chevron {
+.still .status-page .parent-name:not(:active):hover .parent-chevron {
   color: var(--muted);
 }
-.still .status-page .parent-name:not(:active):hover .parent-chevron.faint,
-.still .status-page .milestone-fold:not(:active):hover .parent-chevron.faint {
+.still .status-page .parent-name:not(:active):hover .parent-chevron.faint {
   color: var(--faint);
 }
 .status-page .parent-name:focus-visible {
@@ -486,9 +464,4 @@ html[data-goal-at='text'] .status-page .list.milestones {
 /* Faint is the floor text reads at, so a faint count takes no further fade. */
 .status-page .parent-chevron.faint .parent-count {
   opacity: 1;
-}
-
-/* Show earlier at the end of a done fold starts where its rows' names start, as a more line does. */
-.status-page button.earlier {
-  margin-inline: calc(-1 * var(--pill-pad-x));
 }

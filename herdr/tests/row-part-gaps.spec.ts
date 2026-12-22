@@ -96,18 +96,17 @@ test('a review thread’s fold note draws each of its parts on its own, so its l
   expect(texts).toEqual(expect.arrayContaining(note.split(DOT)))
 })
 
-test('milestones that draw only their name sit the same distance apart, with a fold mark after the name or without one', () => {
+test('milestones that draw only their name sit the same distance apart, seen done or still ahead', () => {
   const screen = demoScreen()
   const page = screen.view.statusPage
-  const folded = page.goal?.milestones.find(m => m.foldId !== null)
-  if (!page.goal || !folded) throw new Error('no milestone folded to its name')
-  const plain = { ...folded, foldId: null, foldCount: 0, rows: [], text: null }
+  const done = page.goal?.milestones.find(m => m.rows.length === 0 && m.text === null)
+  const ahead = page.goal?.milestones.at(-1)
+  if (!page.goal || !done || !ahead) throw new Error('no milestone draws only its name')
   const names = ['One', 'Two', 'Three', 'Four', 'Five']
   const milestones = names.map((name, n) => ({
-    ...(n === 1 || n === 2 ? folded : plain),
+    ...(n === 1 || n === 2 ? done : { ...ahead, startsLater: false, foldCount: 0, rows: [], text: null }),
     id: `pitch-${n}`,
     name,
-    foldId: n === 1 || n === 2 ? `pitch-fold-${n}` : null,
     line: n < names.length - 1 ? ('continues' as const) : null,
   }))
   const view = { ...screen.view, statusPage: { ...page, goal: { ...page.goal, milestones } } }

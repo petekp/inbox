@@ -7,16 +7,13 @@ import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { EMPTY_STATUS_TEXT } from '../../core/view/empty-tab'
 import { sessionView } from '../../core/view/session-view'
 import { cellWidth } from '../../core/domain/text'
-import { PAGE_MARK_AT, PAGE_TEXT_AT, pageNesting } from '../src/panel-page'
+import { PAGE_MARK_AT, PAGE_TEXT_AT, pageStep } from '../src/panel-page'
 import { STATUS_STEP_CELLS } from '../../core/view/layout'
 import { render } from '../src/panel'
 import type { Style } from '../src/panel'
 import { demoState } from '../src/demo'
 import { emptyState } from '../src/state'
 import { drawn, ESC, labelOf, NOW, onPage, screenOf, strip, style, text } from './panel-harness'
-import { emptySession } from '../../core/view/session-files'
-import { statusFoldIds } from '../../tests/view-contract'
-import { after } from '../../tests/status-helpers'
 
 const toneNamed: Style = { ...style, tone: (name, s) => `<${name}>${s}</${name}>` }
 
@@ -141,7 +138,7 @@ test('on the Status page, a subject’s name stays plain, and where it stands go
 test('each subject’s mark takes its tone, and a mark with no tone is muted', () => {
   const screen = trialChangedScreen()
   const page = screen.view.statusPage
-  const drawnRows = [...page.rows, ...(page.goal?.milestones ?? []).flatMap(m => (m.foldId === null ? m.rows : []))]
+  const drawnRows = [...page.rows, ...(page.goal?.milestones ?? []).flatMap(m => m.rows)]
   const subjects = drawnRows.flatMap(r => (r.kind === 'subject' ? [r] : []))
   const lines = render(screen, onPage, 200, NOW, toneNamed)
   const lineOf = (s: string) => lines.find(l => l.includes(s))!
@@ -216,48 +213,18 @@ test('in a narrow panel, a nested Status row wraps its text inside the edge', ()
   expect(lines.slice(at, at + 3).every(l => l.length < width)).toBe(true)
 })
 
-test('the omp panel takes the full step while its deepest row keeps a long word, then the narrow step, then levels an open done fold, two cells sooner under a met goal', () => {
-  const full = { step: STATUS_STEP_CELLS.full, isDoneFoldLevel: false }
-  const narrow = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: false }
-  const level = { step: STATUS_STEP_CELLS.narrow, isDoneFoldLevel: true }
+test('the omp panel takes the full step while its deepest row keeps a long word, then the narrow step, two cells sooner under a met goal', () => {
+  const { full, narrow } = STATUS_STEP_CELLS
 
-  expect([22, 21, 20, 19].map(w => pageNesting(w))).toEqual([full, narrow, narrow, level])
-  expect([24, 23, 22, 21].map(w => pageNesting(w, true))).toEqual([full, narrow, narrow, level])
+  expect([21, 20, 19, 18].map(w => pageStep(w))).toEqual([full, full, narrow, narrow])
+  expect([23, 22, 21, 20].map(w => pageStep(w, true))).toEqual([full, full, narrow, narrow])
 })
 
 test('in a panel too narrow for the full step, a child steps in two cells with its mark after its arm, and keeps whole words', () => {
-  const lines = text(screenOf(), onPage, 21).split('\n')
+  const lines = text(screenOf(), onPage, 19).split('\n')
   const at = lines.findIndex(l => l.includes('Review the'))
 
   expect(lines[at]).toContain('├─◎ Review the')
-  expect(lines[at + 1]).toContain('│   gesture code')
-})
-
-test('in a panel too narrow for the narrow step, an open done fold’s rows hang from the milestone level with the fold', () => {
-  const started = after(
-    null,
-    'HEAD: Import | Making CSV import ready to demo\nNEW: working | CSV import | bad rows skipped\nNEW: queued | Demo script | outline not started',
-    10,
-  )
-  const withGoal = after(started, 'GOAL: Import ready to demo | done Parsing works; queued Demo script', 20)
-  const doneWork = [
-    'SERVES: s2 | m2',
-    'NEW: working | Script outline | drafting',
-    'NEW: working | Voice over | recording',
-    'SERVES: s3 | m2',
-    'SERVES: s4 | m2',
-    'DONE: s3 | outline written',
-    'DONE: s4 | voice recorded',
-  ].join('\n')
-  const overview = { ...after(withGoal, doneWork, 30), lastLookAt: 40 }
-  const session = emptySession()
-  const view = sessionView({ ...session, ledger: { ...session.ledger, overview } }, 50, SETTLED_MS, NO_HOLDS)
-  const screen = screenOf({ view })
-  const lines = text(screen, { ...onPage, statusUnfolded: statusFoldIds(view.statusPage) }, 19).split('\n')
-
-  expect(lines.filter(l => /^ [├└]─/.test(l)).map(l => l.slice(3).trim())).toEqual([
-    '2 done v',
-    '✓ Script',
-    '✓ Voice over',
-  ])
+  expect(lines[at + 1]).toMatch(/│   gesture$/)
+  expect(lines[at + 2]).toMatch(/│   code$/)
 })

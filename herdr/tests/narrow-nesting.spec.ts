@@ -5,7 +5,6 @@ import { demoSession } from '../../core/view/demo'
 import { sessionView } from '../../core/view/session-view'
 import { shownTabs } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
-import { DONE_FOLD_PAGE } from '../../core/view/status-folds'
 import { AGENT, NOW, demoScreen, uiOn } from './fixtures'
 import { showsMetGoal } from '../src/screen'
 import { HERDR_LOOK } from '../src/controller'
@@ -93,7 +92,7 @@ test("a row under a Closed fold keeps its mark under the fold's label in a narro
   expect(closedRowMarkAt(NARROW_PANE)).toBe(MARK_W)
 })
 
-const MET_GOAL_PANE = 202
+const MET_GOAL_PANE = 184
 
 test("in a narrow pane, a met goal's milestones step in less, so their deepest row keeps a text column", () => {
   const stepOf = (isGoalMet: boolean) => paneFit({ paneWidth: MET_GOAL_PANE, listHeight: null }, 1, isGoalMet).step
@@ -141,7 +140,7 @@ function metGoalSession() {
     ...o,
     goal: { ...o.goal, metAt: NOW },
     milestones: o.milestones.map(m => ({ ...m, status: 'done' as const })),
-    serves: { ...o.serves, s7: 'm2', s8: 'm2' },
+    lastLookAt: 0,
   }
 
   return { ...s, ledger: { ...s.ledger, overview: met } }
@@ -179,7 +178,7 @@ function fittedAt(paneWidth: number, session = metGoalSession()) {
     listHeight: null,
     reflow: new ReflowHold(),
   }
-  const ui = { ...freshUi(HERDR_LOOK, 'overview'), statusUnfolded: ['m2-done'] }
+  const ui = freshUi(HERDR_LOOK, 'overview')
   const { screen, fit } = fittedScreen(look, ui, sessionView(session, NOW, SETTLED_MS, HOLDS), NOW, 1)
   if (screen.is !== 'inbox') throw new Error('the met goal session shows no inbox')
 
@@ -197,34 +196,12 @@ function metGoalLinesAt(paneWidth: number) {
     return drawing.style.left + line.style.left
   }
 
-  return { milestone: leftOf('m2'), doneRow: leftOf('s7') }
+  return { milestone: leftOf('m2'), child: leftOf('c1') }
 }
 
-test("in the smallest pane, a met goal's milestones step in one step and an open done fold's rows sit level with it, so a deep row keeps whole words", () => {
-  expect(metGoalLinesAt(WIDE_PANE)).toEqual({ milestone: MARK_W, doneRow: MARK_W + 2 * MARK_W })
-  expect(metGoalLinesAt(SMALLEST_PANE)).toEqual({ milestone: MIN_STEP_PT, doneRow: MIN_STEP_PT + MIN_STEP_PT })
-})
-
-function manyDoneSession() {
-  const session = metGoalSession()
-  const o = session.ledger.overview
-  const done = o.subjects.find(x => x.id === 's7')
-  if (!done) throw new Error('the demo has no done subject s7')
-  const more = Array.from({ length: DONE_FOLD_PAGE + 1 }, (_, n) => ({
-    ...done,
-    id: `d${n}`,
-    closedAt: (done.closedAt ?? NOW) - (n + 1) * 60_000,
-  }))
-  const serves = { ...o.serves, ...Object.fromEntries(more.map(x => [x.id, 'm2'])) }
-
-  return { ...session, ledger: { ...session.ledger, overview: { ...o, subjects: [...o.subjects, ...more], serves } } }
-}
-
-test("a leveled done fold's Show earlier line joins its milestone's column with an arm, as the rows above it do", () => {
-  const earlier = fittedAt(SMALLEST_PANE, manyDoneSession()).blocks.find(b => b.id.startsWith('m2-done-earlier'))
-  if (earlier?.kind !== 'more') throw new Error('the open done fold shows no Show earlier line')
-
-  expect(earlier.tree?.[0]?.depth).toBe(0)
+test("in the smallest pane, a met goal's milestones and the rows under them each step in by the smallest step, so a deep row keeps whole words", () => {
+  expect(metGoalLinesAt(WIDE_PANE)).toEqual({ milestone: MARK_W, child: MARK_W + 2 * MARK_W })
+  expect(metGoalLinesAt(SMALLEST_PANE)).toEqual({ milestone: MIN_STEP_PT, child: MIN_STEP_PT + 2 * MIN_STEP_PT })
 })
 
 function goalButtonBoxesAt(paneWidth: number) {

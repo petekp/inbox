@@ -1,4 +1,4 @@
-import type { Item, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
+import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isOpen as isOpenStatus } from '../domain/status-limits'
 import { heldToneOf, SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
@@ -22,11 +22,9 @@ export type MilestoneRow = {
   isBold: boolean
   /** Whether its name draws muted: it waits under Later, or is done or dropped. */
   isMuted: boolean
-  /** The fold a done milestone holds its work in once the person has seen it, so a look draws its rows only unfolded. */
-  foldId: string | null
   /**
    * The work under it, which a fold on its name hides: its subjects, folded ones too, and running work linked to none.
-   * 0 while it has a done fold or draws no rows, and its name then folds nothing. `statusPage` fills it.
+   * 0 while it draws no rows, and its name then folds nothing. `statusPage` fills it.
    */
   foldCount: number
   /** Where it stands. Null when it says nothing. */
@@ -62,10 +60,10 @@ export type GoalBlock = {
    */
   now: string | null
   /**
-   * Once the goal is met, the line its milestones fold into, naming the done ones, as "Release pass run, PRs merged". It
-   * starts folded, and `shownMilestones` gives the milestones a look draws under it. `statusPage` fills it.
+   * The line that names a met goal's milestones, as "Release pass run, PRs merged", in their place once the person has
+   * seen each of them done and all their finished work. `shownMilestones` then gives none to draw. `statusPage` fills it.
    */
-  milestonesFold: { id: string; text: string } | null
+  milestonesLine: string | null
   milestones: MilestoneRow[]
 }
 
@@ -89,36 +87,14 @@ export type GoalParts = {
 export const GOAL_HEADING = 'Goal'
 /** The dim line under the goal's heading while no goal is set. */
 export const NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows where it's headed."
-/** What starts the id of the fold a met goal's milestones start in, apart from row and milestone ids. */
-const MILESTONES_FOLD_PREFIX = 'goal-milestones'
-
-export const isMilestonesFold = (id: string) => id.startsWith(`${MILESTONES_FOLD_PREFIX}-`)
 
 const MET_LABEL = 'Goal met'
 
-/** The milestones a look draws: none while the met goal's milestones fold is shut. */
-export function shownMilestones(g: GoalBlock | null, isUnfolded: (id: string) => boolean): MilestoneRow[] {
-  if (g === null) return []
+/** The line that names a met goal's milestones, or null with no milestone or while one is not done, such as a dropped one. */
+export function metMilestonesLine(milestones: readonly MilestoneRow[]): string | null {
+  const isEveryDone = milestones.length > 0 && milestones.every(m => m.place === 'done')
 
-  return g.milestonesFold !== null && !isUnfolded(g.milestonesFold.id) ? [] : g.milestones
-}
-
-/**
- * The line a met goal's milestones fold into, naming them, or null while one is not done or `isWorkClosed` says work
- * under it is open or running. So the fold never hides an ask, running work or a milestone dropped since the last look.
- * Its id names the goal and when it was met, so a fold opened for one goal starts shut for the next.
- */
-export function metMilestonesFold(
-  g: StatusGoal,
-  milestones: readonly MilestoneRow[],
-  isWorkClosed: (m: MilestoneRow) => boolean,
-): GoalBlock['milestonesFold'] {
-  const isFolded =
-    g.metAt !== null && milestones.length > 0 && milestones.every(m => m.place === 'done' && isWorkClosed(m))
-
-  return isFolded
-    ? { id: `${MILESTONES_FOLD_PREFIX}-${g.setAt}-${g.metAt}`, text: namedList(milestones.map(m => m.name)) }
-    : null
+  return isEveryDone ? namedList(milestones.map(m => m.name)) : null
 }
 
 /**
@@ -196,7 +172,6 @@ function milestoneRow(
     startsLater: step.startsLater,
     isBold: isOpen,
     isMuted: step.place === 'later' || step.place === 'dropped' || step.place === 'done',
-    foldId: null,
     foldCount: 0,
     text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
     was: isChanged ? m.was : null,
@@ -232,7 +207,7 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalP
       was: isWasShown ? g.was : null,
       // A met goal's head draws in its own section, since the work no longer serves the goal.
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
-      milestonesFold: null,
+      milestonesLine: null,
       milestones,
     },
     canRestoreGoal: false,

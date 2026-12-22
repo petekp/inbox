@@ -2,7 +2,7 @@ import { heldToneOf } from '../core/view/help'
 import { findMilestone, restatesGoal } from '../core/domain/status-goal-ops'
 import { isNumberOnly, isOpen } from '../core/domain/status-limits'
 import type { Op } from '../core/domain/status'
-import { drawnStatusRows } from '../core/view/status-folds'
+import { statusListRows } from '../core/view/status-folds'
 import type { MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage } from '../core/view/status-page'
 import type { SessionStatus } from '../types'
@@ -180,9 +180,7 @@ export const HOLD_RULES: Rule[] = [
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       if (!o?.goal) return []
-      const drawn = new Set(
-        drawnStatusRows(result.page, () => false).flatMap(r => (r.kind === 'subject' ? [r.id] : [])),
-      )
+      const drawn = new Set(statusListRows(result.page).flatMap(r => (r.kind === 'subject' ? [r.id] : [])))
       const held = new Set(result.session.ledger.items.flatMap(i => o.askSubjects[i.id] ?? []))
       const isNews = (changedAt: number, id: string) =>
         o.lastLookAt === null || changedAt > o.lastLookAt || held.has(id)

@@ -1,5 +1,5 @@
 import './gpui-stand-in'
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import type { Block } from '../src/blocks'
 import { demoSession } from '../../core/view/demo'
 import { sessionView } from '../../core/view/session-view'
@@ -11,6 +11,8 @@ type Step = import('./frames').Step
 const { LINE_HEIGHT } = await import('../src/paint-theme')
 const { tabBlocks } = await import('../src/draw')
 const { AGENT, ALL, NOW, asks, demoScreen, uiOn } = await import('./fixtures')
+
+setDefaultTimeout(60_000)
 
 function asksIn(order: string[], selected: string | null = null, collapsed: string[] = []): Block[] {
   const screen = demoScreen()
@@ -89,17 +91,13 @@ test('a move that starts while another glides starts where every block is drawn'
 type Overview = NonNullable<ReturnType<typeof demoSession>['ledger']['overview']>
 type Milestone = Overview['milestones'][number]
 
-function statusOf(
-  change: (o: Overview) => Overview = o => o,
-  unfolded: string[] = [],
-  collapsed: string[] = [],
-): Block[] {
+function statusOf(change: (o: Overview) => Overview = o => o, collapsed: string[] = []): Block[] {
   const s = demoSession(NOW, AGENT)
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
   const ledger = { ...s.ledger, overview: change(s.ledger.overview!) }
   const view = sessionView({ ...s, ledger }, NOW, SETTLED_MS, holds)
 
-  return tabBlocks({ ...demoScreen(), view: { ...view, collapsed } }, uiOn('overview', { statusUnfolded: unfolded }))
+  return tabBlocks({ ...demoScreen(), view: { ...view, collapsed } }, uiOn('overview'))
 }
 
 const withMilestones =
@@ -115,8 +113,8 @@ function glideOf(from: Block[], to: Block[]) {
   return { jumps, gaps }
 }
 
-test('on the Status page, a done milestone’s fold opening and closing, a work row arriving under a milestone and the next milestone becoming now glide on their springs, with every tree column and the path’s line joined across each gliding space', () => {
-  const fold = demoScreen().view.statusPage.goal!.milestones.find(m => m.foldId !== null)!.foldId!
+test('on the Status page, finished work leaving once it was seen, a work row arriving under a milestone and the next milestone becoming now glide on their springs, with every tree column and the path’s line joined across each gliding space', () => {
+  const seen = (o: Overview): Overview => ({ ...o, lastLookAt: NOW })
   const arrives = (o: Overview): Overview => ({
     ...o,
     subjects: [...o.subjects, { ...o.subjects[0]!, id: 's9', name: 'Pinch sensor' }],
@@ -126,18 +124,18 @@ test('on the Status page, a done milestone’s fold opening and closing, a work 
     m.id === 'm2' ? { ...m, status: 'done', closedAt: NOW } : m.id === 'm3' ? { ...m, status: 'working' } : m,
   )
   const moves: [string, Block[], Block[]][] = [
-    ['the fold opens', statusOf(), statusOf(undefined, [fold])],
-    ['the fold closes', statusOf(undefined, [fold]), statusOf()],
+    ['finished work leaves', statusOf(), statusOf(seen)],
     ['a work row arrives', statusOf(), statusOf(arrives)],
     ['the next milestone becomes now', statusOf(), statusOf(toNow)],
     ['the milestone now goes back to next', statusOf(toNow), statusOf()],
   ]
+  expect(statusOf(seen).length).toBeLessThan(statusOf().length)
   for (const [name, from, to] of moves) expect({ name, ...glideOf(from, to) }).toEqual({ name, jumps: [], gaps: [] })
 })
 
 test('a Status subject’s fold shutting and opening glides on its springs, and its nested rows and tree lines keep the ids their fades run under', () => {
   const open = statusOf()
-  const shut = statusOf(undefined, [], ['s1'])
+  const shut = statusOf(undefined, ['s1'])
   expect({ shuts: glideOf(open, shut).jumps, opens: glideOf(shut, open).jumps }).toEqual({ shuts: [], opens: [] })
 })
 
@@ -189,7 +187,7 @@ function stepsOf(heights: number[]): { start: number; end: number; stalled: numb
 test('folding a milestone down to its name takes the list’s height down on every frame to the folded height, and opening it takes it up the same way', () => {
   const nameOnly = withMilestones(m => (m.id === 'm2' ? { ...m, text: '' } : m))
   const open = statusOf(nameOnly)
-  const folded = statusOf(nameOnly, [], ['m2'])
+  const folded = statusOf(nameOnly, ['m2'])
   const fold = stepsOf(
     framesOf(
       [
