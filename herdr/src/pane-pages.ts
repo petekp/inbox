@@ -7,9 +7,9 @@ import type { LookTab } from './draw'
 import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
 import { appHomeOf } from './machine'
-import { HOME, followTerminal, goBack, moved, openSession, pathOf, runsOthers, toggleHelp } from './nav-stack'
+import { HOME, followTerminal, goBack, moved, isSupervisor, openSession, pathOf, toggleHelp } from './nav-stack'
 import type { Page, Stack } from './nav-stack'
-import { allAsks, groupAsks, sessionNameOf, sessionsAt, type Sessions } from './scope'
+import { allAsks, groupAsks, ownAsks, sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { HomeKey } from './session-homes'
@@ -159,7 +159,7 @@ export class PanePages {
     const { page, top } = this
     const { key } = page
     const isReplying = key !== null && page.isGroupPicked === true && pane.scopes.groupOf(key).typing !== null
-    this.hasGroup = key !== null && (isReplying || runsOthers(sessions.tree, key))
+    this.hasGroup = key !== null && (isReplying || isSupervisor(sessions.tree, key))
     page.settleGroup(this.hasGroup, key !== null && sessions.unread.length === 0)
 
     const left = this.list
@@ -217,7 +217,9 @@ export class PanePages {
 
   private asksOn(page: Page): number {
     if (page.is === 'all') return allAsks(this.sessions)
-    return page.is === 'session' ? groupAsks(this.sessions.tree, page.key) : 0
+    if (page.is === 'none') return 0
+    const { tree } = this.sessions
+    return isSupervisor(tree, page.key) ? groupAsks(tree, page.key) : ownAsks(tree, page.key)
   }
 
   private nameOf(page: Page): string {

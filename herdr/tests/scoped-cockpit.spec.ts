@@ -16,7 +16,7 @@ function element(root: Parameters<typeof allOf>[0], id: string) {
   return found
 }
 
-test('A session that runs another gets a Group tab of its subtree only, keeps its own tab, and is named on the way back', async () => {
+test('A session that runs a coordinator gets a Group tab of its subtree only, and one that runs only a delegate gets none', async () => {
   const panel = await openPanel()
   const unrelated = {
     address: 't3',
@@ -27,6 +27,14 @@ test('A session that runs another gets a Group tab of its subtree only, keeps it
 
   setExtraTerminals([unrelated])
   expect(find('help')).toBeDefined()
+  expect(find('tab group')).toBeUndefined()
+
+  const delegateLabels = { [SESSION_LABEL]: 's-delegate', 'fleet.parent': 't1', 'inbox.title': 'Delegate' }
+  setExtraTerminals([{ address: 't5', parent: 't1', labels: delegateLabels, ...CLAUDE_CODE }, unrelated])
+  panel.paint()
+  await panel.settle()
+  panel.paint()
+  expect(panel.panel.pages.sessions.tree.byKey.get('herdr:local:s1')?.children.length).toBe(1)
   expect(find('tab group')).toBeUndefined()
 
   setExtraTerminals([

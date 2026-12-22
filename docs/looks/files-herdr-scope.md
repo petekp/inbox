@@ -2,16 +2,16 @@
 
 Part of [the look map](../looks.md#files), beside [the Herdr look's files](files-herdr.md).
 
-The pane shows one page of a stack at a time: All sessions, then a session, then a session it runs. A session that runs others has a Group tab, which draws it with the sessions under it. The All page also draws sessions unrelated to it. These files hold the stack, find those sessions, draw Group and All, and send and settle the presses made there.
+The pane shows one page of a stack at a time: All sessions, then a session, then a session it runs. A supervisor has a Group tab, which draws it with the sessions under it. The All page also draws sessions unrelated to it. These files hold the stack, find those sessions, draw Group and All, and send and settle the presses made there.
 
 | File | Role |
 | --- | --- |
 | `herdr/src/fold-all.ts` | Herdr adapter. `isScopedFold` and `scopedFoldsIn` name the sections Group or All folds behind a heading, and `scopedFoldAll` applies a fold-all, by key or by an Option-click on a section, to the ones the page draws. `foldClickOpens` says whether an Option-click on a fold opens every fold or folds them all. |
 | `herdr/src/nav-stack.ts` | Herdr adapter. The stack of pages: which sessions the person opened, whether Help shows, and which session they came back from. `pathOf` works the pages out from that and the live sessions. It makes no Herdr call. |
 | `herdr/src/pane-pages.ts` | Herdr adapter. `PanePages` holds the stack and the `SessionPage` of each session it shows, and gives the page on top, its list, its tabs and the bar's name and way back. |
-| `herdr/src/page-tabs.ts` | Herdr adapter. A session page's tabs with their counts, and the Group tab before them for a session that runs others. |
+| `herdr/src/page-tabs.ts` | Herdr adapter. A session page's tabs with their counts, and the Group tab before them for a supervisor. |
 | `herdr/src/list-places.ts` | Herdr adapter. The places whose scroll position the look keeps: All, Help, and five tabs for each of the last `SCROLLED_SESSIONS` sessions shown. |
-| `herdr/src/scope.ts` | Herdr adapter. `sessionsAt` gives every session the look lists, with the tree that says which runs which. `scopedViewOf` gives what All or a Group shows of them, and `groupAsks` and `allAsks` count their asks. |
+| `herdr/src/scope.ts` | Herdr adapter. `sessionsAt` gives every session the look lists, with the tree that says which runs which. `scopedViewOf` gives what All or a Group shows of them, and `groupAsks`, `ownAsks` and `allAsks` count their asks. |
 | `herdr/src/refusal-notice.ts` | Herdr adapter. `RefusalNotice`: why a press was not sent, as a banner on a page that no longer draws the press's row. It goes after `SETTLED_MS`, or when the person moves. |
 | `herdr/src/herdr-provider.ts` | Herdr adapter. `HerdrProvider` discovers labeled Inbox terminals, keeps a terminal per session, picks its parent with `sessionParent` from terminals running an agent, like routing, reuses `Place.read` (`REMOTE_SUM` skip) with bounded concurrency, keeps last-known offline state, and holds the one read and press queue of each session, which its own page and the Group and All lists share. `send` sends a press to its session, and refuses one whose session ended, left the list, is listed under another app home or can't be read. `apply` sends a press from Group or All with a 2-minute expiry. Its queue keeps how it ended only when the caller takes it, as a sent reply's tracker does. |
 | `herdr/src/session-homes.ts` | Herdr adapter. `SessionHomes`: the place and the one press queue of each session, for each app home it is read under. Two terminals on another machine that run one session id under two app homes are two sessions. A terminal whose label names no app home, or names one for the first time, stays the same session. It drops a closed session's queue once its page is gone and no host could still apply a press in it. |

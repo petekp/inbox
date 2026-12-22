@@ -49,7 +49,7 @@ A session is named by its `SessionKey`, which holds its machine. On another mach
 
 All under `home` is not a choice. After a stop at a plain terminal, the next terminal with a session shows that session.
 
-Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A session with a Group tab counts the asks of the sessions it runs as its own.
+Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A supervisor counts the asks of the sessions it runs as its own.
 
 ### Keys
 
@@ -87,7 +87,7 @@ A press must reach the session it was drawn for:
 ## The pages
 
 - All keeps its sections: asks, then Active, PRs, Finds and Quiet. A heading that names a session is pressed whole and opens it, and so is a session in Active or Quiet. In a group that mixes sessions, such as Needs you now, the session's name on the row opens it.
-- A session that runs others has a Group tab, first and open by default. Its first line is the goal line, then what the Group page draws today. The tab is the Herdr look's own and is not in core's `ShownTab`.
+- A supervisor, which is a session with a live session under it other than a delegate, has a Group tab, first and open by default. A delegate's questions show in its coordinator's Asks, so a coordinator of delegates alone has no Group tab. Its first line is the goal line, then what the Group page draws today. The tab is the Herdr look's own and is not in core's `ShownTab`.
 - When a session starts running others, its Group tab appears and the tab shown does not change. When the last one ends, Group goes once no reply is being typed in it.
 - Another terminal's session has a line under its tabs that says so, with Go to it.
 

@@ -1,4 +1,9 @@
-import { hasLiveSession, liveAncestorsOf, type SessionKey, type SessionTree } from '../../core/domain/session-tree'
+import {
+  hasLiveNonDelegateChild,
+  liveAncestorsOf,
+  type SessionKey,
+  type SessionTree,
+} from '../../core/domain/session-tree'
 
 /** Where the person is among the pane's pages. `pathOf` works the pages out from it and the live sessions. */
 export type Stack = {
@@ -93,7 +98,8 @@ export function followTerminal(stack: Stack, live: LiveSessions): Stack {
   return isAllChosen ? stack : HOME
 }
 
-/** Whether a session runs another that is live, so its page has a Group tab. */
-export function runsOthers(tree: SessionTree, key: SessionKey): boolean {
-  return tree.byKey.get(key)?.children.some(hasLiveSession) ?? false
+/** Whether a session runs a live one other than a delegate, so its page has a Group tab. A delegate's asks show on its own Asks. */
+export function isSupervisor(tree: SessionTree, key: SessionKey): boolean {
+  const node = tree.byKey.get(key)
+  return node !== undefined && hasLiveNonDelegateChild(node)
 }

@@ -41,8 +41,9 @@ machine. Run a Codex CLI session with `codex --no-daemon`.
   own, while the coordinator runs. When none runs, they show in its own.
 - A coordinator keeps its own questions and tasks, even when another session
   started it. Its Status lists its running delegates.
-- A supervisor is a session that runs others. Its page has a **Group** tab,
-  first and open by default, with the asks of every session under it.
+- A supervisor is a session with a coordinator running under it. Its page
+  has a **Group** tab, first and open by default, with the asks of every
+  session under it.
 
 The pane shows one page at a time: **All sessions**, then a session, then a
 session it runs. Press a session's name to open its inbox in the pane. Press

@@ -41,14 +41,21 @@ export const scopedViewOf = (sessions: Sessions, scope: Scope): ScopedView =>
     sessions.tree,
   )
 
+const asksAt = ({ summary }: TreeNode): number => (summary.state === 'ended' ? 0 : summary.asks.length)
+
 const subtreeAsks = (node: TreeNode): number =>
-  (node.summary.state === 'ended' ? 0 : node.summary.asks.length) +
-  node.children.reduce((sum, child) => sum + subtreeAsks(child), 0)
+  asksAt(node) + node.children.reduce((sum, child) => sum + subtreeAsks(child), 0)
 
 /** The asks of a session and of every session it runs. */
 export function groupAsks(tree: SessionTree, key: SessionKey): number {
   const node = tree.byKey.get(key)
   return node === undefined ? 0 : subtreeAsks(node)
+}
+
+/** The asks of a session alone. */
+export function ownAsks(tree: SessionTree, key: SessionKey): number {
+  const node = tree.byKey.get(key)
+  return node === undefined ? 0 : asksAt(node)
 }
 
 export const allAsks = ({ summaries }: Sessions): number =>
