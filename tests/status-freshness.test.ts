@@ -107,7 +107,7 @@ test('a replay shows the same stale warning as Inbox until the next visible chan
   for (const [i, { at, call }] of steps.entries()) {
     host.now = () => minutes(at)
     await host.update(s => {
-      const started = notePrompt(host.names, s, call.person, false).state
+      const started = notePrompt(host.names, s, call.person, false, null).state
       const active = noteActivity(started, call.activity[0] ?? null)
       return endTurn(host.names, active, call.reply, false)
     })
