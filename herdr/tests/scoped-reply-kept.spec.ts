@@ -11,6 +11,7 @@ import { placesOn } from '../src/place'
 import { PressQueue } from '../src/press-queue'
 import { ScopeController } from '../src/scope-controller'
 import { SentReplies } from '../src/sent-replies'
+import { finishedDraw } from './finished-draw'
 import { NO_WAIT } from './host-tasks'
 
 type Published = { pressId: string; outcome: 'applied' | 'stale'; delivery?: Delivery }
@@ -192,10 +193,12 @@ test('a Group reply taken back after the person moved, used the list or left the
   await scrolled.giveUp()
 
   const followed = await groupReply({})
-  expect(followed.controller.drawZoomed('t-meta', NOW).blocks.some(b => b.id === BLOCK_ID)).toBe(true)
+  expect(finishedDraw(followed.controller, 't-meta', NOW).blocks.some(b => b.id === BLOCK_ID)).toBe(true)
   await followed.send()
   expect(followed.presses.size).toBe(1)
-  expect(followed.controller.drawnView('t-wrk', NOW).isZoomed).toBe(false)
+  const own = followed.controller.viewFor('t-wrk', NOW)
+  expect(own.isZoomed).toBe(false)
+  followed.controller.drew(null, own)
   await followed.giveUp()
 
   for (const { controller } of [moved, scrolled, followed]) {

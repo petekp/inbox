@@ -52,7 +52,6 @@ export function inboxScreenEl(args: {
   tab: ShownTab
   paint: Paint
   scroll: ListScroll | null
-  cx: Context
   onKey: (keystroke: string, cx: Context) => void
   onListHeight: (size: { width: number; height: number }, cx: Context) => void
   onListUse: (cx: Context) => void
@@ -76,7 +75,6 @@ export function inboxScreenEl(args: {
     tab,
     paint,
     scroll,
-    cx,
   } = args
   const { t } = paint
 
@@ -99,7 +97,6 @@ export function inboxScreenEl(args: {
         p: paint,
         scroll,
         place: listPlace ?? (isHelpShown ? 'help' : tab),
-        cx,
         rows: spacedEls(blocks, paint, blockEl),
         topRow,
         onHeight: args.onListHeight,

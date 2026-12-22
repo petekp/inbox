@@ -14,6 +14,7 @@ import { drawScopedScreen } from '../src/draw-scoped'
 import { placesOn } from '../src/place'
 import { footerSummaryOf } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
+import { finishedDraw } from './finished-draw'
 import { allOf, copyPlace, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
@@ -162,7 +163,7 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
   controller.syncTerminals(terms, false, cx, now)
   await controller.provider.refresh(NO_WAIT, false, now)
 
-  const draw1 = controller.drawZoomed('t-meta', now)
+  const draw1 = finishedDraw(controller, 't-meta', now)
   expect(draw1.header?.title).toBe('Meta')
   expect(draw1.header?.subtitle).toBe('Ship supervisor cockpit cleanly')
   expect(draw1.header?.canEscapeToSession).toBe(true)
@@ -179,7 +180,7 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
   controller.editDraft(qRow.id, 'Hold this draft')
   controller.syncTerminals(terms.slice(0, 1), false, cx, now + 10)
   expect(controller.isShowingZoomed('t-meta', now + 10)).toBe(true)
-  controller.drawZoomed('t-meta', now + 10)
+  finishedDraw(controller, 't-meta', now + 10)
   expect(controller.typing).toBeNull()
   expect(controller.drafts.get(qRow.id)).toBe('Hold this draft')
   expect(controller.isShowingZoomed('t-meta', now + 10)).toBe(false)
@@ -188,7 +189,7 @@ test('A fleet.parent label alone puts a coordinator in the default Group, typing
   controller.setScope({ kind: 'fleet', rootKey: 'herdr:local:s-meta' }, cx)
   expect(controller.scope).toEqual({ kind: 'fleet', rootKey: 'herdr:local:s-meta' })
   controller.syncTerminals(terms.slice(0, 1), false, cx, now + 30)
-  expect(controller.drawnView('t-meta', now + 30).isZoomed).toBe(false)
+  expect(controller.settleScope('t-meta', now + 30).isZoomed).toBe(false)
   expect(controller.scope).toEqual({ kind: 'follow' })
 })
 
@@ -472,13 +473,13 @@ test('Following a standalone terminal out of a Group lets go of the Group Reply 
   )
   await controller.provider.refresh(NO_WAIT, false, now)
   const rowId = 'scoped:herdr:local:s-dom/q1'
-  expect(controller.drawZoomed('t-meta', now).blocks.some(b => b.id === rowId)).toBe(true)
+  expect(finishedDraw(controller, 't-meta', now).blocks.some(b => b.id === rowId)).toBe(true)
   controller.openField(rowId, 'Reply…', cx)
   controller.editDraft(rowId, 'Hold this draft')
 
   expect(controller.viewFor('t-solo', now).isZoomed).toBe(false)
   expect(controller.typing).toBe(rowId)
-  expect(controller.drawnView('t-solo', now).isZoomed).toBe(false)
+  controller.drew(null, controller.viewFor('t-solo', now))
   expect(controller.typing).toBeNull()
   expect(controller.drafts.get(rowId)).toBe('Hold this draft')
 })
@@ -520,13 +521,13 @@ test("A terminal's session change forgets its old page's sizes once the new page
   const sizeOf = () => ({ width: 300, height: 20 })
   panel.measure(sizeOf)
   const oldKeys = allOf(panel.paint()).flatMap(n =>
-    n.id?.startsWith('title ') && panel.panel.heights.get(n.id) !== undefined ? [n.id] : [],
+    n.id?.startsWith('title ') && panel.panel.drawn.heights.get(n.id) !== undefined ? [n.id] : [],
   )
   copyPlace.agentSession = 's-other'
   await panel.settle()
   panel.measure(sizeOf)
   panel.paint()
-  const keptOldKeys = oldKeys.filter(k => panel.panel.heights.get(k) !== undefined)
+  const keptOldKeys = oldKeys.filter(k => panel.panel.drawn.heights.get(k) !== undefined)
   copyPlace.agentSession = 's1'
 
   expect(oldKeys.length).toBeGreaterThan(0)
