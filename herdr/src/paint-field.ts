@@ -1,13 +1,83 @@
 import { div } from 'gpui-kit'
-import type { Element } from 'gpui-kit'
-import { Textarea, v_flex } from 'gpui-base'
+import type { Context, Element } from 'gpui-kit'
+import { Textarea, TextareaState, v_flex } from 'gpui-base'
 import { ENTER_FADE_MS, FAINT_OPACITY, enterDelayMs } from '../../core/view/row-motion'
-import { TEXT_FIELD_MAX_WIDTH_PT } from '../../core/view/layout'
+import { REPLY_FIELD_LINES, TEXT_FIELD_MAX_WIDTH_PT } from '../../core/view/layout'
 import type { Field } from './blocks'
+import { buttonEvents } from './controller'
+import { isEnterEdit } from './enter-edit'
 import type { FieldOpening } from './field-wait'
 import { BOX_RADIUS, BUTTON_H, INSET, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
+import type { ScopedList } from './scoped-list'
+import type { SessionPage } from './session-page'
+
+/** The open text field: its row, and the page or list the row is on, since sessions share row ids. */
+export type OpenField = {
+  rowId: string
+  owner: SessionPage | ScopedList
+  state: TextareaState
+  /** Whether the person's keys go to it, rather than to a terminal. */
+  hasKeys: boolean
+  /** Whether a finished draw showed it. Until then it takes letters but sends nothing. */
+  isShown: boolean
+  /** The terminal Herdr had focused when the field last took the keys. */
+  terminal: string | null
+}
+
+type FieldOf = {
+  rowId: string
+  page: SessionPage
+  list: ScopedList | null
+  hint: string | undefined
+  onEdit: () => void
+}
+
+/** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
+export function openField(
+  { rowId, page, list, hint, onEdit }: FieldOf,
+  hasKeys: boolean,
+  focusedTerminal: () => string | null,
+): OpenField {
+  const state = TextareaState.new({
+    placeholder: (list ? list.typingHint : hint) ?? '',
+    value: list ? (list.drafts.get(rowId) ?? '') : (page.ui.drafts[rowId]?.text ?? ''),
+  })
+  state.set_auto_grow(1, REPLY_FIELD_LINES)
+  const terminal = focusedTerminal()
+  const field: OpenField = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal }
+  const edited = (value: string, cx: Context) => {
+    if (list) list.editDraft(rowId, value, cx)
+    else page.apply([{ type: 'edit-draft', id: rowId, text: value }], cx)
+  }
+  let text = state.value()
+  let before = text
+  state.on('change', (_e, cx) => {
+    before = text
+    text = state.value()
+    onEdit()
+    edited(text, cx)
+  })
+  state.on('submit', (e, cx) => {
+    if (e.shift) return
+    if (isEnterEdit(before, text)) {
+      text = before
+      state.set_value(before)
+      edited(text, cx)
+    }
+    if (!field.isShown) return
+    if (list) list.sendDraft(rowId, cx)
+    else page.apply(buttonEvents({ is: 'send', rowId }, page.ui, 'key'), cx)
+  })
+  state.on('focus', () => {
+    field.hasKeys = true
+    field.terminal = focusedTerminal()
+  })
+  state.on('blur', () => void (field.hasKeys = false))
+
+  return field
+}
 
 export function controlsOpening(
   key: string,

@@ -184,6 +184,7 @@ function standInContext() {
     focus_handle: () => ({
       focus() {
         refuseWhileRendering()
+        giveKeysElsewhere()
         keys = 'panel'
       },
       is_focused: () => keys === 'panel',
