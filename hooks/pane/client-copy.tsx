@@ -77,7 +77,9 @@ export function withCopy(Box: PaneBase['Box'], isNew: boolean, client: JSX.Eleme
 
   return (
     <Box position="relative" width="100%">
-      <Box width="100%">{copy()}</Box>
+      <Box width="100%" flexDirection="column">
+        {copy()}
+      </Box>
       <Box position="absolute" top={0} left={0} width="100%">
         {client}
       </Box>

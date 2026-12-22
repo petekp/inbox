@@ -88,12 +88,13 @@ test('a split panel finds its own pane whichever terminal in the tab it follows'
     { pane: 'p-inbox', tab: 'tab1', mod: 'inbox' },
     { pane: 'p-other', tab: 'tab2', mod: 'inbox' },
   ]
-  expect(ownPaneId(undefined, onePanel, 'tab1', terminals, 't1')).toBe('p-inbox')
-  expect(ownPaneId(undefined, onePanel, 'tab1', terminals, 't2')).toBe('p-inbox')
-  expect(ownPaneId('p-header', onePanel, 'tab1', terminals, 't2')).toBe('p-header')
+  const noProps = { isBeside: false, current: undefined }
+  expect(ownPaneId(undefined, onePanel, 'tab1', terminals, 't1', noProps)).toBe('p-inbox')
+  expect(ownPaneId(undefined, onePanel, 'tab1', terminals, 't2', noProps)).toBe('p-inbox')
+  expect(ownPaneId('p-header', onePanel, 'tab1', terminals, 't2', noProps)).toBe('p-header')
   const twoPanels = [...onePanel, { pane: 'p-second', tab: 'tab1', mod: 'inbox' }]
-  expect(ownPaneId(undefined, twoPanels, 'tab1', terminals, 't1')).toBe('p-inbox')
-  expect(ownPaneId(undefined, twoPanels, 'tab1', terminals, 't2')).toBeUndefined()
+  expect(ownPaneId(undefined, twoPanels, 'tab1', terminals, 't1', noProps)).toBe('p-inbox')
+  expect(ownPaneId(undefined, twoPanels, 'tab1', terminals, 't2', noProps)).toBeUndefined()
 })
 
 const drawnOf = (sessionId: string, placed: StatusDrawn['placed'], writtenAt = NOW + 100_000): StatusDrawn => ({
@@ -393,6 +394,25 @@ test('a panel split beside a terminal reports the pane that terminal’s label n
   await Promise.resolve()
   expect(panel.pane).toBe('p-split')
   expect(copyPlace.shared.get(BESIDE_PANES_KEY)).toEqual(['p-other', 'p-split'])
+})
+
+test('a panel split beside a terminal in a tab with another inbox pane has no pane until that terminal’s label names it, then keeps it while it is open', async () => {
+  const { panel, cx } = await openPanel()
+  panel.pane = undefined
+  copyPlace.props = { beside: 't2' }
+  const shell = { pane: 'p-shell', tab: 'tab1', terminal: 't2' }
+  const other = { pane: 'p-other', tab: 'tab1', terminal: null, mod: 'inbox' }
+  const split = { pane: 'p-split', tab: 'tab2', terminal: null, mod: 'inbox' }
+  const paneIn = (panes: typeof copyPlace.panes, labels: Record<string, string>) => {
+    copyPlace.panes = panes
+    copyPlace.shellLabels = labels
+    panel.track(cx as never)
+    return panel.pane
+  }
+  expect(paneIn([shell, other, split], {})).toBeUndefined()
+  expect(paneIn([shell, other, split], { [PANEL_LABEL]: 'p-split' })).toBe('p-split')
+  expect(paneIn([shell, other, split], {})).toBe('p-split')
+  expect(paneIn([shell, other], {})).toBeUndefined()
 })
 
 test('a look with no props drops closed panes from the list of panes split beside terminals as it reads it', async () => {

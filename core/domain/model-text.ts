@@ -64,6 +64,11 @@ export type Host = {
    * still needs it, or under Other work. See "Differences on purpose" in docs/looks.md.
    */
   keepsFollowUpsOutsideDoneMilestones: boolean
+  /**
+   * Whether the Status call is told to keep work open while an ask holds up the use of what it made. See "Differences
+   * on purpose" in docs/looks.md.
+   */
+  keepsHeldResultsOpen: boolean
 }
 
 export const CLAUDE_CODE: Host = {
@@ -76,6 +81,7 @@ export const CLAUDE_CODE: Host = {
   closeTool: 'mcp__inbox__close',
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  keepsHeldResultsOpen: false,
   askRules: null,
   intro:
     "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them.",

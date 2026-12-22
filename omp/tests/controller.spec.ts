@@ -15,6 +15,16 @@ test('the panel shows a loading line until the first screen arrives', async () =
   expect(panel.render(80).join('\n')).toContain('Asks')
 })
 
+test('Escape closes the panel while its first read is still out, and no other key does anything', () => {
+  const { panel, calls, pressed } = open({ screen: () => new Promise(() => undefined) })
+  void panel.start()
+  panel.handleInput('enter')
+  expect(calls.closes).toBe(0)
+  panel.handleInput('escape')
+  expect(calls.closes).toBe(1)
+  expect(pressed).toEqual([])
+})
+
 async function replyThenReopen(panel: ReturnType<typeof open>['panel'], reply: string): Promise<string> {
   const typed = [...reply].map(ch => [ch, ch])
   for (const [key, text] of [['t'], ...typed, ['enter']] as [string, string?][]) {

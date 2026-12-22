@@ -22,6 +22,7 @@ export type PaneWidthApp = {
 }
 
 type Timers = { timer: { after(ms: number, fire: () => void): { cancel(): void } } }
+type Tasks = { spawn(body: () => Promise<void>): unknown }
 
 /** A width at zoom 1, and what else sets the panel's width: the window, the zoom, the layout and the tab's panes. */
 type Settled = { width: number; arrangement: string }
@@ -37,6 +38,8 @@ export class PaneWidth {
   /** The window's width at the last draw, which Herdr gives only while the panel draws. */
   windowWidth = 0
   private isPlaced = false
+  /** The last width the size callback reported, before it settles. */
+  private reported: number | null = null
   private settled: Settled | null = null
   /** The width the panel's own resize started from and whether it widens the panel, until a new width settles. */
   private asked: { from: number; isWider: boolean } | null = null
@@ -52,12 +55,23 @@ export class PaneWidth {
   measured(width: number, cx: Timers): void {
     const isDrawn = Number.isFinite(width) && width > 0
     if (!isDrawn || this.isChecking()) return
+    this.reported = width
     this.place(width)
     this.timer?.cancel()
     this.timer = cx.timer.after(SETTLE_MS, () => {
       this.place(width)
       this.settle(width)
     })
+  }
+
+  /**
+   * Places the panel once its pane is known, as when the host labels it after its width settled. No size change
+   * follows the label, and a draw cannot move the panel itself, so a task does.
+   */
+  tracked(cx: Tasks): void {
+    const { reported } = this
+    if (this.isPlaced || reported === null || this.ownPane() === undefined) return
+    cx.spawn(async () => this.place(reported))
   }
 
   close(): void {

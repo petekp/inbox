@@ -14,7 +14,7 @@ import {
 import { checkActions, threadActions } from '../../core/view/pr-tab'
 import { checkKey, commentLine, commentParts, readableComment, threadWhere } from '../../core/domain/prs'
 import { DOT } from '../../core/view/rows'
-import { lineCount, statusAfterTitle, terminalTextLines } from './terminal-text'
+import { LEAD_END, lineCount, statusAfterTitle, terminalTextLines } from './terminal-text'
 import { cellWidth, clipLabel } from '../../core/domain/text'
 import { runningMark } from '../../core/view/timing'
 
@@ -62,7 +62,7 @@ export function panePrRows(
       isMarkDone: mark.isDone,
       title,
       ...(c.finishedAt !== undefined ? { at: c.finishedAt } : {}),
-      line: { ...(lead ? { before: `${lead} / ` } : {}), text: title, after: meta },
+      line: { ...(lead ? { before: `${lead}${LEAD_END}` } : {}), text: title, after: meta },
       subtitle: <Text color={pal.muted}>{lead ? `${lead}${DOT}${meta}` : meta}</Text>,
       body: null,
       keys: () => checkActions(pr, c, presses).actions.map(a => prKeyAction(a, `${pr.ref}-${checkKey(c)}`)),

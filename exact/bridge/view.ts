@@ -4,7 +4,6 @@ import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 import { agentClock } from './remote-clock'
 import { LEGACY_REMOTE_ACTIONS, REMOTE_ACTIONS } from '../../core/remote/remote-commands'
-import { readSession } from '../../core/remote/herdr-read'
 import type { ReadEnvelope } from '../../core/remote/herdr-read'
 import type { OpenDialog } from '../../core/view/dialog-row'
 import type { SessionView } from '../../core/view/session-view'
@@ -12,7 +11,8 @@ import type { Session } from '../../types'
 import { ROW_COPY } from '../../core/view/rows'
 import type { AllowedAction } from './row-view'
 import { NO_HOLDS } from '../../core/view/timing'
-import { readPublished, publishedTerminal } from './remote'
+import { publishedTerminal } from './remote'
+import { readInbox } from './read-inbox'
 import { activeBinding, boundTerminal } from './binding'
 import type { HostBinding } from './binding'
 import type { Result } from '../app.contract'
@@ -46,9 +46,7 @@ export async function currentView(
   if (binding.source === 'codex') return desktopView(binding, shownSince, viewerId, preferences, opened)
   const terminal = await boundTerminal(binding, fresh)
   const session = binding.session
-  const text = await readPublished(binding, fresh)
-  const read = readSession(text)
-  if (read.is !== 'read') throw new Error('The agent’s Inbox could not be read.')
+  const read = await readInbox(binding, fresh)
   if (
     read.envelope.terminal !== publishedTerminal(binding) ||
     read.envelope.sessionId !== session ||

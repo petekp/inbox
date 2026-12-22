@@ -4,6 +4,9 @@ export const PARTS_RULE = ` When the agent's plan or the person names several pa
 export const NAMED_PIECES_RULE = ` When the person or the reply names pieces of the work one after another, such as a calendar view and then its reminders, each piece is its own subject, queued until it starts. The steps of one piece, such as making it and testing it, stay in its subject.`
 /** The rule that work this session's own children do keeps a subject working, for a host that reads `PARTS_RULE`. */
 export const OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`
+/** The rule that work stays open while the person decides whether to use a result it already made, for a host that reads it. */
+export const HELD_RESULT_RULE = `
+- Work the person asked for is not finished while an item in <asks> asks for leave to send, apply or hand over a result that work already made: making it was only part of the work. Write NEW working for that work, or SET when where it stands changed, with where it stands, such as "Poster drawn, not hung", then LINK the ask to it, and write no DONE. This holds only for a result that exists and that the ask names. A subject still queued has no result yet: it keeps its status, so write only the LINK for it. Work that merged or shipped is still DONE, and so is finished work when the ask offers something further, such as a follow-up.`
 
 /**
  * The rules for when the head's title still names the focus, when other work takes the head, and what its description

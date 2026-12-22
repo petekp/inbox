@@ -14600,8 +14600,10 @@ function buttonCellLines(b, isFocused, s, mark, room) {
     const padded = `${l}${" ".repeat(widest - cellWidth(l))} `;
     if (isFocused)
       return s.inverse(b.isOut ? s.dim(lead + padded) : s.bold(lead + padded));
-    if (isQuiet || b.isOut)
+    if (b.isOut)
       return s.dim(lead + padded);
+    if (isQuiet)
+      return lead + padded;
     const markPart = n === lines.length - 1 && mark && l.endsWith(mark.trim()) ? mark.trim() : "";
     const labelPart = l.slice(0, l.length - markPart.length).trimEnd();
     const label = (b.isRecommended ? s.underline(labelPart) : labelPart) + l.slice(labelPart.length);
@@ -16133,8 +16135,13 @@ function createPanel(deps) {
       return drawn.lines;
     },
     handleInput(key, text) {
-      if (screen === null || isDisposed)
+      if (isDisposed)
         return;
+      if (screen === null) {
+        if (key === "escape")
+          deps.close();
+        return;
+      }
       const result = handleKey(screen, ui, key, deps.now(), text);
       settle(result);
       if (result.close)
@@ -17182,6 +17189,7 @@ var CLAUDE_CODE2 = {
   closeTool: "mcp__inbox__close",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  keepsHeldResultsOpen: false,
   askRules: null,
   intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them."
 };
@@ -18238,6 +18246,8 @@ function goalBlocks(o, now) {
 var PARTS_RULE = ` When the agent's plan or the person names several parts of the work that the person would each name on their own, such as a login screen, a password reset and a sign-out button, each part is its own subject, queued until it starts, and the head names the whole. Never write one subject that repeats the head and holds those parts in its text. A part gets its subject even when a milestone covers it: a milestone is an outcome the goal needs, never a copy of a subject. The steps of one part, such as making it, testing it and writing its docs, are not parts: they stay in that part's subject.`;
 var NAMED_PIECES_RULE = ` When the person or the reply names pieces of the work one after another, such as a calendar view and then its reminders, each piece is its own subject, queued until it starts. The steps of one piece, such as making it and testing it, stay in its subject.`;
 var OWN_CHILDREN_RULE = ` Work this session's own subagents or background tasks do on it, such as a review, keeps it working.`;
+var HELD_RESULT_RULE = `
+- Work the person asked for is not finished while an item in <asks> asks for leave to send, apply or hand over a result that work already made: making it was only part of the work. Write NEW working for that work, or SET when where it stands changed, with where it stands, such as "Poster drawn, not hung", then LINK the ask to it, and write no DONE. This holds only for a result that exists and that the ask names. A subject still queued has no result yet: it keeps its status, so write only the LINK for it. Work that merged or shipped is still DONE, and so is finished work when the ask offers something further, such as a follow-up.`;
 var HEAD_FOCUS_RULES = `- A head title that is the name of a subject in <finished> names that piece, not a focus, unless a working subject is still part of what it names. Once the person asks for other work to be done now, or it starts, write HEAD for that work, even while it waits on an ask: name the work still open, not work the exchange finished. Work the person asks for only later does not take the head.
 - The head names the whole focus, which often spans several subjects. One of them finishing, the next one starting, or the person asking for the next one does not change the focus, so never retitle the head to the piece being worked on. Keep the head's title while a working subject is part of what it names. When the work it names finished and no subject is working, keep the title: queued work is not the focus until it starts or the person asks for it to be done now. Never reword a head whose title and description both still hold, and never add progress, the next step or queued work to it.
 - While a goal runs, the page shows the head's description alone, as a Now line under the goal, which already names the aim. So while a goal runs, or your answer sets one, the description names the piece under way, such as "Adding the reminders" under the goal "Calendar in 5.2", never the goal again. It names the piece the exchange says is under way, not the aim that piece serves, as "Caching the month view" under the goal "Calendar loads under 1 s in 2.1", not "Making the calendar quicker". When that piece finishes and the next one starts, write HEAD with the same title and a description of the next piece.`;
@@ -18245,11 +18255,13 @@ var HEAD_FOCUS_RULES = `- A head title that is the name of a subject in <finishe
 // ../core/domain/status-prompt.ts
 var NO_PARTS = {
   splitsPlanIntoSubjects: false,
-  keepsFollowUpsOutsideDoneMilestones: false
+  keepsFollowUpsOutsideDoneMilestones: false,
+  keepsHeldResultsOpen: false
 };
 function statusSystem(without = [], parts = NO_PARTS) {
   const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : NAMED_PIECES_RULE;
   const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : "";
+  const heldResult = parts.keepsHeldResultsOpen ? HELD_RESULT_RULE : "";
   return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
 
 You read the list as it is and one exchange, and answer with the changes the exchange makes. Code keeps the list, its order and every time. You never write the whole list.
@@ -18299,7 +18311,7 @@ Rules:
 - When work started and finished in this exchange, or <reply> says the agent finished work that no subject in <subjects> or <finished> covers, such as closing an issue, write NEW for it, then DONE with its name. A test run, a finding or work the reply only retells gets no line.
 - When <reply> says work is finished, merged, pushed to the main branch, published or shipped, even in passing or at the end of a long reply, write DONE for each open subject and milestone that work finishes, by its id, and HEAD when the head's description names that work. When it says nothing waits on the person, no subject waits on them. NO CHANGE is wrong then.
 - Write SET only when where a subject stands changed, or when its text says only what a running item is doing. Never reword a subject otherwise. When <reply> or an ask's reason reports something that happened to a subject's work since its text was written, such as a build that broke, where it stands changed: write SET, even when you also LINK an ask to it. Write the news, never the ask. An explanation or a detail is not news.
-- Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.
+- Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.${heldResult}
 - Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
 - When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "${FILED_FOR_LATER}". Filed work does not finish a milestone: when filing leaves a milestone with no open work, write DONE for it when the work delivered for it met its outcome, DROP with "${FILED_FOR_LATER}" when the goal no longer needs its outcome, else SET it queued. A piece the person sets aside to come back to in this session stays queued.
 - When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
@@ -18314,7 +18326,8 @@ ${goalRules(without, parts)}`;
 var STATUS_SYSTEM = statusSystem();
 var PARTS_STATUS_SYSTEM = statusSystem([], {
   splitsPlanIntoSubjects: true,
-  keepsFollowUpsOutsideDoneMilestones: true
+  keepsFollowUpsOutsideDoneMilestones: true,
+  keepsHeldResultsOpen: true
 });
 function hostStatusSystem(names) {
   return statusSystem([], names);
@@ -19294,6 +19307,7 @@ var OMP2 = {
   closeTool: "close",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  keepsHeldResultsOpen: false,
   askRules: 'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. The user can always type their own answer, so never add an option such as "Other" that asks them to.',
   intro: "The inbox extension shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox panel, and your findings, in the panel's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them."
 };
