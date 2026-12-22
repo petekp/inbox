@@ -1,8 +1,9 @@
 import './gpui-stand-in'
 import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
+import { NEXT_FRAME_MS } from '../src/block-glide'
 import { NOW } from './fixtures'
-import { copyPlace, focusTerminal, openPanel, standInWindow } from './gpui-stand-in'
+import { allOf, copyPlace, focusTerminal, openPanel, standInWindow } from './gpui-stand-in'
 import { HostTasks } from './host-tasks'
 
 const { viewport_size: windowSize } = standInWindow
@@ -25,7 +26,10 @@ async function openOn(clock: HostTasks, place: StopPlace = 'paints') {
     stopsLeft -= 1
     throw new Error('interrupted')
   }
+  let isHidden = false
   const draw = () => {
+    if (isHidden) return
+    setSystemTime(new Date(NOW + clock.now))
     const drawn = { at: clock.now, isFinished: false }
     draws.push(drawn)
     copyPlace.shared.get = () => stopIn('reads which session to show')
@@ -41,7 +45,11 @@ async function openOn(clock: HostTasks, place: StopPlace = 'paints') {
     }
   }
   panel.cx.notify = draw
-  panel.cx.timer.after = (ms, fn) => clock.after(panel.cx, ms, fn)
+  panel.cx.timer.after = (ms, fn) =>
+    clock.after(panel.cx, ms, cx => {
+      setSystemTime(new Date(NOW + clock.now))
+      fn(cx)
+    })
   draw()
   await clock.advance(0)
   draws.length = 0
@@ -50,6 +58,9 @@ async function openOn(clock: HostTasks, place: StopPlace = 'paints') {
     panel,
     draws,
     draw,
+    hide: (to: boolean) => {
+      isHidden = to
+    },
     stopNext: (count: number) => {
       stopsLeft = count
     },
@@ -156,4 +167,27 @@ test('of two panes at once, only the one whose draw was stopped draws again', as
   await clock.advance(10_000)
   expect(one.draws).toEqual([stopped(0), stopped(150), finished(650)])
   expect(other.draws).toEqual([finished(100)])
+})
+
+test('a pane hidden when its next try came due has all its tries again once it shows', async () => {
+  const clock = new HostTasks(false)
+  const pane = await openOn(clock)
+  pane.stopNext(4)
+  pane.draw()
+  pane.hide(true)
+  await clock.advance(5_000)
+  pane.hide(false)
+  pane.draw()
+  await clock.advance(60_000)
+  expect(pane.draws).toEqual([stopped(0), stopped(5_000), stopped(5_150), stopped(5_650), finished(7_150)])
+})
+
+test('a row clicked open is drawn again in the next frame with no more input, so its move starts', async () => {
+  const clock = new HostTasks(false)
+  const pane = await openOn(clock)
+  const row = allOf(pane.panel.paint()).find(n => n.id === 'row d13')
+  if (!row) throw new Error('d13 is not drawn')
+  pane.panel.click(row)
+  await clock.advance(NEXT_FRAME_MS)
+  expect(pane.draws).toEqual([finished(0), finished(NEXT_FRAME_MS)])
 })

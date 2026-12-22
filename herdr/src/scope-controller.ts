@@ -1,32 +1,23 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { rowAfterClose } from '../../core/view/action-plan'
-import type { ScopedView } from '../../core/view/scoped-view'
 import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import { pressRowId } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
-import { isSelectableRow, type Block, type Button } from './blocks'
+import type { Block, Button } from './blocks'
 import type { TabCell } from './draw'
-import {
-  drawScopedScreen,
-  type ScopedActionTarget,
-  type ScopedDrawResult,
-  type ScopedReplyTarget,
-  type ZoomedJump,
-} from './draw-scoped'
+import type { ZoomedJump } from './draw-scoped'
 import type { ReadHooks } from './entry-reads'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { handleScopedKey } from './scope-keys'
-import { isScopedFold, scopedFoldAll, scopedFoldsIn } from './fold-all'
-import { drawAllScreen } from './draw-all'
+import { isScopedFold, scopedFoldAll } from './fold-all'
 import { notAppliedText } from './out'
 import { openHere } from './scoped-open-here'
-import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import type { Place } from './place'
 import type { HostActions, ScopeContext } from './scope-context'
 import { ReadGate } from './reads'
 import { initialPaneScope, isPinnedScope, scopeView, type PaneScope, type FooterSummary } from './scope'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
+import { NO_ROWS, drawRows, type DrawnRows } from './scope-draw'
 import { SentReplies } from './sent-replies'
 
 const SCOPED_REFRESH_MS = 3_000
@@ -49,8 +40,8 @@ export class ScopeController {
   readonly provider: HerdrProvider
   tab: ShownTab = 'needsYou'
   selectedKey: string | null = null
-  private drawnRowIds: readonly string[] = []
-  private drawnFoldIds: readonly string[] = []
+  /** What the last finished draw showed, which presses, keys and the reply field act on. */
+  private drawn: DrawnRows = NO_ROWS
   isHelpShown = false
   readonly expandedFolds = new Set<string>()
   readonly preferSingleSession = new Set<SessionKey>()
@@ -66,8 +57,6 @@ export class ScopeController {
   private moves = 0
   /** The Group or All page the pane shows, by its scope, or null for a single session's page. */
   private shownPage: string | null = null
-  private actions = new Map<string, ScopedActionTarget>()
-  private replyTargets = new Map<string, ScopedReplyTarget>()
   private initialized = false
   private pollStarted = false
   private readonly refreshes = new ReadGate()
@@ -216,7 +205,7 @@ export class ScopeController {
   sendDraft(blockId: string, cx: ScopeContext): void {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
-    const target = this.replyTargets.get(blockId)
+    const target = this.drawn.replyTargets.get(blockId)
     if (!target) {
       this.pressErrors.set(blockId, 'This item is no longer open.')
       this.clearTyping()
@@ -299,7 +288,7 @@ export class ScopeController {
   }
 
   toggleAllFolds(cx: ScopeContext, isOpening: boolean | null = null): void {
-    scopedFoldAll(this.expandedFolds, this.drawnFoldIds, isOpening)
+    scopedFoldAll(this.expandedFolds, this.drawn.foldIds, isOpening)
     this.moved()
     cx.notify()
   }
@@ -384,7 +373,7 @@ export class ScopeController {
       this.toggleHelp(cx)
       return
     }
-    const target = this.actions.get(button.id)
+    const target = this.drawn.actions.get(button.id)
     if (!target) return
     this.moved()
     if (target.focusTerminal) {
@@ -504,72 +493,44 @@ export class ScopeController {
     return view
   }
 
-  /** The view a draw shows, kept, or `settled` once `settleScope` gave it. A single session's view closes a field. */
-  drawnView(followedAddress: string | null, now: number, settled?: ReturnType<ScopeController['settleScope']>) {
-    const view = settled ?? this.settleScope(followedAddress, now)
-    if (!view.isZoomed) {
-      this.typing = null
-      this.typingHint = null
-    }
-    return view
-  }
-
-  drawZoomed(followedAddress: string | null, now: number, info = this.drawnView(followedAddress, now)) {
+  /** What a Group or All page shows, with what `drew` keeps of it once the draw has finished. */
+  drawZoomed(followedAddress: string | null, now: number, info = this.settleScope(followedAddress, now)) {
     const { scoped, footer, focusedKey, coreScope } = info
     const pageTitle = coreScope.kind === 'fleet' ? (footer.groupTitle ?? 'Group') : 'All sessions'
     const canEscapeToSession = coreScope.kind === 'fleet' && focusedKey !== null && coreScope.rootKey === focusedKey
-    const result = this.drawRows(scoped, now, { pageTitle, canEscapeToSession })
+    const result = this.drawRows(info, now, { pageTitle, canEscapeToSession })
     return { ...result, footer, view: scoped, focusedKey, coreScope }
   }
 
+  /** The rows of the followed scope at `now`, as a finished draw shows them. */
   draw(followedAddress: string | null, now: number) {
-    const { scoped, footer } = this.drawnView(followedAddress, now)
-    return { ...this.drawRows(scoped, now), footer, view: scoped }
+    const info = this.settleScope(followedAddress, now)
+    const result = this.drawRows(info, now)
+    this.drew(result.drawn)
+    return { ...result, footer: info.footer, view: info.scoped }
   }
 
   private drawRows(
-    scoped: ScopedView,
+    { scoped, isZoomed }: Pick<ReturnType<ScopeController['settleScope']>, 'scoped' | 'isZoomed'>,
     now: number,
     group?: { pageTitle: string; canEscapeToSession: boolean },
-  ): ScopedDrawResult & { wakeAt: number | null } {
-    const render = () => {
-      const props = {
-        view: scoped,
-        resumeAll: this.resumeAll.drawInput(scoped.scope, key => this.provider.entryOf(key), this.pressErrors),
-        selectedKey: this.selectedKey,
-        collapsedRows: this.collapsedRows,
-        pressErrors: this.pressErrors,
-        localResults: new Map([...this.localResults].filter(([, r]) => r.state !== 'done' || now - r.at < SETTLED_MS)),
-        typing: this.typing,
-        drafts: this.drafts,
-        now,
-        lookup: (key: SessionKey) => this.provider.entryOf(key),
-      }
-      return group
-        ? drawAllScreen({ ...props, ...group, expandedFolds: this.expandedFolds })
-        : drawScopedScreen({ ...props, tab: this.tab, showQuietStatus: this.showQuietStatus })
-    }
-    let result = render()
-    const rowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
-    const isSelectedGone =
-      this.selectedKey !== null && !rowIds.includes(this.selectedKey) && this.drawnRowIds.includes(this.selectedKey)
-    if (isSelectedGone && this.selectedKey !== null) {
-      this.selectedKey = rowAfterClose(
-        this.drawnRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
-        this.selectedKey,
-      )
-      result = render()
-    }
-    this.drawnRowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
-    this.drawnFoldIds = scopedFoldsIn(result.blocks)
-    if (result.selectedKey !== null) this.selectedKey = result.selectedKey
-    this.actions = result.actions
-    this.replyTargets = result.replyTargets
-    if (this.typing !== null && !this.replyTargets.has(this.typing)) {
+  ) {
+    const { selectedKey, collapsedRows, pressErrors, localResults, drafts, provider, resumeAll } = this
+    const { tab, showQuietStatus, expandedFolds, drawn: last } = this
+    const typing = isZoomed ? this.typing : null
+    const rows = { selectedKey, collapsedRows, pressErrors, localResults, typing, drafts }
+    return drawRows({ ...rows, scoped, now, group, provider, resumeAll, tab, showQuietStatus, expandedFolds, last })
+  }
+
+  /** Keeps what a finished draw showed: `drawn` of a Group or All page, or null for a session's page, which closes a field. */
+  drew(drawn: DrawnRows | null): void {
+    if ((drawn?.typing ?? null) === null) {
       this.typing = null
       this.typingHint = null
     }
-    const wakeAt = this.resumeAll.drew(result.resumeAll?.offered ?? null, result.resumeAll?.isResultShown ?? false, now)
-    return { ...result, wakeAt }
+    if (drawn === null) return
+    this.drawn = drawn
+    this.selectedKey = drawn.selectedKey
+    this.resumeAll.drew(drawn.resume)
   }
 }

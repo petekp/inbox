@@ -12,6 +12,7 @@ import { keyMove } from '../src/keys'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 import { NOW, demoScreen, uiOn } from './fixtures'
+import { finishedDraw } from './finished-draw'
 import { allOf, openPanel } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
 
@@ -71,9 +72,9 @@ test('the w key on an All page that draws only Quiet folds it when open, as the 
   )
   await controller.provider.refresh(NO_WAIT, false, now)
   const foldsDrawn = () =>
-    controller
-      .drawZoomed('t1', now)
-      .blocks.flatMap(b => (['all-prs', 'all-finds', 'scoped-quiet'].includes(b.id) ? [b.id] : []))
+    finishedDraw(controller, 't1', now).blocks.flatMap(b =>
+      ['all-prs', 'all-finds', 'scoped-quiet'].includes(b.id) ? [b.id] : [],
+    )
 
   expect(foldsDrawn()).toEqual(['scoped-quiet'])
   controller.toggleCollapse('scoped-quiet', cx)
@@ -130,7 +131,7 @@ test('an Option-click on a fold of an All page folds or opens every fold, the wa
   )
   await controller.provider.refresh(NO_WAIT, false, now)
   const toggleOf = (id: string) => {
-    const heading = controller.drawZoomed('t1', now).blocks.find(b => b.id === id)
+    const heading = finishedDraw(controller, 't1', now).blocks.find(b => b.id === id)
     const button = heading?.kind === 'heading' ? heading.buttons[0] : undefined
     if (button === undefined) throw new Error(`no fold ${id}`)
     return button
