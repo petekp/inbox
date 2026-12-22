@@ -16,6 +16,7 @@ import { LINE_HEIGHT } from './paint-theme'
 import { newPressId, pressPath } from './press-file'
 import { addressOn, machineOf } from './machine'
 import type { QueueIo } from './press-queue'
+import type { Place } from './place'
 
 /** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */
 export const LIST_INPUT_STEP_MS = 250
@@ -113,36 +114,54 @@ export function inViewAt({ rows, room }: StatusPlaced, scrollY: number): string[
   return rows.filter(r => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap(r => r.work)
 }
 
+/** Where a report on a session goes: the place its host publishes, and the terminal its file names. */
+export type Host = { sessionId: string; place: Pick<Place, 'appHome'> & { io: LookIo }; terminal: string }
+
+type LookIo = Pick<QueueIo, 'random' | 'write' | 'wake'>
+
+/** Whether `a` and `b` are the same session. Two machines can each have a session of the same id. */
+export const isSameHost = (a: Host | null, b: Host | null): boolean =>
+  a !== null && b !== null && a.sessionId === b.sessionId && a.place === b.place
+
+/** Writes `file` to the press folder of `host`, then wakes it on its terminal. */
+export async function writeReport({ sessionId, place, terminal }: Host, file: HerdrFile): Promise<void> {
+  const isWritten =
+    (await place.io.write(pressPath(place.appHome(), sessionId, file.id), JSON.stringify(file))) === null
+  if (isWritten) await place.io.wake(terminal, file.id)
+}
+
 /**
  * What the look drew last: the session whose Status it drew, when the host wrote the file it drew, and its rows' places
  * once they rest, else null.
  */
-export type StatusDrawn = { sessionId: string; terminal: string; writtenAt: number; placed: StatusPlaced | null }
+export type StatusDrawn = Host & { writtenAt: number; placed: StatusPlaced | null }
 
 /**
- * What a draw drew of the Status, from the session it read, or null when it drew no Status. The rows' places count
+ * What a draw drew of the Status of the session `entry`, from its file `read`, or null when it drew no Status. The rows' places count
  * only from a draw at rest in a list `room` high, and `room` is null otherwise.
  */
 export function statusDrawn(
-  sessionId: string | null,
+  entry: Pick<Host, 'sessionId' | 'place'> | null,
   read: Extract<ReadSession, { is: 'read' }> | null,
   view: SessionView,
   blocks: Block[],
   heights: Heights,
   room: number | null,
 ): StatusDrawn | null {
-  if (sessionId === null || read === null) return null
+  if (entry === null || read === null) return null
   const placed = room === null ? null : statusPlaced(blocks, k => heights.get(k), view.statusPage, room)
 
-  return { sessionId, terminal: read.envelope.terminal, writtenAt: read.envelope.writtenAt, placed }
+  const { sessionId, place } = entry
+  const { terminal, writtenAt } = read.envelope
+
+  return { sessionId, place, terminal, writtenAt, placed }
 }
 
-/** A look at a session's Status that ended, for the host on its terminal. */
-type EndedLook = { sessionId: string; terminal: string; look: ReportedLook }
+/** A look at a session's Status that ended, for its host. */
+type EndedLook = { host: Host; look: ReportedLook }
 
 type Run = {
-  sessionId: string
-  terminal: string
+  host: Host
   startedAt: number
   lastShownAt: number
   drawnWrittenAt: number
@@ -170,12 +189,11 @@ export class StatusLook {
   check(isPaneShown: boolean, now: number, scrollY = 0): EndedLook | null {
     const d = isPaneShown ? this.drawn : null
     const run = this.run
-    const goesOn = d !== null && run?.sessionId === d.sessionId && now - run.lastShownAt <= LOOK_GAP_MS
+    const goesOn = d !== null && run !== null && isSameHost(run.host, d) && now - run.lastShownAt <= LOOK_GAP_MS
     const ended = run && !goesOn ? lookOf(run) : null
     if (!goesOn)
       this.run = d && {
-        sessionId: d.sessionId,
-        terminal: d.terminal,
+        host: { sessionId: d.sessionId, place: d.place, terminal: d.terminal },
         startedAt: now,
         lastShownAt: now,
         drawnWrittenAt: d.writtenAt,
@@ -193,16 +211,12 @@ export class StatusLook {
   }
 }
 
-function lookOf({ sessionId, terminal, startedAt, lastShownAt, drawnWrittenAt, shown }: Run): EndedLook | null {
+function lookOf({ host, startedAt, lastShownAt, drawnWrittenAt, shown }: Run): EndedLook | null {
   if (lastShownAt - startedAt < LOOK_MIN_MS) return null
 
-  return { sessionId, terminal, look: { startedAt, endedAt: lastShownAt, shown, drawnWrittenAt } }
+  return { host, look: { startedAt, endedAt: lastShownAt, shown, drawnWrittenAt } }
 }
 
-/** Writes an ended look to its session's press folder, then wakes the host on the session's terminal. */
-export async function writeLook(io: Pick<QueueIo, 'random' | 'write' | 'wake'>, appHome: string, ended: EndedLook) {
-  const id = newPressId(ended.look.endedAt, io.random())
-  const file: HerdrFile = { format: HERDR_FORMAT, id, look: ended.look }
-  if ((await io.write(pressPath(appHome, ended.sessionId, id), JSON.stringify(file))) === null)
-    await io.wake(ended.terminal, id)
+export function writeLook({ host, look }: EndedLook): Promise<void> {
+  return writeReport(host, { format: HERDR_FORMAT, id: newPressId(look.endedAt, host.place.io.random()), look })
 }

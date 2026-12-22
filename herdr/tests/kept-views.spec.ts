@@ -274,37 +274,36 @@ test('the look knows each time an age it draws reads differently', () => {
   expect(missed).toEqual([])
 })
 
-for (const isAwaiting of [false, true]) {
-  test(`the reread between draws ${isAwaiting ? 'reads the file whole while a press is out' : 'only checks the file'}`, () => {
-    const loads: [string, boolean | undefined][] = []
-    const ticks = new Map<number, () => void>()
-    const cx = {
-      spawn() {},
-      sleep: async () => {},
-      timer: {
-        every: (ms: number, fn: (cx: never) => void) => ticks.set(ms, () => fn(cx as never)),
-        after: () => ({ cancel() {} }),
-      },
-      notify() {},
-    }
-    const look = {
-      sessionId: 's1',
-      place: { machine: null },
-      shownView: null,
-      scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
-      load: (id: string, _cx: unknown, isCheck?: boolean) => void loads.push([id, isCheck]),
-      isOnScreen: () => true,
+test('the reread between draws only checks the file', () => {
+  const loads: (boolean | undefined)[] = []
+  const ticks = new Map<number, () => void>()
+  const cx = {
+    spawn() {},
+    sleep: async () => {},
+    timer: {
+      every: (ms: number, fn: (cx: never) => void) => ticks.set(ms, () => fn(cx as never)),
+      after: () => ({ cancel() {} }),
+    },
+    notify() {},
+    write_to_clipboard() {},
+  }
+  const look = {
+    page: {
+      entry: { sessionId: 's1', machine: null },
+      load: (_cx: unknown, isCheck?: boolean) => void loads.push(isCheck),
       viewCache: { prepare() {}, turnAges() {} },
-      queue: { isAwaiting: () => isAwaiting },
-      checkLook: async () => {},
-      scroll: null,
-    }
-    startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, cx)
-    ticks.get(REREAD_MS)?.()
+    },
+    shownView: null,
+    scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
+    isOnScreen: () => true,
+    checkLook: async () => {},
+    scroll: null,
+  }
+  startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, cx)
+  ticks.get(REREAD_MS)?.()
 
-    expect(loads).toEqual([['s1', !isAwaiting]])
-  })
-}
+  expect(loads).toEqual([true])
+})
 
 const quietRoot = (): Session => {
   const { overview } = demo().ledger
@@ -338,6 +337,7 @@ for (const { page, isPinned, areFindingsOpen } of [
       ...NO_WAIT,
       spawn() {},
       notify: () => void (draws += 1),
+      write_to_clipboard() {},
       timer: { ...NO_WAIT.timer, every: (ms: number, fn: (cx: never) => void) => ticks.set(ms, () => fn(cx as never)) },
     }
     const terminal = (address: string, id: string, labels = {}) => ({
@@ -358,14 +358,15 @@ for (const { page, isPinned, areFindingsOpen } of [
       return JSON.stringify([blocks, banners])
     }
     const look = {
-      sessionId: 's-root',
-      place: { machine: null },
-      load() {},
+      page: {
+        entry: { sessionId: 's-root', machine: null },
+        load() {},
+        viewCache: { prepare() {}, turnAges() {} },
+      },
       isOnScreen: () => true,
       isPinned: () => controller.isPinned(),
       scopes: controller,
       shownView: controller.settleScope('t-root', NOW),
-      viewCache: { prepare() {}, turnAges() {} },
       checkLook: async () => {},
       scroll: null,
     }

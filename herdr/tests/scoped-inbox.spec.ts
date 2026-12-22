@@ -11,7 +11,7 @@ import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { initialPaneScope, isPinnedScope } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
-import { openPanel } from './gpui-stand-in'
+import { allOf, openPanel } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
 
 function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
@@ -434,10 +434,10 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   expect(provider.entryOf('herdr:box-2:r2')?.nativeParentKey).toBe('herdr:box-2:r1')
 
   let redraws = 0
-  expect(await provider.refresh(NO_WAIT, true, now, () => redraws++)).toBe(true)
+  expect(await provider.refresh(NO_WAIT, true, now, { changed: () => redraws++ })).toBe(true)
   expect(redraws).toBe(3)
   const afterFirst = remoteReads
-  expect(await provider.refresh(NO_WAIT, true, now + 1000, () => redraws++)).toBe(false)
+  expect(await provider.refresh(NO_WAIT, true, now + 1000, { changed: () => redraws++ })).toBe(false)
   expect(redraws).toBe(3)
   // Both remote sessions hit unchanged in Place.lastSum without re-reading JSON files.
   expect(remoteReads).toBe(afterFirst)
@@ -551,9 +551,10 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   )
   await panel.panel.scopes.provider.refresh(NO_WAIT, false, now)
   panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-  panel.panel.onKey('right', [], [], panel.cx as never)
+  const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
+  press?.({ keystroke: 'right' }, panel.cx)
   expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
-  expect(panel.panel.ui.tab).toBe('overview')
+  expect(panel.panel.page.ui.tab).toBe('overview')
 
   panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
   panel.panel.scopes.openField('scoped:herdr:local:s1/i1', 'Reply to Worker…', panel.cx as never)

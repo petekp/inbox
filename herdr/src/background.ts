@@ -16,11 +16,16 @@ type LookContext = {
     after(ms: number, fn: (cx: LookContext) => void): { cancel(): void }
   }
   notify(): void
+  write_to_clipboard(text: string): void
 }
 
 type Look = {
-  sessionId: string | null
-  place: { machine: string | null }
+  /** The session page the look shows when it shows no Group or All page. */
+  page: {
+    entry: { sessionId: string; machine: string | null } | null
+    load(cx: LookContext, isCheck?: boolean): void
+    viewCache: { prepare(cx: LookContext, isFresh?: boolean): void; turnAges(since: number, cx: LookContext): void }
+  }
   isPinned?: () => boolean
   /** The page the last draw showed. */
   shownView: { coreScope: Scope; scoped: ScopedView } | null
@@ -28,11 +33,8 @@ type Look = {
     expandedFolds: ReadonlySet<string>
     provider: { entryOf(key: SessionKey): { view: SessionView | null } | undefined }
   }
-  load(sessionId: string, cx: LookContext, isCheck?: boolean): void
   /** Whether the look's pane is on screen, whether or not Herdr's window has focus. */
   isOnScreen(): boolean
-  viewCache: { prepare(cx: LookContext, isFresh?: boolean): void; turnAges(since: number, cx: LookContext): void }
-  queue?: { isAwaiting(): boolean }
   checkLook(): Promise<void>
   scroll: { watch(cx: LookContext): void } | null
   collapses?: { retry(cx: LookContext): void }
@@ -76,17 +78,17 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     const since = agesAt
     agesAt = Date.now()
     if (isGroupAgeTurned(look, since, agesAt)) cx.notify()
-    if (look.isPinned?.() || !look.sessionId) return
-    look.viewCache.turnAges(since, cx)
-    if (look.place.machine === null) reread(look, look.sessionId, cx)
+    const { page } = look
+    if (look.isPinned?.() || page.entry === null) return
+    page.viewCache.turnAges(since, cx)
+    if (page.entry.machine === null) page.load(cx, true)
   })
   cx.timer.every(REMOTE_REREAD_MS, cx => {
-    const sessionId = look.sessionId
-    if (!look.isPinned?.() && sessionId !== null && look.place.machine !== null && look.isOnScreen())
-      look.load(sessionId, cx, true)
+    const machine = look.page.entry?.machine ?? null
+    if (!look.isPinned?.() && machine !== null && look.isOnScreen()) look.page.load(cx, true)
   })
   cx.timer.every(AGE_TICK_MS, cx => {
-    look.viewCache.prepare(cx, true)
+    look.page.viewCache.prepare(cx, true)
     cx.notify()
   })
   const lookChecks = new ReadGate()
@@ -117,10 +119,6 @@ function isGroupAgeTurned({ shownView, scopes }: Look, since: number, now: numbe
     now,
   )
 }
-
-/** Reads the session again if its file changed. A press still out needs the read itself, which can end it. */
-const reread = (look: Look, sessionId: string, cx: LookContext): void =>
-  look.load(sessionId, cx, look.queue?.isAwaiting() !== true)
 
 /** One call to Herdr's folder watch, and what it ends with: the changed files, or null when it failed. */
 type Watch = { call: ReturnType<App['watchFolder']>; answer: Promise<{ files: readonly string[] | null }> }
@@ -165,9 +163,13 @@ function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
               changed = null
             }
             if (!loops.holds(lease)) return
-            if (changed === null) await cx.sleep(REREAD_MS)
-            else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
-              reread(look, look.sessionId, cx)
+            if (changed === null) {
+              await cx.sleep(REREAD_MS)
+              continue
+            }
+            const { entry } = look.page
+            const isShownChanged = entry !== null && isSessionChange(changed, app.appHome(), entry.sessionId)
+            if (!look.isPinned?.() && isShownChanged) look.page.load(cx, true)
           }
         } finally {
           watching?.call.cancel?.()

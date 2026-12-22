@@ -97,9 +97,14 @@ test('a split panel finds its own pane whichever terminal in the tab it follows'
   expect(ownPaneId(undefined, twoPanels, 'tab1', terminals, 't2', noProps)).toBeUndefined()
 })
 
+const LOOK_PLACE = {
+  appHome: () => '/app',
+  io: { random: () => 0.5, write: async () => null, wake: async () => undefined },
+}
+const hostOf = (sessionId: string) => ({ sessionId, terminal: `t-${sessionId}`, place: LOOK_PLACE })
+
 const drawnOf = (sessionId: string, placed: StatusDrawn['placed'], writtenAt = NOW + 100_000): StatusDrawn => ({
-  sessionId,
-  terminal: `t-${sessionId}`,
+  ...hostOf(sessionId),
   writtenAt,
   placed,
 })
@@ -119,8 +124,7 @@ test('a look at the Status ends at the last check that found it shown, with each
   expect(checksEverySecond(look, NOW, NOW + 6_000)).toEqual([])
   const ended = look.check(false, NOW + 7_000)
   expect(ended).toEqual({
-    sessionId: 's1',
-    terminal: 't-s1',
+    host: hostOf('s1'),
     look: { startedAt: NOW, endedAt: NOW + 6_000, shown: { a: NOW + 6_000 }, drawnWrittenAt: NOW + 100_000 },
   })
   expect(look.check(false, NOW + 8_000)).toBeNull()
@@ -205,7 +209,7 @@ test('following another session ends the look at the first session’s Status', 
   checksEverySecond(look, NOW, NOW + 6_000)
   look.drew(drawnOf('s2', fitting), NOW + 6_500)
   const ended = look.check(true, NOW + 7_000)
-  expect(ended?.sessionId).toBe('s1')
+  expect(ended?.host.sessionId).toBe('s1')
   expect(ended?.look.endedAt).toBe(NOW + 6_000)
 })
 
@@ -218,14 +222,15 @@ test('an ended look goes to its session’s press folder as a look file the host
     wake: async (terminal: string) => void woken.push(terminal),
   }
   const look = { startedAt: NOW, endedAt: NOW + 6_000, shown: { a: NOW + 6_000 }, drawnWrittenAt: NOW }
-  await writeLook(io, '/app', { sessionId: 's1', terminal: 't1', look })
+  const host = { sessionId: 's1', terminal: 't1', place: { appHome: () => '/app', io } }
+  await writeLook({ host, look })
   expect(written).toHaveLength(1)
   expect(written[0]!.path.startsWith(`${pressFolder('/app', 's1')}/`)).toBe(true)
   const read = pressFile(written[0]!.text)
   expect(read.ok && 'look' in read.file && read.file.look).toEqual(look)
   expect(woken).toEqual(['t1'])
   const failing = { ...io, write: async () => 'disk full' }
-  await writeLook(failing, '/app', { sessionId: 's1', terminal: 't1', look })
+  await writeLook({ host: { ...host, place: { ...host.place, io: failing } }, look })
   expect(woken).toEqual(['t1'])
 })
 
@@ -368,7 +373,7 @@ test('the Inbox view tells the host its PRs tab or Status is shown on opening it
 test('switching sessions cancels a pending outTimer on Inbox', async () => {
   const { panel, cx } = await openPanel()
   let cancelled = 0
-  panel.outTimer = {
+  panel.page.outTimer = {
     cancel() {
       cancelled++
     },
@@ -376,7 +381,7 @@ test('switching sessions cancels a pending outTimer on Inbox', async () => {
   focusTerminal('t2')
   panel.track(cx as never)
   expect(cancelled).toBe(1)
-  expect(panel.outTimer).toBeNull()
+  expect(panel.page.outTimer).toBeNull()
 })
 
 test('a panel split beside a terminal reports the pane that terminal’s label names, and lists it for looks with no props', async () => {

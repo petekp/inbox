@@ -79,7 +79,7 @@ test('Group and All name each session, child sessions included, whose host is no
   const later = now + 3_000
   files.set('/app/inbox/sessions/helper.json', envelope('helper', false).replace(`${now}`, `${later}`))
   let redraws = 0
-  await provider.refresh(NO_WAIT, false, later, () => (redraws += 1))
+  await provider.refresh(NO_WAIT, false, later, { changed: () => (redraws += 1) })
   expect(redraws).toBeGreaterThan(0)
   const laterView = buildScopedView({ summaries: provider.list(later).summaries, scope: { kind: 'all' } })
   const laterDraw = drawScopedScreen({

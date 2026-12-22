@@ -12,6 +12,12 @@ export function machineOf(address: string): string | null {
   return slash > 0 ? address.slice(0, slash) : null
 }
 
+/** The machine's part of a session's key: `local` for this computer, which no other machine's part can be. */
+export function hostOf(machine: string | null): string {
+  if (machine === null) return 'local'
+  return machine === 'local' ? 'machine local' : machine
+}
+
 /** The address Herdr reaches a terminal by from this computer: a bare name on `machine` gets its prefix. */
 export function addressOn(machine: string | null, terminal: string): string {
   return machine === null || terminal.includes('/') ? terminal : `${machine}/${terminal}`

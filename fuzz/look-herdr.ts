@@ -153,8 +153,8 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       every: (ms: number, fn: Timer['fn']) => add(ms + lateMs, fn, ms),
     },
   })
-  add(REREAD_MS, () => p.panel.sessionId && p.panel.load(p.panel.sessionId, p.cx as never), REREAD_MS)
-  add(AGE_TICK_MS, () => p.panel.viewCache.prepare(p.cx as never, true), AGE_TICK_MS)
+  add(REREAD_MS, () => p.panel.page.load(p.cx as never), REREAD_MS)
+  add(AGE_TICK_MS, () => p.panel.page.viewCache.prepare(p.cx as never, true), AGE_TICK_MS)
   await settle()
 
   const draws: HerdrDraw[] = []
@@ -170,7 +170,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   /** The block and label of each press file the look wrote, by path, so the host's answer names them. */
   const pressed = new Map<string, Pick<Press, 'block' | 'label'>>()
   const fetchedAt = new Map<number, ReadonlySet<string>>()
-  let drawnRead = p.panel.readSession
+  let drawnRead = p.panel.page.readSession
   let after = -1
   let wasMessage = false
   /**
@@ -205,13 +205,13 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
     wasMessage = !wasMoved
     if ((wasFirst || isMessageShown) && pageAt.at(-1) !== clock - START) pageAt.push(clock - START)
     const blocks = p.panel.blocks
-    const read = p.panel.readSession
-    const fetched = isInput ? [...wasFetched] : [...fetchedIds(p.panel, drawnRead, read, p.panel.ui, clock)]
+    const { page } = p.panel
+    const read = page.readSession
+    const fetched = isInput ? [...wasFetched] : [...fetchedIds(p.panel, drawnRead, read, page.ui, clock)]
     drawnRead = read
     if (fetched.length > 0) fetchedAt.set(clock - START, new Set([...(fetchedAt.get(clock - START) ?? []), ...fetched]))
-    const shownRead = read && withReadShown(read, p.panel.queue.shown)
-    const view =
-      shownRead && readView(shownRead, clock, holdsOf(p.panel.ui, clock), notesOf(p.panel.ui), p.panel.place.machine)
+    const shownRead = read && withReadShown(read, page.queue.shown)
+    const view = shownRead && readView(shownRead, clock, holdsOf(page.ui, clock), notesOf(page.ui), page.machine)
     if (isInputDue) inputAt.push(clock - START)
     isInputDue = false
     draws.push({
@@ -220,8 +220,8 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       root,
       blocks,
       view,
-      ui: lookUiOf(p.panel.ui, view),
-      isMessage: p.panel.readSession === null,
+      ui: lookUiOf(page.ui, view),
+      isMessage: read === null,
       fetched: new Set(fetched),
     })
     const last = steps.at(-1)
@@ -238,7 +238,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
   const reread = async () => {
     if (!isPublished) return
     isPublished = false
-    if (p.panel.sessionId) p.panel.load(p.panel.sessionId, p.cx as never)
+    p.panel.page.load(p.cx as never)
     await settle()
   }
   const takePresses = async () => {
@@ -310,7 +310,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       if (isPersonEv(e)) await waitForShown()
       after = i
       const filesBefore = new Set(files.keys())
-      const outBefore = new Set(Object.keys(p.panel.ui.pressesOut))
+      const outBefore = new Set(Object.keys(p.panel.page.ui.pressesOut))
       const target = { block: null as string | null }
       const startedAt = clock - START
       const drawsBefore = draws.length
@@ -319,7 +319,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       if (!isPersonEv(e) && e.is !== 'wait') agentAt.push(startedAt)
       notes.push((await apply(e, target)) ?? '')
       await settle()
-      const outNow = Object.entries(p.panel.ui.pressesOut).filter(([id]) => !outBefore.has(id))
+      const outNow = Object.entries(p.panel.page.ui.pressesOut).filter(([id]) => !outBefore.has(id))
       const block = target.block ?? outNow[0]?.[1].rowId ?? null
       if (block !== null && (e.is === 'click' || e.is === 'key')) {
         const label = e.is === 'key' ? e.key : (notes.at(-1)?.match(/"(.*)"/)?.[1] ?? '')

@@ -3,13 +3,12 @@ import { expect, setSystemTime, test } from 'bun:test'
 import type { Run } from '../../core/domain/gh'
 import { WATCH_SLICE_MS, startBackground } from '../src/background'
 import { CodexDaemonAnswers } from '../src/codex-daemon'
-import type { Place } from '../src/place'
-import { READ_LEASE_MS, ReadGate, loadSession } from '../src/reads'
-import type { Held, HeldRead } from '../src/reads'
+import type { PlaceRead } from '../src/place'
+import { READ_LEASE_MS } from '../src/reads'
 import { REREAD_MS } from '../src/status-look'
 import { ScopeController } from '../src/scope-controller'
 import { HerdrProvider } from '../src/herdr-provider'
-import type { ReadSession } from '../../core/remote/herdr-read'
+import { readSession, type ReadSession } from '../../core/remote/herdr-read'
 import { placesOn } from '../src/place'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
@@ -22,6 +21,8 @@ import type { HereIo } from '../src/run-here'
 import { writtenFiles } from './gpui-stand-in'
 import { copyPlace, hostTasks, openPanel } from './gpui-stand-in'
 import { HostTasks, NO_WAIT } from './host-tasks'
+import { demoEnvelopeText } from './fixtures'
+import { fakeIo } from './queue-fixtures'
 
 test('a burst of draws while a session read is out leaves no more host tasks than one draw', async () => {
   const { paint, settle } = await openPanel()
@@ -46,6 +47,7 @@ type TaskContext = {
     every(ms: number, fn: (cx: TaskContext) => void): unknown
   }
   notify(): void
+  write_to_clipboard(text: string): void
 }
 
 function contextOn(tasks: HostTasks) {
@@ -69,6 +71,7 @@ function contextOn(tasks: HostTasks) {
       },
     },
     notify() {},
+    write_to_clipboard() {},
   }
   const tick = (ms: number) => {
     for (const t of ticks) if (t.ms === ms) t.fn(cx)
@@ -87,69 +90,54 @@ function fillPool(tasks: HostTasks, leave = 0): () => void {
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
+const S1 = 'herdr:local:s1'
+
+function providerReading(read: (sessionId: string) => Promise<PlaceRead>): HerdrProvider {
+  const provider = new HerdrProvider(machine => ({ machine, appHome: () => '/home', io: fakeIo().io, read }))
+  const program = { name: 'Claude Code', shell: false }
+  provider.syncTerminals([{ address: 't1', labels: { [SESSION_LABEL]: 's1', [HOME_LABEL]: '/home' }, program }], 0)
+  return provider
+}
+
 test('a session read Herdr refuses to start throws nothing and leaves the next read free to start', async () => {
   const tasks = new HostTasks()
   const { cx } = contextOn(tasks)
   const reads: string[] = []
-  const place = {
-    machine: null,
-    appHome: () => '/home',
-    read: async (sessionId: string) => {
-      reads.push(sessionId)
-      return { is: 'unchanged' as const }
-    },
-  } as unknown as Place
-  const look = {
-    sessionId: 's1',
-    place,
-    reads: new ReadGate(),
-    read: null,
-    unreachable: null,
-    took: async (_held: Held, _cx: TaskContext) => {},
-  }
+  const provider = providerReading(async sessionId => {
+    reads.push(sessionId)
+    return { is: 'unchanged' }
+  })
   const free = fillPool(tasks)
-  loadSession(look, 's1', cx, false)
+  provider.read(S1, false, cx, () => ({}))
   free()
-  loadSession(look, 's1', cx, false)
+  provider.read(S1, false, cx, () => ({}))
   await settle()
   expect(reads).toEqual(['s1'])
 })
 
 test('a session read Herdr stops holds the session only for the read lease, and its file is dropped if it ends after', async () => {
-  const fileAt = (writtenAt: number) => ({ is: 'read', envelope: { writtenAt } }) as unknown as ReadSession
-  const newest = fileAt(2)
+  const newest = readSession(demoEnvelopeText())
   let endStopped: (got: ReadSession) => void = () => undefined
   let reads = 0
-  const place = {
-    machine: null,
-    appHome: () => '/home',
-    read: () => ((reads += 1) === 1 ? new Promise(done => (endStopped = done)) : Promise.resolve(newest)),
-  } as unknown as Place
-  const look = {
-    sessionId: 's1',
-    place,
-    reads: new ReadGate(),
-    read: null as HeldRead | null,
-    unreachable: null,
-    took: async (held: Held) => {
-      look.read = held.read
-    },
-  }
+  const provider = providerReading(() =>
+    (reads += 1) === 1 ? new Promise(done => (endStopped = done)) : Promise.resolve(newest),
+  )
+  const held = () => provider.entryOf(S1)?.held.read
   const { cx } = contextOn(new HostTasks())
   try {
     setSystemTime(0)
-    loadSession(look, 's1', cx, false)
+    provider.read(S1, false, cx, () => ({}))
     setSystemTime(READ_LEASE_MS - 1)
-    loadSession(look, 's1', cx, false)
+    provider.read(S1, false, cx, () => ({}))
     await settle()
     expect(reads).toBe(1)
     setSystemTime(READ_LEASE_MS)
-    loadSession(look, 's1', cx, false)
+    provider.read(S1, false, cx, () => ({}))
     await settle()
-    expect(look.read).toBe(newest)
-    endStopped(fileAt(1))
+    expect(held()).toBe(newest)
+    endStopped(readSession(demoEnvelopeText()))
     await settle()
-    expect(look.read).toBe(newest)
+    expect(held()).toBe(newest)
   } finally {
     setSystemTime()
   }
@@ -260,13 +248,10 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
     return new Promise((_resolve, reject) => watches.push(reject))
   }
   const look = {
-    sessionId: null,
-    place: { machine: null },
+    page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
     shownView: null,
     scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
-    load() {},
     isOnScreen: () => true,
-    viewCache: { prepare() {}, turnAges() {} },
     checkLook: async () => {},
     scroll: null,
   }
@@ -288,13 +273,10 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   let watches = 0
   let checks = 0
   const look = {
-    sessionId: null,
-    place: { machine: null },
+    page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
     shownView: null,
     scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
-    load() {},
     isOnScreen: () => true,
-    viewCache: { prepare() {}, turnAges() {} },
     checkLook: () => {
       checks += 1
       return new Promise<void>(() => {})
@@ -520,7 +502,7 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
 
 test('a fold Herdr refuses to save throws nothing, and is saved on the next try', async () => {
   const { panel, cx, settle: settlePanel } = await openPanel()
-  const read = panel.readSession
+  const read = panel.page.readSession
   if (read === null) throw new Error('the panel read no session')
   const [first, second] = read.session.ledger.items.map(i => i.id)
   if (first === undefined || second === undefined) throw new Error('the demo session has fewer than two items')
@@ -528,11 +510,11 @@ test('a fold Herdr refuses to save throws nothing, and is saved on the next try'
     writtenFiles.filter(f => f.text.includes('"collapse"') && f.text.includes(`"row":"${row}"`)).length
   const before = saved(first)
   const free = fillPool(hostTasks())
-  expect(() => panel.run({ kind: 'save-collapse', id: first, isCollapsed: true }, null, cx as never)).not.toThrow()
+  expect(() => panel.page.run({ kind: 'save-collapse', id: first, isCollapsed: true }, null, cx as never)).not.toThrow()
   free()
   await settlePanel()
   expect(saved(first)).toBe(before)
-  panel.run({ kind: 'save-collapse', id: second, isCollapsed: true }, null, cx as never)
+  panel.page.run({ kind: 'save-collapse', id: second, isCollapsed: true }, null, cx as never)
   await settlePanel()
   expect(saved(first)).toBe(before + 1)
 })

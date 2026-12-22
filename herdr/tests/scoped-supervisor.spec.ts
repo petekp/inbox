@@ -389,10 +389,10 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
   panel.paint()
   panel.press('?')
   const helpPainted = panel.paint()
-  expect(panel.panel.ui.isHelpShown).toBe(true)
+  expect(panel.panel.page.ui.isHelpShown).toBe(true)
   expect(allOf(helpPainted).some(n => n.id === 'inbox-footer')).toBe(true)
   panel.press('escape')
-  expect(panel.panel.ui.isHelpShown).toBe(false)
+  expect(panel.panel.page.ui.isHelpShown).toBe(false)
 
   focusTerminal('t1')
   setExtraTerminals([

@@ -38,7 +38,7 @@ test('draws while only the clock moves never build the session view, past the ti
     builds.inDraws = 0
     for (; clock < NOW + RUN_MS; clock += FRAME_MS) draw()
     builds.outside = 0
-    panel.viewCache.prepare(cx as never)
+    panel.page.viewCache.prepare(cx as never)
 
     expect({ inDraws: builds.inDraws, isExpired: builds.outside > 0 }).toEqual({ inDraws: 0, isExpired: true })
   } finally {
@@ -79,7 +79,7 @@ test('a check of an unchanged file builds and draws nothing in the look', async 
   paint()
   await settle()
   const [notified, built] = [cx.notifies, builds.inDraws + builds.outside]
-  panel.load('s1', cx as never, true)
+  panel.page.load(cx as never, true)
   await settle()
 
   expect([cx.notifies, builds.inDraws + builds.outside]).toEqual([notified, built])

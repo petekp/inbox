@@ -24,7 +24,13 @@ const target: PressTarget = {
   agent: AGENT,
   isNotTakingPresses: false,
 }
-const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({ effects: [], label, kind, uiPressId })
+const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({
+  effects: [],
+  sender: 'session' as const,
+  label,
+  kind,
+  uiPressId,
+})
 
 const NEVER = { after: () => ({ cancel: () => undefined }) }
 

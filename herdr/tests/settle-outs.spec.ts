@@ -18,7 +18,9 @@ test('a press waits for a host to take its file, even once its row changed, and 
   expect(settleOuts([outOn(rowId, { isTaken: true })], view, null, NOW + 100).outs.length).toBe(1)
   const taken = settleOuts([outOn(rowId, { isTaken: true })], view, null, NOW + GIVE_UP_MS)
   expect(taken.lines[rowId]?.text).toBe('Not confirmed: Discuss')
-  expect(taken.ended).toEqual([{ uiPressId: 5, outcome: { error: null, note: null, isUnconfirmed: true } }])
+  expect(taken.ended).toEqual([
+    { sender: 'session', uiPressId: 5, outcome: { error: null, note: null, isUnconfirmed: true } },
+  ])
   const lost = settleOuts([outOn(rowId)], view, null, NOW + GIVE_UP_MS)
   expect(lost.outs).toEqual([])
   expect(lost.toClaim.map(o => o.rowId)).toEqual([rowId])
@@ -30,7 +32,7 @@ test('the host’s last press ends the press it names, and a taken press older t
   expect(applied).toEqual({
     outs: [],
     lines: {},
-    ended: [{ uiPressId: 5, outcome: { error: null, note: null, isUnconfirmed: false } }],
+    ended: [{ sender: 'session', uiPressId: 5, outcome: { error: null, note: null, isUnconfirmed: false } }],
     toClaim: [],
   })
   const stale = settleOuts([out], view, { id: out.pressId, outcome: 'stale' }, NOW + 100)
