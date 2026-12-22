@@ -40,3 +40,16 @@ tokens of base instructions plus its own prompt.
 In agy, the two calls after each reply ask for Claude Sonnet 5.5 through
 `agy acp`, with your agy sign-in. Long turns can add Status calls there too.
 No agy run has been measured.
+
+## Models in omp
+
+In omp, the inbox tries your `@inbox` role, then the newest Sonnet, then your
+`@smol` role. The README's [omp section](../README.md#omp) shows how to set
+`@inbox`.
+
+If `@inbox` is unset, or names a model omp cannot use, such as an unknown model
+or one you are not signed in to, the inbox uses the next choice. The panel's
+footer shows the model it uses. A model that omp can use but that fails when
+called does not fall through: that update fails, and the next reply retries it.
+Without a usable model, the footer says "no inbox model: set @inbox" and the
+inbox cannot update.
