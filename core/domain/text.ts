@@ -144,13 +144,13 @@ export function cutAtPhrase(text: string, fits: (text: string) => boolean): stri
   return heads.findLast(fits) ?? heads[0] ?? text
 }
 
-/** What stands in place of the part `clipMiddle` cuts. */
-export const CUT = `${NL}…[cut]${NL}`
+/** What stands in place of the part a cut leaves out. */
+export const CUT = '…[cut]'
 
 export function clipMiddle(text: string, max: number, head: number): string {
   if (text.length <= max) return text
 
-  return `${text.slice(0, head)}${CUT}${text.slice(text.length - (max - head))}`
+  return `${text.slice(0, head)}${NL}${CUT}${NL}${text.slice(text.length - (max - head))}`
 }
 
 const segmenter =

@@ -120,6 +120,23 @@ describe('buildPrompt', () => {
     expect(conversation.endsWith('Merge it now?')).toBe(true)
   })
 
+  test('a code block cut in a catch-up never hides the command in a later one', () => {
+    const log = `Fix this log:\n\`\`\`\n${'log line\n'.repeat(3000)}\`\`\`\nthanks`
+    const answer = (n: number) =>
+      `NEW: decide | - | Should I merge it? | Yes / No | -\nHELP: new 1 | run | block ${n} | Test`
+    const next = 'Run this:\n```\nnpm test\n```\nShould I merge it?'
+    for (const role of ['person', 'agent'] as const)
+      for (const text of [log, `${log}${' More detail.'.repeat(1500)}`, `${'More detail. '.repeat(1500)}${log}`]) {
+        const turns = [
+          { role, text, activity: [] },
+          { role: 'agent' as const, text: next, activity: [] },
+        ]
+        const conversation = flattenConversation(turns)
+        const offered = [1, 2].flatMap(n => parseReply(answer(n), conversation)?.added[0]?.helps ?? [])
+        expect(offered).toEqual([{ kind: 'run', command: 'npm test', name: 'Test' }])
+      }
+  })
+
   test('a command cut in a catch-up is never offered to run', () => {
     const script = Array.from({ length: 1500 }, (_, i) => `echo step-${i}`).join('\n')
     const text = `${'Detail. '.repeat(950)}\n\`\`\`sh\n${script}\n\`\`\`\n${'Detail. '.repeat(1950)}Run it?`
