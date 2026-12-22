@@ -317,6 +317,20 @@ function searchTerms(text3) {
     (w) => !STOP_WORDS.has(w) && (w.length > 1 || /\d/.test(w))
   );
 }
+var THREAD_NUMBERS = /(?:(?<repo>[\w.-]+\/[\w.-]+)?[#!]|\/(?:pull|issues|merge_requests)\/|\b(?:pr|pull request|merge request|mr|issue)[\s-]*)(?<number>\d+)\b|\b(?:prs|pull requests|merge requests|mrs|issues)\s*(?<list>\d+(?:(?:\s*,)?\s*(?:and|or|&)?\s*\d+)*)\b/gi;
+function threadsOf(ask) {
+  return [...ask.matchAll(THREAD_NUMBERS)].flatMap(
+    ({ groups }) => ((groups?.["number"] ?? groups?.["list"])?.match(/\d+/g) ?? []).map((number) => ({
+      number,
+      repo: groups?.["repo"]?.toLowerCase() ?? null
+    }))
+  );
+}
+function namesOtherThreads(a, b) {
+  const isSame = (x, y) => x.number === y.number && (x.repo === null || y.repo === null || x.repo === y.repo);
+  const areAllIn = (inner, outer) => inner.every((x) => outer.some((y) => isSame(x, y)));
+  return a.length > 0 && b.length > 0 && !(areAllIn(a, b) && areAllIn(b, a));
+}
 function answerIndex(docs) {
   const postings = /* @__PURE__ */ new Map();
   const lengths = docs.map((d, n) => {
@@ -352,10 +366,12 @@ function rankedEarlier(index, question, skip, top) {
     }
   }
   if (reachable === 0) return [];
+  const asked = threadsOf(question.ask);
   return [...scores].flatMap(([i, score]) => {
     const doc = index.docs[i];
     const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR;
-    return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : [];
+    const isMatch = doc && doc.key !== skip && isLetterScoreEnough && !namesOtherThreads(asked, threadsOf(doc.ask));
+    return isMatch ? [{ doc, score: score / reachable }] : [];
   }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
 function bestEarlier(index, question, skip) {
@@ -721,6 +737,11 @@ function sameAsk(a, b) {
   const norm = (s) => words2(s).join(" ");
   return norm(a) !== "" && norm(a) === norm(b);
 }
+var PLAIN_ASKING = new Set(
+  `a an the i we you me my our your its their this that these those which what whether should shall can could would will
+may might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into
+onto in on of for with it use`.split(/\s+/)
+);
 
 // ../core/domain/ledger-close.ts
 var MAX_CLOSED = 12;
@@ -832,22 +853,54 @@ function isAnswer(c) {
 }
 var keyOf = (q) => `${q.id}@${q.askedAt ?? ""}`;
 var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-function questionHistory(previous, s, place, now) {
+var ANSWERED_BEFORE = /^answered before:\s*/i;
+var bareAnswer = (text3) => shortText(
+  text3.trim().replace(ANSWERED_BEFORE, "").replace(/^["“](.*?)["”]?\.?$/s, "$1").replace(/\.$/, "")
+);
+function mayReuseEarlier(c, s) {
+  if (!isAnswer(c)) return false;
+  if (ANSWERED_BEFORE.test(c.outcome.trim())) return true;
+  const { turn } = s.ledger;
+  const isAnsweredInDialog = s.dialogQuestions.some(
+    (q) => q.turn === turn && q.answer !== void 0 && sameAnswer(bareAnswer(q.answer), bareAnswer(c.outcome))
+  );
+  return c.closedBy === "agent" && c.item?.turn === turn && !isAnsweredInDialog;
+}
+function answerOf(c, isReuse, saved, earlier) {
+  const isRepeat = (a) => a.answeredAt < c.at && sameAnswer(bareAnswer(a.answer), bareAnswer(c.outcome));
+  const reused = saved && isRepeat(saved) ? saved : isReuse ? earlier.find(isRepeat) : void 0;
+  if (reused) return { answer: reused.answer, answeredAt: reused.answeredAt };
+  return ANSWERED_BEFORE.test(c.outcome.trim()) ? null : { answer: c.outcome, answeredAt: c.at };
+}
+function questionHistory(previous, s, place, now, listedFor = () => []) {
   const inFlight = answersInFlight(s.ledger.closed, s);
-  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).map((c) => ({
-    id: c.id,
-    ask: c.ask,
-    options: c.item?.options ?? [],
-    askedAt: c.item?.at ?? null,
-    answer: c.outcome,
-    answeredAt: c.at,
-    how: c.how,
-    isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
-    earlier: c.item?.earlier ?? null,
-    isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer)) : false
-  }));
+  const saved = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
+  const answerTo = (c) => {
+    const { item } = c;
+    const isReuse = mayReuseEarlier(c, s);
+    const found = item && isReuse ? listedFor(item) : [];
+    const known = found.map((e) => ({ answer: e.answer, answeredAt: e.at }));
+    return answerOf(c, isReuse, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known);
+  };
+  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).flatMap((c) => {
+    const given = answerTo(c);
+    if (!given) return [];
+    return [
+      {
+        id: c.id,
+        ask: c.ask,
+        options: c.item?.options ?? [],
+        askedAt: c.item?.at ?? null,
+        ...given,
+        how: c.how,
+        isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
+        earlier: c.item?.earlier ?? null,
+        isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(given.answer), shortText(c.item.earlier.answer)) : false
+      }
+    ];
+  });
   const open2 = new Set(s.ledger.items.map((i) => keyOf({ id: i.id, askedAt: i.at })));
-  const byKey = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
+  const byKey = new Map(saved);
   for (const c of s.ledger.closed)
     if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }));
   for (const q of answered) byKey.set(keyOf(q), q);
@@ -6536,7 +6589,10 @@ async function writeHistory(place, id, s, now) {
   const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
   if (isNothingToWrite) return;
   const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
-  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now);
+  const isReuse = s.ledger.closed.some((c) => mayReuseEarlier(c, s));
+  const index = isReuse ? indexOf(place, await readHistory(place), now) : null;
+  const listedFor = (item) => index ? rankedEarlier(index, item, answerKey(place.host, id, item.id), RECORD_MATCHES).map((m) => m.doc) : [];
+  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now, listedFor);
   if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
 }
 async function seeded(place, now) {
