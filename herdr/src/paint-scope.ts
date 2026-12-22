@@ -28,6 +28,7 @@ import type { ListScroll } from './paint-list'
 import type { MessageLook } from './paint-message'
 import { onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
+import type { PaneWidth } from './pane-width'
 import type { PressQueue } from './press-queue'
 import type { Followed } from './follow'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -57,6 +58,7 @@ type InboxRenderHost = {
   place: { machine: string | null }
   unreachable: Unreachable | null
   paneWidth: number
+  width: PaneWidth
   listHeight: number | null
   shownAt: number
   queue: PressQueue
@@ -236,10 +238,12 @@ export function renderInboxView(
     reflow: host.reflow,
     idScope: '',
   }
-  const root = rootScreenEl(
-    t,
-    onSize(host, 'paneWidth', s => s.width),
-  )
+  host.width.windowWidth = window.viewport_size().width
+  const takeWidth = onSize(host, 'paneWidth', s => s.width)
+  const root = rootScreenEl(t, (size, sizeCx) => {
+    host.width.measured(size.width, sizeCx)
+    takeWidth(size, sizeCx)
+  })
   if (!isZoomed && screen?.is === 'message' && !ui.isHelpShown) {
     host.timeLeft = new Map()
     host.tracksOf = ''

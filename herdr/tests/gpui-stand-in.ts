@@ -457,7 +457,7 @@ export const appModules = {
   },
 }
 
-export const standInWindow = { paint_path: () => element() }
+export const standInWindow = { paint_path: () => element(), viewport_size: () => ({ width: 1600, height: 1000 }) }
 
 Object.assign(globalThis, { window: standInWindow })
 for (const [name, exports] of Object.entries(appModules)) mock.module(name, () => exports)
