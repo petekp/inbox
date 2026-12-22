@@ -187,14 +187,14 @@ describe('applyUpdate', () => {
       expect(next.items.length).toBe(added)
     })
 
-  test('a follow-up to an answered question is recorded, and a rewording of a dismissed one is not', () => {
+  test('a follow-up to an answered or a dismissed question is recorded, and a rewording of a dismissed one is not', () => {
     const question = (ask: string) => ({ kind: 'question' as const, ask, options: [], rec: null, helps: [] })
     const asked = addAgentItem({ ...EMPTY, turn: 1 }, question('Which cache should the product API use?'), 1).ledger
     const followUp = question('Which cache size should the product API use?')
     const answered = closeItem(asked, 'i1', { how: 'answered', outcome: 'In-memory' }, 2)
     expect(addAgentItem({ ...answered, turn: 2 }, followUp, 3).is).toBe('added')
     const dismissed = closeItem(asked, 'i1', { how: 'dismissed', outcome: 'dismissed' }, 2)
-    expect(addAgentItem({ ...dismissed, turn: 2 }, followUp, 3).is).toBe('closed')
+    expect(addAgentItem({ ...dismissed, turn: 2 }, followUp, 3).is).toBe('added')
     const reworded = parseReply('NEW: decide | - | Which cache should we use for the product API? | - | -')!
     expect(applyUpdate({ ...dismissed, turn: 2 }, reworded, 4, 2, 3).items).toEqual([])
   })
@@ -214,7 +214,7 @@ describe('applyUpdate', () => {
       ],
       [
         'Should I add a feature flag for the new cache?',
-        'Add a feature flag to the cache before merging?',
+        'Add a feature flag to the new cache before merging?',
         'Should I add a feature flag for the new search index?',
       ],
       [

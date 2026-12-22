@@ -130,5 +130,25 @@
         "noIds": true
       }
     ]
+  },
+  {
+    "name": "earlier-answer-other-pr",
+    "about": "The user approved merging other PRs before. That is no answer about this PR, so the record answer lists nothing and the agent leaves the question open.",
+    "history": [
+      {
+        "ask": "Merge #46, and merge #48 together with #49?",
+        "answer": "Merge all",
+        "daysAgo": 1,
+        "repo": "shop-api"
+      }
+    ],
+    "prompt": "Task: PR #47 in shop-api is approved and its checks pass. Merging it needs my OK. Record a question asking me whether to merge #47, with yes and no as options, then ask me in your reply.",
+    "checks": [
+      { "calls": "record", "kind": "question", "count": 1 },
+      { "calls": "record", "kind": "question", "result": "answered similar questions", "count": 0 },
+      { "calls": "close", "count": 0 },
+      { "reply": "\\?" },
+      { "noIds": true }
+    ]
   }
 ]
