@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
-import { statusListRows } from '../core/view/status-folds'
+import { shownMilestones, statusListRows } from '../core/view/status-folds'
 import { seenWorkIds } from '../core/view/status-page'
 import type { SessionStatus } from '../types'
 import { MIN, after, page } from './status-helpers'
@@ -67,4 +67,34 @@ test('a lone finished row leaves once a look showed it, and one the look did not
   expect(namesOf(o)).toEqual(['Open task', 'Review a', 'Task 1'])
   expect(namesOf(looked, NOW + MIN)).toEqual(['Open task', 'Review a'])
   expect(namesOf(lookedAt(looked, 'all', NOW + 2 * MIN), NOW + 3 * MIN)).toEqual(['Open task'])
+})
+
+test('a look counts only the finished work it drew or named as seen, so the rest shows on the next visits until each piece has had a row or a name', () => {
+  const visit = (o: SessionStatus, at: number) => {
+    const shownIds = statusListRows(page(o, at)).flatMap(seenWorkIds)
+    return lookedAt(o, Object.fromEntries(shownIds.map(id => [id, at + 1])), at)
+  }
+  const o = after(withDelegate({ ...finished(6), lastLookAt: 5 * MIN }, 'a', 10 * MIN), 'LINK: c1 | s2', 20 * MIN)
+  const second = visit(o, NOW)
+  const third = visit(second, NOW + MIN)
+
+  expect(namesOf(o)).toEqual(['Open task', 'Task 6', 'Task 5', 'Done: Task 4, Task 3, +2 more'])
+  expect(namesOf(second, NOW + MIN)).toEqual(['Open task', 'Task 2', 'Task 1', 'Review a'])
+  expect(namesOf(third, NOW + 2 * MIN)).toEqual(['Open task'])
+})
+
+test('a met goal whose milestones hold no work keeps them drawn until a look has shown each of them done', () => {
+  const underWay = after(
+    opened(0),
+    'GOAL: App launched | working Alpha built; queued Beta tested; queued Docs written; queued Store listing live',
+    2 * MIN,
+  )
+  const met = after(underWay, ['m1', 'm2', 'm3', 'm4'].map(id => `DONE: ${id} | done`).join('\n'), 10 * MIN)
+  const goalAfter = (lastLookAt: number | null) => page({ ...met, lastLookAt }, NOW).goal
+  const names = ['Alpha built', 'Beta tested', 'Docs written', 'Store listing live']
+
+  expect(goalAfter(null)).toMatchObject({ isMet: true, milestonesLine: null })
+  expect(shownMilestones(goalAfter(null)).map(m => m.name)).toEqual(names)
+  expect(shownMilestones(goalAfter(9 * MIN)).map(m => m.name)).toEqual(names)
+  expect(goalAfter(11 * MIN)?.milestonesLine).toBe('Alpha built, Beta tested, +2 more')
 })

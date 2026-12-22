@@ -85,7 +85,7 @@ export type StatusRow = {
       mark: string
       tone: StatusTone
       text: string
-      /** The subjects and delegates a named fold stands for, which a look that shows it counts as seen. None for the open fold. */
+      /** The subjects and delegates a named fold names, which a look that shows it counts as seen. None for the open fold. */
       workIds: string[]
     }
   /**

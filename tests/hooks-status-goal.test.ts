@@ -4,6 +4,7 @@ import { test } from './test-with-timeout'
 import type { Engine } from 'claude-code/testing'
 import { w, world } from './hooks-world'
 import { PANE, replyField, replyKey } from './hooks-helpers'
+import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { NO_GOAL_TEXT } from '../core/view/status-goal-page'
 import { lookOf, paletteFor } from '../hooks/pane/palettes'
 
@@ -46,8 +47,13 @@ test('a goal the Status call writes shows at once under the Goal heading with it
   expect(w.sent).toEqual([])
 })
 
-test('a met goal hangs a ✓ beside Goal met, names its finished milestones in one line that takes no press, and draws the head in its own section', async ($, on) => {
+test('a met goal hangs a ✓ beside Goal met, names its finished milestones in one line that takes no press once a look has shown them, and draws the head in its own section', async ($, on) => {
   const { clock, pane } = await statusShown($, on, MET)
+  await clock.advance(LOOK_MIN_MS)
+  await pane.press({ key: 'tab-key-needsYou' })
+  await clock.settle()
+  await pane.press({ key: 'tab-key-overview' })
+  await clock.settle()
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await clock.settle()

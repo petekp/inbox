@@ -53,7 +53,7 @@ test('a look at a desktop Status that fits the pane’s window counts every subj
   expect(look.seen).toEqual(look.ids)
 })
 
-test('a look at the terminal Status that showed a named fold counts as seen the work it stands for', async ($, on) => {
+test('a look at the terminal Status that showed a named fold counts as seen the work it names, and not the work it only counts', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -79,7 +79,7 @@ test('a look at the terminal Status that showed a named fold counts as seen the 
   await clock.settle()
 
   const o = seen as unknown as SessionStatus
-  expect(o.subjects.filter(x => !isSubjectSeen(o, x)).map(x => x.name)).toEqual([])
+  expect(o.subjects.filter(x => !isSubjectSeen(o, x))).toHaveLength(1)
 })
 
 test('a look at the terminal Status counts as seen only the subjects whose first line was in the pane’s window, at any of its scrolls', async ($, on) => {

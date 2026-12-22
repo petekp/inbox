@@ -100,18 +100,23 @@ export function buildGoalWithRows(args: {
 
   const looseCount = (m: MilestoneRow) => loose.filter(l => l.milestoneId === m.id).length
   const workCount = (p: PartSplit) => p.open.length + p.closed.length + p.named.length + p.foldedOpen.length
-  const hasNoWorkLeft = (m: MilestoneRow, p: PartSplit) => workCount(p) + looseCount(m) === 0
+  const milestoneOf = (m: MilestoneRow) => o?.milestones.find(x => x.id === m.id)
+  /** Whether the person has seen `m` done and it has no work left to show. */
+  const isSeenDone = (m: MilestoneRow, p: PartSplit) => {
+    const hasNoWorkLeft = workCount(p) + looseCount(m) === 0
+    const isSeen = look !== null && (milestoneOf(m)?.changedAt ?? Infinity) <= look
+
+    return m.place === 'done' && isSeen && hasNoWorkLeft
+  }
 
   const withRows = (m: MilestoneRow, p: PartSplit): MilestoneRow => {
-    const milestone = o?.milestones.find(x => x.id === m.id)
+    const milestone = milestoneOf(m)
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false
     const isRepeatId = (id: string) => o?.subjects.some(x => x.id === id && isRepeat(x)) ?? false
     const workRows = (q: PartSplit) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId)
     const hasOwnAsk = m.rows.length > 0
     const canStandIn = looseCount(m) === 0 && !hasOwnAsk
     const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null
-    const changedAt = milestone?.changedAt ?? Infinity
-    const isSeenDone = m.place === 'done' && look !== null && changedAt <= look && hasNoWorkLeft(m, p)
     /** A done milestone the person has seen, with no work left to show: its mark and its name alone. */
     const nameOnly = (row: MilestoneRow): MilestoneRow => ({
       ...row,
@@ -135,17 +140,19 @@ export function buildGoalWithRows(args: {
         workRows(rest),
         workCount(rest),
       )
-      return isSeenDone ? nameOnly(asSubject) : asSubject
+      return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject
     }
     const rows = [...m.rows, ...looseRows(m.id, 1), ...workRows(p)]
-    return isSeenDone ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) }
+    return isSeenDone(m, p)
+      ? nameOnly(m)
+      : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) }
   }
   const partOf = (n: number): PartSplit => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] }
 
   return {
     ...g,
     milestonesLine:
-      g.isMet && g.milestones.every((m, n) => hasNoWorkLeft(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
+      g.isMet && g.milestones.every((m, n) => isSeenDone(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
     milestones: g.milestones.map((m, n) => withRows(m, partOf(n))),
   }
 }

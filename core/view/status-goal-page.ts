@@ -61,7 +61,7 @@ export type GoalBlock = {
   now: string | null
   /**
    * The line that names a met goal's milestones, as "Release pass run, PRs merged", in their place once the person has
-   * seen all their finished work. `shownMilestones` then gives none to draw. `statusPage` fills it.
+   * seen each of them done and all their finished work. `shownMilestones` then gives none to draw. `statusPage` fills it.
    */
   milestonesLine: string | null
   milestones: MilestoneRow[]

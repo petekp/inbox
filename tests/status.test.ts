@@ -3,7 +3,6 @@ import { test } from './test-with-timeout'
 
 import { asksText, isSubjectSeen, lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
-import { seenWorkIds } from '../core/view/status-page'
 import { mergedLine } from '../core/view/status-page-parts'
 import { nameBeforeStall, nameLineRuns } from '../core/view/status-name-line'
 import type { NameLine, NameLineMeasure } from '../core/view/status-name-line'
@@ -333,25 +332,6 @@ test('when every row on the page closed since the last look, the named fold ends
     '✓ Two: done b',
     '✓ Done: One',
   ])
-})
-
-test('a look that showed a named fold counts as seen the work it names and the work its +N more counts, so that work leaves the page after', () => {
-  const opened = after(
-    null,
-    ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map((name, n) => `NEW: working | ${name} | step ${n}`).join('\n'),
-    10 * MIN,
-  )
-  const closed = ['DONE: s1 | a', 'DONE: s2 | b', 'DONE: s3 | c', 'DONE: s4 | d', 'DONE: s5 | e'].reduce(
-    (o, line, n) => after(o, line, (20 + 5 * n) * MIN),
-    opened,
-  )
-  const before = { ...closed, lastLookAt: 15 * MIN }
-  const rows = page(before, 60 * MIN).rows
-  expect(shape(rows)).toEqual(['◐ Six: step 5', '✓ Five: e', '✓ Four: d', '✓ Done: Three, Two, +1 more'])
-
-  const shown = Object.fromEntries(rows.flatMap(seenWorkIds).map(id => [id, 61 * MIN]))
-  const looked = lookEnded(lookStarted(before, 60 * MIN), 60 * MIN + LOOK_MIN_MS, shown)!
-  expect(shape(page(looked, 70 * MIN).rows)).toEqual(['◐ Six: step 5'])
 })
 
 test('a named line shows two names, the newest first, and counts the rest as +N more', () => {

@@ -38,7 +38,10 @@ const closedAtOf = (w: ClosedWork): number =>
 export const newestClosedFirst = (work: ClosedWork[]): ClosedWork[] =>
   [...work].sort((x, y) => closedAtOf(y) - closedAtOf(x))
 
-/** A part's closed work past its rows that the person has not seen, named in one fold for each closed status. */
+/**
+ * A part's closed work past its rows that the person has not seen, named in one fold for each closed status. Each fold
+ * stands only for the work it names, so the work its "+N more" counts stays unseen and shows on a later visit.
+ */
 export const namedFolds = (prefix: string, named: ClosedWork[], depth: number): StatusRow[] =>
   (['done', 'dropped'] as const).flatMap(status => {
     const closed = named
@@ -53,7 +56,7 @@ export const namedFolds = (prefix: string, named: ClosedWork[], depth: number): 
             depth,
             ...SUBJECT_MARKS[status],
             text: `${NAMED_FOLD_TEXT[status]}${namedList(closed.map(x => x.name))}`,
-            workIds: closed.map(x => x.id),
+            workIds: closed.slice(0, LISTED_NAMES).map(x => x.id),
           },
         ]
   })

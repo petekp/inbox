@@ -182,27 +182,34 @@ export function isSubjectSeen(o: SessionStatus, s: Pick<Subject, 'id' | 'changed
 
 /**
  * What a look showed: when each row was last on screen during it, by the row's id, or `all` for a look that showed
- * every subject, as the desktop pane counts it.
+ * all the work, as an eval replay counts it.
  */
 export type ShownRows = Record<string, number> | 'all'
 
-/**
- * What a look can show on its own, by id, with when it last changed: each subject, and each finished delegate that no
- * open or unseen subject holds.
- */
-function seeableWork(o: SessionStatus): { id: string; changedAt: number }[] {
-  const subjects = o.subjects.filter(s => s.into === null)
-  const isHeld = (c: Child) => subjects.some(s => s.id === c.subjectId && (isOpen(s) || !isSubjectSeen(o, s)))
+/** Work a look can show, with when it last changed. A look that showed any of the rows in `shownBy` showed it. */
+type SeeableWork = { id: string; changedAt: number; shownBy: string[] }
+
+/** Each subject, and each finished delegate, which its own row shows, or the row or name of the subject that holds it. */
+function seeableWork(o: SessionStatus): SeeableWork[] {
+  const subjects = o.subjects
+    .filter(s => s.into === null)
+    .map(s => ({ id: s.id, changedAt: s.changedAt, shownBy: [s.id] }))
   const finished = o.children.flatMap(c =>
-    c.delegateState === 'finished' && c.endedAt !== null && !isHeld(c) ? [{ id: c.id, changedAt: c.endedAt }] : [],
+    c.delegateState === 'finished' && c.endedAt !== null
+      ? [{ id: c.id, changedAt: c.endedAt, shownBy: c.subjectId === null ? [c.id] : [c.id, c.subjectId] }]
+      : [],
   )
 
   return [...subjects, ...finished]
 }
 
+/** Whether a look showed `w` after it last changed. */
+const isShownIn = (shown: Record<string, number>, w: SeeableWork) =>
+  w.shownBy.some(id => (shown[id] ?? -Infinity) >= w.changedAt)
+
 /**
  * The Status tab is no longer shown, at `at`. A look shorter than `LOOK_MIN_MS` counts nothing as seen. A longer
- * one counts each subject, and each finished delegate linked to none, as seen when `shown` says it was on screen at any
+ * one counts each subject and each finished delegate as seen when `shown` says it was on screen at any
  * point after it last changed, even for a moment during a scroll. All other work keeps when the person last saw it. The look counts
  * as seeing the Status as it stood at `seenUpTo`, which is `at` unless the look drew an older Status.
  */
@@ -216,7 +223,7 @@ export function lookEnded(
   const isLongEnough = at - o.look.startedAt >= LOOK_MIN_MS
   if (!isLongEnough) return { ...o, look: null }
   const missed = seeableWork(o)
-    .filter(w => shown !== 'all' && (shown[w.id] ?? -Infinity) < w.changedAt)
+    .filter(w => shown !== 'all' && !isShownIn(shown, w))
     .map(w => [w.id, workSeenAt(o, w.id)])
 
   return { ...o, lastLookAt: seenUpTo, missedInLastLook: Object.fromEntries(missed), look: null }
@@ -245,7 +252,7 @@ export function lookReported(o: SessionStatus | null, look: ReportedLook): Sessi
   }
   if (endedAt - startedAt < LOOK_MIN_MS) return o
   const isMissed = (id: string) => id in o.missedInLastLook && (o.missedInLastLook[id] ?? -Infinity) < seenUpTo
-  const raised = seeableWork(o).filter(w => isMissed(w.id) && (shown[w.id] ?? -Infinity) >= w.changedAt)
+  const raised = seeableWork(o).filter(w => isMissed(w.id) && isShownIn(shown, w))
   if (raised.length === 0) return o
 
   return { ...o, missedInLastLook: { ...o.missedInLastLook, ...Object.fromEntries(raised.map(w => [w.id, seenUpTo])) } }
