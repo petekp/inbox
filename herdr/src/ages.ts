@@ -63,7 +63,7 @@ export const hasAgeTurned = (
   agesOf(s, view, unfolded).some(([read, times]) => times.some(at => at != null && read(now - at) !== read(since - at)))
 
 /** What a page of several sessions draws an age from. `rootSync` is its root session's, or null for a page with none. */
-export type AgedPage = {
+type AgedPage = {
   view: Pick<ScopedView, 'asks' | 'findings'>
   areFindingsOpen: boolean
   rootSync: StatusSync | null
