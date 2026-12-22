@@ -23,19 +23,8 @@ import { claudeModelMatches, isAuthOrQuotaError } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, sha256, writeResults } from './eval-receipts'
 import { classifyLedgerOutcome, HOSTS, isOverLimitAnswer, limitMs, selectAgents } from './model-agents'
 import type { Agent } from './model-agents'
-import {
-  finish,
-  readBaselines,
-  readCases,
-  fileCode,
-  gradingCode,
-  report,
-  runCount,
-  runJobs,
-  selectCases,
-  stamp,
-} from './harness'
-import type { Job, Run, Stamps } from './harness'
+import { finish, readCases, report, runCount, runJobs, selectCases } from './harness'
+import type { Job, Run } from './harness'
 import { failures, formatIssues, maskedAsks } from './model-checks'
 import { inputs, NOW, type Case } from './model-case'
 
@@ -47,7 +36,6 @@ const { values } = parseArgs({
     runs: { type: 'string', default: '8' },
     case: { type: 'string', multiple: true },
     out: { type: 'string' },
-    'set-baseline': { type: 'boolean', default: false },
     with: { type: 'string' },
     cases: { type: 'string', default: 'evals/cases' },
     preflight: { type: 'boolean', default: false },
@@ -66,18 +54,6 @@ if (values['dry-run']) {
   console.log(formatDryRun({ suite: 'model', agents, cases: cases.length, runsPerCase: runs, plannedCalls, maxCalls }))
   process.exit(0)
 }
-/** What reads each model's answer, applies it to the ledger and grades the result. */
-const GRADING = gradingCode([
-  'core/domain/ledger.ts',
-  'core/domain/reply-parse.ts',
-  'core/domain/ledger-update.ts',
-  'evals/model-checks.ts',
-])
-const CALL: Record<Agent, string> = {
-  claude: gradingCode(['evals/claude-model.ts']),
-  codex: fileCode('codex/src/update.ts', ['MODEL', 'TIMEOUT_MS', 'OFF', 'modelHome', 'codexAsk']),
-  agy: gradingCode(['evals/agy-model.ts']),
-}
 const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, agy: INBOX_MODEL }
 const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
 /** Each agent's CLI, as `provenance` takes it. A run records only the CLIs it calls, so `--with` compares only those. */
@@ -89,6 +65,7 @@ const cliBefore = snapshotClis(cliSpecs)
 const agy = agents.includes('agy') ? await startAgyRoute(systemText(HOSTS.agy)) : null
 const shapes = agents.includes('claude') ? await requestShapes(null) : null
 const claudeCall = claudeCallRecord(shapes, true)
+const runnerBundleSha = bundleSha256(process.argv[1])
 const caseInputs = Object.fromEntries(
   agents.flatMap(a =>
     cases.map(c => [
@@ -120,9 +97,9 @@ const about = {
         : {}),
       models: JSON.stringify(REQUESTED),
       ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
-      grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
+      ...(runnerBundleSha ? { grading: runnerBundleSha } : {}),
     },
-    { caseInputs, bundleSha: bundleSha256(process.argv[1]), cliHashes: cliBefore },
+    { caseInputs, bundleSha: runnerBundleSha, cliHashes: cliBefore },
   ),
   agySession: agy?.settings ?? null,
   claudeCall,
@@ -139,7 +116,7 @@ if (values.preflight || preflightFailure) {
 }
 let firstRuns: Result[]
 try {
-  firstRuns = earlierRuns<Result>(values.with, about, path, agents)
+  firstRuns = earlierRuns<Result>(values.with, about, path, agents, { runs, min: MIN, cases })
 } catch (e) {
   agy?.remove()
   console.error(e instanceof Error ? e.message : String(e))
@@ -273,12 +250,14 @@ function job(agent: Agent, c: Case, n: number) {
 const budget = new CallBudget(maxCalls)
 const breaker = new HostCircuitBreaker()
 const jobs: Job<Result>[] = agents.flatMap(a =>
-  cases.flatMap(c =>
-    Array.from({ length: runs }, (_, n) => ({
+  cases.flatMap(c => {
+    const existing = firstRuns.filter(r => r.agent === a && r.name === c.name && r.error === null).length
+    const needed = Math.max(0, runs - existing)
+    return Array.from({ length: needed }, (_, n) => ({
       agent: a,
-      go: () => once(a, c, n),
+      go: () => once(a, c, existing + n),
       unrun: (error: string): Result => ({
-        ...job(a, c, n),
+        ...job(a, c, existing + n),
         model: null,
         answer: null,
         outputTokens: null,
@@ -289,28 +268,15 @@ const jobs: Job<Result>[] = agents.flatMap(a =>
         earlier: [],
         durationMs: 0,
       }),
-    })),
-  ),
+    }))
+  }),
 )
 const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker })
 const cliChanged = changedCliSnapshots(cliBefore, snapshotClis(cliSpecs))
 for (const change of cliChanged) console.log(`CLI changed: ${change}`)
 writeResults(path, about, results, stopped)
 const judged = [...firstRuns, ...results]
-const stamps: Stamps = Object.fromEntries(
-  agents.flatMap(a =>
-    cases.map(c => {
-      const { ledger, prompt, system } = inputs(a, c)
-      const settings = a === 'claude' ? [JSON.stringify(claudeCall)] : []
-
-      return [
-        `${a} ${c.name}`,
-        stamp(c.recordQuestion ? { ...c, ledger } : c, [system, prompt], [GRADING, CALL[a], ...settings]),
-      ]
-    }),
-  ),
-)
-const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.suite), stamps, (name, c, mine) => {
+const verdict = report(agents, cases, judged, runs, MIN, (name, c, mine) => {
   const runs = mine as Result[]
   const masked = runs.reduce((sum, r) => sum + r.masked.length, 0)
   const agent = agents.find(a => a === name)
@@ -329,4 +295,4 @@ const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.sui
 rmSync(codexData, { recursive: true, force: true })
 agy?.remove()
 const finalVerdict = cliChanged.length > 0 && verdict === 'pass' ? 'not run' : verdict
-finish(about, path, judged, stopped, finalVerdict, values['set-baseline'], stamps)
+finish(about, path, stopped, finalVerdict)

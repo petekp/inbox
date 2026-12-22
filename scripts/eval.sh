@@ -1,7 +1,7 @@
 #!/bin/sh
-# Runs model eval cases. Exits 0 when every case passed, 1 when a case passed in fewer runs than its bar or fell below
-# its baseline, 2 when a case had too few runs that could be graded, and 3 when the run stopped because a session
-# could reach more than the stand-in inbox. Each run calls a model, so check.sh leaves this out.
+# Runs model eval cases. Exits 0 when every case passed, 1 when a case passed in fewer runs than its bar, 2 when a case
+# had too few runs that could be graded, and 3 when the run stopped because a session could reach more than the stand-in
+# inbox. Each run calls a model, so check.sh leaves this out.
 #
 # The default suite is the inbox model: the cases in evals/cases/ on Sonnet, the Codex model, agy's inbox model, or a
 # set of them. Run it after a change to systemText or buildPrompt, and when a model alias moves.
@@ -32,10 +32,14 @@
 #                          [--dry-run] [--max-calls N]
 #                          [--claude-model opus|haiku|...] [--omp-model provider/model] [--agy-model model]
 #                          [--runs N] [--case name,name] [--out results.json]
-#                          [--with first-results.json] [--set-baseline]
+#                          [--with first-results.json]
 #        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
 #                          [--dry-run] [--max-calls N]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
+#        ./scripts/eval.sh --compare <ref> [--suite model|agent|status|all] [--agent ...] [--runs N]
+#                          [--confirm-runs N] [--cap K] [--case ...] [--replay ...] [--no-confirm]
+#                          [--strict-review] [--dry-run] [--max-calls N] [--out results.json]
+#        ./scripts/eval.sh --compare --aa [--suite ...] [--agent ...] [--runs N] [--dry-run]
 #        ./scripts/eval.sh --regrade <model|agent|status> [--mode exact|migrate] <results.json>...
 # --case and --replay take a comma list, and each repeat of the flag adds its names. An unknown name stops the run before
 # any model call.
@@ -62,11 +66,14 @@
 # Caveats for dirty runs, unverified prompts, and unverified inputs) while still refusing counterfactual input, probe,
 # or rendered-page mismatches. Regrade exit codes: 0 pass, 1 failed/blocked, 2 not-regradable/incomplete/bad args,
 # 3 stopped receipt, 4 flips detected in exact mode.
-# --with judges this run together with an earlier results file, for the rerun rule. It refuses a file that ran other
-# text, prompts, cases, grading code, models or CLI versions, and names both versions of a CLI that changed. To rerun
-# on the earlier claude, set CLAUDE_CLI_PATH to that version's program, such as one in ~/.local/share/claude/versions/.
-# --set-baseline saves each selected case's count to evals/baselines.json, on a clean tree, from 20 or more runs
-# that could all be graded.
+# --compare <ref> runs contemporary interleaved candidate (HEAD) vs control (<ref>) evals scoped to impacted cases,
+# capping broad impacts to predeclared sentinels plus directly edited cases and printing omitted coverage explicitly.
+# Control refs must be an ancestor of origin/next or a v* release tag that includes evals/compare-slice.ts. Pass --aa
+# instead of <ref> for a HEAD-vs-HEAD A/A smoke check. Exits 0 pass (or advisory review), 1 blocked regression,
+# 2 incomplete/bad args, 3 stopped isolation/preflight, 4 review under --strict-review.
+# --with tops up missing graded runs after an incomplete (exit 2) run. It refuses red-case pooling, already-complete
+# cases, or files that tested other text, prompts, cases, grading bundles, models or CLI versions. To top up on an
+# earlier claude, set CLAUDE_CLI_PATH to that version's program, such as one in ~/.local/share/claude/versions/.
 #
 # Every run writes its results, by default to evals/results/, which Git ignores: the commit, whether the tree had
 # changes and their diff, the date, the CLI versions, a hash of what the run tested, and for each run the model that
@@ -91,11 +98,6 @@ if [ "${1:-}" = "--regrade" ]; then
     exit $?
 fi
 
-suite=model
-if [ "${1:-}" = "--suite" ]; then
-    suite=${2:-}
-    shift 2 || true
-fi
 if [ -n "${CLAUDE_CLI_PATH:-}" ]; then
     if [ ! -x "$CLAUDE_CLI_PATH" ]; then
         echo "CLAUDE_CLI_PATH is not a program: $CLAUDE_CLI_PATH" >&2
@@ -114,6 +116,22 @@ if [ -n "${AGY_CLI_PATH:-}" ]; then
     # agy's calls start in scratch folders, where a relative path names nothing.
     AGY_CLI_PATH="$(CDPATH='' cd "$(dirname "$AGY_CLI_PATH")" && pwd -P)/$(basename "$AGY_CLI_PATH")"
     export AGY_CLI_PATH
+fi
+
+# Impact-scoped contemporary A/B comparison against an ancestor of origin/next or a v* release tag (or --aa).
+if [ "${1:-}" = "--compare" ]; then
+    shift
+    esbuild "$DIR/evals/compare.ts" "$DIR/evals/probe.ts" "$DIR/evals/omp-probe.ts" "$DIR/evals/agy-probe-hook.ts" \
+        --bundle --platform=node --format=esm \
+        --outdir="$bundle" --out-extension:.js=.mjs --log-level=warning
+    INBOX_EVAL_ROOT="$DIR" node "$bundle/compare.mjs" "$@"
+    exit $?
+fi
+
+suite=model
+if [ "${1:-}" = "--suite" ]; then
+    suite=${2:-}
+    shift 2 || true
 fi
 case "$suite" in
     model)

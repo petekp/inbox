@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { forgeReachProblem } from './agent-forge-reach'
 import type { ShellAgent } from './agent-forge-reach'
@@ -21,6 +21,7 @@ import { agySteps } from './agy-plugin'
 import { runIntegritySimulations } from './check-integrity-sims'
 import { runRegradeChecks } from './check-regrade'
 import { codexCli } from './codex-cli'
+import { loadControlSlice, validateControlRef } from './compare-export'
 import { HostCircuitBreaker } from './eval-budget'
 import { callsStreamMismatch } from './eval-calls-check'
 import { changedCliSnapshots, snapshotClis } from './eval-cli-check'
@@ -29,7 +30,7 @@ import { earlierRuns, provenance, resultsPath, writeResults } from './eval-recei
 import { report, runJobs } from './harness'
 import type { Job, Run } from './harness'
 
-const root = process.argv[2] ?? process.cwd()
+const root = resolve(process.argv[2] ?? process.cwd())
 const problems: string[] = []
 const fail = (msg: string) => problems.push(msg)
 
@@ -82,11 +83,42 @@ try {
 
   const pooledPath = join(outDir, 'pooled.json')
   writeResults(pooledPath, a1, [
-    { agent: 'claude', name: 'c1', error: null },
-    { agent: 'claude', name: 'c1', error: null },
+    { agent: 'claude', name: 'c1', error: null, failed: [] },
+    { agent: 'claude', name: 'c1', error: 'timeout', failed: [] },
   ])
-  const pooled = earlierRuns(`${pooledPath},${pooledPath}`, a1, join(outDir, 'next.json'), ['claude'])
-  if (pooled.length !== 2) fail(`earlierRuns failed to deduplicate paths (got ${pooled.length})`)
+  const pooled = earlierRuns(`${pooledPath},${pooledPath}`, a1, join(outDir, 'next.json'), ['claude'], {
+    runs: 4,
+    min: 0.75,
+    cases: [{ name: 'c1' }],
+  })
+  if (pooled.length !== 1) fail(`earlierRuns failed to filter graded + deduplicate paths (got ${pooled.length})`)
+  let refusedComplete = false
+  try {
+    earlierRuns(pooledPath, a1, join(outDir, 'next.json'), ['claude'], {
+      runs: 1,
+      min: 0.75,
+      cases: [{ name: 'c1' }],
+    })
+  } catch {
+    refusedComplete = true
+  }
+  if (!refusedComplete) fail('earlierRuns allowed --with on a case that already reached its full graded run count')
+  const redPath = join(outDir, 'red.json')
+  writeResults(redPath, a1, [
+    { agent: 'claude', name: 'c1', error: null, failed: ['bad'] },
+    { agent: 'claude', name: 'c1', error: null, failed: ['bad'] },
+  ])
+  let refusedRed = false
+  try {
+    earlierRuns(redPath, a1, join(outDir, 'next.json'), ['claude'], {
+      runs: 4,
+      min: 0.75,
+      cases: [{ name: 'c1' }],
+    })
+  } catch {
+    refusedRed = true
+  }
+  if (!refusedRed) fail('earlierRuns allowed --with red-case pooling on a conclusively failing case')
   let refusedDiff = false
   try {
     earlierRuns(pooledPath, provenance('check', {}, { t: 'changed' }), join(outDir, 'next.json'), ['claude'])
@@ -161,8 +193,6 @@ try {
       [mkRun(0, ['bad'], null), mkRun(1, ['bad'], null), mkRun(2, [], 'err'), mkRun(3, [], 'err')],
       4,
       0.75,
-      {},
-      {},
     )
     // 1 graded pass + 3 ungraded -> bestPossible is 4/4 >= 0.75 -> not run (exit 2)
     verdictUnrun = report(
@@ -171,8 +201,6 @@ try {
       [mkRun(0, [], null), mkRun(1, [], 'err'), mkRun(2, [], 'err'), mkRun(3, [], 'err')],
       4,
       0.75,
-      {},
-      {},
     )
   } finally {
     console.log = origLog
@@ -268,7 +296,7 @@ try {
   // 9. Offline regrader verification across model, agent, status, and `--regrade` CLI dispatch.
   await runRegradeChecks(fail, root, dir)
 
-  // 10. --dry-run exits 0 across model, agent, and status suites with no model calls (status includes embedded ledger calls).
+  // 10. --dry-run exits 0 across model, agent, status, and compare --aa with no model calls.
   for (const suite of ['model', 'agent', 'status']) {
     try {
       const out = execFileSync(join(root, 'scripts', 'eval.sh'), ['--suite', suite, '--dry-run'], {
@@ -283,6 +311,91 @@ try {
       fail(`--dry-run ${suite} failed: ${String(e)}`)
     }
   }
+  try {
+    const out = execFileSync(
+      join(root, 'scripts', 'eval.sh'),
+      ['--compare', '--aa', '--suite', 'model', '--agent', 'claude', '--runs', '4', '--dry-run'],
+      { cwd: root, encoding: 'utf8', timeout: 60_000 },
+    )
+    if (!out.includes('Dry run: compare') || !out.includes('omitted by cap'))
+      fail(`--compare --aa --dry-run missing expected summary: ${out.slice(0, 300)}`)
+  } catch (e) {
+    fail(`--compare --aa --dry-run failed: ${String(e)}`)
+  }
+
+  // 10b. Real git repo check of control-arm ref allowlist, pre-exporter refusal, and git-archive slice loading.
+  const repo = join(dir, 'ctrl-repo')
+  mkdirSync(join(repo, 'evals'), { recursive: true })
+  mkdirSync(join(repo, 'node_modules', '.bin'), { recursive: true })
+  const esbuildSrc = existsSync(join(root, 'node_modules', '.bin', 'esbuild'))
+    ? join(root, 'node_modules', '.bin', 'esbuild')
+    : join(root, 'codex', 'node_modules', '.bin', 'esbuild')
+  writeFileSync(join(repo, 'node_modules', '.bin', 'esbuild'), `#!/bin/sh\nexec '${esbuildSrc}' "$@"\n`)
+  chmodSync(join(repo, 'node_modules', '.bin', 'esbuild'), 0o755)
+  const gitIn = (args: string[]) =>
+    execFileSync('git', ['-C', repo, ...args], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      },
+    }).trim()
+  gitIn(['init', '-b', 'next'])
+  writeFileSync(join(repo, 'README.md'), 'legacy commit\n')
+  gitIn(['add', 'README.md'])
+  gitIn(['commit', '-m', 'legacy pre-exporter'])
+  const legacySha = gitIn(['rev-parse', 'HEAD'])
+  const stubSlice = `export const CONTROL_SLICE_VERSION = 1\nexport function exportControlSlice() {\n  return { version: 1, modelSystem: () => 'ctrl-sys' }\n}\n`
+  writeFileSync(join(repo, 'evals', 'compare-slice.ts'), stubSlice)
+  gitIn(['add', 'evals/compare-slice.ts'])
+  gitIn(['commit', '-m', 'add compare slice'])
+  const validSha = gitIn(['rev-parse', 'HEAD'])
+  gitIn(['update-ref', 'refs/remotes/origin/next', validSha])
+  gitIn(['checkout', '-b', 'v-tag-branch', validSha])
+  writeFileSync(join(repo, 'evals', 'compare-slice.ts'), stubSlice.replace('ctrl-sys', 'tag-sys'))
+  gitIn(['add', 'evals/compare-slice.ts'])
+  gitIn(['commit', '-m', 'release tag commit'])
+  gitIn(['tag', 'v9.9.9'])
+  gitIn(['checkout', '-b', 'untrusted-branch', validSha])
+  writeFileSync(join(repo, 'README.md'), 'untrusted\n')
+  gitIn(['add', 'README.md'])
+  gitIn(['commit', '-m', 'untrusted feature commit'])
+  const untrustedSha = gitIn(['rev-parse', 'HEAD'])
+
+  // Ancestor of origin/next with compare-slice.ts loads via git archive.
+  const loaded = await loadControlSlice(repo, 'origin/next')
+  try {
+    if (loaded.sha !== validSha || loaded.slice.modelSystem('claude') !== 'ctrl-sys')
+      fail('loadControlSlice did not return expected origin/next slice')
+  } finally {
+    loaded.cleanup()
+  }
+  // v* release tag outside origin/next also loads.
+  const loadedTag = await loadControlSlice(repo, 'v9.9.9')
+  try {
+    if (loadedTag.slice.modelSystem('claude') !== 'tag-sys') fail('loadControlSlice did not load v* release tag')
+  } finally {
+    loadedTag.cleanup()
+  }
+  // Pre-exporter ancestor is explicitly refused.
+  let refusedLegacy = false
+  try {
+    validateControlRef(repo, legacySha)
+  } catch (e) {
+    refusedLegacy = String(e).includes('predates the compare control-arm exporter')
+  }
+  if (!refusedLegacy) fail('validateControlRef did not explicitly refuse a pre-exporter commit')
+  // Non-ancestor non-release ref is refused.
+  let refusedUntrusted = false
+  try {
+    validateControlRef(repo, untrustedSha)
+  } catch (e) {
+    refusedUntrusted = String(e).includes('must be an ancestor of origin/next or a v* release tag')
+  }
+  if (!refusedUntrusted) fail('validateControlRef accepted an untrusted feature branch commit')
 
   // 11. Each agent's shell, in its own sandbox, reaches the stand-in forge and cannot write its answers.
   const forgeAgents: [ShellAgent, string][] = [

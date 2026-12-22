@@ -15,35 +15,24 @@ import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { guidance } from './agent-cli'
 import { FORGE_SILENT, startFakeForge } from './agent-forge'
 import { forgeReachProblem } from './agent-forge-reach'
-import { claudeFlags, claudeIn, CODEX_FLAGS, codexHome, codexIn, codexSettings, sandbox } from './agent-hosts'
+import { claudeIn, codexHome, codexIn, sandbox } from './agent-hosts'
 import type { Sandbox } from './agent-hosts'
 import { codexCli } from './codex-cli'
 import { realHcProblem, safeJoin } from './agent-path'
 import { caseInputSha, withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
-import { agyFlags, agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
+import { agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
 import { agyCli } from './agy-cli'
 import { agyGuidance } from './agy-plugin'
-import { ompFlags, ompIn } from './omp-agent'
+import { ompIn } from './omp-agent'
 import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { IsolationError } from './eval-errors'
 import { isPathWithin } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, writeResults } from './eval-receipts'
-import { assertCodexOffersOnlyProbe, CODEX_ISOLATION_CONFIG, codexEnv } from './codex-isolation'
-import {
-  finish,
-  readBaselines,
-  readCases,
-  fileCode,
-  gradingCode,
-  report,
-  runCount,
-  runJobs,
-  selectCases,
-  stamp,
-} from './harness'
-import type { Job, Run, Stamps } from './harness'
+import { assertCodexOffersOnlyProbe, codexEnv } from './codex-isolation'
+import { finish, readCases, report, runCount, runJobs, selectCases } from './harness'
+import type { Job, Run } from './harness'
 
 const MIN = 0.75
 const OMP_MODEL = 'anthropic/claude-opus-5-5'
@@ -58,7 +47,6 @@ const { values } = parseArgs({
     runs: { type: 'string', default: '5' },
     case: { type: 'string', multiple: true },
     out: { type: 'string' },
-    'set-baseline': { type: 'boolean', default: false },
     with: { type: 'string' },
     cases: { type: 'string', default: 'evals/agent-cases' },
     probe: { type: 'string' },
@@ -236,47 +224,18 @@ if (isGuided && agents.includes('claude')) {
     )
 }
 
-const RUN_SETTINGS: Record<Agent, string[]> = {
-  claude: [...claudeFlags(CLAUDE_MODEL), String(MAX_TOOL_DESCRIPTION)],
-  codex: [
-    ...CODEX_FLAGS,
-    ...codexSettings(isGuided),
-    ...CODEX_ISOLATION_CONFIG,
-    fileCode('evals/codex-isolation.ts', ['codexEnv']),
-  ],
-  omp: [
-    ...ompFlags(OMP_RUN_MODEL),
-    fileCode('evals/eval-isolation.ts', ['HARNESS_FILES', 'HARNESS_NAMES', 'buildSandboxProfile']),
-    fileCode('evals/agent-cli.ts', ['caseSandboxProfile', 'ompSandboxProfile']),
-    fileCode('evals/omp-agent.ts', ['ompIn']),
-  ],
-  agy: [
-    ...agyFlags(AGY_RUN_MODEL),
-    fileCode('evals/agy-keychain.ts'),
-    fileCode('evals/eval-isolation.ts', ['HARNESS_FILES', 'HARNESS_NAMES', 'buildSandboxProfile']),
-    fileCode('evals/agent-cli.ts', ['caseSandboxProfile', 'agySandboxProfile']),
-    fileCode('evals/agy-agent.ts', ['runStart']),
-    fileCode('evals/agy-plugin.ts', ['agyRunStart']),
-  ],
-}
-const GRADING =
-  gradingCode(['evals/agent-checks.ts', 'evals/agent-forge.ts']) +
-  fileCode('evals/agent-hosts.ts', ['sandbox']) +
-  fileCode('evals/agent.ts', ['runCase'])
-/** The stand-in inbox's own code, which carries the ledger from call to call and, in omp, delivers the guidance. */
-const probeCode = (custom: string | undefined, path: string): string =>
-  custom === undefined ? fileCode(path) : readFileSync(custom, 'utf8')
-const PROBE_CODE: Record<Agent, string> = {
-  claude: probeCode(values.probe, 'evals/probe.ts'),
-  codex: probeCode(values.probe, 'evals/probe.ts'),
-  omp: probeCode(values['omp-probe'], 'evals/omp-probe.ts'),
-  agy: probeCode(values.probe, 'evals/probe.ts') + gradingCode(['evals/agy-probe-hook.ts']),
-}
 const ALL_AGENTS: Agent[] = ['claude', 'codex', 'omp', 'agy']
 const cliSpecs = Object.fromEntries(
   agents.map(a => [a, a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a]),
 )
 const cliBefore = snapshotClis(cliSpecs)
+const runnerBundleSha = bundleSha256(process.argv[1])
+const bundleHashes = {
+  runner: runnerBundleSha ?? null,
+  probe: bundleSha256(probeServer) ?? null,
+  ompProbe: bundleSha256(ompProbe) ?? null,
+  agyHook: bundleSha256(agyHook) ?? null,
+}
 const caseInputs = Object.fromEntries(agents.flatMap(a => casesFor(a).map(c => [`${a} ${c.name}`, caseInputSha(c)])))
 const about = provenance(
   isGuided ? 'agent' : 'agent-no-guidance',
@@ -296,14 +255,18 @@ const about = provenance(
     reads: JSON.stringify(
       ALL_AGENTS.flatMap(a => allCases.filter(c => c.agents?.includes(a) ?? true).map(c => readsFor(a, c, isGuided))),
     ),
-    grading: JSON.stringify([GRADING, RUN_SETTINGS, PROBE_CODE]),
+    grading: JSON.stringify(bundleHashes),
   },
-  { caseInputs, bundleSha: bundleSha256(process.argv[1]), cliHashes: cliBefore },
+  { caseInputs, bundleSha: runnerBundleSha, cliHashes: cliBefore },
 )
 const path = resultsPath(values.out, about)
 let firstRuns: Result[]
 try {
-  firstRuns = earlierRuns<Result>(values.with, about, path, agents)
+  firstRuns = earlierRuns<Result>(values.with, about, path, agents, {
+    runs,
+    min: MIN,
+    cases: cases.filter(c => agents.some(a => c.agents?.includes(a) ?? true)),
+  })
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e))
   process.exit(2)
@@ -343,12 +306,14 @@ if (values.preflight) {
 const budget = new CallBudget(maxCalls)
 const breaker = new HostCircuitBreaker()
 const jobs: Job<Result>[] = agents.flatMap(a =>
-  casesFor(a).flatMap(c =>
-    Array.from({ length: runs }, (_, n) => ({
+  casesFor(a).flatMap(c => {
+    const existing = firstRuns.filter(r => r.agent === a && r.name === c.name && r.error === null).length
+    const needed = Math.max(0, runs - existing)
+    return Array.from({ length: needed }, (_, n) => ({
       agent: a,
-      go: () => once(a, c, n),
+      go: () => once(a, c, existing + n),
       unrun: (error: string): Result => ({
-        ...job(a, c, n),
+        ...job(a, c, existing + n),
         model: null,
         reply: '',
         calls: [],
@@ -359,8 +324,8 @@ const jobs: Job<Result>[] = agents.flatMap(a =>
         earlier: [],
         durationMs: 0,
       }),
-    })),
-  ),
+    }))
+  }),
 )
 const { results, stopped } =
   preflight === null
@@ -376,19 +341,10 @@ if (costs.length > 0)
     `Claude Code runs cost ${costs.reduce((n, c) => n + c, 0).toFixed(2)} US dollars over ${costs.length} calls.`,
   )
 const judged = [...firstRuns, ...results]
-const stamps: Stamps = Object.fromEntries(
-  agents.flatMap(a =>
-    casesFor(a).map(c => [
-      `${a} ${c.name}`,
-      stamp(c, readsFor(a, c, isGuided), [GRADING, PROBE_CODE[a], ...RUN_SETTINGS[a]]),
-    ]),
-  ),
-)
-const baselines = readBaselines(about.suite)
-const verdicts = agents.map(a => report([a], casesFor(a), judged, runs, MIN, baselines, stamps))
+const verdicts = agents.map(a => report([a], casesFor(a), judged, runs, MIN))
 const verdict = verdicts.includes('fail')
   ? 'fail'
   : verdicts.includes('not run') || cliChanged.length > 0 || preflight?.code === 2
     ? 'not run'
     : 'pass'
-finish(about, path, judged, stopped, verdict, values['set-baseline'], stamps)
+finish(about, path, stopped, verdict)
