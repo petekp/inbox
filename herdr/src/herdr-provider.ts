@@ -274,8 +274,8 @@ export class HerdrProvider {
   }
 
   /**
-   * Reads all cached sessions, bounded to 4 concurrent reads. With `isCheck`, a session whose file it holds is read only
-   * when `REMOTE_SUM` says the file changed; a session it holds no file of, as one that left the terminal list and came
+   * Reads all cached sessions, bounded to 4 concurrent reads. With `isCheck`, a session whose file it holds and
+   * that has not changed is left as it is; a session it holds no file of, as one that left the terminal list and came
    * back, is read in full.
    * A refresh asked for while one runs waits for it, until that one has run for `READ_LEASE_MS`, as one Herdr stopped
    * has. A new refresh then starts. Gives whether a read changed what the scope draws, and calls `onChange` after each

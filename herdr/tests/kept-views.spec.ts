@@ -41,6 +41,7 @@ function readOf(session: Session) {
 const demo = (): Session => JSON.parse(demoEnvelopeText()).session
 
 const PR = 'acme/visor#27'
+const REOPENED_PR = 'acme/visor#99'
 
 afterEach(() => {
   setSystemTime()
@@ -55,6 +56,7 @@ function agedSession(): Session {
     i.earlier ? { ...i, earlier: { ...i.earlier, at: NOW - 23.5 * HOUR + 23 * MINUTE + 35 * SECOND } } : i,
   )
   const closed = ledger.closed.map(c => ({ ...c, at: NOW - 77 * MINUTE - 55 * SECOND }))
+  const closedFindings = ledger.closedFindings.map(c => ({ ...c, closedAt: NOW - 90 * MINUTE - 15 * SECOND }))
   const subjects = ledger.overview?.subjects.map(x =>
     x.id === 's5' ? { ...x, changedAt: NOW - 24 * HOUR + 37 * MINUTE + 5 * SECOND } : x,
   )
@@ -64,8 +66,16 @@ function agedSession(): Session {
   const views = Object.fromEntries(
     Object.entries(s.prViews.views).map(([ref, v]) => [ref, { ...v, fetchedAt: NOW - 33 * SECOND }]),
   )
+  const reopened = {
+    kind: 'local' as const,
+    action: 'pr-undo',
+    text: 'Reopen',
+    at: NOW,
+    dismissedAt: NOW - 2 * HOUR - 50 * MINUTE - 25 * SECOND,
+    result: { state: 'failed' as const, at: NOW, parts: [] },
+  }
   const lastActions = Object.fromEntries(
-    Object.entries(s.lastActions).map(([id, last]) => [
+    Object.entries({ ...s.lastActions, [`pr:${REOPENED_PR}`]: reopened }).map(([id, last]) => [
       id,
       last.action === 'pr-dismiss' ? { ...last, at: NOW - 2 * HOUR - 5 * MINUTE - 25 * SECOND } : last,
     ]),
@@ -73,7 +83,7 @@ function agedSession(): Session {
   return {
     ...s,
     lastActions,
-    ledger: { ...ledger, items, closed, overview, prOrder },
+    ledger: { ...ledger, items, closed, closedFindings, overview, prOrder, prs: [...ledger.prs, REOPENED_PR] },
     prViews: { ...s.prViews, views },
   }
 }

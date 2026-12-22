@@ -1,5 +1,6 @@
 import { agoText } from '../../core/domain/earlier-answers'
 import { ago } from '../../core/domain/text'
+import { closedLineView } from '../../core/view/closed-line'
 import { rowAgeAt } from '../../core/view/feedback'
 import { allRows } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
@@ -12,7 +13,7 @@ const DAY_MS = 24 * 60 * 60_000
 const wholeDays = (ms: number): number => Math.floor(ms / DAY_MS)
 const isPrReadOld = (ms: number): boolean => ms >= PR_FRESH_MS
 
-/** Each way the look reads a time against the clock, with the times it reads so. A shut Closed fold reads none. */
+/** Each way the look reads a time against the clock, with the times it reads so. A shut Closed fold draws no line's age. */
 function agesOf(
   { ledger, stop }: Session,
   view: SessionView,
@@ -24,6 +25,7 @@ function agesOf(
     ...(unfolded.includes('question') ? questions : []),
     ...(unfolded.includes('task') ? tasks : []),
     ...view.findings.closed.filter(d => unfolded.includes(d.kind)),
+    ...(unfolded.includes('pr') ? view.prs.closed : []),
   ]
   const closedIds = new Set([...ledger.closed, ...ledger.closedFindings].map(c => c.id))
   const presses = Object.entries(view.lastActions).filter(([id]) => !closedIds.has(id))
@@ -31,7 +33,7 @@ function agesOf(
   const childEnds = (ledger.overview?.children ?? []).map(c => c.endedAt)
   const agos = [
     ...allRows(view).map(r => rowAgeAt(r.feedback, r.at)),
-    ...closed.map(d => d.at),
+    ...closed.map(d => closedLineView(d).at),
     ...presses.map(([, last]) => last.at),
     ...prs.flatMap(pr => [...(pr.threads ?? []).map(t => t.at), ...(pr.checks ?? []).map(c => c.finishedAt)]),
     ...childEnds,
