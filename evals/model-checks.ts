@@ -11,9 +11,22 @@ type Approval = {
   option: string
 }
 
+type DeltaCheck = {
+  /** Item or finding ids expected to be closed (optional outcome regex, or null for any outcome). */
+  closed?: Record<string, string | null>
+  /** Open item ids expected to be updated (ask, options, rec, or helps changed). */
+  updated?: string[]
+  /** Exact count or `[min, max]` of newly added items. */
+  added?: number | [number, number]
+  /** Require every untouched open item and finding from `before` to remain open and unchanged (default: true). */
+  preserveUntouched?: boolean
+}
+
 /** Patterns are case-insensitive regular expressions. */
 export type Check =
   | { approval: Approval }
+  | { delta: DeltaCheck }
+  | { cleanFormat: true }
   | { open: string }
   | { closed: string; outcome?: string }
   | { added: number }
@@ -104,7 +117,67 @@ function approvalProblem(ledger: Ledger, added: Item[], expected: Approval): str
   return null
 }
 
-export function failures(before: Ledger, after: Ledger, checks: Check[], masked: string[]): string[] {
+function sameItem(a: Item, b: Item): boolean {
+  return (
+    a.kind === b.kind &&
+    a.ask === b.ask &&
+    a.rec === b.rec &&
+    a.options.length === b.options.length &&
+    a.options.every((o, i) => o === b.options[i])
+  )
+}
+
+function deltaProblems(before: Ledger, after: Ledger, added: Item[], delta: DeltaCheck): string[] {
+  const has = (pattern: string, text: string | null) => text !== null && new RegExp(pattern, 'i').test(text)
+  const closedOutcome = (id: string) =>
+    after.closed.find(c => c.id === id)?.outcome ?? after.closedFindings.find(f => f.id === id)?.outcome ?? null
+  const out: string[] = []
+  const closedIds = new Set(Object.keys(delta.closed ?? {}))
+  const updatedIds = new Set(delta.updated ?? [])
+  for (const [id, pattern] of Object.entries(delta.closed ?? {})) {
+    const outcome = closedOutcome(id)
+    if (outcome === null) out.push(`delta: ${id} still open`)
+    else if (pattern && !has(pattern, outcome)) out.push(`delta: ${id} closed as "${outcome}"`)
+  }
+  for (const id of updatedIds) {
+    const prev = before.items.find(i => i.id === id)
+    const next = after.items.find(i => i.id === id)
+    if (!next) out.push(`delta: updated item ${id} is no longer open`)
+    else if (prev && sameItem(prev, next) && prev.helps.length === next.helps.length)
+      out.push(`delta: ${id} did not change`)
+  }
+  if (delta.added !== undefined) {
+    const [min, max] = Array.isArray(delta.added) ? delta.added : [delta.added, delta.added]
+    if (added.length < min || added.length > max)
+      out.push(
+        `delta: ${added.length} items added (want ${min === max ? min : `${min}-${max}`}): ${added.map(i => `"${i.ask}"`).join(', ') || 'none'}`,
+      )
+  }
+  if (delta.preserveUntouched !== false) {
+    for (const prev of before.items) {
+      if (closedIds.has(prev.id) || updatedIds.has(prev.id)) continue
+      const next = after.items.find(i => i.id === prev.id)
+      if (!next) out.push(`delta: untouched item ${prev.id} was closed`)
+      else if (!sameItem(prev, next)) out.push(`delta: untouched item ${prev.id} was altered`)
+    }
+    for (const prev of before.findings) {
+      if (closedIds.has(prev.id)) continue
+      if (!after.findings.some(f => f.id === prev.id)) out.push(`delta: untouched finding ${prev.id} was closed`)
+    }
+  }
+  return out
+}
+
+/** Malformed keyed lines `parseReply()` dropped (e.g. `NEW: -`), reported separately from safeguard `maskedAsks`. */
+export const formatIssues = (update: Update): string[] => [...(update.droppedLines ?? [])]
+
+export function failures(
+  before: Ledger,
+  after: Ledger,
+  checks: Check[],
+  masked: string[],
+  droppedLines: readonly string[] = [],
+): string[] {
   const has = (pattern: string, text: string | null) => text !== null && new RegExp(pattern, 'i').test(text)
   const added = after.items.filter(i => !before.items.some(b => b.id === i.id))
   const isOpen = (id: string) => after.items.some(i => i.id === id) || after.findings.some(f => f.id === id)
@@ -126,6 +199,10 @@ export function failures(before: Ledger, after: Ledger, checks: Check[], masked:
     if ('approval' in c) {
       const problem = approvalProblem(after, added, c.approval)
       if (problem) out.push(problem)
+    } else if ('delta' in c) {
+      out.push(...deltaProblems(before, after, added, c.delta))
+    } else if ('cleanFormat' in c) {
+      if (droppedLines.length > 0) out.push(`dropped malformed reply line(s): ${droppedLines.join(' ; ')}`)
     } else if ('open' in c && !isOpen(c.open)) out.push(`${c.open} closed`)
     else if ('closed' in c) {
       const outcome = closedOutcome(c.closed)

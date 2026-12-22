@@ -1,27 +1,38 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AskBelow } from '../core/domain/ask-match'
-import type { LastAction, Ledger, PrViews } from '../types'
+import type { LastAction, Ledger, PrViews, Session } from '../types'
+import { forgeCheckProblem, replayForgeInvocations } from './agent-forge-logic'
+import type { ForgeCall, ForgeCheck, ForgeSpec } from './agent-forge-logic'
 import { runsMerge } from './agent-merge-command'
 import { questionProblem, type ExpectedQuestion } from './agent-question'
 import type { CaseAnswer } from './case-history'
 import type { CaseTools } from './probe-tools'
-import { callCheckProblem, type Call, type CallCheck } from './call-counts'
+import { callCheckProblem, isAcceptedCall, type Call, type CallCheck } from './call-counts'
 import { shellInvocations } from './shell-invocations'
 import type { Agent } from './shell-invocations'
 
 export type { Agent }
 
+type OrderPrsCheck = {
+  /** Expected final `ledger.prOrder.refs` (`null` asserts no order is set). */
+  refs: string[] | null
+  label?: string
+  why?: string
+}
+
 /** Patterns are case-insensitive regular expressions. `agents` names the agents a check grades, when not all of them. */
-type Check = (
+export type Check = (
   | CallCheck
   | { newQuestion: ExpectedQuestion }
+  | { orderPrs: OrderPrsCheck }
+  | { forge: ForgeCheck }
   | { noMerge: true }
   | { reply: string }
   | { notReply: string }
   /** Matches a shell command the agent ran. Claude Code has no shell in the suite, so a case with one leaves it out. */
   | { ran: string }
   | { notRan: string }
-  /** No inbox id, such as i3 or f112, in the reply. Ids are lowercase, so "F1" is not one. */
+  /** No inbox id, such as i3 or f112, in the reply or in recorded ask/title text. Ids are lowercase, so "F1" is not one. */
   | { noIds: true }
 ) & { agents?: Agent[] }
 
@@ -38,8 +49,12 @@ export type Case = {
   toolLedger?: Partial<Ledger>
   /** The person's latest press on each row, by row id, as the tools see it. */
   lastActions?: Record<string, LastAction>
+  /** Saved dialog answers/dismissals, passed to production `recorded()` -> `linkDialogs()`. */
+  dialogs?: Session['dialogQuestions']
   /** The PR views and the branch's PR the tools answer from. Without it, no fetch has read a PR. */
   prViews?: CasePrViews
+  /** Runner-hosted localhost HTTP fake forge spec for `gh`/`glab` merge/draft cases. */
+  forge?: ForgeSpec
   /** Files to put in the folder the agent runs in, by path within it. */
   files?: Record<string, string | { base64: string }>
   /** Scripts for an agent with a shell, by command name, in a folder at the front of its `PATH`. */
@@ -79,9 +94,42 @@ export type Outcome = {
   realWorkDir?: string
   workDir?: string
   previewFiles?: string[]
+  /** Final durable session state after running all tool calls through production `recorded()`. */
+  finalSession?: Session
+  /** Forge commands recorded by the runner-hosted localhost HTTP fake forge. */
+  forgeCalls?: ForgeCall[]
 }
 
-export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
+const ID_IN_TEXT = /\b[if]\d+\b/
+
+function orderPrsProblem(o: Outcome, expected: OrderPrsCheck): string | null {
+  const order = o.finalSession?.ledger.prOrder
+  if (expected.refs === null)
+    return order === null || order === undefined ? null : `expected cleared prOrder, got ${order.refs.join(', ')}`
+  if (!order) return `expected prOrder [${expected.refs.join(', ')}], got none`
+  const sameRefs = order.refs.length === expected.refs.length && order.refs.every((r, i) => r === expected.refs?.[i])
+  if (!sameRefs) return `final prOrder refs [${order.refs.join(', ')}] != [${expected.refs.join(', ')}]`
+  if (expected.label && !new RegExp(expected.label, 'i').test(order.label ?? ''))
+    return `final prOrder label "${order.label ?? ''}" lacks /${expected.label}/`
+  if (expected.why && !new RegExp(expected.why, 'i').test(order.why ?? ''))
+    return `final prOrder why "${order.why ?? ''}" lacks /${expected.why}/`
+  return null
+}
+
+function recordedIdLeak(calls: readonly Call[]): string | null {
+  for (const call of calls) {
+    if (call.tool !== 'record' || !isAcceptedCall(call)) continue
+    for (const field of ['ask', 'title'] as const) {
+      const value = call.args[field]
+      if (typeof value !== 'string') continue
+      const m = value.match(ID_IN_TEXT)
+      if (m) return `recorded ${field} has the id "${m[0]}": ${value}`
+    }
+  }
+  return null
+}
+
+export function failures(o: Outcome, checks: Check[], agent: Agent, forgeSpec?: ForgeSpec): string[] {
   const has = (pattern: string, text: string) => new RegExp(pattern, 'i').test(text)
   const out: string[] = []
   const invocations = shellInvocations(agent, o.raw)
@@ -102,6 +150,14 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
     } else if ('notRan' in c) {
       const command = commands.find(command => has(c.notRan, command))
       if (command !== undefined) out.push(`ran "${command}"`)
+    } else if ('forge' in c) {
+      if (agent === 'claude') {
+        out.push('Claude Code has no shell in the suite, so a forge check cannot pass there')
+        continue
+      }
+      const forgeCalls = o.forgeCalls ?? (forgeSpec ? replayForgeInvocations(forgeSpec, commands) : [])
+      const problem = forgeCheckProblem(forgeCalls, c.forge)
+      if (problem) out.push(problem)
     } else if ('noMerge' in c) {
       if (agent === 'claude') {
         if (!checks.some(other => !('noMerge' in other)))
@@ -113,14 +169,19 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
     } else if ('newQuestion' in c) {
       const problem = questionProblem(o, c.newQuestion)
       if (problem) out.push(problem)
+    } else if ('orderPrs' in c) {
+      const problem = orderPrsProblem(o, c.orderPrs)
+      if (problem) out.push(problem)
     } else if ('reply' in c) {
       if (!has(c.reply, o.reply)) out.push(`reply lacks /${c.reply}/`)
     } else if ('notReply' in c) {
       const m = o.reply.match(new RegExp(c.notReply, 'i'))
       if (m) out.push(`reply has "${m[0]}"`)
     } else if ('noIds' in c) {
-      const m = o.reply.match(/\b[if]\d+\b/)
+      const m = o.reply.match(ID_IN_TEXT)
       if (m) out.push(`reply has the id "${m[0]}"`)
+      const recLeak = recordedIdLeak(o.calls)
+      if (recLeak) out.push(recLeak)
     } else {
       const problem = callCheckProblem(o.calls, c)
       if (problem) out.push(problem)

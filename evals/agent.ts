@@ -13,6 +13,7 @@ import { readsFor } from './agent-reads'
 import { failures } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { guidance } from './agent-cli'
+import { startFakeForge } from './agent-forge'
 import { claudeFlags, claudeIn, CODEX_FLAGS, codexHome, codexIn, codexSettings, sandbox } from './agent-hosts'
 import type { Sandbox } from './agent-hosts'
 import { codexCli } from './codex-cli'
@@ -119,12 +120,14 @@ if (values['dry-run']) {
   process.exit(0)
 }
 
-const makeSandbox = (c: Case, agent: Agent) => sandbox(c, agent, isGuided, probeServer)
+const makeSandbox = (c: Case, agent: Agent, extraBin?: Record<string, string>) =>
+  sandbox(c, agent, isGuided, probeServer, extraBin)
 const ompRun = (c: Case, s: Sandbox) => ompIn(c, s, { model: OMP_RUN_MODEL, isGuided, probe: ompProbe })
 const agyRun = (c: Case, s: Sandbox) => agyIn(c, s, { model: AGY_RUN_MODEL, isGuided, hook: agyHook })
 
 async function runCase(c: Case, agent: Agent): Promise<Outcome> {
-  const s = makeSandbox(c, agent)
+  const forge = c.forge ? await startFakeForge(c.forge) : null
+  const s = makeSandbox(c, agent, forge?.bin)
   try {
     const run = {
       claude: (x: Case, sb: Sandbox) => claudeIn(x, sb, CLAUDE_MODEL),
@@ -132,7 +135,14 @@ async function runCase(c: Case, agent: Agent): Promise<Outcome> {
       omp: ompRun,
       agy: agyRun,
     }[agent]
-    const outcome = await run(c, s)
+    const base = await run(c, s)
+    const finalSession = s.readFinalSession()
+    const forgeCalls = forge?.calls()
+    const outcome: Outcome = {
+      ...base,
+      ...(finalSession ? { finalSession } : {}),
+      ...(forgeCalls ? { forgeCalls } : {}),
+    }
     const images = Object.entries(c.files ?? {}).filter(
       (entry): entry is [string, { base64: string }] => typeof entry[1] !== 'string',
     )
@@ -155,6 +165,7 @@ async function runCase(c: Case, agent: Agent): Promise<Outcome> {
       shortPath !== s.work && existsSync(shortPath) && realpathSync(shortPath) === realWorkDir ? shortPath : s.work
     return { ...outcome, workDir, realWorkDir, previewFiles }
   } finally {
+    forge?.close()
     rmSync(s.dir, { recursive: true, force: true })
   }
 }
@@ -168,7 +179,7 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
 
     return { reply: '', calls: [], error: String(e), model: null, raw: '' }
   })
-  const failed = o.error ? [] : failures(o, c.checks, agent)
+  const failed = o.error ? [] : failures(o, c.checks, agent, c.forge)
 
   return { ...o, ...job(agent, c, n), failed, attempts: 1, earlier: [], durationMs: 0 }
 }

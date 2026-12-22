@@ -6,6 +6,7 @@ import { CLAUDE_CODE, MAX_TOOL_DESCRIPTION } from '../core/domain/model-text'
 import { diagnosticLines, failureLine } from '../codex/src/diagnostics'
 import { CODEX } from '../codex/src/texts'
 import { MODEL } from '../codex/src/update'
+import type { Session } from '../types'
 import { NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { assertOnlyProbe, exec, guidance, lines, message, PROBE, PROBE_TOOLS, tomlString } from './agent-cli'
@@ -71,16 +72,24 @@ export type Sandbox = {
   work: string
   path: string
   state: string
+  finalState: string
   log: string
   serverArgs: string[]
   calls: () => Call[]
+  readFinalSession: () => Session | undefined
 }
 
 /**
  * A fresh folder for one run: the stand-in server's state and log, the working folder with the case's files, and the
  * `PATH` for an agent's shell, with the case's scripts first.
  */
-export function sandbox(c: Case, agent: Agent, isGuided: boolean, probeServer: string): Sandbox {
+export function sandbox(
+  c: Case,
+  agent: Agent,
+  isGuided: boolean,
+  probeServer: string,
+  extraBin?: Record<string, string>,
+): Sandbox {
   const dir = mkdtempSync(join(tmpdir(), 'inbox-agent-eval-'))
   const work = join(dir, 'work')
   mkdirSync(work)
@@ -90,9 +99,10 @@ export function sandbox(c: Case, agent: Agent, isGuided: boolean, probeServer: s
     writeFileSync(dest, typeof text === 'string' ? text : Buffer.from(text.base64, 'base64'))
   }
   const bin = join(dir, 'bin')
-  writeScripts(c, bin)
+  writeScripts(extraBin ? { ...c, bin: { ...extraBin, ...c.bin } } : c, bin)
   const path = shellPath(c, bin)
   const state = join(dir, 'state.json')
+  const finalState = join(dir, 'final-state.json')
   const log = join(dir, 'calls.jsonl')
   writeFileSync(
     state,
@@ -103,6 +113,7 @@ export function sandbox(c: Case, agent: Agent, isGuided: boolean, probeServer: s
       ledger: c.toolLedger ?? c.ledger ?? {},
       lastActions: c.lastActions ?? {},
       prViews: c.prViews ?? NO_PR_VIEWS,
+      dialogs: c.dialogs ?? [],
       tools: c.tools ?? null,
       delegate: c.delegate ?? null,
       below: c.below ?? [],
@@ -110,11 +121,13 @@ export function sandbox(c: Case, agent: Agent, isGuided: boolean, probeServer: s
     }),
   )
   writeFileSync(log, '')
-  const serverArgs = [probeServer, '--state', state, '--log', log]
+  const serverArgs = [probeServer, '--state', state, '--log', log, '--final-state', finalState]
   const calls = (): Call[] =>
     lines(readFileSync(log, 'utf8')).map(l => ({ tool: l.tool, args: l.args, result: l.result }))
+  const readFinalSession = (): Session | undefined =>
+    existsSync(finalState) ? (JSON.parse(readFileSync(finalState, 'utf8')) as Session) : undefined
 
-  return { dir, work, path, state, log, serverArgs, calls }
+  return { dir, work, path, state, finalState, log, serverArgs, calls, readFinalSession }
 }
 
 /**

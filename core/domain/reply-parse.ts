@@ -2,9 +2,9 @@ import type { Exchange, Help, Item, Ledger } from '../../types'
 import { recommendedOption } from './ask-match'
 import { keyWords, words } from './ask-words'
 import { baseName } from './open-targets'
-import { isUsableLink } from './private-host'
-import { commandStepForm, promptCommandHelp } from './step-forms'
-import { codeBlocks, CUT, dash } from './text'
+import { commandText, helpFields, PERSON_ONLY_REASON, readHelp } from './reply-parse-help'
+import { promptCommandHelp } from './step-forms'
+import { codeBlocks, dash } from './text'
 
 const NL = '\n'
 const MAX_HELPS = 3
@@ -13,26 +13,6 @@ const MAX_HELPS = 3
 export function readKind(kind: string | null | undefined): Item['kind'] {
   return kind === 'task' || kind === 'do' ? 'task' : 'question'
 }
-
-/**
- * Commands that sign in or ask for a password. They need the person's own
- * terminal, so their button copies them instead of asking Claude to run them.
- * Each word counts only as a command or subcommand, as in `gh auth login`, so a
- * path or URL holding it, as in `curl https://x/login`, stays the agent's to run.
- */
-const NEEDS_PERSON =
-  /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i
-
-/** Commands that run on another computer, which a Run press would have the agent start from this one. */
-const OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/
-
-/**
- * Words a reply uses when only the person can run a command: their credentials, device or account. The inbox
- * model sometimes marks a command the reply merely asks the person to run as theirs, so a terminal step in a
- * reply with none of these words is the agent's to run.
- */
-const PERSON_ONLY_REASON =
-  /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i
 
 /** The rec an UPDATE line writes to take back an open question's recommendation, since its "-" keeps it. */
 export const WITHDRAWN_REC = 'withdrawn'
@@ -56,65 +36,8 @@ export type Update = {
    * checked the update. Such a line that restates a question the agent recorded leaves its recommendation.
    */
   unsaidRecs?: ReadonlySet<number>
-}
-
-function readHelp(
-  kind: string,
-  value: string,
-  name: string | null,
-  blocks: string[],
-  source: string | null,
-): Help | null {
-  const isQuoted = (text: string) => source === null || source.includes(text)
-  const block = value.match(/^block\s+(\d+)$/i)
-  const quoted = block ? (blocks[Number(block[1]) - 1] ?? '') : value.replace(/^`|`$/g, '')
-  const isFromReply = (text: string) => !text.includes(CUT) && (block !== null || isQuoted(text))
-  if (kind === 'open') {
-    const path = value.replace(/^`|`$/g, '')
-    const isPath = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300
-    const standsAlone = (text: string) => new RegExp(`(?<![\\w.~-])${escaped(path)}(?![\\w/-])`).test(text)
-    return isPath && (source === null || standsAlone(source)) ? { kind, path } : null
-  }
-  if (kind === 'copy') {
-    return quoted.trim() !== '' && quoted.length <= 8000 && isFromReply(quoted) ? { kind, text: quoted, name } : null
-  }
-  if (kind === 'run' || kind === 'terminal') {
-    const command = commandText(quoted)
-    const isUsable = command !== '' && command.length <= 4000 && isFromReply(command)
-    const typedInPrompt = isUsable ? promptCommandHelp(command) : null
-    if (typedInPrompt) return typedInPrompt
-    const isTheirs =
-      NEEDS_PERSON.test(command) ||
-      OTHER_COMPUTER.test(command) ||
-      (kind === 'terminal' && (source === null || PERSON_ONLY_REASON.test(source)))
-    return isUsable ? commandStepForm({ kind: isTheirs ? 'terminal' : 'run', command, name }) : null
-  }
-  if (kind === 'link') {
-    try {
-      const url = new URL(value)
-      return isUsableLink(url) && isQuoted(value) ? { kind, url: url.href, name } : null
-    } catch {
-      return null
-    }
-  }
-
-  return null
-}
-
-function helpFields(tail: string[], source: string | null): { help: string; name: string | null } {
-  const whole = tail.join('|').trim()
-  if (tail.length <= 1 || (source !== null && source.includes(commandText(whole.replace(/^`|`$/g, '')))))
-    return { help: whole, name: null }
-
-  return { help: tail.slice(0, -1).join('|').trim(), name: dash(tail.at(-1)) }
-}
-
-function escaped(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function commandText(text: string): string {
-  return text.trim().replace(/^!\s*/, '')
+  /** Keyed lines the parser recognized by prefix but dropped as malformed (e.g. `NEW: -`). Omitted when empty. */
+  droppedLines?: string[]
 }
 
 function commandOf(help: Help): string | null {
@@ -307,6 +230,7 @@ export function parseReply(
   const helps: { target: string; help: Help }[] = []
   const asks: { id: string; target: string }[] = []
   const todos: string[] = []
+  const droppedLines: string[] = []
   let seen = 0
   const lines = text.split(NL)
   const newLines: (Update['added'][number] | undefined)[] = []
@@ -321,9 +245,11 @@ export function parseReply(
     if (key === 'CLOSED' || key === 'FIXED') {
       const [id, outcome] = value.split('|').map(s => s.trim())
       if (id && /^f\d/.test(id) === (key === 'FIXED')) closed.push({ id, outcome: outcome ?? '' })
+      else droppedLines.push(raw.trim())
     } else if (key === 'ASKED') {
       const [id, target] = value.split('|').map(s => s.trim())
       if (id && /^f\d+$/.test(id) && target) asks.push({ id, target })
+      else droppedLines.push(raw.trim())
     } else if (key === 'NEW') {
       const fields = value.split('|')
       const isLabelWords = /\s/.test((fields[1] ?? '').trim())
@@ -340,6 +266,7 @@ export function parseReply(
       const options = readKind(kind) === 'task' && given.length < 2 ? [] : given
       if (!ask || (readKind(kind) === 'question' && isOnlyItsAnswers(ask, options))) {
         newLines.push(undefined)
+        droppedLines.push(raw.trim())
         continue
       }
       const isDesignChoice = isDesignField && last !== null && readKind(kind) === 'question'
@@ -353,18 +280,21 @@ export function parseReply(
         ...(isDesignChoice ? { isDesignChoice } : {}),
       }
       newLines.push(item)
-    } else if (key === 'TODO' && value && !isTakenUp(value, source)) {
-      todos.push(value)
+    } else if (key === 'TODO') {
+      if (!value) droppedLines.push(raw.trim())
+      else if (!isTakenUp(value, source)) todos.push(value)
     } else if (key === 'UPDATE') {
       const [target, options, rec, ask] = value.split('|').map(dash)
       const id = target?.match(/\b(i\d+)\b/)?.[1]
       const choices = options ? options.split(/\s+\/\s+/).filter(Boolean) : null
       if (id) updated.push({ id, options: choices, rec: rec ?? null, ask: ask ?? null })
+      else droppedLines.push(raw.trim())
     } else if (key === 'HELP') {
       const [target, kind, ...tail] = value.split('|')
       const { help, name } = helpFields(tail, source)
       const parsed = readHelp((kind ?? '').trim(), help, name, blocks, source)
       if (parsed && target) helps.push({ target: target.trim(), help: parsed })
+      else droppedLines.push(raw.trim())
     }
   }
   for (const { target, help } of helps) {
@@ -386,7 +316,9 @@ export function parseReply(
     if (item !== undefined && item !== -1) asked.push({ id, item })
   }
 
-  return seen === 0 ? null : { closed, added, helped, updated, asked, todos }
+  return seen === 0
+    ? null
+    : { closed, added, helped, updated, asked, todos, ...(droppedLines.length > 0 ? { droppedLines } : {}) }
 }
 
 /** A NEW line's options field: two or more answers of at most 5 words each, separated by " / ", and no question. */

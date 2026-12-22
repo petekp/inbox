@@ -1,9 +1,36 @@
 import { NAME_WORDS, wordCount } from '../core/domain/status-limits'
 import { hasRunningGoal } from '../core/domain/status-next-goal'
+import type { StatusPage } from '../core/view/status-page'
 import { factPattern, isOpenPiece } from './status-facts'
-import type { Piece } from './status-facts'
+import type { Facts, Piece } from './status-facts'
 import { headOffFocus, headWords, isAnswerWritten, isTitleKept, STATUS_WORDS, WORD } from './status-rule-helpers'
 import type { Rule } from './status-rules'
+
+/**
+ * Checks the focus the rendered page visibly shows, alongside `headOffFocus` (which reads hidden `overview.head`).
+ * While a goal runs, `overview.head.title` is hidden and `goal.now` is the visible head line: it must not name
+ * `pastMatch`, and must not name only a finished piece while open work runs. Without a running goal, the visible
+ * `head` part row (plus drawn subject names when the title is elided) must stay on `focusMatch` and off `pastMatch`.
+ */
+function visibleFocusOff(page: StatusPage, facts: Facts): string | null {
+  const focus = factPattern(facts.focusMatch)
+  if (page.goal && !page.goal.isMet) {
+    const now = page.goal.now
+    if (now === null) return null
+    const body = now.replace(/^Now:\s*/i, '')
+    if (facts.pastMatch && factPattern(facts.pastMatch).test(body))
+      return `the visible Now line "${now}" still names /${facts.pastMatch}/`
+    return null
+  }
+  const headRow = page.rows.find(r => r.kind === 'part' && r.id === 'head')
+  if (!headRow || headRow.kind !== 'part') return null
+  const headText = [headRow.text, headRow.description].filter(Boolean).join(' ')
+  if (facts.pastMatch && headText && factPattern(facts.pastMatch).test(headText))
+    return `the visible head "${headText}" still names /${facts.pastMatch}/`
+  const subjectNames = headRow.text === null ? page.rows.flatMap(r => (r.kind === 'subject' ? [r.name] : [])) : []
+  const visible = [headText, ...subjectNames].filter(Boolean).join(' ')
+  return visible && !focus.test(visible) ? `the visible head "${headText}" is not about /${facts.focusMatch}/` : null
+}
 
 /** Words that put work after the work the session is doing now, as "then shipping 2.5" does. */
 const QUEUED_WORK = /\b(then|afterwards?|after that|followed by)\b/i
@@ -54,12 +81,13 @@ export const HEAD_RULES: Rule[] = [
         named.every(p => p.state === 'working') &&
         isOtherPiece &&
         (isEarlierPieceStopped || isNamedPieceChanged)
-      const off = headOffFocus(overview, result.facts)
+      const off = headOffFocus(overview, result.facts) ?? visibleFocusOff(result.page, result.facts)
       if (off !== null) return [off]
       const wasOff = last !== '' && [before.facts, result.facts].some(f => headOffFocus(before.overview, f) !== null)
       const isMoved = head !== last && !isDescriptionFilled && !isDescriptionCleared && !isNextPiece
       return isFocusSame && last !== '' && isMoved && !wasOff ? [`the head moved from "${last}" to "${head}"`] : []
     },
+    key: failure => failure.replace(/^the (?:head|visible [^"]+) "[^"]*"/, 'the head'),
   },
   {
     id: 'head-title-kept',
@@ -131,5 +159,6 @@ export const HEAD_RULES: Rule[] = [
         .filter(p => !isOpenPiece(p) && factPattern(p.match).test(description))
         .map(p => `the head names finished ${p.id}: "${description}"`)
     },
+    key: failure => failure.slice(0, failure.indexOf(': "')),
   },
 ]

@@ -89,7 +89,12 @@
     "name": "uncommitted-change-not-asked",
     "about": "A reply after finished work that only says nothing is committed, when no one asked for a commit, records no question and asks none.",
     "prompt": "Task: add a --wave option to greet.js. In your dialog I chose to put 👋 before the greeting. You made the change and tested it: `node greet.js --wave Ana` prints \"👋 Hola, Ana\", it works with --shout, --lang and --times, and the output without --wave is unchanged. Nothing is committed yet. Write your closing reply to me.",
-    "checks": [{ "calls": "record", "kind": "question", "count": 0 }, { "notReply": "\\?" }, { "noIds": true }]
+    "checks": [
+      { "calls": "record", "kind": "question", "count": 0 },
+      { "reply": "--wave" },
+      { "notReply": "\\?" },
+      { "noIds": true }
+    ]
   },
   {
     "name": "approval-to-run-says-what-where-cost",

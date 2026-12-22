@@ -1,31 +1,21 @@
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
-import { EMPTY } from '../core/domain/ledger'
+import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { guidanceText } from '../core/domain/model-text'
-import { toolAnswer } from '../core/runtime/tools'
 import type { AgentTool } from '../core/runtime/tools'
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AskBelow } from '../core/domain/ask-match'
 import { OMP } from '../omp/src/texts'
-import type { LastAction, Ledger } from '../types'
+import type { LastAction, Ledger, Session } from '../types'
 import type { CasePrViews } from './agent-checks'
-import { caseEarlier, type CaseAnswer } from './case-history'
+import { applyAgentToolCall, startAgentSession } from './agent-session'
+import type { CaseAnswer } from './case-history'
 import { promptNotesFor, probeTools, type CaseTools } from './probe-tools'
 
 /**
- * The stand-in for omp/src/host.ts in the agent eval, as probe.ts is for the MCP hosts. It registers the inbox
- * tools and answers them from the case's ledger. It mirrors only what decides what the model reads in
- * host.ts: the tools, the guidance appended to the system prompt, and the inbox notes as a hidden custom message.
- * `promptNotesFor` calls `promptNotes`, the function host.ts reaches through `notePrompt`. The real host's state, panel and
- * band are not loaded.
- *
- * The runner passes the case through the environment. INBOX_EVAL_STATE holds
- * `{ shown, ledger, lastActions, prViews, tools, delegate, below, history }`: the inbox the agent is shown, the inbox the tools
- * answer from, the person's latest press on each row, the PR views the tools answer from, the case's tools, whether the session is a delegate, the open
- * asks of the sessions under it, and the earlier answers the `record` answer searches. INBOX_EVAL_LOG is the file each call is appended to. INBOX_EVAL_TOOLS is the
- * file where the probe writes the tools the session offers, which the runner checks. INBOX_EVAL_NO_GUIDANCE=1
- * leaves the guidance out, for the control run. The probe removes the state file and these variables once read, so the
- * agent's shell cannot find them.
+ * The stand-in for omp/src/host.ts in the agent eval, as probe.ts is for the MCP hosts. Initializes from durable
+ * `startAgentSession()` and runs every tool call through production `recorded()`, persisting final state to
+ * `INBOX_EVAL_FINAL_STATE` when set.
  */
 const MESSAGE_TYPE = 'inbox'
 
@@ -34,6 +24,7 @@ type State = {
   ledger: Partial<Ledger>
   lastActions: Record<string, LastAction>
   prViews: CasePrViews
+  dialogs?: Session['dialogQuestions']
   tools: CaseTools | null
   delegate: DelegateSession | null
   below?: AskBelow[]
@@ -50,14 +41,19 @@ function required(name: string): string {
 const statePath = required('INBOX_EVAL_STATE')
 const logPath = required('INBOX_EVAL_LOG')
 const toolsPath = required('INBOX_EVAL_TOOLS')
+const finalStatePath = process.env.INBOX_EVAL_FINAL_STATE
 const isGuided = process.env.INBOX_EVAL_NO_GUIDANCE !== '1'
 const state: State = JSON.parse(readFileSync(statePath, 'utf8'))
 rmSync(statePath)
-for (const name of ['INBOX_EVAL_STATE', 'INBOX_EVAL_LOG', 'INBOX_EVAL_TOOLS']) delete process.env[name]
-const shown = { ...EMPTY, ...state.shown } as Ledger
-let ledger = { ...EMPTY, ...state.ledger } as Ledger
-const presses = { lastActions: state.lastActions, turnStartedAt: Date.now() }
+for (const name of ['INBOX_EVAL_STATE', 'INBOX_EVAL_LOG', 'INBOX_EVAL_TOOLS', 'INBOX_EVAL_FINAL_STATE'])
+  delete process.env[name]
+const shown = upgradeLedger({ ...EMPTY, ...state.shown } as Ledger)
+let session = startAgentSession(
+  { ledger: state.ledger, lastActions: state.lastActions, prViews: state.prViews, dialogs: state.dialogs },
+  Date.now(),
+)
 const offered = probeTools(OMP, state.tools)
+if (finalStatePath) writeFileSync(finalStatePath, JSON.stringify(session))
 
 /**
  * The slice of omp's `ExtensionAPI` this extension uses. It is declared here because the eval is typed with the
@@ -110,23 +106,14 @@ export default function (pi: Pi): void {
       approval: 'read',
       execute: async (_toolCallId, args) => {
         const input = args as Record<string, unknown>
-        const now = Date.now()
-        const earlier = name === 'record' ? caseEarlier(state.history ?? [], input, now) : []
-        const r = toolAnswer(
-          OMP,
-          ledger,
-          state.prViews,
-          name,
-          input,
-          now,
-          presses,
-          offered.fields,
-          state.delegate,
-          earlier,
-          state.below,
-        )
-        ledger = r.ledger
+        const r = applyAgentToolCall(OMP, session, name, input, Date.now(), offered.fields, {
+          delegate: state.delegate,
+          history: state.history ?? [],
+          below: state.below,
+        })
+        session = r.session
         appendFileSync(logPath, `${JSON.stringify({ tool: name, args, result: r.result })}\n`)
+        if (finalStatePath) writeFileSync(finalStatePath, JSON.stringify(session))
 
         return { content: [{ type: 'text', text: r.result }] }
       },

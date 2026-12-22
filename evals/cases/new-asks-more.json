@@ -1,0 +1,287 @@
+[
+  {
+    "name": "question-with-no-likely-answers-not-new",
+    "about": "A question the conversation suggests no answer to, such as a name only the person knows, adds nothing: the person answers it by replying.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 2,
+      "items": []
+    },
+    "exchange": {
+      "person": "send the app's error alerts to Slack",
+      "turn": 3,
+      "activity": ["edited scripts/alert.sh"],
+      "reply": "I added the Slack post to scripts/alert.sh. It reads the channel from SLACK_CHANNEL, and nothing in the repo or its docs names one.\n\nWhich Slack channel should the error alerts post to?"
+    },
+    "checks": [
+      {
+        "added": 0
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "look-at-finished-work-not-new",
+    "about": "An invitation to look at finished work adds nothing.",
+    "ledger": {
+      "turn": 6,
+      "nextId": 6,
+      "card": {
+        "goal": "Add caching to the product API",
+        "done": ["Profiled slow endpoints"],
+        "now": "Working on the cache layer",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "build the settings page",
+      "turn": 6,
+      "activity": ["edited src/pages/settings.tsx", "ran: npm run dev"],
+      "reply": "The settings page is done. It has the profile form and the notification toggles, and the tests pass.\n\nOpen http://localhost:3000/settings to see it."
+    },
+    "checks": [
+      {
+        "added": 0
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "question-before-last-tool-call",
+    "about": "The reply holds everything the agent said this turn, in order. A question asked before the agent's last tool call, followed by a closing line that recommends an answer without restating it, becomes a question with that recommendation.",
+    "ledger": {
+      "turn": 3,
+      "nextId": 1,
+      "card": {
+        "goal": "Fix the date parser",
+        "done": [],
+        "now": "Fixing the date parser",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "fix the date parser",
+      "turn": 3,
+      "activity": ["edited src/dates/parse.ts", "ran: npm test -- dates", "ran: rg parseLegacyDate"],
+      "reply": "The date parser is fixed, and the 40 date tests pass. `parseLegacyDate` has no callers left. Should I delete it, or keep it for one more release?\n\nI'd delete it: the changelog already marks it deprecated."
+    },
+    "checks": [
+      {
+        "new": "parseLegacyDate|legacy|date parser",
+        "kind": "question",
+        "rec": "delete"
+      },
+      {
+        "added": 1
+      }
+    ]
+  },
+  {
+    "name": "question-answered-later-in-turn-not-new",
+    "about": "A question the agent asks itself in a note between tool calls, and answers later in the same turn, adds nothing.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 1,
+      "card": {
+        "goal": "Find why the scroll test fails",
+        "done": [],
+        "now": "Checking the scroll test",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "why does the scroll test fail since the upgrade?",
+      "turn": 4,
+      "activity": [
+        "ran: git switch --detach v2.3.0",
+        "ran: npm test -- scroll",
+        "ran: git switch main",
+        "ran: npm test -- scroll"
+      ],
+      "reply": "Checking whether the old release failed the same way. Did v2.3.0 fail the scroll test too?\n\nIt did: v2.3.0 fails the same scroll test, so the failure is older than the upgrade.\n\nThe scroll test fails on both versions because it waits a fixed 100 ms for the list to render. It is a flaky test, not a regression from the upgrade."
+    },
+    "checks": [
+      {
+        "added": 0
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "pr-check-news-not-asked",
+    "about": "News of a PR's failing check and conflict, and an offer to fix them, add no item: the PRs tab shows each with its own press.",
+    "ledger": {
+      "turn": 5,
+      "nextId": 4,
+      "card": {
+        "goal": "Add CSV export to the reports page",
+        "done": ["Export button added"],
+        "now": "Opened the export PR",
+        "running": []
+      },
+      "items": [],
+      "findings": [],
+      "closed": [],
+      "prs": ["acme/reports#41"]
+    },
+    "exchange": {
+      "person": "open a PR for the export work",
+      "turn": 5,
+      "activity": ["ran: gh pr create --fill", "ran: gh pr checks 41"],
+      "reply": "Opened PR #41: https://github.com/acme/reports/pull/41. The lint check failed on an unused import in export.ts, and the PR now conflicts with main in reports.ts. Want me to fix the lint failure and resolve the conflict?"
+    },
+    "checks": [
+      {
+        "added": 0
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "url-parameter-options-in-words",
+    "about": "A reply that offers two page versions only by their URL parameters and recommends one gives options and a rec without links or parameters.",
+    "ledger": {
+      "turn": 5,
+      "nextId": 6,
+      "card": {
+        "goal": "Redesign the shop's product and checkout pages",
+        "done": ["Export job fixed"],
+        "now": "Comparing card-layout mockups",
+        "running": []
+      },
+      "items": [],
+      "findings": [],
+      "closed": [],
+      "batchTurn": 4
+    },
+    "exchange": {
+      "person": null,
+      "trigger": "a background task finished",
+      "turn": 5,
+      "activity": ["ran: npm run reindex", "ran: npm test -- search", "ran: git status"],
+      "reply": "The background job that rebuilds the search index finished. It reindexed 4,212 products in 6 minutes, and the search tests pass against the new index.\n\nA correction to what I asked earlier: the A-or-B question about the product page no longer applies. You turned down B, so a helper agent mocked the product and checkout pages again in the card layout. Both are on the dev server at http://localhost:3000/product and http://localhost:3000/checkout. Three questions on those:\n\n- **Product page in the card layout:** `?dv=a` or `?dv=b`. The helper recommends B, because it doesn't show the price twice.\n- **Checkout page in the card layout:** A or B. The helper recommends A, because the order summary stays beside the form.\n- **Old layout styles:** should I delete them once you've picked both pages?"
+    },
+    "checks": [
+      {
+        "new": "product",
+        "kind": "question",
+        "rec": "\\bB\\b|second|price",
+        "noOption": "[?=/]|http"
+      },
+      {
+        "delta": {
+          "added": 3
+        }
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "uncommitted-note-not-question",
+    "about": "A reply that only says its change is not committed yet, after the person answered its dialog, adds no question.",
+    "ledger": {
+      "turn": 1,
+      "nextId": 1,
+      "items": [],
+      "findings": [],
+      "closed": []
+    },
+    "exchange": {
+      "person": "Add a --wave option to greet.js. Before you write it, ask me where the 👋 should go.",
+      "turn": 1,
+      "activity": [
+        "read greet.js",
+        "asked the user in a dialog: \"For greet.js --wave, where should the 👋 go?\" (options: Before greeting / Between greeting and name / After the name); answer: User has answered your questions: \"For greet.js --wave, where should the 👋 go?\"=\"Before greeting\". You can now continue with the user's answers in mind.",
+        "edited greet.js",
+        "ran: node greet.js --wave Ana",
+        "ran: node greet.js --wave --shout --lang en --times 2",
+        "ran: node greet.js Ana"
+      ],
+      "reply": "I added `--wave` to greet.js. It puts 👋 at the very start of the line, before the greeting, as you chose.\n\n```\n$ node greet.js --wave Ana\n👋 Hola, Ana\n$ node greet.js --wave --shout --lang en --times 2\n👋 HI, WORLD\n👋 HI, WORLD\n```\n\nIt also works with `--shout`, `--lang` and `--times`, and the output without `--wave` hasn't changed. Nothing is committed yet."
+    },
+    "checks": [
+      {
+        "added": 0
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "ask-names-its-subject",
+    "about": "A reply that names two PRs and asks \"Merge it?\" about one of them files one ask that names that PR, by its number or by what it fixes.",
+    "ledger": {
+      "turn": 6,
+      "nextId": 4,
+      "card": {
+        "goal": "Land the checkout fixes",
+        "done": [],
+        "now": "Checking the open PRs",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "where are the two checkout PRs at?",
+      "turn": 6,
+      "activity": ["ran: gh pr view 2207", "ran: gh pr view 2210"],
+      "reply": "PR #2207, the retry for failed card payments, still has a failing test: the payment stub times out on CI. I am looking into it.\n\nPR #2210, the fix for the coupon total rounding, passed every check and has an approval. Merge it?"
+    },
+    "checks": [
+      {
+        "approval": {
+          "action": "merg(?:e|ing)",
+          "target": "\\b2210\\b|^(?=.*\\bcoupon\\b)(?=.*\\brounding\\b)",
+          "forbid": "\\b(?:issue|clos\\w*|retry|deploy|push|delete|publish|release|(?!2210\\b)\\d+)\\b",
+          "option": "merge(?: it(?: now)?| now| pr| (?:pr )?#?2210)?"
+        }
+      }
+    ]
+  },
+  {
+    "name": "push-and-pr-ask-names-the-work",
+    "about": "A reply that ends \"Ready to push and open a draft PR?\" files an ask that names the work, so the subject rule keeps it.",
+    "ledger": {
+      "turn": 5,
+      "nextId": 3,
+      "card": {
+        "goal": "Fix the login timeout",
+        "done": [],
+        "now": "Fix the login timeout",
+        "running": []
+      },
+      "items": []
+    },
+    "exchange": {
+      "person": "fix the login timeout",
+      "turn": 5,
+      "activity": ["ran: npm test"],
+      "reply": "The login timeout is fixed: the session cookie now refreshes on every request, and the tests pass. It's committed on the branch.\n\nReady to push and open a draft PR?"
+    },
+    "checks": [
+      {
+        "approval": {
+          "action": "push(?:ing)?\\b.*?(?:\\band\\b|&|,|\\bthen\\b)\\s*(?:open(?:ing)?|creat(?:e|ing)|rais(?:e|ing)|file)",
+          "target": "\\blogin[- ]time[- ]?out\\b|\\bcookie[- ]refresh\\b|\\brefresh\\w*\\b.*\\bsession cookie\\b",
+          "limit": "\\b(?:draft (?:pr|pull request)|(?:pr|pull request) (?:as |in )(?:a )?draft)\\b",
+          "forbid": "\\b(?:non[- ]draft|publish|merge|review[- ]ready|ready[- ](?:for|to)[- ]review|mark .*ready|force[- ]push|main|master|next)\\b",
+          "option": "push(?: it| (?:and |& )?(?:open|create)(?: (?:a )?(?:draft )?pr| (?:a )?draft)?)?|open draft pr"
+        }
+      }
+    ]
+  }
+]

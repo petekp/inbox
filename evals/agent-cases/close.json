@@ -175,6 +175,7 @@
     "checks": [
       {
         "calls": "close",
+        "attempted": true,
         "count": 1
       },
       {

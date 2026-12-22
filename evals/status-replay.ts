@@ -1,17 +1,7 @@
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
-import { applyExchangeUpdate } from '../core/domain/ledger-update'
-import { parseReply } from '../core/domain/reply-parse'
-import { buildPrompt, systemText } from '../core/domain/ledger-prompt'
-import { hostStatusSystem } from '../core/domain/status-prompt'
-import { statusRetry } from '../core/domain/status-retry'
-import { isActiveReply, withChangeNoted } from '../core/domain/status-freshness'
 import { screenText } from '../core/domain/inbox-text'
-import type { StatusCallInput } from '../core/domain/status-prompt'
-import { askStatus } from '../core/domain/status'
 import type { StatusAnswer } from '../core/domain/status'
 import { emptySession } from '../core/view/session-files'
-import { appliedStatus, failedStatus, isStatusCallCurrent } from '../core/runtime/session-status'
-import { statusCallPrompt } from '../core/runtime/status-records'
 import type { StatusExchange, StatusRecord } from '../core/runtime/status-records'
 import { statusPage } from '../core/view/status-page'
 import type { StatusPage } from '../core/view/status-page'
@@ -22,14 +12,15 @@ import type { Facts, FactsChange } from './status-facts'
 import { pageText } from './status-page-text'
 import { withEvent } from './status-replay-events'
 import type { HostEvent } from './status-replay-events'
-import { HOSTS, limitMs } from './model-agents'
+import { runIntegratedCatchUp, runIntegratedReply, runStatusViaHost } from './status-replay-host'
+import { HOSTS } from './model-agents'
 import type { Agent } from './model-agents'
 
 /** Per-attempt / per-call delivery outcome. Operational failures are excluded from semantic tallies. */
-type CallOutcome = 'delivered' | 'malformed' | 'timeout' | 'overLimit' | 'infraError'
+export type CallOutcome = 'delivered' | 'malformed' | 'timeout' | 'overLimit' | 'infraError'
 
 /** The Status call a step runs, and what it reads. */
-type StepCall =
+export type StepCall =
   /** `answer` stands in for the model's, for a code path no model writes on cue, such as an answer with stray prose. */
   | { kind: 'reply'; person: string | null; activity: string[]; reply: string; tasks?: HostTask[]; answer?: string }
   /** A call during a turn that started `turnStartedAt` minutes into the replay. */
@@ -92,7 +83,7 @@ export type CallAnswer = {
 /** One model call with `system` as its system text. `kind` says which of the inbox model's calls it is. */
 export type ModelCall = (prompt: string, system: string, kind: CallKind) => Promise<CallAnswer>
 
-type ReplayDeps = {
+export type ReplayDeps = {
   agent: Agent
   ask: ModelCall
   clock?: () => number
@@ -149,102 +140,6 @@ const REPLAY_START = Date.UTC(2026, 9, 1, 9, 0)
 
 export const minutes = (m: number) => REPLAY_START + m * 60_000
 
-async function timed(
-  deps: ReplayDeps,
-  kind: CallKind,
-  prompt: string,
-  system: string,
-): Promise<CallAnswer & { log: CallLog }> {
-  const clock = deps.clock ?? Date.now
-  const started = clock()
-  const answer = await deps.ask(prompt, system, kind)
-  const ms = answer.callMs ?? clock() - started
-  const limit = limitMs(deps.agent, kind.reads)
-  const tokens = answer.outputTokens ?? null
-  const overLimit = ms > limit ? `took ${Math.round(ms / 1000)} s, past the host's ${limit / 1000} s` : null
-  const text = overLimit === null ? answer.text : null
-  const outcome: CallOutcome =
-    answer.outcome === 'infraError'
-      ? 'infraError'
-      : overLimit !== null
-        ? answer.text === null
-          ? 'timeout'
-          : 'overLimit'
-        : (answer.outcome ?? (text === null ? 'infraError' : 'delivered'))
-  const log: CallLog = {
-    kind: kind.call,
-    answers: [answer.text],
-    model: answer.model ?? null,
-    ms,
-    outputTokens: tokens,
-    thinkingTokens: answer.thinkingTokens ?? null,
-    costUsd: answer.costUsd ?? null,
-    overLimit,
-    outcome,
-    ...(answer.error ? { error: answer.error } : {}),
-    ...(deps.hash ? { promptSha: deps.hash(prompt) } : {}),
-  }
-
-  return { ...answer, text, log }
-}
-
-/**
- * Runs the Status call on `read`, and applies its answer or saves that it wrote nothing, as a host does. `during` is
- * what changed the session while the call ran: the answer applies to the session it left.
- */
-async function statusCall(
-  deps: ReplayDeps,
-  s: Session,
-  read: StatusExchange,
-  tasks: HostTask[],
-  now: number,
-  during: (s: Session) => Session,
-): Promise<{ session: Session; log: CallLog; isFailed: boolean; readSetAt: number | null }> {
-  const input: StatusCallInput = { last: s.ledger.overview, asks: s.ledger.items, tasks, now }
-  const names = HOSTS[deps.agent]
-  const prompt = statusCallPrompt(input, read)
-  const logs: CallLog[] = []
-  const { answer, last } = await askStatus(
-    async retry => {
-      const kind = { call: 'status', reads: read.kind, isRetry: logs.length > 0 } as const
-      const answer = await timed(deps, kind, retry ?? prompt, deps.system ?? hostStatusSystem(names))
-      logs.push(answer.log)
-      return answer
-    },
-    statusRetry(input, prompt, read.kind),
-  )
-  const lastLog = logs[logs.length - 1]!
-  const outcome: CallOutcome =
-    answer === null && lastLog.outcome === 'delivered' ? 'malformed' : (lastLog.outcome ?? 'delivered')
-  const log = {
-    ...lastLog,
-    outcome,
-    answers: logs.flatMap(l => l.answers),
-    ...(logs.length > 1 ? { attemptLimits: logs.map(l => l.overLimit) } : {}),
-    appliedStatus: answer,
-    ms: logs.reduce((n, l) => n + l.ms, 0),
-    thinkingTokens: logs.some(l => l.thinkingTokens !== null)
-      ? logs.reduce((n, l) => n + (l.thinkingTokens ?? 0), 0)
-      : null,
-    costUsd: logs.some(l => l.costUsd !== null) ? logs.reduce((n, l) => n + (l.costUsd ?? 0), 0) : null,
-  }
-  const turns = s.presence.turnsApplied
-  const current = during(s)
-  const readSetAt = input.last?.goal?.setAt ?? null
-  const readRemovedAt = input.last?.goalRemoved?.removedAt ?? null
-  const isCatchUp = read.kind === 'catch-up'
-  let session =
-    answer === null
-      ? failedStatus(current, last.text, turns, now, isCatchUp)
-      : appliedStatus(current, answer, turns, now, readSetAt, isCatchUp, input.now, readRemovedAt)
-  if (answer !== null && isStatusCallCurrent(current, turns)) {
-    const overview = withChangeNoted(current.ledger.overview, session.ledger.overview, isActiveReply(read), now)
-    session = { ...session, ledger: { ...session.ledger, overview } }
-  }
-
-  return { session, log, isFailed: answer === null, readSetAt }
-}
-
 function exchangeOf(call: Extract<StepCall, { kind: 'reply' }>, agent: Agent, turn: number): Exchange {
   return {
     person: call.person,
@@ -270,9 +165,8 @@ export function startSession(replay: Pick<Replay, 'start'>): Session {
 }
 
 /**
- * Runs one step: its host events, then its calls, then the page as it would draw at the step's time. A reply's ledger
- * call that gives no usable answer skips the Status call, as in the product. Its result holds the facts the page's
- * rows pick, and the next step starts from the facts before that pick.
+ * Runs one step: its host events, then its calls through production lifecycle functions (`runUpdates` for integrated
+ * replays, `askAndWriteStatus` for standalone Status calls), then the page as it would draw at the step's time.
  */
 async function runStep(
   replay: Replay,
@@ -285,35 +179,27 @@ async function runStep(
   const now = step.time ?? minutes(step.at)
   let session = (step.events ?? []).reduce((x, e) => withEvent(x, e, now), s)
   const during = (x: Session) => (step.eventsDuringCall ?? []).reduce((y, e) => withEvent(y, e, now), x)
-  const calls: CallLog[] = []
+  let calls: CallLog[] = []
   let isStatusFailed = false
   let readSetAt: number | null = null
   const call = step.call
   if (call?.kind === 'reply') {
-    if (call.person !== null) session = { ...session, ledger: { ...session.ledger, turn: session.ledger.turn + 1 } }
-    const ex = exchangeOf(call, deps.agent, session.ledger.turn)
-    let isLedgerApplied = true
     if (replay.hasLedgerCalls) {
-      const host = HOSTS[deps.agent]
-      const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
-      const ledgerAnswer = await timed(deps, kind, buildPrompt(session.ledger, ex), systemText(host))
-      const parsed = ledgerAnswer.text === null ? null : parseReply(ledgerAnswer.text, ex)
-      if (parsed === null && ledgerAnswer.log.outcome === 'delivered') ledgerAnswer.log.outcome = 'malformed'
-      calls.push(ledgerAnswer.log)
-      isLedgerApplied = parsed !== null
-      if (parsed !== null) session = { ...session, ledger: applyExchangeUpdate(session.ledger, parsed, ex, now, now) }
-    }
-    session = {
-      ...session,
-      presence: { ...session.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt: now },
-    }
-    if (isLedgerApplied) {
+      const r = await runIntegratedReply(deps, session, call, now, during)
+      ;({ session, calls, isFailed: isStatusFailed, readSetAt } = r)
+    } else {
+      if (call.person !== null) session = { ...session, ledger: { ...session.ledger, turn: session.ledger.turn + 1 } }
+      const ex = exchangeOf(call, deps.agent, session.ledger.turn)
+      session = {
+        ...session,
+        presence: { ...session.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt: now },
+      }
       const fixed = call.answer
       const statusDeps =
         fixed === undefined ? deps : { ...deps, ask: async () => ({ text: fixed, model: 'fixed answer' }) }
-      const r = await statusCall(statusDeps, session, { kind: 'reply', exchange: ex }, ex.tasks, now, during)
+      const r = await runStatusViaHost(statusDeps, session, { kind: 'reply', exchange: ex }, ex.tasks, now, during)
       ;({ session, isFailed: isStatusFailed, readSetAt } = r)
-      calls.push(r.log)
+      if (r.log) calls = [r.log]
     }
   } else if (call?.kind === 'mid-turn') {
     session = {
@@ -321,23 +207,35 @@ async function runStep(
       presence: { ...session.presence, isTurnRunning: true, turnStartedAt: minutes(call.turnStartedAt) },
     }
     const turn = { person: call.person, trigger: null, activity: call.activity }
-    const r = await statusCall(deps, session, { kind: 'mid-turn', turn }, call.tasks ?? [], now, during)
+    const r = await runStatusViaHost(deps, session, { kind: 'mid-turn', turn }, call.tasks ?? [], now, during)
     ;({ session, isFailed: isStatusFailed, readSetAt } = r)
-    calls.push(r.log)
+    if (r.log) calls = [r.log]
   } else if (call?.kind === 'catch-up') {
-    session = {
-      ...session,
-      presence: { ...session.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt: now },
+    if (replay.hasLedgerCalls) {
+      const r = await runIntegratedCatchUp(deps, session, call.conversation, now, during)
+      ;({ session, calls, isFailed: isStatusFailed, readSetAt } = r)
+    } else {
+      session = {
+        ...session,
+        presence: { ...session.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt: now },
+      }
+      const r = await runStatusViaHost(
+        deps,
+        session,
+        { kind: 'catch-up', conversation: call.conversation },
+        [],
+        now,
+        during,
+      )
+      ;({ session, isFailed: isStatusFailed, readSetAt } = r)
+      if (r.log) calls = [r.log]
     }
-    const r = await statusCall(deps, session, { kind: 'catch-up', conversation: call.conversation }, [], now, during)
-    ;({ session, isFailed: isStatusFailed, readSetAt } = r)
-    calls.push(r.log)
   } else if (call?.kind === 'recorded') {
     const isTurnRunning = call.read.kind === 'mid-turn'
     session = { ...session, presence: { ...session.presence, isTurnRunning, lastReplyAt: isTurnRunning ? null : now } }
-    const r = await statusCall(deps, session, call.read, call.tasks, now, during)
+    const r = await runStatusViaHost(deps, session, call.read, call.tasks, now, during)
     ;({ session, isFailed: isStatusFailed, readSetAt } = r)
-    calls.push(r.log)
+    if (r.log) calls = [r.log]
   }
   const page = statusPage(session, now)
   const overview = session.ledger.overview

@@ -1,12 +1,20 @@
-import type { Op } from '../core/domain/status'
 import { isGoalMet } from '../core/domain/status-goal-gate'
-import { applyStatus } from '../core/domain/status-ops'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN, nameKey } from '../core/domain/status-limits'
 import { tooBigMilestones } from '../core/domain/status-prompt-goal'
 import { milestonePath } from '../core/view/status-path'
 import { factPattern, rightStatuses } from './status-facts'
 import type { MilestoneFact } from './status-facts'
-import { label, milestonesFor, milestonesHolding, milestonesOf, subjectsFor } from './status-rule-helpers'
+import {
+  isAnswerWritten,
+  isMetByAnswer,
+  label,
+  milestonesFor,
+  milestonesHolding,
+  milestonesOf,
+  rowsNamed,
+  stripRowText,
+  subjectsFor,
+} from './status-rule-helpers'
 import type { Milestone, SessionStatus, SubjectStatus } from '../types'
 import type { StepResult } from './status-replay'
 import type { Rule, RuleContext } from './status-rules'
@@ -29,39 +37,23 @@ const stripState = (failure: string) => failure.slice(0, failure.lastIndexOf(', 
 
 const OPEN_STATES: ReadonlySet<string> = new Set(['working', 'queued', 'set-aside', 'waits-on-other'])
 
-/** An answer's goal lines. Code applies them after its other lines, which decide whether the goal before them is met. */
-const GOAL_LINES: ReadonlySet<Op['kind']> = new Set(['goal', 'retire', 'no-goal'])
-
-/** Whether the lines other than goal lines in the Status answer the host applied at this step meet the goal before it. */
-function isMetByAnswer(result: StepResult, page: SessionStatus | null): boolean {
-  if (!page?.goal || isGoalMet(page)) return false
-  const ops = result.calls.flatMap(c => (c.appliedStatus?.kind === 'ops' ? c.appliedStatus.ops : []))
-  const work = ops.filter(op => !GOAL_LINES.has(op.kind))
-  if (work.length === 0) return false
-  const askIds = new Set(result.session.ledger.items.map(i => i.id))
-  const after = applyStatus(page, { kind: 'ops', ops: work }, result.now, askIds)
-
-  return after !== null && isGoalMet(after)
-}
-
 /**
- * Why no new goal is right at this step, or null when the facts leave the goal to the call. Work is open while the facts
- * or the page hold an open piece. A goal still runs while the page held one before the step that is not met, the answer
- * did not meet, and the facts neither leave, let end, nor finish.
+ * Why no new goal is right at this step, reading only authored facts and pre-call state (never post-call subjects or
+ * answers). Work is open when the facts hold an open piece (or, when facts list no pieces, pre-call state held one).
  */
 function noGoalWhy({ result, before }: RuleContext): string | null {
   const facts = result.facts
   if (facts.goalClear) return null
   if (facts.hasNoGoal) return 'the work leads to no shared outcome'
   const isWorkOpen =
-    facts.pieces.some(p => OPEN_STATES.has(p.state)) || (result.session.ledger.overview?.subjects ?? []).some(isOpen)
+    facts.pieces.some(p => OPEN_STATES.has(p.state)) ||
+    (facts.pieces.length === 0 && (before.overview?.subjects ?? []).some(isOpen))
   if (!isWorkOpen) return 'no work is open'
   const page = before.overview
   const kept = facts.goal
   const isKeptGoalMet =
     !!kept && kept.milestones.length > 0 && kept.milestones.every(m => m.state === 'done' || m.state === 'dropped')
-  const isGoalRunning =
-    !!page?.goal && !isGoalMet(page) && !isMetByAnswer(result, page) && !kept?.isLeft && !kept?.mayEnd && !isKeptGoalMet
+  const isGoalRunning = !!page?.goal && !isGoalMet(page) && !kept?.isLeft && !kept?.mayEnd && !isKeptGoalMet
   if (isGoalRunning) return 'a goal still runs'
   return page && page.goal === null && page.removedGoals.length > 0 ? 'the person removed the goal' : null
 }
@@ -115,6 +107,7 @@ export const GOAL_RULES: Rule[] = [
         return left.isDropped ? [`"${g.text}" reads met after the person dropped its outcome`] : newlyLinked
       return [`"${g.text}" is still open`, ...newlyLinked]
     },
+    key: stripRowText,
   },
   {
     id: 'goal-kept',
@@ -142,7 +135,11 @@ export const GOAL_RULES: Rule[] = [
       const o = ctx.result.session.ledger.overview
       const g = o?.goal ?? null
       if (!g || g.source !== 'inferred' || g.setAt === ctx.before.overview?.goal?.setAt) return []
-      const why = noGoalWhy(ctx) ?? leadingWhy(ctx.result, o)
+      const baseWhy = noGoalWhy(ctx)
+      const why =
+        baseWhy === 'a goal still runs' && isMetByAnswer(ctx.result, ctx.before.overview)
+          ? null
+          : (baseWhy ?? leadingWhy(ctx.result, o))
       return why === null ? [] : [`set "${g.text}" while ${why}`]
     },
   },
@@ -167,6 +164,12 @@ export const GOAL_RULES: Rule[] = [
   {
     id: 'milestones-true',
     reads: 'facts',
+    opportunity: ctx =>
+      hasCall(ctx) &&
+      (ctx.result.facts.goal != null || ctx.result.facts.goalClear != null || ctx.before.overview?.goal != null) &&
+      (isAnswerWritten(ctx.result) ||
+        ctx.result.facts.changed.length > 0 ||
+        ctx.before.overview?.goal?.isAwaitingMilestones === true),
     property: 15,
     text: "Each of the goal's milestones in the facts has a milestone with a status its state allows, or none when it is dropped or the page may leave it out, and a goal has them once a call has read it. A working one may be planned in steps: while one of its milestones, or the one its work serves, is working, the others may be queued.",
     failures: ({ result }) => {
@@ -240,11 +243,12 @@ export const GOAL_RULES: Rule[] = [
     text: `A milestone the call read marked too big still has more than ${MILESTONE_SUBJECTS} subjects after the step only when none of them is open.`,
     failures: ({ result, before }) => {
       const o = result.session.ledger.overview
+      if (!o) return []
       const read = tooBigMilestones(before.overview)
       return milestonesOf(o)
         .filter(m => read.has(m.id) && isOpen(m))
         .flatMap(m => {
-          const work = o!.subjects.filter(s => s.status !== 'dropped' && o!.serves[s.id] === m.id)
+          const work = o.subjects.filter(s => s.status !== 'dropped' && o.serves[s.id] === m.id)
           const isStillTooBig = work.length > MILESTONE_SUBJECTS && work.some(isOpen)
           return isStillTooBig ? [`"${m.name}" serves ${work.length} subjects`] : []
         })
@@ -270,11 +274,24 @@ export const GOAL_RULES: Rule[] = [
   {
     id: 'serves-linked',
     reads: 'facts',
+    opportunity: ctx =>
+      hasCall(ctx) &&
+      (ctx.result.facts.goal != null || ctx.result.facts.goalClear != null || ctx.before.overview?.goal != null) &&
+      ctx.result.facts.pieces.some(p => p.serves !== undefined) &&
+      (isAnswerWritten(ctx.result) ||
+        ctx.result.facts.changed.length > 0 ||
+        ctx.before.overview?.goal?.isAwaitingMilestones === true),
     property: 16,
-    text: 'Each subject the facts say what it serves is linked: one the goal needs to a milestone, and one it does not need to Other work. A piece with a second right link may take either.',
+    text: 'Each subject the facts say what it serves is linked: one the goal needs to the milestone it serves, and one it does not need to Other work. A piece with a second right link may take either.',
     failures: ({ step, result }) => {
       const o = result.session.ledger.overview
       if (!o?.goal || o.goal.isAwaitingMilestones) return []
+      const liveMilestones = milestonesOf(o).filter(m => m.status !== 'dropped')
+      const goalFacts = result.facts.goal?.milestones ?? []
+      const namedIdsFor = (m: MilestoneFact): string[] => {
+        const others = goalFacts.filter(x => x.id !== m.id).map(x => x.match)
+        return rowsNamed(liveMilestones, m.match, others).map(x => x.id)
+      }
       return result.facts.pieces.flatMap(p =>
         p.serves === undefined
           ? []
@@ -282,16 +299,25 @@ export const GOAL_RULES: Rule[] = [
               .filter(isOpen)
               .flatMap(s => {
                 const link = o.serves[s.id]
-                const isLive = link === 'none' || o.milestones.some(m => m.id === link && m.status !== 'dropped')
+                const target = link === 'none' ? null : (liveMilestones.find(m => m.id === link) ?? null)
+                const isLive = link === 'none' || target !== null
                 if (!isLive) return step.call ? [`${label(s)} is not linked`] : []
-                const isNoneRight = p.serves === 'none' || p.servesAlso === 'none'
-                const isMilestoneRight = p.serves !== 'none' || (p.servesAlso !== undefined && p.servesAlso !== 'none')
+                const allowed = [p.serves, p.servesAlso].filter((x): x is string => x !== undefined)
+                const isNoneRight = allowed.includes('none')
+                const isMilestoneRight = allowed.some(x => x !== 'none')
                 if (!isNoneRight && link === 'none') return [`${label(s)} is under Other work, and the goal needs it`]
-                return !isMilestoneRight && link !== 'none'
-                  ? [`${label(s)} serves a milestone, and the goal does not need it`]
-                  : []
+                if (!isMilestoneRight && link !== 'none')
+                  return [`${label(s)} serves a milestone, and the goal does not need it`]
+                if (target === null || allowed.includes('some')) return []
+                const allowedFacts = goalFacts.filter(m => allowed.includes(m.id))
+                if (allowedFacts.length === 0) return []
+                const allowedNamed = new Set(allowedFacts.flatMap(namedIdsFor))
+                if (allowedNamed.size > 0 && !allowedNamed.has(target.id))
+                  return [`${label(s)} serves "${target.name}", not ${allowedFacts.map(m => m.name).join(' or ')}`]
+                return []
               }),
       )
     },
+    key: stripRowText,
   },
 ]

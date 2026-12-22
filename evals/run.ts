@@ -36,7 +36,7 @@ import {
   stamp,
 } from './harness'
 import type { Job, Run, Stamps } from './harness'
-import { failures, maskedAsks } from './model-checks'
+import { failures, formatIssues, maskedAsks } from './model-checks'
 import { inputs, NOW, type Case } from './model-case'
 
 const MIN = 0.75
@@ -255,8 +255,15 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
       ? applyExchangeUpdate(ledger, parsed, ex, NOW, NOW)
       : applyCatchUp(ledger, parsed, conversationRead(c.catchUp), NOW, NOW)
   const masked = maskedAsks(parsed, ledger, applied)
+  const droppedLines = formatIssues(parsed)
 
-  return { ...base, error: null, failed: failures(ledger, applied, c.checks, masked), masked }
+  return {
+    ...base,
+    error: null,
+    failed: failures(ledger, applied, c.checks, masked, droppedLines),
+    masked,
+    ...(droppedLines.length > 0 ? { droppedLines } : {}),
+  }
 }
 
 function job(agent: Agent, c: Case, n: number) {

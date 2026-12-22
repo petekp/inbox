@@ -34,7 +34,14 @@ export const ompFlags = (model: string): string[] => [
   model,
 ]
 
-type RunFolder = { dir: string; work: string; path: string | undefined; state: string; log: string }
+type RunFolder = {
+  dir: string
+  work: string
+  path: string | undefined
+  state: string
+  finalState?: string
+  log: string
+}
 
 /**
  * Runs omp in print mode with its `bash` tool and the probe extension, in a fresh HOME that holds nothing of the
@@ -75,6 +82,7 @@ export async function ompIn(
         INBOX_EVAL_STATE: s.state,
         INBOX_EVAL_LOG: s.log,
         INBOX_EVAL_TOOLS: toolsFile,
+        ...(s.finalState ? { INBOX_EVAL_FINAL_STATE: s.finalState } : {}),
         ...(opts.isGuided ? {} : { INBOX_EVAL_NO_GUIDANCE: '1' }),
       },
     },
