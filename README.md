@@ -14,7 +14,7 @@ Even better, Inbox provides your agent a place to surface latent issues and oppo
 Inbox is available for Claude Code in the terminal and desktop app, Codex in the ChatGPT desktop app, omp in the terminal, and the Antigravity CLI. In the Herdr app, it can also open in a pane beside the terminal. Each variant is uniquely crafted for each platform, but works in same fundamental way in all of them.
 
 ## How it works
-https://github.com/user-attachments/assets/a493119c-4d8b-46e0-a18a-bd0ecf041b6b
+https://github.com/user-attachments/assets/abfa3599-e0f3-4027-82a2-67e559a55267
 
 
 ## Install
