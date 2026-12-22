@@ -81,6 +81,36 @@ test('a file set to open with an app of its own shows in Finder', { skip: proces
   assert.deepEqual(await open(path), ['-R', path])
 })
 
+test(
+  'a Finder alias shows in Finder whatever its name, and other Finder settings change nothing',
+  { skip: process.platform !== 'darwin' },
+  async () => {
+    const { open, add } = opener()
+    const withFinderInfo = (name: string, bytes: string) => {
+      const path = add(name)
+      const set = ranHere(['xattr', '-wx', 'com.apple.FinderInfo', bytes.padEnd(64, '0'), path])
+      assert.equal(set.code, 0)
+      return path
+    }
+    for (const name of ['a.md', 'a.html', 'a.png', 'a.sh', 'Makefile', 'line\nbreak.md'])
+      for (const bytes of ['616C69734D41435380', '0000000000000000C1'])
+        assert.deepEqual(await open(withFinderInfo(name, bytes)), ['-R', withFinderInfo(name, bytes)])
+    for (const bytes of ['616C69734D414353', '00000000000000007F80'])
+      assert.deepEqual(await open(withFinderInfo('b.md', bytes)), [withFinderInfo('b.md', bytes)])
+  },
+)
+
+test(
+  'a file whose Finder settings cannot be read shows in Finder',
+  { skip: process.platform !== 'darwin' },
+  async () => {
+    const { open, add } = opener()
+    const path = add('a.md')
+    chmodSync(path, 0o000)
+    assert.deepEqual(await open(path), ['-R', path])
+  },
+)
+
 test('a folder, a pipe and a program show in Finder, whatever their names', async () => {
   const { root, open, add } = opener()
   mkdirSync(join(root, 'folder.md'))

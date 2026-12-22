@@ -39,7 +39,7 @@ function typeOf(path: string): string | null {
 /** What a path leads to: its real path with every link followed, and what is there. */
 type Found = { path: string; kind: (typeof KINDS)[number] }
 
-/** An "own-app" file carries a Finder setting that names the app to open it with, whatever its type. */
+/** What opens for an "own-app" file is set in Finder, whatever its type: an app chosen for that file, or the file a Finder alias points to. */
 const KINDS = ['file', 'program', 'own-app', 'folder'] as const
 
 /**
@@ -63,14 +63,23 @@ const GONE_CODE = 3
 /**
  * Prints a `Found` for the path $1: its kind, its real path and "end", each on a line.
  * The shell drops line breaks at the end of what a command prints, so "end" keeps those of a name.
+ * The top bit of the ninth byte of FinderInfo marks a Finder alias. A file whose settings cannot be read counts as "own-app".
  */
 const FIND = `
+is_set_in_finder() {
+  [ -x /usr/bin/xattr ] || return 1
+  names=$(/usr/bin/xattr "$1" 2>/dev/null) || return 0
+  case $names in *com.apple.LaunchServices.OpenWith*) return 0 ;; esac
+  case $names in *com.apple.FinderInfo*) ;; *) return 1 ;; esac
+  set -- $(/usr/bin/xattr -px com.apple.FinderInfo "$1" 2>/dev/null)
+  case $9 in [0-7][0-9A-Fa-f]) return 1 ;; esac
+}
 real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
 real=\${real%end}
 [ -e "$real" ] || exit ${GONE_CODE}
 if [ ! -f "$real" ]; then kind=folder
 elif [ -x "$real" ]; then kind=program
-elif xattr -p com.apple.LaunchServices.OpenWith "$real" >/dev/null 2>&1; then kind=own-app
+elif is_set_in_finder "$real"; then kind=own-app
 else kind=file
 fi
 printf '%s\\n%s\\nend' "$kind" "$real"
