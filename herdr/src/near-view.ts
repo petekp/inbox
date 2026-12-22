@@ -37,6 +37,9 @@ const MEASURED_PER_DRAW = 24
  * Chooses the blocks All and Group draw: those within one screen of the view, and a space of the same height for the
  * rest. A block that moves and an open row are always drawn, so a move keeps its boxes and an open row its field.
  *
+ * A moving block may be anywhere between no height and its full height, so the blocks under it are near the view when any
+ * place they pass through is.
+ *
  * It keeps each block's height by place, so a page the person goes back to opens where it was. A height holds while the
  * block reads the same at the same width. A block above the view that is new or reads differently is drawn, so the rows
  * on screen do not shift later. The rest are measured a few at a time in the next draws, so the scroll bar is true. At a
@@ -71,29 +74,36 @@ export class NearView {
     const forms = new Map<string, string>()
     const kept = new Map<string, Kept>()
     let y = view.start
+    let closedY = view.start
     const placed = items.map(({ block, above, height }) => {
-      const form = JSON.stringify(block)
+      const form = formOf(block)
       const old = was?.get(block.id)
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt
       const isMeasured = height !== undefined && last?.get(block.id) === form
       const known = isMeasured ? { form, wrapsAt, height } : old
       if (known) kept.set(block.id, known)
       const top = y
-      y += above + (known?.height ?? UNMEASURED)
+      const closedTop = closedY
+      const isMoving = !isStill(tracks, block.id, now)
+      const tall = above + (known?.height ?? UNMEASURED)
+      y += tall
+      if (!isMoving) closedY += tall
       const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt
-      return { block, form, top, bottom: y, isMeasured: isMeasured || isKept, isRewrapped }
+      return { block, form, top, closedTop, bottom: y, isMoving, isMeasured: isMeasured || isKept, isRewrapped }
     })
     this.kept.set(place, kept)
 
-    const from = Math.min(view.y, Math.max(0, y + view.end - view.height))
+    const topmostIn = (listEnd: number) => Math.min(view.y, Math.max(0, listEnd + view.end - view.height))
+    const from = topmostIn(y)
+    const closedFrom = topmostIn(closedY)
     const to = view.y + view.height
     const reach = isOnlyView ? 0 : view.height
     let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW
     let isLeftUnmeasured = false
-    const isDrawn = placed.map(({ block, top, bottom, isMeasured, isRewrapped }) => {
-      const isNear = bottom > from - reach && top < to + reach
+    const isDrawn = placed.map(({ block, top, closedTop, bottom, isMoving, isMeasured, isRewrapped }) => {
+      const isNear = bottom > closedFrom - reach && closedTop < to + reach
       const isOpen = block.kind === 'row' && isOpenRow(block)
-      if (isNear || isOpen || !isStill(tracks, block.id, now)) return true
+      if (isNear || isOpen || isMoving) return true
       if (isMeasured) return false
       if (top < from && !isRewrapped) return true
       if (toMeasure > 0) return toMeasure-- > 0
@@ -123,6 +133,9 @@ export class NearView {
     return parts
   }
 }
+
+/** What block `b` reads as, apart from its age, so a minute that passes does not measure every row again. */
+const formOf = (b: Block): string => JSON.stringify(b, (key, value: unknown) => (key === 'age' ? undefined : value))
 
 /** Whether nothing of block `id` moves or is about to. */
 function isStill(tracks: Tracks, id: string, now: number): boolean {

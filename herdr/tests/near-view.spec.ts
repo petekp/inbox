@@ -101,8 +101,25 @@ test('a block that still moves is drawn wherever the list is scrolled', () => {
   measureAll()
   const { tracks: was } = moveRows(LINES, NO_TRACKS, NOW, true)
   const { blocks, tracks } = moveRows(LINES.slice(1), was, AT_REST, false)
-  expect(draw({ blocks, y: 2_000, tracks }).ids).toEqual(['b0', ...idsIn(32, 56)])
+  expect(draw({ blocks, y: 2_000, tracks }).ids).toEqual(['b0', ...idsIn(32, 57)])
   expect(draw({ blocks, y: 2_000, tracks, now: AT_REST + 60_000 }).ids).toEqual(idsIn(32, 56))
+})
+
+test('blocks that rise into view as the ones above them close are drawn from the first draw of the close', () => {
+  const closing = (from: number, to: number, y: number) => {
+    const { draw, measureAll } = listOf()
+    measureAll()
+    const { tracks: was } = moveRows(LINES, NO_TRACKS, NOW, true)
+    const kept = LINES.filter((_, i) => i < from || i >= to)
+    const { blocks, tracks } = moveRows(kept, was, AT_REST, false)
+    return draw({ blocks, y, tracks }).ids
+  }
+  const inMiddle = closing(10, 40, 300)
+  expect(inMiddle).toEqual(expect.arrayContaining(idsIn(40, 44)))
+  expect(inMiddle).not.toContain('b99')
+  const atEnd = closing(70, 98, 4_600)
+  expect(atEnd).toEqual(expect.arrayContaining(idsIn(64, 70)))
+  expect(atEnd).not.toContain('b0')
 })
 
 test('a new width draws only the blocks in view, then measures the rest a few at a time, those above the view too', () => {

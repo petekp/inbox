@@ -127,6 +127,8 @@ gpui-kit's lazy lists throw when a row holds a click handler, and these rows hol
 
 - The first draw of a page, or at a new width, shows only the blocks in view, so it is short. The next draws add the blocks around them and measure the rest a few at a time.
 - A block above the view that is new or reads differently is drawn at once, so the rows on screen do not shift later. At a new width the blocks above the view are measured a few at a time too, so those rows can shift for a few draws.
+- While blocks open or close, the blocks under them are drawn when any place they pass through is near the view, so no blank space shows as they rise.
+- A block's age does not count as a change, so a minute that passes draws no more blocks.
 - Heights are kept for each page, so going back opens the list where it was.
 - A wheel move and a drag of the scroll bar both reach the look, which draws again before the view gets to a space. A drag comes through `on_window_mouse_move`.
 
@@ -139,7 +141,7 @@ With 40 sessions and 139 blocks on All, in the `inbox-ui` VM on an M2 Pro, befor
 | Later draws, at rest or scrolling | 39 to 45 ms | 26 to 38 ms |
 | Draws around a change of the pane's width | 41 to 52 ms | 30 to 44 ms |
 
-Herdr stops a draw at 50 ms. In one run of scrolling and width changes it stopped 5 of 39 draws before. In three such runs after, it stopped none of 344. About 15 ms of each draw goes to work on every block of the list, mostly in `moveRows`, which leaving blocks out does not shorten.
+These times do not cover a minute that passes, or a section that folds or closes. Herdr stops a draw at 50 ms. In one run of scrolling and width changes it stopped 5 of 39 draws before. In three such runs after, it stopped none of 344. About 15 ms of each draw goes to work on every block of the list, mostly in `moveRows`, which leaving blocks out does not shorten.
 
 ### The slides
 

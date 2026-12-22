@@ -1,7 +1,19 @@
 import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
-import { LEAD, WORKER, type Panel, buttonOf, found, later, openedOn, scopedRow, startedAfresh, toAll } from './agents'
+import {
+  HERE,
+  LEAD,
+  WORKER,
+  type Panel,
+  buttonOf,
+  found,
+  later,
+  openedOn,
+  scopedRow,
+  startedAfresh,
+  toAll,
+} from './agents'
 import { allOf } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
@@ -38,7 +50,7 @@ test('an open reply on All keeps its field while the list is scrolled away from 
   const field = panel.panel.input?.state
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const other = scopedRow(WORKER, 'd15')
+  const other = scopedRow(HERE, 'd15')
   expect(isDrawn(panel, other)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
   panel.panel.scroll?.read()
@@ -46,6 +58,25 @@ test('an open reply on All keeps its field while the list is scrolled away from 
   await panel.settle()
   expect([ROW, other].map(id => isDrawn(panel, id))).toEqual([true, false])
   expect(panel.panel.input?.state).toBe(field)
+})
+
+test('a minute that passes changes the ages on screen and draws no more blocks', async () => {
+  const panel = await onAll()
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  measure(panel)
+  listOn(panel).scroll.y = 1_000
+  panel.panel.scroll?.read()
+  const drawn = () => {
+    const nodes = allOf(panel.paint())
+    return { ids: nodes.flatMap(n => (n.id ? [n.id] : [])), words: JSON.stringify(nodes.map(n => n.text ?? null)) }
+  }
+  measure(panel)
+  const before = drawn()
+  later(60_000)
+  const after = drawn()
+  expect(after.words).not.toBe(before.words)
+  expect(after.ids).toEqual(before.ids)
 })
 
 test('a drag of the scroll bar draws again once it comes near blocks left out, and a pointer that only passes does not', async () => {
