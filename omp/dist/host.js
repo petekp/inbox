@@ -14600,8 +14600,10 @@ function buttonCellLines(b, isFocused, s, mark, room) {
     const padded = `${l}${" ".repeat(widest - cellWidth(l))} `;
     if (isFocused)
       return s.inverse(b.isOut ? s.dim(lead + padded) : s.bold(lead + padded));
-    if (isQuiet || b.isOut)
+    if (b.isOut)
       return s.dim(lead + padded);
+    if (isQuiet)
+      return lead + padded;
     const markPart = n === lines.length - 1 && mark && l.endsWith(mark.trim()) ? mark.trim() : "";
     const labelPart = l.slice(0, l.length - markPart.length).trimEnd();
     const label = (b.isRecommended ? s.underline(labelPart) : labelPart) + l.slice(labelPart.length);
@@ -16133,8 +16135,13 @@ function createPanel(deps) {
       return drawn.lines;
     },
     handleInput(key, text) {
-      if (screen === null || isDisposed)
+      if (isDisposed)
         return;
+      if (screen === null) {
+        if (key === "escape")
+          deps.close();
+        return;
+      }
       const result = handleKey(screen, ui, key, deps.now(), text);
       settle(result);
       if (result.close)
