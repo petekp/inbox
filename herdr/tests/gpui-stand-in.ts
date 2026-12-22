@@ -8,6 +8,9 @@ import { keepRead } from '../src/entry-reads'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
+import { StandInScroll } from './scroll-stand-in'
+
+export { StandInScroll } from './scroll-stand-in'
 
 type ReadFile = Extract<ReadSession, { is: 'read' }>
 type Handler = (event: unknown, cx: StandInContext) => void
@@ -112,29 +115,6 @@ class StandInField {
   }
 }
 
-export class StandInScroll {
-  scrolledTo: number[] = []
-  y = 0
-  viewport = 0
-  content = 0
-  offset() {
-    return { x: 0, y: this.y }
-  }
-  viewport_size() {
-    return { width: 0, height: this.viewport }
-  }
-  content_size() {
-    return { width: 0, height: Math.max(this.content, this.viewport) }
-  }
-  scroll_to_item(index: number) {
-    this.scrolledTo.push(index)
-    if (index === 0) this.y = 0
-  }
-  release() {
-    return true
-  }
-}
-
 let keys: 'panel' | StandInField | null = null
 let zoom = 1
 export const setZoom = (to: number) => {
@@ -211,9 +191,12 @@ function standInContext() {
 }
 
 const NODE = Symbol('painted')
+export const elements = { made: 0, stopAt: Infinity }
 const SINGLE_USE = 'element was already added to a parent; elements are single-use values'
 
 function element(field: StandInField | null = null, flow: Painted['flow'] = 'column'): unknown {
+  elements.made += 1
+  if (elements.made > elements.stopAt) throw new Error('interrupted')
   const node: Painted = {
     id: null,
     label: null,
@@ -395,6 +378,7 @@ type HostCall = { on?: string | null }
 export const writtenFiles: { path: string; text: string; on: string }[] = []
 export const sessionFiles = new Map<string, string>()
 export const wokenTerminals: string[] = []
+export const focusedByLook: string[] = []
 const fileAt = (path: string, on: string | null | undefined) => sessionFiles.get(`${on ?? 'here'} ${path}`)
 export const takenFiles = new Set<string>()
 
@@ -469,7 +453,7 @@ export const appModules = {
       }),
     hc: (args: readonly string[]) =>
       tasks.call(async () => (args[0] === 'label' && wokenTerminals.push(args[1] ?? ''), null)),
-    run() {},
+    run: (_command: string, to: { terminal: string }) => void focusedByLook.push(to.terminal),
   },
 }
 
@@ -522,8 +506,7 @@ export async function openPanel(built?: InboxClass) {
     }
   }
 
-  const press = (key: string) => {
-    const root = paint()
+  const press = (key: string, root = paint()) => {
     allOf(root)
       .find(n => n.keyDown !== null)
       ?.keyDown?.({ keystroke: key }, cx)
@@ -543,7 +526,7 @@ export async function openPanel(built?: InboxClass) {
     const { page } = panel
     const { entry, readSession } = page
     if (entry === null || readSession === null) throw new Error('the panel read no session')
-    return keepRead(entry, { ...readSession, session, ...also }, cx, panel.readHooks(cx as never))
+    return keepRead(entry, { ...readSession, session, published: session, ...also }, cx, panel.readHooks(cx as never))
   }
 
   const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)

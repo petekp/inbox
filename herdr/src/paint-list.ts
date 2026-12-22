@@ -10,7 +10,7 @@ import type { Paint } from './paint-theme'
 import { ReadGate } from './reads'
 
 /** What the list shows: a session tab, Help, Group, or All. */
-type ListPlace = ShownTab | 'help' | 'group' | 'all'
+export type ListPlace = ShownTab | 'help' | 'group' | 'all'
 
 const LIST_ID = 'inbox-list'
 
@@ -49,6 +49,8 @@ type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: 
 export class ListScroll {
   private readonly handles: ReadonlyMap<ListPlace, ScrollHandle>
   private readonly edges = new Map<ListPlace, ListEdges>()
+  /** The child each place scrolls to the top of when it next draws. */
+  private readonly asked = new Map<ListPlace, number>()
   private shown: ListPlace | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
 
@@ -64,7 +66,7 @@ export class ListScroll {
 
   /** Scrolls `place` to its top when it next draws. The list's first child is the space above the rows, at its top. */
   startOver(place: ListPlace): void {
-    this.handles.get(place)?.scroll_to_item(0)
+    this.asked.set(place, 0)
   }
 
   /**
@@ -72,7 +74,17 @@ export class ListScroll {
    * positions of the draw before, so that draw and this one both pass the row to `listEl` as `topRow`.
    */
   scrollToTop(place: ListPlace, index: number): void {
-    this.handles.get(place)?.scroll_to_item(index + ROWS_START)
+    this.asked.set(place, index + ROWS_START)
+  }
+
+  /**
+   * Scrolls the lists as asked since the last finished draw, and reads the edges of `place`, the list a finished draw
+   * shows. A scroll moves the list on screen, so it waits for the draw that shows its place.
+   */
+  drew(cx: ReadClock, place: ListPlace): void {
+    for (const [at, index] of this.asked) this.handles.get(at)?.scroll_to_item(index)
+    this.asked.clear()
+    this.watch(cx, place)
   }
 
   startAllOver(): void {
@@ -129,7 +141,6 @@ type ListParts = {
   p: Paint
   scroll: ListScroll | null
   place: ListPlace
-  cx: Context
   rows: Element[]
   /** The row this draw brings to the top, or null. */
   topRow: number | null
@@ -141,19 +152,18 @@ type ListParts = {
 
 /**
  * The list in the pane's room under the tabs and banners, with its fades and its scroll bar. Each fade shows while rows
- * sit past its edge. A draw, a wheel or a pointer move over the list reads the edges again.
+ * sit past its edge. A finished draw, a wheel or a pointer move over the list reads the edges again.
  *
  * gpui-kit scrolls only until a child is in view. So a draw that brings `topRow` to the top groups it with everything
  * under it as one child, no taller than the list, and what is past that height still shows.
  */
-export function listEl({ p, scroll, place, cx, rows, topRow, onHeight, onUse, onClick }: ListParts): Element {
+export function listEl({ p, scroll, place, rows, topRow, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
   const used = (cx: Context) => {
     scroll?.watch(cx)
     onUse(cx)
   }
-  scroll?.watch(cx, place)
   const withEnd = [...rows, div().flex_none().h(END_SPACE)]
 
   return div()
