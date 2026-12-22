@@ -3,8 +3,9 @@ type Timer = { cancel(): void }
 type RedrawContext = { timer: { after(ms: number, fn: (cx: { notify(): void }) => void): Timer } }
 
 /**
- * How long after a draw starts the look asks for another if that one never ends, by how many draws in a row before it
- * did not end. A draw after the last of these asks for none, so a list that can never be drawn in time stops trying.
+ * How long after a draw starts the look asks for another if that one never ends, by how many times in a row it has
+ * already asked. After the last of these it asks no more, so a list that can never be drawn in time stops trying. A draw
+ * that anything else asks for, such as a press, starts the count over.
  */
 const RETRY_MS = [150, 500, 1500]
 
@@ -15,28 +16,29 @@ const RETRY_MS = [150, 500, 1500]
  */
 export class Redraw {
   private timer: Timer | null = null
-  private isDrawing = false
-  private stopped = 0
+  private isRetry = false
+  private retries = 0
 
   starts(cx: RedrawContext): void {
-    this.stopped = this.isDrawing ? this.stopped + 1 : 0
-    this.isDrawing = true
-    this.set(RETRY_MS[this.stopped] ?? null, cx)
+    this.retries = this.isRetry ? this.retries + 1 : 0
+    this.isRetry = false
+    this.close()
+    const wait = RETRY_MS[this.retries]
+    if (wait === undefined) return
+    this.timer = cx.timer.after(wait, next => {
+      this.isRetry = true
+      next.notify()
+    })
   }
 
   ends(wakeInMs: number | null, cx: RedrawContext): void {
-    this.isDrawing = false
-    this.set(wakeInMs, cx)
+    this.close()
+    if (wakeInMs !== null) this.timer = cx.timer.after(Math.max(0, wakeInMs), next => next.notify())
   }
 
   /** Asks for no more draws, once the pane closes. */
   close(): void {
     this.timer?.cancel()
     this.timer = null
-  }
-
-  private set(ms: number | null, cx: RedrawContext): void {
-    this.close()
-    if (ms !== null) this.timer = cx.timer.after(Math.max(0, ms), next => next.notify())
   }
 }

@@ -92,7 +92,7 @@ test('a second stopped draw in a row waits longer before the next, and a finishe
   expect(pane.draws.slice(3)).toEqual([stopped(1_000), finished(1_150)])
 })
 
-test('a pane whose every draw is stopped tries three more times, then draws only when something asks', async () => {
+test('a pane whose every draw is stopped tries three more times, and as many again after a press', async () => {
   const clock = new HostTasks(false)
   const pane = await openOn(clock)
   pane.stopNext(Infinity)
@@ -101,11 +101,24 @@ test('a pane whose every draw is stopped tries three more times, then draws only
   expect(pane.draws).toEqual([0, 150, 650, 2_150].map(stopped))
   pane.draw()
   await clock.advance(60_000)
-  expect(pane.draws.slice(4)).toEqual([stopped(60_000)])
+  expect(pane.draws.slice(4)).toEqual([60_000, 60_150, 60_650, 62_150].map(stopped))
   pane.stopNext(0)
   pane.draw()
   await clock.advance(60_000)
-  expect(pane.draws.slice(5)).toEqual([finished(120_000)])
+  expect(pane.draws.slice(8)).toEqual([finished(120_000)])
+})
+
+test('draws a move asks for while Herdr stops each of them leave the pane its tries, which start after the last of them', async () => {
+  const clock = new HostTasks(false)
+  const pane = await openOn(clock)
+  const moveDraws = [0, 70, 140, 210, 280]
+  pane.stopNext(moveDraws.length)
+  for (const at of moveDraws) {
+    await clock.advance(at - clock.now)
+    pane.draw()
+  }
+  await clock.advance(10_000)
+  expect(pane.draws).toEqual([...moveDraws.map(stopped), finished(430)])
 })
 
 test('a draw a press asks for during the wait takes the place of the one that waits', async () => {
