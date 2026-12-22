@@ -49,10 +49,13 @@ export function drawAllScreen(o: {
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey)
     const rootRead = rootEntry?.readable ?? null
+    const page = rootEntry?.view?.statusPage
     const ovFail = rootEntry?.view ? footerError('overview', rootEntry.view.status, rootEntry.view.statusPage) : null
     if (ovFail) {
+      const isStaleTime = page?.sync.is === 'stale' && page.sync.why === 'quiet' && ovFail === page.syncText
       const b = bannerOf('update-failed', ovFail)
-      if (!banners.some(x => x.kind === b.kind && x.body === b.body)) banners.push(onlyOfItsKind(b))
+      if (!banners.some(x => x.kind === b.kind && x.body === b.body))
+        banners.push({ ...onlyOfItsKind(b), ...(isStaleTime && { cause: 'quiet' }) })
     }
     const trust = rootRead?.envelope.hooksTrust
     if (isHooksTrust(trust)) {
