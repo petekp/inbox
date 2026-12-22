@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T03:48:51.772Z. 765899 characters follow.
+// Built at 2026-12-22T04:19:17.614Z. 769367 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -10027,6 +10027,104 @@ class ReflowHold {
 }
 var copyKeyOf = (round, id) => `reflow ${round} ${id}`;
 
+// src/pane-width.ts
+var WIDTH_KEY = "inbox.paneWidth";
+var PLACED_KEY = "inbox.placed-panes";
+var CLOSE_ENOUGH = 8;
+var MIN_TERMINAL = 240;
+var SETTLE_MS = 400;
+
+class PaneWidth {
+  app;
+  ownPane;
+  isChecking;
+  windowWidth = 0;
+  isPlaced = false;
+  settled = null;
+  asked = null;
+  timer = null;
+  constructor(app, ownPane, isChecking) {
+    this.app = app;
+    this.ownPane = ownPane;
+    this.isChecking = isChecking;
+  }
+  measured(width, cx) {
+    const isDrawn = Number.isFinite(width) && width > 0;
+    if (!isDrawn || this.isChecking())
+      return;
+    this.place(width);
+    this.timer?.cancel();
+    this.timer = cx.timer.after(SETTLE_MS, () => {
+      this.place(width);
+      this.settle(width);
+    });
+  }
+  close() {
+    this.timer?.cancel();
+  }
+  split() {
+    const panes = this.app.panes();
+    const own = panes.find((p) => p.pane === this.ownPane());
+    if (own === undefined)
+      return null;
+    const tabPanes = panes.filter((p) => p.tab === own.tab).map((p) => p.pane);
+    const hasDivider = !own.zoomed && tabPanes.length > 1;
+    return hasDivider ? { pane: own.pane, tabPanes } : null;
+  }
+  listAsPlaced(own) {
+    const stored = this.app.shared?.(PLACED_KEY);
+    const placed = Array.isArray(stored) ? stored : [];
+    if (placed.includes(own))
+      return false;
+    const open = this.app.panes().map((p) => p.pane);
+    this.app.setShared?.(PLACED_KEY, [...placed.filter((p) => open.some((o) => o === p)), own]);
+    return true;
+  }
+  place(width) {
+    const own = this.ownPane();
+    if (this.isPlaced || own === undefined)
+      return;
+    this.isPlaced = true;
+    if (!this.listAsPlaced(own))
+      return;
+    const split = this.split();
+    const kept = this.app.shared?.(WIDTH_KEY);
+    if (split === null || typeof kept !== "number" || !Number.isFinite(kept) || kept <= 0)
+      return;
+    const from = width / zoomOf(this.app.settings());
+    const widest = Math.max(from, 2 * from - MIN_TERMINAL);
+    const wider = Math.min(kept, widest) - from;
+    if (Math.abs(wider) < CLOSE_ENOUGH)
+      return;
+    this.asked = { from: Math.round(from), isWider: wider > 0 };
+    const direction = wider > 0 ? "left" : "right";
+    this.app.run("pane.resize", { pane: split.pane, direction, px: Math.round(Math.abs(wider)) });
+  }
+  isOwnResize(width) {
+    const asked = this.asked;
+    if (asked === null || width === asked.from)
+      return false;
+    this.asked = null;
+    return asked.isWider ? width > asked.from : width < asked.from;
+  }
+  settle(width) {
+    const split = this.split();
+    if (split === null)
+      return;
+    const zoom = zoomOf(this.app.settings());
+    const arrangement = JSON.stringify([this.windowWidth, zoom, split.tabPanes, this.app.layout?.()]);
+    const last = this.settled;
+    const now = { width: Math.round(width / zoom), arrangement };
+    const isOwnResize = this.isOwnResize(now.width);
+    const isSameArrangement = last?.arrangement === arrangement;
+    if (isSameArrangement && Math.abs(last.width - now.width) < CLOSE_ENOUGH)
+      return;
+    this.settled = now;
+    if (isSameArrangement && !isOwnResize)
+      this.app.setShared?.(WIDTH_KEY, now.width);
+  }
+}
+
 // src/paint-message.ts
 import { div as div8 } from "gpui-kit";
 import { v_flex as v_flex4 } from "gpui-base";
@@ -15557,7 +15655,12 @@ function renderInboxView(host, env, cx) {
     reflow: host.reflow,
     idScope: ""
   };
-  const root = rootScreenEl(t, onSize(host, "paneWidth", (s) => s.width));
+  host.width.windowWidth = window.viewport_size().width;
+  const takeWidth = onSize(host, "paneWidth", (s) => s.width);
+  const root = rootScreenEl(t, (size, sizeCx) => {
+    host.width.measured(size.width, sizeCx);
+    takeWidth(size, sizeCx);
+  });
   if (!isZoomed && screen?.is === "message" && !ui.isHelpShown) {
     host.timeLeft = new Map;
     host.tracksOf = "";
@@ -17980,6 +18083,7 @@ function isSessionChange(changed, appHome, sessionId) {
 }
 
 // src/background.ts
+var checkingOf = (app) => () => app.checking?.() ?? false;
 var WATCH_SLICE_MS = READ_LEASE_MS / 4;
 var WATCH = "sessions folder watch";
 var LOOK_CHECK = "look check";
@@ -18229,7 +18333,7 @@ function labelOwnPanel(calls, cx, ...args) {
 
 // src/main.ts
 var { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome });
-var isChecking = () => herdr.checking?.() ?? false;
+var isChecking = checkingOf(herdr);
 
 class Inbox extends View {
   tab = null;
@@ -18246,6 +18350,7 @@ class Inbox extends View {
   shownAt = Date.now();
   isOpened = false;
   paneWidth = Infinity;
+  width = new PaneWidth(herdr, () => this.pane, isChecking);
   listHeight = null;
   left = {};
   queues = {};
@@ -18449,6 +18554,7 @@ class Inbox extends View {
     await this.look.check(this.place.io, this.place.appHome(), isShown, page, Date.now(), scrolledY);
   }
   close() {
+    this.width.close();
     return this.checkLook(true);
   }
   track(cx) {
