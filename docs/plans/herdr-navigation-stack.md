@@ -123,7 +123,23 @@ Each PR also updates the docs its change makes untrue: `docs/looks/`, `docs/herd
 
 ### Drawing only the blocks in view
 
-gpui-kit's lazy lists throw when a row holds a click handler, and these rows hold several. So the look must leave blocks out itself, with spacers of their measured height. A drag of the scroll bar sends the look no event I have found, so a fast drag may show a spacer. PR 3 measures that in the app first. If blank space shows, only the first draw after a move is cut to the view, and later draws are whole. The PR says which it does and gives the draw times.
+gpui-kit's lazy lists throw when a row holds a click handler, and these rows hold several. So the look leaves blocks out itself, in `herdr/src/near-view.ts`, and draws a space as tall as they were. It draws the blocks within one screen of the view, an open row, and any block that moves.
+
+- A page's first draw shows only the blocks in view, so it opens sooner. The next draws add the blocks around them and measure the rest a few at a time.
+- A block above the view that has not measured at this width is drawn, so the rows on screen do not shift later.
+- Heights are kept for each page, so going back opens the list where it was.
+- A wheel move and a drag of the scroll bar both reach the look, which draws again before the view gets to a space. A drag comes through `on_window_mouse_move`.
+
+With 40 sessions and 139 blocks on All, in the `inbox-ui` VM on an M4 Max, before and after:
+
+| Draw | Before | After |
+| --- | --- | --- |
+| First draw of All | 29 ms | 16 ms |
+| First draw on going back to All | 26 ms | 16 ms |
+| Later draws, at rest or scrolling | 32 to 33 ms | 21 to 25 ms |
+| First draw at a new width | 38 ms | 36 ms |
+
+A draw at a new width costs the most, since every block above the view measures again.
 
 ### The slides
 
