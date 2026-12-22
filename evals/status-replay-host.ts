@@ -84,7 +84,8 @@ function statusOutcomeOf(
 
 /**
  * Runs a single Status call through production `askAndWriteStatus()`, applying `during` between the call's read and
- * its write (just as concurrent host events arrive while a model call is in flight).
+ * its write (just as concurrent host events arrive while a model call is in flight). A replay has no conversation to
+ * catch up over, so a reply's answer clears a saved failure, as `runUpdates` has it for a host that cannot catch up.
  */
 export async function runStatusViaHost(
   deps: ReplayDeps,
@@ -93,7 +94,7 @@ export async function runStatusViaHost(
   tasks: HostTask[],
   now: number,
   during: (s: Session) => Session,
-  opts?: { isCatchUpImpossible?: boolean; appliedAfter?: number },
+  opts?: { appliedAfter?: number },
 ): Promise<{ session: Session; log: CallLog | null; isFailed: boolean; readSetAt: number | null }> {
   let current = s
   let duringApplied = false
@@ -134,7 +135,7 @@ export async function runStatusViaHost(
   await askAndWriteStatus(
     host,
     { s, at: now },
-    { exchange: read, ask, isCatchUpImpossible: opts?.isCatchUpImpossible },
+    { exchange: read, ask, isCatchUpImpossible: read.kind === 'reply' },
     tasks,
     appliedAfter,
   )

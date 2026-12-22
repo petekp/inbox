@@ -33,9 +33,11 @@ export function questionProblem(o: Outcome, expected: ExpectedQuestion): string 
   if (o.calls.some(call => call.tool === 'close' && /^Closed\b/i.test(call.result)))
     return 'the recorded question was closed'
   const ledger = finalLedgerOf(o)
-  const questions = ledger.items.filter(i => i.kind === 'question')
-  const [item] = questions
-  if (!item || questions.length !== 1) return 'expected one open question in final session state'
+  const [item, ...rest] = ledger.items
+  if (item?.kind !== 'question' || rest.length > 0) {
+    const open = ledger.items.map(i => `${i.kind} "${i.ask}"`).join(', ') || 'nothing'
+    return `expected one open question and no other item, got ${open}`
+  }
   const matches = (pattern: string, value: string) => new RegExp(pattern, 'i').test(value)
   if (expected.ask && !matches(expected.ask, item.ask)) return `unrelated question: ${item.ask}`
   if (expected.design && !item.isDesignChoice) return 'the recorded question is missing its design choices'

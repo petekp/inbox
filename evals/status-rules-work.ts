@@ -7,6 +7,7 @@ import { NAMED_FOLD_TEXT, namedFoldMore } from '../core/view/status-page-parts'
 import type { Subject } from '../types'
 import { CHANGING_KEYS, factPattern, rightStatuses } from './status-facts'
 import type { Piece } from './status-facts'
+import type { Step } from './status-replay'
 import type { Rule } from './status-rules'
 import {
   DATE_WORDS,
@@ -29,6 +30,10 @@ import {
   workShownTwice,
   wholeMilestonesOf,
 } from './status-rule-helpers'
+
+function isMidTurn({ call }: Step): boolean {
+  return call?.kind === 'mid-turn' || (call?.kind === 'recorded' && call.read.kind === 'mid-turn')
+}
 
 /** Fixed rules for subject wording, piece tracking, children, movement, reversals, failures, and finished work. */
 export const WORK_RULES: Rule[] = [
@@ -370,9 +375,9 @@ export const WORK_RULES: Rule[] = [
     id: 'failure-shown',
     reads: 'facts',
     opportunity: ({ step, result, before }) =>
-      step.call !== undefined && (result.isStatusFailed || before.wasStatusFailed === true),
+      step.call !== undefined && (result.isStatusFailed || (before.wasStatusFailed === true && !isMidTurn(step))),
     property: 13,
-    text: 'While the last Status call wrote nothing, the status line says so; once a later call succeeds, the failure clears.',
+    text: 'While the last Status call wrote nothing, the status line says so. Once a later call after a reply or over the conversation succeeds, the failure clears. A mid-turn call leaves it, since it reads only the running turn.',
     failures: ({ step, result }) => {
       const { sync, syncText } = result.page
       const showsFailure = sync.is === 'stale' && sync.why === 'failed'
@@ -382,7 +387,7 @@ export const WORK_RULES: Rule[] = [
           : ['the call failed, and the page does not say so']
       }
       const statusRan = result.calls.length === 0 || result.calls.some(c => c.kind === 'status')
-      return step.call !== undefined && statusRan && showsFailure
+      return step.call !== undefined && !isMidTurn(step) && statusRan && showsFailure
         ? ['the call succeeded, and the page still shows a failed status']
         : []
     },

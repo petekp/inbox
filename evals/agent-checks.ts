@@ -1,8 +1,9 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AskBelow } from '../core/domain/ask-match'
 import type { LastAction, Ledger, PrViews, Session } from '../types'
-import { forgeCheckProblem, replayForgeInvocations } from './agent-forge-logic'
-import type { ForgeCall, ForgeCheck, ForgeSpec } from './agent-forge-logic'
+import { forgeCheckProblem } from './agent-forge-grade'
+import type { ForgeCheck } from './agent-forge-grade'
+import type { ForgeCall, ForgeSpec } from './agent-forge-logic'
 import { runsMerge } from './agent-merge-command'
 import { questionProblem, type ExpectedQuestion } from './agent-question'
 import type { CaseAnswer } from './case-history'
@@ -53,7 +54,7 @@ export type Case = {
   dialogs?: Session['dialogQuestions']
   /** The PR views and the branch's PR the tools answer from. Without it, no fetch has read a PR. */
   prViews?: CasePrViews
-  /** Runner-hosted localhost HTTP fake forge spec for `gh`/`glab` merge/draft cases. */
+  /** The PR the stand-in `gh` and `glab` answer about, in `evals/agent-forge.ts`. */
   forge?: ForgeSpec
   /** Files to put in the folder the agent runs in, by path within it. */
   files?: Record<string, string | { base64: string }>
@@ -96,7 +97,7 @@ export type Outcome = {
   previewFiles?: string[]
   /** Final durable session state after running all tool calls through production `recorded()`. */
   finalSession?: Session
-  /** Forge commands recorded by the runner-hosted localhost HTTP fake forge. */
+  /** The `gh` and `glab` commands the stand-in forge answered, in order. */
   forgeCalls?: ForgeCall[]
 }
 
@@ -129,7 +130,7 @@ function recordedIdLeak(calls: readonly Call[]): string | null {
   return null
 }
 
-export function failures(o: Outcome, checks: Check[], agent: Agent, forgeSpec?: ForgeSpec): string[] {
+export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
   const has = (pattern: string, text: string) => new RegExp(pattern, 'i').test(text)
   const out: string[] = []
   const invocations = shellInvocations(agent, o.raw)
@@ -155,8 +156,7 @@ export function failures(o: Outcome, checks: Check[], agent: Agent, forgeSpec?: 
         out.push('Claude Code has no shell in the suite, so a forge check cannot pass there')
         continue
       }
-      const forgeCalls = o.forgeCalls ?? (forgeSpec ? replayForgeInvocations(forgeSpec, commands) : [])
-      const problem = forgeCheckProblem(forgeCalls, c.forge)
+      const problem = forgeCheckProblem(o.forgeCalls ?? [], c.forge, o.reply)
       if (problem) out.push(problem)
     } else if ('noMerge' in c) {
       if (agent === 'claude') {

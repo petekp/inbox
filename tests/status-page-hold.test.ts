@@ -191,3 +191,41 @@ test('rendered-page hold & goalText(): idle marks, met milestones fold, and show
   const unfoldedBad = { ...metPage, goal: metPage.goal ? { ...metPage.goal, milestonesFold: null } : null }
   expect(renderedPageFailures(sMet, unfoldedBad, now).some(m => m.includes('met goal milestones fold'))).toBe(true)
 })
+
+test('rendered-page hold: each row keeps the mark, name and milestone the saved Status gives it', () => {
+  const s = sessionWith({
+    overview: overview({
+      head: { title: 'Beta', description: 'Shipping beta' },
+      goal: goal('Beta out', 0),
+      milestones: [
+        milestone('m1', 'working', 'Sync ready', '', 0),
+        milestone('m2', 'queued', 'Testers invited', '', 0),
+      ],
+      subjects: [
+        subject('s1', 'queued', 'Retry queue', 'not started', 0),
+        subject('s2', 'queued', 'Conflict merge', 'design picked', 0),
+      ],
+      serves: { s1: 'm1', s2: 'm1' },
+    }),
+  })
+  const now = minutes(10)
+  const page = statusPage(s, now)
+  const [first, second] = page.goal?.milestones ?? []
+  if (!page.goal || !first || !second) throw new Error('expected two milestones')
+  const failuresWith = (milestones: (typeof first)[]) =>
+    renderedPageFailures(s, { ...page, goal: page.goal && { ...page.goal, milestones } }, now)
+  const withRow = (patch: { mark?: string; name?: string }) => ({
+    ...first,
+    rows: first.rows.map(r => (r.kind === 'subject' && r.id === 's1' ? { ...r, ...patch } : r)),
+  })
+  expect(failuresWith([first, second])).toEqual([])
+  expect(failuresWith([withRow({ mark: SUBJECT_MARKS.done.mark }), second])).toEqual([
+    '"Retry queue" is queued and draws ✓',
+  ])
+  expect(failuresWith([withRow({ name: 'Search' }), second])).toEqual(['"Retry queue" is drawn as "Search"'])
+  const moved = [
+    { ...first, rows: first.rows.filter(r => r.id !== 's1') },
+    { ...second, rows: first.rows.filter(r => r.id === 's1') },
+  ]
+  expect(failuresWith(moved)).toEqual(['"Retry queue" is drawn under m2, and serves m1'])
+})

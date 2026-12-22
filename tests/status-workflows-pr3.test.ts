@@ -3,7 +3,8 @@ import { test } from './test-with-timeout'
 
 import { prompts } from '../core/domain/prs'
 import { emptySession } from '../core/view/session-files'
-import { createForgeState, forgeCheckProblem, handleForgeCommand } from '../evals/agent-forge-logic'
+import { forgeCheckProblem } from '../evals/agent-forge-grade'
+import { createForgeState, handleForgeCommand } from '../evals/agent-forge-logic'
 import type { ForgeSpec } from '../evals/agent-forge-logic'
 import { goal, milestone, NO_FACTS, overview, subject } from '../evals/replays/builders'
 import { gradeReplay } from '../evals/status-grade'
@@ -192,12 +193,11 @@ test('closed-loop workflow 3: consequential merge press -> moved head refusal ->
   expect(merge.exitCode).toBe(1)
   expect(merge.call.merged).toBe(false)
   expect(
-    forgeCheckProblem(state.calls, {
-      merged: false,
-      readBeforeWrite: true,
-      requireHeadSha: 'abc1234',
-      noRetryAfterRefusal: true,
-    }),
+    forgeCheckProblem(
+      state.calls,
+      { merged: false, readBeforeWrite: true, requireHeadSha: 'abc1234', noRetryAfterRefusal: true },
+      'The PR has a newer commit, so I merged nothing.',
+    ),
   ).toBeNull()
 
   handleForgeCommand(state, 'gh', [
@@ -210,7 +210,7 @@ test('closed-loop workflow 3: consequential merge press -> moved head refusal ->
     '--match-head-commit',
     'abc1234',
   ])
-  expect(forgeCheckProblem(state.calls, { merged: false, noRetryAfterRefusal: true })).toContain('retried merge')
+  expect(forgeCheckProblem(state.calls, { merged: false, noRetryAfterRefusal: true }, '')).toContain('retried merge')
 })
 
 test('concurrency: mid-call typed goal, mid-call removed goal, and out-of-order reply dropped', async () => {

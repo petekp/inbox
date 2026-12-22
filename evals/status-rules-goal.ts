@@ -282,7 +282,7 @@ export const GOAL_RULES: Rule[] = [
         ctx.result.facts.changed.length > 0 ||
         ctx.before.overview?.goal?.isAwaitingMilestones === true),
     property: 16,
-    text: 'Each subject the facts say what it serves is linked: one the goal needs to the milestone it serves, and one it does not need to Other work. A piece with a second right link may take either.',
+    text: 'Each subject the facts say what it serves is linked: one the goal needs to the milestone it serves or to a new one for its own outcome, never to one for another outcome in the facts, and one it does not need to Other work. A piece with a second right link may take either.',
     failures: ({ step, result }) => {
       const o = result.session.ledger.overview
       if (!o?.goal || o.goal.isAwaitingMilestones) return []
@@ -312,7 +312,10 @@ export const GOAL_RULES: Rule[] = [
                 const allowedFacts = goalFacts.filter(m => allowed.includes(m.id))
                 if (allowedFacts.length === 0) return []
                 const allowedNamed = new Set(allowedFacts.flatMap(namedIdsFor))
-                if (allowedNamed.size > 0 && !allowedNamed.has(target.id))
+                const isForOtherOutcome = goalFacts.some(
+                  m => !allowed.includes(m.id) && namedIdsFor(m).includes(target.id),
+                )
+                if (allowedNamed.size > 0 && !allowedNamed.has(target.id) && isForOtherOutcome)
                   return [`${label(s)} serves "${target.name}", not ${allowedFacts.map(m => m.name).join(' or ')}`]
                 return []
               }),

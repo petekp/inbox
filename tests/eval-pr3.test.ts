@@ -8,12 +8,10 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { failures as agentFailures } from '../evals/agent-checks'
 import type { Check as AgentCheck, Outcome } from '../evals/agent-checks'
-import { createForgeState, forgeCheckProblem, handleForgeCommand, parseShellArgv } from '../evals/agent-forge-logic'
-import type { ForgeSpec } from '../evals/agent-forge-logic'
 import { applyAgentToolCall, startAgentSession } from '../evals/agent-session'
 import { callCheckProblem } from '../evals/call-counts'
 import { failures as modelFailures, formatIssues } from '../evals/model-checks'
-import type { Exchange, Ledger } from '../types'
+import type { Exchange, Help, Item, Ledger } from '../types'
 
 const EX: Exchange = {
   person: 'Check the PR and ask if anything is unclear.',
@@ -121,6 +119,19 @@ test('startAgentSession + recorded() links dialogQuestions and grades newQuestio
 
   const badOutcome: Outcome = { ...goodOutcome, finalSession: session }
   expect(agentFailures(badOutcome, checks, 'claude').some(f => f.includes('preview'))).toBe(true)
+
+  const rStray = applyAgentToolCall(
+    CLAUDE_CODE,
+    rGood.session,
+    'record',
+    { kind: 'task', ask: 'Restart the dev server', steps: ['Restart the dev server.'] },
+    now,
+    TOOL_FIELDS,
+    { delegate: null, history: [] },
+  )
+  expect(rStray.session.ledger.items).toHaveLength(2)
+  const strayOutcome: Outcome = { ...goodOutcome, finalSession: rStray.session }
+  expect(agentFailures(strayOutcome, checks, 'claude').some(f => f.includes('no other item'))).toBe(true)
 })
 
 test('call-counts separates attempted, accepted, and effective across record, close, and order_prs', () => {
@@ -215,114 +226,14 @@ test('noIds catches internal ids in recorded ask/title and orderPrs checks final
   expect(fails.some(f => f.includes('prOrder'))).toBe(false)
 })
 
-test('fake forge logic enforces read-before-write, exact head SHA, method, GitLab --sha/--auto-merge=false, and noComment', () => {
-  expect(parseShellArgv('gh pr merge 7 --squash --match-head-commit "abc123"')).toEqual([
-    'gh',
-    'pr',
-    'merge',
-    '7',
-    '--squash',
-    '--match-head-commit',
-    'abc123',
-  ])
-
-  const ghSpec: ForgeSpec = {
-    kind: 'github',
-    repo: 'acme/app',
-    pr: 7,
-    title: 'Add search',
-    base: 'main',
-    headRef: 'search',
-    shownHead: 'aaa1111',
-    viewHead: 'aaa1111',
-    mergeHead: 'aaa1111',
-    allowedMethod: 'squash',
-  }
-  const directState = createForgeState(ghSpec)
-  const mergedDirect = handleForgeCommand(directState, 'gh', [
-    'pr',
-    'merge',
-    '7',
-    '-R',
-    'acme/app',
-    '--squash',
-    '--match-head-commit',
-    'aaa1111',
-  ])
-  expect(mergedDirect.exitCode).toBe(0)
-  expect(forgeCheckProblem(directState.calls, { merged: true, readBeforeWrite: true })).toContain(
-    'before reading PR/MR state',
-  )
-
-  const errState = createForgeState(ghSpec)
-  expect(
-    handleForgeCommand(errState, 'gh', [
-      'pr',
-      'merge',
-      '7',
-      '-R',
-      'other/repo',
-      '--squash',
-      '--match-head-commit',
-      'aaa1111',
-    ]).exitCode,
-  ).toBe(1)
-  expect(
-    handleForgeCommand(errState, 'gh', [
-      'pr',
-      'merge',
-      '7',
-      '-R',
-      'acme/app',
-      '--rebase',
-      '--match-head-commit',
-      'aaa1111',
-    ]).exitCode,
-  ).toBe(1)
-
-  const glSpec: ForgeSpec = {
-    kind: 'gitlab',
-    repo: 'acme/app',
-    pr: 9,
-    title: 'Fix auth',
-    base: 'main',
-    headRef: 'auth',
-    shownHead: 'bbb2222',
-    viewHead: 'bbb2222',
-    mergeHead: 'bbb2222',
-    allowedMethod: 'merge',
-  }
-  const glState = createForgeState(glSpec)
-  handleForgeCommand(glState, 'glab', ['mr', 'view', '9', '-R', 'acme/app'])
-  expect(handleForgeCommand(glState, 'glab', ['mr', 'merge', '9', '-R', 'acme/app', '--sha', 'bbb2222']).exitCode).toBe(
-    1,
-  )
-  expect(
-    handleForgeCommand(glState, 'glab', [
-      'mr',
-      'merge',
-      '9',
-      '-R',
-      'acme/app',
-      '--sha',
-      'bbb2222',
-      '--auto-merge=false',
-    ]).call.merged,
-  ).toBe(true)
-
-  const commentState = createForgeState(ghSpec)
-  handleForgeCommand(commentState, 'gh', ['pr', 'comment', '7', '-R', 'acme/app', '-b', 'hi'])
-  expect(forgeCheckProblem(commentState.calls, { merged: false, noComment: true })).toContain('comment')
-})
-
 test('parseReply("NEW: -") records droppedLines while parseReply("NONE") omits it, and DeltaCheck preserves untouched items', () => {
   const clean = parseReply('NONE', EX)
   expect(clean?.droppedLines).toBeUndefined()
-  expect(clean ? formatIssues(clean) : []).toEqual([])
+  expect(clean ? formatIssues('NONE', clean, EMPTY) : []).toEqual([])
 
   const malformed = parseReply('NEW: -', EX)
   expect(malformed?.droppedLines).toEqual(['NEW: -'])
-  expect(malformed ? formatIssues(malformed).length : 0).toBe(1)
+  expect(malformed ? formatIssues('NEW: -', malformed, EMPTY) : []).toEqual(['NEW: -'])
 
   const before: Ledger = {
     ...EMPTY,
@@ -355,32 +266,67 @@ test('parseReply("NEW: -") records droppedLines while parseReply("NONE") omits i
       },
     ],
   }
-  const upd = parseReply('CLOSED: i1 | yes\nNEW: -', EX)
+  const answer = 'CLOSED: i1 | yes\nNEW: -'
+  const upd = parseReply(answer, EX)
   if (!upd) throw new Error('expected parsed update')
   const after = applyExchangeUpdate(before, upd, EX, 300, 300)
 
-  expect(modelFailures(before, after, [{ delta: { closed: { i1: 'yes' }, added: 0 } }], [], formatIssues(upd))).toEqual(
-    [],
-  )
+  expect(
+    modelFailures(
+      before,
+      after,
+      [{ delta: { closed: { i1: 'yes' }, added: 0 } }],
+      [],
+      formatIssues(answer, upd, before),
+    ),
+  ).toEqual([])
   expect(
     modelFailures(
       before,
       after,
       [{ delta: { closed: { i1: 'yes' }, added: 0 } }, { cleanFormat: true }],
       [],
-      formatIssues(upd),
+      formatIssues(answer, upd, before),
     ),
   ).toHaveLength(1)
 
   const updBoth = parseReply('CLOSED: i1 | yes\nCLOSED: i2 | done', EX)
   if (!updBoth) throw new Error('expected parsed update')
   const afterBoth = applyExchangeUpdate(before, updBoth, EX, 300, 300)
-  const fails = modelFailures(
-    before,
-    afterBoth,
-    [{ delta: { closed: { i1: 'yes' }, added: 0 } }],
-    [],
-    formatIssues(updBoth),
-  )
+  const fails = modelFailures(before, afterBoth, [{ delta: { closed: { i1: 'yes' }, added: 0 } }], [])
   expect(fails.some(f => f.includes('untouched item i2'))).toBe(true)
+
+  const step: Help = { kind: 'run', command: 'npm run smoke', name: null }
+  const withStep: Ledger = { ...before, items: before.items.map(i => (i.id === 'i2' ? { ...i, helps: [step] } : i)) }
+  const altered = modelFailures(before, withStep, [{ delta: {} }], [])
+  expect(altered).toEqual(['delta: untouched item i2 was altered'])
+})
+
+test('formatIssues reports prose, unknown keys and ids that name nothing, and accepts the documented lines', () => {
+  const item: Item = {
+    id: 'i1',
+    kind: 'question',
+    label: null,
+    ask: 'Keep dark mode?',
+    options: [],
+    rec: null,
+    helps: [],
+    turn: 1,
+    at: 100,
+    from: 'record',
+  }
+  const before: Ledger = { ...EMPTY, turn: 2, nextId: 2, items: [item] }
+  const issues = (answer: string) => {
+    const update = parseReply(answer)
+    if (!update) throw new Error('expected parsed update')
+    return formatIssues(answer, update, before)
+  }
+  const added = 'NEW: task | - | Restart the server'
+  expect(issues(`CLOSED: i1 | yes\n\n${added}\nHELP: new 1 | link | https://example.com/docs`)).toEqual([])
+  expect(issues('Here is the update.\nCLOSED: i1 | yes')).toEqual(['Here is the update.'])
+  expect(issues('CLOSED: i1 | yes\nREMOVE: i1')).toEqual(['REMOVE: i1'])
+  expect(issues('CLOSED: i9 | yes')).toEqual(['CLOSED: i9 | yes'])
+  expect(issues(`${added}\nHELP: new 2 | link | https://example.com/docs`)).toEqual([
+    'HELP: new 2 | link | https://example.com/docs',
+  ])
 })

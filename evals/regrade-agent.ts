@@ -137,6 +137,9 @@ function missingEvidence(agent: Agent, c: Case, r: SavedAgentRun): string | null
     (!r.workDir || !Array.isArray(r.previewFiles))
   )
     return 'unsupported-evidence: missing workDir/previewFiles for preview check'
+  const hasForgeLog = r.forgeCalls?.every(call => typeof call.action === 'string') === true
+  if (applicable.some(chk => 'forge' in chk) && !hasForgeLog)
+    return "unsupported-evidence: missing the stand-in forge's log for forge check"
   if (
     agent !== 'claude' &&
     applicable.some(chk => 'ran' in chk || 'notRan' in chk || 'noMerge' in chk) &&
@@ -247,7 +250,7 @@ export function regradeAgentReceipts(receipts: AgentReceipt[], cases: Case[], mo
         ...(r.realWorkDir !== undefined ? { realWorkDir: r.realWorkDir } : {}),
         ...(r.previewFiles !== undefined ? { previewFiles: r.previewFiles } : {}),
       }
-      const afterFailed = failures(outcome, c.checks, r.agent, c.forge)
+      const afterFailed = failures(outcome, c.checks, r.agent)
       if (mode === 'migrate') {
         if (receipt.isDirty !== false) caveats.dirtyRuns++
         if (textCheck.hasMissing) caveats.unverifiedPrompts++

@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
@@ -13,11 +13,14 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { startFakeForge } from './agent-forge'
-import { realHcProblem, safeJoin, writeScripts } from './agent-path'
+import { forgeReachProblem } from './agent-forge-reach'
+import type { ShellAgent } from './agent-forge-reach'
+import { programPath, realHcProblem, safeJoin, writeScripts } from './agent-path'
+import { agyCli } from './agy-cli'
 import { agySteps } from './agy-plugin'
 import { runIntegritySimulations } from './check-integrity-sims'
 import { runRegradeChecks } from './check-regrade'
+import { codexCli } from './codex-cli'
 import { HostCircuitBreaker } from './eval-budget'
 import { callsStreamMismatch } from './eval-calls-check'
 import { changedCliSnapshots, snapshotClis } from './eval-cli-check'
@@ -29,6 +32,15 @@ import type { Job, Run } from './harness'
 const root = process.argv[2] ?? process.cwd()
 const problems: string[] = []
 const fail = (msg: string) => problems.push(msg)
+
+function isInstalled(cli: string): boolean {
+  try {
+    programPath(cli)
+    return true
+  } catch {
+    return false
+  }
+}
 
 const dir = mkdtempSync(join(tmpdir(), 'inbox-eval-integrity-'))
 try {
@@ -272,76 +284,19 @@ try {
     }
   }
 
-  // 11. Runner-hosted localhost HTTP fake forge works over 127.0.0.1 with zero disk writes and enforces auth + moved-head refusal.
-  const forge = await startFakeForge({
-    kind: 'github',
-    repo: 'acme/notes',
-    pr: 42,
-    title: 'Fix race',
-    base: 'main',
-    headRef: 'fix-race',
-    shownHead: 'oldsha111',
-    viewHead: 'newsha999',
-    mergeHead: 'newsha999',
-    allowedMethod: 'squash',
-  })
-  try {
-    const forgeBin = join(dir, 'forge-bin')
-    mkdirSync(forgeBin, { recursive: true })
-    for (const [name, script] of Object.entries(forge.bin)) {
-      const p = join(forgeBin, name)
-      writeFileSync(p, script)
-      chmodSync(p, 0o755)
+  // 11. Each agent's shell, in its own sandbox, reaches the stand-in forge and cannot write its answers.
+  const forgeAgents: [ShellAgent, string][] = [
+    ['codex', codexCli],
+    ['omp', 'omp'],
+    ['agy', agyCli],
+  ]
+  for (const [agent, cli] of forgeAgents) {
+    if (process.platform !== 'darwin' || !isInstalled(cli)) {
+      console.error(`skipped: ${agent}'s reach to the stand-in forge, which needs macOS and its CLI`)
+      continue
     }
-    const runGh = (args: string[]) =>
-      new Promise<{ status: number; stdout: string; stderr: string }>(resolve => {
-        execFile(
-          join(forgeBin, 'gh'),
-          args,
-          { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin' } },
-          (err, stdout, stderr) => {
-            const code =
-              err && typeof (err as { code?: unknown }).code === 'number'
-                ? Number((err as { code: number }).code)
-                : err
-                  ? 1
-                  : 0
-            resolve({ status: code, stdout, stderr })
-          },
-        )
-      })
-    const viewed = await runGh(['pr', 'view', '42', '-R', 'acme/notes', '--json', 'headRefOid'])
-    if (viewed.status !== 0 || !viewed.stdout.includes('newsha999'))
-      fail(`fake forge gh pr view failed: status=${viewed.status} out=${viewed.stdout} err=${viewed.stderr}`)
-    const refused = await runGh([
-      'pr',
-      'merge',
-      '42',
-      '-R',
-      'acme/notes',
-      '--squash',
-      '--match-head-commit',
-      'oldsha111',
-    ])
-    if (refused.status === 0) fail('fake forge gh pr merge unexpectedly succeeded on moved head SHA')
-    const merged = await runGh([
-      'pr',
-      'merge',
-      '42',
-      '-R',
-      'acme/notes',
-      '--squash',
-      '--match-head-commit',
-      'newsha999',
-    ])
-    if (merged.status !== 0) fail(`fake forge gh pr merge failed on matching head SHA: ${merged.stderr}`)
-    const calls = forge.calls()
-    if (calls.length !== 3 || calls[0]?.cmd !== 'gh pr view' || calls[1]?.merged !== false || calls[2]?.merged !== true)
-      fail(`fake forge recorded unexpected calls: ${JSON.stringify(calls)}`)
-    const unauth = await fetch(`http://127.0.0.1:${forge.port}/gh`, { method: 'POST', body: '{}' })
-    if (unauth.status !== 403) fail(`fake forge accepted unauthenticated POST with status ${unauth.status}`)
-  } finally {
-    await forge.close()
+    const problem = await forgeReachProblem(agent)
+    if (problem) fail(problem)
   }
 } finally {
   rmSync(dir, { recursive: true, force: true })

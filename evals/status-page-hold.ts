@@ -5,12 +5,7 @@ import type { MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
 import { CHILD_ROWS, namedList } from '../core/view/status-page-parts'
 import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '../types'
-
-const comparableName = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/[\s\-_]+/g, '')
-    .replace(/[.!?:;,…]+$/, '')
+import { loneChildOf, rowFailures } from './status-page-rows'
 
 function isNamedAlike(a: string, b: string): boolean {
   const [x, y] = [stems(a), stems(b)]
@@ -113,10 +108,7 @@ function checkSubjectRow(
   const isHeld = holds.length > 0
   const expectedAsk = expectedAskOf(holds)
   const underChildren = shownChildren.filter(c => c.subjectId === s.id)
-  const lone =
-    isOpen(s) && underChildren.length === 1 && comparableName(underChildren[0]?.name ?? '') === comparableName(s.name)
-      ? (underChildren[0] ?? null)
-      : null
+  const lone = loneChildOf(s, shownChildren)
 
   // 1. Ask row: oldest question before oldest task, matching tone & mark (also covers 1-to-many ask-holds-two).
   const askRows = under.filter((r): r is StatusRow & { kind: 'ask' } => r.kind === 'ask')
@@ -307,7 +299,7 @@ function checkMilestones(
 /**
  * Exact `saved state -> rendered StatusPage` deterministic hold using independent fold/cap bounds.
  * Verifies eligible parents, `many-open-asks`, `ask-holds-two`, 3-child cap + `more`, `subjectInPlaceOf`,
- * idle marks, held tones, and folded milestones without calling `status-folds.ts`.
+ * idle marks, held tones, folded milestones, and each row's mark, name, text and milestone without calling `status-folds.ts`.
  */
 export function renderedPageFailures(session: Session, page: StatusPage, now: number): string[] {
   const o = session.ledger.overview
@@ -375,6 +367,6 @@ export function renderedPageFailures(session: Session, page: StatusPage, now: nu
     }
   }
 
-  problems.push(...checkMilestones(o, page, items, shownChildren, now, drawn))
+  problems.push(...checkMilestones(o, page, items, shownChildren, now, drawn), ...rowFailures(o, page, shownChildren))
   return problems
 }

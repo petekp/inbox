@@ -159,8 +159,12 @@ test('serves-linked: independent destination check catches link to wrong live mi
       ?.find(r => r.rule === 'serves-linked')
       ?.failures.some(f => f.includes('Sync ready')),
   ).toBe(true)
-  const right = await runReplay(replay, { agent: 'claude', ask: async () => ({ text: 'SERVES: s1 | m2' }) })
-  expect(gradeReplay(replay, right)[0]?.find(r => r.rule === 'serves-linked')?.failures).toEqual([])
+  const rightAnswers = ['SERVES: s1 | m2', 'MILESTONE: queued | Build ready | not started\nSERVES: s1 | Build ready']
+  for (const text of rightAnswers) {
+    const right = await runReplay(replay, { agent: 'claude', ask: async () => ({ text }) })
+    expect(right[0]?.isStatusFailed).toBe(false)
+    expect(gradeReplay(replay, right)[0]?.find(r => r.rule === 'serves-linked')?.failures).toEqual([])
+  }
 })
 
 test('noGoalWhy pre-call only, typed-goal-kept same-answer met, NEXT reorder, failure recovery, opportunities, and entity keys', async () => {
@@ -321,6 +325,25 @@ test('noGoalWhy pre-call only, typed-goal-kept same-answer met, NEXT reorder, fa
   expect(
     staleGraded[2]?.find(r => r.rule === 'failure-shown')?.failures.some(f => f.includes('still shows a failed')),
   ).toBe(true)
+
+  const laterCallsReplay: Replay = {
+    ...recoveryReplay,
+    name: 'failure-then-later-calls',
+    steps: [
+      ...recoveryReplay.steps.slice(0, 2),
+      { label: 'Mid-turn', at: 15, call: { kind: 'mid-turn', person: 'go on', activity: [], turnStartedAt: 14 } },
+      { label: 'Next reply', at: 20, call: { kind: 'reply', person: 'and now', activity: [], reply: 'All good.' } },
+    ],
+  }
+  const laterAnswers = ['NO CHANGE\nGOAL: -', 'unparseable prose', 'unparseable prose']
+  const laterSteps = await runReplay(laterCallsReplay, {
+    agent: 'claude',
+    ask: async () => ({ text: laterAnswers.shift() ?? 'NO CHANGE\nGOAL: -' }),
+  })
+  const laterShown = gradeReplay(laterCallsReplay, laterSteps).map(rs => rs.find(r => r.rule === 'failure-shown'))
+  expect(laterSteps.map(s => s.page.sync.is)).toEqual(['fresh', 'stale', 'stale', 'fresh'])
+  expect(laterShown.map(r => r?.failures)).toEqual([[], [], [], []])
+  expect(laterShown.map(r => r?.isOpportunity)).toEqual([false, true, false, true])
 
   const carryReplay: Replay = {
     name: 'entity-key-carry',
