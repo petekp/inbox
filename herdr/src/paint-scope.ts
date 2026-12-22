@@ -218,12 +218,12 @@ export function renderInboxView(
     banners: bannersOf(screen?.is === 'inbox' ? screen.banners : [], refusal),
     note: host.isFieldLost ? FIELD_LOST : screen?.is === 'inbox' ? screen.trimmedNote : null,
   })
-  const finish = (wakeAt: number | null, listPlace: ListPlace | null) => {
+  const finish = (wakeAt: number | null, listPlace: ListPlace | null, blocks: readonly Block[]) => {
     host.drawn = next
     host.look.status = status
     if (rows) list?.drew(rows)
     host.turned(cx)
-    if (listPlace !== null) host.scroll?.drew(cx, listPlace)
+    if (listPlace !== null) host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : null)
     host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)
   }
 
@@ -246,7 +246,7 @@ export function renderInboxView(
     next.boxes.drew()
     next.insets.drew(now)
     const wakes = [next.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter(at => at !== null)
-    finish(wakes.length > 0 ? Math.min(...wakes) : null, null)
+    finish(wakes.length > 0 ? Math.min(...wakes) : null, null, [])
     return drawn
   }
   next.message.forget()
@@ -352,7 +352,7 @@ export function renderInboxView(
     scoped?.wakeAt ?? null,
     refusal?.endsAt ?? null,
   ])
-  finish(wakeAt, listPlace)
+  finish(wakeAt, listPlace, moved.blocks)
 
   return drawn
 }
