@@ -140,7 +140,8 @@ export function renderInboxView(
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
-  const isFirst = tracksOf !== last.tracksOf
+  // A move starts again in the draw after a stopped one, and its first draws are the longest. Skipping it lets one finish.
+  const isFirst = tracksOf !== last.tracksOf || host.redraw.isAfterStop
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages

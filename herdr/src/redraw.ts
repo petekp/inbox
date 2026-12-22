@@ -24,8 +24,13 @@ export class Redraw {
   private timer: Timer | null = null
   private retryAt = -Infinity
   private retries = 0
+  private isDrawing = false
+  /** Whether Herdr stopped the draw before this one. */
+  isAfterStop = false
 
   starts(cx: RedrawContext): void {
+    this.isAfterStop = this.isDrawing
+    this.isDrawing = true
     const isRetry = Date.now() - this.retryAt < RETRY_STARTS_MS
     this.retries = isRetry ? this.retries + 1 : 0
     this.retryAt = -Infinity
@@ -39,6 +44,7 @@ export class Redraw {
   }
 
   ends(wakeInMs: number | null, cx: RedrawContext): void {
+    this.isDrawing = false
     this.close()
     if (wakeInMs !== null) this.timer = cx.timer.after(Math.max(0, wakeInMs), next => next.notify())
   }

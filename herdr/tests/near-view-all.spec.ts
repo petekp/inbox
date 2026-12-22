@@ -128,5 +128,6 @@ test('a drag past the blocks on screen asks for a draw again after Herdr stopped
   stopDraw(panel, 1, count)
   expect(drag()).toBe(1)
   panel.paint()
+  panel.paint()
   expect(drag()).toBe(0)
 })
