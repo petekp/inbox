@@ -44,11 +44,11 @@ const unquoted = (s: string) => s.trim().replace(/^(["'])(.*)\1$/, '$2')
 /**
  * The GitLab hosts glab knows, as glab's remote resolver counts them: gitlab.com, each host of the `hosts` map in its
  * config, and the host in `GITLAB_HOST`, `GITLAB_URI` or `GL_HOST`. `ssh` maps a host's `ssh_host` to the host, since glab reads a
- * remote on that SSH host as on the host.
+ * remote on that SSH host as on the host. `isRead` is false when the read failed, which leaves only gitlab.com.
  */
-export type GlabHosts = { hosts: Set<string>; ssh: Map<string, string> }
+export type GlabHosts = { hosts: Set<string>; ssh: Map<string, string>; isRead: boolean }
 
-function glabHostsOf(printed: string): GlabHosts {
+function glabHostsOf(printed: string): Omit<GlabHosts, 'isRead'> {
   const hosts = new Set(['gitlab.com'])
   const ssh = new Map<string, string>()
   const lines = printed.split('\n')
@@ -75,11 +75,11 @@ function glabHostsOf(printed: string): GlabHosts {
   return { hosts, ssh }
 }
 
-/** The GitLab hosts glab knows, read in `folder`. Only gitlab.com when the read fails. */
+/** The GitLab hosts glab knows, read in `folder`. */
 export async function glabHostsIn(run: Run, folder: string): Promise<GlabHosts> {
   const r = await run(['sh', '-c', READ_GLAB_HOSTS], { cwd: folder, timeoutMs: 5000 })
 
-  return glabHostsOf(r.code === 0 ? r.stdout : '')
+  return { ...glabHostsOf(r.code === 0 ? r.stdout : ''), isRead: r.code === 0 }
 }
 
 /**

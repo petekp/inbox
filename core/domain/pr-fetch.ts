@@ -3,7 +3,7 @@ import { GH_TIMEOUT_MS, isDetachedOnPurpose, type ProgramRun, TIMED_OUT_CODE, UN
 import type { SessionPrs } from './help-steps'
 import { cliName, type Forge, forgeName, forgeOfRef, prNumberText } from './forge'
 import { type ChunkRead, mrChunks, readMrChunk } from './mr-fetch'
-import { mrsByHost, type ReadsMrHost, unknownHostText } from './mr-hosts'
+import { type MrHostRefusal, mrsByHost } from './mr-hosts'
 import { branchRefOf } from './branch-pr'
 import { glabAsksForSignIn } from './mr-query'
 import {
@@ -178,7 +178,7 @@ type Fetched = {
 /**
  * The tools a fetch reads with: gh for GitHub and glab for GitLab, each null when it is not found. `ghLimit` is a
  * GitHub limit still in force, which skips every GitHub read. `program` runs git and ls, which tell whether a detached
- * HEAD is a rebase's or a bisect's. `readsMrHost` says whether glab is set up for a merge request's host, and with none
+ * HEAD is a rebase's or a bisect's. `mrHostRefusal` says why a merge request's host is not read, and with none
  * only gitlab.com is.
  */
 type FetchRuns = {
@@ -186,7 +186,7 @@ type FetchRuns = {
   glab: GhRun | null
   ghLimit?: PrFetchFailure | null
   program?: ProgramRun | null
-  readsMrHost?: ReadsMrHost
+  mrHostRefusal?: MrHostRefusal
 }
 
 /** Why a PR on a forge whose tool is missing was not read. */
@@ -227,7 +227,7 @@ async function readPrChunk(
  * reason on it when the cause is its own, and with none when its whole query failed, since `failure` then says why
  * once. A PR with no view goes in `unread` with the reason, its own or the whole query's. A merge request on a host glab
  * is not set up for is never asked for: it is in `noPrs`, or in `unread` when the session made
- * it, the agent ranked it, or it is the branch's.
+ * it, the agent ranked it, it is the branch's, or glab's hosts could not be read.
  */
 export async function fetchTracked(
   runs: FetchRuns,
@@ -281,7 +281,7 @@ export async function fetchTracked(
   const github = toRead.filter(ref => forgeOfRef(ref) === 'github')
   const { onKnownHosts, elsewhere } = await mrsByHost(
     toRead.filter(ref => forgeOfRef(ref) === 'gitlab'),
-    runs.readsMrHost,
+    runs.mrHostRefusal,
   )
   const chunks = [
     ...Array.from({ length: Math.ceil(github.length / PRS_PER_QUERY) }, (_, n) => ({
@@ -295,8 +295,11 @@ export async function fetchTracked(
   const unread: Record<string, string> = {}
   const staysOnTab = (ref: string) =>
     !links.prs.includes(ref) || links.madePrs?.includes(ref) || links.prOrder?.refs.includes(ref)
-  const noPrs = elsewhere.filter(ref => !staysOnTab(ref))
-  for (const ref of elsewhere) if (staysOnTab(ref)) unread[ref] = unknownHostText(parseRef(ref).repo)
+  const noPrs: string[] = []
+  for (const { ref, text, isUnsure } of elsewhere) {
+    if (isUnsure || staysOnTab(ref)) unread[ref] = text
+    else noPrs.push(ref)
+  }
   const skipped = new Map<string, string | null>()
   let isAnswered = false
   for (const chunk of chunks) {

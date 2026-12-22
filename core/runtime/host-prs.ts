@@ -13,7 +13,7 @@ import { cliName, forgeOfRef, forgeOfRepo } from '../domain/forge'
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../domain/gh'
 import type { GhRun } from '../domain/pr-fetch'
 import { prRefs } from '../domain/pr-refs'
-import { mrHostReader, mrsByHost, type ReadsMrHost, unknownHostText } from '../domain/mr-hosts'
+import { type MrHostRefusal, mrHostReader, mrsByHost } from '../domain/mr-hosts'
 import { rerunArgs } from '../view/pr-press'
 import type { Effect } from '../view/press-reducer'
 import { withFetchedPrs, withoutNoPrs } from './session-presses'
@@ -172,8 +172,8 @@ export async function fetchPrs<S extends Session>(
   const s = await host.read()
   const shared = (await host.gh.shared?.read()) ?? NO_PR_SHARED
   const now = await host.now()
-  const readsMrHost = mrHostReader(host.gh.run(s, 'sh', () => undefined))
-  const need = await toolsNeeded(s, readsMrHost)
+  const mrHostRefusal = mrHostReader(host.gh.run(s, 'sh', () => undefined))
+  const need = await toolsNeeded(s, mrHostRefusal)
   const ghLimit = !isPress && shared.limit && isLimitInForce(shared.limit, now) ? shared.limit : null
   if (ghLimit && !need.hasMrs) {
     const limit = ghLimit
@@ -209,7 +209,7 @@ export async function fetchPrs<S extends Session>(
     glab: b.glab !== null ? runOf('glab', b.glab) : need.mayUseGlab ? lazyRun('glab', () => host.glab.find()) : null,
     ghLimit,
     program: (bin: 'git' | 'ls') => host.gh.run(s, bin, () => undefined),
-    readsMrHost,
+    mrHostRefusal,
   })
   let bins = await find()
   const isAllMissing = (b: typeof bins) =>
@@ -281,7 +281,7 @@ export async function fetchPrs<S extends Session>(
  */
 async function toolsNeeded(
   s: Session,
-  readsMrHost: ReadsMrHost,
+  mrHostRefusal: MrHostRefusal,
 ): Promise<{
   gh: boolean
   glab: boolean
@@ -295,7 +295,7 @@ async function toolsNeeded(
   const hasGithub = refs.some(ref => forgeOfRef(ref) === 'github')
   const mrs = refs.filter(ref => forgeOfRef(ref) === 'gitlab')
   const hasMrs = mrs.length > 0
-  const { onKnownHosts } = await mrsByHost(mrs, readsMrHost)
+  const { onKnownHosts } = await mrsByHost(mrs, mrHostRefusal)
 
   return {
     gh: hasGithub || placeForge === 'github' || (placeForge === null && !hasMrs),
@@ -323,8 +323,8 @@ export async function rerunRun<S extends Session>(
 ): Promise<string | null> {
   const forge = forgeOfRepo(e.repo)
   const s = await host.read()
-  const isReadable = forge === 'github' || (await mrHostReader(host.gh.run(s, 'sh', () => undefined))(e.repo))
-  if (!isReadable) return unknownHostText(e.repo)
+  const refusal = forge === 'gitlab' ? await mrHostReader(host.gh.run(s, 'sh', () => undefined))(e.repo) : null
+  if (refusal) return refusal.text
   const tool = forge === 'gitlab' ? host.glab : host.gh
   const cli = cliName(forge)
   const bin = await tool.find()

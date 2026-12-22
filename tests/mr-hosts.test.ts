@@ -13,7 +13,7 @@ const ELSEWHERE = 'code.example.net/group/project!3'
 
 const GLAB_CONFIG = 'hosts:\n    gitlab.com:\n    git.example.org:\n'
 
-function hostWith(ledger: Partial<Ledger>, glab: string | null = 'glab') {
+function hostWith(ledger: Partial<Ledger>, { glab = 'glab' as string | null, hostsCode = 0 } = {}) {
   let state: Session = { ...emptySession(), ledger: { ...emptySession().ledger, ...ledger } }
   const runs: string[][] = []
   const host: Parameters<typeof fetchPrs<Session>>[0] = {
@@ -25,7 +25,7 @@ function hostWith(ledger: Partial<Ledger>, glab: string | null = 'glab') {
       find: async () => 'gh',
       forget: () => {},
       run: (_s, bin) => async args => {
-        if (bin === 'sh') return { exitCode: 0, stdout: GLAB_CONFIG, stderr: '' }
+        if (bin === 'sh') return { exitCode: hostsCode, stdout: hostsCode === 0 ? GLAB_CONFIG : '', stderr: '' }
         runs.push([bin, ...args])
         return { exitCode: 1, stdout: '', stderr: 'HTTP 500' }
       },
@@ -63,12 +63,21 @@ test('a merge request on another host that the session made or the agent ranked 
 })
 
 test('a link to a merge request on another host asks for no glab', async () => {
-  const { host, state, runs } = hostWith({ prs: [ELSEWHERE] }, null)
+  const { host, state, runs } = hostWith({ prs: [ELSEWHERE] }, { glab: null })
   await fetchPrs(host, false)
 
   expect(runs).toEqual([])
   expect(state().prViews.isGlabMissing ?? false).toBe(false)
   expect(state().ledger.prs).toEqual([])
+})
+
+test("when glab's hosts cannot be read, a link on another host stays on the tab and is not asked for", async () => {
+  const { host, state, runs } = hostWith({ prs: [CONFIGURED] }, { hostsCode: -2 })
+  await fetchPrs(host, false)
+
+  expect(runs).toEqual([])
+  expect(state().ledger.prs).toEqual([CONFIGURED])
+  expect(state().prViews.unread).toEqual({ [CONFIGURED]: "glab's hosts could not be read" })
 })
 
 test('Re-run retries a pipeline only on a host glab is set up for', async () => {

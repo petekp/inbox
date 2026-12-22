@@ -54,7 +54,7 @@ export async function gitPlaceIn(run: Run, folder: string): Promise<GitPlace> {
   }
 }
 
-const DEFAULT_GLAB_HOSTS: GlabHosts = { hosts: new Set(['gitlab.com']), ssh: new Map() }
+const DEFAULT_GLAB_HOSTS: GlabHosts = { hosts: new Set(['gitlab.com']), ssh: new Map(), isRead: true }
 
 /**
  * The GitLab hosts glab knows, with each SSH host of `remotes` that ssh's config points at one of them, as an alias for
