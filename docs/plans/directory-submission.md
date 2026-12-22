@@ -47,7 +47,7 @@ Validate runs the directory's rule checks, the source of every block so far. It 
 
 Each of these is a policy hold. The README's "What it runs, sends and changes" section covers them:
 
-- Programs it starts: `gh` (read-only PR queries), `open` and `test -x` (opening a file or link you press), `herdr` (a sidebar line, only inside Herdr).
+- Programs it starts: `gh` (read-only PR queries), `open` (opening a file or link you press), `sh` with `readlink` and `xattr` (finding the file a path leads to before it opens), `herdr` (a sidebar line, only inside Herdr).
 - Data sent out: conversation text to Anthropic through Claude Code's own model calls (the Sonnet update after each reply, and the catch-up); `gh` queries to GitHub under your `gh` sign-in. The `gh` sign-in is the likely "credential from the user's machine". Asking for a GitHub token through `userConfig` would be worse for the user, so this stays disclosed rather than changed.
 - Prompts it submits: the text of a button you press, sent as your message.
 - Context it adds: its instructions (`prompt.compose`), notes beside your prompt (`prompt.submit`, `session.append`).
