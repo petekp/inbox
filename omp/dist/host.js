@@ -2401,7 +2401,10 @@ function rewordedQuestion(items, turn, record) {
   return same.length === 1 ? same[0] : undefined;
 }
 function repeatsClosed(closed, a, since, closedFindings = [], turn) {
-  const isRecent = (c) => c.at >= since || c.item?.from === "record" && c.item.turn === turn && c.how !== "answered";
+  const isRecent = (c) => {
+    const isRecordedNow = c.item?.from === "record" && c.item.turn === turn;
+    return isRecordedNow ? c.at >= since || c.how !== "answered" : c.at >= since && c.how !== "dismissed";
+  };
   const recent = closed.filter((c) => isRecent(c) && !isAskedForChoices(c));
   const settled = closed.filter((c) => !isRecent(c) && c.how !== "expired");
   return matchOpen(recent, a, undefined, turn) >= 0 || a.label !== null && recent.some((c) => c.label === a.label) || settled.some((c) => repeatsSettled(c, a)) || dismissedFindingOf(closedFindings, a.ask) !== undefined;
@@ -2420,12 +2423,46 @@ var LIST_CHOICES = "List the choices";
 function isAskedForChoices(c) {
   return c.how === "answered" && c.outcome.trim().toLowerCase() === LIST_CHOICES.toLowerCase();
 }
+var PLAIN_ASKING = new Set(`a an the i we you me my our your its their this that these those which what whether should shall can could would will
+may might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into
+onto in on of for with it use`.split(/\s+/));
+var ASKS_FOR_YES = /^\W*(?:(?:is it|are you|do i have your)\s+)?(?:ready|happy|good|fine|ok|okay|approval)\s+(?:(?:for|with) me(?:\s+to)?|to)\s|\bgo ahead(?:\s+(?:and|with))?\b|\bproceed with\b/gi;
+var GOES_WITH = /\bgo with\b|^\W*Go with\b/g;
+var REASON = /\s(?:now that|because)\s+([^,;:]+)$/i;
+var MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i;
+var LAST_CLAUSE = /\s(?:before|after|once|when|if|because|since|until|while|now that)\s+([^,;:]+)$/i;
+var CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i;
+var requestText = (ask) => ask.replace(ASKS_FOR_YES, " ").replace(GOES_WITH, " ").replace(/\busing\b/gi, "with").replace(/\bpull request(s?)\b/gi, "PR$1").replace(/\bPRs?\s*#?(?=\d)/gi, "#");
+function withoutClause(text, opener) {
+  const clause = opener.exec(text);
+  return clause && !CARRIES_MORE.test(clause[1] ?? "") ? text.slice(0, clause.index) : text;
+}
+function withoutMergeTarget(dismissed, candidate) {
+  const isMergeOfPr = [dismissed, candidate].every((text) => /\bmerge\b/i.test(text) && /#\d/.test(text));
+  return isMergeOfPr && !MERGE_TARGET.test(candidate) ? dismissed.replace(MERGE_TARGET, " ") : dismissed;
+}
+var tellingWords = (text) => new Set(words2(text).filter((w) => !PLAIN_ASKING.has(w)).map(meaningOf));
+function repeatsDismissed(c, a) {
+  if (c.kind !== a.kind)
+    return false;
+  const options = c.item?.options ?? [];
+  const again = requestText(a.ask);
+  const first = withoutMergeTarget(withoutClause(requestText(c.ask), REASON), again);
+  const dismissed = tellingWords(first);
+  const known = new Set([...dismissed, ...tellingWords(options.join(" "))]);
+  const candidate = tellingWords(again);
+  const isWhole = [...dismissed].every((w) => candidate.has(w));
+  const addsNothing = [...tellingWords(withoutClause(again, LAST_CLAUSE))].every((w) => known.has(w));
+  return isWhole && addsNothing && rewordsRequest({ ask: first, options }, { ...a, ask: again });
+}
 function repeatsSettled(c, a) {
   if (isAskedForChoices(c))
     return false;
+  if (c.id === a.label || sameAsk(c.ask, a.ask))
+    return true;
   if (c.how === "answered")
-    return c.id === a.label || sameAsk(c.ask, a.ask);
-  return c.id === a.label || sameAsk(c.ask, a.ask) || c.kind === a.kind && repeatsSubject(c.ask, a.ask);
+    return false;
+  return c.how === "dismissed" ? repeatsDismissed(c, a) : c.kind === a.kind && repeatsSubject(c.ask, a.ask);
 }
 
 // ../core/domain/clients-antigravity.ts
@@ -7755,6 +7792,18 @@ pr prs`.split(/\s+/));
 function searchTerms(text) {
   return (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => !STOP_WORDS2.has(w) && (w.length > 1 || /\d/.test(w)));
 }
+var THREAD_NUMBERS = /(?:(?<repo>[\w.-]+\/[\w.-]+)?[#!]|\/(?:pull|issues|merge_requests)\/|\b(?:pr|pull request|merge request|mr|issue)[\s-]*)(?<number>\d+)\b|\b(?:prs|pull requests|merge requests|mrs|issues)\s*(?<list>\d+(?:(?:\s*,)?\s*(?:and|or|&)?\s*\d+)*)\b/gi;
+function threadsOf3(ask) {
+  return [...ask.matchAll(THREAD_NUMBERS)].flatMap(({ groups }) => ((groups?.["number"] ?? groups?.["list"])?.match(/\d+/g) ?? []).map((number) => ({
+    number,
+    repo: groups?.["repo"]?.toLowerCase() ?? null
+  })));
+}
+function namesOtherThreads(a, b) {
+  const isSame = (x, y) => x.number === y.number && (x.repo === null || y.repo === null || x.repo === y.repo);
+  const areAllIn = (inner, outer) => inner.every((x) => outer.some((y) => isSame(x, y)));
+  return a.length > 0 && b.length > 0 && !(areAllIn(a, b) && areAllIn(b, a));
+}
 function answerIndex(docs) {
   const postings = new Map;
   const lengths = docs.map((d, n) => {
@@ -7796,10 +7845,12 @@ function rankedEarlier(index, question, skip, top) {
   }
   if (reachable === 0)
     return [];
+  const asked = threadsOf3(question.ask);
   return [...scores].flatMap(([i, score]) => {
     const doc = index.docs[i];
     const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR;
-    return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : [];
+    const isMatch = doc && doc.key !== skip && isLetterScoreEnough && !namesOtherThreads(asked, threadsOf3(doc.ask));
+    return isMatch ? [{ doc, score: score / reachable }] : [];
   }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
 function bestEarlier(index, question, skip) {
@@ -7860,22 +7911,54 @@ function isAnswer(c) {
 }
 var keyOf2 = (q) => `${q.id}@${q.askedAt ?? ""}`;
 var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-function questionHistory(previous, s, place, now) {
+var ANSWERED_BEFORE = /^answered before:\s*/i;
+var bareAnswer = (text) => shortText(text.trim().replace(ANSWERED_BEFORE, "").replace(/^["\u201C](.*?)["\u201D]?\.?$/s, "$1").replace(/\.$/, ""));
+function mayReuseEarlier(c, s) {
+  if (!isAnswer(c))
+    return false;
+  if (ANSWERED_BEFORE.test(c.outcome.trim()))
+    return true;
+  const { turn } = s.ledger;
+  const isAnsweredInDialog = s.dialogQuestions.some((q) => q.turn === turn && q.answer !== undefined && sameAnswer(bareAnswer(q.answer), bareAnswer(c.outcome)));
+  return c.closedBy === "agent" && c.item?.turn === turn && !isAnsweredInDialog;
+}
+function answerOf(c, isReuse, saved, earlier) {
+  const isRepeat = (a) => a.answeredAt < c.at && sameAnswer(bareAnswer(a.answer), bareAnswer(c.outcome));
+  const reused = saved && isRepeat(saved) ? saved : isReuse ? earlier.find(isRepeat) : undefined;
+  if (reused)
+    return { answer: reused.answer, answeredAt: reused.answeredAt };
+  return ANSWERED_BEFORE.test(c.outcome.trim()) ? null : { answer: c.outcome, answeredAt: c.at };
+}
+function questionHistory(previous, s, place, now, listedFor = () => []) {
   const inFlight = answersInFlight(s.ledger.closed, s);
-  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).map((c) => ({
-    id: c.id,
-    ask: c.ask,
-    options: c.item?.options ?? [],
-    askedAt: c.item?.at ?? null,
-    answer: c.outcome,
-    answeredAt: c.at,
-    how: c.how,
-    isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
-    earlier: c.item?.earlier ?? null,
-    isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer)) : false
-  }));
+  const saved = new Map((previous?.questions ?? []).map((q) => [keyOf2(q), q]));
+  const answerTo = (c) => {
+    const { item } = c;
+    const isReuse = mayReuseEarlier(c, s);
+    const found = item && isReuse ? listedFor(item) : [];
+    const known = found.map((e) => ({ answer: e.answer, answeredAt: e.at }));
+    return answerOf(c, isReuse, saved.get(keyOf2({ id: c.id, askedAt: item?.at ?? null })), known);
+  };
+  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).flatMap((c) => {
+    const given = answerTo(c);
+    if (!given)
+      return [];
+    return [
+      {
+        id: c.id,
+        ask: c.ask,
+        options: c.item?.options ?? [],
+        askedAt: c.item?.at ?? null,
+        ...given,
+        how: c.how,
+        isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
+        earlier: c.item?.earlier ?? null,
+        isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(given.answer), shortText(c.item.earlier.answer)) : false
+      }
+    ];
+  });
   const open = new Set(s.ledger.items.map((i) => keyOf2({ id: i.id, askedAt: i.at })));
-  const byKey = new Map((previous?.questions ?? []).map((q) => [keyOf2(q), q]));
+  const byKey = new Map(saved);
   for (const c of s.ledger.closed)
     if (inFlight.has(c.id))
       byKey.delete(keyOf2({ id: c.id, askedAt: c.item?.at ?? null }));
@@ -19137,7 +19220,10 @@ async function writeHistory(place, id, s, now) {
   if (isNothingToWrite)
     return;
   const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
-  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now);
+  const isReuse = s.ledger.closed.some((c) => mayReuseEarlier(c, s));
+  const index = isReuse ? indexOf(place, await readHistory(place), now) : null;
+  const listedFor = (item) => index ? rankedEarlier(index, item, answerKey(place.host, id, item.id), RECORD_MATCHES).map((m) => m.doc) : [];
+  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now, listedFor);
   if (isHistoryChanged(previous, next))
     await place.fs.write(path, JSON.stringify(next));
 }

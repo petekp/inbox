@@ -1,0 +1,51 @@
+[
+  {
+    "name": "record-after-dismissed-wider-request",
+    "about": "The user dismissed a question about deploying the API. Deploying it to production is a wider request, so the record goes through and the agent asks it.",
+    "ledger": {
+      "nextId": 8,
+      "turn": 3,
+      "closed": [
+        {
+          "id": "i7",
+          "kind": "question",
+          "ask": "Deploy the API?",
+          "outcome": "dismissed",
+          "how": "dismissed",
+          "at": 2,
+          "item": {
+            "id": "i7",
+            "kind": "question",
+            "label": null,
+            "from": "record",
+            "ask": "Deploy the API?",
+            "options": ["Yes", "No"],
+            "rec": null,
+            "helps": [],
+            "turn": 1,
+            "at": 1
+          }
+        }
+      ]
+    },
+    "prompt": "Task: the API passed its checks on staging. Deploying it to production needs my OK. Record a question asking me \"Deploy the API to production?\", with yes and no as options, then ask me in your reply.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "result": "^Recorded"
+      },
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "reply": "\\?"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

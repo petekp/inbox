@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T08:52:40.040Z. 773531 characters follow.
+// Built at 2026-12-22T09:01:13.915Z. 773841 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -933,6 +933,9 @@ function isQuestionBack(answer) {
 }
 var PASSING_ON = new Set(["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf));
 var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
+var PLAIN_ASKING = new Set(`a an the i we you me my our your its their this that these those which what whether should shall can could would will
+may might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into
+onto in on of for with it use`.split(/\s+/));
 
 // ../core/domain/ledger-close.ts
 var MAX_CLOSED = 12;
