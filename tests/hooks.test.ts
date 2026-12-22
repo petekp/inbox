@@ -266,7 +266,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       .filter(b => targetOf.has(b.key))
       .map(b => `${targetOf.get(b.key)} ${b.label}`)
     expect(statusButtons, `${look} Status buttons`).toEqual(planned)
-    await pane.press({ key: `show-ask-${page.rows.find(r => statusKeyPlan(r).length > 0)!.id}` })
+    await pane.press({ key: `show-row-${page.rows.find(r => statusKeyPlan(r).length > 0)!.id}` })
     await clock.settle()
     expect(await pane.find({ key: 'status-head' }), `${look} View leaves the Status`).toBeUndefined()
     expect(await pane.find({ key: 'view-d17' }), `${look} View selects the ask that sets the mark`).toBeDefined()

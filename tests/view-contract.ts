@@ -102,6 +102,17 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     ask: BUTTON,
     branch: STYLE,
   },
+  link: {
+    depth: STYLE,
+    kind: KEY,
+    id: KEY,
+    mark: STYLE,
+    tone: STYLE,
+    text: text(r => [r.text]),
+    to: BUTTON,
+    viewLabel: BUTTON,
+    branch: STYLE,
+  },
   more: { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), branch: STYLE },
   fold: {
     depth: STYLE,

@@ -599,6 +599,11 @@ function stem(word) {
 function stems(text3) {
   return new Set([...words(text3)].map(stem));
 }
+function isNamedAlike(a, b) {
+  const [x, y] = [stems(a), stems(b)];
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
+  return short.size > 0 && [...short].every((w) => long.has(w));
+}
 function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
 }
@@ -1465,6 +1470,41 @@ var MARK_LEGEND = [
   }
 ];
 
+// ../core/view/status-links.ts
+var NO_LINK_TARGETS = { prs: [], knownPrs: [], findings: [], repo: null };
+var LINK_ROWS = 2;
+var MIN_SHARED_WORDS = 2;
+function namesFinding(name, title) {
+  const [a, b] = [[...stems(name)], [...stems(title)]];
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word));
+  return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
+}
+var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
+function linksOf(work, targets) {
+  const text3 = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
+  const named = namedPrs(text3, targets.knownPrs, targets.repo).map((ref) => ref.toLowerCase());
+  const prs = targets.prs.filter((pr) => named.includes(pr.ref.toLowerCase())).map((pr) => ({
+    mark: "",
+    tone: null,
+    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+    to: { tab: "prs", id: pr.id },
+    viewLabel: `View ${prNoun(pr.ref)}`
+  }));
+  const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
+    const { mark, tone } = FINDING_GROUPS[f.kind];
+    return { mark, tone, text: f.title, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
+  });
+  return [...prs, ...findings].slice(0, LINK_ROWS);
+}
+var linkRows = (parentId, links, depth, lastBranch) => links.map((link2, n) => ({
+  kind: "link",
+  id: `${parentId}-${link2.to.id}`,
+  depth,
+  ...link2,
+  branch: lastBranch !== null && n < links.length - 1 ? "mid" : lastBranch
+}));
+
 // ../core/view/status-page-parts.ts
 var LISTED_NAMES = 2;
 var namedFoldMore = (n) => `+${n} more`;
@@ -1564,7 +1604,9 @@ function partRows(shown, c, depth) {
     const isWorkRunning = isRunning2 || under.some((ch) => ch.endedAt === null);
     const lone = isOpen(x) && isNamedLikeSubject(x, under) ? under[0] : null;
     const carried = lone ? carriedByChild(lone, c.isHeld(x)) : null;
-    const hasChildren = under.length > 0 && lone === null;
+    const hasChildRows = under.length > 0 && lone === null;
+    const links = linkRows(x.id, c.linksOf(x), depth + 1, hasChildRows ? "mid" : "last");
+    const hasChildren = hasChildRows || links.length > 0;
     const asks = askRows(x.id, c.askSettingMarkOf(x), c.items, depth + 1, hasChildren ? "mid" : "last");
     const ownMark = isIdle ? IDLE_MARK : SUBJECT_MARKS[x.status];
     const ownStall = subjectStall(x, c.isHeld(x), isWorkRunning, c.now);
@@ -1585,7 +1627,7 @@ function partRows(shown, c, depth) {
       foldCount: lone === null ? under.length : 0,
       ask: asks[0]?.ask ?? null
     });
-    rows.push(...asks);
+    rows.push(...asks, ...links);
     if (lone === null)
       rows.push(
         ...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? "last" : "mid", depth + 1))
@@ -5342,11 +5384,6 @@ function holdsEveryWordOf(text3, name) {
   const words3 = stems(name);
   return words3.size > 0 && [...words3].every((w) => said.has(w));
 }
-function isNamedAlike(a, b) {
-  const [x, y] = [stems(a), stems(b)];
-  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
-  return short.size > 0 && [...short].every((w) => long.has(w));
-}
 function withoutRepeatedNow(page, o, isCollapsed) {
   const g = page.goal;
   const nowText = o?.head ? o.head.description || o.head.title : null;
@@ -5388,10 +5425,7 @@ var isHeldTone = (tone) => tone === "needsYou" || tone === "tasks";
 function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
   const [row, ...under] = subjectRows;
   if (row?.kind !== "subject") return m;
-  const work = [
-    ...under.map((r) => r.kind === "child" || r.kind === "more" || r.kind === "ask" ? { ...r, branch: null } : r),
-    ...rest
-  ];
+  const work = [...under.map((r) => "branch" in r ? { ...r, branch: null } : r), ...rest];
   return {
     ...m,
     mark: row.mark,
@@ -5471,6 +5505,9 @@ function buildGoalWithRows(args) {
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false;
     const isRepeatId = (id) => o?.subjects.some((x) => x.id === id && isRepeat(x)) ?? false;
     const workRows = (q) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId);
+    const ownLinks = (drawn) => linkRows(m.id, milestone ? ctx.linksOf(milestone) : [], 1, null).filter(
+      (link2) => !drawn.some((r) => r.kind === "link" && r.to.id === link2.to.id)
+    );
     const hasOwnAsk = m.rows.length > 0;
     const canStandIn = looseCount(m) === 0 && !hasOwnAsk;
     const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null;
@@ -5490,15 +5527,18 @@ function buildGoalWithRows(args) {
         named: p.named.filter(isOtherClosed),
         foldedOpen: p.foldedOpen.filter(isOther)
       };
+      const subjectRows = partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0);
+      const restRows = workRows(rest);
       const asSubject = milestoneAsSubject(
         m,
-        partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0),
-        workRows(rest),
+        subjectRows,
+        [...ownLinks([...subjectRows, ...restRows]), ...restRows],
         workCount(rest)
       );
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
     }
-    const rows = [...m.rows, ...looseRows(m.id, 1), ...workRows(p)];
+    const work = workRows(p);
+    const rows = [...m.rows, ...ownLinks(work), ...looseRows(m.id, 1), ...work];
     return isSeenDone(m, p) ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) };
   };
   const partOf = (n) => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] };
@@ -5516,7 +5556,7 @@ var WAS_LABEL = "Prev: ";
 var WAS_MARK = "\u21A9";
 var WAS_PREFIX = `${WAS_MARK} ${WAS_LABEL}`;
 var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
-function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
+function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO_LINK_TARGETS) {
   const o = s.ledger.overview;
   const sync = statusSync(s);
   const look = o?.lastLookAt ?? null;
@@ -5603,11 +5643,12 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
+    linksOf: (work) => isOpen(work) ? linksOf(work, targets) : [],
     running,
     isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
     now
   };
-  const foldCtx = { ...ctx, running: [] };
+  const foldCtx = { ...ctx, running: [], linksOf: () => [] };
   const loose = running.flatMap((child) => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? "")) return [];
     const holder = subjects.find((x) => x.id === child.subjectId);
@@ -5704,6 +5745,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
+  const { tracked, repo } = sessionPrs(s);
   const { closed } = inbox.needsYou;
   const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map((c) => c.id);
   const rowIds = [...allRows(inbox).map((r) => r.id), ...closedIds, GOAL_KEYS_ID, "session"];
@@ -5712,7 +5754,12 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, collapsed),
+    statusPage: statusPage(s, now, sync.turn, collapsed, {
+      prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
+      knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
+      findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
+      repo
+    }),
     sync,
     drawnVersions: drawnVersions(
       versionsOf,

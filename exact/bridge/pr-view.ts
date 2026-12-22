@@ -282,10 +282,18 @@ export function projectPrs(
   if (view.prs.olderText) rows.push(line('older-prs', view.prs.olderText))
   const waiting = new Map(prRowWaits(openPrViews(view.prs.drawn), view.lastActions).map(row => [row.id, row.isWaiting]))
   const selectable = rows.filter(row => row.kind === 'thread' || row.kind === 'check')
-  for (const [index, row] of selectable.entries()) {
-    row.waiting = waiting.get(row.id) ?? false
-    row.next = selectable[steppedIndex(index, 1, selectable.length)]!.id
-    row.previous = selectable[steppedIndex(index, -1, selectable.length)]!.id
+  const steppedId = (at: number, by: 1 | -1) => selectable[steppedIndex(at, by, selectable.length)]?.id ?? ''
+  let rowsAbove = 0
+  for (const row of rows) {
+    if (selectable[rowsAbove] === row) {
+      row.waiting = waiting.get(row.id) ?? false
+      row.next = steppedId(rowsAbove, 1)
+      row.previous = steppedId(rowsAbove, -1)
+      rowsAbove += 1
+    } else if (row.kind === 'block') {
+      row.next = steppedId(rowsAbove - 1, 1)
+      row.previous = steppedId(rowsAbove, -1)
+    }
   }
   const drawnClosedIds = drawnPrIds(view.prs.drawn)
   const totalClosed = closedTotal(view.prs.closed, drawnClosedIds)

@@ -47,9 +47,8 @@ machine. Run a Codex CLI session with `codex --no-daemon`.
 
 The pane shows one page at a time: **All sessions**, then a session, then a
 session it runs. Press a session's name to open its inbox in the pane. Press
-‹ at the top, or backspace, to go back. The number beside ‹ counts what waits
-on you on the page above and not on this one. Your terminal stays where it
-is. A page from another terminal says so, with **Go to it**.
+‹ at the top, or backspace, to go back. Your terminal stays where it is. A
+page from another terminal says so, with **Go to it**.
 
 These pages show only in the Herdr app pane. Claude Code, the ChatGPT app and
 omp list a coordinator's Herdr delegates in its Status, but not its child

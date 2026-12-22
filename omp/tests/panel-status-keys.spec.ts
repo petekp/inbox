@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { SETTLED_MS, NO_HOLDS, PRESS_GUARD_MS } from '../../core/view/timing'
 import { shownTabs } from '../../core/view/tabs'
 import { cellWidth } from '../../core/domain/text'
+import { prMarkId } from '../../core/view/pr-rows'
 import { statusKeyPlan, statusKeyRows } from '../../core/view/status-keys'
 import { statusListRows } from '../../core/view/status-folds'
 import type { StatusRow } from '../../core/view/status-page'
@@ -23,6 +24,8 @@ import {
   text,
   withCursorOn,
 } from './panel-harness'
+
+const DEMO_LINK_ID = 's1-pr:acme/visor#31'
 
 const goallessScreen = () => {
   const s = demoState(NOW)
@@ -80,7 +83,7 @@ test('on the Status page, the ask under a subject it holds up draws View, named 
   const screen = goallessScreen()
   const page = screen.view.statusPage
   const held = page.rows.filter(r => r.kind === 'ask')
-  expect(statusKeyRows(page).map(t => t.id)).toEqual(['goal', 's2', 's2-ask', 's3-ask', 's1'])
+  expect(statusKeyRows(page).map(t => t.id)).toEqual(['goal', 's2', 's2-ask', 's3-ask', 's1', DEMO_LINK_ID])
   const lines = text(screen, onPage).split('\n')
   const nameAt = (row: StatusRow) => lines.findIndex(l => l.includes(labelOf(row)))
   const buttonAt = (row: StatusRow) => lines.findIndex((l, n) => n > nameAt(row) && l.includes('View '))
@@ -102,11 +105,12 @@ test('on the Status page, the ask under a subject it holds up draws View, named 
   expect(moved[buttonAt(held[0]!)]).not.toContain('↵')
   expect(moved[buttonAt(held[1]!)]).toContain('↵ View question')
   expect(cursorOf(keys(screen, second, 'j'))).toBe('s1')
-  expect(cursorOf(keys(screen, second, 'j', 'j'))).toBe('goal')
+  expect(cursorOf(keys(screen, second, 'j', 'j'))).toBe(DEMO_LINK_ID)
+  expect(cursorOf(keys(screen, second, 'j', 'j', 'j'))).toBe('goal')
   expect(cursorOf(keys(screen, onPage, 'k'))).toBe('s2')
   expect(cursorOf(keys(screen, onPage, 'k', 'k'))).toBe('goal')
   expect(text(screen, onPage).split('\n').at(-1)).toContain('j k select')
-  expect(text(unheldScreen(), onPage)).not.toContain('View ')
+  expect(text(unheldScreen(), onPage)).not.toMatch(/View (question|task)/)
 })
 
 test('View on a Status row shows Asks with the ask that sets its mark selected, by its key or Enter, sends nothing, and holds the ask’s buttons through a second Enter', () => {
@@ -126,6 +130,14 @@ test('View on a Status row shows Asks with the ask that sets its mark selected, 
   expect(keyed(screen, onAsk, 'enter', NOW + PRESS_GUARD_MS).press).toMatchObject({ action: 'answer', id: 'd11' })
 })
 
+test('View PR on a Status row shows the PRs tab with the PR selected and sends nothing', () => {
+  const screen = goallessScreen()
+  const result = keyed(screen, withCursorOn(onPage, DEMO_LINK_ID), 'v', NOW)
+  expect(result.press).toBeUndefined()
+  expect(result.ui).toMatchObject({ tab: 'prs', shownSince: NOW })
+  expect(cursorOf(result.ui)).toBe(prMarkId('acme/visor#31'))
+})
+
 test('a Status row’s View leaves once its asks close, and the selection moves to the row that still has one', () => {
   const s = demoState(NOW)
   const items = s.ledger.items.filter(i => i.id !== 'd11')
@@ -136,8 +148,10 @@ test('a Status row’s View leaves once its asks close, and the selection moves 
   const lines = text(screen, onS3).split('\n')
   const s3 = statusListRows(screen.view.statusPage).find(r => r.id === 's3')!
   expect(s3).toMatchObject({ ask: null, mark: '○' })
-  expect(lines.filter(l => l.includes('View '))).toHaveLength(1)
-  expect(lines.find(l => l.includes('View '))).toContain('↵ View task')
+  const views = lines.filter(l => l.includes('View '))
+  expect(views).toHaveLength(2)
+  expect(views.find(l => l.includes('↵'))).toContain('↵ View task')
+  expect(views.some(l => l.includes('View PR'))).toBe(true)
   expect(cursorOf(keyed(screen, onS3, 'v', NOW).ui)).toBe('d17')
 })
 

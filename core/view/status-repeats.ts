@@ -1,5 +1,5 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
-import { isOpen, stems } from '../domain/status-limits'
+import { isNamedAlike, isOpen, stems } from '../domain/status-limits'
 import { statusListRows, type IsCollapsed } from './status-folds'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
@@ -11,14 +11,6 @@ function holdsEveryWordOf(text: string, name: string): boolean {
   const words = stems(name)
 
   return words.size > 0 && [...words].every(w => said.has(w))
-}
-
-/** Whether two names are named alike: every key word of the one with fewer key words is in the other. */
-function isNamedAlike(a: string, b: string): boolean {
-  const [x, y] = [stems(a), stems(b)]
-  const [short, long] = x.size <= y.size ? [x, y] : [y, x]
-
-  return short.size > 0 && [...short].every(w => long.has(w))
 }
 
 /**
@@ -104,7 +96,7 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
 
 /**
  * A milestone drawn as the subject in its place, from the rows `partRows` gives that subject at depth 0: the
- * subject's row takes the milestone's place on the path, and its ask row and children sit one step in, joined to the milestone's
+ * subject's row takes the milestone's place on the path, and its ask row, links and children sit one step in, joined to the milestone's
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
  * it holds, which its fold counts. A milestone an open ask holds keeps its tone, which counts the asks on all its work. The row draws whichever of the two
  * names has more key words, and the milestone's on a tie.
@@ -117,10 +109,7 @@ export function milestoneAsSubject(
 ): MilestoneRow {
   const [row, ...under] = subjectRows
   if (row?.kind !== 'subject') return m
-  const work = [
-    ...under.map(r => (r.kind === 'child' || r.kind === 'more' || r.kind === 'ask' ? { ...r, branch: null } : r)),
-    ...rest,
-  ]
+  const work = [...under.map(r => ('branch' in r ? { ...r, branch: null } : r)), ...rest]
 
   return {
     ...m,

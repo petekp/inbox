@@ -69,6 +69,7 @@ export type FeatureId =
   | 'pr-fetch-notice'
   | 'help-page'
   | 'status-view-ask'
+  | 'status-view-link'
   | 'status-goal'
   | 'status-named-fold'
   | 'status-parent-fold'

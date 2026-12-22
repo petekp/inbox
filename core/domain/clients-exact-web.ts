@@ -99,6 +99,10 @@ export const EXACT_WEB: LookTable = {
       reason:
         'Shows desktop keyboard shortcuts on wide viewports (>= 960px) and hides them on narrow screens where touch navigation replaces desktop keys, alongside the Sessions scope guide and Indicators.',
     },
+    'status-view-link': {
+      kind: 'different',
+      reason: 'View takes clicks only, with no key, since the Status page selects no row.',
+    },
     'status-view-ask': {
       kind: 'different',
       reason: 'View takes clicks only, with no key, since the Status page selects no row.',

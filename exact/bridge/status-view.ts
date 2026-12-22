@@ -29,12 +29,19 @@ import type { EmptyTab } from '../../core/view/empty-tab'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf } from '../../core/view/status-page-parts'
 import { seenWorkIds, WAS_PREFIX } from '../../core/view/status-page'
+import type { Tab } from '../../types'
 import type { Result } from '../app.contract'
 
 type Inbox = Result<'loadInbox'>
 type Line = Inbox['statusRows'][number]
 export type StatusOptions = { folds: string[]; collapsed: string[] }
 const noStatusOptions: StatusOptions = { folds: [], collapsed: [] }
+
+/** The client's name for each row tab, as its address and `Place.tab` hold it. */
+const CLIENT_TABS: Record<Tab, string> = { needsYou: 'asks', findings: 'findings', prs: 'prs' }
+
+const targetOf = (press: StatusKey['press']): string =>
+  'foldId' in press ? press.foldId : 'id' in press ? press.id : ''
 
 const action = (
   { press, label, emphasis }: StatusKey,
@@ -43,11 +50,12 @@ const action = (
   collapse: press.action === 'toggle-collapse' ? offer(press.id) : '',
   key: '',
   action: press.action,
-  target: 'askId' in press ? press.askId : 'foldId' in press ? press.foldId : 'id' in press ? press.id : '',
+  tab: press.action === 'show-row' ? CLIENT_TABS[press.tab] : '',
+  target: targetOf(press),
   text: 'text' in press ? press.text : '',
   label,
   emphasis,
-  disabled: !['show-ask', 'toggle-fold', 'toggle-collapse'].includes(press.action),
+  disabled: !['show-row', 'toggle-fold', 'toggle-collapse'].includes(press.action),
 })
 
 export function projectStatus(
@@ -123,10 +131,11 @@ export function projectStatus(
         foldOpen: r.foldCount > 0 && !collapsed(r.id),
         ...extras,
       })
-    if (r.kind === 'ask')
+    if (r.kind === 'ask' || r.kind === 'link')
       return line(r.id, r.text, {
         kind: r.kind,
         depth: r.depth,
+        isMutedName: r.kind === 'link',
         mark: r.mark,
         color: toneColor(r.tone),
         branch: r.branch ?? '',

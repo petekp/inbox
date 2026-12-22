@@ -60,7 +60,7 @@ function changeEvents(c: ViewChange, ui: UiState, by: InputKind): UiEvent[] {
   if ('toggleFold' in c)
     return [{ type: 'status-fold', id: c.toggleFold, isOpen: !ui.statusUnfolded.includes(c.toggleFold) }]
 
-  return [{ type: 'show-ask', id: c.showAsk, by }]
+  return [{ type: 'show-row', ...c.showRow, by }]
 }
 
 /**

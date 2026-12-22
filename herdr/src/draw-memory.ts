@@ -8,7 +8,6 @@ import { HeldFades } from './held-fades'
 import { NO_LINES_ABOVE, type LinesAbove } from './held-line'
 import { Heights } from './heights'
 import { InsetWraps } from './inset-wraps'
-import type { BackCount } from './paint-bar'
 import { MessageLook } from './paint-message'
 import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
@@ -42,7 +41,6 @@ export type DrawMemory = {
   timeLeft: ReadonlyMap<string, TimeLeft>
   linesAbove: LinesAbove
   tabCounts: TabCounts
-  backCounts: TabCounts<BackCount>
   heights: Heights
   fetched: FetchedReads
   message: MessageLook
@@ -67,7 +65,6 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   timeLeft: new Map(),
   linesAbove: NO_LINES_ABOVE,
   tabCounts: new TabCounts(),
-  backCounts: new TabCounts<BackCount>(),
   heights: new Heights(),
   fetched: new FetchedReads(),
   message: new MessageLook(),
@@ -83,7 +80,6 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
 export const nextMemory = (last: DrawMemory): DrawMemory => ({
   ...last,
   tabCounts: copied(last.tabCounts),
-  backCounts: copied(last.backCounts),
   heights: copied(last.heights),
   fetched: copied(last.fetched),
   message: copied(last.message),

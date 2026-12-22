@@ -16,6 +16,7 @@ import { viewRequest } from '../bridge/view-request'
 import { fixtureSession } from '../tools/fixture-state'
 import { changeFolds } from '../tools/fold-rules'
 import { advanceMotion } from '../tools/motion-rules'
+import { advanceSelection } from '../tools/selection-rules'
 
 const binding = {
   source: 'demo' as const,
@@ -458,5 +459,68 @@ describe('Parity PR B — PRs tab and Closed list paging', () => {
       disabled: false,
     })
     expect(onPress.versions.get('pr:acme/repo#8')).toBe(onPress.snapshot.prVersion)
+  })
+
+  test('a PR opened from Status opens none of its rows, j and k step to the rows beside it, and the cursor moves to a row once the PR is gone', () => {
+    const now = 1_700_000_000_000
+    const state = fixtureSession(now)
+    const view = sessionView(state, now, SETTLED_MS, NO_HOLDS)
+    const { prLines } = projectPrs(view, { ...state.prViews, isFetching: false }, 'Claude', now)
+    const block = prLines.find(line => line.kind === 'block')
+    const threads = prLines.filter(line => line.kind === 'thread' || line.kind === 'check')
+    const drawnPr = view.prs.drawn.find(d => d.pr.threads.length > 0)
+    if (!drawnPr) throw new Error('Expected a PR with threads in the fixture')
+    const drawn = [40, 41, 42].map(number => {
+      const ref = `acme/visor#${number}`
+      return {
+        ...drawnPr,
+        pr: { ...drawnPr.pr, ref, number, threads: number === 41 ? [] : drawnPr.pr.threads, checks: [] },
+      }
+    })
+    const three = projectPrs({ ...view, prs: { ...view.prs, drawn } }, state.prViews, 'Claude', now).prLines
+    const at = (number: number) => three.findIndex(line => line.id === `pr:acme/visor#${number}`)
+    const rowsIn = (lines: typeof three) => lines.filter(line => line.kind === 'thread').map(line => line.id)
+    const [above, under] = [rowsIn(three.slice(0, at(41))), rowsIn(three.slice(at(42)))]
+    const stepsFrom = (number: number): (string | undefined)[] => [three[at(number)]?.next, three[at(number)]?.previous]
+    expect(stepsFrom(40)).toEqual([above[0], under.at(-1)])
+    expect(stepsFrom(41)).toEqual([under[0], above.at(-1)])
+    expect(stepsFrom(42)).toEqual([under[0], above.at(-1)])
+    const first = threads.find(line => line.waiting)
+    if (!block || !first) throw new Error('Expected a PR with a waiting row in the fixture')
+    const inbox = { key: 'k1', asks: [], findings: [], prLines } as unknown as Result<'loadInbox'>
+    const place = {
+      id: 'k1',
+      name: 'PR check',
+      tab: 'prs',
+      asksExpanded: '',
+      findsExpanded: '',
+      prsExpanded: block.id,
+      asksTop: 0,
+      findsTop: 0,
+      statusTop: 0,
+      prsTop: 0,
+      reply: '',
+      options: [],
+      folds: [],
+      earlier: [],
+      collapsed: [],
+      collapses: [],
+    }
+    const before = {
+      session: 'k1',
+      signature: 's1',
+      asks: '',
+      finds: '',
+      prs: first.id,
+      askIds: [],
+      findIds: [],
+      prIds: threads.map(line => line.id),
+      askIndex: 0,
+      findIndex: 0,
+      prIndex: 0,
+    }
+    expect(advanceSelection(['s2', inbox, place, before]).prs).toBe(block.id)
+    const withoutPr = { ...inbox, prLines: prLines.filter(line => line.id !== block.id) }
+    expect(advanceSelection(['s2', withoutPr, place, before]).prs).toBe(threads[0]?.id ?? '')
   })
 })

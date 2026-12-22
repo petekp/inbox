@@ -36,8 +36,8 @@ const openGoalField = (text: string) => dispatch([{ type: 'open-field', id: GOAL
 
 /** A Status key as a tab key. Remove goal draws out while the goal's press is on its way. */
 function statusKey({ press, label, emphasis, kind }: StatusKey): Key {
-  if (press.action === 'show-ask')
-    return { label, emphasis, run: by => dispatch([{ type: 'show-ask', id: press.askId, by }]) }
+  if (press.action === 'show-row')
+    return { label, emphasis, run: by => dispatch([{ type: 'show-row', tab: press.tab, id: press.id, by }]) }
   if (press.action === 'toggle-fold') return { label, emphasis, run: () => toggleStatusFold(press.foldId) }
   if (press.action === 'toggle-collapse') return { label, emphasis, run: () => toggleParentFold(press.id) }
   if (press.action === 'type-goal') return { label, emphasis, run: () => openGoalField(press.text) }
@@ -164,14 +164,17 @@ export function StatusLine({
       </div>
     )
   }
-  if (row.kind === 'ask')
+  if (row.kind === 'ask' || row.kind === 'link')
     return (
       <div class={row.branch ? `row child branch-${row.branch}` : 'row'} style={rowStyle} {...lineMotion(motion)}>
         <span class={markClassOf(row.tone, false)}>
           <MarkGlyph text={row.mark} />
         </span>
         <div class="content tight">
-          <div class={`tone-${row.tone} clamp`} style={{ '--lines': STATUS_TEXT_LINES }}>
+          <div
+            class={`${row.kind === 'ask' ? `tone-${row.tone}` : 'muted'} clamp`}
+            style={{ '--lines': STATUS_TEXT_LINES }}
+          >
             {row.text}
           </div>
           <Keys keys={statusKeyPlan(row)} />

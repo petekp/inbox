@@ -2,7 +2,6 @@ import { div } from 'gpui-kit'
 import type { Context, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { HELP_COPY } from '../../core/view/help'
-import { countEl } from './paint-tab-count'
 import {
   BUTTON_H,
   CONTROL_GAP,
@@ -16,19 +15,13 @@ import {
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { Bar } from './pane-pages'
-import type { Counted } from './tab-counts'
 
 /** The widest the way back draws its page's name, so a long one leaves the page's own title room. */
 const BACK_MAX_W = 130
 const NARROW_BACK_MAX_W = 64
 
-/** The count beside the way back: the asks that wait on the page above and not on this one. */
-export type BackCount = { id: 'back'; badge: string | null }
-
 type BarParts = {
   bar: Bar
-  /** The count as this draw shows it, or null with no way back. */
-  count: Counted<BackCount> | null
   isHelpShown: boolean
   onBack: (cx: Context) => void
   onHelp: (cx: Context) => void
@@ -50,9 +43,8 @@ const helpIconEl = (t: Theme, isSelected: boolean): Element =>
     .font_semibold()
     .child(HELP_COPY.icon)
 
-function backEl(back: NonNullable<Bar['back']>, { count, onBack }: BarParts, p: Paint): Element {
+function backEl(back: NonNullable<Bar['back']>, onBack: BarParts['onBack'], p: Paint): Element {
   const { t } = p
-  const waiting = back.asks > 0 ? `, ${back.asks} waiting` : ''
 
   return h_flex()
     .id('back')
@@ -63,23 +55,26 @@ function backEl(back: NonNullable<Bar['back']>, { count, onBack }: BarParts, p: 
     .items_center()
     .rounded(FILL_RADIUS)
     .text_color(t.muted)
-    .accessibility_label(`Back to ${back.label}${waiting}`)
-    .hover(s => s.text_color(t.foreground))
-    .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
+    .accessibility_label(`Back to ${back.label}`)
+    .hover(s => s.bg(t.hover))
+    .active(s => s.bg(pressedFillOf(t)))
     .on_click((_e, cx) => onBack(cx))
     .child(
       div()
-        .min_w(0)
+        .flex_none()
         .max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W)
         .truncate()
         .child(`‹ ${back.label}`),
     )
-    .children(count === null || count.badge === null ? [] : [countEl(count, 'needsYou', p)])
 }
 
-/** The bar at the top of every page: the way back to the page above, the page's name, and Help. */
+/**
+ * The bar at the top of every page: the way back to the page above, the page's name, and Help. Equal growing room on each
+ * side keeps the name at the pane's centre, with or without a way back. Neither side narrows below its button, so a long
+ * name takes the room between the two buttons and is cut there.
+ */
 export function barEl(parts: BarParts, p: Paint): Element {
-  const { bar, isHelpShown, onHelp } = parts
+  const { bar, isHelpShown, onBack, onHelp } = parts
   const { t } = p
 
   return h_flex()
@@ -91,27 +86,36 @@ export function barEl(parts: BarParts, p: Paint): Element {
     .items_center()
     .border_b(1)
     .border_color(t.border)
-    .children(bar.back ? [backEl(bar.back, parts, p)] : [])
-    .child(div().id('page-title').flex_1().min_w(0).truncate().font_semibold().child(bar.title))
     .child(
       h_flex()
-        .id('help')
-        .flex_none()
-        .h(BUTTON_H)
-        .px(INSET)
-        .mr(-INSET)
-        .items_center()
-        .rounded(FILL_RADIUS)
-        .accessibility_label(HELP_COPY.name)
-        .when(isHelpShown, e => e.text_color(t.foreground))
-        .when(!isHelpShown, e =>
-          e
-            .text_color(t.muted)
-            .hover(s => s.text_color(t.foreground))
-            .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
-        )
-        .on_click((_e, cx) => onHelp(cx))
-        .child(helpIconEl(t, isHelpShown)),
+        .flex_1()
+        .children(bar.back ? [backEl(bar.back, onBack, p)] : []),
+    )
+    .child(div().id('page-title').min_w(0).truncate().font_semibold().child(bar.title))
+    .child(
+      h_flex()
+        .flex_1()
+        .justify_end()
+        .child(
+          h_flex()
+            .id('help')
+            .flex_none()
+            .h(BUTTON_H)
+            .px(INSET)
+            .mr(-INSET)
+            .items_center()
+            .rounded(FILL_RADIUS)
+            .accessibility_label(HELP_COPY.name)
+            .when(isHelpShown, e => e.text_color(t.foreground))
+            .when(!isHelpShown, e =>
+              e
+                .text_color(t.muted)
+                .hover(s => s.text_color(t.foreground))
+                .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
+            )
+            .on_click((_e, cx) => onHelp(cx))
+            .child(helpIconEl(t, isHelpShown)),
+        ),
     )
 }
 

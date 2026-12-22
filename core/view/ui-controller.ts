@@ -14,6 +14,7 @@ import {
   undoKey,
 } from './ui-controller-reply'
 import {
+  collapsedOf,
   collapseRow,
   foldAll,
   readCursors,
@@ -49,13 +50,13 @@ import {
   type UiStep,
   withCommands,
 } from './ui-controller-types'
-import type { RowNote } from '../../types'
+import type { InputKind, RowNote, Tab } from '../../types'
 
 /** The events the person makes in a look, which count as their use of the list. */
 export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type']>([
   'show-tab',
   'show-help',
-  'show-ask',
+  'show-row',
   'select',
   'step',
   'title-press',
@@ -150,13 +151,16 @@ function withHoldsRead(before: UiState, step: UiStep, now: number): UiStep {
   return isChanged && !hasRead ? { ...step, commands: [...step.commands, { kind: 'read' }] } : step
 }
 
-function showAsk(ui: UiState, view: SessionView, id: string, by: 'click' | 'key', now: number): UiStep {
-  const shown = shownTab(ui, 'needsYou', now)
-  const index = tabWaits(shown, view, 'needsYou').findIndex(r => r.id === id)
-  const selected = withCursor(shown, 'needsYou', { id, index, guard: { by, at: now } })
+function showRow(ui: UiState, view: SessionView, tab: Tab, id: string, by: InputKind, now: number): UiStep {
+  const shown = shownTab(ui, tab, now)
+  const isCollapsed = collapsedOf(shown, view).includes(id)
+  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown)
+  const index = tabWaits(opened.ui, view, tab).findIndex(r => r.id === id)
+  const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } })
   const commands: UiCommand[] = [
-    { kind: 'tab-shown', tab: 'needsYou', startsOver: false },
-    { kind: 'reveal', tab: 'needsYou', id, closedId: null },
+    ...opened.commands,
+    { kind: 'tab-shown', tab, startsOver: false },
+    { kind: 'reveal', tab, id, closedId: null },
   ]
 
   return withCommands(selected, ...commands)
@@ -188,8 +192,8 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return withCommands(shownTab(ui, e.tab, now), { kind: 'tab-shown', tab: e.tab, startsOver: false })
     case 'show-help':
       return withCommands(helpShown(ui, e.isShown, now))
-    case 'show-ask':
-      return showAsk(ui, view, e.id, e.by, now)
+    case 'show-row':
+      return showRow(ui, view, e.tab, e.id, e.by, now)
     case 'select':
       return withCommands(selectRow(ui, view, e.tab, e.id, e.by, now))
     case 'step':

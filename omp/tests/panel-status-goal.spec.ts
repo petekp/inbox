@@ -86,7 +86,7 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text at the text 
   const names = lines[lineAt(lines, 'Fixes built, Announced')]
   expect(names?.trim()).toBe('Fixes built, Announced')
   expect(names?.indexOf('Fixes')).toBe(textColumn)
-  expect(statusKeyRows(page).map(t => t.id)).toEqual(['goal', 's1', 's2'])
+  expect(statusKeyRows(page).map(t => t.id)).toEqual(['goal', 's1', 's1-pr:acme/visor#31', 's2'])
   expect(lineAt(lines, '✓ Fixes built')).toBe(-1)
   expect(lineAt(lines, 'Now:')).toBe(-1)
   expect(lineAt(lines, page.head!.title)).toBeGreaterThan(lineAt(lines, 'Fixes built, Announced'))
@@ -154,7 +154,7 @@ test('e on the goal’s Edit opens the field with the goal in it in place of the
 
 test('Set a goal is the only button on a page with no goal and no held subject, at the right end of the Goal heading row above the line that says no goal is set, and is selected ahead of the subjects: it is keyed, up and down still scroll, and s opens an empty goal field above the head', () => {
   const screen = screenWith({})
-  expect(statusKeyRows(screen.view.statusPage).map(t => t.id)).toEqual(['goal', 's1', 's2'])
+  expect(statusKeyRows(screen.view.statusPage).map(t => t.id)).toEqual(['goal', 's1', 's1-pr:acme/visor#31', 's2'])
   const shown = text(screen, onPage).split('\n')
   expect(lineAt(shown, 'Goal ─')).toBe(lineAt(shown, '↵ Set a goal'))
   expect(lineAt(shown, '↵ Set a goal')).toBeLessThan(lineAt(shown, 'No goal yet.'))
