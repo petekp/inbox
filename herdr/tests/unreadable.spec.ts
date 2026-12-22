@@ -10,6 +10,7 @@ import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { screenOf } from '../src/screen'
 import { demoEnvelopeText, lookPresses, uiOn } from './fixtures'
+import { allOf, openPanel, setExtraTerminals } from './gpui-stand-in'
 
 const now = 1_700_000_000_000
 const TOO_LARGE = new Error('herdr.readTextFile: Text file exceeds 1 MiB')
@@ -135,4 +136,31 @@ test('the panel of a too large Codex session offers no /inbox, and a whole file 
   const read = await placesOver(new Map([['s0.json', demoEnvelopeText()]]))(null).read('s0', NO_WAIT)
   if (read.is !== 'read') throw new Error(`read as ${read.is}`)
   expect(screenOf(session('Claude', null, null), read, uiOn('needsYou'), lookPresses(read)).is).toBe('inbox')
+})
+
+test('a notice about a session Group cannot read scrolls with the rows, so the footer keeps its place', async () => {
+  const panel = await openPanel()
+  setExtraTerminals([
+    {
+      address: 't4',
+      labels: {
+        [SESSION_LABEL]: 's-child-coord',
+        'fleet.parent': 't1',
+        'fleet.role': 'coordinator',
+        'inbox.title': 'Child Coord',
+      },
+      program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
+    },
+  ])
+  panel.paint()
+  await panel.settle()
+  const root = panel.paint()
+  const list = allOf(root).find(n => n.scroll !== null)
+  if (!list) throw new Error('Missing list')
+  const isNotice = (n: { text: string | null }) => n.text?.includes('"Child Coord" is damaged') === true
+  expect(allOf(root).filter(isNotice)).toHaveLength(1)
+  expect(allOf(list).filter(isNotice)).toHaveLength(1)
+  setExtraTerminals([])
 })

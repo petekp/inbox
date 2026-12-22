@@ -10,6 +10,7 @@ import {
 import { isSupportingPart } from '../../core/view/row-parts'
 import type { RowPart } from '../../core/view/row-parts'
 import {
+  BANNER_GAP_PT,
   BUTTON_BORDER_PT,
   BUTTON_PAD_X_PT,
   CHILD_GAP_PT,
@@ -210,6 +211,8 @@ export const HEAD_GAP = HEAD_GAP_PT
 export const LIST_MARGIN = LIST_MARGIN_PT
 /** Text to the buttons under it, and one button to the next. */
 export const CONTROL_GAP = CONTROL_GAP_PT
+/** Two banners in a list, one under the other. */
+export const BANNER_GAP = BANNER_GAP_PT
 /** Two sections, such as two groups or two PRs. A rule between them sits halfway. */
 export const SECTION_GAP = SECTION_GAP_PT
 /** The panel's padding on every side. */

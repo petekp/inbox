@@ -30,7 +30,10 @@ const OWN_INBOX_AGENTS: readonly string[] = [AGENT_NAMES['claude-code'], AGENT_N
 /** Whether `/inbox here` opens the agent's own inbox in its terminal. The Codex CLI and Antigravity have none there. */
 export const opensOwnInbox = (agent: string | null): boolean => agent !== null && OWN_INBOX_AGENTS.includes(agent)
 
-export const HERDR_SIZE_TEXT = 'Herdr can only read files up to 1 MB'
+/** What a person types in Claude Code's or omp's terminal to open that agent's own inbox. */
+export const OPEN_HERE_COMMAND = '/inbox here'
+
+export const HERDR_SIZE_TEXT = 'Herdr can only read files up to 1\u00a0MB'
 export const WINDOWS_TEXT = 'Reading an inbox on a Windows machine from another machine is not supported yet.'
 export const UPDATE_PANEL_TEXT = 'Update the inbox on this computer, then start an agent in Herdr to update this panel.'
 
@@ -48,11 +51,9 @@ function namesText(names: readonly string[]): string {
 function openThereText(isOne: boolean, canOpen: boolean): string {
   if (canOpen)
     return isOne
-      ? 'In its terminal, type "/inbox here" to open it there.'
-      : 'In each terminal, type "/inbox here" to open it there.'
-  return isOne
-    ? 'Until then, read what its agent needs in its terminal.'
-    : 'Until then, read what each agent needs in its terminal.'
+      ? `In its terminal, type "${OPEN_HERE_COMMAND}" to open it there.`
+      : `In each terminal, type "${OPEN_HERE_COMMAND}" to open it there.`
+  return isOne ? 'To see what its agent needs, read its terminal.' : 'To see what each agent needs, read its terminal.'
 }
 
 type Notice = { lead: string; body: string }

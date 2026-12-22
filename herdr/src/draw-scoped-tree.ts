@@ -28,6 +28,10 @@ type TreeAsks = {
   section?: readonly ScopedStatusNode[]
 }
 
+/** A page's notices as the first blocks of its list, so a tall stack of them scrolls with the rows and the footer stays. */
+export const bannerBlocks = (banners: readonly BannerView[]): Block[] =>
+  banners.map((banner, i) => ({ kind: 'banner', id: `page-banner-${i}`, banner, buttons: [], feedback: null }))
+
 export function degradedBanners(view: ScopedView): BannerView[] {
   return degradedNotices(view.degradedSources).map(notice => ({ kind: 'update-failed', tone: 'warning', ...notice }))
 }

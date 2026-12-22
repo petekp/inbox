@@ -6,7 +6,13 @@ import { withRowVersionsOf } from '../../core/view/press-preconditions'
 import { withDialogRow } from '../../core/view/dialog-row'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { SessionView } from '../../core/view/session-view'
-import { HERDR_SIZE_TEXT, opensOwnInbox, UPDATE_PANEL_TEXT, WINDOWS_TEXT } from '../../core/view/degraded'
+import {
+  HERDR_SIZE_TEXT,
+  OPEN_HERE_COMMAND,
+  opensOwnInbox,
+  UPDATE_PANEL_TEXT,
+  WINDOWS_TEXT,
+} from '../../core/view/degraded'
 import type { UnreadableCause } from '../../core/view/degraded'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
@@ -84,8 +90,8 @@ function noInboxHint(followed: Extract<Followed, { is: 'no-inbox' }>): string {
 /** The message in place of an inbox the look cannot read, by `cause`, with what the person can do about it. */
 function unreadableMessage(cause: UnreadableCause, agent: string | null): Screen {
   const openThere = opensOwnInbox(agent)
-    ? 'In the agent\'s terminal, type "/inbox here" to open it there.'
-    : 'Until then, read what the agent needs in its terminal.'
+    ? `In the agent's terminal, type "${OPEN_HERE_COMMAND}" to open it there.`
+    : 'To see what the agent needs, read its terminal.'
   switch (cause) {
     case 'too-large':
       return message('This inbox is too large to show here', `${HERDR_SIZE_TEXT}. ${openThere}`, true)

@@ -1,6 +1,7 @@
 import { ROW_PAD_PT } from '../../core/view/layout'
 import type { Block, RowBlock } from './blocks'
 import {
+  BANNER_GAP,
   CHILD_GAP,
   CONTROL_GAP,
   HEAD_GAP,
@@ -73,6 +74,7 @@ function gapBetween(prev: Block, b: Block): number {
   if (prev.kind === 'rule' || b.kind === 'rule') return SECTION_GAP / 2
   if (prev.kind === 'note' && prev.isHead && b.kind === 'note' && b.isHead) return INSIDE_GAP
   if (prev.kind === 'line' && b.kind === 'line') return CONTROL_GAP
+  if (prev.kind === 'banner' && b.kind === 'banner') return BANNER_GAP
   if (prev.kind === 'line' || prev.kind === 'banner' || b.kind === 'heading') return SECTION_GAP
 
   return itemGap(prev, b)
