@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T04:47:38.590Z. 770189 characters follow.
+// Built at 2026-12-22T07:25:13.477Z. 771491 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -10057,6 +10057,7 @@ class PaneWidth {
   isChecking;
   windowWidth = 0;
   isPlaced = false;
+  reported = null;
   settled = null;
   asked = null;
   timer = null;
@@ -10069,12 +10070,19 @@ class PaneWidth {
     const isDrawn = Number.isFinite(width) && width > 0;
     if (!isDrawn || this.isChecking())
       return;
+    this.reported = width;
     this.place(width);
     this.timer?.cancel();
     this.timer = cx.timer.after(SETTLE_MS, () => {
       this.place(width);
       this.settle(width);
     });
+  }
+  tracked(cx) {
+    const { reported } = this;
+    if (this.isPlaced || reported === null || this.ownPane() === undefined)
+      return;
+    cx.spawn(async () => this.place(reported));
   }
   close() {
     this.timer?.cancel();
@@ -10153,6 +10161,7 @@ var PART_KEYS = {
   name: (s) => s.kind === "heading" ? s.text : `${s.name} ${s.nameTone ?? ""}`,
   under: (s) => s.kind === "heading" ? "" : s.under.map((l) => l.text).join(`
 `),
+  was: (s) => s.kind === "heading" ? "" : s.was ?? "",
   buttons: (s) => s.buttons.map((b) => b.label).join(`
 `)
 };
@@ -10226,6 +10235,7 @@ function withPartsOf(b, from, parts) {
     name: held("name") ? from.name : b.name,
     nameTone: held("name") ? from.nameTone : b.nameTone,
     under: held("under") ? from.under : b.under,
+    was: held("was") ? from.was : b.was,
     buttons: held("buttons") ? from.buttons : b.buttons
   };
 }
@@ -10846,7 +10856,7 @@ var isTitle = (b) => b.kind === "heading" && !b.isLabel || b.kind === "caption";
 var isOneLineRow = (r) => !r.isSelected && r.body.length === 0 && r.settled === null && r.feedback === null && r.heldLine === undefined;
 function isOneLine(b) {
   if (b.kind === "status")
-    return b.under.length === 0 && b.buttons.length === 0;
+    return b.under.length === 0 && !b.was && b.buttons.length === 0;
   if (b.kind === "row")
     return isOneLineRow(b);
   return b.kind === "note" || b.kind === "fold" || b.kind === "more";
@@ -11560,8 +11570,8 @@ function boxFadeOf(b, m, isMeasured, startsAt, p) {
 
 // src/paint-kind-fade.ts
 function kindFadeEl(el, key, s, size, boxFadesAt, p) {
-  const { height, from, boxAt } = size;
-  const swapInAt = height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 });
+  const { height, from, boxAt, slackPx } = size;
+  const swapInAt = height === undefined ? null : boxAt + enterDelayMs(height, { x: from ?? height, v: 0 }, slackPx);
   const boxOpenAt = boxFadesAt === undefined ? swapInAt : boxFadesAt;
   const inAt = swapInAt === null || boxOpenAt === null ? null : Math.max(swapInAt, boxOpenAt);
   const fade = swapPartFade(s, inAt);
@@ -11669,10 +11679,12 @@ function spaceEl(s, p, columns) {
   const box = springHeight(div7().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
 }
+var BANNER_SLACK_PX = 0.5;
 function kindSizeOf(b, m, s, p) {
   const height = s.isOut ? undefined : s.formKey !== null ? p.heights.get(s.formKey) : fitHeight(b, { ...m, former: null }, p);
   const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height;
-  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now };
+  const slackPx = b.kind === "banner" ? BANNER_SLACK_PX : undefined;
+  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now, slackPx };
 }
 function spacedEls(shown, paint, el) {
   const { blocks, p } = paint.reflow.begin(shown, paint);
@@ -11788,6 +11800,7 @@ function edgesOf(scroll) {
     isBelow: y + scroll.viewport_size().height < scroll.content_size().height - END_SLACK
   };
 }
+var ROWS_START = 1;
 var EDGES = "list edges";
 var EDGE_READ_LEASE_MS = 1000;
 
@@ -11806,8 +11819,8 @@ class ListScroll {
   startOver(place) {
     this.handles.get(place)?.scroll_to_item(0);
   }
-  scrollToItem(place, index) {
-    this.handles.get(place)?.scroll_to_item(index);
+  scrollToTop(place, index) {
+    this.handles.get(place)?.scroll_to_item(index + ROWS_START);
   }
   startAllOver() {
     for (const place of this.handles.keys())
@@ -11849,7 +11862,7 @@ class ListScroll {
     return was.isAbove !== now.isAbove || was.isBelow !== now.isBelow;
   }
 }
-function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }) {
+function listEl({ p, scroll, place, cx, rows, topRow, onHeight, onUse, onClick }) {
   const handle = scroll?.of(place) ?? null;
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES;
   const used = (cx) => {
@@ -11857,7 +11870,8 @@ function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }) {
     onUse(cx);
   };
   scroll?.watch(cx, place);
-  return div9().flex_1().min_h(0).relative().child(v_flex5().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().pb(END_SPACE).on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click(() => onClick()).child(div9().flex_none().h(EDGE)).children(rows)).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
+  const withEnd = [...rows, div9().flex_none().h(END_SPACE)];
+  return div9().flex_1().min_h(0).relative().child(v_flex5().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click(() => onClick()).child(div9().flex_none().h(EDGE)).children(topRow === null ? withEnd : withEnd.slice(0, topRow)).when(topRow !== null, (e) => e.child(v_flex5().flex_none().max_h_full().children(withEnd.slice(topRow ?? 0))))).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
 }
 
 // src/draw-help.ts
@@ -12937,17 +12951,14 @@ function foldOf(p, isCollapsed) {
   });
   return { fold: { isFolded, count: p.foldCount, level: foldLevelOf(p), toggle } };
 }
-function underLines(text, merged, was) {
+function underLines(text, merged) {
   const muted = (t) => t === null ? [] : [{ text: t, level: "muted" }];
-  return [
-    ...text ? [text] : [],
-    ...muted(merged ? mergedLine(merged, (t) => cellWidth(t) <= MERGED_CELLS) : null),
-    ...was ? [{ text: `${WAS_PREFIX}${was}`, level: WAS_LEVEL }] : []
-  ];
+  return [...text ? [text] : [], ...muted(merged ? mergedLine(merged, (t) => cellWidth(t) <= MERGED_CELLS) : null)];
 }
+var wasLine = (was) => was ? `${WAS_PREFIX}${was}` : null;
 function rowBlocks(row, isUnfolded, isCollapsed, presses) {
   if (row.kind === "subject") {
-    const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged, row.was);
+    const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged);
     return [
       {
         kind: "status",
@@ -12959,6 +12970,7 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
         nameLevel: nameLevelOf(row, "plain"),
         stall: row.stall,
         under,
+        was: wasLine(row.was),
         buttons: keyButtons(row.id, statusKeyPlan(row)),
         ...foldOf(row, isCollapsed),
         ...hasTreeDown(row, isCollapsed) ? { tree: [{ depth: row.depth, is: "down" }] } : {}
@@ -12993,7 +13005,7 @@ function rowBlocks(row, isUnfolded, isCollapsed, presses) {
         isBold: false,
         nameLevel: nameLevelOf(row, "muted"),
         stall: null,
-        under: underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, null, null),
+        under: underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, null),
         buttons: [],
         ...row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}
       }
@@ -13087,7 +13099,8 @@ function milestoneBlock(m, lineAbove, hasWork, isUnfolded, isCollapsed) {
     isBold: m.isBold,
     nameLevel: nameLevelOf(m, m.isMuted ? "muted" : "plain"),
     stall: x?.stall ?? null,
-    under: underLines(m.text ? { text: m.text, level: textLevelOf(m) } : null, x?.merged ?? null, m.was),
+    under: underLines(m.text ? { text: m.text, level: textLevelOf(m) } : null, x?.merged ?? null),
+    was: wasLine(m.was),
     buttons: keyButtons(m.id, milestoneKeyPlan(m)),
     ...foldOf(m, isCollapsed),
     path,
@@ -13448,7 +13461,7 @@ function tabListBlocks(screen, ui) {
   return rowTabBlocks(screen, ui, ui.tab);
 }
 
-// src/unreadable.ts
+// ../core/remote/unreadable.ts
 function unreadableOf(read) {
   switch (read?.is) {
     case "too-large":
@@ -14770,7 +14783,7 @@ function statusEl(s, p, isInert) {
       ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
   ] : foldLeftEls(s.id, left, p);
-  return nestedEl(v_flex9(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex7().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(linePress !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined).when(toggle === undefined && s.click !== undefined, (x) => s.click ? x.tooltip(s.click.label) : x)).child(partEl("mark", markEl(s.mark, t))).child(partEl("name", h_flex7().relative().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE}`))).child(lastWordEl(nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`), [...stall, ...chevron]))))).child(partEl("under", v_flex9().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div16().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
+  return nestedEl(v_flex9(), `indent ${s.id}`, s.depth, p).pl(EDGE).child(h_flex7().id(`fold ${s.id}`).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(linePress !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined).when(toggle === undefined && s.click !== undefined, (x) => s.click ? x.tooltip(s.click.label) : x)).child(partEl("mark", markEl(s.mark, t))).child(partEl("name", h_flex7().relative().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE}`))).child(lastWordEl(nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`), [...stall, ...chevron]))))).child(partEl("under", v_flex9().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted))))).child(partEl("was", v_flex9().children(s.was ? [lineEl(s.was, faintOf(t))] : []))).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div16().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
 }
 
 // src/paint-row.ts
@@ -15439,6 +15452,7 @@ function inboxScreenEl(args) {
     banners,
     trimmedNote,
     blocks,
+    topRow,
     isHelpShown,
     tab,
     paint,
@@ -15452,6 +15466,7 @@ function inboxScreenEl(args) {
     place: listPlace ?? (isHelpShown ? "help" : tab),
     cx,
     rows: spacedEls(blocks, paint, blockEl),
+    topRow,
     onHeight: args.onListHeight,
     onUse: args.onListUse,
     onClick: args.onListClick
@@ -15465,9 +15480,11 @@ var REREAD_MS = 1e4;
 var REMOTE_REREAD_MS = 2000;
 var AGE_TICK_MS = 60000;
 var LOOK_GAP_MS = 3 * LOOK_TICK_MS;
-function ownPaneId(knownPane, panes, tab, terminals, followed) {
+function ownPaneId(knownPane, panes, tab, terminals, followed, { isBeside, current }) {
   if (knownPane)
     return knownPane;
+  if (isBeside)
+    return panes.some((p) => p.pane === current && p.mod === "inbox") ? current : undefined;
   const inboxPanes = panes.filter((p) => p.tab === tab && p.mod === "inbox").map((p) => p.pane);
   if (inboxPanes.length === 1)
     return inboxPanes[0];
@@ -15638,7 +15655,10 @@ function renderInboxView(host, env, cx) {
   const footerExtra = buildFooterExtra(host, footer);
   const activeTab = isZoomed ? "overview" : ui.tab;
   const tracksOf = isAll ? `scoped:all ${host.scopes.isHelpShown}` : isGroup ? `scoped:fleet:${coreScope.rootKey} ${host.scopes.isHelpShown}` : `${host.sessionId} ${ui.tab} ${ui.isHelpShown}`;
-  const isFirst = tracksOf !== host.tracksOf;
+  const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown;
+  const jumpTarget = isZoomed && !helpShown ? host.scopes.pendingScrollBlockId : null;
+  const isJumpStart = jumpTarget !== null && host.movedAt > host.tracks.drawnAt;
+  const isFirst = tracksOf !== host.tracksOf || isJumpStart;
   const resized = host.heights.takeResized();
   let isForming = false;
   const paint = {
@@ -15693,7 +15713,6 @@ function renderInboxView(host, env, cx) {
     return root.when(host.focus !== null, (e) => host.focus ? e.track_focus(host.focus) : e).on_key_down((event, keyCx) => host.onKey(event.keystroke, [], [], keyCx)).child(message.el).child(footerEl(footerTabs, false, paint, footerAncestors, footerExtra));
   }
   host.message.forget();
-  const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown;
   const inboxScreen = !isZoomed && screen?.is === "inbox" ? screen : null;
   const sourceBlocks = helpShown ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey)) : scoped ? [...bannerBlocks(scoped.banners), ...scoped.blocks] : inboxScreen ? inboxScreen.blocks : [];
   const shown = host.spentLeaves.drew(sourceBlocks, now, isFirst);
@@ -15703,10 +15722,9 @@ function renderInboxView(host, env, cx) {
   const thisDraw = drawOf(activeTab, waits, isZoomed ? [] : host.queue.outs, isZoomed ? null : host.read);
   const isAnswer = !isZoomed && isAnswerDraw(host.lastDraw, thisDraw, sessionViews?.published ?? null);
   host.lastDraw = thisDraw;
-  const jumpTarget = isZoomed && !helpShown ? host.scopes.pendingScrollBlockId : null;
   const isOwnMove = host.movedAt > host.tracks.drawnAt;
   const isInput = isAnswer || isOwnMove;
-  isForming = host.heights.isForming(isFirst, now, isInput) || jumpTarget !== null;
+  isForming = host.heights.isForming(isFirst, now, isInput);
   const lastAbove = isFirst ? NO_LINES_ABOVE : host.linesAbove;
   const isAnsweredOnly = isAnswer && !isOwnMove;
   const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, host.fades);
@@ -15724,11 +15742,13 @@ function renderInboxView(host, env, cx) {
   host.timeLeft = timeLeftDraws(moved.blocks, host.timeLeft, now);
   paint.timeLeft = host.timeLeft;
   const listPlace = helpShown ? "help" : isGroup ? "group" : isAll ? "all" : activeTab;
-  if (jumpTarget !== null) {
-    const idx = moved.blocks.findIndex((b) => b.id === jumpTarget);
-    if (idx >= 0)
-      host.scroll?.scrollToItem(listPlace, idx + 1);
-    host.scopes.pendingScrollBlockId = null;
+  const jumpRow = jumpTarget === null ? -1 : moved.blocks.findIndex((b) => b.id === jumpTarget);
+  const topRow = jumpRow >= 0 ? jumpRow : null;
+  if (!isForming) {
+    if (topRow !== null)
+      host.scroll?.scrollToTop(listPlace, topRow);
+    if (jumpTarget !== null)
+      host.scopes.pendingScrollBlockId = null;
   }
   const listInput = (listCx) => {
     if (isZoomed)
@@ -15751,6 +15771,7 @@ function renderInboxView(host, env, cx) {
     banners: screen?.is === "inbox" ? screen.banners : [],
     trimmedNote: !isZoomed && screen?.is === "inbox" ? screen.trimmedNote : null,
     blocks: moved.blocks,
+    topRow,
     isHelpShown: helpShown,
     tab: activeTab,
     paint,
@@ -15775,7 +15796,8 @@ function renderInboxView(host, env, cx) {
     host.tabCounts.nextAt,
     host.insets.nextAt,
     host.reflow.nextAt,
-    scoped?.wakeAt ?? null
+    scoped?.wakeAt ?? null,
+    jumpTarget === null ? null : now + NEXT_FRAME_MS
   ]);
   if (wakeAt !== null)
     host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), (c) => c.notify());
@@ -18602,7 +18624,8 @@ class Inbox extends View {
     });
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx);
     const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords);
-    const besidePane = placement.beside === undefined ? undefined : ownPane;
+    const isBeside = placement.beside !== undefined;
+    const besidePane = isBeside ? ownPane : undefined;
     const { shared, setShared } = herdr;
     const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane);
     if (beside.isChanged && setShared)
@@ -18614,7 +18637,8 @@ class Inbox extends View {
     this.followed = follow2(where, this.tab, this.last, (cli) => this.codexDaemon.isOn(cli, Date.now(), cx));
     if (this.followed.is !== "no-terminal")
       this.last = this.followed.terminal;
-    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last);
+    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last, { isBeside, current: this.pane });
+    this.width.tracked(cx);
     labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last);
     this.shownView = this.settledView();
     if (isPinnedScope(this.shownView.scope)) {
