@@ -1,5 +1,3 @@
-import { childStarted, childWorked, delegatesSettled } from '../core/domain/children'
-import type { HerdrAgent } from '../core/remote/herdr'
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { applyExchangeUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
@@ -11,44 +9,24 @@ import { screenText } from '../core/domain/inbox-text'
 import type { StatusCallInput } from '../core/domain/status-prompt'
 import { askStatus } from '../core/domain/status'
 import type { StatusAnswer } from '../core/domain/status'
-import { childEnded, lookEnded, lookStarted } from '../core/domain/status-children'
 import { emptySession } from '../core/view/session-files'
 import { appliedStatus, failedStatus, isStatusCallCurrent } from '../core/runtime/session-status'
 import { statusCallPrompt } from '../core/runtime/status-records'
 import type { StatusExchange, StatusRecord } from '../core/runtime/status-records'
 import { statusPage } from '../core/view/status-page'
-import { goalPressed } from '../core/domain/goal-press'
-import { GOAL_KEYS_ID } from '../core/view/status-keys'
-import type { RowPress } from '../core/domain/presses'
 import type { StatusPage } from '../core/view/status-page'
-import type { CallKind, ChildKind, Exchange, HostTask, Item, Ledger, Place, Session } from '../types'
+import type { CallKind, Exchange, HostTask, Ledger, Place, Session } from '../types'
 import { factsAfter, factsForPage } from './status-facts'
 import { piecesForPage } from './status-rule-helpers'
 import type { Facts, FactsChange } from './status-facts'
 import { pageText } from './status-page-text'
+import { withEvent } from './status-replay-events'
+import type { HostEvent } from './status-replay-events'
 import { HOSTS, limitMs } from './model-agents'
 import type { Agent } from './model-agents'
 
 /** Per-attempt / per-call delivery outcome. Operational failures are excluded from semantic tallies. */
 type CallOutcome = 'delivered' | 'malformed' | 'timeout' | 'overLimit' | 'infraError'
-
-/** Something a host reports between calls, which the replay runs through the host's own reducers. */
-type HostEvent =
-  | { child: 'start'; ref: string; kind: ChildKind; name: string }
-  | { child: 'act'; ref: string }
-  | { child: 'end'; ref: string }
-  /** The delegate with `ref` finishes: Herdr shows it done, and every other running delegate still working. */
-  | { child: 'finish'; ref: string }
-  /** Herdr shows the delegate with `ref` working, with `focus` as its session's focus. */
-  | { child: 'focus'; ref: string; focus: string }
-  /** The person shows the Status tab for this many seconds. */
-  | { look: number }
-  /** An ask opens or closes, in a replay that runs no ledger call. */
-  | { askOpens: { id: string; ask: string; kind?: Item['kind']; options?: string[] } }
-  | { askCloses: string }
-  /** The person presses Remove goal, or types a goal, through the host's own press. */
-  | { press: 'remove-goal' }
-  | { press: 'type'; text: string }
 
 /** The Status call a step runs, and what it reads. */
 type StepCall =
@@ -170,52 +148,6 @@ export type StepResult = {
 const REPLAY_START = Date.UTC(2026, 9, 1, 9, 0)
 
 export const minutes = (m: number) => REPLAY_START + m * 60_000
-
-function itemOf(e: Extract<HostEvent, { askOpens: unknown }>['askOpens'], turn: number, at: number): Item {
-  return {
-    id: e.id,
-    kind: e.kind ?? 'question',
-    label: null,
-    ask: e.ask,
-    options: e.options ?? [],
-    rec: null,
-    helps: [],
-    turn,
-    at,
-    from: 'record',
-  }
-}
-
-/** What Herdr shows at `now`: every running delegate working, but the one with `ref` as `shown` says. */
-function herdrShows(o: Ledger['overview'], ref: string, shown: HerdrAgent, now: number): Ledger['overview'] {
-  const running = (o?.children ?? []).filter(c => c.kind === 'delegate' && c.endedAt === null)
-  const agent = (r: string): HerdrAgent => (r === ref ? shown : { status: 'working', focus: null })
-
-  return delegatesSettled(o, new Map(running.map(c => [c.ref.replace(/^herdr:/, ''), agent(c.ref)])), now)
-}
-
-function withEvent(s: Session, e: HostEvent, now: number): Session {
-  const o = s.ledger.overview
-  const withStatus = (overview: Ledger['overview']) => ({ ...s, ledger: { ...s.ledger, overview } })
-  if ('child' in e) {
-    if (e.child === 'start') return withStatus(childStarted(o, e, now))
-    if (e.child === 'finish') return withStatus(herdrShows(o, e.ref, { status: 'done', focus: null }, now))
-    if (e.child === 'focus') return withStatus(herdrShows(o, e.ref, { status: 'working', focus: e.focus }, now))
-    return withStatus(e.child === 'act' ? childWorked(o, e.ref, now) : childEnded(o, e.ref, now))
-  }
-  if ('look' in e) return withStatus(lookEnded(lookStarted(o, now), now + e.look * 1000, 'all'))
-  if ('press' in e) {
-    const press: RowPress =
-      e.press === 'type' ? { action: 'type', id: GOAL_KEYS_ID, text: e.text } : { action: e.press, id: GOAL_KEYS_ID }
-    const r = goalPressed(s.ledger, press, kind => ({ kind, action: GOAL_KEYS_ID, text: e.press, at: now }), now)
-    // A Remove goal press with no goal set finds nothing, as in the product; the step's rules report the miss.
-    return 'stale' in r ? s : { ...s, ledger: r.ledger }
-  }
-  if ('askOpens' in e)
-    return { ...s, ledger: { ...s.ledger, items: [...s.ledger.items, itemOf(e.askOpens, s.ledger.turn, now)] } }
-
-  return { ...s, ledger: { ...s.ledger, items: s.ledger.items.filter(i => i.id !== e.askCloses) } }
-}
 
 async function timed(
   deps: ReplayDeps,
