@@ -183,3 +183,64 @@ test('a terminal row’s button, open or collapsed, draws every line out to the 
     await pane.unmount()
   }
 })
+
+const failedCheck = (name: string) => ({
+  __typename: 'CheckRun',
+  name,
+  workflowName: 'Continuous integration',
+  status: 'COMPLETED',
+  conclusion: 'FAILURE',
+  startedAt: '1970-01-01T00:00:00Z',
+  completedAt: '1970-01-01T00:10:00Z',
+})
+
+test('a narrow terminal cuts a check’s long workflow name before the check’s own name, and keeps the row’s age at its right edge', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.ghAnswers.push(
+    {
+      match: argv => argv.includes('view') && argv.includes('12'),
+      stdout: JSON.stringify({
+        number: 12,
+        title: 'Add a greeting CLI',
+        url: 'https://github.com/acme/greet/pull/12',
+        isDraft: false,
+        state: 'OPEN',
+        baseRefName: 'main',
+        mergeable: 'MERGEABLE',
+        reviewDecision: '',
+        statusCheckRollup: [failedCheck('Build'), failedCheck('Lint and type check')],
+      }),
+    },
+    {
+      match: argv => argv.includes('graphql'),
+      stdout: JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes: [] } } } } }),
+    },
+  )
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'open the PR', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({
+    answer: 'Opened https://github.com/acme/greet/pull/12.',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
+  await clock.settle()
+
+  const wide = await $.ui.mount(PANE)
+  await wide.press({ key: 'tab-prs' })
+  await clock.settle()
+  await wide.unmount()
+
+  for (const bodyColumns of [80, 44, 38]) {
+    const pane = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns } })
+    const lines = (await pane.find({ type: 'Button', text: /Lint and/ }))?.text.split('\n') ?? []
+    expect(lines[0]).toMatch(/^Contin.* \/ Lint and.*\s7m$/)
+    const words = lines.map(l => l.replace(/\s7m$/, '').trim())
+    expect(words.join(' ')).toContain('Lint and type check')
+    expect(new Set(lines.map(cellWidth)).size).toBe(1)
+    await pane.unmount()
+  }
+})

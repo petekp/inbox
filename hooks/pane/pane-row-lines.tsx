@@ -34,6 +34,7 @@ import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { DOT, type ResultMark, rowMark, rowResultMark, type RowView, shortAgo } from '../../core/view/rows'
 import {
   clipToCells,
+  collapsedRowLead,
   collapsedRowText,
   desktopSpanLines,
   LEADING_DOT,
@@ -306,8 +307,10 @@ export function paneRowLines({
     const afterColor = (line.afterTone && pal.tone[line.afterTone]) ?? pal.muted
     const side = isAgeInSide ? TERMINAL_SIDE_CELLS : 0
     if (look === 'terminal') {
-      const before = cellWidth(line.before ?? '')
-      const width = Math.max(1, listColumns - 1 - inset - side - before)
+      const lineCells = listColumns - 1 - inset - side
+      const lead = collapsedRowLead(line.before ?? '', line.text, lineCells)
+      const before = cellWidth(lead)
+      const width = Math.max(1, lineCells - before)
       const { title, beside, under } = collapsedRowText(line.text, line.after, width)
 
       return rowButton(row, {
@@ -317,7 +320,7 @@ export function paneRowLines({
         onPress,
         title,
         titleProps: titleColor ? { color: titleColor } : {},
-        before: line.before,
+        before: lead,
         after: beside ? { text: beside, cells: cellWidth(beside) } : null,
         afterColor,
         doneText: line.afterDoneText,

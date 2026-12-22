@@ -9,6 +9,7 @@ import {
   UNDO_CELLS,
 } from './pane-sizes'
 import { UNDO_KEY } from '../../core/view/help'
+import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { DOT, ROW_COPY, settledLabel, type SettledState } from '../../core/view/rows'
 import { RESULT_MARK_CELLS } from './desktop-svg'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
@@ -188,20 +189,39 @@ export const clipToCells = (text: string, cells: number): string =>
 const breaksAnywhere = (word: string, width: number) => cellWidth(word) > Math.max(width, word.length)
 
 /**
- * `text` split after its last word that fits in `width` cells, or where `wrapped` breaks it when the next word
- * `breaksAnywhere`. Null when no word fits and the first cannot break.
+ * `text`, whose words are one space apart, split after its last word that fits in `width` cells, or where `wrapped`
+ * breaks it when the next word `breaksAnywhere`. Null when no word fits and the first cannot break.
  */
 function firstLineSplit(text: string, width: number): [string, string] | null {
   let at = text.lastIndexOf(' ')
   while (at > 0 && cellWidth(text.slice(0, at)) > width) at = text.lastIndexOf(' ', at - 1)
   const next = text.slice(at + 1).split(' ', 1)[0] ?? ''
   if (breaksAnywhere(next, width)) {
-    const spaced = text.replace(/\s+/g, ' ')
-    const head = wrapped(spaced, width)[0] ?? ''
-    return [head, spaced.slice(head.length).trimStart()]
+    const head = wrapped(text, width)[0] ?? ''
+    return [head, text.slice(head.length).trimStart()]
   }
 
   return at > 0 ? [text.slice(0, at), text.slice(at + 1)] : null
+}
+
+/** What ends the name before a row's title, as the workflow a check is part of. */
+export const LEAD_END = ' / '
+
+/**
+ * The name before a collapsed terminal row's title, `before`, which ends in LEAD_END. It stays whole while the title fits
+ * beside it on a line of `width` cells. Otherwise it is cut to take at most half the line, and less when that lets the
+ * whole title show on its two lines.
+ */
+export function collapsedRowLead(before: string, title: string, width: number): string {
+  const isWhole = cellWidth(before + title.trim()) <= width
+  if (before === '' || isWhole) return before
+  const name = before.slice(0, -LEAD_END.length)
+  const cutTo = (cells: number) => clipToCells(name, cells) + LEAD_END
+  const showsTitle = (lead: string) => wrapped(title, width - cellWidth(lead)).length <= COLLAPSED_TITLE_LINES
+  const most = Math.floor(width / 2) - cellWidth(LEAD_END)
+  const leads = Array.from({ length: Math.max(0, most - 1) }, (_, i) => cutTo(most - i))
+
+  return leads.find(showsTitle) ?? leads[0] ?? ''
 }
 
 /**
@@ -214,7 +234,7 @@ export function collapsedRowText(
   width: number,
 ): { title: string[]; beside: string | null; under: string[] } {
   const fits = (text: string) => cellWidth(text) <= width
-  const text = title.trim()
+  const text = title.trim().replace(/\s+/g, ' ')
   const isBeside = after !== undefined && LEADING_DOT.test(after) && fits(text + after)
   const split = fits(text) ? null : firstLineSplit(text, width)
 
