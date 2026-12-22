@@ -111,7 +111,9 @@ export function orderPrs(
   const dismissed = refs.filter(ref => isDismissed(lastActions, ref) || ledger.prOrder?.dismissed.includes(ref))
   const isBranchPr = (ref: string) => ref === prViews.branchRef
   const keptOff = dismissed.filter(ref => !ledger.prs.includes(ref) && !isBranchPr(ref))
-  const leftOut = refs.filter(ref => !keptOff.includes(ref) && !isBranchPr(ref) && isLeftOut(prViews, ref))
+  const leftOut = refs.filter(
+    ref => !keptOff.includes(ref) && !isBranchPr(ref) && isLeftOut(prViews, ref, ledger.madePrs),
+  )
   const onTab = tabPrs(ledger)
   const added = refs.filter(
     ref => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref) && !isBranchPr(ref),

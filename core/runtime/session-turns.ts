@@ -4,16 +4,17 @@ import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
+import type { DelegateRead } from '../remote/hc-terminals'
 import { addActivity } from '../domain/catch-up-text'
 import { carryText, promptNotes, screenText, START_TITLE } from '../domain/inbox-text'
 import { guidanceText } from '../domain/model-text'
 import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
-import { linkedPrs } from '../domain/pr-fetch'
+import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
 import { isDismissed } from '../view/pr-views'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
-import { prRefs } from '../domain/pr-refs'
+import { prRefs, replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Ledger, Press, Session } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
@@ -27,6 +28,15 @@ export function startContext(host: Host, s: Session, source: string | undefined)
   const parts = [source === 'resume' ? null : guidanceText(host), carried].filter((x): x is string => x !== null)
 
   return parts.length > 0 ? parts.join('\n\n') : null
+}
+
+/**
+ * A compaction replaces the conversation with a summary, which may drop the inbox text the agent read beside earlier
+ * prompts. So the next prompt carries the open items with their ids, and the recent closes, again. The closes the agent
+ * read before stay noted, so that prompt lists them apart from the new ones.
+ */
+export function compacted<S extends Session>(s: S): S {
+  return { ...s, told: { ...s.told, inbox: null } }
 }
 
 export function cleared<S extends Session>(s: S): S {
@@ -66,17 +76,20 @@ export type SentBy = { press: Press | null; deliveryId?: string | null }
 
 /**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
- * A host that tells its own sends apart from the person's words calls the parts below instead.
+ * A host that tells its own sends apart from the person's words calls the parts below instead. `delegate` names the
+ * session that started this one, or is null when this is not a delegate session.
  */
 export function notePrompt<S extends Session>(
   host: Host,
   s: S,
   text: string,
   isOpen: boolean,
+  delegate: DelegateRead,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
   const matched = matchSent(s, text)
+  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate)
 
-  return { ...recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy), sentBy: matched.sentBy }
+  return { ...r, sentBy: matched.sentBy }
 }
 
 /** `s` with the press message `text` marked arrived, as when its prompt reaches a hook. */
@@ -257,7 +270,8 @@ export function recordPrompt<S extends Session>(
   text: string,
   isOpen: boolean,
   sentBy: SentBy | null,
-  personSource: 'prompt' | 'command' = 'prompt',
+  personSource: 'prompt' | 'command',
+  delegate: DelegateRead,
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
   const ledger = { ...s.ledger, turn: s.ledger.turn + 1 }
@@ -267,6 +281,7 @@ export function recordPrompt<S extends Session>(
     { text, isPress: sentBy !== null, isOpen },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
+    delegate,
   )
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
   const person = personSource === 'command' ? s.turn.person : promptPerson
@@ -305,23 +320,32 @@ export function commandFindings(command: string, output: string): { lines: strin
 }
 
 /** Links the PRs of `refs` the ledger does not track yet. Those it tracks keep their place. */
-export function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
+function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
   const fresh = refs.filter(ref => !ledger.prs.includes(ref))
 
   return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) }
+}
+
+/** Links the PRs of `refs`, which a `gh pr create` or `glab mr create` of this session made, and records them as made. */
+export function withMadePrs(ledger: Ledger, refs: string[]): Ledger {
+  const made = ledger.madePrs ?? []
+  const fresh = refs.filter(ref => !made.includes(ref))
+  const linked = withNewPrRefs(ledger, refs)
+
+  return fresh.length === 0 ? linked : { ...linked, madePrs: [...made, ...fresh] }
 }
 
 /** Notes a finished shell command's findings: its activity lines, and its PRs linked to the session. */
 export function noteCommandOutput<S extends Session>(s: S, command: string, output: string): S {
   const found = commandFindings(command, output)
   const noted = found.lines.reduce((x, line) => noteActivity(x, line), s)
-  const ledger = withNewPrRefs(noted.ledger, found.prRefs)
+  const ledger = withMadePrs(noted.ledger, found.prRefs)
 
   return ledger === noted.ledger ? noted : { ...noted, ledger }
 }
 
 /**
- * Links each PR the reply names, except one the person or a fetch dismissed, so a merged PR an agent mentions stays
+ * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent mentions stays
  * off the PRs tab. Queues the turn's exchange for the inbox model. A turn with no reply queues nothing unless
  * `queuesEmptyReply` is set, as for a turn whose question dialog the person dismissed. `tab` names the tab the
  * inbox shows, for the model's note on what the person sees.
@@ -333,10 +357,18 @@ export function endTurn<S extends Session>(
   isOpen: boolean,
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
-  const refs = prRefs(reply).filter(ref => !isDismissed(s.lastActions, ref))
+  const { tracked, repo } = sessionPrs(s)
+  const named = replyPrRefs(
+    reply,
+    repo,
+    tracked.map(t => t.ref),
+  )
+  const isKept = (ref: string) => !isDismissed(s.lastActions, ref)
+  const links = named.links.filter(isKept)
+  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger
   const base = {
     ...s,
-    ledger: refs.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, refs) } : s.ledger,
+    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
     turn: NO_TURN,
   }
   if (reply.trim() === '' && !queuesEmptyReply) return base

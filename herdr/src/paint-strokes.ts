@@ -4,8 +4,11 @@ import type { Block, PathSide } from './blocks'
 import { pathColumn, runsIn, runsOn, stepOf } from './stroke-columns'
 import type { Column } from './stroke-columns'
 import type { Fade, StrokeFades } from './paint-stroke-fades'
-import { EDGE, LINE_HEIGHT, MARK_W, NEST, SMALL_GAP, flatten, mixInto } from './paint-theme'
-import type { Theme } from './paint-theme'
+import { EDGE, LINE_HEIGHT, SMALL_GAP, flatten, mixInto } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
+
+/** What a stroke takes from the draw: the theme's colors and the nesting step. */
+type StrokePaint = Pick<Paint, 't' | 'step' | 'statusInset'>
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 
@@ -21,8 +24,8 @@ export const lineColor = (t: Theme, under: Theme[keyof Theme] = t.background) =>
 /** Where the path's line runs: under the middle of a milestone's mark. */
 export const PATH_X = EDGE + 4
 
-/** How far block `b` and its strokes draw in from their place: a mark's width when it `isAtText`. */
-export const insetOf = (b: Block): number => (b.isAtText ? MARK_W : 0)
+/** How far block `b` and its strokes draw in from their place: a met goal's milestones' inset when it `isAtText`. */
+export const insetOf = (b: Block, p: Pick<Paint, 'statusInset'>): number => (b.isAtText ? p.statusInset : 0)
 
 /**
  * Column `c` from `top`, down to `height` or to the end of its box, named `id` so its fade keeps its state. Its left
@@ -33,19 +36,19 @@ function lineEl(
   c: Column,
   top: number,
   height: number | null,
-  t: Theme,
+  p: StrokePaint,
   fade: Fade,
   inset: number,
 ): Element {
   const el = div()
     .id(id)
     .absolute()
-    .left(inset + PATH_X + c.depth * NEST)
+    .left(inset + PATH_X + c.depth * p.step)
     .spring('left', HEIGHT_SPRING)
     .top(top)
     .w(1)
     .border_l_1()
-    .border_color(lineColor(t))
+    .border_color(lineColor(p.t))
   const sized = height === null ? el.bottom(0) : el.h(height)
 
   return fade(c.isDashed ? sized.border_dashed() : sized, id)
@@ -103,11 +106,11 @@ type Reach = { isDashed: boolean; toEnd: boolean; toArm: boolean; lowerFrom: num
  * `contentStrokeEls` names the block's strokes at its depth, so a column that turns from a nesting column into the
  * path's line, or back, is a new line in the space too, as it is in the block.
  */
-export const spaceColumnEl = (key: string, b: Block, c: Column, f: StrokeFades, t: Theme): Element => {
+export const spaceColumnEl = (key: string, b: Block, c: Column, f: StrokeFades, p: StrokePaint): Element => {
   const isPathLine = c.depth === 0 && 'path' in b && b.path !== undefined
   const id = isPathLine ? `space path ${key}` : `space column ${key} ${stepOf(b, c.depth)}`
 
-  return lineEl(id, c, 0, null, t, f.above(c.depth), insetOf(b))
+  return lineEl(id, c, 0, null, p, f.above(c.depth), insetOf(b, p))
 }
 
 /**
@@ -127,7 +130,7 @@ export function contentStrokeEls(
   key: string,
   b: Block,
   top: number,
-  t: Theme,
+  p: StrokePaint,
   f: StrokeFades,
   passes: Column[],
   feeds: Column[],
@@ -137,22 +140,22 @@ export function contentStrokeEls(
   const armAt = Math.round(top + LINE_HEIGHT / 2)
   /** Where a line leaving the block's first line downward starts: clear of a milestone's mark, else under the line. */
   const downFrom = path?.is === 'milestone' ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT
-  const inset = insetOf(b)
+  const inset = insetOf(b, p)
   const idOf = (name: string, part: 'top' | 'bottom' | 'arm') => `stroke ${key} ${name} ${part}`
   const upper = (c: Column, name: string, height: number): Element =>
-    lineEl(idOf(name, 'top'), c, 0, height, t, f.above(c.depth), inset)
+    lineEl(idOf(name, 'top'), c, 0, height, p, f.above(c.depth), inset)
   const lower = (c: Column, name: string, from: number): Element =>
-    lineEl(idOf(name, 'bottom'), c, from, null, t, f.below(c.depth), inset)
+    lineEl(idOf(name, 'bottom'), c, from, null, p, f.below(c.depth), inset)
   const whole = (c: Column, name: string): Element[] => {
     const isSplit = f.above(c.depth) !== f.below(c.depth)
-    const abovePart = lineEl(idOf(name, 'top'), c, 0, isSplit ? armAt + 1 : null, t, f.above(c.depth), inset)
-    const belowPart = lineEl(idOf(name, 'bottom'), c, armAt + 1, isSplit ? null : 0, t, f.below(c.depth), inset)
+    const abovePart = lineEl(idOf(name, 'top'), c, 0, isSplit ? armAt + 1 : null, p, f.above(c.depth), inset)
+    const belowPart = lineEl(idOf(name, 'bottom'), c, armAt + 1, isSplit ? null : 0, p, f.below(c.depth), inset)
 
     return [abovePart, belowPart]
   }
   const below = (c: Column, name: string): Element => lower(c, name, downFrom)
   const lacking = (part: 'top' | 'bottom'): Element =>
-    lineEl(idOf('path', part), PATH, armAt + 1, 0, t, part === 'top' ? f.above(0) : f.below(0), inset)
+    lineEl(idOf('path', part), PATH, armAt + 1, 0, p, part === 'top' ? f.above(0) : f.below(0), inset)
   const pathEls = (side: PathSide): Element[] => {
     if (side.is === 'work') {
       const [line] = pathColumn(side.line)
@@ -190,13 +193,14 @@ export function contentStrokeEls(
     const arm = div()
       .id(id)
       .absolute()
-      .left(inset + PATH_X + depth * NEST + 1)
+      .left(inset + PATH_X + depth * p.step + 1)
       .spring('left', HEIGHT_SPRING)
       .top(armAt)
-      .w(NEST - (PATH_X - EDGE) - 1 - SMALL_GAP)
+      .w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP)
+      .spring('width', HEIGHT_SPRING)
       .h(1)
       .border_t_1()
-      .border_color(lineColor(t))
+      .border_color(lineColor(p.t))
 
     return [f.arm(depth)(arm, id)]
   })
@@ -212,8 +216,8 @@ export function contentStrokeEls(
     const id = (part: 'top' | 'bottom') => `stroke ${key} column ${stepOf(b, depth)} ${part}`
 
     return [
-      lineEl(id('top'), c, hasUpper ? 0 : armAt + 1, upperHeight, t, f.above(depth), inset),
-      lineEl(id('bottom'), c, lowerFrom, lowerHeight, t, f.below(depth), inset),
+      lineEl(id('top'), c, hasUpper ? 0 : armAt + 1, upperHeight, p, f.above(depth), inset),
+      lineEl(id('bottom'), c, lowerFrom, lowerHeight, p, f.below(depth), inset),
     ]
   })
 

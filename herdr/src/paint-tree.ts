@@ -3,7 +3,7 @@ import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { answersFitLine } from '../../core/view/action-plan'
 import type { Button, RowBlock } from './blocks'
-import { CONTROL_GAP, EDGE, MARK_W, NEST, SMALL_GAP } from './paint-theme'
+import { CONTROL_GAP, EDGE, MARK_W, SMALL_GAP } from './paint-theme'
 import { buttonEl, markedKey, markedLabelEls } from './paint-parts'
 import { PATH_X, lineColor } from './paint-strokes'
 import type { Paint, Theme } from './paint-theme'
@@ -33,7 +33,7 @@ export const armEl = (from: number, to: number, top: number | `${number}%`, colo
     .border_color(color)
 
 /** Where an arm ends, `SMALL_GAP` before the text column, across a line under a row's title. */
-export const ARM_END = NEST - SMALL_GAP
+export const ARM_END = MARK_W - SMALL_GAP
 
 /** The key an answer's button reports its size under. */
 const answerKey = (buttonId: string) => `answer ${buttonId}`
@@ -79,8 +79,8 @@ export const answersEl = (
   const arm = armEl(PATH_X - EDGE, ARM_END, '50%', lineColor(t, isSelected ? t.selected : t.background))
   const isAlone = answers.length === 1
   const buttons = answers.map(b =>
-    buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change((size, cx) =>
-      p.measure(answerKey(b.id), size, cx, true),
+    buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change(
+      p.sizeReport(answerKey(b.id), true),
     ),
   )
 

@@ -2,6 +2,7 @@ import type { Tab } from '../../types'
 import type { ToneName } from '../../core/view/tones'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import { ROW_COPY } from '../../core/view/rows'
+import { cellWidth } from '../../core/domain/text'
 import { shownTabs, tabBadge, fitTabs, tabName, isRowTab } from '../../core/view/tabs'
 import { statusKeyRows, statusSelected } from '../../core/view/status-keys'
 import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
@@ -111,31 +112,41 @@ export function pageWindowLines(lines: number, top: number, room: number): { sta
   return { start, end }
 }
 
-const moreLines = (arrow: string, n: number, s: Style) => s.dim(`  ${arrow} ${n} more line${n === 1 ? '' : 's'}`)
+/** Where a page's "↑" and "↓" lines start. */
+const MORE_AT = 2
+
+/** "↓ 3 more lines", with words dropped from its end until it ends a cell short of the panel's edge. */
+function moreLines(arrow: string, n: number, width: number, s: Style): string {
+  const words = [arrow, String(n), 'more', `line${n === 1 ? '' : 's'}`]
+  const fits = (count: number) => cellWidth(words.slice(0, count).join(' ')) <= width - MORE_AT - 1
+  const count = [4, 3, 2].find(fits) ?? 1
+
+  return s.dim(`${' '.repeat(MORE_AT)}${words.slice(0, count).join(' ')}`)
+}
 
 /**
  * `room` lines of the page, `top` presses past its first screen. Each press shows one more line at the bottom, so the
  * first press also hides the line the "↑" line takes, and the press before the end leaves "↓ 1 more line".
  */
-export function pageWindow(body: string[], top: number, room: number, s: Style): string[] {
+export function pageWindow(body: string[], top: number, room: number, width: number, s: Style): string[] {
   const { start, end } = pageWindowLines(body.length, top, room)
   const below = body.length - end
 
   return [
-    ...(top > 0 ? [moreLines('↑', start, s)] : []),
+    ...(top > 0 ? [moreLines('↑', start, width, s)] : []),
     ...body.slice(start, end),
-    ...(below > 0 ? [moreLines('↓', below, s)] : []),
+    ...(below > 0 ? [moreLines('↓', below, width, s)] : []),
   ]
 }
 
-export function scrolled(body: string[], selectedAt: number[], room: number, s: Style): string[] {
+export function scrolled(body: string[], selectedAt: number[], room: number, width: number, s: Style): string[] {
   const [first = 0, last = 0] = selectedAt
   let start = Math.min(Math.max(0, first - 1), body.length - room)
   if (last > start + room - 2) start = Math.min(Math.max(first, last - room + 2), body.length - room)
   const end = start + room
   const clip = body.slice(start, end)
-  if (start > 0) clip[0] = s.dim(`  ↑ ${start} more lines`)
-  if (end < body.length) clip[clip.length - 1] = s.dim(`  ↓ ${body.length - end} more lines`)
+  if (start > 0) clip[0] = moreLines('↑', start, width, s)
+  if (end < body.length) clip[clip.length - 1] = moreLines('↓', body.length - end, width, s)
 
   return clip
 }

@@ -324,6 +324,13 @@ export function pruned<S extends Session>(s: S, now = Date.now(), viewers: Viewe
   })
 }
 
+/** Unlinks each ref of `noPrs`, which GitHub says is no PR, as a reply's "PR #12" for an issue's number is. */
+export function withoutNoPrs<S extends Session>(s: S, noPrs: string[]): S {
+  if (!s.ledger.prs.some(ref => noPrs.includes(ref))) return s
+
+  return { ...s, ledger: { ...s.ledger, prs: s.ledger.prs.filter(ref => !noPrs.includes(ref)) } }
+}
+
 /**
  * Merges fetched PRs into the session, and records the status of each ranked PR the order has none for. The write that
  * saves it drops, through `pruned`, each view no look draws. `isGhSignedOut` is null when no gh run answered, and the

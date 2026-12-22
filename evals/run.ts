@@ -18,25 +18,26 @@ import { claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import type { Answer } from './claude-model'
 import { codexCli } from './codex-cli'
 import { agyVersion } from './agy-agent'
+import { agyCli } from './agy-cli'
 import { preflightLine, startAgyRoute } from './agy-model'
 import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
-import { HOSTS, LIMITS, selectAgents } from './model-agents'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
+import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
+import { claudeModelMatches, isAuthOrQuotaError } from './eval-isolation'
+import { earlierRuns, provenance, resultsPath, sha256, writeResults } from './eval-receipts'
+import { classifyLedgerOutcome, HOSTS, isOverLimitAnswer, limitMs, selectAgents } from './model-agents'
 import type { Agent } from './model-agents'
 import {
-  earlierRuns,
   finish,
-  provenance,
   readBaselines,
   readCases,
   fileCode,
   gradingCode,
   report,
-  resultsPath,
   runCount,
   runJobs,
   selectCases,
   stamp,
-  writeResults,
 } from './harness'
 import type { Job, Run, Stamps } from './harness'
 import { failures, maskedAsks } from './model-checks'
@@ -68,12 +69,20 @@ const { values } = parseArgs({
     with: { type: 'string' },
     cases: { type: 'string', default: 'evals/cases' },
     preflight: { type: 'boolean', default: false },
+    'dry-run': { type: 'boolean', default: false },
+    'max-calls': { type: 'string' },
   },
 })
 const agents = selectAgents(values.agent)
 const runs = runCount(values.runs)
 const caseFiles = readCases<Case>(values.cases)
 const cases: Case[] = selectCases(caseFiles.cases, values.case)
+const plannedCalls = agents.length * cases.length * runs
+const maxCalls = values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : plannedCalls * 3 + 1
+if (values['dry-run']) {
+  console.log(formatDryRun({ suite: 'model', agents, cases: cases.length, runsPerCase: runs, plannedCalls, maxCalls }))
+  process.exit(0)
+}
 /** What reads each model's answer, applies it to the ledger and grades the result. */
 const GRADING = gradingCode([
   'core/domain/ledger.ts',
@@ -90,40 +99,67 @@ const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, a
 const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
 /** Each agent's CLI, as `provenance` takes it. A run records only the CLIs it calls, so `--with` compares only those. */
 const CLIS: Record<Agent, string | (() => string | null)> = { claude: 'claude', codex: codexCli, agy: agyVersion }
+const cliSpecs = Object.fromEntries(
+  agents.map(a => [a, a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a]),
+)
+const cliBefore = snapshotClis(cliSpecs)
 const agy = agents.includes('agy') ? await startAgyRoute(systemText(HOSTS.agy)) : null
 const shapes = agents.includes('claude') ? await requestShapes(null) : null
 const claudeCall = claudeCallRecord(shapes, true)
+const caseInputs = Object.fromEntries(
+  agents.flatMap(a =>
+    cases.map(c => [
+      `${a} ${c.name}`,
+      sha256(JSON.stringify({ ledger: c.ledger, exchange: c.exchange, screen: c.screen, catchUp: c.catchUp })),
+    ]),
+  ),
+)
 const about = {
-  ...provenance('model', Object.fromEntries(agents.map(a => [a, CLIS[a]])), {
-    'systemText claude': systemText(HOSTS.claude),
-    'systemText codex': systemText(HOSTS.codex),
-    'systemText agy': systemText(HOSTS.agy),
-    prompts: JSON.stringify(caseFiles.cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))),
-    cases: caseFiles.text,
-    models: JSON.stringify(REQUESTED),
-    ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
-    grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
-  }),
+  ...provenance(
+    'model',
+    Object.fromEntries(agents.map(a => [a, CLIS[a]])),
+    {
+      'systemText claude': systemText(HOSTS.claude),
+      'systemText codex': systemText(HOSTS.codex),
+      'systemText agy': systemText(HOSTS.agy),
+      prompts: JSON.stringify(caseFiles.cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))),
+      cases: caseFiles.text,
+      models: JSON.stringify(REQUESTED),
+      ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
+      grading: [GRADING, CALL.claude, CALL.codex, CALL.agy].join('\0'),
+    },
+    { caseInputs, bundleSha: bundleSha256(process.argv[1]), cliHashes: cliBefore },
+  ),
   agySession: agy?.settings ?? null,
   claudeCall,
 }
 const path = resultsPath(values.out, about)
-const preflightFailure = agy?.failure || shapes?.problems.join('; ')
+const shapeFailure = shapes?.problems.join('; ') || null
+const preflightFailure = agy?.failure || shapeFailure
 if (values.preflight || preflightFailure) {
   agy?.remove()
   console.log(preflightLine(agents, agy))
   if (shapes) console.log(shapeLine(shapes))
   if (preflightFailure) writeResults(path, about, [], `preflight: ${preflightFailure}`)
-  process.exit(preflightFailure ? 3 : 0)
+  process.exit(preflightFailure ? (agy?.isIsolation || shapeFailure ? 3 : 2) : 0)
 }
-const firstRuns = earlierRuns<Result>(values.with, about, path)
+let firstRuns: Result[]
+try {
+  firstRuns = earlierRuns<Result>(values.with, about, path, agents)
+} catch (e) {
+  agy?.remove()
+  console.error(e instanceof Error ? e.message : String(e))
+  process.exit(2)
+}
 
 const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
 // Without auth.json, codexAsk runs the model in the person's own Codex home, where it reads their AGENTS.md.
-if (agents.includes('codex') && !existsSync(join(codexHome, 'auth.json')))
-  throw new Error(`The Codex runs need a Codex sign-in in ${join(codexHome, 'auth.json')}, not the keyring`)
+if (agents.includes('codex') && !existsSync(join(codexHome, 'auth.json'))) {
+  console.error(`The Codex runs need a Codex sign-in in ${join(codexHome, 'auth.json')}, not the keyring`)
+  process.exit(2)
+}
 const codexData = mkdtempSync(join(tmpdir(), 'inbox-eval-'))
-const askCodex = codexAsk(run, codexCli, codexData, codexHome)
+const askCodex = codexAsk(run, codexCli, codexData, codexHome, { strictHome: true, keepSignIn: false })
 
 /**
  * `masked`: the asks of the update's NEW lines that never became an item, because the code took them for a repeat of a
@@ -142,6 +178,8 @@ type Result = Run & {
   costUsd?: number | null
   /** How long the call took. The mod's limit applies to it. */
   ledgerMs?: number
+  /** Whether the host runner stopped this call at its time limit. */
+  isTimedOut?: boolean
 }
 
 /** The ledger and exchange a case starts from, and the system text and prompt the model reads. */
@@ -171,13 +209,33 @@ function inputs(agent: Agent, c: Case) {
 
 async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   const { ledger, ex, prompt, system } = inputs(agent, c)
-  const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
+  const kind = { call: 'ledger', reads: c.catchUp === undefined ? 'reply' : 'catch-up', isRetry: false } as const
   const ask = async (input: string, system: string): Promise<Answer> => {
     if (agent === 'claude') return claudeAsInboxModel(input, system)
-    if (agent === 'codex') return { text: await askCodex(input, system, kind), model: null, outputTokens: null }
+    if (agent === 'codex') {
+      let codexError: string | null = null
+      let codexTimedOut = false
+      const text = await askCodex(input, system, kind, r => {
+        if (r.error) codexError = r.error
+        if (r.process?.timeoutMs != null) codexTimedOut = true
+      })
+      return {
+        text,
+        model: null,
+        outputTokens: null,
+        ...(codexError ? { error: codexError } : {}),
+        ...(codexTimedOut ? { isTimedOut: true } : {}),
+      }
+    }
     if (!agy?.ask) throw new Error('the agy route did not start')
     const answer = await agy.ask(input, system, kind)
-    return { text: answer.text, model: null, outputTokens: null, error: answer.error }
+    return {
+      text: answer.text,
+      model: null,
+      outputTokens: null,
+      error: answer.error,
+      ...(answer.isTimedOut ? { isTimedOut: true } : {}),
+    }
   }
   const runInfo = { ...job(agent, c, n), attempts: 1, earlier: [], durationMs: 0 }
   const ledgerStarted = Date.now()
@@ -195,11 +253,32 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
     costUsd: ledgerCall.costUsd ?? null,
     ledgerMs,
   }
-  if (answer === null) {
-    const error = ledgerCall.error ?? `${agent} gave no answer`
-
-    return { ...base, error, failed: [], masked: [], ...(ledgerCall.isCut ? { repeatsOnRetry: true } : {}) }
+  const limit = limitMs(agent, kind.reads)
+  const rawError = ledgerCall.error ?? `${agent} gave no answer`
+  if (answer === null && ledgerCall.isCut)
+    return { ...base, error: rawError, failed: [], masked: [], repeatsOnRetry: true }
+  const isOutage = answer === null && isAuthOrQuotaError(ledgerCall.error)
+  const isTimedOut = Boolean(ledgerCall.isTimedOut)
+  const outcome = classifyLedgerOutcome(answer, ledgerMs, limit, isOutage, isTimedOut)
+  if (outcome === 'overLimit')
+    return {
+      ...base,
+      ...(isTimedOut ? { isTimedOut: true } : {}),
+      error: null,
+      failed: [`took ${Math.round(ledgerMs / 1000)} s, past the host's ${limit / 1000} s limit`],
+      masked: [],
+    }
+  if (outcome === 'outage' || outcome === 'error' || answer === null) {
+    return {
+      ...base,
+      error: rawError,
+      failed: [],
+      masked: [],
+      ...(outcome === 'outage' ? { isOutage: true } : {}),
+    }
   }
+  if (agent === 'claude' && !claudeModelMatches(CLAUDE_MODEL, model))
+    return { ...base, error: `claude ran ${model ?? 'unknown model'}, not ${CLAUDE_MODEL}`, failed: [], masked: [] }
   const parsed = parseReply(answer, c.catchUp ?? ex)
   if (parsed === null) return { ...base, error: null, failed: ['no answer the mod can read'], masked: [] }
   const applied =
@@ -215,9 +294,12 @@ function job(agent: Agent, c: Case, n: number) {
   return { agent, name: c.name, run: n, requested: REQUESTED[agent] }
 }
 
+const budget = new CallBudget(maxCalls)
+const breaker = new HostCircuitBreaker()
 const jobs: Job<Result>[] = agents.flatMap(a =>
   cases.flatMap(c =>
     Array.from({ length: runs }, (_, n) => ({
+      agent: a,
       go: () => once(a, c, n),
       unrun: (error: string): Result => ({
         ...job(a, c, n),
@@ -234,7 +316,9 @@ const jobs: Job<Result>[] = agents.flatMap(a =>
     })),
   ),
 )
-const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so))
+const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker })
+const cliChanged = changedCliSnapshots(cliBefore, snapshotClis(cliSpecs))
+for (const change of cliChanged) console.log(`CLI changed: ${change}`)
 writeResults(path, about, results, stopped)
 const judged = [...firstRuns, ...results]
 const stamps: Stamps = Object.fromEntries(
@@ -247,20 +331,23 @@ const stamps: Stamps = Object.fromEntries(
     }),
   ),
 )
-const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.suite), stamps, (name, _c, mine) => {
+const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.suite), stamps, (name, c, mine) => {
   const runs = mine as Result[]
   const masked = runs.reduce((sum, r) => sum + r.masked.length, 0)
   const agent = agents.find(a => a === name)
   if (agent === undefined) throw new Error(`the report named an agent this run did not select: ${name}`)
-  const limits = LIMITS[agent]
-  const slow = runs.filter(r => (r.ledgerMs ?? r.durationMs) > limits.ms).length
+  const limit = limitMs(agent, c.catchUp === undefined ? 'reply' : 'catch-up')
+  const slow = runs.filter(
+    r => !r.error && isOverLimitAnswer(r.answer, r.ledgerMs ?? r.durationMs, limit, Boolean(r.isTimedOut)),
+  ).length
   const notes = [
     masked > 0 ? `${masked} NEW lines dropped by the code` : '',
-    slow > 0 ? `${slow} slower than the host's ${limits.ms / 1000} s limit` : '',
+    slow > 0 ? `${slow} slower than the host's ${limit / 1000} s limit` : '',
   ].filter(Boolean)
 
   return notes.length > 0 ? `, ${notes.join(', ')}` : ''
 })
 rmSync(codexData, { recursive: true, force: true })
 agy?.remove()
-finish(about, path, judged, stopped, verdict, values['set-baseline'], stamps)
+const finalVerdict = cliChanged.length > 0 && verdict === 'pass' ? 'not run' : verdict
+finish(about, path, judged, stopped, finalVerdict, values['set-baseline'], stamps)

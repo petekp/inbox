@@ -32,8 +32,9 @@ export const NO_SIZES: Sizes = { get: () => undefined, widthOf: () => undefined 
 /**
  * The size each list block and each row's panel last measured, by key, at zoom 1, the scale every size the look sets
  * is in. A block's box draws at its measured height so a change to its content glides from the old height to the new
- * one. A size stays after its block leaves, for when the block comes back at that size, since gpui-kit may not report
- * a size that did not change.
+ * one. A size stays while an element that reports it is drawn, since gpui-kit reports a size again only when it
+ * changes. A size the last draw neither read nor drew an element for goes, since gpui-kit reports an element's size
+ * afresh when it is drawn again.
  */
 export class Heights {
   private sizes = new Map<string, Size>()
@@ -43,14 +44,32 @@ export class Heights {
   /** Whether the draw before the last `isForming` call took its heights at once, as a forming page does. */
   wasForming = false
   private zoom: number | null = null
+  private drawnKeys = new Set<string>()
+
+  /** Notes that this draw draws an element that reports its size under `key`, or reads the size, so the size stays. */
+  drawn(key: string) {
+    this.drawnKeys.add(key)
+    this.drawnKeys.add(originalKey(key))
+  }
+
+  /**
+   * Forgets the sizes the last draw neither read nor drew an element for, and starts noting this draw's. A size the
+   * draw reads stays, as the width of a copy drawn only until it measured.
+   */
+  startDraw() {
+    for (const key of this.sizes.keys()) if (!this.drawnKeys.has(key)) this.sizes.delete(key)
+    this.drawnKeys = new Set()
+  }
 
   /** A block's copy in its old place has no size of its own until it measures, and takes its original's until then. */
   get(key: string): number | undefined {
+    this.drawn(key)
     return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.height
   }
 
   /** The width a box last measured, at zoom 1, or its original's for a copy that has not measured yet, as `get`. */
   widthOf(key: string): number | undefined {
+    this.drawn(key)
     return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.width
   }
 
@@ -100,12 +119,6 @@ export class Heights {
     this.formingSince = isFirst ? now : isStillForming ? since : null
 
     return this.formingSince !== null
-  }
-
-  /** Forgets every size but those under `kept`, which belong to the pane rather than to a session's blocks. */
-  clear(kept: readonly string[] = []) {
-    for (const key of this.sizes.keys()) if (!kept.includes(key)) this.sizes.delete(key)
-    this.resized.clear()
   }
 }
 

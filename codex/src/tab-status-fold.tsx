@@ -12,10 +12,10 @@ export const isParentFolded = (id: string) => tabState.view?.collapsed.includes(
 export const toggleParentFold = (id: string) => dispatch([{ type: 'collapse', id, isCollapsed: !isParentFolded(id) }])
 
 /**
- * What follows a parent's name: whether its rows are folded, how many the fold hides, and the level both draw at. Null for
- * a row that is no parent.
+ * What follows a parent's or fold's name: whether its rows are folded, how many the fold hides, null for a fold that
+ * shows no count, and the level both draw at. Null for a row that is no parent.
  */
-export type ParentChevron = { isFolded: boolean; count: number; level: TextLevel }
+export type ParentChevron = { isFolded: boolean; count: number | null; level: TextLevel }
 
 export const chevronOf = (p: { id: string; foldCount: number; mark: string }): ParentChevron | null =>
   p.foldCount > 0 ? { isFolded: isParentFolded(p.id), count: p.foldCount, level: foldLevelOf(p) } : null

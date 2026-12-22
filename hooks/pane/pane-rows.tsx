@@ -194,7 +194,7 @@ export function paneRows(
 
     const titleWidth = textWidth - TERMINAL_SIDE_CELLS
     const fitsTitleLine = (text: string) =>
-      look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : text.length <= titleWidth
+      look === 'desktop' ? desktopTextPt(text) <= desktopRowTextPt : cellWidth(text) <= titleWidth
     const after = titleAfter ? statusAfterTitle(titleAfter, row.title, fitsTitleLine) : null
     // Claude Code's terminal starts a new line at a line feed inside wrapped text.
     const shownAfter = after ? `${after.isUnder ? '\n' : ''}${after.text}` : ''

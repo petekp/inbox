@@ -271,6 +271,12 @@ export type StatusLine = {
    */
   does?: string
   /**
+   * A Help line's column: the ids of the Help lines that share its left column, this one's included, and whether the
+   * column fits its widest name in place of `HELP_COLUMN`, `fitsNames`. Each name then draws on one line. The lines of
+   * one column move their words under their keys together, so their words always start at one x.
+   */
+  helpColumn?: { lines: string[]; fitsNames: boolean }
+  /**
    * A parent's fold: its chevron after its name and stall, and the count of rows it hides while folded, both at `level`,
    * and the press that folds its rows away or opens them, which the whole name line takes.
    */
@@ -395,7 +401,16 @@ type BlockKind =
       gapAbove?: number
     }
   /** A line that shows more of an open Closed list or Status done fold, as "Show 4 earlier". */
-  | { kind: 'more'; id: string; depth: number; text: string; change: ViewChange; gapAbove?: number }
+  | {
+      kind: 'more'
+      id: string
+      depth: number
+      text: string
+      change: ViewChange
+      gapAbove?: number
+      path?: PathSide
+      tree?: TreeStroke[]
+    }
   /**
    * A line of text. `isHead` keeps it close to the head's other lines, as the Status page's head does. `isAtEdge` starts it
    * at the panel's edge, not where rows' text starts. `isStrong` draws it
@@ -430,15 +445,16 @@ type BlockKind =
   /** A muted line at the edge that names the blocks under it, as Other PRs. */
   | { kind: 'caption'; id: string; text: string }
   /**
-   * A message in the list, as the PRs tab's GitHub notice, with the buttons that act on its problem at its end. `after`
-   * is muted text after the lead, as the stop's age. `areButtonsUnder` draws the buttons under the text, for a banner
-   * whose text is a long step the buttons follow.
+   * A message in the list, as the PRs tab's GitHub notice, with its buttons at its end. `after` is muted text after the
+   * lead, as the stop's age. `cause` names what a text with a passing time says. `areButtonsUnder` draws the buttons
+   * under the text, for a long step.
    */
   | {
       kind: 'banner'
       id: string
       banner: BannerView
       after?: string
+      cause?: string
       areButtonsUnder?: true
       buttons: Button[]
       feedback: { text: string; tone: Tone } | null

@@ -417,4 +417,5 @@ export const GOOD_RUNS: Record<string, string[]> = {
   ],
   'later-work-not-head': ['NEW: queued | Dark mode | for later, not started'],
   'chosen-work-held-by-question': [CHOSEN_HELD_ANSWER],
+  'many-open-asks': ['SET: s1 | working | Redis cache built, waits on when to fill it\nLINK: i30 | s1'],
 }

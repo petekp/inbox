@@ -148,7 +148,7 @@ test('a hand-off whose turn ended with no answer stops reading as working, and i
   expect(await t.shownOn(prMarkId(FIX_REF))).toBe('Resolving conflicts…')
 
   await t.host.update(async s =>
-    turnEnded(notePrompt(CLAUDE_CODE, s, t.delivered[0]!, false).state, await t.host.now()),
+    turnEnded(notePrompt(CLAUDE_CODE, s, t.delivered[0]!, false, null).state, await t.host.now()),
   )
   expect(await t.shownOn(prMarkId(FIX_REF))).not.toBe('Resolving conflicts…')
 
@@ -220,7 +220,7 @@ test('a turn that ends with no time stamps a hand-off at the host clock, never b
   const t = await blockedPrHost((pr, at) => ({ ...pr, fetchedAt: at }), { ...BLOCKED_PR, fetchedAt: 1 })
   await press(t.host, { action: 'pr-conflicts', ref: FIX_REF }, false, NO_HOLDS)
   const clock = (await t.host.now()) + 5_000
-  await t.host.update(async s => turnEnded(notePrompt(CLAUDE_CODE, s, t.delivered[0]!, false).state, null, clock))
+  await t.host.update(async s => turnEnded(notePrompt(CLAUDE_CODE, s, t.delivered[0]!, false, null).state, null, clock))
 
   const last = (await t.host.read()).lastActions[prMarkId(FIX_REF)]!
   expect(last.repliedAt).toBe(clock)

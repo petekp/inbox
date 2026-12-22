@@ -18,7 +18,7 @@ import {
   type ZoomedHeader,
   type ZoomedJump,
 } from './draw-scoped'
-import { degradedBanners, emptyTabBlock, drawScopedStatus } from './draw-scoped-tree'
+import { degradedBanners, emptyTabBlock, drawScopedStatus, onlyOfItsKind } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
 import { notTakingPressesBanners } from './draw-press-reading'
 
@@ -44,20 +44,23 @@ export function drawAllScreen(o: {
   const drafts = o.drafts
   const actions = new Map<string, ScopedActionTarget>()
   const replyTargets = new Map<string, ScopedReplyTarget>()
-  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup)]
+  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)]
   const fleetRootKey = view.scope.kind === 'fleet' ? view.scope.rootKey : null
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey)
     const rootRead = rootEntry?.readable ?? null
+    const page = rootEntry?.view?.statusPage
     const ovFail = rootEntry?.view ? footerError('overview', rootEntry.view.status, rootEntry.view.statusPage) : null
     if (ovFail) {
+      const isStaleTime = page?.sync.is === 'stale' && page.sync.why === 'quiet' && ovFail === page.syncText
       const b = bannerOf('update-failed', ovFail)
-      if (!banners.some(x => x.kind === b.kind && x.body === b.body)) banners.push(b)
+      if (!banners.some(x => x.kind === b.kind && x.body === b.body))
+        banners.push({ ...onlyOfItsKind(b), ...(isStaleTime && { cause: 'quiet' }) })
     }
     const trust = rootRead?.envelope.hooksTrust
     if (isHooksTrust(trust)) {
       const b = bannerOf('hooks-trust', HOOKS_TRUST_TEXT[trust])
-      if (!banners.some(x => x.kind === b.kind && x.body === b.body)) banners.push(b)
+      if (!banners.some(x => x.kind === b.kind && x.body === b.body)) banners.push(onlyOfItsKind(b))
     }
   }
 

@@ -128,10 +128,15 @@ export function footerSummaryOf(
 
   const isDefaultGroup = scope.kind === 'follow' && isSupervisor && !preferSingle
   const isPlain = focusedKey === null
+  const exitAllLabel =
+    scope.kind === 'all' && focusedNode && !isSupervisor ? `← ${sessionDisplayName(focusedNode.summary.name)}` : null
+
+  const isAllTabAlone = exitAllLabel !== null
   const showAllTab =
-    scope.kind === 'all' ||
-    (isPlain && activeTotal > 0) ||
-    ((scope.kind === 'fleet' || isSupervisor) && otherLiveCount > 0)
+    !isAllTabAlone &&
+    (scope.kind === 'all' ||
+      (isPlain && activeTotal > 0) ||
+      ((scope.kind === 'fleet' || isSupervisor) && otherLiveCount > 0))
   const allAsks =
     view?.chips.find(c => c.scope.kind === 'all')?.asks ??
     (scope.kind === 'all' ? (view?.counts.asks ?? totalLiveAsks) : totalLiveAsks)
@@ -143,9 +148,6 @@ export function footerSummaryOf(
 
   const elsewhereAsks =
     scope.kind === 'follow' && !isSupervisor && !isPlain ? Math.max(0, totalLiveAsks - sessionAsks) : 0
-
-  const exitAllLabel =
-    scope.kind === 'all' && focusedNode && !isSupervisor ? `← ${sessionDisplayName(focusedNode.summary.name)}` : null
 
   return {
     mode,

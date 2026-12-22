@@ -1,6 +1,6 @@
 // What a recorded question carries besides its ask and options, and what a recorded question or task lacks.
 
-import type { Item } from '../../types'
+import type { Help, Item } from '../../types'
 import { words } from './ask-match'
 import { descriptionsFor } from './dialogs'
 import { hasPreviews, isPreviewStep, previewsOf } from './option-previews'
@@ -97,6 +97,39 @@ export function missingText(item: Item | undefined, fields: readonly string[]): 
 function taskStepsText(item: Item, canSend: (field: string) => boolean): string {
   return item.helps.length === 0 && !item.instructions && canSend('steps')
     ? ' It has no steps: when a command, file or link would help the user do it, record it again with steps.'
+    : ''
+}
+
+/** A command the ask quotes in backticks, as `gh auth login` or `/login`: words with a space, or a path. */
+const QUOTED_COMMAND = /`([a-z.~/][^`]*?\s[^`]*|(?:\.{0,2}|~)\/[^`\s]+)`/g
+
+function helpText(help: Help): string {
+  return help.kind === 'open'
+    ? help.path
+    : help.kind === 'link'
+      ? help.url
+      : help.kind === 'copy'
+        ? help.text
+        : help.command
+}
+
+/**
+ * Why a task is not recorded, or '' when it may be: one whose ask quotes a command in backticks gives that command in
+ * a step, so the user can copy it from the row. Only an agent whose record tool has `steps` is asked for one.
+ */
+export function commandStepProblem(
+  item: Pick<Item, 'kind' | 'ask' | 'helps' | 'instructions'>,
+  fields: readonly string[],
+): string {
+  const steps = [...item.helps.map(helpText), ...(item.instructions ? [item.instructions] : [])].map(step =>
+    step.trim(),
+  )
+  const isCarried = (command: string) =>
+    steps.some(step => step !== '' && (step.includes(command) || command.includes(step)))
+  const missing = [...item.ask.matchAll(QUOTED_COMMAND)].map(m => (m[1] ?? '').trim()).find(c => !isCarried(c))
+
+  return item.kind === 'task' && missing !== undefined && fields.includes('steps')
+    ? `this task's ask quotes the command \`${missing}\`, so give it in steps, written bare, as "${missing}".`
     : ''
 }
 

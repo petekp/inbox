@@ -15,7 +15,7 @@ import { agyRouteFailure } from './model-agents'
 import type { Agent } from './model-agents'
 
 /** agy's answer to one inbox model call. agy reports no model, token counts or cost. */
-type AgyAnswer = { text: string | null; error: string | null }
+type AgyAnswer = { text: string | null; error: string | null; callMs: number; isTimedOut?: boolean }
 
 /**
  * The agy route of a suite: the inbox model as the agy host calls it, and what its session runs on, as a session opened
@@ -25,6 +25,7 @@ type AgyRoute = {
   ask: ((prompt: string, system: string, kind: CallKind) => Promise<AgyAnswer>) | null
   settings: AcpSettings | null
   failure: string | null
+  isIsolation?: boolean
   remove: () => void
 }
 
@@ -38,7 +39,8 @@ type AgyRoute = {
  */
 export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   const signIn = personSignIn()
-  if (signIn.error) return { ask: null, settings: null, failure: signIn.error, remove: () => undefined }
+  if (signIn.error)
+    return { ask: null, settings: null, failure: signIn.error, isIsolation: false, remove: () => undefined }
   const root = mkdtempSync(join(tmpdir(), 'inbox-eval-agy-'))
   const remove = removeOnExit(root)
   const home = join(root, 'home')
@@ -76,20 +78,27 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
     (reach && `an agy call could reach the keychain: ${reach}`)
   if (failure !== null) {
     remove()
-    return { ask: null, settings, failure, remove: () => undefined }
+    return { ask: null, settings, failure, isIsolation: Boolean(reach), remove: () => undefined }
   }
   const host = acpAsk(config)
   const ask = async (prompt: string, system: string, kind: CallKind): Promise<AgyAnswer> => {
-    const heard = { error: 'agy gave no answer' }
+    const heard = { error: 'agy gave no answer', isTimedOut: false }
+    const started = Date.now()
     const text = await host(prompt, system, kind, r => {
       if (r.error) heard.error = r.error
       else if (r.cause === 'no-reply') heard.error = 'agy gave an empty reply'
+      if (r.process?.timeoutMs != null) heard.isTimedOut = true
     })
 
-    return { text, error: text === null ? heard.error : null }
+    return {
+      text,
+      error: text === null ? heard.error : null,
+      callMs: Date.now() - started,
+      ...(text === null && heard.isTimedOut ? { isTimedOut: true } : {}),
+    }
   }
 
-  return { ask, settings, failure: null, remove }
+  return { ask, settings, failure: null, isIsolation: false, remove }
 }
 
 const EXIT_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP']

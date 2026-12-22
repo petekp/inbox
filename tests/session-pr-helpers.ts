@@ -35,7 +35,7 @@ export async function blockedPrHost(refreshed: (pr: PrView, at: number) => PrVie
 const NO_UPDATE = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
 
 export function repliedTo(s: Session, text: string, now: number): Session {
-  const ended = endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, text, false).state, 'Done.', false)
+  const ended = endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, text, false, null).state, 'Done.', false)
 
   return applied(turnEnded(ended, now), NO_UPDATE, now, now, false)
 }

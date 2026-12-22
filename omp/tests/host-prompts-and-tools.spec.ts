@@ -46,7 +46,7 @@ test('the same prompt text typed again after a turn counts as a new turn', async
   expect(state().presence.turnsStarted).toBe(2)
 })
 
-test('a record call shows in the next prompt as a hidden message', async () => {
+test('a record call shows in the next prompt as a hidden message, and again in the first prompt after a compaction', async () => {
   createInbox(pi(), deps())
   await prompt('Add a greeting CLI')
   const answer = await record({ kind: 'task', ask: 'Try the CLI by hand', steps: ['node greet.mjs'] })
@@ -58,6 +58,11 @@ test('a record call shows in the next prompt as a hidden message', async () => {
   const next = await prompt('How is it going?')
   expect(next.message).toMatchObject({ display: false, attribution: 'agent' })
   expect(next.message.content).toContain('Try the CLI by hand')
+  expect((await prompt('Any news?')).message).toBeUndefined()
+
+  await call('session_compact', { type: 'session_compact', fromExtension: false })
+  const compacted = await prompt('Where were we?')
+  expect(compacted.message.content).toContain('"Try the CLI by hand"; an action for the user (close id: i1)')
 })
 
 test("a question omp's agent records is asked for its context, notes and reason, since omp registers this build's tools", async () => {

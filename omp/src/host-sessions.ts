@@ -1,3 +1,4 @@
+import { delegateOf } from '../../core/remote/hc-terminals'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
@@ -15,7 +16,7 @@ import { screenText } from '../../core/domain/inbox-text'
 import type { ScreenTab } from '../../core/domain/inbox-text'
 import { ghFinder, ghIn } from '../../core/domain/gh'
 import { CLEARED_TOKENS, delegatesInHerdr, herdrCheckGate, herdrTokens } from '../../core/remote/herdr'
-import { resolveDelegateReader } from '../../core/remote/delegate-routing'
+import { delegateReadOf } from '../../core/remote/delegate-routing'
 import { asksBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import type { Run } from '../../core/domain/gh'
@@ -58,7 +59,7 @@ export function ompDelegateReader(
   logHerdr: (text: string) => void,
   run: Run,
 ) {
-  return resolveDelegateReader({
+  return delegateReadOf({
     env: process.env,
     herdrTarget: deps.herdrTarget,
     run,
@@ -330,7 +331,7 @@ export function sessionCalls(context: HostContext) {
       ...host,
       names: OMP,
       inOrder: fn => resultsOrder.run(id, fn),
-      delegate: () => context.delegate(id),
+      delegate: () => context.delegate(id).then(delegateOf),
       asksBelow,
       background: results => deps.background(results),
       ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),

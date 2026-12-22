@@ -11,7 +11,7 @@ import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
-import { heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
+import { draftedRows, heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
 import { isGuardedPress, selectedOf, selectRestored, tabWaits, withCursor } from './ui-controller-selection'
 import {
   DEMO_REPLY_MS,
@@ -35,6 +35,7 @@ export function holdsOf(ui: UiState, now: number): Holds {
 
   return {
     replies: heldReplies(ui.typing, ui.drafts),
+    drafted: draftedRows(ui.drafts),
     discarded: keptDiscards(ui.discarded, ui.shownSince),
     shownSince: ui.shownSince,
     listInput: ui.listInput,

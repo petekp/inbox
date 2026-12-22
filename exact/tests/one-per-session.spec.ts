@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import type { ParentClaims } from '../../core/remote/session-parent'
+import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { federatedScopedView } from '../bridge/federation'
 import { localCatalogId } from '../bridge/local-sessions'
@@ -22,7 +22,7 @@ function entry(session: string, state: State, asks = 0) {
   }
 }
 
-const claims = (role: ParentClaims['role'], labels: string[] = []): ParentClaims => ({
+const claims = (role: 'coordinator' | 'delegate', labels: string[] = []): ParentClaims => ({
   role,
   labels,
   herdr: null,
@@ -44,7 +44,7 @@ test('a session listed twice, ended in its old terminal and live in a new one, i
   const metaById = new Map([
     [live.id, claims('coordinator')],
     [ended.id, claims('coordinator')],
-    [child.id, claims(null, ['s-coord'])],
+    [child.id, claims('coordinator', ['s-coord'])],
   ])
   const herdrEntries = new Map(
     [live, child, ended].flatMap(e => {
@@ -101,4 +101,22 @@ test('a session that ended in two terminals stands as the one found last, in the
 
   expect(roots.map(r => [r.catalogId, r.asks])).toEqual([[coordB.id, 1]])
   expect(fleet.statusRows.map(r => r.title)).toContain('s-child')
+})
+
+test('a child labelled only with its parent is a delegate, so the picker lists no Fleet for its parent', () => {
+  const coord = entry('s-coord', 'active')
+  const child = entry('s-child', 'waiting', 1)
+  const binding = (session: string, terminal: string) => ({
+    ...{ source: 'herdr' as const, socket: 's', appHome: '/app', session, terminal },
+  })
+  const bindings = new Map([
+    [coord.id, binding('s-coord', 't1')],
+    [child.id, binding('s-child', 't2')],
+  ])
+  const metaById = new Map([
+    [coord.id, parentClaims({ labels: {} })],
+    [child.id, parentClaims({ labels: { 'inbox.parent': 's-coord' } })],
+  ])
+
+  expect(findCoordinatorRoots([coord, child], metaById, inDiscoveryOrder(bindings))).toEqual([])
 })

@@ -287,15 +287,19 @@ function normalizeSessionRole(raw: string | undefined): SessionRole | null {
   return null
 }
 
+/**
+ * A terminal's role. A coordinator label wins. Otherwise a terminal that names a parent or a domain sends its asks to
+ * that coordinator, so it is a delegate in the session tree as in routing, whatever other role its label gives.
+ */
 export function inferTerminalRole(opts: {
   explicitRole?: string | null
-  hasNativeParent?: boolean
-  hasDomain?: boolean
+  namesParent: boolean
   hasTask?: boolean
 }): SessionRole | null {
   const explicit = normalizeSessionRole(opts.explicitRole ?? undefined)
-  if (explicit) return explicit
-  return opts.hasNativeParent || opts.hasDomain || opts.hasTask ? 'delegate' : null
+  if (explicit === 'coordinator') return explicit
+  if (opts.namesParent) return 'delegate'
+  return explicit ?? (opts.hasTask ? 'delegate' : null)
 }
 
 /** Reads explicit cross-platform topology overrides from `INBOX_PARENT` and `INBOX_ROLE`. */

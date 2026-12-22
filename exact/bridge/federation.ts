@@ -3,7 +3,7 @@ import type { SessionKey, SessionRole, SessionState, SessionSummary } from '../.
 import { herdrSessionTitle, sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { sessionSummaryOf } from '../../core/remote/summary'
-import type { DegradedSource } from '../../core/view/scoped-view'
+import type { DegradedSource } from '../../core/view/degraded'
 import type { Result } from '../app.contract'
 import type { HostBinding, SessionBinding } from './binding'
 import type { Terminal } from './core'

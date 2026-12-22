@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { SETTLED_MS, NO_HOLDS, PRESS_GUARD_MS } from '../../core/view/timing'
 import { shownTabs } from '../../core/view/tabs'
+import { cellWidth } from '../../core/domain/text'
 import { statusKeyPlan, statusKeyRows } from '../../core/view/status-keys'
 import { DONE_FOLD_PAGE, statusListRows } from '../../core/view/status-folds'
 import { longDoneFold } from '../../tests/view-contract-sessions'
@@ -65,6 +66,15 @@ test('on a Status page taller than the panel, each ↑↓ press shows one more o
   expect(down.pageTop).toBe(2)
   expect(keys(screen, down, 'up').pageTop).toBe(1)
   expect(keys(screen, down, 'up', 'up', 'up').pageTop).toBe(0)
+})
+
+test('in a narrow panel, the ↓ line drops words from its end so it ends a cell short of the edge', () => {
+  const width = 16
+  const lines = drawPanel(screenOf(), onPage, width, NOW, style, 30).lines.map(strip)
+  const more = lines.find(l => l.includes('↓'))
+
+  expect(more).toMatch(/^ {2}↓ \d+ more$/)
+  expect(cellWidth(more ?? '')).toBeLessThan(width)
 })
 
 test('on the Status page, the ask under a subject it holds up draws View, named for the ask’s kind, under its words in the plan’s order, and only the selected row draws it focused and keyed', () => {

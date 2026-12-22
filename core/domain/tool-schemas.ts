@@ -24,7 +24,7 @@ export const RECORD_SCHEMA = {
     id: {
       type: 'string',
       description:
-        'To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them.',
+        'To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back.',
     },
     kind: {
       type: 'string',

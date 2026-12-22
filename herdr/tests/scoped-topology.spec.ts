@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { buildScopedView } from '../../core/view/scoped-view'
+import { buildSessionTree, sessionModeOf } from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { button } from '../src/blocks'
 import { drawScopedScreen } from '../src/draw-scoped'
@@ -489,4 +490,43 @@ test('HerdrProvider reads a bare parent label of a connected machine terminal as
   expect(provider.entryOf('herdr:m2:s-labelled')?.explicitParentKey).toBe('herdr:m2:s-there')
   expect(provider.entryOf('herdr:m2:s-started-by-here')?.explicitParentKey).toBe('herdr:local:s-only-here')
   expect(provider.entryOf('herdr:m2:s-unstarted')?.explicitParentKey).toBeNull()
+})
+
+test('HerdrProvider makes a child labelled only with a parent a delegate in the tree, so its parent is a plain coordinator', () => {
+  const now = 10_000
+  const provider = new HerdrProvider(() => ({
+    machine: null,
+    io: {
+      now: () => now,
+      random: () => 0.5,
+      write: async () => null,
+      isGone: async () => false,
+      claim: async () => true,
+      wake: async () => undefined,
+    },
+    appHome: () => '/app',
+    read: async () => ({ is: 'missing' as const }),
+  }))
+  const live = { program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }
+  provider.syncTerminals(
+    [
+      { address: 't-parent', labels: { [SESSION_LABEL]: 's-parent', [HOME_LABEL]: '/app' }, ...live },
+      {
+        address: 't-inbox-child',
+        labels: { [SESSION_LABEL]: 's-inbox-child', [HOME_LABEL]: '/app', 'inbox.parent': 't-parent' },
+        ...live,
+      },
+      {
+        address: 't-fleet-child',
+        labels: { [SESSION_LABEL]: 's-fleet-child', [HOME_LABEL]: '/app', 'fleet.parent': 't-parent' },
+        ...live,
+      },
+    ],
+    now,
+  )
+
+  const tree = buildSessionTree(provider.list(now).summaries.map(s => ({ ...s, state: 'idle' as const })))
+  expect(sessionModeOf(tree, 'herdr:local:s-inbox-child')).toBe('delegate')
+  expect(sessionModeOf(tree, 'herdr:local:s-fleet-child')).toBe('delegate')
+  expect(sessionModeOf(tree, 'herdr:local:s-parent')).toBe('coordinator')
 })

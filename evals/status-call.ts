@@ -100,7 +100,7 @@ function sender(): { model: string; send: (onError: (error: string) => void) => 
     // Without auth.json, codexAsk runs the model in the person's own Codex home, where it reads their AGENTS.md.
     if (!existsSync(join(home, 'auth.json'))) return `--run needs a Codex sign-in in ${join(home, 'auth.json')}`
     const data = mkdtempSync(join(tmpdir(), 'inbox-status-call-'))
-    const ask = codexAsk(run, codexCli, data, home)
+    const ask = codexAsk(run, codexCli, data, home, { strictHome: true, keepSignIn: false })
 
     return {
       model: MODEL,

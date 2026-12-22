@@ -1,3 +1,4 @@
+import { DELEGATE_UNREAD } from '../../core/remote/hc-terminals'
 import { isSameTaskList, ompTodoFromBranch } from '../../core/domain/host-tasks'
 import { guidanceText } from '../../core/domain/model-text'
 import { gitPlaceIn } from '../../core/domain/gh'
@@ -5,6 +6,7 @@ import type { GitPlace } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import {
   cleared,
+  compacted,
   messageTyped,
   notePrompt,
   startTurn,
@@ -100,9 +102,10 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     const hostTasks = finishedReply === null ? [] : ompTodoFromBranch(ctx.sessionManager.getBranch())
     let notes: string[] = []
     let arrival: string | null | undefined
+    const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
     const written = await change(id, s => {
       const before = finishedReply === null ? s : turnStarted(endedTurn(id, s, finishedReply, at, { hostTasks }), at)
-      const r = notePrompt(OMP, before, text, openPanels.has(id))
+      const r = notePrompt(OMP, before, text, openPanels.has(id), delegate)
       notes = r.notes
       arrival = r.sentBy?.deliveryId
 
@@ -376,10 +379,17 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     showBand(ctx)
   }
 
+  /** A compaction may drop the inbox text the agent read, so the next prompt carries the open items again. */
+  const onSessionCompact = async (_event: unknown, ctx: OmpContext) => {
+    if (isUnattended(ctx)) return
+    await change(sessionIdOf(ctx), compacted).catch(() => undefined)
+  }
+
   return {
     start,
     onSessionShutdown,
     onSessionClear,
+    onSessionCompact,
     onBeforeAgentStart,
     onInput,
     onAgentStart,

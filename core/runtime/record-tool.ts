@@ -4,10 +4,11 @@ import { matchOpen, repeatedBelow, rewordedQuestion } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import { CLOSE_ID_RULE } from '../domain/inbox-text'
+import { findingsPastCap, recordedPastCap } from '../domain/ledger-expiry'
 import { addAgentItem, addFinding, settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
-import { bodyChanges, missingText, questionBody, withBody } from '../domain/question-checks'
+import { bodyChanges, commandStepProblem, missingText, questionBody, withBody } from '../domain/question-checks'
 import {
   fieldList,
   ignoredText,
@@ -21,6 +22,20 @@ import { earlierAnswersText } from '../domain/record-matches'
 import { changesDialogQuestion, updatedFinding, updatedItem, withInstructions } from '../domain/record-update'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import type { Closed, ClosedFinding, Finding, Item, Ledger, ToolFields } from '../../types'
+
+/** What the record answer adds when more recorded items are open than `recordedPastCap` allows, since none expire. */
+function pastCapText(count: number | null): string {
+  return count === null
+    ? ''
+    : ` You have ${count} recorded questions and tasks open. Close each one the work has settled, with a reason.`
+}
+
+/** What the record answer adds when more findings are open than `findingsPastCap` allows, since none expire. */
+function findingsPastCapText(count: number | null): string {
+  return count === null
+    ? ''
+    : ` You have ${count} findings open. Close each one that is fixed or no longer matters, with a reason.`
+}
 
 /** The id to close a new row by, which the inbox text beside the user's prompt lists only from the next turn. */
 export function closeIdText(id: string): string {
@@ -108,7 +123,7 @@ export function recordItem(
   now: number,
   fields: ToolFields,
   earlier: readonly AnswerDoc[] = [],
-  reopenResult?: (id: string, item: Item, leftOut: string) => string,
+  reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
   foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
   unsent: ReadonlySet<string> = NO_UNSENT,
 ): ToolAnswer {
@@ -135,6 +150,8 @@ export function recordItem(
   if (r.is === 'closed') return unchanged(ledger, settledRefusal(r.record, unsent))
   const before = r.ledger.items.find(i => i.id === r.id)
   const after = before && withInstructions(withBody(before, body), instructions)
+  const noCommand = after ? commandStepProblem(after, fields.record) : ''
+  if (noCommand) return unchanged(ledger, refusalText([noCommand]) + ignored)
   const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
   const recorded = {
     ...r.ledger,
@@ -142,7 +159,6 @@ export function recordItem(
   }
   const personLine = `${kind === 'question' ? 'Question' : 'Task'}: ${ask}`
   if (r.is === 'open') {
-    if (reopenResult && after) return { ledger: recorded, result: reopenResult(r.id, after, leftOut), personLine }
     const previewSteps = before && after ? before.helps.length - after.helps.length : 0
     const changes = [
       ...(r.addedSteps - previewSteps > 0 ? ['added its new steps'] : []),
@@ -153,6 +169,8 @@ export function recordItem(
       ...(before && after ? bodyChanges(before, after) : []),
       ...(before && after && after.instructions !== before.instructions ? ['gave it your plain steps'] : []),
     ]
+    if (reopenResult && after)
+      return { ledger: recorded, result: reopenResult(r.id, after, leftOut, changes), personLine }
     const updated = changes.length > 0 ? ` and ${changes.join(' and ')}` : ''
     const openAsk = recorded.items.find(i => i.id === r.id)?.ask ?? ask
     const kept = keptOptionsText(r.id, input.options, after?.options ?? [], fields)
@@ -171,7 +189,7 @@ export function recordItem(
       readRecText(read.readRec) +
       leftOut +
       missingText(after, fields.record) +
-      (r.expired ? ` The list was full, so the oldest item closed: ${r.expired.ask}.` : '') +
+      pastCapText(recordedPastCap(recorded.items)) +
       earlierAnswersText(r.id, earlier, now),
     personLine,
   }
@@ -218,7 +236,7 @@ function recordFinding(
       `Recorded. The user sees it in ${host.findingsIn}.` +
       closeIdText(r.id) +
       ' Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it, not even that you left it alone. Its detail holds the rest.' +
-      (r.expired ? ` The list was full, so the oldest finding closed: ${r.expired.title}.` : '') +
+      findingsPastCapText(findingsPastCap(r.ledger.findings)) +
       ignored,
     personLine: `${kind === 'opportunity' ? 'Opportunity' : 'Issue'}: ${title}`,
   }
@@ -252,7 +270,7 @@ function reaskRefusal(
   below: readonly AskBelow[],
   unsent: ReadonlySet<string>,
 ): string {
-  if (changesDialogQuestion(item, updated))
+  if (changesDialogQuestion(item, updated) || (item.dialog !== undefined && updated.kind !== item.kind))
     return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. To ask something else, close ${item.id} with a reason, then record the new question.`
   if (updated.ask === item.ask) return ''
   const repeated = repeatedBelow(below, updated.ask)
@@ -300,18 +318,25 @@ export function recordById(
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now)
   const leftOut =
-    stepsLeftOutText(item.kind, read.steps) +
-    (item.kind === 'question' ? previewsLeftOutText(read.input, u.value.options) : '') +
+    stepsLeftOutText(u.value.kind, read.steps) +
+    (u.value.kind === 'question' ? previewsLeftOutText(read.input, u.value.options) : '') +
     ignored
   if (u.changed.length === 0)
     return unchanged(ledger, `Nothing changed: ${id}, "${item.ask}", has these fields.${leftOut}`)
-  const refusal = reaskRefusal(ledger, item, u.value, below, unsent)
+  const isStepsCheckDue = u.changed.some(field => ['ask', 'kind', 'steps', 'plain steps'].includes(field))
+  const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : ''
+  const refusal = reaskRefusal(ledger, item, u.value, below, unsent) || (noCommand ? refusalText([noCommand]) : '')
   if (refusal) return unchanged(ledger, refusal + ignored)
+  const whyDropped = u.isWhyDropped ? ' Its old why was dropped, since it was for the old rec.' : ''
+  const kindDropped =
+    u.kindDropped.length > 0 ? ` Its ${fieldList(u.kindDropped)} went, since a ${u.value.kind} has none.` : ''
 
   return {
     ledger: { ...ledger, items: ledger.items.map(i => (i === item ? u.value : i)) },
     result:
       `Updated ${id}, "${u.value.ask}": changed its ${fieldList(u.changed)}. The user sees it in ${host.surface}.` +
+      kindDropped +
+      whyDropped +
       readRecText(read.readRec) +
       leftOut +
       missingText(u.value, fields.record),
