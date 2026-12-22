@@ -4,6 +4,7 @@ import { v_flex } from 'gpui-base'
 import type { Message } from './screen'
 import { messageDrawn, messageNextAt, stepMessage } from './message-swap'
 import type { MessageDrawn, MessageState } from './message-swap'
+import { withWholeCommand } from './paint-chrome'
 import { END_SPACE, INSIDE_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadeEl } from './paint-parts'
@@ -37,7 +38,7 @@ function messageEl(d: MessageDrawn, p: Paint): Element {
           .whitespace_normal()
           .text_center()
           .text_color(t.muted)
-          .child(m.hint ?? ''),
+          .child(withWholeCommand(m.hint ?? '')),
       ),
     )
   const faded = fadeEl(

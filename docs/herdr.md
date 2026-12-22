@@ -16,6 +16,10 @@ tab's focused terminal. Only that first question or task can open it, so a
 pane you close stays closed until you start or resume a session. A session
 already running when the inbox updates counts as new.
 
+In Claude Code and omp, `/inbox here` opens the inbox in the agent's own
+terminal instead. Use it when Herdr cannot read a session, as when its file
+is too large. The notice for that session says to type it.
+
 Herdr's command palette has **Open inbox**, which opens the pane to the
 right of the focused pane. Press Cmd-Shift-P and type `inbox`. It needs
 Herdr 0.1.18 or later. Once open, the pane names itself on the terminal it

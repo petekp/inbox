@@ -6,16 +6,11 @@ import { groupEmptyText } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
 import { ROW_COPY } from '../../core/view/rows'
-import {
-  buildScopedView,
-  degradedNotice,
-  scopedNodeTitle,
-  type DegradedSource,
-  type ScopedView,
-} from '../../core/view/scoped-view'
+import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
+import { degradedNotices, type DegradedSource } from '../../core/view/degraded'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import { tabBadge } from '../../core/view/tabs'
@@ -364,7 +359,7 @@ export function projectScopedSnapshot(input: {
     expectedDigestOf: input.expectedDigestOf,
   })
 
-  const degradedText = degradedNotice(scoped.degradedSources)
+  const notices = degradedNotices(scoped.degradedSources)
   const textBanner = (id: string, b: Pick<BannerView, 'lead' | 'body' | 'tone'>): Inbox['banners'][number] => ({
     id,
     title: b.lead,
@@ -375,7 +370,7 @@ export function projectScopedSnapshot(input: {
     disabled: false,
   })
   const banners: Inbox['banners'] = [
-    ...(scoped.degradedSources.length > 0 ? [textBanner('scoped-degraded', { ...degradedText, tone: 'warning' })] : []),
+    ...notices.map((notice, n) => textBanner(`scoped-degraded-${n}`, { ...notice, tone: 'warning' })),
     ...scopedNotTakingPressesBanners(scoped.status.nodes, input.isNotTakingPresses ?? (() => false)).map(b =>
       textBanner(b.kind, b),
     ),
@@ -411,7 +406,7 @@ export function projectScopedSnapshot(input: {
     running: scoped.counts.running > 0,
     failure: '',
     fresh: scoped.degradedSources.length === 0,
-    statusError: scoped.degradedSources.length > 0 ? degradedText.lead : '',
+    statusError: notices.map(notice => notice.lead).join(' '),
     asks,
     findings,
     askGroups,
