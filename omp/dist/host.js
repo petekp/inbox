@@ -20866,10 +20866,27 @@ function drawnChecks(checks) {
     return isCounted ? [{ name: c.name, bucket: c.bucket, url: null }] : [];
   });
 }
+function drawnComment(body) {
+  if (body.length <= PR_QUOTE_CHARS)
+    return body;
+  const text = readableComment(body);
+  const [firstLine = ""] = text.split(`
+`);
+  const { rest } = commentParts(text);
+  const quote = clipLabel(rest, PR_QUOTE_CHARS);
+  const isFirstLineInQuote = rest === text;
+  return isFirstLineInQuote ? quote : `${firstLine}
+${quote}`;
+}
+var drawnThread = (t) => ({
+  ...t,
+  body: drawnComment(t.body),
+  reply: t.reply && { ...t.reply, body: clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS) }
+});
 function withDrawnPrData(s) {
   const drawn = (pr) => {
     const isOffTab = pr.ref !== s.prViews.branchRef && isLeftOut(s.prViews, pr.ref, s.ledger.madePrs);
-    return isOffTab ? { ...pr, checks: [], threads: [] } : { ...pr, checks: drawnChecks(pr.checks), threads: waitingThreads(pr) };
+    return isOffTab ? { ...pr, checks: [], threads: [] } : { ...pr, checks: drawnChecks(pr.checks), threads: waitingThreads(pr).map(drawnThread) };
   };
   const views = Object.fromEntries(Object.entries(s.prViews.views).map(([ref, pr]) => [ref, drawn(pr)]));
   return { ...s, prViews: { ...s.prViews, views } };
