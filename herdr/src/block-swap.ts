@@ -74,11 +74,11 @@ export const endsAt = (s: Pick<BlockSwap, 'inAt'>): number =>
 
 /**
  * A note's, a rule's, a line's or a banner's text, which changes the whole block, or null for a block whose text has
- * motion of its own. A banner's `cause` stands in for its text, so a passing time in it changes in place. A rule's text
+ * motion of its own, as the goal's progress bar. A banner's `cause` stands in for its text, so a passing time in it changes in place. A rule's text
  * changes as the Status head does with no goal above it.
  */
 const wordsOf = (b: Block): string | null =>
-  b.kind === 'note' || b.kind === 'rule'
+  (b.kind === 'note' && b.bar === undefined) || b.kind === 'rule'
     ? b.text
     : b.kind === 'line'
       ? `${b.text ?? ''}\n${b.under ?? ''}`

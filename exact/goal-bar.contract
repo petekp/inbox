@@ -1,0 +1,20 @@
+use StatusSegment from "./model.contract"
+use barSlide, rowPanelFade from "./motion.contract"
+
+component GoalBarView
+  props
+    segments: StatusSegment[]
+    segmentWidth: string
+    count: string
+    label: string
+    reduced: bool
+  derive shown = segments.filter(s => s.state != "spare").length
+  view
+    row role="img" aria-label=label position="relative" gap=4 align-items="center" height=20 testId="goal-bar"
+      for s in segments key=s.id
+        box position="relative" width=segmentWidth height=4 flex-shrink=0 border-radius=2 overflow="hidden"
+          box position="absolute" left=0 right=0 top=1.5 height=1 background-color=(s.color != "" and s.state != "done" ? s.color : "ink.faint") opacity=(s.state == "under-way" or s.state == "done" ? 0 : 1) translate=(s.state == "spare" ? "calc(-100% - 1px) 0px" : "0px 0px") transition=(reduced ? "none" : `${barSlide(reduced)}, ${rowPanelFade(reduced)}`)
+          box position="absolute" left=0 right=0 top=0 bottom=0 background-color=(s.color != "" and s.state != "done" ? s.color : "ink.faint") opacity=(s.state == "under-way" or s.state == "done" ? 1 : 0) transition=rowPanelFade(reduced)
+          box position="absolute" left=0 right=0 top=0 bottom=0 background-color=(s.color != "" ? s.color : "ink.primary") translate=(s.state == "done" ? "0px 0px" : "calc(-100% - 1px) 0px") transition=barSlide(reduced)
+      box position="absolute" left=4 width=`calc(${segmentWidth} + 4px)` translate=`${shown * 100}% 0px` transition=barSlide(reduced)
+        text count color="ink.muted" font-variant-numeric="tabular-nums" white-space="nowrap"

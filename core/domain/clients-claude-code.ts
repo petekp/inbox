@@ -101,6 +101,11 @@ export const CLAUDE_CODE: Client = {
     'status-view-ask': { kind: 'full' },
     'status-view-link': { kind: 'full' },
     'status-goal': { kind: 'full' },
+    'goal-bar': {
+      kind: 'different',
+      reason:
+        'The terminal draws the segments as lines of text and desktop as flat boxes with square ends. Both change in one draw.',
+    },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': {
       kind: 'different',

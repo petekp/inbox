@@ -1,5 +1,6 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isOpen as isOpenStatus } from '../domain/status-limits'
+import type { GoalBar } from './goal-bar'
 import { heldToneOf, SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
 import type { StatusRow } from './status-page'
@@ -64,6 +65,8 @@ export type GoalBlock = {
    * seen each of them done and all their finished work. `shownMilestones` then gives none to draw. `statusPage` fills it.
    */
   milestonesLine: string | null
+  /** The progress bar on the line under the goal's text, or null while the goal has no milestones. `statusPage` fills it. */
+  bar: GoalBar | null
   milestones: MilestoneRow[]
 }
 
@@ -208,6 +211,7 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[]): GoalP
       // A met goal's head draws in its own section, since the work no longer serves the goal.
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
       milestonesLine: null,
+      bar: null,
       milestones,
     },
     canRestoreGoal: false,

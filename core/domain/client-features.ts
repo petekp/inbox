@@ -71,6 +71,7 @@ export type FeatureId =
   | 'status-view-ask'
   | 'status-view-link'
   | 'status-goal'
+  | 'goal-bar'
   | 'status-named-fold'
   | 'status-parent-fold'
   | 'status-faint-text'

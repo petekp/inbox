@@ -47,6 +47,21 @@ test('a goal the Status call writes shows at once under the Goal heading with it
   expect(w.sent).toEqual([])
 })
 
+test('on desktop, each segment of the goal’s progress bar is under a fifth of the pane’s width, so the bar and its count fit', async ($, on) => {
+  const { clock } = await statusShown($, on)
+  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await clock.settle()
+  const segments = (await desktop.findAll({ type: 'Box' })).filter(n => n.key?.startsWith('goal-segment-'))
+  const widths = segments.map(s => (s.children[0] as { props: { width?: number } } | undefined)?.props.width)
+
+  expect(widths).toHaveLength(2)
+  for (const width of widths) {
+    expect(width).toBeGreaterThan(PANE.props.bodyColumns / 10)
+    expect(width).toBeLessThan(PANE.props.bodyColumns / 5)
+  }
+})
+
 test('a met goal hangs a ✓ beside Goal met, names its finished milestones in one line that takes no press once a look has shown them, and draws the head in its own section', async ($, on) => {
   const { clock, pane } = await statusShown($, on, MET)
   await clock.advance(LOOK_MIN_MS)

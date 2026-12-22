@@ -274,7 +274,7 @@ type StatusUi = {
 }
 
 /**
- * The goal's section: its heading with the goal's buttons, its text and the lines under it, then each milestone on the
+ * The goal's section: its heading with the goal's buttons, its text, its progress bar and the lines under it, then each milestone on the
  * path and its work, with the Later rule before the first milestone that waits under it.
  */
 function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
@@ -299,6 +299,7 @@ function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
     ? field
     : [
         headTitle('goal text', g.text),
+        ...(g.bar ? [{ ...headNote('goal progress', g.bar.count, 'muted'), bar: g.bar }] : []),
         ...goalNotes(g).map(n =>
           n.kind === 'was'
             ? { ...headNote('goal was', `${WAS_PREFIX}${n.text}`, 'muted'), level: WAS_LEVEL }

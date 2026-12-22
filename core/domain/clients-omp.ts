@@ -111,6 +111,10 @@ export const OMP: Client = {
     'status-view-ask': { kind: 'full' },
     'status-view-link': { kind: 'full' },
     'status-goal': { kind: 'full' },
+    'goal-bar': {
+      kind: 'different',
+      reason: 'omp draws the segments as lines of text, as the terminal does, and changes them in one draw.',
+    },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': {
       kind: 'different',

@@ -1,6 +1,7 @@
 use Inbox from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
+use GoalBarView from "./goal-bar.contract"
 use StatusRowView from "./status-row.contract"
 use textPillInset from "./motion.contract"
 
@@ -74,6 +75,8 @@ component StatusPane
             if inbox.statusError != ""
               text inbox.statusError color="tone.needsYou"
             text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted")
+            if inbox.statusSegments.length > 0
+              GoalBarView(segments=inbox.statusSegments, segmentWidth=inbox.statusSegmentWidth, count=inbox.statusBarCount, label=inbox.statusBarLabel, reduced=reduced)
             for n in inbox.statusNotes key=n.kind
               text n.text color=(n.kind == "was" ? "ink.faint" : "ink.muted")
             if inbox.statusDetail != ""
