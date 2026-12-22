@@ -23,7 +23,6 @@ import type { StatusKeyTarget } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, STALL_GAP, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
-import type { TextLevel } from '../../core/view/status-page-parts'
 import { levelSpan } from './terminal-text'
 import { isParentCollapsed, milestoneRows, withDoneFoldsLevel } from '../../core/view/status-folds'
 import type { EarlierPresses, IsCollapsed } from '../../core/view/status-folds'
@@ -133,10 +132,10 @@ export function paneStatusGoal(
     el,
     lines: look === 'desktop' ? desktopTextLines(text, width) : inkLines(text, width),
   })
-  const muted = (key: string, text: string, width = blockWidth, level: TextLevel = 'muted') =>
+  const muted = (key: string, text: string, width = blockWidth, color: string = pal.muted) =>
     wrapped(
       <Box key={key}>
-        <Text wrap="wrap" color={pal[level]}>
+        <Text wrap="wrap" color={color}>
           {text}
         </Text>
       </Box>,
@@ -396,11 +395,12 @@ export function paneStatusGoal(
         )
       : muted('goal-none', NO_GOAL_TEXT)
     const keys = isTypingGoal ? [] : statusKeys({ id: GOAL_KEYS_ID, keys: goalKeyPlan(page) })
+    const wasColor = isSelected(GOAL_KEYS_ID) ? (pal.selectionFaint ?? pal.faint) : pal[WAS_LEVEL]
     const under = [
       ...(isTypingGoal ? field(mark === null ? 0 : markInset, page) : [goalText]),
       ...goalNotes(g).map(n =>
         n.kind === 'was'
-          ? muted('goal-was', `${WAS_PREFIX}${n.text}`, width, WAS_LEVEL)
+          ? muted('goal-was', `${WAS_PREFIX}${n.text}`, width, wasColor)
           : muted('goal-now', n.text, width),
       ),
     ]

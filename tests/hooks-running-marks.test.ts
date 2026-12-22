@@ -6,6 +6,14 @@ import { NEW_FADE_MS, NEW_HOLD_MS } from '../core/view/arrivals'
 import { w, arrive, world } from './hooks-world'
 import { PANE } from './hooks-helpers'
 
+type Drawn = { type?: string; hover?: unknown; props?: { color?: string } }
+
+const terminalTitle =
+  (pane: { find(q: { key: string }): Promise<{ children: readonly unknown[] } | undefined> }) => async (id: string) => {
+    const parts = ((await pane.find({ key: `title-${id}` }))?.children ?? []) as Drawn[]
+    return parts.find(p => p.type === 'Text' && p.hover)
+  }
+
 test('an answer on its way runs its mark each frame in the terminal and as an Svg on desktop, draws the still queued mark in both once it waits for the turn, holds the row in place until it arrives, then folds it into Closed with ✓', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
@@ -70,8 +78,9 @@ test('a row that arrives while the pane is open gets a tinted title in the termi
     await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId, reason: 'answer' })
     await clock.settle()
   }
+  const titleOf = terminalTitle(pane)
   const tints = async (id: string) => {
-    const title = (await pane.find({ key: `title-${id}` }))?.children?.[0] as { props?: { color?: string } } | undefined
+    const title = await titleOf(id)
     const client = (await desktop.find({ key: `select-${id}` }))?.props as { props?: { titleColor?: string | null } }
 
     return [title?.props?.color ?? null, client?.props?.titleColor ?? null]
@@ -105,7 +114,7 @@ test('a row that arrives while the pane is closed gets no tint once the pane sho
   await pane.redraw()
 
   expect((await pane.find({ key: 'row-i2' })) ?? null).not.toBe(null)
-  expect(((await pane.find({ key: 'title-i2' }))?.children ?? []).length).toBe(0)
+  expect((await terminalTitle(pane)('i2'))?.props?.color ?? null).toBe(null)
 })
 
 test('a working subject’s mark on the Status moves each frame only while a turn runs, and a queued subject’s never does', async ($, on) => {

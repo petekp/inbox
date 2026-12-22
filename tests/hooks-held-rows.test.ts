@@ -195,8 +195,8 @@ test('a held row’s label that does not fit beside its title takes its own line
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', answer: '--shout' } as never)
   await clock.settle()
   const label = async (drawn: { findAll(q: { type: 'Text'; text: RegExp }): Promise<{ text: string }[]> }) =>
-    (await drawn.findAll({ type: 'Text', text: /^(\n|\s·\s)Answered:\s--shout\s·\sYour\sdraft\sis\skept$/ })).map(t =>
-      t.text.replaceAll('\u00a0', ' '),
+    (await drawn.findAll({ type: 'Text', text: /^(\n|\s·\s)Answered:\s--shout\s·\sYour\sdraft\sis\skept\s*$/ })).map(
+      t => t.text.replaceAll('\u00a0', ' ').trimEnd(),
     )
 
   expect(await label(pane)).toEqual(['\nAnswered: --shout · Your draft is kept'])
