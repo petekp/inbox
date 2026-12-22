@@ -163,7 +163,8 @@ in the needs-you tone while an open question holds it up, else in the tasks tone
 The item then hangs under the subject's description on the tree connector, as a child does: the item's mark, ? for a
 question or □ for a task, its own words in that tone, and a View question or View task button, which opens Asks with
 that item selected (the oldest question while one is open, else the oldest task).
-An open PR or finding that open work names hangs there too, with View PR or View finding.
+An open PR that open work waits on or names hangs there too, with where the PR stands and View PR. So does a finding
+it names, with View finding.
 _Avoid_: workstream, stream, item (an item is a question or task)
 
 **Goal**:

@@ -2,6 +2,10 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { closeFinding } from '../core/domain/ledger-close'
+import { removeGoal, restoreGoal } from '../core/domain/status-goal-ops'
+import { applyOps, applyStatus } from '../core/domain/status-ops'
+import { statusPrompt } from '../core/domain/status-prompt'
+import { openStatusPrs } from '../core/domain/status-prs'
 import { demoSession } from '../core/view/demo'
 import { prMarkId } from '../core/view/pr-rows'
 import { sessionView } from '../core/view/session-view'
@@ -11,12 +15,18 @@ import { statusPage } from '../core/view/status-page'
 import type { StatusRow } from '../core/view/status-page'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { Finding, SessionStatus } from '../types'
-import { after } from './status-helpers'
+import { after, askItem, NO_ASKS, opsOf } from './status-helpers'
 
 const NOW = 1_000_000
 const REF = 'acme/visor#31'
 
-const openPr = (ref = REF) => ({ id: prMarkId(ref), ref, number: 31, title: 'Add pinch-to-dismiss to glances' })
+const openPr = (ref = REF) => ({
+  id: prMarkId(ref),
+  ref,
+  number: 31,
+  title: 'Add pinch-to-dismiss to glances',
+  summary: 'Waiting: needs approval',
+})
 
 const finding = (id: string, title: string): Finding => ({ id, kind: 'issue', title, detail: '', path: null, at: NOW })
 
@@ -36,11 +46,20 @@ function pageOf(overview: SessionStatus, over: Partial<LinkTargets> = {}, collap
 
 const linksIn = (rows: readonly StatusRow[]) =>
   rows.flatMap(r =>
-    r.kind === 'link' ? [{ text: r.text, keys: statusKeyPlan(r).map(k => ({ label: k.label, press: k.press })) }] : [],
+    r.kind === 'link'
+      ? [
+          {
+            text: r.text,
+            state: r.state?.text ?? null,
+            keys: statusKeyPlan(r).map(k => ({ label: k.label, press: k.press })),
+          },
+        ]
+      : [],
   )
 
 const PR_LINK = {
   text: '#31 Add pinch-to-dismiss to glances',
+  state: 'Waiting: needs approval',
   keys: [{ label: 'View PR', press: { action: 'show-row', tab: 'prs', id: prMarkId(REF) } }],
 }
 
@@ -80,12 +99,82 @@ describe('a PR that Status work names', () => {
   })
 })
 
+const afterWith = (last: SessionStatus | null, text: string, now: number, prs: string[], asks: string[] = []) =>
+  applyOps(last, opsOf(text), now, new Set(asks), undefined, undefined, new Set(prs))
+
+describe('a PR that the Status call says work waits on', () => {
+  const waiting = afterWith(null, 'NEW: waits-on-other | Pinch | in review\nLINK: #31 | Pinch', 10, [REF])
+
+  test('hangs under that work with its state, though no text names it, and before a PR the text names', () => {
+    expect(linksIn(pageOf(waiting).rows)).toEqual([PR_LINK])
+    const other = { ...openPr('acme/visor#40'), number: 40, title: 'Snooze glances' }
+    const both = afterWith(waiting, 'SET: s1 | waits-on-other | after #40', 20, [REF, other.ref])
+    const prs = [other, openPr()]
+    const shown = linksIn(pageOf(both, { prs, knownPrs: [REF, other.ref] }).rows).map(l => l.text)
+    expect(shown).toEqual([PR_LINK.text, '#40 Snooze glances'])
+  })
+
+  test('links by its ref or number, and a line for a PR that is not open or for no known work changes nothing', () => {
+    const byRef = afterWith(null, `NEW: working | Pinch | built\nLINK: ${REF} | s1`, 10, [REF])
+    expect([waiting.prSubjects, byRef.prSubjects]).toEqual([{ [REF]: ['s1'] }, { [REF]: ['s1'] }])
+    const wrong = afterWith(null, 'NEW: working | Pinch | built\nLINK: #32 | s1\nLINK: #31 | s9', 10, [REF])
+    expect(wrong.prSubjects).toEqual({})
+  })
+
+  test('leaves the work once the PR is no longer open, also when the answer changes nothing', () => {
+    expect(afterWith(waiting, 'SET: s1 | working | next part', 20, []).prSubjects).toEqual({})
+    expect(applyStatus(waiting, { kind: 'unchanged' }, 20, NO_ASKS)?.prSubjects).toEqual({})
+  })
+
+  test('moves with its work when that work merges into other work', () => {
+    const merged = afterWith(waiting, 'NEW: working | Gestures | started\nDROP: s1 | one change | INTO Gestures', 20, [
+      REF,
+    ])
+    expect(merged.prSubjects).toEqual({ [REF]: ['s2'] })
+  })
+
+  test('stays with a milestone through a revised goal, and through Remove goal and its Undo', () => {
+    const goal = 'GOAL: Pinch ships | working Pinch reviewed; queued Beta out\nLINK: #31 | Pinch reviewed'
+    const held = afterWith(null, `NEW: working | Pinch | built\n${goal}\nSERVES: s1 | Pinch reviewed`, 10, [REF])
+    expect([held.prSubjects, held.askSubjects]).toEqual([{ [REF]: ['m1'] }, {}])
+    const revision = 'GOAL: Pinch ships | working Pinch reviewed; queued Beta out; queued Store live'
+    const revised = afterWith(held, revision, 20, [REF])
+    const reviewed = revised.milestones.find(m => m.name === 'Pinch reviewed')
+    expect(revised.prSubjects).toEqual({ [REF]: [reviewed?.id] })
+    const removed = removeGoal(held, 30)
+    expect([removed.prSubjects, restoreGoal(removed).prSubjects]).toEqual([{}, held.prSubjects])
+  })
+})
+
+test('the Status call reads each PR that no fetch has found merged, with the work that waits on it', () => {
+  const s = demoSession(NOW, 'Claude')
+  const pr = s.prViews.views[REF]
+  if (!pr) throw new Error('the demo has no PR')
+  const isRead = (session: typeof s) => openStatusPrs(session).some(p => p.ref === REF)
+  const merged = { ...s.prViews, views: { ...s.prViews.views, [REF]: { ...pr, state: 'MERGED' } } }
+  expect([isRead(s), isRead({ ...s, prViews: merged })]).toEqual([true, false])
+  const last = afterWith(null, 'NEW: working | Pinch | in review\nLINK: #31 | s1', 10, [REF])
+  const exchange = {
+    person: 'Go on',
+    trigger: null,
+    activity: [],
+    reply: 'Done.',
+    turn: 2,
+    press: null,
+    screen: '',
+    tasks: [],
+  }
+  const prompt = statusPrompt({ last, asks: [askItem('i1')], prs: openStatusPrs(s), tasks: [], now: 20 }, exchange)
+  expect(prompt).toContain(`${REF} | ${pr.title} | s1`)
+})
+
 test('a finding hangs under work named alike, and one shared word is not enough', () => {
   const open = after(null, 'NEW: working | Pinned glances drift | anchors re-read\nNEW: working | Glances | sorted', 10)
   const findings = [finding('f1', 'Pinned glances drift in a dim room')]
   expect(linksIn(pageOf(open, { prs: [], findings }).rows)).toEqual([
     {
       text: 'Pinned glances drift in a dim room',
+      state: null,
       keys: [{ label: 'View finding', press: { action: 'show-row', tab: 'findings', id: 'f1' } }],
     },
   ])
@@ -107,7 +196,7 @@ test('work that names more than two rows links to the first two, its PR first', 
 test('the Status of a session with an open PR links to the row its PRs tab draws', () => {
   const v = sessionView(demoSession(NOW, 'Claude'), NOW, 0)
   const rows = [...v.statusPage.rows, ...(v.statusPage.goal?.milestones.flatMap(m => m.rows) ?? [])]
-  expect(linksIn(rows)).toEqual([PR_LINK])
+  expect(linksIn(rows)).toEqual([{ ...PR_LINK, state: 'Blocked: conflicts with main' }])
   expect(v.prs.drawn.map(d => d.pr.ref)).toContain(REF)
 })
 

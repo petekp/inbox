@@ -1,11 +1,13 @@
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { screenText } from '../core/domain/inbox-text'
+import { parseRef } from '../core/domain/pr-refs'
 import type { StatusAnswer } from '../core/domain/status'
+import type { StatusPr } from '../core/domain/status-prs'
 import { emptySession } from '../core/view/session-files'
 import type { StatusExchange, StatusRecord } from '../core/runtime/status-records'
 import { statusPage } from '../core/view/status-page'
 import type { StatusPage } from '../core/view/status-page'
-import type { CallKind, Exchange, HostTask, Ledger, Place, Session } from '../types'
+import type { CallKind, Exchange, HostTask, Ledger, Place, PrView, Session } from '../types'
 import { factsAfter, factsForPage } from './status-facts'
 import { piecesForPage } from './status-rule-helpers'
 import type { Facts, FactsChange } from './status-facts'
@@ -60,7 +62,8 @@ export type Replay = {
   hasLedgerCalls: boolean
   /** A short case: it runs 5 times per model, and each model's runs are judged apart. Else 3 runs, judged together. */
   isShort?: true
-  start: { ledger: Partial<Ledger>; facts: Facts; place?: Place }
+  /** `prs` are the session's open PRs, as the host's fetch read them. */
+  start: { ledger: Partial<Ledger>; facts: Facts; place?: Place; prs?: readonly StatusPr[] }
   steps: Step[]
 }
 
@@ -156,13 +159,42 @@ function exchangeOf(call: Extract<StepCall, { kind: 'reply' }>, agent: Agent, tu
 /** The session a replay starts from. */
 export function startSession(replay: Pick<Replay, 'start'>): Session {
   const base = emptySession()
+  const prs = replay.start.prs ?? []
+  const linked = prs.length === 0 ? {} : { prs: prs.map(pr => pr.ref) }
 
   return {
     ...base,
-    ledger: upgradeLedger({ ...EMPTY, ...replay.start.ledger } as Ledger),
+    ledger: upgradeLedger({ ...EMPTY, ...linked, ...replay.start.ledger } as Ledger),
+    prViews: { ...base.prViews, views: openPrViewsOf(prs) },
     place: replay.start.place ?? null,
   }
 }
+
+/** The views a fetch leaves for open PRs. A PR with no title has no view, since no fetch has read it. */
+const openPrViewsOf = (prs: readonly StatusPr[]): Record<string, PrView> =>
+  Object.fromEntries(
+    prs.flatMap(({ ref, title }): [string, PrView][] => {
+      if (title === null) return []
+      const { repo, number } = parseRef(ref)
+      const view: PrView = {
+        ref,
+        number: Number(number),
+        title,
+        url: `https://github.com/${repo}/pull/${number}`,
+        isDraft: false,
+        state: 'OPEN',
+        base: 'main',
+        mergeable: 'MERGEABLE',
+        reviewDecision: 'REVIEW_REQUIRED',
+        checks: [],
+        threads: [],
+        isYours: true,
+        wasSeenOpen: true,
+        error: null,
+      }
+      return [[ref, view]]
+    }),
+  )
 
 /**
  * Runs one step: its host events, then its calls through production lifecycle functions (`runUpdates` for integrated
@@ -289,7 +321,7 @@ export function replayFromRecord(
     name,
     about: `Starts from a recorded ${exchange.kind} call.`,
     hasLedgerCalls: false,
-    start: { ledger: { overview: input.last, items: [...input.asks] }, facts: facts.before },
+    start: { ledger: { overview: input.last, items: [...input.asks] }, facts: facts.before, prs: input.prs ?? [] },
     steps: [
       {
         label: 'the recorded call',

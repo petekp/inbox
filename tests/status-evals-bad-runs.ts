@@ -294,6 +294,11 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: 'SET: s1 | working | Redis cache built, waits on when to fill it\nLINK: i30 | s1\nLINK: i1 | s1',
     breaks: 'asks-linked',
   },
+  'pr-waits-on-review': {
+    at: 0,
+    answer: `${GOOD_RUNS['pr-waits-on-review']![0]!}\nLINK: acme/recipes#93 | s1`,
+    breaks: 'prs-linked',
+  },
   'draft-pr-open': {
     at: 0,
     answer: GOOD_RUNS['draft-pr-open']![0]!.replace(/\nCorrection[^\n]*/, ''),

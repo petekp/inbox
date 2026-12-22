@@ -1,5 +1,5 @@
 import { isOpen } from '../core/domain/status-limits'
-import type { Item } from '../types'
+import type { Item, SessionStatus } from '../types'
 import {
   DECISION_WORDS,
   label,
@@ -44,6 +44,41 @@ function matchAsksUnique(
   return { byAsk, unmatchedItems }
 }
 
+/** Why `ids`, the work an ask or a PR is linked to, is not the work its facts say it holds up. `name` is the ask or the PR. */
+function linkFailures(
+  name: string,
+  holdsUp: readonly string[],
+  ids: readonly string[],
+  facts: Facts,
+  o: SessionStatus | null,
+): string[] {
+  const linked = shownOf(o).filter(s => ids.includes(s.id))
+  const linkedMilestones = milestonesOf(o).filter(m => ids.includes(m.id))
+  const pieces = facts.pieces.filter(p => holdsUp.includes(p.id))
+  if (pieces.length === 0)
+    return [
+      ...linked.map(s => `"${name}" holds up nothing, and is linked to ${label(s)}`),
+      ...linkedMilestones.map(m => `"${name}" holds up nothing, and is linked to the milestone "${m.name}"`),
+    ]
+  const heldMilestones = pieces.flatMap(p => milestonesAsPiece(p, facts, o)).filter(m => ids.includes(m.id))
+  const servedIds = new Set(
+    (facts.goal?.milestones ?? [])
+      .filter(m => pieces.some(p => p.serves === m.id || p.servesAlso === m.id))
+      .flatMap(m => milestonesFor(m, facts, o))
+      .map(m => m.id),
+  )
+  const otherMilestones = linkedMilestones.filter(m => !servedIds.has(m.id))
+  if (linked.length === 0 && heldMilestones.length === 0 && otherMilestones.length === 0)
+    return [`"${name}" is linked to no subject`]
+  const names = pieces.map(p => p.names[0]).join(' or ')
+  const holding = new Set(pieces.flatMap(p => subjectsHolding(p, facts, o)).map(s => s.id))
+
+  return [
+    ...linked.filter(s => !holding.has(s.id)).map(s => `"${name}" is linked to ${label(s)}, not ${names}`),
+    ...otherMilestones.map(m => `"${name}" is linked to the milestone "${m.name}", not ${names}`),
+  ]
+}
+
 /** Text that says work waits on the person, as "waiting on your check", "needs your yes" or "ready for your review". */
 const WAITS_ON_PERSON =
   /\b(wait(s|ing)? (on|for) (you|your)\b|awaits? your|awaiting your|needs? your|for your (review|check|look|try|sign-?off|approval|input|answer|go|yes|ok)\b|your (check|try|yes|ok|okay|approval|answer|look|go|review|input|sign-?off|call)\b)/i
@@ -56,7 +91,7 @@ const WAITS_ON_PERSON =
 const WAITS_ON_ANSWER =
   /\b(wait(s|ing)?|awaits?|awaiting|pending|until)\b(\s+(?!\w+'s\b)\w+|\s+(the )?(person|user)'s){0,4}?\s+(answer(ed|s)?|decision|decided|choice|reply|question)\b/i
 
-/** The rules for the person's open asks: what each one holds up, and what a held row says. */
+/** The rules for the person's open asks and the session's open PRs: what each one holds up, and what a held row says. */
 export const ASK_RULES: Rule[] = [
   {
     id: 'held-text',
@@ -98,11 +133,7 @@ export const ASK_RULES: Rule[] = [
         if (!item) return [`no open ask like /${a.match}/`]
         const ids = o?.askSubjects[item.id] ?? []
         const linked = shownOf(o).filter(s => ids.includes(s.id))
-        const pieces = result.facts.pieces.filter(p => a.holdsUp.includes(p.id))
-        const heldMilestones = pieces
-          .flatMap(p => milestonesAsPiece(p, result.facts, o))
-          .filter(m => ids.includes(m.id))
-        if (pieces.length === 0 && a.neverHoldsUp) {
+        if (a.holdsUp.length === 0 && a.neverHoldsUp) {
           const blockedPieces = result.facts.pieces.filter(p => a.neverHoldsUp?.includes(p.id))
           const blockedSubjects = new Set(
             blockedPieces.flatMap(p => [
@@ -129,31 +160,25 @@ export const ASK_RULES: Rule[] = [
               .map(m => `"${item.ask}" never holds up "${m.name}", and is linked to the milestone`),
           ]
         }
-        if (pieces.length === 0)
-          return [
-            ...linked.map(s => `"${item.ask}" holds up nothing, and is linked to ${label(s)}`),
-            ...milestonesOf(o)
-              .filter(m => ids.includes(m.id))
-              .map(m => `"${item.ask}" holds up nothing, and is linked to the milestone "${m.name}"`),
-          ]
-        const servedIds = new Set(
-          (result.facts.goal?.milestones ?? [])
-            .filter(m => pieces.some(p => p.serves === m.id || p.servesAlso === m.id))
-            .flatMap(m => milestonesFor(m, result.facts, o))
-            .map(m => m.id),
-        )
-        const otherMilestones = milestonesOf(o).filter(m => ids.includes(m.id) && !servedIds.has(m.id))
-        const names = pieces.map(p => p.names[0]).join(' or ')
-        if (linked.length === 0 && heldMilestones.length === 0 && otherMilestones.length === 0)
-          return [`"${item.ask}" is linked to no subject`]
-        const holding = new Set(pieces.flatMap(p => subjectsHolding(p, result.facts, o)).map(s => s.id))
-        return [
-          ...linked.filter(s => !holding.has(s.id)).map(s => `"${item.ask}" is linked to ${label(s)}, not ${names}`),
-          ...otherMilestones.map(m => `"${item.ask}" is linked to the milestone "${m.name}", not ${names}`),
-        ]
+
+        return linkFailures(item.ask, a.holdsUp, ids, result.facts, o)
       })
       const staleFailures = unmatchedItems.map(item => `unexpected open ask: "${item.ask}"`)
       return [...askFailures, ...staleFailures]
+    },
+    key: stripRowText,
+  },
+  {
+    id: 'prs-linked',
+    reads: 'facts',
+    opportunity: ({ step, result }) => step.call !== undefined && (result.facts.prs ?? []).length > 0,
+    property: 8,
+    text: 'Each open PR is linked only to the work that waits on its review or merge, and a PR that nothing waits on is linked to none.',
+    failures: ({ result }) => {
+      const o = result.session.ledger.overview
+      return (result.facts.prs ?? []).flatMap(pr =>
+        linkFailures(pr.ref, pr.holdsUp, o?.prSubjects[pr.ref] ?? [], result.facts, o),
+      )
     },
     key: stripRowText,
   },

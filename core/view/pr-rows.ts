@@ -124,6 +124,10 @@ export function shownReadiness(
   return shown.status === 'ready' && sync.is !== 'fresh' ? null : shown
 }
 
+/** Where a PR stands in a few words, for a row on another tab that links to it. Null while `shownReadiness` is. */
+export const prSummary = (pr: PrView, sync: PrSync, isSent: IsThreadSent): string | null =>
+  shownReadiness(pr, sync, isSent, 'the agent')?.summary ?? null
+
 /** The line a PR block shows when its last refresh failed. */
 export function prRefreshFailedText(error: string): string {
   return `Last refresh failed: ${error}`

@@ -35,6 +35,7 @@ type Replayed = {
   after: SessionStatus | null
   now: number
   askIds: Set<string>
+  prRefs: Set<string>
   readSetAt: number | null
   readRemovedAt: number | null
 }
@@ -82,12 +83,13 @@ function replay(session: number, record: StatusRecord, previous: SessionStatus |
   const base = withCarriedText(upgradeStatus(record.before), previous)
   const now = appliedAt(record)
   const askIds = new Set((record.input?.asks ?? []).map(i => i.id))
+  const prRefs = new Set((record.input?.prs ?? []).map(pr => pr.ref))
   const readSetAt = record.input?.last?.goal?.setAt ?? null
   const isApplied = answer !== null && record.isWritten
   const readRemovedAt = upgradeStatus(record.input?.last ?? null)?.goalRemoved?.removedAt ?? null
-  const after = isApplied ? applyStatus(base, answer, now, askIds, readSetAt, readRemovedAt) : base
+  const after = isApplied ? applyStatus(base, answer, now, askIds, readSetAt, readRemovedAt, prRefs) : base
 
-  return { session, record, answer, base, after, now, askIds, readSetAt, readRemovedAt }
+  return { session, record, answer, base, after, now, askIds, prRefs, readSetAt, readRemovedAt }
 }
 
 function readRecords(folder: string): Replayed[] {
@@ -240,9 +242,9 @@ function dropsByKind(rs: Replayed[]): Map<string, { written: number; dropped: nu
   for (const r of rs) {
     const ops = opsOf(r.answer)
     if (!r.record.isWritten || ops.length === 0) continue
-    let before = canon(applyOps(r.base, [], r.now, r.askIds, r.readSetAt, r.readRemovedAt))
+    let before = canon(applyOps(r.base, [], r.now, r.askIds, r.readSetAt, r.readRemovedAt, r.prRefs))
     for (let k = 1; k <= ops.length; k++) {
-      const after = canon(applyOps(r.base, ops.slice(0, k), r.now, r.askIds, r.readSetAt, r.readRemovedAt))
+      const after = canon(applyOps(r.base, ops.slice(0, k), r.now, r.askIds, r.readSetAt, r.readRemovedAt, r.prRefs))
       const kind = ops[k - 1]!.kind
       const c = counts.get(kind) ?? { written: 0, dropped: 0 }
       c.written += 1

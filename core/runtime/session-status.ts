@@ -9,6 +9,7 @@ import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
 import type { ReportedLook, ShownRows } from '../domain/status-children'
 import { applyStatus } from '../domain/status-ops'
+import { openStatusPrs } from '../domain/status-prs'
 import type { StatusAnswer } from '../domain/status'
 import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
 
@@ -39,7 +40,8 @@ export function appliedStatus<S extends Session>(
 ): S {
   if (!isStatusCallCurrent(s, appliedAfter)) return s
   const askIds = new Set(s.ledger.items.map(i => i.id))
-  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt)
+  const prRefs = new Set(openStatusPrs(s).map(pr => pr.ref))
+  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt, prRefs)
 
   return {
     ...s,

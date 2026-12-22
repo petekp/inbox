@@ -26,6 +26,7 @@ function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
         subjects: [],
         children: [],
         askSubjects: {},
+        prSubjects: {},
         nextId: 1,
         nextChildId: 1,
         goal: {

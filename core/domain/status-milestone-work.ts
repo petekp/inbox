@@ -1,5 +1,6 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
 import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
+import { withWorkLinks } from './status-work-links'
 
 /** When the subject last opened: its NEW, or the SET or NEW that last opened it again, or open work dropped into it. */
 export function openedAtOf(s: Subject): number {
@@ -134,12 +135,11 @@ function withWorkStartedMilestones(o: SessionStatus, now: number): SessionStatus
 export function withoutLinksTo(o: SessionStatus, milestones: readonly Milestone[]): SessionStatus {
   const ids = new Set(milestones.map(m => m.id))
   const isKept = (to: string) => to === 'none' || !/^m\d+$/.test(to) || ids.has(to)
-  const askLinks = Object.entries(o.askSubjects).map(([ask, to]): [string, string[]] => [ask, to.filter(isKept)])
 
   return {
     ...o,
     serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0)),
+    ...withWorkLinks(o, ids => ids.filter(isKept)),
   }
 }
 

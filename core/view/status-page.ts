@@ -2,6 +2,7 @@ import type { Child, Item, Ledger, Session, Subject } from '../../types'
 import { isChildRunning, isChildShown, isSubjectSeen, workSeenAt } from '../domain/status-children'
 import { isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
 import { statusSyncText } from '../domain/status-freshness'
+import { prsHolding } from '../domain/status-prs'
 import { statusSync } from './sync-state'
 import type { StatusSync, TurnSync } from './sync-state'
 import type { StatusTone } from './help'
@@ -20,7 +21,7 @@ const NEW_CLOSED_ROWS = 2
 /** Where a row under a subject sits in its tree: `last` ends the line that ties the rows to the subject. */
 export type StatusBranch = 'mid' | 'last'
 
-/** The words after a subject's name: how long it has been idle, muted, as "idle 2d". */
+/** The muted words after a row's name: how long a subject has been idle, as "idle 2d", or where a linked PR stands. */
 export type StatusStall = { text: string; tone: 'muted' }
 
 /**
@@ -262,7 +263,7 @@ export function statusPage(
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
-    linksOf: work => (isOpen(work) ? linksOf(work, targets) : []),
+    linksOf: work => (isOpen(work) ? linksOf(work, targets, prsHolding(o, work.id)) : []),
     running,
     isTurnRunning: s.presence.isTurnRunning && turn.is === 'fresh',
     now,

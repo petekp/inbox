@@ -17,6 +17,7 @@ import {
   TEXT_KEPT,
   words,
 } from './status-limits'
+import { linksWith, withWorkLinks, withWorkMoved } from './status-work-links'
 
 /** The share of a GOAL line's words, as stems, that a goal must hold for the line to restate it. */
 const RESTATED_SHARE = 0.8
@@ -74,7 +75,7 @@ export function linkableMilestone(o: SessionStatus, ref: string): Milestone | nu
 
 /**
  * Moves a milestone as SET, DONE, DROP or WAS does a subject, under the same hold: a rewording keeps its text and time.
- * A DROP passes the subjects and asks linked to the milestone to its INTO milestone, and with none unlinks them.
+ * A DROP passes the subjects, asks and PRs linked to the milestone to its INTO milestone, and with none unlinks them.
  */
 export function moveMilestone(
   o: SessionStatus,
@@ -104,12 +105,7 @@ export function moveMilestone(
       if (into) o.serves[id] = into
       else delete o.serves[id]
     }
-    for (const [ask, ids] of Object.entries(o.askSubjects)) {
-      if (!ids.includes(m.id)) continue
-      const kept = (into ? linksWith(ids, into) : ids).filter(id => id !== m.id)
-      if (kept.length > 0) o.askSubjects[ask] = kept
-      else delete o.askSubjects[ask]
-    }
+    Object.assign(o, withWorkMoved(o, m.id, into))
   } else {
     forgetSeenWas(m, o.lastLookAt)
     m.was = op.text
@@ -188,7 +184,7 @@ export function withRestatedGoalAsMilestones(o: SessionStatus | null, ops: Op[],
 /**
  * The goal a GOAL line sets, with its milestones as it wrote them, each with where it stands when the line gives it.
  * Each open milestone of the goal before it that the line names again with an open status carries on into the new one
- * of that name: its open subjects and asks stay linked to it. A line that revises the goal, as `goalRevision` says,
+ * of that name: its open subjects, asks and PRs stay linked to it. A line that revises the goal, as `goalRevision` says,
  * also carries a done milestone it names again, and one it names again as done, with every subject linked to it, so
  * finished work stays under its milestone. While a carried milestone's status is the same and the line gives it no
  * text, it keeps where it stands and when it closed. Every other link goes. A revision judged each milestone it carries
@@ -234,7 +230,6 @@ function inferredGoal(
     const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? '') : undefined
     return to ? [[s.id, to] as const] : []
   })
-  const askSubjects = Object.entries(o.askSubjects).map(([ask, ids]) => [ask, ids.map(id => carried.get(id) ?? id)])
 
   return withoutLinksTo(
     {
@@ -245,7 +240,7 @@ function inferredGoal(
       milestones,
       nextMilestoneId: o.nextMilestoneId + milestones.length,
       serves: Object.fromEntries(serves),
-      askSubjects: Object.fromEntries(askSubjects),
+      ...withWorkLinks(o, ids => ids.map(id => carried.get(id) ?? id)),
     },
     milestones,
   )
@@ -377,9 +372,6 @@ export function isRefusedGoalPart(last: SessionStatus, op: Op): boolean {
  */
 export const namesOtherGoal = (o: SessionStatus, op: Extract<Op, { kind: 'goal' }>): boolean => !namesGoal(o, op)
 
-/** An ask's links with `id` added after the others, once. */
-export const linksWith = (ids: readonly string[], id: string): string[] => (ids.includes(id) ? [...ids] : [...ids, id])
-
 /** The Status with no goal: its milestones go, and so do the links to them. */
 function withoutGoal(o: SessionStatus): SessionStatus {
   return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, [])
@@ -396,6 +388,7 @@ export function removeGoal(o: SessionStatus, now: number): SessionStatus {
     milestones: o.milestones,
     serves: o.serves,
     askSubjects: o.askSubjects,
+    prSubjects: o.prSubjects,
   }
 
   return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved }
@@ -415,6 +408,7 @@ export function restoreGoal(o: SessionStatus): SessionStatus {
     milestones: r.milestones,
     serves,
     askSubjects: r.askSubjects,
+    prSubjects: r.prSubjects,
     removedGoals: o.removedGoals.filter(k => k !== key),
     goalRemoved: null,
   }

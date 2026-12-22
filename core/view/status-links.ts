@@ -3,9 +3,10 @@ import { prNoun, prNumberText } from '../domain/forge'
 import { namedPrs } from '../domain/pr-refs'
 import { stems } from '../domain/status-limits'
 import { FINDING_GROUPS } from './help'
-import type { StatusBranch } from './status-page'
+import type { StatusBranch, StatusStall } from './status-page'
 
-type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title'> & { id: string }
+/** `summary` is where the PR stands, as `prSummary` gives it. */
+type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title'> & { id: string; summary: string | null }
 
 /** The rows on the other tabs that Status work can name. */
 export type LinkTargets = {
@@ -25,9 +26,9 @@ export const NO_LINK_TARGETS: LinkTargets = { prs: [], knownPrs: [], findings: [
 type StatusLinkTarget = { tab: 'prs' | 'findings'; id: string }
 
 /**
- * A PR or finding that open work names, hung under the subject or milestone that names it, with a button that opens it.
- * It follows the work's ask row and sits before its children. A fold on the work hides it. `mark` is empty for a PR.
- * `branch` is its place in a subject's tree, as a child's, and null under a milestone.
+ * A PR that open work waits on or names, or a finding it names, hung under that subject or milestone with a button that
+ * opens it. It follows the work's ask row and sits before its children. A fold on the work hides it. `mark` is empty for
+ * a PR. `branch` is its place in a subject's tree, as a child's, and null under a milestone.
  */
 export type StatusLinkRow = {
   kind: 'link'
@@ -36,13 +37,15 @@ export type StatusLinkRow = {
   mark: string
   tone: 'issue' | 'opportunity' | null
   text: string
+  /** Where a PR stands, drawn after its title, as "Waiting: needs approval". Null for a finding, and for a PR not read yet. */
+  state: StatusStall | null
   to: StatusLinkTarget
   /** Its button's label, as "View PR", or "View merge request" on GitLab. */
   viewLabel: string
   branch: StatusBranch | null
 }
 
-export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'to' | 'viewLabel'>
+export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'state' | 'to' | 'viewLabel'>
 
 /** The most links drawn under one subject or milestone. */
 const LINK_ROWS = 2
@@ -65,16 +68,22 @@ function namesFinding(name: string, title: string): boolean {
 /** A number that counts something other than PRs, as in "Option #1" or "Phase #2". */
 const COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi
 
-/** The PRs that `work` names in its name or text, then the findings its name is like. */
-export function linksOf(work: { name: string; text: string }, targets: LinkTargets): StatusLink[] {
+/** The PRs that `work` waits on, in `waitsOn`, then those its name or text names, then the findings its name is like. */
+export function linksOf(
+  work: { name: string; text: string },
+  targets: LinkTargets,
+  waitsOn: readonly string[] = [],
+): StatusLink[] {
   const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, ' ')
-  const named = namedPrs(text, targets.knownPrs, targets.repo).map(ref => ref.toLowerCase())
-  const prs = targets.prs
-    .filter(pr => named.includes(pr.ref.toLowerCase()))
+  const named = namedPrs(text, targets.knownPrs, targets.repo)
+  const refs = [...new Set([...waitsOn, ...named].map(ref => ref.toLowerCase()))]
+  const prs = refs
+    .flatMap(ref => targets.prs.filter(pr => pr.ref.toLowerCase() === ref))
     .map((pr): StatusLink => ({
       mark: '',
       tone: null,
       text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+      state: pr.summary === null ? null : { text: pr.summary, tone: 'muted' },
       to: { tab: 'prs', id: pr.id },
       viewLabel: `View ${prNoun(pr.ref)}`,
     }))
@@ -83,7 +92,7 @@ export function linksOf(work: { name: string; text: string }, targets: LinkTarge
     .map((f): StatusLink => {
       const { mark, tone } = FINDING_GROUPS[f.kind]
 
-      return { mark, tone, text: f.title, to: { tab: 'findings', id: f.id }, viewLabel: 'View finding' }
+      return { mark, tone, text: f.title, state: null, to: { tab: 'findings', id: f.id }, viewLabel: 'View finding' }
     })
 
   return [...prs, ...findings].slice(0, LINK_ROWS)

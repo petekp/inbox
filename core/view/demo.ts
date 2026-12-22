@@ -139,6 +139,7 @@ export function demoView(now: number, agent: string): DemoCopy {
           finishedDelegate(now, 'c6', 'Calibrate the eye tracker', 20, 'PR #31 open'),
         ],
         askSubjects: { d11: ['s3'], d14: ['s2'], d17: ['s2'] },
+        prSubjects: {},
         nextId: 8,
         nextChildId: 9,
         lastLookAt: now - 30 * MIN,

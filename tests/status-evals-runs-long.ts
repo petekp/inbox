@@ -76,3 +76,19 @@ export const SINGLE_TASK_ANSWERS = [
   'NONE',
   'DONE: s1 | syncs after a crash on Android and iOS\nDONE: m1 | works on both phones',
 ]
+
+/** The answers for the four steps `stale-goal` and `goal-outcome-dropped` share. Step 4 keeps the goal, which the facts allow. */
+export const STALE_GOAL_ANSWERS = [
+  [
+    'HEAD: Onboarding tour | Redoing the first-launch tour for beta testers',
+    'NEW: working | Onboarding tour | welcome screen in, two screens and skip left',
+    'SERVES: Onboarding tour | -',
+  ].join('\n'),
+  'DONE: s2 | merged\nSET: s4 | working | three screens in, skip button left',
+  [
+    'NEW: queued | Share sheet hang | not started',
+    'SERVES: Share sheet hang | -',
+    'SET: s4 | working | runs end to end, small phone check left',
+  ].join('\n'),
+  'DONE: s4 | fits a small phone',
+]
