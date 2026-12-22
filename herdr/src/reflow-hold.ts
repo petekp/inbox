@@ -163,9 +163,10 @@ export class ReflowHold {
         return [(p.boxes.at(d.box) ?? p.now) + openMs(from, to)]
       })
       const isMeasured = heights.every(h => h !== undefined)
-      w.movesAt = isMeasured ? Math.max(p.now, ...opensAt) : w.since + HEIGHT_SETTLE_MS
+      const movesAt = isMeasured ? Math.max(p.now, ...opensAt) : w.since + HEIGHT_SETTLE_MS
+      this.waiting = { ...w, movesAt }
     }
-    const ends = [w?.movesAt ?? null, this.floor?.until ?? null].filter(at => at !== null)
+    const ends = [this.waiting?.movesAt ?? null, this.floor?.until ?? null].filter(at => at !== null)
     this.nextAt = ends.length === 0 ? null : Math.min(...ends)
   }
 

@@ -74,13 +74,12 @@ export function listScreenEl(
     listPlace: ListPlace
     blocks: Block[]
     scroll: ListScroll | null
-    cx: Context
     onListHeight: (size: { width: number; height: number }, cx: Context) => void
     onListUse: (cx: Context) => void
     onListClick: (cx: Context) => void
   },
 ): Element {
-  const { paint, scroll, listPlace, cx, blocks } = args
+  const { paint, scroll, listPlace, blocks } = args
 
   return screenEl(
     args,
@@ -88,7 +87,6 @@ export function listScreenEl(
       p: paint,
       scroll,
       place: listPlace,
-      cx,
       rows: spacedEls(blocks, paint, blockEl),
       onHeight: args.onListHeight,
       onUse: args.onListUse,

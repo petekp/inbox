@@ -9,12 +9,14 @@ import {
   buttonOf,
   found,
   later,
+  openByName,
   openedOn,
   scopedRow,
   startedAfresh,
   toAll,
 } from './agents'
 import { allOf } from './gpui-stand-in'
+import { drawn, stopDraw } from './stopped-draws'
 
 beforeEach(startedAfresh)
 
@@ -92,4 +94,39 @@ test('a drag of the scroll bar draws again once it comes near blocks left out, a
   expect(drawsAfter('left', 110)).toBe(0)
   expect(drawsAfter(null, 1_500)).toBe(0)
   expect(drawsAfter('left', 1_500)).toBe(1)
+})
+
+test('a Group tab opened again draws the rows at its top at once, wherever it was scrolled before', async () => {
+  const panel = await openedOn(LEAD)
+  Object.assign(listOn(panel).scroll, { viewport: 40, content: FAR })
+  panel.panel.scroll?.read()
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  const goal = 'box group-goal'
+  expect(isDrawn(panel, goal)).toBe(true)
+  listOn(panel).scroll.y = FAR / 2
+  panel.panel.scroll?.read()
+  expect(isDrawn(panel, goal)).toBe(false)
+  toAll(panel)
+  openByName(panel, LEAD)
+  expect([isDrawn(panel, goal), isDrawn(panel, goal)]).toEqual([true, true])
+})
+
+test('a drag past the blocks on screen asks for a draw again after Herdr stopped the draw of more', async () => {
+  const panel = await onAll()
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  const { count } = drawn(panel)
+  const { scroll, windowPointer } = listOn(panel)
+  const drag = () => {
+    const before = panel.cx.notifies
+    windowPointer({ pressed_button: 'left' }, panel.cx)
+    return panel.cx.notifies - before
+  }
+  scroll.y = 1_500
+  expect(drag()).toBe(1)
+  stopDraw(panel, 1, count)
+  expect(drag()).toBe(1)
+  panel.paint()
+  expect(drag()).toBe(0)
 })

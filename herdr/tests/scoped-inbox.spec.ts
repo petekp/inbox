@@ -506,6 +506,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   panel.paint()
   await panel.settle()
   panel.press('backspace')
+  panel.paint()
   await panel.settle()
   expect(panel.panel.pages.list).toBe(panel.panel.scopes.all)
   panel.panel.scopes.all.openField('scoped:herdr:local:s1/i1', 'Reply to Worker…', panel.cx as never)

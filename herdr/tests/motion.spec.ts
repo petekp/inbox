@@ -176,7 +176,7 @@ test('in the panel, opening each row of a tab and pressing z leaves no row open 
   const { panel, paint, click, press, settle } = await openPanel()
   const openRows = () => {
     paint()
-    return [...panel.tracks.rows.values()].flatMap(({ block: b }) =>
+    return [...panel.drawn.tracks.rows.values()].flatMap(({ block: b }) =>
       b.kind === 'row' && b.isSelected && !b.isCollapsed ? [b.id] : [],
     )
   }
@@ -308,7 +308,7 @@ test('a click on a collapsed row’s title fades its panel in once its space is 
   const panel = await openPanel()
   try {
     panel.measure(() => ({ width: 300, height: 40 }))
-    const rowId = openRow([...panel.panel.tracks.rows.values()].map(r => r.block))
+    const rowId = openRow([...panel.panel.drawn.tracks.rows.values()].map(r => r.block))
     for (const move of ['collapse', 'expand']) {
       const title = allOf(panel.paint()).find(n => n.id === `title press ${rowId}`)!
       tick()
@@ -338,7 +338,7 @@ async function nextPanelWait(isPressed: boolean) {
   const panel = await openPanel()
   try {
     panel.measure(() => ({ width: 300, height: 40 }))
-    const blocks = () => [...panel.panel.tracks.rows.values()].map(r => r.block)
+    const blocks = () => [...panel.panel.drawn.tracks.rows.values()].map(r => r.block)
     const rowId = openRow(blocks())!
     const row = allOf(panel.paint()).find(n => n.id === `row ${rowId}`)
     tick()

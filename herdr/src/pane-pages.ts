@@ -20,13 +20,11 @@ type PagesPane = PagePane & {
   /** What runs on the terminal the look follows. */
   readonly atTerminal: Followed
   scopes: ScopeController
-  /** Lets go of the open text field, whose page is leaving. */
-  releaseField(): void
+  /** The session page of the last finished draw. */
+  readonly page: SessionPage
   /** Scrolls every tab of a session's page to its top. */
   startSessionOver(homeKey: HomeKey): void
   startHelpOver(): void
-  /** Runs once the person went to another page or tab. `isHelpMove` says they opened or closed Help. */
-  pageMoved(isHelpMove: boolean, cx: LookContext): void
 }
 
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
@@ -40,16 +38,21 @@ const EVERY_SESSION: Scope = { kind: 'all' }
 /**
  * The pages of the pane: All, the sessions that run the followed terminal's, that session, and the sessions the person
  * opened. One shows at a time, and each session keeps its own `SessionPage`, so a press goes to the session it was made on.
+ *
+ * Herdr can stop a draw and keep the tree before it on screen. So a move or a draw changes a copy, and the pane takes that
+ * copy, and leaves the page it turned from, as a draw of it finishes.
  */
 export class PanePages {
   stack: Stack = HOME
   /** The page of the session on top, or one with no session, as on All. */
   page: SessionPage
   kept: ReadonlyMap<HomeKey, SessionPage> = new Map()
-  /** The sessions and the pages, bottom to top, as the last draw or move left them. */
+  /** The sessions and the pages, bottom to top. */
   sessions: Sessions
   private path: Page[] = [{ is: 'none' }]
   private leftPage: SessionPage
+  /** How the page on top came into view, until the look has brought it there. */
+  private entering: Move | null = null
   /** The list of sessions the page shows, All's or a Group tab's, with what it lists. Null on a session's own tabs. */
   shown: { list: ScopedList; scope: Scope } | null = null
   /** Whether the session on top has a Group tab. */
@@ -94,12 +97,14 @@ export class PanePages {
   sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
     if (isMoved) this.stack = followTerminal(this.stack, this.sessions)
-    const { page } = this
     const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
     if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, base: 'all' }
     this.settle('follow', cx)
-    if (isMoved && this.page !== page) this.pane.releaseField()
-    this.kept = keptPages(this.kept, [this.page, this.leftPage], page => this.listedOf(page) !== undefined)
+    this.kept = keptPages(
+      this.kept,
+      [this.page, this.pane.page, this.leftPage],
+      page => this.listedOf(page) !== undefined,
+    )
   }
 
   /** Whether the person has a reply open on the page, for a session that can still take it. */
@@ -130,28 +135,23 @@ export class PanePages {
     if (JSON.stringify(next) === JSON.stringify(this.stack)) return
     this.stack = next
     this.settle('follow', cx)
-    cx.notify()
   }
 
   open(key: SessionKey, cx: LookContext): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
     this.stack = openSession(this.stack, key, this.sessions)
     this.settle('open', cx)
-    this.pane.pageMoved(false, cx)
   }
 
   back(cx: LookContext): void {
-    const isHelpMove = this.isHelpShown
     this.stack = goBack(this.stack, this.sessions)
     this.settle('back', cx)
-    this.pane.pageMoved(isHelpMove, cx)
   }
 
   toggleHelp(cx: LookContext): void {
     this.stack = toggleHelp(this.stack)
     if (this.isHelpShown) this.pane.startHelpOver()
     this.settle('back', cx)
-    this.pane.pageMoved(true, cx)
   }
 
   /** The person moved on the page, so the session they came back from is no longer highlighted. */
@@ -165,9 +165,7 @@ export class PanePages {
     this.moved()
     page.isGroupPicked = tab === 'group'
     if (tab !== 'group') this.heldGroup = null
-    if (tab === 'group') page.ui = { ...page.ui, typing: null }
     this.settle('back', cx)
-    this.pane.pageMoved(false, cx)
     if (tab === 'group') return
     if (page.viewAt(Date.now()) === null) page.ui = { ...page.ui, tab }
     else page.apply([{ type: 'show-tab', tab }], cx)
@@ -185,7 +183,7 @@ export class PanePages {
     const now = Date.now()
     this.path = pathOf(stack, sessions)
     for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
-    const isEntered = this.show(this.top.is === 'session' ? this.top.key : null, move, now)
+    this.show(this.top.is === 'session' ? this.top.key : null, move, now)
 
     const { page, top } = this
     const { key } = page
@@ -196,39 +194,60 @@ export class PanePages {
     this.hasGroup = isRunningOthers || this.heldGroup !== null
     page.settleGroup(this.hasGroup, key !== null && sessions.unread.length === 0)
 
-    const left = this.list
-    this.shown =
+    const shown: { list: ScopedList; scope: Scope } | null =
       top.is === 'all'
         ? { list: pane.scopes.all, scope: EVERY_SESSION }
         : key !== null && page.isGroupPicked === true
           ? { list: pane.scopes.groupOf(key), scope: { kind: 'fleet', rootKey: key } }
           : null
-    if (left !== this.list) left?.leave()
+    this.shown = shown
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
-    if (isEntered) page.enter(cx, move === 'back')
+    if (this.entering === null) return
+    page.enter(cx, this.entering === 'back')
+    this.entering = null
   }
 
-  /** Puts the page of session `key` on top, or one with no session. Gives whether that was another page. */
-  private show(key: SessionKey | null, move: Move, now: number): boolean {
-    const { pane, page: left } = this
+  /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
+  turned(from: PanePages): void {
+    const isListLeft = from.list !== this.list
+    if (isListLeft) from.list?.leave()
+    if (isListLeft && this.list !== null) this.page.ui = { ...this.page.ui, typing: null }
+    if (from.page === this.page) return
+    from.page.leave(Date.now())
+    this.leftPage = from.page
+  }
+
+  /** Stays on these pages, though `coming` was to show next. */
+  stay(coming: PanePages): void {
+    if (coming.page !== this.page) coming.page.leave(Date.now())
+    if (coming.list !== this.list) this.page.isGroupPicked = this.list !== null
+  }
+
+  /** Puts the page of session `key` on top, or one with no session. */
+  private show(key: SessionKey | null, move: Move, now: number): void {
+    const { pane, page: last } = this
     const entry = key === null ? undefined : pane.scopes.provider.entryOf(key)
     const known = entry
       ? this.kept.get(entry.homeKey)
       : [...this.kept.values()].find(p => key !== null && p.key === key)
-    if (known === left || (known === undefined && entry === undefined && left.key === null)) return false
-    left.leave(now)
-    const ui = move === 'open' ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, left.ui.tab)
+    if (known === last || (known === undefined && entry === undefined && last.key === null)) return
+    if (last !== pane.page) last.leave(now)
+    if (known !== undefined && known === pane.page) {
+      this.page = known
+      this.entering = null
+      return
+    }
+    const ui = move === 'open' ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, last.ui.tab)
     const page = known ?? new SessionPage(entry ?? null, pane, ui)
     page.shownAt = now
-    this.page = page
-    this.leftPage = left
     const { homeKey } = page
     if (homeKey !== null) {
       this.kept = new Map(this.kept).set(homeKey, page)
       if (move !== 'back') pane.startSessionOver(homeKey)
     }
-    return true
+    this.entering = move
+    this.page = page
   }
 
   /** What runs on the terminal of the page's session, or on the terminal the look follows for a page with none. */

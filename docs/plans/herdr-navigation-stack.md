@@ -158,11 +158,11 @@ Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.
 - Draw times on the M2 with 40 sessions: each page, each move, and a fold on All.
 - `./scripts/check.sh` on the last commit of each PR.
 
-## Choices the mock does not settle
+## Choices the mock did not settle
 
-The draft PRs build each recommendation and list it as an open choice until Pete answers.
+These four are settled:
 
-1. Today's header on All and Group has links that jump to Asks, Active, PRs and Finds. The mock has none. Recommended: drop them. The bar replaces that header, and the sections stay on the page.
-2. The Go to session button on a row focuses the terminal, while the session's name now opens in the pane. Recommended: Go to terminal, in the Herdr look only, since other looks share the label.
-3. A terminal with no session starts on All, so "No inbox in this terminal" no longer shows there. Recommended: keep a line at the top of All only for Codex on its shared background server, since that line says how to fix it.
-4. At 220 pt five tabs need symbols, and Group has none. Recommended: pick from two or three pictures in PR 2.
+1. All and Group have no links that jump to Asks, Active, PRs and Finds. The bar replaces the header that held them, and the sections stay on the page.
+2. The Go to session button on a row reads Go to terminal, since the session's name now opens in the pane. This is the Herdr look only, since other looks share the label.
+3. A terminal with no session shows All, so "No inbox in this terminal" no longer shows there. All keeps a line at its top only for Codex on its shared background server, since that line says how to fix it.
+4. Where five tabs need symbols, as at 220 pt, Group's is two people.

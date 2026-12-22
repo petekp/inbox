@@ -9,8 +9,11 @@ export const groupScope = (rootKey: SessionKey): Scope => ({ kind: 'fleet', root
 
 export const listOn = (controller: ScopeController, scope: Scope, followedKey: SessionKey | null = null) => {
   const list = scope.kind === 'fleet' ? controller.groupOf(scope.rootKey) : controller.all
-  const draw = (now: number) =>
-    list.draw(scopedViewOf(sessionsAt(controller.provider, followedKey, now), scope), now, followedKey)
+  const draw = (now: number) => {
+    const result = list.draw(scopedViewOf(sessionsAt(controller.provider, followedKey, now), scope), now, followedKey)
+    list.drew(result.drawn)
+    return result
+  }
   const pressKey = (key: string, blocks: Block[], cx: ScopeContext, actions?: HostActions): boolean => {
     const move = keyMove(key, [], blocks, list.typing)
     if (move?.is === 'press') list.handleButton(move.button, cx, actions)

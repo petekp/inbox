@@ -91,8 +91,8 @@ export function buttonOf(panel: Panel, row: string, label: string): Painted {
 }
 
 export function toAll(panel: Panel) {
-  while (panel.panel.pages.top.is !== 'all') panel.click(found(panel.paint(), 'back'))
-  panel.paint()
+  for (let root = panel.paint(); panel.panel.pages.top.is !== 'all'; root = panel.paint())
+    panel.click(found(root, 'back'))
 }
 
 export function nameOn(root: Painted, a: Agent): Painted {

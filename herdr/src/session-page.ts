@@ -27,7 +27,7 @@ export interface PagePane extends PressPane {
   collapses: CollapseSaves
   /** The queue of a page with no session, which sends nothing. */
   readonly idleQueue: PressQueue
-  /** Whether `page` is the page of the session on top of the stack. */
+  /** Whether `page` is on top in the last finished draw, or in the draw to come. */
   isCurrent(page: SessionPage): boolean
   /** Runs before a move of the person's changes `page`. */
   moving(page: SessionPage, now: number): void
@@ -35,7 +35,8 @@ export interface PagePane extends PressPane {
   tookRead(page: SessionPage, now: number): void
   /** Runs once `events` changed `page`, before their commands. */
   applied(page: SessionPage, events: readonly UiEvent[], isMove: boolean, now: number): void
-  startOver(tab: ShownTab): void
+  /** Scrolls `tab` of `page` to its top. */
+  startOver(page: SessionPage, tab: ShownTab): void
   /** Reads session `key`. With `isCheck`, an unchanged file changes nothing. */
   read(key: SessionKey, cx: LookContext, isCheck: boolean): void
 }
@@ -261,7 +262,7 @@ export class SessionPage {
     if (c.kind === 'press') sendPress(this, this.pane, c, from, cx)
     else if (c.kind === 'save-collapse') this.saveCollapse(c.id, c.isCollapsed, cx)
     else if (c.kind === 'read') this.load(cx)
-    else if (c.kind === 'tab-shown' && c.startsOver && this.isCurrent()) this.pane.startOver(c.tab)
+    else if (c.kind === 'tab-shown' && c.startsOver && this.isCurrent()) this.pane.startOver(this, c.tab)
   }
 
   private saveCollapse(row: string, isCollapsed: boolean, cx: LookContext): void {

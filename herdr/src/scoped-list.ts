@@ -1,19 +1,17 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { rowAfterClose } from '../../core/view/action-plan'
 import { pressRowId } from '../../core/view/pr-press'
 import type { ScopedView } from '../../core/view/scoped-view'
-import { SETTLED_MS } from '../../core/view/timing'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
-import { isSelectableRow, type Button } from './blocks'
-import { drawAllScreen } from './draw-all'
-import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
-import { isScopedFold, scopedFoldAll, scopedFoldsIn } from './fold-all'
+import type { Button } from './blocks'
+import type { ScopedActionTarget } from './draw-scoped'
+import { isScopedFold, scopedFoldAll } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
 import { notAppliedText } from './out'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
+import { drawRows, NO_ROWS, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 
@@ -44,11 +42,8 @@ export class ScopedList {
   readonly localResults = new Map<string, LocalResult>()
   readonly sentReplies = new SentReplies()
   private readonly resumeAll = new ResumeAll()
-  private drawnRowIds: readonly string[] = []
-  private drawnFoldIds: readonly string[] = []
+  private drawn: DrawnRows = NO_ROWS
   private moves = 0
-  private actions = new Map<string, ScopedActionTarget>()
-  private replyTargets = new Map<string, ScopedReplyTarget>()
 
   constructor(private readonly host: ListHost) {}
 
@@ -85,7 +80,7 @@ export class ScopedList {
     const prev = this.drafts.get(blockId) ?? ''
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
-    const entry = this.host.provider.entryOf(this.replyTargets.get(blockId)?.sessionKey ?? '')
+    const entry = this.host.provider.entryOf(this.drawn.replyTargets.get(blockId)?.sessionKey ?? '')
     if (entry) this.draftOwners.set(blockId, entry)
     if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
   }
@@ -101,7 +96,7 @@ export class ScopedList {
   sendDraft(blockId: string, cx: ScopeContext): void {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
-    const target = this.replyTargets.get(blockId)
+    const target = this.drawn.replyTargets.get(blockId)
     if (!target) {
       this.refused(blockId, 'This item is no longer open.')
       this.clearTyping()
@@ -171,7 +166,7 @@ export class ScopedList {
   }
 
   toggleAllFolds(cx: ScopeContext, isOpening: boolean | null = null): void {
-    scopedFoldAll(this.expandedFolds, this.drawnFoldIds, isOpening)
+    scopedFoldAll(this.expandedFolds, this.drawn.foldIds, isOpening)
     this.moved()
     cx.notify()
   }
@@ -243,7 +238,7 @@ export class ScopedList {
     if (does.is === 'type') return this.openField(does.rowId, does.hint, cx)
     if (does.is === 'send') return this.sendDraft(does.rowId, cx)
     if (does.is === 'leave') return this.closeField(does.isDiscard, cx)
-    const target = this.actions.get(button.id)
+    const target = this.drawn.actions.get(button.id)
     if (target) this.pressTarget(target, cx, hostActions)
   }
 
@@ -302,50 +297,40 @@ export class ScopedList {
       const listed = this.host.provider.entryOf(sessionKey)
       if (listed === undefined || listed.homeKey === homeKey) continue
       this.drafts.delete(blockId)
-      this.draftOwners.delete(blockId)
       if (this.typing === blockId) this.typing = this.typingHint = null
+      this.draftOwners.delete(blockId)
     }
   }
 
-  /** Draws the list for `view`. `followedKey` is the session on the terminal the look follows. */
-  draw(view: ScopedView, now: number, followedKey: SessionKey | null): ScopedDrawResult & { wakeAt: number | null } {
-    const { provider } = this.host
+  /**
+   * Draws the list for `view`. `followedKey` is the session on the terminal the look follows. The list keeps what the
+   * draw shows once `drew` says it has finished, since Herdr can stop it.
+   */
+  draw(view: ScopedView, now: number, followedKey: SessionKey | null): RowsDraw {
     this.dropStrayDrafts()
-    const render = () =>
-      drawAllScreen({
-        view,
-        followedKey,
-        resumeAll: this.resumeAll.drawInput(key => provider.entryOf(key), this.pressErrors),
-        selectedKey: this.selectedKey,
-        collapsedRows: this.collapsedRows,
-        expandedFolds: this.expandedFolds,
-        pressErrors: this.pressErrors,
-        localResults: new Map([...this.localResults].filter(([, r]) => r.state !== 'done' || now - r.at < SETTLED_MS)),
-        typing: this.typing,
-        drafts: this.drafts,
-        now,
-        lookup: (key: SessionKey) => provider.entryOf(key),
-      })
-    let result = render()
-    const rowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
-    const selected = this.selectedKey
-    if (selected !== null && !rowIds.includes(selected) && this.drawnRowIds.includes(selected)) {
-      this.selectedKey = rowAfterClose(
-        this.drawnRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
-        selected,
-      )
-      result = render()
-    }
-    this.drawnRowIds = result.blocks.filter(isSelectableRow).map(b => b.id)
-    this.drawnFoldIds = scopedFoldsIn(result.blocks)
-    if (result.selectedKey !== null) this.selectedKey = result.selectedKey
-    this.actions = result.actions
-    this.replyTargets = result.replyTargets
-    if (this.typing !== null && !this.replyTargets.has(this.typing)) {
-      this.typing = null
-      this.typingHint = null
-    }
-    const wakeAt = this.resumeAll.drew(result.resumeAll?.offered ?? null, result.resumeAll?.isResultShown ?? false, now)
-    return { ...result, wakeAt }
+    return drawRows({
+      view,
+      now,
+      followedKey,
+      selectedKey: this.selectedKey,
+      typing: this.typing,
+      collapsedRows: this.collapsedRows,
+      expandedFolds: this.expandedFolds,
+      pressErrors: this.pressErrors,
+      localResults: this.localResults,
+      drafts: this.drafts,
+      provider: this.host.provider,
+      resumeAll: this.resumeAll,
+      last: this.drawn,
+    })
+  }
+
+  /** Keeps what a finished draw showed. */
+  drew(drawn: DrawnRows): void {
+    this.drawn = drawn
+    this.selectedKey = drawn.selectedKey
+    this.typing = drawn.typing
+    if (drawn.typing === null) this.typingHint = null
+    this.resumeAll.drew(drawn.resume)
   }
 }
