@@ -9,7 +9,7 @@ import { lockedCommandStore } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
 import { rowVersion } from '../../core/domain/preconditions'
 import type { RemoteCommand } from '../../core/remote/remote-commands'
-import { tempDir, removeTempDir } from './helpers'
+import { tempDir } from './helpers'
 
 test('desktop companion reads are passive and viewer updates preserve the original tab', async () => {
   const dir = tempDir()
@@ -115,7 +115,7 @@ test('desktop companion reads are passive and viewer updates preserve the origin
     assert.ok((await readViewers(dir, 'companion-session')).leases['companion-viewer-1234'])
     assert.equal('remoteViewers' in JSON.parse(readFileSync(path, 'utf8')), false)
   } finally {
-    await removeTempDir(dir, handle)
+    await handle.settled()
   }
 })
 
@@ -176,7 +176,7 @@ test('companion goal controls reject stale views and retain outcomes across retr
     await apply(remove)
     assert.equal((await state()).ledger.overview?.goal?.text, 'Finish the profile screen')
   } finally {
-    await removeTempDir(dir, handle)
+    await handle.settled()
   }
 })
 
@@ -243,6 +243,6 @@ test('a companion Compare queues once and keeps the design question open', async
     assert.match(messages[0]!, /\/fixture\/compare\.html/)
     assert.match(messages[0]!, /Which layout should we use\?/)
   } finally {
-    await removeTempDir(dir, handle)
+    await handle.settled()
   }
 })

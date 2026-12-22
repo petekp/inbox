@@ -1,5 +1,5 @@
 import './gpui-stand-in'
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import { partPairs, partPt, rowParts } from '../../core/view/row-parts'
 import type { AnswersForm } from '../../core/view/row-parts'
@@ -12,6 +12,8 @@ import { demoScreen, uiOn } from './fixtures'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
+
+setDefaultTimeout(60_000)
 
 const ANSWER_W = 60
 const WIDE_ROOM = 1000

@@ -300,6 +300,7 @@ test('in a Herdr app terminal, /inbox opens the Herdr panel beside the terminal 
   const openedHere = w.commands.get('inbox').handler('here', ctx)
   await until(() => components.length > 1)
   expect(w.execCalls.filter(c => c.command === 'herdr-app')).toEqual([])
+  await until(() => components[1].render(80).join('\n').includes('Nothing needed'))
   components[1].handleInput('\x1b')
   await openedHere
   components[1].dispose()

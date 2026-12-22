@@ -6,7 +6,7 @@ import { readState, updateState } from '../src/state'
 import { makeServer } from '../src/server'
 import { POLL_MS } from '../src/settle'
 import TAB_HTML from '../src/tab.html'
-import { fakeRunner, hookDeps, input, removeTempDir, rolloutCopy, tempDir } from './helpers'
+import { fakeRunner, hookDeps, input, rolloutCopy, tempDir } from './helpers'
 import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
@@ -171,7 +171,7 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     await until(() => !(document.getElementById('app')?.textContent?.includes('Sending…') ?? false))
   } finally {
     await host.happyDOM.close()
-    await removeTempDir(dir, handle)
+    await handle.settled()
   }
 })
 
@@ -267,6 +267,6 @@ test('the built tab keeps polling after a view it cannot draw, so a queued Expla
     assert.ok(drawErrors[0] instanceof host.TypeError)
   } finally {
     await host.happyDOM.close()
-    await removeTempDir(dir, handle)
+    await handle.settled()
   }
 })

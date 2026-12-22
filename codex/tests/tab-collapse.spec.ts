@@ -5,7 +5,7 @@ import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { updateState } from '../src/state'
 import { makeServer } from '../src/server'
 import TAB_HTML from '../src/tab.html'
-import { fakeRunner, removeTempDir, tempDir } from './helpers'
+import { fakeRunner, tempDir } from './helpers'
 import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
@@ -120,6 +120,6 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
     assert.ok(openRow() === null, 'a row opened after the next poll')
   } finally {
     await host.happyDOM.close()
-    await removeTempDir(dir, handle)
+    await handle.settled()
   }
 })

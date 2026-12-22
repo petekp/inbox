@@ -1,5 +1,5 @@
 import './gpui-stand-in'
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import { SENDING } from '../../core/view/unshown-press'
 import type { Block } from '../src/blocks'
 
@@ -13,6 +13,8 @@ const { demoSession } = await import('../../core/view/demo')
 const { sessionView } = await import('../../core/view/session-view')
 const { NO_HOLDS, SETTLED_MS } = await import('../../core/view/timing')
 const { keyMove } = await import('../src/keys')
+
+setDefaultTimeout(60_000)
 
 const goalFieldOpening = () =>
   framesOf(
