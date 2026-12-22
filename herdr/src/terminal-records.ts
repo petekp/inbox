@@ -1,10 +1,12 @@
-import type { spaces, terminals } from 'herdr'
+/** A terminal as Herdr's own types give it, which leave its fields open. */
+type ListedTerminal = Record<string, any>
+type ListedSpace = { tabs: readonly { id: string; name?: string; named?: boolean }[] }
 
 /** What the look reads of each terminal Herdr lists. `tabName` is the name the person gave its tab, or null. */
-export function terminalRecordsOf(listed: ReturnType<typeof terminals>, inSpaces: ReturnType<typeof spaces>) {
+export function terminalRecordsOf(listed: readonly ListedTerminal[], inSpaces: readonly ListedSpace[]) {
   const tabById = new Map<string, { name?: string; named?: boolean }>()
   for (const space of inSpaces) {
-    for (const tab of space.tabs as readonly { id: string; name?: string; named?: boolean }[]) tabById.set(tab.id, tab)
+    for (const tab of space.tabs) tabById.set(tab.id, tab)
   }
 
   return listed.map(({ address, parent, title, name, labels, program, foreground, state, report }) => {
