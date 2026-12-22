@@ -40,12 +40,15 @@ function typeOf(path: string): string | null {
 }
 
 /** What a path leads to: its real path with every link followed, what is there, and for a page, how its text starts. */
-type Found = { path: string; kind: 'file' | 'program' | 'folder'; pageStart: string }
+type Found = { path: string; kind: (typeof KINDS)[number]; pageStart: string }
+
+/** An "own-app" file carries a Finder setting that names the app to open it with, whatever its type. */
+const KINDS = ['file', 'program', 'own-app', 'folder'] as const
 
 /**
  * The commands that open what a path leads to. A file of a type in `SHOWN_TYPES`, and an HTML page the inbox made, open
  * in the app macOS assigns them, and `fallback` opens one with no assigned app in the default text editor. A script and a
- * file with no type open in that editor. A folder, a program and any other file is shown in Finder.
+ * file with no type open in that editor. A folder and any other file is shown in Finder.
  */
 function openCommands({ path, kind, pageStart }: Found): { argv: string[]; fallback: string[] | null } {
   const inFinder = { argv: ['open', '-R', path], fallback: null }
@@ -61,19 +64,25 @@ function openCommands({ path, kind, pageStart }: Found): { argv: string[]; fallb
 
 const GONE_CODE = 3
 
-/** Prints a `Found` for the path $1, a line for each part with the path last. $2 is how much of a page to hash. */
+/**
+ * Prints a `Found` for the path $1, a line for each part, then the path and "end". $2 is how much of a page to hash.
+ * The shell drops line breaks at the end of what a command prints, so "end" keeps those of a name.
+ */
 const FIND = `
-real=$(readlink -f "$1") && [ -e "$real" ] || exit ${GONE_CODE}
+real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE}
 start=-
 if [ ! -f "$real" ]; then kind=folder
 elif [ -x "$real" ]; then kind=program
+elif xattr -p com.apple.LaunchServices.OpenWith "$real" >/dev/null 2>&1; then kind=own-app
 else
   kind=file
   case $real in
   *.[Hh][Tt][Mm] | *.[Hh][Tt][Mm][Ll]) start=$(head -c "$2" "$real" | shasum -a 256 | cut -c 1-64) ;;
   esac
 fi
-printf '%s\\n%s\\n%s' "$kind" "$start" "$real"
+printf '%s\\n%s\\n%s\\nend' "$kind" "$start" "$real"
 `
 
 const OPEN_TIMEOUT_MS = 10_000
@@ -102,7 +111,8 @@ export async function openTarget(run: Run, target: string, root: string, home: s
 }
 
 function readFound(printed: string): Found | null {
-  const [, kind, pageStart = '', path = ''] = /^(file|program|folder)\n(.*)\n(\/[\s\S]*)$/.exec(printed) ?? []
+  const [, name, pageStart = '', path = ''] = /^(.*)\n(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? []
+  const kind = KINDS.find(k => k === name)
 
-  return kind === 'file' || kind === 'program' || kind === 'folder' ? { path, kind, pageStart } : null
+  return kind ? { path, kind, pageStart } : null
 }

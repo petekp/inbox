@@ -7,13 +7,13 @@ import { openTarget } from '../../core/domain/open-targets'
 import type { Run } from '../../core/domain/gh'
 import { ranHere, tempDir } from './helpers'
 
-function opener() {
+function opener({ hasApp = true } = {}) {
   const root = realpathSync(tempDir())
   const opened: string[][] = []
   const run: Run = async args => {
     if (args[0] !== 'open') return ranHere(args)
     opened.push(args.slice(1))
-    return { code: 0, stdout: '', stderr: '' }
+    return { code: hasApp || args.length > 2 ? 0 : 1, stdout: '', stderr: '' }
   }
   const open = async (name: string) => {
     opened.length = 0
@@ -36,6 +36,10 @@ test('a link opens as the file it leads to, never by its own name', async () => 
   const plan = add('plan.md')
   symlinkSync(plan, join(root, 'link.terminal'))
   assert.deepEqual(await open('link.terminal'), [plan])
+  symlinkSync(settings, join(root, 'x.md'))
+  const lineEnded = add('x.md\n')
+  symlinkSync(lineEnded, join(root, 'steps.md'))
+  assert.deepEqual(await open('steps.md'), ['-R', lineEnded])
   symlinkSync(join(root, 'gone.md'), join(root, 'dangling.md'))
   assert.equal(await open('dangling.md'), 'it no longer exists')
 })
@@ -50,10 +54,25 @@ test('files people read open in their app, scripts and files with no type in the
     assert.deepEqual(await open(add(name)), ['-R', join(root, name)])
 })
 
-test('a folder and a program show in Finder, whatever their names', async () => {
+test('a file whose type has no app opens in the text editor', async () => {
+  const { open, add } = opener({ hasApp: false })
+  const path = add('a.adoc')
+  assert.deepEqual(await open(path), [path, '-t', path])
+})
+
+test('a file set to open with an app of its own shows in Finder', { skip: process.platform !== 'darwin' }, async () => {
+  const { open, add } = opener()
+  const path = add('a.md')
+  ranHere(['xattr', '-w', 'com.apple.LaunchServices.OpenWith', 'x', path])
+  assert.deepEqual(await open(path), ['-R', path])
+})
+
+test('a folder, a pipe and a program show in Finder, whatever their names', async () => {
   const { root, open, add } = opener()
   mkdirSync(join(root, 'folder.md'))
   assert.deepEqual(await open('folder.md'), ['-R', join(root, 'folder.md')])
+  ranHere(['mkfifo', join(root, 'pipe.md')])
+  assert.deepEqual(await open('pipe.md'), ['-R', join(root, 'pipe.md')])
   chmodSync(add('run.md'), 0o755)
   assert.deepEqual(await open('run.md'), ['-R', join(root, 'run.md')])
 })

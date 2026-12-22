@@ -32,7 +32,7 @@ export const isFileLookup = (argv: readonly string[]) => argv[0] === 'sh' && arg
 
 export function fileLookup(argv: readonly string[], exists: (path: string) => boolean) {
   const path = argv[4] ?? ''
-  return exists(path) ? answer(0, '', `file\n-\n${path}`) : answer(3)
+  return exists(path) ? answer(0, '', `file\n-\n${path}\nend`) : answer(3)
 }
 
 export function psCommand(argv: readonly string[], endedPids: readonly number[]) {
