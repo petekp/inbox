@@ -15,12 +15,10 @@ import { withReadShown } from './shown-press'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
-/** What `screenAt` reads of the look: the terminal it follows and its presses. */
+/** What `screenAt` reads of the look: the terminal it follows, and its session page's presses and machine. */
 type Look = {
   followed: Followed
-  queue: PressQueue
-  unreachable: Unreachable | null
-  place: { machine: string | null }
+  page: { queue: PressQueue; unreachable: Unreachable | null; machine: string | null }
 }
 
 /** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
@@ -32,9 +30,9 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
     view,
     shownSince: ui.shownSince,
     collapsed,
-    queue: look.queue,
+    queue: look.page.queue,
     pressNote: noticeOf(ui, now),
-    unreachable: look.unreachable,
+    unreachable: look.page.unreachable,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
 
@@ -44,7 +42,7 @@ function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: S
 /** How the pane fits at `zoom`, and the screen it draws for `view`. */
 export function fittedScreen(
   look: Look & {
-    read: HeldRead | null
+    page: { read: HeldRead | null }
     paneWidth: number
     listHeight: number | null
   },
@@ -55,7 +53,7 @@ export function fittedScreen(
 ) {
   const fit = paneFit(look, zoom, showsMetGoal(view && { is: 'inbox', view }, ui))
 
-  return { fit, screen: screenAt(look, look.read, ui, view, now) }
+  return { fit, screen: screenAt(look, look.page.read, ui, view, now) }
 }
 
 const NONE_FETCHED: ReadonlySet<string> = new Set()
@@ -77,7 +75,7 @@ export function fetchedIds(
       look,
       read,
       ui,
-      readView(withReadShown(read, look.queue.shown), now, holdsOf(ui, now), notesOf(ui), look.place.machine),
+      readView(withReadShown(read, look.page.queue.shown), now, holdsOf(ui, now), notesOf(ui), look.page.machine),
       now,
     )
     return s.is === 'inbox' ? s.blocks : []

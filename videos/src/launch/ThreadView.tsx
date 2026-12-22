@@ -2,7 +2,7 @@ import { Easing } from 'remotion'
 
 import { SANS } from '../shared/fonts'
 import { HERDR_PANE, HerdrWindow } from './HerdrWindow'
-import { floodRange, isWorking, LINE_IN, promptText, sessionTitle, threadLines } from './thread'
+import { floodRange, isWorking, LINE_IN, promptText, SESSION_TITLE, threadLines } from './thread'
 import type { Mark, ThreadStarts, TimedLine } from './thread'
 
 const MONO = '"SF Mono", Menlo, monospace'
@@ -24,7 +24,6 @@ export const MARKS: Record<Mark, { fill: string; bar: string; label: string }> =
 }
 
 const ease = (p: number) => Easing.inOut(Easing.cubic)(Math.min(1, Math.max(0, p)))
-const easeOut = (p: number) => Easing.out(Easing.cubic)(Math.min(1, Math.max(0, p)))
 const progress = (t: number, from: number, length: number) => Math.min(1, Math.max(0, (t - from) / length))
 
 /** The space under the prompt, in pixels. */
@@ -38,12 +37,11 @@ const blend = (a: Camera, b: Camera, p: number): Camera => ({
 })
 
 /**
- * The drawn thread at second `t` of the video, for beats 1 to 6: Claude Code in Herdr, with no inbox. Its window rises in at `arrivesAt`, or is there from
- * the start without it. `leaving`, from 0 to 1, draws it leaving as beat 7 starts.
+ * The drawn thread at second `t` of the video, for beats 1 to 6: Claude Code in Herdr, with no inbox. `leaving`, from
+ * 0 to 1, draws it leaving as beat 7 starts.
  */
-export function ThreadView(props: { starts: ThreadStarts; t: number; arrivesAt?: number; leaving?: number }) {
-  const { starts, t, arrivesAt, leaving = 0 } = props
-  const arriving = arrivesAt === undefined ? 1 : easeOut(progress(t, arrivesAt, 0.7))
+export function ThreadView(props: { starts: ThreadStarts; t: number; leaving?: number }) {
+  const { starts, t, leaving = 0 } = props
   const left = ease(leaving)
   const lines = threadLines(starts)
   const shown = lines.reduce((sum, l) => sum + Math.min(1, Math.max(0, (t - l.appear) / LINE_IN)), 0)
@@ -77,14 +75,14 @@ export function ThreadView(props: { starts: ThreadStarts; t: number; arrivesAt?:
     <HerdrWindow
       width={WINDOW.w}
       height={WINDOW.h}
-      title={sessionTitle(starts, t)}
+      title={SESSION_TITLE}
       isWorking={isWorking(starts, t)}
       t={t}
       style={{
         left: WINDOW.x,
         top: WINDOW.y,
-        opacity: arriving * (1 - left),
-        transform: `translateY(${(1 - arriving) * 40}px) scale(${(0.97 + 0.03 * arriving) * (1 - 0.06 * left)})`,
+        opacity: 1 - left,
+        transform: `scale(${1 - 0.06 * left})`,
         fontFamily: MONO,
         fontSize: FONT,
         color: '#e8e8ea',

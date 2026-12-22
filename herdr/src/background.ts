@@ -1,4 +1,8 @@
+import type { Scope, SessionKey } from '../../core/domain/session-tree'
 import { publishedSessionsFolder } from '../../core/remote/herdr'
+import type { ScopedView } from '../../core/view/scoped-view'
+import type { SessionView } from '../../core/view/session-view'
+import { hasPageAgeTurned } from './ages'
 import { isSessionChange } from './files'
 import { ReadGate, READ_LEASE_MS, resultWithin } from './reads'
 import { AGE_TICK_MS, LOOK_TICK_MS, REMOTE_REREAD_MS, REREAD_MS } from './status-look'
@@ -12,16 +16,25 @@ type LookContext = {
     after(ms: number, fn: (cx: LookContext) => void): { cancel(): void }
   }
   notify(): void
+  write_to_clipboard(text: string): void
 }
 
 type Look = {
-  sessionId: string | null
-  place: { machine: string | null }
+  /** The session page the look shows when it shows no Group or All page. */
+  page: {
+    entry: { sessionId: string; machine: string | null } | null
+    load(cx: LookContext, isCheck?: boolean): void
+    viewCache: { prepare(cx: LookContext, isFresh?: boolean): void; turnAges(since: number, cx: LookContext): void }
+  }
   isPinned?: () => boolean
-  load(sessionId: string, cx: LookContext, isCheck?: boolean): void
+  /** The page the last draw showed. */
+  shownView: { coreScope: Scope; scoped: ScopedView } | null
+  scopes: {
+    expandedFolds: ReadonlySet<string>
+    provider: { entryOf(key: SessionKey): { view: SessionView | null } | undefined }
+  }
   /** Whether the look's pane is on screen, whether or not Herdr's window has focus. */
   isOnScreen(): boolean
-  viewCache: { prepare(cx: LookContext, isFresh?: boolean): void }
   checkLook(): Promise<void>
   scroll: { watch(cx: LookContext): void } | null
   collapses?: { retry(cx: LookContext): void }
@@ -48,28 +61,34 @@ const LOOK_CHECK = 'look check'
 
 /**
  * Starts the look's work between draws: reading its session again when the folder changes, and each `REREAD_MS`
- * without a change, when it also tries again the fold saves Herdr refused; for a session on another machine, whose folder Herdr cannot watch, checking each
- * `REMOTE_REREAD_MS` whether its file changed, while the pane is on screen; drawing again each `AGE_TICK_MS` for
- * ages; and checking each `LOOK_TICK_MS` whether its Status is shown and where the list's edges are, which a drag of
- * the scroll bar can move without a wheel. `herdr-app check` loads the mod once and ends, so a check starts none of
- * them.
+ * without a change, when it also draws the ages that turned over, on a Group page too, and tries again the fold saves
+ * Herdr refused; for a session on another machine, whose folder Herdr cannot watch, checking each `REMOTE_REREAD_MS`
+ * whether its file changed, while the pane is on screen; drawing again each `AGE_TICK_MS` for ages; and checking each
+ * `LOOK_TICK_MS` whether its Status is shown and where the list's edges are, which a drag of the scroll bar can move
+ * without a wheel. `herdr-app check` loads the mod once and ends, so a check starts none of them.
  */
 export function startBackground(look: Look, app: App, cx: LookContext): void {
   if (app.isChecking()) return
   const watch = sessionWatch(look, app)
   watch(cx)
+  let agesAt = Date.now()
   cx.timer.every(REREAD_MS, cx => {
     watch(cx)
     look.collapses?.retry(cx)
-    if (!look.isPinned?.() && look.sessionId && look.place.machine === null) look.load(look.sessionId, cx)
+    const since = agesAt
+    agesAt = Date.now()
+    if (isGroupAgeTurned(look, since, agesAt)) cx.notify()
+    const { page } = look
+    if (look.isPinned?.() || page.entry === null) return
+    page.viewCache.turnAges(since, cx)
+    if (page.entry.machine === null) page.load(cx, true)
   })
   cx.timer.every(REMOTE_REREAD_MS, cx => {
-    const sessionId = look.sessionId
-    if (!look.isPinned?.() && sessionId !== null && look.place.machine !== null && look.isOnScreen())
-      look.load(sessionId, cx, true)
+    const machine = look.page.entry?.machine ?? null
+    if (!look.isPinned?.() && machine !== null && look.isOnScreen()) look.page.load(cx, true)
   })
   cx.timer.every(AGE_TICK_MS, cx => {
-    look.viewCache.prepare(cx, true)
+    look.page.viewCache.prepare(cx, true)
     cx.notify()
   })
   const lookChecks = new ReadGate()
@@ -83,6 +102,22 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
       lookChecks.release(lease)
     }
   })
+}
+
+/**
+ * Whether an age on the Group page shown reads differently now than at `since`. The All page waits for `AGE_TICK_MS`,
+ * since it draws the asks of every session and could otherwise draw at each check.
+ */
+function isGroupAgeTurned({ shownView, scopes }: Look, since: number, now: number): boolean {
+  if (shownView === null || shownView.coreScope.kind !== 'fleet') return false
+  const { scoped, coreScope } = shownView
+  const rootSync = scopes.provider.entryOf(coreScope.rootKey)?.view?.statusPage.sync ?? null
+
+  return hasPageAgeTurned(
+    { view: scoped, areFindingsOpen: scopes.expandedFolds.has('all-finds'), rootSync },
+    since,
+    now,
+  )
 }
 
 /** One call to Herdr's folder watch, and what it ends with: the changed files, or null when it failed. */
@@ -128,9 +163,13 @@ function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
               changed = null
             }
             if (!loops.holds(lease)) return
-            if (changed === null) await cx.sleep(REREAD_MS)
-            else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
-              look.load(look.sessionId, cx)
+            if (changed === null) {
+              await cx.sleep(REREAD_MS)
+              continue
+            }
+            const { entry } = look.page
+            const isShownChanged = entry !== null && isSessionChange(changed, app.appHome(), entry.sessionId)
+            if (!look.isPinned?.() && isShownChanged) look.page.load(cx, true)
           }
         } finally {
           watching?.call.cancel?.()

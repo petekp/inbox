@@ -11,8 +11,6 @@ import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { NEXT_FRAME_MS } from '../src/block-glide'
 import type { Block, RowBlock } from '../src/blocks'
-import { hostFactsOf } from '../src/controller'
-import { settlePresses } from '../src/look-presses'
 import { GIVE_UP_MS } from '../src/out'
 import { NOW } from './fixtures'
 import { framesOf } from './frames'
@@ -50,7 +48,7 @@ const rowOf = (blocks: Block[], id: string): RowBlock =>
     `row ${id}`,
   )
 const labelsOf = (blocks: Block[], id: string) => rowOf(blocks, id).buttons.map(b => b.label)
-const readOf = (panel: Panel) => found(panel.panel.readSession, 'the read')
+const readOf = (panel: Panel) => found(panel.panel.page.readSession, 'the read')
 
 function pressFiles(): PressFile[] {
   return writtenFiles.flatMap(f => {
@@ -69,10 +67,7 @@ function hostApplied(s: Session, file: PressFile): Session {
 }
 
 async function hostPublish(panel: Panel, session: Session, lastPress: LastPress) {
-  const read = { ...readOf(panel), session, lastPress }
-  panel.panel.read = read
-  panel.run([{ type: 'read', host: hostFactsOf(read) }])
-  await settlePresses(panel.panel, read, panel.cx as never)
+  await panel.publish(session, { lastPress })
   panel.paint()
 
   return panel.panel.blocks
@@ -108,7 +103,7 @@ test('an answer closes its row at the press, and its host’s publish then draws
   expect(labelsOf(atPress, 'd11')).not.toContain('Flick')
   expect(rowOf(atPress, 'd11').buttons.some(b => b.isOut)).toBe(false)
   const after = await hostPublish(panel, hostApplied(session, file), { id: file.id, outcome: 'applied' })
-  expect(panel.panel.queue.outs).toEqual([])
+  expect(panel.panel.page.queue.outs).toEqual([])
   expect(after).toEqual(atPress)
   expect(framesOf(steps(before, atPress, after))).toEqual(framesOf(steps(before, atPress)))
 })
@@ -116,7 +111,7 @@ test('an answer closes its row at the press, and its host’s publish then draws
 test('an answer its host refuses reopens its row as it was, with why in red, and glides with no jump of its own', async () => {
   const { panel, before, atPress, session, file } = await answered()
   const after = await hostPublish(panel, session, { id: file.id, outcome: 'refused', why: REFUSED })
-  expect(panel.panel.queue.shown).toEqual([])
+  expect(panel.panel.page.queue.shown).toEqual([])
   expect(rowOf(atPress, 'd11').settled).not.toBeNull()
   expect(rowOf(after, 'd11')).toMatchObject({
     settled: null,
@@ -130,10 +125,10 @@ test('an answer its host refuses reopens its row as it was, with why in red, and
 test('an answer no host takes by GIVE_UP_MS is taken back, and its row reopens with why in red', async () => {
   const { panel, before } = await answered()
   later(GIVE_UP_MS)
-  await settlePresses(panel.panel, readOf(panel), panel.cx as never)
+  await panel.publish(readOf(panel).session)
   panel.paint()
   const after = panel.panel.blocks
-  expect(panel.panel.queue.outs).toEqual([])
+  expect(panel.panel.page.queue.outs).toEqual([])
   expect(rowOf(after, 'd11')).toMatchObject({
     settled: null,
     mark: rowOf(before, 'd11').mark,
@@ -150,13 +145,13 @@ test('two answers close together stay closed while their host applies one, then 
   const bothPressed = panel.panel.blocks
   await panel.settle()
   const second = found(pressFiles().at(-1), 'the Dismiss’s press file')
-  expect([panel.panel.queue.shown.length, labelsOf(atPress, 'd13')]).toEqual([2, []])
+  expect([panel.panel.page.queue.shown.length, labelsOf(atPress, 'd13')]).toEqual([2, []])
   const first = hostApplied(session, file)
   expect(await hostPublish(panel, first, { id: file.id, outcome: 'applied' })).toEqual(bothPressed)
-  expect(panel.panel.queue.outs.map(o => o.rowId)).toEqual(['d13'])
+  expect(panel.panel.page.queue.outs.map(o => o.rowId)).toEqual(['d13'])
   const both = hostApplied(first, second)
   expect(await hostPublish(panel, both, { id: second.id, outcome: 'applied' })).toEqual(bothPressed)
-  expect(panel.panel.queue.outs).toEqual([])
+  expect(panel.panel.page.queue.outs).toEqual([])
 })
 
 test('an Undo pressed before the host applied the answer opens its row at the press, waits behind the answer, and its host applies both in order', async () => {
@@ -172,9 +167,9 @@ test('an Undo pressed before the host applied the answer opens its row at the pr
   const answeredSession = hostApplied(session, file)
   expect(undo.when).toEqual([{ kind: 'row-version', row: 'd11', version: rowVersion(answeredSession, 'd11') }])
   await hostPublish(panel, answeredSession, { id: file.id, outcome: 'applied' })
-  expect(panel.panel.queue.outs.map(o => o.pressId)).toEqual([undo.id])
+  expect(panel.panel.page.queue.outs.map(o => o.pressId)).toEqual([undo.id])
   const after = await hostPublish(panel, hostApplied(answeredSession, undo), { id: undo.id, outcome: 'applied' })
-  expect(panel.panel.queue.outs).toEqual([])
+  expect(panel.panel.page.queue.outs).toEqual([])
   expect(labelsOf(after, 'd11')).toContain('Flick')
 })
 
@@ -189,7 +184,7 @@ test('an answer and its Undo that the host takes and applies before the look rea
   for (const f of writtenFiles) takenFiles.add(f.path)
   const both = hostApplied(hostApplied(session, file), undo)
   const after = await hostPublish(panel, both, { id: undo.id, outcome: 'applied' })
-  expect(panel.panel.queue.outs).toEqual([])
+  expect(panel.panel.page.queue.outs).toEqual([])
   expect(rowOf(after, 'd11').feedback).toBeNull()
   expect(labelsOf(after, 'd11')).toContain('Flick')
 })
@@ -217,7 +212,7 @@ test('an Undo opens its row at the press, and its host’s publish then draws th
   expect(rowOf(atPress, 'd11').settled).toBeNull()
   expect(labelsOf(atPress, 'd11')).toContain('Flick')
   const after = await hostPublish(panel, hostApplied(answeredSession, undo), { id: undo.id, outcome: 'applied' })
-  expect(panel.panel.queue.outs).toEqual([])
+  expect(panel.panel.page.queue.outs).toEqual([])
   expect(after).toEqual(atPress)
 })
 
@@ -225,7 +220,7 @@ test('an Undo its host refuses takes its row back to its settled form, with why 
   const { panel, answeredSession, settled, atPress, undo } = await undone()
   expect(rowOf(atPress, 'd11').settled).toBeNull()
   const after = await hostPublish(panel, answeredSession, { id: undo.id, outcome: 'refused', why: REFUSED })
-  expect(panel.panel.queue.shown).toEqual([])
+  expect(panel.panel.page.queue.shown).toEqual([])
   expect(rowOf(after, 'd11')).toMatchObject({
     settled: rowOf(settled, 'd11').settled,
     feedback: { text: REFUSED, tone: 'error' },
@@ -235,9 +230,7 @@ test('an Undo its host refuses takes its row back to its settled form, with why 
 test('an open the look ran while its host takes no presses shows how it went, then fades on its own', async () => {
   const panel = await openPanel()
   await panel.settle()
-  const read = panel.panel.read
-  if (read?.is !== 'read') throw new Error('the panel read no session')
-  panel.panel.read = { ...read, isNotTakingPresses: true }
+  await panel.publish(readOf(panel).session, { isNotTakingPresses: true })
   const fades: ((cx: unknown) => void)[] = []
   const timer = (panel.cx as { timer: { after: unknown } }).timer
   timer.after = (ms: number, fn: (cx: unknown) => void) => {
@@ -256,7 +249,7 @@ test('an open the look ran while its host takes no presses shows how it went, th
   expect(openLine()).toBe(true)
   later(SETTLED_MS)
   for (const fade of fades.splice(0)) fade(panel.cx)
-  expect(panel.panel.queue.lines).toEqual({})
+  expect(panel.panel.page.queue.lines).toEqual({})
   panel.paint()
   later(SETTLED_MS)
   expect(openLine()).toBe(false)

@@ -1,3 +1,4 @@
+import { statusSyncText } from '../../core/domain/status-freshness'
 import { showsResumeResult } from '../../core/view/scoped-resume'
 import type { ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
@@ -49,8 +50,9 @@ export function drawAllScreen(o: {
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey)
     const rootRead = rootEntry?.readable ?? null
-    const page = rootEntry?.view?.statusPage
-    const ovFail = rootEntry?.view ? footerError('overview', rootEntry.view.status, rootEntry.view.statusPage) : null
+    const sync = rootEntry?.view?.statusPage.sync
+    const page = sync ? { sync, syncText: statusSyncText(sync, now) } : null
+    const ovFail = rootEntry?.view ? footerError('overview', rootEntry.view.status, page) : null
     if (ovFail) {
       const isStaleTime = page?.sync.is === 'stale' && page.sync.why === 'quiet' && ovFail === page.syncText
       const b = bannerOf('update-failed', ovFail)

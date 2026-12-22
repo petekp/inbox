@@ -68,15 +68,27 @@ test('row transport preserves both shared action plans and their authorized pres
 })
 
 test('closed history excludes rows still drawn in place and only offers permitted restoration', async () => {
-  const { groups, allowed } = await projected()
+  const { view, groups, allowed } = await projected()
   for (const group of [...groups.askGroups, ...groups.findingGroups]) {
     const visible = new Set(group.rows.map(row => row.id))
-    expect(group.closedAll.every(row => !visible.has(row.id))).toBe(true)
+    expect(group.closed.every(row => !visible.has(row.id))).toBe(true)
     expect(group.closed.length).toBeLessThanOrEqual(3)
-    for (const row of group.closedAll)
+    for (const row of group.closed)
       for (const action of row.actions) expect(allowed.get(action.key)?.press).toEqual({ id: row.id, action: 'undo' })
   }
-  const closed = groups.askGroups.flatMap(group => group.closedAll)
+  const expanded = projectRowGroups(
+    binding,
+    view,
+    new Map(),
+    allowed,
+    REMOTE_ACTIONS,
+    Date.now(),
+    () => '',
+    'Claude',
+    false,
+    ['questions'],
+  )
+  const closed = expanded.askGroups.flatMap(group => group.closed)
   expect(closed.find(row => row.id === 'i8')?.actions.map(action => action.label)).toEqual(['Reopen'])
   expect(closed.find(row => row.id === 'i5')?.actions).toEqual([])
   expect(groups.findingGroups.map(group => group.title)).toEqual(['Issues', 'Opportunities'])
@@ -349,13 +361,13 @@ test('closed-row undo actions stay disabled when undo is absent from remoteActio
   const view = sessionView(state, now, 1000)
   const allowedWithout = new Map<string, { press: RowPress; disabled: boolean }>()
   const groupsWithout = projectRowGroups(binding, view, new Map(), allowedWithout, ['answer', 'type'])
-  const closedWithout = groupsWithout.askGroups.flatMap(group => group.closedAll).find(r => r.id === 'i8')!
-  expect(closedWithout.actions[0]?.disabled).toBe(true)
-  expect(allowedWithout.get(closedWithout.actions[0]!.key)?.disabled).toBe(true)
+  const closedWithout = groupsWithout.askGroups.flatMap(group => group.closed).find(r => r.id === 'i8')
+  expect(closedWithout?.actions[0]?.disabled).toBe(true)
+  expect(closedWithout?.actions[0] ? allowedWithout.get(closedWithout.actions[0].key)?.disabled : undefined).toBe(true)
 
   const allowedWith = new Map<string, { press: RowPress; disabled: boolean }>()
   const groupsWith = projectRowGroups(binding, view, new Map(), allowedWith, ['undo'])
-  const closedWith = groupsWith.askGroups.flatMap(group => group.closedAll).find(r => r.id === 'i8')!
-  expect(closedWith.actions[0]?.disabled).toBe(false)
-  expect(allowedWith.get(closedWith.actions[0]!.key)?.disabled).toBe(false)
+  const closedWith = groupsWith.askGroups.flatMap(group => group.closed).find(r => r.id === 'i8')
+  expect(closedWith?.actions[0]?.disabled).toBe(false)
+  expect(closedWith?.actions[0] ? allowedWith.get(closedWith.actions[0].key)?.disabled : undefined).toBe(false)
 })

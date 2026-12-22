@@ -62,7 +62,13 @@ export async function currentView(
   const viewer = read.envelope.viewers?.[viewerId]
   const activeViewer = viewer && !viewer.released && viewer.expiresAt > now
   const holds = activeViewer
-    ? { ...NO_HOLDS, replies: viewer.replies, shownSince: viewer.shownSince, listInput: viewer.listInput ?? null }
+    ? {
+        ...NO_HOLDS,
+        replies: viewer.replies,
+        ...(viewer.drafted !== undefined ? { drafted: viewer.drafted } : {}),
+        shownSince: viewer.shownSince,
+        listInput: viewer.listInput ?? null,
+      }
     : { ...NO_HOLDS, shownSince }
   const projected = await projectInbox(
     binding,
@@ -148,8 +154,13 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     findsEmptyHint: '',
     prLines: [],
     prNotice: '',
+    prNoticeTone: '',
+    prNoOpenText: '',
     prEmptyTitle: '',
     prEmptyHint: '',
+    prClosed: [],
+    prClosedLabel: '',
+    prEarlierLabel: '',
     asksBadge: '',
     findsBadge: '',
     prsBadge: '',
@@ -162,9 +173,7 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     statusHasGoal: false,
     statusIsMet: false,
     statusNotes: [],
-    statusOffer: '',
     statusHeadingActions: [],
-    statusOfferActions: [],
     statusActions: [],
     statusTitle: '',
     statusDetail: '',

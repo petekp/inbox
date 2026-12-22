@@ -12,6 +12,7 @@ export type RemoteViewerUpdate = {
   sequence: number
   active: boolean
   replies: string[]
+  drafted?: string[]
   tab: string
   shownRows: string[]
   listActive: boolean
@@ -51,6 +52,7 @@ export function updateRemoteViewer(leases: ViewerLeases, update: RemoteViewerUpd
   const replies = Object.fromEntries(
     active ? update.replies.map(id => [id, sameGeneration ? (previous?.replies[id] ?? now) : now]) : [],
   )
+  const drafted = active && update.drafted ? update.drafted.filter(id => id in replies) : undefined
   const seenAt = Math.min(now, update.seenAt ?? 0)
   const seen = active
     ? { ...(sameView ? previous?.shownRows : {}), ...Object.fromEntries(update.shownRows.map(id => [id, seenAt])) }
@@ -72,6 +74,7 @@ export function updateRemoteViewer(leases: ViewerLeases, update: RemoteViewerUpd
     expiresAt: active ? now + VIEWER_LEASE_MS : now,
     released: !active,
     replies,
+    ...(drafted !== undefined ? { drafted } : {}),
     shownRows,
     shownSince: active ? (sameView ? (previous?.shownSince ?? now) : now) : null,
     tab: update.tab,
@@ -114,6 +117,7 @@ export function remoteViewerReceipts(leases: ViewerLeases) {
       id,
       {
         replies: viewer.replies,
+        ...(viewer.drafted !== undefined ? { drafted: viewer.drafted } : {}),
         listInput: viewer.listInput ?? null,
         shownSince: viewer.shownSince,
         tab: viewer.tab,

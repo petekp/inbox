@@ -1,8 +1,6 @@
 import { HERDR_CHECK_MS, HERDR_FORMAT } from '../../core/remote/herdr'
-import type { HerdrFile } from '../../core/remote/herdr-press-file'
-import { newPressId, pressPath } from './press-file'
-import type { QueueIo } from './press-queue'
-import { StatusLook, writeLook } from './status-look'
+import { newPressId } from './press-file'
+import { StatusLook, isSameHost, writeLook, writeReport, type Host } from './status-look'
 import type { HeldRead } from './reads'
 
 /**
@@ -15,26 +13,29 @@ const SHOWN_REPORT_MS: Record<ReportedTab, number> = { prs: 30_000, overview: HE
 /** The tabs whose showing the host acts on: the PRs tab, whose PRs it reads, and the Status, whose delegates it follows. */
 type ReportedTab = 'prs' | 'overview'
 
-type ShownTarget = { sessionId: string; terminal: string; tab: ReportedTab }
+type ShownTarget = { host: Host; tab: ReportedTab }
+
+/** What a report reads of the session page the look shows. */
+type ReportedPage = {
+  ui: { tab: string }
+  entry: Pick<Host, 'sessionId' | 'place'> | null
+  read: HeldRead | null
+}
 
 /**
  * The session and tab the look shows, when the host acts on that tab, or null: the pane is not shown, another tab is,
  * or the session's file is not read.
  */
-function shownTarget(
-  isPaneShown: boolean,
-  tab: string,
-  sessionId: string | null,
-  read: HeldRead | null,
-): ShownTarget | null {
-  if (!isPaneShown || (tab !== 'prs' && tab !== 'overview') || sessionId === null || read?.is !== 'read') return null
+function shownTarget(isPaneShown: boolean, { ui: { tab }, entry, read }: ReportedPage): ShownTarget | null {
+  if (!isPaneShown || (tab !== 'prs' && tab !== 'overview') || entry === null || read?.is !== 'read') return null
+  const { sessionId, place } = entry
 
-  return { sessionId, terminal: read.envelope.terminal, tab }
+  return { host: { sessionId, place, terminal: read.envelope.terminal }, tab }
 }
 
 /** When the look last told a host which tab it shows, so it tells again on opening the tab and each `SHOWN_REPORT_MS` of the tab. */
 class ShownReport {
-  private last: { sessionId: string; tab: ReportedTab; at: number } | null = null
+  private last: (ShownTarget & { at: number }) | null = null
 
   /** The session and tab to report at this check, or null when the host heard lately or no reported tab is shown. */
   check(target: ShownTarget | null, now: number): ShownTarget | null {
@@ -43,28 +44,19 @@ class ShownReport {
       return null
     }
     const last = this.last
-    const isSame = last?.sessionId === target.sessionId && last.tab === target.tab
+    const isSame = last !== null && isSameHost(last.host, target.host) && last.tab === target.tab
     if (isSame && now - last.at < SHOWN_REPORT_MS[target.tab]) return null
-    this.last = { sessionId: target.sessionId, tab: target.tab, at: now }
+    this.last = { ...target, at: now }
 
     return target
   }
 }
 
-/** Writes the report to the session's press folder, then wakes the host on the session's terminal. */
-async function writeShown(
-  io: Pick<QueueIo, 'random' | 'write' | 'wake'>,
-  appHome: string,
-  target: ShownTarget,
-  now: number,
-) {
-  const id = newPressId(now, io.random())
-  const file: HerdrFile =
-    target.tab === 'prs'
-      ? { format: HERDR_FORMAT, id, prsShown: { at: now } }
-      : { format: HERDR_FORMAT, id, statusShown: { at: now } }
-  if ((await io.write(pressPath(appHome, target.sessionId, id), JSON.stringify(file))) === null)
-    await io.wake(target.terminal, id)
+function writeShown({ host, tab }: ShownTarget, now: number): Promise<void> {
+  const id = newPressId(now, host.place.io.random())
+  const at = { at: now }
+
+  return writeReport(host, { format: HERDR_FORMAT, id, ...(tab === 'prs' ? { prsShown: at } : { statusShown: at }) })
 }
 
 /** What the panel tells a session's host about its use: the looks at the Status, and that its PRs tab or Status is shown. */
@@ -73,20 +65,13 @@ export class LookReports {
   private shown = new ShownReport()
 
   /**
-   * Writes what is due at this check. `isPaneShown` is whether the Herdr app shows the panel, and `scrollY` how far
-   * its Status list is scrolled.
+   * Writes what is due at this check, each report to the session it is about. `isPaneShown` is whether the Herdr app
+   * shows `page`, and `scrollY` how far its Status list is scrolled.
    */
-  async check(
-    io: Pick<QueueIo, 'random' | 'write' | 'wake'>,
-    appHome: string,
-    isPaneShown: boolean,
-    page: { tab: string; sessionId: string | null; read: HeldRead | null },
-    now: number,
-    scrollY = 0,
-  ): Promise<void> {
+  async check(isPaneShown: boolean, page: ReportedPage, now: number, scrollY = 0): Promise<void> {
     const ended = this.status.check(isPaneShown, now, scrollY)
-    if (ended) await writeLook(io, appHome, ended)
-    const target = this.shown.check(shownTarget(isPaneShown, page.tab, page.sessionId, page.read), now)
-    if (target) await writeShown(io, appHome, target, now)
+    const target = this.shown.check(shownTarget(isPaneShown, page), now)
+    if (ended) await writeLook(ended)
+    if (target) await writeShown(target, now)
   }
 }

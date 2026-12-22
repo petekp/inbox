@@ -10,14 +10,18 @@ import type { HereIo } from './run-here'
 import type { ScopeContext } from './scope-context'
 import type { ScopeController } from './scope-controller'
 
-type MainKeyHost<C> = {
-  scopes: ScopeController
+/** The session page whose draw took the key. */
+type KeyedPage<C> = {
   ui: UiState
   viewAt(now: number): unknown
+  apply(events: UiEvent[], cx: C, button?: Button): void
+}
+
+type MainKeyHost<C> = {
+  scopes: ScopeController
   showSessionTab: (tab: ShownTab | null, cx: C) => void
   showGroupTab: (rootKey: SessionKey, cx: C) => void
   showAllTab: (cx: C) => void
-  apply: (events: UiEvent[], cx: C, button?: Button) => void
   focusTerminal: (terminal?: string) => void
   hereIo: (projectFolder: string | null, machine: string | null, cx: C) => HereIo
 }
@@ -27,6 +31,7 @@ export function handleMainKey<C extends ScopeContext & { stop_propagation(): voi
   tabs: TabCell[],
   blocks: Block[],
   h: MainKeyHost<C>,
+  page: KeyedPage<C>,
   cx: C,
   isShowingZoomed: boolean,
   footer: FooterSummary,
@@ -48,12 +53,12 @@ export function handleMainKey<C extends ScopeContext & { stop_propagation(): voi
     if (handled) cx.stop_propagation()
     return
   }
-  if (!h.viewAt(Date.now()) && (key === '?' || (h.ui.isHelpShown && key === 'escape'))) {
+  if (!page.viewAt(Date.now()) && (key === '?' || (page.ui.isHelpShown && key === 'escape'))) {
     cx.stop_propagation()
-    h.apply([{ type: 'show-help', isShown: !h.ui.isHelpShown }], cx)
+    page.apply([{ type: 'show-help', isShown: !page.ui.isHelpShown }], cx)
     return
   }
-  const isPlainTyping = h.ui.typing !== null && !h.ui.isHelpShown
+  const isPlainTyping = page.ui.typing !== null && !page.ui.isHelpShown
   if (!isPlainTyping && (hasGroup || hasAll)) {
     if (key === '5') {
       cx.stop_propagation()
@@ -82,10 +87,10 @@ export function handleMainKey<C extends ScopeContext & { stop_propagation(): voi
       return
     }
   }
-  const move = keyMove(key, tabs, blocks, h.ui.typing, h.ui.isHelpShown)
+  const move = keyMove(key, tabs, blocks, page.ui.typing, page.ui.isHelpShown)
   if (move === null) return
   cx.stop_propagation()
-  if (move.is === 'event') h.apply([move.event], cx)
-  else if (move.is === 'press') h.apply(buttonEvents(move.button.does, h.ui, 'key'), cx, move.button)
+  if (move.is === 'event') page.apply([move.event], cx)
+  else if (move.is === 'press') page.apply(buttonEvents(move.button.does, page.ui, 'key'), cx, move.button)
   else h.focusTerminal()
 }

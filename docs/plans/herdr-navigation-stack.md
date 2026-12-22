@@ -1,0 +1,142 @@
+# Herdr navigation stack
+
+Status: building
+
+The Herdr pane shows one page at a time from a stack: All sessions, then a session, then a session it runs. Each page has one bar with back, the page's name and ?. Pressing a session's name opens its inbox in the pane. This replaces the footer, the Group page and the "This session" link. Only the Herdr look changes, since the other looks show one session.
+
+## The state
+
+A new file, `nav-stack.ts`, holds the stack and makes no Herdr calls:
+
+```ts
+type Stack = {
+  /** `home` is the followed terminal's page with the pages above it. `all` is All, after the person went there. */
+  base: 'home' | 'all'
+  /** The sessions opened by a press, bottom to top. */
+  opened: readonly SessionKey[]
+  isHelpShown: boolean
+  /** The session the person came back from, which All or Group highlights. */
+  leftKey: SessionKey | null
+}
+```
+
+The pages are worked out from this and the live sessions each time they are read:
+
+- With `home`: All, the live ancestors of the followed terminal's session, that session, then `opened`.
+- With `all`: All, then `opened`.
+
+So a parent whose label arrives late joins the path, and a new session in the followed terminal replaces the old one, with no event of their own. A session under the top page is left out while it is ended or its file can't be read, and comes back when that changes. One that no read has reached yet stays, since its label gives its name.
+
+A session is named by its `SessionKey`, which holds its machine. `main.ts` keys its queues and controller states by session id alone today, so one id on two machines shares them. The followed session's key comes from its terminal's own labels, since the provider keeps one terminal per session.
+
+### What each event does
+
+| Event | The stack |
+| --- | --- |
+| The pane opens | `home`, nothing opened |
+| A session's name is pressed on All or Group | Added to `opened` |
+| Back from an opened session | It leaves `opened`, and `leftKey` names it |
+| Back from the followed terminal's session | `all`, with its ancestors as `opened`, and `leftKey` names it |
+| ? | Help shows over the page, or closes |
+| The person focuses another terminal in the tab, with All shown under `all` | No change |
+| The person focuses another terminal in the tab, otherwise | `home`, nothing opened, Help closed |
+| The followed terminal closes, so the look follows another | No change to the stack. Only a page of `home` changes |
+| Go to it | Herdr focuses that terminal, and the focus does the rest |
+| The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses |
+| The followed terminal has no session | `home` is All alone |
+| No session is live anywhere | Today's message page, such as "No inbox in this terminal" |
+
+All under `home` is not a choice. After a stop at a plain terminal, the next terminal with a session shows that session.
+
+Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A session with a Group tab counts the asks of the sessions it runs as its own.
+
+### Keys
+
+- `backspace` goes back, and `enter` opens the session of the selected row on All or Group. Today `enter` does nothing on a selected row there: the look handles no such key, and no row button has it as its hotkey. In an open reply field both keys go to the field, as today. The keys Herdr binds by default all use cmd, ctrl, alt or a function key, so both reach the look.
+- 1 to 4 open Status to PRs on every session page. Today they do so only from Group and All.
+- 5 opens Group. 5 and 6 no longer open All, which `backspace` reaches.
+- ← and → move between the tabs of one page. Escape closes Help, and elsewhere returns to the terminal, as today.
+- A session with no ask or finding has no row to select, so only a click opens it from All.
+
+## One path for a session page
+
+Today the look can hold one session twice: in `main.ts` for the followed terminal, and in `HerdrProvider` for All and Group. Each copy has its own read and press queue. A new `SessionPage` replaces the copy in `main.ts`. It holds a session's controller state, view cache, field and tab, and takes the read, place and queue from the provider's entry. `main.ts` draws the page on top, whichever session it is. The provider keeps the entry of a session that left Herdr's list while a page or a press still needs it.
+
+### Reads
+
+One `readOne(key)` in the provider replaces both readers. The folder watch, the 2 s and 10 s rereads and the 3 s refresh all call it, behind one gate, so an older read cannot replace a newer one. When a file changed, it keeps the read, restarts the waits of presses whose machine came back, settles the queue, and tells the session's page. The page then gives its controller the `read` event and builds its view, all in that task.
+
+A page's first draw uses the view the provider already built, so a page move waits on no build. A page under the top builds no view until it shows again. Reads after a press on All leave an unchanged session's read as it is. Today they read every session in full.
+
+### Presses
+
+A press must reach the session it was drawn for:
+
+- A draw gives its handlers the `SessionPage` it drew. A press keeps that page through its task, so a page move between the draw and the click changes nothing.
+- The file's folder, session and machine come from that page's entry, and the terminal to wake from its file, as today.
+- Both paths number their presses from 1 today, and `takeEnded` hands every end to one caller. With one queue, a session page would take the end of a reply sent from All. So each press names its owner, the page that sent it, and an owner takes, refuses and forgets only its own.
+- A press is refused, with the reason on its row, when its session ended, left Herdr's list or can't be read now. `HerdrProvider.apply` sends to an ended session today.
+- A press compares its row with the session as its host published it, with no held rows, when it is sent and when it settles. The two paths differ in this today.
+- What each path sends stays the same: All and Group add the two-minute limit for another machine, and only a session page sends holds and runs opens.
+- A Status look and a shown-tab report carry the page they were made on. Today they go to the machine and folder of the session shown at the next check.
+
+### All and Group
+
+`ScopeController` holds one selection, field, set of drafts and set of folds. Each All or Group list gets its own, made with its page. A draft belongs to the page it was typed on, as today, so one typed on Group does not show on that session's Asks.
+
+## The pages
+
+- All keeps its sections: asks, then Active, PRs, Finds and Quiet. A heading that names a session is pressed whole and opens it, and so is a session in Active or Quiet. In a group that mixes sessions, such as Needs you now, the session's name on the row opens it.
+- A session that runs others has a Group tab, first and open by default. Its first line is the goal line, then what the Group page draws today. The tab is the Herdr look's own and is not in core's `ShownTab`.
+- When a session starts running others, its Group tab appears and the tab shown does not change. When the last one ends, Group goes once no reply is being typed in it.
+- Another terminal's session has a line under its tabs that says so, with Go to it.
+
+A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to set an offset and asks for handles to be made in `init`. So the look makes a fixed set: All, Help, and five tabs for each of eight sessions. A ninth session on the stack takes the set used longest ago, and that page opens at its top.
+
+## What is deleted
+
+- `footerEl`, `zoomedHeaderEl` and their cells. The goal line moves to the Group list.
+- `PaneScope`, `FooterSummary` and `footerSummaryOf`. Help reads its lines from the stack, and `background.ts` reads which ages to turn from the list shown.
+- The `scope` pane prop. No host, layout or script in the repo sends it.
+- `preferSingleSession`, `activeSupervisorKey`, `isReadPaused`, both Help flags, and `left` and `queues` in `main.ts`.
+- `showSessionTab`, `showGroupTab`, `showAllTab`, and the Group and All branches of the two key files, which become one.
+
+`core/` keeps its scoped views, which draw All and Group.
+
+## The PRs
+
+Each PR also updates the docs its change makes untrue: `docs/looks/`, `docs/herdr.md`, `docs/principles.md` and `GLOSSARY.md`.
+
+1. One `SessionPage` on the provider's read and queue, with everything under "One path for a session page". Nothing looks different.
+2. The Group tab replaces the Group page. The footer keeps All.
+3. The stack, the bar, back, the other-terminal line and the keys. The footer goes.
+4. All and Group draw only the blocks near the view.
+5. Page moves slide.
+
+### Drawing only the blocks in view
+
+gpui-kit's lazy lists throw when a row holds a click handler, and these rows hold several. So the look must leave blocks out itself, with spacers of their measured height. A drag of the scroll bar sends the look no event I have found, so a fast drag may show a spacer. PR 4 measures that in the app first. If blank space shows, only the first draw after a move is cut to the view, and later draws are whole. The PR says which it does and gives the draw times.
+
+### The slides
+
+The new page comes in from the right over 260 ms while the old one moves a quarter of the width left. Back is the reverse. Herdr runs the `left` transition itself, so a slide needs three draws: the start, the end, and one without the old page. The old page is drawn from its last blocks, takes no presses and reports no sizes, and each page's elements have their own ids. A terminal change does not slide.
+
+Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it, and the look can run that when it opens and when the pane gets the keys. It works from a terminal. PR 5 first checks it inside the Herdr app. Where it can't be read, the pages slide.
+
+## Checks
+
+- Presses from a session page, an All row and a Group row, to a session on this machine, one on another machine with the same id, one that ended, and one whose file can't be read. Each test compares every press file written and every terminal woken. One clicks a button drawn before the page changed, and one sends from a page and from All at once. The test with one id on two machines also runs against the code before PR 1. A reviewer that did not write PR 1 tries to send a press to the wrong session.
+- Each row of the event table, as a test of `nav-stack.ts`.
+- `kept-views.spec.ts` and `view-builds.spec.ts` for a page under another and for the first draw after a move.
+- The real app in the `inbox-ui` VM: each page and move, light and dark, at the usual width and at 220 pt, with two-digit counts and long names.
+- Draw times on the M2 with 40 sessions: each page, each move, and a fold on All.
+- `./scripts/check.sh` on the last commit of each PR.
+
+## Choices the mock does not settle
+
+The draft PRs build each recommendation and list it as an open choice until Pete answers.
+
+1. Today's header on All and Group has links that jump to Asks, Active, PRs and Finds. The mock has none. Recommended: drop them. The bar replaces that header, and the sections stay on the page.
+2. The Go to session button on a row focuses the terminal, while the session's name now opens in the pane. Recommended: Go to terminal, in the Herdr look only, since other looks share the label.
+3. A terminal with no session starts on All, so "No inbox in this terminal" no longer shows there. Recommended: keep a line at the top of All only for Codex on its shared background server, since that line says how to fix it.
+4. At 220 pt five tabs need symbols, and Group has none. Recommended: pick from two or three pictures in PR 2.

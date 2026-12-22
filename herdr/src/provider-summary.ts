@@ -61,15 +61,11 @@ export function emptySummary(entry: {
  * `view`. The presses its queue draws applied, such as an answer or Done, apply to it as the session's own look applies
  * them, so its row changes at the press. Each row keeps the version its host has, which a press on it carries.
  */
-function readSummary(
-  entry: Omit<CachedSession, 'summary'>,
-  read: Read,
-  view: SessionView,
-  now: number,
-): SessionSummary {
-  const shown = withReadShown(read, entry.queue.shown)
-  const shownView =
-    shown === read ? view : { ...readView(shown, now, NO_HOLDS, {}, entry.machine), drawnVersions: view.drawnVersions }
+function readSummary(entry: CachedSession, read: Read, view: SessionView, now: number): SessionSummary {
+  const presses = entry.queue.shown
+  const shown = withReadShown(read, presses)
+  const shownView = shown === read ? view : readView(shown, now, NO_HOLDS, {}, entry.machine)
+  entry.shown = { read, presses, view: shownView }
   const unreachable = entry.held.unreachable
   return sessionSummaryOf({
     sessionKey: entry.sessionKey,
@@ -86,7 +82,7 @@ function readSummary(
     state: entry.ended ? 'ended' : unreachable ? 'unreachable' : undefined,
     writtenAt: read.envelope.writtenAt || now,
     session: shown.session,
-    view: shownView,
+    view: { ...shownView, drawnVersions: view.drawnVersions },
     openDialog: read.openDialog,
     canFocus: true,
     remoteActions: read.envelope.remoteActions ?? [],
@@ -96,11 +92,14 @@ function readSummary(
 }
 
 /**
- * The summary the scope draws of `entry` from what it holds: its last usable read, or none yet. A file in a newer format,
+ * Sets the summary the scope draws of `entry` from what it holds, with the view it shows: its last usable read, or none yet. A file in a newer format,
  * a damaged one or a torn one keeps the last usable read, so its asks stay on screen while `unreadableOf` marks it.
  */
-export function heldSummary(entry: Omit<CachedSession, 'summary'>, now: number): SessionSummary {
-  const read = entry.readable
-  if (read !== null && entry.view !== null) return readSummary(entry, read, entry.view, now)
-  return emptySummary({ ...entry, unreachable: entry.held.unreachable, now })
+export function summarize(entry: CachedSession, now: number): void {
+  const { readable: read, view } = entry
+  if (read === null || view === null) entry.shown = null
+  entry.summary =
+    read !== null && view !== null
+      ? readSummary(entry, read, view, now)
+      : emptySummary({ ...entry, unreachable: entry.held.unreachable, now })
 }

@@ -107,6 +107,79 @@ if (process.env.INBOX_FIXTURE_QUIET_STATUS === '1' && state.ledger.overview) {
 if (process.env.INBOX_FIXTURE_EMPTY_STATUS === '1') {
   state.ledger.overview = null
 }
+if (process.env.INBOX_FIXTURE_LONG_CLOSED === '1') {
+  const baseAt = Date.now() - 60_000
+  for (let i = 0; i < 35; i++) {
+    state.ledger.closed.push({
+      id: `i${100 + i}`,
+      kind: 'question',
+      ask: `Archived question #${i + 1}?`,
+      outcome: 'dismissed',
+      how: 'dismissed',
+      at: baseAt - i * 60_000,
+      item: {
+        id: `i${100 + i}`,
+        kind: 'question',
+        label: null,
+        ask: `Archived question #${i + 1}?`,
+        options: ['Yes', 'No'],
+        rec: null,
+        helps: [],
+        turn: 1,
+        at: baseAt - 3_600_000,
+        from: 'record',
+      },
+    })
+  }
+  for (const n of [41, 42, 43]) {
+    const ref = `acme/visor#${n}`
+    state.lastActions[`pr:${ref}`] = {
+      kind: 'mark',
+      action: 'pr-dismiss',
+      text: 'Dismissed',
+      at: baseAt - n * 60_000,
+      turnsStarted: state.presence.turnsStarted,
+      prTitle: `Archived pull request ${n}`,
+    }
+  }
+}
+if (process.env.INBOX_FIXTURE_PR_CLOSED_ONLY === '1') {
+  const baseAt = Date.now() - 120_000
+  state.ledger.prs = []
+  state.ledger.prOrder = null
+  state.prViews.branchRef = null
+  state.prViews.views = {}
+  for (const n of [51, 52, 53]) {
+    const ref = `acme/visor#${n}`
+    state.lastActions[`pr:${ref}`] = {
+      kind: 'mark',
+      action: 'pr-dismiss',
+      text: 'Dismissed',
+      at: baseAt - n * 60_000,
+      turnsStarted: state.presence.turnsStarted,
+      prTitle: `Dismissed PR ${n}`,
+    }
+  }
+}
+if (process.env.INBOX_FIXTURE_COUNTS_FOLD === '1' && state.ledger.overview) {
+  const now = Date.now()
+  for (let i = 0; i < 5; i++) {
+    state.ledger.overview.serves[`extra-s${i}`] = 'none'
+    state.ledger.overview.subjects.push({
+      id: `extra-s${i}`,
+      name: `Background task ${i + 1}`,
+      text: i < 3 ? 'Running migration pass' : 'Waiting on CI signal',
+      status: i < 3 ? 'working' : 'waits-on-other',
+      createdAt: now - (i + 2) * 10 * 60_000,
+      changedAt: now - (i === 0 ? 4 * 24 * 60 * 60_000 : (i + 1) * 10 * 60_000),
+      closedAt: null,
+      into: null,
+      merged: null,
+      was: null,
+    })
+  }
+  state.ledger.overview.lastLookAt = now
+}
 await writeFile(join(root, 'sample-note.txt'), 'A private fixture note.')
 await writeFile(
   join(root, 'sample-comparison.html'),

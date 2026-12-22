@@ -76,7 +76,7 @@ const FRESH = { is: 'fresh' } as const
  * refresh while the PRs tab shows, the poll tick that notices it is due, and the longest a fetch runs. A read is older
  * only once its next fetch is late.
  */
-const PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS
+export const PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS
 
 /** Whether a call's last failure was a refusal for want of a sign-in, with no answer from it since. */
 function isRefusedForSignIn(record: CallRecord | undefined): boolean {

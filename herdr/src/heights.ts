@@ -10,8 +10,10 @@ export const MOVED_TO = '~to '
 /** The id of the copy a block leaves in its old place, when it moves at `at` ms. */
 export const copyIdOf = (id: string, at: number): string => `${id}${MOVED_FROM}${at}`
 
+const COPY_END = new RegExp(`${MOVED_FROM}\\d+$`)
+
 /** The key of the block a copy was made from, or the key itself. */
-const originalKey = (key: string): string => key.replace(new RegExp(`${MOVED_FROM}\\d+$`), '')
+const originalKey = (key: string): string => (key.includes(MOVED_FROM) ? key.replace(COPY_END, '') : key)
 
 /** Whether `id` is the id of the copy a block left in its old place. */
 export const isCopyId = (id: string): boolean => originalKey(id) !== id

@@ -32,7 +32,6 @@ component InboxRows
     onLocal: action
     optionsShown: string[]
     folds: string[]
-    earlier: string[]
     emptyTitle: string
     emptyHint: string
     findings: bool
@@ -90,10 +89,17 @@ component InboxRows
                         MarkGlyph(mark=r.row.mark, color=r.row.markColor, running=r.row.running, reduced=reduced, size=(r.row.mark == "□" ? 13 : 8))
                     column flex=1 min-width=0 gap=0
                       ClampedInlineText(parts=r.row.titleParts, maxLines=(isRowOpen(r, selected) ? 0 : 2), bold=isRowOpen(r, selected))
+                      if r.row.source != "" and (not compact or r.row.source.length > 24)
+                        text (r.row.age != "" ? `${r.row.source} · ${r.row.age}` : r.row.source) font-size=12 color="ink.faint" line-clamp=1 text-overflow="ellipsis"
                       if r.row.holdsUpParts.length > 0 and not isRowOpen(r, selected)
                         column color="ink.muted"
                           ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
-                    if r.row.age != ""
+                    if r.row.source != "" and compact and r.row.source.length <= 24
+                      row gap=6 align-items="baseline" flex-shrink=0 padding-left=8
+                        text r.row.source font-size=12 color="ink.faint" white-space="nowrap"
+                        if r.row.age != ""
+                          text r.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap"
+                    else if r.row.age != "" and r.row.source == ""
                       text r.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
                 RowPanel(panel=r.panel, open=isRowOpen(r, selected), optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyOpen and replyRow == r.row.id and r.row.state != "settled"), replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
                 if r.row.state == "settled"
@@ -114,14 +120,14 @@ component InboxRows
                   ActionIcon(name=(folds.includes(g.id) ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
             if folds.includes(g.id)
               box height=4
-              for r in (earlier.includes(g.id) ? g.closedAll : g.closed) key=r.id
+              for r in g.closed key=r.id
                 row gap=8 padding="6px 16px 6px 40px" align-items="start" -exact-layout-transition=rowLayout(reduced) -exact-exit-animation=rowExit(reduced) testId=`closed-${r.id}`
                   column width=16 padding-top=6 align-items="center"
-                    MarkGlyph(mark=r.mark, color=r.color, running=false, reduced=reduced, size=8)
+                    MarkGlyph(mark=r.mark, color=r.color, running=r.running, reduced=reduced, size=8)
                   column flex=1 min-width=0 gap=0
                     column color="ink.primary"
                       ClampedInlineText(parts=r.title, maxLines=1, bold=false)
-                    text (r.id == submittedRow and isSendingRow ? "Sending…" : r.outcome) color="ink.age" line-clamp=1 text-overflow="ellipsis"
+                    text (r.id == submittedRow and isSendingRow ? "Sending…" : r.outcome) color=(r.failed ? "tone.error" : "ink.age") line-clamp=1 text-overflow="ellipsis"
                     if r.actions.length > 0
                       row gap=8 padding-top=2
                         for a in r.actions key=a.key
@@ -133,7 +139,7 @@ component InboxRows
                             text a.label color="ink.muted"
                   if r.age != ""
                     text r.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
-              if not earlier.includes(g.id) and g.earlierLabel != ""
+              if g.earlierLabel != ""
                 button press=onEarlier(g.id) appearance="none" border-width=0 background-color="transparent" padding="6px 16px 6px 64px" text-align="left" testId=`earlier-${g.id}`
                   :hover
                     background-color="transparent"

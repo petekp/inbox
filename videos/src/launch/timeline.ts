@@ -141,7 +141,7 @@ export type Placed = Beat & { start: number }
 
 /**
  * The lines of text in each app's column as beat 12 ends, left to right: the span they cover across the frame, and the
- * height of each line, in pixels. Measured from the footage's frame at 80.3 s. Each of the end card's streams leaves
+ * height of each line, in pixels. Measured from the footage's frame at 75.7 s. Each of the end card's streams leaves
  * one of these lines.
  */
 export const ROW_LINES: RowLines = [
@@ -152,18 +152,11 @@ export const ROW_LINES: RowLines = [
 
 /**
  * The music, made in Suno, about 123 BPM. It starts `startsAt` seconds into the video, from `trimBefore` seconds into
- * the track. Its strong hits then land at 0.6 s, as the opening picture leaves, and at 4.45 s, as the agent
- * replies. Its full groove comes in at 31 s, as the inbox first appears, and it comes back from its breakdown at 62.2 s,
- * as beat 11's camera lands on the Status. Beat 11 is three 4-beat bars long, so beat 12 pushes in on a bar too. It fades
- * out over the video's last `fadeOut` seconds.
+ * the track, 0.02 s before the strong hit that starts a bar. Its full groove then comes in at 26.4 s, as the inbox first
+ * appears, and it comes back from its breakdown at 57.6 s, as beat 11's camera lands on the Status. Beat 11 is three
+ * 4-beat bars long, so beat 12 pushes in on a bar too. It fades out over the video's last `fadeOut` seconds.
  */
-export const MUSIC: MusicCue = { src: 'music/focus-flow.mp3', startsAt: 0, trimBefore: 0.4, fadeOut: 4 }
-
-/**
- * The opening picture leaves on the music's first strong hit. The drawn thread rises in as it goes, then beat 1's caption,
- * in seconds.
- */
-export const OPENING = { leavesAt: 0.6, leaves: 0.45, threadAt: 0.8, captionAt: 1.2 }
+export const MUSIC: MusicCue = { src: 'music/focus-flow.mp3', startsAt: 0, trimBefore: 5, fadeOut: 4 }
 
 /** The beats of one variant, each placed after the one before. */
 export function timeline(_variant: Variant): Placed[] {
@@ -193,8 +186,8 @@ function beats(): Beat[] {
   /** Where the pointer rests in beats 7 and 8: on the reply, inside the close-up on the inbox. */
   const reply: Point = [470, 330]
   return [
-    thread(1, 'starts-simple', 6.5, 'A chat session starts simple enough.'),
-    thread(2, 'replies-pile-up', 5.5, 'Then things begin to pile up.'),
+    thread(1, 'starts-simple', 3, 'A chat session starts simple enough.'),
+    thread(2, 'replies-pile-up', 4.4, 'Then things begin to pile up.'),
     thread(3, 'buried', 5, 'Questions and ideas get buried.'),
     thread(4, 'never-said', 4, "Some aren't even surfaced."),
     thread(5, 'by-hand', 6, 'You diligently respond, point by point.'),
@@ -205,7 +198,7 @@ function beats(): Beat[] {
       number: 7,
       look: 'herdr',
       length: 5.5,
-      caption: 'Inbox gives the agent one place to ask you.',
+      caption: 'Inbox gives your agent one organized place for everything that needs a decision.',
       footage: [{ at: 0, take: 'question', from: 7.23 }],
       pointerFrom: reply,
       camera: [{ at: 3.9, length: 1, to: INBOX_CLOSE_UP }],
@@ -355,9 +348,8 @@ function captionsOf(variant: Variant, placed: Placed[]): CaptionSpan[] {
   if (variant === 'launch-captions-off') return []
   return placed.flatMap(beat => {
     const label = `beat ${beat.number}`
-    const captionFrom = beat.number === 1 ? OPENING.captionAt : 0
     if (beat.kind === 'solo' || beat.kind === 'thread')
-      return [{ label, text: beat.caption, from: beat.start + captionFrom, to: beat.start + beat.length }]
+      return [{ label, text: beat.caption, from: beat.start, to: beat.start + beat.length }]
     if (beat.kind === 'side-by-side')
       return [{ label, text: beat.caption, from: beat.start + beat.captionFrom, to: beat.start + beat.length }]
     return []

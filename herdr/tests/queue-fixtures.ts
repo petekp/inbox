@@ -3,7 +3,7 @@ import type { PressKind } from '../../types'
 import { sendingFeedback } from '../../core/view/unshown-press'
 import { rowSignature } from '../src/out'
 import type { Out } from '../src/out'
-import type { PressTarget, QueueIo } from '../src/press-queue'
+import type { PressQueue, PressTarget, QueueIo } from '../src/press-queue'
 import { AGENT, NOW, demoScreen } from './fixtures'
 
 export function fakeIo(overrides: Partial<QueueIo> = {}) {
@@ -41,16 +41,22 @@ export const target: PressTarget = {
 export const open = [{ kind: 'open' as const, target: '/w/plan.md', name: 'plan.md' }]
 export const opts = (label: string, kind: PressKind | null, uiPressId: number) => ({
   effects: [],
+  sender: 'session' as const,
   label,
   kind,
   uiPressId,
 })
+
+export const NO_TARGET = { refusal: 'this session ended.' }
+
+export const endedOf = (queue: PressQueue) => queue.takeEnded('session').map(({ sender: _, ...ended }) => ended)
 
 export const NEVER = { after: () => ({ cancel: () => undefined }) }
 
 export function outOn(onRow: string, overrides: Partial<Out> = {}): Out {
   return {
     pressId: 'p5',
+    sender: 'session',
     uiPressId: 5,
     rowId: onRow,
     path: '/x',
@@ -62,6 +68,7 @@ export function outOn(onRow: string, overrides: Partial<Out> = {}): Out {
     machine: null,
     before: rowSignature(view, onRow),
     isWritten: true,
+    expiresAt: Infinity,
     waitingSince: NOW,
     isTaken: false,
     shown: null,

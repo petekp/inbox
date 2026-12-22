@@ -71,7 +71,7 @@ async function makeFullSnapshot(now: number) {
   return { state, projected, full }
 }
 
-describe('schema=3 view projections', () => {
+describe('schema=4 view projections', () => {
   test('projectRowGroups populates rowMark, hasTree, feedbackTone, button emphasis/out, and closed rows', async () => {
     const now = 1_700_000_000_000
     const base = fixtureSession(now)
@@ -159,21 +159,33 @@ describe('schema=3 view projections', () => {
     expect(normalOption.button.primary).toBe(false)
     expect(qTree.shownActions.find(b => b.label === 'Dismiss')?.emphasis).toBe('quiet')
 
-    const reopenClosed = groups.askGroups.flatMap(g => g.closedAll).find(c => c.actions.length > 0)!
-    expect(reopenClosed.mark).toBe('✕')
-    expect(reopenClosed.tone).toBe('')
-    expect(reopenClosed.color).toBe('-exact-secondary-label')
-    expect(reopenClosed.actions[0]).toMatchObject({ emphasis: 'quiet', out: false, label: 'Reopen' })
+    const expandedGroups = projectRowGroups(
+      binding,
+      view,
+      new Map(),
+      allowed,
+      REMOTE_ACTIONS,
+      now,
+      () => '',
+      'Claude',
+      false,
+      ['questions'],
+    )
+    const reopenClosed = expandedGroups.askGroups.flatMap(g => g.closed).find(c => c.actions.length > 0)
+    expect(reopenClosed?.mark).toBe('✕')
+    expect(reopenClosed?.tone).toBe('')
+    expect(reopenClosed?.color).toBe('-exact-secondary-label')
+    expect(reopenClosed?.actions[0]).toMatchObject({ emphasis: 'quiet', out: false, label: 'Reopen' })
 
-    const doneClosed = groups.askGroups.flatMap(g => g.closedAll).find(c => c.id === 'i5')!
-    expect(doneClosed.mark).toBe('✓')
-    expect(doneClosed.tone).toBe('')
-    expect(doneClosed.color).toBe('-exact-secondary-label')
+    const doneClosed = expandedGroups.askGroups.flatMap(g => g.closed).find(c => c.id === 'i5')
+    expect(doneClosed?.mark).toBe('✓')
+    expect(doneClosed?.tone).toBe('')
+    expect(doneClosed?.color).toBe('-exact-secondary-label')
 
-    const errorClosed = groups.askGroups.flatMap(g => g.closedAll).find(c => c.id === 'i6')!
-    expect(errorClosed.mark).toBe('')
-    expect(errorClosed.tone).toBe('')
-    expect(errorClosed.outcome).toContain('Not sent: Rejected')
+    const errorClosed = expandedGroups.askGroups.flatMap(g => g.closed).find(c => c.id === 'i6')
+    expect(errorClosed?.mark).toBe('')
+    expect(errorClosed?.tone).toBe('')
+    expect(errorClosed?.outcome).toContain('Not sent: Rejected')
   })
 
   test('projectStatus lists the Now line before the goal it replaced', () => {
@@ -360,8 +372,8 @@ describe('schema=3 view projections', () => {
     expect('askGroups' in v1).toBe(false)
     expect('findingGroups' in v1).toBe(false)
     expect('prLines' in v1).toBe(false)
+    expect('prClosed' in v1).toBe(false)
     expect('statusHeadingActions' in v1).toBe(false)
-    expect('statusOfferActions' in v1).toBe(false)
     expect('statusActions' in v1).toBe(false)
 
     const v1Asks = v1.asks as Record<string, unknown>[]

@@ -3,6 +3,22 @@ import { isScopeId } from '../view-limits'
 import { NO_VIEW_PREFERENCES } from './collapse-view'
 import type { ViewPreferences } from './collapse-view'
 
+export function parseViewSchema(value: unknown): number | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid view request.')
+  const rawSchema = (value as Record<string, unknown>).schema
+  if (rawSchema === undefined || rawSchema === null || rawSchema === '') return null
+  const parsed =
+    typeof rawSchema === 'number'
+      ? Number.isInteger(rawSchema) && rawSchema >= 1
+        ? rawSchema
+        : null
+      : typeof rawSchema === 'string' && /^[1-9]\d*$/.test(rawSchema)
+        ? Number(rawSchema)
+        : null
+  if (parsed === null) throw new Error('Invalid view schema.')
+  return parsed
+}
+
 export function viewRequest(value: unknown): {
   session: string
   viewer: string
@@ -11,11 +27,12 @@ export function viewRequest(value: unknown): {
   mode: 'mobile' | 'desktop'
   preferences: ViewPreferences
 } {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid view request.')
+  const schema = parseViewSchema(value)
   const input = value as Record<string, unknown>
   if (
     Object.keys(input).some(
-      key => !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'collapsed', 'collapses'].includes(key),
+      key =>
+        !['session', 'viewer', 'since', 'schema', 'mode', 'folds', 'earlier', 'collapsed', 'collapses'].includes(key),
     )
   )
     throw new Error('Unknown view field.')
@@ -33,10 +50,12 @@ export function viewRequest(value: unknown): {
     value.length <= VIEW_ENTRY_LIMIT &&
     value.every(id => typeof id === 'string' && id.length > 0 && id.length <= 2048)
   const folds = input.folds ?? NO_VIEW_PREFERENCES.folds,
+    earlier = input.earlier ?? NO_VIEW_PREFERENCES.earlier ?? [],
     collapsed = input.collapsed ?? NO_VIEW_PREFERENCES.collapsed,
     collapses = input.collapses ?? []
   if (
     !ids(folds) ||
+    !ids(earlier) ||
     !ids(collapsed) ||
     !Array.isArray(collapses) ||
     collapses.length > VIEW_ENTRY_LIMIT ||
@@ -53,28 +72,14 @@ export function viewRequest(value: unknown): {
     )
   )
     throw new Error('Invalid view preferences.')
-  const limitError = viewLimitError({ folds, collapsed, collapses })
+  const limitError = viewLimitError({ folds, earlier, collapsed, collapses })
   if (limitError) throw new Error(limitError)
-  const rawSchema = input.schema
-  let schema: number | null = null
-  if (rawSchema !== undefined && rawSchema !== null && rawSchema !== '') {
-    const parsed =
-      typeof rawSchema === 'number'
-        ? Number.isInteger(rawSchema) && rawSchema >= 1
-          ? rawSchema
-          : null
-        : typeof rawSchema === 'string' && /^[1-9]\d*$/.test(rawSchema)
-          ? Number(rawSchema)
-          : null
-    if (parsed === null) throw new Error('Invalid view schema.')
-    schema = parsed
-  }
   return {
     session,
     viewer,
     since,
     schema,
     mode: input.mode === 'mobile' ? 'mobile' : 'desktop',
-    preferences: { folds, collapsed, collapses },
+    preferences: { folds, earlier, collapsed, collapses },
   }
 }

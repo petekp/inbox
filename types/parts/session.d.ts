@@ -231,6 +231,7 @@ export type RemoteViewerRecord = {
   expiresAt: number
   released: boolean
   replies: Record<string, number>
+  drafted?: string[]
   shownSince: number | null
   tab: string
   shownRows: Record<string, number>

@@ -26,12 +26,11 @@ type Timer = { cancel(): void }
 
 type WakeContext<C> = { timer: { after(ms: number, fn: (cx: C) => void): Timer } }
 
-/** What a wake uses of the look: its controller state, its session, and the wake it set last. */
+/** What a wake uses of the page: its controller state, and the wake it set last. */
 type WakingLook<C> = {
   ui: UiState
-  sessionId: string | null
   wake: { at: number; isRead: boolean; timer: Timer } | null
-  load(sessionId: string, cx: C): void
+  load(cx: C): void
   apply(events: UiEvent[], cx: C): void
 }
 
@@ -48,7 +47,7 @@ export function scheduleWake<C>(look: WakingLook<C>, at: number | null, view: Se
   if (at === null) return
   const timer = cx.timer.after(Math.max(0, at - Date.now()), cx => {
     look.wake = null
-    if (isRead && look.sessionId) look.load(look.sessionId, cx)
+    if (isRead) look.load(cx)
     else look.apply([{ type: 'tick' }], cx)
   })
   look.wake = { at, isRead, timer }

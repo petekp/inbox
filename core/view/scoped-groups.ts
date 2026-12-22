@@ -23,8 +23,12 @@ export function scopedSubLineage(row: ScopedAskRow | ScopedFindingRow, group?: S
  * Where a row in `group` came from, beside the row's age: the sessions below the group's heading, then the row's
  * origin, its agent on a page of several agents and its host when not this machine. Null when there is neither.
  */
-export function scopedRowSource(row: ScopedAskRow | ScopedFindingRow, group: ScopedGroup): string | null {
-  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent)].filter(Boolean)
+export function scopedRowSource(
+  row: ScopedAskRow | ScopedFindingRow,
+  group: ScopedGroup,
+  localHost?: string | null,
+): string | null {
+  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent, localHost)].filter(Boolean)
 
   return parts.length > 0 ? parts.join(' · ') : null
 }

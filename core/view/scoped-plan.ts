@@ -1,6 +1,7 @@
 import type { SummaryRowFeedback } from '../domain/session-tree'
 import type { RowPress } from '../domain/presses'
 import { ACTION_KEYS, CHOICE_KEYS } from './action-plan'
+import { QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
 import { openPrLabel, type PrPress } from './pr-press'
 import { fixLabel } from './feedback'
 import { actionLabel } from './rows'
@@ -9,9 +10,11 @@ import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
 export const scopedAskId = (row: ScopedAskRow): string => `scoped:${row.key}`
 
 export function scopedAskMark({ ask }: ScopedAskRow) {
-  if (ask.kind === 'stop' || ask.kind === 'permission') return { text: '!', tone: 'error', isRunning: false } as const
-  if (ask.kind === 'task') return { text: '□', tone: 'tasks', isRunning: false } as const
-  return { text: '?', tone: 'needsYou', isRunning: false } as const
+  if (ask.kind === 'stop') return { text: '!', tone: 'error', isRunning: false } as const
+  if (ask.kind === 'permission' || ask.kind === 'dialog')
+    return { text: WAITS_ON_YOU_MARK.mark, tone: WAITS_ON_YOU_MARK.tone, isRunning: false } as const
+  if (ask.kind === 'task') return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false } as const
+  return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false } as const
 }
 
 export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =

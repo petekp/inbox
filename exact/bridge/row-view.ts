@@ -37,9 +37,6 @@ import type { RowPress } from '../../core/domain/presses'
 import type { SessionBinding } from './binding'
 import type { Result } from '../app.contract'
 
-/** Show earlier lists every Closed line at once, since Exact's contracts keep one shown-or-not flag for each group. */
-const ALL_CLOSED = Infinity
-
 export type ViewIdentity = SessionBinding | string
 
 type Inbox = Result<'loadInbox'>
@@ -282,6 +279,7 @@ function projectRow(
     replyHint: replyHint(row, agent),
     fileLabel: ROW_COPY.relevantFile,
     fileName: row.fileName ?? '',
+    source: '',
     age: ageAt === null ? '' : shortAgo(now - ageAt),
     markTone: tone ?? '',
     markColor: toneColor(tone),
@@ -300,6 +298,7 @@ export function projectRowGroups(
   collapseFor: (id: string) => string = () => '',
   agent = 'the agent',
   isSendHeld = false,
+  earlier: readonly string[] = [],
 ): Pick<Inbox, 'askGroups' | 'findingGroups'> {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
   const group = (
@@ -312,8 +311,12 @@ export function projectRowGroups(
   ): Group => {
     const drawn = new Set(rows.filter(row => row.state.is === 'settled').map(row => row.id))
     const total = closedTotal(closed, drawn)
-    const closedRows = closedShown(closed, drawn, ALL_CLOSED).map(d => {
-      const { action, title, at, outcome, mark } = closedLineView(d, outside)
+    const presses = earlier.filter(entry => entry === id).length
+    const shownIds = new Set(closedShown(closed, drawn, presses).map(d => d.id))
+    const shown: Group['closed'] = []
+    for (const d of closed) {
+      if (drawn.has(d.id)) continue
+      const { action, title, at, outcome, mark, isFailed } = closedLineView(d, outside)
       const actions: Button[] = []
       if (action) {
         const target: Target = {
@@ -343,7 +346,8 @@ export function projectRowGroups(
           pendingText: '',
         })
       }
-      return {
+      if (!shownIds.has(d.id)) continue
+      shown.push({
         id: d.id,
         version: versions.get(d.id) ?? '',
         title: inlineParts(title),
@@ -352,11 +356,11 @@ export function projectRowGroups(
         tone: mark.tone ?? '',
         color: toneColor(mark.tone),
         age: shortAgo(now - at),
+        running: mark.isRunning,
+        failed: isFailed,
         actions,
-      }
-    })
-    const shownIds = new Set(closedShown(closed, drawn).map(d => d.id))
-    const shown = closedRows.filter(row => shownIds.has(row.id))
+      })
+    }
     return {
       id,
       title,
@@ -370,9 +374,8 @@ export function projectRowGroups(
         collapse: collapseFor(row.id),
       })),
       closed: shown,
-      closedAll: closedRows,
       closedLabel: total ? foldLabel(total) : '',
-      earlierLabel: earlierLabel(total, shown.length, ALL_CLOSED) ?? '',
+      earlierLabel: earlierLabel(total, shown.length) ?? '',
       actions: [],
       result: [],
     }

@@ -188,6 +188,7 @@ export function pressFile(text: string): { ok: true; file: HerdrFile } | { ok: f
       (file.visibleForMs === undefined || (isTime(file.visibleForMs) && file.visibleForMs >= 0)) &&
       ['overview', 'needsYou', 'findings', 'prs'].includes(String(file.tab)) &&
       ids(file.replies) &&
+      (file.drafted === undefined || ids(file.drafted)) &&
       ids(file.shownRows)
     return valid ? { ok: true, file: file as RemoteViewerUpdate } : { ok: false, reason: 'invalid remote viewer' }
   }

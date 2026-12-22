@@ -1,7 +1,8 @@
-use rowLayout, rowPanelFade, rowBgFade, rowEntry from "./motion.contract"
-use Inbox, isPrRow, VisualPr from "./model.contract"
-use InlineText from "./inline-text.contract"
+use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowExit, textPillInset from "./motion.contract"
+use ClosedRow, Inbox, isPrRow, VisualPr from "./model.contract"
+use ClampedInlineText, InlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
+use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
 use ErrorBanner from "./inbox-header.contract"
 
@@ -10,28 +11,40 @@ fn isPrOpen(v: VisualPr, selected: string): bool = isPrRow(v.row) and v.target !
 component PrPane
   props
     visual: VisualPr[]
+    prClosed: ClosedRow[]
     reduced: bool
     inbox: Inbox
+    folds: string[]
     selected: string
     guarded: bool
     compact: bool
     prefix: string
     localActive: bool
     onFold: action
+    onClosedFold: action
+    onEarlier: action
+    onChoose: action
     onAction: action
     busy: bool
     sending: bool
+    submittedRow: string
     submittedKey: string
   view
     column gap=0
-      if inbox.prNotice != ""
+      if inbox.prNotice != "" and inbox.prEmptyTitle == ""
         column margin="4px 16px 8px 16px"
-          ErrorBanner(text=inbox.prNotice, testId="")
+          if inbox.prNoticeTone == "warning"
+            row padding="8px 12px" border-radius=10 border-width=1 border-style="solid" border-color="banner.warning.line" background-color="banner.warning.fill"
+              text inbox.prNotice color="tone.needsYou"
+          else
+            ErrorBanner(text=inbox.prNotice, testId="")
       if inbox.prEmptyTitle != ""
         column padding="36px 24px" gap=6 align-items="center"
           text inbox.prEmptyTitle font-weight=600 color="ink.primary" text-align="center"
           if inbox.prEmptyHint != ""
             text inbox.prEmptyHint color="ink.muted" text-align="center" max-width=360
+      if inbox.prNoOpenText != ""
+        text inbox.prNoOpenText padding="12px 16px 6px 40px" color="ink.muted"
       for v in visual key=v.id
         column id=`${prefix}-pr-${v.row.id}` gap=4 padding=(v.target == "gone" ? "0px" : v.row.kind == "group" ? "12px 16px 4px 40px" : "6px 16px 6px 40px") background-color=(isPrOpen(v, selected) ? "surface.selected" : "transparent") transition=rowBgFade(reduced) height=(v.target == "gone" ? "0px" : "auto") overflow="hidden" inert=(v.target == "gone") aria-hidden=(v.target == "gone") -exact-layout-transition=rowLayout(reduced) animation=rowEntry(reduced, v.arriving)
           if v.row.kind == "block" and not v.row.isFirstBlock
@@ -48,6 +61,8 @@ component PrPane
                   text v.row.title color="ink.primary" font-weight=(isPrOpen(v, selected) ? 600 : 400) line-clamp=(isPrOpen(v, selected) ? 0 : 2) text-overflow=(isPrOpen(v, selected) ? "clip" : "ellipsis")
                   if v.row.detail != "" and not isPrOpen(v, selected)
                     text v.row.detail color="ink.age" line-clamp=1 text-overflow="ellipsis"
+                if v.row.age != ""
+                  text v.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
           else if v.row.kind == "block"
             text
               text `${v.row.number} ` font-weight=400 color="ink.muted"
@@ -55,7 +70,12 @@ component PrPane
           else
             text v.row.title font-weight=(v.row.kind == "heading" or v.row.kind == "group" ? 600 : 400) color=(v.row.failed ? "tone.error" : v.row.kind == "group" or v.row.kind == "heading" ? "ink.primary" : "ink.muted")
           if v.row.detail != "" and not isPrRow(v.row)
-            text v.row.detail color=(v.row.kind == "block" ? v.row.color : "ink.muted")
+            if v.row.kind == "block" and v.row.unlisted != ""
+              text
+                text v.row.detail color=v.row.color
+                text ` · ${v.row.unlisted}` color="ink.muted"
+            else
+              text v.row.detail color=(v.row.kind == "block" ? v.row.color : "ink.muted")
           column padding-left=(isPrRow(v.row) ? 24 : 0) gap=6 height=(not isPrRow(v.row) or isPrOpen(v, selected) ? "auto" : "0px") overflow="hidden" inert=(isPrRow(v.row) and not isPrOpen(v, selected)) aria-hidden=(isPrRow(v.row) and not isPrOpen(v, selected)) opacity=(not isPrRow(v.row) or isPrOpen(v, selected) ? 1 : 0) transition=rowPanelFade(reduced)
             if v.panel.quote.length > 0
               column white-space="pre-line" color="ink.primary"
@@ -75,3 +95,40 @@ component PrPane
             text "Sending…" padding-left=(isPrRow(v.row) ? 24 : 0) color="ink.muted"
           else if v.row.feedback != ""
             text v.row.feedback padding-left=(isPrRow(v.row) ? 24 : 0) color=(v.row.failed ? "tone.error" : "ink.muted")
+      if inbox.prClosedLabel != ""
+        button -exact-layout-transition=rowLayout(reduced) press=onClosedFold("pr") appearance="none" background-color="transparent" border-width=0 padding=`2px ${textPillInset(1)}px` margin=`8px 16px 0 ${40 - textPillInset(1)}px` border-radius=5 text-align="left" min-height=(compact ? 24 : 36) aria-expanded=folds.includes("pr") testId="closed-fold-pr"
+          :hover
+            background-color="transparent"
+          :active
+            background-color="surface.pressed"
+          row gap=4 align-items="center"
+            text inbox.prClosedLabel color="ink.muted"
+            ActionIcon(name=(folds.includes("pr") ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
+      if folds.includes("pr") and prClosed.length > 0
+        box height=4
+        for r in prClosed key=r.id
+          row gap=8 padding="6px 16px 6px 40px" align-items="start" -exact-layout-transition=rowLayout(reduced) -exact-exit-animation=rowExit(reduced) testId=`closed-${r.id}`
+            column width=16 padding-top=6 align-items="center"
+              MarkGlyph(mark=r.mark, color=r.color, running=r.running, reduced=reduced, size=8)
+            column flex=1 min-width=0 gap=0
+              column color="ink.primary"
+                ClampedInlineText(parts=r.title, maxLines=1, bold=false)
+              text (r.id == submittedRow and sending ? "Sending…" : r.outcome) color=(r.failed ? "tone.error" : "ink.age") line-clamp=1 text-overflow="ellipsis"
+              if r.actions.length > 0
+                row gap=8 padding-top=2
+                  for a in r.actions key=a.key
+                    button press=onChoose(a.key, a.input, r.id, r.title.map(s => s.text).join("")) disabled=(a.disabled or busy or (r.id == submittedRow and sending)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 opacity=(a.disabled or busy ? 0.4 : 1) testId=`action-${a.key}` min-height=(compact ? 24 : 32) box-sizing="border-box"
+                      :hover
+                        background-color="transparent"
+                      :active
+                        background-color="surface.pressed"
+                      text a.label color="ink.muted"
+            if r.age != ""
+              text r.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
+        if inbox.prEarlierLabel != ""
+          button press=onEarlier("pr") appearance="none" border-width=0 background-color="transparent" padding="6px 16px 6px 64px" text-align="left" testId="earlier-pr"
+            :hover
+              background-color="transparent"
+            :active
+              background-color="surface.pressed"
+            text inbox.prEarlierLabel color="ink.muted"

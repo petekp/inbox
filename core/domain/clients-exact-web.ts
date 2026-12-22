@@ -91,11 +91,7 @@ export const EXACT_WEB: LookTable = {
     'pr-order': { kind: 'full' },
     'pr-rank-again': { kind: 'full' },
     'clear-merged-and-closed-prs': { kind: 'full' },
-    'pr-closed-list': {
-      kind: 'unsupported',
-      reason:
-        "Not drawn yet. Exact's PR pane is a contract that compiles only with the Exact framework, which the inbox's checks do not build, so it lists no closed PRs and offers no Reopen.",
-    },
+    'pr-closed-list': { kind: 'full' },
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': {

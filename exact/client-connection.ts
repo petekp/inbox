@@ -102,6 +102,8 @@ export function classifyHttpFailure(input: {
 
   if (status === 404 || status === 405 || status === 415) return helperOlderError(status)
 
+  if (status === 400 && fromHelper && bodyError === 'Unknown view field.') return helperOlderError(status)
+
   if ((status === 502 || status === 503 || status === 504) && !fromHelper)
     return new ConnectionError(
       'helper-down',

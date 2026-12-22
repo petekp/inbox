@@ -20,7 +20,7 @@ component StatusTitle
         text
           text s.title font-weight=(s.bold ? 600 : 400) color=nameColor
           if s.stall != ""
-            text ` · ${s.stall}` font-weight=400 color="ink.muted"
+            text ` · ${s.stall}` font-weight=400 color="ink.muted" white-space="nowrap"
 
 component StatusRowView
   props
@@ -59,7 +59,7 @@ component StatusRowView
   derive indent = s.depth * 24
   derive parentX = (s.depth - 1) * 24 + 7
   derive armY = s.padTop + 10
-  derive nameColor = s.kind == "ask" ? s.color : s.isMutedName or s.level == "faint" ? "ink.faint" : s.bold ? "ink.primary" : "ink.muted"
+  derive nameColor = s.kind == "ask" ? s.color : s.level == "faint" ? "ink.faint" : s.isMutedName ? "ink.muted" : "ink.primary"
   view
     column id=`${prefix}-status-${s.id}` padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-layout-transition=rowLayout(reduced) overflow=(s.ask != "" ? "hidden" : "visible")
       if s.spaceAbove > 0
@@ -72,7 +72,7 @@ component StatusRowView
             box flex=1 height=1 background-color="surface.soft"
           if s.detail != ""
             text s.detail color="ink.muted"
-      else if s.kind == "done-fold" or s.kind == "counts"
+      else if s.kind == "quiet-fold" or s.kind == "counts"
         row padding-left=(s.inset + indent + 24) padding-top=s.padTop padding-bottom=s.padBottom
           match first(foldActions)
             case some(fa)
@@ -81,11 +81,29 @@ component StatusRowView
                   background-color="transparent"
                 :active
                   background-color="surface.pressed"
-                row gap=4 align-items="center"
-                  text s.title color=(s.kind == "done-fold" ? "ink.faint" : "ink.primary")
-                  ActionIcon(name=(s.foldOpen ? "chevron-down" : "chevron-right"), color=(s.kind == "done-fold" ? "ink.faint" : "ink.muted"), size=12)
+                row gap=4 align-items="center" flex-wrap="wrap"
+                  if s.countMarks.length > 0
+                    row gap=0 align-items="center" flex-wrap="wrap"
+                      for u in s.countMarks key=u.id
+                        if u.isMark
+                          column width=8 align-items="center"
+                            MarkGlyph(mark=u.text, color=u.color, running=false, reduced=reduced, size=8)
+                        else
+                          text u.text color="ink.muted"
+                  else
+                    text s.title color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.primary")
+                  ActionIcon(name=(s.foldOpen ? "chevron-down" : "chevron-right"), color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.muted"), size=12)
             case none
-              text s.title color=(s.kind == "done-fold" ? "ink.faint" : "ink.muted")
+              if s.countMarks.length > 0
+                row gap=0 align-items="center" flex-wrap="wrap"
+                  for u in s.countMarks key=u.id
+                    if u.isMark
+                      column width=8 align-items="center"
+                        MarkGlyph(mark=u.text, color=u.color, running=false, reduced=reduced, size=8)
+                    else
+                      text u.text color="ink.muted"
+              else
+                text s.title color=(s.kind == "quiet-fold" ? "ink.faint" : "ink.muted")
       else
         row position="relative" margin-left=s.inset padding-top=s.padTop padding-bottom=s.padBottom
           if s.hasChildren or s.pathLine == "continues"

@@ -125,6 +125,38 @@ test('server returns 503 on missing web dist, serves older builds, and enforces 
       error: 'The Inbox helper on your Mac is older than this app. Update the helper to reconnect.',
       supportedSchema: VIEW_SCHEMA,
     })
+
+    const newerClientUnknownField = await fetch(fixture.origin + '/api/view', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ schema: VIEW_SCHEMA + 1, session: fixture.session, futureField: ['x'] }),
+    })
+    expect(newerClientUnknownField.status).toBe(426)
+    expect(await newerClientUnknownField.json()).toEqual({
+      code: 'helper-older',
+      error: 'The Inbox helper on your Mac is older than this app. Update the helper to reconnect.',
+      supportedSchema: VIEW_SCHEMA,
+    })
+
+    const olderClientRetiredField = await fetch(fixture.origin + '/api/view', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ schema: 2, session: fixture.session, retiredField: true }),
+    })
+    expect(olderClientRetiredField.status).toBe(426)
+    expect(await olderClientRetiredField.json()).toEqual({
+      code: 'client-older',
+      error: 'This Inbox app is older than the helper on your Mac. Update the app to reconnect.',
+      supportedSchema: VIEW_SCHEMA,
+    })
+
+    const currentUnknownField = await fetch(fixture.origin + '/api/view', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ schema: VIEW_SCHEMA, session: fixture.session, unknownField: true }),
+    })
+    expect(currentUnknownField.status).toBe(400)
+    expect(await currentUnknownField.json()).toEqual({ error: 'Unknown view field.' })
   } finally {
     await fixture.stop()
   }
