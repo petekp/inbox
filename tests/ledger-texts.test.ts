@@ -171,7 +171,6 @@ describe('buildPrompt', () => {
       [transcriptCatchUpPrompt(EMPTY, '', transcript), transcript, 1],
     ] as const) {
       expect(prompt).toContain(ask)
-      if (number === 2) expect(prompt).not.toContain('[block 1]')
       expect(prompt).toContain(`[block ${number}]\n\`\`\`sh\n${command}`)
       const update = parseReply(
         `NEW: decide | - | ${ask} | Send / Wait | - | -\nHELP: new 1 | copy | block ${number} | Check`,
@@ -179,6 +178,36 @@ describe('buildPrompt', () => {
       )
       expect(update?.added[0]?.helps).toMatchObject([{ kind: 'copy', text: command }])
     }
+  })
+
+  test('a block cut in the middle keeps both ends, and only the full reply can copy it', () => {
+    const code = Array.from({ length: 300 }, (_, i) => `const value${i} = ${i}`).join('\n')
+    const ask = 'Should I merge it?'
+    const reply = ['Here is the patch.', '```ts', code, '```', 'More detail. '.repeat(600), ask].join('\n')
+    const patch = reply.slice(0, reply.indexOf('More detail.')) + ask
+    const ex = { person: 'go', trigger: null, activity: [], reply, turn: 1, press: null, screen: '', tasks: [] }
+    const transcript = flattenConversation([{ role: 'agent', text: patch, activity: [] }])
+    const prompt = buildPrompt(EMPTY, ex)
+    expect(prompt).toContain('[block 1]')
+    expect(prompt).toContain('const value299 = 299')
+    for (const shown of [prompt, transcript]) {
+      expect(shown).toContain('const value0 = 0')
+      expect(shown).toContain('…[cut]')
+      expect(shown).toContain(ask)
+    }
+
+    const answer = `NEW: decide | - | ${ask} | Merge / Wait | - | -\nHELP: new 1 | copy | block 1 | Patch`
+    expect(parseReply(answer, ex)?.added[0]?.helps).toMatchObject([{ kind: 'copy', text: code }])
+    expect(parseReply(answer, transcript)?.added[0]?.helps).toEqual([])
+  })
+
+  test('a reply that is mostly one long block fills the space it has', () => {
+    const reply = ['Here is the log.', '```', 'A line of the log.\n'.repeat(1000) + '```', 'Should I merge it?'].join(
+      '\n',
+    )
+    const ex = { person: 'go', trigger: null, activity: [], reply, turn: 1, press: null, screen: '', tasks: [] }
+    expect(buildPrompt(EMPTY, ex).length).toBeGreaterThan(11000)
+    expect(flattenConversation([{ role: 'agent', text: reply, activity: [] }]).length).toBeGreaterThan(5000)
   })
 
   test('lists only the most recently dismissed findings in a session that dismissed many', () => {

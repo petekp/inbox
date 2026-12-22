@@ -152,6 +152,7 @@ export function clipMiddle(text: string, max: number, head: number): string {
 
 const CUT = `${NL}…[cut]${NL}`
 const CONTEXT = 384
+const TICKS = '```'
 const MARKED_FENCE = new RegExp(String.raw`(?:\[block \d+\]\n)?` + FENCE.source, 'g')
 const DECISION = new RegExp(
   [
@@ -168,6 +169,11 @@ const DECISION = new RegExp(
 
 type Passage = { start: number; end: number }
 
+/** A code block with its marker. Its backticks open at `ticks`, and its first line ends at `body`. */
+type Fence = Passage & { ticks: number; body: number }
+
+const OPENING_MAX = 80
+
 function mergedPassages(ordered: Passage[]): Passage[] {
   const kept: Passage[] = []
   for (const span of ordered) {
@@ -179,21 +185,48 @@ function mergedPassages(ordered: Passage[]): Passage[] {
   return kept
 }
 
-/** The parser can turn a block into a copy or command. Never splice two fragments into one block. */
-function excerpts(text: string, spans: Passage[], fences: Passage[]): string {
-  let block = 0
+function fencesIn(text: string): Fence[] {
+  return Array.from(text.matchAll(MARKED_FENCE), m => {
+    const ticks = m.index + m[0].indexOf(TICKS)
+
+    return { start: m.index, end: m.index + m[0].length, ticks, body: text.indexOf(NL, ticks) + 1 }
+  })
+}
+
+const without = (spans: Passage[], { start, end }: Passage) =>
+  spans
+    .flatMap(s => [
+      { start: s.start, end: Math.min(s.end, start) },
+      { start: Math.max(s.start, end), end: s.end },
+    ])
+    .filter(s => s.start < s.end)
+
+/**
+ * The parser reads any whole ``` block as something to copy or run, so a block shown in part gets ~~~ in place of its
+ * backticks. It keeps its marker, its first line and its closing line. One with only a little in `spans` is left out.
+ */
+function excerpts(text: string, spans: Passage[], fences: Fence[]): string {
+  let marked = text
+  let kept = spans.filter(s => s.start < s.end)
+  for (const fence of fences) {
+    const shown = kept.reduce((n, s) => n + Math.max(0, Math.min(s.end, fence.end) - Math.max(s.start, fence.start)), 0)
+    if (shown === 0 || shown === fence.end - fence.start) continue
+    if (shown < CONTEXT) {
+      kept = without(kept, fence)
+      continue
+    }
+    const close = fence.end - TICKS.length
+    for (const at of [fence.ticks, close]) marked = marked.slice(0, at) + '~~~' + marked.slice(at + TICKS.length)
+    kept.push(
+      { start: fence.start, end: Math.min(fence.body, fence.ticks + OPENING_MAX) },
+      { start: close, end: fence.end },
+    )
+  }
   let through = 0
   let shown = ''
-  for (let { start, end } of spans) {
-    while ((fences[block]?.end ?? Infinity) <= start) block++
-    const first = fences[block]
-    if (first && first.start < start) start = first.end
-    while ((fences[block]?.end ?? Infinity) <= end) block++
-    const last = fences[block]
-    if (last && last.start < end) end = last.start
-    if (start >= end) continue
+  for (const { start, end } of mergedPassages(kept.sort((a, b) => a.start - b.start))) {
     if (start > through) shown += CUT
-    shown += text.slice(start, end)
+    shown += marked.slice(start, end)
     through = end
   }
 
@@ -234,7 +267,7 @@ function decisionPassages(points: number[], length: number, budget: number) {
 export function clipReply(text: string, max: number, head: number): string {
   if (text.length <= max) return text
 
-  const fences = Array.from(text.matchAll(MARKED_FENCE), m => ({ start: m.index, end: m.index + m[0].length }))
+  const fences = fencesIn(text)
   const points: number[] = []
   let block = 0
   for (const match of text.matchAll(DECISION)) {
