@@ -82,7 +82,16 @@ type InboxRenderHost = {
   showAllTab(cx: Context): void
   focusTerminal(terminal?: string): void
   hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
-  onKey(page: SessionPage, key: string, tabs: TabCell[], blocks: Block[], cx: Context): void
+  onKey(drawn: DrawnKeys, key: string, cx: Context): void
+}
+
+/** What a key acts on: the page one draw showed, with its tabs, blocks and footer. */
+export type DrawnKeys = {
+  page: SessionPage
+  tabs: TabCell[]
+  blocks: Block[]
+  isZoomed: boolean
+  footer: FooterSummary
 }
 
 function buildFooterTabs(host: InboxRenderHost, footer: FooterSummary): FooterTabCell[] {
@@ -248,7 +257,9 @@ export function renderInboxView(
     if (wakeAt.length > 0) host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), c => c.notify())
     return root
       .when(host.focus !== null, e => (host.focus ? e.track_focus(host.focus) : e))
-      .on_key_down((event, keyCx) => host.onKey(page, event.keystroke, [], [], keyCx))
+      .on_key_down((event, keyCx) =>
+        host.onKey({ page, tabs: [], blocks: [], isZoomed, footer }, event.keystroke, keyCx),
+      )
       .child(message.el)
       .child(footerEl(footerTabs, false, paint, footerAncestors, footerExtra))
   }
@@ -346,7 +357,8 @@ export function renderInboxView(
     paint,
     scroll: host.scroll,
     cx,
-    onKey: (keystroke, keyCx) => host.onKey(page, keystroke, sourceTabs, shown, keyCx),
+    onKey: (keystroke, keyCx) =>
+      host.onKey({ page, tabs: sourceTabs, blocks: shown, isZoomed, footer }, keystroke, keyCx),
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
     onListClick: () => {

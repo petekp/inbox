@@ -239,3 +239,54 @@ test('the pane keeps a page it left while a press of its is out, and drops one t
   await goTo(panel, WORKER)
   expect(panel.panel.page).toBe(pressed)
 })
+
+for (const key of ['left', 'right']) {
+  test(`a row's key pressed after ${key} on the All page, before the next draw, reaches the session of that row`, async () => {
+    const panel = await openedOn(HERE)
+    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+    buttonOf(panel, scopedRow(WORKER, 'd13'), 'Explain')
+    const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
+    press?.({ keystroke: key }, panel.cx)
+    press?.({ keystroke: 'x' }, panel.cx)
+    await panel.settle()
+    sentOnlyTo(WORKER, 'd13')
+  })
+}
+
+test('a press on a page goes to the app home of the terminal the pane follows, when another one there has its session', async () => {
+  const panel = await openedOn(HERE)
+  const other = { ...SAME_ID, address: 'box-2/t6', home: '/other' }
+  sessionFiles.set(pathOf(other), fileOf(other, clock))
+  setExtraTerminals([other, SAME_ID].map(a => terminalOf(a)))
+  await goTo(panel, SAME_ID)
+  panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+  await panel.settle()
+  await goTo(panel, other)
+  panel.click(buttonOf(panel, pageRow('d15'), 'Explain'))
+  await panel.settle()
+  expect(pressesSent()).toEqual([
+    { folder: folderOf(SAME_ID), row: 'd13' },
+    { folder: folderOf(other), row: 'd15' },
+  ])
+})
+
+test('a session on a machine named local is not the one with its id on this computer', async () => {
+  const panel = await openedOn(HERE)
+  const other = { address: 'local/t1', id: HERE.id, on: 'local', home: '/lhome' }
+  sessionFiles.set(pathOf(other), fileOf(other, clock))
+  setExtraTerminals([terminalOf(other)])
+  await goTo(panel, HERE)
+  panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+  await panel.settle()
+  sentOnlyTo(HERE, 'd13')
+})
+
+test('a press reaches a session whose agent has not reported yet, while its old terminal at the shell keeps its label', async () => {
+  const panel = await openedOn(HERE)
+  const left = { ...WORKER, address: 't4' }
+  setExtraTerminals([terminalOf(left, AT_SHELL), { ...terminalOf(WORKER), report: undefined }])
+  await goTo(panel, WORKER)
+  panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+  await panel.settle()
+  sentOnlyTo(WORKER, 'd13')
+})

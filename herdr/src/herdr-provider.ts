@@ -26,7 +26,7 @@ import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownPress } from '../../core/view/shown-press'
 import { isUnread, keepRead, type ReadHooks } from './entry-reads'
-import { appHomeOf, machineOf } from './machine'
+import { appHomeOf, hostOf, machineOf } from './machine'
 import type { NoTarget, PressTarget, QueueIo, SendOptions, Sent } from './press-queue'
 import { PressQueue, readTarget } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, type Held, type ReadContext, type ReadLease } from './reads'
@@ -78,15 +78,24 @@ const MAX_CONCURRENT_READS = 4
 type PressTerms = Pick<PressTarget, 'holds' | 'when'>
 
 /**
- * One terminal for each session the `labeled` terminals name. One where an agent runs wins over one that kept the
- * session's label after it left, as one back at its shell, whatever order Herdr lists them in.
+ * One terminal for each session the `labeled` terminals name, whatever order Herdr lists them in. The one the pane
+ * follows wins, so its page reads and presses that terminal's own app home. Then one where an agent runs wins over one
+ * whose agent has not reported yet, and both over one back at its shell, which kept the session's label.
  */
-function oneTerminalPerSession(labeled: readonly HerdrTerminalRecord[]): HerdrTerminalRecord[] {
+function oneTerminalPerSession(
+  labeled: readonly HerdrTerminalRecord[],
+  followed: string | null,
+): HerdrTerminalRecord[] {
+  const rankOf = (t: HerdrTerminalRecord): number => {
+    if (t.program?.shell === true) return 0
+    if (t.address === followed) return 3
+    return isAgentRunning(t) ? 2 : 1
+  }
   const byKey = new Map<SessionKey, HerdrTerminalRecord>()
   for (const t of labeled) {
-    const key = sessionKeyOf('herdr', machineOf(t.address) ?? 'local', t.labels?.[SESSION_LABEL] ?? '')
+    const key = sessionKeyOf('herdr', hostOf(machineOf(t.address)), t.labels?.[SESSION_LABEL] ?? '')
     const kept = byKey.get(key)
-    if (!kept || (!isAgentRunning(kept) && isAgentRunning(t))) byKey.set(key, t)
+    if (!kept || rankOf(t) > rankOf(kept)) byKey.set(key, t)
   }
   return [...byKey.values()]
 }
@@ -138,13 +147,18 @@ export class HerdrProvider {
     return queue
   }
 
-  /** Updates the known session map from Herdr's current `terminals()` snapshot without I/O. */
-  syncTerminals(rawTerminals: readonly HerdrTerminalRecord[], now: number): SessionKey[] {
+  /** Updates the known session map from Herdr's `terminals()` snapshot without I/O. The pane follows `followed`. */
+  syncTerminals(
+    rawTerminals: readonly HerdrTerminalRecord[],
+    now: number,
+    followed: string | null = null,
+  ): SessionKey[] {
     const labeled = oneTerminalPerSession(
       rawTerminals.filter(t => {
         const sid = t.labels?.[SESSION_LABEL]
         return sid !== undefined && isSessionFile(`${sid}.json`)
       }),
+      followed,
     )
 
     const keyByAddress = new Map<string, SessionKey>()
@@ -154,13 +168,13 @@ export class HerdrProvider {
     for (const t of labeled.filter(isAgentRunning)) {
       const sid = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
-      const key = sessionKeyOf('herdr', machine ?? 'local', sid)
+      const key = sessionKeyOf('herdr', hostOf(machine), sid)
       keyByAddress.set(t.address, key)
       const list = keysBySessionId.get(sid)
       if (list) list.push(key)
       else keysBySessionId.set(sid, [key])
       const { role, domain } = parentClaims(t)
-      if (role === 'coordinator' && domain !== null) coordinators.push({ key, machine: machine ?? 'local', domain })
+      if (role === 'coordinator' && domain !== null) coordinators.push({ key, machine: hostOf(machine), domain })
     }
     const domainCoordinator = domainCoordinatorFinder(coordinators)
     const knownKeys = new Set(keyByAddress.values())
@@ -177,7 +191,7 @@ export class HerdrProvider {
         .map(a => keyByAddress.get(a))
         .find(key => key !== undefined)
       if (byAddress) return byAddress
-      const sameMachineSid = sessionKeyOf('herdr', defaultMachine ?? 'local', raw)
+      const sameMachineSid = sessionKeyOf('herdr', hostOf(defaultMachine), raw)
       const matches = keysBySessionId.get(raw) ?? []
       if (matches.includes(sameMachineSid)) return sameMachineSid
       return matches.length === 1 ? matches[0]! : null
@@ -190,7 +204,7 @@ export class HerdrProvider {
       const sessionId = t.labels![SESSION_LABEL]!
       const machine = machineOf(t.address)
       const appHome = appHomeOf(t.labels?.[HOME_LABEL])
-      const sessionKey = sessionKeyOf('herdr', machine ?? 'local', sessionId)
+      const sessionKey = sessionKeyOf('herdr', hostOf(machine), sessionId)
       const tabId = t.labels?.['herdr.tab']
       const sharedTab = Boolean(tabId && (tabSessionCounts.get(tabId) ?? 0) > 1)
       const name = herdrSessionTitle({
@@ -208,7 +222,7 @@ export class HerdrProvider {
       const parent = sessionParent(
         claims,
         (ref, from) => resolveRef(ref, machine, from, claims.herdr),
-        domain => domainCoordinator(domain, machine ?? 'local'),
+        domain => domainCoordinator(domain, hostOf(machine)),
         sessionKey,
       )
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
@@ -229,6 +243,8 @@ export class HerdrProvider {
           prev.nativeParentKey !== nativeParentKey ||
           prev.ended !== ended ||
           prev.place !== place
+        const isAnotherHome = prev.appHome !== null && appHome !== null && prev.appHome !== appHome
+        if (isAnotherHome) prev.held = { read: null, unreachable: null }
         prev.terminal = t.address
         prev.machine = machine
         prev.appHome = appHome

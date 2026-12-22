@@ -154,8 +154,9 @@ export class ScopeController {
     isChecking: boolean,
     cx: ScopeContext,
     now = Date.now(),
+    followed: string | null = null,
   ): void {
-    const dirty = this.provider.syncTerminals(rawTerminals, now)
+    const dirty = this.provider.syncTerminals(rawTerminals, now, followed)
     if (dirty.length > 0 && !isChecking) this.refresh(cx)
   }
 

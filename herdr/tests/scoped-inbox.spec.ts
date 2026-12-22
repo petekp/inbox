@@ -11,7 +11,7 @@ import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { initialPaneScope, isPinnedScope } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
-import { openPanel } from './gpui-stand-in'
+import { allOf, openPanel } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
 
 function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
@@ -551,7 +551,8 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   )
   await panel.panel.scopes.provider.refresh(NO_WAIT, false, now)
   panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-  panel.panel.onKey(panel.panel.page, 'right', [], [], panel.cx as never)
+  const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
+  press?.({ keystroke: 'right' }, panel.cx)
   expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
   expect(panel.panel.page.ui.tab).toBe('overview')
 

@@ -27,7 +27,6 @@ import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Block } from './blocks'
 import { HERDR_LOOK, NO_DRAW, buttonEvents } from './controller'
 import type { LastDraw } from './controller'
-import type { TabCell } from './draw'
 import type { ReadHooks } from './entry-reads'
 import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, splitPaneOf, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
@@ -50,11 +49,12 @@ import { PaneWidth } from './pane-width'
 import type { TimeLeft } from './time-left'
 import { MessageLook } from './paint-message'
 import { ListScroll } from './paint-list'
-import { renderInboxView } from './paint-scope'
+import { renderInboxView, type DrawnKeys } from './paint-scope'
 import { ScopeController } from './scope-controller'
 import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
+import { hostOf } from './machine'
 import type { HereIo } from './run-here'
 import { REPLY_FIELD_LINES } from '../../core/view/layout'
 import { FetchedReads } from './fetched'
@@ -273,7 +273,6 @@ export default class Inbox extends View implements PagePane {
         }
       },
     )
-    this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
     const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
     const isBeside = placement.beside !== undefined
     const besidePane = isBeside ? ownPane : undefined
@@ -281,10 +280,11 @@ export default class Inbox extends View implements PagePane {
     const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane)
     if (beside.isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, beside.listed))
     this.tab = tabOf(placement, paneList, terminalRecords, beside.listed, focused()?.tab, this.tab)
-    if (this.tab === null) return
+    if (this.tab === null) return this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
+    this.scopes.syncTerminals(terminalRecords, isChecking(), cx, Date.now(), this.last)
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last, { isBeside, current: this.pane })
     this.width.tracked(cx)
     labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last)
@@ -301,7 +301,7 @@ export default class Inbox extends View implements PagePane {
     if (isCovered) return
     const f = this.followed
     const entry =
-      f.is === 'session' ? provider.entryOf(sessionKeyOf('herdr', f.machine ?? 'local', f.sessionId)) : undefined
+      f.is === 'session' ? provider.entryOf(sessionKeyOf('herdr', hostOf(f.machine), f.sessionId)) : undefined
     const key = entry?.sessionKey ?? null
     if (key === this.page.key) return void (wasCovered && this.page.enter(cx))
     const now = Date.now()
@@ -363,9 +363,9 @@ export default class Inbox extends View implements PagePane {
     this.syncInput(false)
   }
 
-  onKey(page: SessionPage, key: string, tabs: TabCell[], blocks: Block[], cx: Context): void {
-    const info = this.settledView()
-    handleMainKey(key, tabs, blocks, this, page, cx, info.isZoomed, info.footer)
+  /** Takes a key as the draw `drawn` stands for shows it, so a key pressed before the next draw acts on what was drawn. */
+  onKey(drawn: DrawnKeys, key: string, cx: Context): void {
+    handleMainKey(key, drawn.tabs, drawn.blocks, this, drawn.page, cx, drawn.isZoomed, drawn.footer)
   }
 
   /** Gives focus to `terminal`, or the terminal the look follows. */
