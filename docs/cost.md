@@ -10,8 +10,8 @@ between replies.
 
 | What the inbox adds | Input tokens | Output tokens | Estimated cost |
 |---|---|---|---|
-| A Sonnet call after each of Claude's replies, to update the inbox | 3,657 on a short exchange, about 3.4k of it instructions. The prompt grows with the reply, by up to about 6k more. | 183 on a short exchange, more when many rows change | About 0.3¢ on a short exchange, up to about 1.5¢ on a long one. About 0.8¢ more after 5 idle minutes. |
-| A second Sonnet call, to write the Status tab | 8,300 on a short exchange, about 7.9k of it instructions. The prompt holds the same clipped exchange and the page as it was, so it grows like the first call's and by the page. A catch-up over a whole conversation reads more. | 449 on a short exchange | About 0.6¢ on a short exchange, up to about 2¢ on a long one. About 2¢ more after 5 idle minutes. |
+| A Sonnet call after each of Claude's replies, to update the inbox | 3,657 on a short exchange, about 3.4k of it instructions. The prompt grows with the reply, by up to about 15k more. | 183 on a short exchange, more when many rows change | About 0.3¢ on a short exchange, up to about 3.3¢ on a long one. About 0.8¢ more after 5 idle minutes. |
+| A second Sonnet call, to write the Status tab | 8,300 on a short exchange, about 7.9k of it instructions. The prompt holds the same clipped exchange and the page as it was, so it grows like the first call's and by the page. A catch-up over a whole conversation reads more. | 449 on a short exchange | About 0.6¢ on a short exchange, up to about 4¢ on a long one. About 2¢ more after 5 idle minutes. |
 | Its instructions and tools, sent with every request Claude makes | About 3.8k, cached: the guidance and three tool definitions | None | Under 0.1¢ per request |
 
 The token counts in the first two rows were billed on December 20, 2026.
@@ -22,7 +22,7 @@ mod, and writes its cache for an hour, so the two calls cost $0.054 in all.
 The split between instructions and prompt, the long-exchange sizes and the
 third row are estimates. They scale the text's length in bytes divided by 4
 by the measured ratio, about 1.3. The code clips an exchange's message,
-activity and reply to 18,500 characters in all.
+activity and reply to 46,500 characters in all.
 
 The costs use Claude Sonnet 5.5's list prices on that date, from
 [Anthropic's pricing page](https://platform.claude.com/docs/en/about-claude/pricing):

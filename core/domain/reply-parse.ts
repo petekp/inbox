@@ -4,7 +4,7 @@ import { keyWords, words } from './ask-words'
 import { baseName } from './open-targets'
 import { isUsableLink } from './private-host'
 import { commandStepForm, promptCommandHelp } from './step-forms'
-import { codeBlocks, dash } from './text'
+import { codeBlocks, CUT, dash } from './text'
 
 const NL = '\n'
 const MAX_HELPS = 3
@@ -68,7 +68,7 @@ function readHelp(
   const isQuoted = (text: string) => source === null || source.includes(text)
   const block = value.match(/^block\s+(\d+)$/i)
   const quoted = block ? (blocks[Number(block[1]) - 1] ?? '') : value.replace(/^`|`$/g, '')
-  const isFromReply = (text: string) => block !== null || isQuoted(text)
+  const isFromReply = (text: string) => !text.includes(CUT) && (block !== null || isQuoted(text))
   if (kind === 'open') {
     const path = value.replace(/^`|`$/g, '')
     const isPath = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300

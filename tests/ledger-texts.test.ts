@@ -3,6 +3,8 @@ import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE, MAX_TOOL_DESCRIPTION, guidedCloseDescription } from '../core/domain/model-text'
 import { answerNote, carryText, questionNumbers } from '../core/domain/inbox-text'
+import { flattenConversation } from '../core/domain/conversation'
+import { statusPrompt } from '../core/domain/status-prompt'
 import { buildPrompt } from '../core/domain/ledger-prompt'
 import { EMPTY } from '../core/domain/ledger'
 import { applyUpdate } from '../core/domain/ledger-update'
@@ -87,7 +89,7 @@ describe('questionNumbers', () => {
 
 describe('buildPrompt', () => {
   test('a long reply keeps its opening and its closing question, and long activity keeps its latest lines', () => {
-    const reply = `Summary of the work.\n${'Detail line.\n'.repeat(2000)}Ship it now, or wait for review?`
+    const reply = `Summary of the work.\n${'Detail line.\n'.repeat(4000)}Ship it now, or wait for review?`
     const activity = Array.from({ length: 400 }, (_, i) => `edited file-${i}.ts`)
     const ex = { person: 'go', trigger: null, activity, reply, turn: 1, press: null, screen: '', tasks: [] }
     const prompt = buildPrompt(EMPTY, ex)
@@ -95,6 +97,53 @@ describe('buildPrompt', () => {
     expect(prompt).toContain('Ship it now, or wait for review?')
     expect(prompt).toContain('edited file-399.ts')
     expect(prompt).toContain('…[cut]')
+  })
+
+  test('the ledger and Status read a 30,000-character reply whole, with the request in its middle', () => {
+    const detail = 'The checks passed. '.repeat(800)
+    const reply = `${detail}\nI won't change the onboarding page without your OK.\n${detail}`
+    const ex = { person: 'go', trigger: null, activity: [], reply, turn: 1, press: null, screen: '', tasks: [] }
+    const input = { last: null, asks: [], tasks: [], now: 1 }
+    for (const shown of ['Done.', reply])
+      for (const prompt of [buildPrompt(EMPTY, { ...ex, reply: shown }), statusPrompt(input, { ...ex, reply: shown })])
+        expect(prompt).toContain(`<reply>\n${shown}\n</reply>`)
+  })
+
+  test('a catch-up keeps both ends of an agent message over the limit, and the turns before it', () => {
+    const agent = (text: string) => ({ role: 'agent' as const, text, activity: [] })
+    const whole = `${'Detail line. '.repeat(1500)}Ship it now?`
+    const long = `Summary of the work. ${'Detail line. '.repeat(3000)}Merge it now?`
+    const person = { role: 'person' as const, text: 'Check the docs', activity: [] }
+    const conversation = flattenConversation([person, agent(whole), agent(long)])
+    expect(conversation.startsWith(`Person: Check the docs\nAgent: ${whole}\nAgent: Summary of the work.`)).toBe(true)
+    expect(conversation).toContain('…[cut]')
+    expect(conversation.endsWith('Merge it now?')).toBe(true)
+  })
+
+  test('a code block cut in a catch-up never hides the command in a later one', () => {
+    const log = `Fix this log:\n\`\`\`\n${'log line\n'.repeat(3000)}\`\`\`\nthanks`
+    const answer = (n: number) =>
+      `NEW: decide | - | Should I merge it? | Yes / No | -\nHELP: new 1 | run | block ${n} | Test`
+    const next = 'Run this:\n```\nnpm test\n```\nShould I merge it?'
+    for (const role of ['person', 'agent'] as const)
+      for (const text of [log, `${log}${' More detail.'.repeat(1500)}`, `${'More detail. '.repeat(1500)}${log}`]) {
+        const turns = [
+          { role, text, activity: [] },
+          { role: 'agent' as const, text: next, activity: [] },
+        ]
+        const conversation = flattenConversation(turns)
+        const offered = [1, 2].flatMap(n => parseReply(answer(n), conversation)?.added[0]?.helps ?? [])
+        expect(offered).toEqual([{ kind: 'run', command: 'npm test', name: 'Test' }])
+      }
+  })
+
+  test('a command cut in a catch-up is never offered to run', () => {
+    const script = Array.from({ length: 1500 }, (_, i) => `echo step-${i}`).join('\n')
+    const text = `${'Detail. '.repeat(950)}\n\`\`\`sh\n${script}\n\`\`\`\n${'Detail. '.repeat(1950)}Run it?`
+    const conversation = flattenConversation([{ role: 'agent', text, activity: [] }])
+    expect(conversation.split('```').length).toBe(3)
+    const answer = 'NEW: decide | - | Run the steps script? | Yes / No | -\nHELP: new 1 | run | block 1 | Steps'
+    expect(parseReply(answer, conversation)?.added[0]?.helps).toEqual([])
   })
 
   test('lists only the most recently dismissed findings in a session that dismissed many', () => {

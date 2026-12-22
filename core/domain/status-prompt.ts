@@ -1,7 +1,7 @@
 import type { Exchange, HostTask, Item, Session, SessionStatus } from '../../types'
 import type { Host } from './model-text'
 import { tasksText } from './host-tasks'
-import { NL, personText } from './ledger-prompt'
+import { exchangeBlocks, NL, personText } from './ledger-prompt'
 import { asksText, idleText, NOT_SEEN, runningText, subjectsText } from './status-children'
 import { DESCRIPTION_WORDS, FILED_FOR_LATER, NAME_WORDS, OPEN_SUBJECTS, TEXT_WORDS } from './status-limits'
 import { GOAL_INPUT, GOAL_LINES, goalBlocks, goalRules, pendingChangeRule } from './status-prompt-goal'
@@ -130,15 +130,7 @@ function statusBlocks({ last, asks, tasks, now }: StatusCallInput): string[] {
 }
 
 export function statusPrompt(input: StatusCallInput, ex: Exchange): string {
-  const person = personText(ex.person, ex.trigger)
-
-  return [
-    ...statusBlocks(input),
-    `<person>${NL}${clipMiddle(person, 4000, 1500)}${NL}</person>`,
-    `<activity>${NL}${clipMiddle(ex.activity.join(NL), 2500, 500)}${NL}</activity>`,
-    `<reply>${NL}${clipMiddle(numberBlocks(ex.reply), 12000, 4000)}${NL}</reply>`,
-    ...pendingChangeRule(input),
-  ].join(NL)
+  return [...statusBlocks(input), ...exchangeBlocks(ex), ...pendingChangeRule(input)].join(NL)
 }
 
 /** The Status call for a turn that is still running: what the person sent, and the work so far. */

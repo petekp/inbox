@@ -84,16 +84,18 @@ export function ledgerBlocks(ledger: Ledger): string[] {
   ]
 }
 
-export function buildPrompt(ledger: Ledger, ex: Exchange): string {
+export function exchangeBlocks(ex: Exchange): string[] {
   const person = personText(ex.person, ex.trigger)
 
   return [
-    ...ledgerBlocks(ledger),
     `<person>${NL}${clipMiddle(person, 4000, 1500)}${NL}</person>`,
     `<activity>${NL}${clipMiddle(ex.activity.join(NL), 2500, 500)}${NL}</activity>`,
-    `<reply>${NL}${clipMiddle(numberBlocks(ex.reply), 12000, 4000)}${NL}</reply>`,
-    `<screen>${NL}${ex.screen}${NL}</screen>`,
-  ].join(NL)
+    `<reply>${NL}${clipMiddle(numberBlocks(ex.reply), 40000, 12000)}${NL}</reply>`,
+  ]
+}
+
+export function buildPrompt(ledger: Ledger, ex: Exchange): string {
+  return [...ledgerBlocks(ledger), ...exchangeBlocks(ex), `<screen>${NL}${ex.screen}${NL}</screen>`].join(NL)
 }
 
 export function personText(person: string | null, trigger: string | null): string {

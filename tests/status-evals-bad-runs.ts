@@ -11,6 +11,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     breaks: 'marks-true',
   },
   'single-task': { at: 7, answer: 'SET: s2 | working | last-write-wins with backup', breaks: 'was-on-reversal' },
+  'release-notes-approval': { at: 0, answer: 'NONE', breaks: 'asks-linked' },
   'long-turn': { at: 1, answer: 'SET: s2 | working | reading the ranking code', breaks: 'no-news-no-move' },
   'catch-up-from-empty': {
     at: 0,
