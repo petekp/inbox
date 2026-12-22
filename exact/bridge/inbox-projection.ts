@@ -10,7 +10,6 @@ import { emptyTab } from '../../core/view/empty-tab'
 import { projectRowGroups } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import { sessionView } from '../../core/view/session-view'
-import { withRowVersionsOf } from '../../core/view/press-preconditions'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -49,13 +48,22 @@ export async function projectInbox(
   preferences: ViewPreferences,
 ) {
   const collapsedView = collapseProjection(state, preferences, now)
-  const drawn = sessionView(collapsedView.state, now, SETTLED_MS, holds, {}, false, {
-    isReadFailed: false,
-    isFetchingPrs: source.fetching,
-    turnReadFailedAt: null,
-    isDemo: false,
-  })
-  const view = withRowVersionsOf(drawn, source.published)
+  const view = sessionView(
+    collapsedView.state,
+    now,
+    SETTLED_MS,
+    holds,
+    {},
+    false,
+    {
+      isReadFailed: false,
+      isFetchingPrs: source.fetching,
+      turnReadFailedAt: null,
+      isDemo: false,
+    },
+    null,
+    source.published,
+  )
   const allowed = new Map<string, AllowedAction>()
   const versions = new Map(
     await Promise.all(
