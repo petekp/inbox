@@ -5,6 +5,7 @@ import type { HerdrCalls } from './io'
 import { REMOTE_APP_HOME, REMOTE_SUM } from './machine'
 import { isWindowsPath } from '../../core/domain/local-paths'
 import type { QueueIo } from './press-queue'
+import type { HeldRead } from './reads'
 
 /** A session on a Windows machine, which the look cannot read from another machine. */
 export type Unsupported = { is: 'unsupported' }
@@ -36,8 +37,8 @@ export type Place = {
   io: QueueIo
   /** The app home. On another machine whose host does not name it, it is known after the first read. */
   appHome(): string
-  /** With `isCheck`, a session on another machine is read only when its file changed since this place last read it. */
-  read(sessionId: string, clock: ReadClock, isCheck?: boolean): Promise<PlaceRead>
+  /** With `held`, the read its caller holds, gives `unchanged` while the file is still as that read found it. */
+  read(sessionId: string, clock: ReadClock, held?: HeldRead | null): Promise<PlaceRead>
 }
 
 /** Before a read finds the app home on another machine: a relative path, which a remote write refuses. */
@@ -78,12 +79,28 @@ function within<T>(p: Promise<T>, ms: number, clock: ReadClock): Promise<T> {
  * its host names in `labelledHome`, else asks that machine at its first read and keeps the answer for the machine.
  */
 export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: string) => QueueIo) {
+  /** The file each read came from: its text on this computer, its checksum on another machine. */
+  const fileOf = new WeakMap<HeldRead, string>()
+  const heldFileOf = (held: HeldRead | null) => (held === null ? undefined : fileOf.get(held))
+
   const here: Place = {
     machine: null,
     io: local,
     appHome: calls.appHome,
-    read: (sessionId, clock) =>
-      readSessionFile(calls.readTextFile, publishedSessionPath(calls.appHome(), sessionId), ms => clock.sleep(ms)),
+    async read(sessionId, clock, held = null) {
+      const heldText = heldFileOf(held)
+      let text = null as string | null
+      const readChanged = async (path: string) => {
+        text = null
+        text = await calls.readTextFile(path)
+        return text === heldText ? null : text
+      }
+      const path = publishedSessionPath(calls.appHome(), sessionId)
+      const read = await readSessionFile(readChanged, path, ms => clock.sleep(ms))
+      if (text !== null && text === heldText) return { is: 'unchanged' }
+      if (text !== null) fileOf.set(read, text)
+      return read
+    },
   }
   const asked = new Map<string, string>()
 
@@ -92,7 +109,6 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       const [command = '', ...args] = argv
       return within(calls.exec(command, args, { on: machine, timeout: REMOTE_TIMEOUT_MS }), REMOTE_TIMEOUT_MS, clock)
     }
-    const lastSum = new Map<string, string>()
 
     async function homeOf(clock: ReadClock): Promise<string | PlaceRead> {
       const known = labelledHome ?? asked.get(machine)
@@ -109,7 +125,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, isCheck = false) {
+      async read(sessionId, clock, held = null) {
         if (labelledHome !== null && isWindowsPath(labelledHome)) return WINDOWS_MACHINE
         const home = await homeOf(clock)
         if (typeof home !== 'string') return home
@@ -117,7 +133,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
         const summed = await run([...REMOTE_SUM, path], clock).catch((e: unknown) => String(e))
         if (typeof summed === 'string') return { is: 'unreachable', why: summed }
         const sum = summed.code === 0 ? summed.stdout.split(' ').slice(0, 2).join(' ') : ''
-        if (isCheck && sum !== '' && sum === lastSum.get(path)) return { is: 'unchanged' }
+        if (sum !== '' && sum === heldFileOf(held)) return { is: 'unchanged' }
         let failure: string | null = null
         const readText = (p: string) =>
           within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e: unknown) => {
@@ -127,9 +143,8 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
         const read = await readSessionFile(readText, path, ms => clock.sleep(ms))
         const isUnreadableThere = summed.code === CKSUM_READ_FAILED
         if (failure !== null && !isUnreadableThere) return { is: 'unreachable', why: failure }
-        const isHeldBySum = sum !== '' && read.is !== 'torn' && read.is !== 'missing'
-        if (isHeldBySum) lastSum.set(path, sum)
-        else lastSum.delete(path)
+        const isKnownBySum = sum !== '' && read.is !== 'torn' && read.is !== 'missing'
+        if (isKnownBySum) fileOf.set(read, sum)
         return read
       },
     }

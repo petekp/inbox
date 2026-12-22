@@ -24,6 +24,9 @@ import type { DegradedSource } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
+import { readWakeAt } from '../../core/view/ui-controller-clock'
+import { freshUi } from '../../core/view/ui-controller-types'
+import { HERDR_LOOK } from './controller'
 import { isHeldNotTakingPresses } from './draw-press-reading'
 import { appHomeOf, machineOf } from './machine'
 import type { QueueIo } from './press-queue'
@@ -63,6 +66,8 @@ export type CachedSession = {
   /** The last read of the session's file that the provider could use, which `view` and `summary` show. */
   readable: Read | null
   view: SessionView | null
+  /** When the clock next changes `view`, or null when it has none to change. */
+  viewEndsAt: number | null
   summary: SessionSummary
 }
 
@@ -99,6 +104,12 @@ function drawnStateOf(entry: CachedSession): string {
 /** No read has reached the session yet. One on a machine found unreachable has had its answer. */
 function isUnread(entry: CachedSession): boolean {
   return entry.held.read === null && entry.readable === null && entry.held.unreachable === null
+}
+
+/** Builds the view of `read` as its host published it, which the clock can still change. */
+function buildView(entry: CachedSession, read: Read, now: number): void {
+  entry.view = readView(read, now, NO_HOLDS, {}, entry.machine)
+  entry.viewEndsAt = readWakeAt(freshUi(HERDR_LOOK), entry.view, now)
 }
 
 /**
@@ -242,7 +253,7 @@ export class HerdrProvider {
         }
       } else {
         const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended }
-        const unread = { ...facts, readable: null, view: null }
+        const unread = { ...facts, readable: null, view: null, viewEndsAt: null }
         this.sessions.set(sessionKey, {
           ...unread,
           terminal: t.address,
@@ -300,8 +311,7 @@ export class HerdrProvider {
           if (lease === null) continue
           const drawnBefore = drawnStateOf(entry)
           try {
-            const isHeld = entry.held.read !== null
-            const got = await entry.place.read(entry.sessionId, clock, isCheck && isHeld)
+            const got = await entry.place.read(entry.sessionId, clock, isCheck ? entry.held.read : null)
             if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease)) continue
             const readNow = Date.now()
             const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)
@@ -310,12 +320,15 @@ export class HerdrProvider {
               if (nextHeld.read?.is === 'missing') {
                 entry.readable = null
                 entry.view = null
+                entry.viewEndsAt = null
               }
               if (nextHeld.read?.is === 'read') {
                 entry.readable = nextHeld.read
-                entry.view = readView(nextHeld.read, readNow, NO_HOLDS, {}, entry.machine)
+                buildView(entry, nextHeld.read, readNow)
               }
             }
+            const isViewOver = nextHeld === null && entry.viewEndsAt !== null && entry.viewEndsAt <= readNow
+            if (isViewOver && entry.readable !== null) buildView(entry, entry.readable, readNow)
             const read = entry.held.read
             const view = entry.view
             const canSettle = read?.is === 'read' && view !== null && entry.held.unreachable === null
@@ -324,7 +337,7 @@ export class HerdrProvider {
               await entry.queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
               if (!this.reads.holds(lease)) continue
             }
-            if (nextHeld !== null || isSettling) entry.summary = heldSummary(entry, readNow)
+            if (nextHeld !== null || isViewOver || isSettling) entry.summary = heldSummary(entry, readNow)
             if (drawnStateOf(entry) !== drawnBefore) {
               changed = true
               onChange?.()

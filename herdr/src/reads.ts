@@ -169,7 +169,7 @@ export function loadSession<C extends ReadClock>(
 ): void {
   look.reads.run(sessionId, isCheck, cx, async (runCx, check, lease) => {
     const place = look.place
-    const got = await place.read(sessionId, runCx, check)
+    const got = await place.read(sessionId, runCx, check ? look.read : null)
     const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease)
     const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
     if (held !== null) await look.took(held, runCx)

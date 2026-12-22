@@ -18,16 +18,6 @@ export function drawnVersions(
   }
 }
 
-/** `view` with each drawn row's version read from session `s`, the one the host checks a press against. */
-export function withRowVersionsOf<V extends { drawnVersions: DrawnVersions }>(
-  view: V,
-  s: Parameters<typeof rowVersion>[0],
-): V {
-  const rows = Object.fromEntries(Object.keys(view.drawnVersions.rows).map(id => [id, rowVersion(s, id)]))
-
-  return { ...view, drawnVersions: { ...view.drawnVersions, rows } }
-}
-
 /**
  * What a press checks when the host applies it, from the view the person pressed it in: a row press, that its row is
  * as drawn, and Merge, that the PR's head is the one drawn. Other PR presses check nothing.

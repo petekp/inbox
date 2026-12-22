@@ -285,7 +285,7 @@ export default class Inbox extends View {
   /** The placeholder of each field the last draw offered, by row. */
   hints: Record<string, string> = {}
 
-  /** Reads the session, one read at a time. With `isCheck`, a session on another machine is read only if it changed. */
+  /** Reads the session, one read at a time. With `isCheck`, an unchanged file changes nothing. */
   load(sessionId: string, cx: Context, isCheck = false): void {
     loadSession(this, sessionId, cx, isCheck)
   }

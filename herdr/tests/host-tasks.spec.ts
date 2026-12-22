@@ -264,7 +264,7 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
     place: { machine: null },
     load() {},
     isOnScreen: () => true,
-    viewCache: { prepare() {} },
+    viewCache: { prepare() {}, turnAges() {} },
     checkLook: async () => {},
     scroll: null,
   }
@@ -290,7 +290,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
     place: { machine: null },
     load() {},
     isOnScreen: () => true,
-    viewCache: { prepare() {} },
+    viewCache: { prepare() {}, turnAges() {} },
     checkLook: () => {
       checks += 1
       return new Promise<void>(() => {})

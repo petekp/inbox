@@ -21,7 +21,8 @@ type Look = {
   load(sessionId: string, cx: LookContext, isCheck?: boolean): void
   /** Whether the look's pane is on screen, whether or not Herdr's window has focus. */
   isOnScreen(): boolean
-  viewCache: { prepare(cx: LookContext, isFresh?: boolean): void }
+  viewCache: { prepare(cx: LookContext, isFresh?: boolean): void; turnAges(since: number, cx: LookContext): void }
+  queue?: { isAwaiting(): boolean }
   checkLook(): Promise<void>
   scroll: { watch(cx: LookContext): void } | null
   collapses?: { retry(cx: LookContext): void }
@@ -48,20 +49,25 @@ const LOOK_CHECK = 'look check'
 
 /**
  * Starts the look's work between draws: reading its session again when the folder changes, and each `REREAD_MS`
- * without a change, when it also tries again the fold saves Herdr refused; for a session on another machine, whose folder Herdr cannot watch, checking each
- * `REMOTE_REREAD_MS` whether its file changed, while the pane is on screen; drawing again each `AGE_TICK_MS` for
- * ages; and checking each `LOOK_TICK_MS` whether its Status is shown and where the list's edges are, which a drag of
- * the scroll bar can move without a wheel. `herdr-app check` loads the mod once and ends, so a check starts none of
- * them.
+ * without a change, when it also draws the ages that turned over and tries again the fold saves Herdr refused; for a
+ * session on another machine, whose folder Herdr cannot watch, checking each `REMOTE_REREAD_MS` whether its file
+ * changed, while the pane is on screen; drawing again each `AGE_TICK_MS` for ages; and checking each `LOOK_TICK_MS`
+ * whether its Status is shown and where the list's edges are, which a drag of the scroll bar can move without a wheel.
+ * `herdr-app check` loads the mod once and ends, so a check starts none of them.
  */
 export function startBackground(look: Look, app: App, cx: LookContext): void {
   if (app.isChecking()) return
   const watch = sessionWatch(look, app)
   watch(cx)
+  let agesAt = Date.now()
   cx.timer.every(REREAD_MS, cx => {
     watch(cx)
     look.collapses?.retry(cx)
-    if (!look.isPinned?.() && look.sessionId && look.place.machine === null) look.load(look.sessionId, cx)
+    const since = agesAt
+    agesAt = Date.now()
+    if (look.isPinned?.() || !look.sessionId) return
+    look.viewCache.turnAges(since, cx)
+    if (look.place.machine === null) reread(look, look.sessionId, cx)
   })
   cx.timer.every(REMOTE_REREAD_MS, cx => {
     const sessionId = look.sessionId
@@ -84,6 +90,10 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
     }
   })
 }
+
+/** Reads the session again if its file changed. A press still out needs the read itself, which can end it. */
+const reread = (look: Look, sessionId: string, cx: LookContext): void =>
+  look.load(sessionId, cx, look.queue?.isAwaiting() !== true)
 
 /** One call to Herdr's folder watch, and what it ends with: the changed files, or null when it failed. */
 type Watch = { call: ReturnType<App['watchFolder']>; answer: Promise<{ files: readonly string[] | null }> }
@@ -130,7 +140,7 @@ function sessionWatch(look: Look, app: App): (cx: LookContext) => void {
             if (!loops.holds(lease)) return
             if (changed === null) await cx.sleep(REREAD_MS)
             else if (!look.isPinned?.() && look.sessionId && isSessionChange(changed, app.appHome(), look.sessionId))
-              look.load(look.sessionId, cx)
+              reread(look, look.sessionId, cx)
           }
         } finally {
           watching?.call.cancel?.()
