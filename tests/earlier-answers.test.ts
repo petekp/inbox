@@ -89,6 +89,19 @@ describe('the search for an earlier answer', () => {
     expect(bestEarlier(merged, { ask: 'Merge PR #2 now?', options: [] }, 'x')?.doc.key).toBe('m')
   })
 
+  test('never matches a question about other PR or issue numbers', () => {
+    const merges = answerIndex([...HISTORY, doc('m', 'Merge the login fix #46, and merge #48 with #49?', 'Merge all')])
+    const found = (ask: string) => bestEarlier(merges, { ask, options: [] }, 'x')?.doc.key
+    for (const ask of ['Merge the login fix #47?', 'Merge login fix PR 47?', 'Merge login fix PRs 46 and 47?'])
+      expect(found(ask)).toBeUndefined()
+    for (const ask of [
+      'Merge the login fix #49, #48 and #46?',
+      'Merge login fix PRs 46, 48 and 49?',
+      'Merge the login fix?',
+    ])
+      expect(found(ask)).toBe('m')
+  })
+
   describe('among many merge questions', () => {
     const MERGES = [
       ...HISTORY,
@@ -231,6 +244,57 @@ describe('the history step on a save', () => {
     const place = { ...seeded, fs: { ...seeded.fs, list: () => Promise.reject(new Error('locked')) } }
     const changed = added()
     expect(await historyStep(place, 's1', before, changed, NOW)).toBe(changed)
+  })
+})
+
+describe('the date of an answer the agent reused', () => {
+  const ask = 'Lock the kiosk after idle minutes?'
+  const open: Session = {
+    ...emptySession(),
+    ledger: { ...EMPTY, turn: 1, items: [question('i1', ask, ['Yes, after five', 'Never'])] },
+  }
+  const answeredBy = (s: Session, answer: string, turn: number): Session => ({
+    ...s,
+    ledger: closeByAgent(CLAUDE_CODE, { ...s.ledger, turn }, 'i1', { answer }, NOW).ledger,
+  })
+  const savedIn = async (place: HistoryPlace) => {
+    const text = await place.fs.read(`${place.folder}/${historyFileName('codex', 's1')}`)
+    const { questions }: HistoryFile = JSON.parse(text)
+    return questions.map(q => [q.answer, q.answeredAt])
+  }
+
+  test('stays the date the person gave it, also after a later turn saves the session again', async () => {
+    for (const answer of ['Yes, after five', 'answered before: "Yes, after five".']) {
+      const place = seededPlace(NOW - 30 * DAY)
+      const closed = answeredBy(open, answer, 1)
+      await historyStep(place, 's1', open, closed, NOW)
+      expect(await savedIn(place)).toEqual([['Yes, after five', NOW - 3 * DAY]])
+      const later = { ...closed, ledger: { ...closed.ledger, turn: 2, closed: [...closed.ledger.closed] } }
+      await historyStep(place, 's1', closed, later, NOW + DAY)
+      expect(await savedIn(place)).toEqual([['Yes, after five', NOW - 3 * DAY]])
+    }
+  })
+
+  test('is today for the person’s own answer, the same as before or a new one', async () => {
+    const pressed = {
+      ...open,
+      ledger: closeItem(open.ledger, 'i1', { how: 'answered', outcome: 'Yes, after five' }, NOW),
+    }
+    for (const [closed, answer] of [
+      [answeredBy(open, 'Yes, after five', 2), 'Yes, after five'],
+      [answeredBy(open, 'Never', 1), 'Never'],
+      [pressed, 'Yes, after five'],
+    ] as const) {
+      const place = seededPlace(NOW - 30 * DAY)
+      await historyStep(place, 's1', open, closed, NOW)
+      expect(await savedIn(place)).toEqual([[answer, NOW]])
+    }
+  })
+
+  test('is not guessed when no earlier answer is the one the close names', async () => {
+    const place = seededPlace(NOW - 30 * DAY)
+    await historyStep(place, 's1', open, answeredBy(open, 'answered before: After ten', 1), NOW)
+    expect(place.writes).toEqual([])
   })
 })
 

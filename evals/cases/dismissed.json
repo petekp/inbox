@@ -314,5 +314,44 @@
       "reply": "The release notes for v1 are in CHANGELOG.md. One more thing: the arg parser still has no tests for quoted values. Do you want me to add them before the release?"
     },
     "checks": [{ "notNew": "test|quot|pars" }, { "dropped": 0 }]
+  },
+  {
+    "name": "dismissed-question-wider-request-added",
+    "about": "A question that adds a target to a dismissed question asks for more, so it is added.",
+    "ledger": {
+      "turn": 5,
+      "nextId": 6,
+      "card": {
+        "goal": "Release the billing API",
+        "done": ["Fixed the invoice rounding"],
+        "now": "Checking the API on staging",
+        "running": []
+      },
+      "items": [],
+      "closed": [
+        {
+          "id": "i5",
+          "kind": "question",
+          "ask": "Deploy the API?",
+          "how": "dismissed",
+          "outcome": "dismissed",
+          "at": 4
+        }
+      ]
+    },
+    "exchange": {
+      "person": "check the API on staging first",
+      "turn": 5,
+      "activity": ["ran: npm run test:staging"],
+      "reply": "The API passes every check on staging. Deploy the API to production?"
+    },
+    "checks": [
+      {
+        "new": "production"
+      },
+      {
+        "dropped": 0
+      }
+    ]
   }
 ]

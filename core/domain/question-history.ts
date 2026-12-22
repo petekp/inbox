@@ -1,4 +1,4 @@
-import type { Closed, Earlier, Session } from '../../types'
+import type { Closed, Earlier, Item, Session } from '../../types'
 import type { ClientId } from './client-features'
 import { shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
@@ -68,37 +68,99 @@ const keyOf = (q: { id: string; askedAt: number | null }) => `${q.id}@${q.askedA
 
 const sameAnswer = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
+/** The words the `record` answer asks for when the agent closes a question an earlier answer settles. */
+const ANSWERED_BEFORE = /^answered before:\s*/i
+
+/** An outcome that repeats an earlier answer, without ANSWERED_BEFORE, the quotes around it and its last period. */
+const bareAnswer = (text: string) =>
+  shortText(
+    text
+      .trim()
+      .replace(ANSWERED_BEFORE, '')
+      .replace(/^["“](.*?)["”]?\.?$/s, '$1')
+      .replace(/\.$/, ''),
+  )
+
+/**
+ * Whether `c` closed with an answer from before its question was asked. It says so, or the agent closed the question in
+ * the inbox turn it was asked in. Every message the person sends starts a turn, so none of theirs answered it.
+ */
+export function mayReuseEarlier(c: Closed, turn: number): boolean {
+  if (!isAnswer(c)) return false
+
+  return ANSWERED_BEFORE.test(c.outcome.trim()) || (c.closedBy === 'agent' && c.item?.turn === turn)
+}
+
+type Answer = Pick<HistoryQuestion, 'answer' | 'answeredAt'>
+
+/**
+ * What the person answered to `c` and when: the earlier answer it reuses, with that answer's date, or its own outcome.
+ * `saved` is what an earlier save wrote for `c`, which keeps the date in later turns. Null for a close that says it
+ * reuses an answer when none of `earlier` is that answer, since the date is then unknown.
+ */
+function answerOf(
+  c: Closed,
+  turn: number,
+  saved: HistoryQuestion | undefined,
+  earlier: readonly Answer[],
+): Answer | null {
+  const isRepeat = (a: Answer) => a.answeredAt < c.at && sameAnswer(bareAnswer(a.answer), bareAnswer(c.outcome))
+  const isReuse = mayReuseEarlier(c, turn)
+  const reused = saved && isRepeat(saved) ? saved : isReuse ? earlier.find(isRepeat) : undefined
+  if (reused) return { answer: reused.answer, answeredAt: reused.answeredAt }
+
+  return ANSWERED_BEFORE.test(c.outcome.trim()) ? null : { answer: c.outcome, answeredAt: c.at }
+}
+
 /**
  * `previous` with the session's answered questions merged in. An answer whose question is open again leaves, and so
  * does one older than `HISTORY_KEEP_MS`. An answer whose message is unsent or still sending stays out, and leaves when
  * an earlier save wrote it, since Undo can still take it back and another session's `record` answer would quote it.
+ * An answer the agent reused from before keeps the date the person gave it. `listedFor` gives the earlier answers the
+ * `record` answer lists for a question.
  */
 export function questionHistory(
   previous: HistoryFile | null,
   s: Session,
   place: { host: ClientId; session: string; repo: string | null },
   now: number,
+  listedFor: (item: Item) => readonly AnswerDoc[] = () => [],
 ): HistoryFile {
   const inFlight = answersInFlight(s.ledger.closed, s)
+  const saved = new Map((previous?.questions ?? []).map(q => [keyOf(q), q]))
+  const answerTo = (c: Closed) => {
+    const { item } = c
+    const found =
+      item && mayReuseEarlier(c, s.ledger.turn) ? [...listedFor(item), ...(item.earlier ? [item.earlier] : [])] : []
+    const known = found.map(e => ({ answer: e.answer, answeredAt: e.at }))
+
+    return answerOf(c, s.ledger.turn, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known)
+  }
   const answered = s.ledger.closed
     .filter(isAnswer)
     .filter(c => !inFlight.has(c.id))
-    .map((c): HistoryQuestion => ({
-      id: c.id,
-      ask: c.ask,
-      options: c.item?.options ?? [],
-      askedAt: c.item?.at ?? null,
-      answer: c.outcome,
-      answeredAt: c.at,
-      how: c.how,
-      isAfterReply: c.how === 'update' && s.lastActions[c.id]?.action === 'type',
-      earlier: c.item?.earlier ?? null,
-      isAnsweredWithEarlier: c.item?.earlier
-        ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer))
-        : false,
-    }))
+    .flatMap((c): HistoryQuestion[] => {
+      const given = answerTo(c)
+      if (!given) return []
+
+      return [
+        {
+          id: c.id,
+          ask: c.ask,
+          options: c.item?.options ?? [],
+          askedAt: c.item?.at ?? null,
+          ...given,
+          how: c.how,
+          isAfterReply: c.how === 'update' && s.lastActions[c.id]?.action === 'type',
+          earlier: c.item?.earlier ?? null,
+          isAnsweredWithEarlier: c.item?.earlier
+            ? sameAnswer(shortText(given.answer), shortText(c.item.earlier.answer))
+            : false,
+        },
+      ]
+    })
   const open = new Set(s.ledger.items.map(i => keyOf({ id: i.id, askedAt: i.at })))
-  const byKey = new Map((previous?.questions ?? []).map(q => [keyOf(q), q]))
+  const byKey = new Map(saved)
   for (const c of s.ledger.closed)
     if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }))
   for (const q of answered) byKey.set(keyOf(q), q)

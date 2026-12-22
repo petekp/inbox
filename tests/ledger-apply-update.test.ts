@@ -187,14 +187,14 @@ describe('applyUpdate', () => {
       expect(next.items.length).toBe(added)
     })
 
-  test('a follow-up to an answered question is recorded, and a rewording of a dismissed one is not', () => {
+  test('a follow-up to an answered or a dismissed question is recorded, and a rewording of a dismissed one is not', () => {
     const question = (ask: string) => ({ kind: 'question' as const, ask, options: [], rec: null, helps: [] })
     const asked = addAgentItem({ ...EMPTY, turn: 1 }, question('Which cache should the product API use?'), 1).ledger
     const followUp = question('Which cache size should the product API use?')
     const answered = closeItem(asked, 'i1', { how: 'answered', outcome: 'In-memory' }, 2)
     expect(addAgentItem({ ...answered, turn: 2 }, followUp, 3).is).toBe('added')
     const dismissed = closeItem(asked, 'i1', { how: 'dismissed', outcome: 'dismissed' }, 2)
-    expect(addAgentItem({ ...dismissed, turn: 2 }, followUp, 3).is).toBe('closed')
+    expect(addAgentItem({ ...dismissed, turn: 2 }, followUp, 3).is).toBe('added')
     const reworded = parseReply('NEW: decide | - | Which cache should we use for the product API? | - | -')!
     expect(applyUpdate({ ...dismissed, turn: 2 }, reworded, 4, 2, 3).items).toEqual([])
   })
@@ -214,7 +214,7 @@ describe('applyUpdate', () => {
       ],
       [
         'Should I add a feature flag for the new cache?',
-        'Add a feature flag to the cache before merging?',
+        'Add a feature flag to the new cache before merging?',
         'Should I add a feature flag for the new search index?',
       ],
       [
@@ -236,6 +236,31 @@ describe('applyUpdate', () => {
       expect(addAgentItem(dismissed, question(reworded), 3).is).toBe('closed')
       const asksReworded = parseReply(`NEW: decide | - | ${reworded} | - | -`)!
       expect(applyUpdate(dismissed, asksReworded, 4, 2, 3).items).toEqual([])
+    }
+  })
+
+  test('a dismissed question never hides one that asks for more', () => {
+    const question = (ask: string) => ({ kind: 'question' as const, ask, options: [], rec: null, helps: [] })
+    for (const [first, wider] of [
+      ['Deploy the API?', 'Deploy the API to production?'],
+      ['Deploy the API to staging?', 'Deploy the API?'],
+      ['Deploy the API to the EU?', 'Deploy the API to the US?'],
+      ['Delete the old logs?', 'Delete the logs?'],
+      ['Delete the logs?', 'Delete all the logs?'],
+      ['Delete the logs after the backup?', 'Delete the logs?'],
+      ['Run the migration?', 'Run the migration before the release and drop the old table?'],
+      ['Copy staging to production?', 'Copy production to staging?'],
+    ] as const) {
+      const asked = addAgentItem({ ...EMPTY, turn: 1 }, question(first), 1).ledger
+      const dismissed = { ...closeItem(asked, 'i1', { how: 'dismissed', outcome: 'dismissed' }, 4), turn: 2 }
+      expect(addAgentItem(dismissed, question(wider), 5).is).toBe('added')
+      expect(addAgentItem(dismissed, question(first), 5).is).toBe('closed')
+      for (const promptAt of [3, 5]) {
+        const added = (ask: string) =>
+          applyUpdate(dismissed, parseReply(`NEW: decide | - | ${ask} | - | -`)!, 6, 2, promptAt).items.map(i => i.ask)
+        expect(added(wider)).toEqual([wider])
+        expect(added(first)).toEqual([])
+      }
     }
   })
 

@@ -44,6 +44,20 @@ function searchTerms(text: string): string[] {
   )
 }
 
+const THREAD_NUMBERS =
+  /(?:#|!|\/(?:pull|issues|merge_requests)\/|\b(?:pr|pull request|merge request|mr|issue)\s*)(\d+)\b|\b(?:prs|pull requests|merge requests|mrs|issues)\s*(\d+(?:(?:\s*,)?\s*(?:and|or|&)?\s*\d+)*)\b/gi
+
+/** The PR and issue numbers `ask` names, as "Merge #46, and merge #48 together with #49?" names 46, 48 and 49. */
+function threadNumbers(ask: string): Set<string> {
+  return new Set([...ask.matchAll(THREAD_NUMBERS)].flatMap(m => (m[1] ?? m[2] ?? '').match(/\d+/g) ?? []))
+}
+
+function namesOtherThreads(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  const isSame = a.size === b.size && [...a].every(n => b.has(n))
+
+  return a.size > 0 && b.size > 0 && !isSame
+}
+
 export function answerIndex(docs: AnswerDoc[]): AnswerIndex {
   const postings = new Map<string, [number, number][]>()
   const lengths = docs.map((d, n) => {
@@ -67,7 +81,9 @@ export function answerIndex(docs: AnswerDoc[]): AnswerIndex {
  * a share of the best score the question could reach: each of its terms the history holds at full weight. A match
  * counts only when its shared terms that hold a letter reach `RELATIVE_FLOOR` on their own, so a shared number, such
  * as a PR number against a version's digits, never carries a match. A shared number still adds to the score of a match
- * that counts, which ranks the matches. `skip` is the key of the question itself, whose own answer never counts.
+ * that counts, which ranks the matches. An earlier question that names other PR or issue numbers than this one names
+ * never matches: "Merge #46?" is no answer to "Merge #47?". `skip` is the key of the question itself, whose own answer
+ * never counts.
  */
 export function rankedEarlier(
   index: AnswerIndex,
@@ -93,12 +109,15 @@ export function rankedEarlier(
     }
   }
   if (reachable === 0) return []
+  const asked = threadNumbers(question.ask)
 
   return [...scores]
     .flatMap(([i, score]) => {
       const doc = index.docs[i]
       const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR
-      return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : []
+      const isMatch =
+        doc && doc.key !== skip && isLetterScoreEnough && !namesOtherThreads(asked, threadNumbers(doc.ask))
+      return isMatch ? [{ doc, score: score / reachable }] : []
     })
     .toSorted((a, b) => b.score - a.score)
     .slice(0, top)
