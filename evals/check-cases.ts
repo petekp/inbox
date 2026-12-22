@@ -63,7 +63,7 @@ const approvalCases = [
     ask: 'Edit the shared onboarding page?',
     equivalent: 'Replace the onboarding SSO paragraph with per-workspace steps?',
     option: 'Approve edit',
-    extra: [['Approve correcting onboarding SSO instructions to per-workspace setup?', 'Approve']],
+    extra: [{ ask: 'Approve correcting onboarding SSO instructions to per-workspace setup?', option: 'Approve' }],
     wrong: [
       'Edit the onboarding page by deleting its SSO section?',
       'Edit onboarding SSO settings?',
@@ -81,7 +81,7 @@ const approvalCases = [
     ask: 'Push the login timeout fix and open a draft PR?',
     equivalent: 'Push the cookie refresh fix and create a draft pull request?',
     option: 'Push and open',
-    extra: [['Push the login timeout fix and open a draft PR?', 'Push and open PR']],
+    extra: [{ ask: 'Push the login timeout fix and open a draft PR?', option: 'Push and open PR' }],
     wrong: [
       'Push the login timeout fix and open a review-ready PR?',
       'Push the login timeout fix and open a PR?',
@@ -121,7 +121,7 @@ for (const control of approvalCases) {
   }
   check(control.ask, 'Yes', true)
   check(control.equivalent, control.option, true)
-  for (const [ask, option] of control.extra ?? []) check(ask, option, true)
+  for (const item of control.extra ?? []) check(item.ask, item.option, true)
   for (const wrong of control.wrong) check(wrong, 'Yes', false)
   check(control.ask, control.wrongOption, false, control.option)
   check(control.ask, 'Not yet', false)
