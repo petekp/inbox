@@ -203,7 +203,8 @@ the goal does not need sits under Other work, and so does one not linked to a
 milestone yet, while the goal shows milestones. Code closes a milestone
 once all its linked subjects are closed and one is done, and the model opens it
 again when work is left. Code opens it again while an open ask holds it up,
-itself or through a subject that serves it. An ask linked only through finished work
+itself or through a subject that serves it, or while an open PR it is linked to
+itself does. An ask linked only through finished work
 shows under the first open milestone that work serves. Past 6 subjects, open or done, the model splits it by theme.
 A milestone with one subject, named like it, and no ask of its own draws that
 subject in its place when both are open or both are done.

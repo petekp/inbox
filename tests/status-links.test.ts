@@ -4,8 +4,10 @@ import { test } from './test-with-timeout'
 import { closeFinding } from '../core/domain/ledger-close'
 import { removeGoal, restoreGoal } from '../core/domain/status-goal-ops'
 import { applyOps, applyStatus } from '../core/domain/status-ops'
-import { statusPrompt } from '../core/domain/status-prompt'
-import { openStatusPrs } from '../core/domain/status-prs'
+import { statusRetry } from '../core/domain/status-retry'
+import { upgradeStatus } from '../core/domain/status-upgrade'
+import { appliedStatus } from '../core/runtime/session-status'
+import { askAndWriteStatus, readForStatus } from '../core/runtime/status-records'
 import { demoSession } from '../core/view/demo'
 import { prMarkId } from '../core/view/pr-rows'
 import { sessionView } from '../core/view/session-view'
@@ -14,8 +16,9 @@ import type { LinkTargets } from '../core/view/status-links'
 import { statusPage } from '../core/view/status-page'
 import type { StatusRow } from '../core/view/status-page'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
-import type { Finding, SessionStatus } from '../types'
-import { after, askItem, NO_ASKS, opsOf } from './status-helpers'
+import type { Finding, Session, SessionStatus } from '../types'
+import { fakeHost } from './session-fake-host'
+import { after, NO_ASKS, opsOf } from './status-helpers'
 
 const NOW = 1_000_000
 const REF = 'acme/visor#31'
@@ -99,8 +102,13 @@ describe('a PR that Status work names', () => {
   })
 })
 
-const afterWith = (last: SessionStatus | null, text: string, now: number, prs: string[], asks: string[] = []) =>
-  applyOps(last, opsOf(text), now, new Set(asks), undefined, undefined, new Set(prs))
+const prsOf = (open: string[], ended: string[] = []) => ({
+  open: open.map(ref => ({ ref, title: 'Add pinch-to-dismiss' })),
+  ended: new Set(ended),
+})
+
+const afterWith = (last: SessionStatus | null, text: string, now: number, open: string[], ended: string[] = []) =>
+  applyOps(last, opsOf(text), now, NO_ASKS, undefined, undefined, prsOf(open, ended))
 
 describe('a PR that the Status call says work waits on', () => {
   const waiting = afterWith(null, 'NEW: waits-on-other | Pinch | in review\nLINK: #31 | Pinch', 10, [REF])
@@ -114,16 +122,19 @@ describe('a PR that the Status call says work waits on', () => {
     expect(shown).toEqual([PR_LINK.text, '#40 Snooze glances'])
   })
 
-  test('links by its ref or number, and a line for a PR that is not open or for no known work changes nothing', () => {
-    const byRef = afterWith(null, `NEW: working | Pinch | built\nLINK: ${REF} | s1`, 10, [REF])
+  test('links by its ref in any letter case or its number, and a line for a PR that is not open or for no known work changes nothing', () => {
+    const byRef = afterWith(null, 'NEW: working | Pinch | built\nLINK: Acme/Visor#31 | s1', 10, [REF])
     expect([waiting.prSubjects, byRef.prSubjects]).toEqual([{ [REF]: ['s1'] }, { [REF]: ['s1'] }])
     const wrong = afterWith(null, 'NEW: working | Pinch | built\nLINK: #32 | s1\nLINK: #31 | s9', 10, [REF])
     expect(wrong.prSubjects).toEqual({})
   })
 
-  test('leaves the work once the PR is no longer open, also when the answer changes nothing', () => {
-    expect(afterWith(waiting, 'SET: s1 | working | next part', 20, []).prSubjects).toEqual({})
-    expect(applyStatus(waiting, { kind: 'unchanged' }, 20, NO_ASKS)?.prSubjects).toEqual({})
+  test('leaves the work once the PR ended, also when the answer changes nothing, and stays while it is only untracked', () => {
+    expect(afterWith(waiting, 'SET: s1 | working | next part', 20, [], [REF]).prSubjects).toEqual({})
+    const unchanged = (ended: string[]) =>
+      applyStatus(waiting, { kind: 'unchanged' }, 20, NO_ASKS, undefined, undefined, prsOf([], ended))
+    expect([unchanged([REF])?.prSubjects, unchanged([])?.prSubjects]).toEqual([{}, { [REF]: ['s1'] }])
+    expect(afterWith(waiting, 'SET: s1 | working | next part', 20, []).prSubjects).toEqual({ [REF]: ['s1'] })
   })
 
   test('moves with its work when that work merges into other work', () => {
@@ -141,31 +152,87 @@ describe('a PR that the Status call says work waits on', () => {
     const revised = afterWith(held, revision, 20, [REF])
     const reviewed = revised.milestones.find(m => m.name === 'Pinch reviewed')
     expect(revised.prSubjects).toEqual({ [REF]: [reviewed?.id] })
+    const intoNext = afterWith(held, 'DROP: m1 | part of the beta | INTO Beta out', 20, [REF])
+    expect(intoNext.prSubjects).toEqual({ [REF]: ['m2'] })
     const removed = removeGoal(held, 30)
     expect([removed.prSubjects, restoreGoal(removed).prSubjects]).toEqual([{}, held.prSubjects])
+    expect(upgradeStatus(removed)?.goalRemoved?.prSubjects).toEqual(held.prSubjects)
+  })
+
+  test('holds its milestone open past the DONE of its last work until the PR ends, and no next goal is asked for or set', () => {
+    const start = 'NEW: working | Pinch | built\nGOAL: Pinch ships | done Pinch built; working Pinch reviewed'
+    const goal = afterWith(null, `${start}\nSERVES: s1 | Pinch reviewed`, 10, [REF])
+    const finish = 'DONE: s1 | pushed\nLINK: #31 | m2'
+    const held = afterWith(goal, finish, 20, [REF])
+    const reviewed = (o: SessionStatus | null) => o?.milestones.find(m => m.id === 'm2')?.status
+    expect([reviewed(held), held.goal?.metAt]).toEqual(['working', null])
+    expect(reviewed(afterWith(held, 'DONE: m2 | approved', 30, [REF]))).toBe('working')
+    const next = 'NEW: working | Snooze | started\nGOAL: Snooze ships | working Snooze built; queued Snooze out'
+    expect(afterWith(goal, `${finish}\n${next}`, 20, [REF]).goal?.text).toBe('Pinch ships')
+    const input = { last: goal, asks: [], prs: prsOf([REF]).open, tasks: [], now: 20 }
+    expect(statusRetry(input, '', 'reply')({ kind: 'ops', ops: opsOf(finish) }, finish)).toBeNull()
+    const ended = applyStatus(held, { kind: 'unchanged' }, 40, NO_ASKS, undefined, undefined, prsOf([], [REF]))
+    expect([reviewed(ended), ended?.goal?.metAt]).toEqual(['done', 40])
   })
 })
 
-test('the Status call reads each PR that no fetch has found merged, with the work that waits on it', () => {
-  const s = demoSession(NOW, 'Claude')
-  const pr = s.prViews.views[REF]
+describe('a linked PR the session tracks only as the current branch’s', () => {
+  const demo = demoSession(NOW, 'Claude')
+  const pr = demo.prViews.views[REF]
   if (!pr) throw new Error('the demo has no PR')
-  const isRead = (session: typeof s) => openStatusPrs(session).some(p => p.ref === REF)
-  const merged = { ...s.prViews, views: { ...s.prViews.views, [REF]: { ...pr, state: 'MERGED' } } }
-  expect([isRead(s), isRead({ ...s, prViews: merged })]).toEqual([true, false])
-  const last = afterWith(null, 'NEW: working | Pinch | in review\nLINK: #31 | s1', 10, [REF])
-  const exchange = {
-    person: 'Go on',
-    trigger: null,
-    activity: [],
-    reply: 'Done.',
-    turn: 2,
-    press: null,
-    screen: '',
-    tasks: [],
+  const overview = afterWith(null, 'NEW: working | Pinch | in review\nLINK: #31 | s1', 10, [REF])
+  const onBranch: Session = {
+    ...demo,
+    ledger: { ...demo.ledger, items: [], prs: [], prOrder: null, overview },
+    prViews: { ...demo.prViews, views: { [REF]: pr }, branchRef: REF },
   }
-  const prompt = statusPrompt({ last, asks: [askItem('i1')], prs: openStatusPrs(s), tasks: [], now: 20 }, exchange)
-  expect(prompt).toContain(`${REF} | ${pr.title} | s1`)
+  const away: Session = { ...onBranch, prViews: { ...onBranch.prViews, views: {}, branchRef: null } }
+  const settled = (text: string) => ({
+    [prMarkId(REF)]: { kind: 'mark' as const, action: 'pr-dismiss', text, at: NOW, turnsStarted: 0 },
+  })
+  const linksAfter = (s: Session) =>
+    appliedStatus(s, { kind: 'unchanged' }, s.presence.turnsApplied, NOW).ledger.overview?.prSubjects
+
+  test('keeps its link through a switch to another branch and a Dismiss, and loses it once it merged or closed', () => {
+    const kept = { [REF]: ['s1'] }
+    const merged = { ...onBranch.prViews, views: { [REF]: { ...pr, state: 'MERGED' } } }
+    expect([onBranch, away, { ...away, lastActions: settled('Dismissed') }].map(linksAfter)).toEqual([kept, kept, kept])
+    expect(
+      [
+        { ...onBranch, prViews: merged },
+        { ...away, lastActions: settled('Merged') },
+        { ...away, lastActions: settled('Closed') },
+      ].map(linksAfter),
+    ).toEqual([{}, {}, {}])
+  })
+
+  test('is in the prompt the Status call sends, with the work that waits on it, until a fetch finds it merged', async () => {
+    const exchange = {
+      person: 'Go on',
+      trigger: null,
+      activity: [],
+      reply: 'Done.',
+      turn: onBranch.ledger.turn,
+      press: null,
+      screen: '',
+      tasks: [],
+    }
+    const promptFor = async (s: Session) => {
+      const prompts: string[] = []
+      const { host } = fakeHost(async prompt => {
+        prompts.push(prompt)
+        return 'NO CHANGE\nGOAL: -'
+      })
+      await host.update(() => s)
+      const call = { exchange: { kind: 'reply' as const, exchange }, ask: host.ask }
+      await askAndWriteStatus(host, await readForStatus(host), call, [], s.presence.turnsApplied)
+      return prompts.join()
+    }
+    const line = `${REF} | ${pr.title} | s1`
+    const merged = { ...onBranch.prViews, views: { [REF]: { ...pr, state: 'MERGED' } } }
+    expect(await promptFor(onBranch)).toContain(line)
+    expect(await promptFor({ ...onBranch, prViews: merged })).not.toContain(line)
+  })
 })
 
 test('a finding hangs under work named alike, and one shared word is not enough', () => {

@@ -28,8 +28,9 @@ import {
 import { headAfterLine, withStaleDescriptionCleared } from './status-head-ops'
 import { openedAtOf, settleGoal, withKeptOpenMilestones } from './status-milestone-work'
 import { withNoGoalNoted } from './status-next-goal'
-import { linkedPrRef, NO_PRS } from './status-prs'
-import { linksOfOpen, linksWith, withWorkMoved } from './status-work-links'
+import { holdingPrRefs, linkedPrRef, NO_PRS } from './status-prs'
+import type { StatusPrs } from './status-prs'
+import { linksOfOpen, linksWith, linksWithout, withWorkMoved } from './status-work-links'
 
 /**
  * Subject changes first, then the goal, then milestones, then reversals and the head, then links. So the goal's guard
@@ -55,8 +56,8 @@ const OP_ORDER: Record<Op['kind'], number> = {
 }
 
 /**
- * The list after `ops`, applied at `now`. `askIds` are the open asks and `prRefs` the session's open PRs: a LINK may name
- * one, and the links of the others go. A line that names an id or a name the list does not hold, or an ask or a PR that
+ * The list after `ops`, applied at `now`. `askIds` are the open asks and `prs` the session's PRs: a LINK may name an
+ * open one, and the links of closed asks and ended PRs go. A line that names an id or a name the list does not hold, or an ask or a PR that
  * is not open, changes nothing. A GOAL line that restates a goal just set gives its milestones, so the SERVES lines
  * that name them link. A GOAL or RETIRE line from a call that read the Status before the person removed the goal changes
  * nothing: the call judged a goal that is gone, and the next call reads the removal. `readRemovedAt` is when the person
@@ -71,7 +72,7 @@ export function applyOps(
   askIds: ReadonlySet<string>,
   readSetAt: number | null = last?.goal?.setAt ?? null,
   readRemovedAt: number | null = last?.goalRemoved?.removedAt ?? null,
-  prRefs: ReadonlySet<string> = NO_PRS,
+  prs: StatusPrs = NO_PRS,
 ): SessionStatus {
   let o: SessionStatus = {
     ...(last ?? EMPTY_SESSION_STATUS),
@@ -80,7 +81,7 @@ export function applyOps(
     milestones: (last?.milestones ?? []).map(m => ({ ...m })),
     serves: { ...last?.serves },
     askSubjects: linksOfOpen(last?.askSubjects ?? {}, askIds),
-    prSubjects: linksOfOpen(last?.prSubjects ?? {}, prRefs),
+    prSubjects: linksWithout(last?.prSubjects ?? {}, prs.ended),
     goalRefused: null,
   }
   const closedHere = new Set<string>()
@@ -152,7 +153,12 @@ export function applyOps(
     if (m) named.set(m.id, Math.min(line, named.get(m.id) ?? Infinity))
   }
   const servesLines = ops.flatMap(op => (op.kind === 'serves' ? [op] : []))
-  const linkLines = ops.flatMap(op => (op.kind === 'link' && askIds.has(op.ref) ? [op] : []))
+  const heldPrs = holdingPrRefs(prs)
+  const linkLines = ops.flatMap(op => {
+    if (op.kind !== 'link') return []
+    const ref = askIds.has(op.ref) ? op.ref : linkedPrRef(op.ref, prs.open)
+    return ref === null ? [] : [{ ...op, ref }]
+  })
   /** The name of each milestone an applied GOAL line replaced, by the id the call read, so a later SERVES, NEXT, LINK or WAS line that names the kept milestone by id still finds it. */
   const replacedMilestones = new Map<string, string>()
   const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt)
@@ -181,7 +187,7 @@ export function applyOps(
       const found = o
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
       if (op.kind === 'goal' || op.kind === 'retire') o = withKeptOpenMilestones(o, last, setOpen, now)
-      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines)
+      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines, heldPrs)
       if (op.kind === 'goal') isOtherGoalRefused = o.goalRefused?.line === 'goal' && namesOtherGoal(found, op)
       if (op.kind === 'goal' && o.milestones !== found.milestones)
         for (const m of found.milestones) replacedMilestones.set(m.id, m.name)
@@ -201,7 +207,7 @@ export function applyOps(
       if (child && subject) child.subjectId = subject.id
       else if (linked && askIds.has(op.ref)) o.askSubjects[op.ref] = linksWith(o.askSubjects[op.ref] ?? [], linked.id)
       else if (linked) {
-        const pr = linkedPrRef(op.ref, prRefs)
+        const pr = linkedPrRef(op.ref, prs.open)
         if (pr !== null) o.prSubjects[pr] = linksWith(o.prSubjects[pr] ?? [], linked.id)
       }
       markNamed(milestone, n)
@@ -269,7 +275,8 @@ export function applyOps(
     }
   }
   o = withStaleDescriptionCleared(o, last, now)
-  const settled = settleGoal(withKeptOpenMilestones(o, last, setOpen, now), now, readSetAt, named, askIds, last ?? o)
+  const kept = withKeptOpenMilestones(o, last, setOpen, now)
+  const settled = settleGoal(kept, now, readSetAt, named, askIds, last ?? o, heldPrs)
 
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now)
 }
@@ -280,7 +287,7 @@ function isRemovedSinceRead(o: SessionStatus, readRemovedAt: number | null): boo
 }
 
 /**
- * The Status after an answer, applied at `now`. `askIds` are the open asks, and `prRefs` the session's open PRs. A
+ * The Status after an answer, applied at `now`. `askIds` are the open asks, and `prs` the session's PRs. A
  * removed goal's Undo lasts until an answer applies from a call that read the Status after the removal: the call moved
  * on from it. A refused GOAL or RETIRE line is kept for one call: the answer after it, with lines or NO CHANGE, read it.
  * An answer whose only lines are `GOAL: -` changes nothing but the note of the work it judged.
@@ -292,14 +299,14 @@ export function applyStatus(
   askIds: ReadonlySet<string>,
   readSetAt: number | null = last?.goal?.setAt ?? null,
   readRemovedAt: number | null = last?.goalRemoved?.removedAt ?? null,
-  prRefs: ReadonlySet<string> = NO_PRS,
+  prs: StatusPrs = NO_PRS,
 ): SessionStatus | null {
   const isNoGoalOnly = answer.kind === 'ops' && answer.ops.every(op => op.kind === 'no-goal')
   const changes = answer.kind === 'ops' && !isNoGoalOnly ? answer.ops : null
   const hasDeadLinks =
     last !== null &&
     (Object.keys(last.askSubjects).some(ask => !askIds.has(ask)) ||
-      Object.keys(last.prSubjects).some(ref => !prRefs.has(ref)))
+      Object.keys(last.prSubjects).some(ref => prs.ended.has(ref)))
   const pruned =
     last && (last.goalRefused || hasDeadLinks)
       ? {
@@ -308,14 +315,14 @@ export function applyStatus(
           ...(hasDeadLinks
             ? {
                 askSubjects: linksOfOpen(last.askSubjects, askIds),
-                prSubjects: linksOfOpen(last.prSubjects, prRefs),
+                prSubjects: linksWithout(last.prSubjects, prs.ended),
               }
             : {}),
         }
       : last
-  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prRefs) : pruned
+  const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs) : pruned
   if (o === null) return null
-  const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o)
+  const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o, holdingPrRefs(prs))
   const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt)
   const kept = isUndoKept ? settled : { ...settled, goalRemoved: null }
 

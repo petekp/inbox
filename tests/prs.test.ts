@@ -428,6 +428,7 @@ describe('prs', () => {
     expect(readiness({ ...onOthers, checks: [], threads: [] }, sent)).toMatchObject({
       status: 'ready',
       text: 'Ready to merge: approved, no checks ran, no threads waiting on you',
+      summary: 'Ready to merge',
     })
     const passed = onOthers.checks.map(c => ({ ...c, bucket: 'pass' as const }))
     expect(readiness({ ...onOthers, checks: passed, threads: [] }, sent).text).toBe(

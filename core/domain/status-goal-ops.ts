@@ -291,8 +291,8 @@ function goalLineRefusal(
  * lines. A revision that leaves open work with no place is refused with that work. It also needs `MILESTONES_MIN` milestones, and restates neither the goal, in its
  * words or its milestones, nor the goal it replaced, nor a removed one. RETIRE clears the goal when `goalRefusal` allows it, so
  * never a goal the same answer set. The gate reads the milestones as the answer's subject lines close them, so a GOAL
- * may follow the DONE that finishes the goal's last work, but not a DONE for a milestone an open ask in `askIds` holds
- * up. A refused line is saved for the next call to read.
+ * may follow the DONE that finishes the goal's last work, but not a DONE for a milestone an open ask in `askIds` or an
+ * open PR in `prRefs` holds up. A refused line is saved for the next call to read.
  * Milestones and links need a goal. A SERVES line whose subject names another version than its milestone, as "2.6
  * beta" under "2.5 published", links the subject under none: another version's work is never part of the outcome.
  */
@@ -305,24 +305,18 @@ export function applyGoalOp(
   start: SessionStatus = o,
   servesLines: readonly Extract<Op, { kind: 'serves' }>[] = [],
   linkLines: readonly Extract<Op, { kind: 'link' }>[] = [],
+  prRefs: ReadonlySet<string> = new Set(),
 ): SessionStatus {
   if (op.kind === 'goal' || op.kind === 'retire') {
-    const withNewLinks =
-      linkLines.length === 0
-        ? o
-        : {
-            ...o,
-            askSubjects: linkLines.reduce<Record<string, string[]>>(
-              (links, l) => {
-                const linked = findSubject(l.subject) ?? linkableMilestone(o, l.subject)
-                return linked ? { ...links, [l.ref]: linksWith(links[l.ref] ?? [], linked.id) } : links
-              },
-              { ...o.askSubjects },
-            ),
-          }
+    const withNewLinks = linkLines.reduce<SessionStatus>((x, l) => {
+      const linked = findSubject(l.subject) ?? linkableMilestone(o, l.subject)
+      if (!linked) return x
+      const key = askIds.has(l.ref) ? 'askSubjects' : 'prSubjects'
+      return { ...x, [key]: { ...x[key], [l.ref]: linksWith(x[key][l.ref] ?? [], linked.id) } }
+    }, o)
     const settled = o.goal?.isAwaitingMilestones
       ? o
-      : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start])
+      : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start], prRefs)
     const milestones =
       op.kind === 'goal'
         ? op.milestones

@@ -33,9 +33,13 @@ export const withWorkMoved = (
   into: string | null,
 ): Pick<SessionStatus, 'askSubjects' | 'prSubjects'> => withWorkLinks(o, ids => movedLinks(ids, from, into))
 
-/** The links of the asks or PRs in `open`. */
+/** The links of the asks in `open`. */
 export const linksOfOpen = (links: Readonly<WorkLinks>, open: ReadonlySet<string>): WorkLinks =>
   Object.fromEntries(Object.entries(links).filter(([key]) => open.has(key)))
+
+/** `links` without those of the PRs in `ended`. */
+export const linksWithout = (links: Readonly<WorkLinks>, ended: ReadonlySet<string>): WorkLinks =>
+  Object.fromEntries(Object.entries(links).filter(([key]) => !ended.has(key)))
 
 /** Saved links with anything wrongly shaped, and each id in `gone`, left out. An earlier build kept one id for an ask. */
 export function savedWorkLinks(saved: unknown, gone: ReadonlySet<string> = new Set()): WorkLinks {
