@@ -15,6 +15,13 @@ import { memoryViewerStores } from '../core/runtime/remote-viewers'
 import { memoryCommandStore } from './memory-command-store'
 import { PRESS_LIFETIME_MS } from '../core/domain/preconditions'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
+import type { PrCheck, PrThread, PrView, Session } from '../types'
+import { readSession } from '../core/remote/herdr-read'
+import { sessionView } from '../core/view/session-view'
+import { NO_HOLDS } from '../core/view/timing'
+import { prBlockRows } from '../core/view/pr-rows'
+import { readiness } from '../core/domain/prs'
+import { sessionPrs } from '../core/domain/pr-fetch'
 
 const SOURCE: EnvelopeSource = { host: 'omp', agent: 'omp', sessionId: 's1', terminal: 't1', writtenAt: 5 }
 
@@ -36,6 +43,94 @@ describe('publishedText', () => {
 
     expect(envelope.trimmed).toBeUndefined()
     expect(envelope.session.ledger.closed).toHaveLength(1)
+  })
+
+  const BUCKETS: Record<number, PrCheck['bucket']> = {
+    0: 'fail',
+    1: 'cancelled',
+    2: 'pending',
+    3: 'pending',
+    4: 'skip',
+  }
+
+  const manyPrs = (view: Partial<PrView>): Session => {
+    const views = Array.from({ length: 100 }, (_, n): PrView => {
+      const ref = `acme/app#${n + 1}`
+      const url = `https://github.com/acme/app/pull/${n + 1}`
+      const checks = Array.from({ length: 40 }, (_, c): PrCheck => ({
+        name: `build and test the package on platform number ${c}`,
+        bucket: BUCKETS[c] ?? 'pass',
+        url: `https://github.com/acme/app/actions/runs/${n * 100 + c}/job/98765432109?pr=${n + 1}`,
+        workflow: 'Continuous integration for pull requests',
+        startedAt: 1_700_000_000_000,
+        finishedAt: 1_700_000_100_000,
+      }))
+      const thread = {
+        author: 'sam',
+        reply: null,
+        isOutdated: false,
+        isLinesChanged: false,
+        path: 'src/a.ts',
+        line: 4,
+        body: 'Rename this.',
+        url: `${url}#discussion_r1`,
+        at: 5,
+      }
+      const threads = [
+        { ...thread, id: `waiting-${n}`, isWaiting: true },
+        { ...thread, id: `answered-${n}`, isWaiting: false },
+      ]
+      return { ...BLOCKED_PR, ref, number: n + 1, url, checks, threads, ...view }
+    })
+    const refs = views.map(v => v.ref)
+    const base = emptySession()
+
+    return {
+      ...base,
+      ledger: {
+        ...base.ledger,
+        prs: refs,
+        prOrder: { refs, label: null, why: null, by: 'Claude', at: 1, statuses: null, dismissed: [] },
+      },
+      prViews: { ...base.prViews, views: Object.fromEntries(views.map(v => [v.ref, v])) },
+    }
+  }
+
+  const prsDrawn = (session: Session) =>
+    sessionView(session, 10, 1000, NO_HOLDS).prs.drawn.map(({ pr }) => ({
+      ref: pr.ref,
+      status: readiness(pr),
+      rows: prBlockRows<PrThread | PrCheck>(pr, false, { thread: t => t, check: c => c }).rows,
+    }))
+
+  const publishedAndRead = (session: Session) => {
+    const text = publishedText(SOURCE, session, () => undefined)
+    const read = readSession(text)
+    if (read.is !== 'read') throw new Error(`The published session is ${read.is}`)
+
+    return { bytes: text.length, isTrimmed: JSON.parse(text).trimmed === true, session: read.session }
+  }
+
+  test('100 tracked PRs with 40 checks each fit in the file and draw the same rows and status lines', () => {
+    const session = manyPrs({})
+    const published = publishedAndRead(session)
+
+    expect(JSON.stringify(session).length).toBeGreaterThan(PUBLISH_LIMIT_BYTES)
+    expect(published.bytes).toBeLessThan(PUBLISH_LIMIT_BYTES)
+    expect(published.isTrimmed).toBe(false)
+    expect(prsDrawn(published.session)).toHaveLength(100)
+    expect(prsDrawn(published.session)).toEqual(prsDrawn(session))
+  })
+
+  test('100 PRs the tab leaves out fit in the file, stay left out and keep their links', () => {
+    const session = manyPrs({ isYours: false })
+    const published = publishedAndRead(session)
+
+    expect(JSON.stringify(session).length).toBeGreaterThan(PUBLISH_LIMIT_BYTES)
+    expect(published.bytes).toBeLessThan(PUBLISH_LIMIT_BYTES / 10)
+    expect(published.isTrimmed).toBe(false)
+    expect(prsDrawn(published.session)).toEqual([])
+    expect(sessionPrs(published.session)).toEqual(sessionPrs(session))
   })
 
   test('a session over the limit leaves out the closed items no row draws in place, and says it trimmed', () => {
