@@ -105,7 +105,7 @@ test('a delegate whose inbox.parent names this restarted coordinator shows among
   expect([...(oldCoordinator ?? [])].map(([name]) => name)).toEqual(['notes'])
 })
 
-test('a lone finished delegate no subject holds draws as its own row at once, seen or not, with a line under its name', () => {
+test('a lone finished delegate no subject holds draws as its own row with a line under its name until the person has seen it', () => {
   const now = 100 * MIN
   const base = after(null, 'NEW: working | Export | layout next', 10 * MIN)
   const started = withChild(
@@ -129,7 +129,7 @@ test('a lone finished delegate no subject holds draws as its own row at once, se
   ])
 
   const looked = lookEnded(lookStarted(finished, 50 * MIN), 50 * MIN + LOOK_MIN_MS, 'all')
-  expect(shape(page(looked, now).rows)).toEqual(['◐ Export: layout next', '✓ pdf layout'])
+  expect(shape(page(looked, now).rows)).toEqual(['◐ Export: layout next'])
 })
 
 test("a running hc delegate takes its terminal's focus as its name and last note as its line, which stay once it finishes, from one list call each time", async () => {

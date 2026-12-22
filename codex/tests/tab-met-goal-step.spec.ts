@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EDGE_PT, MARK_PT, MIN_TEXT_COLUMN_PT, STATUS_DEEPEST_DEPTH } from '../../core/view/layout'
-import { demoOverview, finished, goalOf, HOUR, openStatus, setOverview, withSecondUnderFade } from './done-fold-fixture'
+import {
+  demoOverview,
+  finished,
+  goalOf,
+  HOUR,
+  openStatus,
+  setOverview,
+  withSecondUnderFade,
+} from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
-const NARROW_TAB = 202
+const NARROW_TAB = 184
 
 const statusStep = () => parseFloat(document.documentElement.style.getPropertyValue('--status-step'))
 
@@ -33,10 +41,9 @@ test("in a narrow tab, a met goal's milestones step in less, so their deepest ro
     }
     setOverview(state, met)
     const goal = goalOf(state)
-    const done = goal.milestones.find(m => m.id === 'm1')
-    if (!goal.isMet || !goal.milestonesFold || !done?.foldId) throw new Error('the goal is not met with a done fold')
+    if (!goal.isMet) throw new Error('the goal is not met')
     Object.defineProperty(document.body, 'clientWidth', { value: NARROW_TAB, configurable: true })
-    const reread = await openStatus({ statusUnfolded: [goal.milestonesFold.id, done.foldId] }, settle, after)
+    const reread = await openStatus({}, settle, after)
 
     assert.equal(deepestTextAt(statusStep(), MARK_PT), MIN_TEXT_COLUMN_PT)
     assert.equal(isStepGliding(), false)

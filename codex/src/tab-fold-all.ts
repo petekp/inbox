@@ -1,16 +1,14 @@
-import { isMilestonesFold } from '../../core/view/status-goal-page'
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { FoldKind } from '../../types'
 import { foldMove } from './tab-motion'
 import { tabState } from './tab-state'
 import { dispatch } from './tab-ui'
 
-/** The motion key of a done fold's list, apart from the Asks groups' Closed lists. */
+/** The motion key of a counts fold's list, apart from the Asks groups' Closed lists. */
 export const foldMotion = (id: string) => `status-${id}`
 
-/** The motion keys of the open folds' lists. A met goal's milestones grow in and leave as stepped lines, so that fold has none. */
-const openLists = (ui: UiState) =>
-  new Set([...ui.unfolded, ...ui.statusUnfolded.filter(id => !isMilestonesFold(id)).map(foldMotion)])
+/** The motion keys of the open folds' lists. */
+const openLists = (ui: UiState) => new Set([...ui.unfolded, ...ui.statusUnfolded.map(foldMotion)])
 
 /** Sends `events` to the controller, and moves the list of each fold they opened or shut as it draws. */
 function sendFolds(events: UiEvent[]) {

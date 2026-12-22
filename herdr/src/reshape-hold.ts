@@ -1,8 +1,8 @@
 import type { Block } from './blocks'
 
-/** The blocks that hang in the Status tree: a line, a note such as "+ 2 more" under a subject's children, and a done fold. */
-const isTreeKind = (b: Block): b is Extract<Block, { kind: 'status' | 'note' | 'fold' }> =>
-  b.kind === 'status' || b.kind === 'note' || b.kind === 'fold'
+/** The blocks that hang in the Status tree: a line, and a note such as "+ 2 more" under a subject's children. */
+const isTreeKind = (b: Block): b is Extract<Block, { kind: 'status' | 'note' }> =>
+  b.kind === 'status' || b.kind === 'note'
 
 /** Whether a block's place in the Status tree changes: its depth, its connectors or its path. */
 export const isReshaped = (was: Block, b: Block): boolean =>

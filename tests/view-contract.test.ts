@@ -11,7 +11,6 @@ import { LOOK_GAPS, repeatedTexts, rowTexts, statusFoldIds, statusTexts, textFie
 const NOW = 1_000_000_000
 const DAY = 86_400_000
 const LOOKS = Object.keys(LOOK_GAPS) as Look[]
-const SUMMARIES = new Set(['goal.milestonesFold'])
 
 const TABLE_OF: Record<Look, LookTable['support']> = {
   terminal: CLIENTS['claude-code'].support,
@@ -69,7 +68,7 @@ test('no text a row or the Status page must draw shows anywhere else on its scre
       const status = page.flatMap((e, n) =>
         repeatedTexts(
           [e],
-          page.filter((o, m) => m !== n && !SUMMARIES.has(o.field)).map(o => o.text),
+          page.filter((_, m) => m !== n).map(o => o.text),
         ).map(r => `${name} ${look} Status ${r.field} "${r.text}"`),
       )
 

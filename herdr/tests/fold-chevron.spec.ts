@@ -22,38 +22,18 @@ function wrappedItemsOf(fold: Block): Painted[] {
 const hasChevron = (n: Painted): boolean =>
   allOf(n).some(k => k.style.isAbsolute === true && k.kids.length === 0 && k.text === null)
 
-test("a done milestone's chevron is one item with its name's last word, so it follows that word when the name wraps, and drops below a word that fills its line whole", () => {
-  const items = wrappedItemsOf({
-    kind: 'fold',
-    id: 'm1',
-    depth: 0,
-    text: 'Ship the narrow layout fix',
-    isOpen: false,
-    change: { toggleFold: 'm1' },
-    level: 'faint',
-  })
-  const tail = items.at(-1)
-  if (tail === undefined) throw new Error('the fold draws no words')
-
-  expect(items.slice(0, -1).map(textOf)).toEqual(['Ship\u00a0', 'the\u00a0', 'narrow\u00a0', 'layout\u00a0'])
-  expect(items.slice(0, -1).some(hasChevron)).toBe(false)
-  expect(textOf(tail)).toBe('fix')
-  expect(hasChevron(tail)).toBe(true)
-  expect(tail.style.isWrapping).toBe(true)
-})
-
 test("Other work's chevron is one item with its last count, so it follows that count when the counts wrap", () => {
   const items = wrappedItemsOf({
     kind: 'fold',
     id: 'counts',
     depth: 0,
-    text: 'Other work: 2 done, 1 waiting',
+    text: 'Other work: 2 waiting, 1 working',
     isOpen: false,
     change: { toggleFold: 'counts' },
     counts: {
       label: 'Other work',
       items: [
-        { mark: { text: '✓', tone: 'done', isRunning: false }, text: '2' },
+        { mark: { text: '◎', tone: 'issue', isRunning: false }, text: '2' },
         { mark: { text: '◇', tone: 'working', isRunning: false }, text: '1' },
       ],
     },

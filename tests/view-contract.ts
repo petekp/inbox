@@ -7,8 +7,7 @@ import type { StatusPage, StatusRow } from '../core/view/status-page'
 import { WAS_PREFIX } from '../core/view/status-page'
 import type { FeatureId } from '../core/domain/client-features'
 import { parseInline } from '../core/view/inline'
-import { unfoldedRows } from '../core/view/status-folds'
-import { shownMilestones } from '../core/view/status-goal-page'
+import { shownMilestones, unfoldedRows } from '../core/view/status-folds'
 
 type Drawn = { look: Look; now: number }
 
@@ -111,10 +110,8 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     mark: STYLE,
     tone: STYLE,
     text: text(r => [r.text]),
-    subjectIds: KEY,
+    workIds: KEY,
   },
-  'done-fold': { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), rows: NESTED, subjectIds: KEY },
-  earlier: { depth: STYLE, kind: KEY, id: KEY, foldId: KEY, text: text(r => [r.text]) },
   part: {
     depth: STYLE,
     kind: KEY,
@@ -136,7 +133,6 @@ const MILESTONE_FIELDS: Rules<MilestoneRow> = {
   startsLater: notText('It draws the shared "Later" label above the milestone.'),
   isBold: STYLE,
   isMuted: STYLE,
-  foldId: KEY,
   foldCount: BUTTON,
   text: text(m => [m.text]),
   was: text(m => [m.was && `${WAS_PREFIX}${m.was}`]),
@@ -151,7 +147,7 @@ const GOAL_FIELDS: Rules<GoalBlock> = {
   isMet: STYLE,
   was: text(g => [g.was && `${WAS_PREFIX}${g.was}`]),
   now: text(g => [g.now]),
-  milestonesFold: text(g => [g.milestonesFold?.text ?? null]),
+  milestonesLine: text(g => [g.milestonesLine]),
   milestones: NESTED,
 }
 
@@ -201,24 +197,13 @@ export function statusTexts(page: StatusPage, d: Drawn, isUnfolded: (id: string)
   return [
     ...textsOf('page', PAGE_FIELDS, page, d),
     ...(page.goal ? textsOf('goal', GOAL_FIELDS, page.goal, d) : []),
-    ...shownMilestones(page.goal, isUnfolded).flatMap(m => [
-      ...textsOf('milestone', MILESTONE_FIELDS, m, d),
-      ...(m.foldId === null || isUnfolded(m.foldId) ? rowsOf(m.rows) : []),
-    ]),
+    ...shownMilestones(page.goal).flatMap(m => [...textsOf('milestone', MILESTONE_FIELDS, m, d), ...rowsOf(m.rows)]),
     ...rowsOf(page.rows),
   ]
 }
 
 export function statusFoldIds(page: StatusPage): string[] {
-  const ofRows = (rows: StatusRow[]): string[] =>
-    rows.flatMap(r => (r.kind === 'done-fold' || r.kind === 'counts' ? [r.id, ...ofRows(r.rows)] : []))
-  const milestones = page.goal?.milestones ?? []
-
-  return [
-    ...(page.goal?.milestonesFold ? [page.goal.milestonesFold.id] : []),
-    ...milestones.flatMap(m => [...(m.foldId ? [m.foldId] : []), ...ofRows(m.rows)]),
-    ...ofRows(page.rows),
-  ]
+  return page.rows.flatMap(r => (r.kind === 'counts' ? [r.id] : []))
 }
 
 export function textFields(): FieldName[] {

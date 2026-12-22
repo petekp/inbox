@@ -24,8 +24,7 @@ const isMilestone = (b: Block): boolean => 'path' in b && b.path?.is === 'milest
 /**
  * The padding a block keeps inside its own box, above and below. It counts toward the space. A Closed fold pads
  * `LIST_MARGIN`, so its label sits that far under the last row's box while the two boxes meet. A dismissed PR pads
- * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves. A milestone folded to
- * its name pads nothing, as every other milestone, so milestones sit the same distance apart with or without a fold.
+ * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves. A milestone pads nothing.
  */
 export function padOf(b: Block): number {
   if (isClosedFold(b)) return LIST_MARGIN

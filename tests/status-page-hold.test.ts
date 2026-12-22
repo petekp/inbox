@@ -150,7 +150,7 @@ test('rendered-page hold: subjectInPlaceOf catches mark drift', () => {
   expect(renderedPageFailures(s, badMark, now).some(m => m.includes('in-place mark'))).toBe(true)
 })
 
-test('rendered-page hold & goalText(): idle marks, met milestones fold, and shownMilestones serialization', () => {
+test('rendered-page hold & goalText(): idle marks, a met goal’s milestones line, and shownMilestones serialization', () => {
   const sIdle = sessionWith({
     overview: overview({
       head: { title: 'Sync', description: 'Sync work' },
@@ -179,17 +179,18 @@ test('rendered-page hold & goalText(): idle marks, met milestones fold, and show
       ],
       subjects: [subject('s1', 'done', 'Archive bug', 'fixed', 4)],
       serves: { s1: 'm1' },
+      lastLookAt: minutes(6),
     }),
   })
   const metPage = statusPage(sMet, now)
-  expect(metPage.goal?.milestonesFold?.text).toBe('Fixes merged, 2.5 published')
+  expect(metPage.goal?.milestonesLine).toBe('Fixes merged, 2.5 published')
   expect(renderedPageFailures(sMet, metPage, now)).toEqual([])
   const text = pageText(metPage)
-  expect(text).toContain('› Fixes merged, 2.5 published')
+  expect(text).toContain('\nFixes merged, 2.5 published')
   expect(text).not.toContain('✓ Fixes merged')
 
-  const unfoldedBad = { ...metPage, goal: metPage.goal ? { ...metPage.goal, milestonesFold: null } : null }
-  expect(renderedPageFailures(sMet, unfoldedBad, now).some(m => m.includes('met goal milestones fold'))).toBe(true)
+  const unfoldedBad = { ...metPage, goal: metPage.goal ? { ...metPage.goal, milestonesLine: null } : null }
+  expect(renderedPageFailures(sMet, unfoldedBad, now).some(m => m.includes('met goal milestones line'))).toBe(true)
 })
 
 test('rendered-page hold: each row keeps the mark, name and milestone the saved Status gives it', () => {

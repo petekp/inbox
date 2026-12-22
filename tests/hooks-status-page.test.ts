@@ -212,7 +212,7 @@ test('the Status page says what it is for before the session has any work', asyn
   expect(await desktop.find({ text: /once the work starts\./ })).toBeDefined()
 })
 
-test('seen finished work folds into "N done" with no mark, a press unfolds it to list the finished rows one step in and a second folds it, and j selects the fold so f unfolds it, and desktop’s fold line takes its click and keeps a Status row’s mark column, so its text starts with its siblings’', async ($, on) => {
+test('finished work shows until a look ends, then leaves the page in the terminal and on desktop', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
@@ -225,40 +225,69 @@ test('seen finished work folds into "N done" with no mark, a press unfolds it to
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
+  expect(await pane.find({ key: 'status-s2' })).toBeDefined()
+  await clock.advance(LOOK_MIN_MS)
+  expect(await pane.find({ key: 'status-s2' })).toBeDefined()
+  await pane.press({ key: 'tab-key-needsYou' })
+  await clock.settle()
+  await pane.press({ key: 'tab-key-overview' })
+  await clock.settle()
+
+  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await clock.settle()
+  for (const look of [pane, desktop]) {
+    expect(await look.find({ key: 'status-s1' })).toBeDefined()
+    expect(await look.find({ key: 'status-s2' })).toBeUndefined()
+    expect(await look.find({ key: 'status-s3' })).toBeUndefined()
+    expect(await look.find({ text: /\bdone\b/ })).toBeUndefined()
+  }
+})
+
+test('a press unfolds the count of Other work and a second folds it, j selects it so f unfolds it, and desktop’s fold line takes its click and keeps a Status row’s mark column', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.paneState = { isShown: true, isFocused: true }
+  w.statusReply =
+    'HEAD: Pilot | Shipping the pilot\nNEW: working | Fixes | built\nNEW: working | Docs | drafted\nGOAL: Pilot ready to announce | working Fixes built; queued Announced\nSERVES: s1 | m1\nSERVES: s2 | -'
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'get the pilot ready', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Under way.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  await pane.press({ key: 'tab-key-overview' })
+  await clock.settle()
   await clock.advance(LOOK_MIN_MS)
   await pane.press({ key: 'tab-key-needsYou' })
   await clock.settle()
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
 
-  const foldLabel = async () => (await pane.find({ key: 'fold-status-done' }))?.props.label
-  expect(await foldLabel()).toBe('2 done\u00a0›')
-  expect((await pane.find({ key: 'status-done' }))?.text).not.toContain('✓')
   expect(await pane.find({ key: 'status-s2' })).toBeUndefined()
-  await pane.press({ key: 'fold-status-done' })
+  await pane.press({ key: 'fold-status-other-counts' })
   await clock.settle()
-  expect(await foldLabel()).toBe('2 done\u00a0v')
-  expect((await pane.find({ key: 'status-s2' }))?.text).toBe('✓Plan')
-  await pane.press({ key: 'fold-status-done' })
+  expect(await pane.find({ key: 'status-s2' })).toBeDefined()
+  await pane.press({ key: 'fold-status-other-counts' })
   await clock.settle()
   expect(await pane.find({ key: 'status-s2' })).toBeUndefined()
 
-  await pane.press({ key: 'next' })
+  for (let n = 0; n < 9 && !(await pane.find({ key: 'toggle-fold-other-counts-key' })); n++) {
+    await pane.press({ key: 'next' })
+    await clock.settle()
+  }
+  await pane.press({ key: 'toggle-fold-other-counts-key' })
   await clock.settle()
-  await pane.press({ key: 'toggle-fold-done-key' })
-  await clock.settle()
-  expect(await foldLabel()).toBe('2 done\u00a0v')
   expect(await pane.find({ key: 'status-s2' })).toBeDefined()
 
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await clock.settle()
-  const desktopFold = async () => (await desktop.find({ key: 'fold-status-done' }))?.props.props as FoldProps
-  expect(await desktop.find({ key: 'fold-status-done' })).toMatchObject({ type: 'Client' })
-  expect(await desktopFold()).toMatchObject({ label: '2 done', isUnfolded: true, status: { mark: null } })
-  await desktop.post({ isUnfolded: false }, { in: 'fold-status-done' })
+  const desktopFold = async () =>
+    (await desktop.find({ key: 'fold-status-other-counts' }))?.props.props as FoldProps | undefined
+  expect(await desktop.find({ key: 'fold-status-other-counts' })).toMatchObject({ type: 'Client' })
+  expect(await desktopFold()).toMatchObject({ isUnfolded: true, isStatusLine: true })
+  await desktop.post({ isUnfolded: false }, { in: 'fold-status-other-counts' })
   await clock.settle()
-  expect((await desktopFold()).isUnfolded).toBe(false)
+  expect((await desktopFold())?.isUnfolded).toBe(false)
   expect(await desktop.find({ key: 'status-s2' })).toBeUndefined()
-  expect(await foldLabel()).toBe('2 done\u00a0›')
 })

@@ -62,7 +62,6 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'collapse',
   'fold',
   'status-fold',
-  'status-earlier',
   'earlier',
   'show-options',
   'fold-all',
@@ -92,7 +91,6 @@ function resetUi(ui: UiState, now: number): UiState {
     unfolded: ui.unfolded,
     closedAll: ui.closedAll,
     statusUnfolded: ui.statusUnfolded,
-    statusEarlier: ui.statusEarlier,
     optionsShown: ui.optionsShown,
   }
 }
@@ -204,8 +202,6 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return withCommands(setFold(ui, e.fold, e.isOpen))
     case 'status-fold':
       return withCommands(setStatusFold(ui, e.id, e.isOpen))
-    case 'status-earlier':
-      return withCommands({ ...ui, statusEarlier: { ...ui.statusEarlier, [e.id]: (ui.statusEarlier[e.id] ?? 0) + 1 } })
     case 'earlier':
       return withCommands({ ...ui, closedAll: [...ui.closedAll, e.fold] })
     case 'show-options':

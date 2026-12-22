@@ -35,7 +35,7 @@ From `GLOSSARY.md`: SessionStatus, Head, Subject, Child, Stall words, Last look,
 - **Where it stands:** the few words on the line under a subject's name.
 - **Was line:** a line under a subject that names the plan a change replaced, as "↩ Prev: last-write-wins", or a piece merged into it, as "merged in: Banner on hover".
 - **Link:** the Status call's tie from an open ask or a child to the subject it belongs to.
-- **Fold:** one line that stands for several rows: "○ 2 more", or a done fold, "▸ 3 done", which a press opens to list them.
+- **Fold:** one line that stands for several rows, as "○ 2 more".
 - **Last changed:** when a subject's status or meaning last changed. It sets whether a row changed since the last look, and its place among rows of the same status.
 - **Last checked:** when an Status call last read the work, whatever it answered.
 - **Property:** something true of a good Status that a person can check by reading the page, knowing what happened in the session.

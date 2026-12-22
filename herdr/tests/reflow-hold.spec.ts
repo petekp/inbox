@@ -173,17 +173,17 @@ test('a hidden copy names each moving part apart from the lines it measures for,
 function heldFirstDraws() {
   const reflow = new ReflowHold()
   const heights = new Heights()
-  const drawAt = (page: Page, isDoneFoldLevel: boolean, now: number, extra: Block[] = []) => {
+  const drawAt = (page: Page, now: number, extra: Block[] = []) => {
     const base = paintOf(new Map(), heights, () => false, now, new Map(), PANE, new HeldFades(), new BoxAims())
-    const paint = { ...base, step: page.step, statusInset: page.inset, isDoneFoldLevel, reflow }
+    const paint = { ...base, step: page.step, statusInset: page.inset, reflow }
 
     return reflow.begin([...page.blocks, ...extra], paint)
   }
-  drawAt(openPage(), false, 1_000_000)
+  drawAt(openPage(), 1_000_000)
   const met = metPage()
   const arrived = met.blocks.map(b => ({ ...b, id: `${b.id} arrived` }))
 
-  return { reflow, held: drawAt(met, true, 1_000_000 + FRAME_MS, arrived), met }
+  return { held: drawAt(met, 1_000_000 + FRAME_MS, arrived), met }
 }
 
 test('a block that first draws while a met goal holds its milestones draws at the met inset, not the open goal’s', () => {
@@ -193,13 +193,4 @@ test('a block that first draws while a met goal holds its milestones draws at th
   expect(arrived?.isAtText).toBe(true)
   expect(held.p.statusInset).toBe(met.inset)
   expect(met.inset).toBeGreaterThan(0)
-})
-
-test('the Status rows level with their done folds only when the held lines move, or at once when the width changes', () => {
-  const { reflow, held } = heldFirstDraws()
-  const now = 1_000_000 + 2 * FRAME_MS
-
-  expect(held.p.isDoneFoldLevel).toBe(false)
-  expect(reflow.levelFor(true, held.p.rowTextRoom, now)).toBe(false)
-  expect(reflow.levelFor(true, held.p.rowTextRoom + 40, now)).toBe(true)
 })

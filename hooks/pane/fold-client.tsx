@@ -22,16 +22,14 @@ export type FoldProps = {
   frameInsetCells: number
   /** A null color is the theme's own. */
   colors: { rest: string | null; text: string | null; hoverText: string | null; pressed: string | null }
-  /**
-   * Set on a Status line, whose frames keep their mark a cell clear of the text: the mark the line draws there, if any.
-   */
-  status?: { mark: { text: string; color: string | null } | null }
+  /** Set on a Status line, whose frames keep their mark a cell clear of the text. */
+  isStatusLine?: true
 }
 
 /** A no-break space, so a chevron never wraps onto a line of its own. */
 const NO_BREAK = '\u00a0'
 
-const markColumnCells = (props: FoldProps) => (props.status ? props.markCells + 1 : props.markCells)
+const markColumnCells = (props: FoldProps) => (props.isStatusLine ? props.markCells + 1 : props.markCells)
 
 /** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
 type State = { hover: boolean; isDown: boolean; isAll: boolean }
@@ -76,16 +74,7 @@ export function foldTree(
     paddingY: props.padY * padScale,
     ...(props.colors.rest ? { backgroundColor: props.colors.rest } : {}),
     children: [
-      Box({
-        width: markColumnCells(props),
-        flexShrink: 0,
-        children: props.status?.mark
-          ? Text({
-              ...(props.status.mark.color ? { color: props.status.mark.color } : {}),
-              children: props.status.mark.text,
-            })
-          : [],
-      }),
+      Box({ width: markColumnCells(props), flexShrink: 0, children: [] }),
       Box({
         ...fill,
         marginLeft: -props.pad,

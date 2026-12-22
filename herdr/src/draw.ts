@@ -64,7 +64,6 @@ export type LookUi = {
   closedAll: FoldKind[]
   optionsShown: string[]
   statusUnfolded: string[]
-  statusEarlier: Record<string, number>
   typing: string | null
 }
 
@@ -90,8 +89,6 @@ export type LookScreen = {
   pressNote: { text: string; isError: boolean } | null
   /** The session's host stopped reading its presses, which every tab says at its top, or null. */
   pressReading: PressReadingScreen | null
-  /** Whether the pane is too narrow for the Status page's deepest rows, so an open done fold's rows sit level with it. */
-  isDoneFoldLevel?: boolean
 }
 
 const markOf = (m: ResultMark | null): Mark | null =>
@@ -408,9 +405,7 @@ function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
     return statusBlocks(screen.view, {
       isUnfolded: id => ui.statusUnfolded.includes(id),
       isCollapsed: id => screen.view.collapsed.includes(id),
-      presses: id => ui.statusEarlier[id] ?? 0,
       goalField,
-      isDoneFoldLevel: screen.isDoneFoldLevel === true,
     })
   }
   if (ui.tab === 'prs') return prTabBlocks(screen, ui)

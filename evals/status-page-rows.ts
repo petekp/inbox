@@ -21,7 +21,7 @@ type Place = { row: StatusRow & { kind: 'subject' }; milestoneId: string | null 
 function subjectRowsOf(rows: readonly StatusRow[], milestoneId: string | null): Place[] {
   return rows.flatMap(row => {
     if (row.kind === 'subject') return [{ row, milestoneId }]
-    return row.kind === 'done-fold' || row.kind === 'counts' ? subjectRowsOf(row.rows, milestoneId) : []
+    return row.kind === 'counts' ? subjectRowsOf(row.rows, milestoneId) : []
   })
 }
 

@@ -69,9 +69,8 @@ test("when a Status moves subjects into a new goal's milestones and back, the ro
       'c3',
       'c4',
       's5',
+      'c6',
       's4',
-      'done',
-      'other-done',
     ])
     assert.deepEqual(ids(toMilestones.later), ['m5'])
     assert.equal(drawnRows.get('later-m5')?.track.state, 'entering')
@@ -83,7 +82,6 @@ test("when a Status moves subjects into a new goal's milestones and back, the ro
       's2',
       's2-ask',
       'c5',
-      'other-done',
       's3',
       's3-ask',
       's1',
@@ -91,8 +89,8 @@ test("when a Status moves subjects into a new goal's milestones and back, the ro
       'c3',
       'c4',
       's5',
+      'c6',
       's4',
-      'done',
     ])
     assert.equal(drawnRows.get('later-m5')?.track.state, 'leaving')
   } finally {

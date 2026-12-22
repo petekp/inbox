@@ -92,7 +92,7 @@ Exit condition: compare the complete shared row/action outputs and representativ
 
 ### 5. Complete Status, PRs and supported hosts
 
-Restore the full Status hierarchy, goal and milestone presentation, goal editing/removal, ask navigation, named and done folds, child-session state, idle ages and failure handling. Report only Status rows actually visible on that viewer. Browsing the session directory must not mark every session's Status as seen.
+Restore the full Status hierarchy, goal and milestone presentation, goal editing/removal, ask navigation, named folds, child-session state, idle ages and failure handling. Report only Status rows actually visible on that viewer. Browsing the session directory must not mark every session's Status as seen.
 
 Implement the complete PR view from the shared PR plans: groups, review threads, checks, agent ordering, changed-since-order state, rank again, refresh, clear finished PRs, settling and Undo. Preserve sign-in, rate-limit and partial-fetch notices. Keep GitHub operations on the owning host and show their result on the relevant row.
 

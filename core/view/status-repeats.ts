@@ -4,7 +4,6 @@ import { statusListRows, type IsCollapsed } from './status-folds'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
-import { textBeyondName } from './status-page-parts'
 
 /** Whether `text` holds every key word of `name`, as `stems` gives them. */
 function holdsEveryWordOf(text: string, name: string): boolean {
@@ -58,34 +57,12 @@ export function subjectInPlaceOf(o: SessionStatus, m: Milestone, items: readonly
 }
 
 /**
- * Which subjects repeat open milestone `m`: done ones that serve it and are named alike. While new each draws without
- * its name, and once seen each goes into the milestone's done fold, even alone, so the milestone's name draws once.
+ * Which subjects repeat open milestone `m`: done ones that serve it and are named alike. Each draws where it stands in
+ * place of its name, so the milestone's name draws once.
  */
 export function doneRepeatOf(o: SessionStatus, m: Milestone): (x: Subject) => boolean {
   return x =>
     isOpen(m) && x.into === null && o.serves[x.id] === m.id && x.status === 'done' && isNamedAlike(m.name, x.name)
-}
-
-/**
- * Where a part's unseen closed work goes when some of it repeats the part's milestone. `rows` are the closed rows, at
- * most `rowCount`: repeats first, so the named fold never names one. `named` is the rest the named fold names. `folded`
- * goes into the done fold at once: a repeat with no line beyond its name, since its row would show nothing, and a
- * repeat past the rows. A folded repeat's delegate rows draw under the milestone.
- */
-export function doneRepeatPlaces(
-  unseen: Subject[],
-  isRepeat: (x: Subject) => boolean,
-  rowCount: number,
-): { rows: Subject[]; named: Subject[]; folded: Subject[] } {
-  const keepsRow = (x: Subject) => textBeyondName(x.name, x.text) !== null
-  const ordered = [...unseen.filter(x => isRepeat(x) && keepsRow(x)), ...unseen.filter(x => !isRepeat(x))]
-  const past = ordered.slice(rowCount)
-
-  return {
-    rows: ordered.slice(0, rowCount),
-    named: past.filter(x => !isRepeat(x)),
-    folded: [...unseen.filter(x => isRepeat(x) && !keepsRow(x)), ...past.filter(isRepeat)],
-  }
 }
 
 /**
@@ -105,8 +82,8 @@ function isTitleRepeated(title: string, subjects: readonly Subject[], rows: read
 
 /**
  * The head's `part` row over `rows`, while the head is apart from the goal: while no goal is set, or once the goal is
- * met. A part that would head nothing is left out: with `rows` empty, the head draws only while no goal is set and it
- * has a description.
+ * met. With `rows` empty, a met goal's head is left out, and with no goal it draws while it has a description or the
+ * session has work, so a page whose work is all finished and seen still says what the session is about.
  */
 export function headPart(
   head: StatusPage['head'],
@@ -116,9 +93,9 @@ export function headPart(
 ): StatusRow[] {
   if (head === null || (goal !== null && !goal.isMet)) return []
   const title = goal === null && isTitleRepeated(head.title, subjects, rows) ? null : head.title
-  const hasContentUnder = rows.length > 0 || (goal === null && head.description !== null)
+  const isPageSubject = goal === null && (head.description !== null || subjects.length > 0)
 
-  return hasContentUnder && (title ?? head.description) !== null
+  return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null
     ? [{ kind: 'part', id: 'head', depth: 0, text: title, description: head.description, isTitle: true }]
     : []
 }
@@ -150,7 +127,6 @@ export function milestoneAsSubject(
     mark: row.mark,
     tone: isHeldTone(m.tone) ? m.tone : row.tone,
     name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
-    foldId: null,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
     was: row.was,

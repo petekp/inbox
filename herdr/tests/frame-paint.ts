@@ -55,7 +55,6 @@ export function paintOf(
     idScope: '',
     step: nesting.step,
     statusInset: nesting.inset,
-    isDoneFoldLevel: nesting.isDoneFoldLevel,
     ...(rowTextRoom === undefined ? {} : { rowTextRoom }),
   } as unknown as Paint
 }

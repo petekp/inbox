@@ -134,20 +134,14 @@ test('a sample saved without a Status is replaced, and the sample session carrie
   const page = sessionView(demoSession(1_000_000, 'Claude'), 1_000_000, 1000, NO_HOLDS).statusPage
   expect(page.head?.title).toBe('Pinch to dismiss')
   expect(page.goal?.milestones.map(m => m.rows.map(r => r.kind))).toEqual([
-    ['subject'],
+    [],
     [],
     ['subject', 'child', 'child', 'child'],
     ['subject', 'ask'],
     ['subject'],
   ])
-  expect(page.goal?.milestones.map(m => [m.place, m.foldId])).toEqual([
-    ['done', 'm4-done'],
-    ['done', null],
-    ['now', null],
-    ['next', null],
-    ['later', null],
-  ])
-  expect(page.rows.map(r => r.kind)).toEqual(['part', 'subject', 'ask', 'child', 'done-fold'])
+  expect(page.goal?.milestones.map(m => m.place)).toEqual(['done', 'done', 'now', 'next', 'later'])
+  expect(page.rows.map(r => r.kind)).toEqual(['part', 'subject', 'ask', 'child', 'child'])
 })
 
 test('a conversation start carries the head and where each open subject stands, not on a resume the guidance, and nothing for an empty session', () => {
