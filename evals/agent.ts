@@ -27,7 +27,7 @@ import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './e
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { IsolationError } from './eval-errors'
 import { isPathWithin } from './eval-isolation'
-import { earlierRuns, provenance, resultsPath, sha256, writeResults } from './eval-receipts'
+import { earlierRuns, provenance, resultsPath, writeResults } from './eval-receipts'
 import { assertCodexOffersOnlyProbe, CODEX_ISOLATION_CONFIG, codexEnv } from './codex-isolation'
 import {
   finish,
