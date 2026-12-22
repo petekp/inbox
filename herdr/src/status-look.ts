@@ -35,6 +35,8 @@ const LOOK_GAP_MS = 3 * LOOK_TICK_MS
 /**
  * The look's own pane: `knownPane`, the one its props lead to, else the tab's one inbox pane, else, among several, the
  * one the `inbox.panel` label names on the terminal the look follows. A panel opened with no props has no known pane.
+ * A panel split beside a terminal takes no pane by guess, since the tab's one inbox pane may be another panel's: until
+ * the host labels that terminal it has none, and after that it keeps the pane it had, `current`, while that is open.
  */
 export function ownPaneId(
   knownPane: string | undefined,
@@ -42,8 +44,10 @@ export function ownPaneId(
   tab: string,
   terminals: readonly { address: string; labels?: Record<string, string> | null }[],
   followed: string | null,
+  { isBeside, current }: { isBeside: boolean; current: string | undefined },
 ): string | undefined {
   if (knownPane) return knownPane
+  if (isBeside) return panes.some(p => p.pane === current && p.mod === 'inbox') ? current : undefined
   const inboxPanes = panes.filter(p => p.tab === tab && p.mod === 'inbox').map(p => p.pane)
   if (inboxPanes.length === 1) return inboxPanes[0]
   const labelled = terminals.find(t => t.address === followed)?.labels?.[PANEL_LABEL]

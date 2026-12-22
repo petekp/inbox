@@ -364,7 +364,8 @@ export default class Inbox extends View {
     )
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
     const ownPane = placement.pane ?? splitPaneOf(placement.beside, paneList, terminalRecords)
-    const besidePane = placement.beside === undefined ? undefined : ownPane
+    const isBeside = placement.beside !== undefined
+    const besidePane = isBeside ? ownPane : undefined
     const { shared, setShared } = herdr as Partial<Pick<typeof herdr, 'shared' | 'setShared'>>
     const beside = besidePanesOf(shared?.(BESIDE_PANES_KEY), paneList, besidePane)
     if (beside.isChanged && setShared) cx.spawn(async () => setShared(BESIDE_PANES_KEY, beside.listed))
@@ -373,7 +374,8 @@ export default class Inbox extends View {
     const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
     this.followed = follow(where, this.tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.followed.is !== 'no-terminal') this.last = this.followed.terminal
-    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last)
+    this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last, { isBeside, current: this.pane })
+    this.width.tracked(cx)
     labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last)
     this.shownView = this.settledView()
     if (isPinnedScope(this.shownView.scope)) {

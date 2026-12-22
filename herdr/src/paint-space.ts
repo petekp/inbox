@@ -221,10 +221,14 @@ function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above)
 }
 
+/** Half of a banner's border: the most a banner's box may still hide as its new form starts to fade in. */
+const BANNER_SLACK_PX = 0.5
+
 /**
  * The heights a block that changes whole fades between (`kindFadeEl`): its new form's, once measured, the height its box
  * springs from, and when that box took its aim. A block that keeps its kind measures its new form under the swap's
- * `formKey` and springs from the height the swap kept, since its own key still holds its former form's height.
+ * `formKey` and springs from the height the swap kept, since its own key still holds its former form's height. A banner
+ * ends in its border, so its new form waits until its box shows the border.
  */
 function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint) {
   const height = s.isOut
@@ -234,7 +238,9 @@ function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint) {
       : fitHeight(b, { ...m, former: null }, p)
   const from = (s.formKey !== null ? s.fromHeight : fitHeight(s.from, undefined, p)) ?? height
 
-  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now }
+  const slackPx = b.kind === 'banner' ? BANNER_SLACK_PX : undefined
+
+  return { height, from, boxAt: p.boxes.at(contentBoxId(b.id, m)) ?? p.now, slackPx }
 }
 
 /**
