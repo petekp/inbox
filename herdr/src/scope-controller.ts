@@ -7,6 +7,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import { isSelectableRow, type Block, type Button } from './blocks'
 import type { TabCell } from './draw'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
+import type { ReadHooks } from './entry-reads'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { handleScopedKey } from './scope-keys'
 import { isScopedFold, scopedFoldAll, scopedFoldsIn } from './fold-all'
@@ -27,6 +28,15 @@ const SCOPED_REFRESH_MS = 3_000
 
 /** The one key of `refreshes`: a refresh reads every session. */
 const EVERY_SESSION = 'every-session'
+
+/** What the look does as the scope moves, and as its sessions are read in the task of `cx`. */
+type ScopeHooks = {
+  isSessionTyping?(): boolean
+  onPin?(): void
+  onField?(isMove: boolean): void
+  onMoved?(): void
+  readHooks?(cx: ScopeContext): ReadHooks
+}
 
 export class ScopeController {
   scope: PaneScope = { kind: 'follow' }
@@ -57,27 +67,14 @@ export class ScopeController {
   private readonly refreshes = new ReadGate()
   private isScreenVisible: () => boolean = () => true
   private pressSeq = 1
-  private isSessionTyping: () => boolean
   private readonly resumeAll = new ResumeAll()
   readonly sentReplies = new SentReplies()
-  private onPin?: () => void
-  private onField?: (isMove: boolean) => void
-  private onMoved?: () => void
 
   constructor(
     placeOn: (machine: string | null, labelledHome?: string | null) => Place,
-    hooks?: {
-      isSessionTyping?: () => boolean
-      onPin?: () => void
-      onField?: (isMove: boolean) => void
-      onMoved?: () => void
-    },
+    private readonly hooks: ScopeHooks = {},
   ) {
     this.provider = new HerdrProvider(placeOn)
-    this.isSessionTyping = hooks?.isSessionTyping ?? (() => false)
-    this.onPin = hooks?.onPin
-    this.onField = hooks?.onField
-    this.onMoved = hooks?.onMoved
   }
 
   get showQuietStatus(): boolean {
@@ -114,7 +111,7 @@ export class ScopeController {
     this.isHelpShown = false
     this.clearTyping()
     this.moved()
-    this.onPin?.()
+    this.hooks.onPin?.()
     cx.notify()
   }
 
@@ -127,7 +124,7 @@ export class ScopeController {
       this.isHelpShown = false
       this.clearTyping()
       this.moved()
-      this.onPin?.()
+      this.hooks.onPin?.()
       cx.notify()
       return
     }
@@ -149,7 +146,7 @@ export class ScopeController {
 
   private moved(): void {
     this.moves += 1
-    this.onMoved?.()
+    this.hooks.onMoved?.()
   }
 
   syncTerminals(
@@ -165,16 +162,20 @@ export class ScopeController {
   /** Herdr can refuse a task. A later tick can retry the same read. */
   private refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
-      await this.provider.refresh(runCx, true, Date.now(), () => runCx.notify())
+      await this.readAll(runCx)
       if (this.settleReplies()) runCx.notify()
     })
+  }
+
+  private readAll(cx: ScopeContext): Promise<boolean> {
+    return this.provider.refresh(cx, true, Date.now(), this.hooks.readHooks?.(cx) ?? { changed: () => cx.notify() })
   }
 
   private clearTyping(): void {
     if (this.typing === null) return
     this.typing = null
     this.typingHint = null
-    this.onField?.(false)
+    this.hooks.onField?.(false)
   }
 
   openField(blockId: string, hint: string, cx: ScopeContext): void {
@@ -184,7 +185,7 @@ export class ScopeController {
     this.typing = blockId
     this.typingHint = hint
     this.moved()
-    this.onField?.(true)
+    this.hooks.onField?.(true)
     cx.notify()
   }
 
@@ -201,7 +202,7 @@ export class ScopeController {
     this.typing = null
     this.typingHint = null
     this.moved()
-    this.onField?.(false)
+    this.hooks.onField?.(false)
     cx.notify()
   }
 
@@ -242,7 +243,7 @@ export class ScopeController {
     const { sessionKey, rowId } = target
     const view = this.provider.entryOf(sessionKey)?.view
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
-    this.onField?.(false)
+    this.hooks.onField?.(false)
     cx.notify()
   }
 
@@ -251,7 +252,7 @@ export class ScopeController {
     this.selectedKey = blockId
     this.typing = blockId
     this.typingHint = hint
-    this.onField?.(false)
+    this.hooks.onField?.(false)
   }
 
   /**
@@ -278,7 +279,7 @@ export class ScopeController {
     this.isHelpShown = false
     this.clearTyping()
     this.moved()
-    if (isPinnedScope(next)) this.onPin?.()
+    if (isPinnedScope(next)) this.hooks.onPin?.()
     cx.notify()
     if (this.isPinned()) this.refresh(cx)
   }
@@ -412,7 +413,7 @@ export class ScopeController {
   }
 
   private readonly readAfterPress = async (cx: ScopeContext): Promise<void> => {
-    await this.provider.refresh(cx, false, Date.now())
+    await this.readAll(cx)
     this.settleReplies()
     cx.notify()
   }
@@ -478,7 +479,7 @@ export class ScopeController {
       single,
       sup,
       this.typing !== null,
-      this.isSessionTyping(),
+      this.hooks.isSessionTyping?.() ?? false,
     )
   }
 

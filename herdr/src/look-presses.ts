@@ -1,92 +1,70 @@
-import type { ReadSession } from '../../core/remote/herdr-read'
-import type { SessionView } from '../../core/view/session-view'
-import type { UiCommand, UiEvent } from '../../core/view/ui-controller-types'
+import type { UiCommand } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import { buttonOf, pressSending } from './controller'
+import type { CachedSession, HerdrProvider } from './herdr-provider'
 import type { PressQueue } from './press-queue'
 import { runHere } from './run-here'
 import type { HereIo } from './run-here'
 
-type Read = Extract<ReadSession, { is: 'read' }>
-
 type Timer = { cancel(): void }
 
-/** The parts of the look's context that its presses use. */
-type LookContext = {
+/** The parts of the look's context that a session page and its presses use. */
+export type LookContext = {
   spawn(body: (cx: LookContext) => Promise<void>): unknown
   timer: { after(ms: number, fn: (cx: LookContext) => void): Timer }
   notify(): void
   write_to_clipboard(text: string): void
 }
 
-/** What the presses use of the look. */
-type Look = {
-  queue: PressQueue
-  sessionId: string | null
-  readSession: Read | null
-  blocks: Block[]
+/** What the presses use of the page they were made on. */
+type PressedPage = {
+  entry: CachedSession | null
   outTimer: Timer | null
-  viewCache: { publishedAt(now: number): SessionView | null }
-  apply(events: UiEvent[], cx: LookContext): void
-  endPresses(cx: LookContext): boolean
-  load(sessionId: string, cx: LookContext): void
+  isCurrent(): boolean
+  /** Gives the controller how its presses ended, and draws. */
+  hearPresses(cx: LookContext): void
+  load(cx: LookContext): void
 }
 
-/** The Herdr app calls the presses use, which only `herdr/src/main.ts` imports. */
-type App = {
-  appHome(): string
-  machine: string | null
+/** What the presses use of the pane: the blocks it drew last, and how it sends a press and runs an open or a copy. */
+export interface PressPane {
+  blocks: Block[]
+  scopes: { provider: Pick<HerdrProvider, 'send'> }
   hereIo(projectFolder: string | null, machine: string | null, cx: LookContext): HereIo
 }
 
 /**
- * Sends a press the controller made through the queue: the look runs its opens and copies, with the task's
- * clipboard, then writes the press file and wakes the host on the terminal the session file names. The press reads the
- * session as its host published it, since its host applies it to that.
+ * Sends a press the controller of `page` made to that page's session: the look runs its opens and copies, with the
+ * task's clipboard, then writes the press file and wakes the host on the terminal the session file names.
  */
 export function sendPress(
-  look: Look,
-  app: App,
+  page: PressedPage,
+  pane: PressPane,
   c: Extract<UiCommand, { kind: 'press' }>,
   from: Button | null,
   cx: LookContext,
 ): void {
-  const at = { appHome: app.appHome(), machine: app.machine, sessionId: look.sessionId, read: look.readSession }
-  const view = look.viewCache.publishedAt(Date.now())
-  const { target, options } = pressSending(c, from ?? buttonOf(look.blocks, c.press), at, view)
-  const sent = look.queue.send(target, c.press, options)
+  const { entry } = page
+  if (entry === null) return
+  const options = pressSending(c, from ?? buttonOf(pane.blocks, c.press), entry.view)
+  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when: c.when }, options)
   if (sent.is === 'refused') return
-  const queue = look.queue
-  const projectFolder = target?.projectFolder ?? null
+  const { queue, machine, readable } = entry
+  const projectFolder = readable?.projectFolder ?? null
   try {
     cx.spawn(async cx => {
       await sent.finish(
-        (effects, pending) => runHere(effects, pending, app.hereIo(projectFolder, app.machine, cx)),
+        (effects, pending) => runHere(effects, pending, pane.hereIo(projectFolder, machine, cx)),
         () => cx.notify(),
       )
       fadeLines(queue, cx)
-      if (queue !== look.queue) return
-      if (!look.endPresses(cx)) cx.notify()
-      checkOutsAt(look, queue.nextCheckAt(), cx)
+      if (!page.isCurrent()) return cx.notify()
+      page.hearPresses(cx)
+      checkOuts(page, queue, cx)
     })
   } catch (e) {
     sent.drop(String(e))
-    if (!look.endPresses(cx)) cx.notify()
   }
-}
-
-/**
- * Ends the presses the read `read` answers: a row that changed, the host's last press, or one with no answer in
- * time. A row compares with the session as its host published it, without the presses the look draws applied.
- */
-export async function settlePresses(look: Look, read: Read, cx: LookContext): Promise<void> {
-  const queue = look.queue
-  const view = look.viewCache.publishedAt(Date.now())
-  if (view === null || !queue.isAwaiting()) return
-  await queue.settle(view, read.lastPress, read.envelope.agent, cx.timer)
-  if (queue !== look.queue) return
-  if (!look.endPresses(cx)) cx.notify()
-  checkOutsAt(look, queue.nextCheckAt(), cx)
 }
 
 /** Takes away each line of opens that ran with no host to tell once its time ends, until none is left, and draws. */
@@ -100,12 +78,9 @@ function fadeLines(queue: PressQueue, cx: LookContext): void {
   })
 }
 
-/** Reads the session again at `at`, when a press still out next needs a read. */
-function checkOutsAt(look: Look, at: number | null, cx: LookContext): void {
-  look.outTimer?.cancel()
-  const sessionId = look.sessionId
-  look.outTimer =
-    at === null || sessionId === null
-      ? null
-      : cx.timer.after(Math.max(0, at - Date.now()), cx => look.load(sessionId, cx))
+/** Reads the session of `page` again when a press still out in its `queue` next needs a read. */
+export function checkOuts(page: Pick<PressedPage, 'outTimer' | 'load'>, queue: PressQueue, cx: LookContext): void {
+  page.outTimer?.cancel()
+  const at = queue.nextCheckAt()
+  page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), cx => page.load(cx))
 }

@@ -1,0 +1,253 @@
+import type { SessionKey } from '../../core/domain/session-tree'
+import type { ReadSession } from '../../core/remote/herdr-read'
+import type { SessionView } from '../../core/view/session-view'
+import type { ShownPress } from '../../core/view/shown-press'
+import type { ShownTab } from '../../core/view/tabs'
+import { keptUiStates } from '../../core/view/ui-controller'
+import { closed, opened } from '../../core/view/ui-controller-tabs'
+import { freshUi } from '../../core/view/ui-controller-types'
+import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
+import type { Button } from './blocks'
+import type { CollapseSaves } from './collapse'
+import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove } from './controller'
+import type { CachedSession } from './herdr-provider'
+import { checkOuts, sendPress, type LookContext, type PressPane } from './look-presses'
+import type { PressQueue } from './press-queue'
+import type { HeldRead, Unreachable } from './reads'
+import { ViewCache } from './view-cache'
+import { scheduleWake } from './wake'
+
+type Timer = { cancel(): void }
+type Read = Extract<ReadSession, { is: 'read' }>
+
+/** What a page uses of the pane, which draws one page at a time. */
+export interface PagePane extends PressPane {
+  collapses: CollapseSaves
+  /** The queue of a page with no session, which sends nothing. */
+  readonly idleQueue: PressQueue
+  /** Whether `page` is the one the pane goes to when it shows no Group or All page. */
+  isCurrent(page: SessionPage): boolean
+  /** Runs before a move of the person's changes `page`. */
+  moving(page: SessionPage, now: number): void
+  /** Runs once `page` took a read, before its controller hears of it. */
+  tookRead(page: SessionPage, now: number): void
+  /** Runs once `events` changed `page`, before their commands. */
+  applied(page: SessionPage, events: readonly UiEvent[], isMove: boolean, now: number): void
+  startOver(tab: ShownTab): void
+  /** Reads session `key`. With `isCheck`, an unchanged file changes nothing. */
+  read(key: SessionKey, cx: LookContext, isCheck: boolean): void
+}
+
+/**
+ * One session's own page: the shared controller's state for it, over the session as the provider holds it. Everything
+ * it reads and sends goes to its own session, whichever page the pane shows by then. A page with no `entry` stands for
+ * a terminal with no session, and has only its tab and Help.
+ */
+export class SessionPage {
+  /** The last read the controller heard, which the page draws. */
+  read: HeldRead | null = null
+  /** The presses drawn applied when the controller last heard a read. */
+  private shownRead: readonly ShownPress[] = []
+  /** Whether the controller has heard a read since the pane came to the page. */
+  private isOpened = false
+  /** The next read for the presses still out, and the controller's next wake. */
+  outTimer: Timer | null = null
+  wake: { at: number; isRead: boolean; timer: Timer } | null = null
+  readonly viewCache = new ViewCache(() => {
+    const { readSession: read, ui, queue, machine } = this
+    return read && { read, ui, shown: queue.shown, machine }
+  })
+
+  constructor(
+    public entry: CachedSession | null,
+    private readonly pane: PagePane,
+    public ui: UiState = freshUi(HERDR_LOOK),
+    /** When the pane last came to the page, or left it. */
+    public shownAt = Date.now(),
+  ) {}
+
+  get key(): SessionKey | null {
+    return this.entry?.sessionKey ?? null
+  }
+
+  /** The machine the session's host runs on, null for this computer. */
+  get machine(): string | null {
+    return this.entry?.machine ?? null
+  }
+
+  get unreachable(): Unreachable | null {
+    return this.entry?.held.unreachable ?? null
+  }
+
+  get queue(): PressQueue {
+    return this.entry?.queue ?? this.pane.idleQueue
+  }
+
+  get readSession(): Read | null {
+    return this.read?.is === 'read' ? this.read : null
+  }
+
+  /** The session's view at `now`, with the rows and notes the controller holds, or null before a read. */
+  viewAt(now: number): SessionView | null {
+    return this.viewCache.at(now)
+  }
+
+  isCurrent(): boolean {
+    return this.pane.isCurrent(this)
+  }
+
+  /**
+   * Brings the page into view, in the draw that shows it. It shows what the provider holds of the session at once, with
+   * the view built for the Group and All pages. A page that holds a row, such as one with a draft, needs a view of its
+   * own: that draw shows the page as it was, and a timer builds the view, since a build can overrun a draw.
+   */
+  enter(cx: LookContext): void {
+    if (this.entry === null) return
+    const now = Date.now()
+    const { shown } = this.entry
+    const { read } = this.entry.held
+    const isHeard = this.isOpened && read === this.read
+    if (read?.is === 'read' && !isHeard) {
+      const ui = this.isOpened ? this.ui : opened(this.ui, this.shownAt)
+      const { queue, machine } = this
+      const isViewBuilt = shown !== null && shown.read === read && shown.presses === queue.shown
+      if (isViewBuilt && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, shown.view, now)) {
+        this.ui = ui
+        this.hear(read, cx, shown.view)
+      } else cx.timer.after(0, cx => this.isCurrent() && this.took(cx))
+    } else if (!isHeard) this.read = read
+    this.load(cx, true)
+  }
+
+  /** Stops the page's timers and closes what is open on it. Its drafts and presses stay. */
+  leave(now: number): void {
+    this.ui = closed(this.ui)
+    this.shownAt = now
+    this.isOpened = false
+    this.outTimer?.cancel()
+    this.outTimer = null
+    this.wake?.timer.cancel()
+    this.wake = null
+    this.viewCache.rest()
+  }
+
+  /** Takes what the provider holds of the session, once a read changed it, and draws. */
+  took(cx: LookContext): void {
+    const held = this.entry?.held.read ?? null
+    const isNew = held !== this.read || !this.isOpened
+    if (isNew && held?.is === 'read') {
+      if (!this.isOpened) this.ui = opened(this.ui, this.shownAt)
+      this.hear(held, cx)
+      this.viewCache.prepare(cx)
+    } else {
+      this.read = held
+      this.pane.tookRead(this, Date.now())
+    }
+    cx.notify()
+  }
+
+  private hear(read: Read, cx: LookContext, view?: SessionView): void {
+    this.isOpened = true
+    this.read = read
+    this.pane.tookRead(this, Date.now())
+    this.advance([{ type: 'read', host: hostFactsOf(read) }], cx, null, view)
+  }
+
+  /** Gives the controller how its presses went, once a read checked them, and draws. */
+  settled(cx: LookContext): void {
+    this.hearPresses(cx)
+    checkOuts(this, this.queue, cx)
+  }
+
+  /** Gives the controller how the presses that ended since the last call went, and draws. */
+  hearPresses(cx: LookContext): void {
+    if (this.hearEnds(cx) || this.hearShown(cx)) this.viewCache.prepare(cx)
+    cx.notify()
+  }
+
+  load(cx: LookContext, isCheck = false): void {
+    if (this.key !== null) this.pane.read(this.key, cx, isCheck)
+  }
+
+  /** Runs `events` through the shared controller, as `advance` does, and draws when they changed what is drawn. */
+  apply(events: UiEvent[], cx: LookContext, from: Button | null = null): void {
+    const isDrawn = this.advance(events, cx, from)
+    if (this.isCurrent()) this.viewCache.prepare(cx)
+    if (isDrawn) cx.notify()
+  }
+
+  /**
+   * Runs `events` through the shared controller, then its commands, then the answers of presses that ended. Gives
+   * whether that changed what is drawn: list use and typing do so only when their commands do. An event from a button
+   * drawn before the pane left the page runs here too, so its press goes to this page's session.
+   */
+  private advance(events: UiEvent[], cx: LookContext, from: Button | null = null, given?: SessionView): boolean {
+    const now = Date.now()
+    const view = given ?? this.viewAt(now)
+    if (view === null) {
+      const help = events.find(e => e.type === 'show-help')
+      if (help) this.ui = { ...this.ui, isHelpShown: help.isShown }
+      return help !== undefined
+    }
+    const isMove = events.some(isLookMove)
+    if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
+    if (isMove) this.pane.moving(this, now)
+    const applied = applyEvents(this.ui, view, events, now)
+    this.ui = applied.ui
+    this.pane.applied(this, events, isMove, now)
+    for (const c of applied.commands) this.run(c, from, cx)
+    if (this.isCurrent()) scheduleWake(this, applied.nextWakeAt, view, cx)
+    else this.ui = closed(this.ui)
+    const isDrawn = !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')
+
+    return this.hearEnds(cx) || this.hearShown(cx) || isDrawn
+  }
+
+  /** Gives the controller a read when the presses the look draws applied changed, as their host's publish would. */
+  private hearShown(cx: LookContext): boolean {
+    const read = this.readSession
+    if (read === null || this.shownRead === this.queue.shown) return false
+    this.advance([{ type: 'read', host: hostFactsOf(read) }], cx)
+    return true
+  }
+
+  private hearEnds(cx: LookContext): boolean {
+    if (this.readSession === null) return false
+    const ended = this.queue.takeEnded('session')
+    if (ended.length === 0) return false
+    this.advance(
+      ended.map(e => ({ type: 'press-settled', pressId: e.uiPressId, outcome: e.outcome })),
+      cx,
+    )
+    return true
+  }
+
+  run(c: UiCommand, from: Button | null, cx: LookContext): void {
+    if (c.kind === 'press') sendPress(this, this.pane, c, from, cx)
+    else if (c.kind === 'save-collapse') this.saveCollapse(c.id, c.isCollapsed, cx)
+    else if (c.kind === 'read') this.load(cx)
+    else if (c.kind === 'tab-shown' && c.startsOver && this.isCurrent()) this.pane.startOver(c.tab)
+  }
+
+  private saveCollapse(row: string, isCollapsed: boolean, cx: LookContext): void {
+    const read = this.readSession
+    if (this.entry === null || read === null) return
+    const { place, sessionKey, sessionId } = this.entry
+    const to = { appHome: place.appHome(), sessionId }
+    this.pane.collapses.save({ io: place.io, sessionKey, to, read, row, collapse: { isCollapsed, at: Date.now() } }, cx)
+  }
+}
+
+/**
+ * The pages the pane keeps when it leaves `left`: that one, whose buttons can still be pressed until the next draw,
+ * those holding a draft or a sent reply, the most recently shown first, and those with a press still out, whose answer
+ * the page's press ids match.
+ */
+export function keptPages(
+  pages: ReadonlyMap<SessionKey, SessionPage>,
+  left: SessionPage,
+): Map<SessionKey, SessionPage> {
+  const worthKeeping = keptUiStates(Object.fromEntries(pages), null)
+
+  return new Map([...pages].filter(([key, p]) => p === left || key in worthKeeping || p.queue.holdsPresses('session')))
+}

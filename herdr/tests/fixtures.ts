@@ -139,6 +139,7 @@ export function withQuestion(
 export function outOn(open: Block[], rowId: string, action: string, label: string, kind: PressKind): Block[] {
   const out = {
     pressId: 'p5',
+    sender: 'session' as const,
     uiPressId: 5,
     rowId,
     path: '/x',

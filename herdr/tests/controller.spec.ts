@@ -66,11 +66,11 @@ test('rows that arrive while the shown tab is empty move the look to their tab, 
     }
     if (isPointing) useList(panel, 'pointer')
     panel.publish(arrived)
-    const atArrival = panel.panel.ui.tab
+    const atArrival = panel.panel.page.ui.tab
     later(FOLD_QUIET_MS)
     panel.run([{ type: 'tick' }])
 
-    return [atArrival, panel.panel.ui.tab]
+    return [atArrival, panel.panel.page.ui.tab]
   }
   expect(await run(true)).toEqual(['needsYou', 'findings'])
   expect(await run(false)).toEqual(['findings', 'findings'])
@@ -79,13 +79,13 @@ test('rows that arrive while the shown tab is empty move the look to their tab, 
 test('following another session and coming back shows Asks when a row waits there', async () => {
   const panel = await opened()
   panel.click(nodeOf(panel, 'tab findings'))
-  expect(panel.panel.ui.tab).toBe('findings')
+  expect(panel.panel.page.ui.tab).toBe('findings')
   focusTerminal('t2')
   panel.paint()
   focusTerminal('t1')
   panel.paint()
   await panel.settle()
-  expect(panel.panel.ui.tab).toBe('needsYou')
+  expect(panel.panel.page.ui.tab).toBe('needsYou')
 })
 
 test('each tab keeps its own cursor', async () => {
@@ -106,10 +106,10 @@ test('a click that opens a row guards that row’s buttons for PRESS_GUARD_MS', 
   panel.click(nodeOf(panel, 'row d13'))
   const explain = () => buttonOf(panel, 'd13', 'Explain')
   panel.click(explain())
-  expect(panel.panel.queue.outs).toEqual([])
+  expect(panel.panel.page.queue.outs).toEqual([])
   later(PRESS_GUARD_MS + 1)
   panel.click(explain())
-  expect(panel.panel.queue.outs.map(o => o.rowId)).toEqual(['d13'])
+  expect(panel.panel.page.queue.outs.map(o => o.rowId)).toEqual(['d13'])
 })
 
 test('the agent’s close of the open row opens the next row only once the list was quiet for FOLD_QUIET_MS', async () => {
@@ -171,12 +171,12 @@ test('a second reply with new words while the first is out is refused by the que
   panel.click(buttonOf(panel, 'd13', 'Reply'))
   typeIn(found(panel.panel.input, 'the reply field').state, 'Use the cache')
   panel.click(buttonOf(panel, 'd13', 'Send'))
-  expect(panel.panel.ui.typing).toBeNull()
+  expect(panel.panel.page.ui.typing).toBeNull()
   panel.click(buttonOf(panel, 'd13', 'Reply'))
   typeIn(found(panel.panel.input, 'the reply field').state, 'Use the network')
   panel.click(buttonOf(panel, 'd13', 'Send'))
-  expect(panel.panel.queue.lines.d13?.text).toBe('Not sent: the last press of this button has not finished.')
-  expect(panel.panel.ui.typing).toBe('d13')
+  expect(panel.panel.page.queue.lines.d13?.text).toBe('Not sent: the last press of this button has not finished.')
+  expect(panel.panel.page.ui.typing).toBe('d13')
   expect(panel.panel.input?.state.value()).toBe('Use the network')
 })
 

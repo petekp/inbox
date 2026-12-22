@@ -10,7 +10,7 @@ import { GIVE_UP_MS } from '../src/out'
 import { PressQueue } from '../src/press-queue'
 import { READ_LEASE_MS } from '../src/reads'
 import { AGENT, NOW } from './fixtures'
-import { NEVER, fakeIo, open, opts, rowId, target, view } from './queue-fixtures'
+import { NEVER, NO_TARGET, endedOf, fakeIo, open, opts, rowId, target, view } from './queue-fixtures'
 
 test('a press is refused, with the reason on its row, when its own button has a press out or there is no session', () => {
   const queue = new PressQueue(fakeIo().io)
@@ -23,7 +23,7 @@ test('a press is refused, with the reason on its row, when its own button has a 
     source: { is: 'notSent', reason: 'the last press of this button has not finished.', retry: null },
   })
   expect(queue.outs.length).toBe(1)
-  expect(queue.takeEnded()).toEqual([
+  expect(endedOf(queue)).toEqual([
     {
       uiPressId: 2,
       outcome: { error: 'the last press of this button has not finished.', note: null, isUnconfirmed: false },
@@ -32,7 +32,7 @@ test('a press is refused, with the reason on its row, when its own button has a 
   const reply = queue.send(target, { action: 'type', id: rowId, text: 'hi' }, { ...opts('Send', null, 3), reply: 'hi' })
   expect(reply.is).toBe('sent')
   expect(queue.outs[1]?.behind).toBe(queue.outs[0]?.pressId)
-  expect(new PressQueue(fakeIo().io).send(null, { action: 'done', id: rowId }, opts('Done', 'mark', 1)).is).toBe(
+  expect(new PressQueue(fakeIo().io).send(NO_TARGET, { action: 'done', id: rowId }, opts('Done', 'mark', 1)).is).toBe(
     'refused',
   )
 })
@@ -44,7 +44,7 @@ test('while the session is not taking presses, a press is refused at once and wr
   expect(queue.send(notTaking, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 1)).is).toBe('refused')
   expect(queue.lines[rowId]?.text).toBe(`Not sent: ${AGENT} isn't picking up what you press here.`)
   expect(files.size).toBe(0)
-  queue.takeEnded()
+  endedOf(queue)
   const press = { action: 'done' as const, id: rowId }
   const opened = queue.send(notTaking, press, { ...opts('Open plan', 'local', 2), effects: open })
   if (opened.is !== 'sent') throw new Error('refused')
@@ -56,7 +56,7 @@ test('while the session is not taking presses, a press is refused at once and wr
   expect(queue.isAwaiting()).toBe(false)
   expect(queue.lines[rowId]?.source.is).toBe('local')
   expect(queue.lines[rowId]?.tone).not.toBe('error')
-  expect(queue.takeEnded()).toEqual([{ uiPressId: 2, outcome: { error: null, note: null, isUnconfirmed: false } }])
+  expect(endedOf(queue)).toEqual([{ uiPressId: 2, outcome: { error: null, note: null, isUnconfirmed: false } }])
   expect(queue.fadesAt()).toBe(NOW + SETTLED_MS)
   clock.now = NOW + SETTLED_MS
   queue.fade()
@@ -84,11 +84,11 @@ test('a read leaves an open that is still running out, so it ends once, with how
   )
   const answered = { ...view, needsYou: { ...view.needsYou, questions: view.needsYou.questions.slice(1) } }
   await queue.settle(answered, null, AGENT, NEVER)
-  expect(queue.takeEnded()).toEqual([])
+  expect(endedOf(queue)).toEqual([])
   expect(queue.outs).toHaveLength(1)
   release()
   await running
-  expect(queue.takeEnded()).toEqual([
+  expect(endedOf(queue)).toEqual([
     { uiPressId: 1, outcome: { error: 'No such file', note: null, isUnconfirmed: false } },
   ])
   expect(queue.lines[rowId]?.tone).toBe('error')
@@ -111,10 +111,10 @@ test('an open still running at the give-up time ends with the next read, and end
   clock.now = NOW + GIVE_UP_MS
   await queue.settle(answered, null, AGENT, NEVER)
   expect(queue.outs).toHaveLength(0)
-  expect(queue.takeEnded()).toHaveLength(1)
+  expect(endedOf(queue)).toHaveLength(1)
   release()
   await running
-  expect([queue.takeEnded(), files.size, queue.outs.length]).toEqual([[], 0, 0])
+  expect([endedOf(queue), files.size, queue.outs.length]).toEqual([[], 0, 0])
 })
 
 test('a press whose end no one will take keeps none, while other presses keep theirs', async () => {
@@ -133,13 +133,13 @@ test('a press whose end no one will take keeps none, while other presses keep th
       () => undefined,
     )
   }
-  queue.forget(1)
+  queue.forget('session', 1)
   files.clear()
   const answered = { ...view, needsYou: { ...view.needsYou, questions: view.needsYou.questions.slice(2) } }
   const last = queue.outs.find(o => o.uiPressId === 2)
   if (last === undefined) throw new Error('the second press is not out')
   await queue.settle(answered, { id: last.pressId, outcome: 'applied' }, AGENT, NEVER)
-  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([2])
+  expect(endedOf(queue).map(e => e.uiPressId)).toEqual([2])
 })
 
 test('an open no host took by the give-up time ends with how it ran, and not as an error', async () => {
@@ -155,7 +155,7 @@ test('an open no host took by the give-up time ends with how it ran, and not as 
   await queue.settle(view, null, AGENT, NEVER)
   expect(queue.outs).toEqual([])
   expect(queue.lines[rowId]?.source.is).toBe('local')
-  expect(queue.takeEnded()).toEqual([{ uiPressId: 1, outcome: { error: null, note: null, isUnconfirmed: false } }])
+  expect(endedOf(queue)).toEqual([{ uiPressId: 1, outcome: { error: null, note: null, isUnconfirmed: false } }])
 })
 
 test('a press shows its own opens’ result at once, then writes its file with it and wakes the session file’s terminal', async () => {
@@ -206,16 +206,16 @@ test('a settle that never ends holds the next one back only until its lease ends
   const next = queue.settle(view, null, AGENT, timer)
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(bounds.map(b => b.ms)).toEqual([READ_LEASE_MS - 1_000])
-  expect(queue.takeEnded()).toEqual([])
+  expect(endedOf(queue)).toEqual([])
   lost.clock.now = NOW + READ_LEASE_MS
   bounds.forEach(b => b.fire())
   await next
   expect(queue.outs).toEqual([])
-  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([1])
+  expect(endedOf(queue).map(e => e.uiPressId)).toEqual([1])
   answerStuck(false)
   await stuck
   expect(queue.outs).toEqual([])
-  expect(queue.takeEnded()).toEqual([])
+  expect(endedOf(queue)).toEqual([])
 })
 
 test('a claim that returns after a newer read ended its press ends nothing more', async () => {
@@ -245,7 +245,7 @@ test('a claim that returns after a newer read ended its press ends nothing more'
   await next
   finishClaim(true)
   await slow
-  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([1])
+  expect(endedOf(queue).map(e => e.uiPressId)).toEqual([1])
   expect(queue.lines[rowId]?.text).toBe('Not confirmed: Done')
 })
 
@@ -281,7 +281,7 @@ test('at the give-up time the look takes back a press no host took, and one a ho
   expect(lost.files.size).toBe(0)
   expect(queue.outs).toEqual([])
   expect(queue.lines[rowId]?.text).toBe(`Not sent: ${AGENT} didn't pick this up within 15 seconds.`)
-  expect(queue.takeEnded().map(e => [e.uiPressId, e.outcome.error])).toEqual([
+  expect(endedOf(queue).map(e => [e.uiPressId, e.outcome.error])).toEqual([
     [1, `${AGENT} didn't pick this up within 15 seconds.`],
   ])
 
@@ -297,7 +297,7 @@ test('at the give-up time the look takes back a press no host took, and one a ho
   await held.settle(view, null, AGENT, NEVER)
   expect(held.outs.map(o => [o.isTaken, o.waitingSince])).toEqual([[true, NOW + GIVE_UP_MS]])
   expect(held.lines).toEqual({})
-  expect(held.takeEnded()).toEqual([])
+  expect(endedOf(held)).toEqual([])
 })
 
 test('a press written while its machine could not be reached waits its full time again once the machine answers', async () => {
@@ -370,7 +370,7 @@ test('the host’s answer to a reply ends it as applied, stale or failed, for th
     const queue = new PressQueue(taken())
     const pressId = await sendReply(queue, 7)
     await queue.settle(shown, last(pressId), AGENT, NEVER)
-    expect({ outs: queue.outs.length, ended: queue.takeEnded() }).toEqual({
+    expect({ outs: queue.outs.length, ended: endedOf(queue) }).toEqual({
       outs: 0,
       ended: [{ uiPressId: 7, outcome }],
     })
@@ -381,14 +381,14 @@ test('a reply whose file no host took waits, even once the host answers a later 
   const queue = new PressQueue(fakeIo().io)
   const pressId = await sendReply(queue)
   await queue.settle(view, { id: `${pressId}~`, outcome: 'applied' }, AGENT, NEVER)
-  expect({ outs: queue.outs.map(o => o.pressId), ended: queue.takeEnded() }).toEqual({ outs: [pressId], ended: [] })
+  expect({ outs: queue.outs.map(o => o.pressId), ended: endedOf(queue) }).toEqual({ outs: [pressId], ended: [] })
 })
 
 test('a reply whose file could not be written ends refused, with the reason on its row', async () => {
   const unwritten = new PressQueue(fakeIo({ write: async () => 'the disk is full' }).io)
   await sendReply(unwritten, 3)
   expect([unwritten.isAwaiting(), unwritten.holdsPresses()]).toEqual([false, true])
-  const [ended] = unwritten.takeEnded()
+  const [ended] = endedOf(unwritten)
   expect(unwritten.holdsPresses()).toBe(false)
   expect({ id: ended?.uiPressId, isError: ended?.outcome.error !== null, line: unwritten.lines[rowId]?.tone }).toEqual({
     id: 3,
@@ -411,7 +411,7 @@ test('an open whose press file Herdr refuses to write ends refused, so its row t
     () => {},
   )
   expect(queue.outs).toEqual([])
-  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([4])
+  expect(endedOf(queue).map(e => e.uiPressId)).toEqual([4])
   expect(queue.lines[rowId]?.tone).toBe('error')
   expect(queue.send(target, { action: 'discuss', id: rowId }, opts('Discuss', 'talk', 5)).is).toBe('sent')
 })
@@ -421,7 +421,7 @@ test('a press the host refused ends with the host’s reason on its row', async 
   const pressId = await sendReply(queue, 4)
   const why = 'This changed before your press. Nothing was sent.'
   await queue.settle(view, { id: pressId, outcome: 'refused', why }, AGENT, NEVER)
-  expect({ line: queue.lines[rowId], ended: queue.takeEnded() }).toEqual({
+  expect({ line: queue.lines[rowId], ended: endedOf(queue) }).toEqual({
     line: { text: why, tone: 'error', source: { is: 'notSent', reason: why, retry: null } },
     ended: [{ uiPressId: 4, outcome: { error: why, note: null, isUnconfirmed: false } }],
   })
@@ -452,6 +452,6 @@ test('a press being claimed in settle blocks a second press of its button and ke
   await Promise.all([firstSettle, secondSettle])
   expect(claimCalls).toBe(1)
   expect(queue.isAwaiting()).toBe(false)
-  expect(queue.takeEnded().map(e => e.uiPressId)).toEqual([11, 10])
+  expect(endedOf(queue).map(e => e.uiPressId)).toEqual([11, 10])
   expect(queue.holdsPresses()).toBe(false)
 })

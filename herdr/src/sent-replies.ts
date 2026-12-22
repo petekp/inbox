@@ -94,7 +94,7 @@ export class SentReplies {
       const ended: Ended['outcome'] | undefined =
         reply.refusal !== null
           ? { error: reply.refusal, note: null, isUnconfirmed: false }
-          : session?.queue.takeEndedFor(uiPressId)?.outcome
+          : session?.queue.takeEndedFor('scoped', uiPressId)?.outcome
       if (ended !== undefined && isNewest) {
         settled.isChanged = true
         const message = ended.error ?? (ended.note === 'stale' ? noteText() : null)
@@ -112,7 +112,7 @@ export class SentReplies {
         }
         reply.isConfirmed = isPressConfirmed(ended)
       }
-      if (!session?.view || session.queue.outs.some(o => o.uiPressId === uiPressId)) continue
+      if (!session?.view || session.queue.outOf('scoped', uiPressId) !== undefined) continue
       const fate = replyFate({ ...reply, pressId: uiPressId }, session.view.lastActions[reply.rowId], false)
       if (fate === 'wait' || (fate === 'release' && now.typing === reply.blockId)) continue
       this.sent.delete(uiPressId)

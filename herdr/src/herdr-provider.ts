@@ -24,16 +24,13 @@ import type { DegradedSource } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
-import { readWakeAt } from '../../core/view/ui-controller-clock'
-import { freshUi } from '../../core/view/ui-controller-types'
-import { HERDR_LOOK } from './controller'
-import { isHeldNotTakingPresses } from './draw-press-reading'
+import type { ShownPress } from '../../core/view/shown-press'
+import { isUnread, keepRead, type ReadHooks } from './entry-reads'
 import { appHomeOf, machineOf } from './machine'
-import type { QueueIo } from './press-queue'
+import type { NoTarget, PressTarget, QueueIo, SendOptions, Sent } from './press-queue'
 import { PressQueue, readTarget } from './press-queue'
-import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held } from './reads'
-import { readView } from './screen'
-import { emptySummary, heldSummary, type Read } from './provider-summary'
+import { READ_LEASE_MS, ReadGate, endsWithin, type Held, type ReadContext, type ReadLease } from './reads'
+import { emptySummary, summarize, type Read } from './provider-summary'
 import { unreadableOf } from '../../core/remote/unreadable'
 import type { Place, ReadClock } from './place'
 
@@ -68,12 +65,17 @@ export type CachedSession = {
   view: SessionView | null
   /** When the clock next changes `view`, or null when it has none to change. */
   viewEndsAt: number | null
+  /** The view of `readable` with the presses its queue draws applied, which `summary` shows. */
+  shown: { read: Read; presses: readonly ShownPress[]; view: SessionView } | null
   summary: SessionSummary
 }
 
 type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Place
 
 const MAX_CONCURRENT_READS = 4
+
+/** What a press asks of its session's host besides the press: the rows held in place, and what the host checks first. */
+type PressTerms = Pick<PressTarget, 'holds' | 'when'>
 
 /**
  * One terminal for each session the `labeled` terminals name. One where an agent runs wins over one that kept the
@@ -90,26 +92,17 @@ function oneTerminalPerSession(labeled: readonly HerdrTerminalRecord[]): HerdrTe
 }
 
 /**
- * What the scope draws from a session: its summary, whether a read has reached it, why its file cannot be used, whether
- * its host reads presses, and the lines and pending presses of its press queue. It leaves out `writtenAt`, which a
- * summary with no file behind it takes from each read's clock.
+ * Where a press on `entry` goes, or why it can't be sent. It reads the session as its host published it, without
+ * the rows a page holds in place or the presses it draws applied, since its host applies it to that.
  */
-function drawnStateOf(entry: CachedSession): string {
-  const { lines, outs } = entry.queue
-  const pending = outs.map(o => [o.rowId, o.shown, o.pending])
-  const facts = [isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry)]
-  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending])
-}
+function targetOf(entry: CachedSession | undefined, terms: PressTerms): PressTarget | NoTarget {
+  if (entry === undefined) return { refusal: 'this session is no longer open.' }
+  if (entry.ended) return { refusal: 'this session ended.' }
+  const { place, sessionId, machine, view } = entry
+  const { read } = entry.held
+  if (read?.is !== 'read' || view === null) return { refusal: "this session can't be read now." }
 
-/** No read has reached the session yet. One on a machine found unreachable has had its answer. */
-function isUnread(entry: CachedSession): boolean {
-  return entry.held.read === null && entry.readable === null && entry.held.unreachable === null
-}
-
-/** Builds the view of `read` as its host published it, which the clock can still change. */
-function buildView(entry: CachedSession, read: Read, now: number): void {
-  entry.view = readView(read, now, NO_HOLDS, {}, entry.machine)
-  entry.viewEndsAt = readWakeAt(freshUi(HERDR_LOOK), entry.view, now)
+  return { appHome: place.appHome(), sessionId, machine, view, ...readTarget(read), ...terms }
 }
 
 /**
@@ -248,12 +241,12 @@ export class HerdrProvider {
         prev.place = place
         prev.queue = queue
         if (metaChanged) {
-          prev.summary = heldSummary(prev, now)
+          summarize(prev, now)
           if (!ended) dirtyKeys.push(sessionKey)
         }
       } else {
         const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended }
-        const unread = { ...facts, readable: null, view: null, viewEndsAt: null }
+        const unread = { ...facts, readable: null, view: null, viewEndsAt: null, shown: null }
         this.sessions.set(sessionKey, {
           ...unread,
           terminal: t.address,
@@ -278,21 +271,21 @@ export class HerdrProvider {
    * that has not changed is left as it is; a session it holds no file of, as one that left the terminal list and came
    * back, is read in full.
    * A refresh asked for while one runs waits for it, until that one has run for `READ_LEASE_MS`, as one Herdr stopped
-   * has. A new refresh then starts. Gives whether a read changed what the scope draws, and calls `onChange` after each
-   * session's read that did.
+   * has. A new refresh then starts. A session whose file is being read already is left to that read. Gives whether a
+   * read changed what the scope draws.
    */
-  refresh(clock: ReadClock, isCheck = true, _now = Date.now(), onChange?: () => void): Promise<boolean> {
+  refresh(clock: ReadClock, isCheck = true, _now = Date.now(), hooks: ReadHooks = {}): Promise<boolean> {
     const running = this.refreshing
     const leaseLeft = running === null ? 0 : running.since + READ_LEASE_MS - Date.now()
     if (running !== null && leaseLeft > 0) {
       this.pendingRefresh = { isCheck: (this.pendingRefresh?.isCheck ?? true) && isCheck }
       return endsWithin(running.done, leaseLeft, clock.timer).then(hasEnded => {
-        if (!hasEnded) return this.refresh(clock, isCheck, Date.now(), onChange)
+        if (!hasEnded) return this.refresh(clock, isCheck, Date.now(), hooks)
         return running.done.then(firstChanged => {
           if (!this.pendingRefresh) return firstChanged
           const next = this.pendingRefresh
           this.pendingRefresh = null
-          return this.refresh(clock, next.isCheck, Date.now(), onChange).then(
+          return this.refresh(clock, next.isCheck, Date.now(), hooks).then(
             secondChanged => firstChanged || secondChanged,
           )
         })
@@ -301,50 +294,20 @@ export class HerdrProvider {
     if (running !== null) this.pendingRefresh = null
     const work = async (): Promise<boolean> => {
       const targets = [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
-      let changed = false
+      let hasChanged = false
       let index = 0
+      const noted: ReadHooks = {
+        ...hooks,
+        changed: () => {
+          hasChanged = true
+          hooks.changed?.()
+        },
+      }
 
       const worker = async () => {
         while (index < targets.length) {
-          const entry = targets[index++]!
-          const lease = this.reads.ask(entry.sessionKey, isCheck, Date.now())
-          if (lease === null) continue
-          const drawnBefore = drawnStateOf(entry)
-          try {
-            const got = await entry.place.read(entry.sessionId, clock, isCheck ? entry.held.read : null)
-            if (this.sessions.get(entry.sessionKey) !== entry || !this.reads.holds(lease)) continue
-            const readNow = Date.now()
-            const nextHeld = heldAfter(entry.held, got, entry.machine, readNow)
-            if (nextHeld !== null) {
-              entry.held = nextHeld
-              if (nextHeld.read?.is === 'missing') {
-                entry.readable = null
-                entry.view = null
-                entry.viewEndsAt = null
-              }
-              if (nextHeld.read?.is === 'read') {
-                entry.readable = nextHeld.read
-                buildView(entry, nextHeld.read, readNow)
-              }
-            }
-            const isViewOver = nextHeld === null && entry.viewEndsAt !== null && entry.viewEndsAt <= readNow
-            if (isViewOver && entry.readable !== null) buildView(entry, entry.readable, readNow)
-            const read = entry.held.read
-            const view = entry.view
-            const canSettle = read?.is === 'read' && view !== null && entry.held.unreachable === null
-            const isSettling = canSettle && (nextHeld !== null || entry.queue.isAwaiting())
-            if (isSettling) {
-              await entry.queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
-              if (!this.reads.holds(lease)) continue
-            }
-            if (nextHeld !== null || isViewOver || isSettling) entry.summary = heldSummary(entry, readNow)
-            if (drawnStateOf(entry) !== drawnBefore) {
-              changed = true
-              onChange?.()
-            }
-          } finally {
-            this.reads.release(lease)
-          }
+          const { sessionKey } = targets[index++]!
+          await this.reads.runHere(sessionKey, isCheck, (check, lease) => this.readUnder(lease, check, clock, noted))
         }
       }
 
@@ -352,7 +315,7 @@ export class HerdrProvider {
         worker(),
       )
       await Promise.all(workers)
-      return changed
+      return hasChanged
     }
 
     const done = work().finally(() => {
@@ -360,6 +323,26 @@ export class HerdrProvider {
     })
     this.refreshing = { done, since: Date.now() }
     return done
+  }
+
+  /** Reads session `key` in a task of its own. With `isCheck`, an unchanged file changes nothing. */
+  read<C extends ReadClock>(
+    key: SessionKey,
+    isCheck: boolean,
+    cx: ReadContext<C>,
+    hooksOf: (cx: C) => ReadHooks,
+  ): void {
+    this.reads.run(key, isCheck, cx, (runCx, check, lease) => this.readUnder(lease, check, runCx, hooksOf(runCx)))
+  }
+
+  /** Drops what it read when the session left the list or moved meanwhile, or a newer read overtook it. */
+  private async readUnder(lease: ReadLease, isCheck: boolean, clock: ReadClock, hooks: ReadHooks): Promise<void> {
+    const entry = this.sessions.get(lease.key)
+    if (entry === undefined) return
+    const { place } = entry
+    const got = await place.read(entry.sessionId, clock, isCheck ? entry.held.read : null)
+    const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
+    if (isNewest()) await keepRead(entry, got, clock, hooks, isNewest)
   }
 
   /**
@@ -405,8 +388,32 @@ export class HerdrProvider {
   }
 
   /**
-   * Dispatches a scoped press directly to the owning session's `Place` + `PressQueue`, clamping preconditions
-   * to the 2-minute remote deadline and returning a tri-state `PressOutcome`.
+   * Sends `press` to the session of `entry` and no other, through its own queue and place. Refused when that session
+   * ended, left the list or can't be read now. The summary draws the press from when it is sent and once it is written.
+   */
+  send(entry: CachedSession, press: RowPress | PrPress, terms: PressTerms, options: SendOptions): Sent {
+    const listed = this.sessions.get(entry.sessionKey)
+    const { queue } = listed ?? entry
+    const sent = queue.send(targetOf(listed, terms), press, options)
+    if (sent.is === 'refused' || listed === undefined) return sent
+    summarize(listed, Date.now())
+
+    return {
+      is: 'sent',
+      finish: async (runHere, ran) => {
+        await sent.finish(runHere, ran)
+        summarize(listed, Date.now())
+      },
+      drop: why => {
+        sent.drop(why)
+        summarize(listed, Date.now())
+      },
+    }
+  }
+
+  /**
+   * Sends a press from the Group or All page, whose host drops it after the 2-minute remote deadline, and gives whether
+   * it was taken, was not, or can't be told.
    */
   async apply(
     key: SessionKey,
@@ -424,59 +431,37 @@ export class HerdrProvider {
     },
   ): Promise<PressOutcome> {
     const entry = this.sessions.get(key)
-    if (!entry || entry.held.read?.is !== 'read') {
-      return { is: 'not-taken', reason: 'Session is not currently readable.' }
-    }
-    const read = entry.held.read
-    const view = entry.view ?? readView(read, o.now, NO_HOLDS, {}, entry.machine)
-    const when = withRemoteExpiry(o.preconditions, o.now)
-    const sent = entry.queue.send(
-      {
-        appHome: entry.place.appHome(),
-        sessionId: entry.sessionId,
-        ...readTarget(read),
-        view,
-        holds: o.holds ?? NO_HOLDS,
-        machine: entry.machine,
-        when,
-      },
-      press,
-      {
-        effects: [],
-        label: o.label,
-        kind: press.action === 'answer' || press.action === 'done' || press.action === 'dismiss' ? 'mark' : 'handoff',
-        reply: press.action === 'type' ? press.text : undefined,
-        uiPressId: o.uiPressId,
-      },
-    )
+    if (!entry) return { is: 'not-taken', reason: 'Not sent: this session is no longer open.' }
+    const { queue } = entry
+    const { uiPressId } = o
+    const isMark = press.action === 'answer' || press.action === 'done' || press.action === 'dismiss'
+    const terms = { holds: o.holds ?? NO_HOLDS, when: withRemoteExpiry(o.preconditions, o.now) }
+    const sent = this.send(entry, press, terms, {
+      effects: [],
+      label: o.label,
+      kind: isMark ? 'mark' : 'handoff',
+      reply: press.action === 'type' ? press.text : undefined,
+      sender: 'scoped',
+      uiPressId,
+    })
     if (sent.is === 'refused') {
-      entry.queue.takeRefusalFor(o.uiPressId)
-      return { is: 'not-taken', reason: entry.queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
+      queue.takeRefusalFor('scoped', uiPressId)
+      return { is: 'not-taken', reason: queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
     }
-    entry.summary = heldSummary(entry, o.now)
     o.onSent?.()
 
     await sent.finish(
       async (_effects, pending) => pending,
       () => undefined,
     )
-    const refusal = entry.queue.takeRefusalFor(o.uiPressId)
+    const refusal = queue.takeRefusalFor('scoped', uiPressId)
     if (refusal !== null) return { is: 'not-taken', reason: refusal }
-    if (!o.keepsOutcome) entry.queue.forget(o.uiPressId)
-    const out = entry.queue.outs.find(x => x.uiPressId === o.uiPressId)
-    if (out?.isUnsure) {
-      return {
-        is: 'unknown',
-        pressId: out.pressId,
-        reason: 'Remote host did not confirm write.',
-      }
-    }
-    if (out?.isWritten) return { is: 'taken', pressId: out.pressId }
-    if (out === undefined) return { is: 'taken', pressId: String(o.uiPressId) }
-    return {
-      is: 'unknown',
-      pressId: out?.pressId ?? String(o.uiPressId),
-      reason: 'Press state could not be confirmed.',
-    }
+    if (!o.keepsOutcome) queue.forget('scoped', uiPressId)
+    const out = queue.outOf('scoped', uiPressId)
+    if (out === undefined) return { is: 'taken', pressId: String(uiPressId) }
+    const { pressId } = out
+    if (out.isUnsure) return { is: 'unknown', pressId, reason: 'Remote host did not confirm write.' }
+    if (out.isWritten) return { is: 'taken', pressId }
+    return { is: 'unknown', pressId, reason: 'Press state could not be confirmed.' }
   }
 }

@@ -1,5 +1,5 @@
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { Place, PlaceRead, ReadClock, Unsupported } from './place'
+import type { PlaceRead, ReadClock, Unsupported } from './place'
 
 /** Since when the look could not reach the machine of the session it shows, and why. */
 export type Unreachable = { machine: string; since: number; why: string }
@@ -65,8 +65,11 @@ export async function resultWithin<T>(
   return hasEnded ? result : null
 }
 
+/** What a read starts its task with. */
+export type ReadContext<C> = { spawn(body: (cx: C) => Promise<void>): unknown }
+
 /** One read's hold on its session, which `ReadGate.ask` gives. */
-type ReadLease = { readonly key: string; since: number; pendingCheck: boolean | null }
+export type ReadLease = { readonly key: string; since: number; pendingCheck: boolean | null }
 
 /**
  * Runs one read at a time for each session. Work that is not a read of a session, such as a check that must not
@@ -80,6 +83,7 @@ export class ReadGate {
   /** `leaseMs` is how long a read may hold its session, for work that a stopped task should block for less than `READ_LEASE_MS`. */
   constructor(private readonly leaseMs = READ_LEASE_MS) {}
 
+  /** Reads in a task of `cx`. When Herdr refuses the task, no read starts and the next one asked for does. */
   run<C>(
     key: string,
     isCheck: boolean,
@@ -90,15 +94,28 @@ export class ReadGate {
     if (lease === null) return
     try {
       cx.spawn(async runCx => {
-        try {
-          for (let check: boolean | null = isCheck; check !== null; check = this.next(lease, Date.now())) {
-            await read(runCx, check, lease)
-          }
-        } finally {
-          this.release(lease)
-        }
+        await this.readAll(lease, isCheck, check => read(runCx, check, lease))
       })
     } catch {
+      this.release(lease)
+    }
+  }
+
+  /** Reads in the caller's own task, or leaves the read to the one running. */
+  async runHere(
+    key: string,
+    isCheck: boolean,
+    read: (check: boolean, lease: ReadLease) => Promise<void>,
+  ): Promise<void> {
+    const lease = this.ask(key, isCheck, Date.now())
+    if (lease !== null) await this.readAll(lease, isCheck, check => read(check, lease))
+  }
+
+  /** Runs `read` under `lease`, then again for the reads that waited for it. */
+  private async readAll(lease: ReadLease, isCheck: boolean, read: (check: boolean) => Promise<void>): Promise<void> {
+    try {
+      for (let check: boolean | null = isCheck; check !== null; check = this.next(lease, Date.now())) await read(check)
+    } finally {
       this.release(lease)
     }
   }
@@ -144,34 +161,4 @@ export class ReadGate {
   release(lease: ReadLease): void {
     if (this.holds(lease)) this.running.delete(lease.key)
   }
-}
-
-/** What a read uses of the look. `took` gives the look what it holds after the read. */
-type ReadingLook<C> = Held & {
-  sessionId: string | null
-  place: Place
-  reads: ReadGate
-  took(held: Held, cx: C): Promise<void>
-}
-
-type ReadContext<C> = { spawn(body: (cx: C) => Promise<void>): unknown }
-
-/**
- * Reads `sessionId` through the look's place, then the reads that waited for it, and gives the look each result it
- * keeps. A result for a session or place the look has left since, or one a newer read overtook, is dropped. When Herdr
- * refuses the task, which it does at its limit of host tasks, no read starts and the next one asked for does.
- */
-export function loadSession<C extends ReadClock>(
-  look: ReadingLook<C>,
-  sessionId: string,
-  cx: ReadContext<C>,
-  isCheck: boolean,
-): void {
-  look.reads.run(sessionId, isCheck, cx, async (runCx, check, lease) => {
-    const place = look.place
-    const got = await place.read(sessionId, runCx, check ? look.read : null)
-    const isShown = look.sessionId === sessionId && look.place === place && look.reads.holds(lease)
-    const held = isShown ? heldAfter(look, got, place.machine, Date.now()) : null
-    if (held !== null) await look.took(held, runCx)
-  })
 }

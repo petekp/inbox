@@ -1,12 +1,14 @@
 import { mock } from 'bun:test'
 
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
+import type { ReadSession } from '../../core/remote/herdr-read'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
-import { hostFactsOf } from '../src/controller'
+import { keepRead } from '../src/entry-reads'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
 
+type ReadFile = Extract<ReadSession, { is: 'read' }>
 type Handler = (event: unknown, cx: StandInContext) => void
 
 export type Painted = {
@@ -388,7 +390,11 @@ export function checkMotionIds(root: Painted, last: MotionIds | null, now: numbe
   return { drawn, clearAt }
 }
 
-export const writtenFiles: { path: string; text: string }[] = []
+type HostCall = { on?: string | null }
+export const writtenFiles: { path: string; text: string; on: string }[] = []
+export const sessionFiles = new Map<string, string>()
+export const wokenTerminals: string[] = []
+const fileAt = (path: string, on: string | null | undefined) => sessionFiles.get(`${on ?? 'here'} ${path}`)
 export const takenFiles = new Set<string>()
 
 const pathBuilder: Record<string, () => unknown> = new Proxy({}, { get: () => () => pathBuilder })
@@ -435,24 +441,32 @@ export const appModules = {
     ],
     theme: () => new Proxy({}, { get: () => '#808080' }),
     settings: () => ({ zoom }),
-    readTextFile: (path: string) =>
+    readTextFile: (path: string, options?: HostCall) =>
       tasks.call(async () =>
-        path.endsWith('s1.json')
-          ? copyPlace.isReadHeld
-            ? new Promise<never>(() => {})
-            : demoEnvelopeText()
-          : takenFiles.has(path)
-            ? null
-            : '',
+        fileAt(path, options?.on) !== undefined
+          ? fileAt(path, options?.on)
+          : path.endsWith('s1.json')
+            ? copyPlace.isReadHeld
+              ? new Promise<never>(() => {})
+              : demoEnvelopeText()
+            : takenFiles.has(path)
+              ? null
+              : '',
       ),
-    writeTextFile: (path: string, text: string) => tasks.call(async () => (writtenFiles.push({ path, text }), null)),
+    writeTextFile: (path: string, text: string) =>
+      tasks.call(async () => (writtenFiles.push({ path, text, on: 'here' }), null)),
     watchFolder: () => tasks.call(() => new Promise(() => {})),
-    exec: (command: string, args: readonly string[]) =>
+    exec: (command: string, args: readonly string[], options?: HostCall) =>
       tasks.call(async () => {
+        const [path = '', last = ''] = [args.at(-2), args.at(-1)]
+        if (command === 'sh' && last.startsWith('{')) writtenFiles.push({ path, text: last, on: options?.on ?? 'here' })
+        if (command === 'cksum')
+          return { code: 0, stdout: `${Bun.hash(fileAt(last, options?.on) ?? '')} 1 ${last}`, stderr: '' }
         const isTakenCheck = command === 'test' && args[0] === '-e' && takenFiles.has(args[1] ?? '')
         return { code: isTakenCheck ? 1 : 0, stdout: '', stderr: '' }
       }),
-    hc: () => tasks.call(async () => null),
+    hc: (args: readonly string[]) =>
+      tasks.call(async () => (args[0] === 'label' && wokenTerminals.push(args[1] ?? ''), null)),
     run() {},
   },
 }
@@ -472,6 +486,7 @@ export async function openPanel(built?: InboxClass) {
   focusedTerminal = 't1'
   extraTerminals = []
   tasks = new HostTasks()
+  sessionFiles.clear()
   Object.assign(copyPlace, {
     props: { pane: 'p-inbox' },
     panes: firstPanes(),
@@ -522,14 +537,17 @@ export async function openPanel(built?: InboxClass) {
     )
   }
 
-  const publish = (session: Session) => {
-    const read = panel.read
-    if (read?.is !== 'read') throw new Error('the panel read no session')
-    panel.read = { ...read, session }
-    panel.apply([{ type: 'read', host: hostFactsOf(panel.read) }], cx as never)
+  const publish = (session: Session, also: Partial<ReadFile> = {}) => {
+    const { page } = panel
+    const { entry, readSession } = page
+    if (entry === null || readSession === null) throw new Error('the panel read no session')
+    return keepRead(entry, { ...readSession, session, ...also }, cx, {
+      held: () => page.took(cx as never),
+      settled: () => page.settled(cx as never),
+    })
   }
 
-  const run = (events: UiEvent[]) => panel.apply(events, cx as never)
+  const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
 
   return { panel, paint, click, press, settle, measure, publish, run, cx }
 }

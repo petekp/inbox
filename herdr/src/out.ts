@@ -19,9 +19,15 @@ const REREAD_AFTER_MS = 5_000
 export const GIVE_UP_MS = 15_000
 
 /**
+ * Which part of the look sent a press: the session's own page, or a row of the Group or All page. Each numbers its
+ * presses itself, so a press is told by both.
+ */
+export type PressSender = 'session' | 'scoped'
+
+/**
  * A press the look sent that has no result yet. `action` is its button's action id, and `kind` its button's kind as
- * the press found it, or null for a press that no plan action makes. `uiPressId` is the id the shared controller gave
- * the press, which hears how it ended. `label` is its button's label, and `reply` the
+ * the press found it, or null for a press that no plan action makes. `uiPressId` is the id its `sender` gave the press,
+ * which hears how it ended. `label` is its button's label, and `reply` the
  * text a reply sends. `pending` is what its row reads while it is under way, from its press time, as
  * `unshownPressFeedback` gives: its opens, copies or refreshes, or `SENDING`. It is null for a kind that keeps its
  * row's status, as `holdsStatusWhileOut` says. `result` is how the opens and copies the look ran itself went.
@@ -36,6 +42,7 @@ export const GIVE_UP_MS = 15_000
  */
 export type Out = {
   pressId: string
+  sender: PressSender
   uiPressId: number
   rowId: string
   path: string
@@ -116,8 +123,8 @@ export const notAppliedText = (why: string): RowLine => ({
   source: { is: 'notSent', reason: why, retry: null },
 })
 
-/** How a press the look sent ended, for the shared controller, by the id the controller gave it. */
-export type Ended = { uiPressId: number; outcome: SettledOutcome }
+/** How a press the look sent ended, for its sender, by the id the sender gave it. */
+export type Ended = { sender: PressSender; uiPressId: number; outcome: SettledOutcome }
 
 type Settled = {
   outs: Out[]
@@ -164,7 +171,8 @@ function isSavedOnRow(out: Out, view: SessionView): boolean {
  */
 export function settleOuts(outs: readonly Out[], view: SessionView, lastPress: LastPress | null, now: number): Settled {
   const settled: Settled = { outs: [], lines: {}, ended: [], toClaim: [] }
-  const end = (out: Out, outcome: SettledOutcome) => settled.ended.push({ uiPressId: out.uiPressId, outcome })
+  const end = (out: Out, outcome: SettledOutcome) =>
+    settled.ended.push({ sender: out.sender, uiPressId: out.uiPressId, outcome })
   for (const out of outs) {
     if (lastPress?.id === out.pressId && lastPress.outcome === 'refused') {
       settled.lines[out.rowId] = refusedLine(lastPress.why)

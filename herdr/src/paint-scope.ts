@@ -4,9 +4,8 @@ import type { TextareaState } from 'gpui-base'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
-import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import { NEXT_FRAME_MS } from './block-glide'
-import type { Block, Button } from './blocks'
+import type { Block } from './blocks'
 import type { BoxAims } from './box-aims'
 import type { InsetWraps } from './inset-wraps'
 import type { ReflowHold } from './reflow-hold'
@@ -30,12 +29,10 @@ import type { MessageLook } from './paint-message'
 import { onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PaneWidth } from './pane-width'
-import type { PressQueue } from './press-queue'
 import type { Followed } from './follow'
-import type { ReadSession } from '../../core/remote/herdr-read'
-import type { Unreachable, HeldRead } from './reads'
 import type { FooterSummary } from './scope'
 import type { ScopeController } from './scope-controller'
+import type { SessionPage } from './session-page'
 import { SpentLeaves } from './spent-leaves'
 import { LIST_INPUT_STEP_MS, statusDrawn } from './status-look'
 import type { LookReports } from './look-reports'
@@ -43,32 +40,23 @@ import { TabCounts } from './tab-counts'
 import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
 import type { Tracks } from './tracks'
-import type { ViewCache } from './view-cache'
 import { nextDrawAt } from './wake'
 
 type Timer = { cancel(): void }
-type Read = Extract<ReadSession, { is: 'read' }>
 
 /** Hosts the GPUI element tree and motion pass for `Inbox.render()`. */
 type InboxRenderHost = {
-  ui: UiState
-  sessionId: string | null
+  /** The session page the pane shows when it shows no Group or All page. */
+  page: SessionPage
   followed: Followed
-  read: HeldRead | null
-  readSession: Read | null
-  place: { machine: string | null }
-  unreachable: Unreachable | null
   paneWidth: number
   width: PaneWidth
   listHeight: number | null
-  shownAt: number
-  queue: PressQueue
   input: { rowId: string; state: TextareaState } | null
   tracks: Tracks
   tracksOf: string
   tabCounts: TabCounts
   heights: Heights
-  viewCache: ViewCache
   blocks: Block[]
   hints: Record<string, string>
   lastDraw: LastDraw
@@ -89,13 +77,12 @@ type InboxRenderHost = {
   scroll: ListScroll | null
   scopes: ScopeController
   syncInput(isMove: boolean): void
-  apply(events: UiEvent[], cx: Context, from?: Button | null): void
   showSessionTab(tab: ShownTab | null, cx: Context): void
   showGroupTab(rootKey: SessionKey, cx: Context): void
   showAllTab(cx: Context): void
   focusTerminal(terminal?: string): void
   hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
-  onKey(key: string, tabs: TabCell[], blocks: Block[], cx: Context): void
+  onKey(page: SessionPage, key: string, tabs: TabCell[], blocks: Block[], cx: Context): void
 }
 
 function buildFooterTabs(host: InboxRenderHost, footer: FooterSummary): FooterTabCell[] {
@@ -157,7 +144,8 @@ export function renderInboxView(
 ): Element {
   const { t, mono, zoom } = env
   const now = Date.now()
-  const ui = host.ui
+  const { page } = host
+  const { ui } = page
   host.drawTimer?.cancel()
   host.drawTimer = null
   host.heights.startDraw()
@@ -165,8 +153,7 @@ export function renderInboxView(
   const editing = host.scopes.typing
   const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined)
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
-  const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx)
-  const fitted = isZoomed ? null : fittedScreen(host, ui, sessionViews?.view ?? null, now, zoom)
+  const fitted = isZoomed ? null : fittedScreen(host, ui, page.viewCache.drawn(now, cx), now, zoom)
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null
@@ -190,7 +177,7 @@ export function renderInboxView(
     ? `scoped:all ${host.scopes.isHelpShown}`
     : isGroup
       ? `scoped:fleet:${coreScope.rootKey} ${host.scopes.isHelpShown}`
-      : `${host.sessionId} ${ui.tab} ${ui.isHelpShown}`
+      : `${page.key} ${ui.tab} ${ui.isHelpShown}`
   const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown
   const jumpTarget = isZoomed && !helpShown ? host.scopes.pendingScrollBlockId : null
   const isJumpStart = jumpTarget !== null && host.movedAt > host.tracks.drawnAt
@@ -210,18 +197,18 @@ export function renderInboxView(
         : b.does.is === 'focusTerminal'
           ? host.focusTerminal()
           : b.does.is === 'copy'
-            ? host.queue.copies.copy(b.does, pressCx)
-            : host.apply(buttonEvents(b.does, host.ui, 'click', isAllPress), pressCx, b),
+            ? page.queue.copies.copy(b.does, pressCx)
+            : page.apply(buttonEvents(b.does, page.ui, 'click', isAllPress), pressCx, b),
     collapse: (id, isCollapsed, collapseCx, isAllCollapse) =>
       isZoomed
         ? host.scopes.toggleCollapse(id, collapseCx)
-        : host.apply(titleClickEvents(host.ui, id, isCollapsed, isAllCollapse === true), collapseCx),
+        : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAllCollapse === true), collapseCx),
     select: (id, selectCx) =>
       isZoomed
         ? host.scopes.selectRow(id, selectCx)
-        : host.apply(titleClickEvents(host.ui, id, false, false), selectCx),
+        : page.apply(titleClickEvents(page.ui, id, false, false), selectCx),
     pick: (tab: ShownTab, pickCx) =>
-      isZoomed ? host.showSessionTab(tab, pickCx) : host.apply([{ type: 'show-tab', tab }], pickCx),
+      isZoomed ? host.showSessionTab(tab, pickCx) : page.apply([{ type: 'show-tab', tab }], pickCx),
     motion: new Map(),
     heights: host.heights,
     isAtOnce: key => isForming || resized.has(key),
@@ -261,7 +248,7 @@ export function renderInboxView(
     if (wakeAt.length > 0) host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), c => c.notify())
     return root
       .when(host.focus !== null, e => (host.focus ? e.track_focus(host.focus) : e))
-      .on_key_down((event, keyCx) => host.onKey(event.keystroke, [], [], keyCx))
+      .on_key_down((event, keyCx) => host.onKey(page, event.keystroke, [], [], keyCx))
       .child(message.el)
       .child(footerEl(footerTabs, false, paint, footerAncestors, footerExtra))
   }
@@ -278,8 +265,8 @@ export function renderInboxView(
   host.blocks = shown
   host.hints = fieldHints(shown)
   const waits = !isZoomed && screen?.is === 'inbox' ? screen.waits : []
-  const thisDraw = drawOf(activeTab, waits, isZoomed ? [] : host.queue.outs, isZoomed ? null : host.read)
-  const isAnswer = !isZoomed && isAnswerDraw(host.lastDraw, thisDraw, sessionViews?.published ?? null)
+  const thisDraw = drawOf(activeTab, waits, isZoomed ? [] : page.queue.outs, isZoomed ? null : page.read)
+  const isAnswer = !isZoomed && isAnswerDraw(host.lastDraw, thisDraw, page.entry?.view ?? null)
   host.lastDraw = thisDraw
   const isOwnMove = host.movedAt > host.tracks.drawnAt
   const isInput = isAnswer || isOwnMove
@@ -287,7 +274,7 @@ export function renderInboxView(
   const lastAbove = isFirst ? NO_LINES_ABOVE : host.linesAbove
   const isAnsweredOnly = isAnswer && !isOwnMove
   const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, host.fades)
-  const fetched = host.fetched.drew(isZoomed ? null : host.readSession, isAnswer, now)
+  const fetched = host.fetched.drew(isZoomed ? null : page.readSession, isAnswer, now)
   const moved = moveRows(
     held.blocks,
     host.tracks,
@@ -305,11 +292,11 @@ export function renderInboxView(
   paint.motion = moved.motion
   const sourceTabs = screen?.is === 'inbox' ? screen.tabs : []
   const tabs = host.tabCounts.draw(sourceTabs, moved.motion, now, isFirst)
-  const read = !isZoomed && host.readSession && ui.tab === 'overview' && !ui.isHelpShown ? host.readSession : null
+  const read = !isZoomed && ui.tab === 'overview' && !ui.isHelpShown ? page.readSession : null
   const room = moved.nextAt === null ? paint.listRoom : null
   host.look.status.drew(
     !isZoomed && screen?.is === 'inbox'
-      ? statusDrawn(host.sessionId, read, screen.view, moved.blocks, host.heights, room)
+      ? statusDrawn(page.entry, read, screen.view, moved.blocks, host.heights, room)
       : null,
     now,
   )
@@ -326,8 +313,8 @@ export function renderInboxView(
 
   const listInput = (listCx: Context) => {
     if (isZoomed) return host.scopes.sentReplies.useList()
-    const isNew = Date.now() - (host.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
-    if (isNew) host.apply([{ type: 'list-input' }], listCx)
+    const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
+    if (isNew) page.apply([{ type: 'list-input' }], listCx)
   }
 
   const zoomedHeader =
@@ -359,11 +346,11 @@ export function renderInboxView(
     paint,
     scroll: host.scroll,
     cx,
-    onKey: (keystroke, keyCx) => host.onKey(keystroke, sourceTabs, shown, keyCx),
+    onKey: (keystroke, keyCx) => host.onKey(page, keystroke, sourceTabs, shown, keyCx),
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
     onListClick: () => {
-      const field = isFieldDrawn(isZoomed ? host.scopes.typing : host.ui.typing, helpShown) ? host.input : null
+      const field = isFieldDrawn(isZoomed ? host.scopes.typing : page.ui.typing, helpShown) ? host.input : null
       if (field) field.state.focus()
       else host.focus?.focus()
     },

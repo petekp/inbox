@@ -20,7 +20,7 @@ import {
   rowSignature,
   settleOuts,
 } from './out'
-import type { Ended, Out, RowLine } from './out'
+import type { Ended, Out, PressSender, RowLine } from './out'
 import { newPressId, pressPath } from './press-file'
 import type { ReadClock } from './place'
 import { READ_LEASE_MS, endsWithin } from './reads'
@@ -49,7 +49,7 @@ export type QueueIo = {
   wake(terminal: string, pressId: string): Promise<void>
 }
 
-/** Where a press goes: the session the look shows, the terminal its file names, and what the press file carries. */
+/** Where a press goes: its session, the terminal that session's file names, and what the press file carries. */
 export type PressTarget = {
   appHome: string
   sessionId: string
@@ -66,6 +66,9 @@ export type PressTarget = {
   isNotTakingPresses: boolean
 }
 
+/** Why a press has no session to go to, in the words its row reads after "Not sent:". */
+export type NoTarget = { refusal: string }
+
 /** The parts of a press target the session's last publish gives. */
 export const readTarget = (read: Extract<ReadSession, { is: 'read' }>) => ({
   terminal: read.envelope.terminal,
@@ -78,28 +81,31 @@ export const readTarget = (read: Extract<ReadSession, { is: 'read' }>) => ({
 type RunHere = (effects: readonly HereEffect[], pending: LocalResult) => Promise<LocalResult>
 
 /** `finish` takes what runs the look's own opens, and what draws the row again once they ran. */
-type Sent =
+export type Sent =
   | { is: 'refused' }
   | { is: 'sent'; finish: (runHere: RunHere, ran: () => void) => Promise<void>; drop: (why: string) => void }
 
 /**
  * What a press carries besides its press: what it opens or copies, its button's label and kind, the text a reply
- * sends, and the id the shared controller gave it.
+ * sends, and which part of the look sent it, under the id that part gave it.
  */
-type SendOptions = {
+export type SendOptions = {
   effects: readonly Effect[]
   label: string
   kind: PressKind | null
   reply?: string
+  sender: PressSender
   uiPressId: number
 }
+
+const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressId}`
 
 /** Where a press file goes when the look takes it back: a name no host lists, since hosts read only `.json` names. */
 export const claimedPath = (path: string) => `${path}.withdrawn`
 
 /**
- * The presses the look has out for one session, and the lines the ended ones leave on their rows. `ended` holds how
- * each press ended, refused ones too, until the look gives them to the shared controller. `shown` holds the presses
+ * The presses the look has out for one session, from its own page and from Group and All, and the lines the ended ones
+ * leave on their rows. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds the presses
  * out that the look draws applied, oldest first, and is a new list each time they change.
  */
 export class PressQueue {
@@ -110,7 +116,7 @@ export class PressQueue {
   readonly copies = new CommandCopies()
   private ended: Ended[] = []
   /** The presses still out whose ends no one will take, so they are not kept. */
-  private readonly unread = new Set<number>()
+  private readonly unread = new Set<string>()
   /** When each line of opens the look ran with no host to tell leaves its row. */
   private readonly fadesAtOf = new Map<RowLine, number>()
   private claimingSince = new Map<Out, number>()
@@ -141,19 +147,19 @@ export class PressQueue {
    * Starts a press: draws it out at once, or applied when `isShownAtPress` says so, and gives `finish`, which runs
    * what the look runs itself, writes the press file and wakes the host. While its host is not taking presses, the press
    * ends once the look ran it, and writes no file. Refused, with the reason on its row, when
-   * there is no session to send to, its host is not taking presses and the look does not run the press itself, or its
+   * the press has no target, its host is not taking presses and the look does not run the press itself, or its
    * button draws out, as `isButtonOut` says. A press on a row with another press out waits `behind` the newest one,
    * since its host applies them in order.
    */
-  send(target: PressTarget | null, press: RowPress | PrPress, o: SendOptions): Sent {
-    const { effects, label, kind, reply, uiPressId } = o
+  send(target: PressTarget | NoTarget, press: RowPress | PrPress, o: SendOptions): Sent {
+    const { effects, label, kind, reply, sender, uiPressId } = o
     const rowId = pressRowId(press)
     const refuse = (reason: string): Sent => {
       this.lines[rowId] = notSentLine(reason)
-      this.pushEnded([{ uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }])
+      this.pushEnded([{ sender, uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }])
       return { is: 'refused' }
     }
-    if (target === null) return refuse('this terminal has no inbox to send to.')
+    if ('refusal' in target) return refuse(target.refusal)
     const isRunHereOnly = kind === 'local' && isRunHere(effects, target.projectFolder, target.machine, target.appHome)
     if (target.isNotTakingPresses && !isRunHereOnly) return refuse(notTakingPressesReason(target.agent))
     const onRow = this.outs.filter(o => o.rowId === rowId)
@@ -164,6 +170,7 @@ export class PressQueue {
     const pending = unshownPressFeedback(kind, effects, now)
     const out: Out = {
       pressId,
+      sender,
       uiPressId,
       rowId,
       path: pressPath(target.appHome, target.sessionId, pressId),
@@ -255,7 +262,8 @@ export class PressQueue {
     const { source } = line
     const error =
       source.is === 'notSent' ? source.reason : source.is === 'local' ? firstError(source.result) : line.text
-    this.pushEnded([{ uiPressId: out.uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
+    const { sender, uiPressId } = out
+    this.pushEnded([{ sender, uiPressId, outcome: { error, note: null, isUnconfirmed: false } }])
     return true
   }
 
@@ -279,39 +287,47 @@ export class PressQueue {
     return this.outs.length > 0 || this.claiming().length > 0
   }
 
-  /** Whether a press is still out, or one ended that the controller has not heard of: a left session keeps its queue. */
-  holdsPresses(): boolean {
-    return this.outs.length > 0 || this.claiming().length > 0 || this.ended.length > 0
+  /** Whether a press, or one `sender` sent, is still out, or ended and its sender has not heard of it. */
+  holdsPresses(sender: PressSender | null = null): boolean {
+    return [...this.outs, ...this.claiming(), ...this.ended].some(p => sender === null || p.sender === sender)
   }
 
-  /** How the presses ended since the last call, oldest first. */
-  takeEnded(): Ended[] {
-    return this.ended.splice(0)
+  /** How the presses `sender` sent ended since the last call, oldest first. */
+  takeEnded(sender: PressSender): Ended[] {
+    const taken = this.ended.filter(e => e.sender === sender)
+    this.ended = this.ended.filter(e => e.sender !== sender)
+    return taken
   }
 
   /**
-   * Takes how the press `uiPressId` ended when it was refused, and gives the reason. A press that ended any other way
+   * Takes how the press `uiPressId` of `sender` ended when it was refused, and gives the reason. A press that ended any other way
    * stays for `takeEndedFor`.
    */
-  takeRefusalFor(uiPressId: number): string | null {
-    const error = this.ended.find(e => e.uiPressId === uiPressId)?.outcome.error ?? null
-    if (error !== null) this.takeEndedFor(uiPressId)
+  takeRefusalFor(sender: PressSender, uiPressId: number): string | null {
+    const isAsked = (e: Ended) => e.sender === sender && e.uiPressId === uiPressId
+    const error = this.ended.find(isAsked)?.outcome.error ?? null
+    if (error !== null) this.takeEndedFor(sender, uiPressId)
     return error
   }
 
-  /** Keeps no end of the press `uiPressId`: drops it if the press ended, and else once it does. */
-  forget(uiPressId: number): void {
-    if (this.takeEndedFor(uiPressId) === undefined && this.outs.some(o => o.uiPressId === uiPressId))
-      this.unread.add(uiPressId)
+  /** Keeps no end of the press `uiPressId` of `sender`: drops it if the press ended, and else once it does. */
+  forget(sender: PressSender, uiPressId: number): void {
+    const isOut = this.outOf(sender, uiPressId) !== undefined
+    if (this.takeEndedFor(sender, uiPressId) === undefined && isOut) this.unread.add(endKey(sender, uiPressId))
+  }
+
+  /** The press `uiPressId` of `sender` while it is out. */
+  outOf(sender: PressSender, uiPressId: number): Out | undefined {
+    return this.outs.find(o => o.sender === sender && o.uiPressId === uiPressId)
   }
 
   private pushEnded(ended: readonly Ended[]): void {
-    for (const e of ended) if (!this.unread.delete(e.uiPressId)) this.ended.push(e)
+    for (const e of ended) if (!this.unread.delete(endKey(e.sender, e.uiPressId))) this.ended.push(e)
   }
 
-  /** Consumes only the ended outcome matching `uiPressId`, preserving concurrent outcomes for other presses. */
-  takeEndedFor(uiPressId: number): Ended | undefined {
-    const idx = this.ended.findIndex(e => e.uiPressId === uiPressId)
+  /** Takes how the press `uiPressId` of `sender` ended, and leaves how every other press did. */
+  takeEndedFor(sender: PressSender, uiPressId: number): Ended | undefined {
+    const idx = this.ended.findIndex(e => e.sender === sender && e.uiPressId === uiPressId)
     if (idx === -1) return undefined
     return this.ended.splice(idx, 1)[0]
   }

@@ -1,3 +1,4 @@
+import type { SessionKey } from '../../core/domain/session-tree'
 import { HERDR_FORMAT } from '../../core/remote/herdr'
 import type { CollapseFile } from '../../core/remote/herdr-press-file'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -8,6 +9,7 @@ type Collapse = { isCollapsed: boolean; at: number }
 
 type Save = {
   io: Pick<QueueIo, 'random' | 'write' | 'wake'>
+  sessionKey: SessionKey
   to: { appHome: string; sessionId: string }
   read: Extract<ReadSession, { is: 'read' }>
   row: string
@@ -23,7 +25,7 @@ export class CollapseSaves {
   private saving = new Set<Save>()
 
   save(s: Save, cx: { spawn(body: () => Promise<void>): unknown }): void {
-    this.unsaved.set(`${s.to.sessionId} ${s.row}`, s)
+    this.unsaved.set(`${s.sessionKey} ${s.row}`, s)
     this.retry(cx)
   }
 
