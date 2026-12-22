@@ -38,7 +38,7 @@ const markOf = (mark: string, tone: StatusTone, isRunning: boolean): Mark => ({
 
 function doesOf(k: StatusKey): Does {
   const p = k.press
-  if (p.action === 'show-ask') return { is: 'view', change: { showAsk: p.askId } }
+  if (p.action === 'show-row') return { is: 'view', change: { showRow: { tab: p.tab, id: p.id } } }
   if (p.action === 'toggle-fold') return { is: 'view', change: { toggleFold: p.foldId } }
   if (p.action === 'toggle-collapse') return { is: 'nothing' }
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
@@ -100,17 +100,16 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
       },
     ]
   }
-  if (row.kind === 'ask')
+  if (row.kind === 'ask' || row.kind === 'link')
     return [
       {
         kind: 'status',
         id: row.id,
         depth: row.depth,
-        mark: markOf(row.mark, row.tone, false),
+        mark: row.mark ? { text: row.mark, tone: row.tone, isRunning: false } : null,
         name: row.text,
         isBold: false,
-        nameLevel: 'plain',
-        nameTone: row.tone,
+        ...(row.kind === 'ask' ? { nameLevel: 'plain', nameTone: row.tone } : { nameLevel: 'muted' }),
         stall: null,
         under: [],
         buttons: keyButtons(row.id, statusKeyPlan(row)),

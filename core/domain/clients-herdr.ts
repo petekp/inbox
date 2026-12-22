@@ -99,6 +99,10 @@ export const HERDR: LookTable = {
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': { kind: 'full' },
+    'status-view-link': {
+      kind: 'different',
+      reason: 'View takes clicks only, with no key, since the Status page selects no row.',
+    },
     'status-view-ask': {
       kind: 'different',
       reason: 'View takes clicks only, with no key, since the Status page selects no row.',

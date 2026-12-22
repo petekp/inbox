@@ -71,7 +71,7 @@ async function makeFullSnapshot(now: number) {
   return { state, projected, full }
 }
 
-describe('schema=4 view projections', () => {
+describe('schema=5 view projections', () => {
   test('projectRowGroups populates rowMark, hasTree, feedbackTone, button emphasis/out, and closed rows', async () => {
     const now = 1_700_000_000_000
     const base = fixtureSession(now)

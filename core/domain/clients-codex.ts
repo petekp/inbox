@@ -151,6 +151,10 @@ export const CODEX: Client = {
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': { kind: 'full' },
+    'status-view-link': {
+      kind: 'different',
+      reason: 'View takes clicks only, with no key. The Codex Status has no row selection and is used by clicking.',
+    },
     'status-view-ask': {
       kind: 'different',
       reason:

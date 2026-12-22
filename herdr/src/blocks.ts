@@ -1,4 +1,4 @@
-import type { FoldKind, PressKind } from '../../types'
+import type { FoldKind, PressKind, Tab } from '../../types'
 import type { BannerView } from '../../core/view/banners'
 import type { Feedback } from '../../core/view/feedback'
 import type { Effect } from '../../core/view/press-reducer'
@@ -37,13 +37,13 @@ export type Tone =
 
 export type Mark = { text: string; tone: Tone; isRunning: boolean }
 
-/** A change to what the look shows, which no host sees: an unfold, opening Asks at a row, or Help. */
+/** A change to what the look shows, which no host sees: an unfold, opening a tab at a row, or Help. */
 export type ViewChange =
   | { showOptions: string }
   | { closedFold: FoldKind }
   | { earlier: FoldKind }
   | { toggleFold: string }
-  | { showAsk: string }
+  | { showRow: { tab: Tab; id: string } }
   | { toggleHelp: true }
 
 /**

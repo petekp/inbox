@@ -43,7 +43,7 @@ export function paneStatus(
   ctx: PaneStatusCtx,
   handlers: Pick<
     PaneHandlers,
-    | 'showAsk'
+    | 'showRow'
     | 'runPress'
     | 'editDraft'
     | 'closeField'
@@ -92,7 +92,7 @@ export function paneStatus(
     desktopFoldLinesOf,
     statusUnfolded,
   } = ctx
-  const { showAsk, runPress, startTyping, selectStatusRow, setStatusFold, toggleParent } = handlers
+  const { showRow, runPress, startTyping, selectStatusRow, setStatusFold, toggleParent } = handlers
   const isUnfolded = (id: string) => statusUnfolded.includes(id)
   const isCollapsed = (id: string) => view.collapsed.includes(id)
   const { parentName } = paneStatusParent(
@@ -236,8 +236,8 @@ export function paneStatus(
       emphasis,
       ...(t.id === statusKeyRow?.id && typing !== GOAL_KEYS_ID ? { hotkey } : {}),
       onPress: (p: UiPressArgument) =>
-        press.action === 'show-ask'
-          ? showAsk(press.askId)
+        press.action === 'show-row'
+          ? showRow(press.tab, press.id)
           : press.action === 'type-goal'
             ? startTyping(GOAL_KEYS_ID, press.text)
             : press.action === 'toggle-fold'
@@ -342,19 +342,26 @@ export function paneStatus(
 
       return { ...line, tops: seenTops(r, pad.padY) }
     }
-    if (r.kind === 'ask')
+    if (r.kind === 'ask' || r.kind === 'link') {
+      const isRowSelected = look === 'terminal' && r.id === statusKeyRow?.id
+
       return statusRowLine({
         key: `status-${r.id}`,
         depth: r.depth,
-        mark: markGlyph({ text: r.mark, isRunning: false }, r.id, pal.mark[r.tone], r.tone),
+        mark: r.tone ? markGlyph({ text: r.mark, isRunning: false }, r.id, pal.mark[r.tone], r.tone) : null,
         content: [
-          statusPageText(`status-${r.id}-text`, [askSpan(r)], r.depth),
+          statusPageText(
+            `status-${r.id}-text`,
+            [r.kind === 'ask' ? askSpan(r) : levelSpan(r.text, 'muted', isRowSelected)],
+            r.depth,
+          ),
           ...keysRow({ id: r.id, keys: statusKeyPlan(r) }, statusTextWidth(r.depth)),
         ],
         tree: r.branch ? statusTree(`status-${r.id}-tree`, r.branch, r.depth - 1, pad.padY, pad.padBelow) : null,
-        isSelected: look === 'terminal' && r.id === statusKeyRow?.id,
+        isSelected: isRowSelected,
         ...pad,
       })
+    }
     if (r.kind === 'more')
       return statusRowLine({
         key: `status-${r.id}`,

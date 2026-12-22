@@ -101,6 +101,7 @@ shape StatusAction
   collapse: string
   key: string
   action: string
+  tab: string
   target: string
   label: string
   text: string

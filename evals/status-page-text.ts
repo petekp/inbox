@@ -34,7 +34,8 @@ function rowText(r: StatusRow): string[] {
       const branch = r.branch === null ? '  ' : `${'  '.repeat(r.depth - 1)}  ${r.branch === 'last' ? '└' : '├'} `
       return [`${branch}${r.mark} ${r.name}`]
     }
-    case 'ask': {
+    case 'ask':
+    case 'link': {
       const branch = r.branch === null ? pad : `${'  '.repeat(r.depth - 1)}  ${r.branch === 'last' ? '└' : '├'} `
       return [`${branch}${r.mark} ${r.text}`]
     }

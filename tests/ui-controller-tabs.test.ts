@@ -253,8 +253,16 @@ test('showing an ask from another tab keeps the Asks tab’s place and reveals t
   const s = sessionWith({ items: [question('i1'), question('i2')], findings: [finding('f1')] })
   const start = openOn(s)
   const away = send(start.ui, s, { type: 'show-tab', tab: 'findings' }, T0 + 10)
-  const asked = send(away.ui, s, { type: 'show-ask', id: 'i2', by: 'click' }, T0 + 20)
+  const asked = send(away.ui, s, { type: 'show-row', tab: 'needsYou', id: 'i2', by: 'click' }, T0 + 20)
   expect(asked.ui.tab).toBe('needsYou')
   expect(asked.commands).toContainEqual({ kind: 'tab-shown', tab: 'needsYou', startsOver: false })
   expect(asked.commands).toContainEqual({ kind: 'reveal', tab: 'needsYou', id: 'i2', closedId: null })
+})
+
+test('showing a finding from the Status opens it on the Finds tab and reveals it', () => {
+  const s = sessionWith({ items: [question('i1')], findings: [finding('f1'), finding('f2')] })
+  const start = openOn(s)
+  const shown = send(start.ui, s, { type: 'show-row', tab: 'findings', id: 'f2', by: 'click' }, T0 + 10)
+  expect(shown.ui.tab).toBe('findings')
+  expect(shown.commands).toContainEqual({ kind: 'reveal', tab: 'findings', id: 'f2', closedId: null })
 })

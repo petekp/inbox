@@ -73,7 +73,7 @@ function collectDrawnSubjects(page: StatusPage): {
       let restStart = 0
       while (restStart < m.rows.length) {
         const r = m.rows[restStart]
-        if (!r || (r.kind !== 'ask' && r.kind !== 'child' && r.kind !== 'more')) break
+        if (!r || !['ask', 'link', 'child', 'more'].includes(r.kind)) break
         under.push(r)
         restStart++
       }

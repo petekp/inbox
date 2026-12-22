@@ -230,11 +230,12 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
 
     return hasTreeDown(row, collapsedIn(d.screen.view)) ? withTree(out, at, null, '│', s) : out
   }
-  if (row.kind === 'ask') {
-    const mark = paintMark({ ...row, isRunning: false }, now, s)
+  if (row.kind === 'ask' || row.kind === 'link') {
+    const mark = paintMark({ mark: row.mark || ' ', tone: row.tone, isRunning: false }, now, s)
+    const textPaint = row.kind === 'ask' ? (t: string) => s.tone(row.tone, t) : s.dim
     const askAt = row.branch ? childAt(row.depth - 1, d) : at
     const out = [
-      ...pageLine(d, askAt, mark, row.text, t => s.tone(row.tone, t)),
+      ...pageLine(d, askAt, mark, row.text, textPaint),
       ...pageButtonLines({ id: row.id, keys: statusKeyPlan(row) }, d, isSelected, askAt + PAGE_TEXT_AT - PAGE_MARK_AT),
     ]
     if (!row.branch) return out

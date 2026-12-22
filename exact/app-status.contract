@@ -36,19 +36,21 @@ members App
         navigationRevision = navigationRevision + 1
     else
       selectStatusAsk(id)
-  state revealAsk = ""
+  state revealId = ""
+  state revealTab = ""
   state revealSession = ""
-  task revealAsk when revealAsk != "" and selectedSession == revealSession and nav.tab == "asks" and matchingInbox
-    every(50, revealStatusAsk)
-  task abandonReveal when revealAsk != "" and (selectedSession != revealSession or nav.tab != "asks" or (matchingInbox and not inbox.asks.map(r => r.id).includes(revealAsk)))
+  derive revealableIds = revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
+  task revealRow when revealId != "" and selectedSession == revealSession and nav.tab == revealTab and matchingInbox
+    every(50, revealStatusRow)
+  task abandonReveal when revealId != "" and (selectedSession != revealSession or nav.tab != revealTab or (matchingInbox and not revealableIds.includes(revealId)))
     after(1, abandonReveal)
   action abandonReveal
-    revealAsk = ""
-  action revealStatusAsk
-    let target = `content-${top(nav).id}-row-${revealAsk}`
-    if scrollOwner == `${selectedSession}:asks:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
+    revealId = ""
+  action revealStatusRow
+    let target = `content-${top(nav).id}-${revealTab == "prs" ? "pr" : "row"}-${revealId}`
+    if scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
       scrollIntoView(target, block="nearest")
-      revealAsk = ""
+      revealId = ""
   action statusAction(item: StatusAction)
     if item.action == "type-goal" and not item.disabled
       let id = `${inbox.key}:goal`
@@ -69,11 +71,12 @@ members App
       let records = activePlace.collapses.filter(entry => entry.id != item.target)
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, collapsed=isClosing ? ids.concat([item.target]) : ids, collapses=isClosing ? records.concat([CollapseEntry(id=item.target, value=item.collapse)]) : records)])
       navigationRevision = navigationRevision + 1
-    else if item.action == "show-ask"
-      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab="asks", asksExpanded=item.target, collapsed=activePlace.collapsed.filter(id => id != item.target))])
-      revealAsk = item.target
+    else if item.action == "show-row"
+      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=item.tab, asksExpanded=item.tab == "asks" ? item.target : activePlace.asksExpanded, findsExpanded=item.tab == "findings" ? item.target : activePlace.findsExpanded, collapsed=activePlace.collapsed.filter(id => id != item.target))])
+      revealId = item.target
+      revealTab = item.tab
       revealSession = selectedSession
-      nav = open(nav, sessionPath("asks", selectedSession))
+      nav = open(nav, sessionPath(item.tab, selectedSession))
       navigationRevision = navigationRevision + 1
     else if item.action == "toggle-ask"
       toggleStatusAsk(item.target)

@@ -5,6 +5,7 @@ import { metMilestonesLine } from './status-goal-page'
 import type { GoalParts, MilestoneRow } from './status-goal-page'
 import { childRow, countsByMark, finishedLine, isCounted, namedFolds, partRows } from './status-page-parts'
 import type { ListContext, LooseChild, PartSplit } from './status-page-parts'
+import { linkRows } from './status-links'
 import { doneRepeatOf, milestoneAsSubject, subjectInPlaceOf } from './status-repeats'
 import type { StatusRow } from './status-page'
 
@@ -114,6 +115,11 @@ export function buildGoalWithRows(args: {
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false
     const isRepeatId = (id: string) => o?.subjects.some(x => x.id === id && isRepeat(x)) ?? false
     const workRows = (q: PartSplit) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId)
+    /** The links `m` itself names, without those a row in `drawn` already opens. */
+    const ownLinks = (drawn: StatusRow[]) =>
+      linkRows(m.id, milestone ? ctx.linksOf(milestone) : [], 1, null).filter(
+        link => !drawn.some(r => r.kind === 'link' && r.to.id === link.to.id),
+      )
     const hasOwnAsk = m.rows.length > 0
     const canStandIn = looseCount(m) === 0 && !hasOwnAsk
     const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null
@@ -134,15 +140,18 @@ export function buildGoalWithRows(args: {
         named: p.named.filter(isOtherClosed),
         foldedOpen: p.foldedOpen.filter(isOther),
       }
+      const subjectRows = partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0)
+      const restRows = workRows(rest)
       const asSubject = milestoneAsSubject(
         m,
-        partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0),
-        workRows(rest),
+        subjectRows,
+        [...ownLinks([...subjectRows, ...restRows]), ...restRows],
         workCount(rest),
       )
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject
     }
-    const rows = [...m.rows, ...looseRows(m.id, 1), ...workRows(p)]
+    const work = workRows(p)
+    const rows = [...m.rows, ...ownLinks(work), ...looseRows(m.id, 1), ...work]
     return isSeenDone(m, p)
       ? nameOnly(m)
       : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) }

@@ -1,6 +1,6 @@
 import { isRowTabRunning } from './arrivals'
 import { drawnPrs, openPrViews } from './pr-views'
-import { isPrTabRunning, threadSentIn } from './pr-rows'
+import { isPrTabRunning, prMarkId, threadSentIn } from './pr-rows'
 import { olderPrsText, sessionPrs } from '../domain/pr-fetch'
 import { prOrderView } from './pr-order'
 import type { DrawnPr } from './pr-views'
@@ -134,6 +134,7 @@ export function sessionView(
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
+  const { tracked, repo } = sessionPrs(s)
   const { closed } = inbox.needsYou
   const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map(c => c.id)
   const rowIds = [...allRows(inbox).map(r => r.id), ...closedIds, GOAL_KEYS_ID, 'session']
@@ -142,7 +143,12 @@ export function sessionView(
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, collapsed),
+    statusPage: statusPage(s, now, sync.turn, collapsed, {
+      prs: openPrViews(prs.drawn).map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
+      knownPrs: [...new Set(tracked.map(pr => pr.ref))],
+      findings: inbox.findings.rows.flatMap(r => (r.finding && r.state.is !== 'settled' ? [r.finding] : [])),
+      repo,
+    }),
     sync,
     drawnVersions: drawnVersions(
       versionsOf,

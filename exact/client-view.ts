@@ -94,7 +94,7 @@ function isStatusCountUnit(value: unknown): boolean {
 function isStatusAction(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['key', 'collapse', 'action', 'target', 'label', 'text', 'emphasis']) &&
+    strings(value, ['key', 'collapse', 'action', 'tab', 'target', 'label', 'text', 'emphasis']) &&
     typeof value.disabled === 'boolean'
   )
 }

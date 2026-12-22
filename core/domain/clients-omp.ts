@@ -109,6 +109,7 @@ export const OMP: Client = {
       reason: 'The panel takes keys only, so `?` opens Help, and no button does.',
     },
     'status-view-ask': { kind: 'full' },
+    'status-view-link': { kind: 'full' },
     'status-goal': { kind: 'full' },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': {
