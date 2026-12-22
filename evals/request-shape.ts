@@ -42,10 +42,16 @@ const CAPTURE_LIMIT_MS = 90_000
 
 /**
  * What the stand-in sends where it differs from the mod, as `docs/reference/claude-code-mods/costs.md` lists it: 3 of
- * the mod's 5 betas, and the CLI's own two system blocks ahead of `--system-prompt`. The check fails on any other set,
- * so a CLI update that changes either gets that page read again.
+ * the mod's 5 betas plus `fallback-credit-2026-06-01` (which `claude -p` sends and the mod does not), and the CLI's
+ * own two system blocks ahead of `--system-prompt`. The check fails on any other set, so a CLI update that changes
+ * either gets that page read again.
  */
-const STAND_IN_BETAS = ['claude-code-20250219', 'effort-2025-11-24', 'interleaved-thinking-2025-05-14']
+const STAND_IN_BETAS = [
+  'claude-code-20250219',
+  'effort-2025-11-24',
+  'fallback-credit-2026-06-01',
+  'interleaved-thinking-2025-05-14',
+]
 const STAND_IN_SYSTEM_BLOCKS = 3
 
 /** How the request was captured, for a results file to state. A subscription sign-in may send other headers or betas. */
