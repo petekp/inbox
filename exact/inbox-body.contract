@@ -23,7 +23,9 @@ component InboxBody
     visual: VisualFrame
     reduced: bool
     inbox: Inbox
-    inboxPending: bool
+    showAutoReconnect: bool
+    showReconnecting: bool
+    isOffline: bool
     onRetry: action
     compact: bool
     localActive: bool
@@ -76,9 +78,9 @@ component InboxBody
         HelpPane(info=helpInfo, loading=helpLoading, failed=helpFailed, reduced=reduced)
       else if not matching or not draftsLoaded
         section padding="16px"
-          if readError != "" and not inboxPending
+          if showAutoReconnect
             row gap=10 align-items="center"
-              text "Will reconnect automatically." color="ink.muted"
+              text (isOffline ? "Will reconnect when back online." : "Will reconnect automatically.") color="ink.muted"
               button press=onRetry appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" testId=`retry-${tab}`
                 :active
                   background-color="surface.key-pressed"
@@ -86,7 +88,7 @@ component InboxBody
           else
             row gap=8 align-items="center"
               progress aria-label="Loading Inbox"
-              text (readError != "" ? "Reconnecting…" : "Reading your Inbox…") color="ink.muted"
+              text (showReconnecting ? "Reconnecting…" : "Reading your Inbox…") color="ink.muted"
       else if tab == "prs"
         PrPane(visual=visual.prs, reduced=reduced, selected=selectedPr, guarded=prGuarded, onAction=onPrAction, localActive=localActive, prefix=contentId, compact=compact, busy=busy or disconnected or not prFrameReady, sending=isSendingRow, submittedKey=submittedKey, inbox=inbox, onFold=onPrFold)
       else if tab == "status"

@@ -63,6 +63,24 @@ test('transport failure classifier separates Tailscale off, Mac asleep, device o
   expect(localDown.reason).toBe('helper-down')
   expect(localDown.message).toContain("helper on your Mac isn't running")
 
+  const localOfflineBrowser = classifyTransportFailure(new TypeError('Failed to fetch'), {
+    origin: LOCAL,
+    onLine: false,
+  })
+  expect(localOfflineBrowser.reason).toBe('helper-down')
+
+  const localTimeout = classifyTransportFailure(
+    Object.assign(new Error('the request timed out after 10000 ms'), { kind: 'Timeout' }),
+    { origin: LOCAL, onLine: false },
+  )
+  expect(localTimeout.reason).toBe('helper-down')
+
+  const tailnetTimeout = classifyTransportFailure(Object.assign(new Error('request failed'), { kind: 'Timeout' }), {
+    origin: TAILNET,
+    onLine: true,
+  })
+  expect(tailnetTimeout.reason).toBe('mac-unreachable')
+
   const browserTailnet = classifyTransportFailure(new TypeError('Failed to fetch'), { origin: TAILNET, onLine: true })
   expect(browserTailnet.reason).toBe('tailscale-off')
   expect(browserTailnet.message).toContain('Tailscale')
@@ -201,6 +219,94 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
         throw helperOlderError(426)
       }),
     ).rejects.toMatchObject({ reason: 'helper-version' })
+
+    const emptyDirectory: Result<'loadSessions'> = { defaultId: '', error: '', entries: [] }
+    await loadCachedDirectory(storage, TAILNET, async () => emptyDirectory)
+    await expect(
+      loadCachedDirectory(storage, TAILNET, async () => {
+        throw downError
+      }),
+    ).rejects.toBe(downError)
+
+    const sessionId = 'b'.repeat(64)
+    const snapshot = {
+      banners: [],
+      prVersion: 'p1',
+      foldVersion: 'f1',
+      foldPlans: [],
+      collapseInput: { ids: [], entries: [] },
+      collapsed: [],
+      collapses: [],
+      rowVersion: 'r1',
+      connectionState: 'active',
+      key: sessionId,
+      readOnly: false,
+      session: sessionId,
+      name: 'Saved session',
+      connected: true,
+      updatedAt: 1,
+      serverNow: 1,
+      running: false,
+      failure: '',
+      fresh: true,
+      statusError: '',
+      asks: [],
+      findings: [],
+      askGroups: [],
+      findingGroups: [],
+      asksEmptyTitle: '',
+      asksEmptyHint: '',
+      findsEmptyTitle: '',
+      findsEmptyHint: '',
+      prLines: [],
+      prNotice: '',
+      prEmptyTitle: '',
+      prEmptyHint: '',
+      asksBadge: '',
+      findsBadge: '',
+      prsBadge: '',
+      statusVersion: 's1',
+      sendLabel: 'Send',
+      discardLabel: 'Discard',
+      statusGoalHint: '',
+      statusGoalKey: '',
+      statusSubmitLabel: '',
+      statusLabel: '',
+      statusMark: '',
+      statusMarkColor: '',
+      statusHasGoal: false,
+      statusIsMet: false,
+      statusNotes: [],
+      statusOffer: '',
+      statusHeadingActions: [],
+      statusOfferActions: [],
+      statusActions: [],
+      statusTitle: '',
+      statusDetail: '',
+      statusRows: [],
+      questionCount: 0,
+      taskCount: 0,
+    } as Result<'loadInbox'>
+    await loadCachedInbox(storage, TAILNET, sessionId, async () => snapshot)
+
+    const cachedAppOlder = await loadCachedInbox(storage, TAILNET, sessionId, async () => {
+      throw appOlderError()
+    })
+    expect(cachedAppOlder.connectionState).toBe('cached:app-version')
+    expect(cachedAppOlder.failure).toContain('Showing the last loaded Inbox')
+
+    const cachedHelperOlder = await loadCachedInbox(storage, TAILNET, sessionId, async () => {
+      throw helperOlderError(426)
+    })
+    expect(cachedHelperOlder.connectionState).toBe('cached:helper-version')
+
+    const helperDisconnected = await loadCachedInbox(storage, TAILNET, sessionId, async () => ({
+      ...snapshot,
+      connected: false,
+      connectionState: 'disconnected',
+      failure: 'Remote host offline.',
+    }))
+    expect(helperDisconnected.connectionState).toBe('disconnected')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

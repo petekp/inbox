@@ -19,6 +19,7 @@ import { finalizeSessionSnapshot } from './inbox-projection'
 import { isSessionFile } from '../../core/view/session-files'
 import { summaryAskCount } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
+import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { agentsPerTab } from '../../core/remote/herdr-labels'
 import { activeBinding, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
@@ -31,7 +32,17 @@ import type { Result } from '../app.contract'
 
 type Directory = Result<'loadSessions'>
 type Entry = Omit<Directory['entries'][number], 'duplicate'>
-const entries = new Map<string, { binding: SessionBinding; entry: Entry; unreadable?: Unreadable }>()
+type CatalogRecord = {
+  binding: SessionBinding
+  entry: Entry
+  unreadable?: Unreadable
+  unavailable?: ScopedUnavailableCause
+  missing?: boolean
+  hadReadable?: boolean
+  createdMs?: number
+  homeMismatch?: boolean
+}
+const entries = new Map<string, CatalogRecord>()
 const metaById = new Map<string, ParentClaims>()
 let latestTerminals: Terminal[] = []
 const keyOf = (b: SessionBinding) =>
@@ -176,7 +187,13 @@ async function discover() {
         const isLocal = /^t[0-9a-z]+$/.test(terminal.address)
         const isSupportedAgent = supportedAgent(terminal, selected.source)
         present.add(id)
-        const old = entries.get(id)?.entry
+        const oldRecord = entries.get(id)
+        const old = oldRecord?.entry
+        const labelledHome = terminal.labels?.['inbox.home']
+        const homeMismatch = Boolean(labelledHome && labelledHome !== binding.appHome)
+        const createdMs = terminal.created_ms ?? oldRecord?.createdMs
+        let hadReadable = oldRecord?.hadReadable ?? false
+        const connectedRemote = Boolean(remote && machine?.state === 'connected')
         const entry: Entry = {
           id,
           session,
@@ -191,64 +208,77 @@ async function discover() {
           host: isLocal ? hostname() : (terminal.address.split('/')[0] ?? terminal.address),
           agent: agentNameOfApp(terminal.status?.app) ?? terminal.status?.app ?? 'Unknown agent',
           state: 'unsupported',
-          reason: isLocal ? 'This agent is not supported yet.' : 'This remote host needs its own Inbox connection.',
+          reason:
+            isLocal || connectedRemote
+              ? 'This agent is not supported yet.'
+              : 'This remote host needs its own Inbox connection.',
           asks: 0,
           attention: '',
           fresh: false,
           readOnly: id !== defaultId,
         }
-        if (isLocal && knownAgent(terminal) && (!isSupportedAgent || !validId)) {
-          entry.state = 'unavailable'
-          entry.reason = !validId
-            ? 'This session has not published a valid Inbox identity.'
-            : 'Cannot verify that this agent is running.'
-        }
         let unreadable: Unreadable | undefined
-        const supportedRemote = remote && verifiedAgent(terminal)
-        if (remote && (!machine || machine.state !== 'connected')) {
+        let unavailable: ScopedUnavailableCause | undefined =
+          isLocal || connectedRemote ? 'unsupported-agent' : 'unsupported-host'
+        let missing = false
+        if (remote && !connectedRemote) {
           forgetRemoteClock(binding)
           entry.state = 'disconnected'
           entry.reason = 'The agent host is disconnected.'
-        }
-        if (((isLocal && isSupportedAgent) || (supportedRemote && machine?.state === 'connected')) && validId) {
-          try {
-            const published = await readInbox(binding, { retryTorn: false, verifiedConnected: true })
-            if (
-              published.envelope.sessionId !== session ||
-              published.envelope.terminal !== publishedTerminal(binding) ||
-              published.envelope.host !== terminal.status?.app
-            )
-              throw new UnreadableInbox({ cause: 'damaged', why: 'published session does not match terminal' })
-            const current = await currentView(0, binding)
-            if (!current) throw new Error('The Inbox is unavailable.')
-            entry.project = basename(published.projectFolder ?? '')
-            entry.agent = published.envelope.agent
-            entry.state =
-              terminal.status?.state === 'blocked'
-                ? 'waiting'
-                : current.snapshot.running || terminal.status?.state === 'working'
-                  ? 'working'
-                  : 'active'
-            entry.asks = summaryAskCount(current.session, current.view, current.openDialog ?? null, entry.agent)
-            entry.attention = entryAttention({
-              asks: entry.asks,
-              findings: current.view.findings.count,
-              prs: current.view.prs.count,
-            })
-            entry.fresh = current.snapshot.fresh
-            entry.reason = ''
-            entry.readOnly =
-              process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
-                ? !current.canPublish || published.envelope.remoteProtocol !== 2
-                : id !== defaultId
-          } catch (error) {
-            const failed = classifySessionReadFailure(error, entry.agent)
-            unreadable = failed.unreadable
-            entry.state = failed.state
-            entry.reason = failed.reason
+          unavailable = undefined
+        } else if ((isLocal || connectedRemote) && knownAgent(terminal)) {
+          const verified = isLocal ? isSupportedAgent : verifiedAgent(terminal)
+          if (!validId) {
+            entry.state = 'unavailable'
+            entry.reason = 'This session has not published a valid Inbox identity.'
+            unavailable = 'no-identity'
+          } else if (!verified) {
+            entry.state = 'unavailable'
+            entry.reason = 'Cannot verify that this agent is running.'
+            unavailable = 'unverified-agent'
+          } else {
+            unavailable = undefined
+            try {
+              const published = await readInbox(binding, { retryTorn: false, verifiedConnected: true })
+              if (
+                published.envelope.sessionId !== session ||
+                published.envelope.terminal !== publishedTerminal(binding) ||
+                published.envelope.host !== terminal.status?.app
+              )
+                throw new UnreadableInbox({ cause: 'damaged', why: 'published session does not match terminal' })
+              const current = await currentView(0, binding)
+              if (!current) throw new Error('The Inbox is unavailable.')
+              hadReadable = true
+              entry.project = basename(published.projectFolder ?? '')
+              entry.agent = published.envelope.agent
+              entry.state =
+                terminal.status?.state === 'blocked'
+                  ? 'waiting'
+                  : current.snapshot.running || terminal.status?.state === 'working'
+                    ? 'working'
+                    : 'active'
+              entry.asks = summaryAskCount(current.session, current.view, current.openDialog ?? null, entry.agent)
+              entry.attention = entryAttention({
+                asks: entry.asks,
+                findings: current.view.findings.count,
+                prs: current.view.prs.count,
+              })
+              entry.fresh = current.snapshot.fresh
+              entry.reason = ''
+              entry.readOnly =
+                process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
+                  ? !current.canPublish || published.envelope.remoteProtocol !== 2
+                  : id !== defaultId
+            } catch (error) {
+              const failed = classifySessionReadFailure(error, entry.agent)
+              unreadable = failed.unreadable
+              missing = failed.missing ?? false
+              entry.state = failed.state
+              entry.reason = failed.reason
+            }
           }
         }
-        entries.set(id, { binding, entry, unreadable })
+        entries.set(id, { binding, entry, unreadable, unavailable, missing, hadReadable, createdMs, homeMismatch })
       }),
     )
     for (const [id, saved] of entries)
@@ -259,6 +289,8 @@ async function discover() {
             m => m.name === saved.binding.machine && m.id === saved.binding.machineId && m.state === 'connected',
           )
         saved.unreadable = undefined
+        saved.unavailable = undefined
+        saved.missing = false
         saved.entry = {
           ...saved.entry,
           state: offline ? 'disconnected' : 'ended',

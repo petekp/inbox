@@ -10,13 +10,23 @@ import { clipLabel } from '../domain/text'
 export type UnreadableCause = 'too-large' | 'newer' | 'damaged' | 'read-failed' | 'unsupported'
 
 /**
+ * Why a scoped look cannot read a listed session even though its host answered. `missing`: no published file was found
+ * once the new-session grace window passed or after a prior read. `no-identity`: no valid `inbox.session` label.
+ * `unverified-agent`: foreground process does not match the reported agent. `unsupported-agent`: agent not supported
+ * yet. `unsupported-host`: remote host needs its own Inbox connection.
+ */
+export type ScopedUnavailableCause =
+  'missing' | 'no-identity' | 'unverified-agent' | 'unsupported-agent' | 'unsupported-host'
+
+/**
  * A source whose sessions the view may show out of date. `unreachable`: its host does not answer. Any other cause: the
- * host answers, but the look cannot use a session's file. `why` is the technical reason, which no look draws.
+ * host answers, but the look cannot use a session's file or read that session. `why` is the technical reason, which no
+ * look draws.
  */
 export type DegradedSource = {
   provider: string
   host: string
-  cause: 'unreachable' | UnreadableCause
+  cause: 'unreachable' | UnreadableCause | ScopedUnavailableCause
   why: string
   since: number
   affectedSessionKeys: SessionKey[]
@@ -111,7 +121,51 @@ const UNREADABLE_NOTICES: Record<
   }),
 }
 
-const CAUSES = Object.keys(UNREADABLE_NOTICES) as UnreadableCause[]
+const SCOPED_UNAVAILABLE_NOTICES: Record<
+  ScopedUnavailableCause,
+  (o: { names: string; isOne: boolean; canOpen: boolean; surface: NoticeSurface }) => NoticeText
+> = {
+  missing: ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `No inbox file was found for ${names}.` : `No inbox files were found for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`,
+  }),
+  'no-identity': ({ names, isOne, canOpen }) => ({
+    lead: isOne
+      ? `${names} hasn't published a valid Inbox identity.`
+      : `${names} haven't published valid Inbox identities.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`,
+  }),
+  'unverified-agent': ({ names, isOne, canOpen }) => ({
+    lead: isOne
+      ? `Couldn't verify that the agent in ${names} is running.`
+      : `Couldn't verify that the agents in ${names} are running.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`,
+  }),
+  'unsupported-agent': ({ names, isOne }) => ({
+    lead: isOne
+      ? `${names} runs an agent that Inbox doesn't support yet.`
+      : `${names} run agents that Inbox doesn't support yet.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`,
+  }),
+  'unsupported-host': ({ names, isOne, canOpen }) => ({
+    lead: isOne
+      ? `Can't read the inbox for ${names} on this remote host.`
+      : `Can't read the inboxes for ${names} on this remote host.`,
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`,
+  }),
+}
+
+type NonUnreachableCause = UnreadableCause | ScopedUnavailableCause
+
+const ALL_NOTICES: Record<
+  NonUnreachableCause,
+  (o: { names: string; isOne: boolean; canOpen: boolean; surface: NoticeSurface }) => NoticeText
+> = {
+  ...UNREADABLE_NOTICES,
+  ...SCOPED_UNAVAILABLE_NOTICES,
+}
+
+const CAUSES = Object.keys(ALL_NOTICES) as NonUnreachableCause[]
 
 /** Plain reason text for a single unreadable session, safe to display without leaking host paths. */
 export function unreadableSummaryText(cause: UnreadableCause, agent: string, surface: NoticeSurface = 'exact'): string {
@@ -151,7 +205,7 @@ export function degradedNotices(sources: readonly ScopedDegradedSource[], surfac
 
   const unreadable = CAUSES.flatMap(cause => {
     const sessions = sources.flatMap(d => (d.cause === cause ? d.sessions : []))
-    const hasOneStep = cause === 'newer' || cause === 'damaged'
+    const hasOneStep = cause === 'newer' || cause === 'damaged' || cause === 'unsupported-agent'
     const byStep = hasOneStep
       ? [sessions]
       : [sessions.filter(s => opensOwnInbox(s.agent)), sessions.filter(s => !opensOwnInbox(s.agent))]
@@ -160,7 +214,7 @@ export function degradedNotices(sources: readonly ScopedDegradedSource[], surfac
       const names = namesText([first, ...rest].map(s => s.name))
       const canOpen = opensOwnInbox(first.agent)
       const id = hasOneStep ? cause : `${cause}-${canOpen ? 'own-inbox' : 'terminal'}`
-      return [{ id, ...UNREADABLE_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen, surface }) }]
+      return [{ id, ...ALL_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen, surface }) }]
     })
   })
   return [...unreachable, ...unreadable]

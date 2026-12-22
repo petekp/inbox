@@ -121,14 +121,14 @@ export async function readInbox(
 export function classifySessionReadFailure(
   error: unknown,
   agent: string,
-): { state: 'unavailable' | 'disconnected'; reason: string; unreadable?: Unreadable } {
+): { state: 'unavailable' | 'disconnected'; reason: string; unreadable?: Unreadable; missing?: boolean } {
   if (error instanceof UnreadableInbox)
     return {
       state: 'unavailable',
       reason: unreadableSummaryText(error.unreadable.cause, agent, 'exact'),
       unreadable: error.unreadable,
     }
-  if (error instanceof MissingInbox) return { state: 'unavailable', reason: error.message }
+  if (error instanceof MissingInbox) return { state: 'unavailable', reason: error.message, missing: true }
   if (error instanceof HostUnreachableError) return { state: 'disconnected', reason: error.message }
   return {
     state: 'unavailable',

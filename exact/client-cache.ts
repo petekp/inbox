@@ -142,7 +142,14 @@ export async function loadCachedInbox(
     }
     const saved = await stateFor(storage, origin).loaded
     const prior = saved.origin === origin ? saved.views.find(v => v.key === session) : undefined
-    if (prior) return offline(prior, error instanceof Error ? error.message : 'The Inbox is unavailable.')
+    if (prior) {
+      const cachedReason = error instanceof ConnectionError ? error.reason : 'network-error'
+      return offline(
+        prior,
+        error instanceof Error ? error.message : 'The Inbox is unavailable.',
+        `cached:${cachedReason}`,
+      )
+    }
     throw error
   }
 }
@@ -164,7 +171,7 @@ export async function loadCachedDirectory(
   } catch (error) {
     if (accessRefused(error)) throw error
     const saved = await stateFor(storage, origin).loaded
-    if (saved.origin !== origin || !saved.directory) throw error
+    if (saved.origin !== origin || !saved.directory || saved.directory.entries.length === 0) throw error
     const reason =
       error instanceof ConnectionError
         ? `${error.message} Showing the last loaded sessions.`

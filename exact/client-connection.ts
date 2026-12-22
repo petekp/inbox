@@ -140,10 +140,13 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
   }
 
   const name = error instanceof Error ? error.name : ''
+  const errorKind = record(error) && typeof error.kind === 'string' ? error.kind : ''
+  const isLocal = isLocalOrigin(input.origin)
 
   if (
-    !input.onLine ||
-    /internet connection appears to be offline|data is not allowed|network is down|\boffline\b/i.test(rawMessage)
+    !isLocal &&
+    (!input.onLine ||
+      /internet connection appears to be offline|data is not allowed|network is down|\boffline\b/i.test(rawMessage))
   )
     return new ConnectionError('device-offline', 'This device is offline. Reconnect to Wi-Fi or cellular to update.')
 
@@ -171,11 +174,13 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
 
   if (
     name === 'AbortError' ||
+    errorKind === 'Timeout' ||
+    errorKind === 'Aborted' ||
     /timed out|timeout|aborterror|aborted|could not connect to the server|network connection was lost|connection was lost|ehostunreach|enetunreach|etimedout|econnreset|econnrefused|connection refused/i.test(
       rawMessage,
     )
   ) {
-    if (isLocalOrigin(input.origin))
+    if (isLocal)
       return new ConnectionError(
         'helper-down',
         "The Inbox helper on your Mac isn't running. Start or restart it on your Mac.",
@@ -189,7 +194,7 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
   }
 
   if (/failed to fetch|load failed|networkerror|fetch failed/i.test(rawMessage)) {
-    if (isLocalOrigin(input.origin))
+    if (isLocal)
       return new ConnectionError(
         'helper-down',
         "The Inbox helper on your Mac isn't running. Start or restart it on your Mac.",
@@ -201,6 +206,12 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
       )
     return new ConnectionError('network-error', "Can't reach the Inbox server. Check your network and try again.")
   }
+
+  if (isLocal && /offline/i.test(rawMessage))
+    return new ConnectionError(
+      'helper-down',
+      "The Inbox helper on your Mac isn't running. Start or restart it on your Mac.",
+    )
 
   return new ConnectionError('helper-error', rawMessage || 'The Inbox is unavailable.')
 }

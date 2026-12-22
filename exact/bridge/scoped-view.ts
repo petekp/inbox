@@ -242,6 +242,7 @@ export function projectScopedSnapshot(input: {
   scopeId: string
   summaries: readonly SessionSummary[]
   degraded?: readonly DegradedSource[]
+  unreadSessionKeys?: readonly SessionKey[]
   rootKey?: SessionKey | null
   folds?: readonly string[]
   localHost?: string | null
@@ -285,6 +286,7 @@ export function projectScopedSnapshot(input: {
     summaries: input.summaries,
     scope,
     degradedSources: input.degraded ?? [],
+    unreadSessionKeys: input.unreadSessionKeys ?? [],
     mode: input.mode ?? 'desktop',
   })
 
@@ -378,14 +380,27 @@ export function projectScopedSnapshot(input: {
 
   const tabCounts = { needsYou: asks.length, findings: findings.length, prs: prLines.length }
   const emptySource = emptyScopedSession(scoped)
-  const asksEmpty = emptyTab(emptySource, { tab: 'needsYou', agent: null, drawn: asks.length, hasBlocker: false })
+  const asksEmpty = emptyTab(emptySource, {
+    tab: 'needsYou',
+    agent: null,
+    drawn: asks.length,
+    hasBlocker: false,
+    unreadSessions: scoped.unreadSessions,
+  })
   const findsEmpty = emptyTab(emptySource, {
     tab: 'findings',
     agent: null,
     drawn: findings.length,
     hasBlocker: false,
+    unreadSessions: scoped.unreadSessions,
   })
-  const prsEmpty = emptyTab(emptySource, { tab: 'prs', place: 'scope', drawn: prLines.length, isFetchingPrs: false })
+  const prsEmpty = emptyTab(emptySource, {
+    tab: 'prs',
+    place: 'scope',
+    drawn: prLines.length,
+    isFetchingPrs: false,
+    unreadSessions: scoped.unreadSessions,
+  })
   const base: Omit<Inbox, 'key'> = {
     rowVersion: renderVersion({ asks, findings, headings: askGroups.map(g => [g.id, g.actions, g.result]) }),
     foldVersion: 'scoped-0',

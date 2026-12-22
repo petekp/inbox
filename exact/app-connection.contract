@@ -1,4 +1,4 @@
-use connectionText from "./model.contract"
+use ConnectionInput, ConnectionView from "./model.contract"
 
 members App
   state observedSession = ""
@@ -6,41 +6,155 @@ members App
   state retryStep = 0
   state wasForeground = true
   state wasOnline = true
-  derive isOffline = current(page) and not page.onLine
-  derive isVisible = not current(page) or page.visibilityState == "visible"
-  derive isOnline = not current(page) or page.onLine
-  derive disconnected = isOffline or not matchingInbox or not inbox.connected or failed(inbox) or verifiedSession != selectedSession
-  derive inboxFailureReason = match failure(inbox) { case some(f) => f.reason, case none => "" }
-  derive inboxFailureMessage = match failure(inbox) { case some(f) => f.message, case none => "" }
-  derive directoryFailureMessage = match failure(directory) { case some(f) => f.message, case none => "" }
-  derive versionError = inboxFailureReason == "helper-version" or inboxFailureReason == "app-version"
-  derive connectionLabel = versionError ? "Update needed" : inboxFailureReason == "access-refused" ? "No access" : isOffline ? "Offline" : ((not current(inbox) and not failed(inbox)) or (matchingInbox and inbox.connected and verifiedSession != selectedSession)) ? "Connecting…" : (disconnected and pending(inbox)) ? "Reconnecting…" : connectionText(inbox, disconnected)
+  state inboxPendingWas = false
+  state dirPendingWas = false
+  state lastInboxReason = ""
+  state lastInboxMessage = ""
+  state lastDirReason = ""
+  state lastDirMessage = ""
+  state lastGoodReadAt = 0
+  state foregroundReconnecting = false
+
+  derive isOfflineNow = current(page) and not page.onLine and apiOrigin.known and not apiOrigin.local
+  derive isCachedInbox = matchingInbox and inbox.connectionState.startsWith("cached:")
+  derive inboxFailReason = match failure(inbox) { case some(f) => f.reason, case none => "" }
+  derive inboxFailMessage = match failure(inbox) { case some(f) => f.message, case none => "" }
+  derive dirFailReason = match failure(directory) { case some(f) => f.reason, case none => "" }
+  derive dirFailMessage = match failure(directory) { case some(f) => f.message, case none => "" }
+
+  resource connView = planConnection(ConnectionInput(selectedSession=selectedSession, pageCurrent=current(page), pageVisible=(page.visibilityState == "visible"), pageOnLine=page.onLine, originKnown=apiOrigin.known, localApi=apiOrigin.local, matchingInbox=matchingInbox, inboxConnected=inbox.connected, inboxConnectionState=inbox.connectionState, inboxRunning=inbox.running, inboxFailureText=inbox.failure, inboxPending=pending(inbox), inboxFailed=failed(inbox), inboxFailReason=inboxFailReason, inboxFailMessage=inboxFailMessage, lastInboxReason=lastInboxReason, lastInboxMessage=lastInboxMessage, dirCurrent=current(directory), dirPending=pending(directory), dirFailed=failed(directory), dirError=directory.error, dirFailReason=dirFailReason, dirFailMessage=dirFailMessage, lastDirReason=lastDirReason, lastDirMessage=lastDirMessage, draftsFailed=failed(savedDrafts), verifiedSession=verifiedSession, foregroundReconnecting=foregroundReconnecting, retryStep=retryStep, receiptId=receiptId, receiptPending=pending(receipt))) as shape ConnectionView else empty(isOffline=false, isVisible=true, isOnline=true, isCachedFailure=false, helperAnswered=false, helperFailed=false, disconnected=true, label="Connecting…", readError="", dirError="", showAutoReconnect=false, showReconnecting=false, pollLive=false, retryFast=false, retryMedium=false, retrySlow=false, pollReceipt=false, heartbeatActive=false) transient
+
+  derive isOffline = connView.isOffline
+  derive isVisible = connView.isVisible
+  derive isOnline = connView.isOnline
+  derive disconnected = connView.disconnected
+  derive connectionLabel = connView.label
+  derive readError = connView.readError
+  derive dirError = connView.dirError
+
   task connectionChanged when observedSession != selectedSession key=selectedSession
     after(1, resetConnection)
-  task connectionLost when verifiedSession == selectedSession and selectedSession != "" and (isOffline or failed(inbox) or (matchingInbox and not inbox.connected))
-    after(1, loseConnection)
-  action loseConnection
-    if isOffline or failed(inbox) or (matchingInbox and not inbox.connected)
-      verifiedSession = ""
-  task connectionVerified when matchingInbox and observedSession == selectedSession and not pending(inbox) and not failed(inbox) and not isOffline and inbox.connected and verifiedSession != selectedSession key=selectedSession
-    after(1, confirmConnection)
   action resetConnection
     if observedSession != selectedSession
       observedSession = selectedSession
       verifiedSession = ""
       retryStep = 0
+      inboxPendingWas = false
+      lastInboxReason = ""
+      lastInboxMessage = ""
+      lastGoodReadAt = 0
+      foregroundReconnecting = false
+
+  task inboxStarted when pending(inbox) and not inboxPendingWas
+    after(1, markInboxPending)
+  action markInboxPending
+    if pending(inbox)
+      inboxPendingWas = true
+
+  task inboxSettled when inboxPendingWas and not pending(inbox)
+    after(1, handleInboxSettled)
+  action handleInboxSettled
+    if not pending(inbox)
+      inboxPendingWas = false
+      if failed(inbox)
+        lastInboxReason = inboxFailReason
+        lastInboxMessage = inboxFailMessage
+        verifiedSession = ""
+        foregroundReconnecting = false
+      else if isCachedInbox
+        verifiedSession = ""
+        foregroundReconnecting = false
+      else if matchingInbox
+        lastInboxReason = ""
+        lastInboxMessage = ""
+        retryStep = 0
+        lastGoodReadAt = time.epochAtZero + performanceNow()
+        foregroundReconnecting = false
+        if inbox.connected and observedSession == selectedSession and not isOfflineNow
+          verifiedSession = selectedSession
+        else
+          verifiedSession = ""
+
+  task inboxFailureSaved when failed(inbox) and (lastInboxReason != inboxFailReason or lastInboxMessage != inboxFailMessage or foregroundReconnecting or verifiedSession == selectedSession)
+    after(1, saveInboxFailure)
+  action saveInboxFailure
+    if failed(inbox)
+      lastInboxReason = inboxFailReason
+      lastInboxMessage = inboxFailMessage
+      verifiedSession = ""
+      foregroundReconnecting = false
+
+  task inboxVerified when matchingInbox and observedSession == selectedSession and not pending(inbox) and not failed(inbox) and not isCachedInbox and not isOfflineNow and (lastInboxReason != "" or lastInboxMessage != "" or foregroundReconnecting or lastGoodReadAt == 0 or (inbox.connected and verifiedSession != selectedSession) or (not inbox.connected and verifiedSession == selectedSession)) key=`${selectedSession}:${inbox.connected}:${inbox.connectionState}:${inbox.updatedAt}`
+    after(1, confirmConnection)
   action confirmConnection
-    if matchingInbox and observedSession == selectedSession and not pending(inbox) and not failed(inbox) and not isOffline and inbox.connected
-      verifiedSession = selectedSession
+    if matchingInbox and observedSession == selectedSession and not pending(inbox) and not failed(inbox) and not isCachedInbox and not isOfflineNow
+      lastInboxReason = ""
+      lastInboxMessage = ""
       retryStep = 0
+      lastGoodReadAt = time.epochAtZero + performanceNow()
+      foregroundReconnecting = false
+      if inbox.connected
+        verifiedSession = selectedSession
+      else
+        verifiedSession = ""
+
+  task connectionLost when selectedSession != "" and (verifiedSession == selectedSession or foregroundReconnecting) and (isOfflineNow or failed(inbox) or (matchingInbox and not inbox.connected))
+    after(1, loseConnection)
+  action loseConnection
+    if isOfflineNow or failed(inbox) or (matchingInbox and not inbox.connected)
+      verifiedSession = ""
+      if isOfflineNow or failed(inbox) or isCachedInbox
+        foregroundReconnecting = false
+
+  task dirStarted when pending(directory) and not dirPendingWas
+    after(1, markDirPending)
+  action markDirPending
+    if pending(directory)
+      dirPendingWas = true
+
+  task dirSettled when dirPendingWas and not pending(directory)
+    after(1, handleDirSettled)
+  action handleDirSettled
+    if not pending(directory)
+      dirPendingWas = false
+      if failed(directory)
+        lastDirReason = dirFailReason
+        lastDirMessage = dirFailMessage
+      else if current(directory) and not directory.error.includes("Showing the last loaded sessions.")
+        lastDirReason = ""
+        lastDirMessage = ""
+        if selectedSession == ""
+          retryStep = 0
+
+  task dirFailureSaved when failed(directory) and (lastDirReason != dirFailReason or lastDirMessage != dirFailMessage)
+    after(1, saveDirFailure)
+  action saveDirFailure
+    if failed(directory)
+      lastDirReason = dirFailReason
+      lastDirMessage = dirFailMessage
+
+  task dirGoodCleared when current(directory) and not pending(directory) and not failed(directory) and not directory.error.includes("Showing the last loaded sessions.") and (lastDirReason != "" or lastDirMessage != "")
+    after(1, clearDirFailure)
+  action clearDirFailure
+    if current(directory) and not pending(directory) and not failed(directory) and not directory.error.includes("Showing the last loaded sessions.")
+      lastDirReason = ""
+      lastDirMessage = ""
+      if selectedSession == ""
+        retryStep = 0
+
   task visibilityChanged when current(page) and (page.visibilityState == "visible") != wasForeground key=`${page.visibilityState}`
     after(1, handleVisibilityChange)
   action handleVisibilityChange
     let nowVisible = page.visibilityState == "visible"
     let returning = nowVisible and not wasForeground
     wasForeground = nowVisible
-    if returning
+    if returning and not isOfflineNow
+      let nowMs = time.epochAtZero + performanceNow()
+      let staleReturn = matchingInbox and inbox.connected and (lastGoodReadAt == 0 or nowMs - lastGoodReadAt >= 2000)
+      if staleReturn
+        foregroundReconnecting = true
       reconnectNow()
+
   task onlineChanged when current(page) and page.onLine != wasOnline key=`${page.onLine}`
     after(1, handleOnlineChange)
   action handleOnlineChange
@@ -48,26 +162,62 @@ members App
     wasOnline = page.onLine
     if returning and isVisible
       reconnectNow()
-  task pollConnected when isVisible and isOnline and not disconnected
+
+  task pollConnected when connView.pollLive
     every(1000, refreshInbox)
-  task retryFast when isVisible and isOnline and disconnected and retryStep < 3
+  task retryFast when connView.retryFast
     every(3000, retryReconnect)
-  task retryMedium when isVisible and isOnline and disconnected and retryStep >= 3 and retryStep < 8
+  task retryMedium when connView.retryMedium
     every(8000, retryReconnect)
-  task retrySlow when isVisible and isOnline and disconnected and retryStep >= 8
+  task retrySlow when connView.retrySlow
     every(15000, retryReconnect)
+
   action retryReconnect
-    if retryStep < 8
-      retryStep = retryStep + 1
-    refreshInbox()
+    if not pending(inbox) and not pending(directory)
+      if retryStep < 8
+        retryStep = retryStep + 1
+      refreshInbox()
+
+  action refreshInbox
+    if failed(inbox)
+      lastInboxReason = inboxFailReason
+      lastInboxMessage = inboxFailMessage
+      verifiedSession = ""
+    if failed(directory)
+      lastDirReason = dirFailReason
+      lastDirMessage = dirFailMessage
+    if matchingInbox and not inbox.connected
+      verifiedSession = ""
+    if not pending(directory)
+      dirPendingWas = true
+      refresh directory
+    if selectedSession != "" and not pending(inbox)
+      inboxPendingWas = true
+      refresh inbox
+    if not navigationLoaded and not pending(savedNavigation)
+      refresh savedNavigation
+    if not draftsLoaded and not pending(savedDrafts)
+      refresh savedDrafts
+
   action reconnectNow
     retryStep = 0
-    if isOffline or failed(inbox) or (matchingInbox and not inbox.connected)
+    wakeCount = wakeCount + 1
+    if failed(inbox)
+      lastInboxReason = inboxFailReason
+      lastInboxMessage = inboxFailMessage
+    if failed(directory)
+      lastDirReason = dirFailReason
+      lastDirMessage = dirFailMessage
+    if isOfflineNow or failed(inbox) or (matchingInbox and not inbox.connected)
       verifiedSession = ""
+    dirPendingWas = true
     refresh directory
     if selectedSession != ""
+      inboxPendingWas = true
       refresh inbox
       refresh recovery
+    if receiptId != "" and not pending(receipt)
+      refresh receipt
     if not navigationLoaded and not pending(savedNavigation)
       refresh savedNavigation
     if not draftsLoaded and not pending(savedDrafts)

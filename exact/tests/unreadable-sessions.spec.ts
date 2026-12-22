@@ -6,49 +6,79 @@ import { dirname, join, resolve } from 'node:path'
 import { publishedSessionPath } from '../../core/remote/herdr'
 import { PUBLISH_LIMIT_BYTES } from '../../core/remote/herdr-app'
 import type { Unreadable } from '../../core/remote/unreadable'
-import { federatedScopedView } from '../bridge/federation'
+import type { ScopedUnavailableCause } from '../../core/view/degraded'
+import { federatedScopedView, NEW_SESSION_GRACE_MS } from '../bridge/federation'
 import { localCatalogId } from '../bridge/local-sessions'
 import { MissingInbox, readInbox, UnreadableInbox } from '../bridge/read-inbox'
 import { SCOPE_ALL_ID } from '../view-limits'
 
-const binding = (session: string, appHome = '/app', machine?: string) => ({
+const binding = (session: string, appHome = '/app', machine?: string, terminal?: string) => ({
   ...{
     source: 'herdr' as const,
     socket: 's',
     appHome,
     session,
-    terminal: machine ? `${machine}/t-${session}` : `t-${session}`,
+    terminal: terminal ?? (machine ? `${machine}/t-${session}` : `t-${session}`),
   },
   ...(machine === undefined ? {} : { machine, machineId: machine }),
 })
 
 function listed(
-  session: string,
-  state: 'unavailable' | 'disconnected' | 'unsupported',
-  unreadable?: Unreadable,
-  machine?: string,
+  name: string,
+  state: 'unavailable' | 'disconnected' | 'unsupported' | 'active',
+  opts: {
+    session?: string
+    terminal?: string
+    agent?: string
+    reason?: string
+    unreadable?: Unreadable
+    unavailable?: ScopedUnavailableCause
+    missing?: boolean
+    hadReadable?: boolean
+    createdMs?: number
+    homeMismatch?: boolean
+    machine?: string
+    appHome?: string
+  } = {},
 ) {
-  const id = localCatalogId(`herdr:${machine ?? 'local'}:${session}`)
-  const host = machine ?? 'local'
+  const session = opts.session ?? name
+  const terminal = opts.terminal ?? (opts.machine ? `${opts.machine}/t-${name}` : `t-${name}`)
+  const id = localCatalogId(`herdr:${opts.machine ?? 'local'}:${terminal}:${session}`)
+  const host = opts.machine ?? 'local'
   const entry = {
-    ...{ id, session, name: session, project: 'inbox', location: host, host, agent: 'Claude', state },
-    ...{ reason: 'Offline', asks: 0, attention: '', fresh: false, readOnly: true },
+    ...{ id, session, name, project: 'inbox', location: host, host, agent: opts.agent ?? 'Claude', state },
+    ...{ reason: opts.reason ?? 'Offline', asks: 0, attention: '', fresh: false, readOnly: true },
   }
-  return [id, { binding: binding(session, '/app', machine), entry, ...(unreadable ? { unreadable } : {}) }] as const
+  return [
+    id,
+    {
+      binding: binding(session, opts.appHome ?? '/app', opts.machine, terminal),
+      entry,
+      ...(opts.unreadable ? { unreadable: opts.unreadable } : {}),
+      ...(opts.unavailable ? { unavailable: opts.unavailable } : {}),
+      ...(opts.missing ? { missing: true } : {}),
+      ...(opts.hadReadable ? { hadReadable: true } : {}),
+      ...(opts.createdMs !== undefined ? { createdMs: opts.createdMs } : {}),
+      ...(opts.homeMismatch ? { homeMismatch: true } : {}),
+    },
+  ] as const
 }
 
-test('All names each unreadable cause for web and iOS and never says cannot reach for local unavailable or unsupported sessions', async () => {
+test('All names each unreadable, unavailable, and unsupported cause with its true reason', async () => {
   const all = await federatedScopedView({
     scopeId: SCOPE_ALL_ID,
     mode: 'desktop',
     herdrEntries: new Map([
-      listed('Newer one', 'unavailable', { cause: 'newer', why: 'format 99' }),
-      listed('Damaged one', 'unavailable', { cause: 'damaged', why: 'not valid JSON' }),
-      listed('Damaged two', 'unavailable', { cause: 'damaged', why: 'not valid JSON' }),
-      listed('Large one', 'unavailable', { cause: 'too-large', why: 'over the size Herdr reads' }),
-      listed('No identity', 'unavailable'),
-      listed('Unsupported one', 'unsupported'),
-      listed('Far one', 'disconnected', undefined, 'buildbox'),
+      listed('Newer one', 'unavailable', { unreadable: { cause: 'newer', why: 'format 99' } }),
+      listed('Damaged one', 'unavailable', { unreadable: { cause: 'damaged', why: 'not valid JSON' } }),
+      listed('Damaged two', 'unavailable', { unreadable: { cause: 'damaged', why: 'not valid JSON' } }),
+      listed('Large one', 'unavailable', { unreadable: { cause: 'too-large', why: 'over the size Herdr reads' } }),
+      listed('No identity A', 'unavailable', { session: '', terminal: 't-noid-a', unavailable: 'no-identity' }),
+      listed('No identity B', 'unavailable', { session: '', terminal: 't-noid-b', unavailable: 'no-identity' }),
+      listed('Unverified one', 'unavailable', { unavailable: 'unverified-agent' }),
+      listed('Unsupported agent', 'unsupported', { agent: 'Other', unavailable: 'unsupported-agent' }),
+      listed('Unsupported host', 'unsupported', { machine: 'remotebox', unavailable: 'unsupported-host' }),
+      listed('Far one', 'disconnected', { machine: 'buildbox' }),
     ]),
     metaById: new Map(),
     terminals: [],
@@ -57,7 +87,7 @@ test('All names each unreadable cause for web and iOS and never says cannot reac
 
   const notices = all.banners.map(b => `${b.title} ${b.body}`)
   const naming = (name: string) => notices.filter(n => n.includes(name))
-  expect(notices).toHaveLength(4)
+  expect(notices).toHaveLength(8)
   expect(naming('Newer one')).toHaveLength(1)
   expect(naming('Newer one')[0]).toContain('Inbox helper on your Mac is too old')
   expect(naming('Newer one')[0]).not.toContain('This panel')
@@ -65,9 +95,73 @@ test('All names each unreadable cause for web and iOS and never says cannot reac
   expect(naming('Damaged one')).toEqual(naming('Damaged two'))
   expect(naming('Large one')).toHaveLength(1)
   expect(naming('Large one')[0]).toContain('1\u00a0MB')
-  expect(naming('No identity')).toEqual([])
-  expect(naming('Unsupported one')).toEqual([])
+  expect(naming('No identity A')).toHaveLength(1)
+  expect(naming('No identity A')).toEqual(naming('No identity B'))
+  expect(naming('No identity A')[0]).toContain('valid Inbox identities')
+  expect(naming('Unverified one')).toHaveLength(1)
+  expect(naming('Unverified one')[0]).toContain("Couldn't verify")
+  expect(naming('Unsupported agent')).toHaveLength(1)
+  expect(naming('Unsupported agent')[0]).toContain("doesn't support yet")
+  expect(naming('Unsupported host')).toHaveLength(1)
+  expect(naming('Unsupported host')[0]).toContain('remote host needs its own Inbox connection')
   expect(notices.filter(n => n.includes("Can't reach"))).toEqual(naming('buildbox'))
+  expect(all.asksEmptyTitle).not.toBe('Nothing needed')
+})
+
+test('All keeps new unwritten sessions quiet as reading while flagging stale, previously-read, and mismatched missing files', async () => {
+  const now = 100_000
+  const brandNew = await federatedScopedView({
+    scopeId: SCOPE_ALL_ID,
+    mode: 'desktop',
+    herdrEntries: new Map([
+      listed('Brand new', 'unavailable', {
+        missing: true,
+        hadReadable: false,
+        homeMismatch: false,
+        createdMs: now - (NEW_SESSION_GRACE_MS - 1000),
+      }),
+    ]),
+    metaById: new Map(),
+    terminals: [],
+    now,
+  })
+  expect(brandNew.banners).toEqual([])
+  expect(brandNew.asksEmptyTitle).toBe('Reading 1 session…')
+  expect(brandNew.statusRows.some(r => r.title.includes('Brand new'))).toBe(true)
+
+  const staleOrBroken = await federatedScopedView({
+    scopeId: SCOPE_ALL_ID,
+    mode: 'desktop',
+    herdrEntries: new Map([
+      listed('Stale missing', 'unavailable', {
+        missing: true,
+        hadReadable: false,
+        createdMs: now - NEW_SESSION_GRACE_MS,
+      }),
+      listed('Vanished file', 'unavailable', {
+        missing: true,
+        hadReadable: true,
+        createdMs: now - 1000,
+      }),
+      listed('Wrong home', 'unavailable', {
+        missing: true,
+        hadReadable: false,
+        homeMismatch: true,
+        createdMs: now - 1000,
+      }),
+    ]),
+    metaById: new Map(),
+    terminals: [],
+    now,
+  })
+  const notices = staleOrBroken.banners.map(b => `${b.title} ${b.body}`)
+  expect(notices).toHaveLength(1)
+  expect(notices[0]).toContain('No inbox files were found')
+  expect(notices[0]).toContain('Stale missing')
+  expect(notices[0]).toContain('Vanished file')
+  expect(notices[0]).toContain('Wrong home')
+  expect(staleOrBroken.asksEmptyTitle).not.toBe('Nothing needed')
+  expect(staleOrBroken.statusDetail).toContain('3 sessions')
 })
 
 test('reading local missing, too-large, damaged, and newer session files classifies each cause accurately', async () => {

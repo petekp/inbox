@@ -6,6 +6,7 @@ import {
   classifyHttpFailure,
   classifyTransportFailure,
   helperOlderError,
+  isLocalOrigin,
   isPermanentDiscoveryRefusal,
 } from './client-connection'
 import {
@@ -18,35 +19,53 @@ import {
   discardSavedDraft,
 } from './client-recovery'
 import { writeText } from '@exact/clipboard'
-import { advanceMotion, advanceSelection, formatLocal, helpLegend, loadKeys, changeFolds } from './client-shared.js'
+import {
+  advanceMotion,
+  advanceSelection,
+  formatLocal,
+  helpLegend,
+  loadKeys,
+  changeFolds,
+  planConnection,
+} from './client-shared.js'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources } from './app.contract.d.ts'
 
 const CONFIGURED_API = import.meta.env.API_BASE_URL ?? 'http://127.0.0.1:8877'
 const ALLOWED_ORIGINS = [CONFIGURED_API, 'http://127.0.0.1:8877', 'http://localhost:8877']
+const ORIGIN_DISCOVERY_TIMEOUT_MS = 3000
 let resolvedApi: string | null = null
 let resolvingApi: Promise<string> | null = null
+let discoveryEpoch = 0
 
-function resolveApi(): Promise<string> {
+function resolveApi(forceReset = false): Promise<string> {
   if (resolvedApi !== null) return Promise.resolve(resolvedApi)
-  return (resolvingApi ??= fetch('/assets/runtime-origin.json')
+  if (forceReset) {
+    discoveryEpoch += 1
+    resolvingApi = null
+  }
+  if (resolvingApi !== null) return resolvingApi
+  const epoch = discoveryEpoch
+  const lookup = fetch('/assets/runtime-origin.json', { exactTimeout: ORIGIN_DISCOVERY_TIMEOUT_MS })
     .then(async response => {
       if (!response.ok) return CONFIGURED_API
       const value: unknown = await response.json().catch(() => null)
       if (record(value) && typeof value.origin === 'string' && ALLOWED_ORIGINS.includes(value.origin)) {
-        resolvedApi = value.origin
-        return resolvedApi
+        if (epoch === discoveryEpoch) resolvedApi = value.origin
+        return value.origin
       }
       return CONFIGURED_API
     })
     .catch((error: unknown) => {
-      if (isPermanentDiscoveryRefusal(error)) resolvedApi = CONFIGURED_API
+      if (epoch === discoveryEpoch && isPermanentDiscoveryRefusal(error)) resolvedApi = CONFIGURED_API
       return CONFIGURED_API
     })
     .finally(() => {
-      resolvingApi = null
-    }))
+      if (resolvingApi === lookup) resolvingApi = null
+    })
+  resolvingApi = lookup
+  return lookup
 }
 export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json`
 const viewingTimes = new Map<string, number>()
@@ -57,7 +76,8 @@ async function request(
   options: { expectViewSchema?: number } = {},
 ): Promise<unknown> {
   const api = await resolveApi()
-  const onLine = typeof navigator === 'object' && 'onLine' in navigator ? navigator.onLine !== false : true
+  const onLine =
+    isLocalOrigin(api) || (typeof navigator === 'object' && 'onLine' in navigator ? navigator.onLine !== false : true)
   let response: Response
   try {
     response = await fetch(`${api}${path}`, {
@@ -106,6 +126,11 @@ const viewers = new Map<string, Viewer>()
 let viewerId = ''
 
 const sources: Sources = {
+  loadApiOrigin: async ([wake]) => {
+    const origin = await resolveApi(wake > 0)
+    return { origin, local: isLocalOrigin(origin), known: true }
+  },
+  planConnection: args => planConnection(args),
   loadKeys: () => loadKeys(),
   changeFolds: args => changeFolds(args),
   prepareLocal: async ([sequence, session, key, row, version]) => {
