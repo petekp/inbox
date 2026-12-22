@@ -8425,6 +8425,7 @@ function updateRemoteViewer(leases, update, now) {
   const sameView = sameGeneration && previous?.tab === update.tab;
   const active = update.active;
   const replies = Object.fromEntries(active ? update.replies.map((id) => [id, sameGeneration ? previous?.replies[id] ?? now : now]) : []);
+  const drafted = active && update.drafted ? update.drafted.filter((id) => (id in replies)) : undefined;
   const seenAt = Math.min(now, update.seenAt ?? 0);
   const seen = active ? { ...sameView ? previous?.shownRows : {}, ...Object.fromEntries(update.shownRows.map((id) => [id, seenAt])) } : {};
   const shownRows = Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 256));
@@ -8435,6 +8436,7 @@ function updateRemoteViewer(leases, update, now) {
     expiresAt: active ? now + VIEWER_LEASE_MS : now,
     released: !active,
     replies,
+    ...drafted !== undefined ? { drafted } : {},
     shownRows,
     shownSince: active ? sameView ? previous?.shownSince ?? now : now : null,
     tab: update.tab,
@@ -8457,6 +8459,7 @@ function remoteViewerReceipts(leases) {
     id,
     {
       replies: viewer.replies,
+      ...viewer.drafted !== undefined ? { drafted: viewer.drafted } : {},
       listInput: viewer.listInput ?? null,
       shownSince: viewer.shownSince,
       tab: viewer.tab,
@@ -19447,18 +19450,21 @@ function contrastRatio(a, b) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 var FAINT_TEXT_CONTRAST = 3;
-function faintOver(muted, under) {
-  if (contrastRatio(muted, under) <= FAINT_TEXT_CONTRAST)
+function faintAtContrast(muted, under, minContrast) {
+  if (contrastRatio(muted, under) <= minContrast)
     return muted;
   let [weaker, stronger] = [0, 1];
   for (let step = 0;step < 16; step++) {
     const share = (weaker + stronger) / 2;
-    if (contrastRatio(fadedOver(muted, under, share), under) >= FAINT_TEXT_CONTRAST)
+    if (contrastRatio(fadedOver(muted, under, share), under) >= minContrast)
       stronger = share;
     else
       weaker = share;
   }
   return fadedOver(muted, under, stronger);
+}
+function faintOver(muted, under) {
+  return faintAtContrast(muted, under, FAINT_TEXT_CONTRAST);
 }
 function fadedOver(hex, under, share) {
   const channel = (c, i) => Number.parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16);
@@ -21128,7 +21134,7 @@ function pressFile(text) {
   if (file.format === 2 && file.kind === "viewer") {
     const ids = (value) => Array.isArray(value) && value.length <= 256 && value.every((id) => typeof id === "string" && /^[\w-]{1,100}$/.test(id));
     const integer = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-    const valid = typeof file.id === "string" && /^[\w-]{16,100}$/.test(file.id) && typeof file.session === "string" && /^[\w-]{1,100}$/.test(file.session) && isTime(file.issuedAt) && integer(file.generation) && integer(file.sequence) && typeof file.active === "boolean" && typeof file.listActive === "boolean" && (file.seenAt === undefined || isTime(file.seenAt)) && (file.visibleForMs === undefined || isTime(file.visibleForMs) && file.visibleForMs >= 0) && ["overview", "needsYou", "findings", "prs"].includes(String(file.tab)) && ids(file.replies) && ids(file.shownRows);
+    const valid = typeof file.id === "string" && /^[\w-]{16,100}$/.test(file.id) && typeof file.session === "string" && /^[\w-]{1,100}$/.test(file.session) && isTime(file.issuedAt) && integer(file.generation) && integer(file.sequence) && typeof file.active === "boolean" && typeof file.listActive === "boolean" && (file.seenAt === undefined || isTime(file.seenAt)) && (file.visibleForMs === undefined || isTime(file.visibleForMs) && file.visibleForMs >= 0) && ["overview", "needsYou", "findings", "prs"].includes(String(file.tab)) && ids(file.replies) && (file.drafted === undefined || ids(file.drafted)) && ids(file.shownRows);
     return valid ? { ok: true, file } : { ok: false, reason: "invalid remote viewer" };
   }
   if (file.format === 2 && file.kind === "command") {
