@@ -18,7 +18,7 @@ Each item saves what added it in `from`: `'record'` for the agent's `record` cal
 ### 1. The agent owns what it records
 
 - For an item with `from: 'record'`, apply a model `CLOSED:` line only when its outcome is the person's answer. Drop "done:" and "no longer applies:" closes of agent-recorded items. The agent closes those itself with `close`, which its guidance already asks for.
-- Skip a `NEW:` line in a turn where the agent recorded an item of the same kind, so the model fills only gaps the agent left. A turn here is the person-prompt count, which the item saves as `turn`. A `NEW:` line that restates an open item still adds its `HELP:` steps to that item.
+- Compare each `NEW:` question or task with the items the agent recorded on that prompt. A reworded request can add `HELP:` steps to the open item. If the person already dismissed it, it stays closed. A different action or target gets its own row, even when both items are questions or both are tasks.
 - Keep `UPDATE:` for agent-recorded items. It is how a recommendation the agent states in a later reply reaches the item, and it works today.
 - Items from `NEW:` lines keep today's rules.
 

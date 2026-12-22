@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { NO_HOLDS } from '../../core/view/timing'
+import type { Item } from '../../types'
 import { createInbox } from '../src/host'
 import { stopOf } from '../src/omp-messages'
 import { reportedLabels, reportedTokens } from '../../tests/session-script'
@@ -422,12 +423,13 @@ test('a run that waits on a background job ends its turn at the pause, the job r
 
 test('/clear drops the session rows and Status, and a reply that ends across it stays out', async () => {
   createInbox(pi(), deps())
-  await prompt('Ask me about the database')
+  await prompt('Ask me about the database and runtime')
   await call('agent_start', { type: 'agent_start' })
   await record({ kind: 'question', ask: 'Which database should the app use?', options: ['SQLite', 'Postgres'] })
-  await endAgent('I asked about the database.')
+  await endAgent('Which database should the app use? Separately, use Node or Python?')
   await settle()
-  expect(state().ledger.items.length).toBe(1)
+  const items: Item[] = state().ledger.items
+  expect(items.map(i => i.ask)).toEqual(['Which database should the app use?', 'Use Node or Python?'])
 
   await call('session_clear', { type: 'session_clear' })
   expect(state().ledger.items).toEqual([])

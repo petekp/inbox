@@ -1,5 +1,6 @@
 import type { Closed, ClosedFinding, Finding, Item, Ledger } from '../../types'
-import { keyWords, restates } from './ask-match'
+import { restates } from './ask-match'
+import { keyWords } from './ask-words'
 import type { Host } from './model-text'
 
 export const MAX_CLOSED = 12
