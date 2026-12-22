@@ -252,12 +252,43 @@ export function isAskedForChoices(c: Closed): boolean {
 const PLAIN_ASKING = new Set(
   `a an the i we you me my our your its their this that these those which what whether should shall can could would will
 may might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into
-onto in on of for with`.split(/\s+/),
+onto in on of for with it use`.split(/\s+/),
 )
+/** Phrases that ask for a yes and say nothing of the request. "Ready" elsewhere does, as in "Mark the PR as ready?". */
+const ASKS_FOR_YES =
+  /^\W*(?:(?:is it|are you|do i have your)\s+)?(?:ready|happy|good|fine|ok|okay|approval)\s+(?:(?:for|with) me(?:\s+to)?|to)\s|\bgo ahead(?:\s+(?:and|with))?\b|\bproceed with\b/gi
+/** "Go with" as choosing. Written with a capital inside an ask, "Go" is the language. */
+const GOES_WITH = /\bgo with\b|^\W*Go with\b/g
+/** A reason an ask gives, which limits nothing. A dropped "after the backup" would widen the request. */
+const REASON = /\s(?:now that|because)\s+([^,;:]+)$/i
+const MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i
 /** A condition or reason at the end of an ask, as "before merging" or "now that CI is green". */
 const LAST_CLAUSE = /\s(?:before|after|once|when|if|because|since|until|while|now that)\s+([^,;:]+)$/i
 /** Words that can carry a second action or a target, so a clause holding one is read as part of the request. */
 const CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i
+
+/** `ask` without the words that only ask for a yes, and with one way to write a pull request: "PR", or "#212". */
+const requestText = (ask: string) =>
+  ask
+    .replace(ASKS_FOR_YES, ' ')
+    .replace(GOES_WITH, ' ')
+    .replace(/\busing\b/gi, 'with')
+    .replace(/\bpull request(s?)\b/gi, 'PR$1')
+    .replace(/\bPRs?\s*#?(?=\d)/gi, '#')
+
+/** `text` without the clause `opener` finds at its end, unless that clause can carry more of the request. */
+function withoutClause(text: string, opener: RegExp): string {
+  const clause = opener.exec(text)
+
+  return clause && !CARRIES_MORE.test(clause[1] ?? '') ? text.slice(0, clause.index) : text
+}
+
+/** `dismissed` without the branch it merges into, when `candidate` merges a numbered PR and names no branch. */
+function withoutMergeTarget(dismissed: string, candidate: string): string {
+  const isMergeOfPr = [dismissed, candidate].every(text => /\bmerge\b/i.test(text) && /#\d/.test(text))
+
+  return isMergeOfPr && !MERGE_TARGET.test(candidate) ? dismissed.replace(MERGE_TARGET, ' ') : dismissed
+}
 
 const tellingWords = (text: string) =>
   new Set(
@@ -270,20 +301,21 @@ const tellingWords = (text: string) =>
  * Whether `a` asks for what the person dismissed as `c`, no more and no less. A request hidden by mistake costs more
  * than one shown twice, so each telling word of one must be in the other: "Deploy the API to production?" does not
  * repeat "Deploy the API?", and "Delete the logs?" does not repeat "Delete the old logs?". `a` may still name `c`'s own
- * options, or end with a condition `c` lacks, as "before merging".
+ * options, end with a condition `c` lacks, as "before merging", or leave out `c`'s reason or the branch a numbered PR
+ * merges into, since the number names the same PR.
  */
 function repeatsDismissed(c: Closed, a: Update['added'][number]): boolean {
   if (c.kind !== a.kind) return false
   const options = c.item?.options ?? []
-  const clause = LAST_CLAUSE.exec(a.ask)
-  const request = clause && !CARRIES_MORE.test(clause[1] ?? '') ? a.ask.slice(0, clause.index) : a.ask
-  const dismissed = tellingWords(c.ask)
+  const again = requestText(a.ask)
+  const first = withoutMergeTarget(withoutClause(requestText(c.ask), REASON), again)
+  const dismissed = tellingWords(first)
   const known = new Set([...dismissed, ...tellingWords(options.join(' '))])
-  const candidate = tellingWords(a.ask)
+  const candidate = tellingWords(again)
   const isWhole = [...dismissed].every(w => candidate.has(w))
-  const addsNothing = [...tellingWords(request)].every(w => known.has(w))
+  const addsNothing = [...tellingWords(withoutClause(again, LAST_CLAUSE))].every(w => known.has(w))
 
-  return isWhole && addsNothing && rewordsRequest({ ask: c.ask, options }, a)
+  return isWhole && addsNothing && rewordsRequest({ ask: first, options }, { ...a, ask: again })
 }
 
 /**

@@ -45,17 +45,27 @@ function searchTerms(text: string): string[] {
 }
 
 const THREAD_NUMBERS =
-  /(?:#|!|\/(?:pull|issues|merge_requests)\/|\b(?:pr|pull request|merge request|mr|issue)\s*)(\d+)\b|\b(?:prs|pull requests|merge requests|mrs|issues)\s*(\d+(?:(?:\s*,)?\s*(?:and|or|&)?\s*\d+)*)\b/gi
+  /(?:(?<repo>[\w.-]+\/[\w.-]+)?[#!]|\/(?:pull|issues|merge_requests)\/|\b(?:pr|pull request|merge request|mr|issue)[\s-]*)(?<number>\d+)\b|\b(?:prs|pull requests|merge requests|mrs|issues)\s*(?<list>\d+(?:(?:\s*,)?\s*(?:and|or|&)?\s*\d+)*)\b/gi
 
-/** The PR and issue numbers `ask` names, as "Merge #46, and merge #48 together with #49?" names 46, 48 and 49. */
-function threadNumbers(ask: string): Set<string> {
-  return new Set([...ask.matchAll(THREAD_NUMBERS)].flatMap(m => (m[1] ?? m[2] ?? '').match(/\d+/g) ?? []))
+/** A PR or issue an ask names, with its repo when the ask gives one, as "acme/web#46" does. */
+type Thread = { number: string; repo: string | null }
+
+/** The PRs and issues `ask` names, as "Merge #46, and merge #48 together with #49?" names 46, 48 and 49. */
+function threadsOf(ask: string): Thread[] {
+  return [...ask.matchAll(THREAD_NUMBERS)].flatMap(({ groups }) =>
+    ((groups?.['number'] ?? groups?.['list'])?.match(/\d+/g) ?? []).map(number => ({
+      number,
+      repo: groups?.['repo']?.toLowerCase() ?? null,
+    })),
+  )
 }
 
-function namesOtherThreads(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
-  const isSame = a.size === b.size && [...a].every(n => b.has(n))
+function namesOtherThreads(a: Thread[], b: Thread[]): boolean {
+  const isSame = (x: Thread, y: Thread) =>
+    x.number === y.number && (x.repo === null || y.repo === null || x.repo === y.repo)
+  const areAllIn = (inner: Thread[], outer: Thread[]) => inner.every(x => outer.some(y => isSame(x, y)))
 
-  return a.size > 0 && b.size > 0 && !isSame
+  return a.length > 0 && b.length > 0 && !(areAllIn(a, b) && areAllIn(b, a))
 }
 
 export function answerIndex(docs: AnswerDoc[]): AnswerIndex {
@@ -109,14 +119,13 @@ export function rankedEarlier(
     }
   }
   if (reachable === 0) return []
-  const asked = threadNumbers(question.ask)
+  const asked = threadsOf(question.ask)
 
   return [...scores]
     .flatMap(([i, score]) => {
       const doc = index.docs[i]
       const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR
-      const isMatch =
-        doc && doc.key !== skip && isLetterScoreEnough && !namesOtherThreads(asked, threadNumbers(doc.ask))
+      const isMatch = doc && doc.key !== skip && isLetterScoreEnough && !namesOtherThreads(asked, threadsOf(doc.ask))
       return isMatch ? [{ doc, score: score / reachable }] : []
     })
     .toSorted((a, b) => b.score - a.score)

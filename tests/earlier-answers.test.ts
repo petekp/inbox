@@ -103,6 +103,17 @@ describe('the search for an earlier answer', () => {
       expect(found(ask)).toBe('m')
   })
 
+  test('tells PRs apart by repo, and reads a number after a hyphen', () => {
+    for (const [asked, same, other] of [
+      ['Merge the login fix acme/web#46?', 'Merge the login fix #46?', 'Merge the login fix acme/api#46?'],
+      ['Merge the login fix PR-46?', 'Merge the login fix PR #46?', 'Merge the login fix PR-47?'],
+    ] as const) {
+      const merges = answerIndex([...HISTORY, doc('m', asked, 'Merge it')])
+      expect(bestEarlier(merges, { ask: same, options: [] }, 'x')?.doc.key).toBe('m')
+      expect(bestEarlier(merges, { ask: other, options: [] }, 'x')).toBeNull()
+    }
+  })
+
   describe('among many merge questions', () => {
     const MERGES = [
       ...HISTORY,
@@ -298,6 +309,14 @@ describe('the date of an answer the agent reused', () => {
       await historyStep(place, 's1', open, closed, NOW)
       expect(await savedIn(place)).toEqual([[answer, NOW]])
     }
+  })
+
+  test('is never the date of an answer given after the close', () => {
+    const closed = answeredBy(open, 'Yes, after five', 1)
+    const given = { ...doc('b', ask, 'Yes, after five'), at: NOW + DAY }
+    const place = { host: 'codex', session: 's1', repo: null } as const
+    const file = questionHistory(null, closed, place, NOW + 2 * DAY, () => [given])
+    expect(file.questions.map(q => q.answeredAt)).toEqual([NOW])
   })
 
   test('is not guessed when no earlier answer is the one the close names', async () => {

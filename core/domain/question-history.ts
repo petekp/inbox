@@ -136,7 +136,7 @@ export function questionHistory(
   const answerTo = (c: Closed) => {
     const { item } = c
     const isReuse = mayReuseEarlier(c, s)
-    const found = item && isReuse ? [...listedFor(item), ...(item.earlier ? [item.earlier] : [])] : []
+    const found = item && isReuse ? listedFor(item) : []
     const known = found.map(e => ({ answer: e.answer, answeredAt: e.at }))
 
     return answerOf(c, isReuse, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known)

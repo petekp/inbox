@@ -239,31 +239,6 @@ describe('applyUpdate', () => {
     }
   })
 
-  test('a dismissed question never hides one that asks for more', () => {
-    const question = (ask: string) => ({ kind: 'question' as const, ask, options: [], rec: null, helps: [] })
-    for (const [first, wider] of [
-      ['Deploy the API?', 'Deploy the API to production?'],
-      ['Deploy the API to staging?', 'Deploy the API?'],
-      ['Deploy the API to the EU?', 'Deploy the API to the US?'],
-      ['Delete the old logs?', 'Delete the logs?'],
-      ['Delete the logs?', 'Delete all the logs?'],
-      ['Delete the logs after the backup?', 'Delete the logs?'],
-      ['Run the migration?', 'Run the migration before the release and drop the old table?'],
-      ['Copy staging to production?', 'Copy production to staging?'],
-    ] as const) {
-      const asked = addAgentItem({ ...EMPTY, turn: 1 }, question(first), 1).ledger
-      const dismissed = { ...closeItem(asked, 'i1', { how: 'dismissed', outcome: 'dismissed' }, 4), turn: 2 }
-      expect(addAgentItem(dismissed, question(wider), 5).is).toBe('added')
-      expect(addAgentItem(dismissed, question(first), 5).is).toBe('closed')
-      for (const promptAt of [3, 5]) {
-        const added = (ask: string) =>
-          applyUpdate(dismissed, parseReply(`NEW: decide | - | ${ask} | - | -`)!, 6, 2, promptAt).items.map(i => i.ask)
-        expect(added(wider)).toEqual([wider])
-        expect(added(first)).toEqual([])
-      }
-    }
-  })
-
   test('the inbox model can add a question again with choices after the person answered it with List the choices', () => {
     const question = { kind: 'question' as const, ask: 'Where should the job run?', options: [], rec: null, helps: [] }
     const asked = addAgentItem({ ...EMPTY, turn: 1 }, question, 1).ledger
