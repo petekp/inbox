@@ -8298,7 +8298,7 @@ var jsonRecord = (raw) => {
 // src/rollout-commands.ts
 import { resolve as resolve2 } from "node:path";
 var SHELL_CALLS = /* @__PURE__ */ new Set(["shell", "shell_command", "exec_command", "container.exec"]);
-function commandText(command) {
+function commandText2(command) {
   if (isText(command)) return command;
   if (!Array.isArray(command)) return "";
   const argv = command.filter(isText);
@@ -8315,11 +8315,11 @@ function outputText(output) {
   }
 }
 function callCommand(p) {
-  if (p.type === "local_shell_call") return commandText(p.action?.command);
+  if (p.type === "local_shell_call") return commandText2(p.action?.command);
   if (p.type !== "function_call" || !p.name || !SHELL_CALLS.has(p.name) || !isText(p.arguments)) return "";
   try {
     const args = JSON.parse(p.arguments);
-    return commandText(args.command ?? args.cmd);
+    return commandText2(args.command ?? args.cmd);
   } catch {
     return "";
   }
@@ -8431,7 +8431,7 @@ function unranCalls(rows) {
     const isDeclined = item.status === "declined";
     if (row.type === "event_msg" && p.type === "item_completed") {
       if (item.type === "CommandExecution") {
-        const command = commandText(item.command);
+        const command = commandText2(item.command);
         noteCommand(command, !isDeclined);
         scripts.forEach((script) => (isDeclined ? script.declined : script.recorded).add(command));
       } else if (item.type === "FileChange") note(editedLines(item.changes), !isDeclined);
@@ -8541,7 +8541,7 @@ function turnOf(lines, turnId) {
       if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "CommandExecution") {
         if (p.item.status === "declined") continue;
         const output = p.item.aggregated_output;
-        turn2.executions.push({ command: commandText(p.item.command), output: isText(output) ? output : "" });
+        turn2.executions.push({ command: commandText2(p.item.command), output: isText(output) ? output : "" });
       } else if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "AgentMessage") {
         turn2.itemTexts.push(contentText(p.item.content));
       } else if (row.type === "response_item" && p.type === "message" && p.role === "assistant") {
@@ -8630,7 +8630,7 @@ function turnsOf(rows, cwd, answers, isInterrupted) {
     const item = record(p.item);
     if (isItem(row, "UserMessage")) person(contentText(item.content));
     else if (isItem(row, "AgentMessage")) turns.push({ role: "agent", text: contentText(item.content), activity: [] });
-    else if (isItem(row, "CommandExecution")) act(shellLines(commandText(item.command)));
+    else if (isItem(row, "CommandExecution")) act(shellLines(commandText2(item.command)));
     else if (row.type === "response_item") {
       if (p.type === "message" && !hasMessageRows && p.role === "user") person(contentText(p.content));
       else if (p.type === "message" && !hasMessageRows && p.role === "assistant")

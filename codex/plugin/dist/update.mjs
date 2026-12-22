@@ -2583,18 +2583,21 @@ function isUsableLink(url) {
   return url.protocol === "https:" || url.protocol === "http:" && isLocal;
 }
 
-// ../core/domain/reply-parse.ts
-var NL3 = "\n";
-var MAX_HELPS = 3;
-function readKind(kind) {
-  return kind === "task" || kind === "do" ? "task" : "question";
-}
+// ../core/domain/reply-parse-help.ts
 var NEEDS_PERSON = /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i;
 var OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/;
 var PERSON_ONLY_REASON = /credential|password|passphrase|secret|\btoken|\b2fa\b|\bmfa\b|\bdevice\b|phone|android|tablet|account|sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in|only you|you hold|your (?:mac|machine|laptop|computer|keychain)|\bsudo\b/i;
-var WITHDRAWN_REC = "withdrawn";
-function withdrawsRec(rec, options) {
-  return rec?.trim().toLowerCase() === WITHDRAWN_REC && recommendedOption([...options], rec) === null;
+function escaped(text3) {
+  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function commandText(text3) {
+  return text3.trim().replace(/^!\s*/, "");
+}
+function helpFields(tail, source) {
+  const whole = tail.join("|").trim();
+  if (tail.length <= 1 || source !== null && source.includes(commandText(whole.replace(/^`|`$/g, ""))))
+    return { help: whole, name: null };
+  return { help: tail.slice(0, -1).join("|").trim(), name: dash(tail.at(-1)) };
 }
 function readHelp(kind, value, name, blocks, source) {
   const isQuoted = (text3) => source === null || source.includes(text3);
@@ -2628,17 +2631,16 @@ function readHelp(kind, value, name, blocks, source) {
   }
   return null;
 }
-function helpFields(tail, source) {
-  const whole = tail.join("|").trim();
-  if (tail.length <= 1 || source !== null && source.includes(commandText(whole.replace(/^`|`$/g, ""))))
-    return { help: whole, name: null };
-  return { help: tail.slice(0, -1).join("|").trim(), name: dash(tail.at(-1)) };
+
+// ../core/domain/reply-parse.ts
+var NL3 = "\n";
+var MAX_HELPS = 3;
+function readKind(kind) {
+  return kind === "task" || kind === "do" ? "task" : "question";
 }
-function escaped(text3) {
-  return text3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function commandText(text3) {
-  return text3.trim().replace(/^!\s*/, "");
+var WITHDRAWN_REC = "withdrawn";
+function withdrawsRec(rec, options) {
+  return rec?.trim().toLowerCase() === WITHDRAWN_REC && recommendedOption([...options], rec) === null;
 }
 function commandOf(help) {
   if (isCommand(help)) return help.command;
@@ -2755,6 +2757,7 @@ function parseReply(text3, evidence = null) {
   const helps = [];
   const asks = [];
   const todos = [];
+  const droppedLines = [];
   let seen = 0;
   const lines = text3.split(NL3);
   const newLines = [];
@@ -2768,9 +2771,11 @@ function parseReply(text3, evidence = null) {
     if (key === "CLOSED" || key === "FIXED") {
       const [id, outcome] = value.split("|").map((s) => s.trim());
       if (id && /^f\d/.test(id) === (key === "FIXED")) closed.push({ id, outcome: outcome ?? "" });
+      else droppedLines.push(raw.trim());
     } else if (key === "ASKED") {
       const [id, target2] = value.split("|").map((s) => s.trim());
       if (id && /^f\d+$/.test(id) && target2) asks.push({ id, target: target2 });
+      else droppedLines.push(raw.trim());
     } else if (key === "NEW") {
       const fields2 = value.split("|");
       const isLabelWords = /\s/.test((fields2[1] ?? "").trim());
@@ -2784,6 +2789,7 @@ function parseReply(text3, evidence = null) {
       const options = readKind(kind) === "task" && given.length < 2 ? [] : given;
       if (!ask || readKind(kind) === "question" && isOnlyItsAnswers(ask, options)) {
         newLines.push(void 0);
+        droppedLines.push(raw.trim());
         continue;
       }
       const isDesignChoice = isDesignField && last !== null && readKind(kind) === "question";
@@ -2797,18 +2803,21 @@ function parseReply(text3, evidence = null) {
         ...isDesignChoice ? { isDesignChoice } : {}
       };
       newLines.push(item);
-    } else if (key === "TODO" && value && !isTakenUp(value, source)) {
-      todos.push(value);
+    } else if (key === "TODO") {
+      if (!value) droppedLines.push(raw.trim());
+      else if (!isTakenUp(value, source)) todos.push(value);
     } else if (key === "UPDATE") {
       const [target2, options, rec, ask] = value.split("|").map(dash);
       const id = target2?.match(/\b(i\d+)\b/)?.[1];
       const choices = options ? options.split(/\s+\/\s+/).filter(Boolean) : null;
       if (id) updated.push({ id, options: choices, rec: rec ?? null, ask: ask ?? null });
+      else droppedLines.push(raw.trim());
     } else if (key === "HELP") {
       const [target2, kind, ...tail] = value.split("|");
       const { help, name } = helpFields(tail, source);
       const parsed4 = readHelp((kind ?? "").trim(), help, name, blocks, source);
       if (parsed4 && target2) helps.push({ target: target2.trim(), help: parsed4 });
+      else droppedLines.push(raw.trim());
     }
   }
   for (const { target: target2, help } of helps) {
@@ -2828,7 +2837,7 @@ function parseReply(text3, evidence = null) {
     const item = n ? added.indexOf(newLines[Number(n[1]) - 1]) : target2.match(/\b(i\d+)\b/)?.[1];
     if (item !== void 0 && item !== -1) asked.push({ id, item });
   }
-  return seen === 0 ? null : { closed, added, helped, updated, asked, todos };
+  return seen === 0 ? null : { closed, added, helped, updated, asked, todos, ...droppedLines.length > 0 ? { droppedLines } : {} };
 }
 function readsAsChoices(field) {
   const text3 = field.trim();
