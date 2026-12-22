@@ -41,6 +41,7 @@ type CatalogRecord = {
   hadReadable?: boolean
   createdMs?: number
   homeMismatch?: boolean
+  hasInbox?: boolean
 }
 const entries = new Map<string, CatalogRecord>()
 const metaById = new Map<string, ParentClaims>()
@@ -169,7 +170,8 @@ async function discover() {
     await Promise.all(
       terminals.map(async terminal => {
         const publishedId = terminal.labels?.['inbox.session'] ?? ''
-        const validId = publishedId !== '' && isSessionFile(`${publishedId}.json`)
+        const hasInbox = publishedId !== ''
+        const validId = hasInbox && isSessionFile(`${publishedId}.json`)
         const session = validId ? publishedId : ''
         if (!isListed(terminal)) return
         const remote = remoteHost(terminal.address)
@@ -278,7 +280,10 @@ async function discover() {
             }
           }
         }
-        entries.set(id, { binding, entry, unreadable, unavailable, missing, hadReadable, createdMs, homeMismatch })
+        entries.set(id, {
+          ...{ binding, entry, unreadable, unavailable, missing },
+          ...{ hadReadable, createdMs, homeMismatch, hasInbox },
+        })
       }),
     )
     for (const [id, saved] of entries)

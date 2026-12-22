@@ -37,6 +37,7 @@ function listed(
     hadReadable?: boolean
     createdMs?: number
     homeMismatch?: boolean
+    hasInbox?: boolean
     machine?: string
     appHome?: string
   } = {},
@@ -60,6 +61,7 @@ function listed(
       ...(opts.hadReadable ? { hadReadable: true } : {}),
       ...(opts.createdMs !== undefined ? { createdMs: opts.createdMs } : {}),
       ...(opts.homeMismatch ? { homeMismatch: true } : {}),
+      hasInbox: opts.hasInbox ?? true,
     },
   ] as const
 }
@@ -79,6 +81,7 @@ test('All names each unreadable, unavailable, and unsupported cause with its tru
       listed('Unsupported agent', 'unsupported', { agent: 'Other', unavailable: 'unsupported-agent' }),
       listed('Unsupported host', 'unsupported', { machine: 'remotebox', unavailable: 'unsupported-host' }),
       listed('Far one', 'disconnected', { machine: 'buildbox' }),
+      listed('Without inbox', 'unavailable', { session: '', unavailable: 'no-identity', hasInbox: false }),
     ]),
     metaById: new Map(),
     terminals: [],
@@ -88,6 +91,7 @@ test('All names each unreadable, unavailable, and unsupported cause with its tru
   const notices = all.banners.map(b => `${b.title} ${b.body}`)
   const naming = (name: string) => notices.filter(n => n.includes(name))
   expect(notices).toHaveLength(8)
+  expect(naming('Without inbox')).toEqual([])
   expect(naming('Newer one')).toHaveLength(1)
   expect(naming('Newer one')[0]).toContain('Inbox helper on your Mac is too old')
   expect(naming('Newer one')[0]).not.toContain('This panel')

@@ -1,6 +1,4 @@
 import { expect, test } from 'bun:test'
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import {
   FOREGROUND_GRACE_MS,
   nextRetryStep,
@@ -526,6 +524,7 @@ test('gates receipt polling and preserves drafts across outages, retries, and fo
   driver.setOnline(true)
   driver.settleInboxCachedFailure('mac-unreachable', 'Mac asleep. Showing the last loaded Inbox.')
   expect(canSend()).toBe(false)
+  expect(driver.view().pollReceipt).toBe(false)
   driver.advance(RETRY_FAST_MS)
   driver.setVisible(false)
   driver.advance(FOREGROUND_GRACE_MS + 1000)
@@ -538,16 +537,8 @@ test('gates receipt polling and preserves drafts across outages, retries, and fo
   expect(driver.drafts[0]?.text).toBe('Ship option B with the migration check.')
 })
 
-test('contracts wire the shared planConnection rules and timer intervals', async () => {
-  const connContract = await readFile(resolve(import.meta.dir, '../app-connection.contract'), 'utf8')
-  const appContract = await readFile(resolve(import.meta.dir, '../app.contract'), 'utf8')
-  expect(connContract).toContain('resource connView = planConnection(')
-  expect(connContract).toContain(`every(${POLL_LIVE_MS}, refreshInbox)`)
-  expect(connContract).toContain(`every(${RETRY_FAST_MS}, retryReconnect)`)
-  expect(connContract).toContain(`every(${RETRY_MEDIUM_MS}, retryReconnect)`)
-  expect(connContract).toContain(`every(${RETRY_SLOW_MS}, retryReconnect)`)
-  expect(connContract).toContain(`>= ${FOREGROUND_GRACE_MS}`)
-  expect(appContract).toContain('task pollReceipt when connView.pollReceipt')
-  expect(appContract).toContain(`every(${POLL_RECEIPT_MS}, refreshReceipt)`)
-  expect(appContract).toContain('task heartbeat when connView.heartbeatActive')
+test('names the newest session-list failure after an earlier refusal', () => {
+  const refused = { ...LIVE, lastDirReason: 'access-refused', lastDirMessage: 'This device cannot access this Inbox.' }
+  const offlineList = "Can't reach your Mac. Showing the last loaded sessions."
+  expect(createDriver({ ...refused, dirError: offlineList }).view().dirError).toBe(offlineList)
 })

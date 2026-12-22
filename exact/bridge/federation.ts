@@ -136,6 +136,8 @@ type HerdrCatalogEntry = {
   hadReadable?: boolean
   createdMs?: number
   homeMismatch?: boolean
+  /** False for an agent whose terminal has no `inbox.session` label. All leaves it out, as the Herdr pane does. */
+  hasInbox?: boolean
 }
 
 const herdrKeyOf = (binding: SessionBinding): SessionKey =>
@@ -151,14 +153,6 @@ function isNewUnwrittenSession(
     record.createdMs !== undefined &&
     now - record.createdMs < NEW_SESSION_GRACE_MS
   )
-}
-
-function inferredUnavailableCause(entry: Omit<DirectoryEntry, 'duplicate'>): ScopedUnavailableCause | 'read-failed' {
-  if (entry.state === 'unsupported') return /remote host/i.test(entry.reason) ? 'unsupported-host' : 'unsupported-agent'
-  if (/identity/i.test(entry.reason)) return 'no-identity'
-  if (/verify/i.test(entry.reason)) return 'unverified-agent'
-  if (/not published|missing/i.test(entry.reason)) return 'missing'
-  return 'read-failed'
 }
 
 /** The opened Fleet. `herdrEntries` lists the Herdr sessions in the order the helper first found them. */
@@ -210,7 +204,8 @@ export async function federatedScopedView(opts: {
   const localSummaries: SessionSummary[] = []
   await Promise.all([
     ...herdrEntries.map(async ([catalogId, catalogRecord]) => {
-      const { binding, entry, unreadable, unavailable, missing } = catalogRecord
+      const { binding, entry, unreadable, unavailable, missing, hasInbox } = catalogRecord
+      if (hasInbox === false) return
       const sessionKey = herdrKeyOf(binding)
       const meta = opts.metaById.get(catalogId)
       idByKey.set(sessionKey, catalogId)
@@ -300,12 +295,7 @@ export async function federatedScopedView(opts: {
         return
       }
       if (entry.state === 'unsupported' || entry.state === 'unavailable') {
-        const inferred = inferredUnavailableCause(entry)
-        if (inferred === 'missing') {
-          handleMissing(entry.reason || 'session file is missing')
-          return
-        }
-        addDegradedSession(inferred, entry.reason || inferred)
+        addDegradedSession('read-failed', entry.reason || 'session is unavailable')
         return
       }
 

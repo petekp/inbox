@@ -104,12 +104,12 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
       : input.lastInboxMessage
 
   const cachedDirFailure = input.dirError.includes(CACHED_DIRECTORY_MARKER)
-  const effectiveDirReason = input.dirFailed ? input.dirFailReason : input.lastDirReason
+  const effectiveDirReason = input.dirFailed ? input.dirFailReason : cachedDirFailure ? '' : input.lastDirReason
   const effectiveDirMessage = input.dirFailed
     ? input.dirFailMessage
-    : input.lastDirMessage !== ''
-      ? input.lastDirMessage
-      : input.dirError
+    : cachedDirFailure || input.lastDirMessage === ''
+      ? input.dirError
+      : input.lastDirMessage
 
   const hasInboxFailure =
     input.inboxFailed || isCachedFailure || input.lastInboxReason !== '' || input.lastInboxMessage !== ''
@@ -191,7 +191,7 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
   const retryFast = canRetry && input.retryStep < RETRY_FAST_LIMIT
   const retryMedium = canRetry && input.retryStep >= RETRY_FAST_LIMIT && input.retryStep < RETRY_SLOW_LIMIT
   const retrySlow = canRetry && input.retryStep >= RETRY_SLOW_LIMIT
-  const pollReceipt = input.receiptId !== '' && isVisible && isOnline && !input.receiptPending
+  const pollReceipt = input.receiptId !== '' && isVisible && isOnline && !helperFailed && !input.receiptPending
   const heartbeatActive = hasSession && isVisible && isOnline && !helperFailed
 
   return {
