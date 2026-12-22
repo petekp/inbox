@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -20,6 +21,12 @@ export function tempDir(): string {
   madeDirs.push(dir)
 
   return dir
+}
+
+export function ranHere([command = '', ...args]: string[]) {
+  const r = spawnSync(command, args, { encoding: 'utf8' })
+
+  return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr }
 }
 
 export function fakeRunner(answer: (args: string[]) => { code: number; stdout: string; stderr: string }) {

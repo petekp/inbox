@@ -22,7 +22,6 @@ Part of [the look map](../looks.md#files).
 | `omp/src/ask-form-dom.ts` | omp host. Reads form HTML into elements, closing tags as omp's HTML reader does. It imports no omp package. |
 | `omp/src/ask-form-entities.ts` | omp host. Decodes the named entities and numeric references omp's HTML reader decodes. It imports no omp package. |
 | `omp/src/state.ts` | omp host. One JSON file per session under omp's agent folder, with a lock held in the process. `OmpState` extends the shared `Session` with the panel's kept controller state. `upgraded` converts older files. |
-| `omp/src/commands.ts` | omp host. Opens links and paths for omp's `SessionHost`. |
 | `omp/src/theme.ts` | omp host. Maps the panel's styles onto omp's theme. |
 | `omp/src/panel-view.ts` | omp host. Hands omp the panel as a pi-tui `canvas` node on omp 19.2 and as a rows object on omp 18, as the installed pi-tui's exports show. |
 | `omp/src/inbox-model.ts` | omp host. Picks the model for the inbox's calls from the person's providers. |

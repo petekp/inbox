@@ -370,10 +370,9 @@ it uses, and holds the same things as the Claude Code request.
 | `git` | To read the current branch and the remotes (`git branch --show-current`, `git remote -v`), which say whose PRs the PRs tab shows |
 | `gh` | To fill the PRs tab, and to retry a cancelled check's workflow when you press Re-run |
 | `glab` | To fill the PRs tab with GitLab merge requests, and to retry a pipeline when you press Re-run |
-| `sh -c` | In a repository with no GitHub remote and a remote on a host other than gitlab.com, to list the GitLab hosts in glab's config file |
+| `sh -c` | To list the GitLab hosts in glab's config file, for a remote or merge request on another host. Before opening a file, to find its real path and kind |
 | `ssh -G` | For such a remote on an SSH alias glab does not know, to find the host the alias points to. It connects to nothing. |
-| `open` | When you press a button that opens a link, file or folder |
-| `test -x` | Before opening a file. An executable file is shown in Finder, not run. |
+| `open` | When you press a button that opens a link, file or folder. Folders, executable files and unknown types show in Finder |
 | `herdr pane report-metadata` | Only inside a Herdr pane, to show what waits on you and each tab's count in Herdr's sidebar |
 
 **Messages it sends as you.** When you press an answer or action button, the

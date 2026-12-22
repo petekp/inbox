@@ -481,7 +481,6 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
   const io: HereIo = {
     machine: null,
     run: args => tasks.call(async () => (opened.push(args), { code: 0, stdout: '', stderr: '' })),
-    probe: { stat: async () => null, isExecutable: async () => false },
     home: '/home',
     projectFolder: null,
     copy() {},

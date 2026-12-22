@@ -1,13 +1,11 @@
 import type { Session } from '../../types'
 import { gitPlaceIn, GH_TIMEOUT_MS, TIMED_OUT_CODE, UNSTARTABLE_CODE, type Run } from '../../core/domain/gh'
-import type { PathProbe } from '../../core/domain/open-targets'
 import { placed } from '../../core/runtime/session-turns'
 
-/** The engine calls the mod's commands use: `$.session.root()`, `$.fs.exists`, `$.fs.stat`, `$.process.run` and `$.clock.now()`. */
+/** The engine calls the mod's commands use: `$.session.root()`, `$.fs.exists`, `$.process.run` and `$.clock.now()`. */
 export type CommandCalls = {
   root: () => Promise<string>
   exists: (path: string) => Promise<boolean>
-  stat: (path: string) => Promise<{ kind: string }>
   run: (
     argv: string[],
     init?: { cwd?: string; timeoutMs?: number; env?: Record<string, string> },
@@ -82,15 +80,4 @@ export async function isGhUnstartable(calls: CommandCalls, name: 'gh' | 'glab' =
   const r = await runOf(calls)([name, '--version'], { cwd: '/', timeoutMs: GH_TIMEOUT_MS })
 
   return r.code === UNSTARTABLE_CODE
-}
-
-export function pathProbe(calls: CommandCalls): PathProbe {
-  return {
-    stat: async path => {
-      if (!(await calls.exists(path))) return null
-      const stat = await calls.stat(path)
-      return { isFile: () => stat.kind === 'file' }
-    },
-    isExecutable: async path => (await calls.run(['test', '-x', path], { cwd: '/' })).exitCode === 0,
-  }
 }

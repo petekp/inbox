@@ -28,6 +28,13 @@ export function fileCommand(argv: readonly string[], written: Record<string, str
   return answer(0)
 }
 
+export const isFileLookup = (argv: readonly string[]) => argv[0] === 'sh' && argv[3] === 'sh'
+
+export function fileLookup(argv: readonly string[], exists: (path: string) => boolean) {
+  const path = argv[4] ?? ''
+  return exists(path) ? answer(0, '', `file\n-\n${path}`) : answer(3)
+}
+
 export function psCommand(argv: readonly string[], endedPids: readonly number[]) {
   const live = (argv[2] ?? '').split(',').filter(pid => !endedPids.includes(Number(pid)))
   return answer(live.length > 0 ? 0 : 1, '', live.map(pid => `  ${pid}\n`).join(''))

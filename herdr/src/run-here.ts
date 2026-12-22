@@ -1,7 +1,6 @@
 import type { Run } from '../../core/domain/gh'
 import { openTarget } from '../../core/domain/open-targets'
 import { isLoopbackLink } from '../../core/domain/other-machine'
-import type { PathProbe } from '../../core/domain/open-targets'
 import type { Effect } from '../../core/view/press-reducer'
 import type { LocalResult } from '../../types'
 import type { RanPart } from '../../core/remote/herdr-press-file'
@@ -46,13 +45,12 @@ export function isRunHere(
 const isOnlyThere = (target: string) => !/^https?:\/\//i.test(target) || isLoopbackLink(target)
 
 /**
- * What the look runs effects with: Herdr's programs, its file checks, the home folder, the folder relative paths open
+ * What the look runs effects with: Herdr's programs, the home folder, the folder relative paths open
  * against, the clipboard, and the machine the session's host runs on, null for this computer.
  */
 export type HereIo = {
   machine: string | null
   run: Run
-  probe: PathProbe
   home: string
   projectFolder: string | null
   copy: (text: string) => void
@@ -72,7 +70,7 @@ export async function runHere(effects: readonly HereEffect[], pending: LocalResu
     const isElsewhere = io.machine !== null && isOnlyThere(e.target)
     const error = isElsewhere
       ? `it is on ${io.machine}`
-      : await openTarget(io.run, io.probe, e.target, io.projectFolder ?? '/', io.home)
+      : await openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
     if (error === null) continue
     parts[i] = { ...parts[i]!, error }
     return { ...pending, state: 'failed', parts: parts.slice(0, i + 1) }

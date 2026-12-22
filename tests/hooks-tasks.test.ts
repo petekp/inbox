@@ -62,7 +62,7 @@ test('a task handed to Claude folds and leaves the count until Claude’s reply 
   await pane.press({ key: 'help-i2-0' })
   await clock.settle()
   expect(w.copied.at(-1)).toBe('API_KEY=x')
-  expect(w.ran.at(-1)).toEqual(['open', '/tmp/project/.env.local'])
+  expect(w.ran.at(-1)).toEqual(['open', '-t', '/tmp/project/.env.local'])
   expect(
     (await pane.find({ type: 'Text', text: /^\u2007·\s✓\sCopied\senv\sline\u2007·\sOpened\s\.env\.local$/ }))?.props
       .color,

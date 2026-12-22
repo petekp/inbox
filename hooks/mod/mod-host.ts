@@ -4,7 +4,7 @@ import type { Session } from '../../types'
 import { scrollFailure } from './explanation-reply'
 import { ghIn } from '../../core/domain/gh'
 import { callReport, MODEL } from './inbox-model'
-import { isGhUnstartable, pathProbe, runOf, sessionFolder } from './mod-commands'
+import { isGhUnstartable, runOf, sessionFolder } from './mod-commands'
 import { settleRewrite, stored } from './mod-delivery'
 import { comparePagePath } from './mod-plugin-files'
 import type { Mod } from './mod-ports'
@@ -78,7 +78,7 @@ async function perform(
     if (effect.kind === 'open') {
       const calls = m.commands
       const [home, folder] = await Promise.all([calls.home(), sessionFolder(calls)])
-      return await openTarget(runOf(calls), pathProbe(calls), effect.target, folder ?? '', home ?? '')
+      return await openTarget(runOf(calls), effect.target, folder ?? '', home ?? '')
     }
     const r = await m.pane.copy(effect.text, surface)
     return r.isCopied ? null : COPY_FAILURES[r.reason]

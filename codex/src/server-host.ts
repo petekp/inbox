@@ -1,13 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
-import { access, stat } from 'node:fs/promises'
 
 import { ghFinder, ghIn } from '../../core/domain/gh'
 import { isCompareInBackground } from '../../core/domain/press-messages'
 import { isPrPress } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import { openTarget } from '../../core/domain/open-targets'
-import type { PathProbe } from '../../core/domain/open-targets'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
 import { cutOffTurn, turnStarted } from '../../core/runtime/session-turns'
@@ -325,15 +322,7 @@ export function makeSessionHost(
     return startedFile(await startLocalPress(hostFor(id), file, record), outcome => wakeAfterPress(id, outcome))
   }
 
-  const files: PathProbe = {
-    stat: path => stat(path).catch(() => null),
-    isExecutable: path =>
-      access(path, constants.X_OK).then(
-        () => true,
-        () => false,
-      ),
-  }
-  const open = (s: SessionState, target: string) => openTarget(deps.exec, files, target, s.root, s.home)
+  const open = (s: SessionState, target: string) => openTarget(deps.exec, target, s.root, s.home)
 
   return {
     wakeAfterSettle,

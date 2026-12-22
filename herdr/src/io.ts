@@ -1,6 +1,5 @@
 import type { Run } from '../../core/domain/gh'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
-import type { PathProbe } from '../../core/domain/open-targets'
 import { REMOTE_WRITE, addressOn } from './machine'
 import { placesOn } from './place'
 import { claimedPath } from './press-queue'
@@ -88,23 +87,12 @@ export function queueIoOn(calls: HerdrCalls, machine: string | null): QueueIo {
 }
 
 /**
- * How the look runs commands, probes paths and writes its press files, through Herdr's `calls`. Opens and copies run on
+ * How the look runs commands and writes its press files, through Herdr's `calls`. Opens and copies run on
  * this computer. `placeOn` gives the press queue and session file of a host on any machine.
  */
 export function herdrIo(calls: HerdrCalls) {
   const herdrRun = runOn(calls, null)
   const queueIo = queueIoOn(calls, null)
-
-  const isTrue = (args: string[]) => herdrRun(['test', ...args], { cwd: '/', timeoutMs: 5_000 }).then(r => r.code === 0)
-
-  const probe: PathProbe = {
-    async stat(path) {
-      if (!(await isTrue(['-e', path]))) return null
-      const isFile = await isTrue(['-f', path])
-      return { isFile: () => isFile }
-    },
-    isExecutable: path => isTrue(['-x', path]),
-  }
 
   /**
    * What a press's opens and copies run with: the session's project folder, the machine its host runs on, and the
@@ -117,7 +105,6 @@ export function herdrIo(calls: HerdrCalls) {
   ): HereIo => ({
     machine,
     run: herdrRun,
-    probe,
     home: calls.home(),
     projectFolder,
     copy: text => cx.write_to_clipboard(text),

@@ -258,38 +258,61 @@ document.addEventListener('DOMContentLoaded', () => {
   const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg)(?:[?#].*)?$/i
   const PAGE_FILE = /\.html?$/i
   const fileUrl = path => 'file://' + path.split('/').map(encodeURIComponent).join('/')
-  const previewUrl = preview => (preview.startsWith('/') ? fileUrl(preview) : preview)
+  /** The local files a browser tab only shows. Any other, such as a page or an SVG, could run a script in its own tab. */
+  const TAB_FILE = /\.(?:png|jpe?g|gif|webp|avif|pdf|mp4|m4v|mov|webm|txt|md)$/i
+  const isLocal = preview => preview.startsWith('/')
+  const previewUrl = preview => (isLocal(preview) ? fileUrl(preview) : /^https:\/\//i.test(preview) ? preview : '')
+  const tabUrl = preview => (isLocal(preview) && !TAB_FILE.test(preview) ? '' : previewUrl(preview))
+  function fullSizeButton(shown) {
+    const button = h('button', { type: 'button', class: 'full' }, 'Open full size')
+    button.addEventListener('click', () => shown.requestFullscreen())
+    return button
+  }
   function media(choice) {
     const preview = choice.preview
     if (!preview) return h('div', { class: 'media is-empty' }, 'No preview')
     const url = previewUrl(preview)
     const alt = `Preview of ${choice.name}`
-    if (IMAGE_FILE.test(preview))
-      return h('a', { class: 'media', href: url, target: '_blank' }, h('img', { src: url, alt, loading: 'lazy' }))
-    if (preview.startsWith('/') && PAGE_FILE.test(preview))
-      return h('div', { class: 'media is-page' }, h('iframe', { src: url, title: alt, loading: 'lazy' }))
-    return h('a', { class: 'media is-link', href: url, target: '_blank' }, preview.split('/').pop() || preview)
+    const tab = tabUrl(preview)
+    if (url && IMAGE_FILE.test(preview)) {
+      const image = h('img', { src: url, alt, loading: 'lazy' })
+      return tab ? h('a', { class: 'media', href: tab, target: '_blank' }, image) : h('div', { class: 'media' }, image)
+    }
+    if (isLocal(preview) && PAGE_FILE.test(preview))
+      return h(
+        'div',
+        { class: 'media is-page' },
+        h('iframe', { src: url, title: alt, loading: 'lazy', sandbox: 'allow-scripts' }),
+      )
+    const name = preview.split('/').pop() || preview
+    return tab
+      ? h('a', { class: 'media is-link', href: tab, target: '_blank' }, name)
+      : h('div', { class: 'media is-empty' }, name)
   }
   const gallery =
     hasChoicePreviews &&
     h(
       'section',
       { class: 'gallery', 'aria-label': 'Previews' },
-      choices.map(choice =>
-        h(
+      choices.map(choice => {
+        const shown = media(choice)
+        const tab = tabUrl(choice.preview)
+        const framed = shown.querySelector('iframe, img')
+        return h(
           'figure',
           { class: isPick(choice) ? 'shot is-pick' : 'shot' },
-          media(choice),
+          shown,
           h(
             'figcaption',
             null,
             h('span', { class: 'shot-name' }, choice.name, isPick(choice) && tag()),
             choice.summary && h('p', { class: 'summary' }, inline(choice.summary)),
-            choice.preview &&
-              h('a', { class: 'full', href: previewUrl(choice.preview), target: '_blank' }, 'Open full size'),
+            tab
+              ? h('a', { class: 'full', href: tab, target: '_blank' }, 'Open full size')
+              : framed && fullSizeButton(framed),
           ),
-        ),
-      ),
+        )
+      }),
     )
 
   const caveats = list(data.caveats).map(text).filter(Boolean)

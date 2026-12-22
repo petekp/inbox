@@ -2,7 +2,7 @@ import type { Feedback } from '../../core/view/feedback'
 import { makeServer } from '../src/server'
 import type { ServerDeps } from '../src/server'
 import { updateState } from '../src/state'
-import { fakeRunner, tempDir } from './helpers'
+import { fakeRunner, ranHere, tempDir } from './helpers'
 import { prNodeOf, prsAnswerOf } from '../../tests/gh-answers'
 import type { ThreadsJson, ViewJson } from '../../tests/gh-answers'
 import type { GhSync } from '../../core/view/sync-state'
@@ -37,11 +37,12 @@ export async function setup(
       ],
     },
   }))
-  const runner = fakeRunner(() =>
-    queueCode === 0
+  const runner = fakeRunner(args => {
+    if (args[0] === 'sh') return ranHere(args)
+    return queueCode === 0
       ? { code: 0, stdout: 'Queued message q1\n', stderr: '' }
-      : { code: queueCode, stdout: '', stderr: 'no such thread' },
-  )
+      : { code: queueCode, stdout: '', stderr: 'no such thread' }
+  })
   const handle = makeServer({
     comparePage: '/plugin/dist/compare-page.html',
     dir,

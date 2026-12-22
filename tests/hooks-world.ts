@@ -5,7 +5,7 @@ import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import { parseStatus } from '../core/domain/status'
 import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
-import { fileCommand, psCommand } from './hooks-world-files'
+import { fileCommand, fileLookup, isFileLookup, psCommand } from './hooks-world-files'
 import type { PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
 
 export const LEDGER_REPLY = `NEW: decide | 1 | Use Node or Python? | Node / Python | Node
@@ -398,9 +398,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     w.copied.push(e.text)
     return { value: { isCopied: true as const } }
   })
-  on('fs.exists', (_$, e) => ({
-    value: w.folders.includes(e.path) || e.path in w.written || w.files.some(f => e.path.endsWith(f)),
-  }))
+  const exists = (path: string) => w.folders.includes(path) || path in w.written || w.files.some(f => path.endsWith(f))
+  on('fs.exists', (_$, e) => ({ value: exists(e.path) }))
   on('fs.list', (_$, e) => {
     const written = Object.keys(w.written).filter(path => path.startsWith(`${e.path}/`))
     if (written.length > 0)
@@ -453,6 +452,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       return {
         value: { exitCode: 0, stdout: `${branch}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
       }
+    if (isFileLookup(e.argv)) return { value: fileLookup(e.argv, exists) }
     if (e.argv[0] === 'mv') await w.holdMove?.(e.argv)
     if (['mv', 'ln', 'rm', 'chmod'].includes(e.argv[0] ?? ''))
       return { value: fileCommand(e.argv, w.written, w.isMoveFailing) }

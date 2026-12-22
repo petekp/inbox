@@ -3,7 +3,6 @@ import { test } from './test-with-timeout'
 
 import type { Run } from '../core/domain/gh'
 import { openTarget } from '../core/domain/open-targets'
-import type { PathProbe } from '../core/domain/open-targets'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press } from '../core/runtime/host-press'
@@ -11,22 +10,19 @@ import { recorded } from '../core/runtime/session-presses'
 import { NO_HOLDS } from '../core/view/timing'
 import { fakeHost } from './session-fake-host'
 
-const NO_FILES: PathProbe = { stat: async () => null, isExecutable: async () => false }
-
 test('openTarget opens web links and links that open an app, and reads any other target as a path', async () => {
   const ran: string[][] = []
   const run: Run = async args => {
+    if (args[0] !== 'open') return { code: 3, stdout: '', stderr: '' }
     ran.push(args)
     return { code: 0, stdout: '', stderr: '' }
   }
 
-  expect(await openTarget(run, NO_FILES, 'http://localhost:3000/app', '/repo', '/home')).toBeNull()
-  expect(await openTarget(run, NO_FILES, 'https://github.com/acme/greet/pull/12', '/repo', '/home')).toBeNull()
-  expect(await openTarget(run, NO_FILES, 'vscode://file/repo/a.ts', '/repo', '/home')).toBeNull()
-  expect(
-    await openTarget(run, NO_FILES, 'x-apple.systempreferences:com.apple.preference.security', '/', '/'),
-  ).toBeNull()
-  expect(await openTarget(run, NO_FILES, 'localhost:3000', '/repo', '/home')).toBe('it no longer exists')
+  expect(await openTarget(run, 'http://localhost:3000/app', '/repo', '/home')).toBeNull()
+  expect(await openTarget(run, 'https://github.com/acme/greet/pull/12', '/repo', '/home')).toBeNull()
+  expect(await openTarget(run, 'vscode://file/repo/a.ts', '/repo', '/home')).toBeNull()
+  expect(await openTarget(run, 'x-apple.systempreferences:com.apple.preference.security', '/', '/')).toBeNull()
+  expect(await openTarget(run, 'localhost:3000', '/repo', '/home')).toBe('it no longer exists')
   expect(ran).toEqual([
     ['open', 'http://localhost:3000/app'],
     ['open', 'https://github.com/acme/greet/pull/12'],

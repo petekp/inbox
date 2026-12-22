@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
-import { access, stat } from 'node:fs/promises'
 
 import { delegatesSettled } from '../../core/domain/children'
 import { ghFinder, ghIn } from '../../core/domain/gh'
 import { openTarget } from '../../core/domain/open-targets'
-import type { PathProbe } from '../../core/domain/open-targets'
 import type { PrShared } from '../../core/domain/pr-fetch'
 import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
 import { isCompareInBackground } from '../../core/domain/press-messages'
@@ -143,15 +140,6 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
     return made
   }
 
-  const files: PathProbe = {
-    stat: path => stat(path).catch(() => null),
-    isExecutable: path =>
-      access(path, constants.X_OK).then(
-        () => true,
-        () => false,
-      ),
-  }
-
   function hostFor(id: string): Omit<SessionHost<AgyState>, 'ask'> & { viewers: ViewerStore } {
     const store = storeOf(id)
 
@@ -167,7 +155,7 @@ export function agySessions(deps: HostDeps, target: DeliveryTarget, work: Backgr
           ? NO_CONVERSATION_SCROLL
           : e.kind === 'copy'
             ? copyToClipboard(e.text, run)
-            : openTarget(run, files, e.target, s.root ?? '', deps.home),
+            : openTarget(run, e.target, s.root ?? '', deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
       checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
