@@ -2109,6 +2109,11 @@ function stem(word) {
 function stems(text) {
   return new Set([...words(text)].map(stem));
 }
+function isNamedAlike(a, b) {
+  const [x, y] = [stems(a), stems(b)];
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
+  return short.size > 0 && [...short].every((w) => long.has(w));
+}
 function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
 }
@@ -2590,6 +2595,10 @@ var ANTIGRAVITY = {
     "pr-check-rerun": { kind: "full" },
     "pr-fetch-notice": { kind: "full" },
     "help-page": { kind: "full" },
+    "status-view-link": {
+      kind: "different",
+      reason: "View takes clicks only, with no key, since the Status page selects no row."
+    },
     "status-view-ask": {
       kind: "different",
       reason: "View takes clicks only, with no key, since the Status page selects no row."
@@ -2731,6 +2740,7 @@ var CLAUDE_CODE = {
       reason: "The engine binds only a digit or a lowercase letter as a Button's hotkey, so no key opens the terminal's Help. The desktop pane takes no keys, so its Help lists only the marks."
     },
     "status-view-ask": { kind: "full" },
+    "status-view-link": { kind: "full" },
     "status-goal": { kind: "full" },
     "status-named-fold": { kind: "full" },
     "status-faint-text": {
@@ -2914,6 +2924,10 @@ var CODEX = {
     "pr-check-rerun": { kind: "full" },
     "pr-fetch-notice": { kind: "full" },
     "help-page": { kind: "full" },
+    "status-view-link": {
+      kind: "different",
+      reason: "View takes clicks only, with no key. The Codex Status has no row selection and is used by clicking."
+    },
     "status-view-ask": {
       kind: "different",
       reason: "Pete's choice: View takes clicks only, with no key. The Codex Status has no row selection and is used by clicking."
@@ -3075,6 +3089,7 @@ var OMP = {
       reason: "The panel takes keys only, so `?` opens Help, and no button does."
     },
     "status-view-ask": { kind: "full" },
+    "status-view-link": { kind: "full" },
     "status-goal": { kind: "full" },
     "status-named-fold": { kind: "full" },
     "status-faint-text": {
@@ -4154,11 +4169,14 @@ function helpKeys(look) {
       return [
         { keys: "\u2190 \u2192", does: "Switch tabs" },
         { keys: "j k", does: "Select the next or previous row" },
+        { keys: "\u21B5", does: "Open the selected row's session, on All and Group" },
+        { keys: "\u232B", does: "Go back to the page above" },
         collapseKey,
         foldAllKey,
         undoKey,
         ...PR_TAB_HELP_KEYS,
-        { keys: "esc", does: "Move focus back to the agent's terminal" }
+        { keys: "?", does: "Open or close help" },
+        { keys: "esc", does: "Close help, or move focus back to the agent's terminal" }
       ];
   }
 }
@@ -4167,6 +4185,41 @@ function helpKeys(look) {
 var FOLD_CLOSED_CHEVRON = "\u203A";
 var FOLD_OPEN_CHEVRON = "v";
 var foldGlyph = (isOpen) => isOpen ? FOLD_OPEN_CHEVRON : FOLD_CLOSED_CHEVRON;
+
+// ../core/view/status-links.ts
+var NO_LINK_TARGETS = { prs: [], knownPrs: [], findings: [], repo: null };
+var LINK_ROWS = 2;
+var MIN_SHARED_WORDS = 2;
+function namesFinding(name, title) {
+  const [a, b] = [[...stems(name)], [...stems(title)]];
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word));
+  return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
+}
+var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
+function linksOf(work, targets) {
+  const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
+  const named = namedPrs(text, targets.knownPrs, targets.repo).map((ref) => ref.toLowerCase());
+  const prs = targets.prs.filter((pr) => named.includes(pr.ref.toLowerCase())).map((pr) => ({
+    mark: "",
+    tone: null,
+    text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`,
+    to: { tab: "prs", id: pr.id },
+    viewLabel: `View ${prNoun(pr.ref)}`
+  }));
+  const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
+    const { mark, tone } = FINDING_GROUPS[f.kind];
+    return { mark, tone, text: f.title, to: { tab: "findings", id: f.id }, viewLabel: "View finding" };
+  });
+  return [...prs, ...findings].slice(0, LINK_ROWS);
+}
+var linkRows = (parentId, links, depth, lastBranch) => links.map((link, n) => ({
+  kind: "link",
+  id: `${parentId}-${link.to.id}`,
+  depth,
+  ...link,
+  branch: lastBranch !== null && n < links.length - 1 ? "mid" : lastBranch
+}));
 
 // ../core/view/status-page-parts.ts
 var LISTED_NAMES = 2;
@@ -4281,7 +4334,9 @@ function partRows(shown, c, depth) {
     const isWorkRunning = isRunning || under.some((ch) => ch.endedAt === null);
     const lone = isOpen(x) && isNamedLikeSubject(x, under) ? under[0] : null;
     const carried = lone ? carriedByChild(lone, c.isHeld(x)) : null;
-    const hasChildren = under.length > 0 && lone === null;
+    const hasChildRows = under.length > 0 && lone === null;
+    const links = linkRows(x.id, c.linksOf(x), depth + 1, hasChildRows ? "mid" : "last");
+    const hasChildren = hasChildRows || links.length > 0;
     const asks = askRows(x.id, c.askSettingMarkOf(x), c.items, depth + 1, hasChildren ? "mid" : "last");
     const ownMark = isIdle ? IDLE_MARK : SUBJECT_MARKS[x.status];
     const ownStall = subjectStall(x, c.isHeld(x), isWorkRunning, c.now);
@@ -4302,7 +4357,7 @@ function partRows(shown, c, depth) {
       foldCount: lone === null ? under.length : 0,
       ask: asks[0]?.ask ?? null
     });
-    rows.push(...asks);
+    rows.push(...asks, ...links);
     if (lone === null)
       rows.push(...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? "last" : "mid", depth + 1)));
     const hidden = under.slice(CHILD_ROWS);
@@ -4372,19 +4427,19 @@ function statusListRows(page, isCollapsed = NONE_COLLAPSED) {
 // ../core/view/status-keys.ts
 var GOAL_KEYS_ID = "goal";
 var VIEW_ASK_LABELS = { question: "View question", task: "View task" };
-function viewAsk(ask) {
-  return {
-    press: { action: "show-ask", askId: ask.id },
-    label: VIEW_ASK_LABELS[ask.kind],
-    hotkey: "v",
-    kind: "view",
-    emphasis: "normal"
-  };
-}
+var viewRow = (tab, id, label) => ({
+  press: { action: "show-row", tab, id },
+  label,
+  hotkey: "v",
+  kind: "view",
+  emphasis: "normal"
+});
 function statusKeyPlan(row) {
   if (row.kind === "counts")
     return [toggleFold(row.id, countsText(row.counts))];
-  return row.kind === "ask" ? [viewAsk(row.ask)] : [];
+  if (row.kind === "ask")
+    return [viewRow("needsYou", row.ask.id, VIEW_ASK_LABELS[row.ask.kind])];
+  return row.kind === "link" ? [viewRow(row.to.tab, row.to.id, row.viewLabel)] : [];
 }
 var toggleFold = (foldId, label) => ({
   press: { action: "toggle-fold", foldId },
@@ -4455,7 +4510,7 @@ function statusKeyRows(page, isUnfolded = () => false, isCollapsed = () => false
 }
 function statusSelected(page, selectedId, isUnfolded = () => false, isCollapsed = () => false) {
   const targets = statusKeyRows(page, isUnfolded, isCollapsed);
-  const opensAsk = (t) => t.keys.some((k) => k.press.action === "show-ask");
+  const opensAsk = (t) => t.keys.some((k) => k.press.action === "show-row" && k.press.tab === "needsYou");
   const isFold = (t) => t.keys.every((k) => ["toggle-fold", "toggle-collapse"].includes(k.press.action));
   return targets.find((t) => t.id === selectedId) ?? targets.find(opensAsk) ?? targets.find((t) => !isFold(t)) ?? targets[0] ?? null;
 }
@@ -12016,11 +12071,6 @@ function holdsEveryWordOf(text, name) {
   const words = stems(name);
   return words.size > 0 && [...words].every((w) => said.has(w));
 }
-function isNamedAlike(a, b) {
-  const [x, y] = [stems(a), stems(b)];
-  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
-  return short.size > 0 && [...short].every((w) => long.has(w));
-}
 function withoutRepeatedNow(page, o, isCollapsed) {
   const g = page.goal;
   const nowText = o?.head ? o.head.description || o.head.title : null;
@@ -12061,10 +12111,7 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
   const [row, ...under] = subjectRows;
   if (row?.kind !== "subject")
     return m;
-  const work = [
-    ...under.map((r) => r.kind === "child" || r.kind === "more" || r.kind === "ask" ? { ...r, branch: null } : r),
-    ...rest
-  ];
+  const work = [...under.map((r) => ("branch" in r) ? { ...r, branch: null } : r), ...rest];
   return {
     ...m,
     mark: row.mark,
@@ -12145,6 +12192,7 @@ function buildGoalWithRows(args) {
     const isRepeat = o && milestone ? doneRepeatOf(o, milestone) : () => false;
     const isRepeatId = (id) => o?.subjects.some((x) => x.id === id && isRepeat(x)) ?? false;
     const workRows = (q) => withoutRepeatedNames(partWithFolds(`${m.id}-`, q, ctx, 1), isRepeatId);
+    const ownLinks = (drawn) => linkRows(m.id, milestone ? ctx.linksOf(milestone) : [], 1, null).filter((link) => !drawn.some((r) => r.kind === "link" && r.to.id === link.to.id));
     const hasOwnAsk = m.rows.length > 0;
     const canStandIn = looseCount(m) === 0 && !hasOwnAsk;
     const inPlace = o && milestone && canStandIn ? subjectInPlaceOf(o, milestone, items) : null;
@@ -12164,10 +12212,13 @@ function buildGoalWithRows(args) {
         named: p.named.filter(isOtherClosed),
         foldedOpen: p.foldedOpen.filter(isOther)
       };
-      const asSubject = milestoneAsSubject(m, partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0), workRows(rest), workCount(rest));
+      const subjectRows = partRows([inPlace], isNew(inPlace) || isOpen(inPlace) ? ctx : foldCtx, 0);
+      const restRows = workRows(rest);
+      const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest));
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
     }
-    const rows = [...m.rows, ...looseRows(m.id, 1), ...workRows(p)];
+    const work = workRows(p);
+    const rows = [...m.rows, ...ownLinks(work), ...looseRows(m.id, 1), ...work];
     return isSeenDone(m, p) ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) };
   };
   const partOf = (n) => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] };
@@ -12186,7 +12237,7 @@ var WAS_MARK = "\u21A9";
 var WAS_PREFIX = `${WAS_MARK} ${WAS_LABEL}`;
 var STATUS_TEXT_LINES = 3;
 var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
-function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
+function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO_LINK_TARGETS) {
   const o = s.ledger.overview;
   const sync = statusSync(s);
   const look = o?.lastLookAt ?? null;
@@ -12262,11 +12313,12 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = []) {
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
+    linksOf: (work) => isOpen(work) ? linksOf(work, targets) : [],
     running,
     isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
     now
   };
-  const foldCtx = { ...ctx, running: [] };
+  const foldCtx = { ...ctx, running: [], linksOf: () => [] };
   const loose = running.flatMap((child) => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? ""))
       return [];
@@ -12366,6 +12418,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
+  const { tracked, repo } = sessionPrs(s);
   const { closed } = inbox.needsYou;
   const closedIds = [...closed.questions, ...closed.tasks, ...inbox.findings.closed].map((c) => c.id);
   const rowIds = [...allRows(inbox).map((r) => r.id), ...closedIds, GOAL_KEYS_ID, "session"];
@@ -12374,7 +12427,12 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, collapsed),
+    statusPage: statusPage(s, now, sync.turn, collapsed, {
+      prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
+      knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
+      findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
+      repo
+    }),
     sync,
     drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr))
   };
@@ -13065,8 +13123,21 @@ function selectRow(ui, view, tab, id, by, now) {
   const heldClose = without(ui.heldClose, tab);
   return { ...withCursor(ui, tab, { id, index, guard }), typing, heldClose };
 }
+function stepStartOnPr(view, id, by, ids) {
+  const prs = openPrViews(view.prs.drawn);
+  const at = prs.findIndex((pr) => prMarkId(pr.ref) === id);
+  if (at < 0)
+    return null;
+  const rowsOf = (views) => new Set(prRowWaits(views, view.lastActions).map((r) => r.id));
+  const [before, after] = [rowsOf(prs.slice(0, at)), rowsOf(prs.slice(at))];
+  const firstAfter = ids.findIndex((x) => after.has(x));
+  const gap = firstAfter >= 0 ? firstAfter : ids.findLastIndex((x) => before.has(x)) + 1;
+  return by === 1 ? gap - 1 : gap;
+}
 function stepSelection(ui, view, by, ids, now) {
-  const at = ids.indexOf(selectedOf(ui, view, ui.tab) ?? "");
+  const selected = selectedOf(ui, view, ui.tab) ?? "";
+  const listedAt = ids.indexOf(selected);
+  const at = listedAt < 0 ? stepStartOnPr(view, selected, by, ids) ?? listedAt : listedAt;
   const next = steppedIndex(at, by, ids.length);
   const id = ids[next];
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
@@ -13552,7 +13623,7 @@ function dueDemoReplies(ui, now) {
 var PERSON_EVENTS = new Set([
   "show-tab",
   "show-help",
-  "show-ask",
+  "show-row",
   "select",
   "step",
   "title-press",
@@ -13622,13 +13693,16 @@ function withHoldsRead(before, step, now) {
   const hasRead = step.commands.some((c) => c.kind === "read");
   return isChanged && !hasRead ? { ...step, commands: [...step.commands, { kind: "read" }] } : step;
 }
-function showAsk(ui, view, id, by, now) {
-  const shown = shownTab(ui, "needsYou", now);
-  const index = tabWaits(shown, view, "needsYou").findIndex((r) => r.id === id);
-  const selected = withCursor(shown, "needsYou", { id, index, guard: { by, at: now } });
+function showRow(ui, view, tab, id, by, now) {
+  const shown = shownTab(ui, tab, now);
+  const isCollapsed = collapsedOf(shown, view).includes(id);
+  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown);
+  const index = tabWaits(opened.ui, view, tab).findIndex((r) => r.id === id);
+  const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } });
   const commands = [
-    { kind: "tab-shown", tab: "needsYou", startsOver: false },
-    { kind: "reveal", tab: "needsYou", id, closedId: null }
+    ...opened.commands,
+    { kind: "tab-shown", tab, startsOver: false },
+    { kind: "reveal", tab, id, closedId: null }
   ];
   return withCommands(selected, ...commands);
 }
@@ -13654,8 +13728,8 @@ function handle(ui, view, e, now) {
       return withCommands(shownTab(ui, e.tab, now), { kind: "tab-shown", tab: e.tab, startsOver: false });
     case "show-help":
       return withCommands(helpShown(ui, e.isShown, now));
-    case "show-ask":
-      return showAsk(ui, view, e.id, e.by, now);
+    case "show-row":
+      return showRow(ui, view, e.tab, e.id, e.by, now);
     case "select":
       return withCommands(selectRow(ui, view, e.tab, e.id, e.by, now));
     case "step":
@@ -14920,11 +14994,12 @@ function drawPageRow(row, d, isSelected = false) {
       out.push(...indented(`${WAS_PREFIX}${row.was}`, textAt, width, STATUS_TEXT_LINES, s.dim));
     return hasTreeDown(row, collapsedIn(d.screen.view)) ? withTree(out, at, null, "\u2502", s) : out;
   }
-  if (row.kind === "ask") {
-    const mark = paintMark({ ...row, isRunning: false }, now, s);
+  if (row.kind === "ask" || row.kind === "link") {
+    const mark = paintMark({ mark: row.mark || " ", tone: row.tone, isRunning: false }, now, s);
+    const textPaint = row.kind === "ask" ? (t) => s.tone(row.tone, t) : s.dim;
     const askAt = row.branch ? childAt(row.depth - 1, d) : at;
     const out = [
-      ...pageLine(d, askAt, mark, row.text, (t) => s.tone(row.tone, t)),
+      ...pageLine(d, askAt, mark, row.text, textPaint),
       ...pageButtonLines({ id: row.id, keys: statusKeyPlan(row) }, d, isSelected, askAt + PAGE_TEXT_AT - PAGE_MARK_AT)
     ];
     if (!row.branch)
@@ -15687,8 +15762,8 @@ function pageKey(screen, ui, key) {
   const { press } = pressed;
   if (press.action === "toggle-collapse")
     return null;
-  if (press.action === "show-ask")
-    return { events: [{ type: "show-ask", id: press.askId, by: "key" }] };
+  if (press.action === "show-row")
+    return { events: [{ type: "show-row", tab: press.tab, id: press.id, by: "key" }] };
   if (press.action === "toggle-fold")
     return { events: [select(row.id), { type: "status-fold", id: press.foldId, isOpen: !isUnfolded(press.foldId) }] };
   if (press.action === "type-goal")
@@ -16387,7 +16462,7 @@ function demoView(now, agent) {
       overview: {
         head: { title: "Pinch to dismiss", description: "Adding a pinch that dismisses glances" },
         subjects: [
-          subject("s1", "working", "Dismiss gesture", "pinch fades the glance", now - 2 * MIN3),
+          subject("s1", "working", "Dismiss gesture", "pinch fades the glance in #31", now - 2 * MIN3),
           subject("s2", "working", "Glasses pairing", "needs this Mac paired", now - 12 * MIN3),
           subject("s3", "queued", "Flick option", "waits on your pick", now - 12 * MIN3, {
             was: "flick and pinch both"
