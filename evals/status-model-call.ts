@@ -9,7 +9,13 @@ import type { CallBudget, HostCircuitBreaker } from './eval-budget'
 import { isAuthOrQuotaError } from './eval-isolation'
 import { limitMs } from './model-agents'
 import type { Agent } from './model-agents'
-import type { CallAnswer, ModelCall } from './status-replay'
+import { factsText } from './status-facts'
+import type { JudgeVerdict } from './status-judge'
+import { blockingFailures } from './status-grade'
+import { checkpointProblem, stepName } from './status-report'
+import type { StepRecord } from './status-report'
+import type { CallAnswer, ModelCall, Replay, StepResult } from './status-replay'
+import type { RuleResult } from './status-rules'
 
 type RawAsk = (
   prompt: string,
@@ -73,16 +79,22 @@ export function createStatusModelCall(deps: StatusCallDeps): ModelCall {
         abortedError = answer.error ?? `${agent}'s reply was cut at the output cap`
         return infra(abortedError, callMs, answer.model ?? null)
       }
-      if (answer.text === null && isWithinTime) {
+      if (answer.text === null) {
         const errMsg = answer.error ?? `${agent} gave no answer`
         const isOutage = isAuthOrQuotaError(errMsg)
-        if (isOutage) breaker.recordFailure(agent)
-        if (!isOutage && tries < callRetries) {
-          await wait(retryWaitMs * (tries + 1))
-          continue
+        if (isOutage) {
+          breaker.recordFailure(agent)
+          abortedError = errMsg
+          return infra(errMsg, callMs, answer.model ?? null)
         }
-        abortedError = errMsg
-        return infra(errMsg, callMs, answer.model ?? null)
+        if (isWithinTime) {
+          if (tries < callRetries) {
+            await wait(retryWaitMs * (tries + 1))
+            continue
+          }
+          abortedError = errMsg
+          return infra(errMsg, callMs, answer.model ?? null)
+        }
       }
       if (answer.text !== null) breaker.recordSuccess(agent)
       return {
@@ -92,4 +104,67 @@ export function createStatusModelCall(deps: StatusCallDeps): ModelCall {
       }
     }
   }
+}
+
+type JudgeFn = (input: {
+  page: string
+  previous: string | null
+  facts: string
+}) => Promise<{ answer: string | null; verdicts: JudgeVerdict[] | null; costUsd: number | null }>
+
+/**
+ * Builds `StepRecord[]` from finished replay steps, optionally judging unmuted checkpoints. A thrown judge call is
+ * caught so finished steps and their rule failures stay in the tally while the run is marked incomplete for exit 2.
+ */
+export async function collectStatusRecords(opts: {
+  agent: Agent
+  replay: Replay
+  steps: StepResult[]
+  graded: RuleResult[][]
+  isJudging: boolean
+  judge: JudgeFn
+  breaker: HostCircuitBreaker
+}): Promise<{
+  records: StepRecord[]
+  failed: string[]
+  error: string | null
+  incompleteReason: string | null
+}> {
+  const { agent, replay, steps, graded, isJudging, judge, breaker } = opts
+  const records: StepRecord[] = []
+  let previous: string | null = null
+  let hadOpFailure = false
+  let judgeError: string | null = null
+  for (const [i, s] of steps.entries()) {
+    if (s.isOperationalFailure) hadOpFailure = true
+    const record: StepRecord = {
+      label: s.label,
+      page: s.text,
+      calls: s.calls,
+      isStatusFailed: s.isStatusFailed,
+      ...(s.isOperationalFailure ? { isOperationalFailure: true } : {}),
+      rules: graded[i]!,
+    }
+    if (isJudging && replay.steps[i]!.checkpoint && !hadOpFailure && judgeError === null) {
+      try {
+        record.judge = await judge({ page: s.text, previous, facts: factsText(s.facts) })
+        previous = s.text
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        judgeError = `judge failed at "${s.label}": ${msg}`
+        if (agent === 'claude' && isAuthOrQuotaError(msg)) breaker.recordFailure(agent)
+      }
+    }
+    records.push(record)
+  }
+  const failed = records.flatMap((r, i) =>
+    blockingFailures(r.rules).map(x => `${stepName(replay, i)} ${x.rule}: ${x.failures.join('; ')}`),
+  )
+  const opStep = steps.find(s => s.isOperationalFailure)
+  const opDetail = opStep?.calls.find(c => c.error)?.error ?? opStep?.calls.find(c => c.overLimit)?.overLimit
+  const opReason = opStep ? `operational failure at "${opStep.label}"${opDetail ? `: ${opDetail}` : ''}` : null
+  const error = judgeError !== null ? null : checkpointProblem(replay, records, isJudging)
+  const incompleteReason = [opReason, judgeError].filter(Boolean).join('; ') || null
+
+  return { records, failed, error, incompleteReason }
 }

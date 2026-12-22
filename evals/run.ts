@@ -25,7 +25,7 @@ import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './e
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { claudeModelMatches, isAuthOrQuotaError } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, sha256, writeResults } from './eval-receipts'
-import { HOSTS, isOverLimitAnswer, limitMs, selectAgents } from './model-agents'
+import { classifyLedgerOutcome, HOSTS, isOverLimitAnswer, limitMs, selectAgents } from './model-agents'
 import type { Agent } from './model-agents'
 import {
   finish,
@@ -238,23 +238,25 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
     ledgerMs,
   }
   const limit = limitMs(agent, kind.reads)
-  if (isOverLimitAnswer(answer, ledgerMs, limit))
+  const rawError = ledgerCall.error ?? `${agent} gave no answer`
+  if (answer === null && ledgerCall.isCut)
+    return { ...base, error: rawError, failed: [], masked: [], repeatsOnRetry: true }
+  const isOutage = answer === null && isAuthOrQuotaError(ledgerCall.error)
+  const outcome = classifyLedgerOutcome(answer, ledgerMs, limit, isOutage)
+  if (outcome === 'overLimit')
     return {
       ...base,
       error: null,
       failed: [`took ${Math.round(ledgerMs / 1000)} s, past the host's ${limit / 1000} s limit`],
       masked: [],
     }
-  if (answer === null) {
-    const error = ledgerCall.error ?? `${agent} gave no answer`
-
+  if (outcome === 'outage' || outcome === 'error' || answer === null) {
     return {
       ...base,
-      error,
+      error: rawError,
       failed: [],
       masked: [],
-      ...(ledgerCall.isCut ? { repeatsOnRetry: true } : {}),
-      ...(isAuthOrQuotaError(error) ? { isOutage: true } : {}),
+      ...(outcome === 'outage' ? { isOutage: true } : {}),
     }
   }
   if (agent === 'claude' && !claudeModelMatches(CLAUDE_MODEL, model))
@@ -317,7 +319,7 @@ const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.sui
   const agent = agents.find(a => a === name)
   if (agent === undefined) throw new Error(`the report named an agent this run did not select: ${name}`)
   const limit = limitMs(agent, c.catchUp === undefined ? 'reply' : 'catch-up')
-  const slow = runs.filter(r => isOverLimitAnswer(r.answer, r.ledgerMs ?? r.durationMs, limit)).length
+  const slow = runs.filter(r => !r.error && isOverLimitAnswer(r.answer, r.ledgerMs ?? r.durationMs, limit)).length
   const notes = [
     masked > 0 ? `${masked} NEW lines dropped by the code` : '',
     slow > 0 ? `${slow} slower than the host's ${limit / 1000} s limit` : '',

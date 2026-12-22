@@ -30,6 +30,8 @@ export type Run = {
   repeatsOnRetry?: boolean
   /** Auth, quota, rate-limit, spend-cap, or provider outage (feeds the per-host circuit breaker). */
   isOutage?: boolean
+  /** Partial-run incompleteness (e.g. a later Status operational or judge failure); keeps earlier steps graded without resetting the breaker. */
+  incompleteReason?: string | null
   failed: string[]
   attempts: number
   /** Each earlier attempt that could not be graded, as its full record. */
@@ -122,7 +124,7 @@ export async function runJobs<R extends Run>(
       const res = { ...(await job.go()), durationMs: Date.now() - started }
       if (job.agent) {
         if (res.error && res.isOutage) opts?.breaker?.recordFailure(job.agent)
-        else if (!res.error) opts?.breaker?.recordSuccess(job.agent)
+        else if (!res.error && !res.incompleteReason) opts?.breaker?.recordSuccess(job.agent)
       }
       return res
     } catch (e) {

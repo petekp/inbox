@@ -127,35 +127,40 @@ export async function agyIn(
   const streamErr = callsStreamMismatch('agy', PROBE, loggedCalls, steps)
   if (streamErr?.kind === 'tampered') throw new IsolationError(streamErr.message)
   const why = r.code === -1 ? `timed out after ${TIMEOUT_MS / 1000}s or was killed` : `exited ${r.code}`
-  const failed = (error: string): Outcome => ({
+  const failed = (error: string, hostErrorText?: string): Outcome => ({
     reply: '',
     calls: loggedCalls,
     error,
-    ...(isAuthOrQuotaError(error) ? { isOutage: true } : {}),
+    ...(hostErrorText && isAuthOrQuotaError(hostErrorText) ? { isOutage: true } : {}),
     model: null,
     raw,
   })
   if (streamErr?.kind === 'incomplete') return failed(streamErr.message)
   if (!existsSync(listed))
-    return failed(`agy ${r.code === 0 ? 'ran' : why} without listing the probe's tools: ${r.stderr.slice(0, 300)}`)
+    return failed(
+      `agy ${r.code === 0 ? 'ran' : why} without listing the probe's tools: ${r.stderr.slice(0, 300)}`,
+      r.code !== 0 ? r.stderr : undefined,
+    )
   const textsFile = agyHookTextsFile(s.dir)
   if (texts.guidance !== null && !existsSync(agyHookMark(textsFile, 'guidance')))
     return failed("the probe's hook gave agy no guidance")
   if (texts.notes.length > 0 && !existsSync(agyHookMark(textsFile, 'notes')))
     return failed("the probe's hook gave agy no inbox notes")
   const isAgyError = answer?.status === 'ERROR' || answer?.finished_reason === 'error'
-  if (r.code !== 0 || isAgyError)
-    return failed(
-      `agy ${r.code === 0 ? 'ended in an error' : why}: ${String(answer?.error ?? (r.stderr || r.stdout)).slice(0, 300)}`,
-    )
+  if (r.code !== 0 || isAgyError) {
+    const hostErr = typeof answer?.error === 'string' && answer.error ? answer.error : r.stderr
+    return failed(`agy ${r.code === 0 ? 'ended in an error' : why}: ${(hostErr || r.stdout).slice(0, 300)}`, hostErr)
+  }
   if (saved.some(t => readTranscript(t.text).unreadable > 0))
     return failed("agy saved transcript lines its host's reader cannot read")
   const id = answer?.conversation_id
   const root = saved.find(t => t.id === id)
   if (!root) return failed(`agy saved no transcript for its conversation ${String(id)}`)
   const planned = lines(root.text).filter(step => step.type === 'PLANNER_RESPONSE')
-  if (planned.at(-1)?.status === 'ERROR')
-    return failed(`agy's last model step failed: ${String(planned.at(-1)?.error).slice(0, 300)}`)
+  if (planned.at(-1)?.status === 'ERROR') {
+    const stepErr = String(planned.at(-1)?.error ?? '')
+    return failed(`agy's last model step failed: ${stepErr.slice(0, 300)}`, stepErr)
+  }
   const responses = planned.filter(step => step.status !== 'ERROR')
   const model = responses.map(step => step.model).find(m => typeof m === 'string') ?? null
   if (model !== null && model !== opts.model) return failed(`agy ran ${model}, not ${opts.model}`)

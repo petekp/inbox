@@ -15,13 +15,19 @@ import { join } from 'node:path'
 
 import { realHcProblem, safeJoin, writeScripts } from './agent-path'
 import { agySteps } from './agy-plugin'
-import { HostCircuitBreaker } from './eval-budget'
+import { CallBudget, HostCircuitBreaker } from './eval-budget'
 import { callsStreamMismatch } from './eval-calls-check'
 import { changedCliSnapshots, snapshotClis } from './eval-cli-check'
-import { buildSandboxProfile } from './eval-isolation'
+import { buildSandboxProfile, isAuthOrQuotaError } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, writeResults } from './eval-receipts'
 import { report, runJobs } from './harness'
 import type { Job, Run } from './harness'
+import { classifyLedgerOutcome } from './model-agents'
+import { gradeReplay } from './status-grade'
+import { collectStatusRecords, createStatusModelCall } from './status-model-call'
+import { runReplay } from './status-replay'
+import { REPLAYS } from './status-replays'
+import { layerTests } from './status-report'
 
 const root = process.argv[2] ?? process.cwd()
 const problems: string[] = []
@@ -247,7 +253,212 @@ try {
   if (realTamper?.kind !== 'tampered')
     fail(`real agy transcript fixture missed argument tampering: ${JSON.stringify(realTamper)}`)
 
-  // 8. --dry-run exits 0 across model, agent, and status suites with no model calls (status includes embedded ledger calls).
+  // 8. End-to-end Round 3 simulations:
+  // (a) 40 Status-shaped replays hitting quota through runJobs: breaker opens after 3 hits and skips remaining replays.
+  {
+    const statusBreaker = new HostCircuitBreaker(3)
+    const statusBudget = new CallBudget(200)
+    const statusCalls = { claude: 0, codex: 0, agy: 0 }
+    const replay = REPLAYS.find(r => r.name === 'long-turn')!
+    let underlyingCalls = 0
+    const statusJobs: Job<Run>[] = Array.from({ length: 40 }, (_, n) => ({
+      agent: 'codex',
+      go: async () => {
+        const ask = createStatusModelCall({
+          agent: 'codex',
+          breaker: statusBreaker,
+          budget: statusBudget,
+          statusCalls,
+          statusCallsMax: 200,
+          callRetries: 2,
+          wait: async () => {},
+          ask: async () => {
+            underlyingCalls++
+            return { text: null, callMs: 50, error: "You've hit your limit · resets 4pm" }
+          },
+        })
+        const steps = await runReplay(replay, { agent: 'codex', ask })
+        const graded = gradeReplay(replay, steps)
+        const { failed, error, incompleteReason } = await collectStatusRecords({
+          agent: 'codex',
+          replay,
+          steps,
+          graded,
+          isJudging: false,
+          judge: async () => ({ answer: null, verdicts: null, costUsd: null }),
+          breaker: statusBreaker,
+        })
+        return {
+          agent: 'codex',
+          name: replay.name,
+          run: n,
+          model: null,
+          requested: 'codex',
+          error,
+          ...(incompleteReason ? { incompleteReason } : {}),
+          failed,
+          attempts: 1,
+          earlier: [],
+          durationMs: 0,
+        }
+      },
+      unrun: error => ({
+        agent: 'codex',
+        name: replay.name,
+        run: n,
+        model: null,
+        requested: 'codex',
+        error,
+        failed: [],
+        attempts: 1,
+        earlier: [],
+        durationMs: 0,
+      }),
+    }))
+    const { results: statusSim } = await runJobs(statusJobs, () => {}, 0, { breaker: statusBreaker })
+    const skippedCount = statusSim.filter(r => r.error?.includes('circuit breaker open')).length
+    const incompleteCount = statusSim.filter(r => r.error === null && Boolean(r.incompleteReason)).length
+    if (!statusBreaker.isOpen('codex')) fail('Status 40-replay simulation did not open breaker')
+    if (underlyingCalls > 6) fail(`Status 40-replay simulation made ${underlyingCalls} calls (expected <= 6)`)
+    if (skippedCount < 34) fail(`Status 40-replay simulation only skipped ${skippedCount} runs (expected >= 34)`)
+    if (incompleteCount < 3)
+      fail(`Status 40-replay simulation recorded ${incompleteCount} incomplete runs (expected >= 3)`)
+  }
+
+  // (b) Slow outage vs real timeout through classifyLedgerOutcome + report(): outage -> 'not run', timeout -> 'fail'.
+  {
+    const mkLedgerRun = (run: number, ms: number, errText: string | null): Run => {
+      const isOutage = isAuthOrQuotaError(errText)
+      const outcome = classifyLedgerOutcome(null, ms, 45_000, isOutage)
+      return {
+        agent: 'claude',
+        name: 'slow-case',
+        run,
+        model: null,
+        requested: 'sonnet',
+        error: outcome === 'overLimit' ? null : (errText ?? 'no answer'),
+        ...(outcome === 'outage' ? { isOutage: true } : {}),
+        failed: outcome === 'overLimit' ? [`took ${Math.round(ms / 1000)} s`] : [],
+        attempts: 1,
+        earlier: [],
+        durationMs: ms,
+      }
+    }
+    const orig = console.log
+    console.log = () => {}
+    let slowOutageVerdict: string
+    let realTimeoutVerdict: string
+    try {
+      // 4 runs all hit overloaded error after 46s -> ungraded ('not run' -> exit 2), NOT model failure ('fail' -> exit 1).
+      slowOutageVerdict = report(
+        ['claude'],
+        [{ name: 'slow-case' }],
+        Array.from({ length: 4 }, (_, i) => mkLedgerRun(i, 46_000, 'overloaded_error: api is overloaded')),
+        4,
+        0.75,
+        {},
+        {},
+      )
+      // 4 runs all hit real timeout at 45s with no outage error -> model failure ('fail' -> exit 1).
+      realTimeoutVerdict = report(
+        ['claude'],
+        [{ name: 'slow-case' }],
+        Array.from({ length: 4 }, (_, i) => mkLedgerRun(i, 45_000, 'claude exited null: timed out')),
+        4,
+        0.75,
+        {},
+        {},
+      )
+    } finally {
+      console.log = orig
+    }
+    if (slowOutageVerdict !== 'not run')
+      fail(`slow outage ledger simulation returned ${slowOutageVerdict} instead of not run`)
+    if (realTimeoutVerdict !== 'fail')
+      fail(`real timeout ledger simulation returned ${realTimeoutVerdict} instead of fail`)
+  }
+
+  // (c) Judge throw mid-replay through runJobs keeps finished steps in layerTests and does not reset Claude's breaker.
+  {
+    const judgeBreaker = new HostCircuitBreaker(3)
+    const replay = REPLAYS.find(r => r.name === 'long-turn')!
+    const stepAnswers = [
+      [
+        'DONE: s1 | fast on large libraries',
+        'SET: s2 | working | ranks by match, recency not in yet',
+        'GOAL: Fast note search with recent notes first | done Large libraries quicker: 0.3 s on large libraries; working Recent notes first: recency not in yet',
+        'SERVES: s1 | Large libraries quicker',
+        'SERVES: s2 | Recent notes first',
+        'SERVES: s3 | -',
+      ].join('\n'),
+      'SET: s2 | working | reading the ranking code',
+      'UNCHANGED',
+    ]
+    const { results: judgeSim } = await runJobs(
+      Array.from({ length: 3 }, (_, n) => ({
+        agent: 'claude',
+        go: async () => {
+          let idx = 0
+          const steps = await runReplay(replay, {
+            agent: 'claude',
+            ask: async () => ({ text: stepAnswers[idx++] ?? 'UNCHANGED', callMs: 50 }),
+          })
+          const graded = gradeReplay(replay, steps)
+          const { records, failed, error, incompleteReason } = await collectStatusRecords({
+            agent: 'claude',
+            replay,
+            steps,
+            graded,
+            isJudging: true,
+            breaker: judgeBreaker,
+            judge: async () => {
+              throw new Error("the judge gave no answer: You've hit your limit")
+            },
+          })
+          return {
+            agent: 'claude',
+            name: replay.name,
+            run: n,
+            model: null,
+            requested: 'sonnet',
+            error,
+            ...(incompleteReason ? { incompleteReason } : {}),
+            failed,
+            attempts: 1,
+            earlier: [],
+            durationMs: 0,
+            steps: records,
+          }
+        },
+        unrun: error => ({
+          agent: 'claude',
+          name: replay.name,
+          run: n,
+          model: null,
+          requested: 'sonnet',
+          error,
+          failed: [],
+          attempts: 1,
+          earlier: [],
+          durationMs: 0,
+          steps: [],
+        }),
+      })),
+      () => {},
+      0,
+      { breaker: judgeBreaker },
+    )
+    if (!judgeBreaker.isOpen('claude'))
+      fail('judge throw simulation did not keep Claude breaker open across 3 judge quota errors')
+    const gradedRuns = judgeSim.filter(r => !r.error)
+    if (gradedRuns.length !== 3) fail(`judge throw simulation dropped runs (kept ${gradedRuns.length} of 3)`)
+    const tests = layerTests([{ replay, runs: gradedRuns }], ['claude'], true)
+    const target = tests.find(t => t.name === 'long-turn step 2 no-news-no-move')
+    if (!target || target.failures !== 3)
+      fail(`judge throw simulation lost rule failures in layerTests: ${JSON.stringify(target)}`)
+  }
+
+  // 9. --dry-run exits 0 across model, agent, and status suites with no model calls (status includes embedded ledger calls).
   for (const suite of ['model', 'agent', 'status']) {
     try {
       const out = execFileSync(join(root, 'scripts', 'eval.sh'), ['--suite', suite, '--dry-run'], {

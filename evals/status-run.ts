@@ -23,17 +23,15 @@ import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 import { runJobs } from './harness'
 import type { Job, Run } from './harness'
-import { factsText } from './status-facts'
 import { judgePrompt, mistakeKind, pageMistakes, pageSetProblems, parseJudgeAnswer } from './status-judge'
 import type { JudgePageSet, JudgeVerdict } from './status-judge'
 import { judgeSystemText, readJudgePages } from './status-judge-text'
-import { createStatusModelCall } from './status-model-call'
+import { collectStatusRecords, createStatusModelCall } from './status-model-call'
 import { runReplay } from './status-replay'
 import type { CallAnswer, ModelCall, Replay } from './status-replay'
 import { statusSelection } from './status-selection'
-import { blockingFailures, gradeReplay } from './status-grade'
+import { gradeReplay } from './status-grade'
 import {
-  checkpointProblem,
   holdFailures,
   isBlocking,
   knownFailing,
@@ -41,10 +39,9 @@ import {
   layerTests,
   passingUntils,
   reasks,
-  stepName,
   unjudgedTargets,
 } from './status-report'
-import type { GradedCase, ReplayRun, StepRecord } from './status-report'
+import type { GradedCase, ReplayRun } from './status-report'
 import type { CallKind } from '../types'
 
 type RunRecord = Run & ReplayRun & { incompleteReason?: string | null }
@@ -178,8 +175,8 @@ const breaker = new HostCircuitBreaker()
 async function judge(
   input: Parameters<typeof judgePrompt>[0],
 ): Promise<{ answer: string | null; verdicts: JudgeVerdict[] | null; costUsd: number | null }> {
-  const { text, costUsd = null } = await claude(judgePrompt(input), judgeSystem, JUDGE_MODEL, JUDGE_EFFORT)
-  if (text === null) throw new Error('the judge gave no answer')
+  const { text, costUsd = null, error } = await claude(judgePrompt(input), judgeSystem, JUDGE_MODEL, JUDGE_EFFORT)
+  if (text === null) throw new Error(error ? `the judge gave no answer: ${error}` : 'the judge gave no answer')
 
   return { answer: text, verdicts: parseJudgeAnswer(text), costUsd }
 }
@@ -203,6 +200,7 @@ async function checkJudge(sets: JudgePageSet[]): Promise<never> {
         set: s.set,
       }
       return {
+        agent: 'judge',
         go: async () => {
           const { answer, verdicts, costUsd } = await judge(page)
           const mistakes = pageMistakes(page, verdicts)
@@ -302,32 +300,15 @@ async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord>
     hash: sha256,
   })
   const graded = gradeReplay(replay, steps)
-  const records: StepRecord[] = []
-  let previous: string | null = null
-  let hadOpFailure = false
-  for (const [i, s] of steps.entries()) {
-    if (s.isOperationalFailure) hadOpFailure = true
-    const record: StepRecord = {
-      label: s.label,
-      page: s.text,
-      calls: s.calls,
-      isStatusFailed: s.isStatusFailed,
-      ...(s.isOperationalFailure ? { isOperationalFailure: true } : {}),
-      rules: graded[i]!,
-    }
-    if (values.judge && replay.steps[i]!.checkpoint && !hadOpFailure) {
-      record.judge = await judge({ page: s.text, previous, facts: factsText(s.facts) })
-      previous = s.text
-    }
-    records.push(record)
-  }
-  const failed = records.flatMap((r, i) =>
-    blockingFailures(r.rules).map(x => `${stepName(replay, i)} ${x.rule}: ${x.failures.join('; ')}`),
-  )
-  const opStep = steps.find(s => s.isOperationalFailure)
-  const opDetail = opStep?.calls.find(c => c.error)?.error ?? opStep?.calls.find(c => c.overLimit)?.overLimit
-  const error = checkpointProblem(replay, records, values.judge)
-  const incompleteReason = opStep ? `operational failure at "${opStep.label}"${opDetail ? `: ${opDetail}` : ''}` : null
+  const { records, failed, error, incompleteReason } = await collectStatusRecords({
+    agent,
+    replay,
+    steps,
+    graded,
+    isJudging: values.judge,
+    judge,
+    breaker,
+  })
 
   return {
     ...job(agent, replay, n),

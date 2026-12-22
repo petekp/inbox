@@ -87,7 +87,7 @@ export async function ompIn(
       reply: '',
       calls: s.calls(),
       error,
-      ...(isAuthOrQuotaError(error) ? { isOutage: true } : {}),
+      ...(isAuthOrQuotaError(r.stderr) ? { isOutage: true } : {}),
       model: null,
       raw: r.stdout,
     }
@@ -126,8 +126,9 @@ export async function ompIn(
     .filter(e => e.type === 'message_end' && e.message?.role === 'assistant')
     .map(e => e.message.model as string)
   const otherModel = models.find(m => m !== opts.model.split('/').at(-1))
+  const hostErrorText = failed ? String(lastAssistant?.errorMessage || r.stderr) : ''
   const error = failed
-    ? `omp ${r.code === -1 ? 'timed out or was killed' : `exited ${r.code}`}${end ? '' : ' without agent_end'}: ${lastAssistant?.errorMessage ?? r.stderr.slice(0, 300)}`
+    ? `omp ${r.code === -1 ? 'timed out or was killed' : `exited ${r.code}`}${end ? '' : ' without agent_end'}: ${hostErrorText.slice(0, 300)}`
     : otherModel !== undefined
       ? `omp ran ${otherModel}, not ${opts.model}`
       : null
@@ -136,7 +137,7 @@ export async function ompIn(
     reply,
     calls: loggedCalls,
     error,
-    ...(error && isAuthOrQuotaError(error) ? { isOutage: true } : {}),
+    ...(failed && isAuthOrQuotaError(hostErrorText) ? { isOutage: true } : {}),
     model: models[0] ?? null,
     raw: r.stdout,
   }

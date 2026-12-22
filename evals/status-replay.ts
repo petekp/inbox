@@ -231,11 +231,13 @@ async function timed(
   const overLimit = ms > limit ? `took ${Math.round(ms / 1000)} s, past the host's ${limit / 1000} s` : null
   const text = overLimit === null ? answer.text : null
   const outcome: CallOutcome =
-    overLimit !== null
-      ? answer.text === null
-        ? 'timeout'
-        : 'overLimit'
-      : (answer.outcome ?? (text === null ? 'infraError' : 'delivered'))
+    answer.outcome === 'infraError'
+      ? 'infraError'
+      : overLimit !== null
+        ? answer.text === null
+          ? 'timeout'
+          : 'overLimit'
+        : (answer.outcome ?? (text === null ? 'infraError' : 'delivered'))
   const log: CallLog = {
     kind: kind.call,
     answers: [answer.text],

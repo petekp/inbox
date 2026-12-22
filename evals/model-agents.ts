@@ -69,3 +69,20 @@ export function limitMs(agent: Agent, reads: CallKind['reads']): number {
  */
 export const isOverLimitAnswer = (answer: string | null, ms: number, limit: number): boolean =>
   answer === null ? ms >= limit : ms > limit
+
+/**
+ * Classifies one ledger call outcome. Auth/quota/overload outages on a null answer always win over timeout/over-limit
+ * so a slow provider outage stays ungraded (exit 2) instead of counting as a model failure (exit 1).
+ */
+export function classifyLedgerOutcome(
+  answer: string | null,
+  ms: number,
+  limit: number,
+  isOutage: boolean,
+): 'outage' | 'overLimit' | 'error' | 'delivered' {
+  if (answer === null && isOutage) return 'outage'
+  if (isOverLimitAnswer(answer, ms, limit)) return 'overLimit'
+  if (answer === null) return 'error'
+
+  return 'delivered'
+}

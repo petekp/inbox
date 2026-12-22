@@ -3,6 +3,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 import { CLAUDE_CODE, MAX_TOOL_DESCRIPTION } from '../core/domain/model-text'
+import { diagnosticLines, failureLine } from '../codex/src/diagnostics'
 import { CODEX } from '../codex/src/texts'
 import { MODEL } from '../codex/src/update'
 import { NO_PR_VIEWS } from './agent-checks'
@@ -146,7 +147,7 @@ export async function claudeIn(c: Case, s: Sandbox, model: string): Promise<Outc
   const init = events.find(e => e.type === 'system' && e.subtype === 'init')
   if (!init) {
     const error = `claude exited ${r.code} before it started a session: ${r.stderr.slice(0, 300)}`
-    return { reply: '', calls: s.calls(), error, isOutage: isAuthOrQuotaError(error), model: null, raw: r.stdout }
+    return { reply: '', calls: s.calls(), error, isOutage: isAuthOrQuotaError(r.stderr), model: null, raw: r.stdout }
   }
   const servers: { name: string; status: string }[] = init.mcp_servers ?? []
   const isProbeDown = servers.length === 1 && servers[0]!.name === PROBE && servers[0]!.status !== 'connected'
@@ -189,13 +190,14 @@ export async function claudeIn(c: Case, s: Sandbox, model: string): Promise<Outc
     .join('\n')
   const result = events.find(e => e.type === 'result')
   const failed = result?.is_error !== false
-  const error = failed ? `claude exited ${r.code}: ${r.stderr.slice(0, 300)}` : null
+  const hostErrorText = failed ? r.stderr || (result?.is_error ? String(result.result ?? '') : '') : ''
+  const error = failed ? `claude exited ${r.code}: ${hostErrorText.slice(0, 300)}` : null
 
   return {
     reply,
     calls: loggedCalls,
     error,
-    ...(error && isAuthOrQuotaError(error) ? { isOutage: true } : {}),
+    ...(failed && isAuthOrQuotaError(hostErrorText) ? { isOutage: true } : {}),
     model: observedModel,
     raw: r.stdout,
     costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
@@ -254,11 +256,18 @@ export async function codexIn(c: Case, s: Sandbox, isGuided: boolean): Promise<O
               ? 'codex exited 0 without turn.completed'
               : (codexResourceCall(events) ?? codexUnreadableShell(events))
 
+  const codexDiagError = r.code !== 0 ? failureLine(diagnosticLines(r.stderr)) : ''
+  const isOutage = Boolean(
+    streamErr?.kind !== 'incomplete' &&
+    invalid.length === 0 &&
+    (turnErr ? turnErr.isOutage : r.code !== 0 && isAuthOrQuotaError(codexDiagError)),
+  )
+
   return {
     reply,
     calls: loggedCalls,
     error,
-    ...(error && (turnErr?.isOutage || isAuthOrQuotaError(error)) ? { isOutage: true } : {}),
+    ...(isOutage ? { isOutage: true } : {}),
     model: null,
     raw: r.stdout,
   }
