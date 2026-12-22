@@ -10550,7 +10550,7 @@ var OFF = [
   "sleep_tool",
   "personality"
 ];
-async function modelHome(dir, personHome) {
+async function modelHome(dir, personHome, keepSignIn) {
   const auth = join13(personHome, "auth.json");
   const hasSignInFile = await access(auth).then(
     () => true,
@@ -10563,7 +10563,7 @@ async function modelHome(dir, personHome) {
     await mkdir3(home, { recursive: true });
     const isLinked = await readlink2(link2).catch(() => null) === auth;
     if (isLinked) return home;
-    await keepNewerSignIn(link2, auth);
+    if (keepSignIn) await keepNewerSignIn(link2, auth);
     const made = `${link2}.${randomUUID2()}`;
     await symlink2(auth, made);
     await rename6(made, link2);
@@ -10578,13 +10578,17 @@ async function keepNewerSignIn(link2, auth) {
   const theirs = await stat7(auth);
   if (saved.mtimeMs > theirs.mtimeMs) await copyFile2(link2, auth);
 }
-function codexAsk(exec, cli, dir, personHome) {
+function codexAsk(exec, cli, dir, personHome, opts = {}) {
+  const strictHome = opts.strictHome ?? false;
+  const keepSignIn = opts.keepSignIn ?? true;
   return async (prompt, instructions, _kind, report) => {
     const work = join13(dir, "exec");
     const system = join13(dir, `inbox-system-${createHash2("sha256").update(instructions).digest("hex").slice(0, 12)}.md`);
     const out = join13(work, `reply-${randomUUID2()}.txt`);
     await mkdir3(work, { recursive: true });
-    const home = await modelHome(dir, personHome);
+    const home = await modelHome(dir, personHome, keepSignIn);
+    if (strictHome && home === null)
+      throw new Error(`Codex eval needs a linkable auth.json in ${join13(personHome, "auth.json")}`);
     if (await readFile8(system, "utf8").catch(() => "") !== instructions) await writeFile4(system, instructions);
     let off = [...OFF];
     for (let tries = 0; tries <= OFF.length; tries += 1) {
