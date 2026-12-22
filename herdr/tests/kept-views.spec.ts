@@ -16,12 +16,14 @@ import { chrome, tabBlocks, type LookUi } from '../src/draw'
 import { stopScreenOf } from '../src/draw-stop'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
+import { scopedViewOf, sessionsAt } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
 import { readView } from '../src/screen'
 import { REREAD_MS } from '../src/status-look'
 import { placingTimes, viewInputsKey, type ViewInputs } from '../src/view-inputs'
 import { NOW, demoEnvelopeText, demoScreen, dismissedSession, uiOn } from './fixtures'
 import { NO_WAIT } from './host-tasks'
+import { groupScope, listOn } from './list-on'
 
 const FILE = '/app/inbox/sessions/s1.json'
 const FOLDS: FoldKind[] = ['question', 'task', 'issue', 'opportunity', 'pr']
@@ -293,8 +295,8 @@ test('the reread between draws only checks the file', () => {
       load: (_cx: unknown, isCheck?: boolean) => void loads.push(isCheck),
       viewCache: { prepare() {}, turnAges() {} },
     },
-    shownView: null,
-    scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
+    shownGroup: null,
+    scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkLook: async () => {},
     scroll: null,
@@ -320,12 +322,11 @@ const askingChild = (): Session => {
   return { ...base, ledger: { ...base.ledger, items: asked, findings: found } }
 }
 
-for (const { page, isPinned, areFindingsOpen } of [
-  { page: 'the Group page a supervisor opens to', isPinned: false, areFindingsOpen: true },
-  { page: 'a Group page the person chose', isPinned: true, areFindingsOpen: true },
-  { page: 'a Group page with its findings folded', isPinned: false, areFindingsOpen: false },
+for (const { tab, areFindingsOpen } of [
+  { tab: 'a Group tab', areFindingsOpen: true },
+  { tab: 'a Group tab with its findings folded', areFindingsOpen: false },
 ]) {
-  test(`the 10-second check draws ${page} when an age on it reads differently, and at no other time`, async () => {
+  test(`the 10-second check draws ${tab} when an age on it reads differently, and at no other time`, async () => {
     const files = new Map([
       ['/app/inbox/sessions/s-root.json', demoEnvelopeText({ sessionId: 's-root', session: quietRoot() })],
       ['/app/inbox/sessions/s-child.json', demoEnvelopeText({ sessionId: 's-child', session: askingChild() })],
@@ -351,10 +352,11 @@ for (const { page, isPinned, areFindingsOpen } of [
     const terminals = [terminal('t-root', 's-root'), terminal('t-child', 's-child', { 'fleet.parent': 't-root' })]
     controller.syncTerminals(terminals, false, cx, NOW)
     await controller.provider.refresh(NO_WAIT, false, NOW)
-    if (isPinned) controller.setScope({ kind: 'fleet', rootKey: 'herdr:local:s-root' }, cx)
-    if (areFindingsOpen) controller.expandedFolds.add('all-finds')
+    const rootKey = 'herdr:local:s-root'
+    const { list, draw } = listOn(controller, groupScope(rootKey), rootKey)
+    if (areFindingsOpen) list.expandedFolds.add('all-finds')
     const drawnAt = (now: number) => {
-      const { blocks, banners } = controller.drawZoomed('t-root', now)
+      const { blocks, banners } = draw(now)
       return JSON.stringify([blocks, banners])
     }
     const look = {
@@ -364,14 +366,16 @@ for (const { page, isPinned, areFindingsOpen } of [
         viewCache: { prepare() {}, turnAges() {} },
       },
       isOnScreen: () => true,
-      isPinned: () => controller.isPinned(),
       scopes: controller,
-      shownView: controller.settleScope('t-root', NOW),
+      shownGroup: {
+        view: scopedViewOf(sessionsAt(controller.provider, rootKey, NOW), groupScope(rootKey)),
+        rootKey,
+        areFindingsOpen,
+      },
       checkLook: async () => {},
       scroll: null,
     }
     startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, cx)
-    expect([look.shownView.coreScope.kind, controller.isPinned()]).toEqual(['fleet', isPinned])
     const [turned, drew]: [number[], number[]] = [[], []]
     let drawn = drawnAt(NOW)
     draws = 0

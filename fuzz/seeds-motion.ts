@@ -490,7 +490,6 @@ export const MOTION_SEEDS: {
         { is: 'record', args: UNFOLDED },
         { is: 'click', on: 'button', n: 6, label: 'Explain' },
         { is: 'wait', ms: 35 },
-        { is: 'key', key: '3' },
         { is: 'key', key: 'u' },
         { is: 'key', key: 'enter' },
         { is: 'click', on: 'button', n: 6, label: 'All 7 options' },

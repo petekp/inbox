@@ -16,6 +16,7 @@ import type { PressQueue } from './press-queue'
 import type { HeldRead, Unreachable } from './reads'
 import { ViewCache } from './view-cache'
 import type { HomeKey } from './session-homes'
+import { SCROLLED_SESSIONS } from './list-places'
 import { scheduleWake } from './wake'
 
 type Timer = { cancel(): void }
@@ -26,7 +27,7 @@ export interface PagePane extends PressPane {
   collapses: CollapseSaves
   /** The queue of a page with no session, which sends nothing. */
   readonly idleQueue: PressQueue
-  /** Whether `page` is the one the pane goes to when it shows no Group or All page. */
+  /** Whether `page` is the page of the session on top of the stack. */
   isCurrent(page: SessionPage): boolean
   /** Runs before a move of the person's changes `page`. */
   moving(page: SessionPage, now: number): void
@@ -49,8 +50,15 @@ export class SessionPage {
   read: HeldRead | null = null
   /** The presses drawn applied when the controller last heard a read. */
   private shownRead: readonly ShownPress[] = []
+  /**
+   * Whether the page's Group tab is the one picked, over the tab the controller holds. Null until `settleGroup` decides
+   * it.
+   */
+  isGroupPicked: boolean | null = null
   /** Whether the controller has heard a read since the pane came to the page. */
   private isOpened = false
+  /** Whether the person came back to the page, rather than opened it. */
+  private isReturn = false
   /** The next read for the presses still out, and the controller's next wake. */
   outTimer: Timer | null = null
   wake: { at: number; isRead: boolean; timer: Timer } | null = null
@@ -98,6 +106,15 @@ export class SessionPage {
     return this.viewCache.at(now)
   }
 
+  /**
+   * Opens the page on its Group tab once the session is known to run another, and on its own tabs once every session
+   * was read and it runs none. After that only the person's pick changes tabs, and a Group tab that went stays closed.
+   */
+  settleGroup(hasGroup: boolean, isEveryRead: boolean): void {
+    if (this.isGroupPicked === null) this.isGroupPicked = hasGroup || (isEveryRead ? false : null)
+    else if (!hasGroup) this.isGroupPicked = false
+  }
+
   isCurrent(): boolean {
     return this.pane.isCurrent(this)
   }
@@ -106,16 +123,18 @@ export class SessionPage {
    * Brings the page into view, in the draw that shows it. It shows what the provider holds of the session at once, with
    * the view built for the Group and All pages. A page that holds a row, such as one with a draft, needs a view of its
    * own: that draw shows the page as it was, and a timer builds the view, since a build can overrun a draw. A page
-   * whose file did not change while Group or All covered it still hears of the presses that ended meanwhile.
+   * whose file did not change while Group or All covered it still hears of the presses that ended meanwhile. A page the
+   * person comes back to keeps the tab they left, where a page they open can move to Asks.
    */
-  enter(cx: LookContext): void {
+  enter(cx: LookContext, isBack = false): void {
+    this.isReturn = isBack
     if (this.entry === null) return
     const now = Date.now()
     const { shown } = this.entry
     const { read } = this.entry.held
     const isHeard = this.isOpened && read === this.read
     if (read?.is === 'read' && !isHeard) {
-      const ui = this.isOpened ? this.ui : opened(this.ui, this.shownAt)
+      const ui = this.isOpened ? this.ui : this.openedUi()
       const { queue, machine } = this
       const isViewBuilt = shown !== null && shown.read === read && shown.presses === queue.shown
       if (isViewBuilt && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, shown.view, now)) {
@@ -125,6 +144,11 @@ export class SessionPage {
     } else if (isHeard) cx.timer.after(0, cx => this.isCurrent() && this.hearPresses(cx))
     else this.read = read
     this.load(cx, true)
+  }
+
+  private openedUi(): UiState {
+    const ui = opened(this.ui, this.shownAt)
+    return this.isReturn ? { ...ui, isOpening: false, opensOnAsks: false } : ui
   }
 
   /** Stops the page's timers and closes what is open on it. Its drafts and presses stay. */
@@ -144,7 +168,7 @@ export class SessionPage {
     const held = this.entry?.held.read ?? null
     const isNew = held !== this.read || !this.isOpened
     if (isNew && held?.is === 'read') {
-      if (!this.isOpened) this.ui = opened(this.ui, this.shownAt)
+      if (!this.isOpened) this.ui = this.openedUi()
       this.hear(held, cx)
       this.viewCache.prepare(cx)
     } else {
@@ -196,11 +220,7 @@ export class SessionPage {
   private advance(events: UiEvent[], cx: LookContext, from: Button | null = null, given?: SessionView): boolean {
     const now = Date.now()
     const view = given ?? this.viewAt(now)
-    if (view === null) {
-      const help = events.find(e => e.type === 'show-help')
-      if (help) this.ui = { ...this.ui, isHelpShown: help.isShown }
-      return help !== undefined
-    }
+    if (view === null) return false
     const isMove = events.some(isLookMove)
     if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
     if (isMove) this.pane.moving(this, now)
@@ -251,9 +271,9 @@ export class SessionPage {
 }
 
 /**
- * The pages the pane keeps at a draw: those in `recent`, which are the one it shows and the one it left last, those
- * holding a draft or a sent reply, the most recently shown first, and those with a press still out, whose answer the
- * page's press ids match. A press whose session is not listed keeps its page only until the press expires.
+ * The pages the pane keeps at a draw: those in `recent`, which are the one it shows and the one it left last, the last
+ * few it showed, which back returns to as they were, those holding a draft or a sent reply, and those with a press still
+ * out, whose answer the page's press ids match. A press whose session is not listed keeps its page only until the press expires.
  */
 export function keptPages(
   pages: ReadonlyMap<HomeKey, SessionPage>,
@@ -261,7 +281,15 @@ export function keptPages(
   isListed: (page: SessionPage) => boolean,
 ): Map<HomeKey, SessionPage> {
   const worthKeeping = keptUiStates(Object.fromEntries(pages), null)
+  const lastShown = [...pages.values()]
+    .filter(isListed)
+    .sort((a, b) => b.shownAt - a.shownAt)
+    .slice(0, SCROLLED_SESSIONS)
   const awaitsPress = (p: SessionPage) => (isListed(p) ? p.queue.holdsPresses('session') : p.queue.holdsLivePress())
 
-  return new Map([...pages].filter(([key, p]) => recent.includes(p) || key in worthKeeping || awaitsPress(p)))
+  return new Map(
+    [...pages].filter(
+      ([key, p]) => recent.includes(p) || lastShown.includes(p) || key in worthKeeping || awaitsPress(p),
+    ),
+  )
 }

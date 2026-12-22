@@ -19,7 +19,7 @@ const REREAD_AFTER_MS = 5_000
 export const GIVE_UP_MS = 15_000
 
 /**
- * Which part of the look sent a press: the session's own page, or a row of the Group or All page. Each numbers its
+ * Which part of the look sent a press: the session's own page, or a row of Group or All. Each numbers its
  * presses itself, so a press is told by both.
  */
 export type PressSender = 'session' | 'scoped'

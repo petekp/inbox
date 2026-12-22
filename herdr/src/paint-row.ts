@@ -210,6 +210,7 @@ function sourceAgeEls(
   isUnderTitle: boolean,
 ): Element[] {
   const swapped = (el: Element) => (swap?.isAgeSwapped ? swapFadeEl(swap, el) : el)
+  const { opens } = shown
   const source =
     shown.source === undefined
       ? []
@@ -222,6 +223,15 @@ function sourceAgeEls(
             .truncate()
             .text_ellipsis_middle()
             .text_color(faint)
+            .when(opens !== undefined, e =>
+              e
+                .hover(s => s.text_color(p.t.foreground))
+                .active(s => s.text_color(p.t.foreground))
+                .on_click((_e, cx) => {
+                  cx.stop_propagation()
+                  if (opens !== undefined) p.open(opens, cx)
+                }),
+            )
             .child(shown.source),
         ]
   const age =

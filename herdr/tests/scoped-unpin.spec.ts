@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
+import { allOf, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 
-test('a Group whose root loses its last running child unpins before the look decides to pause its reads', async () => {
+test('a Group tab whose session loses its last running child gives way to the session’s own tabs', async () => {
   const panel = await openPanel()
   focusTerminal('t1')
   const child = {
@@ -14,15 +14,14 @@ test('a Group whose root loses its last running child unpins before the look dec
   setExtraTerminals([{ ...child, program: { name: 'Claude Code', shell: false } }])
   panel.paint()
   await panel.settle()
-  const rootKey = panel.panel.scopes.provider.sessionKeyForTerminal('t1')
-  if (rootKey === null) throw new Error('no session on t1')
-  panel.panel.scopes.setScope({ kind: 'fleet', rootKey }, panel.cx as never)
+  const groupTab = allOf(panel.paint()).find(n => n.id === 'tab group')
+  if (groupTab === undefined) throw new Error('no Group tab')
+  panel.click(groupTab)
   panel.paint()
-  expect(panel.panel.isPinned()).toBe(true)
-  expect(panel.panel.isReadPaused).toBe(true)
+  expect(panel.panel.pages.isInboxShown).toBe(false)
 
   setExtraTerminals([])
   panel.paint()
-  expect(panel.panel.isPinned()).toBe(false)
-  expect(panel.panel.isReadPaused).toBe(false)
+  expect(allOf(panel.paint()).some(n => n.id === 'tab group')).toBe(false)
+  expect(panel.panel.pages.isInboxShown).toBe(true)
 })

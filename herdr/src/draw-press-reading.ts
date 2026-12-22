@@ -2,11 +2,10 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import type { ScopedStatusNode } from '../../core/view/scoped-view'
 import { notTakingPressesBanner, resumeCommand, scopedNotTakingPressesBanners } from '../../core/view/press-reading'
-import { ROW_COPY } from '../../core/view/rows'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { LocalResult } from '../../types'
 import type { Block, Does } from './blocks'
-import { button } from './blocks'
+import { GO_TO_TERMINAL, button } from './blocks'
 import type { CachedSession } from './herdr-provider'
 import { resultLine } from './out'
 import type { HeldRead } from './reads'
@@ -76,7 +75,7 @@ export function pressReadingBlocks(s: PressReadingScreen | null): Block[] {
         }),
       ]
     : []
-  const goToSession = button(`${BANNER_ID} session`, ROW_COPY.goToSession, 'quiet', { is: 'focusTerminal' })
+  const goToSession = button(`${BANNER_ID} session`, GO_TO_TERMINAL, 'quiet', { is: 'focusTerminal' })
   const copied = s.copied ? resultLine(s.copied, null) : null
 
   return [

@@ -12,8 +12,9 @@ import { keyMove } from '../src/keys'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 import { NOW, demoScreen, uiOn } from './fixtures'
-import { allOf, openPanel } from './gpui-stand-in'
+import { allOf, openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
+import { listOn } from './list-on'
 
 const savedOf = (commands: UiCommand[]) =>
   commands.flatMap(c => (c.kind === 'save-collapse' ? [{ id: c.id, isCollapsed: c.isCollapsed }] : []))
@@ -60,8 +61,9 @@ test('the w key on an All page that draws only Quiet folds it when open, as the 
     ...{ claim: async () => true, wake: async () => undefined },
   }
   const controller = new ScopeController(placesOn(calls, io, () => io))
+  const { list, draw } = listOn(controller, { kind: 'all' })
   const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
-  controller.init({ scope: 'all' }, true, () => true, cx)
+  controller.init(true, () => true, cx)
   const terminal = { address: 't1', labels: { [SESSION_LABEL]: 's1', [HOME_LABEL]: '/app' } }
   controller.syncTerminals(
     [{ ...terminal, program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }],
@@ -71,16 +73,14 @@ test('the w key on an All page that draws only Quiet folds it when open, as the 
   )
   await controller.provider.refresh(NO_WAIT, false, now)
   const foldsDrawn = () =>
-    controller
-      .drawZoomed('t1', now)
-      .blocks.flatMap(b => (['all-prs', 'all-finds', 'scoped-quiet'].includes(b.id) ? [b.id] : []))
+    draw(now).blocks.flatMap(b => (['all-prs', 'all-finds', 'scoped-quiet'].includes(b.id) ? [b.id] : []))
 
   expect(foldsDrawn()).toEqual(['scoped-quiet'])
-  controller.toggleCollapse('scoped-quiet', cx)
+  list.toggleCollapse('scoped-quiet', cx)
   foldsDrawn()
-  controller.toggleAllFolds(cx)
+  list.toggleAllFolds(cx)
 
-  expect(controller.expandedFolds.has('scoped-quiet')).toBe(false)
+  expect(list.expandedFolds.has('scoped-quiet')).toBe(false)
 })
 
 test('an Option-click on a fold of an All page folds or opens every fold, the way the clicked fold goes', async () => {
@@ -115,8 +115,9 @@ test('an Option-click on a fold of an All page folds or opens every fold, the wa
     ...{ claim: async () => true, wake: async () => undefined },
   }
   const controller = new ScopeController(placesOn(calls, io, () => io))
+  const { list, draw } = listOn(controller, { kind: 'all' })
   const cx = { ...NO_WAIT, notify() {}, spawn() {}, timer: { ...NO_WAIT.timer, every() {} } }
-  controller.init({ scope: 'all' }, true, () => true, cx)
+  controller.init(true, () => true, cx)
   const program = { name: 'Claude Code', shell: false }
   const terminals = ['s1', 's2'].map((s, i) => ({
     address: `t${i + 1}`,
@@ -130,25 +131,30 @@ test('an Option-click on a fold of an All page folds or opens every fold, the wa
   )
   await controller.provider.refresh(NO_WAIT, false, now)
   const toggleOf = (id: string) => {
-    const heading = controller.drawZoomed('t1', now).blocks.find(b => b.id === id)
+    const heading = draw(now).blocks.find(b => b.id === id)
     const button = heading?.kind === 'heading' ? heading.buttons[0] : undefined
     if (button === undefined) throw new Error(`no fold ${id}`)
     return button
   }
   const folds = ['all-finds', 'scoped-quiet']
   for (const id of folds) toggleOf(id)
-  controller.handleButton(toggleOf('all-finds'), cx, { isAll: true })
-  expect(folds.filter(id => controller.expandedFolds.has(id))).toEqual(folds)
-  controller.handleButton(toggleOf('scoped-quiet'), cx, { isAll: true })
-  expect(folds.filter(id => controller.expandedFolds.has(id))).toEqual([])
-  controller.handleButton(toggleOf('all-finds'), cx)
-  expect(folds.filter(id => controller.expandedFolds.has(id))).toEqual(['all-finds'])
+  list.handleButton(toggleOf('all-finds'), cx, { isAll: true })
+  expect(folds.filter(id => list.expandedFolds.has(id))).toEqual(folds)
+  list.handleButton(toggleOf('scoped-quiet'), cx, { isAll: true })
+  expect(folds.filter(id => list.expandedFolds.has(id))).toEqual([])
+  list.handleButton(toggleOf('all-finds'), cx)
+  expect(folds.filter(id => list.expandedFolds.has(id))).toEqual(['all-finds'])
 })
 
 test('an Option-click on a drawn fold of the All page opens every fold, and a plain click opens only its own', async () => {
   const panel = await openPanel()
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  const other = { address: 't3', labels: { [SESSION_LABEL]: 's-other' }, state: 'live', report: { app: 'claude-code' } }
+  setExtraTerminals([{ ...other, program: { name: 'Claude Code', shell: false } }])
+  panel.paint()
   await panel.settle()
+  panel.press('backspace')
+  await panel.settle()
+  const { expandedFolds } = panel.panel.scopes.all
   const clickOn = (id: string, modifiers: { alt?: boolean } = {}) => {
     panel.paint()
     setSystemTime(new Date(Date.now() + 1_000))
@@ -158,10 +164,11 @@ test('an Option-click on a drawn fold of the All page opens every fold, and a pl
   }
   const folds = ['all-prs', 'all-finds']
   clickOn('all-finds', { alt: true })
-  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual(folds)
+  expect(folds.filter(id => expandedFolds.has(id))).toEqual(folds)
   clickOn('all-prs', { alt: true })
-  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual([])
+  expect(folds.filter(id => expandedFolds.has(id))).toEqual([])
   clickOn('all-finds')
-  expect(folds.filter(id => panel.panel.scopes.expandedFolds.has(id))).toEqual(['all-finds'])
+  expect(folds.filter(id => expandedFolds.has(id))).toEqual(['all-finds'])
   setSystemTime()
+  setExtraTerminals([])
 })

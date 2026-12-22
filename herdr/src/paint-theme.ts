@@ -35,8 +35,10 @@ import {
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
 import type { TextareaState } from 'gpui-base'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
+import type { LookTab } from './draw'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
@@ -279,8 +281,7 @@ export const helpNameKey = (id: string): string => `help name ${id}`
 /** The key of the measured width of Help line `id`'s widest word, on one line. */
 export const helpWordKey = (id: string): string => `help word ${id}`
 /**
- * The width of a left column whose names are wider than a key, such as Group and This session: the widest name its
- * lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
+ * The width of a left column whose names are wider than a key, such as Group: the widest name its lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
  */
 export const helpColumnOf = (widths: (number | undefined)[]): number =>
   Math.max(HELP_KEY_W, ...widths.map(w => w ?? 0)) + CONTROL_GAP
@@ -302,7 +303,11 @@ export type Paint = {
   select: (id: string, cx: Context) => void
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
-  pick: (tab: ShownTab, cx: Context) => void
+  pick: (tab: LookTab, cx: Context) => void
+  /** Opens the page of session `key`. */
+  open: (key: SessionKey, cx: Context) => void
+  /** The session the person came back from, whose line is lit until their next move. */
+  leftKey: SessionKey | null
   motion: ReadonlyMap<string, RowMotion>
   /**
    * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the

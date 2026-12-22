@@ -1,118 +1,39 @@
 import './gpui-stand-in'
-import { beforeEach, expect, setSystemTime, test } from 'bun:test'
+import { beforeEach, expect, test } from 'bun:test'
 
 import { PRESS_LIFETIME_MS, REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
-import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
-import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
+import { HOME_LABEL } from '../../core/remote/herdr-labels'
 import { GIVE_UP_MS } from '../src/out'
-import { NOW, demoEnvelopeText } from './fixtures'
 import {
-  allOf,
-  focusTerminal,
-  openPanel,
-  sessionFiles,
-  setExtraTerminals,
-  wokenTerminals,
-  writtenFiles,
-} from './gpui-stand-in'
-import type { Painted } from './gpui-stand-in'
+  AT_SHELL,
+  HERE,
+  LEAD,
+  SAME_ID,
+  WORKER,
+  type Agent,
+  type Panel,
+  buttonOf,
+  fileOf,
+  folderOf,
+  goTo,
+  keyOf,
+  later,
+  now,
+  openByName,
+  openedOn,
+  pageRow,
+  pathOf,
+  pressesSent,
+  reread,
+  scopedRow,
+  sentOnlyTo,
+  startedAfresh,
+  terminalOf,
+  toAll,
+} from './agents'
+import { allOf, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
 
-type Panel = Awaited<ReturnType<typeof openPanel>>
-
-const RUNNING = { name: 'Claude Code', shell: false }
-const AT_SHELL = { name: 'zsh', shell: true }
-const LEAD = { address: 't8', id: 's-lead', on: 'here', home: '/app' }
-const HERE = { address: 't1', id: 's1', on: 'here', home: '/app' }
-const SAME_ID = { address: 'box-2/t1', id: 's1', on: 'box-2', home: '/remote' }
-const WORKER = { address: 't7', id: 's-worker', on: 'here', home: '/app' }
-type Agent = typeof HERE
-
-const keyOf = (a: Agent) => `herdr:${a.on === 'here' ? 'local' : a.on}:${a.id}`
-const pathOf = (a: Agent) => `${a.on} ${a.home}/inbox/sessions/${a.id}.json`
-const folderOf = (a: Agent) => `${a.on} ${a.home}/inbox/presses/${a.id}`
-const fileOf = (a: Agent, writtenAt: number) =>
-  demoEnvelopeText({
-    sessionId: a.id,
-    terminal: a.address.replace(/^.*\//, ''),
-    writtenAt,
-    remoteActions: REMOTE_ACTIONS,
-  })
-
-const terminalOf = (a: Agent, program = RUNNING) => ({
-  address: a.address,
-  labels: {
-    [SESSION_LABEL]: a.id,
-    [HOME_LABEL]: a.home,
-    'inbox.title': a.address,
-    'fleet.role': 'coordinator',
-    ...(a === LEAD ? {} : { 'fleet.parent': keyOf(LEAD) }),
-  },
-  program,
-  state: 'live',
-  report: { app: 'claude-code' },
-})
-
-let clock = NOW
-const later = (ms: number) => setSystemTime(new Date((clock += ms)))
-
-beforeEach(() => {
-  later(SETTLED_MS)
-  writtenFiles.length = 0
-  wokenTerminals.length = 0
-})
-
-async function openedOn(at: Agent): Promise<Panel> {
-  const panel = await openPanel()
-  for (const a of [LEAD, HERE, SAME_ID, WORKER]) sessionFiles.set(pathOf(a), fileOf(a, clock))
-  setExtraTerminals([LEAD, SAME_ID, WORKER].map(a => terminalOf(a)))
-  await goTo(panel, at)
-  return panel
-}
-
-async function goTo(panel: Panel, at: Agent) {
-  focusTerminal(at.address)
-  panel.paint()
-  await panel.settle()
-  await panel.settle()
-  panel.paint()
-}
-
-async function reread(panel: Panel) {
-  await panel.panel.scopes.provider.refresh(panel.cx, true)
-  await panel.settle()
-}
-
-function found(root: Painted, id: string): Painted {
-  const node = allOf(root).find(n => n.id === id)
-  if (node === undefined) throw new Error(`${id} is not drawn`)
-  return node
-}
-
-function buttonOf(panel: Panel, row: string, label: string): Painted {
-  if (!allOf(found(panel.paint(), row)).some(n => n.label === label)) panel.click(found(panel.paint(), row))
-  later(PRESS_GUARD_MS + 1)
-  const button = allOf(found(panel.paint(), row)).find(n => n.label === label)
-  if (button === undefined) throw new Error(`${label} is not drawn on ${row}`)
-  return button
-}
-
-const pressesSent = () =>
-  writtenFiles.flatMap(f => {
-    const read = pressFile(f.text)
-    if (!read.ok || !isPressFile(read.file)) return []
-    const { press } = read.file
-    return [{ folder: `${f.on} ${f.path.slice(0, f.path.lastIndexOf('/'))}`, row: 'id' in press ? press.id : null }]
-  })
-
-const sentOnlyTo = (a: Agent, row: string) => {
-  expect(pressesSent()).toEqual([{ folder: folderOf(a), row }])
-  expect(wokenTerminals).toEqual([a.address])
-}
-
-const pageRow = (row: string) => `row ${row}`
-const scopedRow = (a: Agent, row: string) => `row scoped:${keyOf(a)}/${row}`
+beforeEach(startedAfresh)
 
 for (const to of [HERE, SAME_ID, WORKER]) {
   test(`a press on the page of the session on ${to.address} reaches that session only`, async () => {
@@ -125,7 +46,7 @@ for (const to of [HERE, SAME_ID, WORKER]) {
 
   test(`a press on the row of the session on ${to.address} on the All page reaches that session only`, async () => {
     const panel = await openedOn(HERE)
-    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+    toAll(panel)
     panel.click(buttonOf(panel, scopedRow(to, 'd13'), 'Explain'))
     await panel.settle()
     sentOnlyTo(to, 'd13')
@@ -201,7 +122,7 @@ for (const [what, lose] of Object.entries(losses)) {
   test(`a press drawn for a session ${what} by then is sent to no session`, async () => {
     const panel = await openedOn(SAME_ID)
     const onPage = buttonOf(panel, pageRow('d13'), 'Explain')
-    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+    toAll(panel)
     const onAll = buttonOf(panel, scopedRow(SAME_ID, 'd15'), 'Explain')
     await lose(panel)
     panel.click(onAll)
@@ -215,18 +136,18 @@ test('a page and the All page each hear only how their own press on a session en
   const panel = await openedOn(HERE)
   panel.click(buttonOf(panel, pageRow('d11'), 'Flick'))
   await panel.settle()
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  const { queue } = panel.panel.page
+  toAll(panel)
   panel.click(buttonOf(panel, scopedRow(HERE, 'd13'), 'Explain'))
   await panel.settle()
   expect(pressesSent().map(p => [p.folder, p.row])).toEqual(['d11', 'd13'].map(row => [folderOf(HERE), row]))
-  const { queue } = panel.panel.page
   expect(queue.outs.map(o => [o.sender, o.rowId])).toEqual([
     ['session', 'd11'],
     ['scoped', 'd13'],
   ])
 })
 
-test('the pane keeps a page it left while a press of its is out, and drops one that holds nothing', async () => {
+test('the pane keeps a page it left while a press of its is out, and drops a closed one that holds nothing', async () => {
   const panel = await openedOn(HERE)
   await goTo(panel, WORKER)
   panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
@@ -234,11 +155,12 @@ test('the pane keeps a page it left while a press of its is out, and drops one t
   const pressed = panel.panel.page
   await goTo(panel, SAME_ID)
   await goTo(panel, HERE)
-  const keptKeys = () => [...panel.panel.pages.values()].map(p => p.key).sort()
+  const keptKeys = () => [...panel.panel.pages.kept.values()].map(p => p.key).sort()
   expect(keptKeys()).toEqual([HERE, SAME_ID, WORKER].map(keyOf).sort())
+  setExtraTerminals([LEAD, WORKER].map(a => terminalOf(a)))
+  await goTo(panel, HERE)
   await goTo(panel, LEAD)
   expect(keptKeys()).not.toContain(keyOf(SAME_ID))
-  panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
   await goTo(panel, WORKER)
   expect(panel.panel.page).toBe(pressed)
 })
@@ -246,7 +168,7 @@ test('the pane keeps a page it left while a press of its is out, and drops one t
 for (const key of ['left', 'right']) {
   test(`a row's key pressed after ${key} on the All page, before the next draw, reaches the session of that row`, async () => {
     const panel = await openedOn(HERE)
-    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+    toAll(panel)
     buttonOf(panel, scopedRow(WORKER, 'd13'), 'Explain')
     const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
     press?.({ keystroke: key }, panel.cx)
@@ -260,7 +182,7 @@ const OTHER_HOME = { ...SAME_ID, address: 'box-2/t6', home: '/other' }
 
 async function openedOnTwoHomes(): Promise<Panel> {
   const panel = await openedOn(HERE)
-  sessionFiles.set(pathOf(OTHER_HOME), fileOf(OTHER_HOME, clock))
+  sessionFiles.set(pathOf(OTHER_HOME), fileOf(OTHER_HOME, now()))
   setExtraTerminals([OTHER_HOME, SAME_ID].map(a => terminalOf(a)))
   await goTo(panel, SAME_ID)
   return panel
@@ -287,6 +209,19 @@ test('a draft typed on a session shows only under the app home it was typed for'
   expect(drafts()).toBe('Ship it')
 })
 
+test('a draft typed on All shows only under the app home it was typed for', async () => {
+  const panel = await openedOnTwoHomes()
+  toAll(panel)
+  panel.click(buttonOf(panel, scopedRow(SAME_ID, 'd13'), 'Reply'))
+  const { list } = panel.panel.pages
+  list?.editDraft(`scoped:${keyOf(SAME_ID)}/d13`, 'Ship it')
+  panel.paint()
+  expect(list?.drafts.size).toBe(1)
+  setExtraTerminals([terminalOf(OTHER_HOME)])
+  await goTo(panel, OTHER_HOME)
+  expect([list?.drafts.size, list?.typing]).toEqual([0, null])
+})
+
 test('a button drawn for one app home presses no session once the pane reads its session under another', async () => {
   const panel = await openedOnTwoHomes()
   const drawnBefore = buttonOf(panel, pageRow('d13'), 'Explain')
@@ -304,13 +239,12 @@ for (const at of [HERE, SAME_ID]) {
       await panel.settle()
     }
     await pressExplain()
-    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-    panel.paint()
+    const { queue } = panel.panel.page
+    toAll(panel)
     later(GIVE_UP_MS)
     await reread(panel)
-    expect(panel.panel.page.queue.outs).toEqual([])
-    panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
-    panel.paint()
+    expect(queue.outs).toEqual([])
+    openByName(panel, at)
     await panel.settle()
     await pressExplain()
     expect(pressesSent()).toEqual([1, 2].map(() => ({ folder: folderOf(at), row: 'd13' })))
@@ -330,12 +264,11 @@ test('a reply taken back while All covered its page opens its field again on the
   panel.click(buttonOf(panel, pageRow('d13'), 'Send'))
   await panel.settle()
   expect(panel.panel.page.ui.typing).toBeNull()
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  toAll(panel)
   panel.paint()
   later(GIVE_UP_MS)
   await reread(panel)
-  panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
-  panel.paint()
+  openByName(panel, HERE)
   await panel.settle()
   expect([panel.panel.page.ui.typing, panel.panel.input?.state.value()]).toEqual(['d13', 'Ship it'])
 })
@@ -367,7 +300,7 @@ test("a closed session's press is still out on its page while its host could app
   await panel.settle()
   expect(pressesSent()).toHaveLength(2)
   await closeFor(panel, PRESS_LIFETIME_MS)
-  expect(panel.panel.pages.has(keyOf(WORKER))).toBe(false)
+  expect(panel.panel.pages.kept.has(keyOf(WORKER))).toBe(false)
   await reopen(panel, WORKER)
   expect(panel.panel.page.queue).not.toBe(queue)
 })
@@ -375,7 +308,7 @@ test("a closed session's press is still out on its page while its host could app
 test("a closed session's press from All is let go after the two minutes its host takes it", async () => {
   const panel = await openedOn(WORKER)
   const { queue } = panel.panel.page
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  toAll(panel)
   panel.click(buttonOf(panel, scopedRow(WORKER, 'd13'), 'Explain'))
   await panel.settle()
   expect(queue.holdsLivePress()).toBe(true)
@@ -437,7 +370,7 @@ test("a session's Copy result is still there when the pane comes back to its pag
 test('a session on a machine named local is not the one with its id on this computer', async () => {
   const panel = await openedOn(HERE)
   const other = { address: 'local/t1', id: HERE.id, on: 'local', home: '/lhome' }
-  sessionFiles.set(pathOf(other), fileOf(other, clock))
+  sessionFiles.set(pathOf(other), fileOf(other, now()))
   setExtraTerminals([terminalOf(other)])
   await goTo(panel, HERE)
   panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))

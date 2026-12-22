@@ -352,9 +352,9 @@ when it is set, or at the PR's first fetch after. The tab then reads "2 PRs
 changed since", with Rank again, which asks the agent to rank the PRs again.
 
 **Supervisor**:
-A root session with a live descendant other than a delegate. Herdr opens
-**Group** for its subtree. **This session** opens its own tabs. **All**
-includes unrelated sessions.
+A session with a live descendant other than a delegate. In Herdr its page
+has a **Group** tab for its subtree, first and open by default. **All
+sessions** is the page above it, and includes unrelated sessions.
 
 ### Looks and hosts
 

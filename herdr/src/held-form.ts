@@ -1,6 +1,5 @@
 import { isMoving } from '../../core/view/row-motion'
 import type { Block } from './blocks'
-import type { TabCell } from './draw'
 import type { RowMotion } from './motion'
 import type { Tracks } from './tracks'
 import { isReshaped } from './reshape-hold'
@@ -33,7 +32,11 @@ export function heldForm(b: Block, was: Tracks, motion: ReadonlyMap<string, RowM
  * The tab bar a draw shows. In a draw that starts a move, each tab keeps the count it last drew, or no count if it drew
  * none, so the count changes with the group titles, in the draw that sets the rows moving.
  */
-export function heldTabs(tabs: TabCell[], last: readonly TabCell[], motion: ReadonlyMap<string, RowMotion>): TabCell[] {
+export function heldTabs<T extends { id: string; badge: string | null }>(
+  tabs: T[],
+  last: readonly T[],
+  motion: ReadonlyMap<string, RowMotion>,
+): T[] {
   if (![...motion.values()].some(m => m.isStart)) return tabs
 
   return tabs.map(t => {

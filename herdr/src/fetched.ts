@@ -6,7 +6,7 @@ import { withUnshownReplies } from '../../core/view/unshown-press'
 import type { UiState } from '../../core/view/ui-controller-types'
 import { lookUiOf } from './controller'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { Followed } from './follow'
+import type { PageFollowed } from './follow'
 import type { Unreachable, HeldRead } from './reads'
 import type { PressQueue } from './press-queue'
 import { readView, screenOf, showsMetGoal } from './screen'
@@ -15,9 +15,9 @@ import { withReadShown } from './shown-press'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
-/** What `screenAt` reads of the look: the terminal it follows, and its session page's presses and machine. */
+/** What `screenAt` reads of the look: what runs on its page's terminal, and the page's presses and machine. */
 type Look = {
-  followed: Followed
+  followed: PageFollowed
   page: { queue: PressQueue; unreachable: Unreachable | null; machine: string | null }
 }
 

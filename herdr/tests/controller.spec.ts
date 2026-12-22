@@ -1,6 +1,7 @@
 import { expect, setSystemTime, spyOn, test } from 'bun:test'
 
 import { demoSession } from '../../core/view/demo'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { closeItem } from '../../core/domain/ledger-close'
 import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
@@ -11,7 +12,16 @@ import type { Block } from '../src/blocks'
 import { HERDR_LOOK, applyEvents, lookUiOf } from '../src/controller'
 import { rowWaits, tabBlocks } from '../src/draw'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, withDismissedAsk } from './fixtures'
-import { allOf, focusTerminal, giveKeysElsewhere, keysHolder, openPanel, sessionFiles, typeIn } from './gpui-stand-in'
+import {
+  allOf,
+  focusTerminal,
+  giveKeysElsewhere,
+  keysHolder,
+  openPanel,
+  sessionFiles,
+  setExtraTerminals,
+  typeIn,
+} from './gpui-stand-in'
 
 let clock = NOW
 const later = (ms: number) => setSystemTime(new Date((clock += ms)))
@@ -214,6 +224,14 @@ test('a selected row that did not wait, such as a handed-off one, stays open', (
   expect(selectedIn(tabBlocks(demoScreen(), lookUiOf(ui, view)))).toBe('d18')
 })
 
+const OTHER = {
+  address: 't9',
+  labels: { [SESSION_LABEL]: 's9', [HOME_LABEL]: '/app' },
+  program: { name: 'Claude Code', shell: false },
+  state: 'live',
+  report: { app: 'claude-code' },
+}
+
 for (const change of ['unchanged', 'changed']) {
   test(`the pane reads its session's file again when it comes back from All, with the file ${change}`, async () => {
     const file = 'here /app/inbox/sessions/s1.json'
@@ -223,14 +241,15 @@ for (const change of ['unchanged', 'changed']) {
     if (before?.is !== 'read') throw new Error('the panel read no session')
     const place = panel.panel.page.entry?.place
     if (place === undefined) throw new Error('the page has no session')
-    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+    setExtraTerminals([OTHER])
+    panel.paint()
+    panel.click(nodeOf(panel, 'back'))
     panel.paint()
     await panel.settle()
-    expect(panel.panel.page.read).toBe(before)
     const writtenAt = change === 'changed' ? NOW + 5_000 : before.envelope.writtenAt
     if (change === 'changed') sessionFiles.set(file, demoEnvelopeText({ writtenAt }))
     const reads = spyOn(place, 'read')
-    panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
+    panel.panel.pages.open('herdr:local:s1', panel.cx as never)
     panel.paint()
     await panel.settle()
     expect(reads).toHaveBeenCalledTimes(1)

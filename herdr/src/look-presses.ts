@@ -1,3 +1,4 @@
+import { pressRowId } from '../../core/view/pr-press'
 import type { UiCommand } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import { buttonOf, pressSending } from './controller'
@@ -31,6 +32,8 @@ export interface PressPane {
   blocks: Block[]
   scopes: { provider: Pick<HerdrProvider, 'send'> }
   hereIo(projectFolder: string | null, machine: string | null, cx: LookContext): HereIo
+  /** Tells the person why a press on row `blockId` was not applied, once its row is no longer shown. */
+  refused(blockId: string, reason: string): void
 }
 
 /**
@@ -48,8 +51,12 @@ export function sendPress(
   if (entry === null) return
   const options = pressSending(c, from ?? buttonOf(pane.blocks, c.press), entry.view)
   const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when: c.when }, options)
-  if (sent.is === 'refused') return
   const { queue, machine, readable } = entry
+  const tellIfAway = () => {
+    const reason = page.isCurrent() ? null : queue.refusalOf('session', c.pressId)
+    if (reason !== null) pane.refused(pressRowId(c.press), reason)
+  }
+  if (sent.is === 'refused') return tellIfAway()
   const projectFolder = readable?.projectFolder ?? null
   try {
     cx.spawn(async cx => {
@@ -58,6 +65,7 @@ export function sendPress(
         () => cx.notify(),
       )
       fadeLines(queue, cx)
+      tellIfAway()
       if (!page.isCurrent()) return cx.notify()
       page.hearPresses(cx)
       checkOuts(page, queue, cx)

@@ -9,10 +9,11 @@ import { emptySession } from '../../core/view/session-files'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
-import { initialPaneScope, isPinnedScope } from '../src/scope'
+import { allAsks, sessionsAt } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
-import { allOf, openPanel } from './gpui-stand-in'
+import { openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
+import { listOn } from './list-on'
 
 function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
   const s = emptySession()
@@ -68,17 +69,7 @@ function questionSession(id: string, ask: string, now: number, rec = 'Yes') {
   }
 }
 
-test('initialPaneScope reads all and fleet pane props cleanly', () => {
-  expect(initialPaneScope(undefined)).toEqual({ kind: 'follow' })
-  expect(isPinnedScope(initialPaneScope({ scope: 'all' }))).toBe(true)
-  expect(initialPaneScope({ scope: 'all' })).toEqual({ kind: 'all' })
-  expect(initialPaneScope({ scope: 'fleet:herdr:local:coord' })).toEqual({
-    kind: 'fleet',
-    rootKey: 'herdr:local:coord',
-  })
-})
-
-test('multi-session Status expands and answers inline asks, writes 2-min remote expiry, and skips child statusShown', async () => {
+test('a multi-session All page opens and answers each session’s asks, writes 2-min remote expiry, and skips child statusShown', async () => {
   const now = 1_700_000_000_000
   const writes: { path: string; text: string; machine: string | null }[] = []
   const woken: { terminal: string; pressId: string }[] = []
@@ -196,22 +187,19 @@ test('multi-session Status expands and answers inline asks, writes 2-min remote 
     },
   ]
 
-  controller.init({ scope: 'all' }, false, () => true, cx)
+  controller.init(false, () => true, cx)
   controller.syncTerminals(terminals, false, cx, now)
   await controller.provider.refresh(NO_WAIT, false, now)
 
-  // Switch to Status tab and verify both sessions share i1 without block-id collision.
-  controller.pickTab('overview', cx)
-  const initialDraw = controller.draw(null, now)
-  expect(initialDraw.footer.showAllTab).toBe(true)
-  expect(initialDraw.footer.isAllActive).toBe(true)
-  expect(initialDraw.footer.allAsks).toBe(2)
+  const { list, draw } = listOn(controller, { kind: 'all' })
+  const initialDraw = draw(now)
+  expect(allAsks(sessionsAt(controller.provider, null, now))).toBe(2)
   const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
-  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:local:s-coord/i1', 'scoped:herdr:host-b:s-child/i1'])
+  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:host-b:s-child/i1', 'scoped:herdr:local:s-coord/i1'])
 
-  controller.selectRow('scoped:herdr:host-b:s-child/i1', cx)
+  list.selectRow('scoped:herdr:host-b:s-child/i1', cx)
 
-  const expandedDraw = controller.draw(null, now)
+  const expandedDraw = draw(now)
   const expandedLine = expandedDraw.blocks.find(b => b.id === 'scoped:herdr:host-b:s-child/i1')
   if (expandedLine?.kind !== 'row') throw new Error('expected expanded ask row')
   const yesButton = expandedLine.buttons.find(b => b.label.startsWith('Yes'))
@@ -449,7 +437,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   )
   expect(unsureOutcome.is).toBe('unknown')
 
-  // Nested Status draw includes ancestor 'past' strokes, 'mid'/'last' branches, and 'down' trunks.
+  // The All page's tree includes ancestor 'past' strokes, 'mid'/'last' branches, and 'down' trunks.
   files.set('box-2:/remote/inbox/sessions/r3.json', makeRemoteEnv('r3'))
   files.set('box-2:/remote/inbox/sessions/r4.json', makeRemoteEnv('r4'))
   const controller = new ScopeController(placeOn)
@@ -497,68 +485,32 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     now,
   )
   await controller.provider.refresh(NO_WAIT, true, now)
-  controller.setScope(
-    { kind: 'all' },
-    {
-      notify() {},
-      sleep: async () => undefined,
-      spawn() {},
-      timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-    },
-  )
-  controller.pickTab('overview', {
-    notify() {},
-    sleep: async () => undefined,
-    spawn() {},
-    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  })
-  const treeDraw = controller.draw(null, now)
+  const treeDraw = listOn(controller, { kind: 'all' }).draw(now)
   const rootNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r1')
   const midChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r2')
   const grandChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r3')
-  const grandChildAsk = treeDraw.blocks.find(b => b.kind === 'row' && b.id.includes('r3'))
   expect(rootNode?.kind === 'status' ? rootNode.tree : []).toEqual([{ depth: 0, is: 'down' }])
   expect(midChildNode?.kind === 'status' ? midChildNode.tree : []).toEqual([
     { depth: 0, is: 'mid' },
     { depth: 1, is: 'down' },
   ])
-  // Under midChildNode (depth 1, has sibling r4), grandChildNode carries 'past' at depth 0, 'last' at depth 1, and 'down' at depth 2.
+  // Under midChildNode (depth 1, has sibling r4), grandChildNode carries 'past' at depth 0 and 'last' at depth 1.
   expect(grandChildNode?.kind === 'status' ? grandChildNode.tree : []).toEqual([
     { depth: 0, is: 'past' },
     { depth: 1, is: 'last' },
-    { depth: 2, is: 'down' },
-  ])
-  // Grandchild's ask sits under a 'last' child (r3), so depth 1 is omitted while depth 0 remains 'past'.
-  expect(grandChildAsk?.kind === 'row' ? grandChildAsk.tree : []).toEqual([
-    { depth: 0, is: 'past' },
-    { depth: 2, is: 'last' },
   ])
 
   const panel = await openPanel()
-  panel.panel.scopes.syncTerminals(
-    [
-      {
-        address: 't1',
-        labels: { [SESSION_LABEL]: 's1' },
-        program: { name: 'Claude Code', shell: false },
-        state: 'live',
-        report: { app: 'claude-code' },
-      },
-    ],
-    false,
-    panel.cx as never,
-    now,
-  )
-  await panel.panel.scopes.provider.refresh(NO_WAIT, false, now)
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-  const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
-  press?.({ keystroke: 'right' }, panel.cx)
-  expect(panel.panel.scopes.scope).toEqual({ kind: 'follow' })
-  expect(panel.panel.page.ui.tab).toBe('overview')
-
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-  panel.panel.scopes.openField('scoped:herdr:local:s1/i1', 'Reply to Worker…', panel.cx as never)
+  const other = { address: 't3', labels: { [SESSION_LABEL]: 's-other' }, state: 'live', report: { app: 'claude-code' } }
+  setExtraTerminals([{ ...other, program: { name: 'Claude Code', shell: false } }])
+  panel.paint()
+  await panel.settle()
+  panel.press('backspace')
+  await panel.settle()
+  expect(panel.panel.pages.list).toBe(panel.panel.scopes.all)
+  panel.panel.scopes.all.openField('scoped:herdr:local:s1/i1', 'Reply to Worker…', panel.cx as never)
   expect(panel.panel.input?.rowId).toBe('scoped:herdr:local:s1/i1')
   const paintedWithField = panel.paint()
   expect(paintedWithField).toBeDefined()
+  setExtraTerminals([])
 })

@@ -27,7 +27,7 @@ The pages are worked out from this and the live sessions each time they are read
 
 So a parent whose label arrives late joins the path, and a new session in the followed terminal replaces the old one, with no event of their own. A session under the top page is left out while it is ended or its file can't be read, and comes back when that changes. One that no read has reached yet stays, since its label gives its name.
 
-A session is named by its `SessionKey`, which holds its machine. `main.ts` keys its queues and controller states by session id alone today, so one id on two machines shares them. The followed session's key comes from its terminal's own labels, since the provider keeps one terminal per session.
+A session is named by its `SessionKey`, which holds its machine. On another machine its page and press queue are also named by its app home, since two terminals there can run one session id under two. The followed session's key comes from its terminal's own labels, since the provider keeps one terminal per session.
 
 ### What each event does
 
@@ -41,7 +41,7 @@ A session is named by its `SessionKey`, which holds its machine. `main.ts` keys 
 | The person focuses another terminal in the tab, with All shown under `all` | No change |
 | The person focuses another terminal in the tab, otherwise | `home`, nothing opened, Help closed |
 | The followed terminal closes, so the look follows another | No change to the stack. Only a page of `home` changes |
-| Go to it | Herdr focuses that terminal, and the focus does the rest |
+| **Go to it** is pressed | Herdr focuses that terminal, and the focus does the rest |
 | The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses |
 | The followed terminal has no session | `home` is All alone |
 | No session is live anywhere | Today's message page, such as "No inbox in this terminal" |
@@ -53,8 +53,7 @@ Back is not drawn when All would show no session but this one. Its number counts
 ### Keys
 
 - `backspace` goes back, and `enter` opens the session of the selected row on All or Group. Today `enter` does nothing on a selected row there: the look handles no such key, and no row button has it as its hotkey. In an open reply field both keys go to the field, as today. The keys Herdr binds by default all use cmd, ctrl, alt or a function key, so both reach the look.
-- 1 to 4 open Status to PRs on every session page. Today they do so only from Group and All.
-- 5 opens Group. 5 and 6 no longer open All, which `backspace` reaches.
+- 1 to 4 open Status to PRs on every session page, and 5 opens Group. No number opens All, which `backspace` reaches.
 - ← and → move between the tabs of one page. Escape closes Help, and elsewhere returns to the terminal, as today.
 - A session with no ask or finding has no row to select, so only a click opens it from All.
 
@@ -82,7 +81,7 @@ A press must reach the session it was drawn for:
 
 ### All and Group
 
-`ScopeController` holds one selection, field, set of drafts and set of folds. Each All or Group list gets its own, made with its page. A draft belongs to the page it was typed on, as today, so one typed on Group does not show on that session's Asks.
+`ScopeController` holds one selection, field, set of drafts and set of folds. Each All or Group list gets its own, made with its page. A draft belongs to the page it was typed on, as today, so one typed on Group does not show on that session's Asks. A list drops a draft once its session id is listed under another app home.
 
 ## The pages
 
@@ -96,7 +95,7 @@ A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to
 ## What is deleted
 
 - `footerEl`, `zoomedHeaderEl` and their cells. The goal line moves to the Group list.
-- `PaneScope`, `FooterSummary` and `footerSummaryOf`. Help reads its lines from the stack, and `background.ts` reads which ages to turn from the list shown.
+- The pane's saved scope and the footer's summary of it. Help reads its lines from the stack, and `background.ts` reads which ages to turn from the list shown.
 - The `scope` pane prop. No host, layout or script in the repo sends it.
 - `preferSingleSession`, `activeSupervisorKey`, `isReadPaused`, both Help flags, and `left` and `queues` in `main.ts`.
 - `showSessionTab`, `showGroupTab`, `showAllTab`, and the Group and All branches of the two key files, which become one.
@@ -108,20 +107,19 @@ A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to
 Each PR also updates the docs its change makes untrue: `docs/looks/`, `docs/herdr.md`, `docs/principles.md` and `GLOSSARY.md`.
 
 1. One `SessionPage` on the provider's read and queue, with everything under "One path for a session page". Nothing looks different.
-2. The Group tab replaces the Group page. The footer keeps All.
-3. The stack, the bar, back, the other-terminal line and the keys. The footer goes.
-4. All and Group draw only the blocks near the view.
-5. Page moves slide.
+2. The stack, the bar, back, the Group tab, the other-terminal line and the keys. The footer and the Group page go.
+3. All and Group draw only the blocks near the view.
+4. Page moves slide.
 
 ### Drawing only the blocks in view
 
-gpui-kit's lazy lists throw when a row holds a click handler, and these rows hold several. So the look must leave blocks out itself, with spacers of their measured height. A drag of the scroll bar sends the look no event I have found, so a fast drag may show a spacer. PR 4 measures that in the app first. If blank space shows, only the first draw after a move is cut to the view, and later draws are whole. The PR says which it does and gives the draw times.
+gpui-kit's lazy lists throw when a row holds a click handler, and these rows hold several. So the look must leave blocks out itself, with spacers of their measured height. A drag of the scroll bar sends the look no event I have found, so a fast drag may show a spacer. PR 3 measures that in the app first. If blank space shows, only the first draw after a move is cut to the view, and later draws are whole. The PR says which it does and gives the draw times.
 
 ### The slides
 
 The new page comes in from the right over 260 ms while the old one moves a quarter of the width left. Back is the reverse. Herdr runs the `left` transition itself, so a slide needs three draws: the start, the end, and one without the old page. The old page is drawn from its last blocks, takes no presses and reports no sizes, and each page's elements have their own ids. A terminal change does not slide.
 
-Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it, and the look can run that when it opens and when the pane gets the keys. It works from a terminal. PR 5 first checks it inside the Herdr app. Where it can't be read, the pages slide.
+Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it, and the look can run that when it opens and when the pane gets the keys. It works from a terminal. PR 4 first checks it inside the Herdr app. Where it can't be read, the pages slide.
 
 ## Checks
 

@@ -1,5 +1,5 @@
 import type { RowPress } from '../../core/domain/presses'
-import { scopeKeyOf, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { LookResume, ResumeAllPress } from '../../core/view/scoped-resume'
 import { SETTLED_MS } from '../../core/view/timing'
 import { rowPreconditions } from './draw-scoped-buttons'
@@ -25,8 +25,6 @@ export type ResumeAllDraw = { press: ResumeAllPress | null; look: LookResume }
  * until its result has shown for `SETTLED_MS`.
  */
 export class ResumeAll {
-  private scope = ''
-  private pressScope: string | null = null
   private press: ResumeAllPress | null = null
   /** The press the last draw offered, which a press of the button sends. */
   private offered: ResumeAllPress | null = null
@@ -38,11 +36,9 @@ export class ResumeAll {
   private readonly lineAtSend = new Map<SessionKey, RowLine | undefined>()
 
   drawInput(
-    scope: Scope,
     lookup: (key: SessionKey) => CachedSession | undefined,
     errors: ReadonlyMap<string, string>,
   ): ResumeAllDraw {
-    this.scope = scopeKeyOf(scope)
     const look: LookResume = {
       isOut: key => this.sending.has(key) || isButtonOut(lookup(key)?.queue.outs ?? [], RESUME),
       failure: key => {
@@ -60,13 +56,13 @@ export class ResumeAll {
         return entry?.held.read?.is === 'read' && entry.held.unreachable === null && !entry.ended
       },
     }
-    return { press: this.scope === this.pressScope ? this.press : null, look }
+    return { press: this.press, look }
   }
 
   /** Takes what a draw offered and showed. Returns when the result's time ends, for the look to draw again then. */
   drew(offered: ResumeAllPress | null, isResultShown: boolean, now: number): number | null {
     this.offered = offered
-    if (!this.press || this.scope !== this.pressScope) return null
+    if (!this.press) return null
     if (isResultShown) {
       const resultShownAt = this.press.resultShownAt ?? now
       this.press = { ...this.press, resultShownAt }
@@ -93,7 +89,6 @@ export class ResumeAll {
       this.unconfirmed.delete(key)
       this.sending.add(key)
     }
-    this.pressScope = this.scope
     this.press = press
     this.lineAtSend.clear()
     for (const key of keys) this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session)

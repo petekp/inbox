@@ -314,13 +314,14 @@ export class PressQueue {
     return taken
   }
 
-  /**
-   * Takes how the press `uiPressId` of `sender` ended when it was refused, and gives the reason. A press that ended any other way
-   * stays for `takeEndedFor`.
-   */
+  /** Why the press `uiPressId` of `sender` was refused, or null when it was not. Its end stays to be taken. */
+  refusalOf(sender: PressSender, uiPressId: number): string | null {
+    return this.ended.find(e => e.sender === sender && e.uiPressId === uiPressId)?.outcome.error ?? null
+  }
+
+  /** Takes how the press `uiPressId` of `sender` ended when it was refused, and gives the reason. */
   takeRefusalFor(sender: PressSender, uiPressId: number): string | null {
-    const isAsked = (e: Ended) => e.sender === sender && e.uiPressId === uiPressId
-    const error = this.ended.find(isAsked)?.outcome.error ?? null
+    const error = this.refusalOf(sender, uiPressId)
     if (error !== null) this.takeEndedFor(sender, uiPressId)
     return error
   }

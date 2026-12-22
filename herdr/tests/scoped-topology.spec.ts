@@ -3,10 +3,8 @@ import { expect, test } from 'bun:test'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { buildSessionTree, sessionModeOf } from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { button } from '../src/blocks'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
-import { ScopeController } from '../src/scope-controller'
 
 test('HerdrProvider honors fleet.parent and regroups domain delegates under a live restarted coordinator', () => {
   const now = 10_000
@@ -233,7 +231,7 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
   expect(row?.kind === 'row' ? row.body.map(l => l.text) : []).not.toContain('m2')
 })
 
-test('Herdr scoped Help button toggles help, open-ended asks offer Go to session, and Findings show ancestor lineage', () => {
+test('Herdr open-ended asks offer Go to terminal, and Findings show ancestor lineage', () => {
   const now = 25_000
   const placeOn = (machine: string | null) => ({
     machine,
@@ -248,20 +246,7 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     appHome: () => '/app',
     read: async () => ({ is: 'missing' as const }),
   })
-  const noopCx = {
-    notify() {},
-    sleep: async () => undefined,
-    spawn: () => undefined,
-    timer: { every: () => undefined, after: () => ({ cancel() {} }) },
-  }
-
-  const controller = new ScopeController(placeOn)
-  controller.init({ scope: 'all' }, true, () => true, noopCx)
-  expect(controller.isHelpShown).toBe(false)
-  controller.handleButton(button('help', 'Help', 'quiet', { is: 'view', change: { toggleHelp: true } }), noopCx)
-  expect(controller.isHelpShown).toBe(true)
-
-  const provider = controller.provider
+  const provider = new HerdrProvider(placeOn)
   provider.syncTerminals(
     [
       {
@@ -371,8 +356,6 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
   }
 
   const view = buildScopedView({ summaries: [meta, dom, wrk], scope: { kind: 'fleet', rootKey: meta.sessionKey } })
-  const askKey = view.asks[0]!.key
-
   const asksDraw = drawScopedScreen({
     view,
     tab: 'needsYou',
@@ -381,36 +364,9 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
     lookup: k => provider.entryOf(k),
   })
   const askRow = asksDraw.blocks.find(b => b.kind === 'row')
-  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Go to session', 'Dismiss'])
-  const askFocusBtn = askRow?.kind === 'row' ? askRow.buttons.find(b => b.label === 'Go to session') : undefined
+  expect(askRow?.kind === 'row' ? askRow.buttons.map(b => b.label) : []).toEqual(['Reply', 'Go to terminal', 'Dismiss'])
+  const askFocusBtn = askRow?.kind === 'row' ? askRow.buttons.find(b => b.label === 'Go to terminal') : undefined
   expect(asksDraw.actions.get(askFocusBtn?.id ?? '')?.focusTerminal).toBe('t-wrk')
-
-  const closedStatusDraw = drawScopedScreen({
-    view,
-    tab: 'overview',
-    selectedKey: null,
-    now,
-    lookup: k => provider.entryOf(k),
-  })
-  const closedStatusAsk = closedStatusDraw.blocks.find(b => b.id === `scoped:${askKey}`)
-  expect(closedStatusAsk?.kind === 'row' ? [closedStatusAsk.isSelectable, closedStatusAsk.buttons.length] : []).toEqual(
-    [true, 0],
-  )
-  expect(closedStatusDraw.selectedKey).toBeNull()
-
-  const statusDraw = drawScopedScreen({
-    view,
-    tab: 'overview',
-    selectedKey: `scoped:${askKey}`,
-    now,
-    lookup: k => provider.entryOf(k),
-  })
-  const statusAsk = statusDraw.blocks.find(b => b.id === `scoped:${askKey}`)
-  expect(statusAsk?.kind === 'row' ? statusAsk.buttons.map(b => b.label) : []).toEqual([
-    'Reply',
-    'Go to session',
-    'Dismiss',
-  ])
 
   const findsDraw = drawScopedScreen({
     view,
@@ -425,7 +381,7 @@ test('Herdr scoped Help button toggles help, open-ended asks offer Go to session
   expect(findRow?.kind === 'row' ? findRow.buttons.map(b => [b.label, b.hotkey ?? null]) : []).toEqual([
     ['Fix', 'a'],
     ['Reply', 't'],
-    ['Go to session', null],
+    ['Go to terminal', null],
     ['Dismiss', 'x'],
   ])
 

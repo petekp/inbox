@@ -4,8 +4,9 @@ import type { Feedback } from '../../core/view/feedback'
 import type { Effect } from '../../core/view/press-reducer'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
+import type { SessionKey } from '../../core/domain/session-tree'
 import { DOT, shortAgo } from '../../core/view/rows'
-import type { ActionEmphasis, SessionKey } from '../../core/view/rows'
+import type { ActionEmphasis, SessionKey as SessionButton } from '../../core/view/rows'
 import type { StatusStall } from '../../core/view/status-page'
 import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-page-parts'
 import type { PathLine } from '../../core/view/status-path'
@@ -44,7 +45,6 @@ export type ViewChange =
   | { earlier: FoldKind }
   | { toggleFold: string }
   | { showAsk: string }
-  | { toggleHelp: true }
 
 /**
  * What a button does. `press` goes to the host in a press file. `effects` are what the press opens, copies or
@@ -108,9 +108,11 @@ export const button = (
   hotkey: string | null = null,
 ): Button => ({ id, label, emphasis, isOut: false, hotkey, does })
 
-/** Go to session, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
-export const sessionButtons = (id: string, key: SessionKey | null): Button[] =>
-  key ? [button(`${id} session`, key.label, key.emphasis, { is: 'focusTerminal' })] : []
+export const GO_TO_TERMINAL = 'Go to terminal'
+
+/** Go to terminal, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
+export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>
+  key ? [button(`${id} session`, GO_TO_TERMINAL, key.emphasis, { is: 'focusTerminal' })] : []
 
 /** The field a row or the goal draws while the person types in it, with its Send or Save, and Cancel or Discard. */
 export type Field = { rowId: string; buttons: Button[] }
@@ -161,6 +163,8 @@ export type RowBlock = {
   age: string | null
   /** Where a row of a scoped inbox comes from, its session's path, or its host and agent when it has none. */
   source?: string
+  /** The session a scoped row comes from, whose page its `source` opens. */
+  opens?: SessionKey
   /**
    * The row's press status, or a Closed line's outcome, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
@@ -280,7 +284,7 @@ export type StatusLine = {
    * and the press that folds its rows away or opens them, which the whole name line takes.
    */
   fold?: { isFolded: boolean; count: number; level: TextLevel; toggle: Button }
-  click?: Button
+  opens?: SessionKey
   /** Lines under the name, each at its text level: where it stands and what it merged. */
   under: { text: string; level: TextLevel }[]
   /** The Prev line under those. */
@@ -360,6 +364,8 @@ type BlockKind =
       isLabel: boolean
       /** A label a narrow pane cuts with an ellipsis, so its buttons stay on its line, as a session group's does. */
       isNameCut?: boolean
+      /** The session a label names, whose page the whole line opens. */
+      opens?: SessionKey
       /** Muted monospace text at the heading's right end, such as Help's inbox version. */
       aside?: string
       /** A press's result at the heading's right end, each part in its tone, as Resume all's "✓ Resumed 2 · 1 failed". */
