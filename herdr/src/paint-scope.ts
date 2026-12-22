@@ -182,7 +182,13 @@ export function renderInboxView(
       if (pages.place === place) move(...args)
     }
   }
-  const drawnOn = { page, list, isHelpShown, place, typing: isHelpShown ? null : (list ?? page).typing }
+  const drawnOn = {
+    page,
+    list,
+    isHelpShown,
+    place,
+    typing: isHelpShown ? null : list ? list.typing : pages.typingOn(page),
+  }
   const paint: Paint = {
     t,
     mono,

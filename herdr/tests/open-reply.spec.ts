@@ -169,6 +169,38 @@ test('letters typed as a new session takes the followed terminal press nothing o
   expect(isLossSaid(panel)).toBe(false)
 })
 
+test('a key pressed after the draw that left out an open reply, and before its field closed, presses nothing', async () => {
+  const panel = await openedOn(LEAD)
+  openReply(panel, scopedRow(WORKER, 'd13'))
+  sessionFiles.set(pathOf(WORKER), fileWithNoAsks(WORKER))
+  await reread(panel)
+  panel.paint()
+  expect(panel.panel.input).not.toBeNull()
+  panel.press('x')
+  await panel.settle()
+  expect(pressesSent()).toEqual([])
+})
+
+test("a reply on an opened page whose session ends closes with the line, and escape gives the page's keys back", async () => {
+  const panel = await openedOn(LEAD)
+  openByName(panel, WORKER)
+  await panel.settle()
+  openReply(panel, pageRow('d13'))
+  setExtraTerminals([terminalOf(LEAD), terminalOf(SAME_ID), terminalOf(WORKER, AT_SHELL)])
+  await drawTwice(panel)
+  expect([panel.panel.page.key, panel.panel.pages.followed.is, isLossSaid(panel)]).toEqual([
+    keyOf(WORKER),
+    'ended',
+    true,
+  ])
+  panel.press('backspace')
+  expect(panel.panel.page.key).toBe(keyOf(WORKER))
+  panel.press('escape')
+  expect(isLossSaid(panel)).toBe(false)
+  panel.press('backspace')
+  expect(panel.panel.page.key).toBe(keyOf(LEAD))
+})
+
 test('keys work again once the person went to a terminal after a reply closed under their typing', async () => {
   const panel = await openedOn(LEAD)
   openReply(panel, scopedRow(WORKER, 'd13'))

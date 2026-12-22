@@ -104,9 +104,18 @@ export class PanePages {
 
   /** Whether the person has a reply open on the page, for a session that can still take it. */
   private get isReplyOpen(): boolean {
-    const { page, list } = this
-    if (list !== null) return list.typing !== null
-    return page.ui.typing !== null && this.followed.is === 'session'
+    return (this.list ? this.list.typing : this.typingOn(this.page)) !== null
+  }
+
+  /** The row of `page` whose text field shows, or null, as while the page says its session ended or can't be read. */
+  typingOn(page: SessionPage): string | null {
+    const isMessage = page === this.page && (this.followed.is !== 'session' || page.readSession === null)
+    return isMessage ? null : page.ui.typing
+  }
+
+  /** Closes a text field that `page` has open and does not show. Its draft stays. */
+  dropField(page: SessionPage): void {
+    if (this.typingOn(page) === null) page.ui = { ...page.ui, typing: null }
   }
 
   /** Names the page on top, so a press can tell whether the page it was drawn on still is. */

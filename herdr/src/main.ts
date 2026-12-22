@@ -278,7 +278,7 @@ export default class Inbox extends View implements PagePane {
 
   private get typingNow(): string | null {
     const { page, list } = this.pages
-    return list ? list.typing : page.typing
+    return list ? list.typing : this.pages.typingOn(page)
   }
 
   isFieldStale(): boolean {
@@ -419,19 +419,21 @@ export default class Inbox extends View implements PagePane {
 
   /**
    * Takes a key as the draw `drawn` stands for shows it, so a key pressed before the next draw acts on what was drawn,
-   * and the enter that sent a reply does nothing more. Once a field went while the person typed, keys do nothing until
-   * they press escape or click.
+   * and the enter that sent a reply does nothing more. Once a draw leaves out the field the person types in, keys do
+   * nothing until they press escape or click.
    */
   onKey(drawn: DrawnKeys, key: string, cx: Context): void {
     const { page, list, isHelpShown } = drawn
+    const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale()
+    if (isFieldClosing) return cx.stop_propagation()
     if (this.isFieldLost) {
       cx.stop_propagation()
       if (key !== 'escape') return
       this.isFieldLost = false
-      page.dropField()
+      this.pages.dropField(page)
       return cx.notify()
     }
-    const typing = (list ? list.typing : page.typing) ?? drawn.typing
+    const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
     const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown)
     if (move === null) return
     cx.stop_propagation()

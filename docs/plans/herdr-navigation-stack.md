@@ -58,7 +58,7 @@ A press on the bar, a tab or a session's name acts only while the page it was dr
 
 A move that comes due while a reply is open is dropped, not put off. A page that moved as escape closed the field would take the next key on another session.
 
-When a row closes while the person types on it, or its session's file can't be read, its field goes. The keys then do nothing until the person presses escape or clicks, so the rest of the words press no button. A line under the tabs says so. When the keys were in a terminal, they stay there.
+When a row closes while the person types on it, or its session ends or its file can't be read, its field goes. The keys then do nothing until the person presses escape or clicks, so the rest of the words press no button. A line under the tabs says so. When the keys were in a terminal, they stay there.
 
 ### Keys
 
