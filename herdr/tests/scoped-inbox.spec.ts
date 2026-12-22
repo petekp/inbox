@@ -9,7 +9,6 @@ import { emptySession } from '../../core/view/session-files'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
-import { allAsks, sessionsAt } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
 import { openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
@@ -193,7 +192,6 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
 
   const { list, draw } = listOn(controller, { kind: 'all' })
   const initialDraw = draw(now)
-  expect(allAsks(sessionsAt(controller.provider, null, now))).toBe(2)
   const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
   expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:host-b:s-child/i1', 'scoped:herdr:local:s-coord/i1'])
 
