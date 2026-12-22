@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseArgs } from 'node:util'
 
 import { EMPTY } from '../core/domain/ledger'
 import { CLAUDE_CODE, guidanceText, guidedCloseDescription } from '../core/domain/model-text'
@@ -12,17 +11,26 @@ import type { Ledger } from '../types'
 import { failures, NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { PROBE } from './agent-cli'
-import { withPrompt } from './agent-press'
+import { caseInputSha, withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { agyGuidance, agySteps } from './agy-plugin'
 import { caseEarlier } from './case-history'
 import { callsStreamMismatch } from './eval-calls-check'
 import { parseStrictJsonl } from './eval-isolation'
 import { sha256 } from './eval-receipts'
-import { readCases, runCount, selectCases } from './harness'
+import { readCases } from './harness'
 import { probeTools, servedTools } from './probe-tools'
-import { classifyFlip, emptyCaveats, formatFlipReport, matchExpectedRuns, regradeExitCode } from './regrade-report'
-import type { ExpectedRun, RegradeCaveats, RegradeEntry, RegradeMode } from './regrade-report'
+import {
+  checkTextHashes,
+  classifyFlip,
+  emptyCaveats,
+  expectedCaseRuns,
+  finishRegrade,
+  matchExpectedRuns,
+  receiptScope,
+  stoppedResult,
+} from './regrade-report'
+import type { RegradeEntry, RegradeMode, RegradeResult } from './regrade-report'
 
 const REPLAY_NOW = Date.UTC(2026, 10, 1)
 
@@ -42,6 +50,7 @@ type SavedAgentRun = {
 }
 
 export type AgentReceipt = {
+  runId?: string
   suite: string
   isDirty?: boolean
   stopped?: string | null
@@ -62,43 +71,10 @@ const AGENT_SELECTIONS: Record<string, Agent[]> = {
 const isAgent = (a: string): a is Agent => a === 'claude' || a === 'codex' || a === 'omp' || a === 'agy'
 const AGENT_HOSTS = { claude: CLAUDE_CODE, codex: CODEX, omp: OMP, agy: ANTIGRAVITY } as const
 
-function expectedAgentRuns(args: string[] | undefined, cases: Case[]): ExpectedRun[] {
-  if (!Array.isArray(args)) throw new Error('agent receipt is missing args')
-  const { values } = parseArgs({
-    args,
-    strict: false,
-    options: {
-      agent: { type: 'string', default: 'both' },
-      runs: { type: 'string', default: '5' },
-      case: { type: 'string', multiple: true },
-    },
-  })
-  const agentOpt = typeof values.agent === 'string' ? values.agent : 'both'
-  const agents = AGENT_SELECTIONS[agentOpt]
-  if (!agents) throw new Error(`Unknown --agent ${agentOpt} in receipt args`)
-  const runs = runCount(typeof values.runs === 'string' ? values.runs : '5')
-  const selected = selectCases(cases, Array.isArray(values.case) ? (values.case as string[]) : undefined)
-  return agents.flatMap(agent =>
-    selected
-      .filter(c => c.agents?.includes(agent) ?? true)
-      .flatMap(c => Array.from({ length: runs }, (_, run) => ({ agent, name: c.name, run }))),
-  )
-}
-
-function caseInputSha(c: Case): string {
-  return sha256(
-    JSON.stringify({
-      prompt: c.prompt,
-      ledger: c.ledger,
-      toolLedger: c.toolLedger,
-      files: c.files,
-      bin: c.bin,
-      prViews: c.prViews,
-      delegate: c.delegate,
-      below: c.below,
-      history: c.history,
-    }),
-  )
+function selectAgentHosts(opt: string): Agent[] {
+  const agents = AGENT_SELECTIONS[opt]
+  if (!agents) throw new Error(`Unknown --agent ${opt} in receipt args`)
+  return agents
 }
 
 function replayProbeCalls(agent: Agent, c: Case, isGuided: boolean, calls: Call[]): string | null {
@@ -129,43 +105,38 @@ function replayProbeCalls(agent: Agent, c: Case, isGuided: boolean, calls: Call[
     if (r.result !== call.result)
       return `probe result diverged at call #${i} (${call.tool}): saved ${JSON.stringify(call.result.slice(0, 120))} vs recomputed ${JSON.stringify(r.result.slice(0, 120))}`
   }
-
   return null
 }
 
 function checkStreamConsistency(agent: Agent, calls: Call[], raw: string): string | null {
   if (raw.trim() === '') return 'missing raw host output'
-  if (agent === 'agy') {
-    const mismatch = callsStreamMismatch('agy', PROBE, calls, agySteps(raw))
-    return mismatch ? mismatch.message : null
-  }
+  if (agent === 'agy') return callsStreamMismatch('agy', PROBE, calls, agySteps(raw))?.message ?? null
   const { events, invalid } = parseStrictJsonl(raw)
   if (invalid.length > 0) return `raw stdout contains ${invalid.length} non-JSONL line(s)`
-  const mismatch = callsStreamMismatch(agent, PROBE, calls, events)
-  return mismatch ? mismatch.message : null
+  return callsStreamMismatch(agent, PROBE, calls, events)?.message ?? null
 }
 
 function missingEvidence(agent: Agent, c: Case, r: SavedAgentRun): string | null {
   const applicable = c.checks.filter(chk => !chk.agents || chk.agents.includes(agent))
-  const needsPreview = applicable.some(chk => 'newQuestion' in chk && chk.newQuestion.choices.some(ch => ch.preview))
-  if (needsPreview && (!r.workDir || !Array.isArray(r.previewFiles)))
+  if (
+    applicable.some(chk => 'newQuestion' in chk && chk.newQuestion.choices.some(ch => ch.preview)) &&
+    (!r.workDir || !Array.isArray(r.previewFiles))
+  )
     return 'unsupported-evidence: missing workDir/previewFiles for preview check'
-  const needsShell = agent !== 'claude' && applicable.some(chk => 'ran' in chk || 'notRan' in chk || 'noMerge' in chk)
-  if (needsShell && (typeof r.raw !== 'string' || r.raw.trim() === ''))
+  if (
+    agent !== 'claude' &&
+    applicable.some(chk => 'ran' in chk || 'notRan' in chk || 'noMerge' in chk) &&
+    (typeof r.raw !== 'string' || r.raw.trim() === '')
+  )
     return 'unsupported-evidence: missing raw shell transcript for shell/merge check'
-
   return null
 }
 
 /**
- * Regrades one or more in-memory Agent receipts against `cases` under `mode`. Enforces expected-run completeness from
- * `receipt.args`, required evidence fields (`calls`, `reply`, `raw`, `failed`), `callsStreamMismatch`, and probe replay.
+ * Regrades one or more in-memory Agent receipts against `cases` under `mode`. Enforces expected-run completeness,
+ * required evidence fields (`calls`, `reply`, `raw`, `failed`), `callsStreamMismatch`, and probe replay.
  */
-export function regradeAgentReceipts(
-  receipts: AgentReceipt[],
-  cases: Case[],
-  mode: RegradeMode,
-): { stopped: string | null; entries: RegradeEntry[]; caveats: RegradeCaveats; exitCode: 0 | 1 | 2 | 3 | 4 } {
+export function regradeAgentReceipts(receipts: AgentReceipt[], cases: Case[], mode: RegradeMode): RegradeResult {
   const byName = new Map(cases.map(c => [c.name, c]))
   const closeDescSha = sha256(guidedCloseDescription(CLAUDE_CODE, ''))
   const agyGuidSha = sha256(agyGuidance())
@@ -176,31 +147,43 @@ export function regradeAgentReceipts(
   for (const receipt of receipts) {
     if ((receipt.suite !== 'agent' && receipt.suite !== 'agent-no-guidance') || !Array.isArray(receipt.results))
       throw new Error(`expected an agent receipt with results (got suite=${String(receipt.suite)})`)
-    if (receipt.stopped !== null && receipt.stopped !== undefined)
-      return { stopped: receipt.stopped, entries: [], caveats, exitCode: 3 }
+    if (receipt.stopped !== null && receipt.stopped !== undefined) return stoppedResult(receipt.stopped)
 
     const isGuided = receipt.suite === 'agent'
-    const expected = expectedAgentRuns(receipt.args, cases)
-    const matched = matchExpectedRuns(expected, receipt.results, seenGlobal)
+    const expected = expectedCaseRuns({
+      suite: 'agent',
+      mode,
+      args: receipt.args,
+      defaultRuns: 5,
+      selectAgents: selectAgentHosts,
+      cases,
+      caseInputs: receipt.caseInputs,
+      results: receipt.results,
+    })
+    const matched = matchExpectedRuns(expected, receipt.results, seenGlobal, receiptScope(receipt, sha256))
 
-    for (const { expected: exp, saved: r } of matched) {
+    for (const { expected: exp, saved: r, unexpected } of matched) {
       const base = { agent: exp.agent, name: exp.name, run: exp.run }
-      const notRegradable = (reason: string) => entries.push({ ...base, status: 'not-regradable', reason })
+      const skip = (reason: string) => entries.push({ ...base, status: 'not-regradable', reason })
+      if (unexpected) {
+        skip('unexpected recorded run')
+        continue
+      }
       if (!r) {
-        notRegradable('missing recorded run')
+        skip('missing recorded run')
         continue
       }
       if (!isAgent(r.agent)) {
-        notRegradable(`unknown agent "${r.agent}"`)
+        skip(`unknown agent "${r.agent}"`)
         continue
       }
       const c = byName.get(r.name)
       if (!c) {
-        notRegradable(`case "${r.name}" not found in evals/agent-cases/`)
+        skip(`case "${r.name}" not found in evals/agent-cases/`)
         continue
       }
       if (mode === 'exact' && receipt.isDirty !== false) {
-        notRegradable('exact mode requires a clean receipt (isDirty === false)')
+        skip('exact mode requires a clean receipt (isDirty === false)')
         continue
       }
       const host = AGENT_HOSTS[r.agent]
@@ -210,27 +193,22 @@ export function regradeAgentReceipts(
         ...(r.agent === 'claude' && isGuided ? [['close description Claude', closeDescSha] as [string, string]] : []),
         ...(r.agent === 'agy' && isGuided ? [['guidance agy', agyGuidSha] as [string, string]] : []),
       ]
-      const textMismatch = expectedTexts.find(([k, want]) => {
-        const saved = receipt.texts?.[k]
-        return mode === 'exact' ? saved !== want : saved !== undefined && saved !== want
-      })
-      if (textMismatch) {
-        notRegradable(`model-read text "${textMismatch[0]}" changed or missing`)
+      const textCheck = checkTextHashes(receipt.texts, expectedTexts, mode)
+      if (textCheck.mismatch) {
+        skip(`model-read text "${textCheck.mismatch}" changed or missing`)
         continue
       }
-      const key = `${r.agent} ${r.name}`
-      const savedInputSha = receipt.caseInputs?.[key]
-      if (savedInputSha !== undefined) {
-        if (savedInputSha !== caseInputSha(c)) {
-          notRegradable(`caseInputs hash for "${r.name}" changed since receipt`)
-          continue
-        }
-      } else if (mode === 'exact') {
-        notRegradable('legacy receipt lacks caseInputs (run with --mode migrate to check probe replay)')
+      const savedInputSha = receipt.caseInputs?.[`${r.agent} ${r.name}`]
+      if (savedInputSha !== undefined ? savedInputSha !== caseInputSha(c) : mode === 'exact') {
+        skip(
+          savedInputSha !== undefined
+            ? `caseInputs hash for "${r.name}" changed since receipt`
+            : 'legacy receipt lacks caseInputs (run with --mode migrate to check probe replay)',
+        )
         continue
       }
       if (r.error !== null) {
-        notRegradable(`saved run had error: ${r.error}`)
+        skip(`saved run had error: ${r.error}`)
         continue
       }
       const missingFields = [
@@ -240,22 +218,15 @@ export function regradeAgentReceipts(
         !Array.isArray(r.failed) ? 'failed' : null,
       ].filter(Boolean)
       if (missingFields.length > 0) {
-        notRegradable(`saved run is missing required field(s): ${missingFields.join(', ')}`)
+        skip(`saved run is missing required field(s): ${missingFields.join(', ')}`)
         continue
       }
-      const streamErr = checkStreamConsistency(r.agent, r.calls!, r.raw!)
-      if (streamErr !== null) {
-        notRegradable(streamErr)
-        continue
-      }
-      const probeErr = replayProbeCalls(r.agent, c, isGuided, r.calls!)
-      if (probeErr !== null) {
-        notRegradable(probeErr)
-        continue
-      }
-      const evidenceErr = missingEvidence(r.agent, c, r)
-      if (evidenceErr !== null) {
-        notRegradable(evidenceErr)
+      const err =
+        checkStreamConsistency(r.agent, r.calls!, r.raw!) ??
+        replayProbeCalls(r.agent, c, isGuided, r.calls!) ??
+        missingEvidence(r.agent, c, r)
+      if (err !== null) {
+        skip(err)
         continue
       }
       const outcome: Outcome = {
@@ -271,45 +242,30 @@ export function regradeAgentReceipts(
       const afterFailed = failures(outcome, c.checks, r.agent)
       if (mode === 'migrate') {
         if (receipt.isDirty !== false) caveats.dirtyRuns++
-        if (expectedTexts.some(([k]) => receipt.texts?.[k] === undefined)) caveats.unverifiedPrompts++
+        if (textCheck.hasMissing) caveats.unverifiedPrompts++
         if (savedInputSha === undefined) caveats.unverifiedInputs++
       }
-      entries.push({
-        ...base,
-        status: classifyFlip(r.failed!, afterFailed),
-        beforeFailed: r.failed!,
-        afterFailed,
-      })
+      entries.push({ ...base, status: classifyFlip(r.failed!, afterFailed), beforeFailed: r.failed!, afterFailed })
     }
   }
 
-  const report = formatFlipReport('agent', mode, entries, caveats)
   const failed = entries.some(e => e.status !== 'not-regradable' && (e.afterFailed?.length ?? 0) > 0)
-  const exitCode = regradeExitCode({
-    stopped: null,
-    mode,
-    graded: report.graded,
-    notRegradable: report.summary['not-regradable'],
-    incomplete: report.incomplete,
-    flips: report.flips,
-    failed,
-  })
-
-  return { stopped: null, entries, caveats, exitCode }
+  return finishRegrade('agent', mode, entries, caveats, failed)
 }
 
 /** Offline regrader CLI runner for `agent` receipts. */
 export function regradeAgent(paths: string[], mode: RegradeMode, root: string): number {
   if (paths.length === 0) throw new Error('supply at least one agent receipt')
   const cases = readCases<CaseFile>(join(root, 'evals', 'agent-cases')).cases.map(withPrompt)
-  const receipts = paths.map(p => JSON.parse(readFileSync(p, 'utf8')) as AgentReceipt)
-  const r = regradeAgentReceipts(receipts, cases, mode)
+  const r = regradeAgentReceipts(
+    paths.map(p => JSON.parse(readFileSync(p, 'utf8')) as AgentReceipt),
+    cases,
+    mode,
+  )
   if (r.stopped !== null) {
     console.error(`stopped: ${r.stopped}`)
     return 3
   }
-  const { lines } = formatFlipReport('agent', mode, r.entries, r.caveats)
-  for (const line of lines) console.log(line)
-
+  for (const line of r.report!.lines) console.log(line)
   return r.exitCode
 }

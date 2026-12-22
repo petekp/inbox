@@ -37,7 +37,7 @@ test('classifyFlip, matchExpectedRuns, caveats, and regradeExitCode cover all fl
   expect({ flips, graded, incomplete }).toEqual({ flips: 3, graded: 5, incomplete: 1 })
   expect(lines[1]).toBe('Caveats (migrate): 2 dirty, 1 unverified prompts, 3 unverified inputs')
 
-  // Shared completeness: rejects empty expected, duplicates, and unexpected runs; surfaces missing as null.
+  // Shared completeness: rejects empty expected and duplicate runs in the same scope, allows distinct scopes, and flags unexpected runs.
   expect(() => matchExpectedRuns([], [], new Set())).toThrow()
   const seen = new Set<string>()
   const m = matchExpectedRuns(
@@ -47,14 +47,32 @@ test('classifyFlip, matchExpectedRuns, caveats, and regradeExitCode cover all fl
     ],
     [{ agent: 'claude', name: 'c1', run: 0 }],
     seen,
+    'run-1',
   )
   expect(m.map(x => x.saved !== null)).toEqual([true, false])
   expect(() =>
-    matchExpectedRuns([{ agent: 'claude', name: 'c1', run: 0 }], [{ agent: 'claude', name: 'c1', run: 0 }], seen),
+    matchExpectedRuns(
+      [{ agent: 'claude', name: 'c1', run: 0 }],
+      [{ agent: 'claude', name: 'c1', run: 0 }],
+      seen,
+      'run-1',
+    ),
   ).toThrow('duplicate')
-  expect(() =>
-    matchExpectedRuns([{ agent: 'claude', name: 'c1', run: 0 }], [{ agent: 'claude', name: 'c2', run: 0 }], new Set()),
-  ).toThrow('unexpected')
+  expect(
+    matchExpectedRuns(
+      [{ agent: 'claude', name: 'c1', run: 0 }],
+      [{ agent: 'claude', name: 'c1', run: 0 }],
+      seen,
+      'run-2',
+    ).length,
+  ).toBe(1)
+  const unexp = matchExpectedRuns(
+    [{ agent: 'claude', name: 'c1', run: 0 }],
+    [{ agent: 'claude', name: 'c2', run: 0 }],
+    new Set(),
+    'run-3',
+  )
+  expect(unexp.some(x => x.unexpected === true && x.expected.name === 'c2')).toBe(true)
 
   // Exit codes: 3 stopped > 2 zero/notRegradable > 4 exact flips > 1 failed > 2 incomplete > 0 pass.
   expect(

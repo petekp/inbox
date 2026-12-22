@@ -1,18 +1,13 @@
 /**
- * Pure, `node:`-free completeness checking, flip classification, caveat reporting, and exit-code logic shared across
- * all three offline regraders (`regrade-model.ts`, `regrade-agent.ts`, `regrade-status.ts`).
+ * Pure, `node:`-free completeness checking, expected-run reconstruction, text-hash checking, flip classification,
+ * caveat reporting, and exit-code logic shared by all three offline regraders.
  */
+
 export type RegradeMode = 'exact' | 'migrate'
 export type RegradeSuite = 'model' | 'agent' | 'status'
 type FlipKind = 'pass->fail' | 'fail->pass' | 'changed' | 'unchanged-pass' | 'unchanged-fail' | 'not-regradable'
-
-export type ExpectedRun = { agent: string; name: string; run: number }
-
-export type RegradeCaveats = {
-  dirtyRuns: number
-  unverifiedPrompts: number
-  unverifiedInputs: number
-}
+type ExpectedRun = { agent: string; name: string; run: number }
+type RegradeCaveats = { dirtyRuns: number; unverifiedPrompts: number; unverifiedInputs: number }
 
 export const emptyCaveats = (): RegradeCaveats => ({ dirtyRuns: 0, unverifiedPrompts: 0, unverifiedInputs: 0 })
 
@@ -28,13 +23,55 @@ export type RegradeEntry = {
   incomplete?: boolean
 }
 
+type FlipReport = {
+  lines: string[]
+  summary: Record<FlipKind, number>
+  flips: number
+  graded: number
+  incomplete: number
+}
+
+export type RegradeResult = {
+  stopped: string | null
+  entries: RegradeEntry[]
+  caveats: RegradeCaveats
+  report: FlipReport | null
+  exitCode: 0 | 1 | 2 | 3 | 4
+}
+
+export const stoppedResult = (stopped: string): RegradeResult => ({
+  stopped,
+  entries: [],
+  caveats: emptyCaveats(),
+  report: null,
+  exitCode: 3,
+})
+
 const sameList = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((v, i) => v === b[i])
 
-/**
- * Classifies one run's before/after verdict. `changed` captures a changed failure list or step/rule change (including
- * `fresh` or `isOpportunity`) even when whole-run pass/fail stayed the same.
- */
+/** Scopes duplicate-run detection to one receipt (`runId` when present, else content hash for legacy receipts). */
+export const receiptScope = (receipt: { runId?: string }, hash: (s: string) => string): string =>
+  typeof receipt.runId === 'string' && receipt.runId !== '' ? receipt.runId : hash(JSON.stringify(receipt))
+
+/** Returns the first mismatched or (in `exact` mode) missing text key, plus whether any key was unverified. */
+export function checkTextHashes(
+  saved: Record<string, string> | undefined,
+  expected: readonly [string, string][],
+  mode: RegradeMode,
+): { mismatch: string | null; hasMissing: boolean } {
+  let hasMissing = false
+  for (const [k, want] of expected) {
+    const got = saved?.[k]
+    if (got === undefined) {
+      hasMissing = true
+      if (mode === 'exact') return { mismatch: k, hasMissing }
+    } else if (got !== want) return { mismatch: k, hasMissing }
+  }
+  return { mismatch: null, hasMissing }
+}
+
+/** Classifies one run's before/after verdict, catching changed failure lists or step/rule metadata diffs. */
 export function classifyFlip(
   beforeFailed: readonly string[],
   afterFailed: readonly string[],
@@ -45,43 +82,99 @@ export function classifyFlip(
   if (beforePassed && !afterPassed) return 'pass->fail'
   if (!beforePassed && afterPassed) return 'fail->pass'
   if (extraDiffs.length > 0 || !sameList(beforeFailed, afterFailed)) return 'changed'
-
   return afterPassed ? 'unchanged-pass' : 'unchanged-fail'
 }
 
-/**
- * Shared completeness check for all three suites. Verifies every result has a valid `(agent, name, run)` identity,
- * rejects duplicate ids across receipts (including the same file passed twice) and unexpected runs, and aligns each
- * expected run from `receipt.args` to its saved record (or `null` when missing).
- */
+function readCaseArgs(args: string[], defaultRuns: number): { agent: string; runs: number; caseFilter?: string[] } {
+  let agent = 'both'
+  let runsRaw = String(defaultRuns)
+  const cases: string[] = []
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!
+    const eq = a.indexOf('=')
+    const flag = eq === -1 ? a : a.slice(0, eq)
+    const take = () => (eq === -1 ? args[++i] : a.slice(eq + 1))
+    if (flag === '--agent') agent = take() ?? agent
+    else if (flag === '--runs') runsRaw = take() ?? runsRaw
+    else if (flag === '--case') {
+      const v = take()
+      if (v) cases.push(v)
+    }
+  }
+  const runs = Number(runsRaw)
+  if (!Number.isInteger(runs) || runs < 1) throw new Error(`--runs must be a whole number, got ${runsRaw}`)
+  return { agent, runs, caseFilter: cases.length ? cases : undefined }
+}
+
+/** Reconstructs expected `(agent, name, run)` triples, preferring `caseInputs` when present. */
+export function expectedCaseRuns<C extends { name: string; agents?: readonly string[] }>(opts: {
+  suite: 'model' | 'agent'
+  mode: RegradeMode
+  args: string[] | undefined
+  defaultRuns: number
+  selectAgents: (opt: string) => readonly string[]
+  cases: C[]
+  caseInputs?: Record<string, string>
+  results: readonly { agent?: unknown; name?: unknown }[]
+}): ExpectedRun[] {
+  if (!Array.isArray(opts.args)) throw new Error(`${opts.suite} receipt is missing args`)
+  const { agent: agentOpt, runs, caseFilter } = readCaseArgs(opts.args, opts.defaultRuns)
+  const expand = (agent: string, name: string) => Array.from({ length: runs }, (_, run) => ({ agent, name, run }))
+  if (opts.caseInputs) {
+    return Object.keys(opts.caseInputs).flatMap(k => {
+      const sp = k.indexOf(' ')
+      if (sp <= 0 || sp === k.length - 1) throw new Error(`malformed caseInputs key "${k}"`)
+      return expand(k.slice(0, sp), k.slice(sp + 1))
+    })
+  }
+  const agents = opts.selectAgents(agentOpt)
+  const byName = new Map(opts.cases.map(c => [c.name, c]))
+  let names: string[]
+  if (!caseFilter && opts.mode === 'migrate' && opts.results.length > 0) {
+    names = [...new Set(opts.results.map(r => r.name).filter((n): n is string => typeof n === 'string'))]
+  } else if (caseFilter) {
+    const wanted = [...new Set(caseFilter.flatMap(v => v.split(',')).filter(Boolean))]
+    const missing = wanted.filter(n => !byName.has(n))
+    if (missing.length) throw new Error(`Unknown case: ${missing.join(', ')}`)
+    names = wanted
+  } else {
+    names = opts.cases.map(c => c.name)
+  }
+  return agents.flatMap(agent =>
+    names.filter(name => byName.get(name)?.agents?.includes(agent) ?? true).flatMap(name => expand(agent, name)),
+  )
+}
+
+/** Shared completeness check: rejects malformed/duplicate runs per receipt scope and flags unexpected runs. */
 export function matchExpectedRuns<T extends { agent?: unknown; name?: unknown; run?: unknown }>(
   expected: ExpectedRun[],
   results: T[],
   seenGlobal: Set<string>,
-): { expected: ExpectedRun; saved: T | null }[] {
+  scope = '',
+): { expected: ExpectedRun; saved: T | null; unexpected?: true }[] {
   if (expected.length === 0) throw new Error('receipt args select 0 expected runs')
   const byId = new Map<string, T>()
   for (const r of results) {
-    if (
-      typeof r.agent !== 'string' ||
-      typeof r.name !== 'string' ||
-      typeof r.run !== 'number' ||
-      !Number.isInteger(r.run)
-    )
+    if (typeof r.agent !== 'string' || typeof r.name !== 'string' || !Number.isInteger(r.run))
       throw new Error(`saved run is missing valid agent/name/run: ${JSON.stringify(r).slice(0, 120)}`)
     const id = JSON.stringify([r.agent, r.name, r.run])
-    if (seenGlobal.has(id)) throw new Error(`duplicate recorded run ${id}`)
-    seenGlobal.add(id)
+    const scopedId = JSON.stringify([scope, r.agent, r.name, r.run])
+    if (seenGlobal.has(scopedId)) throw new Error(`duplicate recorded run ${id}`)
+    seenGlobal.add(scopedId)
     byId.set(id, r)
   }
-  const matched = expected.map(exp => {
+  const matched: { expected: ExpectedRun; saved: T | null; unexpected?: true }[] = expected.map(exp => {
     const id = JSON.stringify([exp.agent, exp.name, exp.run])
     const saved = byId.get(id) ?? null
     byId.delete(id)
     return { expected: exp, saved }
   })
-  if (byId.size > 0) throw new Error(`unexpected recorded run ${byId.keys().next().value}`)
-
+  for (const r of byId.values())
+    matched.push({
+      expected: { agent: r.agent as string, name: r.name as string, run: r.run as number },
+      saved: r,
+      unexpected: true,
+    })
   return matched
 }
 
@@ -90,7 +183,7 @@ export function formatFlipReport(
   mode: RegradeMode,
   entries: RegradeEntry[],
   caveats?: RegradeCaveats,
-): { lines: string[]; summary: Record<FlipKind, number>; flips: number; graded: number; incomplete: number } {
+): FlipReport {
   const summary: Record<FlipKind, number> = {
     'pass->fail': 0,
     'fail->pass': 0,
@@ -107,9 +200,8 @@ export function formatFlipReport(
   const flips = summary['pass->fail'] + summary['fail->pass'] + summary.changed
   const unchanged = summary['unchanged-pass'] + summary['unchanged-fail']
   const graded = entries.length - summary['not-regradable']
-  const incompleteNote = incomplete > 0 ? `, ${incomplete} incomplete` : ''
-  const lines: string[] = [
-    `Flip report (${suite}, ${mode}): ${summary['pass->fail']} pass->fail, ${summary['fail->pass']} fail->pass, ${summary.changed} changed, ${unchanged} unchanged (${summary['unchanged-pass']} pass, ${summary['unchanged-fail']} fail), ${summary['not-regradable']} not-regradable${incompleteNote}`,
+  const lines = [
+    `Flip report (${suite}, ${mode}): ${summary['pass->fail']} pass->fail, ${summary['fail->pass']} fail->pass, ${summary.changed} changed, ${unchanged} unchanged (${summary['unchanged-pass']} pass, ${summary['unchanged-fail']} fail), ${summary['not-regradable']} not-regradable${incomplete > 0 ? `, ${incomplete} incomplete` : ''}`,
   ]
   if (mode === 'migrate' && caveats) {
     const parts = [
@@ -120,29 +212,26 @@ export function formatFlipReport(
     if (parts.length > 0) lines.push(`Caveats (migrate): ${parts.join(', ')}`)
   }
   for (const e of entries) {
-    if (e.status === 'pass->fail') {
-      const detail = e.diffs?.length ? e.diffs.join('; ') : (e.afterFailed?.join('; ') ?? '')
-      lines.push(`  pass->fail     ${e.agent} ${e.name} #${e.run}${detail ? `: ${detail}` : ''}`)
-    } else if (e.status === 'fail->pass') {
-      const detail = e.diffs?.length ? e.diffs.join('; ') : (e.beforeFailed?.join('; ') ?? '')
-      lines.push(`  fail->pass     ${e.agent} ${e.name} #${e.run}${detail ? ` (was: ${detail})` : ''}`)
-    } else if (e.status === 'changed') {
-      const detail = e.diffs?.length
-        ? e.diffs.join('; ')
-        : `was [${(e.beforeFailed ?? []).join('; ')}] -> now [${(e.afterFailed ?? []).join('; ')}]`
-      lines.push(`  changed        ${e.agent} ${e.name} #${e.run}: ${detail}`)
-    } else if (e.status === 'not-regradable') {
-      lines.push(`  not-regradable ${e.agent} ${e.name} #${e.run}: ${e.reason ?? 'unknown reason'}`)
-    }
+    const tag = `${e.agent} ${e.name} #${e.run}`
+    const diff = e.diffs?.length ? e.diffs.join('; ') : ''
+    if (e.status === 'pass->fail')
+      lines.push(
+        `  pass->fail     ${tag}${diff || e.afterFailed?.length ? `: ${diff || e.afterFailed!.join('; ')}` : ''}`,
+      )
+    else if (e.status === 'fail->pass')
+      lines.push(
+        `  fail->pass     ${tag}${diff || e.beforeFailed?.length ? ` (was: ${diff || e.beforeFailed!.join('; ')})` : ''}`,
+      )
+    else if (e.status === 'changed')
+      lines.push(
+        `  changed        ${tag}: ${diff || `was [${(e.beforeFailed ?? []).join('; ')}] -> now [${(e.afterFailed ?? []).join('; ')}]`}`,
+      )
+    else if (e.status === 'not-regradable') lines.push(`  not-regradable ${tag}: ${e.reason ?? 'unknown reason'}`)
   }
-
   return { lines, summary, flips, graded, incomplete }
 }
 
-/**
- * Shared regrade exit code precedence:
- * 3 stopped > 2 zero graded or any not-regradable > 4 any flip in exact mode > 1 failed/blocked > 2 incomplete > 0 pass.
- */
+/** Shared exit precedence: 3 stopped > 2 zero graded or not-regradable > 4 exact flips > 1 failed > 2 incomplete > 0. */
 export function regradeExitCode(s: {
   stopped: string | null
   mode: RegradeMode
@@ -156,7 +245,26 @@ export function regradeExitCode(s: {
   if (s.graded === 0 || s.notRegradable > 0) return 2
   if (s.mode === 'exact' && s.flips > 0) return 4
   if (s.failed) return 1
-  if (s.incomplete > 0) return 2
+  return s.incomplete > 0 ? 2 : 0
+}
 
-  return 0
+/** Builds the flip report once and computes its exit code. */
+export function finishRegrade(
+  suite: RegradeSuite,
+  mode: RegradeMode,
+  entries: RegradeEntry[],
+  caveats: RegradeCaveats,
+  failed: boolean,
+): RegradeResult {
+  const report = formatFlipReport(suite, mode, entries, caveats)
+  const exitCode = regradeExitCode({
+    stopped: null,
+    mode,
+    graded: report.graded,
+    notRegradable: report.summary['not-regradable'],
+    incomplete: report.incomplete,
+    flips: report.flips,
+    failed,
+  })
+  return { stopped: null, entries, caveats, report, exitCode }
 }

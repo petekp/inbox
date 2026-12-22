@@ -17,7 +17,7 @@ import { claudeFlags, claudeIn, CODEX_FLAGS, codexHome, codexIn, codexSettings, 
 import type { Sandbox } from './agent-hosts'
 import { codexCli } from './codex-cli'
 import { realHcProblem, safeJoin } from './agent-path'
-import { withPrompt } from './agent-press'
+import { caseInputSha, withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { agyFlags, agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
 import { agyCli } from './agy-cli'
@@ -263,26 +263,7 @@ const cliSpecs = Object.fromEntries(
   agents.map(a => [a, a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a]),
 )
 const cliBefore = snapshotClis(cliSpecs)
-const caseInputs = Object.fromEntries(
-  agents.flatMap(a =>
-    casesFor(a).map(c => [
-      `${a} ${c.name}`,
-      sha256(
-        JSON.stringify({
-          prompt: c.prompt,
-          ledger: c.ledger,
-          toolLedger: c.toolLedger,
-          files: c.files,
-          bin: c.bin,
-          prViews: c.prViews,
-          delegate: c.delegate,
-          below: c.below,
-          history: c.history,
-        }),
-      ),
-    ]),
-  ),
-)
+const caseInputs = Object.fromEntries(agents.flatMap(a => casesFor(a).map(c => [`${a} ${c.name}`, caseInputSha(c)])))
 const about = provenance(
   isGuided ? 'agent' : 'agent-no-guidance',
   { claude: 'claude', codex: codexCli, omp: 'omp', agy: agyVersion },
