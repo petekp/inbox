@@ -29,7 +29,6 @@ const UNFOLDED: Partial<LookUi> = {
   selected: 'd11',
   unfolded: FOLDS,
   closedAll: FOLDS,
-  statusUnfolded: ['other-done'],
 }
 const TABS: ShownTab[] = ['needsYou', 'findings', 'prs', 'overview']
 const SECOND = 1_000
@@ -65,7 +64,7 @@ function agedSession(): Session {
     x.id === 's5' ? { ...x, changedAt: NOW - 24 * HOUR + 37 * MINUTE + 5 * SECOND } : x,
   )
   const children = ledger.overview?.children.map(c =>
-    c.id === 'c8' ? { ...c, endedAt: NOW - 2 * HOUR - 11 * MINUTE - 35 * SECOND } : c,
+    c.id === 'c6' ? { ...c, endedAt: NOW - 18 * MINUTE - 35 * SECOND, summary: undefined } : c,
   )
   const quiet = { changedAt: NOW - HOUR - 36 * MINUTE - 25 * SECOND, quietCalls: 5 }
   const overview = ledger.overview && {
@@ -94,7 +93,7 @@ function agedSession(): Session {
       last.action === 'pr-dismiss'
         ? { ...last, at: NOW - 2 * HOUR - 5 * MINUTE - 25 * SECOND }
         : last.action === 'thread-address'
-          ? { ...last, at: NOW - HOUR - 59 * MINUTE - 35 * SECOND }
+          ? { ...last, at: NOW - HOUR - 59 * MINUTE - 55 * SECOND }
           : last,
     ]),
   )
