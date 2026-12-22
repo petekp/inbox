@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 export const CLAUDE_MODEL = 'sonnet'
 
-/** The `max_tokens` that a capture of the mod's inbox-model call shows on CLI 2.1.353, for the 1,600 the mod asks. */
+/** The `max_tokens` that a capture of the mod's inbox-model call shows on CLI 2.1.354, for the 1,600 the mod asks. */
 export const INBOX_MODEL_MAX_TOKENS = 3648
 
 export type Answer = {
@@ -36,8 +36,8 @@ const MESSAGE_MAX = 300
  * `hooks/mod/mod-host.ts`). A capture of the mod's call shows `max_tokens` 3648 for the 1,600 it asks, no `thinking`
  * field and no environment message. `claude -p` alone sends adaptive thinking, 128,000 tokens and an environment
  * message. The request still differs by an identity line, streaming, an empty tool list, a cache mark on the user
- * message, `cc_entrypoint=sdk-cli` where the mod sends `cli`, and 3 of the mod's 5 betas: it lacks `context-management`
- * and `redact-thinking`.
+ * message, `cc_entrypoint=sdk-cli` where the mod sends `cli`, and its betas: it sends 3 of the mod's 5 (lacking
+ * `context-management` and `redact-thinking`) plus `fallback-credit-2026-06-01`, which the mod does not send.
  */
 const INBOX_MODEL_ENV: Record<string, string> = {
   CLAUDE_CODE_DISABLE_THINKING: '1',
