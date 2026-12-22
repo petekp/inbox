@@ -46,6 +46,9 @@ const UNKNOWN_HOME = 'app-home-not-read'
 /** How long a command on another machine may take before the look counts the machine unreachable. */
 const REMOTE_TIMEOUT_MS = 10_000
 
+/** `cksum`'s exit code for a file it cannot read, such as one with no read permission, so the machine did answer. */
+const CKSUM_READ_FAILED = 1
+
 /** How long reading the session file there may take: longer than a command, since the file can hold up to 1 MiB. */
 const READ_TIMEOUT_MS = 30_000
 
@@ -122,7 +125,8 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
             throw e
           })
         const read = await readSessionFile(readText, path, ms => clock.sleep(ms))
-        if (failure !== null) return { is: 'unreachable', why: failure }
+        const isUnreadableThere = summed.code === CKSUM_READ_FAILED
+        if (failure !== null && !isUnreadableThere) return { is: 'unreachable', why: failure }
         const isHeldBySum = sum !== '' && read.is !== 'torn' && read.is !== 'missing'
         if (isHeldBySum) lastSum.set(path, sum)
         else lastSum.delete(path)

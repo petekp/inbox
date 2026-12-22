@@ -28,13 +28,19 @@ type TreeAsks = {
   section?: readonly ScopedStatusNode[]
 }
 
-/** A page's notices as the first blocks of its list, so a tall stack of them scrolls with the rows and the footer stays. */
-export const bannerBlocks = (banners: readonly BannerView[]): Block[] =>
-  banners.map((banner, i) => ({ kind: 'banner', id: `page-banner-${i}`, banner, buttons: [], feedback: null }))
+/** A notice on a page of several sessions. Its `id` holds while its text changes and other notices come and go. */
+export type PageBanner = BannerView & { id: string }
 
-export function degradedBanners(view: ScopedView): BannerView[] {
+/** A page's notices as the first blocks of its list, so a tall stack of them scrolls with the rows and the footer stays. */
+export const bannerBlocks = (banners: readonly PageBanner[]): Block[] =>
+  banners.map(banner => ({ kind: 'banner', id: `page-banner-${banner.id}`, banner, buttons: [], feedback: null }))
+
+export function degradedBanners(view: ScopedView): PageBanner[] {
   return degradedNotices(view.degradedSources).map(notice => ({ kind: 'update-failed', tone: 'warning', ...notice }))
 }
+
+/** A banner whose kind the page shows once, which its kind identifies. */
+export const onlyOfItsKind = (banner: BannerView): PageBanner => ({ ...banner, id: banner.kind })
 
 function emptyScopedSessionView(view: ScopedView, now: number): SessionView {
   const base = sessionView(emptySession(), now, 5_000, NO_HOLDS)

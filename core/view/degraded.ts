@@ -56,39 +56,44 @@ function openThereText(isOne: boolean, canOpen: boolean): string {
   return isOne ? 'To see what its agent needs, read its terminal.' : 'To see what each agent needs, read its terminal.'
 }
 
-type Notice = { lead: string; body: string }
+type NoticeText = { lead: string; body: string }
+
+/** A notice, with an `id` that stays the same while its cause and its step do, whichever sessions it names. */
+type Notice = NoticeText & { id: string }
 
 const MAY_MISS_ROWS = 'This page may be missing its latest rows.'
 
-const UNREADABLE_NOTICES: Record<UnreadableCause, (o: { names: string; isOne: boolean; canOpen: boolean }) => Notice> =
-  {
-    newer: ({ names, isOne }) => ({
-      lead: `This panel is too old to read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
-      body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`,
-    }),
-    'too-large': ({ names, isOne, canOpen }) => ({
-      lead: isOne
-        ? `The inbox for ${names} is too large to show here.`
-        : `The inboxes for ${names} are too large to show here.`,
-      body: `${HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`,
-    }),
-    damaged: ({ names, isOne }) => ({
-      lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
-      body: `${MAY_MISS_ROWS} ${
-        isOne
-          ? 'Send its agent a message, and it writes a new file after it replies.'
-          : 'Send each agent a message, and it writes a new file after it replies.'
-      }`,
-    }),
-    'read-failed': ({ names, isOne, canOpen }) => ({
-      lead: `Herdr couldn't read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
-      body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`,
-    }),
-    unsupported: ({ names, isOne, canOpen }) => ({
-      lead: `Herdr can't read the ${isOne ? 'inbox' : 'inboxes'} for ${names} from this computer.`,
-      body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`,
-    }),
-  }
+const UNREADABLE_NOTICES: Record<
+  UnreadableCause,
+  (o: { names: string; isOne: boolean; canOpen: boolean }) => NoticeText
+> = {
+  newer: ({ names, isOne }) => ({
+    lead: `This panel is too old to read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`,
+  }),
+  'too-large': ({ names, isOne, canOpen }) => ({
+    lead: isOne
+      ? `The inbox for ${names} is too large to show here.`
+      : `The inboxes for ${names} are too large to show here.`,
+    body: `${HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`,
+  }),
+  damaged: ({ names, isOne }) => ({
+    lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
+    body: `${MAY_MISS_ROWS} ${
+      isOne
+        ? 'Send its agent a message, and it writes a new file after it replies.'
+        : 'Send each agent a message, and it writes a new file after it replies.'
+    }`,
+  }),
+  'read-failed': ({ names, isOne, canOpen }) => ({
+    lead: `Herdr couldn't read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
+    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`,
+  }),
+  unsupported: ({ names, isOne, canOpen }) => ({
+    lead: `Herdr can't read the ${isOne ? 'inbox' : 'inboxes'} for ${names} from this computer.`,
+    body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`,
+  }),
+}
 
 const CAUSES = Object.keys(UNREADABLE_NOTICES) as UnreadableCause[]
 
@@ -103,6 +108,7 @@ export function degradedNotices(sources: readonly ScopedDegradedSource[]): Notic
       ? []
       : [
           {
+            id: 'unreachable',
             lead: `Can't reach ${hosts.join(', ')}.`,
             body: 'This page shows what the sessions there last published. It keeps trying.',
           },
@@ -117,7 +123,9 @@ export function degradedNotices(sources: readonly ScopedDegradedSource[]): Notic
     return byStep.flatMap(([first, ...rest]) => {
       if (first === undefined) return []
       const names = namesText([first, ...rest].map(s => s.name))
-      return [UNREADABLE_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen: opensOwnInbox(first.agent) })]
+      const canOpen = opensOwnInbox(first.agent)
+      const id = hasOneStep ? cause : `${cause}-${canOpen ? 'own-inbox' : 'terminal'}`
+      return [{ id, ...UNREADABLE_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen }) }]
     })
   })
   return [...unreachable, ...unreadable]
