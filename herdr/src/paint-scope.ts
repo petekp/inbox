@@ -5,6 +5,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
+import { NEXT_FRAME_MS } from './block-glide'
 import type { Block, Button } from './blocks'
 import type { BoxAims } from './box-aims'
 import type { InsetWraps } from './inset-wraps'
@@ -190,7 +191,10 @@ export function renderInboxView(
     : isGroup
       ? `scoped:fleet:${coreScope.rootKey} ${host.scopes.isHelpShown}`
       : `${host.sessionId} ${ui.tab} ${ui.isHelpShown}`
-  const isFirst = tracksOf !== host.tracksOf
+  const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown
+  const jumpTarget = isZoomed && !helpShown ? host.scopes.pendingScrollBlockId : null
+  const isJumpStart = jumpTarget !== null && host.movedAt > host.tracks.drawnAt
+  const isFirst = tracksOf !== host.tracksOf || isJumpStart
   const resized = host.heights.takeResized()
   let isForming = false
   const paint: Paint = {
@@ -262,7 +266,6 @@ export function renderInboxView(
       .child(footerEl(footerTabs, false, paint, footerAncestors, footerExtra))
   }
   host.message.forget()
-  const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown
   const inboxScreen = !isZoomed && screen?.is === 'inbox' ? screen : null
   const sourceBlocks = helpShown
     ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey))
@@ -278,10 +281,9 @@ export function renderInboxView(
   const thisDraw = drawOf(activeTab, waits, isZoomed ? [] : host.queue.outs, isZoomed ? null : host.read)
   const isAnswer = !isZoomed && isAnswerDraw(host.lastDraw, thisDraw, sessionViews?.published ?? null)
   host.lastDraw = thisDraw
-  const jumpTarget = isZoomed && !helpShown ? host.scopes.pendingScrollBlockId : null
   const isOwnMove = host.movedAt > host.tracks.drawnAt
   const isInput = isAnswer || isOwnMove
-  isForming = host.heights.isForming(isFirst, now, isInput) || jumpTarget !== null
+  isForming = host.heights.isForming(isFirst, now, isInput)
   const lastAbove = isFirst ? NO_LINES_ABOVE : host.linesAbove
   const isAnsweredOnly = isAnswer && !isOwnMove
   const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, host.fades)
@@ -315,10 +317,11 @@ export function renderInboxView(
   paint.timeLeft = host.timeLeft
 
   const listPlace = helpShown ? 'help' : isGroup ? 'group' : isAll ? 'all' : activeTab
-  if (jumpTarget !== null) {
-    const idx = moved.blocks.findIndex(b => b.id === jumpTarget)
-    if (idx >= 0) host.scroll?.scrollToItem(listPlace, idx + 1)
-    host.scopes.pendingScrollBlockId = null
+  const jumpRow = jumpTarget === null ? -1 : moved.blocks.findIndex(b => b.id === jumpTarget)
+  const topRow = jumpRow >= 0 ? jumpRow : null
+  if (!isForming) {
+    if (topRow !== null) host.scroll?.scrollToTop(listPlace, topRow)
+    if (jumpTarget !== null) host.scopes.pendingScrollBlockId = null
   }
 
   const listInput = (listCx: Context) => {
@@ -350,6 +353,7 @@ export function renderInboxView(
     banners: screen?.is === 'inbox' ? screen.banners : [],
     trimmedNote: !isZoomed && screen?.is === 'inbox' ? screen.trimmedNote : null,
     blocks: moved.blocks,
+    topRow,
     isHelpShown: helpShown,
     tab: activeTab,
     paint,
@@ -373,6 +377,7 @@ export function renderInboxView(
     host.insets.nextAt,
     host.reflow.nextAt,
     scoped?.wakeAt ?? null,
+    jumpTarget === null ? null : now + NEXT_FRAME_MS,
   ])
   if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())
 

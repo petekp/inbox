@@ -3,6 +3,7 @@ import type { SessionKey, SessionRole, SessionState, SessionSummary } from '../.
 import { herdrSessionTitle, sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { sessionSummaryOf } from '../../core/remote/summary'
+import type { Unreadable } from '../../core/remote/unreadable'
 import type { DegradedSource } from '../../core/view/degraded'
 import type { Result } from '../app.contract'
 import type { HostBinding, SessionBinding } from './binding'
@@ -11,6 +12,7 @@ import { desktopBinding, desktopDirectory } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { projectScopedSnapshot, registerScopedActions } from './scoped-view'
 import { withParents, type HerdrMember } from './session-parents'
+import { UnreadableInbox } from './read-inbox'
 import { currentView } from './view'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
@@ -121,7 +123,10 @@ export function emptyFederatedSummary(o: {
 export async function federatedScopedView(opts: {
   scopeId: string
   mode: 'mobile' | 'desktop'
-  herdrEntries: ReadonlyMap<string, { binding: SessionBinding; entry: Omit<DirectoryEntry, 'duplicate'> }>
+  herdrEntries: ReadonlyMap<
+    string,
+    { binding: SessionBinding; entry: Omit<DirectoryEntry, 'duplicate'>; unreadable?: Unreadable }
+  >
   metaById: ReadonlyMap<string, HerdrMeta>
   terminals: readonly Terminal[]
   folds?: readonly string[]
@@ -142,10 +147,7 @@ export async function federatedScopedView(opts: {
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
   const readOnlyKeys = new Set<SessionKey>()
   const notTakingPressesKeys = new Set<SessionKey>()
-  const degradedBySource = new Map<
-    string,
-    { provider: SessionSummary['provider']; host: string; since: number; why: string; keys: SessionKey[] }
-  >()
+  const degradedBySource = new Map<string, DegradedSource>()
 
   const herdrMembers = new Map<SessionKey, HerdrMember>()
   for (const [catalogId, { binding, entry }] of herdrEntries) {
@@ -156,21 +158,47 @@ export async function federatedScopedView(opts: {
     })
   }
 
-  const recordDegraded = (provider: SessionSummary['provider'], host: string, why: string, sessionKey: SessionKey) => {
-    const key = `${provider}\0${host}`
+  const addDegraded = (source: Omit<DegradedSource, 'affectedSessionKeys' | 'since'>, sessionKey: SessionKey) => {
+    const key = `${source.provider}\0${source.host}\0${source.cause}`
     const prev = degradedBySource.get(key)
-    if (!prev)
-      degradedBySource.set(key, { provider, host, since: now, why: why || 'Host disconnected.', keys: [sessionKey] })
-    else prev.keys.push(sessionKey)
+    if (!prev) degradedBySource.set(key, { ...source, since: now, affectedSessionKeys: [sessionKey] })
+    else prev.affectedSessionKeys.push(sessionKey)
   }
+  const recordDegraded = (provider: SessionSummary['provider'], host: string, why: string, sessionKey: SessionKey) =>
+    addDegraded({ provider, host, cause: 'unreachable', why: why || 'Host disconnected.' }, sessionKey)
 
   const localSummaries: SessionSummary[] = []
   await Promise.all([
-    ...herdrEntries.map(async ([catalogId, { binding, entry }]) => {
+    ...herdrEntries.map(async ([catalogId, { binding, entry, unreadable }]) => {
       const sessionKey = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
       const meta = opts.metaById.get(catalogId)
       idByKey.set(sessionKey, catalogId)
 
+      const addUnreadable = (cause: Unreadable) => {
+        summaries.push(
+          emptyFederatedSummary({
+            sessionKey,
+            sessionId: entry.session,
+            provider: 'herdr',
+            client: entry.agent,
+            host: entry.host,
+            name: entry.name,
+            agent: entry.agent,
+            role: meta?.role ?? null,
+            explicitParentKey: null,
+            nativeParentKey: null,
+            state: 'idle',
+            reason: '',
+            now,
+          }),
+        )
+        addDegraded({ provider: 'herdr', host: entry.host, ...cause }, sessionKey)
+      }
+
+      if (entry.state === 'unavailable' && unreadable !== undefined) {
+        addUnreadable(unreadable)
+        return
+      }
       if (entry.state === 'ended') {
         summaries.push(
           emptyFederatedSummary({
@@ -245,6 +273,10 @@ export async function federatedScopedView(opts: {
           }),
         )
       } catch (error) {
+        if (error instanceof UnreadableInbox) {
+          addUnreadable(error.unreadable)
+          return
+        }
         const why = error instanceof Error ? error.message : 'The Inbox could not be read.'
         summaries.push(
           emptyFederatedSummary({
@@ -369,19 +401,10 @@ export async function federatedScopedView(opts: {
 
   const placed = withParents(summaries, key => herdrMembers.get(key), opts.terminals)
 
-  const degraded: DegradedSource[] = [...degradedBySource.values()].map(info => ({
-    provider: info.provider,
-    host: info.host,
-    cause: 'unreachable',
-    why: info.why,
-    since: info.since,
-    affectedSessionKeys: info.keys,
-  }))
-
   const { view, actions } = projectScopedSnapshot({
     scopeId: opts.scopeId,
     summaries: placed,
-    degraded,
+    degraded: [...degradedBySource.values()],
     mode: opts.mode,
     folds: opts.folds,
     localHost: hostname(),
