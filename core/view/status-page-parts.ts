@@ -25,10 +25,25 @@ export function namedList(names: readonly string[]): string {
 /** What a named fold says before the names it holds. Each closed status gets its own fold, in this order. */
 export const NAMED_FOLD_TEXT = { done: 'Done: ', dropped: 'Dropped: ' } as const
 
+/**
+ * Closed work the person has not seen: a subject, or a delegate that finished with no subject the list draws or names
+ * to hold it.
+ */
+export type ClosedWork = { kind: 'subject'; subject: Subject } | { kind: 'delegate'; child: Child }
+
+const closedAtOf = (w: ClosedWork): number =>
+  w.kind === 'subject' ? (w.subject.closedAt ?? w.subject.changedAt) : (w.child.endedAt ?? w.child.startedAt)
+
+/** `work` in the order the list draws it, newest first by when each closed. */
+export const newestClosedFirst = (work: ClosedWork[]): ClosedWork[] =>
+  [...work].sort((x, y) => closedAtOf(y) - closedAtOf(x))
+
 /** A part's closed work past its rows that the person has not seen, named in one fold for each closed status. */
-export const namedFolds = (prefix: string, named: Subject[], depth: number): StatusRow[] =>
+export const namedFolds = (prefix: string, named: ClosedWork[], depth: number): StatusRow[] =>
   (['done', 'dropped'] as const).flatMap(status => {
-    const closed = named.filter(x => x.status === status)
+    const closed = named
+      .filter(w => (w.kind === 'subject' ? w.subject.status : 'done') === status)
+      .map(w => (w.kind === 'subject' ? w.subject : w.child))
     return closed.length === 0
       ? []
       : [
@@ -38,21 +53,20 @@ export const namedFolds = (prefix: string, named: Subject[], depth: number): Sta
             depth,
             ...SUBJECT_MARKS[status],
             text: `${NAMED_FOLD_TEXT[status]}${namedList(closed.map(x => x.name))}`,
-            subjectIds: closed.map(x => x.id),
+            workIds: closed.map(x => x.id),
           },
         ]
   })
 
 /**
- * A part of the list's subjects: those it draws, the work that closed since the last look past its rows, which a fold
- * names, and those it folds into a count.
+ * A part of the list's work: the open subjects it draws, its unseen closed work in the rows it draws and the rest a fold
+ * names, and the open subjects it folds into a count.
  */
 export type PartSplit = {
-  shown: Subject[]
-  newClosed: Subject[]
-  named: Subject[]
+  open: Subject[]
+  closed: ClosedWork[]
+  named: ClosedWork[]
   foldedOpen: Subject[]
-  foldedDone: Subject[]
 }
 
 /** The most children drawn under one subject; the rest fold into "+ N more running". */
@@ -174,7 +188,7 @@ function carriedByChild(
 }
 
 /**
- * How a finished delegate reads under its name in a done fold: its last note when Herdr showed one, else how long it ran
+ * How a finished delegate no subject row holds reads under its name: its last note when Herdr showed one, else how long it ran
  * and how long ago it finished, as "Ran 40m, finished 2h ago".
  */
 export function finishedLine(c: Pick<Child, 'startedAt' | 'endedAt' | 'summary'>, now: number): string | null {
@@ -185,7 +199,7 @@ export function finishedLine(c: Pick<Child, 'startedAt' | 'endedAt' | 'summary'>
   return `Ran ${duration(c.endedAt - c.startedAt)}, finished ${finished}`
 }
 
-/** A child's row. `text` is the line under its name, which only a finished delegate in a done fold draws. */
+/** A child's row. `text` is the line under its name, which only a finished delegate no subject row holds draws. */
 export function childRow(c: Child, branch: StatusBranch | null, depth: number, text: string | null = null): StatusRow {
   const marks =
     c.delegateState === 'finished' ? SUBJECT_MARKS.done : c.delegateState === 'blocked' ? WAITS_ON_YOU_MARK : CHILD_MARK
@@ -202,55 +216,8 @@ export function childRow(c: Child, branch: StatusBranch | null, depth: number, t
   }
 }
 
-/**
- * A fold's finished rows `depth` steps in: its subjects and its finished delegates in one list, newest first by when each
- * finished. A subject that has no close time sorts by its last change, and a delegate that has no end time by its last
- * activity.
- */
-export function finishedRows(done: Subject[], settled: Child[], c: ListContext, depth: number): StatusRow[] {
-  const rows = [
-    ...done.map(x => ({ at: x.closedAt ?? x.changedAt, rows: partRows([x], c, depth) })),
-    ...settled.map(ch => ({
-      at: ch.endedAt ?? ch.lastActivityAt ?? ch.startedAt,
-      rows: [childRow(ch, null, depth, finishedLine(ch, c.now))],
-    })),
-  ]
-
-  return rows.sort((x, y) => y.at - x.at).flatMap(r => r.rows)
-}
-
-/** A child with no row under a shown subject, and the shown milestone its subject serves, if any. */
-type LooseChild = { child: Child; milestoneId: string | null }
-
-/**
- * The children the list draws apart from any shown subject. `loose` are those that run, or finished under a
- * milestone, which draw as rows. `settled` are finished delegates that fold into a done fold: those under no
- * milestone, seen or not, and those the person has seen that no subject holds. A finished delegate never stacks as a row.
- */
-export function unplacedChildren(
-  children: readonly Child[],
-  c: {
-    subjects: readonly Subject[]
-    shownIds: ReadonlySet<string>
-    milestoneOf: (x: Subject) => string | null
-    isSettled: (c: Child) => boolean
-    running: readonly Child[]
-  },
-): { loose: LooseChild[]; settled: Child[] } {
-  const unshown = c.running
-    .filter(x => x.subjectId === null || !c.shownIds.has(x.subjectId))
-    .map(child => {
-      const subject = c.subjects.find(y => y.id === child.subjectId)
-      return { child, milestoneId: subject === undefined ? null : c.milestoneOf(subject) }
-    })
-  const isFoldedFinished = (l: LooseChild) => l.child.delegateState === 'finished' && l.milestoneId === null
-  const settled = [
-    ...children.filter(x => c.isSettled(x) && !c.subjects.some(y => y.id === x.subjectId)),
-    ...unshown.filter(isFoldedFinished).map(l => l.child),
-  ].sort((x, y) => (y.endedAt ?? 0) - (x.endedAt ?? 0))
-
-  return { loose: unshown.filter(l => !isFoldedFinished(l)), settled }
-}
+/** A child the list draws apart from any subject row, and the shown milestone its subject serves, if any. */
+export type LooseChild = { child: Child; milestoneId: string | null }
 
 /**
  * The words of the item `ask` names, on one line, or its label when it has no words, or what kind of ask it is. Null
@@ -311,20 +278,11 @@ export type ListContext = {
 }
 
 /**
- * A part of the list at `depth`: its subjects in order, with their children one step in under them. `afterOpen`
- * follows the open subjects, and `afterClosed` the closed ones, which come last.
+ * Subjects as rows at `depth`, in the order given, with their asks and children one step in under them.
  */
-export function partRows(
-  shown: Subject[],
-  c: ListContext,
-  depth: number,
-  afterOpen: StatusRow[] = [],
-  afterClosed: StatusRow[] = [],
-): StatusRow[] {
+export function partRows(shown: Subject[], c: ListContext, depth: number): StatusRow[] {
   const rows: StatusRow[] = []
-  const firstClosed = shown.findIndex(x => !isOpen(x))
-  for (const [i, x] of shown.entries()) {
-    if (i === firstClosed) rows.push(...afterOpen)
+  for (const x of shown) {
     const under = c.running.filter(ch => ch.subjectId === x.id)
     const shownUnder = under.slice(0, CHILD_ROWS)
     const isMore = under.length > CHILD_ROWS
@@ -370,8 +328,6 @@ export function partRows(
         branch: 'last',
       })
   }
-  if (firstClosed === -1) rows.push(...afterOpen)
-  rows.push(...afterClosed)
 
   return rows
 }

@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 
 import { asksText, isSubjectSeen, lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
-import { seenSubjectIds } from '../core/view/status-page'
+import { seenWorkIds } from '../core/view/status-page'
 import { mergedLine } from '../core/view/status-page-parts'
 import { nameBeforeStall, nameLineRuns } from '../core/view/status-name-line'
 import type { NameLine, NameLineMeasure } from '../core/view/status-name-line'
@@ -286,7 +286,7 @@ test('a page with no rows shows its empty state while it has no head or a head w
   ).toBe(false)
 })
 
-test('work closed since the last look shows as two rows, the rest is named in a fold for each status, and finished work folds into a count once seen', () => {
+test('work closed since the last look shows as two rows, the rest is named in a fold for each status, and finished work seen before it stays off the page', () => {
   const now = 100 * MIN
   const opened = after(
     null,
@@ -314,7 +314,6 @@ test('work closed since the last look shows as two rows, the rest is named in a 
     '✓ Three: done c',
     '✓ Done: Five, Two',
     '✗ Dropped: Six',
-    '✓ One',
   ])
 })
 
@@ -336,7 +335,7 @@ test('when every row on the page closed since the last look, the named fold ends
   ])
 })
 
-test('a look that showed a named fold counts as seen the work it names and the work its +N more counts, so the page after folds that work into its done count', () => {
+test('a look that showed a named fold counts as seen the work it names and the work its +N more counts, so that work leaves the page after', () => {
   const opened = after(
     null,
     ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map((name, n) => `NEW: working | ${name} | step ${n}`).join('\n'),
@@ -350,9 +349,9 @@ test('a look that showed a named fold counts as seen the work it names and the w
   const rows = page(before, 60 * MIN).rows
   expect(shape(rows)).toEqual(['◐ Six: step 5', '✓ Five: e', '✓ Four: d', '✓ Done: Three, Two, +1 more'])
 
-  const shown = Object.fromEntries(rows.flatMap(seenSubjectIds).map(id => [id, 61 * MIN]))
+  const shown = Object.fromEntries(rows.flatMap(seenWorkIds).map(id => [id, 61 * MIN]))
   const looked = lookEnded(lookStarted(before, 60 * MIN), 60 * MIN + LOOK_MIN_MS, shown)!
-  expect(shape(page(looked, 70 * MIN).rows)).toEqual(['◐ Six: step 5', '› 5 done'])
+  expect(shape(page(looked, 70 * MIN).rows)).toEqual(['◐ Six: step 5'])
 })
 
 test('a named line shows two names, the newest first, and counts the rest as +N more', () => {

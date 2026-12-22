@@ -25,23 +25,9 @@ function isFinishedAfter(c: Child, at: number | null): boolean {
   return c.delegateState === 'finished' && c.endedAt !== null && (at === null || c.endedAt > at)
 }
 
-/**
- * Whether `c` is a delegate that finished before the person's last look, within `CHILD_KEPT_MS`. The page then draws
- * no row of its own for it in real time, and a done fold keeps it reachable.
- */
-export function isChildSettled(c: Child, now: number, lastLookAt: number | null): boolean {
-  return (
-    c.delegateState === 'finished' &&
-    c.endedAt !== null &&
-    lastLookAt !== null &&
-    c.endedAt <= lastLookAt &&
-    now - c.endedAt < CHILD_KEPT_MS
-  )
-}
-
-/** Whether the page draws a row for `c`: it runs, or it is a delegate that finished after the person last looked. */
-export function isChildShown(c: Child, now: number, lastLookAt: number | null): boolean {
-  return isChildRunning(c, now) || isFinishedAfter(c, lastLookAt)
+/** Whether the page shows `c`: it runs, or it is a delegate that finished after the person last saw it, at `seenAt`. */
+export function isChildShown(c: Child, now: number, seenAt: number | null): boolean {
+  return isChildRunning(c, now) || isFinishedAfter(c, seenAt)
 }
 
 /** What a host reports about a child: everything but the id and the link, which the Status owns. A delegate's state is null until reported. */
@@ -180,16 +166,16 @@ export function lookStarted(o: SessionStatus | null, now: number): SessionStatus
 export const LOOK_MIN_MS = 5_000
 
 /**
- * When the person last saw the subject with `id`: when the last look ended, or earlier for a subject that look did not
- * show. Null when they never saw it.
+ * When the person last saw the subject or delegate with `id`: when the last look ended, or earlier for one that look did
+ * not show. Null when they never saw it.
  */
-function subjectSeenAt(o: SessionStatus, id: string): number | null {
+export function workSeenAt(o: SessionStatus, id: string): number | null {
   return id in o.missedInLastLook ? (o.missedInLastLook[id] ?? null) : o.lastLookAt
 }
 
 /** Whether the person has seen `s` since it last changed. */
 export function isSubjectSeen(o: SessionStatus, s: Pick<Subject, 'id' | 'changedAt'>): boolean {
-  const seenAt = subjectSeenAt(o, s.id)
+  const seenAt = workSeenAt(o, s.id)
 
   return seenAt !== null && s.changedAt <= seenAt
 }
@@ -201,9 +187,23 @@ export function isSubjectSeen(o: SessionStatus, s: Pick<Subject, 'id' | 'changed
 export type ShownRows = Record<string, number> | 'all'
 
 /**
+ * What a look can show on its own, by id, with when it last changed: each subject, and each finished delegate that no
+ * open or unseen subject holds.
+ */
+function seeableWork(o: SessionStatus): { id: string; changedAt: number }[] {
+  const subjects = o.subjects.filter(s => s.into === null)
+  const isHeld = (c: Child) => subjects.some(s => s.id === c.subjectId && (isOpen(s) || !isSubjectSeen(o, s)))
+  const finished = o.children.flatMap(c =>
+    c.delegateState === 'finished' && c.endedAt !== null && !isHeld(c) ? [{ id: c.id, changedAt: c.endedAt }] : [],
+  )
+
+  return [...subjects, ...finished]
+}
+
+/**
  * The Status tab is no longer shown, at `at`. A look shorter than `LOOK_MIN_MS` counts nothing as seen. A longer
- * one counts each subject as seen when `shown` says its row was on screen at any point after the subject last
- * changed, even for a moment during a scroll. Every other subject keeps when the person last saw it. The look counts
+ * one counts each subject, and each finished delegate linked to none, as seen when `shown` says it was on screen at any
+ * point after it last changed, even for a moment during a scroll. All other work keeps when the person last saw it. The look counts
  * as seeing the Status as it stood at `seenUpTo`, which is `at` unless the look drew an older Status.
  */
 export function lookEnded(
@@ -215,8 +215,9 @@ export function lookEnded(
   if (o === null || o.look === null) return o
   const isLongEnough = at - o.look.startedAt >= LOOK_MIN_MS
   if (!isLongEnough) return { ...o, look: null }
-  const isShown = (s: Subject) => shown === 'all' || (shown[s.id] ?? -Infinity) >= s.changedAt
-  const missed = o.subjects.filter(s => s.into === null && !isShown(s)).map(s => [s.id, subjectSeenAt(o, s.id)])
+  const missed = seeableWork(o)
+    .filter(w => shown !== 'all' && (shown[w.id] ?? -Infinity) < w.changedAt)
+    .map(w => [w.id, workSeenAt(o, w.id)])
 
   return { ...o, lastLookAt: seenUpTo, missedInLastLook: Object.fromEntries(missed), look: null }
 }
@@ -230,8 +231,8 @@ export type ReportedLook = { startedAt: number; endedAt: number; shown: Record<s
 /**
  * Counts a reported look as `lookEnded` counts a look, and keeps the look this host has in progress. The look saw the
  * Status as it stood when it ended or when its last drawn Status was written, whichever came first. A look that saw it
- * only as it stood by `lastLookAt` leaves `lastLookAt` where it is: it moves each subject the last look missed up to
- * that time, when it showed the subject after the subject last changed.
+ * only as it stood by `lastLookAt` leaves `lastLookAt` where it is: it moves each subject or delegate the last look missed
+ * up to that time, when it showed it after it last changed.
  */
 export function lookReported(o: SessionStatus | null, look: ReportedLook): SessionStatus | null {
   if (o === null) return o
@@ -243,11 +244,9 @@ export function lookReported(o: SessionStatus | null, look: ReportedLook): Sessi
     return ended && { ...ended, look: o.look }
   }
   if (endedAt - startedAt < LOOK_MIN_MS) return o
-  const isShown = (s: Subject) => (shown[s.id] ?? -Infinity) >= s.changedAt
-  const raised = o.subjects.filter(
-    s => s.id in o.missedInLastLook && (o.missedInLastLook[s.id] ?? -Infinity) < seenUpTo && isShown(s),
-  )
+  const isMissed = (id: string) => id in o.missedInLastLook && (o.missedInLastLook[id] ?? -Infinity) < seenUpTo
+  const raised = seeableWork(o).filter(w => isMissed(w.id) && (shown[w.id] ?? -Infinity) >= w.changedAt)
   if (raised.length === 0) return o
 
-  return { ...o, missedInLastLook: { ...o.missedInLastLook, ...Object.fromEntries(raised.map(s => [s.id, seenUpTo])) } }
+  return { ...o, missedInLastLook: { ...o.missedInLastLook, ...Object.fromEntries(raised.map(w => [w.id, seenUpTo])) } }
 }

@@ -106,7 +106,6 @@ const FITTED_BOXES = `
   <main class="status-page">
     <div class="status-head"></div>
     <div class="goal-heading"><span class="goal-actions"></span></div>
-    <button class="milestone-fold"></button>
   </main>
 `
 
@@ -122,7 +121,7 @@ test('each Codex box keeps whole words, and one that sizes to its content stays 
 
     for (const selector of ['.notice', '.banner', '.body', '.pr-head', '.settled-line', '.status-head'])
       assert.equal(styleOf(selector).overflowWrap, 'break-word', selector)
-    for (const selector of ['.banner-text', '.option-note', '.milestone-fold'])
+    for (const selector of ['.banner-text', '.option-note'])
       assert.equal(styleOf(selector).maxWidth, '100%', selector)
     assert.match(styleOf('.link').maxWidth, /^calc\(100% \+ 2 \* /)
     assert.equal(styleOf('.field-keys').flexWrap, 'wrap')

@@ -44,9 +44,8 @@ import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SessionView } from '../../core/view/session-view'
 import { goalSection, setGoal } from './panel-goal'
 import { PAGE_TEXT_AT } from './panel-page'
-import { collapsedIn, earlierPressesOf } from './panel-text'
+import { collapsedIn } from './panel-text'
 import { unfoldedRows } from '../../core/view/status-folds'
-import type { EarlierPresses } from '../../core/view/status-folds'
 import type { ShownTab } from '../../core/view/tabs'
 import { closedLineView } from '../../core/view/closed-line'
 import {
@@ -358,17 +357,15 @@ function pageEntries(
   view: SessionView,
   typing: string | null,
   isUnfolded: (id: string) => boolean,
-  presses: EarlierPresses,
   now: number,
-  isDoneFoldLevel: boolean,
 ): Entry[] {
   const isCollapsed = collapsedIn(view)
   const page = view.statusPage
   const blank: Entry = { kind: 'note', text: '' }
   const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: typing === GOAL_KEYS_ID })
   if (empty) return emptyEntries(empty, now, empty.under?.is === 'set-goal' ? setGoal(empty.under) : [])
-  const top = goalSection(page, typing, isUnfolded, isCollapsed, presses, isDoneFoldLevel)
-  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed, presses).map((row): Entry => ({ kind: 'page', row }))
+  const top = goalSection(page, typing, isCollapsed)
+  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed).map((row): Entry => ({ kind: 'page', row }))
   const isGapNeeded = top.length > 0 && rows.length > 0 && page.rows[0]?.kind !== 'part'
 
   return isGapNeeded ? [...top, blank, ...rows] : [...top, ...rows]
@@ -394,13 +391,12 @@ function helpEntries(screen: PanelScreen): Entry[] {
   ]
 }
 
-/** A tab's entries. `isDoneFoldLevel` sets the Status rows' depths only, which leave their order and ids as they are. */
+/** A tab's entries. */
 export function entriesOf(
   screen: PanelScreen,
   ui: PanelUi,
   tab: ShownTab,
   now: number,
-  isDoneFoldLevel = false,
 ): Entry[] {
   if (ui.isHelpShown && tab === ui.tab) return helpEntries(screen)
   if (!isRowTab(tab))
@@ -408,9 +404,7 @@ export function entriesOf(
       screen.view,
       ui.typing,
       id => ui.statusUnfolded.includes(id),
-      earlierPressesOf(ui),
       now,
-      isDoneFoldLevel,
     )
 
   const collapsed = new Set(screen.view.collapsed)

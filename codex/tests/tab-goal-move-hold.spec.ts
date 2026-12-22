@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test, type TestContext } from 'node:test'
 import { FRAME_MS, HEIGHT_SETTLE_MS } from '../../core/view/springs'
-import { demoOverview, goalOf, HOUR, openStatus, setOverview } from './done-fold-fixture'
+import { demoOverview, goalOf, HOUR, openStatus, setOverview } from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
 const NARROW_TAB = 202

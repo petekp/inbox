@@ -1,5 +1,5 @@
 import { cellWidth, cutForEllipsis } from '../../core/domain/text'
-import { cellNesting } from '../../core/view/layout'
+import { cellStep } from '../../core/view/layout'
 import { statusKeyPlan } from '../../core/view/status-keys'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
@@ -23,15 +23,15 @@ export const PAGE_TEXT_AT = PAGE_MARK_AT + 2
 const PAGE_MARK_STEP = PAGE_TEXT_AT - PAGE_MARK_AT
 
 /**
- * How the Status rows step in on a panel `width` cells wide, with the rows' text ending a cell short of its edge. The
- * deepest row is a child of a done subject in a milestone's open done fold: the fold steps in, its subjects a mark's
- * width more with no arm, and their children a step more. A met goal's milestones start at its text, a mark's width in.
+ * How far the Status rows step in on a panel `width` cells wide, with the rows' text ending a cell short of its edge.
+ * The deepest row is a child of a subject under a milestone, two steps in. A met goal's milestones start at its text, a
+ * mark's width in.
  */
-export const pageNesting = (width: number, isGoalMet = false) =>
-  cellNesting(
+export const pageStep = (width: number, isGoalMet = false) =>
+  cellStep(
     width - 1 - PAGE_MARK_AT,
     PAGE_MARK_STEP,
-    step => 2 * step + PAGE_MARK_STEP + (isGoalMet ? PAGE_MARK_STEP : 0),
+    step => 2 * step + (isGoalMet ? PAGE_MARK_STEP : 0),
   )
 
 const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
@@ -137,7 +137,7 @@ const markAt = (depth: number) => PAGE_MARK_AT + (PAGE_TEXT_AT - PAGE_MARK_AT) *
  * Where a child under a subject at `depth` draws its mark: one step past the subject's mark, after the tree's arm, which
  * starts under the subject's mark.
  */
-const childAt = (subjectDepth: number, d: Draw) => markAt(subjectDepth) + d.nesting.step
+const childAt = (subjectDepth: number, d: Draw) => markAt(subjectDepth) + d.step
 
 /**
  * A row's lines with the tree line at column `at`: `first` on its first line when given, and `rest` on each line
@@ -262,14 +262,6 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
   }
   if (row.kind === 'counts')
     return countsFoldLines(row.counts, d.ui.statusUnfolded.includes(row.id), isSelected, textAt, width, s)
-  if (row.kind === 'earlier') return pageLine(d, at, ' ', row.text, isSelected ? s.bold : s.dim)
-  if (row.kind === 'done-fold') {
-    const chevron = foldGlyph(d.ui.statusUnfolded.includes(row.id))
-
-    return pageLine(d, at, ' ', row.text, isSelected ? s.bold : s.dim, {
-      chevron: { text: chevron, paint: isSelected ? t => s.tone('accent', t) : s.dim },
-    })
-  }
   if (row.kind === 'part')
     return [
       '',

@@ -1,5 +1,5 @@
-import type { Item, Ledger, Session, Subject } from '../../types'
-import { isChildSettled, isChildShown, isSubjectSeen } from '../domain/status-children'
+import type { Child, Item, Ledger, Session, Subject } from '../../types'
+import { isChildRunning, isChildShown, isSubjectSeen, workSeenAt } from '../domain/status-children'
 import { isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
 import { statusSyncText } from '../domain/status-freshness'
 import { statusSync } from './sync-state'
@@ -7,10 +7,13 @@ import type { StatusSync, TurnSync } from './sync-state'
 import type { StatusTone } from './help'
 import { askSettingMark, asksLinkedTo, goalPage } from './status-goal-page'
 import type { GoalParts } from './status-goal-page'
-import { childRow, textBeyondName, unplacedChildren } from './status-page-parts'
-import type { ListContext, PartSplit, StatusAskRow } from './status-page-parts'
-import { doneRepeatOf, doneRepeatPlaces, headPart, withoutRepeatedNow } from './status-repeats'
-import { buildGoalWithRows, buildOtherRows, foldedPartRows, NEW_CLOSED_ROWS } from './status-page-build'
+import { childRow, newestClosedFirst, textBeyondName } from './status-page-parts'
+import type { ClosedWork, ListContext, LooseChild, PartSplit, StatusAskRow } from './status-page-parts'
+import { doneRepeatOf, headPart, withoutRepeatedNow } from './status-repeats'
+import { buildGoalWithRows, buildOtherRows, partWithFolds } from './status-page-build'
+
+/** Closed rows a part draws for work that closed since the last look. The fold after them names the rest. */
+const NEW_CLOSED_ROWS = 2
 
 /** Where a row under a subject sits in its tree: `last` ends the line that ties the rows to the subject. */
 export type StatusBranch = 'mid' | 'last'
@@ -34,7 +37,7 @@ export type StatusRow = {
       /** Whether its work runs now, so a look animates the mark: this session's turn runs, or a child of it does. */
       isRunning: boolean
       name: string
-      /** Where it stands. Null for a finished row the person has seen, as in a done fold. */
+      /** Where it stands. Null when it says nothing its name does not. */
       text: string | null
       /** "idle 2d" once it has gone without a change. Null while an ask hangs under it. */
       stall: StatusStall | null
@@ -57,7 +60,7 @@ export type StatusRow = {
       /** Whether its work shows under way, as `isChildWorking` says. A look animates the mark while it is set. */
       isRunning: boolean
       name: string
-      /** The line under its name: how long a finished delegate in a done fold ran and when it finished. Null for every other child. */
+      /** The line under its name, as `finishedLine` gives it for a finished delegate no subject row holds. Null for every other child. */
       text: string | null
       /**
        * Its place under its subject. Null when it is linked to no subject the list shows. It then sits first in the rows
@@ -82,24 +85,9 @@ export type StatusRow = {
       mark: string
       tone: StatusTone
       text: string
-      /** The work a named fold stands for, which a look that shows it counts as seen. None for the open fold. */
-      subjectIds: string[]
+      /** The subjects and delegates a named fold stands for, which a look that shows it counts as seen. None for the open fold. */
+      workIds: string[]
     }
-  /**
-   * Seen finished rows folded into a count, as "3 done", or "3 more done" while finished rows still show above it. It
-   * draws as the Closed fold does, with no mark. While the person has it unfolded, a look draws its `rows` after it, one
-   * step in, as `unfoldedRows` gives them.
-   */
-  | {
-      kind: 'done-fold'
-      id: string
-      text: string
-      rows: StatusRow[]
-      /** The work it holds that closed since the last look, which a look that shows it counts as seen. */
-      subjectIds: string[]
-    }
-  /** An open done fold's last row while it lists only some of its rows: "Show 30 earlier". */
-  | { kind: 'earlier'; id: string; foldId: string; text: string }
   /**
    * Where the work the goal does not need starts, under its own rule: "Other work", or the head's title with its
    * description under it while the head is apart from the goal (`StatusPage.head`). The text is null, and the rule
@@ -108,8 +96,8 @@ export type StatusRow = {
   | { kind: 'part'; id: string; text: string | null; description: string | null; isTitle: boolean }
   /**
    * Seen open rows of the work the goal does not need, folded into a count for each mark that is under way, as "Also
-   * open: ● 5 working · ◌ 8 waiting ›". Folded queued rows get no count. It folds as the done fold does: while the person
-   * has it unfolded, a look draws its `rows` after it, one step in, as `unfoldedRows` gives them.
+   * open: ● 5 working · ◌ 8 waiting ›". Folded queued rows get no count. While the person has it
+   * unfolded, a look draws its `rows` after it, one step in, as `unfoldedRows` gives them.
    */
   | { kind: 'counts'; id: string; counts: StatusCount[]; rows: StatusRow[] }
 )
@@ -192,11 +180,9 @@ export function statusPage(
   const isUnneeded = (x: Subject) => servedBy(x) === 'none'
   const isOther = (x: Subject) => isUnneeded(x) || (hasMilestones && milestoneOf(x) === null)
   const running = (o?.children ?? [])
-    .filter(c => isChildShown(c, now, look))
+    .filter(c => isChildShown(c, now, o === null ? null : workSeenAt(o, c.id)))
     .sort((x, y) => (y.lastActivityAt ?? y.startedAt) - (x.lastActivityAt ?? x.startedAt))
   const hasChildRow = (x: Subject) => running.some(c => c.subjectId === x.id)
-  const unseenClosedOf = (part: Subject[]) =>
-    part.filter(x => !isOpen(x) && isNew(x)).sort((x, y) => (y.closedAt ?? 0) - (x.closedAt ?? 0))
   const needed = subjects.filter(x => !isUnneeded(x))
   const main = needed.filter(x => !isOther(x))
   const other = subjects.filter(isOther)
@@ -208,39 +194,64 @@ export function statusPage(
   const open = needed.filter(x => isOpen(x) && !isFoldedUnderLater(x)).sort(pageOrder)
   const foldable = open.filter(canFold)
   const folded = foldable.slice(Math.max(0, OPEN_SUBJECTS - (open.length - foldable.length)))
-  /** A part's split. Under a Later milestone, every open row that can fold does. `isRepeat` names its milestone's repeats. */
-  const split = (part: Subject[], isLater = false, isRepeat: (x: Subject) => boolean = () => false): PartSplit => {
-    const places = doneRepeatPlaces(unseenClosedOf(part), isRepeat, NEW_CLOSED_ROWS)
-    const isFoldedOpen = (x: Subject) => isOpen(x) && (folded.includes(x) || (isLater && canFold(x)))
+  const isFoldedOther = (x: Subject) => (isUnneeded(x) ? canFold(x) : folded.includes(x))
+  /** Finished delegates the person has not seen that no open or unseen subject holds, with the milestone each serves. */
+  const finishedAlone = running.flatMap((child): LooseChild[] => {
+    const holder = subjects.find(x => x.id === child.subjectId)
+    const isHeldByRow = holder !== undefined && (isOpen(holder) || isNew(holder))
+    return isChildRunning(child, now) || isHeldByRow
+      ? []
+      : [{ child, milestoneId: holder === undefined ? null : milestoneOf(holder) }]
+  })
+  const finishedUnder = (milestoneId: string | null) =>
+    finishedAlone.filter(l => l.milestoneId === milestoneId).map(l => l.child)
+  /** A part's split. A milestone's repeats, as `isRepeat` gives them, take the closed rows first, since a row leaves out their name. */
+  const split = (
+    part: Subject[],
+    finished: Child[],
+    isFolded: (x: Subject) => boolean,
+    isRepeat: (x: Subject) => boolean = () => false,
+  ): PartSplit => {
+    const newClosed = part.filter(x => !isOpen(x) && isNew(x))
+    const asWork = (subject: Subject): ClosedWork => ({ kind: 'subject', subject })
+    const unseenClosed = [
+      ...newestClosedFirst(newClosed.filter(isRepeat).map(asWork)),
+      ...newestClosedFirst([
+        ...newClosed.filter(x => !isRepeat(x)).map(asWork),
+        ...finished.map((child): ClosedWork => ({ kind: 'delegate', child })),
+      ]),
+    ]
+    const openWork = part.filter(isOpen)
     return {
-      shown: [...part.filter(x => isOpen(x) && !isFoldedOpen(x)), ...places.rows].sort(pageOrder),
-      newClosed: places.rows,
-      named: places.named,
-      foldedOpen: part.filter(isFoldedOpen),
-      foldedDone: [...places.folded, ...part.filter(x => x.status === 'done' && !isNew(x))],
+      open: openWork.filter(x => !isFolded(x)).sort(pageOrder),
+      closed: unseenClosed.slice(0, NEW_CLOSED_ROWS),
+      named: unseenClosed.slice(NEW_CLOSED_ROWS),
+      foldedOpen: openWork.filter(isFolded),
     }
   }
-  const top = split(main.filter(x => milestoneOf(x) === null))
+  const isFoldedMain = (x: Subject) => folded.includes(x)
+  const finishedApart = finishedUnder(null)
+  const top = split(
+    main.filter(x => milestoneOf(x) === null),
+    hasMilestones ? [] : finishedApart,
+    isFoldedMain,
+  )
   const underMilestones = (goalParts.goal?.milestones ?? []).map(m => {
     const milestone = o?.milestones.find(x => x.id === m.id)
     return split(
       main.filter(x => milestoneOf(x) === m.id),
-      m.place === 'later',
+      finishedUnder(m.id),
+      m.place === 'later' ? x => isFoldedMain(x) || canFold(x) : isFoldedMain,
       o && milestone ? doneRepeatOf(o, milestone) : undefined,
     )
   })
-  const otherUnseenClosed = unseenClosedOf(other)
-  const otherNewClosed = otherUnseenClosed.slice(0, NEW_CLOSED_ROWS)
-  /** Work the goal does not need folds once seen. Work not linked to a shown milestone folds as the open fold says. */
-  const isOtherFolded = (x: Subject) =>
-    !isOpen(x)
-      ? x.status === 'done' && !isNew(x)
-      : isUnneeded(x)
-        ? !isHeld(x) && !isNew(x) && !hasChildRow(x)
-        : folded.includes(x)
-  const otherFolded = other.filter(isOtherFolded)
-  const otherShown = [...other.filter(x => isOpen(x) && !otherFolded.includes(x)), ...otherNewClosed].sort(pageOrder)
-  const shownIds = new Set([...top.shown, ...underMilestones.flatMap(p => p.shown), ...otherShown].map(x => x.id))
+  const otherWork = split(other, hasMilestones ? finishedApart : [], isFoldedOther)
+  const shownIds = new Set(
+    [top, ...underMilestones, otherWork].flatMap(p => [
+      ...p.open.map(x => x.id),
+      ...p.closed.flatMap(w => (w.kind === 'subject' ? [w.subject.id] : [])),
+    ]),
+  )
   const ctx: ListContext = {
     isNew,
     isHeld,
@@ -251,26 +262,19 @@ export function statusPage(
     isTurnRunning: s.presence.isTurnRunning && turn.is === 'fresh',
     now,
   }
-  /** A done fold's rows draw no child, since a child of a subject that is not shown draws with no subject above it. */
+  /** Rows the page draws with no child under them: a counts fold's, and a seen subject in its milestone's place. */
   const foldCtx: ListContext = { ...ctx, running: [] }
-  const { loose, settled } = unplacedChildren(o?.children ?? [], {
-    subjects,
-    shownIds,
-    milestoneOf,
-    isSettled: c => isChildSettled(c, now, look),
-    running,
+  const loose = running.flatMap((child): LooseChild[] => {
+    if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? '')) return []
+    const holder = subjects.find(x => x.id === child.subjectId)
+    return [{ child, milestoneId: holder === undefined ? null : milestoneOf(holder) }]
   })
   /** Loose running work drawn first in a milestone's rows, or with `null` first in the list after the goal. */
   const looseRows = (milestoneId: string | null, depth: number): StatusRow[] =>
     loose.filter(l => l.milestoneId === milestoneId).map(l => childRow(l.child, null, depth))
   const otherRows = buildOtherRows({
-    hasMilestones,
-    otherShown,
-    otherFolded,
-    otherUnseenClosed,
-    otherNewClosed,
-    settled,
-    looseRows,
+    other: otherWork,
+    looseRows: hasMilestones ? looseRows(null, 0) : [],
     ctx,
     foldCtx,
     isUnneeded,
@@ -280,7 +284,7 @@ export function statusPage(
   const g = goalParts.goal
   const listRows: StatusRow[] = [
     ...(hasMilestones ? [] : looseRows(null, 0)),
-    ...foldedPartRows('', top, ctx, foldCtx, 0, hasMilestones ? [] : settled),
+    ...partWithFolds('', top, ctx, 0),
     ...(otherRows.length > 0
       ? [
           { kind: 'part' as const, id: 'other', depth: 0, text: OTHER_WORK, description: null, isTitle: false },
@@ -300,9 +304,7 @@ export function statusPage(
     underMilestones,
     loose,
     looseRows,
-    running,
     look,
-    now,
     isNew,
     ctx,
     foldCtx,
@@ -323,7 +325,9 @@ export function statusPage(
   )
 }
 
-/** The subjects a look counts as seen while `row` is on screen. */
-export function seenSubjectIds(row: StatusRow): string[] {
-  return row.kind === 'subject' ? [row.id] : row.kind === 'fold' || row.kind === 'done-fold' ? row.subjectIds : []
+/** The subjects and delegates a look counts as seen while `row` is on screen, by id. */
+export function seenWorkIds(row: StatusRow): string[] {
+  if (row.kind === 'fold') return row.workIds
+
+  return row.kind === 'subject' || row.kind === 'child' ? [row.id] : []
 }

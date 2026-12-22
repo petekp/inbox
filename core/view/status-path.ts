@@ -102,7 +102,6 @@ export function workJoints(rows: readonly StatusRow[], line: PathLine): WorkJoin
 
 type SpacedMilestone = {
   id: string
-  foldId: string | null
   foldCount: number
   rows: StatusRow[]
   text: string | null
@@ -112,16 +111,15 @@ type SpacedMilestone = {
 /**
  * Whether a look leaves a step's space above the milestone at `n`: under a milestone that draws more than its name, so a
  * milestone's work sits closer to its own name than to the next milestone. Under a milestone that draws only its name,
- * such as a done one folded to its name, the next sits on the adjacent line. The Later label always has space above it.
+ * such as a done one the person has seen, the next sits on the adjacent line. The Later label always has space above it.
  */
 export function isSpacedAbove(
   milestones: readonly (SpacedMilestone & { startsLater: boolean })[],
   n: number,
-  isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed = () => false,
 ): boolean {
   const drawsNameOnly = (m: SpacedMilestone) =>
-    m.text === null && m.was === null && milestoneRows(m, isUnfolded, isCollapsed).length === 0
+    m.text === null && m.was === null && milestoneRows(m, isCollapsed).length === 0
   const above = milestones[n - 1]
   const m = milestones[n]
 

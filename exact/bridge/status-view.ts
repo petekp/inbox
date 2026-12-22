@@ -16,15 +16,11 @@ import {
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
 import { milestoneRows, unfoldedRows, hasTreeDown } from '../../core/view/status-folds'
-import type { EarlierPresses } from '../../core/view/status-folds'
-
-/** Exact lists every row of an open done fold, since its contracts have no Show earlier control. */
-const ALL_EARLIER: EarlierPresses = () => Infinity
 import { goalKeyPlan, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
-import { seenSubjectIds, WAS_PREFIX } from '../../core/view/status-page'
+import { seenWorkIds, WAS_PREFIX } from '../../core/view/status-page'
 import type { Result } from '../app.contract'
 
 type Inbox = Result<'loadInbox'>
@@ -60,7 +56,7 @@ export function projectStatus(
   const unfolded = (id: string) => options.folds.includes(id)
   const collapsed = (id: string) => options.collapsed.includes(id)
   const plans = new Map(
-    statusKeyRows(page, unfolded, collapsed, ALL_EARLIER).map(p => [p.id, p.keys.map(key => action(key, offer))]),
+    statusKeyRows(page, unfolded, collapsed).map(p => [p.id, p.keys.map(key => action(key, offer))]),
   )
   const line = (id: string, title: string, values: Partial<Line> = {}): Line => ({
     seen: [],
@@ -100,7 +96,7 @@ export function projectStatus(
     if (r.kind === 'subject')
       return line(r.id, r.name, {
         kind: r.kind,
-        seen: seenSubjectIds(r),
+        seen: seenWorkIds(r),
         depth: r.depth,
         mark: r.mark,
         color: toneColor(r.tone),
@@ -128,7 +124,7 @@ export function projectStatus(
     if (r.kind === 'child')
       return line(r.id, r.name, {
         kind: r.kind,
-        seen: seenSubjectIds(r),
+        seen: seenWorkIds(r),
         depth: r.depth,
         mark: r.mark,
         color: toneColor(r.tone),
@@ -145,19 +141,11 @@ export function projectStatus(
         foldOpen: unfolded(r.id),
         ...extras,
       })
-    if (r.kind === 'done-fold')
-      return line(r.id, r.text, {
-        kind: r.kind,
-        seen: seenSubjectIds(r),
-        depth: r.depth,
-        foldOpen: unfolded(r.id),
-        ...extras,
-      })
     if (r.kind === 'more')
       return line(r.id, r.text, { kind: r.kind, depth: r.depth, branch: r.branch ?? '', ...extras })
     return line(r.id, r.text ?? '', {
       kind: r.kind,
-      seen: seenSubjectIds(r),
+      seen: seenWorkIds(r),
       depth: r.depth,
       mark: 'mark' in r ? r.mark : '',
       color: toneColor('tone' in r ? r.tone : undefined),
@@ -168,15 +156,15 @@ export function projectStatus(
     })
   }
   const goal = page.goal
-  const fold = goal?.milestonesFold
-  const rows: Line[] = fold ? [line(fold.id, fold.text, { kind: 'done-fold', foldOpen: unfolded(fold.id) })] : []
-  const shown = shownMilestones(goal, unfolded)
+  const milestonesLine = goal?.milestonesLine ?? null
+  const rows: Line[] = milestonesLine === null ? [] : [line('goal milestones', milestonesLine)]
+  const shown = shownMilestones(goal)
   /** A met goal's milestones and their work start at its text column, a mark in. */
   const inset = goal?.mark ? MARK_PT : 0
   let prevBelow = 0
   let prevLine = ''
   for (const [mIndex, m] of shown.entries()) {
-    const mRows = milestoneRows(m, unfolded, collapsed, ALL_EARLIER)
+    const mRows = milestoneRows(m, collapsed)
     const mPads = milestoneRowPads(m, mRows)
     const joints = workJoints(mRows, m.line)
     const mPad = milestonePadPt(m)
@@ -191,14 +179,14 @@ export function projectStatus(
       )
     }
     const spaceAbove =
-      mIndex > 0 && !m.startsLater && isSpacedAbove(shown, mIndex, unfolded, collapsed)
+      mIndex > 0 && !m.startsLater && isSpacedAbove(shown, mIndex, collapsed)
         ? milestoneSpacePt(prevBelow, m)
         : 0
     const x = m.subject
     rows.push(
       line(m.id, m.name, {
         kind: 'milestone',
-        seen: x ? seenSubjectIds(x) : [],
+        seen: x ? seenWorkIds(x) : [],
         mark: m.mark,
         color: toneColor(m.tone),
         bold: m.isBold,
@@ -216,8 +204,8 @@ export function projectStatus(
         pathLine: m.line ?? '',
         pathAbove: m.startsLater ? '' : prevLine,
         hasChildren: mRows.length > 0 && m.line === null,
-        foldCount: m.foldId !== null ? 0 : m.foldCount,
-        foldOpen: m.foldId !== null ? unfolded(m.foldId) : m.foldCount > 0 && !collapsed(m.id),
+        foldCount: m.foldCount,
+        foldOpen: m.foldCount > 0 && !collapsed(m.id),
       }),
     )
     for (const [rIndex, r] of mRows.entries()) {
@@ -234,13 +222,13 @@ export function projectStatus(
     prevBelow = milestoneGroupPadBelow(m, mRows)
     prevLine = m.line ?? ''
   }
-  const list = unfoldedRows(page.rows, unfolded, collapsed, ALL_EARLIER)
+  const list = unfoldedRows(page.rows, unfolded, collapsed)
   const listPads = statusRowPads(list)
   for (const [index, r] of list.entries()) {
     if (r.kind === 'part') {
       const aboveBelow = index === 0 ? prevBelow : listPads[index - 1]!.below
       const nextAbove = listPads[index + 1]?.above ?? LIST_GAP_PT / 2
-      const needsSectionGap = index > 0 || shown.length > 0 || !!fold
+      const needsSectionGap = index > 0 || shown.length > 0 || milestonesLine !== null
       rows.push(
         row(r, {
           padTop: 0,

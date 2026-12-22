@@ -65,9 +65,5 @@ export const shape = (rows: StatusRow[]) =>
               ? `== ${r.text}`
               : r.kind === 'counts'
                 ? `${countsText(r.counts)} ›`
-                : r.kind === 'done-fold'
-                  ? `› ${r.text}`
-                  : r.kind === 'earlier'
-                    ? r.text
-                    : `${r.mark} ${r.text}`,
+                : `${r.mark} ${r.text}`,
   )

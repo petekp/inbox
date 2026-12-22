@@ -42,10 +42,6 @@ function rowText(r: StatusRow): string[] {
       return [r.branch === null ? `  ${r.text}` : `${'  '.repeat(r.depth - 1)}  └ ${r.text}`]
     case 'fold':
       return [`${pad}${r.mark} ${r.text}`]
-    case 'done-fold':
-      return [`${pad}› ${r.text}`]
-    case 'earlier':
-      return [`${pad}${r.text}`]
     case 'part':
       return [r.text === null ? '──' : `── ${r.text}`, ...(r.description ? [r.description] : [])]
     case 'counts':
@@ -53,20 +49,15 @@ function rowText(r: StatusRow): string[] {
   }
 }
 
-/**
- * A milestone in the goal's path: the Later label above the first one under Later, and › after
- * a done milestone folded to its name, whose rows stay folded.
- */
+/** A milestone in the goal's path, with the Later label above the first one under Later. */
 function milestoneText(m: MilestoneRow): string[] {
-  const fold = m.foldId ? ' ›' : ''
-
   return [
     ...(m.startsLater ? [LATER_TEXT] : []),
-    `${m.mark} ${nameLine(m.name, m.subject?.stall ?? null)}${fold}`,
+    `${m.mark} ${nameLine(m.name, m.subject?.stall ?? null)}`,
     ...(m.text ? [`  ${m.text}`] : []),
     ...(m.subject?.merged ? [`  ${mergedLine(m.subject.merged, () => true)}`] : []),
     ...(m.was ? [`  ${WAS_LABEL}${m.was}`] : []),
-    ...milestoneRows(m, () => false).flatMap(rowText),
+    ...milestoneRows(m).flatMap(rowText),
   ]
 }
 

@@ -14,11 +14,9 @@ export function paneMilestoneSpace({
   look,
   Box,
   statusPartLine,
-  isUnfolded,
   isCollapsed,
 }: Pick<PaneBase, 'look' | 'Box'> & {
   statusPartLine: (id: string, text: string, isFirst: boolean) => Drawn
-  isUnfolded: (id: string) => boolean
   isCollapsed: IsCollapsed
 }) {
   /**
@@ -36,7 +34,7 @@ export function paneMilestoneSpace({
   /** An empty line `lines` tall. */
   const space = (key: string, lines: number): Drawn => ({ el: <Box key={key} height={lines} />, lines: exactly(lines) })
   /** The padding under a milestone's group on desktop, in points. */
-  const padUnder = (m: MilestoneRow) => milestoneGroupPadBelow(m, milestoneRows(m, isUnfolded, isCollapsed))
+  const padUnder = (m: MilestoneRow) => milestoneGroupPadBelow(m, milestoneRows(m, isCollapsed))
   /**
    * The Later label above milestone `n`. On desktop it sits half of `SECTION_GAP_PT` under the row above, as around a
    * rule, and `HEAD_GAP_PT` over the milestone, as a heading does. The terminal keeps a blank line above it.
@@ -52,7 +50,7 @@ export function paneMilestoneSpace({
   }
   /** The space above milestone `n` when it stands apart from the milestone above. */
   const spaceAboveOf = (milestones: MilestoneRow[], n: number) =>
-    isSpacedAbove(milestones, n, isUnfolded, isCollapsed) ? [gap(milestones, n)] : []
+    isSpacedAbove(milestones, n, isCollapsed) ? [gap(milestones, n)] : []
 
   /** The padding under the last of `milestones` on desktop, in points, which a section's space below counts. */
   const padUnderLast = (milestones: MilestoneRow[]) => {

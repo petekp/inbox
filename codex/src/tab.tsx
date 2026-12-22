@@ -4,7 +4,7 @@ import { COLLAPSE_KEY, FOLD_ALL_KEY, helpVersionText, UNDO_KEY } from '../../cor
 import { DEMO_NOTICE, bannerOf, READING_TEXT } from '../../core/view/banners'
 import { isRowTab, shownTabs } from '../../core/view/tabs'
 import { tabState, handoff, root, instanceAbort } from './tab-state'
-import { noteShownRows, rowsInView, SUBJECTS_ATTRIBUTE } from './tab-shown'
+import { noteShownRows, rowsInView, WORK_ATTRIBUTE } from './tab-shown'
 import type { Kept, Lists } from './tab-state'
 import type { DrawnPrs } from './tab-pr-steps'
 import { NO_FOLD } from './tab-closed-steps'
@@ -84,7 +84,7 @@ function App({
           <Prs v={v} prs={prs} fold={folds.pr ?? NO_FOLD} now={now} />
         ) : null
       ) : (
-        <StatusTab v={v} drawn={status ?? { head: [], fold: [], goal: [], later: [], rows: [], folded: {} }} />
+        <StatusTab v={v} drawn={status ?? { head: [], milestonesLine: [], goal: [], later: [], rows: [], folded: {} }} />
       )}
       <footer>
         {tabState.isDemo || !DEMO_BUTTON ? null : (
@@ -166,8 +166,8 @@ const watchAnswers = watchAnswerWidths(root, draw, instanceAbort.signal)
 /** Notes the Status subject rows on screen now, while the tab shows the real Status, for the look under way. The demo's ids name sample rows. */
 function noteStatusInView() {
   if (!tabState.isActive || tabState.isDemo || tabState.ui.tab !== 'overview' || tabState.ui.isHelpShown) return
-  const rows = Array.from(root.querySelectorAll(`[${SUBJECTS_ATTRIBUTE}]`), el => ({
-    subjects: el.getAttribute(SUBJECTS_ATTRIBUTE) ?? '',
+  const rows = Array.from(root.querySelectorAll(`[${WORK_ATTRIBUTE}]`), el => ({
+    work: el.getAttribute(WORK_ATTRIBUTE) ?? '',
     top: el.getBoundingClientRect().top,
   }))
   noteShownRows(rowsInView(rows, window.innerHeight), Date.now())

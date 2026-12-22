@@ -197,7 +197,7 @@ names what the session is focused on now, then each part of the work with
 where it stands. A part idle for a day says how long. Subagents and other work
 running under a part show beneath it. A part that waits on a question or task
 of yours says so, and View opens it. Once you've seen finished work,
-it folds into a count you can open.
+it leaves the page.
 
 You can set a goal with a finish line, such as "2.5 in the store". The page
 then groups the work under the goal's milestones, and the inbox keeps the goal

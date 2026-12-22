@@ -1,5 +1,4 @@
 import type { BannerTone } from '../../core/view/tones'
-import type { CellNesting } from '../../core/view/layout'
 import { ago, cellWidth } from '../../core/domain/text'
 import { actionLabel, fieldExit, replyHint, ROW_COPY } from '../../core/view/rows'
 import { actionLines } from '../../core/view/action-plan'
@@ -36,14 +35,14 @@ import type { PanelScreen, PanelUi, Style, Tone } from './panel'
 /** The tint a row's title, lead and mark take, at its strength now. */
 type Tint = { tone: 'key' | 'done' | 'muted' | 'error'; share: number }
 
-/** `nesting` is how the Status rows step in at the panel's width, which a row drawn narrower keeps. */
+/** `step` is how many cells the Status rows step in at the panel's width, which a row drawn narrower keeps. */
 export type Draw = {
   screen: PanelScreen
   ui: PanelUi
   width: number
   now: number
   style: Style
-  nesting: CellNesting
+  step: number
 }
 
 /** `inner` in a rounded box in the tone, filled with its tint. Each inner line fits `width - 4` cells. */

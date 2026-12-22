@@ -1,8 +1,7 @@
 import { statusSyncText } from '../core/domain/status-freshness'
 import { isOpen, NAME_WORDS, wordCount } from '../core/domain/status-limits'
 import { isChildRunning, isChildShown } from '../core/domain/status-children'
-import { drawnStatusRows, statusListRows } from '../core/view/status-folds'
-import { seenSubjectIds } from '../core/view/status-page'
+import { statusListRows } from '../core/view/status-folds'
 import { NAMED_FOLD_TEXT, namedFoldMore } from '../core/view/status-page-parts'
 import type { SessionStatus, Subject } from '../types'
 import { CHANGING_KEYS, factPattern, rightStatuses } from './status-facts'
@@ -404,18 +403,12 @@ const FIXED_RULES: Rule[] = [
     id: 'finished-named',
     reads: 'facts',
     property: 10,
-    text: 'Every piece that finished or was dropped since the last look is drawn as a row, named or counted in the "Done:" or "Dropped:" line, or folded under a met goal\'s milestones.',
+    text: 'Every piece that finished or was dropped since the last look is drawn as a row, or named or counted in the "Done:" or "Dropped:" line.',
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       const look = o?.lastLookAt ?? null
-      const rows = drawnStatusRows(result.page, () => false)
+      const rows = statusListRows(result.page)
       const drawn = new Set(rows.flatMap(r => (r.kind === 'subject' ? [r.id] : [])))
-      const shown = new Set(rows)
-      const behindMetFold = new Set(
-        statusListRows(result.page)
-          .filter(r => !shown.has(r))
-          .flatMap(seenSubjectIds),
-      )
       /** The names every line for `status` shows, and how many more those lines count, across the parts of the list. */
       const lineOf = (status: 'done' | 'dropped') => {
         const lines = rows.flatMap(r =>
@@ -433,7 +426,7 @@ const FIXED_RULES: Rule[] = [
       const missing = shownOf(o)
         .flatMap(s => (s.status === 'done' || s.status === 'dropped' ? [{ ...s, status: s.status }] : []))
         .filter(s => look === null || s.changedAt > look)
-        .filter(s => !drawn.has(s.id) && !behindMetFold.has(s.id) && !lines[s.status].names.has(s.name))
+        .filter(s => !drawn.has(s.id) && !lines[s.status].names.has(s.name))
       return (['done', 'dropped'] as const).flatMap(status => {
         const left = missing.filter(s => s.status === status)
         const counted = lines[status].hidden

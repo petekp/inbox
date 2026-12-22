@@ -184,8 +184,9 @@ export type SessionStatus = {
   /** When the person last looked: the last time a look ended. Null before the first look. */
   lastLookAt: number | null
   /**
-   * The subjects the last look did not show since they last changed, each with when the person last saw it, or null
-   * for never. Every other subject that changed by `lastLookAt` counts as seen.
+   * The subjects the last look did not show since they last changed, and the finished delegates linked to no subject it
+   * did not show since they finished, each with when the person last saw it, or null for never. All other work that
+   * changed by `lastLookAt` counts as seen.
    */
   missedInLastLook: Record<string, number | null>
   /** The look in progress, while the Status tab is shown. Null otherwise. */
@@ -1061,8 +1062,6 @@ export type UiState = {
   /** One entry for each Show earlier press under a fold's Closed list, which lists `CLOSED_PAGE` more lines for each. */
   closedAll: FoldKind[]
   statusUnfolded: string[]
-  /** How many times the person pressed Show earlier in each open done fold, by the fold's id. */
-  statusEarlier: Record<string, number>
   optionsShown: string[]
 
   typing: string | null

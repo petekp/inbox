@@ -211,7 +211,7 @@ _Avoid_: step, phase
 Work that runs apart from the session's turn: a subagent, a workflow run or a
 Herdr delegate. A background command or Monitor task is not one: it is how the
 agent watches work, and the work it watches has its own row. A child shows under
-its subject while it runs, and leaves when it ends. A delegate that finished stays, marked ✓, until seen; under no milestone it folds at once. Code follows it from the
+its subject while it runs, and leaves when it ends. A delegate that finished stays, marked ✓, until seen. Code follows it from the
 host's events and from Herdr. The inbox model only links it to a subject. While
 an open subject's only child has the same name, ignoring case, spaces, hyphens and
 underscores, the Status draws no row for the child, and the subject's row shows
@@ -232,20 +232,11 @@ _Avoid_: age
 The last time the person left the Status after it showed for at least five
 seconds. A shorter pass through the tab counts nothing. A row counts as seen
 when the last look that showed it came after its last change. A seen row leaves
-out its merged and Prev lines. A seen done row folds into its part's done fold,
-and so does any finished delegate no subject holds,
-a seen dropped row leaves the page, and a seen open row may fold into "○ N
-more". Under Other work, a seen open row the goal does not need folds into the
+out its merged and Prev lines. A seen done or dropped row leaves the page, and so does
+any seen finished delegate. A seen open row may fold into "○ N more". Under Other work, a seen open row the goal does not need folds into the
 count of its mark, or leaves the page when it is queued. The code keeps its
 time in `lastLookAt`, and the rows it did not show in `missedInLastLook`.
 _Avoid_: Seen line, look line
-
-**Done fold**:
-The line on the Status that counts seen finished work it does not draw, as "3
-done", with the chevron after it and no mark. Pressing it lists those rows under it,
-one step in, as the Closed fold lists closed items, and pressing it again folds
-them. One row draws as itself, never behind a fold.
-_Avoid_: done row, done count
 
 **Parent fold**:
 A subject or milestone on the Status folded by a press on its name, which hides

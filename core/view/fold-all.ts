@@ -5,6 +5,7 @@ import { openPrViews } from './pr-views'
 import { prRowWaits } from './pr-rows'
 import { NEEDS_YOU_GROUPS } from './rows'
 import type { SessionView } from './session-view'
+import { shownMilestones } from './status-goal-page'
 import type { StatusRow } from './status-page'
 import type { ShownTab } from './tabs'
 
@@ -12,7 +13,7 @@ import type { ShownTab } from './tabs'
 type TabFolds = {
   /** The Closed folds of Asks and Finds, by group, and the PRs tab's. */
   closed: FoldKind[]
-  /** The Status's done folds, by id: a done fold, a done milestone folded to its name, a met goal's milestones. */
+  /** The Status's counts fold, by id. */
   statusFolds: string[]
   /** The Status parents that fold their rows behind their name, by id. */
   parents: string[]
@@ -36,22 +37,16 @@ type FoldAllChange = {
 
 const statusFoldsOf = (view: SessionView): Pick<TabFolds, 'statusFolds' | 'parents'> => {
   const page = view.statusPage
-  const milestones = page.goal?.milestones ?? []
+  const milestones = shownMilestones(page.goal)
   const rows = [...milestones.flatMap(m => m.rows), ...page.rows]
-  const listed = rows.flatMap((r): StatusRow[] =>
-    r.kind === 'done-fold' || r.kind === 'counts' ? [r, ...r.rows] : [r],
-  )
-  const foldIds = [
-    ...(page.goal?.milestonesFold ? [page.goal.milestonesFold.id] : []),
-    ...milestones.flatMap(m => (m.foldId === null ? [] : [m.foldId])),
-    ...listed.filter(r => r.kind === 'done-fold' || r.kind === 'counts').map(r => r.id),
-  ]
+  const listed = rows.flatMap((r): StatusRow[] => (r.kind === 'counts' ? [r, ...r.rows] : [r]))
+  const foldIds = rows.filter(r => r.kind === 'counts').map(r => r.id)
   const parentIds = [
     ...milestones.filter(m => m.foldCount > 0).map(m => m.id),
     ...listed.filter(r => r.kind === 'subject' && r.foldCount > 0).map(r => r.id),
   ]
 
-  return { statusFolds: [...new Set(foldIds)], parents: [...new Set(parentIds)] }
+  return { statusFolds: foldIds, parents: [...new Set(parentIds)] }
 }
 
 /** The folds `tab` draws in `view`. A row that has settled draws no collapse, so it is left out. */

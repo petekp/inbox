@@ -4,7 +4,7 @@ import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import type { ReportedLook } from '../../core/domain/status-children'
 import { statusListRows } from '../../core/view/status-folds'
-import { seenSubjectIds } from '../../core/view/status-page'
+import { seenWorkIds } from '../../core/view/status-page'
 import type { StatusPage } from '../../core/view/status-page'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { SessionView } from '../../core/view/session-view'
@@ -72,9 +72,9 @@ export function isPaneShown(
 
 /**
  * The Status rows as the list lays them out at rest: each row's first line, from the list's first block, with the
- * subjects it stands for, and the height of all the blocks. `room` is the list's height between its edge fades.
+ * subjects and delegates it stands for, by id, and the height of all the blocks. `room` is the list's height between its edge fades.
  */
-type StatusPlaced = { rows: { top: number; subjects: string[] }[]; height: number; room: number }
+type StatusPlaced = { rows: { top: number; work: string[] }[]; height: number; room: number }
 
 /**
  * Where each Status row sits in the list, from the heights the look measured. Null while a block has no measured
@@ -87,26 +87,26 @@ export function statusPlaced(
   room: number,
 ): StatusPlaced | null {
   const standIns = (page.goal?.milestones ?? []).flatMap(m =>
-    m.subject ? [[m.id, seenSubjectIds(m.subject)] as const] : [],
+    m.subject ? [[m.id, seenWorkIds(m.subject)] as const] : [],
   )
-  const subjects = new Map([...statusListRows(page).map(r => [r.id, seenSubjectIds(r)] as const), ...standIns])
+  const work = new Map([...statusListRows(page).map(r => [r.id, seenWorkIds(r)] as const), ...standIns])
   const rows: StatusPlaced['rows'] = []
   let y = 0
   for (const { block, above } of spacesOf(blocks, () => false)) {
     const height = heightOf(block.id)
     if (height === undefined) return null
     y += above
-    const ids = subjects.get(block.id) ?? []
-    if (ids.length > 0) rows.push({ top: y + padOf(block), subjects: ids })
+    const ids = work.get(block.id) ?? []
+    if (ids.length > 0) rows.push({ top: y + padOf(block), work: ids })
     y += height
   }
 
   return { rows, height: y, room }
 }
 
-/** The subjects whose row's first line lies between the edge fades with the list scrolled `scrollY` down. */
+/** The subjects and delegates whose row's first line lies between the edge fades with the list scrolled `scrollY` down. */
 export function inViewAt({ rows, room }: StatusPlaced, scrollY: number): string[] {
-  return rows.filter(r => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap(r => r.subjects)
+  return rows.filter(r => r.top >= scrollY && r.top - scrollY + LINE_HEIGHT <= room).flatMap(r => r.work)
 }
 
 /**
