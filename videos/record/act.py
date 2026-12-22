@@ -1,56 +1,75 @@
 """Sends hand commands into the VM during a long take, and logs each on the recorder's clock.
 
+    python3 record/act.py <video> <take> --record                  starts recording the take in the VM
     python3 record/act.py <video> <take> <command> [<command> ...]
-    python3 record/act.py <video> <take> --mark <name>          logs a named moment, such as the end of a turn
+    python3 record/act.py <video> <take> --mark <name>             logs a named moment, such as the end of a turn
+    python3 record/act.py <video> <take> --stop                    stops the recording and copies it here
 
-Each command is one hand.js command, such as "key b" or "type Rename chargeCard". The log is
-takes/<video>/<take>.acts.jsonl, one line per command, with the host time hand.js acknowledged it, which is
-within a few milliseconds of the input event. Start the recorder for <take> separately and stop it
-with SIGINT.
+Each command is one hand.js command, such as "key b" or "type Rename chargeCard", or "wait <seconds>". The log is
+takes/<video>/<take>.acts.jsonl, one line per command, with the VM's clock as hand.js finished it.
 
-VM names the tart VM, inbox-ui by default. VM_HOST names its SSH address, admin@<ip> by default from `tart ip`.
+guest.py names the settings that choose the VM.
 """
 import json
 import os
-import subprocess
 import sys
 import time
 
+import guest
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 TAKES = os.path.join(os.path.dirname(HERE), 'takes')
-VM = os.environ.get('VM', 'inbox-ui')
 
 
-def vm_host():
-    if os.environ.get('VM_HOST'):
-        return os.environ['VM_HOST']
-    ip = subprocess.run(['tart', 'ip', VM], capture_output=True, text=True, check=True).stdout.strip()
-    return f'admin@{ip}'
+def is_mouse(command):
+    return command.startswith(('click ', 'move '))
 
 
 def main():
     video, take, *commands = sys.argv[1:]
-    os.makedirs(os.path.join(TAKES, video), exist_ok=True)
-    log = open(os.path.join(TAKES, video, take + '.acts.jsonl'), 'a')
-    if commands[:1] == ['--mark']:
-        log.write(json.dumps({'mark': commands[1], 'at': time.monotonic()}) + '\n')
+    folder = os.path.join(TAKES, video)
+    os.makedirs(folder, exist_ok=True)
+    address = guest.host()
+    movie = f'{take}.mov'
+    if commands == ['--record']:
+        # A new recording starts a new log.
+        open(os.path.join(folder, f'{take}.acts.jsonl'), 'w').close()
+        log = guest.run(address, f'cd {guest.FOLDER} && (nohup ./record --display {movie} > {take}.log 2>&1 &) ; '
+                                 f'sleep 1.5; cat {take}.log')
+        if not log.startswith('recording'):
+            raise SystemExit(f'nothing is recording: {log}')
+        print(log, end='')
         return
-    hand = subprocess.Popen(['ssh', '-o', 'BatchMode=yes', vm_host(), 'osascript -l JavaScript hand.js'],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    if commands == ['--stop']:
+        # The recorder may have failed already, so there may be nothing left to stop.
+        guest.run(address, f"pkill -INT -f '[r]ecord --display {movie}' || true")
+        print(guest.run(address, f'cd {guest.FOLDER} && while pgrep -qf "[r]ecord --display {movie}"; do sleep 0.2; done; '
+                                 f'cat {take}.log'), end='')
+        for name in (movie, f'{take}.json'):
+            guest.fetch(address, name, folder)
+        guest.run(address, f'cd {guest.FOLDER} && rm {movie} {take}.json {take}.log')
+        return
+
+    log = open(os.path.join(folder, f'{take}.acts.jsonl'), 'a')
+    hand = guest.Hand(address)
+    mouse = guest.VncHand(hand) if os.environ.get('VM_VNC') and any(is_mouse(c) for c in commands) else hand
+    if commands[:1] == ['--mark']:
+        log.write(json.dumps({'mark': commands[1], 'at': hand.send('clock')}) + '\n')
+        hand.close()
+        return
     for command in commands:
-        hand.stdin.write(command + '\n')
-        hand.stdin.flush()
-        ack = hand.stdout.readline().strip()
-        at = time.monotonic()
-        if not ack.startswith('ok '):
-            sys.exit(f'act: {command}: {ack}')
+        if command.startswith('wait '):
+            time.sleep(float(command.split(' ')[1]))
+            continue
+        at = (mouse if is_mouse(command) else hand).send(command)
         log.write(json.dumps({'command': command, 'at': at}) + '\n')
         log.flush()
-        print(f'{command}')
+        print(command)
         if command.startswith(('key ctrl+', 'key cmd+')):
             time.sleep(0.25)
-    hand.stdin.close()
-    hand.wait()
+    if mouse is not hand:
+        mouse.close()
+    hand.close()
 
 
 main()

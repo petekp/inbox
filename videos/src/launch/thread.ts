@@ -1,7 +1,7 @@
 // The drawn thread in beats 1 to 6: the lines an agent writes while it works, and when each one appears.
 //
 // The text is written for the video. Its questions, idea and unmentioned insight are the ones the real session in
-// beats 7 to 10 brings to the inbox.
+// beats 7 to 11 brings to the inbox.
 
 type LineKind = 'user' | 'say' | 'tool' | 'out' | 'add' | 'del' | 'think' | 'blank'
 
@@ -35,7 +35,7 @@ const FLOOD: Line[] = [
   line('say', 'turns hand tracking into taps. I will add pinchToDismiss() beside createView().'),
   blank,
   line('tool', 'Update(src/glances.js)'),
-  line('out', 'Added 7 lines'),
+  line('out', 'Added 6 lines'),
   line('add', '38 + export function pinchToDismiss(view, lookedAt) {'),
   line('add', '39 +   return onTap(() => {'),
   line('add', '40 +     const glance = lookedAt()'),
@@ -94,7 +94,7 @@ const FLOOD: Line[] = [
   line('say', 'a fading glance steps a little instead of fading smoothly.', 'note'),
   blank,
   line('tool', 'Update(src/view/fade.js)'),
-  line('out', 'Added 9 lines'),
+  line('out', 'Added 8 lines'),
   line('add', '14 + export function fadeOut(glance, ms = 180) {'),
   line('add', '15 +   const start = performance.now()'),
   line('add', '16 +   return now => {'),
@@ -138,7 +138,7 @@ const FLOOD: Line[] = [
   line('out', '✔ 4 tests passed'),
   blank,
   line('tool', 'Update(README.md)'),
-  line('out', 'Added 4 lines'),
+  line('out', 'Added 3 lines'),
   line('add', '12 + ## Dismissing a glance'),
   line('add', '13 + Look at a glance and pinch, or say "dismiss".'),
   line('add', '14 + Say "dismiss all" to clear every glance.'),
@@ -212,6 +212,21 @@ export function threadLines(s: ThreadStarts): TimedLine[] {
 
   return [...opening, ...flood, ...reply, ...followUp]
 }
+
+/** Whether the agent is still writing at second `t`: from each message you send to the last line of its answer. */
+export function isWorking(s: ThreadStarts, t: number): boolean {
+  const lines = threadLines(s)
+  const replySent = numberedReplyTyping(s).sentAt
+  const turns = [
+    { from: s['starts-simple'] + FIRST_PROMPT_TYPING.sentAt, lines: lines.filter(l => l.appear < replySent) },
+    { from: replySent, lines },
+  ]
+  return turns.some(turn => t >= turn.from && t < Math.max(...turn.lines.map(l => l.appear)) + LINE_IN)
+}
+
+/** The session's name in its tab, which the first message gives it. */
+export const sessionTitle = (s: ThreadStarts, t: number) =>
+  t < s['starts-simple'] + FIRST_PROMPT_TYPING.sentAt ? 'Claude Code' : 'Pinch to dismiss glances'
 
 /** The growth rate at which a flood starting at FLOOD_START_RATE lines a second streams `count` lines in `seconds`. */
 function growthFor(count: number, seconds: number): number {

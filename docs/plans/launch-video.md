@@ -1,10 +1,10 @@
 # Launch video
 
-Status: built. The video is ready to publish. The `launch` cut tells the story below with Pete's captions. Its sample project is Visor, an agent you wear in AR glasses. Its takes were recorded in the VM on main at `f75d5c4` with the AR demo rows, and every press in them is a click. Release v0.2.5 ships that build with those demo rows.
+Status: built. The `launch` cut tells the story below with Pete's captions. Its sample project is Visor, an agent you wear in AR glasses. Its takes were recorded in the VM on `next` at `0d70fbf`, version 0.10.1, and every press in them is a click.
 
-An 81.5-second video. It shows how much an agent's thread asks you to track, then shows the inbox taking that over in all three apps. It has no voiceover. Short captions carry the words, so it works muted in a feed. Every press is a click, and the pointer is on screen.
+An 87-second video. It shows how much an agent's thread asks you to track, then shows the inbox taking that over: in Claude Code in Herdr first, then side by side in three more apps. It has no voiceover. Short captions carry the words, so it works muted in a feed. Every press is a click, and the pointer is on screen.
 
-Pete chose to make the full cut first. A 30-second cut could follow, with beats 2, 7, 8, 11 and 12.
+Pete chose to make the full cut first. A 30-second cut could follow, with beats 2, 7, 8, 12 and 13.
 
 ## The story
 
@@ -12,14 +12,15 @@ A session starts simple. Then the replies pile up: tool calls, diffs and long pa
 
 So you reply point by point. You read back through the thread, type a numbered list into the prompt and send it. The agent answers each point and raises new ones, and you do it again. This is one of the biggest sources of friction in working with a coding agent.
 
-The inbox is the missing piece. It gives the agent one stable place to ask you, beside the conversation, in a form that is quick to scan. Each question comes with ready answers. Each finding comes with next steps such as Fix, Discuss and Reply. One click answers. Rows arrive and close on their own as the session moves.
+The inbox is the missing piece. It gives the agent one stable place to ask you, beside the conversation, in a form that is quick to scan. Each question comes with ready answers. Each finding comes with next steps such as Fix, Discuss and Reply. One click answers. Rows arrive and close on their own as the session moves. The Status shows where the whole piece of work stands.
 
-It works the same in Claude Code in Terminal, the Claude app and Codex in the ChatGPT app. Each app draws it in its own style.
+It works the same in Claude Code in Herdr, Claude Code in Terminal, the Claude app and Codex in the ChatGPT app. Each app draws it in its own style.
 
 Reasons for these choices:
 
+- **Herdr as the main demo.** Pete chose it over Claude Code in Terminal. Beats 1 to 6 draw it and beats 7 to 11 show it. Beat 12 still shows Terminal, the Claude app and Codex.
 - **A long opening.** The viewer has to feel how much the thread asks of them before the inbox means anything.
-- **A drawn opening.** Beats 1 to 6 show how much an agent writes and how much you have to remember, in any agent. A thread drawn in Remotion can be paced exactly, and it can mark what scrolls past while the text is still readable. A real recording sped up 8 times can't be read, and marks on moving footage are hard to place. The cut to real footage in beat 7 also marks where the product starts.
+- **A drawn opening.** Beats 1 to 6 show how much an agent writes and how much you have to remember. A thread drawn in Remotion can be paced exactly, and it can mark what scrolls past while the text is still readable. A real recording sped up 8 times can't be read, and marks on moving footage are hard to place. The cut to real footage in beat 7 also marks where the product starts.
 - **Clicks, not keys.** A pointer clicking shows cause and effect to a viewer who knows no keys. The VM's pointer does not show in the recordings, so the video draws it from each click's logged point and time.
 - **The question arriving live in beat 7.** The inbox adds and removes rows on its own. The viewer has to watch a question leave the conversation and land in the inbox.
 

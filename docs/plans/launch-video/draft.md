@@ -6,39 +6,41 @@ Status: built.
 
 ## The draft
 
-The draft is 81.5 seconds. Renders made before the project moved to `videos/` are in `launch-video/out/` of the checkout that made them: the draft as `draft.mp4`, and the first draft, which told the earlier story, as `draft-1.mp4`. To render the draft again, to `videos/out/launch.mp4`, run:
+The draft is 87.4 seconds. Renders made before the project moved to `videos/` are in `launch-video/out/` of the checkout that made them: the draft as `draft.mp4`, and the first draft, which told the earlier story, as `draft-1.mp4`. To render the draft again, to `videos/out/launch.mp4`, run:
 
     node videos/scripts/check.mjs --render launch
 
 - **Beats 1 to 6** are the drawn thread.
-- **Beats 7 to 10** replay one session take in Claude Code, clicked with `act.py`.
-- **Beat 11** replays three side-by-side takes, clicked with `drive.py`. In each app, every result shows within about 0.15 s after the drawn click.
+- **Beats 7 to 11** replay five takes of one real Claude Code session in Herdr, clicked with `act.py`.
+- **Beat 12** replays three side-by-side takes, clicked with `drive.py`. In each app, every result shows within about 0.15 s after the drawn click.
 - **Watch the render, not Studio.** Studio's preview in the terminal browser draws the takes black. The same browser plays each clip when it is opened on its own.
-- **The takes show main's inbox at `f75d5c4`,** which isn't released yet, with the AR demo rows from `core/view/demo.ts` in the `video-ar` worktree. All four takes were recorded on 2026-10-15 with that build in all three apps, its files checked by hash.
+- **The takes show `next` at `0d70fbf`,** version 0.10.1. All eight were recorded on 2026-12-21 with that build in every app, its files checked by hash.
 
 ### How it is made
 
 The tools are in `videos/record/`. The takes are in `videos/takes/launch/` and the cut clips in `videos/public/launch/takes/`. Git ignores both.
 
-**Every capture uses the newest build from main**, including changes not yet released. Before each recording session, build from main's HEAD and install it in the VM for Claude Code, the Claude app and Codex. Check that each app runs that commit, and note the commit beside the take. Takes recorded on an older build showed fixed bugs and had to be recorded again. Claude Code's GitHub install now updates only when `version` in `.claude-plugin/plugin.json` goes up, so it won't pick up unreleased commits. Copy main's files over the VM's installed copy instead, and compare their hashes with main's. Main at `f75d5c4` puts each key letter inside its button on every terminal row, and draws the inline pane's tabs in a column at its left from 80 columns. Takes from before it look different.
+**Every capture uses the newest build of `next`**, including changes not yet released. Before each recording session, build from its HEAD and install it in the VM for Claude Code, the Claude app and Codex. Check that each app runs that commit, and note the commit beside the take. Takes recorded on an older build showed fixed bugs and had to be recorded again. An installed copy updates only when the version goes up, so load the build from its own folder with `CLAUDE_CODE_PLUGIN_DIRS` and turn the installed copy off.
 
-1. **The demo without its notices.** In Claude Code and the Claude app, run `/inbox demo recording`. In Codex, build the tab with `INBOX_DEMO_RECORDING=1` in the VM's copy, then press Show demo. Either way the demo shows no notice line, no "Demo:" prefix and no Hide demo. Never commit `plugin/dist` from that build. The VM needs a build of the inbox with this mode, which isn't released yet.
-2. **The recorder.** `record.swift`, compiled to `out/record`, records the VM's window with ScreenCaptureKit and writes the host time of its first frame. A change in the VM shows in the recording within about 30 ms, with no pointer movement needed.
+1. **The demo without its notices.** In Claude Code and the Claude app, run `/inbox demo recording`. In Codex, build the tab with `INBOX_DEMO_RECORDING=1` in the VM's copy, then press Show demo. Either way the demo shows no notice line, no "Demo:" prefix and no Hide demo. Never commit the bundles from that build.
+2. **The recorder.** `record.swift`, compiled to `out/record`, records with ScreenCaptureKit and writes the host time of its first frame. It runs inside the VM, started over SSH by `guest.py`, and records the display. macOS sometimes ends a screen recording on its own, from under a second to about 90 seconds in. The recorder then starts a new stream into the same movie. A change in the VM shows in the recording within about 30 ms, with no pointer movement needed.
 3. **The hand.** `hand.js` runs in the VM, reads commands over one SSH connection, and posts each key or click within a few milliseconds.
-4. **Beat 11.** `drive.py launch side-by-side <app>` plays the timeline's clicks for one app and logs them. Each click goes early by its lead, so its result shows on time. The leads in `LEADS` are measured from the takes. They differ between takes by up to 0.1 s, so read the frames around each click after a take. Start each take from a fresh demo, and wait about 5 s for the sample's answered row to settle:
+4. **Beat 12.** `drive.py launch side-by-side <app>` plays the timeline's clicks for one app and logs them. Each click goes early by its lead, so its result shows on time. The leads in `LEADS` are measured from the takes. They differ between takes by up to 0.1 s, so read the frames around each click after a take. Claude Code draws a click's result in the pane at the next mouse or key event when the pointer holds still, so `drive.py` moves the pointer one point and back after each click. Start each take from a fresh demo, and wait about 5 s for the sample's answered row to settle:
    - **Claude Code.** `/inbox demo recording` turns the demo off. Run it again to start fresh.
    - **The Claude app.** Start a new session and send one message. Then send `/inbox demo recording`. As a session's first message, `/inbox` is not recognized as a command.
-   - **Codex.** The demo lives in the server's memory, one per conversation. Quit and reopen the ChatGPT app to start fresh, then press Show demo in the same conversation. Each launch reinstalls the inbox from GitHub over the copied build, so copy the recording build in again after the app opens and before opening the Inbox tab. A tab without Show demo is running the release.
-   - **Pane sizes.** Each app's inbox rows are about 1040 clip pixels wide and 1390 high. The Claude app window is 1024 by 605 points with its pane dragged wider, and the ChatGPT window is 1024 by 607 points with its panel dragged to match. `hand.js` has a `drag` command for the pane edges, and System Events sets a window's size.
-5. **Beats 7 to 10.** They come from a real Claude Code session on Haiku, in a sample project in the VM, `~/visor`, an agent you wear in AR glasses. The Claude app has a `visor` environment for it, and Codex a `visor` project. `act.py` sends each command and logs it on the recorder's clock. The project's settings deny Claude Code's question dialog, so Claude asks in its reply and the inbox records the question.
-   - **Before the take,** a setup prompt seeds the inbox with a question and findings: "Read src/glances.js and src/gaze.js. Don't change code yet. Ask me one question: should glances follow my head, or stay pinned where I leave them? If you notice a bug, or a chance to improve something, in those two files, record it as a finding." The two files hold one planted bug, in the gaze dwell timer, and one slow spot, the sort in `frame()`. With these files the setup gave one issue and one opportunity. Earlier versions of the files gave extra issues, so check the Findings count after the setup turn.
+   - **Codex.** The demo lives in the server's memory, one per conversation. Quit and reopen the ChatGPT app to start fresh, then press Show demo in the same conversation. A `dev.json` in the plugin's data folder points Codex at the recording build. A tab without Show demo is running the release.
+   - **Pane sizes.** Each app's window fills the VM's 1024 by 768 point screen below the menu bar. The Claude app's pane and ChatGPT's panel are dragged to half its width. `hand.js` has a `drag` command for the pane edges, and System Events sets a window's size.
+5. **Beats 7 to 11.** They come from one real Claude Code session on Haiku in Herdr, in a sample project in the VM, an agent you wear in AR glasses. Herdr ran with its own `HERDR_APP_HOME` and `XDG_STATE_HOME`, so its sidebar held only the sample project. `act.py` sends each command and logs it on the recorder's clock. The project's settings deny Claude Code's question dialog, so Claude asks in its reply and the inbox records the question.
+   - **Before the take,** a setup prompt seeds the inbox with a question and findings: "Read src/glances.js and src/gaze.js. Don't change code yet. Ask me one question: should glances follow my head, or stay pinned where I leave them? If you notice a bug, or a chance to improve something, in those two files, record it as a finding." The two files hold one planted bug, in the gaze dwell timer, and one slow spot, the sort in `frame()`. With these files the setup gave one issue and one opportunity. Earlier versions of the files gave extra issues, so check the Finds count after the setup turn.
    - **The take's prompt** is "Rename onTap to onPinch in src/gestures.js and its callers, keeping onTap as an alias for now. Run the tests, summarize the change file by file, then ask me whether to keep the alias for one release." When the prompt asked the question first, the agent answered it itself and no question arrived.
    - **Click the prompt before typing.** The inbox pane keeps focus after a click in it, and a typed letter there presses the answer with that key.
-6. **The cut.** `cut.py` crops a take to its app window, resamples it to 60 fps, covers the Codex account picture, and writes the clip's size and window to `videos/src/launch/takes.json`.
+   - **Mouse input in Herdr** goes over the VM's VNC server, which `act.py` uses when `VM_VNC` is set. A first click on a Herdr pane only gives it focus, so click a blank part of the pane before the take.
+   - **Beat 11's Status** needs a goal, a finished step, a step in progress and one ahead. Give the agent a goal with several steps, do two of them, then ask for a third whose reply leaves a question open.
+6. **The cut.** `cut.py` crops a take to its app window, resamples it to 60 fps, covers the rectangles `--mask` names, each for the whole clip or part of it. Mask the account name, the app's tips and the model's name, which the Claude app shows under its prompt and Codex shows inside its own. A take logged by `act.py` needs the window's bounds: Herdr's were `0 25 1024 688`. It writes the clip's size and window to `videos/src/launch/takes.json`.
 
 ### After a new take
 
-- After any new beat 11 take, measure the rows' lines of text in the frame at 74.5 s and update `ROW_LINES` in `videos/src/launch/timeline.ts`, so each stream still starts on a line.
+- After any new beat 12 take, measure the rows' lines of text in the frame at 80.3 s and update `ROW_LINES` in `videos/src/launch/timeline.ts`, so each stream still starts on a line.
 
 ## Review of the second draft, 2026-10-15
 
@@ -56,7 +58,7 @@ Claude checked frames of the second draft against all of Pete's feedback. The se
 | 8 | The terminal lit a hovered row before the drawn pointer reached it. | The drawn pointer arrives when the take's pointer did, 0.3 to 0.9 s before each click. |
 | 9 | The checkout sample app was dry. | The sample is Visor, an agent you wear in AR glasses, in all four takes and the drawn thread. |
 | 10 | The prompt's grey suggestion showed the answer before the inbox did. | The session take turns prompt suggestions off in the project's settings. |
-| 11 | The first 0.6 s is black. | Unchanged. X lets the poster frame be chosen. |
+| 11 | The first 0.6 s is black. | The video opens on a whole picture, since GitHub shows a video's first frame until someone plays it. It leaves on the hit at 0.6 s. |
 | 12 | Each jump in a take dissolved two sharp scrolls of the same text over each other. | Both layers blur briefly while they overlap. |
 
 ## Music
@@ -67,7 +69,8 @@ The music is "Focus Flow", minimal 4/4 IDM at about 123 BPM, made by Pete in Sun
 - **Beats 2 to 6:** it builds slowly as the replies pile up.
 - **Beat 7, at 31 s:** the full groove comes in as the inbox first appears.
 - **Beat 10, from 56.4 s:** it breaks down.
-- **Beat 11, at 62.2 s:** the groove comes back as the three apps push in.
+- **Beat 11, at 62.2 s:** the groove comes back as the camera lands on the Status.
+- **Beat 12, at 68.1 s:** the three apps push in, three bars later.
 - **The end card:** it fades out over the last 4 s.
 
 `MUSIC` in `videos/src/launch/timeline.ts` holds the file, both offsets and the fade. A beat before beat 7 that gets longer or shorter moves the picture against the track, so `startsAt` has to move by the same amount, and beat 1's send with it, to keep the reply on its hit. The file is `videos/public/music/focus-flow.mp3`, and Git ignores that folder, because the track is for the post and not for sharing in this repo.

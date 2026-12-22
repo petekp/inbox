@@ -160,7 +160,7 @@ void main() {
 
 /**
  * The frame: the light with its bloom and a horizontal lens streak, a slight color fringe toward the edges, tone mapped,
- * then the word, its cursor and the repo's address, grain and a vignette. Over beat 11, the background is transparent
+ * then the word, its cursor and the repo's address, grain and a vignette. Over beat 12, the background is transparent
  * and the light adds onto the footage.
  */
 export const composite = (f: Frame) => `#version 300 es

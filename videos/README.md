@@ -4,7 +4,7 @@ A Remotion project that holds the inbox's videos. Remotion renders React compone
 
 The videos so far:
 
-- `launch`: the 81.5-second launch video. Its plan is [docs/plans/launch-video.md](../docs/plans/launch-video.md).
+- `launch`: the 87-second launch video. Its plan is [docs/plans/launch-video.md](../docs/plans/launch-video.md).
 - `omp`: a 56-second promo that premieres the inbox in omp. Its plan is [docs/plans/promo-omp.md](../docs/plans/promo-omp.md).
 
 ## Layout
@@ -67,12 +67,12 @@ Every take uses the newest build from main, and its commit is noted beside the t
 
 The launch video's takes were recorded this way, in the `inbox-ui` tart VM. Its plan has the full steps.
 
-- `record/record.swift`, compiled to `out/record`, records one window with ScreenCaptureKit and writes the host time of its first frame.
+- `record/record.swift` records with ScreenCaptureKit and writes the host time of its first frame. Compile it for the VM's macOS: `swiftc -O -target arm64-apple-macos15.0 videos/record/record.swift -o videos/out/record`.
 - `record/hand.js` runs in the VM and posts each key or click it reads over SSH within a few milliseconds.
 - `record/drive.py <video> <beat> [look] [cut]` records a beat's take and plays its clicks at the timeline's times.
 - `record/act.py <video> <take> <command>` sends commands during a long take and logs each one.
 
-`VM` names the tart VM, `inbox-ui` by default, and `VM_HOST` its SSH address.
+`VM` names the tart VM, `inbox-ui` by default, and `VM_HOST` its SSH address. Set `VM_VNC` to the VM's VNC address to send mouse input that way, which Herdr needs.
 
 ### A terminal app, headless
 
