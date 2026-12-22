@@ -456,13 +456,6 @@ code {
   color: var(--pick);
   font-size: 14px;
 }
-button.full {
-  padding: 0;
-  border: 0;
-  background: none;
-  font-family: inherit;
-  text-decoration: underline;
-}
 
 .folds {
   max-width: 44rem;

@@ -18,7 +18,7 @@ test('a relative open runs in the look against the session’s project folder, a
     machine: null,
     run: async argv => {
       ran.push(argv)
-      return { code: 0, stdout: argv[0] === 'sh' ? `file\n-\n${argv[4]}\nend` : '', stderr: '' }
+      return { code: 0, stdout: argv[0] === 'sh' ? `file\n${argv[4]}\nend` : '', stderr: '' }
     },
     home: '/home/me',
     projectFolder: '/work/app',

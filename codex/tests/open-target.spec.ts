@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
@@ -36,6 +36,8 @@ test('a link opens as the file it leads to, never by its own name', async () => 
   const plan = add('plan.md')
   symlinkSync(plan, join(root, 'link.terminal'))
   assert.deepEqual(await open('link.terminal'), [plan])
+  symlinkSync(settings, join(root, 'mock.html'))
+  assert.deepEqual(await open('mock.html'), ['-R', settings])
   symlinkSync(settings, join(root, 'x.md'))
   const lineEnded = add('x.md\n')
   symlinkSync(lineEnded, join(root, 'steps.md'))
@@ -46,11 +48,23 @@ test('a link opens as the file it leads to, never by its own name', async () => 
 
 test('files people read open in their app, scripts and files with no type in the text editor, and the rest in Finder', async () => {
   const { root, open, add } = opener()
-  for (const name of ['a.md', 'a.txt', 'a.ts', 'a.PNG', 'a.pdf', 'a.mov', "it's a $(b).json", 'line\nbreak.md'])
+  for (const name of [
+    'a.md',
+    'a.txt',
+    'a.ts',
+    'a.PNG',
+    'a.pdf',
+    'a.mov',
+    'a.html',
+    'a.HTM',
+    'a.svg',
+    "it's a $(b).json",
+    'line\nbreak.md',
+  ])
     assert.deepEqual(await open(add(name)), [join(root, name)])
   for (const name of ['a.sh', 'a.py', 'Makefile', '.gitignore', '.env.local'])
     assert.deepEqual(await open(add(name)), ['-t', join(root, name)])
-  for (const name of ['a.command', 'a.terminal', 'a.webloc', 'a.jar', 'a.mobileconfig', 'a.svg', 'a.html', 'a.unknown'])
+  for (const name of ['a.command', 'a.terminal', 'a.webloc', 'a.jar', 'a.mobileconfig', 'a.docx', 'a.unknown'])
     assert.deepEqual(await open(add(name)), ['-R', join(root, name)])
 })
 
@@ -62,7 +76,7 @@ test('a file whose type has no app opens in the text editor', async () => {
 
 test('a file set to open with an app of its own shows in Finder', { skip: process.platform !== 'darwin' }, async () => {
   const { open, add } = opener()
-  const path = add('a.md')
+  const path = add('a.html')
   ranHere(['xattr', '-w', 'com.apple.LaunchServices.OpenWith', 'x', path])
   assert.deepEqual(await open(path), ['-R', path])
 })
@@ -73,14 +87,6 @@ test('a folder, a pipe and a program show in Finder, whatever their names', asyn
   assert.deepEqual(await open('folder.md'), ['-R', join(root, 'folder.md')])
   ranHere(['mkfifo', join(root, 'pipe.md')])
   assert.deepEqual(await open('pipe.md'), ['-R', join(root, 'pipe.md')])
-  chmodSync(add('run.md'), 0o755)
-  assert.deepEqual(await open('run.md'), ['-R', join(root, 'run.md')])
-})
-
-test('a page made from the comparison page opens in the browser, and one that only resembles it shows in Finder', async () => {
-  const { root, open, add } = opener()
-  const template = readFileSync(join(process.cwd(), '..', 'hooks', 'compare-page.html'), 'utf8')
-  assert.deepEqual(await open(add('ours.html', `${template}{"choices":[]}`)), [join(root, 'ours.html')])
-  assert.deepEqual(await open(add('changed.html', `<p>${template}`)), ['-R', join(root, 'changed.html')])
-  assert.deepEqual(await open(add('cut.html', template.slice(0, -1))), ['-R', join(root, 'cut.html')])
+  chmodSync(add('run.html'), 0o755)
+  assert.deepEqual(await open('run.html'), ['-R', join(root, 'run.html')])
 })

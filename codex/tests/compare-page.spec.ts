@@ -28,28 +28,30 @@ async function drawn(previews: Record<string, string>) {
   return { page, shot, links }
 }
 
-test('an HTML preview draws in a frame that may run its script and nothing more, with no link that opens it in a tab', async () => {
+test('an HTML preview draws in a frame that may run its script and nothing more, and opens whole in its own tab', async () => {
   const { page, shot, links } = await drawn({ Mock: '/work/mock one.html' })
   const frame = shot('Mock').querySelector('iframe')
   assert.equal(frame?.getAttribute('src'), 'file:///work/mock%20one.html')
   assert.equal(frame?.getAttribute('sandbox'), 'allow-scripts')
-  assert.deepEqual(links('Mock'), [])
-  assert.equal(shot('Mock').querySelector('button')?.textContent, 'Open full size')
+  assert.deepEqual(links('Mock'), ['file:///work/mock%20one.html'])
   await page.happyDOM.close()
 })
 
-test('an image and a web page keep a link that opens them, and a local file that could run a script has none', async () => {
+test('a preview links to a local file or an https page, and any other address is only named', async () => {
   const { page, shot, links } = await drawn({
     Shot: '/work/shot.png',
-    Site: 'https://example.com/design',
     Vector: '/work/logo.svg',
-    Named: '/work/shot.png?x',
-    Markup: '/work/mock.xhtml',
-    Other: 'javascript:alert(1)',
+    Site: 'https://example.com/design',
+    Script: 'javascript:alert(1)',
+    Plain: 'http://example.com/shot.png',
+    Data: 'data:text/html,<p>hi',
   })
   assert.deepEqual(links('Shot'), ['file:///work/shot.png', 'file:///work/shot.png'])
+  assert.deepEqual(links('Vector'), ['file:///work/logo.svg', 'file:///work/logo.svg'])
   assert.deepEqual(links('Site'), ['https://example.com/design', 'https://example.com/design'])
-  for (const name of ['Vector', 'Named', 'Markup', 'Other']) assert.deepEqual(links(name), [])
-  assert.equal(shot('Vector').querySelector('img')?.getAttribute('src'), 'file:///work/logo.svg')
+  for (const name of ['Script', 'Plain', 'Data']) {
+    assert.deepEqual(links(name), [])
+    assert.equal(shot(name).querySelector('img, iframe') === null, true)
+  }
   await page.happyDOM.close()
 })

@@ -1,5 +1,4 @@
 import type { Run } from './gh'
-import { COMPARE_PAGE_START } from './compare-page-start'
 import { isAppLink } from './step-forms'
 import { isAbsolutePathOn, joinPath } from './local-paths'
 
@@ -16,20 +15,18 @@ function localPath(raw: string, root: string, home: string): string {
 
 const types = (names: string): ReadonlySet<string> => new Set(names.trim().split(/\s+/))
 
-/** The types that open in the app macOS assigns them: prose, data, source code, images, PDF, video and sound. */
+/** The types that open in the app macOS assigns them: prose, data, source code, web pages, images, PDF, video and sound. */
 const SHOWN_TYPES = types(`
   txt text md markdown mdown mdx rst adoc org log csv tsv json jsonl ndjson json5 jsonc yaml yml toml ini cfg conf env
   properties lock diff patch tex bib srt vtt plist
   ts tsx mts cts js jsx mjs cjs css scss sass less vue svelte astro go rs swift c h cc cpp cxx hpp m mm java kt kts scala
   cs fs dart ex exs erl hs ml clj elm zig nim r jl sql graphql gql proto prisma tf hcl nix cmake gradle
-  png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
+  html htm svg png jpg jpeg gif webp avif heic heif tif tiff bmp ico icns pdf
   mp4 m4v mov webm mkv avi mp3 m4a wav aif aiff aac flac ogg
 `)
 
 /** Source code some apps run when they open it, as iTerm does a shell script, so it opens in the default text editor. */
 const SCRIPT_TYPES = types('sh bash zsh fish csh ksh ps1 bat py pyw rb pl pm php lua tcl awk sed')
-
-const PAGE_TYPES = types('html htm')
 
 /** A file name's type, lower case, or null for a name with none, such as "Makefile" and ".gitignore". */
 function typeOf(path: string): string | null {
@@ -39,24 +36,23 @@ function typeOf(path: string): string | null {
   return dot <= 0 ? null : name.slice(dot + 1).toLowerCase()
 }
 
-/** What a path leads to: its real path with every link followed, what is there, and for a page, how its text starts. */
-type Found = { path: string; kind: (typeof KINDS)[number]; pageStart: string }
+/** What a path leads to: its real path with every link followed, and what is there. */
+type Found = { path: string; kind: (typeof KINDS)[number] }
 
 /** An "own-app" file carries a Finder setting that names the app to open it with, whatever its type. */
 const KINDS = ['file', 'program', 'own-app', 'folder'] as const
 
 /**
- * The commands that open what a path leads to. A file of a type in `SHOWN_TYPES`, and an HTML page the inbox made, open
- * in the app macOS assigns them, and `fallback` opens one with no assigned app in the default text editor. A script and a
- * file with no type open in that editor. A folder and any other file is shown in Finder.
+ * The commands that open what a path leads to. A file of a type in `SHOWN_TYPES` opens in the app macOS
+ * assigns it, and `fallback` opens one with no assigned app in the default text editor. A script and a file with no type
+ * open in that editor. A folder and any other file is shown in Finder.
  */
-function openCommands({ path, kind, pageStart }: Found): { argv: string[]; fallback: string[] | null } {
+function openCommands({ path, kind }: Found): { argv: string[]; fallback: string[] | null } {
   const inFinder = { argv: ['open', '-R', path], fallback: null }
   const inEditor = ['open', '-t', path]
   if (kind !== 'file') return inFinder
   const type = typeOf(path)
-  const isInboxPage = type !== null && PAGE_TYPES.has(type) && pageStart === COMPARE_PAGE_START.sha256
-  if (isInboxPage || (type !== null && SHOWN_TYPES.has(type))) return { argv: ['open', path], fallback: inEditor }
+  if (type !== null && SHOWN_TYPES.has(type)) return { argv: ['open', path], fallback: inEditor }
   const isHiddenFile = baseName(path).startsWith('.')
 
   return type === null || SCRIPT_TYPES.has(type) || isHiddenFile ? { argv: inEditor, fallback: null } : inFinder
@@ -65,24 +61,19 @@ function openCommands({ path, kind, pageStart }: Found): { argv: string[]; fallb
 const GONE_CODE = 3
 
 /**
- * Prints a `Found` for the path $1, a line for each part, then the path and "end". $2 is how much of a page to hash.
+ * Prints a `Found` for the path $1: its kind, its real path and "end", each on a line.
  * The shell drops line breaks at the end of what a command prints, so "end" keeps those of a name.
  */
 const FIND = `
 real=$(readlink -n -f "$1" && printf end) || exit ${GONE_CODE}
 real=\${real%end}
 [ -e "$real" ] || exit ${GONE_CODE}
-start=-
 if [ ! -f "$real" ]; then kind=folder
 elif [ -x "$real" ]; then kind=program
 elif xattr -p com.apple.LaunchServices.OpenWith "$real" >/dev/null 2>&1; then kind=own-app
-else
-  kind=file
-  case $real in
-  *.[Hh][Tt][Mm] | *.[Hh][Tt][Mm][Ll]) start=$(head -c "$2" "$real" | shasum -a 256 | cut -c 1-64) ;;
-  esac
+else kind=file
 fi
-printf '%s\\n%s\\n%s\\nend' "$kind" "$start" "$real"
+printf '%s\\n%s\\nend' "$kind" "$real"
 `
 
 const OPEN_TIMEOUT_MS = 10_000
@@ -99,7 +90,7 @@ export async function openTarget(run: Run, target: string, root: string, home: s
     return r.code === 0 ? null : failure(r)
   }
   const path = localPath(target, root || '/', home)
-  const looked = await start(['sh', '-c', FIND, 'sh', path, String(COMPARE_PAGE_START.bytes)])
+  const looked = await start(['sh', '-c', FIND, 'sh', path])
   if (looked.code === GONE_CODE) return 'it no longer exists'
   const found = looked.code === 0 ? readFound(looked.stdout) : null
   if (!found) return looked.stderr.trim() || 'the inbox could not check it'
@@ -111,8 +102,8 @@ export async function openTarget(run: Run, target: string, root: string, home: s
 }
 
 function readFound(printed: string): Found | null {
-  const [, name, pageStart = '', path = ''] = /^(.*)\n(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? []
+  const [, name, path = ''] = /^(.*)\n(\/[\s\S]*)\nend$/.exec(printed) ?? []
   const kind = KINDS.find(k => k === name)
 
-  return kind ? { path, kind, pageStart } : null
+  return kind ? { path, kind } : null
 }
