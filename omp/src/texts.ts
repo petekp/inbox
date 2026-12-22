@@ -12,6 +12,7 @@ export const OMP: Host = {
   closeTool: 'close',
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  keepsHeldResultsOpen: false,
   askRules:
     'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. The user can always type their own answer, so never add an option such as "Other" that asks them to.',
   intro:
