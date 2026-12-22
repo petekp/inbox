@@ -636,29 +636,9 @@ function isUnderWay(s) {
   return s.status === "working" || s.status === "waits-on-other";
 }
 
-// ../core/domain/ask-match.ts
+// ../core/domain/ask-words.ts
 function words2(text3) {
   return text3.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-}
-var folded = (text3) => text3.normalize("NFKC").trim().toLowerCase();
-function recommendedOption(options, rec) {
-  if (!rec) return null;
-  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
-  if (exact !== void 0) return exact;
-  const named = new Set(words2(rec));
-  let best = null;
-  for (const option of options) {
-    const w = words2(option);
-    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
-  }
-  const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
-  const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
-  return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
-}
-var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
-function isQuestionBack(answer) {
-  const text3 = answer.trim();
-  return text3.endsWith("?") && QUESTION_WORD.test(text3);
 }
 var FILLER = /* @__PURE__ */ new Set([
   "the",
@@ -679,16 +659,6 @@ var FILLER = /* @__PURE__ */ new Set([
 ]);
 function keyWords(text3) {
   return new Set(words2(text3).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
-}
-function restates(a, b) {
-  return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
-}
-function sharesKeyWords(x, y) {
-  const fewer = Math.min(x.size, y.size);
-  const shared = [...x].filter((w) => y.has(w)).length;
-  const numbers = (words3) => [...words3].filter((w) => new RegExp("\\p{N}", "u").test(w)).sort().join(" ");
-  if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y)) return false;
-  return fewer >= 2 ? shared / fewer >= 0.7 : null;
 }
 var GENERIC = /* @__PURE__ */ new Set([
   "which",
@@ -768,6 +738,126 @@ function meaningOf(word) {
   const s = stem(word);
   return MEANING.get(s) ?? s;
 }
+
+// ../core/domain/ask-request.ts
+var CLAUSE_OPENERS = /* @__PURE__ */ new Set(["before", "after", "once", "when", "if", "because", "since", "until", "while"]);
+var PREPOSITIONS = /* @__PURE__ */ new Set(["to", "into", "onto", "in", "on", "for", "with", "via", "by", "from", "at", "as"]);
+var JOINS = /* @__PURE__ */ new Set(["and", "or", "then"]);
+var ASKING = /* @__PURE__ */ new Set([
+  ...GENERIC,
+  ...FILLER,
+  ..."a an i we me it is be do of s d ok okay ready please approve approval go ahead old previous live send".split(" ")
+]);
+for (const word of ["when", "how", "why", "who"]) ASKING.delete(word);
+var QUALIFIERS = new Set([...STATES, "live", "all"].map(meaningOf));
+var ACTIONS_LEFT_OUT = new Set(["approve", "send"].map(meaningOf));
+var PLACING = new Set(["host", "store", "put", "place", "locate", "region", "location"].map(meaningOf));
+var actionOf = (word) => meaningOf(word) === meaningOf("update") ? "edit" : meaningOf(word);
+function requestOf(ask) {
+  const all = words2(ask.replace(/\b(?:pull request|pr)\s*#?(?=\d)/gi, ""));
+  const start = all.findIndex((w) => !ASKING.has(w) && w !== "to");
+  const request = { subject: /* @__PURE__ */ new Map(), phrases: /* @__PURE__ */ new Map(), clause: [] };
+  let phrase = null;
+  for (const [i, word] of all.entries()) {
+    if (start < 0 || i < start) continue;
+    const opensClause = i > start && (CLAUSE_OPENERS.has(word) || word === "now" && all[i + 1] === "that");
+    if (opensClause) {
+      const meanings = all.slice(i + 1).filter((w) => !ASKING.has(w)).map(meaningOf);
+      request.clause = [word, ...meanings];
+      request.phrases.set(word, new Set(meanings));
+      break;
+    }
+    if (JOINS.has(word)) phrase = null;
+    else if (PREPOSITIONS.has(word)) phrase = word;
+    else if (!ASKING.has(word)) {
+      const meaning = actionOf(word);
+      request.subject.set(meaning, phrase !== null && phrase !== "with" && request.subject.get(meaning) !== false);
+      if (phrase) request.phrases.set(phrase, (request.phrases.get(phrase) ?? /* @__PURE__ */ new Set()).add(meaning));
+    }
+  }
+  return request;
+}
+var isWithin = (inner, outer) => [...inner].every((w) => outer.has(w));
+function pointsElsewhere(a, b) {
+  return [...a.phrases].some(([preposition, x]) => {
+    const y = b.phrases.get(preposition);
+    return y !== void 0 && !(isWithin(x, y) && isWithin(y, x));
+  });
+}
+function differIn(group, a, b) {
+  const held = (ask) => new Set(
+    words2(ask.replace(/\blive in\b/gi, "")).map(meaningOf).filter((w) => group.has(w))
+  );
+  const [x, y] = [held(a), held(b)];
+  return !isWithin(x, y) && !isWithin(y, x);
+}
+function listedOptions({ ask, options }) {
+  const text3 = ` ${words2(ask).join(" ")} `;
+  const isListed = options.length > 1 && options.every((o) => text3.includes(` ${words2(o).join(" ")} `));
+  return new Set(isListed ? options.flatMap(words2).map(meaningOf) : []);
+}
+function offersSameChoice(a, b) {
+  const isPick = (c) => /^\W*(?:which|what|where)\b/i.test(c.ask) || listedOptions(c).size > 0;
+  const names2 = (c) => c.options.map((o) => `${words2(o).join(" ")} `);
+  return isPick(a) && isPick(b) && names2(a).some((x) => names2(b).some((y) => x.startsWith(y) || y.startsWith(x)));
+}
+function rewordsRequest(item, candidate) {
+  if (contrasts(keyWords(item.ask), keyWords(candidate.ask))) return false;
+  if ([QUALIFIERS, ACTIONS_LEFT_OUT].some((group) => differIn(group, item.ask, candidate.ask))) return false;
+  const [a, b] = [requestOf(item.ask), requestOf(candidate.ask)];
+  if (a.clause.length > 0 && b.clause.length > 0)
+    for (const r of [a, b]) for (const word of r.clause) r.subject.set(word, false);
+  const isSameChoice = offersSameChoice(item, candidate);
+  if (isSameChoice)
+    for (const [r, c] of [
+      [a, item],
+      [b, candidate]
+    ])
+      for (const word of [...listedOptions(c), ...PLACING]) {
+        r.subject.delete(word);
+        for (const phrase of r.phrases.values()) phrase.delete(word);
+      }
+  if (a.subject.size === 0 || b.subject.size === 0 || pointsElsewhere(a, b)) return false;
+  const onlyIn = (r, other) => [...r.subject].filter(([word]) => !other.subject.has(word));
+  const [onlyA, onlyB] = [onlyIn(a, b), onlyIn(b, a)];
+  const isDetail = (left) => left.every(([, isInPhrase]) => isInPhrase);
+  const namesSameNumber = [...a.subject.keys()].some((word) => /\d/.test(word) && b.subject.has(word));
+  const leavesOutDetail = onlyB.length === 0 && (isSameChoice || isDetail(onlyA));
+  const addsDetail = onlyA.length === 0 && isDetail(onlyB) && namesSameNumber;
+  return leavesOutDetail || addsDetail;
+}
+
+// ../core/domain/ask-match.ts
+var folded = (text3) => text3.normalize("NFKC").trim().toLowerCase();
+function recommendedOption(options, rec) {
+  if (!rec) return null;
+  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
+  if (exact !== void 0) return exact;
+  const named = new Set(words2(rec));
+  let best = null;
+  for (const option of options) {
+    const w = words2(option);
+    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
+  }
+  const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
+  const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
+  return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
+}
+var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
+function isQuestionBack(answer) {
+  const text3 = answer.trim();
+  return text3.endsWith("?") && QUESTION_WORD.test(text3);
+}
+function restates(a, b) {
+  return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
+}
+function sharesKeyWords(x, y) {
+  const fewer = Math.min(x.size, y.size);
+  const shared = [...x].filter((w) => y.has(w)).length;
+  const numbers = (words3) => [...words3].filter((w) => new RegExp("\\p{N}", "u").test(w)).sort().join(" ");
+  if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y)) return false;
+  return fewer >= 2 ? shared / fewer >= 0.7 : null;
+}
 function repeatsSubject(a, b) {
   const x = keyWords(a);
   const y = keyWords(b);
@@ -803,15 +893,20 @@ function sameAsk(a, b) {
   const norm = (s) => words2(s).join(" ");
   return norm(a) !== "" && norm(a) === norm(b);
 }
-function matchOpen(items, a, sameBatch = /* @__PURE__ */ new Set()) {
-  return items.findIndex(
-    (i) => i.id === a.label || sameAsk(i.ask, a.ask) || !sameBatch.has(i.id) && i.kind === a.kind && restates(i.ask, a.ask)
-  );
+function matchOpen(items, a, sameBatch = /* @__PURE__ */ new Set(), turn) {
+  const direct = items.findIndex((i) => i.id === a.label || sameAsk(i.ask, a.ask));
+  if (direct >= 0) return direct;
+  return items.findIndex((i) => {
+    if (sameBatch.has(i.id) || i.kind !== a.kind) return false;
+    const item = "from" in i ? i : i.item;
+    return item?.from === "record" && item.turn === turn ? rewordsRequest(item, a) : restates(i.ask, a.ask);
+  });
 }
-function repeatsClosed(closed, a, since, closedFindings = []) {
-  const recent = closed.filter((c) => c.at >= since && !isAskedForChoices(c));
-  const settled = closed.filter((c) => c.at < since && c.how !== "expired");
-  return matchOpen(recent, a) >= 0 || a.label !== null && recent.some((c) => c.label === a.label) || settled.some((c) => repeatsSettled(c, a)) || dismissedFindingOf(closedFindings, a.ask) !== void 0;
+function repeatsClosed(closed, a, since, closedFindings = [], turn) {
+  const isRecent = (c) => c.at >= since || c.item?.from === "record" && c.item.turn === turn && c.how !== "answered";
+  const recent = closed.filter((c) => isRecent(c) && !isAskedForChoices(c));
+  const settled = closed.filter((c) => !isRecent(c) && c.how !== "expired");
+  return matchOpen(recent, a, void 0, turn) >= 0 || a.label !== null && recent.some((c) => c.label === a.label) || settled.some((c) => repeatsSettled(c, a)) || dismissedFindingOf(closedFindings, a.ask) !== void 0;
 }
 function dismissedFindingOf(closedFindings, ask) {
   return closedFindings.findLast((f) => f.how === "dismissed" && raisesOnly(f.title, ask));
@@ -5521,19 +5616,19 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
     if (isClosing) closed.push(closedRecord(item, { outcome, how: "update" }, now));
     else items.push(withUpdate({ ...item, helps }, updated));
   }
-  const recordedThisTurn = new Set(
-    [...ledger.items, ...ledger.closed.flatMap((c) => c.item ?? [])].filter((i) => i.from === "record" && i.turn === turn).map((i) => i.kind)
+  const closedForNew = closed.filter(
+    (c, index) => index < ledger.closed.length || c.item?.from === "record" && c.item.turn === turn
   );
   let nextId = ledger.nextId;
   let added = 0;
   const addedIds = [];
   const created = /* @__PURE__ */ new Set();
   for (const [place, a] of u.added.entries()) {
-    if (repeatsClosed(ledger.closed, a, promptAt, ledger.closedFindings) || repeatedBelow(below, a.ask)) {
+    if (repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn) || repeatedBelow(below, a.ask)) {
       addedIds.push(null);
       continue;
     }
-    const at = matchOpen(items, a, created);
+    const at = matchOpen(items, a, created, turn);
     const restated = items[at];
     if (restated && recordedSince.has(restated.id)) {
       addedIds.push(restated.id);
@@ -5551,7 +5646,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
       addedIds.push(restated.id);
       continue;
     }
-    if (recordedThisTurn.has(a.kind) || !namesSubject(a.ask)) {
+    if (!namesSubject(a.ask)) {
       addedIds.push(null);
       continue;
     }
