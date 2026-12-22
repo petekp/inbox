@@ -1,9 +1,8 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T22:43:53.874Z. 788079 characters follow.
+// Built at 2026-12-22T23:28:57.851Z. 790933 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
-import { TextareaState } from "gpui-base";
 import {
   appHome,
   exec,
@@ -5393,6 +5392,12 @@ function selectedOf(ui, view, tab) {
   const cursor = ui.selection[tab];
   return cursor.id ?? tabWaits(ui, view, tab).find(opensFor2)?.id ?? null;
 }
+function openRowOf(ui, view, tab) {
+  if (!isRowTab(tab))
+    return null;
+  const id = selectedOf(ui, view, tab);
+  return id !== null && !collapsedOf(ui, view).includes(id) ? id : null;
+}
 function isGuardedRow(ui, tab, id, now) {
   if (!isRowTab(tab))
     return false;
@@ -6138,6 +6143,56 @@ function keptUiStates(states, shownId) {
   const others = Object.entries(states).filter(([id, s]) => id !== shownId && isUiWorthKeeping(s.ui)).sort(([, a], [, b]) => b.shownAt - a.shownAt).slice(0, MAX_KEPT_UI);
   const shown = shownId !== null && states[shownId] ? [[shownId, states[shownId]]] : [];
   return Object.fromEntries([...shown, ...others]);
+}
+
+// ../core/view/inline.ts
+var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// src/blocks.ts
+var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
+var GO_TO_TERMINAL = "Go to terminal";
+var sessionButtons = (id, key) => key ? [button(`${id} session`, GO_TO_TERMINAL, key.emphasis, { is: "focusTerminal" })] : [];
+function spansOf(text) {
+  const spans = drawnSpans(text);
+  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
+  return isStyled ? { spans } : {};
+}
+var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
+var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
+var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
+var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
+function emptyBlock(tab, empty, parts = null) {
+  return {
+    kind: "empty",
+    id: `empty ${tab}`,
+    empty: { title: empty.title, hint: empty.hint },
+    titleMark: empty.titleMark,
+    under: parts
+  };
 }
 
 // src/out.ts
@@ -6910,6 +6965,11 @@ function titleClickEvents(ui, id, isCollapsed, isAll) {
     return [{ type: "title-press", id, by: "click" }];
   return [{ type: "collapse", id, isCollapsed }];
 }
+function reopenEvents(blocks, ui, view, id) {
+  const isOpenOnScreen = blocks.some((b) => b.kind === "row" && b.id === id && isOpenRow(b));
+  const isOpen = view !== null && openRowOf(ui, view, ui.tab) === id;
+  return isOpenOnScreen && !isOpen ? [{ type: "title-press", id, by: "key" }] : [];
+}
 var isSamePress = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var buttonsIn = (blocks) => blocks.flatMap((b) => ("buttons" in b) ? b.buttons ?? [] : b.kind === "empty" ? b.under?.buttons ?? [] : []);
 function buttonOf(blocks, press) {
@@ -6932,6 +6992,10 @@ function pressSending(c, b, view) {
 }
 var isLookMove = (e) => PERSON_EVENTS.has(e.type) && e.type !== "list-input" && e.type !== "edit-draft";
 var fieldHints = (blocks) => Object.fromEntries(buttonsIn(blocks).flatMap((b) => b.does.is === "type" ? [[b.does.rowId, b.does.hint]] : []));
+var hasField = (blocks, rowId) => blocks.some((b) => {
+  const field = b.kind === "row" || b.kind === "field" ? b.field : b.kind === "empty" ? b.under?.field : null;
+  return field?.rowId === rowId;
+});
 var NO_DRAW = { tab: "needsYou", rows: null, outs: [], lastPressId: null };
 var drawOf = (tab, rows, outs, read) => ({
   tab,
@@ -7142,56 +7206,6 @@ var HOOKS_TRUST_TEXT = {
   modified: "Codex stopped the inbox’s hooks when the inbox updated, so the inbox is not reading Codex’s replies. To trust them again, open Settings, then Hooks, then Inbox, then Trust all. A hook icon beside the approval setting may also offer Allow all."
 };
 var isHooksTrust = (x) => x === "untrusted" || x === "modified";
-
-// ../core/view/inline.ts
-var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
-function parseInline(text, outer = {}) {
-  const spans = [];
-  let at = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > at)
-      spans.push({ ...outer, text: text.slice(at, m.index) });
-    const [, code, bold, strike, star, under, label, url] = m;
-    if (code !== undefined)
-      spans.push({ ...outer, text: code, code: true });
-    else if (bold !== undefined)
-      spans.push(...parseInline(bold, { ...outer, bold: true }));
-    else if (strike !== undefined)
-      spans.push(...parseInline(strike, { ...outer, strike: true }));
-    else if (star !== undefined || under !== undefined)
-      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
-    else
-      spans.push({ ...outer, text: label ?? "", link: url });
-    at = m.index + m[0].length;
-  }
-  if (at < text.length)
-    spans.push({ ...outer, text: text.slice(at) });
-  return spans;
-}
-var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
-
-// src/blocks.ts
-var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
-var GO_TO_TERMINAL = "Go to terminal";
-var sessionButtons = (id, key) => key ? [button(`${id} session`, GO_TO_TERMINAL, key.emphasis, { is: "focusTerminal" })] : [];
-function spansOf(text) {
-  const spans = drawnSpans(text);
-  const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
-  return isStyled ? { spans } : {};
-}
-var isOpenRow = (r) => r.isSelected && !r.isCollapsed;
-var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
-var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
-var agedText = (a, now) => `${a.lead}${DOT}${shortAgo(now - a.at)}`;
-function emptyBlock(tab, empty, parts = null) {
-  return {
-    kind: "empty",
-    id: `empty ${tab}`,
-    empty: { title: empty.title, hint: empty.hint },
-    titleMark: empty.titleMark,
-    under: parts
-  };
-}
 
 // src/draw-stop.ts
 var STOP_ID = "session";
@@ -11466,21 +11480,27 @@ class NearView {
   kept = new Map;
   last = null;
   drawn = { from: -Infinity, to: Infinity };
+  view = { y: 0, height: 0, isRested: false };
   nextAt = null;
   isShortAt(place, y, height) {
-    if (this.last?.place !== place)
+    if (this.last?.place !== place || this.isAt(y, height))
       return false;
     return y - height / 2 < this.drawn.from || y + height * 1.5 > this.drawn.to;
+  }
+  isAt(y, height) {
+    return this.view.y === y && this.view.height === height;
   }
   forget() {
     this.last = null;
     this.nextAt = null;
   }
-  partsOf(items, view, tracks, now, isFirst) {
+  partsOf(items, view, tracks, now, { isFirst, isLastTry }) {
     const { place, wrapsAt } = view;
     const last = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last.forms : null;
     const was = this.kept.get(place);
-    const isOnlyView = isFirst || last === null;
+    const isRested = isLastTry || last !== null && this.view.isRested && this.isAt(view.y, view.height);
+    this.view = { y: view.y, height: view.height, isRested };
+    const isOnlyView = isFirst || last === null || isRested;
     const forms = new Map;
     const kept = new Map;
     let y = view.start;
@@ -11545,7 +11565,8 @@ class NearView {
         parts.push({ is: "space", ids: [block.id], height: bottom - top });
     });
     this.last = { place, wrapsAt, forms };
-    this.nextAt = isLeftUnmeasured || isOnlyView && forms.size < items.length ? now + NEXT_FRAME_MS : null;
+    const isMoreDue = isLeftUnmeasured || isOnlyView && forms.size < items.length;
+    this.nextAt = isMoreDue && !isRested ? now + NEXT_FRAME_MS : null;
     return parts;
   }
 }
@@ -12828,19 +12849,6 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false) {
   return pressed ? { is: "press", button: pressed } : null;
 }
 
-// src/enter-edit.ts
-function isEnterEdit(before, after) {
-  let start = 0;
-  while (start < before.length && before[start] === after[start])
-    start++;
-  const room = Math.min(before.length, after.length) - start;
-  let end = 0;
-  while (end < room && before[before.length - 1 - end] === after[after.length - 1 - end])
-    end++;
-  return after.slice(start, after.length - end) === `
-`;
-}
-
 // ../core/domain/children.ts
 var ENDED = new Set(["completed", "failed", "killed", "stopped"]);
 
@@ -12909,6 +12917,99 @@ async function writeCollapse(io, to, read, row, c) {
   const file = { format: HERDR_FORMAT, id, collapse: { row, ...c } };
   if (await io.write(pressPath(to.appHome, to.sessionId, id), JSON.stringify(file)) === null)
     await io.wake(read.envelope.terminal, id);
+}
+
+// src/paint-field.ts
+import { div as div10 } from "gpui-kit";
+import { Textarea, TextareaState, v_flex as v_flex5 } from "gpui-base";
+
+// src/enter-edit.ts
+function isEnterEdit(before, after) {
+  let start = 0;
+  while (start < before.length && before[start] === after[start])
+    start++;
+  const room = Math.min(before.length, after.length) - start;
+  let end = 0;
+  while (end < room && before[before.length - 1 - end] === after[after.length - 1 - end])
+    end++;
+  return after.slice(start, after.length - end) === `
+`;
+}
+
+// src/paint-field.ts
+function openField2({ rowId, page, list, hint, onEdit }, hasKeys, focusedTerminal) {
+  const state = TextareaState.new({
+    placeholder: (list ? list.typingHint : hint) ?? "",
+    value: list ? list.drafts.get(rowId) ?? "" : page.ui.drafts[rowId]?.text ?? ""
+  });
+  state.set_auto_grow(1, REPLY_FIELD_LINES);
+  const terminal = focusedTerminal();
+  const field = { rowId, owner: list ?? page, state, hasKeys, isShown: false, terminal };
+  const edited = (value, cx) => {
+    if (list)
+      list.editDraft(rowId, value, cx);
+    else
+      page.apply([{ type: "edit-draft", id: rowId, text: value }], cx);
+  };
+  let text = state.value();
+  let before = text;
+  state.on("change", (_e, cx) => {
+    before = text;
+    text = state.value();
+    onEdit();
+    edited(text, cx);
+  });
+  state.on("submit", (e, cx) => {
+    if (e.shift)
+      return;
+    if (isEnterEdit(before, text)) {
+      text = before;
+      state.set_value(before);
+      edited(text, cx);
+    }
+    if (!field.isShown)
+      return;
+    if (list)
+      list.sendDraft(rowId, cx);
+    else
+      page.apply(buttonEvents({ is: "send", rowId }, page.ui, "key"), cx);
+  });
+  state.on("focus", () => {
+    field.hasKeys = true;
+    field.terminal = focusedTerminal();
+  });
+  state.on("blur", () => void (field.hasKeys = false));
+  return field;
+}
+function controlsOpening(key, opening, p, isInert = false, hasStatus = true) {
+  if (isInert)
+    return { isOpen: true, startsAt: p.now, ...opening, isStopped: true };
+  if (!hasStatus)
+    return opening;
+  const height = p.heights.get(key);
+  if (p.isAtOnce(key) || height === undefined || opening?.isStopped)
+    return opening;
+  const startsAt = boxOpensAt(p, `fit ${key}`, height, enterDelayMs(height));
+  if (!opening && p.now >= startsAt + ENTER_FADE_MS)
+    return null;
+  return { isOpen: opening?.isOpen ?? true, startsAt: Math.max(opening?.startsAt ?? 0, startsAt) };
+}
+function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId) {
+  const { t } = p;
+  const state = p.input(f.rowId);
+  const glide = { duration: ENTER_FADE_MS, startsAt: opening?.startsAt, isStopped: opening?.isStopped ?? false };
+  const fieldKey = `text field ${place}`;
+  const faded = (e) => opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p);
+  const input = state ? [
+    faded(div10()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Textarea.new(state).w_full())
+  ] : [];
+  const key = `buttons ${place}`;
+  const label = p.motion.get(place)?.label;
+  const exit = f.buttons.find((b) => b.does.is === "leave");
+  const isLeaving = label != null && exit != null && label.line !== exit.label;
+  const buttons = isLeaving ? f.buttons.map((b) => b === exit ? { ...b, label: label.line } : b) : f.buttons;
+  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div10().child(el), `exit label ${place}`, label, p) : el);
+  return v_flex5().pl(indent).child(v_flex5().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
 }
 
 // src/nav-stack.ts
@@ -13527,8 +13628,11 @@ class PanePages {
     this.settle("follow", cx);
     this.kept = keptPages(this.kept, [this.page, this.pane.page, this.leftPage], (page) => this.listedOf(page) !== undefined);
   }
+  get typing() {
+    return this.list ? this.list.typing : this.typingOn(this.page);
+  }
   get isReplyOpen() {
-    return (this.list ? this.list.typing : this.typingOn(this.page)) !== null;
+    return this.typing !== null;
   }
   typingOn(page) {
     const isMessage = page === this.page && (this.followed.is !== "session" || page.readSession === null);
@@ -13537,6 +13641,12 @@ class PanePages {
   dropField(page) {
     if (this.typingOn(page) === null)
       page.ui = { ...page.ui, typing: null };
+  }
+  closeField() {
+    if (this.list)
+      this.list.leave();
+    else
+      this.page.ui = { ...this.page.ui, typing: null };
   }
   get place() {
     return JSON.stringify([this.top, this.isHelpShown]);
@@ -13625,11 +13735,15 @@ class PanePages {
     from.page.leave(Date.now());
     this.leftPage = from.page;
   }
-  stay(coming) {
-    if (coming.page !== this.page)
-      coming.page.leave(Date.now());
+  stay(coming, tab) {
+    const { page } = this;
+    const now = Date.now();
+    if (coming.page !== page)
+      coming.page.leave(now);
     if (coming.list !== this.list)
-      this.page.isGroupPicked = this.list !== null;
+      page.isGroupPicked = this.list !== null;
+    if (this.isInboxShown && page.ui.tab !== tab)
+      page.ui = shownTab(page.ui, tab, now);
   }
   show(key, move, now) {
     const { pane, page: last } = this;
@@ -13708,32 +13822,38 @@ class RefusalNotice {
 }
 
 // src/redraw.ts
-var RETRY_MS = [150, 500, 1500];
+var RETRY_MS = [150, 500, 1500, 1500];
 var RETRY_STARTS_MS = 1000;
+var WIDER_STARTS_MS = 250;
 
 class Redraw {
   timer = null;
-  retryAt = -Infinity;
-  retries = 0;
+  retryUntil = -Infinity;
+  stops = 0;
   isDrawing = false;
   isAfterStop = false;
+  get isLastTry() {
+    return RETRY_MS[this.stops] === undefined;
+  }
   starts(cx) {
     this.isAfterStop = this.isDrawing;
     this.isDrawing = true;
-    const isRetry = Date.now() - this.retryAt < RETRY_STARTS_MS;
-    this.retries = isRetry ? this.retries + 1 : 0;
-    this.retryAt = -Infinity;
+    const isRetry = Date.now() < this.retryUntil;
+    this.stops = isRetry ? this.stops + (this.isAfterStop ? 1 : 0) : 0;
+    this.retryUntil = -Infinity;
     this.close();
-    const wait = RETRY_MS[this.retries];
+    const wait = RETRY_MS[this.stops];
     if (wait === undefined)
       return;
     this.timer = cx.timer.after(wait, (next) => {
-      this.retryAt = Date.now();
+      this.retryUntil = Date.now() + RETRY_STARTS_MS;
       next.notify();
     });
   }
   ends(wakeInMs, cx) {
     this.isDrawing = false;
+    if (this.isAfterStop && !this.isLastTry)
+      this.retryUntil = Date.now() + WIDER_STARTS_MS;
     this.close();
     if (wakeInMs !== null)
       this.timer = cx.timer.after(Math.max(0, wakeInMs), (next) => next.notify());
@@ -13851,8 +13971,8 @@ class PaneWidth {
 }
 
 // src/paint-list.ts
-import { div as div10 } from "gpui-kit";
-import { ScrollHandle, Scrollbar, v_flex as v_flex5 } from "gpui-base";
+import { div as div11 } from "gpui-kit";
+import { ScrollHandle, Scrollbar, v_flex as v_flex6 } from "gpui-base";
 var LIST_ID = "inbox-list";
 var UNREAD_EDGES = { isAbove: true, isBelow: true };
 var END_SLACK = 1;
@@ -13982,10 +14102,10 @@ function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }) {
     moved(cx, true);
     onUse(cx);
   };
-  return div10().flex_1().min_h(0).relative().child(v_flex5().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click((_e, cx) => onClick(cx)).on_window_mouse_move((e, cx) => {
+  return div11().flex_1().min_h(0).relative().child(v_flex6().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click((_e, cx) => onClick(cx)).on_window_mouse_move((e, cx) => {
     if (e.pressed_button === "left")
       moved(cx, false);
-  }).child(div10().flex_none().h(EDGE)).children([...rows, div10().flex_none().h(END_SPACE)])).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
+  }).child(div11().flex_none().h(EDGE)).children([...rows, div11().flex_none().h(END_SPACE)])).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
 }
 
 // src/draw-help.ts
@@ -14930,23 +15050,23 @@ var withGroupTab = (own, asks, isGroupShown) => [
 ];
 
 // src/paint-bar.ts
-import { div as div11 } from "gpui-kit";
+import { div as div12 } from "gpui-kit";
 import { h_flex as h_flex4 } from "gpui-base";
 var BACK_MAX_W = 130;
 var NARROW_BACK_MAX_W = 64;
 var helpIconEl = (t, isSelected) => h_flex4().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
 function backEl(back, onBack, p) {
   const { t } = p;
-  return h_flex4().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div11().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
+  return h_flex4().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div12().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
 }
 function barEl(parts, p) {
   const { bar, isHelpShown, onBack, onHelp } = parts;
   const { t } = p;
-  return h_flex4().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).gap_x(CONTROL_GAP).items_center().border_b(1).border_color(t.border).child(h_flex4().flex_1().children(bar.back ? [backEl(bar.back, onBack, p)] : [])).child(div11().id("page-title").min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex4().flex_1().justify_end().child(h_flex4().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown))));
+  return h_flex4().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().border_b(1).border_color(t.border).children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div12().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex4().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 function otherTerminalEl(onGo, p) {
   const { t } = p;
-  return h_flex4().id("other-terminal").mx(EDGE).mt(CONTROL_GAP).px(INSET).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div11().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex4().id("go-to-terminal").flex_none().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
+  return h_flex4().id("other-terminal").mx(EDGE).mt(CONTROL_GAP).px(INSET).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div12().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex4().id("go-to-terminal").flex_none().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
 }
 
 // src/paint-screen.ts
@@ -14955,40 +15075,6 @@ import { v_flex as v_flex13 } from "gpui-base";
 // src/paint-blocks.ts
 import { div as div27 } from "gpui-kit";
 import { h_flex as h_flex16, v_flex as v_flex12 } from "gpui-base";
-
-// src/paint-field.ts
-import { div as div12 } from "gpui-kit";
-import { Textarea, v_flex as v_flex6 } from "gpui-base";
-function controlsOpening(key, opening, p, isInert = false, hasStatus = true) {
-  if (isInert)
-    return { isOpen: true, startsAt: p.now, ...opening, isStopped: true };
-  if (!hasStatus)
-    return opening;
-  const height = p.heights.get(key);
-  if (p.isAtOnce(key) || height === undefined || opening?.isStopped)
-    return opening;
-  const startsAt = boxOpensAt(p, `fit ${key}`, height, enterDelayMs(height));
-  if (!opening && p.now >= startsAt + ENTER_FADE_MS)
-    return null;
-  return { isOpen: opening?.isOpen ?? true, startsAt: Math.max(opening?.startsAt ?? 0, startsAt) };
-}
-function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId) {
-  const { t } = p;
-  const state = p.input(f.rowId);
-  const glide = { duration: ENTER_FADE_MS, startsAt: opening?.startsAt, isStopped: opening?.isStopped ?? false };
-  const fieldKey = `text field ${place}`;
-  const faded = (e) => opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p);
-  const input = state ? [
-    faded(div12()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Textarea.new(state).w_full())
-  ] : [];
-  const key = `buttons ${place}`;
-  const label = p.motion.get(place)?.label;
-  const exit = f.buttons.find((b) => b.does.is === "leave");
-  const isLeaving = label != null && exit != null && label.line !== exit.label;
-  const buttons = isLeaving ? f.buttons.map((b) => b === exit ? { ...b, label: label.line } : b) : f.buttons;
-  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div12().child(el), `exit label ${place}`, label, p) : el);
-  return v_flex6().pl(indent).child(v_flex6().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
-}
 
 // src/paint-empty.ts
 import { div as div13 } from "gpui-kit";
@@ -16167,7 +16253,7 @@ function renderInboxView(host, env, cx) {
       end: END_SPACE,
       wrapsAt: `${host.paneWidth} ${zoom}`
     };
-    paint.partsOf = (items) => next.near.partsOf(items, listView, moved.tracks, now, isFirst);
+    paint.partsOf = (items) => next.near.partsOf(items, listView, moved.tracks, now, { isFirst, isLastTry: host.redraw.isLastTry });
   } else
     next.near.forget();
   const listInput = (listCx) => {
@@ -18894,6 +18980,7 @@ function terminalRecordsOf(listed, inSpaces) {
 // src/main.ts
 var { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome });
 var isChecking = checkingOf(herdr);
+var focusedTerminal = () => focused()?.terminal ?? null;
 
 class Inbox extends View {
   tab = null;
@@ -18928,6 +19015,7 @@ class Inbox extends View {
   coming = null;
   turnedTo = this.pages;
   isPageChosen = false;
+  isTypedOn = false;
   get pages() {
     return this.drawn.pages;
   }
@@ -18976,6 +19064,7 @@ class Inbox extends View {
       return;
     move(next);
     this.isPageChosen = true;
+    this.isTypedOn = false;
     this.isMoved = false;
     this.movedAt = Date.now();
     this.isFieldLost = false;
@@ -18987,16 +19076,24 @@ class Inbox extends View {
     if (this.coming === pages)
       this.coming = null;
     pages.turned(left);
-    if (this.isMoved && this.input?.owner !== this.fieldOwner)
+    this.checkField();
+    const at = focusedTerminal();
+    const isInTerminal = at !== null && at !== this.input?.terminal;
+    if (this.isMoved && isInTerminal && this.input?.owner !== this.fieldOwner)
       this.releaseField();
     const isHelpMove = isPageChosen && left.isHelpShown !== pages.isHelpShown;
-    if (isHelpMove || this.isFieldStale()) {
-      const hadKeys = this.input?.hasKeys ?? false;
+    const hasPaneKeys = this.focus?.is_focused() === true;
+    const hadKeys = this.input?.hasKeys === true || hasPaneKeys && this.isTypedOn;
+    const isCutOff = isPageChosen && this.isTypedOn && hadKeys && pages.typing === null;
+    this.isTypedOn = false;
+    this.isFieldLost ||= isCutOff;
+    if (isHelpMove || isCutOff || this.isFieldStale()) {
       cx.timer.after(0, (fieldCx) => {
-        this.syncInput(false, isPageChosen, hadKeys);
-        if (isHelpMove && this.pages.isHelpShown)
+        this.syncInput(false, isPageChosen && !isCutOff, hadKeys);
+        const isHelpTurn = isHelpMove && (hadKeys || hasPaneKeys);
+        if (isHelpTurn && this.pages.isHelpShown)
           this.focus?.focus();
-        else if (isHelpMove)
+        else if (isHelpTurn)
           this.input?.state.focus();
         fieldCx.notify();
       });
@@ -19005,11 +19102,18 @@ class Inbox extends View {
     this.isMoved = false;
     this.isPageChosen = false;
   }
+  checkField() {
+    const { pages, input } = this;
+    const { typing } = pages;
+    const isLost = typing !== null && !pages.isHelpShown && !hasField(this.blocks, typing);
+    if (isLost)
+      pages.closeField();
+    if (input !== null)
+      input.isShown = !pages.isHelpShown && !this.isFieldStale();
+  }
   stay() {
-    const { coming, pages } = this;
-    if (coming === null || coming === pages)
-      return;
-    pages.stay(coming);
+    const { pages } = this;
+    pages.stay(this.coming ?? pages, this.drawn.lastDraw.tab);
     this.coming = null;
     this.isPageChosen = false;
   }
@@ -19051,67 +19155,30 @@ class Inbox extends View {
       changed: () => cx.notify()
     };
   }
-  syncInput(isMove, isByPerson = isMove, hadKeys = this.input?.hasKeys ?? false) {
-    const { page, list } = this.pages;
-    const owner = this.fieldOwner;
-    const typing = this.typingNow;
+  syncInput(isMove, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true) {
+    const { page, list, typing, isHelpShown } = this.pages;
     if (!this.isFieldStale())
       return;
     const hadField = this.input !== null;
     this.releaseField();
     if (typing === null) {
-      if (!hadField || !(isByPerson || hadKeys))
+      if (!hadField || !takesKeys)
         return;
       this.isFieldLost = !isByPerson;
       return void this.focus?.focus();
     }
-    const state = TextareaState.new({
-      placeholder: (list ? list.typingHint : this.drawn.hints[typing]) ?? "",
-      value: list ? list.drafts.get(typing) ?? "" : page.ui.drafts[typing]?.text ?? ""
-    });
-    state.set_auto_grow(1, REPLY_FIELD_LINES);
-    const edited = (value, cx) => {
-      if (list)
-        list.editDraft(typing, value, cx);
-      else
-        page.apply([{ type: "edit-draft", id: typing, text: value }], cx);
-    };
-    let text = state.value();
-    let before = text;
-    state.on("change", (_e, cx) => {
-      before = text;
-      text = state.value();
-      edited(text, cx);
-    });
-    state.on("submit", (e, cx) => {
-      if (e.shift)
-        return;
-      if (isEnterEdit(before, text)) {
-        text = before;
-        state.set_value(before);
-        edited(text, cx);
-      }
-      if (list)
-        list.sendDraft(typing, cx);
-      else
-        page.apply(buttonEvents({ is: "send", rowId: typing }, page.ui, "key"), cx);
-    });
-    const input = { rowId: typing, owner, state, hasKeys: isMove || this.focus?.is_focused() === true };
-    state.on("focus", () => void (input.hasKeys = true));
-    state.on("blur", () => void (input.hasKeys = false));
-    this.input = input;
-    if (input.hasKeys)
-      state.focus();
-  }
-  get typingNow() {
-    const { page, list } = this.pages;
-    return list ? list.typing : this.pages.typingOn(page);
+    const hasKeys = !isHelpShown && (isMove || this.focus?.is_focused() === true);
+    const onEdit = () => void (this.isTypedOn = true);
+    const hint = this.drawn.hints[typing];
+    this.input = openField2({ rowId: typing, page, list, hint, onEdit }, hasKeys, focusedTerminal);
+    if (hasKeys)
+      this.input.state.focus();
   }
   get fieldOwner() {
     return this.pages.list ?? this.page;
   }
   isFieldStale() {
-    const typing = this.typingNow;
+    const { typing } = this.pages;
     if (this.input === null)
       return typing !== null;
     return this.input.rowId !== typing || this.input.owner !== this.fieldOwner;
@@ -19219,7 +19286,8 @@ class Inbox extends View {
       return this.focusTerminal(page.entry?.terminal);
     if (does.is === "copy")
       return page.queue.copies.copy(does, cx);
-    page.apply(buttonEvents(does, page.ui, by.isKey ? "key" : "click", by.isAll), cx, button);
+    const reopened = does.is === "type" ? reopenEvents(this.blocks, page.ui, page.viewAt(Date.now()), does.rowId) : [];
+    page.apply([...reopened, ...buttonEvents(does, page.ui, by.isKey ? "key" : "click", by.isAll)], cx, button);
   }
   onKey(drawn, key, cx) {
     const { page, list, isHelpShown } = drawn;
@@ -19237,7 +19305,7 @@ class Inbox extends View {
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing;
     const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown);
     if (move === null)
-      return;
+      return void (this.isTypedOn ||= typing !== null);
     cx.stop_propagation();
     const { place } = drawn;
     if (move.is === "help")
