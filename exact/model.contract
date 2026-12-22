@@ -56,6 +56,7 @@ shape Row
   replyHint: string
   fileLabel: string
   fileName: string
+  source: string
   age: string
   markTone: string
   markColor: string
@@ -72,6 +73,8 @@ shape ClosedRow
   mark: string
   tone: string
   color: string
+  running: bool
+  failed: bool
   age: string
   actions: Button[]
 
@@ -85,7 +88,6 @@ shape RowGroup
   empty: string
   rows: Row[]
   closed: ClosedRow[]
-  closedAll: ClosedRow[]
   closedLabel: string
   earlierLabel: string
   actions: Button[]
@@ -108,6 +110,12 @@ shape StatusAction
 shape StatusNote
   kind: string
   text: string
+
+shape StatusCountUnit
+  id: string
+  text: string
+  color: string
+  isMark: bool
 
 shape StatusLine
   seen: string[]
@@ -135,6 +143,7 @@ shape StatusLine
   jointBeside: string
   foldOpen: bool
   foldCount: number
+  countMarks: StatusCountUnit[]
   actions: StatusAction[]
   id: string
   title: string
@@ -172,6 +181,8 @@ shape PrLine
   isFirstBlock: bool
   title: string
   detail: string
+  unlisted: string
+  age: string
   quote: InlineSpan[]
   reply: InlineSpan[]
   mark: string
@@ -223,6 +234,11 @@ shape Inbox
   findsEmptyHint: string
   prLines: PrLine[]
   prNotice: string
+  prNoticeTone: string
+  prNoOpenText: string
+  prClosed: ClosedRow[]
+  prClosedLabel: string
+  prEarlierLabel: string
   prEmptyTitle: string
   prEmptyHint: string
   asksBadge: string
@@ -240,9 +256,7 @@ shape Inbox
   statusHasGoal: bool
   statusIsMet: bool
   statusNotes: StatusNote[]
-  statusOffer: string
   statusHeadingActions: StatusAction[]
-  statusOfferActions: StatusAction[]
   statusActions: StatusAction[]
   statusTitle: string
   statusDetail: string
@@ -332,7 +346,7 @@ fn sessionLabel(s: SessionEntry): string = (s.state == "active" or s.state == "w
 
 
 
-fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true)
+fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.askGroups.concat(inbox.findingGroups).map(g => g.closed.filter(r => r.id == row).map(r => r.actions.map(a => a.key).includes(key)).includes(true)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.prClosed.filter(r => r.id == row).map(r => r.actions.map(a => a.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true)
 
 fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[], query: string): SessionEntry[] = entries.filter(s => (s.state != "ended" or s.id == selected or drafts.includes(s.id)) and `${s.name} ${s.project} ${s.host}`.toLowerCase().includes(query.toLowerCase()))
 
@@ -492,7 +506,6 @@ shape VisualGroup
   empty: string
   rows: VisualRow[]
   closed: ClosedRow[]
-  closedAll: ClosedRow[]
   closedLabel: string
   earlierLabel: string
   actions: Button[]
@@ -517,6 +530,7 @@ shape VisualFrame
   asks: VisualGroup[]
   finds: VisualGroup[]
   prs: VisualPr[]
+  prClosed: ClosedRow[]
   deadline: number
 
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))

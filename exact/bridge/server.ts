@@ -1,7 +1,7 @@
 import { VIEW_REQUEST_BYTES } from '../view-limits'
 import { HELPER_HEADER, VIEW_SCHEMA_HEADER } from '../wire-schema'
 import { artifactResponse } from './artifacts'
-import { viewRequest } from './view-request'
+import { parseViewSchema, viewRequest } from './view-request'
 import { helpView } from './help-view'
 import { clientSnapshot, schemaMismatch } from './client-schema'
 import { prepareLocal } from './local-actions'
@@ -107,11 +107,12 @@ const server = Bun.serve({
             schema: url.searchParams.get('schema'),
             mode: url.searchParams.get('mode') ?? undefined,
             folds: (url.searchParams.get('folds') ?? '').split(',').filter(Boolean),
+            earlier: (url.searchParams.get('earlier') ?? '').split(',').filter(Boolean),
             collapsed: (url.searchParams.get('collapsed') ?? '').split(',').filter(Boolean),
           }
-        const requested = viewRequest(input)
-        const mismatch = schemaMismatch(requested.schema, request.headers.has('sec-fetch-mode'))
+        const mismatch = schemaMismatch(parseViewSchema(input), request.headers.has('sec-fetch-mode'))
         if (mismatch) return json(mismatch, 426)
+        const requested = viewRequest(input)
         return json(
           clientSnapshot(
             await selectedView(

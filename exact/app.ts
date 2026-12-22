@@ -202,7 +202,7 @@ const sources: Sources = {
   formatLocal: args => formatLocal(args),
   advanceSelection: args => advanceSelection(args),
   advanceMotion: args => advanceMotion(args),
-  heartbeat: async ([session, active, tab, replies, shownRows, seenAt, clientNow, listActive]) => {
+  heartbeat: async ([session, active, tab, replies, drafted, shownRows, seenAt, clientNow, listActive]) => {
     const hostTab = tab === 'status' ? 'overview' : tab === 'asks' || tab === 'sessions' ? 'needsYou' : tab
     let releasedCurrent: (typeof viewers extends Map<string, infer V> ? V : never) | undefined
     for (const [previousSession, previous] of viewers) {
@@ -220,6 +220,7 @@ const sources: Sources = {
           sequence: previous.sequence,
           active: false,
           replies: [],
+          drafted: [],
           shownRows: previous.shownRows,
           seenAt: previous.seenAt,
           tab: previous.tab,
@@ -273,6 +274,7 @@ const sources: Sources = {
         sequence: viewer.sequence,
         active,
         replies,
+        drafted,
         tab: hostTab,
         shownRows: hostTab === 'overview' ? shownRows : [],
         seenAt,
@@ -367,7 +369,7 @@ const sources: Sources = {
     await discardSavedDraft(storage, id, drafts)
     return { ok: true, id, state: 'stored', error: '' }
   },
-  loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage) => {
+  loadInbox: async ([session, folds, earlier, collapsed, collapses, mode], _store, storage) => {
     const shownSince = viewingTimes.get(session) ?? 0
     const value = await loadCachedInbox(storage, await resolveApi(), session, () =>
       request(
@@ -381,6 +383,7 @@ const sources: Sources = {
             viewer: viewers.get(session)?.id ?? '',
             mode,
             folds,
+            earlier,
             collapsed,
             collapses,
           }),

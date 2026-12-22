@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T10:37:26.225Z. 771562 characters follow.
+// Built at 2026-12-22T11:18:37.248Z. 771848 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -10328,18 +10328,21 @@ function contrastRatio(a, b) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 var FAINT_TEXT_CONTRAST = 3;
-function faintOver(muted, under) {
-  if (contrastRatio(muted, under) <= FAINT_TEXT_CONTRAST)
+function faintAtContrast(muted, under, minContrast) {
+  if (contrastRatio(muted, under) <= minContrast)
     return muted;
   let [weaker, stronger] = [0, 1];
   for (let step = 0;step < 16; step++) {
     const share = (weaker + stronger) / 2;
-    if (contrastRatio(fadedOver(muted, under, share), under) >= FAINT_TEXT_CONTRAST)
+    if (contrastRatio(fadedOver(muted, under, share), under) >= minContrast)
       stronger = share;
     else
       weaker = share;
   }
   return fadedOver(muted, under, stronger);
+}
+function faintOver(muted, under) {
+  return faintAtContrast(muted, under, FAINT_TEXT_CONTRAST);
 }
 function fadedOver(hex, under, share) {
   const channel = (c, i) => Number.parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16);
@@ -11903,11 +11906,13 @@ function emptyTab(view, look) {
 // ../core/view/scoped-plan.ts
 var scopedAskId = (row) => `scoped:${row.key}`;
 function scopedAskMark({ ask }) {
-  if (ask.kind === "stop" || ask.kind === "permission")
+  if (ask.kind === "stop")
     return { text: "!", tone: "error", isRunning: false };
+  if (ask.kind === "permission" || ask.kind === "dialog")
+    return { text: WAITS_ON_YOU_MARK.mark, tone: WAITS_ON_YOU_MARK.tone, isRunning: false };
   if (ask.kind === "task")
-    return { text: "□", tone: "tasks", isRunning: false };
-  return { text: "?", tone: "needsYou", isRunning: false };
+    return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false };
+  return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false };
 }
 function explainButtons(id, actions, feedback) {
   if (!actions?.includes("explain"))
@@ -15665,8 +15670,8 @@ function scopedSubLineage(row, group) {
   const index = parent ? row.lineageKeys?.indexOf(parent) ?? -1 : -1;
   return [...row.lineage.slice(index + 1), row.sessionName].map((name) => sessionDisplayName(name));
 }
-function scopedRowSource(row, group) {
-  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent)].filter(Boolean);
+function scopedRowSource(row, group, localHost) {
+  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent, localHost)].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 function scopedGroupKey(row, scope, directLabel) {

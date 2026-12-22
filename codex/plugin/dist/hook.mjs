@@ -4128,6 +4128,7 @@ function remoteViewerReceipts(leases) {
       id,
       {
         replies: viewer.replies,
+        ...viewer.drafted !== void 0 ? { drafted: viewer.drafted } : {},
         listInput: viewer.listInput ?? null,
         shownSince: viewer.shownSince,
         tab: viewer.tab,

@@ -20,6 +20,7 @@ import {
   checkRowText,
   threadSentIn,
   ghNoticeOf,
+  prRefreshFailedText,
   prSyncOf,
   shownReadiness,
   PR_GROUP_TITLES,
@@ -37,15 +38,19 @@ import {
   prStoppedWarningOf,
   stoppedWarningOf,
 } from '../../core/view/feedback'
-import { settledLabel, type OutsideSession } from '../../core/view/rows'
-import { ago, clipLabel } from '../../core/domain/text'
+import { settledLabel, shortAgo, type OutsideSession } from '../../core/view/rows'
+import { drawnPrIds } from '../../core/view/pr-closed'
+import { closedShown, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
+import { closedLineView } from '../../core/view/closed-line'
+import { clipLabel } from '../../core/domain/text'
 import { parseInline } from '../../core/view/inline'
-import { emptyTab } from '../../core/view/empty-tab'
+import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import type { PrViews } from '../../types'
 import type { Result } from '../app.contract'
 
 type Line = Result<'loadInbox'>['prLines'][number]
+type ClosedRow = Result<'loadInbox'>['prClosed'][number]
 const safeLink = (text: string) => {
   try {
     const url = new URL(text)
@@ -80,6 +85,7 @@ export function projectPrs(
     actions: readonly string[]
   },
   isSendHeld = false,
+  earlier: readonly string[] = [],
 ) {
   const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
   const controls = (actions: PrAction[], effect: Effect | null = null): Line['controls'] =>
@@ -131,6 +137,8 @@ export function projectPrs(
     number: '',
     isFirstBlock: false,
     detail: '',
+    unlisted: '',
+    age: '',
     quote: [],
     reply: [],
     mark: '',
@@ -146,7 +154,7 @@ export function projectPrs(
   const feedback = (id: string, shown = true): Pick<Line, 'feedback' | 'failed'> => {
     const value = shown ? feedbackOf(id, view.lastActions[id], undefined, view.turns, now) : null
     return {
-      feedback: value ? feedbackText(value, 'codex') + (hasAge(value) ? ` · ${ago(now - value.at)}` : '') : '',
+      feedback: value ? feedbackText(value, 'codex') + (hasAge(value) ? ` · ${shortAgo(now - value.at)}` : '') : '',
       failed: isFailure(value),
     }
   }
@@ -186,7 +194,8 @@ export function projectPrs(
     const { pr, state } = drawn
     if (drawn === other) rows.push(line('other-prs', OTHER_PRS_TEXT, { kind: 'heading' }))
     const sync = prSyncOf(view.sync, pr.ref)
-    const ready = shownReadiness(pr, sync, sent, agent) ?? readiness(pr, sent, agent)
+    const shown = shownReadiness(pr, sync, sent, agent)
+    const ready = shown ?? readiness(pr, sent, agent)
     const settled = state.is !== 'open'
     const blockPlan = settled ? null : prBlockActions(pr, sent, view.prs.branchRef, presses, sync, outside)
     const blockFeedback = feedback(prMarkId(pr.ref), isBlockPressShown(pr, view.lastActions))
@@ -201,9 +210,8 @@ export function projectPrs(
         latestUndo: undo?.ref === pr.ref,
         href: safeLink(pr.url),
         color: toneColor(PR_TONES[ready.status]),
-        detail: settled
-          ? settledLabel(state.label, state.delivery, state.reply)
-          : (shownReadiness(pr, sync, sent, agent)?.text ?? ''),
+        detail: settled ? settledLabel(state.label, state.delivery, state.reply) : (shown?.head ?? ''),
+        unlisted: settled ? '' : (shown?.unlisted.join(' · ') ?? ''),
         controls: settled
           ? state.offersUndo
             ? controls([
@@ -221,7 +229,7 @@ export function projectPrs(
         ...blockFeedback,
       }),
     )
-    if (pr.error) rows.push(line(`${pr.ref}-error`, `Last refresh failed: ${pr.error}`, { failed: true }))
+    if (pr.error) rows.push(line(`${pr.ref}-error`, prRefreshFailedText(pr.error), { failed: true }))
     const grouped = prBlockRows(pr, settled, {
       thread: t => {
         const text = threadRowText(pr, t, view.lastActions)
@@ -231,6 +239,7 @@ export function projectPrs(
         return line(prThreadId(pr, t), text.title, {
           kind: 'thread',
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
+          age: t.at === null ? '' : shortAgo(now - t.at),
           folded: !!text.fold,
           quote: parts(clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS)),
           openDetail: [`${threadWhere(t)} · @${t.author}`, warning].filter(Boolean).join('\n'),
@@ -254,6 +263,7 @@ export function projectPrs(
           kind: 'check',
           openDetail: [text.meta, warning].filter(Boolean).join('\n'),
           detail: [text.meta, text.fold?.note].filter(Boolean).join(' · '),
+          age: c.finishedAt === undefined ? '' : shortAgo(now - c.finishedAt),
           folded: !!text.fold,
           mark: text.mark.text,
           color: toneColor(text.mark.tone),
@@ -277,17 +287,73 @@ export function projectPrs(
     row.next = selectable[steppedIndex(index, 1, selectable.length)]!.id
     row.previous = selectable[steppedIndex(index, -1, selectable.length)]!.id
   }
+  const drawnClosedIds = drawnPrIds(view.prs.drawn)
+  const totalClosed = closedTotal(view.prs.closed, drawnClosedIds)
+  const prPresses = earlier.filter(id => id === 'pr').length
+  const shownPrIds = new Set(closedShown(view.prs.closed, drawnClosedIds, prPresses).map(d => d.id))
+  const prClosed: ClosedRow[] = []
+  for (const d of view.prs.closed) {
+    if (drawnClosedIds.has(d.id)) continue
+    const { action, title, at, outcome, mark, isFailed } = closedLineView(d, outside)
+    const actions: ClosedRow['actions'] = []
+    if (action) {
+      const row = pressRowId(action.press)
+      const key = command
+        ? createHash('sha256')
+            .update(JSON.stringify([command.binding, command.version, action.press]))
+            .digest('hex')
+        : ''
+      const disabled = !command || !command.actions.includes(action.press.action)
+      if (command && key) {
+        command.versions.set(row, command.version)
+        command.allowed.set(key, { press: action.press, disabled })
+      }
+      actions.push({
+        key,
+        label: action.label,
+        emphasis: 'quiet',
+        primary: false,
+        out: false,
+        disabled,
+        input: false,
+        reason: '',
+        command: 'press',
+        icon: '',
+        hotkey: '',
+        pendingText: '',
+      })
+    }
+    if (!shownPrIds.has(d.id)) continue
+    prClosed.push({
+      id: d.id,
+      version: command?.version ?? '',
+      title: parts(title),
+      outcome,
+      mark: mark.text,
+      tone: mark.tone ?? '',
+      color: toneColor(mark.tone),
+      age: shortAgo(now - at),
+      running: mark.isRunning,
+      failed: isFailed,
+      actions,
+    })
+  }
   const empty = emptyTab(view, {
     tab: 'prs',
     place: 'session',
-    drawn: view.prs.drawn.length,
+    drawn: view.prs.drawn.length + totalClosed,
     isFetchingPrs: source.isFetching === true,
   })
   const notice = ghNoticeOf(view.prs.gh)
   return {
     prLines: rows,
     prNotice: notice?.text ?? '',
+    prNoticeTone: notice ? 'warning' : '',
+    prNoOpenText: view.prs.drawn.length === 0 && totalClosed > 0 ? noOpenPrsText(source.isFetching === true) : '',
     prEmptyTitle: empty?.title ?? '',
     prEmptyHint: empty?.hint ?? '',
+    prClosed,
+    prClosedLabel: totalClosed ? foldLabel(totalClosed) : '',
+    prEarlierLabel: earlierLabel(totalClosed, prClosed.length) ?? '',
   }
 }

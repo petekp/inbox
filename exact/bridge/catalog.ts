@@ -7,7 +7,6 @@ import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from 
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { sessionDisplayName } from '../../core/domain/session-tree'
-import { renderVersion } from './render-version'
 import { forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
 import { basename, resolve } from 'node:path'
@@ -420,14 +419,7 @@ export async function selectedView(
     try {
       const current = await currentView(since, desktop, false, viewer, preferences)
       if (!current) throw new Error('The desktop Inbox is unavailable.')
-      const readOnly = !current.canPublish
-      return {
-        ...current.snapshot,
-        key: targetId,
-        readOnly,
-        connectionState: 'active',
-        rowVersion: renderVersion([current.snapshot.askGroups, current.snapshot.findingGroups, readOnly]),
-      }
+      return finalizeSessionSnapshot(current.snapshot, targetId, 'active', !current.canPublish)
     } catch (error) {
       return {
         ...emptySnapshot(error instanceof Error ? error.message : 'The desktop host is disconnected.'),

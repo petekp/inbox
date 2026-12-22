@@ -165,6 +165,11 @@ test('schemaMismatch distinguishes gen-1, current, older client, and older helpe
   expect(schemaMismatch(null)).toBeNull()
   expect(schemaMismatch(1)).toBeNull()
   expect(schemaMismatch(VIEW_SCHEMA)).toBeNull()
+  expect(schemaMismatch(3)).toEqual({
+    code: 'client-older',
+    error: 'This Inbox app is older than the helper on your Mac. Update the app to reconnect.',
+    supportedSchema: VIEW_SCHEMA,
+  })
   expect(schemaMismatch(2)).toEqual({
     code: 'client-older',
     error: 'This Inbox app is older than the helper on your Mac. Update the app to reconnect.',

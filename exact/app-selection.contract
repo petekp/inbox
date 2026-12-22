@@ -3,7 +3,7 @@ use RowSelection, Place, selectionFor from "./model.contract"
 members App
   state rowSelections: RowSelection[] = []
   derive selectionHistory = selectionFor(rowSelections, selectedSession)
-  derive selectionKey = `${selectedSession}:${inbox.asks.map(r => `${r.id}:${r.waiting}`).join(",")}:${inbox.findings.map(r => `${r.id}:${r.waiting}`).join(",")}:${inbox.prLines.filter(r => r.kind == "thread" or r.kind == "check").map(r => `${r.id.length}:${r.id}:${r.waiting}`).join("")}:${activePlace.prsExpanded}:${activePlace.asksExpanded}:${activePlace.findsExpanded}:${effectiveCollapsed.join(",")}`
+  derive selectionKey = `${selectedSession}:${inbox.asks.map(r => `${r.id}:${r.waiting}:${r.state}`).join(",")}:${inbox.findings.map(r => `${r.id}:${r.waiting}:${r.state}`).join(",")}:${inbox.prLines.filter(r => r.kind == "thread" or r.kind == "check").map(r => `${r.id.length}:${r.id}:${r.waiting}`).join("")}:${activePlace.prsExpanded}:${activePlace.asksExpanded}:${activePlace.findsExpanded}:${activePlace.reply}:${effectiveCollapsed.join(",")}`
   mutation nextSelection as shape RowSelection queue then applySelection
   task updateSelection when matchingInbox and navigationLoaded and selectionHistory.signature != selectionKey key=selectionKey
     after(1, updateSelection)

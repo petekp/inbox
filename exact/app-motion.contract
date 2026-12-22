@@ -1,7 +1,7 @@
 use expandedRow, VisualFrame from "./model.contract"
 
 members App
-  state visualFrame: VisualFrame = VisualFrame(session="", signature="", asks=[], finds=[], prs=[], deadline=0)
+  state visualFrame: VisualFrame = VisualFrame(session="", signature="", asks=[], finds=[], prs=[], prClosed=[], deadline=0)
   derive openAsk = expandedRow(inbox.asks, activePlace.asksExpanded, effectiveCollapsed)
   derive openFind = expandedRow(inbox.findings, activePlace.findsExpanded, effectiveCollapsed)
   derive sessionFeedbacks = localFeedbacks.filter(f => f.session == selectedSession)

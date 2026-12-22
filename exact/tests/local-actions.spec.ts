@@ -176,13 +176,13 @@ test('row selection preserves an open reply and follows new work after explicit 
 
 test('visual rows retain outgoing panels and closed history appears after departure', () => {
   const row = view.askGroups[0]!.rows.find(row => row.state === 'open')!
-  const blank = { session: '', signature: '', asks: [], finds: [], prs: [], deadline: 0 }
+  const blank = { session: '', signature: '', asks: [], finds: [], prs: [], prClosed: [], deadline: 0 }
   const opened = advanceMotion(['open', view, row.id, '', '', '', '', blank, 0, false, []])
   const closing = advanceMotion(['close', view, '', '', '', '', '', opened, 10, false, []])
-  expect(closing.asks[0]!.rows.find(r => r.id === row.id)!.phase).toBe('closing')
-  expect(closing.asks[0]!.rows.find(r => r.id === row.id)!.panel.title).toBe(row.title)
+  expect(closing.asks[0]?.rows.find(r => r.id === row.id)?.phase).toBe('closing')
+  expect(closing.asks[0]?.rows.find(r => r.id === row.id)?.panel.title).toBe(row.title)
   const reversed = advanceMotion(['reverse', view, row.id, '', '', '', '', closing, 30, false, []])
-  expect(reversed.asks[0]!.rows.find(r => r.id === row.id)!.phase).toBe('opening')
+  expect(reversed.asks[0]?.rows.find(r => r.id === row.id)?.phase).toBe('opening')
   const closed = {
     id: row.id,
     version: row.version,
@@ -192,6 +192,8 @@ test('visual rows retain outgoing panels and closed history appears after depart
     tone: 'done',
     color: '',
     age: '',
+    running: false,
+    failed: false,
     actions: [],
   }
   const removed = {
@@ -201,15 +203,14 @@ test('visual rows retain outgoing panels and closed history appears after depart
       ...g,
       rows: g.rows.filter(r => r.id !== row.id),
       closed: g.rows.some(r => r.id === row.id) ? [...g.closed, closed] : g.closed,
-      closedAll: g.rows.some(r => r.id === row.id) ? [...g.closedAll, closed] : g.closedAll,
     })),
   }
   const leaving = advanceMotion(['gone', removed, '', '', '', '', '', reversed, 40, false, []])
-  expect(leaving.asks[0]!.rows.some(r => r.id === row.id && r.phase === 'leaving')).toBe(true)
-  expect(leaving.asks[0]!.closedAll.some(r => r.id === row.id)).toBe(false)
+  expect(leaving.asks[0]?.rows.some(r => r.id === row.id && r.phase === 'leaving')).toBe(true)
+  expect(leaving.asks[0]?.closed.some(r => r.id === row.id)).toBe(false)
   const finished = advanceMotion(['gone', removed, '', '', '', '', '', leaving, 10000, false, []])
-  expect(finished.asks[0]!.rows.some(r => r.id === row.id)).toBe(false)
-  expect(finished.asks[0]!.closedAll.some(r => r.id === row.id)).toBe(true)
+  expect(finished.asks[0]?.rows.some(r => r.id === row.id)).toBe(false)
+  expect(finished.asks[0]?.closed.some(r => r.id === row.id)).toBe(true)
   const reduced = advanceMotion(['reduced', removed, '', '', '', '', '', reversed, 40, true, []])
   expect(reduced.asks[0]!.rows.some(r => r.id === row.id)).toBe(false)
   expect(reduced.deadline).toBe(0)

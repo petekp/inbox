@@ -15,12 +15,19 @@ import {
 } from '../../core/view/status-gaps'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
-import { hasTreeDown, milestoneRows, shownMilestones, unfoldedRows } from '../../core/view/status-folds'
+import {
+  countsText,
+  countsUnits,
+  hasTreeDown,
+  milestoneRows,
+  shownMilestones,
+  unfoldedRows,
+} from '../../core/view/status-folds'
 import { goalKeyPlan, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { EmptyTab } from '../../core/view/empty-tab'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
-import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
+import { mergedLine, nameLevelOf, textLevelOf } from '../../core/view/status-page-parts'
 import { seenWorkIds, WAS_PREFIX } from '../../core/view/status-page'
 import type { Result } from '../app.contract'
 
@@ -90,6 +97,7 @@ export function projectStatus(
     jointBeside: '',
     foldOpen: false,
     foldCount: 0,
+    countMarks: [],
     actions: plans.get(id) ?? [],
     ask: '',
     ...values,
@@ -102,7 +110,8 @@ export function projectStatus(
         depth: r.depth,
         mark: r.mark,
         color: toneColor(r.tone),
-        bold: true,
+        bold: false,
+        isMutedName: nameLevelOf(r, 'plain') === 'muted',
         detail: r.text ?? '',
         stall: r.stall?.text ?? '',
         level: textLevelOf(r),
@@ -130,6 +139,7 @@ export function projectStatus(
         depth: r.depth,
         mark: r.mark,
         color: toneColor(r.tone),
+        isMutedName: nameLevelOf(r, 'muted') === 'muted',
         detail: r.text ?? '',
         level: textLevelOf(r),
         running: r.isRunning,
@@ -137,14 +147,22 @@ export function projectStatus(
         ...extras,
       })
     if (r.kind === 'counts')
-      return line(r.id, r.counts.map(c => `${c.mark} ${c.text}`).join(' · '), {
+      return line(r.id, countsText(r.counts), {
         kind: r.kind,
         depth: r.depth,
         foldOpen: unfolded(r.id),
+        countMarks: countsUnits(r.counts).flatMap((unit, ui) =>
+          unit.map((part, pi) => ({
+            id: `${ui}-${pi}`,
+            text: ui > 0 && pi === 0 ? part.text : part.text.replace(/ $/, '\u00a0'),
+            color: toneColor(part.tone === 'plain' ? null : part.tone),
+            isMark: ui > 0 && pi === 0,
+          })),
+        ),
         ...extras,
       })
     if (r.kind === 'more')
-      return line(r.id, r.text, { kind: r.kind, depth: r.depth, branch: r.branch ?? '', ...extras })
+      return line(r.id, r.text, { kind: r.kind, depth: r.depth, isMutedName: true, branch: r.branch ?? '', ...extras })
     return line(r.id, r.text ?? '', {
       kind: r.kind,
       seen: seenWorkIds(r),
@@ -152,6 +170,8 @@ export function projectStatus(
       mark: 'mark' in r ? r.mark : '',
       color: toneColor('tone' in r ? r.tone : undefined),
       bold: r.kind === 'part' && r.isTitle,
+      isMutedName: 'mark' in r ? nameLevelOf(r, 'muted') === 'muted' : true,
+      level: 'mark' in r ? textLevelOf(r) : 'muted',
       isPartTitle: r.kind === 'part' && r.isTitle,
       detail: r.kind === 'part' ? (r.description ?? '') : '',
       ...extras,
@@ -159,7 +179,7 @@ export function projectStatus(
   }
   const goal = page.goal
   const milestonesLine = goal?.milestonesLine ?? null
-  const rows: Line[] = milestonesLine === null ? [] : [line('goal milestones', milestonesLine)]
+  const rows: Line[] = milestonesLine === null ? [] : [line('goal milestones', milestonesLine, { isMutedName: true })]
   const shown = shownMilestones(goal)
   /** A met goal's milestones and their work start at its text column, a mark in. */
   const inset = goal?.mark ? MARK_PT : 0
@@ -190,7 +210,7 @@ export function projectStatus(
         mark: m.mark,
         color: toneColor(m.tone),
         bold: m.isBold,
-        isMutedName: m.isMuted,
+        isMutedName: nameLevelOf(m, m.isMuted ? 'muted' : 'plain') === 'muted',
         level: textLevelOf(m),
         detail: m.text ?? '',
         stall: x?.stall?.text ?? '',
@@ -272,10 +292,7 @@ export function projectStatus(
     statusNotes: empty
       ? []
       : goalNotes(goal).map(n => ({ kind: n.kind, text: n.kind === 'was' ? WAS_PREFIX + n.text : n.text })),
-    /** Exact's schema 3 decoder needs every field it was built with, so the retired goal offer's fields stay, empty. */
-    statusOffer: '',
     statusHeadingActions,
-    statusOfferActions: [],
     statusActions: statusHeadingActions,
     statusRows: empty ? [] : rows,
   }

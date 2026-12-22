@@ -47,6 +47,7 @@ function isRow(value: unknown): boolean {
       'replyHint',
       'fileLabel',
       'fileName',
+      'source',
       'age',
       'markTone',
       'markColor',
@@ -70,6 +71,8 @@ function isClosed(value: unknown): boolean {
   return (
     record(value) &&
     strings(value, ['id', 'version', 'outcome', 'mark', 'tone', 'color', 'age']) &&
+    typeof value.running === 'boolean' &&
+    typeof value.failed === 'boolean' &&
     list(value.title, isSpan) &&
     list(value.actions, isButton)
   )
@@ -81,10 +84,12 @@ function isGroup(value: unknown): boolean {
     typeof value.count === 'number' &&
     list(value.rows, isRow) &&
     list(value.closed, isClosed) &&
-    list(value.closedAll, isClosed) &&
     list(value.actions, isButton) &&
     list(value.result, part => record(part) && strings(part, ['text', 'color']))
   )
+}
+function isStatusCountUnit(value: unknown): boolean {
+  return record(value) && strings(value, ['id', 'text', 'color']) && typeof value.isMark === 'boolean'
 }
 function isStatusAction(value: unknown): boolean {
   return (
@@ -114,6 +119,10 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'failure',
       'statusError',
       'prNotice',
+      'prNoticeTone',
+      'prNoOpenText',
+      'prClosedLabel',
+      'prEarlierLabel',
       'prEmptyTitle',
       'prEmptyHint',
       'asksBadge',
@@ -128,7 +137,6 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'statusLabel',
       'statusMark',
       'statusMarkColor',
-      'statusOffer',
       'statusTitle',
       'statusDetail',
       'asksEmptyTitle',
@@ -175,6 +183,8 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'number',
           'title',
           'detail',
+          'unlisted',
+          'age',
           'openDetail',
           'mark',
           'color',
@@ -209,8 +219,8 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
             ['out', 'disabled', 'primary'].every(k => typeof c[k] === 'boolean'),
         ),
     ) &&
+    list(value.prClosed, isClosed) &&
     list(value.statusHeadingActions, isStatusAction) &&
-    list(value.statusOfferActions, isStatusAction) &&
     list(value.statusActions, isStatusAction) &&
     list(value.statusNotes, note => record(note) && strings(note, ['kind', 'text'])) &&
     list(value.asks, isRow) &&
@@ -245,6 +255,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           k => typeof row[k] === 'boolean',
         ) &&
         list(row.seen, id => typeof id === 'string') &&
+        list(row.countMarks, isStatusCountUnit) &&
         list(row.actions, isStatusAction),
     )
   )

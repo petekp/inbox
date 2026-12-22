@@ -143,6 +143,27 @@ test('HTTP failure classifier separates helper down (502/503/504), helper error,
   const oldHelper405 = classifyHttpFailure({ status: 405, body: null, isHelperHeader: false, origin: TAILNET })
   expect(oldHelper405.reason).toBe('helper-version')
 
+  const oldHelperUnknownField = classifyHttpFailure({
+    status: 400,
+    body: { error: 'Unknown view field.' },
+    isHelperHeader: true,
+    origin: TAILNET,
+  })
+  expect(oldHelperUnknownField.reason).toBe('helper-version')
+  expect(oldHelperUnknownField.code).toBe('helper-older')
+  expect(oldHelperUnknownField.message).toBe(
+    'The Inbox helper on your Mac is older than this app. Update the helper to reconnect.',
+  )
+
+  const otherHelper400 = classifyHttpFailure({
+    status: 400,
+    body: { error: 'Invalid session.' },
+    isHelperHeader: true,
+    origin: TAILNET,
+  })
+  expect(otherHelper400.reason).toBe('helper-error')
+  expect(otherHelper400.message).toContain('Invalid session.')
+
   const denied = classifyHttpFailure({
     status: 403,
     body: { error: 'This device cannot access this Inbox.' },
@@ -260,8 +281,13 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
       findsEmptyHint: '',
       prLines: [],
       prNotice: '',
+      prNoticeTone: '',
+      prNoOpenText: '',
       prEmptyTitle: '',
       prEmptyHint: '',
+      prClosed: [],
+      prClosedLabel: '',
+      prEarlierLabel: '',
       asksBadge: '',
       findsBadge: '',
       prsBadge: '',
@@ -277,9 +303,7 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
       statusHasGoal: false,
       statusIsMet: false,
       statusNotes: [],
-      statusOffer: '',
       statusHeadingActions: [],
-      statusOfferActions: [],
       statusActions: [],
       statusTitle: '',
       statusDetail: '',

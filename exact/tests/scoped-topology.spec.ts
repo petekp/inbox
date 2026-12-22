@@ -122,7 +122,7 @@ test('3-level local and Herdr meta-coordinator trees roll up only top-level flee
     idOfSessionKey: localCatalogId,
   })
   expect(projected.view.askGroups[0]?.title).toBe('Domain A')
-  expect(projected.view.asks[0]?.context).toBe('Worker 1')
+  expect(projected.view.asks[0]?.source).toBe('Worker 1')
 
   const domARow = projected.view.statusRows.find(r => r.title.startsWith('Domain A'))
   const wrk1Row = projected.view.statusRows.find(r => r.title.startsWith('Worker 1'))
@@ -304,18 +304,19 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
     },
   ])
 
-  // Scoped findings expose Fix, Reply, Dismiss and Fix resolves to an `address` press.
   registerScopedActions(projected.actions)
-  const finding = projected.view.findings[0]!
+  const finding = projected.view.findings[0]
   expect(projected.view.findingGroups[0]?.title).toBe('Inbox Coordinator')
-  expect(finding.context).toBe('Worker 1')
-  expect(finding.actions.map(a => [a.label, a.hotkey])).toEqual([
+  expect(finding?.source).toBe('Worker 1')
+  expect(finding?.actions.map(a => [a.label, a.hotkey])).toEqual([
     ['Fix', 'a'],
     ['Reply', 't'],
     ['Dismiss', 'x'],
   ])
-  expect(finding.actions[0]?.emphasis).toBe('primary')
-  expect(resolveScopedAction(finding.actions[0]!.key, fleetScopeId(localCatalogId(metaKey)))).toMatchObject({
+  expect(finding?.actions[0]?.emphasis).toBe('primary')
+  expect(
+    finding?.actions[0] ? resolveScopedAction(finding.actions[0].key, fleetScopeId(localCatalogId(metaKey))) : null,
+  ).toMatchObject({
     sessionKey: wrk1Key,
     press: { action: 'address', id: 'f1' },
   })
