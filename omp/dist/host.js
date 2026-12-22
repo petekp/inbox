@@ -20856,6 +20856,25 @@ function herdrEnvelope(source, session, isTrimmed = false) {
   };
 }
 
+// ../core/remote/herdr-pr-data.ts
+function drawnChecks(checks) {
+  const firstPassed = checks.find((c) => c.bucket === "pass");
+  return checks.flatMap((c) => {
+    if (c.bucket === "fail" || c.bucket === "cancelled")
+      return [c];
+    const isCounted = c.bucket === "pending" || c === firstPassed;
+    return isCounted ? [{ name: c.name, bucket: c.bucket, url: null }] : [];
+  });
+}
+function withDrawnPrData(s) {
+  const drawn = (pr) => {
+    const isOffTab = pr.ref !== s.prViews.branchRef && isLeftOut(s.prViews, pr.ref, s.ledger.madePrs);
+    return isOffTab ? { ...pr, checks: [], threads: [] } : { ...pr, checks: drawnChecks(pr.checks), threads: waitingThreads(pr) };
+  };
+  const views = Object.fromEntries(Object.entries(s.prViews.views).map(([ref, pr]) => [ref, drawn(pr)]));
+  return { ...s, prViews: { ...s.prViews, views } };
+}
+
 // ../core/remote/remote-press.ts
 var REMOTE_PR_ACTIONS = [
   "thread-address",
@@ -21633,7 +21652,8 @@ async function remoteRowDigest(s, id) {
 }
 async function matchesRow(s, command) {
   const id = pressRowId(command.press);
-  return command.expected === (id === "session" || isPrRowId(id) ? canonical(remoteFields(s, id)) : rowVersion(s, id)) || command.expected === await remoteRowDigest(s, id);
+  const matches = async (held) => command.expected === (id === "session" || isPrRowId(id) ? canonical(remoteFields(held, id)) : rowVersion(held, id)) || command.expected === await remoteRowDigest(held, id);
+  return await matches(s) || isPrRowId(id) && await matches(withDrawnPrData(s));
 }
 async function requireDurableWrite(host, seq, issuedAt) {
   if (!host.readDurable)
@@ -21907,10 +21927,11 @@ function withoutFoldedClosed(s, now, viewers) {
   };
 }
 function publishedText(source, session, log) {
-  const text = JSON.stringify(herdrEnvelope(source, session));
+  const drawn = withDrawnPrData(session);
+  const text = JSON.stringify(herdrEnvelope(source, drawn));
   if (!isOverLimit(text))
     return text;
-  const trimmed = JSON.stringify(herdrEnvelope(source, withoutFoldedClosed(session, source.writtenAt, source.viewers), true));
+  const trimmed = JSON.stringify(herdrEnvelope(source, withoutFoldedClosed(drawn, source.writtenAt, source.viewers), true));
   if (isOverLimit(trimmed))
     log(`Herdr publish is over ${PUBLISH_LIMIT_BYTES} bytes after trimming, so the look cannot read it`);
   return trimmed;
