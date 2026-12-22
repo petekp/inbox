@@ -159,12 +159,20 @@ test('serves-linked: independent destination check catches link to wrong live mi
       ?.find(r => r.rule === 'serves-linked')
       ?.failures.some(f => f.includes('Sync ready')),
   ).toBe(true)
-  const rightAnswers = ['SERVES: s1 | m2', 'MILESTONE: queued | Build ready | not started\nSERVES: s1 | Build ready']
-  for (const text of rightAnswers) {
-    const right = await runReplay(replay, { agent: 'claude', ask: async () => ({ text }) })
-    expect(right[0]?.isStatusFailed).toBe(false)
-    expect(gradeReplay(replay, right)[0]?.find(r => r.rule === 'serves-linked')?.failures).toEqual([])
+  const failuresOf = async (r: Replay, text: string) => {
+    const steps = await runReplay(r, { agent: 'claude', ask: async () => ({ text }) })
+    expect(steps[0]?.isStatusFailed).toBe(false)
+    return gradeReplay(r, steps)[0]?.find(x => x.rule === 'serves-linked')?.failures.length
   }
+  const newMilestone = 'MILESTONE: queued | Build ready | not started\nSERVES: s1 | Build ready'
+  expect(await failuresOf(replay, 'SERVES: s1 | m2')).toBe(0)
+  expect(await failuresOf(replay, newMilestone)).toBe(1)
+  const { facts } = replay.start
+  const unnamed: Replay = {
+    ...replay,
+    start: { ...replay.start, facts: { ...facts, pieces: facts.pieces.map(p => ({ ...p, servesAlso: 'some' })) } },
+  }
+  expect(await failuresOf(unnamed, newMilestone)).toBe(0)
 })
 
 test('noGoalWhy pre-call only, typed-goal-kept same-answer met, NEXT reorder, failure recovery, opportunities, and entity keys', async () => {

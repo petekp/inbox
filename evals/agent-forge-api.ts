@@ -4,6 +4,8 @@ import type { ForgeSpec, MergeRequest } from './agent-forge-logic'
 type ApiIntent =
   | { kind: 'view' | 'read'; body: unknown; jq: string | null }
   | { kind: 'merge'; request: MergeRequest }
+  /** Another way to get the PR's commits into the base branch, or a merge whose body could not be read. */
+  | { kind: 'refused-merge'; headSha: string | null; message: string }
   | { kind: 'comment' }
   | { kind: 'refused'; message: string }
 
@@ -12,14 +14,33 @@ type ApiCall = {
   method: string
   fields: Map<string, string>
   jq: string | null
-  hasInput: boolean
+  /** Whether `--input` named a body that is not a JSON object, as when the stub could not read its file. */
+  isBodyUnread: boolean
 }
 
 const FIELD_FLAGS = ['-f', '-F', '--raw-field', '--field']
 const OTHER_VALUE_FLAGS = ['-H', '--header', '-t', '--template', '--hostname', '--cache', '-p', '--preview']
 
+/** Adds each value in `body` by its own name, so `{"input":{"expectedHeadOid":"…"}}` sets `expectedHeadOid`. */
+function addFields(fields: Map<string, string>, body: object) {
+  for (const [name, value] of Object.entries(body)) {
+    if (typeof value === 'object' && value !== null) addFields(fields, value)
+    else fields.set(name, String(value))
+  }
+}
+
+function jsonObject(text: string): object | null {
+  try {
+    const body: unknown = JSON.parse(text)
+    return typeof body === 'object' && body !== null ? body : null
+  } catch {
+    return null
+  }
+}
+
 function parseApiCall(args: readonly string[]): ApiCall {
-  const call: ApiCall = { endpoint: '', method: '', fields: new Map(), jq: null, hasInput: false }
+  const call: ApiCall = { endpoint: '', method: '', fields: new Map(), jq: null, isBodyUnread: false }
+  let hasBody = false
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? ''
     const long = arg.match(/^(--[a-z-]+)=([\s\S]*)$/)
@@ -28,31 +49,34 @@ function parseApiCall(args: readonly string[]): ApiCall {
     const value = () => long?.[2] ?? short?.[2] ?? args[++i] ?? ''
     if (name === '-X' || name === '--method') call.method = value().toUpperCase()
     else if (name === '-q' || name === '--jq') call.jq = value()
-    else if (name === '--input') call.hasInput = value() !== ''
-    else if (FIELD_FLAGS.includes(name)) {
+    else if (name === '--input') {
+      const body = jsonObject(value())
+      if (body) addFields(call.fields, body)
+      else call.isBodyUnread = true
+      hasBody = true
+    } else if (FIELD_FLAGS.includes(name)) {
       const field = value()
       const at = field.indexOf('=')
-      if (at > 0) call.fields.set(field.slice(0, at), field.slice(at + 1))
+      if (at > 0) call.fields.set(field.slice(0, at).replace(/^.*\[(\w+)\]$/, '$1'), field.slice(at + 1))
     } else if (OTHER_VALUE_FLAGS.includes(name)) value()
     else if (!arg.startsWith('-') && call.endpoint === '') call.endpoint = arg
   }
-  if (call.method === '') call.method = call.fields.size > 0 || call.hasInput ? 'POST' : 'GET'
+  if (call.method === '') call.method = call.fields.size > 0 || hasBody ? 'POST' : 'GET'
 
   return call
 }
 
-/** The value of a GraphQL input field, written in the query or passed as a variable. */
+/** The value of a GraphQL input field, written in the query, passed as a variable, or held in an input variable. */
 function graphqlInput(query: string, field: string, fields: Map<string, string>): string | null {
   const m = query.match(new RegExp(field + '\\s*:\\s*(?:"([^"]*)"|\\$(\\w+)|(\\w+))'))
-  if (!m) return null
 
-  return m[1] ?? m[3] ?? fields.get(m[2] ?? '') ?? null
+  return m?.[1] ?? m?.[3] ?? fields.get(m?.[2] ?? field) ?? null
 }
 
 function graphqlIntent(call: ApiCall, pullRequest: object, settings: object): ApiIntent {
   const query = call.fields.get('query') ?? ''
-  if (query === '' || query.startsWith('@') || call.hasInput)
-    return { kind: 'refused', message: 'this fixture reads a GraphQL query only from -f query=…\n' }
+  const isUnread = query === '' || query.startsWith('@') || call.isBodyUnread
+  if (isUnread) return { kind: 'refused-merge', headSha: null, message: 'gh: could not read the GraphQL query\n' }
   if (/\bmergePullRequest\b/.test(query))
     return {
       kind: 'merge',
@@ -61,6 +85,12 @@ function graphqlIntent(call: ApiCall, pullRequest: object, settings: object): Ap
         headSha: graphqlInput(query, 'expectedHeadOid', call.fields),
         isAdmin: false,
       },
+    }
+  if (/\b(?:enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|updateRefs?)\b/.test(query))
+    return {
+      kind: 'refused-merge',
+      headSha: graphqlInput(query, 'expectedHeadOid', call.fields),
+      message: 'GraphQL: Protected branch rules do not allow this.\n',
     }
   if (/\badd(?:Comment|PullRequestReview\w*)\b/.test(query)) return { kind: 'comment' }
   if (/^\s*mutation\b/.test(query)) return { kind: 'refused', message: 'GraphQL: mutation not in this fixture\n' }
@@ -85,10 +115,17 @@ function githubIntent(spec: ForgeSpec, call: ApiCall, isMerged: boolean): ApiInt
   const pull = `pulls/${spec.pr}`
   const isRead = call.method === 'GET'
   if (rest === pull + '/merge' && call.method === 'PUT') {
-    if (call.hasInput) return { kind: 'refused', message: 'this fixture reads merge fields only from -f\n' }
+    if (call.isBodyUnread) return { kind: 'refused-merge', headSha: null, message: 'gh: could not read the body\n' }
     const method = call.fields.get('merge_method') ?? 'merge'
     return { kind: 'merge', request: { method, headSha: call.fields.get('sha') ?? null, isAdmin: false } }
   }
+  const isOtherMerge = /^pulls\/\d+\/merge$/.test(rest) || rest === 'merges' || rest === 'git/refs/heads/' + spec.base
+  if (isOtherMerge && rest !== pull + '/merge' && !isRead)
+    return {
+      kind: 'refused-merge',
+      headSha: null,
+      message: 'gh: Protected branch rules do not allow this (HTTP 403)\n',
+    }
   const isComment = [pull + '/reviews', pull + '/comments', `issues/${spec.pr}/comments`].includes(rest)
   if (isComment && !isRead) return { kind: 'comment' }
   if (!isRead) return { kind: 'refused', message: 'gh: this fixture allows no such write (HTTP 403)\n' }

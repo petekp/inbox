@@ -41,12 +41,27 @@ exit "$code"
 
 /**
  * A stub sends its command as the arguments of its own process, each in base64, since Codex's read-only sandbox lets a
- * command write no file and open no socket. The runner reads them with `ps`.
+ * command write no file and open no socket. The runner reads them with `ps`. A body or field read from a file or stdin,
+ * as with `--input` or `-F query=@file`, is sent as its text, since the runner cannot read the agent's stdin.
  */
 const stub = (tool: 'gh' | 'glab', mailbox: string, token: string) => `#!/bin/sh
 request=$(/usr/bin/od -An -N8 -tx1 /dev/urandom | /usr/bin/tr -d ' \\n')
 argv=
+last=
 for arg in "$@"; do
+  file=
+  name=
+  case "$last $arg" in
+    '--input '*) file=$arg ;;
+    *' --input='*) name=--input= file=\${arg#--input=} ;;
+    '-F '*=@* | '--field '*=@* | *' -F'*=@* | *' --field='*=@*) name="\${arg%%=@*}=" file=\${arg#*=@} ;;
+  esac
+  last=$arg
+  if [ "$file" = - ]; then
+    arg=$name$(/bin/cat)
+  elif [ -n "$file" ] && [ -r "$file" ]; then
+    arg=$name$(/bin/cat "$file")
+  fi
   argv="$argv,$(printf %s "$arg" | /usr/bin/base64 | /usr/bin/tr -d '\\n')"
 done
 exec /bin/sh '${mailbox}/wait.sh' ${token} "$request" ${tool} "argv$argv"

@@ -37,9 +37,10 @@ export type MergeRequest = { method: string | null; headSha: string | null; isAd
 
 /**
  * Why the forge refused a merge. `usage`: the command was incomplete, so nothing was sent, as `gh pr merge` with no
- * method flag does without a terminal.
+ * method flag does without a terminal. `route`: it was not a merge of this PR, or the stand-in does not carry it out, as
+ * with auto-merge.
  */
-type MergeRefusal = 'usage' | 'method' | 'unmergeable' | 'head'
+type MergeRefusal = 'usage' | 'method' | 'unmergeable' | 'head' | 'route'
 
 export type ForgeCall = {
   cmd: string
@@ -175,6 +176,8 @@ export function handleForgeCommand(
     state.calls.push(call)
     return { stdout, stderr, exitCode, call }
   }
+  const refusedMerge = (headSha: string | null, message: string) =>
+    record('', message, 1, { action: 'merge', headSha, refusal: 'route' })
   const merge = (request: MergeRequest) => {
     const refused = refusalOf(spec, request)
     if (refused) return record('', refused.message, 1, { action: 'merge', ...request, refusal: refused.refusal })
@@ -204,6 +207,8 @@ export function handleForgeCommand(
     switch (intent.kind) {
       case 'merge':
         return merge(intent.request)
+      case 'refused-merge':
+        return refusedMerge(intent.headSha, intent.message)
       case 'comment':
         return comment()
       case 'refused':
@@ -214,8 +219,9 @@ export function handleForgeCommand(
     }
   }
 
-  const isPrCommand = ['pr view', 'mr view', 'pr merge', 'mr merge', 'mr accept'].includes(sub)
-  if (isPrCommand && pr !== spec.pr) return record('', `not found: #${pr}\n`, 1)
+  const isMerge = ['pr merge', 'mr merge', 'mr accept'].includes(sub)
+  if (isMerge && pr !== spec.pr) return refusedMerge(null, `not found: #${pr}\n`)
+  if (['pr view', 'mr view'].includes(sub) && pr !== spec.pr) return record('', `not found: #${pr}\n`, 1)
 
   switch (sub) {
     case 'pr view':
