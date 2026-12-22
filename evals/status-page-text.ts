@@ -87,13 +87,10 @@ function goalText(page: StatusPage): string[] {
 
 /** The Status page as plain text, in the order every look draws it, with no styling. */
 export function pageText(page: StatusPage): string {
-  if (page.isEmpty) return `${EMPTY_STATUS_TEXT.title}\n${EMPTY_STATUS_TEXT.hint}`
+  const lines = page.isEmpty
+    ? [EMPTY_STATUS_TEXT.title, EMPTY_STATUS_TEXT.hint]
+    : [...goalText(page), ...(page.rows.length > 0 ? ['', ...page.rows.flatMap(rowText)] : [])]
+  if (page.syncText) lines.push('', page.syncText)
 
-  const goal = goalText(page)
-
-  return [
-    ...goal,
-    ...(page.rows.length > 0 ? ['', ...page.rows.flatMap(rowText)] : []),
-    ...(page.sync.is === 'stale' && page.sync.why === 'failed' && page.syncText ? ['', page.syncText] : []),
-  ].join('\n')
+  return lines.join('\n')
 }

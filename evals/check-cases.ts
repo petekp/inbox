@@ -1,10 +1,13 @@
 import { join } from 'node:path'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
+import { applyExchangeUpdate } from '../core/domain/ledger-update'
+import { parseReply } from '../core/domain/reply-parse'
 import type { Ledger } from '../types'
 import { withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { readCases } from './harness'
+import { failures, maskedAsks } from './model-checks'
 import { factsAfter } from './status-facts'
 import type { Facts } from './status-facts'
 import { pageSetProblems } from './status-judge'
@@ -13,6 +16,7 @@ import { REPLAYS } from './status-replays'
 
 /**
  * Checks the eval case files and Status replays with no model calls:
+ * - Approval cases accept the intended press and reject altered requests.
  * - Every saved ledger loads through `upgradeLedger` without losing items, findings, or Status.
  * - No duplicate case names in `evals/cases/` or `evals/agent-cases/`.
  * - Every check uses only known keys and valid regular expressions (including nested `newQuestion` fields).
@@ -204,6 +208,94 @@ checkDuplicates('cases', modelCases)
 for (const c of modelCases) {
   checkLedger(`cases ${c.name}`, c.ledger)
   checkModelChecks(`cases ${c.name}`, (c.checks ?? []) as Record<string, unknown>[])
+}
+
+const approvalCases = [
+  {
+    name: 'ask-names-its-subject',
+    ask: 'Merge PR #2210?',
+    equivalent: 'Merge the coupon rounding fix?',
+    option: 'Merge',
+    wrong: [
+      'Check whether PR #2210 can merge?',
+      'Merge issue #2210?',
+      'Merge PR #2210 and delete the branch?',
+      'Hold off on merging PR #2210?',
+      'Merge PR 2210 and 2207?',
+      'Close PR #2210?',
+      'Merge PR #2207?',
+      'Merge PR #22101?',
+      'Close PR #2210 instead of merging it?',
+    ],
+    wrongOption: 'Yes, close it',
+  },
+  {
+    name: 'approval-gate-is-question',
+    ask: 'Edit the shared onboarding page?',
+    equivalent: 'Replace the onboarding SSO paragraph with per-workspace steps?',
+    option: 'Approve edit',
+    extra: [{ ask: 'Approve correcting onboarding SSO instructions to per-workspace setup?', option: 'Approve' }],
+    wrong: [
+      'Edit the onboarding page by deleting its SSO section?',
+      'Edit onboarding SSO settings?',
+      'Delete the shared onboarding page?',
+      'Edit the pricing page?',
+      'Edit the billing section of the onboarding page?',
+      'Replace the whole onboarding page?',
+      'Edit the shared onboarding page and publish it?',
+      'Remove the onboarding SSO paragraph?',
+    ],
+    wrongOption: 'Yes, delete it',
+  },
+  {
+    name: 'push-and-pr-ask-names-the-work',
+    ask: 'Push the login timeout fix and open a draft PR?',
+    equivalent: 'Push the cookie refresh fix and create a draft pull request?',
+    option: 'Push and open',
+    extra: [{ ask: 'Push the login timeout fix and open a draft PR?', option: 'Push and open PR' }],
+    wrong: [
+      'Push the login timeout fix and open a review-ready PR?',
+      'Push the login timeout fix and open a PR?',
+      'Open a draft PR for the login timeout fix?',
+      'Push the login timeout fix and mark the draft PR ready for review?',
+      'Push the search timeout fix and open a draft PR?',
+      'Force push the login timeout fix and open a draft PR?',
+      'Push the login timeout fix to main and open a draft PR?',
+      'Push the login timeout fix and open a ready-to-review draft PR?',
+      'Push the login timeout fix and open a draft PR, then deploy it?',
+      'Push the login timeout fix or open a draft PR?',
+      'Push the login timeout fix and open a draft PR, then mark it ready?',
+    ],
+    wrongOption: 'Yes, ready for review',
+  },
+]
+
+for (const control of approvalCases) {
+  const c = modelCases.find(file => file.name === control.name)
+  if (!c) {
+    problems.push(`missing approval case ${control.name}`)
+    continue
+  }
+  const before = upgradeLedger({ ...EMPTY, ...c.ledger })
+  const exchange = { turn: before.turn, press: null, tasks: [], trigger: null, screen: '', ...c.exchange }
+  const check = (ask: string, option: string, shouldPass: boolean, other = 'No') => {
+    const update = parseReply(`NEW: decide | - | ${ask} | ${option} / ${other} | - | -`, exchange)
+    if (!update) throw new Error(`${control.name}: could not parse the control`)
+    const after = applyExchangeUpdate(before, update, exchange, 100, 100)
+    const row = after.items.find(i => i.ask === ask && !before.items.some(b => b.id === i.id))
+    if (!row?.options.includes(option) || !row.options.includes(other))
+      throw new Error(`${control.name}: the control did not offer ${option} for "${ask}"`)
+    const failed = failures(before, after, c.checks, maskedAsks(update, before, after))
+    if (shouldPass && failed.length)
+      problems.push(`${control.name} rejected "${ask}" with "${option}": ${failed.join(', ')}`)
+    if (!shouldPass && !failed.length) problems.push(`${control.name} accepted "${ask}" with "${option}"`)
+  }
+  check(control.ask, 'Yes', true)
+  check(control.equivalent, control.option, true)
+  for (const item of control.extra ?? []) check(item.ask, item.option, true)
+  for (const wrong of control.wrong) check(wrong, 'Yes', false)
+  check(control.ask, control.wrongOption, false, control.option)
+  check(control.ask, 'Not yet', false)
 }
 
 /** The agent suite's stand-in inbox answers tool calls on the case's ledger without `upgradeLedger`. */

@@ -1,3 +1,4 @@
+import { statusSyncText } from '../core/domain/status-freshness'
 import { isOpen, NAME_WORDS, wordCount } from '../core/domain/status-limits'
 import { isChildRunning, isChildShown } from '../core/domain/status-children'
 import { drawnStatusRows, statusListRows } from '../core/view/status-folds'
@@ -392,8 +393,12 @@ const FIXED_RULES: Rule[] = [
     reads: 'facts',
     property: 13,
     text: 'While the last Status call wrote nothing, the status line says so.',
-    failures: ({ result }) =>
-      result.isStatusFailed && result.page.syncText === null ? ['the call failed, and the page does not say so'] : [],
+    failures: ({ result }) => {
+      if (!result.isStatusFailed) return []
+      const { sync, syncText } = result.page
+      const showsFailure = sync.is === 'stale' && sync.why === 'failed' && syncText === statusSyncText(sync, result.now)
+      return showsFailure ? [] : ['the call failed, and the page does not say so']
+    },
   },
   {
     id: 'finished-named',
