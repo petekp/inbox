@@ -16,8 +16,8 @@ export function revealRow(id: string) {
     if (tabState.isDisposed) return
     const open = [...root.querySelectorAll('.row.selected')].find(r => !r.closest('.form-left'))
     const prBlock = [...root.querySelectorAll<HTMLElement>('.pr-entry')].find(b => b.dataset.id === id)
-    const row = open ?? prBlock?.querySelector('.pr-head')
-    if (row) scrollToNearest(row, !reducedMotion.matches)
+    const target = open ?? prBlock
+    if (target) scrollToNearest(target, !reducedMotion.matches)
   }
   const revealedAt = performance.now()
   reveal()

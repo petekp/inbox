@@ -8,6 +8,7 @@ export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, pla
     chosen: string,
     previousIds: string[],
     previousIndex: number,
+    restIds: string[] = [],
   ) => {
     const ids = rows.map(row => row.id)
     const waits = rows.map(row => ({
@@ -27,7 +28,8 @@ export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, pla
     const isPickedFieldOpen = picked !== '' && place.reply === `${inbox.key}:${picked}`
     const arrival = isPickedFieldOpen ? null : openOnArrival(waits, picked || null, recorded.added.rows)
     let next = arrival ?? picked
-    if (next && !ids.includes(next)) next = ids[Math.min(previousIndex, ids.length - 1)] ?? ''
+    const isGone = next !== '' && !ids.includes(next) && !restIds.includes(next)
+    if (isGone) next = ids[Math.min(previousIndex, ids.length - 1)] ?? ''
     if (!next) next = firstWaiting(waits) ?? ''
     return { id: next, ids, index: Math.max(0, ids.indexOf(next)) }
   }
@@ -38,6 +40,7 @@ export const advanceSelection: typeof AdvanceSelection = ([signature, inbox, pla
     place.prsExpanded,
     before.prIds,
     before.prIndex,
+    inbox.prLines.filter(row => row.kind === 'block').map(row => row.id),
   )
   return {
     prs: prs.id,

@@ -72,7 +72,7 @@ members App
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, collapsed=isClosing ? ids.concat([item.target]) : ids, collapses=isClosing ? records.concat([CollapseEntry(id=item.target, value=item.collapse)]) : records)])
       navigationRevision = navigationRevision + 1
     else if item.action == "show-row"
-      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=item.tab, asksExpanded=item.tab == "asks" ? item.target : activePlace.asksExpanded, findsExpanded=item.tab == "findings" ? item.target : activePlace.findsExpanded, collapsed=activePlace.collapsed.filter(id => id != item.target))])
+      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=item.tab, asksExpanded=item.tab == "asks" ? item.target : activePlace.asksExpanded, findsExpanded=item.tab == "findings" ? item.target : activePlace.findsExpanded, prsExpanded=item.tab == "prs" ? item.target : activePlace.prsExpanded, collapsed=activePlace.collapsed.filter(id => id != item.target))])
       revealId = item.target
       revealTab = item.tab
       revealSession = selectedSession
