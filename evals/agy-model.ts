@@ -15,7 +15,7 @@ import { agyRouteFailure } from './model-agents'
 import type { Agent } from './model-agents'
 
 /** agy's answer to one inbox model call. agy reports no model, token counts or cost. */
-type AgyAnswer = { text: string | null; error: string | null; callMs: number }
+type AgyAnswer = { text: string | null; error: string | null; callMs: number; isTimedOut?: boolean }
 
 /**
  * The agy route of a suite: the inbox model as the agy host calls it, and what its session runs on, as a session opened
@@ -82,14 +82,20 @@ export async function startAgyRoute(checkSystem: string): Promise<AgyRoute> {
   }
   const host = acpAsk(config)
   const ask = async (prompt: string, system: string, kind: CallKind): Promise<AgyAnswer> => {
-    const heard = { error: 'agy gave no answer' }
+    const heard = { error: 'agy gave no answer', isTimedOut: false }
     const started = Date.now()
     const text = await host(prompt, system, kind, r => {
       if (r.error) heard.error = r.error
       else if (r.cause === 'no-reply') heard.error = 'agy gave an empty reply'
+      if (r.process?.timeoutMs != null) heard.isTimedOut = true
     })
 
-    return { text, error: text === null ? heard.error : null, callMs: Date.now() - started }
+    return {
+      text,
+      error: text === null ? heard.error : null,
+      callMs: Date.now() - started,
+      ...(text === null && heard.isTimedOut ? { isTimedOut: true } : {}),
+    }
   }
 
   return { ask, settings, failure: null, isIsolation: false, remove }

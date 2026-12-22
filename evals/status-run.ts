@@ -39,6 +39,7 @@ import {
   layerTests,
   passingUntils,
   reasks,
+  statusExitCode,
   unjudgedTargets,
 } from './status-report'
 import type { GradedCase, ReplayRun } from './status-report'
@@ -399,4 +400,4 @@ const isFailed = isBlocked || holds.length > 0
 const hasIncomplete = ungraded.length > 0 || cliChanged.length > 0
 if (isFailed && hasIncomplete)
   console.log('Both failing and ungraded runs occurred (exit 1 takes precedence over exit 2).')
-process.exit(stopped !== null ? 3 : isFailed ? 1 : hasIncomplete ? 2 : 0)
+process.exit(statusExitCode({ stopped, isFailed, hasIncomplete }))

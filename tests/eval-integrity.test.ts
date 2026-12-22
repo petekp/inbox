@@ -91,16 +91,18 @@ test('Codex turn checks, tightened outage classification, omp home check, and Cl
   expect(isAuthOrQuotaError('HTTP 503 service unavailable')).toBe(true)
   expect(isAuthOrQuotaError('echo 500 items checked')).toBe(false)
   expect(isAuthOrQuotaError('authentication module tests failed')).toBe(false)
-  // Item D + Round 3 #2: outage wins over over-limit on null answers; real timeout stays over-limit.
-  expect(isOverLimitAnswer(null, 120_000, 120_000)).toBe(true)
-  expect(isOverLimitAnswer(null, 119_999, 120_000)).toBe(false)
-  expect(isOverLimitAnswer('NONE', 45_001, 45_000)).toBe(true)
-  expect(isOverLimitAnswer('NONE', 45_000, 45_000)).toBe(false)
-  expect(classifyLedgerOutcome(null, 46_000, 45_000, true)).toBe('outage')
-  expect(classifyLedgerOutcome(null, 120_000, 120_000, false)).toBe('overLimit')
-  expect(classifyLedgerOutcome('NONE', 46_000, 45_000, false)).toBe('overLimit')
-  expect(classifyLedgerOutcome('NONE', 5_000, 45_000, false)).toBe('delivered')
-  expect(classifyLedgerOutcome(null, 2_000, 45_000, false)).toBe('error')
+  // Item D + Round 4 #1: null counts as overLimit only when the runner stopped the call at its time limit (isTimedOut).
+  expect(isOverLimitAnswer(null, 120_000, 120_000, true)).toBe(true)
+  expect(isOverLimitAnswer(null, 120_000, 120_000, false)).toBe(false)
+  expect(isOverLimitAnswer('NONE', 45_001, 45_000, false)).toBe(true)
+  expect(isOverLimitAnswer('NONE', 45_000, 45_000, false)).toBe(false)
+  expect(classifyLedgerOutcome(null, 46_000, 45_000, false, false)).toBe('error')
+  expect(classifyLedgerOutcome(null, 46_000, 45_000, true, false)).toBe('outage')
+  expect(classifyLedgerOutcome(null, 120_000, 120_000, false, true)).toBe('overLimit')
+  expect(classifyLedgerOutcome(null, 120_000, 120_000, true, true)).toBe('outage')
+  expect(classifyLedgerOutcome('NONE', 46_000, 45_000, false, false)).toBe('overLimit')
+  expect(classifyLedgerOutcome('NONE', 5_000, 45_000, false, false)).toBe('delivered')
+  expect(classifyLedgerOutcome(null, 2_000, 45_000, false, false)).toBe('error')
   // Round 3 #4: Codex diagnostic extraction ignores echoed commands containing /login or limit text.
   expect(isAuthOrQuotaError(failureLine(diagnosticLines('user\necho "please run /login"\nassistant\ndone\n')))).toBe(
     false,

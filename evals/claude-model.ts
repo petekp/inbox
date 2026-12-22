@@ -24,6 +24,8 @@ export type Answer = {
   error?: string | null
   /** The reply ran into the call's output-token cap. The mod applies such a reply and `claude -p` returns none, so asking again fails the same way. */
   isCut?: boolean
+  /** The host runner stopped the call at its own time limit (not a connection, transport, or API error). */
+  isTimedOut?: boolean
 }
 
 const INBOX_MODEL_EFFORT = 'low'
@@ -161,6 +163,7 @@ function ask(
       (err, out, stderr) => {
         const failed: Answer = { text: null, model: null, outputTokens: null }
         const exitError = `claude exited ${err?.code ?? 'with no answer'}: ${stderr.trim().slice(0, MESSAGE_MAX)}`
+        const isTimedOut = Boolean(err?.killed && err?.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && !signal?.aborted)
         try {
           const parsed: unknown = JSON.parse(out)
           const events = (Array.isArray(parsed) ? parsed : [parsed]) as Record<string, any>[]
@@ -184,7 +187,8 @@ function ask(
             return resolve({ ...failed, model, outputTokens, costUsd, error, isCut: true })
           }
           const cliError = result?.is_error ? String(result.result).slice(0, MESSAGE_MAX) : null
-          if (err) return resolve({ ...failed, error: cliError ?? exitError })
+          if (err)
+            return resolve({ ...failed, error: cliError ?? exitError, ...(isTimedOut ? { isTimedOut: true } : {}) })
           resolve({
             text: result && cliError === null ? String(result.result) : null,
             model,
@@ -196,7 +200,7 @@ function ask(
             ...(cliError === null ? {} : { error: cliError }),
           })
         } catch {
-          resolve({ ...failed, error: exitError })
+          resolve({ ...failed, error: exitError, ...(isTimedOut ? { isTimedOut: true } : {}) })
         }
       },
     )

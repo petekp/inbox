@@ -348,6 +348,9 @@ export function report<C extends { name: string; min?: Partial<Record<string, nu
   return isFailing ? 'fail' : isUnrun ? 'not run' : 'pass'
 }
 
+export const verdictExitCode = (stopped: string | null, verdict: Verdict): 0 | 1 | 2 | 3 =>
+  stopped !== null ? 3 : verdict === 'pass' ? 0 : verdict === 'fail' ? 1 : 2
+
 /**
  * Prints why the run stopped and where its results are, saves the baselines when asked and the run can set them, and
  * exits: 0 passed, 1 a case failed, 2 a case could not be graded, 3 the run stopped.
@@ -372,5 +375,5 @@ export function finish(
       for (const why of skipped) console.log(`  No baseline for ${why}.`)
     }
   }
-  process.exit(stopped !== null ? 3 : verdict === 'pass' ? 0 : verdict === 'fail' ? 1 : 2)
+  process.exit(verdictExitCode(stopped, verdict))
 }

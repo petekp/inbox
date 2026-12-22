@@ -178,6 +178,8 @@ type Result = Run & {
   costUsd?: number | null
   /** How long the call took. The mod's limit applies to it. */
   ledgerMs?: number
+  /** Whether the host runner stopped this call at its time limit. */
+  isTimedOut?: boolean
 }
 
 /** The ledger and exchange a case starts from, and the system text and prompt the model reads. */
@@ -212,14 +214,28 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
     if (agent === 'claude') return claudeAsInboxModel(input, system)
     if (agent === 'codex') {
       let codexError: string | null = null
+      let codexTimedOut = false
       const text = await askCodex(input, system, kind, r => {
         if (r.error) codexError = r.error
+        if (r.process?.timeoutMs != null) codexTimedOut = true
       })
-      return { text, model: null, outputTokens: null, ...(codexError ? { error: codexError } : {}) }
+      return {
+        text,
+        model: null,
+        outputTokens: null,
+        ...(codexError ? { error: codexError } : {}),
+        ...(codexTimedOut ? { isTimedOut: true } : {}),
+      }
     }
     if (!agy?.ask) throw new Error('the agy route did not start')
     const answer = await agy.ask(input, system, kind)
-    return { text: answer.text, model: null, outputTokens: null, error: answer.error }
+    return {
+      text: answer.text,
+      model: null,
+      outputTokens: null,
+      error: answer.error,
+      ...(answer.isTimedOut ? { isTimedOut: true } : {}),
+    }
   }
   const runInfo = { ...job(agent, c, n), attempts: 1, earlier: [], durationMs: 0 }
   const ledgerStarted = Date.now()
@@ -242,10 +258,12 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   if (answer === null && ledgerCall.isCut)
     return { ...base, error: rawError, failed: [], masked: [], repeatsOnRetry: true }
   const isOutage = answer === null && isAuthOrQuotaError(ledgerCall.error)
-  const outcome = classifyLedgerOutcome(answer, ledgerMs, limit, isOutage)
+  const isTimedOut = Boolean(ledgerCall.isTimedOut)
+  const outcome = classifyLedgerOutcome(answer, ledgerMs, limit, isOutage, isTimedOut)
   if (outcome === 'overLimit')
     return {
       ...base,
+      ...(isTimedOut ? { isTimedOut: true } : {}),
       error: null,
       failed: [`took ${Math.round(ledgerMs / 1000)} s, past the host's ${limit / 1000} s limit`],
       masked: [],
@@ -319,7 +337,9 @@ const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.sui
   const agent = agents.find(a => a === name)
   if (agent === undefined) throw new Error(`the report named an agent this run did not select: ${name}`)
   const limit = limitMs(agent, c.catchUp === undefined ? 'reply' : 'catch-up')
-  const slow = runs.filter(r => !r.error && isOverLimitAnswer(r.answer, r.ledgerMs ?? r.durationMs, limit)).length
+  const slow = runs.filter(
+    r => !r.error && isOverLimitAnswer(r.answer, r.ledgerMs ?? r.durationMs, limit, Boolean(r.isTimedOut)),
+  ).length
   const notes = [
     masked > 0 ? `${masked} NEW lines dropped by the code` : '',
     slow > 0 ? `${slow} slower than the host's ${limit / 1000} s limit` : '',

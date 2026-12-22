@@ -3,7 +3,14 @@ import { test } from './test-with-timeout'
 
 import { CallBudget, HostCircuitBreaker } from '../evals/eval-budget'
 import { gradeReplay, gradeStep } from '../evals/status-grade'
-import { checkpointProblem, layerTests } from '../evals/status-report'
+import {
+  checkpointIssue,
+  checkpointProblem,
+  holdFailures,
+  isBlocking,
+  layerTests,
+  statusExitCode,
+} from '../evals/status-report'
 import { JUDGE_CHECKS, parseJudgeAnswer } from '../evals/status-judge'
 import { collectStatusRecords, createStatusModelCall } from '../evals/status-model-call'
 import { REPLAYS } from '../evals/status-replays'
@@ -214,4 +221,57 @@ test('collectStatusRecords preserves finished steps when judge throws and create
   const slowSteps = await runReplay({ ...replay, steps: [replay.steps[0]!] }, { agent: 'claude', ask: slowAsk })
   expect(slowSteps[0]!.calls[0]!.outcome).toBe('infraError')
   expect(slowBreaker.isOpen('claude')).toBe(true)
+})
+
+test('unreadable judge answer keeps rule failures (exit 1) while invalid judge evidence sets error (exit 2)', async () => {
+  const replay = REPLAYS.find(r => r.name === 'long-turn')!
+  const good = [...GOOD_RUNS['long-turn']!]
+  const buildRun = async (agent: 'claude' | 'codex', run: number, planted: boolean) => {
+    const answers = [...good]
+    if (planted) answers[1] = 'SET: s2 | working | reading the ranking code'
+    const steps = await runReplay(replay, {
+      agent,
+      ask: async () => ({ text: answers.shift() ?? 'UNCHANGED', callMs: 50 }),
+    })
+    const graded = gradeReplay(replay, steps)
+    const collected = await collectStatusRecords({
+      agent,
+      replay,
+      steps,
+      graded,
+      isJudging: true,
+      breaker: new HostCircuitBreaker(3),
+      judge: async () => ({ answer: 'Looks fine overall, no table.', verdicts: null, costUsd: 0.01 }),
+    })
+    return {
+      agent,
+      name: replay.name,
+      run,
+      error: collected.error,
+      incompleteReason: collected.incompleteReason,
+      steps: collected.records,
+    }
+  }
+  const exitOf = (runs: Awaited<ReturnType<typeof buildRun>>[]) => {
+    const cases = [{ replay, runs: runs.filter(r => !r.error) }]
+    const isFailed = layerTests(cases, ['claude', 'codex'], true).some(isBlocking) || holdFailures(cases).length > 0
+    const hasIncomplete = runs.some(r => r.error || r.incompleteReason)
+    return statusExitCode({ stopped: null, isFailed, hasIncomplete })
+  }
+  // 6 runs with planted rule failure + unreadable judge answer -> rule failures preserved -> exit 1.
+  const plantedRuns = await Promise.all([0, 1, 2, 3, 4, 5].map(n => buildRun(n < 3 ? 'claude' : 'codex', n % 3, true)))
+  expect(plantedRuns.every(r => r.error === null && r.incompleteReason?.includes('unreadable judge answer'))).toBe(true)
+  expect(exitOf(plantedRuns)).toBe(1)
+  // 6 clean runs + unreadable judge answer -> incomplete -> exit 2.
+  const cleanRuns = await Promise.all([0, 1, 2, 3, 4, 5].map(n => buildRun(n < 3 ? 'claude' : 'codex', n % 3, false)))
+  expect(exitOf(cleanRuns)).toBe(2)
+  // Unexpected judge evidence on a non-checkpoint step -> invalid -> sets error -> drops runs -> exit 2.
+  const badEvidence = plantedRuns.map(r => {
+    const tampered = r.steps.map((s, i) => (i === 1 ? { ...s, judge: { answer: 'x', verdicts: null } } : s))
+    const issue = checkpointIssue(replay, tampered, true)
+    expect(issue?.kind).toBe('invalid')
+    expect(issue?.message).toContain('unexpected judge evidence')
+    return { ...r, error: issue!.message, steps: tampered }
+  })
+  expect(exitOf(badEvidence)).toBe(2)
 })

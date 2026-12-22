@@ -64,24 +64,26 @@ export function limitMs(agent: Agent, reads: CallKind['reads']): number {
 }
 
 /**
- * Whether a ledger call exceeded the host's time limit: any delivered answer strictly past `limit`, or a null answer
- * at or past `limit` (as when Codex or agy is killed at its timeout).
+ * Whether a ledger call exceeded the host's time limit: a delivered answer strictly past `limit`, or a null answer
+ * only when the host runner explicitly reports that the call was stopped at its time limit (`isTimedOut`).
  */
-export const isOverLimitAnswer = (answer: string | null, ms: number, limit: number): boolean =>
-  answer === null ? ms >= limit : ms > limit
+export const isOverLimitAnswer = (answer: string | null, ms: number, limit: number, isTimedOut = false): boolean =>
+  answer === null ? isTimedOut : ms > limit
 
 /**
- * Classifies one ledger call outcome. Auth/quota/overload outages on a null answer always win over timeout/over-limit
- * so a slow provider outage stays ungraded (exit 2) instead of counting as a model failure (exit 1).
+ * Classifies one ledger call outcome. Auth/quota/overload outages on a null answer always win, a null answer counts as
+ * `overLimit` only when the host runner explicitly stopped the call at its time limit (`isTimedOut`), and any other
+ * null answer (such as a slow connection error) stays an ungraded `error` (exit 2).
  */
 export function classifyLedgerOutcome(
   answer: string | null,
   ms: number,
   limit: number,
   isOutage: boolean,
+  isTimedOut = false,
 ): 'outage' | 'overLimit' | 'error' | 'delivered' {
   if (answer === null && isOutage) return 'outage'
-  if (isOverLimitAnswer(answer, ms, limit)) return 'overLimit'
+  if (isOverLimitAnswer(answer, ms, limit, isTimedOut)) return 'overLimit'
   if (answer === null) return 'error'
 
   return 'delivered'

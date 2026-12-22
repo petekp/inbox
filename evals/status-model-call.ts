@@ -12,7 +12,7 @@ import type { Agent } from './model-agents'
 import { factsText } from './status-facts'
 import type { JudgeVerdict } from './status-judge'
 import { blockingFailures } from './status-grade'
-import { checkpointProblem, stepName } from './status-report'
+import { checkpointIssue, stepName } from './status-report'
 import type { StepRecord } from './status-report'
 import type { CallAnswer, ModelCall, Replay, StepResult } from './status-replay'
 import type { RuleResult } from './status-rules'
@@ -135,6 +135,7 @@ export async function collectStatusRecords(opts: {
   let previous: string | null = null
   let hadOpFailure = false
   let judgeError: string | null = null
+  let judgeThrowAt: number | null = null
   for (const [i, s] of steps.entries()) {
     if (s.isOperationalFailure) hadOpFailure = true
     const record: StepRecord = {
@@ -152,6 +153,7 @@ export async function collectStatusRecords(opts: {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e)
         judgeError = `judge failed at "${s.label}": ${msg}`
+        judgeThrowAt = i
         if (agent === 'claude' && isAuthOrQuotaError(msg)) breaker.recordFailure(agent)
       }
     }
@@ -163,8 +165,11 @@ export async function collectStatusRecords(opts: {
   const opStep = steps.find(s => s.isOperationalFailure)
   const opDetail = opStep?.calls.find(c => c.error)?.error ?? opStep?.calls.find(c => c.overLimit)?.overLimit
   const opReason = opStep ? `operational failure at "${opStep.label}"${opDetail ? `: ${opDetail}` : ''}` : null
-  const error = judgeError !== null ? null : checkpointProblem(replay, records, isJudging)
-  const incompleteReason = [opReason, judgeError].filter(Boolean).join('; ') || null
+  const checked = judgeThrowAt === null ? records : records.slice(0, judgeThrowAt)
+  const issue = checkpointIssue({ ...replay, steps: replay.steps.slice(0, checked.length) }, checked, isJudging)
+  const error = issue?.kind === 'invalid' ? issue.message : null
+  const unreadable = issue?.kind === 'unreadable' ? issue.message : null
+  const incompleteReason = [opReason, judgeError, unreadable].filter(Boolean).join('; ') || null
 
   return { records, failed, error, incompleteReason }
 }
