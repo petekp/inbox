@@ -1,7 +1,6 @@
 import type { Closed, ClosedFinding, Item } from '../../types'
 import type { Update } from './reply-parse'
 import { stem } from './status-limits'
-import { namesSubject } from './ask-subject'
 
 export function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
@@ -171,6 +170,7 @@ function contrasts(x: Set<string>, y: Set<string>): boolean {
  * same in every context: a pair like "slow" and "laggy" stays out when one can name a different problem.
  */
 const SYNONYMS = [
+  ['edit', 'update'],
   ['vanish', 'disappear'],
   ['remove', 'delete'],
   ['folder', 'directory', 'directories'],
@@ -269,69 +269,108 @@ export function sameAsk(a: string, b: string): boolean {
   return norm(a) !== '' && norm(a) === norm(b)
 }
 
-const FRAMING = new Set('i we a an the should please can could would may shall now'.split(' '))
+/** Words that open a condition or a reason, which runs to the end of the ask: "before merging", "now that CI is green". */
+const CLAUSE_OPENERS = new Set(['before', 'after', 'once', 'when', 'if', 'because', 'since', 'until', 'while'])
+const PREPOSITIONS = new Set(['to', 'into', 'onto', 'in', 'on', 'for', 'with', 'via', 'by', 'from', 'at', 'as'])
+const JOINS = new Set(['and', 'or', 'then'])
+/** Words of asking, which carry no action or target. "Send" names no way of sending, so "email" beside it does. */
+const ASKING = new Set([
+  ...GENERIC,
+  ...FILLER,
+  ...'a an i we me it is be do of s d ok okay ready please approve approval go ahead old previous live send'.split(' '),
+])
+for (const word of ['when', 'how', 'why', 'who']) ASKING.delete(word)
+/** Words for where a thing goes. They add nothing once two questions offer the same places. */
+const PLACING = new Set(['host', 'store', 'put', 'place', 'locate', 'region', 'location'].map(meaningOf))
 
-/** Preserve the order of the targets. Reversing a merge or deployment changes what the answer authorizes. */
-function decisionText(ask: string): string {
-  const text = ask
-    .replace(/\b(?:pull request|pr)\s*#?(?=\d)/gi, '')
-    .replace(/\be-mail\b/gi, 'email')
-    .replace(/^(?:do you want me to|would you like me to|are you ready to|ready to)\s+/i, '')
-  const request = words(text)
-    .filter(word => !FRAMING.has(word))
-    .join(' ')
-    .replace(/^approve (?=\w+ing\b)/, '')
-    .replace(/^(.+) be (?:hosted|stored|placed) in (.+)$/, 'host $1 in $2')
-    .replace(/^(?:update|editing|updating) /, 'edit ')
-    .replace(/^(?:email|mail|emailing|sending) /, 'send ')
-    .replace(/^send (.+) (?:by|via) email$/, 'send $1')
-    .replace(/^send (.+) to (.+)$/, 'send $2 $1')
-    .replace(/^edit (.+) s (.+)$/, 'edit $2 of $1')
-    .replace(/^edit (.+) (?:on|in) (.+)$/, 'edit $1 of $2')
+/** What an ask asks for. `subject` maps each word to whether it only stands in a phrase after a preposition. */
+type Request = { subject: Map<string, boolean>; phrases: Map<string, Set<string>>; clause: string[] }
 
-  if (!/^(?:which|what) /.test(request)) return request
+function requestOf(ask: string): Request {
+  const all = words(ask.replace(/\b(?:pull request|pr)\s*#?(?=\d)/gi, ''))
+  const start = all.findIndex(w => !ASKING.has(w) && w !== 'to')
+  const request: Request = { subject: new Map(), phrases: new Map(), clause: [] }
+  let phrase: string | null = null
+  for (const [i, word] of all.entries()) {
+    if (start < 0 || i < start) continue
+    const opensClause = i > start && (CLAUSE_OPENERS.has(word) || (word === 'now' && all[i + 1] === 'that'))
+    if (opensClause) {
+      const meanings = all
+        .slice(i + 1)
+        .filter(w => !ASKING.has(w))
+        .map(meaningOf)
+      request.clause = [word, ...meanings]
+      request.phrases.set(word, new Set(meanings))
+      break
+    }
+    if (JOINS.has(word)) phrase = null
+    else if (PREPOSITIONS.has(word)) phrase = word
+    else if (!ASKING.has(word)) {
+      const meaning = meaningOf(word)
+      request.subject.set(meaning, phrase !== null && phrase !== 'with' && request.subject.get(meaning) !== false)
+      if (phrase) request.phrases.set(phrase, (request.phrases.get(phrase) ?? new Set()).add(meaning))
+    }
+  }
 
-  return request.replace(/^what /, 'which ').replace(/ (?:pick|choose|use|for|in)\b/g, '')
+  return request
 }
 
-function locationTarget(text: string): string | undefined {
-  const where = /^(?:where (?:to )?(?:host |store |put )?|(?:which )?(?:region|location) )(.+)$/.exec(text)
+const isWithin = (inner: Iterable<string>, outer: { has(word: string): boolean }) => [...inner].every(w => outer.has(w))
 
-  return where?.[1]?.replace(/ (?:live|go|be hosted|be stored)(?: in)?$/, '')
+/** Whether one preposition leads to different things, as in "Deploy staging to production?" and its reverse. */
+function pointsElsewhere(a: Request, b: Request): boolean {
+  return [...a.phrases].some(([preposition, x]) => {
+    const y = b.phrases.get(preposition)
+
+    return y !== undefined && !(isWithin(x, y) && isWithin(y, x))
+  })
 }
 
-/** A place may be named by the first words of its region code, such as "US East" for "us-east-1". */
-function listsPlaces(target: string, places: string[], proposed: string, options: string[]): boolean {
-  if (options.length !== 2) return false
-  const names = options.map(option => words(option).join(' '))
-  const recorded = places.map(option => words(option).join(' '))
-  const sharesPlace = names.some(
-    name => name.includes(' ') && recorded.some(code => code === name || code.startsWith(name + ' ')),
-  )
-  if (!sharesPlace) return false
+type Choice = Pick<Item, 'ask' | 'options'>
 
-  const name = target.replace(/ bucket$/, '')
-  if (!namesSubject(name)) return false
-  const isList = (text: string) => text === names.join(' or ') || text === names.toReversed().join(' or ')
-  const prefix = /^use (.+) for (.+)$/.exec(proposed)
-  const suffix = /^(?:host|locate|place|store|put) (.+) in (.+)$/.exec(proposed)
-  const list = prefix?.[1] ?? suffix?.[2]
-  const subject = prefix?.[2] ?? suffix?.[1]
+/** The words of the options an ask lists itself, as "Ireland or US East?" does, or none when it leaves one out. */
+function listedOptions({ ask, options }: Choice): Set<string> {
+  const text = ` ${words(ask).join(' ')} `
+  const isListed = options.length > 1 && options.every(o => text.includes(` ${words(o).join(' ')} `))
 
-  return list !== undefined && isList(list) && subject?.replace(/ bucket$/, '') === name
+  return new Set(isListed ? options.flatMap(words).map(meaningOf) : [])
 }
 
-function repeatsRecord(item: Item, candidate: Update['added'][number]): boolean {
-  const recorded = decisionText(item.ask)
-  const proposed = decisionText(candidate.ask)
-  const stemAction = (text: string) => text.replace(/^\w+/, meaningOf)
-  if (stemAction(recorded) === stemAction(proposed)) return true
-  const target = locationTarget(recorded)
+/** Whether both ask to pick from a list and offer one same option. "US East" and "us-east-1" are the same option. */
+function offersSameChoice(a: Choice, b: Choice): boolean {
+  const isPick = (c: Choice) => /^\W*(?:which|what|where)\b/i.test(c.ask) || listedOptions(c).size > 0
+  const names = (c: Choice) => c.options.map(o => `${words(o).join(' ')} `)
 
-  return (
-    target !== undefined &&
-    (target === locationTarget(proposed) || listsPlaces(target, item.options, proposed, candidate.options))
-  )
+  return isPick(a) && isPick(b) && names(a).some(x => names(b).some(y => x.startsWith(y) || y.startsWith(x)))
+}
+
+/**
+ * Whether `candidate` rewords the request `item` holds. Both name the same action and target in any order, and only
+ * one of them may add a condition or a phrase after a preposition: "Merge PR #42 into next?" and "OK to merge #42 now
+ * that CI is green?". Any other word only one has makes a new request, as in "Push the fix and open a draft PR?". When
+ * both offer the same choice, the options they list don't count, and `candidate` may name less than `item` does.
+ */
+function rewordsRequest(item: Choice, candidate: Choice): boolean {
+  if (contrasts(keyWords(item.ask), keyWords(candidate.ask))) return false
+  const [a, b] = [requestOf(item.ask), requestOf(candidate.ask)]
+  if (a.clause.length > 0 && b.clause.length > 0)
+    for (const r of [a, b]) for (const word of r.clause) r.subject.set(word, false)
+  const isSameChoice = offersSameChoice(item, candidate)
+  if (isSameChoice)
+    for (const [r, c] of [
+      [a, item],
+      [b, candidate],
+    ] as const)
+      for (const word of [...listedOptions(c), ...PLACING]) {
+        r.subject.delete(word)
+        for (const phrase of r.phrases.values()) phrase.delete(word)
+      }
+  if (a.subject.size === 0 || b.subject.size === 0 || pointsElsewhere(a, b)) return false
+  const onlyIn = (r: Request, other: Request) => [...r.subject].filter(([word]) => !other.subject.has(word))
+  const [onlyA, onlyB] = [onlyIn(a, b), onlyIn(b, a)]
+  const isDetail = (left: [string, boolean][]) => left.every(([, isInPhrase]) => isInPhrase)
+
+  return (onlyB.length === 0 && (isSameChoice || isDetail(onlyA))) || (onlyA.length === 0 && isDetail(onlyB))
 }
 
 /**
@@ -352,7 +391,7 @@ export function matchOpen(
     if (sameBatch.has(i.id) || i.kind !== a.kind) return false
     const item = 'from' in i ? i : i.item
 
-    return item?.from === 'record' && item.turn === turn ? repeatsRecord(item, a) : restates(i.ask, a.ask)
+    return item?.from === 'record' && item.turn === turn ? rewordsRequest(item, a) : restates(i.ask, a.ask)
   })
 }
 
