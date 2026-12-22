@@ -324,7 +324,7 @@ export function pruned<S extends Session>(s: S, now = Date.now(), viewers: Viewe
   })
 }
 
-/** Unlinks each ref of `noPrs`, which GitHub says is no PR, as a reply's "PR #12" for an issue's number is. */
+/** Unlinks each ref of `noPrs`: one GitHub says is no PR, as a reply's "PR #12" for an issue's number is, or one the inbox does not read. */
 export function withoutNoPrs<S extends Session>(s: S, noPrs: string[]): S {
   if (!s.ledger.prs.some(ref => noPrs.includes(ref))) return s
 

@@ -67,7 +67,7 @@ export function glabHostname(host: string): string {
 }
 
 /** The address of a PR's own page. A ref keeps no scheme, so a GitLab link from a ref is https. */
-export function prUrlOf(ref: string): string {
+function prUrlOf(ref: string): string {
   const { repo, number } = splitRef(ref)
   if (forgeOfRef(ref) === 'github') return `https://github.com/${repo}/pull/${number}`
   const { host, path } = gitlabParts(repo)
@@ -75,22 +75,42 @@ export function prUrlOf(ref: string): string {
   return `https://${host}/${path}/-/merge_requests/${number}`
 }
 
+const WEB_SCHEMES: readonly string[] = ['https:', 'http:']
+
 /**
- * The page to open for a PR: its `url` when that is a web link with one of `schemes` and no credentials, else the page
- * its ref names. A summary from another machine can carry any text in `url`, such as a file path or a leading "-",
- * so a link that fails the check never reaches an opener. Empty when neither passes.
+ * The page to open for a PR: its `url` when `prLinkOf` takes it, else the page its ref names. Empty when neither is a
+ * web link with one of `schemes`.
  */
-export function prPageOf(
-  url: string | undefined,
-  ref: string,
-  schemes: readonly string[] = ['https:', 'http:'],
-): string {
-  return [url ?? '', prUrlOf(ref)].map(text => webLinkOf(text, schemes)).find(Boolean) ?? ''
+export function prPageOf(url: string | null | undefined, ref: string, schemes = WEB_SCHEMES): string {
+  return prLinkOf(url, ref, schemes) || prLinkOf(prUrlOf(ref), ref, schemes)
 }
 
-function webLinkOf(text: string, schemes: readonly string[]): string {
+/**
+ * `url` when it is a web page on the ref's own host, else empty. A forge's answer, or a summary from another machine,
+ * can carry any text there, such as a file path. A ref from an SSH remote names no port, so its link may have any.
+ */
+export function prLinkOf(url: string | null | undefined, ref: string, schemes = WEB_SCHEMES): string {
+  const link = webLinkOf(url, schemes)
+  const own = webLinkOf(prUrlOf(ref), WEB_SCHEMES)
+  if (!link || !own) return ''
+  const { hostname, port } = new URL(own)
+  const page = new URL(link)
+
+  return page.hostname === hostname && (port === '' || page.port === port) ? page.href : ''
+}
+
+/**
+ * The page to open for a check, else empty. A GitLab job runs on the merge request's own host. A GitHub check can link
+ * the site of the service that ran it, so any web page counts there.
+ */
+export function checkLinkOf(url: string | null | undefined, ref: string): string {
+  return forgeOfRef(ref) === 'gitlab' ? prLinkOf(url, ref) : webLinkOf(url, WEB_SCHEMES)
+}
+
+/** `url` when it is a link with one of `schemes` and no credentials, else empty. */
+function webLinkOf(url: string | null | undefined, schemes: readonly string[]): string {
   try {
-    const link = new URL(text)
+    const link = new URL(url ?? '')
     return schemes.includes(link.protocol) && !link.username && !link.password ? link.href : ''
   } catch {
     return ''

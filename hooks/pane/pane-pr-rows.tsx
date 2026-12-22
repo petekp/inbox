@@ -2,6 +2,7 @@ import type { UiPressArgument } from 'claude-code'
 import type { PrCheck, PressKind, PrThread, PrView } from '../../types'
 import type { PaneBase, PaneHandlers, Row } from './pane-context'
 import { ACTION_GLYPHS, type KeyAction, PR_KEYS } from './pane-keys'
+import { commentEffect } from '../../core/view/pr-press'
 import type { PrAction, PrPress } from '../../core/view/pr-press'
 import {
   checkRowText,
@@ -77,7 +78,7 @@ export function panePrRows(
       // it draws in. The row's Open comment opens the comment in every terminal.
       const fileAndLine =
         look === 'desktop' ? (
-          <Link href={t.reply?.url || t.url}>
+          <Link href={commentEffect(pr, t).target}>
             <Text underline>{threadWhere(t)}</Text>
           </Link>
         ) : (

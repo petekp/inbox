@@ -1,4 +1,4 @@
-import { prNumberText } from '../../core/domain/forge'
+import { prNumberText, prPageOf } from '../../core/domain/forge'
 import { pendingResult } from '../../core/view/pressed'
 import { openPrViews } from '../../core/view/pr-views'
 import { latestUndo, steppedIndex } from '../../core/view/action-plan'
@@ -199,7 +199,7 @@ export function projectPrs(
         number: prNumberText(pr.ref, pr.number),
         isFirstBlock: drawn === view.prs.drawn[0],
         latestUndo: undo?.ref === pr.ref,
-        href: safeLink(pr.url),
+        href: prPageOf(pr.url, pr.ref, ['https:']),
         color: toneColor(PR_TONES[ready.status]),
         detail: settled
           ? settledLabel(state.label, state.delivery, state.reply)

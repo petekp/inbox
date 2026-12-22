@@ -8,7 +8,16 @@ import type { PressState } from './feedback'
 import { CLEAR_FINISHED_ID, checkRowId, prMarkId, PR_REFRESH_ID, RANK_AGAIN_ID, threadRowId } from './pr-rows'
 import { failedSibling, isSameRun, runOf } from '../domain/pr-checks'
 import { checkKey } from '../domain/prs'
-import { forgeOfRepo, gitlabParts, glabHostname, prName, prNoun } from '../domain/forge'
+import {
+  checkLinkOf,
+  forgeOfRepo,
+  gitlabParts,
+  glabHostname,
+  prLinkOf,
+  prName,
+  prNoun,
+  prPageOf,
+} from '../domain/forge'
 import { PR_READ_WAIT_MS } from './timing'
 
 /** Fetches every PR the session tracks. */
@@ -37,16 +46,22 @@ export type Applied =
   | { ledger: Ledger; lasts: Record<string, LastAction>; drop: string[]; effects: Effect[]; reopenedId?: string }
   | { stale: true }
 
-export function commentEffect(pr: PrView, t: PrThread): Effect {
-  return { kind: 'open', target: t.reply?.url || t.url || pr.url, name: 'the comment' }
+type OpenEffect = Extract<Effect, { kind: 'open' }>
+
+export function commentEffect(pr: PrView, t: PrThread): OpenEffect {
+  const target = prLinkOf(t.reply?.url, pr.ref) || prLinkOf(t.url, pr.ref)
+
+  return target ? { kind: 'open', target, name: 'the comment' } : prPageEffect(pr)
 }
 
-export function prPageEffect(pr: PrView): Effect {
-  return { kind: 'open', target: pr.url, name: prName(pr.ref, pr.number) }
+export function prPageEffect(pr: PrView): OpenEffect {
+  return { kind: 'open', target: prPageOf(pr.url, pr.ref), name: prName(pr.ref, pr.number) }
 }
 
-export function logEffect(pr: PrView, check: PrCheck): Effect {
-  return { kind: 'open', target: check.url ?? pr.url, name: check.url ? 'the log' : prName(pr.ref, pr.number) }
+export function logEffect(pr: PrView, check: PrCheck): OpenEffect {
+  const target = checkLinkOf(check.url, pr.ref)
+
+  return target ? { kind: 'open', target, name: 'the log' } : prPageEffect(pr)
 }
 
 export const RERUN_LABEL = 'Re-run'

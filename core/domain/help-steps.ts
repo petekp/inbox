@@ -6,7 +6,7 @@ import { messages } from './press-messages'
 import { previewEffects } from './option-previews'
 import type { Effect } from '../view/press-reducer'
 import { namedPrs, parseRef } from './pr-refs'
-import { prName, prNumberText, prUrlOf } from './forge'
+import { prName, prNumberText, prPageOf } from './forge'
 import { isPromptCommand, linkName } from './step-forms'
 import { clipLabel } from './text'
 
@@ -141,7 +141,7 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
     [...urls.keys()],
     repo,
   ).flatMap(ref => {
-    const url = urls.get(ref) ?? prUrlOf(ref)
+    const url = prPageOf(urls.get(ref), ref)
     return isLinked(ref, url) ? [] : [{ ref, url }]
   })
   const links = named.map(({ ref, url }) => ({
