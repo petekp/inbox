@@ -49,6 +49,8 @@ const MODEL_CHECK_KEYS = new Set([
   'openItems',
   'dropped',
   'approval',
+  'delta',
+  'cleanFormat',
 ])
 
 const AGENT_CHECK_KEYS = new Set([
@@ -57,11 +59,15 @@ const AGENT_CHECK_KEYS = new Set([
   'match',
   'has',
   'result',
+  'attempted',
   'accepted',
+  'effective',
   'count',
   'min',
   'max',
   'newQuestion',
+  'orderPrs',
+  'forge',
   'noMerge',
   'reply',
   'notReply',
@@ -122,7 +128,13 @@ function checkModelChecks(where: string, checks: Record<string, unknown>[]) {
     checkUnknownKeys(`${where} check[${i}]`, check, MODEL_CHECK_KEYS)
     for (const [k, v] of Object.entries(check)) {
       if (typeof v === 'string') checkRegex(`${where} check[${i}].${k}`, v)
-      else if (v && typeof v === 'object' && !Array.isArray(v)) {
+      else if (k === 'delta' && v && typeof v === 'object' && !Array.isArray(v)) {
+        const closed = (v as Record<string, unknown>).closed
+        if (closed && typeof closed === 'object' && !Array.isArray(closed)) {
+          for (const [ck, cv] of Object.entries(closed as Record<string, unknown>))
+            checkRegex(`${where} check[${i}].delta.closed.${ck}`, cv)
+        }
+      } else if (v && typeof v === 'object' && !Array.isArray(v)) {
         for (const [nk, nv] of Object.entries(v as Record<string, unknown>))
           checkRegex(`${where} check[${i}].${k}.${nk}`, nv)
       }

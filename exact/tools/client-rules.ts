@@ -1,4 +1,5 @@
 import { ROW_COPY } from '../../core/view/rows'
+export { planConnection } from './connection-rules'
 export { changeFolds } from './fold-rules'
 export { helpLegend } from './help-rules'
 export { advanceMotion } from './motion-rules'

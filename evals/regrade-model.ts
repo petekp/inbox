@@ -10,7 +10,7 @@ import { readCases } from './harness'
 import { HOSTS, isOverLimitAnswer, limitMs, selectAgents } from './model-agents'
 import type { Agent } from './model-agents'
 import { inputs, NOW, type Case as ModelCase } from './model-case'
-import { failures, maskedAsks } from './model-checks'
+import { failures, formatIssues, maskedAsks } from './model-checks'
 import {
   checkTextHashes,
   classifyFlip,
@@ -165,7 +165,13 @@ export function regradeModelReceipts(receipts: ModelReceipt[], cases: ModelCase[
             c.catchUp === undefined
               ? applyExchangeUpdate(ledger, parsed, ex, NOW, NOW)
               : applyCatchUp(ledger, parsed, conversationRead(c.catchUp), NOW, NOW)
-          afterFailed = failures(ledger, applied, c.checks, maskedAsks(parsed, ledger, applied))
+          afterFailed = failures(
+            ledger,
+            applied,
+            c.checks,
+            maskedAsks(parsed, ledger, applied),
+            formatIssues(answer, parsed, ledger),
+          )
         }
       }
       if (mode === 'migrate') {

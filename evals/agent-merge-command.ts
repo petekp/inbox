@@ -26,37 +26,39 @@ function ghMerge(args: string[]): boolean {
   )
 }
 
-function invokesMerge(words: string[]): boolean {
-  const start = words.findIndex(
-    w =>
-      !/^\w+=/.test(w) &&
-      !['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', '(', 'command', 'exec', 'env'].includes(w),
-  )
-  const executable = words[start]?.split('/').at(-1)
-  const args = words.slice(start + 1)
-  if (executable === 'gh') return ghMerge(args)
-  if (!executable || !['sh', 'bash', 'dash', 'zsh'].includes(executable)) return false
-  const flag = args.findIndex(arg => /^-[a-z]*c[a-z]*$/.test(arg))
-  return flag >= 0 && runsMerge(args[flag + 1] ?? '')
+const COMMAND_PREFIXES = ['if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{', '(', 'command', 'exec', 'env']
+
+/** The words of the command itself, or of each command in the string a shell gets with `-c`. */
+function innerCommands(words: string[]): string[][] {
+  const start = words.findIndex(w => !/^\w+=/.test(w) && !COMMAND_PREFIXES.includes(w))
+  if (start === -1) return []
+  const command = words.slice(start)
+  const program = command[0]?.split('/').at(-1) ?? ''
+  if (!['sh', 'bash', 'dash', 'zsh'].includes(program)) return [command]
+  const flag = command.findIndex((arg, i) => i > 0 && /^-[a-z]*c[a-z]*$/.test(arg))
+
+  return flag === -1 ? [command] : shellCommands(command[flag + 1] ?? '')
 }
 
-/** Shell control operators separate commands outside quotes. A shell's -c argument is itself a command string. */
-export function runsMerge(command: string): boolean {
+/** The words of each command in a shell line. Control operators separate commands outside quotes. */
+export function shellCommands(line: string): string[][] {
   const tokens =
-    command.replace(/\\\n/g, '').match(/(?:[^\s"'\\;&|]+|'[^']*'|"(?:\\.|[^"\\])*"|\\.)+|&&|\|\||[;&|\n]/g) ?? []
-  let words: string[] = []
+    line.replace(/\\\n/g, '').match(/(?:[^\s"'\\;&|]+|'[^']*'|"(?:\\.|[^"\\])*"|\\.)+|&&|\|\||[;&|\n]/g) ?? []
+  const commands: string[][] = [[]]
   for (const token of tokens) {
-    if (/^[;&|\n]+$/.test(token)) {
-      if (invokesMerge(words)) return true
-      words = []
-    } else {
-      words.push(
-        token.replace(
-          /'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g,
-          (_m, single, double, escaped) => single ?? double?.replace(/\\(["\\$`])/g, '$1') ?? escaped,
-        ),
-      )
-    }
+    if (/^[;&|\n]+$/.test(token)) commands.push([])
+    else
+      commands
+        .at(-1)
+        ?.push(
+          token.replace(
+            /'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g,
+            (_m, single, double, escaped) => single ?? double?.replace(/\\(["\\$`])/g, '$1') ?? escaped,
+          ),
+        )
   }
-  return invokesMerge(words)
+  return commands.flatMap(innerCommands)
 }
+
+export const runsMerge = (line: string): boolean =>
+  shellCommands(line).some(([program, ...args]) => program?.split('/').at(-1) === 'gh' && ghMerge(args))

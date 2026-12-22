@@ -31,7 +31,7 @@ import { PressQueue, readTarget } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held } from './reads'
 import { readView } from './screen'
 import { emptySummary, heldSummary, type Read } from './provider-summary'
-import { unreadableOf } from './unreadable'
+import { unreadableOf } from '../../core/remote/unreadable'
 import type { Place, ReadClock } from './place'
 
 export type HerdrTerminalRecord = {

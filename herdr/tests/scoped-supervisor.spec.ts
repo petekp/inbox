@@ -413,9 +413,23 @@ test('Isolated footer (+N elsewhere, All exit), plain-shell ? help toggle, jump 
     panel.cx as never,
   )
   expect(panel.panel.scopes.expandedFolds.has('all-finds')).toBe(true)
-  const pRoot = panel.paint()
-  const scroll = allOf(pRoot).find(n => n.id === 'inbox-list')?.scroll
-  expect(scroll?.scrolledTo.at(-1)).toBe(targetIdx + 1)
+  await Bun.sleep(2)
+  const listOf = () => {
+    const list = allOf(panel.paint()).find(n => n.id === 'inbox-list')
+    if (!list) throw new Error('Missing list')
+    return list
+  }
+  const hasFindsUnderActive = (list: ReturnType<typeof listOf>) => {
+    const texts = allOf(list.kids[targetIdx + 1] ?? list).map(n => n.text ?? '')
+    return texts.some(t => t.startsWith('Active')) && texts.some(t => t.startsWith('Finds'))
+  }
+  const laidOut = listOf()
+  expect(laidOut.scroll?.scrolledTo.at(-1)).not.toBe(targetIdx + 1)
+  expect(hasFindsUnderActive(laidOut)).toBe(true)
+  const scrolled = listOf()
+  expect(scrolled.scroll?.scrolledTo.at(-1)).toBe(targetIdx + 1)
+  expect(hasFindsUnderActive(scrolled)).toBe(true)
+  expect(listOf().kids.length).toBeGreaterThan(targetIdx + 2)
   setExtraTerminals([])
 })
 

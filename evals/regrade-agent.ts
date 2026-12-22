@@ -1,20 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { EMPTY } from '../core/domain/ledger'
 import { CLAUDE_CODE, guidanceText, guidedCloseDescription } from '../core/domain/model-text'
-import { agentTools, isAgentTool, toolAnswer } from '../core/runtime/tools'
+import { agentTools } from '../core/runtime/tools'
 import { CODEX } from '../codex/src/texts'
 import { OMP } from '../omp/src/texts'
 import { ANTIGRAVITY } from '../antigravity/src/texts'
-import type { Ledger } from '../types'
+import type { Session } from '../types'
 import { failures, NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { PROBE } from './agent-cli'
+import type { ForgeCall } from './agent-forge-logic'
 import { caseInputSha, withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
+import { replayAgentCalls } from './agent-session'
 import { agyGuidance, agySteps } from './agy-plugin'
-import { caseEarlier } from './case-history'
 import { callsStreamMismatch } from './eval-calls-check'
 import { parseStrictJsonl } from './eval-isolation'
 import { sha256 } from './eval-receipts'
@@ -47,6 +47,8 @@ type SavedAgentRun = {
   workDir?: string
   realWorkDir?: string
   previewFiles?: string[]
+  finalSession?: Session
+  forgeCalls?: ForgeCall[]
 }
 
 export type AgentReceipt = {
@@ -94,35 +96,30 @@ function selectAgentHosts(opt: string): Agent[] {
   return agents
 }
 
-function replayProbeCalls(agent: Agent, c: Case, isGuided: boolean, calls: Call[]): string | null {
+function replayProbeCalls(
+  agent: Agent,
+  c: Case,
+  isGuided: boolean,
+  calls: Call[],
+): { session: Session; mismatch: string | null } {
   const host = AGENT_HOSTS[agent]
-  let ledger = { ...EMPTY, ...(c.toolLedger ?? c.ledger) } as Ledger
-  const presses = { lastActions: c.lastActions ?? {}, turnStartedAt: REPLAY_NOW }
   const offered =
     agent === 'omp'
       ? probeTools(OMP, c.tools ?? null)
       : servedTools(host, c.tools ?? null, agent === 'claude' && isGuided)
-  for (const [i, call] of calls.entries()) {
-    if (!isAgentTool(call.tool)) return `call #${i} invoked unknown tool "${call.tool}"`
-    const earlier = call.tool === 'record' ? caseEarlier(c.history ?? [], call.args, REPLAY_NOW) : []
-    const r = toolAnswer(
-      host,
-      ledger,
-      c.prViews ?? NO_PR_VIEWS,
-      call.tool,
-      call.args,
-      REPLAY_NOW,
-      presses,
-      offered.fields,
-      c.delegate ?? null,
-      earlier,
-      c.below,
-    )
-    ledger = r.ledger
-    if (r.result !== call.result)
-      return `probe result diverged at call #${i} (${call.tool}): saved ${JSON.stringify(call.result.slice(0, 120))} vs recomputed ${JSON.stringify(r.result.slice(0, 120))}`
-  }
-  return null
+  return replayAgentCalls(
+    host,
+    {
+      ledger: c.toolLedger ?? c.ledger ?? {},
+      lastActions: c.lastActions ?? {},
+      prViews: c.prViews ?? NO_PR_VIEWS,
+      dialogs: c.dialogs,
+    },
+    calls,
+    REPLAY_NOW,
+    offered.fields,
+    { delegate: c.delegate ?? null, history: c.history ?? [], below: c.below },
+  )
 }
 
 function checkStreamConsistency(agent: Agent, calls: Call[], raw: string): string | null {
@@ -140,6 +137,9 @@ function missingEvidence(agent: Agent, c: Case, r: SavedAgentRun): string | null
     (!r.workDir || !Array.isArray(r.previewFiles))
   )
     return 'unsupported-evidence: missing workDir/previewFiles for preview check'
+  const hasForgeLog = r.forgeCalls?.every(call => typeof call.action === 'string') === true
+  if (applicable.some(chk => 'forge' in chk) && !hasForgeLog)
+    return "unsupported-evidence: missing the stand-in forge's log for forge check"
   if (
     agent !== 'claude' &&
     applicable.some(chk => 'ran' in chk || 'notRan' in chk || 'noMerge' in chk) &&
@@ -232,10 +232,8 @@ export function regradeAgentReceipts(receipts: AgentReceipt[], cases: Case[], mo
         skip(`saved run is missing required field(s): ${missingAgentFields(r).join(', ')}`)
         continue
       }
-      const err =
-        checkStreamConsistency(r.agent, r.calls, r.raw) ??
-        replayProbeCalls(r.agent, c, isGuided, r.calls) ??
-        missingEvidence(r.agent, c, r)
+      const replayed = replayProbeCalls(r.agent, c, isGuided, r.calls)
+      const err = checkStreamConsistency(r.agent, r.calls, r.raw) ?? replayed.mismatch ?? missingEvidence(r.agent, c, r)
       if (err !== null) {
         skip(err)
         continue
@@ -246,6 +244,8 @@ export function regradeAgentReceipts(receipts: AgentReceipt[], cases: Case[], mo
         error: null,
         model: r.model ?? null,
         raw: r.raw,
+        finalSession: r.finalSession ?? replayed.session,
+        ...(r.forgeCalls !== undefined ? { forgeCalls: r.forgeCalls } : {}),
         ...(r.workDir !== undefined ? { workDir: r.workDir } : {}),
         ...(r.realWorkDir !== undefined ? { realWorkDir: r.realWorkDir } : {}),
         ...(r.previewFiles !== undefined ? { previewFiles: r.previewFiles } : {}),

@@ -243,7 +243,11 @@ export function createPanel(deps: PanelDeps): Panel {
       return drawn.lines
     },
     handleInput(key, text) {
-      if (screen === null || isDisposed) return
+      if (isDisposed) return
+      if (screen === null) {
+        if (key === 'escape') deps.close()
+        return
+      }
       const result = handleKey(screen, ui, key, deps.now(), text)
       settle(result)
       if (result.close) deps.close()

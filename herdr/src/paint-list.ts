@@ -32,6 +32,9 @@ function edgesOf(scroll: ScrollHandle): ListEdges {
   }
 }
 
+/** The list's children before its first row: the space above the rows. */
+const ROWS_START = 1
+
 const EDGES = 'list edges'
 const EDGE_READ_LEASE_MS = 1_000
 
@@ -64,9 +67,12 @@ export class ListScroll {
     this.handles.get(place)?.scroll_to_item(0)
   }
 
-  /** Reveals child `index` of `place` (accounting for any leading spacer) on the next layout pass. */
-  scrollToItem(place: ListPlace, index: number): void {
-    this.handles.get(place)?.scroll_to_item(index)
+  /**
+   * Scrolls `place` until its row `index` is at the top, or as near as the list's end allows. gpui-kit scrolls by the
+   * positions of the draw before, so that draw and this one both pass the row to `listEl` as `topRow`.
+   */
+  scrollToTop(place: ListPlace, index: number): void {
+    this.handles.get(place)?.scroll_to_item(index + ROWS_START)
   }
 
   startAllOver(): void {
@@ -125,6 +131,8 @@ type ListParts = {
   place: ListPlace
   cx: Context
   rows: Element[]
+  /** The row this draw brings to the top, or null. */
+  topRow: number | null
   onHeight: (size: { width: number; height: number }, cx: Context) => void
   /** What a wheel or a pointer move over the list runs. */
   onUse: (cx: Context) => void
@@ -134,8 +142,11 @@ type ListParts = {
 /**
  * The list in the pane's room under the tabs and banners, with its fades and its scroll bar. Each fade shows while rows
  * sit past its edge. A draw, a wheel or a pointer move over the list reads the edges again.
+ *
+ * gpui-kit scrolls only until a child is in view. So a draw that brings `topRow` to the top groups it with everything
+ * under it as one child, no taller than the list, and what is past that height still shows.
  */
-export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }: ListParts): Element {
+export function listEl({ p, scroll, place, cx, rows, topRow, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
   const used = (cx: Context) => {
@@ -143,6 +154,7 @@ export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }:
     onUse(cx)
   }
   scroll?.watch(cx, place)
+  const withEnd = [...rows, div().flex_none().h(END_SPACE)]
 
   return div()
     .flex_1()
@@ -155,13 +167,20 @@ export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }:
         .absolute()
         .inset_0()
         .overflow_y_scroll()
-        .pb(END_SPACE)
         .on_size_change(onHeight)
         .on_scroll_wheel((_e, cx) => used(cx))
         .on_mouse_move((_e, cx) => used(cx))
         .on_click(() => onClick())
         .child(div().flex_none().h(EDGE))
-        .children(rows),
+        .children(topRow === null ? withEnd : withEnd.slice(0, topRow))
+        .when(topRow !== null, e =>
+          e.child(
+            v_flex()
+              .flex_none()
+              .max_h_full()
+              .children(withEnd.slice(topRow ?? 0)),
+          ),
+        ),
     )
     .child(scrollFadeEl(p, 'top', edges.isAbove))
     .child(scrollFadeEl(p, 'bottom', edges.isBelow))

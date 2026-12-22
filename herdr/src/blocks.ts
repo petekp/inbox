@@ -248,7 +248,7 @@ export type PathSide = { is: 'milestone'; above: PathLine; below: PathLine } | {
  */
 export type TreeStroke = { depth: number; is: 'down' | 'mid' | 'last' | 'past' | 'arm' }
 
-/** A line of the Status page: a subject, a milestone or a child, with its mark, name, stall word and lines under it. */
+/** A line of the Status page: a subject, a milestone or a child. */
 export type StatusLine = {
   kind: 'status'
   id: string
@@ -281,8 +281,10 @@ export type StatusLine = {
    */
   fold?: { isFolded: boolean; count: number; level: TextLevel; toggle: Button }
   click?: Button
-  /** Lines under the name, each at its text level: where it stands, what it merged, the plan it replaced. */
+  /** Lines under the name, each at its text level: where it stands and what it merged. */
   under: { text: string; level: TextLevel }[]
+  /** The Prev line under those. */
+  was?: string | null
   buttons: Button[]
   path?: PathSide
   tree?: TreeStroke[]

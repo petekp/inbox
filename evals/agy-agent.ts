@@ -42,7 +42,7 @@ export const agyFlags = (model: string): string[] => [
 type RunFolder = { dir: string; work: string; path: string | undefined; serverArgs: string[] }
 
 /** How agy, or `program` in its place, starts with `args` for the run in `s`, under the run's sandbox profile. */
-const runStart = (s: RunFolder, args: string[], program = agyCli): AgyStart =>
+export const runStart = (s: RunFolder, args: string[], program = agyCli): AgyStart =>
   agyRunStart(
     {
       ...s,

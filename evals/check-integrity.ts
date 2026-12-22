@@ -13,10 +13,14 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { realHcProblem, safeJoin, writeScripts } from './agent-path'
+import { forgeReachProblem } from './agent-forge-reach'
+import type { ShellAgent } from './agent-forge-reach'
+import { programPath, realHcProblem, safeJoin, writeScripts } from './agent-path'
+import { agyCli } from './agy-cli'
 import { agySteps } from './agy-plugin'
 import { runIntegritySimulations } from './check-integrity-sims'
 import { runRegradeChecks } from './check-regrade'
+import { codexCli } from './codex-cli'
 import { HostCircuitBreaker } from './eval-budget'
 import { callsStreamMismatch } from './eval-calls-check'
 import { changedCliSnapshots, snapshotClis } from './eval-cli-check'
@@ -28,6 +32,15 @@ import type { Job, Run } from './harness'
 const root = process.argv[2] ?? process.cwd()
 const problems: string[] = []
 const fail = (msg: string) => problems.push(msg)
+
+function isInstalled(cli: string): boolean {
+  try {
+    programPath(cli)
+    return true
+  } catch {
+    return false
+  }
+}
 
 const dir = mkdtempSync(join(tmpdir(), 'inbox-eval-integrity-'))
 try {
@@ -269,6 +282,21 @@ try {
     } catch (e) {
       fail(`--dry-run ${suite} failed: ${String(e)}`)
     }
+  }
+
+  // 11. Each agent's shell, in its own sandbox, reaches the stand-in forge and cannot write its answers.
+  const forgeAgents: [ShellAgent, string][] = [
+    ['codex', codexCli],
+    ['omp', 'omp'],
+    ['agy', agyCli],
+  ]
+  for (const [agent, cli] of forgeAgents) {
+    if (process.platform !== 'darwin' || !isInstalled(cli)) {
+      console.error(`skipped: ${agent}'s reach to the stand-in forge, which needs macOS and its CLI`)
+      continue
+    }
+    const problem = await forgeReachProblem(agent)
+    if (problem) fail(problem)
   }
 } finally {
   rmSync(dir, { recursive: true, force: true })

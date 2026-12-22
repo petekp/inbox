@@ -6,7 +6,7 @@ import type { Glide } from './block-glide'
 import type { Block, StatusLine } from './blocks'
 
 /** The parts of a Status line, or of a label heading, that fade on their own as they change. */
-export type StatusPart = 'mark' | 'name' | 'under' | 'buttons'
+export type StatusPart = 'mark' | 'name' | 'under' | 'was' | 'buttons'
 
 type LabelHeading = Extract<Block, { kind: 'heading' }>
 
@@ -19,6 +19,7 @@ const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
   mark: s => (s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
   name: s => (s.kind === 'heading' ? s.text : `${s.name} ${s.nameTone ?? ''}`),
   under: s => (s.kind === 'heading' ? '' : s.under.map(l => l.text).join('\n')),
+  was: s => (s.kind === 'heading' ? '' : (s.was ?? '')),
   buttons: s => s.buttons.map(b => b.label).join('\n'),
 }
 const STATUS_PARTS = Object.keys(PART_KEYS) as StatusPart[]
@@ -203,6 +204,7 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
     name: held('name') ? from.name : b.name,
     nameTone: held('name') ? from.nameTone : b.nameTone,
     under: held('under') ? from.under : b.under,
+    was: held('was') ? from.was : b.was,
     buttons: held('buttons') ? from.buttons : b.buttons,
   }
 }

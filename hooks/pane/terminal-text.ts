@@ -1,5 +1,5 @@
 import { desktopLines, desktopTextPt } from './desktop-metrics'
-import { cellWidth, cutAtWord, cutForEllipsis, cutLine, graphemesOf } from '../../core/domain/text'
+import { cellWidth, cutAtWord, cutForEllipsis, cutLine, cutToCells, graphemesOf } from '../../core/domain/text'
 import {
   DESKTOP_CELL_PT,
   DESKTOP_MARK_CELLS,
@@ -9,6 +9,7 @@ import {
   UNDO_CELLS,
 } from './pane-sizes'
 import { UNDO_KEY } from '../../core/view/help'
+import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { DOT, ROW_COPY, settledLabel, type SettledState } from '../../core/view/rows'
 import { RESULT_MARK_CELLS } from './desktop-svg'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
@@ -113,22 +114,28 @@ export function terminalSpanLines(spans: TerminalSpan[], width: number, limit = 
   return spanLines(spans, width, limit, ellipsisAfter, cellWidth)
 }
 
-/** `text` wrapped at spaces to lines of `width` cells, a word wider than a line split between graphemes. */
+/**
+ * `text` wrapped at spaces to lines of `width` cells, as Claude Code's terminal wraps it. A word wider than a line
+ * splits between graphemes. It starts on the line before it, unless a line of its own would break it fewer times.
+ */
 export function wrapped(text: string, width: number): string[] {
   const size = Math.max(1, width)
   const lines: string[] = []
   let line = ''
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    const longer = line ? `${line} ${word}` : word
-    if (cellWidth(longer) <= size) {
-      line = longer
-      continue
+    const cells = cellWidth(word)
+    const room = size - cellWidth(line) - 1
+    const breaksFromHere = 1 + Math.floor((cells - room - 1) / size)
+    const breaksFromNextLine = Math.floor((cells - 1) / size)
+    const startsHere = cells <= room || (cells > size && breaksFromHere <= breaksFromNextLine)
+    if (line && startsHere) line += ' '
+    else if (line) {
+      lines.push(line)
+      line = ''
     }
-    if (line) lines.push(line)
-    line = ''
     for (const grapheme of graphemesOf(word)) {
       if (line && cellWidth(line + grapheme) > size) {
-        lines.push(line)
+        lines.push(line.trimEnd())
         line = ''
       }
       line += grapheme
@@ -172,6 +179,70 @@ export function partedLines(parts: string[], fits: (text: string) => boolean): s
     const joined = `${lines.at(-1)}${separator}${part}`
     return lines.length > 0 && fits(joined) ? [...lines.slice(0, -1), joined] : [...lines, part]
   }, [])
+}
+
+/** `text` whole when it takes at most `cells`, or else cut to them with an ellipsis. */
+export const clipToCells = (text: string, cells: number): string =>
+  cellWidth(text) <= cells ? text : `${cutToCells(text, cells - 1)}…`
+
+/** A word wider than a line in a script that puts no space between words, as Japanese: it can break at any character. */
+const breaksAnywhere = (word: string, width: number) => cellWidth(word) > Math.max(width, word.length)
+
+/**
+ * `text`, whose words are one space apart, split after its last word that fits in `width` cells, or where `wrapped`
+ * breaks it when the next word `breaksAnywhere`. Null when no word fits and the first cannot break.
+ */
+function firstLineSplit(text: string, width: number): [string, string] | null {
+  let at = text.lastIndexOf(' ')
+  while (at > 0 && cellWidth(text.slice(0, at)) > width) at = text.lastIndexOf(' ', at - 1)
+  const next = text.slice(at + 1).split(' ', 1)[0] ?? ''
+  if (breaksAnywhere(next, width)) {
+    const head = wrapped(text, width)[0] ?? ''
+    return [head, text.slice(head.length).trimStart()]
+  }
+
+  return at > 0 ? [text.slice(0, at), text.slice(at + 1)] : null
+}
+
+/** What ends the name before a row's title, as the workflow a check is part of. */
+export const LEAD_END = ' / '
+
+/**
+ * The name before a collapsed terminal row's title, `before`, which ends in LEAD_END. It stays whole while the title fits
+ * beside it on a line of `width` cells. Otherwise it is cut to take at most half the line, and less when that lets the
+ * whole title show on its two lines.
+ */
+export function collapsedRowLead(before: string, title: string, width: number): string {
+  const isWhole = cellWidth(before + title.trim()) <= width
+  if (before === '' || isWhole) return before
+  const name = before.slice(0, -LEAD_END.length)
+  const cutTo = (cells: number) => clipToCells(name, cells) + LEAD_END
+  const showsTitle = (lead: string) => wrapped(title, width - cellWidth(lead)).length <= COLLAPSED_TITLE_LINES
+  const most = Math.floor(width / 2) - cellWidth(LEAD_END)
+  const leads = Array.from({ length: Math.max(0, most - 1) }, (_, i) => cutTo(most - i))
+
+  return leads.find(showsTitle) ?? leads[0] ?? ''
+}
+
+/**
+ * A collapsed terminal row's title, on one line or two, and its status, `after`: `beside` the title when the two fit on
+ * one line, else on lines `under` it. A part of the status longer than a line is left whole for the caller to wrap.
+ */
+export function collapsedRowText(
+  title: string,
+  after: string | undefined,
+  width: number,
+): { title: string[]; beside: string | null; under: string[] } {
+  const fits = (text: string) => cellWidth(text) <= width
+  const text = title.trim().replace(/\s+/g, ' ')
+  const isBeside = after !== undefined && LEADING_DOT.test(after) && fits(text + after)
+  const split = fits(text) ? null : firstLineSplit(text, width)
+
+  return {
+    title: split ? [split[0], cutLine(split[1], fits)] : [clipToCells(text, width)],
+    beside: isBeside ? after : null,
+    under: after && !isBeside ? partedLines(after.replace(LEADING_DOT, '').split(DOT), fits) : [],
+  }
 }
 
 /**

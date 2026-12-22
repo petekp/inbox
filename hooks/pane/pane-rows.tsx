@@ -68,7 +68,7 @@ export function paneRows(
     withDoneText,
     feedbackColor,
     sideAge,
-    withSideAge,
+    openTitle,
     unselectedLine,
     branch,
     desktopHairline,
@@ -377,18 +377,15 @@ export function paneRows(
           <Box flexDirection="column" flexShrink={1} flexGrow={1} paddingRight={1} paddingY={space.rowPad}>
             {trunked(
               <Box flexDirection="column">
-                {withSideAge(
+                {openTitle(
                   row,
-                  <Button plain key={`collapse-${row.id}`} onPress={() => void pressTitle(row.id)}>
-                    <Text wrap="wrap">
-                      <Text bold color={newTitleColor(row.id)}>
-                        {row.title}
-                      </Text>
-                      {titleAfter ? (
-                        <Text color={pal.muted}>{withDoneText(shownAfter, isStatusUnder ? null : f?.doneText)}</Text>
-                      ) : null}
-                    </Text>
-                  </Button>,
+                  () => void pressTitle(row.id),
+                  textWidth - (isAgeInSide ? TERMINAL_SIDE_CELLS : 0),
+                  after,
+                  {
+                    titleColor: newTitleColor(row.id),
+                    doneText: isStatusUnder ? null : f?.doneText,
+                  },
                 )}
                 {row.subtitle}
                 {bodyBlock}
@@ -408,20 +405,12 @@ export function paneRows(
           </Box>
         ) : (
           <Box flexShrink={1} flexGrow={1} paddingRight={1}>
-            {unselectedLine(row, () => void pressTitle(row.id), columns.textAt, newTitleColor(row.id))}
+            {unselectedLine(row, () => void pressTitle(row.id), columns.textAt, {
+              titleColor: newTitleColor(row.id),
+              isCursorMarked,
+            })}
           </Box>
         )}
-        {isAgeInSide && !isSelected ? (
-          <Box
-            width={TERMINAL_SIDE_CELLS}
-            flexShrink={0}
-            justifyContent="flex-end"
-            paddingRight={1}
-            paddingTop={isSelected ? space.rowPad : 0}
-          >
-            <Text color={isCursorMarked ? (pal.selectionFaint ?? pal.faint) : pal.faint}>{sideAge(row)}</Text>
-          </Box>
-        ) : null}
         {isSelected ? branch(tree, blankLine, TREE_LINE_AT, pal.selectionLine ?? pal.line) : branch(tree, 0)}
         {isCursorMarked ? (
           <Box

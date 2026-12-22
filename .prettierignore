@@ -28,8 +28,10 @@ evals/baselines.json
 # Prettier would close it, and the appended data would land after </html>.
 hooks/compare-page.html
 
-# Written by `exact test web`
+# Written by `exact test web` and `bun run build:web`
 exact/target/
+exact/dist/
+exact/dist.*
 
 exact/.exact/
 exact/.vscode/

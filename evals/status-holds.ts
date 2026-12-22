@@ -6,6 +6,8 @@ import { statusListRows } from '../core/view/status-folds'
 import type { MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage } from '../core/view/status-page'
 import type { SessionStatus } from '../types'
+import { renderedPageFailures } from './status-page-hold'
+import { isMetByAnswer } from './status-rule-helpers'
 import type { Rule } from './status-rules'
 
 /** A hold the code keeps. It reads the page and the saved Status at every step, and counts toward no rate. */
@@ -68,17 +70,16 @@ export const HOLD_RULES: Rule[] = [
   hold({
     id: 'typed-goal-kept',
     property: 14,
-    text: 'A typed goal that is not met, with linked work still open, changes only on a press.',
+    text: 'A typed goal that is not met, with linked work still open, changes only on a press or when the same answer meets it.',
     failures: ({ step, result, before }) => {
       const o = before.overview
       const g = o?.goal
       if (!o || !g || g.source !== 'typed' || g.metAt !== null) return []
       const isWorkOpen = o.subjects.some(s => isOpen(s) && o.milestones.some(m => m.id === o.serves[s.id]))
       const now = result.session.ledger.overview?.goal?.text ?? null
-      const isPressed = (step.events ?? []).some(e => 'press' in e)
-      return isWorkOpen && now !== g.text && !isPressed
-        ? [`the typed goal "${g.text}" went to "${now}" with no press`]
-        : []
+      const isPressed = [...(step.events ?? []), ...(step.eventsDuringCall ?? [])].some(e => 'press' in e)
+      if (isPressed || isMetByAnswer(result, o)) return []
+      return isWorkOpen && now !== g.text ? [`the typed goal "${g.text}" went to "${now}" with no press`] : []
     },
   }),
   hold({
@@ -89,7 +90,7 @@ export const HOLD_RULES: Rule[] = [
       const was = before.overview?.goal ?? null
       const o = result.session.ledger.overview
       const g = o?.goal
-      const isPressed = (step.events ?? []).some(e => 'press' in e)
+      const isPressed = [...(step.events ?? []), ...(step.eventsDuringCall ?? [])].some(e => 'press' in e)
       if (!o || !g || isPressed || g.setAt === was?.setAt) return []
       const isGoal = was !== null && restatesGoal(g.text, was.text)
       const isRemoved = o.removedGoals.some(key => restatesGoal(g.text, key))
@@ -206,5 +207,11 @@ export const HOLD_RULES: Rule[] = [
         ...main.filter(isOther).map(id => `${name(id)} sits above Other work, and belongs under it`),
       ]
     },
+  }),
+  hold({
+    id: 'rendered-page',
+    property: 15,
+    text: 'The rendered Status page matches saved state: eligible parents, oldest-question ask selection, 1-to-many asks, 3-child cap, subject-in-place, idle marks, held tones, and met milestones fold.',
+    failures: ({ result }) => renderedPageFailures(result.session, result.page, result.now),
   }),
 ]

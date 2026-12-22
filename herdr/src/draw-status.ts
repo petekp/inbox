@@ -69,20 +69,18 @@ function foldOf(
 
 type UnderLine = StatusLine['under'][number]
 
-/** The lines under a Status name: where it stands at its level, then the merged line, muted, and the Prev line. */
-function underLines(text: UnderLine | null, merged: string | null, was: string | null): UnderLine[] {
+/** The lines under a Status name: where it stands at its level, then the merged line, muted. */
+function underLines(text: UnderLine | null, merged: string | null): UnderLine[] {
   const muted = (t: string | null): UnderLine[] => (t === null ? [] : [{ text: t, level: 'muted' }])
 
-  return [
-    ...(text ? [text] : []),
-    ...muted(merged ? mergedLine(merged, t => cellWidth(t) <= MERGED_CELLS) : null),
-    ...(was ? [{ text: `${WAS_PREFIX}${was}`, level: WAS_LEVEL }] : []),
-  ]
+  return [...(text ? [text] : []), ...muted(merged ? mergedLine(merged, t => cellWidth(t) <= MERGED_CELLS) : null)]
 }
+
+const wasLine = (was: string | null): string | null => (was ? `${WAS_PREFIX}${was}` : null)
 
 function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollapsed: IsCollapsed): Block[] {
   if (row.kind === 'subject') {
-    const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged, row.was)
+    const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged)
 
     return [
       {
@@ -95,6 +93,7 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
         nameLevel: nameLevelOf(row, 'plain'),
         stall: row.stall,
         under,
+        was: wasLine(row.was),
         buttons: keyButtons(row.id, statusKeyPlan(row)),
         ...foldOf(row, isCollapsed),
         ...(hasTreeDown(row, isCollapsed) ? { tree: [{ depth: row.depth, is: 'down' as const }] } : {}),
@@ -129,7 +128,7 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
         isBold: false,
         nameLevel: nameLevelOf(row, 'muted'),
         stall: null,
-        under: underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, null, null),
+        under: underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, null),
         buttons: [],
         ...(row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}),
       },
@@ -210,7 +209,8 @@ function milestoneBlock(m: MilestoneRow, lineAbove: PathLine, hasWork: boolean, 
     isBold: m.isBold,
     nameLevel: nameLevelOf(m, m.isMuted ? 'muted' : 'plain'),
     stall: x?.stall ?? null,
-    under: underLines(m.text ? { text: m.text, level: textLevelOf(m) } : null, x?.merged ?? null, m.was),
+    under: underLines(m.text ? { text: m.text, level: textLevelOf(m) } : null, x?.merged ?? null),
+    was: wasLine(m.was),
     buttons: [],
     ...foldOf(m, isCollapsed),
     path,

@@ -197,6 +197,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
     .child(
       partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
     )
+    .child(partEl('was', v_flex().children(s.was ? [lineEl(s.was, faintOf(t))] : [])))
     .when(s.buttons.length > 0, e =>
       e.child(
         partEl(

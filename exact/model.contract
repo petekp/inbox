@@ -332,15 +332,69 @@ fn sessionLabel(s: SessionEntry): string = (s.state == "active" or s.state == "w
 
 
 
-fn connectionText(inbox: Inbox, disconnected: bool): string = disconnected ? (inbox.connectionState == "ended" ? "Ended" : inbox.connectionState == "unsupported" ? "Unsupported" : inbox.connectionState == "unavailable" ? "Unavailable" : "Disconnected") : inbox.connectionState == "waiting" ? "Waiting for input" : inbox.running ? "Working…" : "Connected"
-
 fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true)
 
 fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[], query: string): SessionEntry[] = entries.filter(s => (s.state != "ended" or s.id == selected or drafts.includes(s.id)) and `${s.name} ${s.project} ${s.host}`.toLowerCase().includes(query.toLowerCase()))
 
 fn urlTab(url: string): string = url.startsWith("/status") ? "status" : url.startsWith("/findings") ? "findings" : url.startsWith("/prs") ? "prs" : "asks"
 
-fn readProblem(draftFailed: bool, inboxFailed: bool, failure: string): string = draftFailed ? "Can’t read your saved replies. Try refreshing." : inboxFailed ? "Can’t reach your agent. Check the connection and try again." : failure
+shape ApiOrigin
+  origin: string
+  local: bool
+  known: bool
+
+shape ConnectionInput
+  selectedSession: string
+  pageCurrent: bool
+  pageVisible: bool
+  pageOnLine: bool
+  originKnown: bool
+  localApi: bool
+  matchingInbox: bool
+  inboxConnected: bool
+  inboxConnectionState: string
+  inboxRunning: bool
+  inboxFailureText: string
+  inboxPending: bool
+  inboxFailed: bool
+  inboxFailReason: string
+  inboxFailMessage: string
+  lastInboxReason: string
+  lastInboxMessage: string
+  dirCurrent: bool
+  dirPending: bool
+  dirFailed: bool
+  dirError: string
+  dirFailReason: string
+  dirFailMessage: string
+  lastDirReason: string
+  lastDirMessage: string
+  draftsFailed: bool
+  verifiedSession: string
+  foregroundReconnecting: bool
+  retryStep: number
+  receiptId: string
+  receiptPending: bool
+
+shape ConnectionView
+  isOffline: bool
+  isVisible: bool
+  isOnline: bool
+  isCachedFailure: bool
+  helperAnswered: bool
+  helperFailed: bool
+  disconnected: bool
+  label: string
+  readError: string
+  dirError: string
+  showAutoReconnect: bool
+  showReconnecting: bool
+  pollLive: bool
+  retryFast: bool
+  retryMedium: bool
+  retrySlow: bool
+  pollReceipt: bool
+  heartbeatActive: bool
 
 shape Recovery
   id: string
