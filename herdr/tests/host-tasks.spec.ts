@@ -253,6 +253,7 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
     shownGroup: null,
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
+    checkTab: () => {},
     checkLook: async () => {},
     scroll: null,
   }
@@ -278,6 +279,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
     shownGroup: null,
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
+    checkTab: () => {},
     checkLook: () => {
       checks += 1
       return new Promise<void>(() => {})

@@ -298,6 +298,7 @@ test('the reread between draws only checks the file', () => {
     shownGroup: null,
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
+    checkTab: () => {},
     checkLook: async () => {},
     scroll: null,
   }
@@ -372,6 +373,7 @@ for (const { tab, areFindingsOpen } of [
         rootKey,
         areFindingsOpen,
       },
+      checkTab: () => {},
       checkLook: async () => {},
       scroll: null,
     }

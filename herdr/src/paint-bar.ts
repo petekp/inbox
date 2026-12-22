@@ -20,6 +20,7 @@ import type { Counted } from './tab-counts'
 
 /** The widest the way back draws its page's name, so a long one leaves the page's own title room. */
 const BACK_MAX_W = 130
+const NARROW_BACK_MAX_W = 64
 
 /** The count beside the way back: the asks that wait on the page above and not on this one. */
 export type BackCount = { id: 'back'; badge: string | null }
@@ -66,7 +67,13 @@ function backEl(back: NonNullable<Bar['back']>, { count, onBack }: BarParts, p: 
     .hover(s => s.text_color(t.foreground))
     .active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
     .on_click((_e, cx) => onBack(cx))
-    .child(div().min_w(0).max_w(BACK_MAX_W).truncate().child(`‹ ${back.label}`))
+    .child(
+      div()
+        .min_w(0)
+        .max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W)
+        .truncate()
+        .child(`‹ ${back.label}`),
+    )
     .children(count === null || count.badge === null ? [] : [countEl(count, 'needsYou', p)])
 }
 

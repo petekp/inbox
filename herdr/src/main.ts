@@ -281,6 +281,12 @@ export default class Inbox extends View implements PagePane {
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab)
   }
 
+  /** Shows the terminal's own session again once the person works in another tab, whose terminals this pane does not follow. */
+  checkTab(cx: LookContext): void {
+    const at = focused()
+    if (at !== null && this.tab !== null && at.tab !== this.tab) this.pages.leaveTab(cx)
+  }
+
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
   async checkLook(isClosing = false): Promise<void> {
     const { isInboxShown, page } = this.pages

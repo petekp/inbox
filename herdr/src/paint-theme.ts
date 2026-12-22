@@ -221,6 +221,8 @@ export const SECTION_GAP = SECTION_GAP_PT
 export const EDGE = EDGE_PT
 /** A chevron to the words before it, one tab to the next, and a tree's arm to the mark it points at. */
 export const SMALL_GAP = SPACE_UNIT
+/** The space a fill keeps above and below the text of a session's label. */
+export const LINK_PAD = SMALL_GAP
 /** A tab's and a banner's side padding, and a row's title to its age. */
 export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT

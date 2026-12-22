@@ -95,6 +95,15 @@ export class PanePages {
     this.kept = keptPages(this.kept, [this.page, this.leftPage], page => this.listedOf(page) !== undefined)
   }
 
+  /** The person went to another tab, so the pane shows its own terminal's session when they come back. */
+  leaveTab(cx: LookContext): void {
+    const next = followTerminal(this.stack, this.sessions)
+    if (JSON.stringify(next) === JSON.stringify(this.stack)) return
+    this.stack = next
+    this.settle('follow', cx)
+    cx.notify()
+  }
+
   open(key: SessionKey, cx: LookContext): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
     this.stack = openSession(this.stack, key, this.sessions)

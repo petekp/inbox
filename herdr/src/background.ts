@@ -37,6 +37,8 @@ type Look = {
   /** Whether the look's pane is on screen, whether or not Herdr's window has focus. */
   isOnScreen(): boolean
   checkLook(): Promise<void>
+  /** Looks for the person having gone to another tab. */
+  checkTab(cx: LookContext): void
   scroll: { watch(cx: LookContext): void } | null
   collapses?: { retry(cx: LookContext): void }
 }
@@ -65,8 +67,9 @@ const LOOK_CHECK = 'look check'
  * without a change, when it also draws the ages that turned over, on a Group tab too, and tries again the fold saves
  * Herdr refused; for a session on another machine, whose folder Herdr cannot watch, checking each `REMOTE_REREAD_MS`
  * whether its file changed, while the pane is on screen; drawing again each `AGE_TICK_MS` for ages; and checking each
- * `LOOK_TICK_MS` whether its Status is shown and where the list's edges are, which a drag of the scroll bar can move
- * without a wheel. `herdr-app check` loads the mod once and ends, so a check starts none of them.
+ * `LOOK_TICK_MS` whether another tab has focus, whether its Status is shown and where the list's edges are, which a
+ * drag of the scroll bar can move without a wheel. `herdr-app check` loads the mod once and ends, so a check starts
+ * none of them.
  */
 export function startBackground(look: Look, app: App, cx: LookContext): void {
   if (app.isChecking()) return
@@ -94,6 +97,7 @@ export function startBackground(look: Look, app: App, cx: LookContext): void {
   })
   const lookChecks = new ReadGate()
   cx.timer.every(LOOK_TICK_MS, cx => {
+    look.checkTab(cx)
     look.scroll?.watch(cx)
     const lease = lookChecks.ask(LOOK_CHECK, false, Date.now())
     if (lease === null) return

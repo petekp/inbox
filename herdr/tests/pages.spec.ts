@@ -23,7 +23,7 @@ import {
   terminalOf,
   toAll,
 } from './agents'
-import { allOf, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
+import { allOf, focusTerminal, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
@@ -130,6 +130,19 @@ test("changing terminals shows that terminal's session with its supervisor above
   expect([titleOf(panel), backOf(panel)]).toEqual([SAME_ID.address, expect.stringContaining(`‹ ${LEAD.address}`)])
   toAll(panel)
   await goTo(panel, WORKER)
+  expect(titleOf(panel)).toBe('All sessions')
+})
+
+test("work in another tab brings the pane back to its terminal's session, and leaves All in place", async () => {
+  const panel = await openedOn(LEAD)
+  openByName(panel, WORKER)
+  panel.panel.checkTab(panel.cx as never)
+  expect(titleOf(panel)).toBe(WORKER.address)
+  focusTerminal('t9', 'elsewhere')
+  panel.panel.checkTab(panel.cx as never)
+  expect(titleOf(panel)).toBe(LEAD.address)
+  toAll(panel)
+  panel.panel.checkTab(panel.cx as never)
   expect(titleOf(panel)).toBe('All sessions')
 })
 

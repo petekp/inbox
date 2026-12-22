@@ -141,8 +141,10 @@ export const setZoom = (to: number) => {
   zoom = to
 }
 let focusedTerminal = 't1'
-export const focusTerminal = (address: string) => {
+let focusedTab = 'tab1'
+export const focusTerminal = (address: string, tab = 'tab1') => {
   focusedTerminal = address
+  focusedTab = tab
 }
 
 type ExtraTerminal = {
@@ -425,7 +427,7 @@ export const appModules = {
     ],
     shared: (key: string) => copyPlace.shared.get(key),
     setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
-    focused: () => ({ tab: 'tab1', terminal: focusedTerminal }),
+    focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: true, zoomed: false }] }],
     window: () => ({ active: true }),
     terminals: () => [
@@ -485,7 +487,7 @@ type InboxClass = typeof import('../src/main').default
 export async function openPanel(built?: InboxClass) {
   const Inbox = built ?? (await import('../src/main')).default
   keys = null
-  focusedTerminal = 't1'
+  focusTerminal('t1')
   extraTerminals = []
   tasks = new HostTasks()
   sessionFiles.clear()

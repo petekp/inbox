@@ -11,6 +11,7 @@ import {
   END_SPACE,
   FILL_INSET,
   SEP,
+  LINK_PAD,
   FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
@@ -91,8 +92,8 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .items_center()
     .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))
 
+  if (b.opens !== undefined) return sessionLabelEl(b, b.opens, buttons, p, isInert)
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
-  if (b.opens !== undefined) return sessionLabelEl(b, b.opens, labelText, buttons, p, isInert)
   const isNameCut = p.isNarrow && b.isNameCut === true
   const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
 
@@ -113,11 +114,10 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .child(partEl('buttons', buttons))
 }
 
-/** A session's label: its name and count, ruled to the chevron of the page the line opens. A long name is cut. */
+/** A session's label: its name and count, ruled to the chevron of the page the line opens. A long name is cut before its count. */
 function sessionLabelEl(
   b: Extract<Block, { kind: 'heading' }>,
   opens: SessionKey,
-  labelText: string,
   buttons: Element,
   p: Paint,
   isInert: boolean,
@@ -128,11 +128,17 @@ function sessionLabelEl(
     .flex_1()
     .min_w(0)
     .px(EDGE - FILL_INSET)
+    .py(LINK_PAD)
     .gap(CONTROL_GAP)
     .items_center()
     .text_color(t.muted)
     .accessibility_label(`Open ${b.text}`)
-    .child(div().min_w(0).truncate().child(labelText))
+    .child(
+      h_flex()
+        .min_w(0)
+        .child(div().min_w(0).truncate().child(b.text))
+        .children(b.count === null ? [] : [div().flex_none().child(`${SEP}${b.count}`)]),
+    )
     .child(ruleLine(t).min_w(0))
     .child(foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' }))
 
