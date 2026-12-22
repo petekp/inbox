@@ -239,6 +239,68 @@ test('a PR’s Dismiss settles its block until its Undo ends, with Undo that bri
   expect(await pane.find({ text: /Branch work/ })).toBeDefined()
 })
 
+const GREET_PAGE = 'https://github.com/acme/greet/pull/12'
+for (const [where, url, opens] of [
+  ["on the PR's own host links to the comment", `${GREET_PAGE}#r1`, `${GREET_PAGE}#r1`],
+  ["on another site links to the PR's own page", 'https://other.example.com/x', GREET_PAGE],
+  ["at an app's address links to the PR's own page", 'notes://open', GREET_PAGE],
+] as const)
+  test(`in the desktop look, the file of a comment ${where}`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    world($, on, [])
+    const comment = { author: { login: 'sam' }, body: 'Quote the name.', url }
+    const thread = {
+      id: 'T1',
+      isResolved: false,
+      isOutdated: false,
+      path: 'bin/greet',
+      line: 4,
+      originalLine: 4,
+      comments: { totalCount: 1, nodes: [comment] },
+      last: { nodes: [comment] },
+    }
+    w.ghAnswers.push(
+      {
+        match: argv => argv.includes('view') && argv.includes('12'),
+        stdout: JSON.stringify({
+          number: 12,
+          title: 'Add a greeting CLI',
+          url: GREET_PAGE,
+          isDraft: false,
+          state: 'OPEN',
+          baseRefName: 'main',
+          mergeable: 'MERGEABLE',
+          reviewDecision: '',
+          statusCheckRollup: [],
+        }),
+      },
+      {
+        match: argv => argv.includes('graphql'),
+        stdout: JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes: [thread] } } } } }),
+      },
+    )
+    await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+    await $.prompt.submit({ text: 'open the PR', wait: false, origin: { kind: 'composer' } })
+    await $.turn.complete({
+      answer: `Opened ${GREET_PAGE}.`,
+      durationMs: 5,
+      isAborted: false,
+      turnId: 't1',
+      reason: 'answer',
+    })
+    await clock.settle()
+    w.paneState = { isShown: true, isFocused: true }
+    const pane = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
+    const { tabs: bar, gap } = (await pane.find({ key: 'tabs' }))?.props.props as TabsProps
+    const before = bar.slice(
+      0,
+      bar.findIndex(t => t.id === 'prs'),
+    )
+    await click(pane, { x: before.reduce((sum, t) => sum + t.width + gap, 0), y: 1, in: 'tabs' })
+    await clock.settle()
+    expect((await pane.findAll({ type: 'Link' })).map(l => l.props.href)).toEqual([opens])
+  })
+
 test('in the desktop look, a saved session with a merged and a closed PR draws Clear merged and closed once above the PR blocks, and its press settles each', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
