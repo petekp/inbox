@@ -260,6 +260,11 @@ export function ago(ms: number): string {
   return Math.round(ms / 60000) < 1 ? 'just now' : `${duration(ms)} ago`
 }
 
+/** A count with its singular or plural noun, as "1 session" or "3 sessions". */
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
 /** A time of day in the person's locale, as "4:46 PM". */
 export function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })

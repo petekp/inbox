@@ -56,4 +56,4 @@ component MarkGlyph
         line x1=1.6 y1=1.6 x2=6.4 y2=6.4 stroke=color stroke-width=1.35 stroke-linecap="round"
         line x1=6.4 y1=1.6 x2=1.6 y2=6.4 stroke=color stroke-width=1.35 stroke-linecap="round"
     else if mark != ""
-      text mark color=color font-size=(mark == "?" ? 16 : size) font-weight=(mark == "?" ? 600 : 400) line-height=1 text-align="center"
+      text mark color=color font-size=(mark == "?" or mark == "!" ? 16 : size) font-weight=(mark == "?" or mark == "!" ? 600 : 400) line-height=1 text-align="center"

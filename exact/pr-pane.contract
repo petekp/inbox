@@ -61,7 +61,7 @@ component PrPane
               column white-space="pre-line" color="ink.primary"
                 InlineText(parts=v.panel.quote)
             if v.panel.openDetail != ""
-              text v.panel.openDetail color="ink.muted"
+              text v.panel.openDetail color="ink.muted" white-space="pre-line"
             if v.panel.reply.length > 0
               column white-space="pre-line" color="ink.primary"
                 InlineText(parts=v.panel.reply)

@@ -1,6 +1,6 @@
 import type { PrCheck, PrStatus, PrThread, PrView } from '../../types'
 import { blockingChecks } from './pr-checks'
-import { clip, drawableText } from './text'
+import { clip, drawableText, plural } from './text'
 import { forgeName, forgeOfRef, forgeOfRepo, gitlabParts, prName, prNoun, prNumberText } from './forge'
 
 const NL = '\n'
@@ -47,10 +47,6 @@ function checkCounts(pr: PrView): Record<PrCheck['bucket'], number> {
 
 function threadsWaiting(count: number): string {
   return `${count} ${count === 1 ? 'thread' : 'threads'} waiting on you`
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`
 }
 
 /**

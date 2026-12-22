@@ -168,7 +168,9 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
 function helpThere(help: Help, there: OtherMachine): Help {
   const copy =
     help.kind === 'open'
-      ? pathCopy(help.path, baseName(help.path), there)
+      ? there.canOpenFiles
+        ? null
+        : pathCopy(help.path, baseName(help.path), there)
       : help.kind === 'link'
         ? linkCopy(help.url, help.name ?? linkName(help.url))
         : null

@@ -7,6 +7,11 @@ import { projectPrs } from './pr-view'
 import { tabBadge } from '../../core/view/tabs'
 import { remoteRowDigest } from '../../core/remote/remote-commands'
 import { emptyTab } from '../../core/view/empty-tab'
+import { withDialogRow, type OpenDialog } from '../../core/view/dialog-row'
+import type { OtherMachine } from '../../core/domain/other-machine'
+import { sessionDisplayName } from '../../core/domain/session-tree'
+import type { HooksTrust } from '../../core/view/hooks-trust'
+import { footerError } from '../../core/view/view'
 import { projectRowGroups } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import { sessionView } from '../../core/view/session-view'
@@ -37,6 +42,13 @@ type ProjectionSource = {
   actions: readonly string[]
   /** The banner of a host that stopped reading its press folder, with how to fix it. */
   notTakingPresses?: BannerView | null
+  openDialog?: OpenDialog | null
+  isReadFailed?: boolean
+  turnReadFailedAt?: number | null
+  isSendHeld?: boolean
+  isTrimmed?: boolean
+  hooksTrust?: HooksTrust | null
+  otherMachine?: OtherMachine | null
   /** The session as its host holds it, which a press's row versions are hashed from, as `asSaved` says. */
   published: Session
 }
@@ -50,21 +62,25 @@ export async function projectInbox(
   preferences: ViewPreferences,
 ) {
   const collapsedView = collapseProjection(state, preferences, now)
-  const view = sessionView(
-    collapsedView.state,
-    now,
-    SETTLED_MS,
-    holds,
-    {},
-    false,
-    {
-      isReadFailed: false,
-      isFetchingPrs: source.fetching,
-      turnReadFailedAt: null,
-      isDemo: false,
-    },
-    null,
-    source.published,
+  const view = withDialogRow(
+    sessionView(
+      collapsedView.state,
+      now,
+      SETTLED_MS,
+      holds,
+      {},
+      false,
+      {
+        isReadFailed: source.isReadFailed === true,
+        isFetchingPrs: source.fetching,
+        turnReadFailedAt: source.turnReadFailedAt ?? null,
+        isDemo: false,
+      },
+      source.otherMachine ?? null,
+      source.published,
+    ),
+    source.openDialog ?? null,
+    source.agent,
   )
   const allowed = new Map<string, AllowedAction>()
   const versions = new Map(
@@ -97,6 +113,7 @@ export async function projectInbox(
     now,
     collapsedView.offer,
     source.agent,
+    source.isSendHeld === true,
   )
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
@@ -107,6 +124,7 @@ export async function projectInbox(
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)
+  const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   return {
     view,
     versions,
@@ -122,6 +140,8 @@ export async function projectInbox(
         versions,
         allowed,
         source.notTakingPresses,
+        source.hooksTrust ?? null,
+        source.isTrimmed === true,
       ),
       prVersion,
       foldPlans,
@@ -132,7 +152,7 @@ export async function projectInbox(
       collapsed: collapsedView.collapsed,
       collapses: collapsedView.collapses,
       session: source.sessionId,
-      name: source.name,
+      name: sessionDisplayName(source.name, 'Agent session'),
       connected: source.connected,
       updatedAt: source.writtenAt,
       serverNow: now,
@@ -147,20 +167,25 @@ export async function projectInbox(
         .filter(Boolean)
         .join(' '),
       fresh: source.reliable && !isMaybeStale(view.sync.ledger),
-      statusError:
-        view.statusPage.sync.is === 'stale' && view.statusPage.sync.why === 'failed'
-          ? (view.statusPage.syncText ?? '')
-          : '',
+      statusError: footerError('overview', view.status, view.statusPage) ?? '',
       asks: groups.askGroups.flatMap(group => group.rows),
       findings: groups.findingGroups.flatMap(group => group.rows),
       ...groups,
-      ...projectPrs(view, { ...state.prViews, isFetching: source.fetching }, source.agent, now, collapsedView.offer, {
-        binding,
-        version: prVersion,
-        versions,
-        allowed,
-        actions: source.durable ? remoteActions : [],
-      }),
+      ...projectPrs(
+        view,
+        { ...state.prViews, isFetching: source.fetching },
+        source.agent,
+        now,
+        collapsedView.offer,
+        {
+          binding,
+          version: prVersion,
+          versions,
+          allowed,
+          actions: source.durable ? remoteActions : [],
+        },
+        source.isSendHeld === true,
+      ),
       asksBadge:
         tabBadge('needsYou', { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }) ??
         '',
@@ -179,11 +204,12 @@ export async function projectInbox(
         { folds: preferences.folds, collapsed: collapsedView.collapsed },
         {
           binding,
-          version: versions.get('goal')!,
+          version: versions.get('goal') ?? '',
           allowed,
           actions: remoteActions,
         },
         collapsedView.offer,
+        statusEmpty,
       ),
       questionCount: waitingCount(view.needsYou.questions),
       taskCount: waitingCount(view.needsYou.tasks),

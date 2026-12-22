@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { join } from 'node:path'
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
-import type { SessionKey, SessionSummary } from '../../core/domain/session-tree'
+import { sessionDisplayName, type SessionKey, type SessionSummary } from '../../core/domain/session-tree'
 import { createLocalProvider, localStateFolder, type LocalProviderFiles } from '../../core/remote/local-provider'
 import type { PressOutcome, ProviderList, SessionProvider } from '../../core/remote/session-provider'
 import type { PrPress } from '../../core/view/pr-press'
@@ -98,7 +98,7 @@ function summaryToDirectoryEntry(s: SessionSummary, _duplicateNames?: ReadonlySe
   return {
     id,
     session: s.sessionId,
-    name: s.name,
+    name: sessionDisplayName(s.name),
     project: s.project ? (s.project.split('/').filter(Boolean).pop() ?? '') : '',
     location: [s.host, s.head?.title ?? s.goal ?? ''].filter(Boolean).join(' · '),
     host: s.host,

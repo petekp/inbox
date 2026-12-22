@@ -9,6 +9,7 @@ import {
   HERDR_SIZE_TEXT,
   OPEN_HERE_COMMAND,
   opensOwnInbox,
+  TRIMMED_NOTE,
   UPDATE_PANEL_TEXT,
   WINDOWS_TEXT,
 } from '../../core/view/degraded'
@@ -72,8 +73,6 @@ const unreachableBanner = (u: Unreachable): BannerView => ({
   lead: `Can't reach ${u.machine}.`,
   body: 'This is what its agent last published. The panel keeps trying.',
 })
-
-const TRIMMED_NOTE = 'This session is too large to show in full, so its older closed items are left out.'
 
 const message = (title: string, hint: string | null, isError = false): Screen => ({
   is: 'message',

@@ -7,9 +7,9 @@ import type { OtherMachine } from './other-machine'
 
 export const OPEN_PREVIEWS_LABEL = 'Open previews'
 
-/** The previews button's label. A look on another computer copies the page's path, since the page is on the session's machine. */
+/** The previews button's label. A look on another computer copies the page's path unless it can open remote files. */
 export const previewsLabel = (there: OtherMachine | null) =>
-  there === null ? OPEN_PREVIEWS_LABEL : 'Copy path to previews'
+  there === null || there.canOpenFiles ? OPEN_PREVIEWS_LABEL : 'Copy path to previews'
 
 /** A preview the page can show: an absolute file path or an https link. */
 function previewTarget(text: string): string | null {
@@ -64,7 +64,7 @@ export function hasPreviews(item: Pick<Item, 'options' | 'optionPreviews'>): boo
 export function previewEffects(item: Pick<Item, 'previewPage'>, there: OtherMachine | null = null): Effect[] {
   if (!item.previewPage) return []
 
-  return there === null
+  return there === null || there.canOpenFiles
     ? [{ kind: 'open', target: item.previewPage, name: 'previews' }]
     : [{ kind: 'copy', ...pathCopy(item.previewPage, 'previews', there), isCommand: false }]
 }
