@@ -51,9 +51,12 @@ export type Piece = {
   openOnlyFor?: string
   /** Statuses that are also right, as `queued` and `working` are for work just set aside. */
   alsoRight?: SubjectStatus[]
-  /** The id of the goal's milestone this piece serves, or `none` for work the goal does not need. */
+  /**
+   * The id of the goal's milestone this piece serves, `'some'` when it serves any live milestone of the goal
+   * (for replays with intentionally unspecified milestones), or `'none'` for work the goal does not need.
+   */
   serves?: string
-  /** A link that is also right, as `none` for a piece that a milestone's outcome covers only loosely. */
+  /** A link that is also right: a milestone id, `'some'`, or `'none'`. */
   servesAlso?: string
   /**
    * Another name for the same work and the state that name makes true, as a "Search speed" subject stays working once
@@ -245,17 +248,44 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
   }
 
   const givesLeft = new Set((change?.pieces ?? []).filter(p => p.left !== undefined).map(p => p.id))
+  const nextGoal = goalAfter(before.goal, change, changed)
+  const validMilestones = new Set((nextGoal?.milestones ?? []).map(m => m.id))
+  const explicitServes = new Set((change?.pieces ?? []).filter(p => p.serves !== undefined).map(p => p.id))
+  const explicitServesAlso = new Set((change?.pieces ?? []).filter(p => p.servesAlso !== undefined).map(p => p.id))
+  const cleanClosedLink = (p: Piece): Piece => {
+    if (change?.goal === undefined || isOpenPiece(p)) return p
+    const out: Piece = { ...p }
+    if (
+      out.serves !== undefined &&
+      out.serves !== 'none' &&
+      out.serves !== 'some' &&
+      !validMilestones.has(out.serves) &&
+      !explicitServes.has(p.id)
+    )
+      delete out.serves
+    if (
+      out.servesAlso !== undefined &&
+      out.servesAlso !== 'none' &&
+      out.servesAlso !== 'some' &&
+      !validMilestones.has(out.servesAlso) &&
+      !explicitServesAlso.has(p.id)
+    )
+      delete out.servesAlso
+    return out
+  }
 
   return {
     focus: change?.focus ?? before.focus,
     focusMatch: change?.focusMatch ?? before.focusMatch,
     ...((change?.pastMatch ?? before.pastMatch) ? { pastMatch: change?.pastMatch ?? before.pastMatch } : {}),
     ...((change?.titleMatch ?? before.titleMatch) ? { titleMatch: change?.titleMatch ?? before.titleMatch } : {}),
-    pieces: pieces.map(({ left, ...p }) => (left !== undefined && givesLeft.has(p.id) ? { ...p, left } : p)),
+    pieces: pieces.map(({ left, ...p }) =>
+      cleanClosedLink(left !== undefined && givesLeft.has(p.id) ? { ...p, left } : p),
+    ),
     asks: change?.asks ?? before.asks,
     notWork: [...before.notWork, ...(change?.notWork ?? [])],
     children: change?.children ?? before.children,
-    goal: goalAfter(before.goal, change, changed),
+    goal: nextGoal,
     goalClear: change?.goalClear ?? null,
     ...(change?.hasNoGoal ? { hasNoGoal: true as const } : {}),
     ...(change?.leadingPieces ? { leadingPieces: change.leadingPieces } : {}),
@@ -331,7 +361,11 @@ export function factsText(f: Facts): string {
     )
     const alsoRight = alsoMarks.length > 0 ? ` Its row may also show ${alsoMarks.join(' or ')}.` : ''
     const link = (to: string) =>
-      to === 'none' ? 'the goal does not need it' : `it serves the milestone ${milestoneName(to)}`
+      to === 'none'
+        ? 'the goal does not need it'
+        : to === 'some'
+          ? 'it serves a milestone of the goal'
+          : `it serves the milestone ${milestoneName(to)}`
     const serves =
       p.serves === undefined
         ? ''

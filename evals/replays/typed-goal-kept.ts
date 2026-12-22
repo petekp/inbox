@@ -100,7 +100,7 @@ export const typedGoalKept: Replay = {
           }),
         ],
       },
-      targets: ['milestones-true'],
+      targets: ['milestones-true', 'serves-linked'],
     },
   ],
 }

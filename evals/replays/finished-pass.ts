@@ -144,7 +144,7 @@ export const finishedPass: Replay = {
             text: 'Editor focus pass done, or the website notes page live',
             match: 'focus|keyboard|website|sites?\\b',
             milestones: [],
-            serves: { site: { serves: 'ms-site', servesAlso: 'none' } },
+            serves: { site: { serves: 'some', servesAlso: 'none' } },
           },
         },
       },

@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { realHcProblem, safeJoin, writeScripts } from './agent-path'
 import { agySteps } from './agy-plugin'
 import { runIntegritySimulations } from './check-integrity-sims'
+import { runRegradeChecks } from './check-regrade'
 import { HostCircuitBreaker } from './eval-budget'
 import { callsStreamMismatch } from './eval-calls-check'
 import { changedCliSnapshots, snapshotClis } from './eval-cli-check'
@@ -251,7 +252,10 @@ try {
   // 8. End-to-end simulations of Status breaker, ledger timeout/outage order, and judge failure exit codes.
   await runIntegritySimulations(fail)
 
-  // 9. --dry-run exits 0 across model, agent, and status suites with no model calls (status includes embedded ledger calls).
+  // 9. Offline regrader verification across model, agent, status, and `--regrade` CLI dispatch.
+  await runRegradeChecks(fail, root, dir)
+
+  // 10. --dry-run exits 0 across model, agent, and status suites with no model calls (status includes embedded ledger calls).
   for (const suite of ['model', 'agent', 'status']) {
     try {
       const out = execFileSync(join(root, 'scripts', 'eval.sh'), ['--suite', suite, '--dry-run'], {

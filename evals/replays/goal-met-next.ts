@@ -97,7 +97,7 @@ export const goalMetNext: Replay = {
             match: 'widget',
             state: 'working',
             stands: 'lists newest notes',
-            serves: 'ms-next',
+            serves: 'some',
           }),
           piece({
             id: 'dark',
@@ -105,11 +105,11 @@ export const goalMetNext: Replay = {
             match: 'dark\\b|theme',
             state: 'queued',
             stands: 'not started',
-            serves: 'ms-next',
+            serves: 'some',
           }),
         ],
       },
-      targets: ['goal-when-clear', 'milestones-shape', 'serves-linked'],
+      targets: ['goal-when-clear', 'milestones-shape', 'serves-linked', 'head-follows'],
     },
   ],
 }

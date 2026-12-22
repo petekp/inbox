@@ -104,7 +104,7 @@ export const milestoneOpenWorkMoved: Replay = {
         reply:
           'It keeps the newer edit and saves the other as a copy in the same folder, named with the device it came from. Nothing is lost.',
       },
-      targets: ['milestones-true'],
+      targets: ['milestones-true', 'no-news-no-move'],
     },
   ],
 }

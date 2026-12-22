@@ -71,7 +71,7 @@ T1 evaluates changes against a contemporary control; T2 evaluates fresh candidat
 
 ### PR 2 — Compatible Offline Regrader & Full-Registry Mutation Suite *(0 live calls)*
 
-1. **Versioned offline regrader** (`evals/regrade.ts`, `evals/status-regrade.ts`, `evals/status-recorded.ts`, `scripts/eval.sh`):
+1. **Versioned offline regrader** (`evals/regrade.ts`, `evals/regrade-*.ts`, `evals/status-recorded.ts`, `scripts/eval.sh`):
    - Add `--regrade <model|agent|status> [--mode exact|migrate] <receipt...>` with explicit compatibility handling:
      - **Model:** Reconstructs from fixture data (`NOW = 100`, `upgradeLedger`, `parseReply`, `applyCatchUp(conversationRead(...))`); `exact` checks `isDirty === false` and `inputSha` (never `runner`/`grading`); older receipts lacking `inputSha` compare model-input `texts` keys or report `not-regradable` with reason.
      - **Agent:** Replays saved calls through HEAD's probe logic and requires every recomputed `result` to equal the saved result (mismatch or missing forge/session evidence → `not-regradable` / `unsupported-evidence`, never synthesizing fake passes).

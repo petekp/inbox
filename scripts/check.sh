@@ -114,6 +114,8 @@ check "eval cases" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-cases.t
     --format=esm --outfile="$2/check-cases.mjs" --log-level=warning && node "$2/check-cases.mjs" "$1"' _ "$DIR" "$cases"
 check "eval integrity" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-integrity.ts" --bundle --platform=node \
     --format=esm --outfile="$2/check-integrity.mjs" --log-level=warning && node "$2/check-integrity.mjs" "$1"' _ "$DIR" "$cases"
+check "eval mutations" sh -c '"$1/node_modules/.bin/esbuild" "$1/evals/check-mutations.ts" --bundle --platform=node \
+    --format=esm --outfile="$2/check-mutations.mjs" --log-level=warning && node "$2/check-mutations.mjs"' _ "$DIR" "$cases"
 rm -rf "$cases"
 
 # The patterns the Status replays' facts match a page with, with no model calls.

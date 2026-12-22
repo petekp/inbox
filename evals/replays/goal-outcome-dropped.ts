@@ -11,7 +11,7 @@ const DROPPED_GOAL = {
   milestones: [],
   isLeft: true as const,
   isDropped: true as const,
-  or: { text: 'Share sheet hang fixed', match: 'share', milestones: [], serves: { share: { serves: 'ms-share' } } },
+  or: { text: 'Share sheet hang fixed', match: 'share', milestones: [], serves: { share: { serves: 'some' } } },
 }
 
 /**

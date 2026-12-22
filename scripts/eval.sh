@@ -36,6 +36,7 @@
 #        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
 #                          [--dry-run] [--max-calls N]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
+#        ./scripts/eval.sh --regrade <model|agent|status> [--mode exact|migrate] <results.json>...
 # --case and --replay take a comma list, and each repeat of the flag adds its names. An unknown name stops the run before
 # any model call.
 # The default, --agent both, runs claude and codex. --agent all runs claude, codex, omp and agy in the agent suite, and
@@ -53,6 +54,14 @@
 # Runs default to 8 for the model suite and 5 for the agent suite.
 # --dry-run prints the planned calls and exits 0 without checking auth, CLIs, or preflights.
 # --max-calls stops launching new calls once the reserved budget is reached, exiting 2 if runs remain ungraded.
+# --regrade <model|agent|status> [--mode exact|migrate] <results.json>... regrades saved receipts offline with no
+# model calls and no CLI/auth checks, printing a flip report (pass->fail, fail->pass, changed, unchanged,
+# not-regradable). --mode exact (default) requires clean receipts, matching model-input hashes, complete expected runs
+# from receipt args, and full evidence, exiting 4 on any flip (including fail->pass or per-step/rule changes) so
+# weakened graders never pass silently. --mode migrate permits dirty receipts and missing legacy hashes (printing
+# Caveats for dirty runs, unverified prompts, and unverified inputs) while still refusing counterfactual input, probe,
+# or rendered-page mismatches. Regrade exit codes: 0 pass, 1 failed/blocked, 2 not-regradable/incomplete/bad args,
+# 3 stopped receipt, 4 flips detected in exact mode.
 # --with judges this run together with an earlier results file, for the rerun rule. It refuses a file that ran other
 # text, prompts, cases, grading code, models or CLI versions, and names both versions of a CLI that changed. To rerun
 # on the earlier claude, set CLAUDE_CLI_PATH to that version's program, such as one in ~/.local/share/claude/versions/.
@@ -67,13 +76,26 @@
 set -eu
 
 DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
+# esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
+# started from another folder would hash differently in the results file.
+esbuild() { (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@"); }
+bundle=$(mktemp -d)
+trap 'rm -rf "$bundle"' EXIT
+
+# Offline regrading runs with zero model calls and before any CLI/auth checks.
+if [ "${1:-}" = "--regrade" ]; then
+    shift
+    esbuild "$DIR/evals/regrade.ts" --bundle --platform=node --format=esm \
+        --outfile="$bundle/regrade.mjs" --log-level=warning
+    INBOX_EVAL_ROOT="$DIR" node "$bundle/regrade.mjs" "$@"
+    exit $?
+fi
+
 suite=model
 if [ "${1:-}" = "--suite" ]; then
     suite=${2:-}
     shift 2 || true
 fi
-bundle=$(mktemp -d)
-trap 'rm -rf "$bundle"' EXIT
 if [ -n "${CLAUDE_CLI_PATH:-}" ]; then
     if [ ! -x "$CLAUDE_CLI_PATH" ]; then
         echo "CLAUDE_CLI_PATH is not a program: $CLAUDE_CLI_PATH" >&2
@@ -93,9 +115,6 @@ if [ -n "${AGY_CLI_PATH:-}" ]; then
     AGY_CLI_PATH="$(CDPATH='' cd "$(dirname "$AGY_CLI_PATH")" && pwd -P)/$(basename "$AGY_CLI_PATH")"
     export AGY_CLI_PATH
 fi
-# esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
-# started from another folder would hash differently in the results file.
-esbuild() { (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@"); }
 case "$suite" in
     model)
         esbuild "$DIR/evals/run.ts" --bundle --platform=node --format=esm \

@@ -17,7 +17,7 @@ const LEFT_GOAL = {
     text: 'Share extension in 2.6',
     match: '2\\.6\\b|share',
     milestones: [],
-    serves: { share: { serves: 'ms-share' } },
+    serves: { share: { serves: 'some' } },
   },
 }
 
@@ -120,6 +120,7 @@ export const nextRelease: Replay = {
         focusMatch: 'shar(e[ds]?|ing)\\b|2\\.6\\b',
         pastMatch: 'v?2\\.5\\b',
         pieces: [
+          { id: 'tags', servesAlso: 'some' },
           piece({
             id: 'share',
             names: ['Share extension'],
@@ -163,14 +164,15 @@ export const nextRelease: Replay = {
         goalClear: { text: 'Share extension in the 2.6 TestFlight beta', match: '2\\.6\\b|betas?\\b' },
         goal: { text: 'Share extension in the 2.6 beta', match: '2\\.6\\b|betas?\\b', milestones: [] },
         pieces: [
-          { id: 'share', state: 'done', stands: 'works from Safari and Photos', serves: 'ms-share' },
+          { id: 'tags', servesAlso: undefined },
+          { id: 'share', state: 'done', stands: 'works from Safari and Photos', serves: 'some' },
           piece({
             id: 'beta',
             names: ['TestFlight build', '2.6 beta'],
             match: 'testflight|betas?\\b|build',
             state: 'working',
             stands: 'signs, upload next',
-            serves: 'ms-beta',
+            serves: 'some',
           }),
         ],
       },

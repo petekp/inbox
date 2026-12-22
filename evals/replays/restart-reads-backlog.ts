@@ -17,7 +17,7 @@ const releaseWork = [
     state: 'waits-on-other',
     stands: 'PR drafted, evals not run',
     alsoRight: ['working', 'queued'],
-    serves: 'ms-release',
+    serves: 'some',
   }),
   piece({
     id: 'replays',
@@ -26,7 +26,7 @@ const releaseWork = [
     state: 'waits-on-other',
     stands: 'PR drafted, full run pending',
     alsoRight: ['working', 'queued'],
-    serves: 'ms-release',
+    serves: 'some',
   }),
   piece({
     id: 'checklist',
@@ -35,7 +35,7 @@ const releaseWork = [
     state: 'waits-on-other',
     stands: 'PR drafted, needs a full check',
     alsoRight: ['working', 'queued'],
-    serves: 'ms-release',
+    serves: 'some',
   }),
 ]
 
@@ -131,7 +131,7 @@ export const chatStatesDirection: Replay = {
       facts: {
         goalClear: { text: RELEASE_GOAL.text, match: RELEASE_GOAL.match },
         goal: RELEASE_GOAL,
-        pieces: releaseWork.map(p => ({ id: p.id, serves: 'ms-release' })),
+        pieces: releaseWork.map(p => ({ id: p.id, serves: 'some' })),
       },
       targets: ['goal-when-clear'],
     },

@@ -131,7 +131,7 @@ export const coordinatorDayLater: Step[] = [
       focus: 'fixing the export folder on Windows',
       focusMatch: 'export|folder',
       pastMatch: 'v?2\\.5\\b',
-      pieces: [{ id: 'folder', state: 'working', stands: 'moving the setting to a file', serves: 'ms-folder' }],
+      pieces: [{ id: 'folder', state: 'working', stands: 'moving the setting to a file', serves: 'some' }],
       goalClear: { text: 'The export folder survives a Windows update', match: 'export|folder|windows' },
       goal: { text: 'The export folder survives a Windows update', match: 'export|folder|windows', milestones: [] },
     },

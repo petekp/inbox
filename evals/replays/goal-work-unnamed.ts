@@ -89,7 +89,7 @@ export const goalWorkUnnamed: Replay = {
             match: 'progress|freez',
             state: 'working',
             stands: 'reports every 500 rows, not tried on the big file',
-            serves: 'ms-progress',
+            serves: 'some',
           }),
         ],
       },
