@@ -13,19 +13,35 @@ export type StepRecord = {
   page: string
   calls: StepResult['calls']
   isStatusFailed: boolean
+  isOperationalFailure?: boolean
   rules: RuleResult[]
   judge?: { answer: string | null; verdicts: JudgeVerdict[] | null }
 }
 
-export function checkpointProblem(replay: Replay, steps: StepRecord[], judged: boolean): string | null {
+type CheckpointIssue = { kind: 'unreadable' | 'invalid'; message: string }
+
+/**
+ * Checks every step's judge evidence. Returns `'invalid'` for wrong evidence (unexpected judge evidence on an unjudged,
+ * non-checkpoint, or muted step; missing judge verdicts; or saved verdicts that disagree with the answer) and
+ * `'unreadable'` when the judge returned text `parseJudgeAnswer` could not read (`verdicts: null`). Invalid evidence
+ * takes precedence over an unreadable answer on another step.
+ */
+export function checkpointIssue(replay: Replay, steps: StepRecord[], judged: boolean): CheckpointIssue | null {
+  let muted = false
+  let unreadable: CheckpointIssue | null = null
   for (const [i, step] of replay.steps.entries()) {
+    if (steps[i]?.isOperationalFailure) muted = true
     const judge = steps[i]?.judge
-    if (!judged || !step.checkpoint) {
-      if (judge !== undefined) return `unexpected judge evidence at "${step.label}"`
+    if (!judged || !step.checkpoint || muted) {
+      if (judge !== undefined) return { kind: 'invalid', message: `unexpected judge evidence at "${step.label}"` }
       continue
     }
     const parsed = typeof judge?.answer === 'string' ? parseJudgeAnswer(judge.answer) : null
     const saved = judge?.verdicts
+    if (typeof judge?.answer === 'string' && parsed === null && saved === null) {
+      unreadable ??= { kind: 'unreadable', message: `unreadable judge answer at "${step.label}"` }
+      continue
+    }
     const complete =
       parsed &&
       Array.isArray(saved) &&
@@ -33,10 +49,21 @@ export function checkpointProblem(replay: Replay, steps: StepRecord[], judged: b
       parsed.every(
         v => v.fact.length > 0 && saved.some(s => s?.check === v.check && s.verdict === v.verdict && s.fact === v.fact),
       )
-    if (!complete) return `missing or invalid judge verdicts at "${step.label}"`
+    if (!complete) return { kind: 'invalid', message: `missing or invalid judge verdicts at "${step.label}"` }
   }
-  return null
+  return unreadable
 }
+
+export function checkpointProblem(replay: Replay, steps: StepRecord[], judged: boolean): string | null {
+  return checkpointIssue(replay, steps, judged)?.message ?? null
+}
+
+/** Status suite exit precedence: 3 stopped > 1 blocking rule/hold failure > 2 incomplete/ungraded/CLI change > 0 pass. */
+export const statusExitCode = (s: {
+  stopped: string | null
+  isFailed: boolean
+  hasIncomplete: boolean
+}): 0 | 1 | 2 | 3 => (s.stopped !== null ? 3 : s.isFailed ? 1 : s.hasIncomplete ? 2 : 0)
 
 /** One run of a case, as the report reads it. The runner's records hold more. */
 export type ReplayRun = { agent: string; name: string; run: number; error: string | null; steps: StepRecord[] }

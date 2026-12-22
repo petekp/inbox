@@ -54,6 +54,8 @@ export type AgyState = Session & {
   herdrPanelFailedAt?: number
   /** The process fetching the session's PRs, while one does. */
   prFetchPid?: number
+  /** The step index of the last compaction checkpoint after which the inbox sent the open items again. */
+  compactionCheckpoint?: number
 }
 
 const AGY_FIELDS = {

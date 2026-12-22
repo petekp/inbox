@@ -8,11 +8,12 @@ import type { UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import type { BoxAims } from './box-aims'
 import type { InsetWraps } from './inset-wraps'
+import type { ReflowHold } from './reflow-hold'
 import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
 import type { LastDraw } from './controller'
-import { helpBlocks } from './draw-help'
+import { helpBlocks, scopeHelpOf } from './draw-help'
 import type { TabCell } from './draw'
-import { FetchedReads, screenAt } from './fetched'
+import { FetchedReads, fittedScreen } from './fetched'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import type { LinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
@@ -78,6 +79,7 @@ type InboxRenderHost = {
   fades: HeldFades
   boxes: BoxAims
   insets: InsetWraps
+  reflow: ReflowHold
   spentLeaves: SpentLeaves
   look: LookReports
   scroll: ListScroll | null
@@ -154,12 +156,15 @@ export function renderInboxView(
   const ui = host.ui
   host.drawTimer?.cancel()
   host.drawTimer = null
+  host.heights.startDraw()
   const followedTerminal = host.followed.is !== 'no-terminal' ? host.followed.terminal : null
   const editing = host.scopes.typing
   const viewInfo = host.scopes.drawnView(followedTerminal, now, host.shownView ?? undefined)
   const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
   const sessionViews = isZoomed ? null : host.viewCache.drawn(now, cx)
-  const screen = isZoomed ? null : screenAt(host, host.read, ui, sessionViews?.view ?? null, now)
+  const fitted = isZoomed ? null : fittedScreen(host, ui, sessionViews?.view ?? null, now, zoom)
+  const fit = fitted?.fit ?? paneFit(host, zoom, false)
+  const screen = fitted?.screen ?? null
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null
   if (editing !== null && host.scopes.typing === null) {
     // GPUI cannot move focus during render.
@@ -213,18 +218,22 @@ export function renderInboxView(
     motion: new Map(),
     heights: host.heights,
     isAtOnce: key => isForming || resized.has(key),
-    measure: (key, size, measureCx, isWidthDrawn) =>
-      host.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify(),
+    sizeReport: (key, isWidthDrawn) => {
+      host.heights.drawn(key)
+      return (size, measureCx) => host.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify()
+    },
     now,
     newRows: newRowsOf(ui),
     closedSeen: new Map(Object.entries(ui.closedSeen)),
     tab: activeTab,
     timeLeft: new Map(),
     input: rowId => (host.input?.rowId === rowId ? host.input.state : null),
-    ...paneFit(host, zoom),
+    ...fit,
     fades: host.fades,
     boxes: host.boxes,
     insets: host.insets,
+    reflow: host.reflow,
+    idScope: '',
   }
   const root = rootScreenEl(
     t,
@@ -251,7 +260,7 @@ export function renderInboxView(
   const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown
   const inboxScreen = !isZoomed && screen?.is === 'inbox' ? screen : null
   const sourceBlocks = helpShown
-    ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null)
+    ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey))
     : scoped
       ? scoped.blocks
       : inboxScreen
@@ -357,6 +366,7 @@ export function renderInboxView(
     held.nextAt,
     host.tabCounts.nextAt,
     host.insets.nextAt,
+    host.reflow.nextAt,
     scoped?.wakeAt ?? null,
   ])
   if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())

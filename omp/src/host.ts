@@ -291,6 +291,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   // `previousSessionFile`. A `/branch` in the same file keeps the id, and the fork step then finds nothing to copy.
   pi.on('session_branch', (event, ctx) => start(ctx, event.previousSessionFile))
   pi.on('session_shutdown', turns.onSessionShutdown)
+  pi.on('session_compact', turns.onSessionCompact)
   // omp sends session_clear at `/clear` from 18.20.1, and tool approvals from 19.4.2. Older omp never sends them, and
   // the pinned types do not list them.
   const onLater = pi.on as unknown as (event: string, handler: (event: never, ctx: OmpContext) => unknown) => void

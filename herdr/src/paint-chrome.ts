@@ -341,8 +341,8 @@ export function zoomedHeaderEl(
     )
 }
 
-/** The key the tab row in words reports its width under. A session switch keeps it, since it holds no session's rows. */
-export const TAB_WORDS = 'tab words'
+/** The key the tab row in words reports its width under. */
+const TAB_WORDS = 'tab words'
 
 /**
  * The tab row in words on one line, drawn hidden, whose width says whether the words fit. Every label is bold, as the
@@ -358,7 +358,7 @@ function tabWordsEl(tabs: DrawnTab[], p: Paint): Element {
     .whitespace_nowrap()
     .gap_x(SMALL_GAP)
     .font_semibold()
-    .on_size_change((size, cx) => p.measure(TAB_WORDS, size, cx, true))
+    .on_size_change(p.sizeReport(TAB_WORDS, true))
     .children(
       tabs.map(tab =>
         h_flex()
@@ -405,7 +405,7 @@ function countEl(tab: DrawnTab, p: Paint): Element {
       div()
         .flex_none()
         .pl(SMALL_GAP)
-        .on_size_change((size, cx) => p.measure(key, size, cx, true))
+        .on_size_change(p.sizeReport(key, true))
         .child(fadeEl(text, key, isShown ? 1 : 0, glide, p)),
     )
 }

@@ -1,8 +1,11 @@
 import { cellWidth, cutForEllipsis } from '../../core/domain/text'
+import { cellNesting } from '../../core/view/layout'
 import { statusKeyPlan } from '../../core/view/status-keys'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
-import { mergedLine, nameBeforeStall, nameLevelOf, STALL_GAP } from '../../core/view/status-page-parts'
+import { mergedLine, nameLevelOf, STALL_GAP } from '../../core/view/status-page-parts'
+import { nameBeforeStall } from '../../core/view/status-name-line'
+import type { NameLine } from '../../core/view/status-name-line'
 import type { StatusBranch, StatusRow, StatusStall } from '../../core/view/status-page'
 import { faceLines, feedbackPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
@@ -16,8 +19,20 @@ import type { Style } from './panel'
 /** Where a Status row's mark sits: in the head's column, so the list lines up with it. A subject's text starts at `PAGE_TEXT_AT`. */
 export const PAGE_MARK_AT = 1
 export const PAGE_TEXT_AT = PAGE_MARK_AT + 2
-/** Where the mark of a child under a subject sits: after the tree's arm, which starts under the subject's mark. */
-const PAGE_CHILD_AT = PAGE_MARK_AT + 3
+/** How far a subject steps in from the row it hangs from with no arm: a mark and its space. */
+const PAGE_MARK_STEP = PAGE_TEXT_AT - PAGE_MARK_AT
+
+/**
+ * How the Status rows step in on a panel `width` cells wide, with the rows' text ending a cell short of its edge. The
+ * deepest row is a child of a done subject in a milestone's open done fold: the fold steps in, its subjects a mark's
+ * width more with no arm, and their children a step more. A met goal's milestones start at its text, a mark's width in.
+ */
+export const pageNesting = (width: number, isGoalMet = false) =>
+  cellNesting(
+    width - 1 - PAGE_MARK_AT,
+    PAGE_MARK_STEP,
+    step => 2 * step + PAGE_MARK_STEP + (isGoalMet ? PAGE_MARK_STEP : 0),
+  )
 
 const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
   mid: { first: '├─', rest: '│' },
@@ -25,7 +40,7 @@ const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
 }
 
 /** The room for a Status text after a mark at `indent`. */
-export const pageRoom = (indent: number, width: number) => Math.max(10, width - indent - 2 - 1)
+export const pageRoom = (indent: number, width: number) => Math.max(1, width - indent - 2 - 1)
 
 /** `text` wrapped to `room` cells, at most `maxLines` lines and cut with an ellipsis past them, each line painted. */
 function pageText(text: string, room: number, maxLines: number, paint: (t: string) => string): string[] {
@@ -34,7 +49,7 @@ function pageText(text: string, room: number, maxLines: number, paint: (t: strin
   if (wrapped.length > lines.length)
     lines[lines.length - 1] = `${cutForEllipsis(lines.at(-1)!, t => cellWidth(t) <= room)}…`
 
-  return lines.map(paint)
+  return lines.map(l => paint(l))
 }
 
 /** Stands in for each space that joins a name's last word, `STALL_GAP` and the stall word, so a wrap never splits them. */
@@ -63,7 +78,7 @@ export function pageLine(
   const { width, style: s } = d
   const textAt = indent + 2
   const full = pageRoom(indent, width)
-  const room = chevron ? Math.max(10, full - cellWidth(chevron.text) - 1) : full
+  const room = chevron ? Math.max(1, full - cellWidth(chevron.text) - 1) : full
   const names = stall
     ? stalledName(name, stall, room, namePaint, s)
     : pageText(name, room, STATUS_TEXT_LINES, namePaint)
@@ -76,7 +91,10 @@ export function pageLine(
   ]
 }
 
-/** A name and its stall word wrapped to `room` cells, the name cut by `nameBeforeStall`, each part painted. */
+/**
+ * A name and its stall word wrapped to `room` cells, each part painted, the name cut and the stall word placed by
+ * `nameBeforeStall`. `GLUE` holds the spaces inside a run that never breaks.
+ */
 function stalledName(
   name: string,
   stall: StatusStall,
@@ -84,16 +102,29 @@ function stalledName(
   namePaint: (t: string) => string,
   s: Style,
 ): string[] {
-  const tail = `${STALL_GAP}${stall.text}`.replaceAll(' ', GLUE)
-  const wrapped = (shown: string) => wrapText(`${shown}${tail}`, room)
-  const lines = wrapped(nameBeforeStall(name, shown => wrapped(shown).length <= STATUS_TEXT_LINES))
-  const words = s.dim(stall.text)
+  const whole = (run: string) => run.replaceAll(' ', GLUE)
+  const tail = whole(`${STALL_GAP}${stall.text}`)
+  const wrapped = (line: NameLine) => {
+    const names = line.words.map(whole).join(' ')
+    const paragraphs = line.place === 'after-name' ? [`${names}${tail}`] : [names, line.stallWords.map(whole).join(' ')]
+    return paragraphs.map(p => wrapText(p, room))
+  }
+  const line = nameBeforeStall(name, stall.text, {
+    width: room,
+    textWidth: cellWidth,
+    lineCount: l => wrapped(l).flat().length,
+  })
+  const [nameLines = [], stallLines = []] = wrapped(line)
+  const plain = (l: string) => l.replaceAll(GLUE, ' ')
 
-  return lines.map(l =>
-    l.endsWith(tail)
-      ? namePaint(l.slice(0, -tail.length)) + s.dim(STALL_GAP) + words
-      : namePaint(l.replaceAll(GLUE, ' ')),
-  )
+  return [
+    ...nameLines.map(l =>
+      l.endsWith(tail)
+        ? namePaint(plain(l.slice(0, -tail.length))) + s.dim(STALL_GAP) + s.dim(stall.text)
+        : namePaint(plain(l)),
+    ),
+    ...stallLines.map(l => s.dim(plain(l))),
+  ]
 }
 
 /**
@@ -102,8 +133,11 @@ function stalledName(
  */
 const markAt = (depth: number) => PAGE_MARK_AT + (PAGE_TEXT_AT - PAGE_MARK_AT) * depth
 
-/** Where a child under a subject at `depth` draws its mark: after the tree's arm, which starts under the subject's mark. */
-const childAt = (subjectDepth: number) => markAt(subjectDepth) + (PAGE_CHILD_AT - PAGE_MARK_AT)
+/**
+ * Where a child under a subject at `depth` draws its mark: one step past the subject's mark, after the tree's arm, which
+ * starts under the subject's mark.
+ */
+const childAt = (subjectDepth: number, d: Draw) => markAt(subjectDepth) + d.nesting.step
 
 /**
  * A row's lines with the tree line at column `at`: `first` on its first line when given, and `rest` on each line
@@ -202,7 +236,7 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
   }
   if (row.kind === 'ask') {
     const mark = paintMark({ ...row, isRunning: false }, now, s)
-    const askAt = row.branch ? childAt(row.depth - 1) : at
+    const askAt = row.branch ? childAt(row.depth - 1, d) : at
     const out = [
       ...pageLine(d, askAt, mark, row.text, t => s.tone(row.tone, t)),
       ...pageButtonLines({ id: row.id, keys: statusKeyPlan(row) }, d, isSelected, askAt + PAGE_TEXT_AT - PAGE_MARK_AT),
@@ -215,14 +249,14 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
   if (row.kind === 'child') {
     const mark = paintMark(row, now, s)
     if (!row.branch) return pageLine(d, at, mark, row.name, s.dim, { text: row.text })
-    const out = pageLine(d, childAt(row.depth - 1), mark, row.name, s.dim, { text: row.text })
+    const out = pageLine(d, childAt(row.depth - 1, d), mark, row.name, s.dim, { text: row.text })
 
     return withTree(out, markAt(row.depth - 1), TREE_ARMS[row.branch].first, TREE_ARMS[row.branch].rest, s)
   }
   if (row.kind === 'more') {
     if (!row.branch) return [' '.repeat(textAt) + s.dim(row.text)]
     const arm = TREE_ARMS[row.branch]
-    const line = ' '.repeat(childAt(row.depth - 1) + 2) + s.dim(row.text)
+    const line = ' '.repeat(childAt(row.depth - 1, d) + 2) + s.dim(row.text)
 
     return withTree([line], markAt(row.depth - 1), arm.first, arm.rest, s)
   }
@@ -248,7 +282,7 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
 /**
  * Other work's counts fold: its label, then each mark in its tone with its count, joined by `STALL_GAP`, then the
  * chevron. A count that does not fit starts the next line without the gap, so a count stays with its mark, and the
- * chevron stays with the last count.
+ * chevron stays with the last count. The label, or a count, wider than the room wraps at its spaces.
  */
 function countsFoldLines(
   counts: (StatusRow & { kind: 'counts' })['counts'],
@@ -258,28 +292,37 @@ function countsFoldLines(
   width: number,
   s: Style,
 ): string[] {
-  const room = Math.max(1, width - textAt)
+  const room = Math.max(1, width - textAt - 1)
   const gap = { cells: cellWidth(STALL_GAP), text: s.dim(STALL_GAP) }
   const chevron = foldGlyph(isUnfolded)
+  const plain = (l: string) => l.replaceAll(GLUE, ' ')
+  type Line = { cells: number; text: string }
+  const linesOf = (text: string, paint: (line: string, n: number, isLast: boolean) => string): Line[] => {
+    const wrapped = cellWidth(plain(text)) <= room ? [text] : wrapText(text, room)
+
+    return wrapped.map((l, n) => ({ cells: cellWidth(plain(l)), text: paint(plain(l), n, n === wrapped.length - 1) }))
+  }
   const parts = counts.map((c, n) => {
     const tail = n === counts.length - 1 ? ` ${chevron}` : ''
     const chevronPaint = isSelected ? s.tone('accent', tail) : s.dim(tail)
 
-    return {
-      cells: cellWidth(`${c.mark} ${c.text}${tail}`),
-      text: feedbackPaint(c.tone, s)(c.mark) + s.dim(` ${c.text}`) + chevronPaint,
-    }
+    return linesOf(`${c.mark}${GLUE}${c.text}${tail.replace(' ', GLUE)}`, (line, at, isLast) => {
+      const body = isLast && tail ? line.slice(0, -tail.length) : line
+      const head = at === 0 ? feedbackPaint(c.tone, s)(c.mark) + s.dim(body.slice(c.mark.length)) : s.dim(body)
+
+      return head + (isLast ? chevronPaint : '')
+    })
   })
-  const lines: { cells: number; text: string }[] = [
-    { cells: cellWidth(COUNTS_LABEL), text: (isSelected ? s.bold : s.dim)(COUNTS_LABEL) },
-  ]
-  for (const [n, part] of parts.entries()) {
-    const line = lines.at(-1)!
-    const joiner = n === 0 ? { cells: 0, text: '' } : gap
-    if (line.cells + joiner.cells + part.cells <= room) {
-      line.cells += joiner.cells + part.cells
-      line.text += joiner.text + part.text
-    } else lines.push(part)
+  const lines = linesOf(COUNTS_LABEL.trimEnd(), line => (isSelected ? s.bold(line) : s.dim(line)))
+  for (const [n, [first, ...rest]] of parts.entries()) {
+    const line = lines.at(-1)
+    const joiner = n === 0 ? { cells: 1, text: ' ' } : gap
+    if (!first || !line) continue
+    if (line.cells + joiner.cells + first.cells <= room) {
+      line.cells += joiner.cells + first.cells
+      line.text += joiner.text + first.text
+    } else lines.push(first)
+    lines.push(...rest)
   }
 
   return lines.map(l => ' '.repeat(textAt) + l.text)

@@ -28,20 +28,26 @@ const PR_MENTION = /(?<![\w./-])(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/g
 /** GitLab's "!123" or "group/sub/project!123", as GitLab writes a merge request. */
 const MR_MENTION = /(?<![\w./!-])(?:((?:[\w.-]+\/)+[\w.-]+))?!([1-9]\d*)\b/g
 
-/** A verb that makes the bare "#123" or "!123" after it a PR, as in "merge #12" or "review !12". */
-const PR_VERB = String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`
+/** A verb that makes the bare "#123" or "!123" after it a PR, as in "merge #12", "review !12" or "opened #12". */
+const PR_VERB = [
+  String.raw`merg(?:e|es|ed|ing)|review(?:s|ed|ing)?|approv(?:e|es|ed|ing)|land(?:s|ed|ing)?`,
+  String.raw`open(?:s|ed|ing)?|creat(?:e|es|ed|ing)|push(?:es|ed|ing)?|updat(?:e|es|ed|ing)|clos(?:e|es|ed|ing)`,
+].join('|')
+
+/** Spaces, emphasis, an opening bracket or a colon between a PR word and its number, as in "PR **#12**" or "PRs: #12". */
+const BEFORE_NUMBER = String.raw`[\s*_(\[:]*`
 
 /**
  * A word that makes the bare number after it a PR: "PR #12" and "pull request #12" on GitHub, "MR !12", "merge request
  * !12" and also "PR !12" on GitLab, or a verb on either.
  */
 const PR_WORD_BEFORE: Record<Forge, RegExp> = {
-  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})\s*$`, 'i'),
-  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})\s*$`, 'i'),
+  github: new RegExp(String.raw`\b(?:prs?|pull requests?|${PR_VERB})${BEFORE_NUMBER}$`, 'i'),
+  gitlab: new RegExp(String.raw`\b(?:prs?|mrs?|pull requests?|merge requests?|${PR_VERB})${BEFORE_NUMBER}$`, 'i'),
 }
 
-/** What joins the PRs of a list after its first, as in "#12, #13 and #14". */
-const LIST_JOIN = /^\s*(?:,\s*)?(?:and|or|then|&)?\s*$/i
+/** What joins the PRs of a list after its first, as in "#12, #13 and #14" or "**#12** and **#13**". */
+const LIST_JOIN = /^[\s*_)\]]*,?[\s*_(\[]*(?:(?:and|or|then|&)[\s*_(\[]*)?$/i
 
 type Mention = { at: number; end: number; ref: string | null; isBare: boolean; number: string; forge: Forge }
 
@@ -55,6 +61,36 @@ type Mention = { at: number; end: number; ref: string | null; isBare: boolean; n
  * `repo`, or of a PR of `known` in that project.
  */
 export function namedPrs(text: string, known: string[], repo: string | null): string[] {
+  return uniqueRefs(mentionedPrs(text, known, repo).map(m => m.ref))
+}
+
+/**
+ * Fenced code blocks, inline code and quoted lines. They hold code, output or pasted text, so a number in them is no
+ * PR the reply names.
+ */
+const CODE_OR_QUOTE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`|^[ \t]*>[^\n]*$/gm
+
+/**
+ * The PRs a reply names: `links`, each PR link, in order, and `bare`, each bare "#123" or "!123" outside code and
+ * quoted lines that `namedPrs` reads as a PR of `repo`, the session's repository, and that `known`, the PRs the session
+ * tracks, does not hold already. A number one PR of `known` has is that PR, so it names nothing new. Otherwise it needs
+ * a PR word before it, so "issue #12" names none, and "owner/repo#12" names none either, since the reply may mean an
+ * issue.
+ */
+export function replyPrRefs(reply: string, repo: string | null, known: string[]): { links: string[]; bare: string[] } {
+  const prose = reply.replace(CODE_OR_QUOTE, match => ' '.repeat(match.length))
+  const links = prRefs(reply)
+  const isKnown = (ref: string) => [...known, ...links].some(k => k.toLowerCase() === ref.toLowerCase())
+  const bare = repo ? mentionedPrs(prose, known, repo).filter(m => m.isBare && !isKnown(m.ref)) : []
+
+  return { links, bare: uniqueRefs(bare.map(m => m.ref)) }
+}
+
+function uniqueRefs(refs: string[]): string[] {
+  return [...new Map(refs.map(ref => [ref.toLowerCase(), ref])).values()]
+}
+
+function mentionedPrs(text: string, known: string[], repo: string | null): { ref: string; isBare: boolean }[] {
   const links: Mention[] = prLinks(text).map(l => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }))
   const linked = new Set(links.map(l => `${l.forge}:${l.number}`))
   const onForge = (forge: Forge) => known.filter(ref => forgeOfRef(ref) === forge)
@@ -83,7 +119,7 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
   })
   const repoForge = repo ? forgeOfRepo(repo) : null
   let lastEnd = -1
-  const named: string[] = []
+  const named: { ref: string; isBare: boolean }[] = []
   for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
     const isListed = lastEnd >= 0 && LIST_JOIN.test(text.slice(lastEnd, m.at))
     const isPrWord = PR_WORD_BEFORE[m.forge].test(text.slice(0, m.at)) || isListed
@@ -94,11 +130,11 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
       : isLinked
         ? null
         : (tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null))
-    if (ref) named.push(ref)
+    if (ref) named.push({ ref, isBare: m.isBare })
     if (ref || isLinked) lastEnd = m.end
   }
 
-  return [...new Map(named.map(ref => [ref.toLowerCase(), ref])).values()]
+  return named
 }
 
 /**

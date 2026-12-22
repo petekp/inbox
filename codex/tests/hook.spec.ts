@@ -284,3 +284,38 @@ test('a hook whose environment names no CLI saves the codex among its ancestors,
   assert.equal((await readState(dir, 'first')).cliPath, '/apps/ChatGPT.app/codex-cli/bin/codex')
   assert.equal((await readState(dir, 'second')).cliPath, '/saved/codex')
 })
+
+test("a delegate session's prompt reads where its questions and tasks go, and another session's prompt does not", async () => {
+  const delegated = hookDeps(tempDir())
+  delegated.delegate = async () => ({ parent: 't1' })
+  const prompt = input('UserPromptSubmit', { prompt: 'Fix the parser', turn_id: 't1' })
+
+  assert.match(
+    JSON.stringify(await handleHook(prompt, delegated)),
+    /This is a delegate session: record only findings, and send questions and tasks to the session in Herdr terminal t1, with `hc send t1`\./,
+  )
+  assert.equal(await handleHook(prompt, hookDeps(tempDir())), null)
+})
+
+test('after a compaction, a prompt never lists a close the agent read before as new, and lists a later close as new', async () => {
+  const dir = tempDir()
+  const deps = hookDeps(dir)
+  const closed = (id: string, ask: string, outcome: string) =>
+    ({ id, kind: 'question', ask, outcome, how: 'answered', at: 1 }) as const
+  const read = closed('i1', 'Which cache should the API use?', 'Redis')
+  const later = closed('i2', 'Which database?', 'Postgres')
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'startup' }), deps)
+  await updateState(dir, 's1', s => ({
+    ...s,
+    ledger: { ...s.ledger, closed: [read] },
+    told: { inbox: inboxText(CODEX, { ...s.ledger, closed: [read] }, false), closed: ['i1'] },
+  }))
+  await handleHook(input('SessionStart', { cwd: '/repo', source: 'compact' }), deps)
+  await updateState(dir, 's1', s => ({ ...s, ledger: { ...s.ledger, closed: [later, ...s.ledger.closed] } }))
+  const out = await handleHook(input('UserPromptSubmit', { prompt: 'Go on', turn_id: 't2' }), deps)
+  const context = (out?.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext ?? ''
+  const listedAsNew = context.split('Closed since you last read the inbox:')[1] ?? ''
+
+  assert.match(listedAsNew, /^\n- "Which database\?" → Postgres/)
+  assert.doesNotMatch(listedAsNew, /Which cache/)
+})

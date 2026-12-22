@@ -87,7 +87,9 @@ export function readsFor(agent: Agent, c: Case, isGuided: boolean): string[] {
   })
   const shown = { ...EMPTY, ...c.ledger } as Ledger
   const hasHookNotes = agent === 'omp' || agent === 'agy'
-  const told = hasHookNotes ? [...promptNotesFor(host, shown, c.prompt), c.prompt] : [message(c, host)]
+  const told = hasHookNotes
+    ? [...promptNotesFor(host, shown, c.prompt, c.delegate ?? null), c.prompt]
+    : [message(c, host)]
   const instructions =
     !isGuided || agent === 'claude'
       ? ''

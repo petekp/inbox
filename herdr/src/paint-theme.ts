@@ -27,6 +27,9 @@ import {
   TEXT_PILL_PAD_X_PT,
   FILL_INSET_PT,
   FILL_RADIUS_PT,
+  STATUS_INDENT_PT,
+  actionsOutdent,
+  pointNesting,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
@@ -36,7 +39,8 @@ import type { Button, Tone } from './blocks'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
-import type { InsetWraps } from './inset-wraps'
+import type { WrapsAt } from './inset-wraps'
+import type { ReflowHold } from './reflow-hold'
 import type { HeldFades } from './held-fades'
 
 type Color = `#${string}`
@@ -228,11 +232,20 @@ export const END_SPACE = 2 * EDGE
 
 /**
  * Marks hang in a column at the edge, and text after a mark starts at `TEXT_X`. A nested item's mark column starts
- * where its parent's text does.
+ * where its parent's text does, or closer in a narrow pane (`statusNesting`).
  */
 export const MARK_W = MARK_PT
 export const TEXT_X = EDGE + MARK_W
-export const NEST = MARK_W
+
+/**
+ * How Status rows nest in a pane `paneWidth` wide at zoom 1 (`pointNesting`). A met goal's milestones sit further in,
+ * so `isGoalMet` leaves their deepest rows the same text column.
+ */
+export const statusNesting = (paneWidth: number, isGoalMet = false) =>
+  pointNesting(paneWidth, STATUS_INDENT_PT, isGoalMet)
+
+/** Where a Status line's buttons start, from its mark's column: less than its text as the step shrinks. */
+export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
 
 /**
  * Under this pane width, a PR's number moves from the end of its title line to the start of its status line, a row's
@@ -253,11 +266,21 @@ export const BUTTON_H = 7 * SPACE_UNIT
 export const BUTTON_PAD_Y = (BUTTON_H - LINE_HEIGHT) / 2 - BUTTON_BORDER_PT
 export const BOX_RADIUS = 10
 /** Help's keys and marks sit one nesting step under their section titles, as a nested Status item's marks do. */
-export const HELP_INDENT = NEST
+export const HELP_INDENT = MARK_W
 /** The widest key Help draws, "← →", is about 28 px wide, and 4 px more leave room for a font that draws it wider. */
 const HELP_KEY_W = 32
 /** The width of Help's left column, which holds a key or a mark, so every line's words start at one x: the widest key and `CONTROL_GAP`. */
 export const HELP_COLUMN = HELP_KEY_W + CONTROL_GAP
+/** The key of the measured width of Help line `id`'s name, drawn on one line. */
+export const helpNameKey = (id: string): string => `help name ${id}`
+/** The key of the measured width of Help line `id`'s widest word, on one line. */
+export const helpWordKey = (id: string): string => `help word ${id}`
+/**
+ * The width of a left column whose names are wider than a key, such as Group and This session: the widest name its
+ * lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
+ */
+export const helpColumnOf = (widths: (number | undefined)[]): number =>
+  Math.max(HELP_KEY_W, ...widths.map(w => w ?? 0)) + CONTROL_GAP
 /** The Help control's circle, about the size of the Codex tab's and the desktop pane's. */
 export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
@@ -292,8 +315,11 @@ export type Paint = {
    * and after its height changed with its width.
    */
   isAtOnce: (key: string) => boolean
-  /** Saves a measured size under `key`, and draws again when its height changed, or with `isWidthDrawn` its width. */
-  measure: (key: string, size: { width: number; height: number }, cx: Context, isWidthDrawn?: boolean) => void
+  /**
+   * The size callback of an element this draw draws. It saves a measured size under `key`, and draws again when its
+   * height changed, or with `isWidthDrawn` its width. It keeps the size while the element is drawn.
+   */
+  sizeReport: (key: string, isWidthDrawn?: boolean) => (size: { width: number; height: number }, cx: Context) => void
   now: number
   /** The rows whose title is tinted as new, by id, and the tab the look draws. */
   newRows: NewRows
@@ -309,6 +335,12 @@ export type Paint = {
   listRoom: number | null
   /** The width of a top-level row's text column, from the text's left edge to the pane's padding. */
   rowTextRoom: number
+  /** How far each depth of nesting steps in (`statusNesting`). */
+  step: number
+  /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
+  statusInset: number
+  /** Whether an open done fold's rows sit level with it, in a pane too narrow for its deepest rows (`pointNesting`). */
+  isDoneFoldLevel: boolean
   /** The width the tab row holds inside the pane's padding. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
@@ -316,19 +348,42 @@ export type Paint = {
   /** When each box that content waits for took the size it springs to. */
   boxes: BoxAims
   /** The inset each line wraps at while its left edge springs to a new inset. */
-  insets: InsetWraps
+  insets: WrapsAt
+  /** Holds the lines where they are while the boxes they rewrap into open. */
+  reflow: ReflowHold
+  /**
+   * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
+   * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.
+   */
+  idScope: string
 }
+
+/** Element `id`'s name as paint `p` draws it (`Paint.idScope`). */
+export const scopedId = (id: string, p: Pick<Paint, 'idScope'>): string =>
+  p.idScope === '' ? id : `${p.idScope} ${id}`
 
 /**
  * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app
- * reported them, which its zoom has already scaled.
+ * reported them, which its zoom has already scaled. `isGoalMet` says the pane shows a Status page whose goal is met.
  */
-export const paneFit = (reported: { paneWidth: number; listHeight: number | null }, zoom: number) => ({
-  isNarrow: reported.paneWidth / zoom < NARROW_PANE,
-  listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-  rowTextRoom: Math.max(0, reported.paneWidth / zoom - TEXT_X - EDGE),
-  tabRowRoom: Math.max(0, reported.paneWidth / zoom - 2 * EDGE),
-})
+export const paneFit = (
+  reported: { paneWidth: number; listHeight: number | null },
+  zoom: number,
+  isGoalMet: boolean,
+) => {
+  const width = reported.paneWidth / zoom
+  const nesting = statusNesting(width, isGoalMet)
+
+  return {
+    isNarrow: width < NARROW_PANE,
+    listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
+    rowTextRoom: Math.max(0, width - TEXT_X - EDGE),
+    step: nesting.step,
+    statusInset: nesting.inset,
+    isDoneFoldLevel: nesting.isDoneFoldLevel,
+    tabRowRoom: Math.max(0, width - 2 * EDGE),
+  }
+}
 
 /** A size callback that keeps what `read` takes from a box's size as `view[key]`, and draws again when that changed. */
 export const onSize =

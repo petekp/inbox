@@ -41,9 +41,9 @@ describe('applyUpdate', () => {
     const later = applyUpdate({ ...first, turn: 14 }, parseReply('NONE')!, 2, 14)
     expect(later.items.length).toBe(0)
     expect(later.closed.map(d => [d.id, d.outcome])).toEqual([
-      ['i1', 'expired, unanswered'],
-      ['i2', 'expired, unanswered'],
-      ['i3', 'expired, unanswered'],
+      ['i1', 'expired: no answer after 12 replies'],
+      ['i2', 'expired: no answer after 12 replies'],
+      ['i3', 'expired: no answer after 12 replies'],
     ])
     expect(applyUpdate({ ...first, turn: 13 }, parseReply('NONE')!, 2, 13).items.length).toBe(3)
   })

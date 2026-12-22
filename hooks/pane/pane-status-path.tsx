@@ -39,7 +39,7 @@ export function paneStatusPath(
     Box,
     Text,
     pal,
-    markWidth,
+    statusStep,
     statusMarkAt,
     statusFrameEdge,
     statusTextWidth,
@@ -48,12 +48,12 @@ export function paneStatusPath(
     desktopFoldLinesOf,
   }: Pick<PaneBase, 'look' | 'Box' | 'Text' | 'pal'> &
     Pick<PaneStatusLines, 'statusMarkAt' | 'statusFrameEdge' | 'statusTextWidth'> &
-    Pick<PaneRowParts, 'foldRow' | 'foldButton' | 'desktopFoldLinesOf'> & { markWidth: number },
+    Pick<PaneRowParts, 'foldRow' | 'foldButton' | 'desktopFoldLinesOf'> & { statusStep: number },
   { isUnfolded, toggleFold }: { isUnfolded: (id: string) => boolean; toggleFold: (id: string) => void },
   depth = 0,
 ) {
   /** The milestones' mark column in the terminal, in cells. */
-  const markAt = statusMarkAt + markWidth * depth
+  const markAt = statusMarkAt + statusStep * depth
   /** How far desktop's column sits in from the frame's edge, in cells, a step being two mark cells as a row's is. */
   const desktopTreeAt = FRAME_INSET_PT / DESKTOP_CELL_PT + DESKTOP_MARK_CELLS * 2 * depth + DESKTOP_TREE_AT
   /**

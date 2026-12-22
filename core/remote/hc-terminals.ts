@@ -161,19 +161,38 @@ export function parentsIn(
   }
 }
 
+/** A delegate lookup that could not read whether the session is a delegate, as when `hc` timed out. */
+export const DELEGATE_UNREAD = 'unread' as const
+
+/** Whether a session is a delegate: the delegate session, null when it is not one, or `DELEGATE_UNREAD`. */
+export type DelegateRead = DelegateSession | null | typeof DELEGATE_UNREAD
+
+/** The delegate session `read` found, with a lookup that could not read counted as no delegate. */
+export function delegateOf(read: DelegateRead): DelegateSession | null {
+  return read === DELEGATE_UNREAD ? null : read
+}
+
+/**
+ * The delegate session the Herdr app terminal `target` runs, as `readDelegateSession` reads it, with a lookup that
+ * could not read counted as no delegate, so the asks are the person's.
+ */
+export async function delegateSession(target: HerdrTarget | null, run: Run): Promise<DelegateSession | null> {
+  return delegateOf(await readDelegateSession(target, run))
+}
+
 /**
  * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads: one whose claims
  * `core/remote/session-parent.ts:isDelegateClaims` counts and for which `parentsIn` picks a running coordinator, as
  * the session tree groups it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds that
  * machine's terminals only, so a claim that may name a terminal on another machine, as `<machine>/t7`, is read with
- * `hc get`. Null, so the asks are the person's, when no coordinator runs or none can be read, as when a connected
- * machine is unreachable, outside an app terminal, and when no `hc` answers with a list it can read.
+ * `hc get`. Null outside an app terminal and when no coordinator runs. `DELEGATE_UNREAD` when no `hc` answers with a
+ * list that holds this terminal, or when no running coordinator was found and a claimed terminal could not be read.
  */
-export async function delegateSession(target: HerdrTarget | null, run: Run): Promise<DelegateSession | null> {
+export async function readDelegateSession(target: HerdrTarget | null, run: Run): Promise<DelegateRead> {
   if (target?.kind !== 'terminal') return null
   const listed = await terminalList(run, target.hc, target.terminal)
   const own = listed?.find(t => t.address === target.terminal)
-  if (!listed || !own) return null
+  if (!listed || !own) return DELEGATE_UNREAD
   const claims = parentClaims(own)
   if (!isDelegateClaims(claims)) return null
   const refs = [...claims.labels.flatMap(ref => addressesOf(ref, null, claims.herdr)), claims.herdr]
@@ -182,28 +201,33 @@ export async function delegateSession(target: HerdrTarget | null, run: Run): Pro
       refs.filter((ref): ref is string => ref?.includes('/') === true && !listed.some(t => t.address === ref)),
     ),
   ]
-  const running = await Promise.all(unlisted.map(async ref => ((await runsSession(run, target.hc, ref)) ? [ref] : [])))
-  const parent = parentsIn(listed, target.terminal, new Set(running.flat()))(own)
+  const reads = await Promise.all(unlisted.map(async ref => ({ ref, runs: await runsSession(run, target.hc, ref) })))
+  const running = new Set(reads.filter(r => r.runs === true).map(r => r.ref))
+  const parent = parentsIn(listed, target.terminal, running)(own)
+  if (parent !== null) return { parent }
 
-  return parent === null ? null : { parent }
+  return reads.some(r => r.runs === null) ? DELEGATE_UNREAD : null
 }
 
-/** Whether `hc get` shows the terminal at `address` running a session. False when it cannot answer. */
-async function runsSession(run: Run, hcs: readonly string[], address: string): Promise<boolean> {
+/**
+ * Whether `hc get` shows the terminal at `address` running a session: false when it shows one that runs none or finds
+ * none, and null when it cannot answer.
+ */
+async function runsSession(run: Run, hcs: readonly string[], address: string): Promise<boolean | null> {
   for (const hc of hcs) {
     const r = await run([hc, 'get', address, '--json'], { cwd: '/', timeoutMs: HC_TIMEOUT_MS }).catch(() => null)
     if (r?.code === UNSTARTABLE_CODE) continue
-    if (r?.code !== 0) return false
+    if (r?.code !== 0) return (r?.stderr ?? '').includes('"not_found"') ? false : null
     try {
       const t: unknown = JSON.parse(r.stdout)
 
       return typeof t === 'object' && t !== null && isRunningSession(t)
     } catch {
-      return false
+      return null
     }
   }
 
-  return false
+  return null
 }
 
 /** The machine a terminal address names before its slash, or `local` for a terminal on this computer. */

@@ -1,5 +1,5 @@
 import type { Block } from '../src/blocks'
-import { checkMotionIds, columnOf } from './gpui-stand-in'
+import { allOf, checkMotionIds, columnOf, SizeReports } from './gpui-stand-in'
 import { paintOf } from './frame-paint'
 import type { MotionIds } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -127,6 +127,7 @@ export function layoutAtRest(
   measuredWidths: Record<string, number> = {},
   rowTextRoom = PANE_WIDTH,
   isNarrow = false,
+  paneWidth?: number,
 ) {
   const heights = new Heights()
   for (const [key, width] of Object.entries(measuredWidths))
@@ -134,7 +135,18 @@ export function layoutAtRest(
   const now = 1_000_000
   const moved = moveRows(blocks, NO_TRACKS, now, true, false, heights)
   const paint = {
-    ...paintOf(moved.motion, heights, () => true, now, new Map(), rowTextRoom, new HeldFades(), new BoxAims()),
+    ...paintOf(
+      moved.motion,
+      heights,
+      () => true,
+      now,
+      new Map(),
+      rowTextRoom,
+      new HeldFades(),
+      new BoxAims(),
+      undefined,
+      blocks.some(b => b.isAtText === true),
+    ),
     isNarrow,
   }
 
@@ -144,15 +156,18 @@ export function layoutAtRest(
       LINE,
     ),
     () => undefined,
+    0,
+    paneWidth,
   )
 }
 
 export class Frames {
-  private reports: { at: number; node: Painted; height: number }[] = []
-
   private isMeasured = false
 
-  constructor(private measureLagMs: number) {
+  private sizeReports: SizeReports
+
+  constructor(measureLagMs: number) {
+    this.sizeReports = new SizeReports(measureLagMs)
     const measure = this.heights.measure.bind(this.heights)
     this.heights.measure = (...args) => (this.isMeasured = measure(...args) || this.isMeasured)
   }
@@ -394,11 +409,8 @@ export class Frames {
       const isBoxResting = this.springs.isResting(box)
       this.titles.push({ at: now, id, tall, short, box: shown.get(box) ?? NaN, isBoxResting })
     }
-    const reports = [...sized, ...floating].map(({ node, height }) => ({ at: now + this.measureLagMs, node, height }))
-    this.reports.push(...reports)
-    for (const { node, height } of this.reports.filter(r => r.at <= now))
-      node.onSize?.({ width: PANE_WIDTH, height }, null)
-    this.reports = this.reports.filter(r => r.at > now)
+    const sizes = [...sized, ...floating].map(({ node, height }) => ({ node, size: { width: PANE_WIDTH, height } }))
+    this.sizeReports.report(sizes, allOf(tree), null, now)
     this.lastShown = shown
     this.textTops.keep(placed)
     const stepMs = nextAt

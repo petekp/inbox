@@ -26,8 +26,11 @@ import { factsAfter, factsForPage } from './status-facts'
 import { piecesForPage } from './status-rule-helpers'
 import type { Facts, FactsChange } from './status-facts'
 import { pageText } from './status-page-text'
-import { HOSTS, LIMITS } from './model-agents'
+import { HOSTS, limitMs } from './model-agents'
 import type { Agent } from './model-agents'
+
+/** Per-attempt / per-call delivery outcome. Operational failures are excluded from semantic tallies. */
+type CallOutcome = 'delivered' | 'malformed' | 'timeout' | 'overLimit' | 'infraError'
 
 /** Something a host reports between calls, which the replay runs through the host's own reducers. */
 type HostEvent =
@@ -102,6 +105,10 @@ export type CallAnswer = {
   outputTokens?: number | null
   thinkingTokens?: number | null
   costUsd?: number | null
+  /** Elapsed time of the final attempt itself (excluding transport retry backoff). */
+  callMs?: number
+  outcome?: CallOutcome
+  error?: string | null
 }
 
 /** One model call with `system` as its system text. `kind` says which of the inbox model's calls it is. */
@@ -111,6 +118,8 @@ type ReplayDeps = {
   agent: Agent
   ask: ModelCall
   clock?: () => number
+  /** Optional prompt hasher (passed as SHA-256 from Node runners; omitted in `node:`-free tests). */
+  hash?: (text: string) => string
   /** The Status call's system text in place of the agent's host's, as for a copy without one of the goal's rules. */
   system?: string
 }
@@ -132,6 +141,12 @@ export type CallLog = {
   costUsd: number | null
   /** Why the host dropped the last attempt, or null when it was within its limits. */
   overLimit: string | null
+  /** Classified outcome of the final attempt (omitted on legacy receipts). */
+  outcome?: CallOutcome
+  /** Transport, auth, budget, or cut-reply error when the call failed before producing a reply. */
+  error?: string | null
+  /** SHA-256 of the prompt sent on the final attempt (omitted in `node:`-free tests and legacy receipts). */
+  promptSha?: string
 }
 
 export type StepResult = {
@@ -145,6 +160,8 @@ export type StepResult = {
   calls: CallLog[]
   /** The Status call wrote nothing at this step. */
   isStatusFailed: boolean
+  /** Whether any call in this step failed operationally (`timeout`, `overLimit`, or `infraError`). */
+  isOperationalFailure?: boolean
   /** When the goal the step's Status call read was set, or null when it read none or the step ran no call. */
   readSetAt: number | null
 }
@@ -209,12 +226,20 @@ async function timed(
   const clock = deps.clock ?? Date.now
   const started = clock()
   const answer = await deps.ask(prompt, system, kind)
-  const ms = clock() - started
-  const limits = LIMITS[deps.agent]
+  const ms = answer.callMs ?? clock() - started
+  const limit = limitMs(deps.agent, kind.reads)
   const tokens = answer.outputTokens ?? null
-  const overLimit = ms > limits.ms ? `took ${Math.round(ms / 1000)} s, past the host's ${limits.ms / 1000} s` : null
+  const overLimit = ms > limit ? `took ${Math.round(ms / 1000)} s, past the host's ${limit / 1000} s` : null
   const text = overLimit === null ? answer.text : null
-  const log = {
+  const outcome: CallOutcome =
+    answer.outcome === 'infraError'
+      ? 'infraError'
+      : overLimit !== null
+        ? answer.text === null
+          ? 'timeout'
+          : 'overLimit'
+        : (answer.outcome ?? (text === null ? 'infraError' : 'delivered'))
+  const log: CallLog = {
     kind: kind.call,
     answers: [answer.text],
     model: answer.model ?? null,
@@ -223,6 +248,9 @@ async function timed(
     thinkingTokens: answer.thinkingTokens ?? null,
     costUsd: answer.costUsd ?? null,
     overLimit,
+    outcome,
+    ...(answer.error ? { error: answer.error } : {}),
+    ...(deps.hash ? { promptSha: deps.hash(prompt) } : {}),
   }
 
   return { ...answer, text, log }
@@ -253,8 +281,12 @@ async function statusCall(
     },
     statusRetry(input, prompt, read.kind),
   )
+  const lastLog = logs[logs.length - 1]!
+  const outcome: CallOutcome =
+    answer === null && lastLog.outcome === 'delivered' ? 'malformed' : (lastLog.outcome ?? 'delivered')
   const log = {
-    ...logs[logs.length - 1]!,
+    ...lastLog,
+    outcome,
     answers: logs.flatMap(l => l.answers),
     ...(logs.length > 1 ? { attemptLimits: logs.map(l => l.overLimit) } : {}),
     appliedStatus: answer,
@@ -333,8 +365,9 @@ async function runStep(
       const host = HOSTS[deps.agent]
       const kind = { call: 'ledger', reads: 'reply', isRetry: false } as const
       const ledgerAnswer = await timed(deps, kind, buildPrompt(session.ledger, ex), systemText(host))
-      calls.push(ledgerAnswer.log)
       const parsed = ledgerAnswer.text === null ? null : parseReply(ledgerAnswer.text, ex)
+      if (parsed === null && ledgerAnswer.log.outcome === 'delivered') ledgerAnswer.log.outcome = 'malformed'
+      calls.push(ledgerAnswer.log)
       isLedgerApplied = parsed !== null
       if (parsed !== null) session = { ...session, ledger: applyExchangeUpdate(session.ledger, parsed, ex, now, now) }
     }
@@ -377,6 +410,9 @@ async function runStep(
   const page = statusPage(session, now)
   const overview = session.ledger.overview
   const after = factsForPage(factsAfter(facts, step.facts), overview?.goal?.text ?? null)
+  const isOperationalFailure = calls.some(
+    c => c.outcome === 'timeout' || c.outcome === 'overLimit' || c.outcome === 'infraError',
+  )
   const result = {
     index,
     label: step.label,
@@ -386,6 +422,7 @@ async function runStep(
     text: pageText(page),
     calls,
     isStatusFailed,
+    ...(isOperationalFailure ? { isOperationalFailure: true } : {}),
     readSetAt,
   }
 

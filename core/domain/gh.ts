@@ -174,3 +174,24 @@ export function ghIn(exec: Run, bin: string, cwd: string, onUnstartable: () => v
     return { exitCode: r.code, stdout: r.stdout, stderr: r.stderr }
   }
 }
+
+/** Runs a local program, git or ls, in the session's folder. */
+export type ProgramRun = (bin: 'git' | 'ls') => GhRun
+
+/**
+ * What a worktree's own Git folder holds while a rebase or a bisect is in progress, as git's prompt script reads it.
+ * `rebase-apply` also marks a stopped `git am`, which leaves HEAD on its branch.
+ */
+const DETACHING_STATE = ['rebase-merge', 'rebase-apply', 'BISECT_LOG']
+
+/** Whether a detached HEAD is one a rebase or a bisect in progress left. Null when git or ls could not tell. */
+export async function isDetachedOnPurpose(program: ProgramRun): Promise<boolean | null> {
+  const dir = await program('git')(['rev-parse', '--absolute-git-dir'])
+  const gitDir = dir.exitCode === 0 ? dir.stdout.trim() : ''
+  if (gitDir === '') return null
+  const listed = await program('ls')(['-a', gitDir])
+  if (listed.exitCode !== 0) return null
+  const names = new Set(listed.stdout.split('\n').map(name => name.trim()))
+
+  return DETACHING_STATE.some(name => names.has(name))
+}

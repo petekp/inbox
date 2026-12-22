@@ -1,6 +1,6 @@
-const answer = (exitCode: number, stderr = '') => ({
+const answer = (exitCode: number, stderr = '', stdout = '') => ({
   exitCode,
-  stdout: '',
+  stdout,
   stderr,
   isStdoutTruncated: false,
   isStderrTruncated: false,
@@ -26,4 +26,9 @@ export function fileCommand(argv: readonly string[], written: Record<string, str
   for (const path of argv[0] === 'mv' ? [from] : paths) delete written[path]
 
   return answer(0)
+}
+
+export function psCommand(argv: readonly string[], endedPids: readonly number[]) {
+  const live = (argv[2] ?? '').split(',').filter(pid => !endedPids.includes(Number(pid)))
+  return answer(live.length > 0 ? 0 : 1, '', live.map(pid => `  ${pid}\n`).join(''))
 }

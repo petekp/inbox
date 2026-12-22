@@ -62,7 +62,7 @@ function framesOf(steps: [number, Message][], ms = 1500, reports: Reports = {}):
     const paint = {
       t: new Proxy({}, { get: () => '#808080' }),
       heights,
-      measure: (key: string, size: { width: number; height: number }) => void heights.measure(key, size, 1),
+      sizeReport: (key: string) => (size: { width: number; height: number }) => void heights.measure(key, size, 1),
       now: at,
       fades: held,
       boxes: boxAims,

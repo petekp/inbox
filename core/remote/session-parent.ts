@@ -30,18 +30,13 @@ export function parentClaims(t: ClaimingTerminal | null | undefined): ParentClai
 
   const herdr = text(t?.parent)
   const domain = label('fleet.domain')
+  const labels = [label('inbox.parent'), label('fleet.parent')].filter((ref): ref is string => ref !== null)
   const role = inferTerminalRole({
     explicitRole: label('inbox.role') ?? label('fleet.role'),
-    hasNativeParent: herdr !== null,
-    hasDomain: domain !== null,
+    namesParent: labels.length > 0 || herdr !== null || domain !== null,
     hasTask: label('fleet.task') !== null,
   })
-  return {
-    labels: [label('inbox.parent'), label('fleet.parent')].filter((ref): ref is string => ref !== null),
-    herdr,
-    role,
-    domain,
-  }
+  return { labels, herdr, role, domain }
 }
 
 /**
@@ -51,7 +46,7 @@ export function parentClaims(t: ClaimingTerminal | null | undefined): ParentClai
 export function isDelegateClaims(claims: ParentClaims): boolean {
   const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null
 
-  return claims.role !== 'coordinator' && namesParent
+  return claims.role === 'delegate' && namesParent
 }
 
 /**

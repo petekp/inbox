@@ -240,7 +240,7 @@ export function entryId(x: DrawnEntry<{ id: string }>): string {
 }
 
 /** A listed row, whether it waits on the person, and whether they collapsed it, so no rule opens it for them. */
-export type RowWait = { id: string; isWaiting: boolean; isCollapsed?: boolean }
+export type RowWait = { id: string; isWaiting: boolean; isCollapsed?: boolean; isHeld?: boolean }
 
 const opensFor = (r: RowWait) => r.isWaiting && !r.isCollapsed
 
@@ -254,7 +254,12 @@ export function listWaits(v: InboxView): { needsYou: RowWait[]; findings: RowWai
   const waits = (entries: DrawnEntry<RowView>[]) =>
     entries.map(x =>
       'row' in x
-        ? { id: x.row.id, isWaiting: isWaitingRow(x.row), isCollapsed: collapsed.has(x.row.id) }
+        ? {
+            id: x.row.id,
+            isWaiting: isWaitingRow(x.row),
+            isCollapsed: collapsed.has(x.row.id),
+            isHeld: x.row.state.is === 'held',
+          }
         : { id: x.settled.id, isWaiting: false },
     )
 
@@ -267,13 +272,16 @@ export function firstWaiting(rows: RowWait[]): string | null {
 
 /**
  * The row to hold open once `added` arrive, or null to leave the cursor as it is. With no row picked, `picked` null,
- * it is the row open before they came (`keptOpen`). With the picked row collapsed, it is the first new row that waits.
+ * it is the row open before they came (`keptOpen`). With the picked row collapsed, or held for a reply the agent closed
+ * under it, it is the first new row that waits: a new ask goes before a draft on a closed row.
  */
 export function openOnArrival(rows: RowWait[], picked: string | null, added: readonly string[]): string | null {
   if (added.length === 0) return null
   if (picked === null) return keptOpen(rows, added)
 
-  return drawsOpen(rows, picked) ? null : firstWaiting(rows.filter(r => added.includes(r.id)))
+  const isPickedHeld = rows.find(r => r.id === picked)?.isHeld === true
+
+  return drawsOpen(rows, picked) && !isPickedHeld ? null : firstWaiting(rows.filter(r => added.includes(r.id)))
 }
 
 /** Whether the selected row `id` draws open: a collapsed row stays closed while it is selected. */

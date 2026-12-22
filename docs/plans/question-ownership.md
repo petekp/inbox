@@ -38,7 +38,7 @@ Add one case per row of the table above to `evals/cases/`, and to `evals/agent-c
 
 ## Decisions for the owner
 
-- **Stale questions (decided).** An item open for more than 12 turns expires (`STALE_AFTER` in `core/domain/ledger-update.ts`), and a long session can keep a real decision open longer than that. Agent-recorded items (`from: 'record'`) are exempt from `STALE_AFTER`. Items from `NEW:` lines still expire after 12 turns. The `MAX_OPEN` cap of 20 still applies to every item.
+- **Stale questions (decided).** An item the inbox model added from a `NEW:` line expires after 12 turns with no answer (`STALE_AFTER` in `core/domain/ledger-expiry.ts`). An item the agent recorded (`from: 'record'`) stays open until it is answered or closed, and does not count toward the cap. While more than 20 items the inbox model added are open (`MAX_OPEN`), the oldest of them expire. Once more than 20 recorded items are open, the `record` answer gives the count and asks the agent to close each one the work has settled. Findings follow the same rule: the agent records every finding, so none closes to make room, and past 30 open findings the `record` answer gives the count. An expired item's outcome says which rule closed it, so its row shows why, and the next `inbox:` text tells the agent.
 - **Missed closes (decided).** With change 1, a question the work has made moot stays open until the agent or the person closes it. An occasional extra open row is accepted as the cost of never losing an unanswered decision.
 
 ## Checks

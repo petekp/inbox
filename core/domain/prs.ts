@@ -13,9 +13,12 @@ export function checkKey(c: Pick<PrCheck, 'name' | 'workflow'>): string {
   return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name)
 }
 
-/** Whether the PRs tab keeps a linked PR: the viewer wrote it, or GitHub did not say who did, and a fetch found it open. */
-export function isKeptPr(pr: PrView): boolean {
-  return pr.isYours !== false && pr.wasSeenOpen
+/**
+ * Whether the PRs tab keeps a linked PR: the viewer wrote it, GitHub did not say who did, or `isMade` says this session
+ * made it, and a fetch found it open.
+ */
+export function isKeptPr(pr: PrView, isMade = false): boolean {
+  return (pr.isYours !== false || isMade) && pr.wasSeenOpen
 }
 
 export function waitingThreads(pr: PrView): PrThread[] {

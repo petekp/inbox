@@ -1,3 +1,4 @@
+import type { DelegateSession } from '../core/remote/hc-terminals'
 import { EMPTY } from '../core/domain/ledger'
 import { guidanceText } from '../core/domain/model-text'
 import { ANTIGRAVITY, INBOX_SERVER } from '../antigravity/src/texts'
@@ -20,10 +21,14 @@ export function agyGuidance(): string {
 }
 
 /** What the probe's hook gives agy's model for a case, as the inbox's hooks would for a session showing its inbox. */
-export function agyHookTexts(c: { ledger?: Partial<Ledger>; prompt: string }, isGuided: boolean): AgyHookTexts {
+export function agyHookTexts(
+  c: { ledger?: Partial<Ledger>; prompt: string; delegate?: DelegateSession },
+  isGuided: boolean,
+): AgyHookTexts {
   const shown = { ...EMPTY, ...c.ledger } as Ledger
+  const notes = promptNotesFor(ANTIGRAVITY, shown, c.prompt, c.delegate ?? null)
 
-  return { guidance: isGuided ? agyGuidance() : null, notes: promptNotesFor(ANTIGRAVITY, shown, c.prompt) }
+  return { guidance: isGuided ? agyGuidance() : null, notes }
 }
 
 const shellQuoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`

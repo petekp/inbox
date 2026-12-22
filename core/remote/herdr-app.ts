@@ -3,6 +3,7 @@ import type { ClientId } from '../domain/client-features'
 import { pressFolder, publishedSessionPath } from './herdr'
 import { herdrEnvelope } from './herdr-envelope'
 import type { EnvelopeSource } from './herdr-envelope'
+import { withDrawnPrData } from './herdr-pr-data'
 import { fileTime, isLookFile, isPressFile, isPrsShownFile, isStatusShownFile, pressFile } from './herdr-press-file'
 import { withCollapse } from '../view/collapse'
 import type { HerdrFile } from './herdr-press-file'
@@ -93,14 +94,16 @@ function withoutFoldedClosed(s: Session, now: number, viewers: EnvelopeSource['v
 }
 
 /**
- * The text of the session's envelope. Over `PUBLISH_LIMIT_BYTES`, it leaves out the folded closed items, as `trimmed`.
- * When that is still over, the text goes out whole and `log` says so, since open items are never left out.
+ * The text of the session's envelope, with the PR data `withDrawnPrData` keeps. Over `PUBLISH_LIMIT_BYTES`, it leaves
+ * out the folded closed items, as `trimmed`. When that is still over, the text goes out with every open item and `log`
+ * says so.
  */
 export function publishedText(source: EnvelopeSource, session: Session, log: (text: string) => void): string {
-  const text = JSON.stringify(herdrEnvelope(source, session))
+  const drawn = withDrawnPrData(session)
+  const text = JSON.stringify(herdrEnvelope(source, drawn))
   if (!isOverLimit(text)) return text
   const trimmed = JSON.stringify(
-    herdrEnvelope(source, withoutFoldedClosed(session, source.writtenAt, source.viewers), true),
+    herdrEnvelope(source, withoutFoldedClosed(drawn, source.writtenAt, source.viewers), true),
   )
   if (isOverLimit(trimmed))
     log(`Herdr publish is over ${PUBLISH_LIMIT_BYTES} bytes after trimming, so the look cannot read it`)

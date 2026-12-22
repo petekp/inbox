@@ -19,6 +19,8 @@ export function statusSelection(args: string[]) {
       without: { type: 'string' },
       out: { type: 'string' },
       preflight: { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', default: false },
+      'max-calls': { type: 'string' },
     },
   })
 

@@ -3,6 +3,7 @@ import type { Host } from '../core/domain/model-text'
 import { CODEX } from '../codex/src/texts'
 import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { CALL_TIMEOUT_MS } from '../antigravity/src/call-timeout'
+import type { CallKind } from '../types'
 
 /** An agent whose inbox model the ledger and Status suites call: Sonnet through `claude -p` with settings close to the mod's, Codex, or agy. */
 export type Agent = 'claude' | 'codex' | 'agy'
@@ -53,4 +54,37 @@ export const LIMITS: Record<Agent, { ms: number }> = {
   claude: { ms: 45_000 },
   codex: { ms: 120_000 },
   agy: { ms: CALL_TIMEOUT_MS },
+}
+
+/** A host's time limit keyed by call kind (Claude allows 90s for catch-up calls in `hooks/mod/mod-updates.ts`). */
+export function limitMs(agent: Agent, reads: CallKind['reads']): number {
+  if (agent === 'claude' && reads === 'catch-up') return 90_000
+
+  return LIMITS[agent].ms
+}
+
+/**
+ * Whether a ledger call exceeded the host's time limit: a delivered answer strictly past `limit`, or a null answer
+ * only when the host runner explicitly reports that the call was stopped at its time limit (`isTimedOut`).
+ */
+export const isOverLimitAnswer = (answer: string | null, ms: number, limit: number, isTimedOut = false): boolean =>
+  answer === null ? isTimedOut : ms > limit
+
+/**
+ * Classifies one ledger call outcome. Auth/quota/overload outages on a null answer always win, a null answer counts as
+ * `overLimit` only when the host runner explicitly stopped the call at its time limit (`isTimedOut`), and any other
+ * null answer (such as a slow connection error) stays an ungraded `error` (exit 2).
+ */
+export function classifyLedgerOutcome(
+  answer: string | null,
+  ms: number,
+  limit: number,
+  isOutage: boolean,
+  isTimedOut = false,
+): 'outage' | 'overLimit' | 'error' | 'delivered' {
+  if (answer === null && isOutage) return 'outage'
+  if (isOverLimitAnswer(answer, ms, limit, isTimedOut)) return 'overLimit'
+  if (answer === null) return 'error'
+
+  return 'delivered'
 }

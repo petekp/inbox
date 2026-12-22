@@ -78,6 +78,7 @@ export function paneStatus(
     desktopBlockWidth,
     fitsStatusLine,
     statusTree,
+    statusStep,
     markWidth,
     markGlyph,
     desktopFrame,
@@ -169,7 +170,7 @@ export function paneStatus(
           overflow="hidden"
           backgroundColor={isSelected ? pal.selection : undefined}
         >
-          <Box width={statusMarkAt + markWidth * depth} flexShrink={0} />
+          <Box width={statusMarkAt + statusStep * depth} flexShrink={0} />
           <Box width={markWidth} flexShrink={0}>
             {mark}
           </Box>
@@ -269,7 +270,7 @@ export function paneStatus(
           Box,
           Text,
           pal,
-          markWidth,
+          statusStep,
           statusMarkAt,
           statusFrameEdge,
           statusTextWidth,
@@ -406,6 +407,8 @@ export function paneStatus(
       const units = r.kind === 'counts' ? countsUnits(r.counts) : undefined
       const glyph = foldGlyph(isUnfolded(r.id))
 
+      const tops = seenSubjectIds(r).map(id => [id, exactly(0)] as [string, RowTop])
+
       return look === 'desktop'
         ? {
             el: (
@@ -416,15 +419,19 @@ export function paneStatus(
             lines: units
               ? desktopFoldLinesOf(desktopCountsFoldLines(units, statusTextWidth(r.depth), glyph))
               : desktopFoldLines,
+            tops,
           }
-        : statusRowLine({
-            key: `status-${r.id}`,
-            depth: r.depth,
-            mark: null,
-            content: plainText(foldButton(key, text, isUnfolded(r.id), toggle, units), text, r.depth),
-            isSelected: r.id === statusKeyRow?.id,
-            ...pad,
-          })
+        : {
+            ...statusRowLine({
+              key: `status-${r.id}`,
+              depth: r.depth,
+              mark: null,
+              content: plainText(foldButton(key, text, isUnfolded(r.id), toggle, units), text, r.depth),
+              isSelected: r.id === statusKeyRow?.id,
+              ...pad,
+            }),
+            tops: seenTops(r, pad.padY),
+          }
     }
     if (r.kind === 'part')
       return statusPartLine(r.id, r.text, n === 0, r.isTitle ? { description: r.description } : undefined, rowAbovePad)

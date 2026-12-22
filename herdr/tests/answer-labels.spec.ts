@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { allOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { demoScreen, uiOn } from './fixtures'
-import { NEST } from '../src/paint-theme'
+import { MARK_W } from '../src/paint-theme'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
@@ -76,6 +76,6 @@ function nestedAnswerText(depth: number, room: number): string {
 test("a nested row's button line gives a recommended answer less room than a top-level row's", () => {
   expect(nestedAnswerText(0, MARKED_WIDTH)).toBe('Leave it gone (recommended)')
   expect(nestedAnswerText(0, MARKED_WIDTH - 1)).toBe('Leave it gone')
-  expect(nestedAnswerText(2, MARKED_WIDTH + 2 * NEST)).toBe('Leave it gone (recommended)')
-  expect(nestedAnswerText(2, MARKED_WIDTH + 2 * NEST - 1)).toBe('Leave it gone')
+  expect(nestedAnswerText(2, MARKED_WIDTH + 2 * MARK_W)).toBe('Leave it gone (recommended)')
+  expect(nestedAnswerText(2, MARKED_WIDTH + 2 * MARK_W - 1)).toBe('Leave it gone')
 })
