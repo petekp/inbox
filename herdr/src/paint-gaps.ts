@@ -46,7 +46,7 @@ const isOneLineRow = (r: RowBlock): boolean =>
 
 /** A line of a list with nothing under it, as a subject's child, a closed row, a note or a fold. */
 function isOneLine(b: Block): boolean {
-  if (b.kind === 'status') return b.under.length === 0 && b.buttons.length === 0
+  if (b.kind === 'status') return b.under.length === 0 && !b.was && b.buttons.length === 0
   if (b.kind === 'row') return isOneLineRow(b)
 
   return b.kind === 'note' || b.kind === 'fold' || b.kind === 'more'

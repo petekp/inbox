@@ -13,10 +13,11 @@ import { basename, resolve } from 'node:path'
 import { hostname } from 'node:os'
 import { readFile, writeFile, rename } from 'node:fs/promises'
 import { runtimeRoot } from '../tools/paths'
-import { readPublished, publishedTerminal, remoteHost } from './remote'
+import { publishedTerminal, remoteHost } from './remote'
+import { readInbox, UnreadableInbox } from './read-inbox'
 import { isSessionFile } from '../../core/view/session-files'
 import { summaryAskCount } from '../../core/remote/summary'
-import { readSession } from '../../core/remote/herdr-read'
+import type { Unreadable } from '../../core/remote/unreadable'
 import { agentsPerTab } from '../../core/remote/herdr-labels'
 import { activeBinding, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
@@ -29,7 +30,7 @@ import type { Result } from '../app.contract'
 
 type Directory = Result<'loadSessions'>
 type Entry = Omit<Directory['entries'][number], 'duplicate'>
-const entries = new Map<string, { binding: SessionBinding; entry: Entry }>()
+const entries = new Map<string, { binding: SessionBinding; entry: Entry; unreadable?: Unreadable }>()
 const metaById = new Map<string, ParentClaims>()
 let latestTerminals: Terminal[] = []
 const keyOf = (b: SessionBinding) =>
@@ -201,6 +202,7 @@ async function discover() {
             ? 'This session has not published a valid Inbox identity.'
             : 'Cannot verify that this agent is running.'
         }
+        let unreadable: Unreadable | undefined
         const supportedRemote = remote && verifiedAgent(terminal)
         if (remote && (!machine || machine.state !== 'connected')) {
           forgetRemoteClock(binding)
@@ -209,9 +211,8 @@ async function discover() {
         }
         if (((isLocal && isSupportedAgent) || (supportedRemote && machine?.state === 'connected')) && validId) {
           try {
-            const published = readSession(await readPublished(binding))
+            const published = await readInbox(binding)
             if (
-              published.is !== 'read' ||
               published.envelope.sessionId !== session ||
               published.envelope.terminal !== publishedTerminal(binding) ||
               published.envelope.host !== terminal.status?.app
@@ -240,11 +241,12 @@ async function discover() {
                 ? !current.canPublish || published.envelope.remoteProtocol !== 2
                 : id !== defaultId
           } catch (error) {
+            if (error instanceof UnreadableInbox) unreadable = error.unreadable
             entry.state = 'unavailable'
             entry.reason = error instanceof Error ? error.message : 'The Inbox could not be read.'
           }
         }
-        entries.set(id, { binding, entry })
+        entries.set(id, { binding, entry, unreadable })
       }),
     )
     for (const [id, saved] of entries)

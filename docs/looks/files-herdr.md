@@ -63,4 +63,3 @@ The files of the Group and All pages, which draw many sessions at once, are in [
 | `herdr/src/main-keys.ts` | Herdr adapter. Routes keys to the session or the Group or All page. |
 | `herdr/src/enter-edit.ts` | Herdr adapter. `isEnterEdit` tells the line break Herdr's text area types for Enter from an edit, so the panel takes it back and sends. |
 | `herdr/src/provider-summary.ts` | Herdr adapter. `heldSummary` builds a session's Group and All summary from its last usable read, with Mark presses still out drawn applied. A file it cannot use, such as a torn one, keeps the last asks on screen. |
-| `herdr/src/unreadable.ts` | Herdr adapter. `unreadableOf` gives the cause of a read the look cannot use, for the notices on Group and All and the message in place of a single session's inbox. |

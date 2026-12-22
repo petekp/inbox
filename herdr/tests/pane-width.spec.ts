@@ -45,6 +45,10 @@ function appWith(kept?: unknown) {
         panel.windowWidth = w.windowWidth
         panel.measured(width, tasks.clock())
       },
+      track: async () => {
+        panel.tracked({ spawn: body => tasks.spawn(null, body) })
+        await Promise.resolve()
+      },
       settleAt: async (width: number) => {
         panel.windowWidth = w.windowWidth
         panel.measured(width, tasks.clock())
@@ -208,6 +212,19 @@ test('a panel whose pane is not known at its first width is moved once it is', a
   await tasks.advance(SETTLED_MS)
   expect(w.resizes).toEqual([{ pane: 'p-inbox', direction: 'left', px: 150 }])
   expect(kept()).toBe(600)
+})
+
+test('a panel whose pane is not known until its width has settled is moved once, when it is', async () => {
+  const { w, open } = appWith(600)
+  w.ownPane = undefined
+  const panel = open()
+  await panel.settleAt(450)
+  await panel.track()
+  expect(w.resizes).toEqual([])
+  w.ownPane = 'p-inbox'
+  await panel.track()
+  await panel.track()
+  expect(w.resizes).toEqual([{ pane: 'p-inbox', direction: 'left', px: 150 }])
 })
 
 test.each([Number.NaN, 0, -20, '600', null])('a stored width of %p resizes nothing', async stored => {

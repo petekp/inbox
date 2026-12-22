@@ -46,6 +46,8 @@ export function inboxScreenEl(args: {
   banners: BannerView[]
   trimmedNote: string | null
   blocks: Block[]
+  /** The place in the list of the row this draw brings to the top, or null. */
+  topRow: number | null
   isHelpShown: boolean
   tab: ShownTab
   paint: Paint
@@ -69,6 +71,7 @@ export function inboxScreenEl(args: {
     banners,
     trimmedNote,
     blocks,
+    topRow,
     isHelpShown,
     tab,
     paint,
@@ -98,6 +101,7 @@ export function inboxScreenEl(args: {
         place: listPlace ?? (isHelpShown ? 'help' : tab),
         cx,
         rows: spacedEls(blocks, paint, blockEl),
+        topRow,
         onHeight: args.onListHeight,
         onUse: args.onListUse,
         onClick: args.onListClick,
