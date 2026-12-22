@@ -33,10 +33,11 @@ export type PageTop = {
   /** The line that says the page is another terminal's inbox, or null. */
   otherTerminal: Element | null
   banners: BannerView[]
-  trimmedNote: string | null
+  /** A line about the whole page, such as that the host trimmed the session, or null. */
+  note: string | null
 }
 
-const topEls = ({ bar, tabs, otherTerminal, banners, trimmedNote }: PageTop, p: Paint): Element[] => [
+const topEls = ({ bar, tabs, otherTerminal, banners, note }: PageTop, p: Paint): Element[] => [
   bar,
   ...(tabs.length > 0 ? [fitEl('tabs', p, tabsEl(tabs, p))] : []),
   fitEl(
@@ -45,7 +46,7 @@ const topEls = ({ bar, tabs, otherTerminal, banners, trimmedNote }: PageTop, p: 
     v_flex()
       .children(otherTerminal ? [otherTerminal] : [])
       .children(banners.map(b => bannerEl(b, p.t).mt(EDGE)))
-      .when(trimmedNote !== null, e => e.child(sessionNoteEl(trimmedNote ?? '', p.t))),
+      .when(note !== null, e => e.child(sessionNoteEl(note ?? '', p.t))),
   ),
 ]
 
@@ -76,7 +77,7 @@ export function listScreenEl(
     cx: Context
     onListHeight: (size: { width: number; height: number }, cx: Context) => void
     onListUse: (cx: Context) => void
-    onListClick: () => void
+    onListClick: (cx: Context) => void
   },
 ): Element {
   const { paint, scroll, listPlace, cx, blocks } = args

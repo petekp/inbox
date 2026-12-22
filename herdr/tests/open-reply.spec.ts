@@ -11,6 +11,7 @@ import {
   type Panel,
   buttonOf,
   fileOf,
+  folderOf,
   found,
   goTo,
   keyOf,
@@ -30,6 +31,7 @@ import {
   copyPlace,
   type fieldOf,
   focusTerminal,
+  giveKeysElsewhere,
   keysHolder,
   openPanel,
   sessionFiles,
@@ -43,6 +45,8 @@ const STARTED: Agent = { address: 't5', id: 's-new', on: 'here', home: '/app' }
 type StandInField = ReturnType<typeof fieldOf>
 
 const LETTERS = ['j', 'x', 'e', 'd']
+
+const isLossSaid = (panel: Panel) => allOf(panel.paint()).some(n => n.text?.startsWith('Your reply field closed'))
 
 function openReply(panel: Panel, row: string) {
   panel.click(buttonOf(panel, row, 'Reply'))
@@ -86,7 +90,7 @@ test('a page keeps its tab, its reply and the keys while a session starts to sho
   expect(pressesSent()).toEqual([])
 })
 
-test('All stays while a reply on it is open and a session starts in the followed terminal, which shows once it closes', async () => {
+test('All stays when a session starts in the followed terminal under an open reply, also once the reply closes', async () => {
   const panel = await openedOn(LEAD)
   const others = [LEAD, SAME_ID, WORKER].map(a => terminalOf(a))
   setExtraTerminals([...others, { ...terminalOf(STARTED, AT_SHELL), labels: {} }])
@@ -98,8 +102,39 @@ test('All stays while a reply on it is open and a session starts in the followed
   await drawTwice(panel)
   expect([panel.panel.pages.top, keysHolder()]).toEqual([{ is: 'all' }, field])
   panel.press('escape')
-  panel.paint()
-  expect(panel.panel.pages.top).toEqual({ is: 'session', key: keyOf(STARTED) })
+  panel.press('x')
+  await drawTwice(panel)
+  expect(panel.panel.pages.top).toEqual({ is: 'all' })
+  expect(pressesSent().map(p => p.folder)).toEqual([folderOf(WORKER)])
+  openByName(panel, WORKER)
+  expect(panel.panel.pages.bar.back?.label).toBe('All')
+})
+
+test('Help over All with an open reply closes onto All, though a session started in the followed terminal', async () => {
+  const panel = await openedOn(LEAD)
+  const others = [LEAD, SAME_ID, WORKER].map(a => terminalOf(a))
+  setExtraTerminals([...others, { ...terminalOf(STARTED, AT_SHELL), labels: {} }])
+  await goTo(panel, STARTED)
+  openReply(panel, scopedRow(WORKER, 'd13'))
+  sessionFiles.set(pathOf(STARTED), fileOf(STARTED, now()))
+  setExtraTerminals([...others, terminalOf(STARTED)])
+  await drawTwice(panel)
+  panel.click(found(panel.paint(), 'help'))
+  panel.click(found(panel.paint(), 'back'))
+  expect(panel.panel.pages.top).toEqual({ is: 'all' })
+})
+
+test('a Group tab whose last session went under an open reply stays until the person leaves it', async () => {
+  const panel = await openedOn(LEAD)
+  openReply(panel, scopedRow(LEAD, 'd13'))
+  setExtraTerminals([terminalOf(LEAD)])
+  await drawTwice(panel)
+  panel.press('escape')
+  await drawTwice(panel)
+  expect([panel.panel.pages.hasGroup, panel.panel.pages.list === null]).toEqual([true, false])
+  panel.press('2')
+  await drawTwice(panel)
+  expect([panel.panel.pages.hasGroup, panel.panel.pages.list]).toEqual([false, null])
 })
 
 test('keys typed after the row of an open reply closed on a Group tab press nothing until escape', async () => {
@@ -108,17 +143,97 @@ test('keys typed after the row of an open reply closed on a Group tab press noth
   sessionFiles.set(pathOf(WORKER), fileWithNoAsks(WORKER))
   await reread(panel)
   await drawTwice(panel)
-  expect(panel.panel.input).toBeNull()
+  expect([panel.panel.input, keysHolder(), isLossSaid(panel)]).toEqual([null, 'panel', true])
   const selected = panel.panel.pages.list?.selectedKey
   for (const key of LETTERS) panel.press(key)
   await panel.settle()
   expect([pressesSent(), panel.panel.pages.list?.selectedKey]).toEqual([[], selected])
   panel.press('escape')
+  expect(isLossSaid(panel)).toBe(false)
   panel.press('j')
   expect(panel.panel.pages.list?.selectedKey).not.toBe(selected)
 })
 
-test('work in another tab leaves a page with an open reply in place until the reply closes', async () => {
+test('letters typed as a new session takes the followed terminal press nothing on its page until escape', async () => {
+  const panel = await openedOn(LEAD)
+  openReply(panel, scopedRow(WORKER, 'd13'))
+  const next = { ...LEAD, id: 's-next' }
+  sessionFiles.set(pathOf(next), fileOf(next, now()))
+  setExtraTerminals([next, SAME_ID, WORKER].map(a => terminalOf(a)))
+  await drawTwice(panel)
+  await reread(panel)
+  for (const key of LETTERS) panel.press(key)
+  await panel.settle()
+  expect([panel.panel.page.key, isLossSaid(panel), pressesSent()]).toEqual([keyOf(next), true, []])
+  panel.press('escape')
+  expect(isLossSaid(panel)).toBe(false)
+})
+
+test('keys work again once the person went to a terminal after a reply closed under their typing', async () => {
+  const panel = await openedOn(LEAD)
+  openReply(panel, scopedRow(WORKER, 'd13'))
+  sessionFiles.set(pathOf(WORKER), fileWithNoAsks(WORKER))
+  await reread(panel)
+  await drawTwice(panel)
+  giveKeysElsewhere()
+  expect(isLossSaid(panel)).toBe(false)
+})
+
+test('a row that closes under a reply the person left for a terminal leaves the keys there', async () => {
+  const panel = await openedOn(LEAD)
+  openReply(panel, scopedRow(WORKER, 'd13'))
+  giveKeysElsewhere()
+  sessionFiles.set(pathOf(WORKER), fileWithNoAsks(WORKER))
+  await reread(panel)
+  await drawTwice(panel)
+  expect([panel.panel.input, keysHolder(), isLossSaid(panel)]).toEqual([null, null, false])
+})
+
+test('escape closes a reply whose session file went bad, and the other keys then work', async () => {
+  const panel = await openedOn(LEAD)
+  openByName(panel, WORKER)
+  await panel.settle()
+  openReply(panel, pageRow('d13'))
+  sessionFiles.set(pathOf(WORKER), '{"format":1, "sess')
+  await reread(panel)
+  await drawTwice(panel)
+  expect([panel.panel.input, isLossSaid(panel)]).toEqual([null, true])
+  for (const key of ['backspace', '?', '5']) panel.press(key)
+  expect([panel.panel.page.key, panel.panel.pages.isHelpShown]).toEqual([keyOf(WORKER), false])
+  panel.press('escape')
+  await drawTwice(panel)
+  expect(isLossSaid(panel)).toBe(false)
+  sessionFiles.set(pathOf(WORKER), fileOf(WORKER, now()))
+  await reread(panel)
+  await drawTwice(panel)
+  expect(panel.panel.input).toBeNull()
+  panel.press('?')
+  expect(panel.panel.pages.isHelpShown).toBe(true)
+  panel.press('?')
+  panel.press('backspace')
+  expect(panel.panel.page.key).toBe(keyOf(LEAD))
+})
+
+test('a reply whose session file went bad and came back opens again with its draft and the keys', async () => {
+  const panel = await openedOn(LEAD)
+  openByName(panel, WORKER)
+  await panel.settle()
+  openReply(panel, pageRow('d13'))
+  sessionFiles.set(pathOf(WORKER), '{"format":1, "sess')
+  await reread(panel)
+  await drawTwice(panel)
+  sessionFiles.set(pathOf(WORKER), fileOf(WORKER, now()))
+  await reread(panel)
+  await drawTwice(panel)
+  const { input } = panel.panel
+  expect([input?.state.value(), keysHolder() === (input?.state as unknown), isLossSaid(panel)]).toEqual([
+    'Ship',
+    true,
+    false,
+  ])
+})
+
+test('work in another tab leaves a page with an open reply in place, also once the reply closes', async () => {
   const panel = await openedOn(LEAD)
   openByName(panel, WORKER)
   await panel.settle()
@@ -127,6 +242,11 @@ test('work in another tab leaves a page with an open reply in place until the re
   panel.panel.checkTab(panel.cx as never)
   expect([panel.panel.page.key, keysHolder()]).toEqual([keyOf(WORKER), field])
   panel.press('escape')
+  panel.panel.checkTab(panel.cx as never)
+  expect(panel.panel.page.key).toBe(keyOf(WORKER))
+  focusTerminal(LEAD.address)
+  panel.panel.checkTab(panel.cx as never)
+  focusTerminal('t9', 'elsewhere')
   panel.panel.checkTab(panel.cx as never)
   expect(panel.panel.page.key).toBe(keyOf(LEAD))
 })

@@ -8,6 +8,9 @@ import { keepRead } from '../src/entry-reads'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
+import { StandInScroll } from './scroll-stand-in'
+
+export { StandInScroll } from './scroll-stand-in'
 
 type ReadFile = Extract<ReadSession, { is: 'read' }>
 type Handler = (event: unknown, cx: StandInContext) => void
@@ -91,6 +94,7 @@ class StandInField {
   focus() {
     refuseWhileRendering()
     keys = this
+    this.handlers.get('focus')?.(undefined, standInContext())
   }
   release() {
     if (keys === this) keys = null
@@ -108,29 +112,6 @@ class StandInField {
   }
   on(event: string, handler: (event: unknown, cx: unknown) => void) {
     this.handlers.set(event, handler)
-    return true
-  }
-}
-
-export class StandInScroll {
-  scrolledTo: number[] = []
-  y = 0
-  viewport = 0
-  content = 0
-  offset() {
-    return { x: 0, y: this.y }
-  }
-  viewport_size() {
-    return { width: 0, height: this.viewport }
-  }
-  content_size() {
-    return { width: 0, height: Math.max(this.content, this.viewport) }
-  }
-  scroll_to_item(index: number) {
-    this.scrolledTo.push(index)
-    if (index === 0) this.y = 0
-  }
-  release() {
     return true
   }
 }
@@ -178,7 +159,9 @@ export const typeIn = (state: unknown, text: string) => (state as StandInField).
 export const fieldOf = (value: string): StandInField => new StandInField({ value })
 export const keysHolder = () => keys
 export const giveKeysElsewhere = () => {
+  const was = keys
   keys = null
+  if (was instanceof StandInField) was.handlers.get('blur')?.(undefined, standInContext())
 }
 
 type StandInContext = ReturnType<typeof standInContext>

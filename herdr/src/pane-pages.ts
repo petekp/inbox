@@ -54,6 +54,8 @@ export class PanePages {
   shown: { list: ScopedList; scope: Scope } | null = null
   /** Whether the session on top has a Group tab. */
   hasGroup = false
+  /** The page whose Group tab stays until the person leaves it, since its last session ended while a reply was open there. */
+  private heldGroup: SessionPage | null = null
 
   constructor(private readonly pane: PagesPane) {
     this.page = new SessionPage(null, pane)
@@ -86,14 +88,17 @@ export class PanePages {
 
   /**
    * Takes what Herdr lists now. `followedKey` is the session on the terminal the look follows, and `isMoved` says the
-   * person went to another terminal, rather than closed the one they were on. All stays while a reply on it is open,
-   * also when a session starts in the followed terminal.
+   * person went to another terminal, rather than closed the one they were on. A session that starts in the followed
+   * terminal while a reply is open on All leaves the person on All, also once the reply closes.
    */
   sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
     if (isMoved) this.stack = followTerminal(this.stack, this.sessions)
-    const isStaying = !isMoved && this.top.is === 'all' && this.isReplyOpen
-    this.settle('follow', cx, isStaying)
+    const { page } = this
+    const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
+    if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, base: 'all' }
+    this.settle('follow', cx)
+    if (isMoved && this.page !== page) this.pane.releaseField()
     this.kept = keptPages(this.kept, [this.page, this.leftPage], page => this.listedOf(page) !== undefined)
   }
 
@@ -109,7 +114,7 @@ export class PanePages {
     return JSON.stringify([this.top, this.isHelpShown])
   }
 
-  /** The person went to another tab, so the pane shows its own terminal's session, once no reply is open. */
+  /** The person went to another tab, so the pane shows its own terminal's session, unless a reply is open. */
   leaveTab(cx: LookContext): void {
     if (this.isReplyOpen) return
     const next = followTerminal(this.stack, this.sessions)
@@ -150,6 +155,7 @@ export class PanePages {
     const { page } = this
     this.moved()
     page.isGroupPicked = tab === 'group'
+    if (tab !== 'group') this.heldGroup = null
     if (tab === 'group') page.ui = { ...page.ui, typing: null }
     this.settle('back', cx)
     this.pane.pageMoved(false, cx)
@@ -164,18 +170,21 @@ export class PanePages {
     return listed?.homeKey === page.homeKey ? listed : undefined
   }
 
-  /** Works out the page to show and brings it into view. With `isStaying`, the page on top stays. */
-  private settle(move: Move, cx: LookContext, isStaying = false): void {
+  /** Works out the page to show and brings it into view. */
+  private settle(move: Move, cx: LookContext): void {
     const { stack, sessions, pane } = this
     const now = Date.now()
-    if (!isStaying) this.path = pathOf(stack, sessions)
+    this.path = pathOf(stack, sessions)
     for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
     const isEntered = this.show(this.top.is === 'session' ? this.top.key : null, move, now)
 
     const { page, top } = this
     const { key } = page
     const isReplying = key !== null && page.isGroupPicked === true && pane.scopes.groupOf(key).typing !== null
-    this.hasGroup = key !== null && (isReplying || isSupervisor(sessions.tree, key))
+    const isRunningOthers = key !== null && isSupervisor(sessions.tree, key)
+    if (isRunningOthers || this.heldGroup !== page) this.heldGroup = null
+    if (isReplying && !isRunningOthers) this.heldGroup = page
+    this.hasGroup = isRunningOthers || this.heldGroup !== null
     page.settleGroup(this.hasGroup, key !== null && sessions.unread.length === 0)
 
     const left = this.list
@@ -210,7 +219,6 @@ export class PanePages {
       this.kept = new Map(this.kept).set(homeKey, page)
       if (move !== 'back') pane.startSessionOver(homeKey)
     }
-    if (move === 'follow') pane.releaseField()
     return true
   }
 

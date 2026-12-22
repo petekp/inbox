@@ -56,7 +56,7 @@ type InboxRenderHost = {
   paneWidth: number
   width: PaneWidth
   listHeight: number | null
-  input: { rowId: string; state: TextareaState } | null
+  input: { rowId: string; state: TextareaState; hasKeys: boolean } | null
   tracks: Tracks
   tracksOf: string
   tabCounts: TabCounts
@@ -83,8 +83,10 @@ type InboxRenderHost = {
   scroll: ListScroll | null
   /** Whether the open text field is not the one the page has open. */
   isFieldStale(): boolean
-  syncInput(isMove: boolean): void
-  takeKeys(): void
+  /** Whether the open text field went while the person typed in it. */
+  isFieldLost: boolean
+  syncInput(isMove: boolean, isByPerson: boolean, hadKeys: boolean): void
+  takeKeys(cx: Context): void
   focusTerminal(terminal?: string): void
   hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
   /** Presses `button` on the page and list it was drawn on. */
@@ -123,6 +125,9 @@ const terminalNotes = (at: Followed): Block[] =>
       ]
     : []
 
+/** Says why keys do nothing once the open field went while the person typed in it. */
+const FIELD_LOST = 'Your reply field closed. Press esc to use the keys.'
+
 const bannersOf = (own: BannerView[], refusal: string | null): BannerView[] =>
   refusal === null ? own : [bannerOf('press-failed', refusal), ...own]
 
@@ -157,9 +162,10 @@ export function renderInboxView(
         }
       : null
   if (host.isFieldStale()) {
+    const hadKeys = host.input?.hasKeys ?? false
     // GPUI cannot move focus during render.
     cx.timer.after(0, next => {
-      host.syncInput(false)
+      host.syncInput(false, false, hadKeys)
       next.notify()
     })
   }
@@ -176,7 +182,7 @@ export function renderInboxView(
       if (pages.place === place) move(...args)
     }
   }
-  const drawnOn = { page, list, isHelpShown, place, typing: isHelpShown ? null : (list ?? ui).typing }
+  const drawnOn = { page, list, isHelpShown, place, typing: isHelpShown ? null : (list ?? page).typing }
   const paint: Paint = {
     t,
     mono,
@@ -239,7 +245,7 @@ export function renderInboxView(
     otherTerminal:
       otherTerminal !== null && !isHelpShown ? otherTerminalEl(() => host.focusTerminal(otherTerminal), paint) : null,
     banners: bannersOf(screen?.is === 'inbox' ? screen.banners : [], refusal),
-    trimmedNote: screen?.is === 'inbox' ? screen.trimmedNote : null,
+    note: host.isFieldLost ? FIELD_LOST : screen?.is === 'inbox' ? screen.trimmedNote : null,
   })
   const wakeAfter = (wakeAt: number | null) => {
     if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())
@@ -341,10 +347,10 @@ export function renderInboxView(
     onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
-    onListClick: () => {
+    onListClick: clickCx => {
       const field = isHelpShown ? null : host.input
       if (field) field.state.focus()
-      else host.takeKeys()
+      else host.takeKeys(clickCx)
     },
   })
   host.boxes.drew()

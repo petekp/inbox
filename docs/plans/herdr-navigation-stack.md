@@ -45,7 +45,9 @@ A session is named by its `SessionKey`, which holds its machine. On another mach
 | **Go to it** is pressed | Herdr focuses that terminal, and the focus does the rest |
 | The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses. The followed terminal's session stays until the person focuses another terminal or a new session starts there |
 | The followed terminal has had no session since it took focus | `home` is All alone |
-| Anything but a move of the person's, while a reply is open on the page | The page, its tab and the keys stay. The change waits until the reply closes |
+| A session starts in the followed terminal while a reply is open on All | `all`, so the person stays there, also once the reply closes |
+| The person works in another tab while a reply is open | No change, also once the reply closes. The next visit to another tab counts again |
+| The followed terminal's session gives way to a new one, or that terminal closes, while a reply is open on its page | The page gives way, since its session is gone. The rest of the words press no button on the new page |
 | No session is live anywhere | Today's message page, such as "No inbox in this terminal" |
 
 All under `home` is not a choice. After a stop at a plain terminal, the next terminal with a session shows that session.
@@ -54,7 +56,9 @@ Back is not drawn when All would show no session but this one. Its number counts
 
 A press on the bar, a tab or a session's name acts only while the page it was drawn on is on top. So two quick clicks do not go back two pages.
 
-When a row closes on All or Group while the person types on it, its field goes. The keys then do nothing until the person presses escape or clicks, so the rest of the words press no button.
+A move that comes due while a reply is open is dropped, not put off. A page that moved as escape closed the field would take the next key on another session.
+
+When a row closes while the person types on it, or its session's file can't be read, its field goes. The keys then do nothing until the person presses escape or clicks, so the rest of the words press no button. A line under the tabs says so. When the keys were in a terminal, they stay there.
 
 ### Keys
 
@@ -93,7 +97,7 @@ A press must reach the session it was drawn for:
 
 - All keeps its sections: asks, then Active, PRs, Finds and Quiet. A heading that names a session is pressed whole and opens it, and so is a session in Active or Quiet. In a group that mixes sessions, such as Needs you now, the session's name on the row opens it.
 - A supervisor, which is a session with a live session under it other than a delegate, has a Group tab, first and open by default. A delegate's questions show in its coordinator's Asks, so a coordinator of delegates alone has no Group tab. Its first line is the goal line, then what the Group page draws today. The tab is the Herdr look's own and is not in core's `ShownTab`.
-- When a session starts running others, its Group tab appears and the tab shown does not change. When the last one ends, Group goes once no reply is being typed in it.
+- When a session starts running others, its Group tab appears and the tab shown does not change. When the last one ends, Group goes. With a reply open there, it stays until the person goes to another tab or page.
 - Another terminal's session has a line under its tabs that says so, with Go to it.
 
 A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to set an offset and asks for handles to be made in `init`. So the look makes a fixed set: All, Help, and five tabs for each of eight sessions. A ninth session on the stack takes the set used longest ago, and that page opens at its top.

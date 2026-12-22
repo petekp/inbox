@@ -101,6 +101,16 @@ export class SessionPage {
     return this.read?.is === 'read' ? this.read : null
   }
 
+  /** The row whose text field is open, or null, as while its session's file can't be read. */
+  get typing(): string | null {
+    return this.readSession === null ? null : this.ui.typing
+  }
+
+  /** Closes a text field the page can't draw, since its session's file can't be read. Its draft stays. */
+  dropField(): void {
+    if (this.readSession === null) this.ui = { ...this.ui, typing: null }
+  }
+
   /** The session's view at `now`, with the rows and notes the controller holds, or null before a read. */
   viewAt(now: number): SessionView | null {
     return this.viewCache.at(now)

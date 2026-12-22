@@ -130,7 +130,7 @@ type ListParts = {
   onHeight: (size: { width: number; height: number }, cx: Context) => void
   /** What a wheel or a pointer move over the list runs. */
   onUse: (cx: Context) => void
-  onClick: () => void
+  onClick: (cx: Context) => void
 }
 
 /**
@@ -160,7 +160,7 @@ export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }:
         .on_size_change(onHeight)
         .on_scroll_wheel((_e, cx) => used(cx))
         .on_mouse_move((_e, cx) => used(cx))
-        .on_click(() => onClick())
+        .on_click((_e, cx) => onClick(cx))
         .child(div().flex_none().h(EDGE))
         .children([...rows, div().flex_none().h(END_SPACE)]),
     )

@@ -74,6 +74,9 @@ const isChecking = checkingOf(herdr)
 
 type Timer = { cancel(): void }
 
+/** The open text field. `hasKeys` says the person's keys go to it, rather than to a terminal. */
+type OpenField = { rowId: string; owner: SessionPage | ScopedList; state: TextareaState; hasKeys: boolean }
+
 export default class Inbox extends View implements PagePane {
   tab: string | null = null
   last: string | null = null
@@ -85,7 +88,7 @@ export default class Inbox extends View implements PagePane {
   width = new PaneWidth(herdr, () => this.pane, isChecking)
   listHeight: number | null = null
   /** The open text field: its row, and the page or list the row is on, since sessions share row ids. */
-  input: { rowId: string; owner: SessionPage | ScopedList; state: TextareaState } | null = null
+  input: OpenField | null = null
   tracks: Tracks = NO_TRACKS
   tabCounts = new TabCounts()
   backCounts = new TabCounts<BackCount>()
@@ -97,8 +100,10 @@ export default class Inbox extends View implements PagePane {
   timeLeft: ReadonlyMap<string, TimeLeft> = new Map()
   linesAbove: LinesAbove = NO_LINES_ABOVE
   focus: FocusHandle | null = null
-  /** Whether the open field went with its row, so the keys still coming were meant for it. */
-  private isFieldLost = false
+  /** Whether the open field went while the person typed in it, so the keys still coming were meant for it. */
+  isFieldLost = false
+  /** Whether the person was in another tab at the last look. */
+  private isAway = false
   /** The session that ran last on the followed terminal, whose page stays once it ended. */
   private lastSession: { terminal: string; key: SessionKey } | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
@@ -223,9 +228,10 @@ export default class Inbox extends View implements PagePane {
   /**
    * Holds the open field to the controller's: lets go of one it closed, giving the keys to the look, and opens the one
    * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
-   * `isByPerson` says the person closed the field, rather than its row going while they typed.
+   * `isByPerson` says the person closed the field, rather than its row or its session's file going. The keys then stay
+   * where they are, unless `hadKeys` says the field held them.
    */
-  syncInput(isMove: boolean, isByPerson = isMove): void {
+  syncInput(isMove: boolean, isByPerson = isMove, hadKeys = this.input?.hasKeys ?? false): void {
     const { page, list } = this.pages
     const owner = list ?? page
     const typing = this.typingNow
@@ -233,8 +239,9 @@ export default class Inbox extends View implements PagePane {
     const hadField = this.input !== null
     this.releaseField()
     if (typing === null) {
-      if (hadField) this.isFieldLost = !isByPerson
-      return void (hadField && this.focus?.focus())
+      if (!hadField || !(isByPerson || hadKeys)) return
+      this.isFieldLost = !isByPerson
+      return void this.focus?.focus()
     }
     const state = TextareaState.new({
       placeholder: (list ? list.typingHint : this.hints[typing]) ?? '',
@@ -262,13 +269,16 @@ export default class Inbox extends View implements PagePane {
       if (list) list.sendDraft(typing, cx)
       else page.apply(buttonEvents({ is: 'send', rowId: typing }, page.ui, 'key'), cx)
     })
-    this.input = { rowId: typing, owner, state }
-    if (isMove || this.focus?.is_focused()) state.focus()
+    const input = { rowId: typing, owner, state, hasKeys: isMove || this.focus?.is_focused() === true }
+    state.on('focus', () => void (input.hasKeys = true))
+    state.on('blur', () => void (input.hasKeys = false))
+    this.input = input
+    if (input.hasKeys) state.focus()
   }
 
   private get typingNow(): string | null {
     const { page, list } = this.pages
-    return list ? list.typing : page.ui.typing
+    return list ? list.typing : page.typing
   }
 
   isFieldStale(): boolean {
@@ -292,10 +302,13 @@ export default class Inbox extends View implements PagePane {
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab)
   }
 
-  /** Shows the terminal's own session again once the person works in another tab, whose terminals this pane does not follow. */
+  /** Shows the terminal's own session again when the person goes to another tab, whose terminals this pane does not follow. */
   checkTab(cx: LookContext): void {
     const at = focused()
-    if (at !== null && this.tab !== null && at.tab !== this.tab) this.pages.leaveTab(cx)
+    if (at === null || this.tab === null) return
+    const wasAway = this.isAway
+    this.isAway = at.tab !== this.tab
+    if (this.isAway && !wasAway) this.pages.leaveTab(cx)
   }
 
   /** Writes the look at the Status for its session's host once the pane stops showing it. */
@@ -315,6 +328,7 @@ export default class Inbox extends View implements PagePane {
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */
   track(cx: Context): void {
+    if (!this.focus?.is_focused()) this.isFieldLost = false
     const placement = placementOf(props())
     const paneList = panes()
     const tabById = new Map<string, { name?: string; named?: boolean }>()
@@ -380,7 +394,8 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** Gives the look the keys. */
-  takeKeys(): void {
+  takeKeys(cx: Context): void {
+    if (this.isFieldLost) cx.notify()
     this.isFieldLost = false
     this.focus?.focus()
   }
@@ -404,16 +419,19 @@ export default class Inbox extends View implements PagePane {
 
   /**
    * Takes a key as the draw `drawn` stands for shows it, so a key pressed before the next draw acts on what was drawn,
-   * and the enter that sent a reply does nothing more. Once a field went with its row, keys do nothing until the person
-   * presses escape or clicks.
+   * and the enter that sent a reply does nothing more. Once a field went while the person typed, keys do nothing until
+   * they press escape or click.
    */
   onKey(drawn: DrawnKeys, key: string, cx: Context): void {
     const { page, list, isHelpShown } = drawn
     if (this.isFieldLost) {
-      if (key === 'escape') this.isFieldLost = false
-      return cx.stop_propagation()
+      cx.stop_propagation()
+      if (key !== 'escape') return
+      this.isFieldLost = false
+      page.dropField()
+      return cx.notify()
     }
-    const typing = (list ? list.typing : page.ui.typing) ?? drawn.typing
+    const typing = (list ? list.typing : page.typing) ?? drawn.typing
     const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown)
     if (move === null) return
     cx.stop_propagation()
