@@ -3,9 +3,17 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
 import { HERDR_FORMAT } from '../../core/remote/herdr'
 import { NEXT_FRAME_MS } from '../src/block-glide'
-import { HERE, pathOf, reread } from './agents'
+import { HERE, LEAD, WORKER, fileOf, found, pathOf, reread, terminalOf, toAll } from './agents'
 import { NOW } from './fixtures'
-import { allOf, copyPlace, openPanel, sessionFiles, standInWindow, type Painted } from './gpui-stand-in'
+import {
+  allOf,
+  copyPlace,
+  openPanel,
+  sessionFiles,
+  setExtraTerminals,
+  standInWindow,
+  type Painted,
+} from './gpui-stand-in'
 import { HostTasks } from './host-tasks'
 
 const { viewport_size: windowSize } = standInWindow
@@ -98,6 +106,40 @@ test('a page that only shows a message is drawn once, since no draw of it was st
   pane.draw()
   await clock.advance(10_000)
   expect(pane.draws).toEqual([finished(1_000)])
+})
+
+test('a pane that finishes only the short draw after a stopped one gives up too, and keeps its rows', async () => {
+  const clock = new HostTasks(false)
+  const pane = await openOn(clock)
+  const { panel, draws } = pane
+  const others = [LEAD, WORKER]
+  for (const a of others) sessionFiles.set(pathOf(a), fileOf(a, NOW))
+  setExtraTerminals(others.map(a => terminalOf(a)))
+  panel.paint()
+  await panel.settle()
+  toAll(panel)
+  await panel.settle()
+  Object.assign(found(panel.paint(), 'inbox-list').scroll ?? {}, { viewport: 60, content: 100_000 })
+  panel.panel.scroll?.read()
+  pane.draw()
+  await clock.advance(10_000)
+  draws.length = 0
+  const onScreen: Painted[] = []
+  const { paint } = panel
+  panel.paint = () => {
+    const isAfterStop = draws.at(-2)?.isFinished === false
+    pane.stopNext(isAfterStop ? 0 : 1)
+    const root = paint()
+    onScreen.push(root)
+    return root
+  }
+  pane.draw()
+  await clock.advance(60_000)
+  const stops = draws.filter(d => !d.isFinished).length
+  const rows = onScreen.map(root => allOf(root).filter(n => n.id?.startsWith('row ')).length)
+
+  expect([stops, draws.at(-1)?.isFinished]).toEqual([3, false])
+  expect(Math.min(...rows)).toBeGreaterThan(0)
 })
 
 test('a second stopped draw in a row waits longer before the next, and a finished one starts the waits over', async () => {

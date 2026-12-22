@@ -1,7 +1,8 @@
 import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
 import { HELP_COPY } from '../../core/view/help'
 import { freshUi } from '../../core/view/ui-controller-types'
-import { helpShown } from '../../core/view/ui-controller-tabs'
+import type { ShownTab } from '../../core/view/tabs'
+import { helpShown, shownTab } from '../../core/view/ui-controller-tabs'
 import { HERDR_LOOK } from './controller'
 import type { LookTab } from './draw'
 import type { Followed, PageFollowed } from './follow'
@@ -123,6 +124,12 @@ export class PanePages {
     if (this.typingOn(page) === null) page.ui = { ...page.ui, typing: null }
   }
 
+  /** Closes the text field of the page or list on screen. Its draft stays. */
+  closeField(): void {
+    if (this.list) this.list.leave()
+    else this.page.ui = { ...this.page.ui, typing: null }
+  }
+
   /** Names the page on top, so a press can tell whether the page it was drawn on still is. */
   get place(): string {
     return JSON.stringify([this.top, this.isHelpShown])
@@ -218,10 +225,13 @@ export class PanePages {
     this.leftPage = from.page
   }
 
-  /** Stays on these pages, though `coming` was to show next. */
-  stay(coming: PanePages): void {
-    if (coming.page !== this.page) coming.page.leave(Date.now())
-    if (coming.list !== this.list) this.page.isGroupPicked = this.list !== null
+  /** Stays on these pages, though `coming` was to show next. `tab` is the session's own tab on screen, if one is. */
+  stay(coming: PanePages, tab: ShownTab): void {
+    const { page } = this
+    const now = Date.now()
+    if (coming.page !== page) coming.page.leave(now)
+    if (coming.list !== this.list) page.isGroupPicked = this.list !== null
+    if (this.isInboxShown && page.ui.tab !== tab) page.ui = shownTab(page.ui, tab, now)
   }
 
   /** Puts the page of session `key` on top, or one with no session. */

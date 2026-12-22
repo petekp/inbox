@@ -222,3 +222,19 @@ test('a reply being typed keeps its draft while another page shows, and shows ag
   panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
   expect(panel.panel.input?.state.value()).toBe('Ship it')
 })
+
+test('back shows a session scrolled where the person left it', async () => {
+  const panel = await openedOn(LEAD)
+  const scrollOf = () => {
+    const { scroll } = found(panel.paint(), 'inbox-list')
+    if (!scroll) throw new Error('the list takes no scroll')
+    return scroll
+  }
+  scrollOf().y = 120
+  openByName(panel, WORKER)
+  await panel.settle()
+  expect(scrollOf().y).toBe(0)
+  press(panel, 'back')
+  await panel.settle()
+  expect(scrollOf().y).toBe(120)
+})
