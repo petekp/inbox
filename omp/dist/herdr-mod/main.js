@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T10:04:48.009Z. 766374 characters follow.
+// Built at 2026-12-22T10:15:31.525Z. 766707 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -159,6 +159,9 @@ function duration(ms) {
 function ago(ms) {
   return Math.round(ms / 60000) < 1 ? "just now" : `${duration(ms)} ago`;
 }
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
 function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
@@ -243,9 +246,6 @@ function checkCounts(pr) {
 }
 function threadsWaiting(count) {
   return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
-}
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
 }
 function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
@@ -1047,11 +1047,11 @@ var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) 
 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
-var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+var previewsLabel = (there) => there === null || there.canOpenFiles ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
 function previewEffects(item, there = null) {
   if (!item.previewPage)
     return [];
-  return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
 
 // ../core/domain/press-labels.ts
@@ -1205,7 +1205,7 @@ function prSteps(item, { tracked, repo }) {
   return [{ label, step: links }];
 }
 function helpThere(help, there) {
-  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
+  const copy = help.kind === "open" ? there.canOpenFiles ? null : pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
   return copy ? { kind: "copy", ...copy } : help;
 }
 function stepThere(s, there) {
@@ -4446,7 +4446,7 @@ function lastThere(last, row) {
   const step = stepIndex === undefined ? null : Number(stepIndex);
   const hostLabel = step === null ? undefined : row.steps[step]?.hostLabel;
   const matchesStep = hostLabel !== undefined && (last.kind === "local" ? hostLabel === last.text : result.action === action && result.parts.some((p) => p.kind === "open"));
-  const isDrawnOtherwise = action === "previews" || matchesStep;
+  const isDrawnOtherwise = action === "previews" && !row.otherMachine.canOpenFiles || matchesStep;
   if (!isDrawnOtherwise)
     return last;
   const error = result.parts.find((p) => p.error !== null)?.error ?? null;
@@ -6270,6 +6270,7 @@ var OWN_INBOX_AGENTS = [AGENT_NAMES["claude-code"], AGENT_NAMES.omp];
 var opensOwnInbox = (agent) => agent !== null && OWN_INBOX_AGENTS.includes(agent);
 var OPEN_HERE_COMMAND = "/inbox here";
 var HERDR_SIZE_TEXT = "Herdr can only read files up to 1 MB";
+var TRIMMED_NOTE = "This session is too large to show in full, so its older closed items are left out.";
 var WINDOWS_TEXT = "Reading an inbox on a Windows machine from another machine is not supported yet.";
 var UPDATE_PANEL_TEXT = "Update the inbox on this computer, then start an agent in Herdr to update this panel.";
 var NAMES_SHOWN = 3;
@@ -12330,7 +12331,7 @@ function drawScopedStatus(view, showQuietStatus, asks) {
         isSelected: asks.ui.selectedKey === scopedAskId(askRow),
         actions: asks.actions,
         entry: asks.lookup(askRow.sessionKey),
-        age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
+        age: askRow.ask.at > 0 ? shortAgo(Math.max(0, asks.now - askRow.ask.at)) : null,
         context: null,
         depth,
         tree
@@ -13352,7 +13353,6 @@ var unreachableBanner = (u) => ({
   lead: `Can't reach ${u.machine}.`,
   body: "This is what its agent last published. The panel keeps trying."
 });
-var TRIMMED_NOTE = "This session is too large to show in full, so its older closed items are left out.";
 var message = (title, hint, isError = false) => ({
   is: "message",
   message: { title, hint, isError }
@@ -15692,20 +15692,25 @@ function scopedGroupKey(row, scope, directLabel) {
   return { id: rootKey ? `root:${rootKey}` : `root:${label.toLowerCase()}`, label, direct: false, sessionKey };
 }
 var askKindRank = (kind) => kind === "task" ? 1 : 0;
+function compareAskRecency(a, b) {
+  const aUnknown = a.ask.at <= 0;
+  const bUnknown = b.ask.at <= 0;
+  if (aUnknown !== bUnknown)
+    return aUnknown ? -1 : 1;
+  if (a.ask.at !== b.ask.at)
+    return b.ask.at - a.ask.at;
+  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
+}
 function compareGroupedAsks(a, b) {
   const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind);
   if (kindDiff !== 0)
     return kindDiff;
   if (a.tier !== b.tier)
     return a.tier - b.tier;
-  if (a.ask.at !== b.ask.at)
-    return b.ask.at - a.ask.at;
-  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
+  return compareAskRecency(a, b);
 }
 function compareUrgentAsks(a, b) {
-  if (a.ask.at !== b.ask.at)
-    return b.ask.at - a.ask.at;
-  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id);
+  return compareAskRecency(a, b);
 }
 function compareGroupedFindings(a, b) {
   const kindDiff = (a.finding.kind === "issue" ? 0 : 1) - (b.finding.kind === "issue" ? 0 : 1);
@@ -16015,7 +16020,7 @@ function drawScopedScreen(o) {
           actions,
           entry: lookup(row.sessionKey),
           groupLinksSession: !!o.section && (group.direct || group.sessionKey === row.sessionKey),
-          age: shortAgo(Math.max(0, now - row.ask.at)),
+          age: row.ask.at > 0 ? shortAgo(Math.max(0, now - row.ask.at)) : null,
           ...source ? { source } : {},
           context: row.goal
         }));
@@ -16083,7 +16088,7 @@ function drawScopedScreen(o) {
             isRunning: false
           },
           title: row.finding.title,
-          age: shortAgo(Math.max(0, now - row.finding.at)),
+          age: row.finding.at > 0 ? shortAgo(Math.max(0, now - row.finding.at)) : null,
           ...source ? { source } : {},
           feedback,
           settled: null,
@@ -16166,8 +16171,8 @@ function toSummaryRowFeedback(row, s) {
 }
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
-  const underAsk = item?.context ?? item?.instructions;
   const isDialog = row.type === "dialog";
+  const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
   const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
   const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
@@ -16182,7 +16187,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
     desktopOnly,
-    at: row.at ?? s.presence.lastReplyAt ?? 0,
+    at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
