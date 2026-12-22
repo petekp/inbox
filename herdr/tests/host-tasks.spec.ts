@@ -262,9 +262,11 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   const look = {
     sessionId: null,
     place: { machine: null },
+    shownView: null,
+    scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
     load() {},
     isOnScreen: () => true,
-    viewCache: { prepare() {} },
+    viewCache: { prepare() {}, turnAges() {} },
     checkLook: async () => {},
     scroll: null,
   }
@@ -288,9 +290,11 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   const look = {
     sessionId: null,
     place: { machine: null },
+    shownView: null,
+    scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
     load() {},
     isOnScreen: () => true,
-    viewCache: { prepare() {} },
+    viewCache: { prepare() {}, turnAges() {} },
     checkLook: () => {
       checks += 1
       return new Promise<void>(() => {})

@@ -1,12 +1,12 @@
 import type { SessionView } from '../../core/view/session-view'
-import { notesOf } from '../../core/view/ui-controller'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
-import { holdsOf } from '../../core/view/ui-controller-reply'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { ReadSession } from '../../core/remote/herdr-read'
+import { hasAgeTurned } from './ages'
 import { readView } from './screen'
 import { withReadShown } from './shown-press'
 import type { ShownPress } from '../../core/view/shown-press'
+import { placingTimes, viewInputsKey, viewInputsOf } from './view-inputs'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
@@ -15,16 +15,17 @@ type Shown = { read: Read; ui: UiState; shown: readonly ShownPress[]; machine: s
 
 type Views = { view: SessionView; published: SessionView }
 
-type Kept = NonNullable<Shown> & { until: number } & Views
+/** `times` are the ones `viewInputsKey` compares, and `inputsKey` its key for the state the views were built for. */
+type Kept = NonNullable<Shown> & { until: number; times: number[]; inputsKey: string } & Views
 
 /** What `prepare` uses of the look's context: a timer and a request to draw again. */
 type LookContext = { timer: { after(ms: number, fn: (cx: LookContext) => void): { cancel(): void } }; notify(): void }
 
 /**
- * The session's view for one read, one controller state and the presses the look draws applied, built once and kept
- * until the clock changes it (`readWakeAt`). Herdr stops a draw that runs past 50 ms, and an event, task or timer past
- * 500 ms, so the look builds the view in `prepare`, where its read or state changes and when the clock changes it, and
- * a draw reads it with `drawn`.
+ * The session's view for one read, what it reads of the controller's state (`viewInputsOf`) and the presses the look
+ * draws applied, built once and kept until the clock changes it (`readWakeAt`). Herdr stops a draw that runs past
+ * 50 ms, and an event, task or timer past 500 ms, so the look builds the view in `prepare`, where its read or state
+ * changes and when the clock changes it, and a draw reads it with `drawn`.
  */
 export class ViewCache {
   private kept: Kept | null = null
@@ -50,10 +51,9 @@ export class ViewCache {
   drawn(now: number, cx: LookContext): Views | null {
     const s = this.shown()
     if (s === null) return null
-    const k = this.kept
-    const isBuilt = k === null || !isSameShown(k, s)
-    const views = isBuilt ? this.build(s, now) : k
-    if (isBuilt || this.timer === null) this.wakeAt(views.until, now, cx)
+    const last = this.kept
+    const views = this.keptFor(s, now) ?? this.build(s, now)
+    if (views !== last || this.timer === null) this.wakeAt(views.until, now, cx)
     return views
   }
 
@@ -69,6 +69,14 @@ export class ViewCache {
     const now = Date.now()
     const views = isFresh ? this.build(s, now) : this.current(s, now)
     this.wakeAt(views.until, now, cx)
+  }
+
+  /** Builds the view afresh and draws, when an age it shows reads differently now than at `since`. */
+  turnAges(since: number, cx: LookContext): void {
+    const k = this.kept
+    if (k === null || !hasAgeTurned(k.read.session, k.view, k.ui.unfolded, since, Date.now())) return
+    this.prepare(cx, true)
+    cx.notify()
   }
 
   private wakeAt(until: number, now: number, cx: LookContext): void {
@@ -89,20 +97,33 @@ export class ViewCache {
   }
 
   private current(s: NonNullable<Shown>, now: number): Kept {
-    const k = this.kept
+    const k = this.keptFor(s, now)
 
-    return k !== null && isSameShown(k, s) && now < k.until ? k : this.build(s, now)
+    return k !== null && now < k.until ? k : this.build(s, now)
+  }
+
+  /** The kept views when a build for `s` would read what they were built from, now kept for its controller state. */
+  private keptFor(s: NonNullable<Shown>, now: number): Kept | null {
+    const k = this.kept
+    if (k === null || k.read !== s.read || k.shown !== s.shown || k.machine !== s.machine) return null
+    if (k.ui === s.ui) return k
+    if (k.inputsKey !== viewInputsKey(viewInputsOf(s.ui, now), k.times)) return null
+    const until = now < k.until ? (readWakeAt(s.ui, k.view, now) ?? Infinity) : k.until
+    this.kept = { ...k, ui: s.ui, until }
+
+    return this.kept
   }
 
   private build({ read, ui, shown, machine }: NonNullable<Shown>, now: number): Kept {
-    const holds = holdsOf(ui, now)
-    const published = readView(read, now, holds, notesOf(ui), machine)
-    const view = shown.length === 0 ? published : readView(withReadShown(read, shown), now, holds, notesOf(ui), machine)
-    this.kept = { read, ui, shown, machine, view, published, until: readWakeAt(ui, view, now) ?? Infinity }
+    const inputs = viewInputsOf(ui, now)
+    const viewOf = (r: Read) => readView(r, now, inputs.holds, inputs.notes, machine)
+    const readShown = withReadShown(read, shown)
+    const published = viewOf(read)
+    const view = readShown === read ? published : viewOf(readShown)
+    const times = [...placingTimes(read.session), ...(readShown === read ? [] : placingTimes(readShown.session))]
+    const until = readWakeAt(ui, view, now) ?? Infinity
+    this.kept = { read, ui, shown, machine, view, published, until, times, inputsKey: viewInputsKey(inputs, times) }
 
     return this.kept
   }
 }
-
-const isSameShown = (k: Kept, s: NonNullable<Shown>): boolean =>
-  k.read === s.read && k.ui === s.ui && k.shown === s.shown && k.machine === s.machine
