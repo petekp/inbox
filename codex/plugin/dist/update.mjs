@@ -304,9 +304,10 @@ function cutLine(line, fits) {
   if (fits(line)) return line;
   return `${cutAtWord(line, fits) ?? cutForEllipsis(line, fits)}\u2026`;
 }
+var CUT = "\u2026[cut]";
 function clipMiddle(text3, max, head) {
   if (text3.length <= max) return text3;
-  return `${text3.slice(0, head)}${NL}\u2026[cut]${NL}${text3.slice(text3.length - (max - head))}`;
+  return `${text3.slice(0, head)}${NL}${CUT}${NL}${text3.slice(text3.length - (max - head))}`;
 }
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
@@ -2599,7 +2600,7 @@ function readHelp(kind, value, name, blocks, source) {
   const isQuoted = (text3) => source === null || source.includes(text3);
   const block = value.match(/^block\s+(\d+)$/i);
   const quoted = block ? blocks[Number(block[1]) - 1] ?? "" : value.replace(/^`|`$/g, "");
-  const isFromReply = (text3) => block !== null || isQuoted(text3);
+  const isFromReply = (text3) => !text3.includes(CUT) && (block !== null || isQuoted(text3));
   if (kind === "open") {
     const path = value.replace(/^`|`$/g, "");
     const isPath = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300;
@@ -3251,15 +3252,16 @@ function ledgerBlocks(ledger) {
     `<decided>${NL4}${decided}${NL4}</decided>`
   ];
 }
-function buildPrompt(ledger, ex) {
+function exchangeBlocks(ex) {
   const person = personText(ex.person, ex.trigger);
   return [
-    ...ledgerBlocks(ledger),
     `<person>${NL4}${clipMiddle(person, 4e3, 1500)}${NL4}</person>`,
     `<activity>${NL4}${clipMiddle(ex.activity.join(NL4), 2500, 500)}${NL4}</activity>`,
-    `<reply>${NL4}${clipMiddle(numberBlocks(ex.reply), 12e3, 4e3)}${NL4}</reply>`,
-    `<screen>${NL4}${ex.screen}${NL4}</screen>`
-  ].join(NL4);
+    `<reply>${NL4}${clipMiddle(numberBlocks(ex.reply), 4e4, 12e3)}${NL4}</reply>`
+  ];
+}
+function buildPrompt(ledger, ex) {
+  return [...ledgerBlocks(ledger), ...exchangeBlocks(ex), `<screen>${NL4}${ex.screen}${NL4}</screen>`].join(NL4);
 }
 function personText(person, trigger) {
   return person ?? `(The person sent nothing. The turn was started by: ${trigger ?? "unknown"}.)`;
@@ -5423,17 +5425,27 @@ function namesSubject(ask) {
 // ../core/domain/conversation.ts
 var NL6 = "\n";
 var TRANSCRIPT_MAX = 8e4;
-var MESSAGE_MAX = 6e3;
+var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
+var FENCE2 = "```";
+function cutMessage(text3, { start, end }) {
+  if (text3.length <= start + end) return text3;
+  const [head, tail] = [text3.slice(0, start), text3.slice(text3.length - end)];
+  const isOpen2 = (part) => part.split(FENCE2).length % 2 === 0;
+  const mark = [CUT];
+  if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE2);
+  if (isOpen2(tail) && !isOpen2(head)) mark.unshift(FENCE2);
+  return [head, ...mark, tail].join(NL6);
+}
 function flattenConversation(turns) {
   const lines = [];
   for (const turn of turns) {
     const text3 = turn.text.trim();
-    const shown = turn.isVerbatim ? text3 : clip(text3, MESSAGE_MAX);
     if (turn.role === "person") {
-      if (text3 && !text3.startsWith("inbox:")) lines.push(`Person: ${shown}`);
+      if (text3 && !text3.startsWith("inbox:"))
+        lines.push(`Person: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.person)}`);
       continue;
     }
-    if (text3) lines.push(`Agent: ${shown}`);
+    if (text3) lines.push(`Agent: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.agent)}`);
     for (const line of turn.activity) lines.push(`Agent ${line}`);
   }
   const kept = [];
@@ -8378,14 +8390,7 @@ function statusBlocks({ last, asks, tasks, now }) {
   ];
 }
 function statusPrompt(input, ex) {
-  const person = personText(ex.person, ex.trigger);
-  return [
-    ...statusBlocks(input),
-    `<person>${NL4}${clipMiddle(person, 4e3, 1500)}${NL4}</person>`,
-    `<activity>${NL4}${clipMiddle(ex.activity.join(NL4), 2500, 500)}${NL4}</activity>`,
-    `<reply>${NL4}${clipMiddle(numberBlocks(ex.reply), 12e3, 4e3)}${NL4}</reply>`,
-    ...pendingChangeRule(input)
-  ].join(NL4);
+  return [...statusBlocks(input), ...exchangeBlocks(ex), ...pendingChangeRule(input)].join(NL4);
 }
 function statusMidTurnPrompt(input, turn) {
   return [

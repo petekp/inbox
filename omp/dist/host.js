@@ -824,10 +824,11 @@ function cutAtPhrase(text, fits) {
   const heads = [...text.matchAll(PHRASE_END)].map((m) => `${text.slice(0, m.index).replace(/[\s.,;:]+$/, "")}\u2026`);
   return heads.findLast(fits) ?? heads[0] ?? text;
 }
+var CUT = "\u2026[cut]";
 function clipMiddle(text, max, head) {
   if (text.length <= max)
     return text;
-  return `${text.slice(0, head)}${NL}\u2026[cut]${NL}${text.slice(text.length - (max - head))}`;
+  return `${text.slice(0, head)}${NL}${CUT}${NL}${text.slice(text.length - (max - head))}`;
 }
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
@@ -5394,7 +5395,7 @@ function readHelp(kind, value, name, blocks, source) {
   const isQuoted = (text) => source === null || source.includes(text);
   const block = value.match(/^block\s+(\d+)$/i);
   const quoted = block ? blocks[Number(block[1]) - 1] ?? "" : value.replace(/^`|`$/g, "");
-  const isFromReply = (text) => block !== null || isQuoted(text);
+  const isFromReply = (text) => !text.includes(CUT) && (block !== null || isQuoted(text));
   if (kind === "open") {
     const path = value.replace(/^`|`$/g, "");
     const isPath = /[/.~]/.test(path) && !/^[a-z]+:/i.test(path) && path.length <= 300;
@@ -6092,15 +6093,16 @@ function ledgerBlocks(ledger) {
     `<decided>${NL5}${decided}${NL5}</decided>`
   ];
 }
-function buildPrompt(ledger, ex) {
+function exchangeBlocks(ex) {
   const person = personText(ex.person, ex.trigger);
   return [
-    ...ledgerBlocks(ledger),
     `<person>${NL5}${clipMiddle(person, 4000, 1500)}${NL5}</person>`,
     `<activity>${NL5}${clipMiddle(ex.activity.join(NL5), 2500, 500)}${NL5}</activity>`,
-    `<reply>${NL5}${clipMiddle(numberBlocks(ex.reply), 12000, 4000)}${NL5}</reply>`,
-    `<screen>${NL5}${ex.screen}${NL5}</screen>`
-  ].join(NL5);
+    `<reply>${NL5}${clipMiddle(numberBlocks(ex.reply), 40000, 12000)}${NL5}</reply>`
+  ];
+}
+function buildPrompt(ledger, ex) {
+  return [...ledgerBlocks(ledger), ...exchangeBlocks(ex), `<screen>${NL5}${ex.screen}${NL5}</screen>`].join(NL5);
 }
 function personText(person, trigger) {
   return person ?? `(The person sent nothing. The turn was started by: ${trigger ?? "unknown"}.)`;
@@ -10344,19 +10346,31 @@ function namesSubject(ask) {
 var NL7 = `
 `;
 var TRANSCRIPT_MAX = 80000;
-var MESSAGE_MAX = 6000;
+var KEPT = { person: { start: 6000, end: 0 }, agent: { start: 8000, end: 16000 } };
+var FENCE2 = "```";
+function cutMessage(text, { start, end }) {
+  if (text.length <= start + end)
+    return text;
+  const [head, tail] = [text.slice(0, start), text.slice(text.length - end)];
+  const isOpen = (part) => part.split(FENCE2).length % 2 === 0;
+  const mark = [CUT];
+  if (isOpen(head) && !isOpen(tail))
+    mark.push(FENCE2);
+  if (isOpen(tail) && !isOpen(head))
+    mark.unshift(FENCE2);
+  return [head, ...mark, tail].join(NL7);
+}
 function flattenConversation(turns) {
   const lines = [];
   for (const turn of turns) {
     const text = turn.text.trim();
-    const shown = turn.isVerbatim ? text : clip(text, MESSAGE_MAX);
     if (turn.role === "person") {
       if (text && !text.startsWith("inbox:"))
-        lines.push(`Person: ${shown}`);
+        lines.push(`Person: ${turn.isVerbatim ? text : cutMessage(text, KEPT.person)}`);
       continue;
     }
     if (text)
-      lines.push(`Agent: ${shown}`);
+      lines.push(`Agent: ${turn.isVerbatim ? text : cutMessage(text, KEPT.agent)}`);
     for (const line of turn.activity)
       lines.push(`Agent ${line}`);
   }
@@ -18328,14 +18342,7 @@ function statusBlocks({ last, asks, tasks, now }) {
   ];
 }
 function statusPrompt(input, ex) {
-  const person = personText(ex.person, ex.trigger);
-  return [
-    ...statusBlocks(input),
-    `<person>${NL5}${clipMiddle(person, 4000, 1500)}${NL5}</person>`,
-    `<activity>${NL5}${clipMiddle(ex.activity.join(NL5), 2500, 500)}${NL5}</activity>`,
-    `<reply>${NL5}${clipMiddle(numberBlocks(ex.reply), 12000, 4000)}${NL5}</reply>`,
-    ...pendingChangeRule(input)
-  ].join(NL5);
+  return [...statusBlocks(input), ...exchangeBlocks(ex), ...pendingChangeRule(input)].join(NL5);
 }
 function statusMidTurnPrompt(input, turn) {
   return [

@@ -267,6 +267,7 @@ function cutLine(line, fits) {
   if (fits(line)) return line;
   return `${cutAtWord(line, fits) ?? cutForEllipsis(line, fits)}\u2026`;
 }
+var CUT = "\u2026[cut]";
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
 var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
@@ -4787,17 +4788,27 @@ code problem stuff part green current new old latest previous mentioned proposed
 // ../core/domain/conversation.ts
 var NL4 = "\n";
 var TRANSCRIPT_MAX = 8e4;
-var MESSAGE_MAX = 6e3;
+var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
+var FENCE = "```";
+function cutMessage(text3, { start, end }) {
+  if (text3.length <= start + end) return text3;
+  const [head, tail] = [text3.slice(0, start), text3.slice(text3.length - end)];
+  const isOpen2 = (part) => part.split(FENCE).length % 2 === 0;
+  const mark = [CUT];
+  if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE);
+  if (isOpen2(tail) && !isOpen2(head)) mark.unshift(FENCE);
+  return [head, ...mark, tail].join(NL4);
+}
 function flattenConversation(turns) {
   const lines = [];
   for (const turn of turns) {
     const text3 = turn.text.trim();
-    const shown = turn.isVerbatim ? text3 : clip(text3, MESSAGE_MAX);
     if (turn.role === "person") {
-      if (text3 && !text3.startsWith("inbox:")) lines.push(`Person: ${shown}`);
+      if (text3 && !text3.startsWith("inbox:"))
+        lines.push(`Person: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.person)}`);
       continue;
     }
-    if (text3) lines.push(`Agent: ${shown}`);
+    if (text3) lines.push(`Agent: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.agent)}`);
     for (const line of turn.activity) lines.push(`Agent ${line}`);
   }
   const kept = [];
