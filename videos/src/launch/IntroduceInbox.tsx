@@ -7,8 +7,8 @@ import { label } from './Picture'
 import { MARKS } from './ThreadView'
 import type { Introduction } from './timeline'
 
-/** Terminal.app's background in the session take. */
-const TERMINAL_BACKGROUND = '#1a1a1a'
+/** The pane's background in Herdr's takes. */
+const PANE_BACKGROUND = '#131618'
 
 /**
  * Beat 7's introduction of the inbox, drawn over the take in its clip's pixels. The pane slides in from the window's
@@ -48,7 +48,7 @@ export function IntroduceInbox(props: {
           top: pane.y,
           width: pane.w,
           height: pane.h,
-          backgroundColor: TERMINAL_BACKGROUND,
+          backgroundColor: PANE_BACKGROUND,
         }}
       />
       <div style={{ position: 'absolute', inset: 0, transform: `translateX(${dx}px)` }}>
@@ -103,7 +103,7 @@ export function IntroduceInbox(props: {
             position: 'absolute',
             left: pane.x + dx + pane.w - px(150),
             top: pane.y - px(22),
-            opacity: clamp01(named * 2) * ending,
+            opacity: clamp01(named * 2) * (1 - clamp01((t - intro.rowAt) / 0.2)),
             transformOrigin: '50% 50%',
             transform: `scale(${0.5 + 0.5 * named})`,
             padding: `${px(4)}px ${px(18)}px`,
@@ -138,7 +138,7 @@ export function IntroduceInbox(props: {
             style={{
               position: 'absolute',
               left: asked.x + asked.w - px(130),
-              top: asked.y + asked.h - px(44),
+              top: asked.y + asked.h,
               opacity: marked,
               padding: `${px(2)}px ${px(12)}px`,
               borderRadius: px(8),

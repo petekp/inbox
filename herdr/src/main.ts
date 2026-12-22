@@ -59,6 +59,7 @@ import { InsetWraps } from './inset-wraps'
 import { ReflowHold } from './reflow-hold'
 import { HeldFades } from './held-fades'
 import { Heights, zoomOf } from './heights'
+import { PaneWidth } from './pane-width'
 import type { TimeLeft } from './time-left'
 import { MessageLook } from './paint-message'
 import { ListScroll } from './paint-list'
@@ -75,17 +76,13 @@ import { ViewCache } from './view-cache'
 import type { ShownPress } from '../../core/view/shown-press'
 import { LookReports } from './look-reports'
 import { isPaneShown, ownPaneId } from './status-look'
-import { startBackground } from './background'
+import { checkingOf, startBackground } from './background'
 import { startPanelRequests } from './panel-requests'
 import { labelOwnPanel } from './own-panel-label'
 
 const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
 
-/**
- * Whether `herdr-app check` is loading the mod. Herdr apps before `checking()` have no such export, and a mod that
- * names a missing export in an import fails to load, so this reads it from the module.
- */
-const isChecking = (): boolean => (herdr as { checking?: () => boolean }).checking?.() ?? false
+const isChecking = checkingOf(herdr)
 
 type Timer = { cancel(): void }
 
@@ -109,6 +106,7 @@ export default class Inbox extends View {
   shownAt = Date.now()
   isOpened = false
   paneWidth = Infinity
+  width = new PaneWidth(herdr, () => this.pane, isChecking)
   listHeight: number | null = null
   /** The controller states of the sessions the look left, by session id, and their presses still out. */
   left: Record<string, LeftSession> = {}
@@ -331,6 +329,7 @@ export default class Inbox extends View {
   }
 
   close(): Promise<void> {
+    this.width.close()
     return this.checkLook(true)
   }
 

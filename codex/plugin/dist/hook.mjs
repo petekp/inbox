@@ -583,29 +583,9 @@ function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
 }
 
-// ../core/domain/ask-match.ts
+// ../core/domain/ask-words.ts
 function words2(text3) {
   return text3.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-}
-var folded = (text3) => text3.normalize("NFKC").trim().toLowerCase();
-function recommendedOption(options, rec) {
-  if (!rec) return null;
-  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
-  if (exact !== void 0) return exact;
-  const named = new Set(words2(rec));
-  let best = null;
-  for (const option of options) {
-    const w = words2(option);
-    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
-  }
-  const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
-  const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
-  return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
-}
-var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
-function isQuestionBack(answer) {
-  const text3 = answer.trim();
-  return text3.endsWith("?") && QUESTION_WORD.test(text3);
 }
 var FILLER = /* @__PURE__ */ new Set([
   "the",
@@ -626,16 +606,6 @@ var FILLER = /* @__PURE__ */ new Set([
 ]);
 function keyWords(text3) {
   return new Set(words2(text3).filter((w) => new RegExp("\\p{N}", "u").test(w) || w.length > 2 && !FILLER.has(w)));
-}
-function restates(a, b) {
-  return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
-}
-function sharesKeyWords(x, y) {
-  const fewer = Math.min(x.size, y.size);
-  const shared = [...x].filter((w) => y.has(w)).length;
-  const numbers = (words3) => [...words3].filter((w) => new RegExp("\\p{N}", "u").test(w)).sort().join(" ");
-  if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y)) return false;
-  return fewer >= 2 ? shared / fewer >= 0.7 : null;
 }
 var GENERIC = /* @__PURE__ */ new Set([
   "which",
@@ -687,6 +657,7 @@ var GENERIC = /* @__PURE__ */ new Set([
   "instead",
   "yet"
 ]);
+var STATES = /* @__PURE__ */ new Set(["new", "current", "existing", "old", "previous"]);
 var SYNONYMS = [
   ["vanish", "disappear"],
   ["remove", "delete"],
@@ -697,6 +668,49 @@ var MEANING = new Map(SYNONYMS.flatMap((group) => group.map((w) => [stem(w), ste
 function meaningOf(word) {
   const s = stem(word);
   return MEANING.get(s) ?? s;
+}
+
+// ../core/domain/ask-request.ts
+var ASKING = /* @__PURE__ */ new Set([
+  ...GENERIC,
+  ...FILLER,
+  ..."a an i we me it is be do of s d ok okay ready please approve approval go ahead old previous live send".split(" ")
+]);
+for (const word of ["when", "how", "why", "who"]) ASKING.delete(word);
+var QUALIFIERS = new Set([...STATES, "live", "all"].map(meaningOf));
+var ACTIONS_LEFT_OUT = new Set(["approve", "send"].map(meaningOf));
+var PLACING = new Set(["host", "store", "put", "place", "locate", "region", "location"].map(meaningOf));
+
+// ../core/domain/ask-match.ts
+var folded = (text3) => text3.normalize("NFKC").trim().toLowerCase();
+function recommendedOption(options, rec) {
+  if (!rec) return null;
+  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
+  if (exact !== void 0) return exact;
+  const named = new Set(words2(rec));
+  let best = null;
+  for (const option of options) {
+    const w = words2(option);
+    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
+  }
+  const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
+  const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
+  return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
+}
+var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
+function isQuestionBack(answer) {
+  const text3 = answer.trim();
+  return text3.endsWith("?") && QUESTION_WORD.test(text3);
+}
+function restates(a, b) {
+  return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b);
+}
+function sharesKeyWords(x, y) {
+  const fewer = Math.min(x.size, y.size);
+  const shared = [...x].filter((w) => y.has(w)).length;
+  const numbers = (words3) => [...words3].filter((w) => new RegExp("\\p{N}", "u").test(w)).sort().join(" ");
+  if (numbers(x) !== "" && numbers(y) !== "" && numbers(x) !== numbers(y)) return false;
+  return fewer >= 2 ? shared / fewer >= 0.7 : null;
 }
 var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
@@ -2513,6 +2527,20 @@ function inPrOrder(prs, ranked = []) {
     (a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref)
   );
 }
+var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
+function readableComment(body) {
+  return body.replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
+}
+function commentLine(body) {
+  return readableComment(body).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>)\s*/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ");
+}
+var THREAD_TITLE_CHARS = 120;
+function commentParts(body) {
+  const text3 = readableComment(body);
+  const [first = "", ...more] = text3.split("\n");
+  const head = commentLine(first).trim();
+  return { head, rest: head.length > THREAD_TITLE_CHARS ? text3 : more.join("\n").trim() };
+}
 
 // ../core/domain/glab-hosts.ts
 var READ_GLAB_HOSTS = `
@@ -2840,6 +2868,7 @@ function prMarkId(ref) {
 }
 var RANK_AGAIN_ID = "pr:order";
 var PR_REFRESH_ID = "pr:refresh";
+var PR_QUOTE_CHARS = 1200;
 function threadSentIn(lastActions) {
   return (pr, t) => {
     const last = lastActions[prThreadId(pr, t)];
@@ -3777,10 +3806,25 @@ function drawnChecks(checks) {
     return isCounted2 ? [{ name: c.name, bucket: c.bucket, url: null }] : [];
   });
 }
+function drawnComment(body) {
+  if (body.length <= PR_QUOTE_CHARS) return body;
+  const text3 = readableComment(body);
+  const [firstLine = ""] = text3.split("\n");
+  const { rest } = commentParts(text3);
+  const quote = clipLabel(rest, PR_QUOTE_CHARS);
+  const isFirstLineInQuote = rest === text3;
+  return isFirstLineInQuote ? quote : `${firstLine}
+${quote}`;
+}
+var drawnThread = (t) => ({
+  ...t,
+  body: drawnComment(t.body),
+  reply: t.reply && { ...t.reply, body: clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS) }
+});
 function withDrawnPrData(s) {
   const drawn = (pr) => {
     const isOffTab = pr.ref !== s.prViews.branchRef && isLeftOut(s.prViews, pr.ref, s.ledger.madePrs);
-    return isOffTab ? { ...pr, checks: [], threads: [] } : { ...pr, checks: drawnChecks(pr.checks), threads: waitingThreads(pr) };
+    return isOffTab ? { ...pr, checks: [], threads: [] } : { ...pr, checks: drawnChecks(pr.checks), threads: waitingThreads(pr).map(drawnThread) };
   };
   const views = Object.fromEntries(Object.entries(s.prViews.views).map(([ref, pr]) => [ref, drawn(pr)]));
   return { ...s, prViews: { ...s.prViews, views } };

@@ -1,10 +1,7 @@
 import type { Closed, ClosedFinding, Item } from '../../types'
 import type { Update } from './reply-parse'
-import { stem } from './status-limits'
-
-export function words(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
-}
+import { rewordsRequest } from './ask-request'
+import { contrasts, GENERIC, keyWords, meaningOf, words } from './ask-words'
 
 const folded = (text: string) => text.normalize('NFKC').trim().toLowerCase()
 
@@ -41,28 +38,6 @@ export function isQuestionBack(answer: string): boolean {
   return text.endsWith('?') && QUESTION_WORD.test(text)
 }
 
-const FILLER = new Set([
-  'the',
-  'and',
-  'for',
-  'with',
-  'use',
-  'into',
-  'from',
-  'that',
-  'this',
-  'your',
-  'you',
-  'should',
-  'make',
-  'add',
-  'all',
-])
-
-export function keyWords(text: string): Set<string> {
-  return new Set(words(text).filter(w => /\p{N}/u.test(w) || (w.length > 2 && !FILLER.has(w))))
-}
-
 export function restates(a: string, b: string): boolean {
   return sharesKeyWords(keyWords(a), keyWords(b)) ?? sameAsk(a, b)
 }
@@ -82,107 +57,6 @@ function sharesKeyWords(x: Set<string>, y: Set<string>): boolean | null {
   if (numbers(x) !== '' && numbers(y) !== '' && numbers(x) !== numbers(y)) return false
 
   return fewer >= 2 ? shared / fewer >= 0.7 : null
-}
-
-/**
- * Key words that fit an ask or a finding about anything, so they never tell two apart: question words, verbs of
- * choosing, auxiliaries, words that point at the thing in context, and adverbs of time.
- */
-const GENERIC = new Set([
-  'which',
-  'what',
-  'how',
-  'when',
-  'where',
-  'whether',
-  'why',
-  'who',
-  'pick',
-  'choose',
-  'select',
-  'prefer',
-  'want',
-  'decide',
-  'need',
-  'like',
-  'are',
-  'was',
-  'were',
-  'been',
-  'being',
-  'can',
-  'could',
-  'would',
-  'will',
-  'shall',
-  'might',
-  'may',
-  'must',
-  'does',
-  'did',
-  'has',
-  'have',
-  'had',
-  'new',
-  'current',
-  'existing',
-  'its',
-  'our',
-  'their',
-  'now',
-  'still',
-  'also',
-  'just',
-  'again',
-  'already',
-  'instead',
-  'yet',
-])
-
-const STATES = new Set(['new', 'current', 'existing', 'old', 'previous'])
-const QUESTIONS = new Set(['how', 'when', 'where', 'why', 'who', 'whether'])
-const PAST = new Set(['was', 'were', 'did', 'had'])
-const FUTURE = new Set(['will', 'shall'])
-
-/**
- * Pairs of word groups that tell two asks apart when one ask's own words hold a word from one group and the other's
- * hold a word from the other: "Migrate new accounts to SSO?" and "Migrate existing accounts to SSO?" are two asks.
- */
-const CONTRASTS: [ReadonlySet<string>, ReadonlySet<string>][] = [
-  [STATES, STATES],
-  [QUESTIONS, QUESTIONS],
-  [PAST, FUTURE],
-]
-
-function contrasts(x: Set<string>, y: Set<string>): boolean {
-  const onlyX = [...x].filter(w => !y.has(w))
-  const onlyY = [...y].filter(w => !x.has(w))
-  const holds = (own: string[], group: ReadonlySet<string>) => own.some(w => group.has(w))
-
-  return CONTRASTS.some(
-    ([one, other]) => (holds(onlyX, one) && holds(onlyY, other)) || (holds(onlyX, other) && holds(onlyY, one)),
-  )
-}
-
-/**
- * Groups of words that name the same thing in an ask or a finding about code, so swapping one for another keeps the
- * subject. Each word is matched by its stem, so "vanished" counts as "vanish". A group holds only words that mean the
- * same in every context: a pair like "slow" and "laggy" stays out when one can name a different problem.
- */
-const SYNONYMS = [
-  ['vanish', 'disappear'],
-  ['remove', 'delete'],
-  ['folder', 'directory', 'directories'],
-  ['config', 'configuration'],
-]
-
-const MEANING = new Map(SYNONYMS.flatMap(group => group.map(w => [stem(w), stem(group[0]!)])))
-
-/** A word cut to its stem, with a SYNONYMS word replaced by the first word of its group. */
-function meaningOf(word: string): string {
-  const s = stem(word)
-
-  return MEANING.get(s) ?? s
 }
 
 /**
@@ -274,16 +148,20 @@ export function sameAsk(a: string, b: string): boolean {
  * prefer?" from one dialog are two questions.
  */
 export function matchOpen(
-  items: Pick<Item, 'id' | 'kind' | 'ask'>[],
+  items: (Item | Closed)[],
   a: Update['added'][number],
   sameBatch: ReadonlySet<string> = new Set(),
+  turn?: number,
 ): number {
-  return items.findIndex(
-    i =>
-      i.id === a.label ||
-      sameAsk(i.ask, a.ask) ||
-      (!sameBatch.has(i.id) && i.kind === a.kind && restates(i.ask, a.ask)),
-  )
+  const direct = items.findIndex(i => i.id === a.label || sameAsk(i.ask, a.ask))
+  if (direct >= 0) return direct
+
+  return items.findIndex(i => {
+    if (sameBatch.has(i.id) || i.kind !== a.kind) return false
+    const item = 'from' in i ? i : i.item
+
+    return item?.from === 'record' && item.turn === turn ? rewordsRequest(item, a) : restates(i.ask, a.ask)
+  })
 }
 
 /**
@@ -324,12 +202,15 @@ export function repeatsClosed(
   a: Update['added'][number],
   since: number,
   closedFindings: ClosedFinding[] = [],
+  turn?: number,
 ): boolean {
-  const recent = closed.filter(c => c.at >= since && !isAskedForChoices(c))
-  const settled = closed.filter(c => c.at < since && c.how !== 'expired')
+  const isRecent = (c: Closed) =>
+    c.at >= since || (c.item?.from === 'record' && c.item.turn === turn && c.how !== 'answered')
+  const recent = closed.filter(c => isRecent(c) && !isAskedForChoices(c))
+  const settled = closed.filter(c => !isRecent(c) && c.how !== 'expired')
 
   return (
-    matchOpen(recent, a) >= 0 ||
+    matchOpen(recent, a, undefined, turn) >= 0 ||
     (a.label !== null && recent.some(c => c.label === a.label)) ||
     settled.some(c => repeatsSettled(c, a)) ||
     dismissedFindingOf(closedFindings, a.ask) !== undefined

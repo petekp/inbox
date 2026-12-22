@@ -12,6 +12,7 @@ import type { ReflowHold } from './reflow-hold'
 import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
 import type { LastDraw } from './controller'
 import { helpBlocks, scopeHelpOf } from './draw-help'
+import { bannerBlocks } from './draw-scoped-tree'
 import type { TabCell } from './draw'
 import { FetchedReads, fittedScreen } from './fetched'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
@@ -27,6 +28,7 @@ import type { ListScroll } from './paint-list'
 import type { MessageLook } from './paint-message'
 import { onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
+import type { PaneWidth } from './pane-width'
 import type { PressQueue } from './press-queue'
 import type { Followed } from './follow'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -56,6 +58,7 @@ type InboxRenderHost = {
   place: { machine: string | null }
   unreachable: Unreachable | null
   paneWidth: number
+  width: PaneWidth
   listHeight: number | null
   shownAt: number
   queue: PressQueue
@@ -235,10 +238,12 @@ export function renderInboxView(
     reflow: host.reflow,
     idScope: '',
   }
-  const root = rootScreenEl(
-    t,
-    onSize(host, 'paneWidth', s => s.width),
-  )
+  host.width.windowWidth = window.viewport_size().width
+  const takeWidth = onSize(host, 'paneWidth', s => s.width)
+  const root = rootScreenEl(t, (size, sizeCx) => {
+    host.width.measured(size.width, sizeCx)
+    takeWidth(size, sizeCx)
+  })
   if (!isZoomed && screen?.is === 'message' && !ui.isHelpShown) {
     host.timeLeft = new Map()
     host.tracksOf = ''
@@ -262,7 +267,7 @@ export function renderInboxView(
   const sourceBlocks = helpShown
     ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey))
     : scoped
-      ? scoped.blocks
+      ? [...bannerBlocks(scoped.banners), ...scoped.blocks]
       : inboxScreen
         ? inboxScreen.blocks
         : []
@@ -342,7 +347,7 @@ export function renderInboxView(
     footerExtra,
     listPlace,
     tabs,
-    banners: scoped ? scoped.banners : screen?.is === 'inbox' ? screen.banners : [],
+    banners: screen?.is === 'inbox' ? screen.banners : [],
     trimmedNote: !isZoomed && screen?.is === 'inbox' ? screen.trimmedNote : null,
     blocks: moved.blocks,
     isHelpShown: helpShown,

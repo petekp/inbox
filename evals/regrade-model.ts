@@ -1,20 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { transcriptCatchUpPrompt } from '../core/domain/catch-up-text'
 import { conversationRead } from '../core/domain/conversation'
-import { screenText } from '../core/domain/inbox-text'
-import { EMPTY, upgradeLedger } from '../core/domain/ledger'
-import { buildPrompt, systemText } from '../core/domain/ledger-prompt'
+import { systemText } from '../core/domain/ledger-prompt'
 import { applyCatchUp, applyExchangeUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
-import type { Exchange, Ledger } from '../types'
 import { sha256 } from './eval-receipts'
 import { readCases } from './harness'
 import { HOSTS, isOverLimitAnswer, limitMs, selectAgents } from './model-agents'
 import type { Agent } from './model-agents'
+import { inputs, NOW, type Case as ModelCase } from './model-case'
 import { failures, maskedAsks } from './model-checks'
-import type { Check } from './model-checks'
 import {
   checkTextHashes,
   classifyFlip,
@@ -27,19 +23,9 @@ import {
 } from './regrade-report'
 import type { RegradeEntry, RegradeMode, RegradeResult } from './regrade-report'
 
-const NOW = 100
-const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
+export type { ModelCase }
 
-export type ModelCase = {
-  name: string
-  about: string
-  ledger: Partial<Ledger>
-  exchange: Partial<Omit<Exchange, 'screen'>>
-  screen?: { isOpen: boolean; tab?: string; isPage?: boolean }
-  catchUp?: string
-  checks: Check[]
-  min?: Partial<Record<Agent, number>>
-}
+const ALL_AGENTS: Agent[] = ['claude', 'codex', 'agy']
 
 type SavedModelRun = {
   agent: string
@@ -66,30 +52,16 @@ export type ModelReceipt = {
 
 const isModelAgent = (a: string): a is Agent => a === 'claude' || a === 'codex' || a === 'agy'
 
-function caseInputsOf(agent: Agent, c: ModelCase) {
-  const ledger = upgradeLedger({ ...EMPTY, ...c.ledger } as Ledger)
-  const ex: Exchange = {
-    person: null,
-    trigger: null,
-    activity: [],
-    reply: '',
-    turn: ledger.turn,
-    press: null,
-    tasks: [],
-    screen: screenText(
-      HOSTS[agent],
-      c.screen?.isOpen ?? false,
-      c.screen?.tab === undefined ? null : { label: c.screen.tab, isPage: c.screen.isPage ?? false },
-    ),
-    ...c.exchange,
-  }
-  const prompt =
-    c.catchUp === undefined ? buildPrompt(ledger, ex) : transcriptCatchUpPrompt(ledger, ex.screen, c.catchUp)
-  const inputSha = sha256(
-    JSON.stringify({ ledger: c.ledger, exchange: c.exchange, screen: c.screen, catchUp: c.catchUp }),
+const modelInputSha = (c: ModelCase) =>
+  sha256(
+    JSON.stringify({
+      ledger: c.ledger,
+      recordQuestion: c.recordQuestion,
+      exchange: c.exchange,
+      screen: c.screen,
+      catchUp: c.catchUp,
+    }),
   )
-  return { ledger, ex, prompt, inputSha }
-}
 
 /**
  * Regrades one or more in-memory Model receipts against `cases` under `mode`. Enforces expected-run completeness,
@@ -97,7 +69,7 @@ function caseInputsOf(agent: Agent, c: ModelCase) {
  */
 export function regradeModelReceipts(receipts: ModelReceipt[], cases: ModelCase[], mode: RegradeMode): RegradeResult {
   const byName = new Map(cases.map(c => [c.name, c]))
-  const allPromptsSha = sha256(JSON.stringify(cases.flatMap(c => ALL_AGENTS.map(a => caseInputsOf(a, c).prompt))))
+  const allPromptsSha = sha256(JSON.stringify(cases.flatMap(c => ALL_AGENTS.map(a => inputs(a, c).prompt))))
   const systemSha: Record<Agent, string> = {
     claude: sha256(systemText(HOSTS.claude)),
     codex: sha256(systemText(HOSTS.codex)),
@@ -153,7 +125,8 @@ export function regradeModelReceipts(receipts: ModelReceipt[], cases: ModelCase[
         skip(`systemText for ${r.agent} changed or missing`)
         continue
       }
-      const { ledger, ex, inputSha } = caseInputsOf(r.agent, c)
+      const { ledger, ex } = inputs(r.agent, c)
+      const inputSha = modelInputSha(c)
       const savedInputSha = receipt.caseInputs?.[`${r.agent} ${r.name}`]
       if (
         savedInputSha !== undefined

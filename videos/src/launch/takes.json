@@ -2,40 +2,52 @@
   "side-by-side-terminal": {
     "src": "launch/takes/side-by-side-terminal.mp4",
     "width": 2620,
-    "height": 1760,
-    "window": [0, 25, 1024, 688],
-    "beatStartsAt": 2.0093
+    "height": 1740,
+    "window": [0.0, 25.0, 1024.0, 680.0],
+    "beatStartsAt": 2.1094
   },
   "side-by-side-desktop": {
     "src": "launch/takes/side-by-side-desktop.mp4",
     "width": 2620,
-    "height": 1548,
-    "window": [0, 25, 1024, 605],
-    "beatStartsAt": 2.0382
+    "height": 1758,
+    "window": [0, 25, 1024, 687],
+    "beatStartsAt": 2.1407
   },
   "side-by-side-codex": {
     "src": "launch/takes/side-by-side-codex.mp4",
     "width": 2620,
-    "height": 1552,
-    "window": [0, 25, 1024, 607],
-    "beatStartsAt": 2.0143
+    "height": 1760,
+    "window": [0, 25, 1024, 688],
+    "beatStartsAt": 2.0608
   },
-  "session": {
-    "src": "launch/takes/session.mp4",
+  "question": {
+    "src": "launch/takes/question.mp4",
     "width": 2620,
     "height": 1760,
-    "window": [0.0, 26.0, 1024.0, 688.0]
+    "window": [0.0, 25.0, 1024.0, 688.0]
   },
-  "session2": {
-    "src": "launch/takes/session2.mp4",
+  "answer": {
+    "src": "launch/takes/answer.mp4",
     "width": 2620,
-    "height": 1740,
-    "window": [0, 25, 1024, 680]
+    "height": 1760,
+    "window": [0.0, 25.0, 1024.0, 688.0]
   },
-  "prs": {
-    "src": "launch/takes/prs.mp4",
+  "findings": {
+    "src": "launch/takes/findings.mp4",
     "width": 2620,
-    "height": 1740,
-    "window": [0, 25, 1024, 680]
+    "height": 1760,
+    "window": [0.0, 25.0, 1024.0, 688.0]
+  },
+  "chat": {
+    "src": "launch/takes/chat.mp4",
+    "width": 2620,
+    "height": 1760,
+    "window": [0.0, 25.0, 1024.0, 688.0]
+  },
+  "status": {
+    "src": "launch/takes/status.mp4",
+    "width": 2620,
+    "height": 1760,
+    "window": [0.0, 25.0, 1024.0, 688.0]
   }
 }

@@ -11,6 +11,8 @@ import { isAbsolutePath } from '../domain/local-paths'
 /**
  * A published session file, read. `missing`: no file, as before the host's first write or after the session ended.
  * `torn`: not JSON, which a read mid-write can give, so the look reads again. `newer`: a format from a newer host.
+ * `too-large`: over the size Herdr's `readTextFile` reads. `refused`: its content is not a session this build knows, with
+ * what is wrong. `read-failed`: the read itself failed, with Herdr's error.
  * `signInHost`: the host the look names in a sign-in step, or the host's agent when the look does not know its id.
  * `isTrimmed`: the host left out older closed items to keep the file under the 1 MiB Herdr's `readTextFile` reads.
  * `published`: the session as its host holds it, which a look hashes a row's version from, as `asSaved` says. `session`
@@ -54,7 +56,9 @@ export type ReadSession =
   | { is: 'missing' }
   | { is: 'torn' }
   | { is: 'newer'; format: number }
+  | { is: 'too-large' }
   | { is: 'refused'; reason: string }
+  | { is: 'read-failed'; reason: string }
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 
@@ -120,16 +124,20 @@ export function readSession(text: string | null): ReadSession {
 const TORN_RETRY_MS = 30
 const TORN_RETRIES = 5
 
-/** Reads the session file at `path`, again after a torn read. A read that fails is refused with its reason. */
+/** Herdr's `readTextFile` fails with these words when a file is over its limit, on this computer, another or WSL. */
+export const isTooLargeError = (error: unknown): boolean => /exceeds (?:the )?1 MiB/.test(String(error))
+
+const failedRead = (error: unknown): ReadSession =>
+  isTooLargeError(error) ? { is: 'too-large' } : { is: 'read-failed', reason: String(error) }
+
+/** Reads the session file at `path`, again after a torn read. */
 export async function readSessionFile(
   read: (path: string) => Promise<string | null>,
   path: string,
   sleep: (ms: number) => Promise<unknown>,
 ): Promise<ReadSession> {
   for (let n = 0; ; n++) {
-    const text = await read(path).catch((e: unknown) => e)
-    const got =
-      typeof text === 'string' || text === null ? readSession(text) : { is: 'refused' as const, reason: String(text) }
+    const got = await read(path).then(readSession, failedRead)
     if (got.is !== 'torn' || n >= TORN_RETRIES) return got
     await sleep(TORN_RETRY_MS)
   }

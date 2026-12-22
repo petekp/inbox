@@ -35,6 +35,12 @@ type App = {
   watchFolder(path: string): Promise<readonly string[]> & { cancel?(): void }
 }
 
+/**
+ * Whether `herdr-app check` is loading the mod. Herdr apps before `checking()` have no such export, and a mod that
+ * names a missing export in an import fails to load, so this reads it from the module.
+ */
+export const checkingOf = (app: { checking?: () => boolean }) => (): boolean => app.checking?.() ?? false
+
 /** How long the loop that watches the sessions folder waits for its watch before it renews its lease. */
 export const WATCH_SLICE_MS = READ_LEASE_MS / 4
 const WATCH = 'sessions folder watch'

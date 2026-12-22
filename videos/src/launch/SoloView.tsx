@@ -17,7 +17,7 @@ import { label, Picture } from './Picture'
 import TAKES from './takes.json'
 import type { ThreadStarts } from './thread'
 import { ThreadView } from './ThreadView'
-import { takeClip, WINDOWS } from './timeline'
+import { takeClip, WINDOW_CORNER, WINDOWS } from './timeline'
 import type { Placed, SoloBeat } from './timeline'
 
 export const TAKE_INFO = TAKES as Record<string, TakeInfo | undefined>
@@ -30,7 +30,7 @@ export const toClip = (take: string | undefined, clipWidth: number) =>
  * As beat 7 starts, the drawn thread leaves in `leaves` seconds, and the footage arrives from `from` over `arrives`
  * seconds, so the two barely overlap.
  */
-const THREAD_TO_FOOTAGE = { leaves: 0.35, from: 0.25, arrives: 0.45 }
+const THREAD_TO_FOOTAGE = { leaves: 0.35, from: 0.18, arrives: 0.45 }
 
 export function SoloView(props: {
   beat: Placed & SoloBeat
@@ -92,6 +92,7 @@ export function SoloView(props: {
             position: 'absolute',
             width: clipSize.w,
             height: clipSize.h,
+            borderRadius: WINDOW_CORNER,
             overflow: 'hidden',
             transformOrigin: '0 0',
             transform: `translate(${at.x - PICTURE.x}px, ${at.y - PICTURE.y}px) scale(${at.scale * (1.03 - 0.03 * arriving)})`,

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-21T18:14:35.356Z. 760936 characters follow.
+// Built at 2026-12-22T04:47:38.590Z. 770189 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -805,32 +805,9 @@ function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
 }
 
-// ../core/domain/ask-match.ts
+// ../core/domain/ask-words.ts
 function words2(text) {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-}
-var folded = (text) => text.normalize("NFKC").trim().toLowerCase();
-function recommendedOption(options, rec) {
-  if (!rec)
-    return null;
-  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
-  if (exact !== undefined)
-    return exact;
-  const named = new Set(words2(rec));
-  let best = null;
-  for (const option of options) {
-    const w = words2(option);
-    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x)))
-      best = option;
-  }
-  const label = (text) => text.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
-  const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
-  return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
-}
-var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
-function isQuestionBack(answer) {
-  const text = answer.trim();
-  return text.endsWith("?") && QUESTION_WORD.test(text);
 }
 var FILLER = new Set([
   "the",
@@ -913,6 +890,46 @@ var MEANING = new Map(SYNONYMS.flatMap((group) => group.map((w) => [stem(w), ste
 function meaningOf(word) {
   const s = stem(word);
   return MEANING.get(s) ?? s;
+}
+
+// ../core/domain/ask-request.ts
+var CLAUSE_OPENERS = new Set(["before", "after", "once", "when", "if", "because", "since", "until", "while"]);
+var PREPOSITIONS = new Set(["to", "into", "onto", "in", "on", "for", "with", "via", "by", "from", "at", "as"]);
+var JOINS = new Set(["and", "or", "then"]);
+var ASKING = new Set([
+  ...GENERIC,
+  ...FILLER,
+  ..."a an i we me it is be do of s d ok okay ready please approve approval go ahead old previous live send".split(" ")
+]);
+for (const word of ["when", "how", "why", "who"])
+  ASKING.delete(word);
+var QUALIFIERS = new Set([...STATES, "live", "all"].map(meaningOf));
+var ACTIONS_LEFT_OUT = new Set(["approve", "send"].map(meaningOf));
+var PLACING = new Set(["host", "store", "put", "place", "locate", "region", "location"].map(meaningOf));
+
+// ../core/domain/ask-match.ts
+var folded = (text) => text.normalize("NFKC").trim().toLowerCase();
+function recommendedOption(options, rec) {
+  if (!rec)
+    return null;
+  const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
+  if (exact !== undefined)
+    return exact;
+  const named = new Set(words2(rec));
+  let best = null;
+  for (const option of options) {
+    const w = words2(option);
+    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x)))
+      best = option;
+  }
+  const label = (text) => text.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
+  const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
+  return best ?? (byLabel ? options.find((o) => label(o) === byLabel) ?? null : null);
+}
+var QUESTION_WORD = /^\s*(?:what|why|how|which|where|when|who)\b/i;
+function isQuestionBack(answer) {
+  const text = answer.trim();
+  return text.endsWith("?") && QUESTION_WORD.test(text);
 }
 var PASSING_ON = new Set(["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf));
 var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
@@ -6353,25 +6370,85 @@ function resolveScope(tree, scope) {
   return out;
 }
 
-// ../core/view/scoped-view.ts
-function scopedRowKey(sessionKey, rowId) {
-  return `${sessionKey}/${rowId}`;
+// ../core/domain/client-features.ts
+var CLIENT_IDS = ["claude-code", "codex", "omp", "antigravity"];
+var isClientId = (id) => CLIENT_IDS.some((known) => known === id);
+var AGENT_NAMES = {
+  "claude-code": "Claude",
+  codex: "Codex",
+  omp: "omp",
+  antigravity: "Antigravity"
+};
+var agentNameOfApp = (app) => typeof app === "string" && isClientId(app) ? AGENT_NAMES[app] : null;
+
+// ../core/view/degraded.ts
+var OWN_INBOX_AGENTS = [AGENT_NAMES["claude-code"], AGENT_NAMES.omp];
+var opensOwnInbox = (agent) => agent !== null && OWN_INBOX_AGENTS.includes(agent);
+var OPEN_HERE_COMMAND = "/inbox here";
+var HERDR_SIZE_TEXT = "Herdr can only read files up to 1 MB";
+var WINDOWS_TEXT = "Reading an inbox on a Windows machine from another machine is not supported yet.";
+var UPDATE_PANEL_TEXT = "Update the inbox on this computer, then start an agent in Herdr to update this panel.";
+var NAMES_SHOWN = 3;
+var NAME_MAX = 40;
+function namesText(names) {
+  const quoted = names.map((name) => `"${clipLabel(name, NAME_MAX)}"`);
+  const shown = quoted.length > NAMES_SHOWN ? quoted.slice(0, NAMES_SHOWN - 1) : quoted;
+  const hidden = quoted.length - shown.length;
+  const parts = hidden > 0 ? [...shown, `${hidden} more`] : shown;
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
 }
-function degradedNotice(sources) {
-  const hosts = sources.filter((d) => d.cause === "unreachable").map((d) => d.host);
-  const unreadable = new Set(sources.filter((d) => d.cause === "unreadable").flatMap((d) => d.affectedSessionKeys)).size;
-  const reach = hosts.length > 0 ? `Can't reach ${hosts.join(", ")}.` : null;
-  const read = unreadable > 0 ? `Can't read ${unreadable} session${unreadable === 1 ? "" : "s"}.` : null;
-  const lead = [reach, read].filter((part) => part !== null).join(" ");
-  if (read === null)
-    return {
-      lead,
-      body: "Showing the last published state for unreachable sessions. Nothing else is marked clear until they answer."
-    };
-  return {
-    lead,
-    body: "Showing the last state read from these sessions. If an agent writes a newer format, update the inbox. Nothing else is marked clear until they can be read."
-  };
+function openThereText(isOne, canOpen) {
+  if (canOpen)
+    return isOne ? `In its terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : `In each terminal, type "${OPEN_HERE_COMMAND}" to open it there.`;
+  return isOne ? "To see what its agent needs, read its terminal." : "To see what each agent needs, read its terminal.";
+}
+var MAY_MISS_ROWS = "This page may be missing its latest rows.";
+var UNREADABLE_NOTICES = {
+  newer: ({ names, isOne }) => ({
+    lead: `This panel is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`
+  }),
+  "too-large": ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `The inbox for ${names} is too large to show here.` : `The inboxes for ${names} are too large to show here.`,
+    body: `${HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
+  }),
+  damaged: ({ names, isOne }) => ({
+    lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
+    body: `${MAY_MISS_ROWS} ${isOne ? "Send its agent a message, and it writes a new file after it replies." : "Send each agent a message, and it writes a new file after it replies."}`
+  }),
+  "read-failed": ({ names, isOne, canOpen }) => ({
+    lead: `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
+    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`
+  }),
+  unsupported: ({ names, isOne, canOpen }) => ({
+    lead: `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
+    body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`
+  })
+};
+var CAUSES = Object.keys(UNREADABLE_NOTICES);
+function degradedNotices(sources) {
+  const hosts = [...new Set(sources.flatMap((d) => d.cause === "unreachable" ? [d.host] : []))];
+  const unreachable = hosts.length === 0 ? [] : [
+    {
+      id: "unreachable",
+      lead: `Can't reach ${hosts.join(", ")}.`,
+      body: "This page shows what the sessions there last published. It keeps trying."
+    }
+  ];
+  const unreadable = CAUSES.flatMap((cause) => {
+    const sessions = sources.flatMap((d) => d.cause === cause ? d.sessions : []);
+    const hasOneStep = cause === "newer" || cause === "damaged";
+    const byStep = hasOneStep ? [sessions] : [sessions.filter((s) => opensOwnInbox(s.agent)), sessions.filter((s) => !opensOwnInbox(s.agent))];
+    return byStep.flatMap(([first, ...rest]) => {
+      if (first === undefined)
+        return [];
+      const names = namesText([first, ...rest].map((s) => s.name));
+      const canOpen = opensOwnInbox(first.agent);
+      const id = hasOneStep ? cause : `${cause}-${canOpen ? "own-inbox" : "terminal"}`;
+      return [{ id, ...UNREADABLE_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen }) }];
+    });
+  });
+  return [...unreachable, ...unreadable];
 }
 function consolidateDegraded(explicit, scopedSummaries) {
   const bySource = new Map;
@@ -6406,8 +6483,14 @@ function consolidateDegraded(explicit, scopedSummaries) {
     cause: d.cause,
     why: d.why,
     since: d.since,
-    affectedSessionKeys: [...d.keys].sort()
+    affectedSessionKeys: [...d.keys].sort(),
+    sessions: scopedSummaries.filter((s) => d.keys.has(s.sessionKey)).map((s) => ({ name: sessionDisplayName(s.name), agent: s.agent }))
   })).sort((a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause));
+}
+
+// ../core/view/scoped-view.ts
+function scopedRowKey(sessionKey, rowId) {
+  return `${sessionKey}/${rowId}`;
 }
 function isSameScope(a, b) {
   if (a.kind !== b.kind)
@@ -8282,7 +8365,7 @@ function shownOf(where, address, isOnSharedDaemon) {
   }
   const machine = machineOf(address);
   const appHome = appHomeOf(t?.labels?.[HOME_LABEL]);
-  return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine, appHome };
+  return t?.program?.shell ? { is: "ended", terminal: address } : { is: "session", terminal: address, sessionId, machine, appHome, agent: agentNameOfApp(reportedApp(t ?? {})) };
 }
 var BESIDE_PANES_KEY = "inbox.beside-panes";
 function besidePanesOf(stored, panes, ownPane) {
@@ -9961,9 +10044,107 @@ class ReflowHold {
 }
 var copyKeyOf = (round, id) => `reflow ${round} ${id}`;
 
+// src/pane-width.ts
+var WIDTH_KEY = "inbox.paneWidth";
+var PLACED_KEY = "inbox.placed-panes";
+var CLOSE_ENOUGH = 8;
+var MIN_TERMINAL = 240;
+var SETTLE_MS = 400;
+
+class PaneWidth {
+  app;
+  ownPane;
+  isChecking;
+  windowWidth = 0;
+  isPlaced = false;
+  settled = null;
+  asked = null;
+  timer = null;
+  constructor(app, ownPane, isChecking) {
+    this.app = app;
+    this.ownPane = ownPane;
+    this.isChecking = isChecking;
+  }
+  measured(width, cx) {
+    const isDrawn = Number.isFinite(width) && width > 0;
+    if (!isDrawn || this.isChecking())
+      return;
+    this.place(width);
+    this.timer?.cancel();
+    this.timer = cx.timer.after(SETTLE_MS, () => {
+      this.place(width);
+      this.settle(width);
+    });
+  }
+  close() {
+    this.timer?.cancel();
+  }
+  split() {
+    const panes = this.app.panes();
+    const own = panes.find((p) => p.pane === this.ownPane());
+    if (own === undefined)
+      return null;
+    const tabPanes = panes.filter((p) => p.tab === own.tab).map((p) => p.pane);
+    const hasDivider = !own.zoomed && tabPanes.length > 1;
+    return hasDivider ? { pane: own.pane, tabPanes } : null;
+  }
+  listAsPlaced(own) {
+    const stored = this.app.shared?.(PLACED_KEY);
+    const placed = Array.isArray(stored) ? stored : [];
+    if (placed.includes(own))
+      return false;
+    const open = this.app.panes().map((p) => p.pane);
+    this.app.setShared?.(PLACED_KEY, [...placed.filter((p) => open.some((o) => o === p)), own]);
+    return true;
+  }
+  place(width) {
+    const own = this.ownPane();
+    if (this.isPlaced || own === undefined)
+      return;
+    this.isPlaced = true;
+    if (!this.listAsPlaced(own))
+      return;
+    const split = this.split();
+    const kept = this.app.shared?.(WIDTH_KEY);
+    if (split === null || typeof kept !== "number" || !Number.isFinite(kept) || kept <= 0)
+      return;
+    const from = width / zoomOf(this.app.settings());
+    const widest = Math.max(from, 2 * from - MIN_TERMINAL);
+    const wider = Math.min(kept, widest) - from;
+    if (Math.abs(wider) < CLOSE_ENOUGH)
+      return;
+    this.asked = { from: Math.round(from), isWider: wider > 0 };
+    const direction = wider > 0 ? "left" : "right";
+    this.app.run("pane.resize", { pane: split.pane, direction, px: Math.round(Math.abs(wider)) });
+  }
+  isOwnResize(width) {
+    const asked = this.asked;
+    if (asked === null || width === asked.from)
+      return false;
+    this.asked = null;
+    return asked.isWider ? width > asked.from : width < asked.from;
+  }
+  settle(width) {
+    const split = this.split();
+    if (split === null)
+      return;
+    const zoom = zoomOf(this.app.settings());
+    const arrangement = JSON.stringify([this.windowWidth, zoom, split.tabPanes, this.app.layout?.()]);
+    const last = this.settled;
+    const now = { width: Math.round(width / zoom), arrangement };
+    const isOwnResize = this.isOwnResize(now.width);
+    const isSameArrangement = last?.arrangement === arrangement;
+    if (isSameArrangement && Math.abs(last.width - now.width) < CLOSE_ENOUGH)
+      return;
+    this.settled = now;
+    if (isSameArrangement && !isOwnResize)
+      this.app.setShared?.(WIDTH_KEY, now.width);
+  }
+}
+
 // src/paint-message.ts
-import { div as div7 } from "gpui-kit";
-import { v_flex as v_flex3 } from "gpui-base";
+import { div as div8 } from "gpui-kit";
+import { v_flex as v_flex4 } from "gpui-base";
 
 // src/block-swap.ts
 var isParted = (b) => b.kind === "status" || b.kind === "heading" && b.isLabel;
@@ -9979,7 +10160,8 @@ var STATUS_PARTS = Object.keys(PART_KEYS);
 var changedParts = (was, b) => STATUS_PARTS.filter((part) => PART_KEYS[part](was) !== PART_KEYS[part](b));
 var endsAt = (s) => (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS;
 var wordsOf = (b) => b.kind === "note" || b.kind === "rule" ? b.text : b.kind === "line" ? `${b.text ?? ""}
-${b.under ?? ""}` : null;
+${b.under ?? ""}` : b.kind === "banner" ? b.cause ?? `${b.banner.lead}
+${b.banner.body ?? ""}` : null;
 function partsOf(was, b) {
   if (was.kind !== b.kind)
     return null;
@@ -10127,6 +10309,68 @@ function messageNextAt(state, now) {
   return next.length === 0 ? null : Math.min(...next);
 }
 
+// src/paint-chrome.ts
+import { Background, PathBuilder as PathBuilder2, div as div4 } from "gpui-kit";
+import { h_flex as h_flex2, v_flex as v_flex2 } from "gpui-base";
+
+// ../core/view/layout.ts
+var SPACE_UNIT = 4;
+var LINE_PT = 5 * SPACE_UNIT;
+var INSIDE_GAP_PT = 0;
+var LIST_GAP_PT = SPACE_UNIT;
+var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var CHILD_GAP_PT = 2 * SPACE_UNIT;
+var HEAD_GAP_PT = 2 * SPACE_UNIT;
+var LIST_MARGIN_PT = SPACE_UNIT;
+var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
+var BUTTON_BORDER_PT = 1;
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
+var SECTION_GAP_PT = 6 * SPACE_UNIT;
+var EDGE_PT = 4 * SPACE_UNIT;
+var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
+var MARK_PT = 6 * SPACE_UNIT;
+var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
+var MIN_STEP_PT = 3 * SPACE_UNIT;
+var STATUS_DEEPEST_DEPTH = 3;
+var STATUS_INDENT_PT = {
+  edge: EDGE_PT,
+  mark: MARK_PT,
+  minStep: MIN_STEP_PT,
+  minText: MIN_TEXT_COLUMN_PT,
+  deepest: STATUS_DEEPEST_DEPTH
+};
+function indentStep(width, s, inset = 0) {
+  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
+  return Math.min(s.mark, Math.max(s.minStep, room));
+}
+var statusRowsInsetPt = (isGoalMet) => isGoalMet ? MARK_PT : 0;
+function pointNesting(width, s, isGoalMet) {
+  const metInset = statusRowsInsetPt(isGoalMet);
+  const step = indentStep(width, s, metInset);
+  if (step > s.minStep)
+    return { step, inset: metInset, isDoneFoldLevel: false };
+  const textAt = (inset) => width - 2 * s.edge - s.mark - inset - s.deepest * step;
+  const inset = isGoalMet ? Math.min(metInset, Math.max(step, textAt(0) - s.minText)) : 0;
+  return { step, inset, isDoneFoldLevel: textAt(inset) < s.minText };
+}
+function actionsOutdent(step, s) {
+  return s.mark * (s.mark - step) / (s.mark - s.minStep);
+}
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
+var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
+var BANNER_GAP_PT = CONTROL_GAP_PT;
+var REPLY_FIELD_LINES = 6;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
+
+// src/paint-parts.ts
+import { div as div3 } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+
 // ../core/view/tones.ts
 var DARK_ORANGE = "#ffae42";
 var DARK_TONES = {
@@ -10213,59 +10457,6 @@ var FAINT_TEXT = {
   dark: faintOver(MUTED_TEXT.dark, THEME_BACKGROUND.dark),
   light: faintOver(MUTED_TEXT.light, THEME_BACKGROUND.light)
 };
-
-// ../core/view/layout.ts
-var SPACE_UNIT = 4;
-var LINE_PT = 5 * SPACE_UNIT;
-var INSIDE_GAP_PT = 0;
-var LIST_GAP_PT = SPACE_UNIT;
-var ITEM_GAP_PT = 3 * SPACE_UNIT;
-var CHILD_GAP_PT = 2 * SPACE_UNIT;
-var HEAD_GAP_PT = 2 * SPACE_UNIT;
-var LIST_MARGIN_PT = SPACE_UNIT;
-var CONTROL_GAP_PT = 2 * SPACE_UNIT;
-var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
-var BUTTON_BORDER_PT = 1;
-var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
-var FILL_INSET_PT = 2 * SPACE_UNIT;
-var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
-var SECTION_GAP_PT = 6 * SPACE_UNIT;
-var EDGE_PT = 4 * SPACE_UNIT;
-var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
-var MARK_PT = 6 * SPACE_UNIT;
-var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
-var MIN_STEP_PT = 3 * SPACE_UNIT;
-var STATUS_DEEPEST_DEPTH = 3;
-var STATUS_INDENT_PT = {
-  edge: EDGE_PT,
-  mark: MARK_PT,
-  minStep: MIN_STEP_PT,
-  minText: MIN_TEXT_COLUMN_PT,
-  deepest: STATUS_DEEPEST_DEPTH
-};
-function indentStep(width, s, inset = 0) {
-  const room = (width - 2 * s.edge - s.mark - inset - s.minText) / s.deepest;
-  return Math.min(s.mark, Math.max(s.minStep, room));
-}
-var statusRowsInsetPt = (isGoalMet) => isGoalMet ? MARK_PT : 0;
-function pointNesting(width, s, isGoalMet) {
-  const metInset = statusRowsInsetPt(isGoalMet);
-  const step = indentStep(width, s, metInset);
-  if (step > s.minStep)
-    return { step, inset: metInset, isDoneFoldLevel: false };
-  const textAt = (inset) => width - 2 * s.edge - s.mark - inset - s.deepest * step;
-  const inset = isGoalMet ? Math.min(metInset, Math.max(step, textAt(0) - s.minText)) : 0;
-  return { step, inset, isDoneFoldLevel: textAt(inset) < s.minText };
-}
-function actionsOutdent(step, s) {
-  return s.mark * (s.mark - step) / (s.mark - s.minStep);
-}
-var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
-var ROW_PAD_PT = ITEM_GAP_PT / 2;
-var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
-var REPLY_FIELD_LINES = 6;
-var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // ../core/view/row-parts.ts
 var SUPPORTING_PARTS = ["holdsUp", "context", "note", "reason"];
@@ -10369,6 +10560,7 @@ var ITEM_GAP = ITEM_GAP_PT;
 var HEAD_GAP = HEAD_GAP_PT;
 var LIST_MARGIN = LIST_MARGIN_PT;
 var CONTROL_GAP = CONTROL_GAP_PT;
+var BANNER_GAP = BANNER_GAP_PT;
 var SECTION_GAP = SECTION_GAP_PT;
 var EDGE = EDGE_PT;
 var SMALL_GAP = SPACE_UNIT;
@@ -10418,10 +10610,6 @@ var onSize = (view, key, read) => (size, cx) => {
   view[key] = value;
   cx.notify();
 };
-
-// src/paint-parts.ts
-import { div as div3 } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
 
 // src/paint-checkbox.ts
 import { PathBuilder, div } from "gpui-kit";
@@ -10546,9 +10734,101 @@ function fadedLabel(el, name, motion, p) {
   return fadeEl(el.id(name), name, motion.opacity ?? 1, { duration: motion.fadeMs, startsAt: motion.startsAt ?? p.now }, p);
 }
 
+// src/paint-chrome.ts
+var helpButton = {
+  id: "help",
+  label: HELP_COPY.name,
+  emphasis: "quiet",
+  isOut: false,
+  hotkey: null,
+  does: { is: "view", change: { toggleHelp: true } }
+};
+var helpIconEl = (t, isSelected) => h_flex2().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
+function footerTabEl(tab, isHelpShown, p) {
+  const { t } = p;
+  const isTabSelected = tab.isSelected && !isHelpShown;
+  return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => tab.onPick(cx)).child(tab.label).when(tab.badge !== null, (e) => e.child(div4().pl(SMALL_GAP).font_normal().text_color(colorOf(t, "needsYou")).child(tab.badge ?? "")));
+}
+function tabsEl(tabs, isHelpShown, p) {
+  const { t } = p;
+  const wordsWidth = p.heights.widthOf(TAB_WORDS);
+  const isWordsFit = wordsWidth === undefined || wordsWidth <= p.tabRowRoom;
+  const { naming } = fitTabs([p.tabRowRoom], (name) => name === "symbols" || isWordsFit);
+  return h_flex2().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(EDGE).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
+    const isTabSelected = tab.isSelected && !isHelpShown;
+    const isCountGone = tab.count === "fading" || tab.count === "closing";
+    return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, p)));
+  })).child(tabWordsEl(tabs, p));
+}
+function footerEl(tabs, isHelpShown, p, ancestors = [], extra = {}) {
+  const { t } = p;
+  const left = ancestors.length > 0 && tabs.length === 0 ? h_flex2().flex_1().min_w(0).items_center().gap_x(SMALL_GAP).children(ancestors.flatMap((a, i) => [
+    ...i > 0 ? [div4().flex_none().text_color(faintOf(t, t.background)).child("›")] : [],
+    h_flex2().id(`ancestor ${a.sessionKey}`).h(BUTTON_H).px(SMALL_GAP).min_w(0).items_center().rounded(FILL_RADIUS).accessibility_label(`Go to ${a.name}`).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => a.onPick(cx)).child(div4().min_w(0).truncate().child(i === 0 ? `↑ ${a.name}` : a.name))
+  ])) : null;
+  return h_flex2().id("inbox-footer").flex_none().px(EDGE).py(SMALL_GAP).gap_x(SMALL_GAP).items_center().border_t(1).border_color(t.border).when(left !== null, (e) => left ? e.child(left) : e).when(left === null, (e) => e.children(tabs.map((tab) => footerTabEl(tab, isHelpShown, p))).when(Boolean(extra.exitAll), (e2) => {
+    const link = extra.exitAll;
+    if (!link)
+      return e2;
+    return e2.child(h_flex2().id("footer-exit-all").h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => link.onPick(cx)).child(link.label));
+  }).when(Boolean(extra.elsewhere), (e2) => {
+    const link = extra.elsewhere;
+    if (!link)
+      return e2;
+    return e2.child(h_flex2().id("footer-elsewhere").h(BUTTON_H).px(SMALL_GAP).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => link.onPick(cx)).child(`+${link.asks} elsewhere`));
+  }).child(div4().flex_1())).child(h_flex2().id("help").h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(helpButton.label).when(isHelpShown, (e) => e.bg(t.raised).text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => p.press(helpButton, cx)).child(helpIconEl(t, isHelpShown)));
+}
+function zoomedHeaderEl(header, onEscape, onJump, p) {
+  const { t } = p;
+  return v_flex2().id("zoomed-header").flex_none().px(EDGE).pt(EDGE).pb(SMALL_GAP).gap_y(SMALL_GAP).border_b(1).border_color(t.border).child(h_flex2().items_center().gap_x(SMALL_GAP).child(div4().id("zoomed-title").flex_1().min_w(0).truncate().font_semibold().child(header.title)).when(header.canEscapeToSession && onEscape !== null, (e) => e.child(h_flex2().id("this-session-escape").h(BUTTON_H).px(SMALL_GAP).flex_none().items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onEscape?.(cx)).child("This session")))).when(header.subtitle !== null, (e) => e.child(div4().id("zoomed-subtitle").min_w(0).truncate().text_color(t.muted).child(header.subtitle ?? ""))).when(header.jumps.length > 0, (e) => e.child(h_flex2().id("zoomed-jumps").flex_wrap().items_center().gap_x(SMALL_GAP).children(header.jumps.flatMap((jump, i) => [
+    ...i > 0 ? [div4().text_color(faintOf(t, t.background)).child("·")] : [],
+    div4().id(jump.id).px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onJump(jump, cx)).child(`${jump.label} ${jump.count}`)
+  ]))));
+}
+var TAB_WORDS = "tab words";
+function tabWordsEl(tabs, p) {
+  return h_flex2().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex2().flex_none().px(INSET).child(tab.label).when(tab.badge !== null, (e) => e.child(div4().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
+}
+function countEl(tab, p) {
+  const key = `count ${tab.id}`;
+  const width = p.heights.widthOf(key);
+  const boxWidth = { rest: undefined, opening: width ?? 0, fading: width ?? 0, closing: 0 }[tab.count];
+  const isShown = tab.count === "rest" || tab.count === "opening" && width !== undefined;
+  const startsAt = tab.count === "opening" ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now;
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt };
+  const text = div4().id(key).font_normal().text_color(colorOf(p.t, tab.id === "overview" ? null : tab.id)).child(tab.badge ?? "");
+  return h_flex2().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div4().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
+}
+var withWholeCommand = (text) => text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace("/", "/⁠").replace(" ", " "));
+var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
+var toneOf = (b, t) => colorOf(t, BANNER_TONES2[b.tone]);
+var bannerFillOf = (b, t) => tint(toneOf(b, t), 0.09);
+function bannerEl(b, t, buttons = [], under = null, after, areButtonsUnder = false) {
+  const tone = toneOf(b, t);
+  const lead = div4().font_semibold().text_color(tone).child(b.lead);
+  const text = v_flex2().flex_1().min_w(0).whitespace_normal().child(after ? h_flex2().child(lead).child(div4().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div4().child(withWholeCommand(b.body ?? ""))));
+  const row = (areButtonsUnder ? v_flex2().items_start() : h_flex2().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex2().flex_none().gap(CONTROL_GAP).children(buttons)));
+  return v_flex2().mx(EDGE).px(INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
+}
+var sessionNoteEl = (text, t) => div4().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text);
+var FILL = PathBuilder2.fill().add_polygon([
+  [0, 0],
+  ["100%", 0],
+  ["100%", "100%"],
+  [0, "100%"]
+], true).build();
+function scrollFadeEl(p, edge, isShown) {
+  const isTop = edge === "top";
+  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0));
+  const name = `scroll fade ${edge}`;
+  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS };
+  const path = window.paint_path(FILL, fade).id(name);
+  return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(EDGE)).when(!isTop, (e) => e.bottom(0).h(END_SPACE));
+}
+
 // src/paint-space.ts
-import { div as div6 } from "gpui-kit";
-import { v_flex as v_flex2 } from "gpui-base";
+import { div as div7 } from "gpui-kit";
+import { v_flex as v_flex3 } from "gpui-base";
 
 // src/paint-gaps.ts
 var isClosedFold = (b) => b.kind === "fold" && ("closedFold" in b.change);
@@ -10593,6 +10873,8 @@ function gapBetween(prev, b) {
     return INSIDE_GAP;
   if (prev.kind === "line" && b.kind === "line")
     return CONTROL_GAP;
+  if (prev.kind === "banner" && b.kind === "banner")
+    return BANNER_GAP;
   if (prev.kind === "line" || prev.kind === "banner" || b.kind === "heading")
     return SECTION_GAP;
   return itemGap(prev, b);
@@ -11135,13 +11417,13 @@ function feedsOf(blocks, moves) {
 }
 
 // src/paint-strokes.ts
-import { div as div4 } from "gpui-kit";
+import { div as div5 } from "gpui-kit";
 var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var PATH_X = EDGE + 4;
 var insetOf = (b, p) => b.isAtText ? p.statusInset : 0;
 function lineEl2(id, c, top, height, p, fade, inset) {
-  const el = div4().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t));
+  const el = div5().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t));
   const sized = height === null ? el.bottom(0) : el.h(height);
   return fade(c.isDashed ? sized.border_dashed() : sized, id);
 }
@@ -11232,7 +11514,7 @@ function contentStrokeEls(key, b, top, p, f, passes, feeds) {
     if (is === "down" || is === "past")
       return [];
     const id = `stroke ${key} arm ${stepOf(b, depth)}`;
-    const arm = div4().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t));
+    const arm = div5().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t));
     return [f.arm(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
@@ -11287,7 +11569,7 @@ function kindFadeEl(el, key, s, size, boxFadesAt, p) {
 }
 
 // src/paint-highlight.ts
-import { div as div5 } from "gpui-kit";
+import { div as div6 } from "gpui-kit";
 var isRowHoverable = (b, m) => b.kind === "row" && b.isSelectable && m?.state !== "leaving" && m?.blockSwap?.isOut !== true && !isOpenRow(b);
 function highlightOf(b, m, p, name, fade, isSelectionTaken) {
   const isSelected = b.kind === "row" && b.isSelected;
@@ -11301,7 +11583,7 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
     p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
   const isGoing = b.kind === "row" && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
   const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
-  const layer = () => div5().id(id).absolute().top_0().bottom_0().left(FILL_INSET).right(FILL_INSET).rounded(FILL_RADIUS);
+  const layer = () => div6().id(id).absolute().top_0().bottom_0().left(FILL_INSET).right(FILL_INSET).rounded(FILL_RADIUS);
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
   const layers = isHeld ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())] : isGoing ? [goingLayer()] : [];
   return { box: (e) => e, layers };
@@ -11309,8 +11591,8 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
 
 // src/paint-space.ts
 var springHeight = (el) => el.spring("height", HEIGHT_SPRING);
-var springBox = (id, height) => springHeight(v_flex2().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)));
-var sizeEl = (key, p, el, name = key) => div6().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
+var springBox = (id, height) => springHeight(v_flex3().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)));
+var sizeEl = (key, p, el, name = key) => div7().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
 function fitEl(key, p, el, isPaneSized = false) {
   const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key);
   return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
@@ -11370,7 +11652,7 @@ function reflowCopyEl(b, drawing, el, p) {
   const copy = p.reflow.copyOf(b);
   if (copy === null)
     return null;
-  return div6().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex2().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
+  return div7().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex3().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
 }
 var contentBoxId = (id, m) => `fit ${m?.springId ?? id}`;
 function contentBoxHeight(b, m, p) {
@@ -11384,7 +11666,7 @@ function contentBoxHeight(b, m, p) {
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
-  const box = springHeight(div6().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
+  const box = springHeight(div7().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
 }
 function kindSizeOf(b, m, s, p) {
@@ -11458,12 +11740,12 @@ function spacedEls(shown, paint, el) {
     const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
     const inset = insetOf(b, p);
-    const drawn = v_flex2().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, p));
+    const drawn = v_flex3().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, p));
     const swap = m?.blockSwap ?? null;
     const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
     const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
     const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-    return v_flex2().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, p, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
+    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, p, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
   });
 }
 
@@ -11472,9 +11754,9 @@ var BOX = "fit message";
 function messageEl(d, p) {
   const { t } = p;
   const m = d.message;
-  const text = v_flex3().w_full().items_center().gap(INSIDE_GAP).child(div7().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div7().whitespace_normal().text_center().text_color(t.muted).child(m.hint ?? "")));
-  const faded = fadeEl(v_flex3().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
-  return v_flex3().flex_1().justify_center().items_center().p(END_SPACE).child(springBox(BOX, d.height).w_full().child(faded));
+  const text = v_flex4().w_full().items_center().gap(INSIDE_GAP).child(div8().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div8().whitespace_normal().text_center().text_color(t.muted).child(withWholeCommand(m.hint ?? ""))));
+  const faded = fadeEl(v_flex4().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
+  return v_flex4().flex_1().justify_center().items_center().p(END_SPACE).child(springBox(BOX, d.height).w_full().child(faded));
 }
 
 class MessageLook {
@@ -11496,101 +11778,6 @@ class MessageLook {
 // src/paint-list.ts
 import { div as div9 } from "gpui-kit";
 import { ScrollHandle, Scrollbar, v_flex as v_flex5 } from "gpui-base";
-
-// src/paint-chrome.ts
-import { Background, PathBuilder as PathBuilder2, div as div8 } from "gpui-kit";
-import { h_flex as h_flex2, v_flex as v_flex4 } from "gpui-base";
-var helpButton = {
-  id: "help",
-  label: HELP_COPY.name,
-  emphasis: "quiet",
-  isOut: false,
-  hotkey: null,
-  does: { is: "view", change: { toggleHelp: true } }
-};
-var helpIconEl = (t, isSelected) => h_flex2().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-function footerTabEl(tab, isHelpShown, p) {
-  const { t } = p;
-  const isTabSelected = tab.isSelected && !isHelpShown;
-  return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => tab.onPick(cx)).child(tab.label).when(tab.badge !== null, (e) => e.child(div8().pl(SMALL_GAP).font_normal().text_color(colorOf(t, "needsYou")).child(tab.badge ?? "")));
-}
-function tabsEl(tabs, isHelpShown, p) {
-  const { t } = p;
-  const wordsWidth = p.heights.widthOf(TAB_WORDS);
-  const isWordsFit = wordsWidth === undefined || wordsWidth <= p.tabRowRoom;
-  const { naming } = fitTabs([p.tabRowRoom], (name) => name === "symbols" || isWordsFit);
-  return h_flex2().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(EDGE).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
-    const isTabSelected = tab.isSelected && !isHelpShown;
-    const isCountGone = tab.count === "fading" || tab.count === "closing";
-    return h_flex2().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, p)));
-  })).child(tabWordsEl(tabs, p));
-}
-function footerEl(tabs, isHelpShown, p, ancestors = [], extra = {}) {
-  const { t } = p;
-  const left = ancestors.length > 0 && tabs.length === 0 ? h_flex2().flex_1().min_w(0).items_center().gap_x(SMALL_GAP).children(ancestors.flatMap((a, i) => [
-    ...i > 0 ? [div8().flex_none().text_color(faintOf(t, t.background)).child("›")] : [],
-    h_flex2().id(`ancestor ${a.sessionKey}`).h(BUTTON_H).px(SMALL_GAP).min_w(0).items_center().rounded(FILL_RADIUS).accessibility_label(`Go to ${a.name}`).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => a.onPick(cx)).child(div8().min_w(0).truncate().child(i === 0 ? `↑ ${a.name}` : a.name))
-  ])) : null;
-  return h_flex2().id("inbox-footer").flex_none().px(EDGE).py(SMALL_GAP).gap_x(SMALL_GAP).items_center().border_t(1).border_color(t.border).when(left !== null, (e) => left ? e.child(left) : e).when(left === null, (e) => e.children(tabs.map((tab) => footerTabEl(tab, isHelpShown, p))).when(Boolean(extra.exitAll), (e2) => {
-    const link = extra.exitAll;
-    if (!link)
-      return e2;
-    return e2.child(h_flex2().id("footer-exit-all").h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => link.onPick(cx)).child(link.label));
-  }).when(Boolean(extra.elsewhere), (e2) => {
-    const link = extra.elsewhere;
-    if (!link)
-      return e2;
-    return e2.child(h_flex2().id("footer-elsewhere").h(BUTTON_H).px(SMALL_GAP).items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => link.onPick(cx)).child(`+${link.asks} elsewhere`));
-  }).child(div8().flex_1())).child(h_flex2().id("help").h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(helpButton.label).when(isHelpShown, (e) => e.bg(t.raised).text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => p.press(helpButton, cx)).child(helpIconEl(t, isHelpShown)));
-}
-function zoomedHeaderEl(header, onEscape, onJump, p) {
-  const { t } = p;
-  return v_flex4().id("zoomed-header").flex_none().px(EDGE).pt(EDGE).pb(SMALL_GAP).gap_y(SMALL_GAP).border_b(1).border_color(t.border).child(h_flex2().items_center().gap_x(SMALL_GAP).child(div8().id("zoomed-title").flex_1().min_w(0).truncate().font_semibold().child(header.title)).when(header.canEscapeToSession && onEscape !== null, (e) => e.child(h_flex2().id("this-session-escape").h(BUTTON_H).px(SMALL_GAP).flex_none().items_center().rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onEscape?.(cx)).child("This session")))).when(header.subtitle !== null, (e) => e.child(div8().id("zoomed-subtitle").min_w(0).truncate().text_color(t.muted).child(header.subtitle ?? ""))).when(header.jumps.length > 0, (e) => e.child(h_flex2().id("zoomed-jumps").flex_wrap().items_center().gap_x(SMALL_GAP).children(header.jumps.flatMap((jump, i) => [
-    ...i > 0 ? [div8().text_color(faintOf(t, t.background)).child("·")] : [],
-    div8().id(jump.id).px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onJump(jump, cx)).child(`${jump.label} ${jump.count}`)
-  ]))));
-}
-var TAB_WORDS = "tab words";
-function tabWordsEl(tabs, p) {
-  return h_flex2().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex2().flex_none().px(INSET).child(tab.label).when(tab.badge !== null, (e) => e.child(div8().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
-}
-function countEl(tab, p) {
-  const key = `count ${tab.id}`;
-  const width = p.heights.widthOf(key);
-  const boxWidth = { rest: undefined, opening: width ?? 0, fading: width ?? 0, closing: 0 }[tab.count];
-  const isShown = tab.count === "rest" || tab.count === "opening" && width !== undefined;
-  const startsAt = tab.count === "opening" ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now;
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt };
-  const text = div8().id(key).font_normal().text_color(colorOf(p.t, tab.id === "overview" ? null : tab.id)).child(tab.badge ?? "");
-  return h_flex2().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div8().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
-}
-var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
-var toneOf = (b, t) => colorOf(t, BANNER_TONES2[b.tone]);
-var bannerFillOf = (b, t) => tint(toneOf(b, t), 0.09);
-function bannerEl(b, t, buttons = [], under = null, after, areButtonsUnder = false) {
-  const tone = toneOf(b, t);
-  const lead = div8().font_semibold().text_color(tone).child(b.lead);
-  const text = v_flex4().flex_1().min_w(0).whitespace_normal().child(after ? h_flex2().child(lead).child(div8().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div8().child(b.body ?? "")));
-  const row = (areButtonsUnder ? v_flex4().items_start() : h_flex2().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex2().flex_none().gap(CONTROL_GAP).children(buttons)));
-  return v_flex4().mx(EDGE).px(INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
-}
-var sessionNoteEl = (text, t) => div8().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text);
-var FILL = PathBuilder2.fill().add_polygon([
-  [0, 0],
-  ["100%", 0],
-  ["100%", "100%"],
-  [0, "100%"]
-], true).build();
-function scrollFadeEl(p, edge, isShown) {
-  const isTop = edge === "top";
-  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0));
-  const name = `scroll fade ${edge}`;
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS };
-  const path = window.paint_path(FILL, fade).id(name);
-  return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(EDGE)).when(!isTop, (e) => e.bottom(0).h(END_SPACE));
-}
-
-// src/paint-list.ts
 var LIST_ID = "inbox-list";
 var UNREAD_EDGES = { isAbove: true, isBelow: true };
 var END_SLACK = 1;
@@ -11740,6 +11927,556 @@ function helpBlocks(version, scopes = []) {
   ];
 }
 
+// ../core/view/empty-tab.ts
+var EMPTY_TITLES = {
+  needsYou: NOTHING_NEEDED_TEXT,
+  findings: "No findings yet",
+  prs: "No PRs",
+  prsFetching: "Checking for PRs…"
+};
+function noOpenPrsText(isFetchingPrs) {
+  return isFetchingPrs ? EMPTY_TITLES.prsFetching : "No open PRs";
+}
+function readingSessionsText(unread) {
+  return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}…`;
+}
+var EMPTY_STATUS_TEXT = {
+  title: screenTabOf("overview").label,
+  hint: "What this session's work is for, where each part stands, and what changed. It fills in once the work starts."
+};
+function prsEmptyHint(place) {
+  return `Your PRs show here when this ${place} opens or links one, or when your branch has one.`;
+}
+function emptyTab(view, look) {
+  if (look.tab === "overview") {
+    const page = view.statusPage;
+    if (!page.isEmpty)
+      return null;
+    return {
+      ...EMPTY_STATUS_TEXT,
+      under: {
+        is: "set-goal",
+        keys: goalKeyPlan(page),
+        isFieldOpen: look.isGoalFieldOpen
+      },
+      titleMark: null
+    };
+  }
+  if (look.tab === "prs") {
+    if (look.drawn > 0)
+      return null;
+    const { refresh } = view.prs;
+    const unread = look.unreadSessions ?? 0;
+    return {
+      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
+      hint: ghNoticeOf(view.prs.gh)?.text ?? prsEmptyHint(look.place),
+      under: refresh ? { is: "pr-refresh", refresh } : null,
+      titleMark: null
+    };
+  }
+  if (look.drawn > 0 || look.hasBlocker)
+    return null;
+  if (look.tab === "needsYou" && look.hostText)
+    return { ...look.hostText, under: null, titleMark: null };
+  const hint = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
+  const unread = look.unreadSessions ?? 0;
+  if (unread > 0)
+    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } };
+  const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
+  return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
+}
+
+// ../core/view/scoped-plan.ts
+var scopedAskId = (row) => `scoped:${row.key}`;
+function scopedAskMark({ ask }) {
+  if (ask.kind === "stop" || ask.kind === "permission")
+    return { text: "!", tone: "error", isRunning: false };
+  if (ask.kind === "task")
+    return { text: "□", tone: "tasks", isRunning: false };
+  return { text: "?", tone: "needsYou", isRunning: false };
+}
+function explainButtons(id, actions, feedback) {
+  if (!actions?.includes("explain"))
+    return [];
+  return [
+    {
+      is: "press",
+      press: { action: "explain", id },
+      label: feedback?.explained ? "Explain again" : "Explain",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.explain ?? null,
+      pending: feedback?.isExplaining ?? false
+    }
+  ];
+}
+function scopedAskButtons(row, canGoToSession) {
+  const { ask } = row;
+  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
+  if (ask.kind === "stop") {
+    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
+    return [...resume, ...goToSession];
+  }
+  const options = scopedAskOptions(row);
+  const answers = options.map((option, i) => {
+    const isRecommended = option === ask.rec;
+    return {
+      is: "press",
+      press: { action: "answer", id: ask.id, option },
+      label: actionLabel({ label: option, isPrimary: isRecommended }),
+      emphasis: isRecommended ? "primary" : "normal",
+      hotkey: CHOICE_KEYS[i] ?? null,
+      ...isRecommended ? { unmarkedLabel: option } : {}
+    };
+  });
+  if (ask.kind === "dialog" || ask.kind === "permission")
+    return canGoToSession ? goToSession : answers;
+  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
+  if (isTaskWithoutOptions)
+    answers.push({
+      is: "press",
+      press: { action: "done", id: ask.id },
+      label: "Done",
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.done ?? null
+    });
+  const hasDirectAnswer = answers.length > 0;
+  return [
+    ...answers,
+    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
+    ...goToSession,
+    {
+      is: "press",
+      press: { action: "dismiss", id: ask.id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedAskOptions(row) {
+  const { options, rec } = row.ask;
+  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
+}
+var GO_TO_SESSION = {
+  is: "go-to-session",
+  label: "Go to session",
+  emphasis: "normal",
+  hotkey: null
+};
+function scopedFindingButtons(row, canGoToSession) {
+  const { id } = row.finding;
+  return [
+    {
+      is: "press",
+      press: { action: "address", id },
+      label: fixLabel(row.finding),
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.address ?? null
+    },
+    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(id, row.remoteActions, row.finding.feedback),
+    ...canGoToSession ? [GO_TO_SESSION] : [],
+    {
+      is: "press",
+      press: { action: "dismiss", id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedPrButtons(row, hasPage) {
+  const { ref } = row.pr;
+  return [
+    ...hasPage ? [
+      {
+        is: "press",
+        press: { action: "pr-open", ref },
+        label: openPrLabel(ref),
+        emphasis: "normal",
+        hotkey: null
+      }
+    ] : [],
+    ...row.pr.isBranchOwner ? [] : [
+      {
+        is: "press",
+        press: { action: "pr-dismiss", ref },
+        label: "Dismiss",
+        emphasis: "quiet",
+        hotkey: null
+      }
+    ]
+  ];
+}
+
+// ../core/view/field-buttons.ts
+var FIELD_ORDER = ["leave", "submit"];
+var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
+var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
+
+// ../core/view/scoped-resume.ts
+var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
+var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
+var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.kind === "stop");
+function resumeAllPress(rows, keys) {
+  const sessions = keys.flatMap((sessionKey) => {
+    const row = stopRowOf(rows, sessionKey);
+    if (!row)
+      return [];
+    return [
+      {
+        sessionKey,
+        stopAt: row.ask.at,
+        lastResumeAt: row.ask.lastResume?.at ?? null,
+        rowVersion: row.ask.rowVersion ?? null
+      }
+    ];
+  });
+  return { sessions, resultShownAt: null };
+}
+function outcomeOf(rows, s, look) {
+  const key = s.sessionKey;
+  const row = stopRowOf(rows, key);
+  if (!row)
+    return look.isLive(key) ? "resumed" : "unconfirmed";
+  if (row.ask.at !== s.stopAt)
+    return "resumed";
+  const last = row.ask.lastResume;
+  const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
+  if (isRecordedSincePress && last.failure !== null)
+    return { failed: last.failure };
+  if (isRecordedSincePress && last.isUnconfirmed)
+    return "unconfirmed";
+  if (!isRecordedSincePress && look.isUnconfirmed(key))
+    return "unconfirmed";
+  const lookFailure = isRecordedSincePress ? null : look.failure(key);
+  if (lookFailure !== null)
+    return { failed: lookFailure };
+  if (!isRecordedSincePress && !look.isOut(key))
+    return { failed: null };
+  return look.isLive(key) ? "out" : "unconfirmed";
+}
+var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
+var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
+function resultOf(outcomes) {
+  const resumed = outcomes.filter((o) => o === "resumed").length;
+  const unconfirmed = outcomes.filter((o) => o === "unconfirmed").length;
+  const failed = outcomes.length - resumed - unconfirmed;
+  return [
+    ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
+    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : [],
+    ...unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: "muted" }] : []
+  ];
+}
+function resumeAllHeading(rows, press, look, now) {
+  if (press && press.sessions.length > 0) {
+    const outcomes = press.sessions.map((s) => outcomeOf(rows, s, look));
+    if (outcomes.includes("out"))
+      return {
+        button: {
+          label: `Resuming ${press.sessions.length}…`,
+          labels: labelsOf(press.sessions.length),
+          isOut: true,
+          sessionKeys: []
+        },
+        result: null,
+        isResultShown: false
+      };
+    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
+      return { button: null, result: resultOf(outcomes), isResultShown: true };
+  }
+  const sessionKeys = rows.filter((r) => r.ask.actions.includes("Resume") && !look.isOut(r.sessionKey)).map((r) => r.sessionKey);
+  return {
+    button: sessionKeys.length > 0 ? { label: `Resume ${sessionKeys.length}`, labels: labelsOf(sessionKeys.length), isOut: false, sessionKeys } : null,
+    result: null,
+    isResultShown: false
+  };
+}
+function stopResumeLine(row) {
+  const last = row.ask.lastResume;
+  if (!last)
+    return null;
+  if (last.failure !== null)
+    return { text: `Not sent: ${last.failure}`, tone: "error" };
+  return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
+}
+
+// src/draw-scoped-buttons.ts
+function isPressOut2(rowId, press, entry) {
+  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown && o.action === outAction2(press)) ?? false;
+}
+var HANDOFF_PRESSES = new Set(["resume", "address"]);
+function pressKindOf(press) {
+  if (press.action === "explain")
+    return "talk";
+  if (press.action === "pr-open")
+    return "local";
+  return HANDOFF_PRESSES.has(press.action) ? "handoff" : "mark";
+}
+function plannedButtons(planned, o) {
+  const { rowKey, entry, actions } = o;
+  let answers = 0;
+  const idOf = (press) => press.action === "answer" ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`;
+  return planned.map((step) => {
+    const hotkey = step.hotkey ?? undefined;
+    if (step.is === "reply")
+      return {
+        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: `Reply to ${sessionDisplayName(o.sessionName)}…` }, hotkey)
+      };
+    if (step.is === "go-to-session") {
+      const id = `${rowKey} session`;
+      actions.set(id, {
+        id,
+        sessionKey: o.sessionKey,
+        label: step.label,
+        preconditions: [],
+        focusTerminal: entry?.terminal
+      });
+      return button(id, step.label, step.emphasis, { is: "focusTerminal" }, hotkey);
+    }
+    const { press, label, emphasis } = step;
+    const id = idOf(press);
+    const opens = press.action === "pr-open" && o.openUrl ? [{ kind: "open", name: prName(press.ref, o.prNumber), target: o.openUrl }] : [];
+    actions.set(id, {
+      id,
+      sessionKey: o.sessionKey,
+      press,
+      label,
+      preconditions: o.preconditions,
+      ...opens.length > 0 ? { opens } : {}
+    });
+    return {
+      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
+      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
+      ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
+    };
+  });
+}
+function rowPreconditions(rowId, rowVersion, entry) {
+  const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
+  return version ? [{ kind: "row-version", row: rowId, version }] : [];
+}
+
+// src/draw-scoped-ask.ts
+function scopedFieldOf(rowId, isDiscard) {
+  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
+  return {
+    rowId,
+    buttons: inFieldOrder({
+      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
+      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
+    })
+  };
+}
+function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
+  const localErr = pressErrors.get(blockId);
+  if (localErr) {
+    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
+  }
+  if (local)
+    return resultLine(local, entry?.machine ?? null);
+  const line = entry?.queue.lines[rowId];
+  if (line)
+    return line;
+  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
+  if (activeOut?.pending) {
+    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
+  }
+  if (feedback?.text) {
+    const tone = feedback.tone === "error" || feedback.tone === "done" ? feedback.tone : "muted";
+    return { text: feedback.text, tone, source: null };
+  }
+  return null;
+}
+function stopLineOf(row) {
+  const line = stopResumeLine(row);
+  return line ? { ...line, source: null } : null;
+}
+function askRowBlock(row, o) {
+  const { ui, isSelected, entry } = o;
+  const blockId = scopedAskId(row);
+  const isCollapsed = ui.collapsedRows.has(blockId);
+  const isOpen = isSelected && !isCollapsed;
+  const isTyping = isOpen && ui.typing === blockId;
+  const needsTerminal = row.ask.kind === "dialog" || row.ask.kind === "permission" || row.ask.kind === "stop";
+  const canGoToSession = Boolean(entry?.terminal) && (needsTerminal || !o.groupLinksSession);
+  const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
+  const body = isOpen ? [
+    ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
+    ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
+    ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
+  ] : [];
+  return {
+    kind: "row",
+    id: blockId,
+    depth: o.depth ?? 0,
+    ...o.tree ? { tree: o.tree } : {},
+    mark: scopedAskMark(row),
+    title: row.ask.title,
+    age: o.age,
+    ...o.source ? { source: o.source } : {},
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body,
+    buttons: isOpen && !isTyping ? plannedButtons(scopedAskButtons(row, canGoToSession), {
+      rowKey: row.key,
+      blockId,
+      rowId: row.ask.id,
+      sessionKey: row.sessionKey,
+      sessionName: row.sessionName,
+      entry,
+      preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
+      actions: o.actions
+    }) : [],
+    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
+  };
+}
+
+// src/draw-scoped-tree.ts
+var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
+var bannerBlocks = (banners) => banners.map((banner) => ({
+  kind: "banner",
+  id: `page-banner-${banner.id}`,
+  banner,
+  ...banner.cause !== undefined && { cause: banner.cause },
+  buttons: [],
+  feedback: null
+}));
+function degradedBanners(view) {
+  return degradedNotices(view.degradedSources).map((notice) => ({ kind: "update-failed", tone: "warning", ...notice }));
+}
+var onlyOfItsKind = (banner) => ({ ...banner, id: banner.kind });
+function emptyScopedSessionView(view, now) {
+  const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
+  return {
+    ...base,
+    sync: {
+      ...base.sync,
+      ledger: view.degradedSources.length > 0 ? { is: "unavailable", why: "read-failed" } : base.sync.ledger
+    },
+    statusPage: {
+      ...base.statusPage,
+      isEmpty: view.status.nodes.length === 0
+    }
+  };
+}
+function emptyTabBlock(view, tab, now) {
+  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? {
+    tab: "prs",
+    place: "scope",
+    drawn: view.prs.length,
+    isFetchingPrs: false,
+    unreadSessions: view.unreadSessions
+  } : {
+    tab,
+    agent: null,
+    drawn: tab === "needsYou" ? view.asks.length : view.findings.length,
+    hasBlocker: false,
+    unreadSessions: view.unreadSessions
+  };
+  const empty = emptyTab(emptyScopedSessionView(view, now), look);
+  if (!empty)
+    return null;
+  return emptyBlock(tab, empty);
+}
+function drawScopedStatus(view, showQuietStatus, asks) {
+  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus);
+  return rows.map((row) => {
+    if (row.kind === "quiet") {
+      return {
+        kind: "heading",
+        id: SCOPED_QUIET_FOLD_ID,
+        text: "Quiet",
+        count: row.count,
+        mark: null,
+        buttons: [
+          button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
+            is: "view",
+            change: { toggleFold: SCOPED_QUIET_FOLD_ID }
+          })
+        ],
+        isLabel: true
+      };
+    }
+    const { depth, branch, ancestorHasMore } = row;
+    const tree = pastStrokes(ancestorHasMore);
+    if (branch !== null)
+      tree.push({ depth: depth - 1, is: branch });
+    if (row.kind === "ask") {
+      const { askRow } = row;
+      return askRowBlock(askRow, {
+        ui: asks.ui,
+        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
+        actions: asks.actions,
+        entry: asks.lookup(askRow.sessionKey),
+        age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
+        context: null,
+        depth,
+        tree
+      });
+    }
+    if (row.kind === "delegate") {
+      const { delegate } = row;
+      return {
+        kind: "status",
+        id: row.id,
+        depth,
+        mark: row.mark,
+        name: delegate.name,
+        isBold: false,
+        nameLevel: "muted",
+        stall: null,
+        under: delegate.summary ? [{ text: delegate.summary, level: "muted" }] : [],
+        buttons: [],
+        tree
+      };
+    }
+    const { node } = row;
+    const terminal = asks.section ? asks.lookup(node.sessionKey)?.terminal : null;
+    let click;
+    if (terminal) {
+      const id = `scoped-node-focus:${node.sessionKey}`;
+      asks.actions.set(id, {
+        id,
+        sessionKey: node.sessionKey,
+        label: "Go to session",
+        preconditions: [],
+        focusTerminal: terminal
+      });
+      click = button(id, "Go to session", "quiet", { is: "focusTerminal" });
+    }
+    if (row.childCount > 0)
+      tree.push({ depth, is: "down" });
+    const under = [];
+    if (node.orphanedUnder) {
+      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
+    }
+    if (node.goal)
+      under.push({ text: node.goal, level: "muted" });
+    else if (node.head?.title)
+      under.push({ text: node.head.title, level: "muted" });
+    return {
+      kind: "status",
+      id: row.id,
+      depth: node.depth,
+      mark: row.mark,
+      name: scopedNodeTitle(node, view.scope),
+      isBold: row.bold,
+      nameLevel: node.state === "ended" ? "faint" : "plain",
+      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
+      under,
+      buttons: [],
+      ...click ? { click } : {},
+      ...tree.length > 0 ? { tree } : {}
+    };
+  });
+}
+
 // ../core/view/closed-line.ts
 function closedLinePlan(d, outside = null) {
   const sessionKey = sessionKeyOf(refusalOf(d.delivery), outside);
@@ -11811,65 +12548,6 @@ function stopBlocks(stop, now) {
       feedback: stop.failure ? { text: `Not sent: ${stop.failure}`, tone: "error" } : stop.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : null
     }
   ];
-}
-
-// ../core/view/empty-tab.ts
-var EMPTY_TITLES = {
-  needsYou: NOTHING_NEEDED_TEXT,
-  findings: "No findings yet",
-  prs: "No PRs",
-  prsFetching: "Checking for PRs…"
-};
-function noOpenPrsText(isFetchingPrs) {
-  return isFetchingPrs ? EMPTY_TITLES.prsFetching : "No open PRs";
-}
-function readingSessionsText(unread) {
-  return `Reading ${unread} ${unread === 1 ? "session" : "sessions"}…`;
-}
-var EMPTY_STATUS_TEXT = {
-  title: screenTabOf("overview").label,
-  hint: "What this session's work is for, where each part stands, and what changed. It fills in once the work starts."
-};
-function prsEmptyHint(place) {
-  return `Your PRs show here when this ${place} opens or links one, or when your branch has one.`;
-}
-function emptyTab(view, look) {
-  if (look.tab === "overview") {
-    const page = view.statusPage;
-    if (!page.isEmpty)
-      return null;
-    return {
-      ...EMPTY_STATUS_TEXT,
-      under: {
-        is: "set-goal",
-        keys: goalKeyPlan(page),
-        isFieldOpen: look.isGoalFieldOpen
-      },
-      titleMark: null
-    };
-  }
-  if (look.tab === "prs") {
-    if (look.drawn > 0)
-      return null;
-    const { refresh } = view.prs;
-    const unread = look.unreadSessions ?? 0;
-    return {
-      title: unread > 0 ? readingSessionsText(unread) : look.isFetchingPrs ? EMPTY_TITLES.prsFetching : EMPTY_TITLES.prs,
-      hint: ghNoticeOf(view.prs.gh)?.text ?? prsEmptyHint(look.place),
-      under: refresh ? { is: "pr-refresh", refresh } : null,
-      titleMark: null
-    };
-  }
-  if (look.drawn > 0 || look.hasBlocker)
-    return null;
-  if (look.tab === "needsYou" && look.hostText)
-    return { ...look.hostText, under: null, titleMark: null };
-  const hint = look.tab === "needsYou" ? `${look.agent === null ? "Agents'" : `${look.agent}'s`} questions and the tasks only you can do show up here.` : look.agent === null ? "Agents flag issues and opportunities they spot beyond your task." : `${look.agent} flags issues and opportunities it spots beyond your task.`;
-  const unread = look.unreadSessions ?? 0;
-  if (unread > 0)
-    return { title: readingSessionsText(unread), hint, under: null, titleMark: { isRunning: true } };
-  const { text, isChecking } = nothingText(view.sync.ledger, EMPTY_TITLES[look.tab]);
-  return { title: text, hint, under: null, titleMark: { isRunning: isChecking } };
 }
 
 // src/draw-closed.ts
@@ -12521,11 +13199,6 @@ function statusBlocks(view, ui) {
   return isGapNeeded ? [...top, { kind: "gap", id: "gap rows" }, ...rows] : [...top, ...rows];
 }
 
-// ../core/view/field-buttons.ts
-var FIELD_ORDER = ["leave", "submit"];
-var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
-var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
-
 // src/draw.ts
 var LOOK2 = "herdr";
 var markOf4 = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
@@ -12775,6 +13448,26 @@ function tabListBlocks(screen, ui) {
   return rowTabBlocks(screen, ui, ui.tab);
 }
 
+// src/unreadable.ts
+function unreadableOf(read) {
+  switch (read?.is) {
+    case "too-large":
+      return { cause: "too-large", why: "over the size Herdr reads" };
+    case "newer":
+      return { cause: "newer", why: `format ${read.format}` };
+    case "refused":
+      return { cause: "damaged", why: read.reason };
+    case "torn":
+      return { cause: "damaged", why: "not valid JSON" };
+    case "read-failed":
+      return { cause: "read-failed", why: read.reason };
+    case "unsupported":
+      return { cause: "unsupported", why: "a Windows machine" };
+    default:
+      return null;
+  }
+}
+
 // src/screen.ts
 var showsMetGoal = (screen, ui) => screen?.is === "inbox" && ui.tab === "overview" && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true;
 var CODEX_ON_SHARED_DAEMON = "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here.";
@@ -12797,6 +13490,21 @@ function noInboxHint(followed) {
     return `${followed.program} runs here without the inbox.`;
   return "Start an agent with the inbox here to see its questions and findings.";
 }
+function unreadableMessage(cause, agent) {
+  const openThere = opensOwnInbox(agent) ? `In the agent's terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : "To see what the agent needs, read its terminal.";
+  switch (cause) {
+    case "too-large":
+      return message("This inbox is too large to show here", `${HERDR_SIZE_TEXT}. ${openThere}`, true);
+    case "newer":
+      return message("This panel is out of date", `The agent runs a newer inbox. ${UPDATE_PANEL_TEXT}`, true);
+    case "damaged":
+      return message("This inbox's file is damaged", "Send the agent a message, and it writes a new file after it replies.", true);
+    case "read-failed":
+      return message("Herdr couldn't read this inbox", `The panel keeps trying. ${openThere}`, true);
+    case "unsupported":
+      return message("Can't read this inbox from here", `${WINDOWS_TEXT} ${openThere}`);
+  }
+}
 function messageOf(followed, read, unreachable) {
   if (followed.is === "no-terminal")
     return message("No terminal in this tab", "Open an agent with the inbox in this tab to see it here.");
@@ -12812,14 +13520,9 @@ function messageOf(followed, read, unreachable) {
     return message(READING_TEXT, null);
   if (read.is === "missing")
     return message("Waiting for the inbox", "The agent publishes its inbox here after its next reply.");
-  if (read.is === "torn")
-    return message("Can't read this inbox", "Its file is not valid JSON.", true);
-  if (read.is === "newer")
-    return message("This panel is out of date", `The agent writes its inbox in format ${read.format}. Update the inbox to read it.`, true);
-  if (read.is === "refused")
-    return message("Can't read this inbox", `Its file has ${read.reason}.`, true);
-  if (read.is === "unsupported")
-    return message("Can't read this inbox from here", read.why);
+  const cause = unreadableOf(read)?.cause ?? null;
+  if (cause !== null)
+    return unreadableMessage(cause, followed.agent);
   return null;
 }
 var readView = (read, now, holds, notes, machine) => withRowVersionsOf(withDialogRow(sessionView(read.session, now, SETTLED_MS, holds, notes, false, {
@@ -14714,7 +15417,7 @@ function blockEl(b, p) {
   if (b.kind === "caption")
     return div25().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text);
   if (b.kind === "banner")
-    return bannerEl(b.banner, t, b.buttons.map((x) => buttonEl(x, p, isLeaving, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.feedback, t) : null, b.after, b.areButtonsUnder === true);
+    return bannerEl(b.banner, t, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.feedback, t) : null, b.after, b.areButtonsUnder === true);
   return div25();
 }
 
@@ -14969,7 +15672,12 @@ function renderInboxView(host, env, cx) {
     reflow: host.reflow,
     idScope: ""
   };
-  const root = rootScreenEl(t, onSize(host, "paneWidth", (s) => s.width));
+  host.width.windowWidth = window.viewport_size().width;
+  const takeWidth = onSize(host, "paneWidth", (s) => s.width);
+  const root = rootScreenEl(t, (size, sizeCx) => {
+    host.width.measured(size.width, sizeCx);
+    takeWidth(size, sizeCx);
+  });
   if (!isZoomed && screen?.is === "message" && !ui.isHelpShown) {
     host.timeLeft = new Map;
     host.tracksOf = "";
@@ -14987,7 +15695,7 @@ function renderInboxView(host, env, cx) {
   host.message.forget();
   const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown;
   const inboxScreen = !isZoomed && screen?.is === "inbox" ? screen : null;
-  const sourceBlocks = helpShown ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey)) : scoped ? scoped.blocks : inboxScreen ? inboxScreen.blocks : [];
+  const sourceBlocks = helpShown ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey)) : scoped ? [...bannerBlocks(scoped.banners), ...scoped.blocks] : inboxScreen ? inboxScreen.blocks : [];
   const shown = host.spentLeaves.drew(sourceBlocks, now, isFirst);
   host.blocks = shown;
   host.hints = fieldHints(shown);
@@ -15040,7 +15748,7 @@ function renderInboxView(host, env, cx) {
     footerExtra,
     listPlace,
     tabs,
-    banners: scoped ? scoped.banners : screen?.is === "inbox" ? screen.banners : [],
+    banners: screen?.is === "inbox" ? screen.banners : [],
     trimmedNote: !isZoomed && screen?.is === "inbox" ? screen.trimmedNote : null,
     blocks: moved.blocks,
     isHelpShown: helpShown,
@@ -15072,93 +15780,6 @@ function renderInboxView(host, env, cx) {
   if (wakeAt !== null)
     host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), (c) => c.notify());
   return drawn;
-}
-
-// ../core/view/scoped-resume.ts
-var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
-var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
-var stopRowOf = (rows, key) => rows.find((r) => r.sessionKey === key && r.ask.kind === "stop");
-function resumeAllPress(rows, keys) {
-  const sessions = keys.flatMap((sessionKey) => {
-    const row = stopRowOf(rows, sessionKey);
-    if (!row)
-      return [];
-    return [
-      {
-        sessionKey,
-        stopAt: row.ask.at,
-        lastResumeAt: row.ask.lastResume?.at ?? null,
-        rowVersion: row.ask.rowVersion ?? null
-      }
-    ];
-  });
-  return { sessions, resultShownAt: null };
-}
-function outcomeOf(rows, s, look) {
-  const key = s.sessionKey;
-  const row = stopRowOf(rows, key);
-  if (!row)
-    return look.isLive(key) ? "resumed" : "unconfirmed";
-  if (row.ask.at !== s.stopAt)
-    return "resumed";
-  const last = row.ask.lastResume;
-  const isRecordedSincePress = last != null && last.at !== s.lastResumeAt;
-  if (isRecordedSincePress && last.failure !== null)
-    return { failed: last.failure };
-  if (isRecordedSincePress && last.isUnconfirmed)
-    return "unconfirmed";
-  if (!isRecordedSincePress && look.isUnconfirmed(key))
-    return "unconfirmed";
-  const lookFailure = isRecordedSincePress ? null : look.failure(key);
-  if (lookFailure !== null)
-    return { failed: lookFailure };
-  if (!isRecordedSincePress && !look.isOut(key))
-    return { failed: null };
-  return look.isLive(key) ? "out" : "unconfirmed";
-}
-var showsResumeResult = (press, now) => press !== null && press.sessions.length > 0 && (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS);
-var labelsOf = (count) => [`Resume ${count}`, `Resuming ${count}…`];
-function resultOf(outcomes) {
-  const resumed = outcomes.filter((o) => o === "resumed").length;
-  const unconfirmed = outcomes.filter((o) => o === "unconfirmed").length;
-  const failed = outcomes.length - resumed - unconfirmed;
-  return [
-    ...resumed > 0 ? [{ text: `✓ Resumed ${resumed}`, tone: "done" }] : [],
-    ...failed > 0 ? [{ text: `${failed} failed`, tone: "error" }] : [],
-    ...unconfirmed > 0 ? [{ text: `${unconfirmed} not confirmed`, tone: "muted" }] : []
-  ];
-}
-function resumeAllHeading(rows, press, look, now) {
-  if (press && press.sessions.length > 0) {
-    const outcomes = press.sessions.map((s) => outcomeOf(rows, s, look));
-    if (outcomes.includes("out"))
-      return {
-        button: {
-          label: `Resuming ${press.sessions.length}…`,
-          labels: labelsOf(press.sessions.length),
-          isOut: true,
-          sessionKeys: []
-        },
-        result: null,
-        isResultShown: false
-      };
-    if (press.resultShownAt === null || now - press.resultShownAt < SETTLED_MS)
-      return { button: null, result: resultOf(outcomes), isResultShown: true };
-  }
-  const sessionKeys = rows.filter((r) => r.ask.actions.includes("Resume") && !look.isOut(r.sessionKey)).map((r) => r.sessionKey);
-  return {
-    button: sessionKeys.length > 0 ? { label: `Resume ${sessionKeys.length}`, labels: labelsOf(sessionKeys.length), isOut: false, sessionKeys } : null,
-    result: null,
-    isResultShown: false
-  };
-}
-function stopResumeLine(row) {
-  const last = row.ask.lastResume;
-  if (!last)
-    return null;
-  if (last.failure !== null)
-    return { text: `Not sent: ${last.failure}`, tone: "error" };
-  return last.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : { text: resumeLabel(true), tone: "muted" };
 }
 
 // ../core/view/scoped-groups.ts
@@ -15329,399 +15950,6 @@ function groupScopedFindings(findings, scope) {
   });
 }
 
-// ../core/view/scoped-plan.ts
-var scopedAskId = (row) => `scoped:${row.key}`;
-function scopedAskMark({ ask }) {
-  if (ask.kind === "stop" || ask.kind === "permission")
-    return { text: "!", tone: "error", isRunning: false };
-  if (ask.kind === "task")
-    return { text: "□", tone: "tasks", isRunning: false };
-  return { text: "?", tone: "needsYou", isRunning: false };
-}
-function explainButtons(id, actions, feedback) {
-  if (!actions?.includes("explain"))
-    return [];
-  return [
-    {
-      is: "press",
-      press: { action: "explain", id },
-      label: feedback?.explained ? "Explain again" : "Explain",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.explain ?? null,
-      pending: feedback?.isExplaining ?? false
-    }
-  ];
-}
-function scopedAskButtons(row, canGoToSession) {
-  const { ask } = row;
-  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
-  if (ask.kind === "stop") {
-    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
-    return [...resume, ...goToSession];
-  }
-  const options = scopedAskOptions(row);
-  const answers = options.map((option, i) => {
-    const isRecommended = option === ask.rec;
-    return {
-      is: "press",
-      press: { action: "answer", id: ask.id, option },
-      label: actionLabel({ label: option, isPrimary: isRecommended }),
-      emphasis: isRecommended ? "primary" : "normal",
-      hotkey: CHOICE_KEYS[i] ?? null,
-      ...isRecommended ? { unmarkedLabel: option } : {}
-    };
-  });
-  if (ask.kind === "dialog" || ask.kind === "permission")
-    return canGoToSession ? goToSession : answers;
-  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
-  if (isTaskWithoutOptions)
-    answers.push({
-      is: "press",
-      press: { action: "done", id: ask.id },
-      label: "Done",
-      emphasis: "primary",
-      hotkey: ACTION_KEYS.done ?? null
-    });
-  const hasDirectAnswer = answers.length > 0;
-  return [
-    ...answers,
-    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
-    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
-    ...goToSession,
-    {
-      is: "press",
-      press: { action: "dismiss", id: ask.id },
-      label: "Dismiss",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.dismiss ?? null
-    }
-  ];
-}
-function scopedAskOptions(row) {
-  const { options, rec } = row.ask;
-  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
-}
-var GO_TO_SESSION = {
-  is: "go-to-session",
-  label: "Go to session",
-  emphasis: "normal",
-  hotkey: null
-};
-function scopedFindingButtons(row, canGoToSession) {
-  const { id } = row.finding;
-  return [
-    {
-      is: "press",
-      press: { action: "address", id },
-      label: fixLabel(row.finding),
-      emphasis: "primary",
-      hotkey: ACTION_KEYS.address ?? null
-    },
-    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
-    ...explainButtons(id, row.remoteActions, row.finding.feedback),
-    ...canGoToSession ? [GO_TO_SESSION] : [],
-    {
-      is: "press",
-      press: { action: "dismiss", id },
-      label: "Dismiss",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.dismiss ?? null
-    }
-  ];
-}
-function scopedPrButtons(row, hasPage) {
-  const { ref } = row.pr;
-  return [
-    ...hasPage ? [
-      {
-        is: "press",
-        press: { action: "pr-open", ref },
-        label: openPrLabel(ref),
-        emphasis: "normal",
-        hotkey: null
-      }
-    ] : [],
-    ...row.pr.isBranchOwner ? [] : [
-      {
-        is: "press",
-        press: { action: "pr-dismiss", ref },
-        label: "Dismiss",
-        emphasis: "quiet",
-        hotkey: null
-      }
-    ]
-  ];
-}
-
-// src/draw-scoped-buttons.ts
-function isPressOut2(rowId, press, entry) {
-  return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown && o.action === outAction2(press)) ?? false;
-}
-var HANDOFF_PRESSES = new Set(["resume", "address"]);
-function pressKindOf(press) {
-  if (press.action === "explain")
-    return "talk";
-  if (press.action === "pr-open")
-    return "local";
-  return HANDOFF_PRESSES.has(press.action) ? "handoff" : "mark";
-}
-function plannedButtons(planned, o) {
-  const { rowKey, entry, actions } = o;
-  let answers = 0;
-  const idOf = (press) => press.action === "answer" ? `${rowKey} opt-${answers++}` : `${rowKey} ${press.action}`;
-  return planned.map((step) => {
-    const hotkey = step.hotkey ?? undefined;
-    if (step.is === "reply")
-      return {
-        ...button(`${rowKey} reply`, step.label, step.emphasis, { is: "type", rowId: o.blockId, text: "", hint: `Reply to ${sessionDisplayName(o.sessionName)}…` }, hotkey)
-      };
-    if (step.is === "go-to-session") {
-      const id = `${rowKey} session`;
-      actions.set(id, {
-        id,
-        sessionKey: o.sessionKey,
-        label: step.label,
-        preconditions: [],
-        focusTerminal: entry?.terminal
-      });
-      return button(id, step.label, step.emphasis, { is: "focusTerminal" }, hotkey);
-    }
-    const { press, label, emphasis } = step;
-    const id = idOf(press);
-    const opens = press.action === "pr-open" && o.openUrl ? [{ kind: "open", name: prName(press.ref, o.prNumber), target: o.openUrl }] : [];
-    actions.set(id, {
-      id,
-      sessionKey: o.sessionKey,
-      press,
-      label,
-      preconditions: o.preconditions,
-      ...opens.length > 0 ? { opens } : {}
-    });
-    return {
-      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
-      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
-      ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
-    };
-  });
-}
-function rowPreconditions(rowId, rowVersion, entry) {
-  const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
-  return version ? [{ kind: "row-version", row: rowId, version }] : [];
-}
-
-// src/draw-scoped-ask.ts
-function scopedFieldOf(rowId, isDiscard) {
-  const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel;
-  return {
-    rowId,
-    buttons: inFieldOrder({
-      submit: button(`${rowId} send`, ROW_COPY.send, FIELD_EMPHASIS.submit, { is: "send", rowId }),
-      leave: button(`${rowId} leave`, leave, FIELD_EMPHASIS.leave, { is: "leave", rowId, isDiscard })
-    })
-  };
-}
-function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
-  const localErr = pressErrors.get(blockId);
-  if (localErr) {
-    return { text: localErr, tone: "error", source: { is: "notSent", reason: localErr, retry: null } };
-  }
-  if (local)
-    return resultLine(local, entry?.machine ?? null);
-  const line = entry?.queue.lines[rowId];
-  if (line)
-    return line;
-  const activeOut = entry?.queue.outs.find((o) => o.rowId === rowId && !o.shown);
-  if (activeOut?.pending) {
-    return { text: feedbackText(activeOut.pending, "herdr"), tone: "muted", source: activeOut.pending };
-  }
-  if (feedback?.text) {
-    const tone = feedback.tone === "error" || feedback.tone === "done" ? feedback.tone : "muted";
-    return { text: feedback.text, tone, source: null };
-  }
-  return null;
-}
-function stopLineOf(row) {
-  const line = stopResumeLine(row);
-  return line ? { ...line, source: null } : null;
-}
-function askRowBlock(row, o) {
-  const { ui, isSelected, entry } = o;
-  const blockId = scopedAskId(row);
-  const isCollapsed = ui.collapsedRows.has(blockId);
-  const isOpen = isSelected && !isCollapsed;
-  const isTyping = isOpen && ui.typing === blockId;
-  const needsTerminal = row.ask.kind === "dialog" || row.ask.kind === "permission" || row.ask.kind === "stop";
-  const canGoToSession = Boolean(entry?.terminal) && (needsTerminal || !o.groupLinksSession);
-  const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0;
-  const body = isOpen ? [
-    ...o.context ? [{ part: "context", text: o.context, tone: "muted" }] : [],
-    ...row.ask.context ? [{ part: "detail", text: row.ask.context, tone: null }] : [],
-    ...row.ask.recReason ? [{ part: "note", text: `Recommended: ${row.ask.recReason}`, tone: "muted" }] : []
-  ] : [];
-  return {
-    kind: "row",
-    id: blockId,
-    depth: o.depth ?? 0,
-    ...o.tree ? { tree: o.tree } : {},
-    mark: scopedAskMark(row),
-    title: row.ask.title,
-    age: o.age,
-    ...o.source ? { source: o.source } : {},
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
-    settled: null,
-    isDim: false,
-    isSelectable: true,
-    isSelected,
-    ...isCollapsed ? { isCollapsed: true } : {},
-    body,
-    buttons: isOpen && !isTyping ? plannedButtons(scopedAskButtons(row, canGoToSession), {
-      rowKey: row.key,
-      blockId,
-      rowId: row.ask.id,
-      sessionKey: row.sessionKey,
-      sessionName: row.sessionName,
-      entry,
-      preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
-      actions: o.actions
-    }) : [],
-    field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
-  };
-}
-
-// src/draw-scoped-tree.ts
-var pastStrokes = (ancestors) => ancestors.flatMap((hasMore, depth) => hasMore ? [{ depth, is: "past" }] : []);
-function degradedBanners(view) {
-  if (view.degradedSources.length === 0)
-    return [];
-  const { lead, body } = degradedNotice(view.degradedSources);
-  return [{ kind: "update-failed", tone: "warning", lead, body }];
-}
-function emptyScopedSessionView(view, now) {
-  const base = sessionView(emptySession(), now, 5000, NO_HOLDS);
-  return {
-    ...base,
-    sync: {
-      ...base.sync,
-      ledger: view.degradedSources.length > 0 ? { is: "unavailable", why: "read-failed" } : base.sync.ledger
-    },
-    statusPage: {
-      ...base.statusPage,
-      isEmpty: view.status.nodes.length === 0
-    }
-  };
-}
-function emptyTabBlock(view, tab, now) {
-  const look = tab === "overview" ? { tab: "overview", isGoalFieldOpen: false } : tab === "prs" ? {
-    tab: "prs",
-    place: "scope",
-    drawn: view.prs.length,
-    isFetchingPrs: false,
-    unreadSessions: view.unreadSessions
-  } : {
-    tab,
-    agent: null,
-    drawn: tab === "needsYou" ? view.asks.length : view.findings.length,
-    hasBlocker: false,
-    unreadSessions: view.unreadSessions
-  };
-  const empty = emptyTab(emptyScopedSessionView(view, now), look);
-  if (!empty)
-    return null;
-  return emptyBlock(tab, empty);
-}
-function drawScopedStatus(view, showQuietStatus, asks) {
-  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus);
-  return rows.map((row) => {
-    if (row.kind === "quiet") {
-      return {
-        kind: "heading",
-        id: SCOPED_QUIET_FOLD_ID,
-        text: "Quiet",
-        count: row.count,
-        mark: null,
-        buttons: [
-          button("scoped-quiet-toggle", row.open ? "Hide" : "Show", "quiet", {
-            is: "view",
-            change: { toggleFold: SCOPED_QUIET_FOLD_ID }
-          })
-        ],
-        isLabel: true
-      };
-    }
-    const { depth, branch, ancestorHasMore } = row;
-    const tree = pastStrokes(ancestorHasMore);
-    if (branch !== null)
-      tree.push({ depth: depth - 1, is: branch });
-    if (row.kind === "ask") {
-      const { askRow } = row;
-      return askRowBlock(askRow, {
-        ui: asks.ui,
-        isSelected: asks.ui.selectedKey === scopedAskId(askRow),
-        actions: asks.actions,
-        entry: asks.lookup(askRow.sessionKey),
-        age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
-        context: null,
-        depth,
-        tree
-      });
-    }
-    if (row.kind === "delegate") {
-      const { delegate } = row;
-      return {
-        kind: "status",
-        id: row.id,
-        depth,
-        mark: row.mark,
-        name: delegate.name,
-        isBold: false,
-        nameLevel: "muted",
-        stall: null,
-        under: delegate.summary ? [{ text: delegate.summary, level: "muted" }] : [],
-        buttons: [],
-        tree
-      };
-    }
-    const { node } = row;
-    const terminal = asks.section ? asks.lookup(node.sessionKey)?.terminal : null;
-    let click;
-    if (terminal) {
-      const id = `scoped-node-focus:${node.sessionKey}`;
-      asks.actions.set(id, {
-        id,
-        sessionKey: node.sessionKey,
-        label: "Go to session",
-        preconditions: [],
-        focusTerminal: terminal
-      });
-      click = button(id, "Go to session", "quiet", { is: "focusTerminal" });
-    }
-    if (row.childCount > 0)
-      tree.push({ depth, is: "down" });
-    const under = [];
-    if (node.orphanedUnder) {
-      under.push({ text: `Parent ${node.orphanedUnder.name} (${node.orphanedUnder.reason})`, level: "muted" });
-    }
-    if (node.goal)
-      under.push({ text: node.goal, level: "muted" });
-    else if (node.head?.title)
-      under.push({ text: node.head.title, level: "muted" });
-    return {
-      kind: "status",
-      id: row.id,
-      depth: node.depth,
-      mark: row.mark,
-      name: scopedNodeTitle(node, view.scope),
-      isBold: row.bold,
-      nameLevel: node.state === "ended" ? "faint" : "plain",
-      stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
-      under,
-      buttons: [],
-      ...click ? { click } : {},
-      ...tree.length > 0 ? { tree } : {}
-    };
-  });
-}
-
 // src/resume-all.ts
 var RESUME_ALL_ID = "scoped-resume-all";
 var RESUME = { action: "resume", id: "session" };
@@ -15859,7 +16087,7 @@ function drawScopedScreen(o) {
     badge: tabBadge(t.id, counts),
     isSelected: t.id === tab
   }));
-  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup)];
+  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
   if (tab === "overview") {
     for (const row of view.asks)
       registerAskReply(row);
@@ -16035,17 +16263,6 @@ function drawScopedScreen(o) {
   });
   return { tabs, banners, blocks, actions, replyTargets, selectedKey: null };
 }
-
-// ../core/domain/client-features.ts
-var CLIENT_IDS = ["claude-code", "codex", "omp", "antigravity"];
-var isClientId = (id) => CLIENT_IDS.some((known) => known === id);
-var AGENT_NAMES = {
-  "claude-code": "Claude",
-  codex: "Codex",
-  omp: "omp",
-  antigravity: "Antigravity"
-};
-var agentNameOfApp = (app) => typeof app === "string" && isClientId(app) ? AGENT_NAMES[app] : null;
 
 // ../core/remote/summary.ts
 function cutSummaryText(text, max = 140) {
@@ -16296,17 +16513,6 @@ function heldSummary(entry, now) {
     return readSummary(entry, read, entry.view, now);
   return emptySummary({ ...entry, unreachable: entry.held.unreachable, now });
 }
-function unreadableWhy(read) {
-  if (read?.is === "unsupported")
-    return read.why;
-  if (read?.is === "newer")
-    return `Its inbox file is in format ${read.format}.`;
-  if (read?.is === "refused")
-    return `Its inbox file has ${read.reason}.`;
-  if (read?.is === "torn")
-    return "Its inbox file is not valid JSON.";
-  return null;
-}
 
 // src/herdr-provider.ts
 var MAX_CONCURRENT_READS = 4;
@@ -16323,7 +16529,7 @@ function oneTerminalPerSession(labeled) {
 function drawnStateOf(entry) {
   const { lines, outs } = entry.queue;
   const pending = outs.map((o) => [o.rowId, o.shown, o.pending]);
-  const facts = [isUnread(entry), unreadableWhy(entry.held.read), isHeldNotTakingPresses(entry)];
+  const facts = [isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry)];
   return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending]);
 }
 function isUnread(entry) {
@@ -16568,11 +16774,11 @@ class HerdrProvider {
         unread.push(entry.sessionKey);
       const host = entry.machine ?? "local";
       const { unreachable } = entry.held;
-      const why = unreadableWhy(entry.held.read);
+      const unreadable = unreadableOf(entry.held.read);
       if (unreachable)
         addDegraded({ host, cause: "unreachable", why: unreachable.why, since: unreachable.since }, entry.sessionKey);
-      else if (why !== null && !entry.ended)
-        addDegraded({ host, cause: "unreadable", why, since: 0 }, entry.sessionKey);
+      else if (unreadable !== null && !entry.ended)
+        addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey);
     }
     return { summaries, degraded: [...degradedBySource.values()], unread };
   }
@@ -16781,22 +16987,24 @@ function drawAllScreen(o) {
   const drafts = o.drafts;
   const actions = new Map;
   const replyTargets = new Map;
-  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup)];
+  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
   const fleetRootKey = view.scope.kind === "fleet" ? view.scope.rootKey : null;
   if (fleetRootKey) {
     const rootEntry = lookup(fleetRootKey);
     const rootRead = rootEntry?.readable ?? null;
+    const page = rootEntry?.view?.statusPage;
     const ovFail = rootEntry?.view ? footerError("overview", rootEntry.view.status, rootEntry.view.statusPage) : null;
     if (ovFail) {
+      const isStaleTime = page?.sync.is === "stale" && page.sync.why === "quiet" && ovFail === page.syncText;
       const b = bannerOf("update-failed", ovFail);
       if (!banners.some((x) => x.kind === b.kind && x.body === b.body))
-        banners.push(b);
+        banners.push({ ...onlyOfItsKind(b), ...isStaleTime && { cause: "quiet" } });
     }
     const trust = rootRead?.envelope.hooksTrust;
     if (isHooksTrust(trust)) {
       const b = bannerOf("hooks-trust", HOOKS_TRUST_TEXT[trust]);
       if (!banners.some((x) => x.kind === b.kind && x.body === b.body))
-        banners.push(b);
+        banners.push(onlyOfItsKind(b));
     }
   }
   const showPrs = expandedFolds.has("all-prs");
@@ -17564,10 +17772,11 @@ function readSession(text) {
 }
 var TORN_RETRY_MS = 30;
 var TORN_RETRIES = 5;
+var isTooLargeError = (error) => /exceeds (?:the )?1 MiB/.test(String(error));
+var failedRead = (error) => isTooLargeError(error) ? { is: "too-large" } : { is: "read-failed", reason: String(error) };
 async function readSessionFile(read, path, sleep) {
   for (let n = 0;; n++) {
-    const text = await read(path).catch((e) => e);
-    const got = typeof text === "string" || text === null ? readSession(text) : { is: "refused", reason: String(text) };
+    const got = await read(path).then(readSession, failedRead);
     if (got.is !== "torn" || n >= TORN_RETRIES)
       return got;
     await sleep(TORN_RETRY_MS);
@@ -17575,12 +17784,10 @@ async function readSessionFile(read, path, sleep) {
 }
 
 // src/place.ts
-var WINDOWS_MACHINE = {
-  is: "unsupported",
-  why: "Reading an inbox on a Windows machine from another machine is not supported yet."
-};
+var WINDOWS_MACHINE = { is: "unsupported" };
 var UNKNOWN_HOME = "app-home-not-read";
 var REMOTE_TIMEOUT_MS = 1e4;
+var CKSUM_READ_FAILED = 1;
 var READ_TIMEOUT_MS = 30000;
 function within(p, ms, clock) {
   return new Promise((resolve, reject) => {
@@ -17617,7 +17824,7 @@ function placesOn(calls, local, ioOn) {
         return { is: "unreachable", why: r };
       const found = r.stdout.trim();
       if (r.code !== 0 || !found.startsWith("/"))
-        return { is: "refused", reason: `no app home on ${machine}` };
+        return { is: "read-failed", reason: `no app home on ${machine}` };
       asked.set(machine, found);
       return found;
     }
@@ -17640,11 +17847,13 @@ function placesOn(calls, local, ioOn) {
           return { is: "unchanged" };
         let failure = null;
         const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
-          failure = String(e);
+          if (!isTooLargeError(e))
+            failure = String(e);
           throw e;
         });
         const read = await readSessionFile(readText, path, (ms) => clock.sleep(ms));
-        if (failure !== null)
+        const isUnreadableThere = summed.code === CKSUM_READ_FAILED;
+        if (failure !== null && !isUnreadableThere)
           return { is: "unreachable", why: failure };
         const isHeldBySum = sum !== "" && read.is !== "torn" && read.is !== "missing";
         if (isHeldBySum)
@@ -17891,6 +18100,7 @@ function isSessionChange(changed, appHome, sessionId) {
 }
 
 // src/background.ts
+var checkingOf = (app) => () => app.checking?.() ?? false;
 var WATCH_SLICE_MS = READ_LEASE_MS / 4;
 var WATCH = "sessions folder watch";
 var LOOK_CHECK = "look check";
@@ -18140,7 +18350,7 @@ function labelOwnPanel(calls, cx, ...args) {
 
 // src/main.ts
 var { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome });
-var isChecking = () => herdr.checking?.() ?? false;
+var isChecking = checkingOf(herdr);
 
 class Inbox extends View {
   tab = null;
@@ -18157,6 +18367,7 @@ class Inbox extends View {
   shownAt = Date.now();
   isOpened = false;
   paneWidth = Infinity;
+  width = new PaneWidth(herdr, () => this.pane, isChecking);
   listHeight = null;
   left = {};
   queues = {};
@@ -18360,6 +18571,7 @@ class Inbox extends View {
     await this.look.check(this.place.io, this.place.appHome(), isShown, page, Date.now(), scrolledY);
   }
   close() {
+    this.width.close();
     return this.checkLook(true);
   }
   track(cx) {

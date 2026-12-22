@@ -30,7 +30,24 @@ function stem(word) {
   return base.replace(/([b-df-hj-np-tv-z])\1$/, "$1");
 }
 
-// ../core/domain/ask-match.ts
+// ../core/domain/ask-words.ts
+var FILLER = /* @__PURE__ */ new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "use",
+  "into",
+  "from",
+  "that",
+  "this",
+  "your",
+  "you",
+  "should",
+  "make",
+  "add",
+  "all"
+]);
 var GENERIC = /* @__PURE__ */ new Set([
   "which",
   "what",
@@ -81,6 +98,7 @@ var GENERIC = /* @__PURE__ */ new Set([
   "instead",
   "yet"
 ]);
+var STATES = /* @__PURE__ */ new Set(["new", "current", "existing", "old", "previous"]);
 var SYNONYMS = [
   ["vanish", "disappear"],
   ["remove", "delete"],
@@ -92,6 +110,19 @@ function meaningOf(word) {
   const s = stem(word);
   return MEANING.get(s) ?? s;
 }
+
+// ../core/domain/ask-request.ts
+var ASKING = /* @__PURE__ */ new Set([
+  ...GENERIC,
+  ...FILLER,
+  ..."a an i we me it is be do of s d ok okay ready please approve approval go ahead old previous live send".split(" ")
+]);
+for (const word of ["when", "how", "why", "who"]) ASKING.delete(word);
+var QUALIFIERS = new Set([...STATES, "live", "all"].map(meaningOf));
+var ACTIONS_LEFT_OUT = new Set(["approve", "send"].map(meaningOf));
+var PLACING = new Set(["host", "store", "put", "place", "locate", "region", "location"].map(meaningOf));
+
+// ../core/domain/ask-match.ts
 var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
 );

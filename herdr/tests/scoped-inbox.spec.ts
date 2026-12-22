@@ -299,7 +299,7 @@ test('unreachable remote host consolidates degraded banner and suppresses Nothin
       isMultiSession: true,
       marksChildStatusSeen: false,
       canSayNothingNeeded: false,
-      degradedSources: list.degraded,
+      degradedSources: list.degraded.map(d => ({ ...d, sessions: [] })),
       unreadSessions: 0,
       counts: { asks: 0, findings: 0, prs: 0, sessions: 2, running: 0, waiting: 0 },
       elsewhereAsks: 0,

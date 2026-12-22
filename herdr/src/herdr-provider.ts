@@ -20,7 +20,7 @@ import {
 } from '../../core/remote/session-parent'
 import type { PressOutcome } from '../../core/remote/session-provider'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
-import type { DegradedSource } from '../../core/view/scoped-view'
+import type { DegradedSource } from '../../core/view/degraded'
 import { isSessionFile } from '../../core/view/session-files'
 import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
@@ -30,7 +30,8 @@ import type { QueueIo } from './press-queue'
 import { PressQueue, readTarget } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, heldAfter, type Held } from './reads'
 import { readView } from './screen'
-import { emptySummary, heldSummary, unreadableWhy, type Read } from './provider-summary'
+import { emptySummary, heldSummary, type Read } from './provider-summary'
+import { unreadableOf } from './unreadable'
 import type { Place, ReadClock } from './place'
 
 export type HerdrTerminalRecord = {
@@ -91,7 +92,7 @@ function oneTerminalPerSession(labeled: readonly HerdrTerminalRecord[]): HerdrTe
 function drawnStateOf(entry: CachedSession): string {
   const { lines, outs } = entry.queue
   const pending = outs.map(o => [o.rowId, o.shown, o.pending])
-  const facts = [isUnread(entry), unreadableWhy(entry.held.read), isHeldNotTakingPresses(entry)]
+  const facts = [isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry)]
   return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending])
 }
 
@@ -371,10 +372,10 @@ export class HerdrProvider {
       if (isUnread(entry)) unread.push(entry.sessionKey)
       const host = entry.machine ?? 'local'
       const { unreachable } = entry.held
-      const why = unreadableWhy(entry.held.read)
+      const unreadable = unreadableOf(entry.held.read)
       if (unreachable)
         addDegraded({ host, cause: 'unreachable', why: unreachable.why, since: unreachable.since }, entry.sessionKey)
-      else if (why !== null && !entry.ended) addDegraded({ host, cause: 'unreadable', why, since: 0 }, entry.sessionKey)
+      else if (unreadable !== null && !entry.ended) addDegraded({ host, ...unreadable, since: 0 }, entry.sessionKey)
     }
 
     return { summaries, degraded: [...degradedBySource.values()], unread }
