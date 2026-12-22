@@ -1,4 +1,5 @@
 import { REMOTE_PR_ACTIONS, isRemotePrPress } from './remote-press'
+import { withDrawnPrData } from './herdr-pr-data'
 import { isPrPress, pressRowId } from '../view/pr-press'
 import type { PrPress } from '../view/pr-press'
 import { isPrRowId } from '../domain/presses'
@@ -70,12 +71,18 @@ export async function remoteRowDigest(s: Session, id: string): Promise<string> {
 export const isRemoteRowDigest = (value: string): boolean =>
   value.startsWith(ROW_DIGEST_PREFIX) && /^[a-f0-9]{64}$/.test(value.slice(ROW_DIGEST_PREFIX.length))
 
+/**
+ * Whether the row a command presses is still as its look read it. The published file holds only the PR data
+ * `withDrawnPrData` keeps, so a PR row also matches on that. It matches on the whole data for a look that read all of it.
+ */
 async function matchesRow(s: Session, command: RemoteCommand): Promise<boolean> {
   const id = pressRowId(command.press)
-  return (
-    command.expected === (id === 'session' || isPrRowId(id) ? canonical(remoteFields(s, id)) : rowVersion(s, id)) ||
-    command.expected === (await remoteRowDigest(s, id))
-  )
+  const matches = async (held: Session) =>
+    command.expected ===
+      (id === 'session' || isPrRowId(id) ? canonical(remoteFields(held, id)) : rowVersion(held, id)) ||
+    command.expected === (await remoteRowDigest(held, id))
+
+  return (await matches(s)) || (isPrRowId(id) && (await matches(withDrawnPrData(s))))
 }
 
 /**

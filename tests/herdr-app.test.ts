@@ -15,9 +15,10 @@ import { memoryViewerStores } from '../core/runtime/remote-viewers'
 import { memoryCommandStore } from './memory-command-store'
 import { PRESS_LIFETIME_MS } from '../core/domain/preconditions'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
-import type { PrCheck, PrView, Session } from '../types'
+import type { PrCheck, PrThread, PrView, Session } from '../types'
 import { readSession } from '../core/remote/herdr-read'
 import { sessionView } from '../core/view/session-view'
+import { NO_HOLDS } from '../core/view/timing'
 import { prBlockRows } from '../core/view/pr-rows'
 import { readiness } from '../core/domain/prs'
 import { sessionPrs } from '../core/domain/pr-fetch'
@@ -96,10 +97,10 @@ describe('publishedText', () => {
   }
 
   const prsDrawn = (session: Session) =>
-    sessionView(session, 10, 1000, HOLDS).prs.drawn.map(({ pr }) => ({
+    sessionView(session, 10, 1000, NO_HOLDS).prs.drawn.map(({ pr }) => ({
       ref: pr.ref,
       status: readiness(pr),
-      rows: prBlockRows(pr, false, { thread: t => t, check: c => c }).rows,
+      rows: prBlockRows<PrThread | PrCheck>(pr, false, { thread: t => t, check: c => c }).rows,
     }))
 
   const publishedAndRead = (session: Session) => {
