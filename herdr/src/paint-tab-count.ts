@@ -7,13 +7,13 @@ import type { Tone } from './blocks'
 import { boxOpensAt, fadeEl } from './paint-parts'
 import { SMALL_GAP, colorOf } from './paint-theme'
 import type { Paint } from './paint-theme'
-import type { Counted } from './tab-counts'
+import type { DrawnTab } from './tab-counts'
 
 /**
- * The count of a tab or of the way back, in `tone`, in a box whose width springs, so what follows it never moves in one draw. A count that comes fades in
+ * The count of a tab, in `tone`, in a box whose width springs, so what follows it never moves in one draw. A count that comes fades in
  * once its box has nearly opened, and a count that goes fades out before its box shuts, as a block's space does.
  */
-export function countEl(tab: Counted, tone: Tone, p: Paint): Element {
+export function countEl(tab: DrawnTab, tone: Tone, p: Paint): Element {
   const key = `count ${tab.id}`
   const width = p.heights.widthOf(key)
   const boxWidth = { rest: undefined, opening: width ?? 0, fading: width ?? 0, closing: 0 }[tab.count]

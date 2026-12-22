@@ -52,15 +52,6 @@ export function groupAsks(tree: SessionTree, key: SessionKey): number {
   return node === undefined ? 0 : subtreeAsks(node)
 }
 
-/** The asks of a session alone. */
-export function ownAsks(tree: SessionTree, key: SessionKey): number {
-  const node = tree.byKey.get(key)
-  return node === undefined ? 0 : asksAt(node)
-}
-
-export const allAsks = ({ summaries }: Sessions): number =>
-  summaries.reduce((sum, s) => sum + (s.state === 'ended' ? 0 : s.asks.length), 0)
-
 /** A session's name as the look shows it, or null for one it does not list. */
 export function sessionNameOf(tree: SessionTree, key: SessionKey): string | null {
   const node = tree.byKey.get(key)

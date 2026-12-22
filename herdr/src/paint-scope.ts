@@ -17,7 +17,7 @@ import { heldAsDrawn } from './held-drawn'
 import type { ListPlace } from './list-places'
 import { moveRows } from './motion'
 import { ownTabCells, withGroupTab } from './page-tabs'
-import { barEl, otherTerminalEl, type BackCount } from './paint-bar'
+import { barEl, otherTerminalEl } from './paint-bar'
 import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
 import type { ListScroll } from './paint-list'
 import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
@@ -198,14 +198,10 @@ export function renderInboxView(
   const hasTabs = !isHelpShown && page.key !== null && (hasGroup || screen?.is === 'inbox')
   const own = hasTabs ? ownTabCells(view, ui) : []
   const cells = hasTabs && hasGroup ? withGroupTab(own, pages.groupAsks, list !== null) : own
-  const backCells: BackCount[] = bar.back
-    ? [{ id: 'back', badge: bar.back.asks > 0 ? String(bar.back.asks) : null }]
-    : []
   const topOf = (motion: Paint['motion'], isTopFirst: boolean, refusal: string | null): PageTop => ({
     bar: barEl(
       {
         bar,
-        count: next.backCounts.draw(backCells, motion, now, isTopFirst)[0] ?? null,
         isHelpShown,
         onBack: backCx => host.movePage(place, to => to.back(backCx), backCx),
         onHelp: helpCx => host.movePage(place, to => to.toggleHelp(helpCx), helpCx),
@@ -345,7 +341,6 @@ export function renderInboxView(
     next.fades.drew(),
     held.nextAt,
     next.tabCounts.nextAt,
-    next.backCounts.nextAt,
     next.insets.nextAt,
     next.reflow.nextAt,
     next.near.nextAt,

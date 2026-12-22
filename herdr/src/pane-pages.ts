@@ -1,4 +1,4 @@
-import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import { sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
 import { HELP_COPY } from '../../core/view/help'
 import { freshUi } from '../../core/view/ui-controller-types'
 import { helpShown } from '../../core/view/ui-controller-tabs'
@@ -9,7 +9,7 @@ import type { LookContext } from './look-presses'
 import { appHomeOf } from './machine'
 import { HOME, followTerminal, goBack, moved, isSupervisor, openSession, pathOf, toggleHelp } from './nav-stack'
 import type { Page, Stack } from './nav-stack'
-import { allAsks, groupAsks, ownAsks, sessionNameOf, sessionsAt, type Sessions } from './scope'
+import { groupAsks, sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { HomeKey } from './session-homes'
@@ -30,8 +30,8 @@ type PagesPane = PagePane & {
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
 type Move = 'open' | 'back' | 'follow'
 
-/** The bar at the top of every page: its name, and the page above it with the asks that wait there and not here. */
-export type Bar = { title: string; back: { label: string; asks: number } | null }
+/** The bar at the top of every page: its name, and the name of the page above it. */
+export type Bar = { title: string; back: { label: string } | null }
 
 const EVERY_SESSION: Scope = { kind: 'all' }
 
@@ -269,21 +269,6 @@ export class PanePages {
     return isOther && followed.is === 'session' ? followed.terminal : null
   }
 
-  private asksOn(page: Page): number {
-    if (page.is === 'all') return allAsks(this.sessions)
-    if (page.is === 'none') return 0
-    const { tree } = this.sessions
-    return isSupervisor(tree, page.key) ? groupAsks(tree, page.key) : ownAsks(tree, page.key)
-  }
-
-  /** Whether the asks `above` counts include those of `page`, which it leads back from. */
-  private countsAsksOf(above: Page, page: Page): boolean {
-    if (above.is !== 'session' || page.is !== 'session') return above.is === 'all'
-    const { tree } = this.sessions
-    const isRunBy = liveAncestorsOf(tree, page.key).some(node => node.summary.sessionKey === above.key)
-    return isRunBy && isSupervisor(tree, above.key)
-  }
-
   private nameOf(page: Page): string {
     if (page.is === 'all') return 'All sessions'
     const ownName = this.page.entry === null ? 'Inbox' : sessionDisplayName(this.page.entry.name)
@@ -293,16 +278,9 @@ export class PanePages {
   get bar(): Bar {
     const { top, isHelpShown } = this
     const above = isHelpShown ? top : this.path.at(-2)
-    const isCounted = !isHelpShown && above !== undefined && this.countsAsksOf(above, top)
-    const asksHere = isCounted ? this.asksOn(top) : 0
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above
-        ? {
-            label: above.is === 'all' ? 'All' : this.nameOf(above),
-            asks: Math.max(0, this.asksOn(above) - asksHere),
-          }
-        : null,
+      back: above ? { label: above.is === 'all' ? 'All' : this.nameOf(above) } : null,
     }
   }
 }
