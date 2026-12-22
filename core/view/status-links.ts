@@ -1,7 +1,7 @@
 import type { Finding, PrView } from '../../types'
 import { prNoun, prNumberText } from '../domain/forge'
 import { namedPrs } from '../domain/pr-refs'
-import { isNamedAlike, stems } from '../domain/status-limits'
+import { stems } from '../domain/status-limits'
 import { FINDING_GROUPS } from './help'
 import type { StatusBranch } from './status-page'
 
@@ -47,14 +47,28 @@ export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'to' | '
 /** The most links drawn under one subject or milestone. */
 const LINK_ROWS = 2
 
-/** The fewest key words a name needs to match a finding's title, since one shared word is too weak a match. */
-const MIN_NAME_WORDS = 2
+/** The fewest key words that match a name to a finding's title, since one shared word is too weak a match. */
+const MIN_SHARED_WORDS = 2
 
-const isEnoughWords = (name: string) => stems(name).size >= MIN_NAME_WORDS
+/**
+ * Whether a subject's or milestone's name and a finding's title name the same problem: the key words of the shorter run
+ * together, in order, in the longer, and are at least half of its key words.
+ */
+function namesFinding(name: string, title: string): boolean {
+  const [a, b] = [[...stems(name)], [...stems(title)]]
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a]
+  const isRunIn = long.some((_, at) => short.every((word, n) => long[at + n] === word))
+
+  return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn
+}
+
+/** A number that counts something other than PRs, as in "Option #1" or "Phase #2". */
+const COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi
 
 /** The PRs that `work` names in its name or text, then the findings its name is like. */
 export function linksOf(work: { name: string; text: string }, targets: LinkTargets): StatusLink[] {
-  const named = namedPrs(`${work.name} ${work.text}`, targets.knownPrs, targets.repo).map(ref => ref.toLowerCase())
+  const text = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, ' ')
+  const named = namedPrs(text, targets.knownPrs, targets.repo).map(ref => ref.toLowerCase())
   const prs = targets.prs
     .filter(pr => named.includes(pr.ref.toLowerCase()))
     .map((pr): StatusLink => ({
@@ -65,7 +79,7 @@ export function linksOf(work: { name: string; text: string }, targets: LinkTarge
       viewLabel: `View ${prNoun(pr.ref)}`,
     }))
   const findings = targets.findings
-    .filter(f => isEnoughWords(work.name) && isEnoughWords(f.title) && isNamedAlike(work.name, f.title))
+    .filter(f => namesFinding(work.name, f.title))
     .map((f): StatusLink => {
       const { mark, tone } = FINDING_GROUPS[f.kind]
 

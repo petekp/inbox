@@ -1,10 +1,12 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { revealRow } from '../hooks/mod/mod-pane-scroll'
 import type { FoldProps } from '../hooks/pane/fold-client'
+import type { TabsProps } from '../hooks/pane/tabs-client'
 import { isSubjectSeen, LOOK_MIN_MS } from '../core/domain/status-children'
 import { statusPage } from '../core/view/status-page'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { click, PANE } from './hooks-helpers'
 
 test('a look starts when the Status page shows, the page shows the head and the subjects in place of rows, binds only the held subject’s ask row View key, j and k wrap past its last and first rows, View shows Asks with its ask selected, and an ask names the subject it holds up', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -199,6 +201,47 @@ test('a release build draws the row tab it saved, with the Status one key away',
   await pane.press({ key: 'tab-key-overview' })
   expect(await pane.find({ text: /once the work starts\./ })).toBeDefined()
 })
+
+const scrollKeyOf = async (id: string) => {
+  let asked: string | null = null
+  const scrollTo = async (key: string) => {
+    asked = key
+    return {}
+  }
+  await revealRow({ pane: { scrollTo } } as unknown as Parameters<typeof revealRow>[0], 'prs', id, null)
+
+  return asked
+}
+
+for (const look of ['terminal', 'desktop'] as const)
+  test(`in the ${look} look, View on a Status row draws the PR or ask it opens where the pane scrolls`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    world($, on, [])
+    w.paneState = { isShown: true, isFocused: true }
+    await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+    await $.command.run({ command: 'inbox', args: 'demo' } as never)
+    const pane = await $.ui.mount(look === 'terminal' ? PANE : { ...PANE, surface: 'desktop' })
+    const showStatus = async () => {
+      if (look === 'terminal') return pane.press({ key: 'tab-overview' })
+      const { tabs, gap } = (await pane.find({ key: 'tabs' }))?.props.props as TabsProps
+      const before = tabs.slice(
+        0,
+        tabs.findIndex(t => t.id === 'overview'),
+      )
+      return click(pane, { x: before.reduce((sum, t) => sum + t.width + gap, 0), y: 1, in: 'tabs' })
+    }
+    for (const [button, landed] of [
+      ['show-row-s1-pr:acme/visor#31', 'view-pr:acme/visor#31'],
+      ['show-row-s2-ask', 'view-d17'],
+    ] as const) {
+      await showStatus()
+      await clock.settle()
+      await pane.press({ key: button })
+      await clock.settle()
+      expect(await pane.find({ key: landed })).toBeDefined()
+      expect(await scrollKeyOf(landed.slice('view-'.length))).toBe(landed)
+    }
+  })
 
 test('the Status page says what it is for before the session has any work', async ($, on) => {
   mock.clock(on, { now: 1_000_000 })

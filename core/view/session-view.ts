@@ -144,7 +144,9 @@ export function sessionView(
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
     statusPage: statusPage(s, now, sync.turn, collapsed, {
-      prs: openPrViews(prs.drawn).map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
+      prs: openPrViews(prs.drawn)
+        .filter(pr => pr.state === 'OPEN')
+        .map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
       knownPrs: [...new Set(tracked.map(pr => pr.ref))],
       findings: inbox.findings.rows.flatMap(r => (r.finding && r.state.is !== 'settled' ? [r.finding] : [])),
       repo,

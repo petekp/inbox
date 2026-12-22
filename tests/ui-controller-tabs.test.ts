@@ -1,9 +1,12 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { demoSession } from '../core/view/demo'
+import { prMarkId, prRowWaits } from '../core/view/pr-rows'
 import type { SessionView } from '../core/view/session-view'
 import { FOLD_QUIET_MS, SETTLED_MS } from '../core/view/timing'
 import { reduceUi } from '../core/view/ui-controller'
+import { openRowOf, selectedOf } from '../core/view/ui-controller-selection'
 import { freshUi } from '../core/view/ui-controller-types'
 import {
   closedByAgent,
@@ -265,4 +268,48 @@ test('showing a finding from the Status opens it on the Finds tab and reveals it
   const shown = send(start.ui, s, { type: 'show-row', tab: 'findings', id: 'f2', by: 'click' }, T0 + 10)
   expect(shown.ui.tab).toBe('findings')
   expect(shown.commands).toContainEqual({ kind: 'reveal', tab: 'findings', id: 'f2', closedId: null })
+})
+
+test('showing a finding the person collapsed opens it', () => {
+  const s = sessionWith({ findings: [finding('f1'), finding('f2')] })
+  const start = openOn(s, T0, 'findings')
+  const picked = send(start.ui, s, { type: 'select', tab: 'findings', id: 'f2', by: 'key' }, T0 + 10)
+  const collapsed = send(picked.ui, s, { type: 'collapse', id: 'f2', isCollapsed: true }, T0 + 20)
+  expect(openRowOf(collapsed.ui, viewOf(s, collapsed.ui, T0 + 20), 'findings')).toBe(null)
+  const away = send(collapsed.ui, s, { type: 'show-tab', tab: 'overview' }, T0 + 30)
+  const shown = send(away.ui, s, { type: 'show-row', tab: 'findings', id: 'f2', by: 'click' }, T0 + 40)
+  expect(openRowOf(shown.ui, viewOf(s, shown.ui, T0 + 40), 'findings')).toBe('f2')
+})
+
+test('from a PR the Status opened, j goes to its first row or the next one below it, and k to the row above it', () => {
+  const s = demoSession(T0, 'Claude')
+  const drawnPr = viewOf(s, freshUi(LOOK, 'prs'), T0).prs.drawn.find(d => d.pr.ref === 'acme/visor#31')
+  if (!drawnPr) throw new Error('the demo draws no PR #31')
+  const { pr } = drawnPr
+  const copyOf = (number: number, isBlocked: boolean) => ({
+    ...drawnPr,
+    pr: {
+      ...pr,
+      ref: `acme/visor#${number}`,
+      number,
+      checks: [],
+      threads: isBlocked ? pr.threads.map(t => ({ ...t, id: `${t.id}-${number}` })) : [],
+    },
+  })
+  const base = viewOf(s, freshUi(LOOK, 'prs'), T0)
+  const drawn = [copyOf(40, true), copyOf(41, false), copyOf(42, true)]
+  const view: SessionView = { ...base, prs: { ...base.prs, drawn } }
+  const idsOf = (d: (typeof drawn)[number]) => prRowWaits([d.pr], view.lastActions).map(r => r.id)
+  const [above, none, below] = drawn.map(idsOf)
+  const ids = drawn.flatMap(idsOf)
+  expect(none).toEqual([])
+  const stepped = (number: number, by: 1 | -1) => {
+    const id = prMarkId(`acme/visor#${number}`)
+    const shown = reduceUi(freshUi(LOOK, 'overview'), view, { type: 'show-row', tab: 'prs', id, by: 'key' }, T0 + 10)
+
+    return selectedOf(reduceUi(shown.ui, view, { type: 'step', by, ids }, T0 + 20).ui, view, 'prs')
+  }
+  expect([stepped(42, 1), stepped(42, -1)]).toEqual([below?.[0], above?.at(-1)])
+  expect([stepped(41, 1), stepped(41, -1)]).toEqual([below?.[0], above?.at(-1)])
+  expect([stepped(40, 1), stepped(40, -1)]).toEqual([above?.[0], below?.at(-1)])
 })

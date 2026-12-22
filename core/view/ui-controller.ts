@@ -14,6 +14,7 @@ import {
   undoKey,
 } from './ui-controller-reply'
 import {
+  collapsedOf,
   collapseRow,
   foldAll,
   readCursors,
@@ -152,9 +153,12 @@ function withHoldsRead(before: UiState, step: UiStep, now: number): UiStep {
 
 function showRow(ui: UiState, view: SessionView, tab: Tab, id: string, by: InputKind, now: number): UiStep {
   const shown = shownTab(ui, tab, now)
-  const index = tabWaits(shown, view, tab).findIndex(r => r.id === id)
-  const selected = withCursor(shown, tab, { id, index, guard: { by, at: now } })
+  const isCollapsed = collapsedOf(shown, view).includes(id)
+  const opened = isCollapsed ? collapseRow(shown, view, id, false, now) : withCommands(shown)
+  const index = tabWaits(opened.ui, view, tab).findIndex(r => r.id === id)
+  const selected = withCursor(opened.ui, tab, { id, index, guard: { by, at: now } })
   const commands: UiCommand[] = [
+    ...opened.commands,
     { kind: 'tab-shown', tab, startsOver: false },
     { kind: 'reveal', tab, id, closedId: null },
   ]

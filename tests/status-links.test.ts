@@ -1,6 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { closeFinding } from '../core/domain/ledger-close'
 import { demoSession } from '../core/view/demo'
 import { prMarkId } from '../core/view/pr-rows'
 import { sessionView } from '../core/view/session-view'
@@ -8,6 +9,7 @@ import { statusKeyPlan } from '../core/view/status-keys'
 import type { LinkTargets } from '../core/view/status-links'
 import { statusPage } from '../core/view/status-page'
 import type { StatusRow } from '../core/view/status-page'
+import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { Finding, SessionStatus } from '../types'
 import { after } from './status-helpers'
 
@@ -55,6 +57,13 @@ describe('a PR that Status work names', () => {
     expect(linksIn(pageOf(open, { prs: [] }).rows)).toEqual([])
   })
 
+  test('is not guessed from a number that counts something else, or that PRs in two repositories share', () => {
+    const counted = after(null, 'NEW: working | Phase #31 | built after Option #31 won', 10)
+    expect(linksIn(pageOf(counted).rows)).toEqual([])
+    const shared = after(null, 'NEW: working | Pinch | #31 is in review', 10)
+    expect(linksIn(pageOf(shared, { knownPrs: [REF, 'acme/site#31'] }).rows)).toEqual([])
+  })
+
   test('draws once when a milestone and the subject under it both name it', () => {
     const start = after(null, 'NEW: working | Pinch | #31 is in review', 10)
     const goal = after(start, 'GOAL: Pinch ships | working Pinch reviewed; queued Beta out', 20)
@@ -80,6 +89,19 @@ test('a finding hangs under work named alike, and one shared word is not enough'
       keys: [{ label: 'View finding', press: { action: 'show-row', tab: 'findings', id: 'f1' } }],
     },
   ])
+  const vague = after(null, 'NEW: working | Fix tests | rerunning them', 10)
+  const others = [finding('f1', 'Login test fix never landed'), finding('f2', 'Fix the release notes tests in CI')]
+  expect(linksIn(pageOf(vague, { prs: [], findings: others }).rows)).toEqual([])
+})
+
+test('work that names more than two rows links to the first two, its PR first', () => {
+  const open = after(null, 'NEW: working | Pinned glances drift | #31 is in review', 10)
+  const findings = ['f1', 'f2', 'f3'].map(id => finding(id, `Pinned glances drift ${id}`))
+  const pressed = linksIn(pageOf(open, { findings }).rows).map(l => l.keys[0]?.press)
+  expect(pressed).toEqual([
+    { action: 'show-row', tab: 'prs', id: prMarkId(REF) },
+    { action: 'show-row', tab: 'findings', id: 'f1' },
+  ])
 })
 
 test('the Status of a session with an open PR links to the row its PRs tab draws', () => {
@@ -87,4 +109,22 @@ test('the Status of a session with an open PR links to the row its PRs tab draws
   const rows = [...v.statusPage.rows, ...(v.statusPage.goal?.milestones.flatMap(m => m.rows) ?? [])]
   expect(linksIn(rows)).toEqual([PR_LINK])
   expect(v.prs.drawn.map(d => d.pr.ref)).toContain(REF)
+})
+
+test('the Status of a session links to no merged PR and no closed finding', () => {
+  const s = demoSession(NOW, 'Claude')
+  const pr = s.prViews.views[REF]
+  const [first] = s.ledger.findings
+  if (!pr || !first) throw new Error('the demo has no PR or finding')
+  const overview = after(null, `NEW: working | ${first.title} | #31 is in review`, 10)
+  const linkedTabs = (session: typeof s) =>
+    sessionView(session, NOW, SETTLED_MS, { ...NO_HOLDS, shownSince: 1 }).statusPage.rows.flatMap(r =>
+      r.kind === 'link' ? [r.to.tab] : [],
+    )
+  const open = { ...s, ledger: { ...s.ledger, overview } }
+  expect(linkedTabs(open)).toEqual(['prs', 'findings'])
+  const merged = { ...s.prViews, views: { ...s.prViews.views, [REF]: { ...pr, state: 'MERGED' } } }
+  expect(linkedTabs({ ...open, prViews: merged })).toEqual(['findings'])
+  const ledger = closeFinding(open.ledger, first.id, { how: 'dismissed', outcome: 'dismissed' }, NOW)
+  expect(linkedTabs({ ...open, ledger })).toEqual(['prs'])
 })
