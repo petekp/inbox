@@ -83,9 +83,9 @@ test('a session whose file turns to a newer format keeps its last question and b
   const { list, view } = allOf(provider)
 
   expect(view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
-  expect(list.degraded).toMatchObject([{ cause: 'unreadable', affectedSessionKeys: ['herdr:local:s1'] }])
+  expect(list.degraded).toMatchObject([{ cause: 'newer', affectedSessionKeys: ['herdr:local:s1'] }])
   expect(view.canSayNothingNeeded).toBe(false)
-  expect(degradedBanners(view)[0]?.lead).toBe("Can't read 1 session.")
+  expect(degradedBanners(view)[0]?.lead).toContain('too old to read')
 
   files.set(FILE, fileWithQuestion())
   await provider.refresh(NO_WAIT, false, now + 20)
@@ -151,7 +151,7 @@ test('a session whose file stays torn keeps its last question as unreadable and 
   const { list, view } = allOf(provider)
 
   expect(view.asks.map(a => a.ask.title)).toEqual(['Ship it?'])
-  expect(list.degraded).toMatchObject([{ cause: 'unreadable', affectedSessionKeys: ['herdr:local:s1'] }])
+  expect(list.degraded).toMatchObject([{ cause: 'damaged', affectedSessionKeys: ['herdr:local:s1'] }])
   expect(view.canSayNothingNeeded).toBe(false)
 })
 
@@ -175,7 +175,7 @@ test('a session whose first file stays torn is unreadable, not still reading', a
   const { list, view } = allOf(provider)
 
   expect(list.unread).toEqual([])
-  expect(list.degraded).toMatchObject([{ cause: 'unreadable', affectedSessionKeys: ['herdr:local:s1'] }])
+  expect(list.degraded).toMatchObject([{ cause: 'damaged', affectedSessionKeys: ['herdr:local:s1'] }])
   expect(view.canSayNothingNeeded).toBe(false)
 })
 

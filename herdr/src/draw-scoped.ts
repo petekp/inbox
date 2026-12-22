@@ -4,7 +4,7 @@ import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import type { PrPress } from '../../core/view/pr-press'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
-import type { BannerView } from '../../core/view/banners'
+import type { PageBanner } from './draw-scoped-tree'
 import { ROW_COPY, shortAgo } from '../../core/view/rows'
 import { scopedAskId, scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
@@ -14,7 +14,7 @@ import { button, type Block, type Button } from './blocks'
 import type { TabCell } from './draw'
 import { askRowBlock, rowFeedbackOf, scopedFieldOf } from './draw-scoped-ask'
 import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
-import { degradedBanners, drawScopedStatus, emptyTabBlock } from './draw-scoped-tree'
+import { degradedBanners, drawScopedStatus, emptyTabBlock, onlyOfItsKind } from './draw-scoped-tree'
 import type { CachedSession } from './herdr-provider'
 import type { HereEffect } from './run-here'
 import type { LocalResult } from '../../types'
@@ -66,7 +66,7 @@ export type ZoomedHeader = {
 export type ScopedDrawResult = {
   tabs: TabCell[]
   header?: ZoomedHeader | null
-  banners: BannerView[]
+  banners: PageBanner[]
   blocks: Block[]
   actions: Map<string, ScopedActionTarget>
   replyTargets: Map<string, ScopedReplyTarget>
@@ -139,7 +139,7 @@ export function drawScopedScreen(o: {
     badge: tabBadge(t.id, counts),
     isSelected: t.id === tab,
   }))
-  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup)]
+  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)]
 
   if (tab === 'overview') {
     for (const row of view.asks) registerAskReply(row)

@@ -19,8 +19,9 @@ import type { PrCheck, PrThread, PrView, Session } from '../types'
 import { readSession } from '../core/remote/herdr-read'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
-import { prBlockRows } from '../core/view/pr-rows'
-import { readiness } from '../core/domain/prs'
+import { prBlockRows, PR_QUOTE_CHARS, threadRowText } from '../core/view/pr-rows'
+import { commentParts, readableComment, readiness } from '../core/domain/prs'
+import { clipLabel } from '../core/domain/text'
 import { sessionPrs } from '../core/domain/pr-fetch'
 
 const SOURCE: EnvelopeSource = { host: 'omp', agent: 'omp', sessionId: 's1', terminal: 't1', writtenAt: 5 }
@@ -53,8 +54,8 @@ describe('publishedText', () => {
     4: 'skip',
   }
 
-  const manyPrs = (view: Partial<PrView>): Session => {
-    const views = Array.from({ length: 100 }, (_, n): PrView => {
+  const manyPrs = (view: Partial<PrView>, count = 100): Session => {
+    const views = Array.from({ length: count }, (_, n): PrView => {
       const ref = `acme/app#${n + 1}`
       const url = `https://github.com/acme/app/pull/${n + 1}`
       const checks = Array.from({ length: 40 }, (_, c): PrCheck => ({
@@ -131,6 +132,50 @@ describe('publishedText', () => {
     expect(published.isTrimmed).toBe(false)
     expect(prsDrawn(published.session)).toEqual([])
     expect(sessionPrs(published.session)).toEqual(sessionPrs(session))
+  })
+
+  test('20 PRs with ten 5 KB comments each fit in the file and draw the same titles, quotes and replies', () => {
+    const words = 'Check **this** `value` before <b>use</b>. '.repeat(130)
+    const bodies = [
+      `<!-- bot -->![P1 Badge](https://a.dev/p1) **Guard the read**\n\n${words}`,
+      words,
+      `<details>\n<summary>Why</summary>\n\n${words}</details>`,
+      'Rename this.',
+    ]
+    const threads = Array.from({ length: 10 }, (_, n): PrThread => {
+      const url = `https://github.com/acme/app/pull/1#discussion_r${n}`
+      const body = bodies[n % bodies.length] ?? ''
+
+      return {
+        id: `t${n}`,
+        author: 'review-bot',
+        reply: { author: 'sam', body, url, at: 6 },
+        isWaiting: true,
+        isOutdated: false,
+        isLinesChanged: false,
+        path: 'src/a.ts',
+        line: n,
+        body,
+        url,
+        at: 5,
+      }
+    })
+    const session = manyPrs({ checks: [], threads }, 20)
+    const published = publishedAndRead(session)
+    const commentsDrawn = (s: Session) =>
+      sessionView(s, 10, 1000, NO_HOLDS).prs.drawn.flatMap(({ pr }) =>
+        pr.threads.map(t => ({
+          title: threadRowText(pr, t, {}).title,
+          quote: clipLabel(commentParts(t.body).rest, PR_QUOTE_CHARS),
+          reply: t.reply && clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS),
+        })),
+      )
+
+    expect(JSON.stringify(session).length).toBeGreaterThan(PUBLISH_LIMIT_BYTES)
+    expect(published.bytes).toBeLessThan(PUBLISH_LIMIT_BYTES)
+    expect(published.isTrimmed).toBe(false)
+    expect(commentsDrawn(published.session)).toHaveLength(200)
+    expect(commentsDrawn(published.session)).toEqual(commentsDrawn(session))
   })
 
   test('a session over the limit leaves out the closed items no row draws in place, and says it trimmed', () => {

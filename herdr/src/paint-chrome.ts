@@ -5,6 +5,7 @@ import type { BannerView } from '../../core/view/banners'
 import type { BannerTone } from '../../core/view/tones'
 import { HELP_COPY } from '../../core/view/help'
 import { fitTabs, tabName } from '../../core/view/tabs'
+import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
 import { BANNER_PAD_Y_PT } from '../../core/view/layout'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -410,6 +411,13 @@ function countEl(tab: DrawnTab, p: Paint): Element {
     )
 }
 
+/**
+ * `text` with its `/inbox here` kept on one line. A line can otherwise break after the slash or at the space. A word
+ * joiner, which draws nothing, and a no-break space stop both.
+ */
+export const withWholeCommand = (text: string): string =>
+  text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace('/', '/\u2060').replace(' ', '\u00a0'))
+
 /** A question draws in a notice's blue, as in the other looks. */
 const BANNER_TONES: Record<BannerTone, Tone> = { error: 'error', warning: 'warning', notice: 'notice', ask: 'notice' }
 
@@ -439,7 +447,7 @@ export function bannerEl(
     .min_w(0)
     .whitespace_normal()
     .child(after ? h_flex().child(lead).child(div().text_color(t.muted).child(after)) : lead)
-    .when(b.body !== null, e => e.child(div().child(b.body ?? '')))
+    .when(b.body !== null, e => e.child(div().child(withWholeCommand(b.body ?? ''))))
   const row = (areButtonsUnder ? v_flex().items_start() : h_flex().items_center())
     .gap(INSET)
     .child(text)

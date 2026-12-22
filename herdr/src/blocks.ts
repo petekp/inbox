@@ -445,15 +445,16 @@ type BlockKind =
   /** A muted line at the edge that names the blocks under it, as Other PRs. */
   | { kind: 'caption'; id: string; text: string }
   /**
-   * A message in the list, as the PRs tab's GitHub notice, with the buttons that act on its problem at its end. `after`
-   * is muted text after the lead, as the stop's age. `areButtonsUnder` draws the buttons under the text, for a banner
-   * whose text is a long step the buttons follow.
+   * A message in the list, as the PRs tab's GitHub notice, with its buttons at its end. `after` is muted text after the
+   * lead, as the stop's age. `cause` names what a text with a passing time says. `areButtonsUnder` draws the buttons
+   * under the text, for a long step.
    */
   | {
       kind: 'banner'
       id: string
       banner: BannerView
       after?: string
+      cause?: string
       areButtonsUnder?: true
       buttons: Button[]
       feedback: { text: string; tone: Tone } | null
