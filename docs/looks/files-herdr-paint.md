@@ -37,7 +37,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-tree.ts` | Herdr adapter. Paints the parts of a row's tree: its trunk and arms, and its answers' buttons, stacked or side by side, with the test of whether they fit side by side. |
 | `herdr/src/paint-parts.ts` | Herdr adapter. The small parts every block draws with: a button, a row of buttons, a mark, a line of text and a press's result line. |
 | `herdr/src/paint-chrome.ts` | Herdr adapter. Draws session tabs, banners, notes and scroll fades. |
-| `herdr/src/paint-bar.ts` | Herdr adapter. The bar at the top of every page, with the way back, the page's name at the pane's centre and Help, and the line on another terminal's session with Go to it. |
+| `herdr/src/paint-bar.ts` | Herdr adapter. The bar at the top of every page, with the way back, the page's name and Help, and the line on another terminal's session with Go to it. |
 | `herdr/src/paint-tab-count.ts` | Herdr adapter. The count of a tab, in a box whose width springs. |
 | `herdr/src/paint-session-link.ts` | Herdr adapter. A line that names a session, as a press that opens its page, lit while it is the one the person came back from. |
 | `herdr/src/paint-notes.ts` | Herdr adapter. A rule's line and its optional text, and a note line, such as the session note or a strong heading line. |
