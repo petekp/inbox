@@ -281,7 +281,17 @@ for (const control of approvalCases) {
     continue
   }
   const before = upgradeLedger({ ...EMPTY, ...c.ledger })
-  const exchange = { turn: before.turn, press: null, tasks: [], trigger: null, screen: '', ...c.exchange }
+  const exchange = {
+    person: null,
+    activity: [],
+    reply: '',
+    turn: before.turn,
+    press: null,
+    tasks: [],
+    trigger: null,
+    screen: '',
+    ...c.exchange,
+  }
   const check = (ask: string, option: string, shouldPass: boolean, other = 'No') => {
     const update = parseReply(`NEW: decide | - | ${ask} | ${option} / ${other} | - | -`, exchange)
     if (!update) throw new Error(`${control.name}: could not parse the control`)
