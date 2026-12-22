@@ -313,7 +313,8 @@ export function renderInboxView(
       end: END_SPACE,
       wrapsAt: `${host.paneWidth} ${zoom}`,
     }
-    paint.partsOf = items => next.near.partsOf(items, listView, moved.tracks, now, isFirst)
+    paint.partsOf = items =>
+      next.near.partsOf(items, listView, moved.tracks, now, { isFirst, isLastTry: host.redraw.isLastTry })
   } else next.near.forget()
   const listInput = (listCx: Context) => {
     if (list) return list.sentReplies.useList()

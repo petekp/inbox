@@ -108,9 +108,14 @@ export class PanePages {
     )
   }
 
-  /** Whether the person has a reply open on the page, for a session that can still take it. */
+  /** The row whose text field is open on the page, for a session that can still take it, or null. */
+  get typing(): string | null {
+    return this.list ? this.list.typing : this.typingOn(this.page)
+  }
+
+  /** Whether the person has a reply open on the page. */
   private get isReplyOpen(): boolean {
-    return (this.list ? this.list.typing : this.typingOn(this.page)) !== null
+    return this.typing !== null
   }
 
   /** The row of `page` whose text field shows, or null, as while the page says its session ended or can't be read. */

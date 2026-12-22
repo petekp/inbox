@@ -195,6 +195,76 @@ test('the pane takes the keys when the page turns under a field the person click
   expect([panel.panel.page.key, panel.panel.input, keysHolder()]).toEqual(['herdr:local:s-other', null, 'panel'])
 })
 
+const typeInField = (panel: Panel) => typeIn(fieldOn(panel), 'Pinch it')
+const pressInPane = (panel: Panel, root: Painted) => {
+  panel.panel.focus?.focus()
+  panel.press('x', root)
+}
+const TYPED_ON = [
+  { move: 'another tab', nodeId: 'tab findings', place: 'the pane', type: pressInPane },
+  { move: 'All', nodeId: 'back', place: 'the pane', type: pressInPane },
+  { move: 'All', nodeId: 'back', place: 'the field', type: typeInField },
+]
+for (const { move, nodeId, place, type } of TYPED_ON) {
+  test(`letters typed on in ${place} while the draw of ${move} was stopped answer nothing once it shows`, async () => {
+    const { panel, onScreen } = await readyOn('session', 'd11')
+    panel.click(buttonIn(onScreen.root, 'd11', 'Reply'))
+    typeIn(fieldOn(panel), 'Pinch')
+    const { root } = drawn(panel)
+    panel.click(nodeIn(root, n => n.id === nodeId, move))
+    stopDraw(panel, 0, 1)
+    type(panel, root)
+    const { root: turned } = drawn(panel)
+    for (const key of LETTERS) panel.press(key, turned)
+    if (panel.panel.input) fieldOn(panel).submit()
+    await panel.settle()
+    expect(showsLine(panel.paint())).toBe(true)
+    for (const key of LETTERS) panel.press(key)
+    await panel.settle()
+
+    expect(pressesSent()).toEqual([])
+    expect(keysHolder()).toBe('panel')
+  })
+}
+
+test('a field that opens under Help takes no keys until Help closes', async () => {
+  const { panel } = await readyOn('session', 'd11')
+  panel.panel.focus?.focus()
+  panel.press('?')
+  panel.paint()
+  await panel.settle()
+  const { page } = panel.panel
+  page.ui = { ...page.ui, typing: 'd11' }
+  panel.panel.syncInput(true)
+  expect([panel.panel.input?.hasKeys, keysHolder()]).toEqual([false, 'panel'])
+  panel.press('escape')
+  panel.paint()
+  await panel.settle()
+
+  expect(panel.panel.pages.isHelpShown).toBe(false)
+  expect(keysHolder()).toBe(fieldOn(panel))
+})
+
+for (const isClosing of [false, true]) {
+  test(`a terminal clicked while Help ${isClosing ? 'closes' : 'opens'} keeps the keys`, async () => {
+    const { panel, onScreen } = await readyOn('session', 'd11')
+    panel.click(buttonIn(onScreen.root, 'd11', 'Reply'))
+    const clickHelp = () =>
+      panel.click(nodeIn(panel.paint(), n => n.id === (panel.panel.pages.isHelpShown ? 'back' : 'help'), 'Help'))
+    if (isClosing) {
+      clickHelp()
+      panel.paint()
+      await panel.settle()
+    }
+    clickHelp()
+    giveKeysElsewhere()
+    panel.paint()
+    await panel.settle()
+
+    expect([panel.panel.pages.isHelpShown, keysHolder()]).toEqual([!isClosing, null])
+  })
+}
+
 const GOALS = [
   { place: 'a running goal', session: demoSession(NOW, 'Claude'), label: 'Edit' },
   { place: 'an empty Status', session: emptySession(), label: 'Set a goal' },

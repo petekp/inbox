@@ -105,6 +105,8 @@ export default class Inbox extends View implements PagePane {
   private turnedTo = this.pages
   /** Whether the person chose a page or tab since the last finished draw. */
   private isPageChosen = false
+  /** Whether the person typed on in the open field since the last finished draw, or since they chose a page. */
+  private isTypedOn = false
 
   /** The pages of the last finished draw, which presses, keys and the text field act on. */
   get pages(): PanePages {
@@ -172,6 +174,7 @@ export default class Inbox extends View implements PagePane {
     if (next.place !== place) return
     move(next)
     this.isPageChosen = true
+    this.isTypedOn = false
     this.isMoved = false
     this.movedAt = Date.now()
     this.isFieldLost = false
@@ -192,13 +195,18 @@ export default class Inbox extends View implements PagePane {
     const isInTerminal = at !== null && at !== this.input?.terminal
     if (this.isMoved && isInTerminal && this.input?.owner !== this.fieldOwner) this.releaseField()
     const isHelpMove = isPageChosen && left.isHelpShown !== pages.isHelpShown
-    if (isHelpMove || this.isFieldStale()) {
-      const hadKeys = this.input?.hasKeys ?? false
+    const hasPaneKeys = this.focus?.is_focused() === true
+    const hadKeys = this.input?.hasKeys === true || (hasPaneKeys && this.isTypedOn)
+    const isCutOff = isPageChosen && this.isTypedOn && hadKeys && pages.typing === null
+    this.isTypedOn = false
+    this.isFieldLost ||= isCutOff
+    if (isHelpMove || isCutOff || this.isFieldStale()) {
       // GPUI cannot move focus during render.
       cx.timer.after(0, fieldCx => {
-        this.syncInput(false, isPageChosen, hadKeys)
-        if (isHelpMove && this.pages.isHelpShown) this.focus?.focus()
-        else if (isHelpMove) this.input?.state.focus()
+        this.syncInput(false, isPageChosen && !isCutOff, hadKeys)
+        const isHelpTurn = isHelpMove && (hadKeys || hasPaneKeys)
+        if (isHelpTurn && this.pages.isHelpShown) this.focus?.focus()
+        else if (isHelpTurn) this.input?.state.focus()
         fieldCx.notify()
       })
     }
@@ -209,10 +217,11 @@ export default class Inbox extends View implements PagePane {
 
   /** Closes the field a finished draw has no place for, so it takes no keys unseen. Help covers a field and keeps it. */
   private checkField(): void {
-    const { pages, input, typingNow: typing } = this
-    if (typing === null || pages.isHelpShown) return
-    if (!hasField(this.blocks, typing)) pages.closeField()
-    else if (input !== null && !this.isFieldStale()) input.isShown = true
+    const { pages, input } = this
+    const { typing } = pages
+    const isLost = typing !== null && !pages.isHelpShown && !hasField(this.blocks, typing)
+    if (isLost) pages.closeField()
+    if (input !== null) input.isShown = !pages.isHelpShown && !this.isFieldStale()
   }
 
   /** Keeps the page and tab on screen, as when a field opens there after Herdr stopped the draw of another. */
@@ -274,28 +283,24 @@ export default class Inbox extends View implements PagePane {
   /**
    * Holds the open field to the controller's: lets go of one it closed, giving the keys to the look, and opens the one
    * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
-   * `isByPerson` says the person closed the field, rather than its row or its session's file going. The keys then stay
-   * where they are, unless `hadKeys` says the field held them.
+   * `isByPerson` says the person closed the field, rather than its row or its session's file going. The look takes the
+   * keys of a field that closes only when `takesKeys` says so. Help covers a field, which then takes none.
    */
-  syncInput(isMove: boolean, isByPerson = isMove, hadKeys = this.input?.hasKeys ?? false): void {
-    const { page, list } = this.pages
-    const typing = this.typingNow
+  syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true): void {
+    const { page, list, typing, isHelpShown } = this.pages
     if (!this.isFieldStale()) return
     const hadField = this.input !== null
     this.releaseField()
     if (typing === null) {
-      if (!hadField || !(isByPerson || hadKeys)) return
+      if (!hadField || !takesKeys) return
       this.isFieldLost = !isByPerson
       return void this.focus?.focus()
     }
-    const hasKeys = isMove || this.focus?.is_focused() === true
-    this.input = openField({ rowId: typing, page, list, hint: this.drawn.hints[typing] }, hasKeys, focusedTerminal)
+    const hasKeys = !isHelpShown && (isMove || this.focus?.is_focused() === true)
+    const onEdit = () => void (this.isTypedOn = true)
+    const hint = this.drawn.hints[typing]
+    this.input = openField({ rowId: typing, page, list, hint, onEdit }, hasKeys, focusedTerminal)
     if (hasKeys) this.input.state.focus()
-  }
-
-  private get typingNow(): string | null {
-    const { page, list } = this.pages
-    return list ? list.typing : this.pages.typingOn(page)
   }
 
   /** The page or list on screen, which owns the field open on it. */
@@ -305,7 +310,7 @@ export default class Inbox extends View implements PagePane {
 
   /** Whether the open field is not the page's own. */
   private isFieldStale(): boolean {
-    const typing = this.typingNow
+    const { typing } = this.pages
     if (this.input === null) return typing !== null
     return this.input.rowId !== typing || this.input.owner !== this.fieldOwner
   }
@@ -439,7 +444,7 @@ export default class Inbox extends View implements PagePane {
     }
     const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
     const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown)
-    if (move === null) return
+    if (move === null) return void (this.isTypedOn ||= typing !== null)
     cx.stop_propagation()
     const { place } = drawn
     if (move.is === 'help') this.movePage(place, pages => pages.toggleHelp(cx), cx)

@@ -8,6 +8,7 @@ import { NOW } from './fixtures'
 import {
   allOf,
   copyPlace,
+  elements,
   openPanel,
   sessionFiles,
   setExtraTerminals,
@@ -20,6 +21,7 @@ const { viewport_size: windowSize } = standInWindow
 
 afterEach(() => {
   standInWindow.viewport_size = windowSize
+  elements.stopAt = Infinity
 })
 
 type StopPlace = 'reads which session to show' | 'paints'
@@ -108,10 +110,9 @@ test('a page that only shows a message is drawn once, since no draw of it was st
   expect(pane.draws).toEqual([finished(1_000)])
 })
 
-test('a pane that finishes only the short draw after a stopped one gives up too, and keeps its rows', async () => {
-  const clock = new HostTasks(false)
+async function longListOn(clock: HostTasks) {
   const pane = await openOn(clock)
-  const { panel, draws } = pane
+  const { panel, draws, draw } = pane
   const others = [LEAD, WORKER]
   for (const a of others) sessionFiles.set(pathOf(a), fileOf(a, NOW))
   setExtraTerminals(others.map(a => terminalOf(a)))
@@ -119,27 +120,79 @@ test('a pane that finishes only the short draw after a stopped one gives up too,
   await panel.settle()
   toAll(panel)
   await panel.settle()
-  Object.assign(found(panel.paint(), 'inbox-list').scroll ?? {}, { viewport: 60, content: 100_000 })
+  const at = { viewport: 60, content: 100_000 }
+  const scroll = found(panel.paint(), 'inbox-list').scroll ?? {}
+  Object.assign(scroll, at)
   panel.panel.scroll?.read()
-  pane.draw()
+  draw()
   await clock.advance(10_000)
-  draws.length = 0
-  const onScreen: Painted[] = []
+  const sizes: number[] = []
   const { paint } = panel
   panel.paint = () => {
-    const isAfterStop = draws.at(-2)?.isFinished === false
-    pane.stopNext(isAfterStop ? 0 : 1)
-    const root = paint()
-    onScreen.push(root)
-    return root
+    elements.made = 0
+    try {
+      return paint()
+    } finally {
+      sizes.push(elements.made)
+    }
   }
-  pane.draw()
-  await clock.advance(60_000)
-  const stops = draws.filter(d => !d.isFinished).length
-  const rows = onScreen.map(root => allOf(root).filter(n => n.id?.startsWith('row ')).length)
+  pane.stopNext(1)
+  draw()
+  await clock.advance(10_000)
+  const [, short = 0, wide = 0] = sizes
+  expect(wide).toBeGreaterThan(short)
+  draws.length = 0
+  sizes.length = 0
+  const lookCheck = () => {
+    if (panel.panel.scroll?.read().isDue) draw()
+  }
+  const wait = async (seconds: number) => {
+    for (let s = 0; s < seconds; s++) {
+      await clock.advance(1_000)
+      lookCheck()
+    }
+  }
 
-  expect([stops, draws.at(-1)?.isFinished]).toEqual([3, false])
-  expect(Math.min(...rows)).toBeGreaterThan(0)
+  return { ...pane, scroll, sizes, short, wide, wait, lookCheck, stopWider: () => (elements.stopAt = short + 1) }
+}
+
+test('a list whose wider draw is always stopped rests on the rows in view, with no error left over them', async () => {
+  const { draws, draw, sizes, short, wait, stopWider } = await longListOn(new HostTasks(false))
+  stopWider()
+  draw()
+  await wait(60)
+  expect([draws.filter(d => !d.isFinished).length, draws.at(-1)?.isFinished, sizes.at(-1)]).toEqual([4, true, short])
+  const rested = draws.length
+  draw()
+  await wait(60)
+  expect(draws.slice(rested).map(d => d.isFinished)).toEqual([true])
+})
+
+test('a list at rest after its last try tries the wider draw again as soon as it scrolls', async () => {
+  const clock = new HostTasks(false)
+  const { draws, draw, scroll, sizes, short, wide, wait, lookCheck, stopWider } = await longListOn(clock)
+  stopWider()
+  draw()
+  while (draws.filter(d => !d.isFinished).length < 4) await clock.advance(50)
+  while (!draws.at(-1)?.isFinished) await clock.advance(50)
+  expect(sizes.at(-1)).toBe(short)
+  elements.stopAt = Infinity
+  Object.assign(scroll, { y: 30 })
+  lookCheck()
+  await wait(10)
+  expect(sizes.at(-1)).toBeGreaterThanOrEqual(wide)
+})
+
+test('a short draw and the wider one after it use up one try, so a list drawn in time at last shows every row', async () => {
+  const clock = new HostTasks(false)
+  const { draws, draw, sizes, wide, wait, stopWider } = await longListOn(clock)
+  stopWider()
+  draw()
+  await clock.advance(1_000)
+  expect(draws.filter(d => !d.isFinished).length).toBe(3)
+  elements.stopAt = Infinity
+  await wait(10)
+  expect([draws.at(-1)?.isFinished, sizes.at(-1)]).toEqual([true, wide])
 })
 
 test('a second stopped draw in a row waits longer before the next, and a finished one starts the waits over', async () => {
@@ -155,20 +208,20 @@ test('a second stopped draw in a row waits longer before the next, and a finishe
   expect(pane.draws.slice(3)).toEqual([stopped(1_000), finished(1_150)])
 })
 
-test('a pane whose every draw is stopped tries three more times, and as many again after a press', async () => {
+test('a pane whose every draw is stopped tries four more times, and as many again after a press', async () => {
   const clock = new HostTasks(false)
   const pane = await openOn(clock)
   pane.stopNext(Infinity)
   pane.draw()
   await clock.advance(60_000)
-  expect(pane.draws).toEqual([0, 150, 650, 2_150].map(stopped))
+  expect(pane.draws).toEqual([0, 150, 650, 2_150, 3_650].map(stopped))
   pane.draw()
   await clock.advance(60_000)
-  expect(pane.draws.slice(4)).toEqual([60_000, 60_150, 60_650, 62_150].map(stopped))
+  expect(pane.draws.slice(5)).toEqual([60_000, 60_150, 60_650, 62_150, 63_650].map(stopped))
   pane.stopNext(0)
   pane.draw()
   await clock.advance(60_000)
-  expect(pane.draws.slice(8)).toEqual([finished(120_000)])
+  expect(pane.draws.slice(10)).toEqual([finished(120_000)])
 })
 
 test('draws a move asks for while Herdr stops each of them leave the pane its tries, which start after the last of them', async () => {

@@ -26,11 +26,17 @@ export type OpenField = {
   terminal: string | null
 }
 
-type FieldOf = { rowId: string; page: SessionPage; list: ScopedList | null; hint: string | undefined }
+type FieldOf = {
+  rowId: string
+  page: SessionPage
+  list: ScopedList | null
+  hint: string | undefined
+  onEdit: () => void
+}
 
 /** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
 export function openField(
-  { rowId, page, list, hint }: FieldOf,
+  { rowId, page, list, hint, onEdit }: FieldOf,
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
@@ -50,6 +56,7 @@ export function openField(
   state.on('change', (_e, cx) => {
     before = text
     text = state.value()
+    onEdit()
     edited(text, cx)
   })
   state.on('submit', (e, cx) => {
