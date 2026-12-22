@@ -244,7 +244,7 @@ function readFromPublishedFile(session: Session): Session {
   return read.published
 }
 
-async function outcomeOf(press: PrPress, drawn: PrView, seen: (s: Session) => Session, current = drawn) {
+async function pressOf(press: PrPress, drawn: PrView, seen: (s: Session) => Session, current = drawn) {
   const f = fixture()
   f.host.refreshPrs = async () => undefined
   await f.host.update(s => withPr(s, drawn))
@@ -256,8 +256,10 @@ async function outcomeOf(press: PrPress, drawn: PrView, seen: (s: Session) => Se
   await f.host.update(s => withPr(s, current))
   await f.run(command)
 
-  return (await f.receipt(command.id))?.state
+  return { state: (await f.receipt(command.id))?.state, delivered: f.delivered }
 }
+
+const outcomeOf = async (...args: Parameters<typeof pressOf>) => (await pressOf(...args)).state
 
 const DISMISS: PrPress = { action: 'pr-dismiss', ref: FIX_REF }
 
@@ -288,6 +290,26 @@ for (const [press, pr] of PRESSES) {
   test(`${press.action} applies when drawn from the published file and from an older file with every check`, async () => {
     assert.equal(await outcomeOf(press, pr, readFromPublishedFile), 'applied')
     assert.equal(await outcomeOf(press, pr, s => s), 'applied')
+  })
+}
+
+const LONG_COMMENT = `Guard the read.\n\n${'Check the value first. '.repeat(70)}`
+const ADDRESS: PrPress = { action: 'thread-address', ref: FIX_REF, thread: WAITING.id }
+const COMMENT_EDITS: [string, string, 'applied' | 'stale'][] = [
+  ['has not changed', LONG_COMMENT, 'applied'],
+  ['changed only past the part a look draws', `${LONG_COMMENT} Then log it.`, 'applied'],
+  ['changed in the part a look draws', LONG_COMMENT.replace('Check', 'Test'), 'stale'],
+]
+
+for (const [changed, body, state] of COMMENT_EDITS) {
+  test(`Address on a long comment drawn from the published file is ${state} when the comment ${changed}`, async () => {
+    const drawn = { ...DRAWN_PR, threads: [{ ...WAITING, body: LONG_COMMENT }] }
+    const current = { ...drawn, threads: [{ ...WAITING, body }] }
+    const pressed = await pressOf(ADDRESS, drawn, readFromPublishedFile, current)
+
+    assert.equal(pressed.state, state)
+    assert.equal(pressed.delivered.length, state === 'applied' ? 1 : 0)
+    if (state === 'applied') assert.ok(pressed.delivered[0]?.includes(`> ${body.split('\n').at(-1)}`))
   })
 }
 
