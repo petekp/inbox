@@ -1,0 +1,308 @@
+import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import { HELP_COPY } from '../../core/view/help'
+import { freshUi } from '../../core/view/ui-controller-types'
+import { helpShown } from '../../core/view/ui-controller-tabs'
+import { HERDR_LOOK } from './controller'
+import type { LookTab } from './draw'
+import type { Followed, PageFollowed } from './follow'
+import type { LookContext } from './look-presses'
+import { appHomeOf } from './machine'
+import { HOME, followTerminal, goBack, moved, isSupervisor, openSession, pathOf, toggleHelp } from './nav-stack'
+import type { Page, Stack } from './nav-stack'
+import { allAsks, groupAsks, ownAsks, sessionNameOf, sessionsAt, type Sessions } from './scope'
+import type { ScopeController } from './scope-controller'
+import type { ScopedList } from './scoped-list'
+import type { HomeKey } from './session-homes'
+import { SessionPage, keptPages, type PagePane } from './session-page'
+
+/** What the pages use of the pane. */
+type PagesPane = PagePane & {
+  /** What runs on the terminal the look follows. */
+  readonly atTerminal: Followed
+  scopes: ScopeController
+  /** The session page of the last finished draw. */
+  readonly page: SessionPage
+  /** Scrolls every tab of a session's page to its top. */
+  startSessionOver(homeKey: HomeKey): void
+  startHelpOver(): void
+}
+
+/** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
+type Move = 'open' | 'back' | 'follow'
+
+/** The bar at the top of every page: its name, and the page above it with the asks that wait there and not here. */
+export type Bar = { title: string; back: { label: string; asks: number } | null }
+
+const EVERY_SESSION: Scope = { kind: 'all' }
+
+/**
+ * The pages of the pane: All, the sessions that run the followed terminal's, that session, and the sessions the person
+ * opened. One shows at a time, and each session keeps its own `SessionPage`, so a press goes to the session it was made on.
+ *
+ * Herdr can stop a draw and keep the tree before it on screen. So a move or a draw changes a copy, and the pane takes that
+ * copy, and leaves the page it turned from, as a draw of it finishes.
+ */
+export class PanePages {
+  stack: Stack = HOME
+  /** The page of the session on top, or one with no session, as on All. */
+  page: SessionPage
+  kept: ReadonlyMap<HomeKey, SessionPage> = new Map()
+  /** The sessions and the pages, bottom to top. */
+  sessions: Sessions
+  private path: Page[] = [{ is: 'none' }]
+  private leftPage: SessionPage
+  /** How the page on top came into view, until the look has brought it there. */
+  private entering: Move | null = null
+  /** The list of sessions the page shows, All's or a Group tab's, with what it lists. Null on a session's own tabs. */
+  shown: { list: ScopedList; scope: Scope } | null = null
+  /** Whether the session on top has a Group tab. */
+  hasGroup = false
+  /** The page whose Group tab stays until the person leaves it, since its last session ended while a reply was open there. */
+  private heldGroup: SessionPage | null = null
+
+  constructor(private readonly pane: PagesPane) {
+    this.page = new SessionPage(null, pane)
+    this.leftPage = this.page
+    this.sessions = sessionsAt(pane.scopes.provider, null, Date.now())
+  }
+
+  get top(): Page {
+    return this.path.at(-1) ?? { is: 'none' }
+  }
+
+  get isHelpShown(): boolean {
+    return this.stack.isHelpShown
+  }
+
+  /** Whether the page shows one of the session's own tabs. */
+  get isInboxShown(): boolean {
+    return !this.isHelpShown && this.shown === null
+  }
+
+  /** The asks the Group tab counts. */
+  get groupAsks(): number {
+    return this.page.key === null ? 0 : groupAsks(this.sessions.tree, this.page.key)
+  }
+
+  /** The list the page shows, or null on a session's own tabs. */
+  get list(): ScopedList | null {
+    return this.shown?.list ?? null
+  }
+
+  /**
+   * Takes what Herdr lists now. `followedKey` is the session on the terminal the look follows, and `isMoved` says the
+   * person went to another terminal, rather than closed the one they were on. A session that starts in the followed
+   * terminal while a reply is open on All leaves the person on All, also once the reply closes.
+   */
+  sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
+    this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
+    if (isMoved) this.stack = followTerminal(this.stack, this.sessions)
+    const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
+    if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, base: 'all' }
+    this.settle('follow', cx)
+    this.kept = keptPages(
+      this.kept,
+      [this.page, this.pane.page, this.leftPage],
+      page => this.listedOf(page) !== undefined,
+    )
+  }
+
+  /** Whether the person has a reply open on the page, for a session that can still take it. */
+  private get isReplyOpen(): boolean {
+    return (this.list ? this.list.typing : this.typingOn(this.page)) !== null
+  }
+
+  /** The row of `page` whose text field shows, or null, as while the page says its session ended or can't be read. */
+  typingOn(page: SessionPage): string | null {
+    const isMessage = page === this.page && (this.followed.is !== 'session' || page.readSession === null)
+    return isMessage ? null : page.ui.typing
+  }
+
+  /** Closes a text field that `page` has open and does not show. Its draft stays. */
+  dropField(page: SessionPage): void {
+    if (this.typingOn(page) === null) page.ui = { ...page.ui, typing: null }
+  }
+
+  /** Names the page on top, so a press can tell whether the page it was drawn on still is. */
+  get place(): string {
+    return JSON.stringify([this.top, this.isHelpShown])
+  }
+
+  /** The person went to another tab, so the pane shows its own terminal's session, unless a reply is open. */
+  leaveTab(cx: LookContext): void {
+    if (this.isReplyOpen) return
+    const next = followTerminal(this.stack, this.sessions)
+    if (JSON.stringify(next) === JSON.stringify(this.stack)) return
+    this.stack = next
+    this.settle('follow', cx)
+  }
+
+  open(key: SessionKey, cx: LookContext): void {
+    if (this.pane.scopes.provider.entryOf(key) === undefined) return
+    this.stack = openSession(this.stack, key, this.sessions)
+    this.settle('open', cx)
+  }
+
+  back(cx: LookContext): void {
+    this.stack = goBack(this.stack, this.sessions)
+    this.settle('back', cx)
+  }
+
+  toggleHelp(cx: LookContext): void {
+    this.stack = toggleHelp(this.stack)
+    if (this.isHelpShown) this.pane.startHelpOver()
+    this.settle('back', cx)
+  }
+
+  /** The person moved on the page, so the session they came back from is no longer highlighted. */
+  moved(): void {
+    this.stack = moved(this.stack)
+  }
+
+  /** Shows `tab` of the session on top. */
+  pick(tab: LookTab, cx: LookContext): void {
+    const { page } = this
+    this.moved()
+    page.isGroupPicked = tab === 'group'
+    if (tab !== 'group') this.heldGroup = null
+    this.settle('back', cx)
+    if (tab === 'group') return
+    if (page.viewAt(Date.now()) === null) page.ui = { ...page.ui, tab }
+    else page.apply([{ type: 'show-tab', tab }], cx)
+  }
+
+  /** The entry of the page's session while Herdr lists it under the app home the page was opened for. */
+  private listedOf(page: SessionPage) {
+    const listed = page.key === null ? undefined : this.pane.scopes.provider.entryOf(page.key)
+    return listed?.homeKey === page.homeKey ? listed : undefined
+  }
+
+  /** Works out the page to show and brings it into view. */
+  private settle(move: Move, cx: LookContext): void {
+    const { stack, sessions, pane } = this
+    const now = Date.now()
+    this.path = pathOf(stack, sessions)
+    for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
+    this.show(this.top.is === 'session' ? this.top.key : null, move, now)
+
+    const { page, top } = this
+    const { key } = page
+    const isReplying = key !== null && page.isGroupPicked === true && pane.scopes.groupOf(key).typing !== null
+    const isRunningOthers = key !== null && isSupervisor(sessions.tree, key)
+    if (isRunningOthers || this.heldGroup !== page) this.heldGroup = null
+    if (isReplying && !isRunningOthers) this.heldGroup = page
+    this.hasGroup = isRunningOthers || this.heldGroup !== null
+    page.settleGroup(this.hasGroup, key !== null && sessions.unread.length === 0)
+
+    const shown: { list: ScopedList; scope: Scope } | null =
+      top.is === 'all'
+        ? { list: pane.scopes.all, scope: EVERY_SESSION }
+        : key !== null && page.isGroupPicked === true
+          ? { list: pane.scopes.groupOf(key), scope: { kind: 'fleet', rootKey: key } }
+          : null
+    this.shown = shown
+    const isCovered = stack.isHelpShown || this.shown !== null
+    if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
+    if (this.entering === null) return
+    page.enter(cx, this.entering === 'back')
+    this.entering = null
+  }
+
+  /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
+  turned(from: PanePages): void {
+    const isListLeft = from.list !== this.list
+    if (isListLeft) from.list?.leave()
+    if (isListLeft && this.list !== null) this.page.ui = { ...this.page.ui, typing: null }
+    if (from.page === this.page) return
+    from.page.leave(Date.now())
+    this.leftPage = from.page
+  }
+
+  /** Stays on these pages, though `coming` was to show next. */
+  stay(coming: PanePages): void {
+    if (coming.page !== this.page) coming.page.leave(Date.now())
+    if (coming.list !== this.list) this.page.isGroupPicked = this.list !== null
+  }
+
+  /** Puts the page of session `key` on top, or one with no session. */
+  private show(key: SessionKey | null, move: Move, now: number): void {
+    const { pane, page: last } = this
+    const entry = key === null ? undefined : pane.scopes.provider.entryOf(key)
+    const known = entry
+      ? this.kept.get(entry.homeKey)
+      : [...this.kept.values()].find(p => key !== null && p.key === key)
+    if (known === last || (known === undefined && entry === undefined && last.key === null)) return
+    if (last !== pane.page) last.leave(now)
+    if (known !== undefined && known === pane.page) {
+      this.page = known
+      this.entering = null
+      return
+    }
+    const ui = move === 'open' ? freshUi(HERDR_LOOK) : freshUi(HERDR_LOOK, last.ui.tab)
+    const page = known ?? new SessionPage(entry ?? null, pane, ui)
+    page.shownAt = now
+    const { homeKey } = page
+    if (homeKey !== null) {
+      this.kept = new Map(this.kept).set(homeKey, page)
+      if (move !== 'back') pane.startSessionOver(homeKey)
+    }
+    this.entering = move
+    this.page = page
+  }
+
+  /** What runs on the terminal of the page's session, or on the terminal the look follows for a page with none. */
+  get followed(): PageFollowed {
+    const { entry } = this.page
+    const { atTerminal } = this.pane
+    const isAtTerminal = entry?.sessionKey === this.sessions.followedKey && atTerminal.is !== 'no-inbox'
+    if (entry === null || isAtTerminal) return atTerminal
+    if (this.listedOf(this.page) === undefined) return { is: 'gone' }
+    const { terminal, sessionId, machine, agent, place } = entry
+    if (entry.ended) return { is: 'ended', terminal }
+    return { is: 'session', terminal, sessionId, machine, appHome: appHomeOf(place.appHome()), agent }
+  }
+
+  /** The terminal of the page's session when it is a live one the look does not follow, or null. */
+  get otherTerminal(): string | null {
+    const { followed, page } = this
+    const isOther = page.key !== null && page.key !== this.sessions.followedKey
+    return isOther && followed.is === 'session' ? followed.terminal : null
+  }
+
+  private asksOn(page: Page): number {
+    if (page.is === 'all') return allAsks(this.sessions)
+    if (page.is === 'none') return 0
+    const { tree } = this.sessions
+    return isSupervisor(tree, page.key) ? groupAsks(tree, page.key) : ownAsks(tree, page.key)
+  }
+
+  /** Whether the asks `above` counts include those of `page`, which it leads back from. */
+  private countsAsksOf(above: Page, page: Page): boolean {
+    if (above.is !== 'session' || page.is !== 'session') return above.is === 'all'
+    const { tree } = this.sessions
+    const isRunBy = liveAncestorsOf(tree, page.key).some(node => node.summary.sessionKey === above.key)
+    return isRunBy && isSupervisor(tree, above.key)
+  }
+
+  private nameOf(page: Page): string {
+    if (page.is === 'all') return 'All sessions'
+    const ownName = this.page.entry === null ? 'Inbox' : sessionDisplayName(this.page.entry.name)
+    return page.is === 'session' ? (sessionNameOf(this.sessions.tree, page.key) ?? ownName) : ownName
+  }
+
+  get bar(): Bar {
+    const { top, isHelpShown } = this
+    const above = isHelpShown ? top : this.path.at(-2)
+    const isCounted = !isHelpShown && above !== undefined && this.countsAsksOf(above, top)
+    const asksHere = isCounted ? this.asksOn(top) : 0
+    return {
+      title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
+      back: above
+        ? {
+            label: above.is === 'all' ? 'All' : this.nameOf(above),
+            asks: Math.max(0, this.asksOn(above) - asksHere),
+          }
+        : null,
+    }
+  }
+}

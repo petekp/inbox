@@ -5,13 +5,14 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { demoSession } from '../../core/view/demo'
 import { SETTLED_MS } from '../../core/view/timing'
-import type { PaneScope } from '../src/scope'
+import { HERE, nameOn } from './agents'
 import { NOW } from './fixtures'
 import {
   allOf,
   elements,
   focusTerminal,
   focusedByLook,
+  giveKeysElsewhere,
   keysHolder,
   openPanel,
   sessionFiles,
@@ -20,10 +21,10 @@ import {
   writtenFiles,
 } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import type { SessionPage } from '../src/session-page'
 import { PAGES, SHARES_PAINTED, agentAt, buttonIn, drawn, nodeIn, openOn, pressesSent, stopDraw } from './stopped-draws'
-import type { Panel } from './stopped-draws'
+import type { PageOn, Panel } from './stopped-draws'
 
-const FINDING = 'd20'
 const OTHER = agentAt('t5', { [SESSION_LABEL]: 's-other', [HOME_LABEL]: '/app' })
 
 let clock = NOW
@@ -160,64 +161,78 @@ test('a stop while the pane leaves a page is made good by the next draw', async 
   expect([panel.panel.page.key, panel.panel.input, left.ui.typing]).toEqual(['herdr:local:s-other', null, null])
 })
 
-test('Reply on a finding of All opens its field when the draw of the session, chosen after it, was stopped', async () => {
-  const panel = await openOn({ kind: 'all' })
-  panel.press('w')
-  const closed = nodeIn(panel.paint(), n => n.id === `row scoped:herdr:local:s1/${FINDING}`, FINDING)
-  if (allOf(closed).every(n => n.label !== 'Reply')) panel.click(closed)
-  const onScreen = panel.paint()
-  panel.panel.showSessionTab(null, panel.cx as never)
-  stopDraw(panel, 0, 1)
-  panel.click(buttonIn(onScreen, `scoped:herdr:local:s1/${FINDING}`, 'Reply'))
-  panel.paint()
-
-  expect(panel.panel.scopes.typing).toBe(`scoped:herdr:local:s1/${FINDING}`)
-})
-
-test("Reply on a supervisor's Group opens its field when the draw of its own page, chosen after it, was stopped", async () => {
-  const panel = await openPanel()
-  const child = { [SESSION_LABEL]: 's-child', 'fleet.parent': 't1', 'fleet.role': 'coordinator' }
-  setExtraTerminals([agentAt('t4', child)])
-  panel.paint()
-  await panel.settle()
-  const rowId = 'scoped:herdr:local:s1/d11'
+function readyToReply(panel: Panel, rowId: string) {
   const row = nodeIn(panel.paint(), n => n.id === `row ${rowId}`, rowId)
   if (allOf(row).every(n => n.label !== 'Reply')) panel.click(row)
-  const onScreen = panel.paint()
-  panel.panel.showSessionTab('needsYou', panel.cx as never)
-  expect(panel.panel.scopes.isShowingZoomed('t1', clock)).toBe(false)
-  stopDraw(panel, 0, 1)
-  panel.click(buttonIn(onScreen, rowId, 'Reply'))
-  panel.paint()
+  later(1_000)
 
-  expect(panel.panel.scopes.typing).toBe(rowId)
-})
+  return drawn(panel)
+}
 
-const CHOICES: { name: string; choose: (panel: Panel) => void; to: PaneScope['kind'] }[] = [
-  { name: 'the session', choose: panel => panel.panel.showSessionTab(null, panel.cx as never), to: 'follow' },
-  { name: 'All', choose: panel => panel.panel.showAllTab(panel.cx as never), to: 'all' },
+const typingOn = ({ panel: { pages } }: Panel) => (pages.list ? pages.list.typing : pages.typingOn(pages.page))
+const isTab = (id: string) => (n: Painted) => n.id === `tab ${id}`
+
+const CHOICES: { name: string; from: PageOn[]; choose: (panel: Panel, root: Painted) => void }[] = [
+  {
+    name: 'All',
+    from: ['session', 'group'],
+    choose: (panel, root) => panel.click(nodeIn(root, n => n.id === 'back', 'back')),
+  },
+  { name: 'Help', from: ['session', 'group', 'all'], choose: (panel, root) => panel.press('?', root) },
+  { name: 'the session', from: ['all'], choose: (panel, root) => panel.click(nameOn(root, HERE)) },
+  {
+    name: "the session's own tab",
+    from: ['group'],
+    choose: (panel, root) => panel.click(nodeIn(root, isTab('needsYou'), 'Asks')),
+  },
 ]
 
-for (const { name, scope, idOf } of PAGES) {
-  for (const { name: chosen, choose } of CHOICES.filter(c => c.to !== scope.kind)) {
+for (const { name, on, idOf } of PAGES) {
+  for (const { name: chosen, choose } of CHOICES.filter(c => c.from.includes(on))) {
     test(`Reply on ${name} opens its field when the draw of ${chosen}, chosen after it, was stopped`, async () => {
-      const twin = await openOn(scope)
-      choose(twin)
+      const rowId = idOf('d11')
+      const twin = await openOn(on)
+      choose(twin, readyToReply(twin, rowId).root)
       const { count } = drawn(twin)
       for (const share of SHARES_PAINTED) {
-        const panel = await openOn(scope)
-        const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
-        if (allOf(row).every(n => n.label !== 'Reply')) panel.click(row)
-        later(1_000)
-        const onScreen = drawn(panel)
-        choose(panel)
+        const panel = await openOn(on)
+        const onScreen = readyToReply(panel, rowId)
+        const { page, list } = panel.panel.pages
+        choose(panel, onScreen.root)
         stopDraw(panel, share, count)
-        panel.click(buttonIn(onScreen.root, idOf('d11'), 'Reply'))
+        panel.click(buttonIn(onScreen.root, rowId, 'Reply'))
         typeIn(fieldOn(panel), 'Pinch')
         const root = panel.paint()
 
-        expect(allOf(nodeIn(root, n => n.id === `row ${idOf('d11')}`, 'd11')).some(n => n.field !== null)).toBe(true)
-        expect([panel.panel.scopes.scope, fieldOn(panel).value()]).toEqual([scope, 'Pinch'])
+        expect(allOf(nodeIn(root, n => n.id === `row ${rowId}`, 'd11')).some(n => n.field !== null)).toBe(true)
+        expect([panel.panel.pages.page === page, panel.panel.pages.list === list]).toEqual([true, true])
+        expect([typingOn(panel), fieldOn(panel).value()]).toEqual([rowId, 'Pinch'])
+      }
+    })
+
+    test(`letters go to the open field on ${name} when the draw of ${chosen}, chosen after it, was stopped`, async () => {
+      const rowId = idOf('d11')
+      const twin = await openOn(on)
+      choose(twin, readyToReply(twin, rowId).root)
+      const { count } = drawn(twin)
+      for (const share of SHARES_PAINTED) {
+        writtenFiles.length = 0
+        const panel = await openOn(on)
+        panel.click(buttonIn(readyToReply(panel, rowId).root, rowId, 'Reply'))
+        const onScreen = drawn(panel)
+        const field = fieldOn(panel)
+        const { page, list } = panel.panel.pages
+        if (chosen === 'Help') panel.click(nodeIn(onScreen.root, n => n.id === 'help', 'Help'))
+        else choose(panel, onScreen.root)
+        stopDraw(panel, share, count)
+        for (const key of ['a', 'b', '1']) panel.press(key, onScreen.root)
+        typeIn(field, 'Pin')
+        await panel.settle()
+
+        expect(pressesSent()).toEqual([])
+        expect(fieldOn(panel)).toBe(field)
+        expect(keysHolder() as unknown).toBe(field)
+        expect(list ? list.drafts.get(rowId) : page.ui.drafts[rowId]?.text).toBe('Pin')
       }
     })
   }
@@ -238,21 +253,52 @@ test('Escape gives the keys to the terminal of the session on screen when the dr
   }
 })
 
-test('the list on screen stays where it is scrolled until a draw of another session finishes', async () => {
-  const count = await turnCount()
-  for (const share of SHARES_PAINTED) {
-    const panel = await openedBeside()
-    const list = panel.panel.scroll?.of('needsYou') as unknown as { y: number }
-    list.y = 120
-    focusTerminal('t5')
-    stopDraw(panel, share, count)
-    expect(list.y).toBe(120)
-    panel.paint()
-    await panel.settle()
-    panel.paint()
-    expect(list.y).toBe(0)
-    focusTerminal('t1')
-  }
+function heldTimer(page: SessionPage) {
+  const timer = { cancelled: 0 }
+  page.outTimer = { cancel: () => void (timer.cancelled += 1) }
+
+  return timer
+}
+
+test('a page chosen in a stopped draw keeps no timer once a Reply on screen holds the pane where it is', async () => {
+  const panel = await openedBeside()
+  const onScreen = readyToReply(panel, 'd11')
+  panel.click(nodeIn(onScreen.root, n => n.id === 'back', 'back'))
+  stopDraw(panel, 0, 1)
+  const timer = heldTimer(panel.panel.nextPages().page)
+  panel.click(buttonIn(onScreen.root, 'd11', 'Reply'))
+
+  expect(timer.cancelled).toBe(1)
+})
+
+test('a move on All after a stopped draw ends the highlight on the session the person came back from', async () => {
+  const panel = await openedBeside()
+  panel.click(nodeIn(panel.paint(), n => n.id === 'back', 'back'))
+  const { root } = drawn(panel)
+  expect(panel.panel.pages.stack.leftKey).toBe('herdr:local:s1')
+  stopDraw(panel, 0, 1)
+  panel.press('j', root)
+  panel.paint()
+
+  expect(panel.panel.pages.stack.leftKey).toBeNull()
+})
+
+test('the keys stay in the terminal the person went back to after a stopped draw that closed Help', async () => {
+  const panel = await openedBeside()
+  panel.click(buttonIn(panel.paint(), 'd11', 'Reply'))
+  panel.paint()
+  panel.click(nodeIn(panel.paint(), n => n.id === 'help', 'Help'))
+  const { root } = drawn(panel)
+  await panel.settle()
+  panel.press('?', root)
+  focusTerminal('t5')
+  stopDraw(panel, 0, 1)
+  focusTerminal('t1')
+  giveKeysElsewhere()
+  panel.paint()
+  await panel.settle()
+
+  expect(keysHolder()).toBeNull()
 })
 
 test('a pane that goes back to its terminal after a stopped draw of another session keeps its field', async () => {
@@ -262,14 +308,17 @@ test('a pane that goes back to its terminal after a stopped draw of another sess
     panel.click(buttonIn(panel.paint(), 'd11', 'Reply'))
     panel.paint()
     const field = fieldOn(panel)
+    const { scroll, page } = panel.panel
+    const list = page.homeKey && (scroll?.of(scroll.placeOf(page.homeKey, 'needsYou')) as unknown as { y: number })
+    if (!list) throw new Error('the panel shows no session')
+    list.y = 120
     typeIn(field, 'Pinch')
     focusTerminal('t5')
     stopDraw(panel, share, count)
-    let cancelled = 0
-    panel.panel.pageToDraw.outTimer = { cancel: () => void (cancelled += 1) }
+    const timer = heldTimer(panel.panel.nextPages().page)
     focusTerminal('t1')
     panel.paint()
-    expect(cancelled).toBe(1)
+    expect([timer.cancelled, list.y]).toEqual([1, 120])
 
     expect([panel.panel.page.key, panel.panel.page.ui.typing]).toEqual(['herdr:local:s1', 'd11'])
     expect(fieldOn(panel)).toBe(field)
@@ -278,7 +327,9 @@ test('a pane that goes back to its terminal after a stopped draw of another sess
 
 test('a list the look sends to its top stays where it is on screen until a draw finishes', async () => {
   const panel = await openedBeside()
-  const list = panel.panel.scroll?.of('needsYou') as unknown as { y: number }
+  const { scroll, page } = panel.panel
+  if (scroll === null || page.homeKey === null) throw new Error('the panel shows no session')
+  const list = scroll.of(scroll.placeOf(page.homeKey, 'needsYou')) as unknown as { y: number }
   const { count } = drawn(panel)
   for (const share of SHARES_PAINTED) {
     list.y = 120
@@ -299,72 +350,31 @@ test('a field opened on a session the pane just turned to stays open', async () 
   expect([panel.panel.page.key, panel.panel.page.ui.typing]).toEqual(['herdr:local:s-other', 'd11'])
 })
 
-test('Reply on All keeps its field when a stopped draw had turned the page under it to another session', async () => {
+test('Reply on the page the person left turns to the terminal they went to, once a draw of it finishes', async () => {
   const panel = await openedBeside()
-  panel.panel.showAllTab(panel.cx as never)
-  const rowId = 'scoped:herdr:local:s1/d11'
-  const row = nodeIn(panel.paint(), n => n.id === `row ${rowId}`, rowId)
-  if (allOf(row).every(n => n.label !== 'Reply')) panel.click(row)
-  const onScreen = panel.paint()
+  const rowId = 'd11'
+  const onScreen = readyToReply(panel, rowId)
   focusTerminal('t5')
-  panel.panel.showSessionTab(null, panel.cx as never)
   stopDraw(panel, 0, 1)
-  panel.click(buttonIn(onScreen, rowId, 'Reply'))
-  const field = fieldOn(panel)
+  panel.click(buttonIn(onScreen.root, rowId, 'Reply'))
   panel.paint()
+  await panel.settle()
 
-  expect(panel.panel.input?.state).toBe(field)
-  expect(panel.panel.scopes.typing).toBe(rowId)
+  expect([panel.panel.page.key, panel.panel.input]).toEqual(['herdr:local:s-other', null])
 })
 
-test('Reply on a Group opens its field when the draw that lets go of the Group was stopped', async () => {
-  const panel = await openOn({ kind: 'fleet', rootKey: 'herdr:local:s1' })
+test('Reply on a Group tab opens its field when the draw that lets go of the Group was stopped', async () => {
+  const panel = await openOn('group')
   const rowId = 'scoped:herdr:local:s1/d11'
-  const row = nodeIn(panel.paint(), n => n.id === `row ${rowId}`, rowId)
-  if (allOf(row).every(n => n.label !== 'Reply')) panel.click(row)
-  const onScreen = panel.paint()
+  const onScreen = readyToReply(panel, rowId)
   setExtraTerminals([])
   later(60_000)
   stopDraw(panel, 0, 1)
-  panel.click(buttonIn(onScreen, rowId, 'Reply'))
+  panel.click(buttonIn(onScreen.root, rowId, 'Reply'))
   panel.paint()
 
-  expect(panel.panel.scopes.typing).toBe(rowId)
+  expect(typingOn(panel)).toBe(rowId)
 })
-
-const TO_SESSION: { name: string; choose: (panel: Panel, root: Painted) => void }[] = [
-  {
-    name: "a click on the session's name",
-    choose: (panel, root) => panel.click(nodeIn(root, n => n.id === 'footer-exit-all', "the session's name")),
-  },
-  { name: 'Left', choose: (panel, root) => panel.press('left', root) },
-]
-
-for (const { name, choose } of TO_SESSION) {
-  test(`Return sends no half-typed reply that All covered when ${name} shows another session`, async () => {
-    const panel = await openedBeside()
-    const left = panel.panel.page
-    panel.click(buttonIn(panel.paint(), 'd11', 'Reply'))
-    panel.paint()
-    typeIn(fieldOn(panel), 'Half a repl')
-    panel.panel.showAllTab(panel.cx as never)
-    panel.paint()
-    focusTerminal('t5')
-    const onScreen = panel.paint()
-    later(1_000)
-    choose(panel, onScreen)
-    const field = panel.panel.input?.state as unknown as { submit(): void } | undefined
-    field?.submit()
-    await panel.settle()
-
-    expect(pressesSent()).toEqual([])
-    panel.paint()
-    expect([panel.panel.page.key, panel.panel.input, keysHolder()]).toEqual(['herdr:local:s-other', null, 'panel'])
-    focusTerminal('t1')
-    panel.paint()
-    expect([panel.panel.page === left, left.ui.drafts.d11?.text]).toEqual([true, 'Half a repl'])
-  })
-}
 
 test('a session counts as looked at from its first draw, stopped or not', async () => {
   for (const isStopped of [false, true]) {

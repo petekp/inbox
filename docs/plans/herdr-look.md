@@ -4,7 +4,7 @@ Status: built. The Herdr pane ships on `main`. The design notes below record the
 
 ## Summary
 
-The Herdr app draws the inbox in a pane beside a terminal. A host publishes its session and handles presses. The pane follows the focused terminal by default. A supervisor opens on Group in the [scoped inbox](scoped-inbox.md). Its footer can also show all sessions.
+The Herdr app draws the inbox in a pane beside a terminal. A host publishes its session and handles presses. The pane follows the focused terminal by default. A supervisor's page opens on its Group tab, and the page above every session is [All sessions](herdr-navigation-stack.md).
 
 Claude Code, Codex and omp publish sessions in Herdr app terminals. The [Antigravity host](antigravity-host.md) also publishes to the pane on `next`.
 

@@ -3,12 +3,15 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { STALL_GAP } from '../../core/view/status-page-parts'
 import { nameWords } from '../../core/domain/status-limits'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { Block, StatusLine } from './blocks'
 import {
   CONTROL_GAP,
   EDGE,
   END_SPACE,
+  FILL_INSET,
   SEP,
+  LINK_PAD,
   FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
@@ -28,6 +31,7 @@ import { ruleLine } from './paint-notes'
 import { foldChevronEl } from './paint-chevron'
 import { contentBoxId } from './paint-space'
 import { helpLineEl } from './paint-help-line'
+import { sessionLinkEl } from './paint-session-link'
 
 /** Joins two words so a line never breaks between them. */
 export const NO_BREAK_SPACE = '\u00a0'
@@ -88,6 +92,7 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .items_center()
     .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))
 
+  if (b.opens !== undefined) return sessionLabelEl(b, b.opens, buttons, p, isInert)
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`
   const isNameCut = p.isNarrow && b.isNameCut === true
   const name = isNameCut ? div().min_w(0).truncate().child(labelText) : statusPartEl(labelText)
@@ -107,6 +112,41 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     )
     .child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE))
     .child(partEl('buttons', buttons))
+}
+
+/** A session's label: its name and count, ruled to the chevron of the page the line opens. A long name is cut before its count. */
+function sessionLabelEl(
+  b: Extract<Block, { kind: 'heading' }>,
+  opens: SessionKey,
+  buttons: Element,
+  p: Paint,
+  isInert: boolean,
+): Element {
+  const { t } = p
+  const line = h_flex()
+    .id(`open ${b.id}`)
+    .flex_1()
+    .min_w(0)
+    .px(EDGE - FILL_INSET)
+    .py(LINK_PAD)
+    .gap(CONTROL_GAP)
+    .items_center()
+    .text_color(t.muted)
+    .accessibility_label(`Open ${b.text}`)
+    .child(
+      h_flex()
+        .min_w(0)
+        .child(div().min_w(0).truncate().child(b.text))
+        .children(b.count === null ? [] : [div().flex_none().child(`${SEP}${b.count}`)]),
+    )
+    .child(ruleLine(t).min_w(0))
+    .child(foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' }))
+
+  return h_flex()
+    .mx(FILL_INSET)
+    .items_center()
+    .child(sessionLinkEl(line, opens, p, isInert))
+    .when(b.buttons.length > 0, e => e.child(buttons.ml(CONTROL_GAP)))
 }
 
 /** A fold the line drew that went, without clicks, fading out with its chevron and count. */
@@ -146,7 +186,6 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
   const toggle = s.fold?.toggle
-  const linePress = toggle ?? s.click
   const left = p.motion.get(s.id)?.countLeft ?? null
   const count = countFade(s.fold?.isFolded === true ? s.fold.count : null, left, p.now)
   const countId = `fold count ${s.id}`
@@ -163,37 +202,40 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       ]
     : foldLeftEls(s.id, left, p)
 
+  const nameEl = h_flex()
+    .id(`fold ${s.id}`)
+    .items_start()
+    .px(TEXT_PILL_PAD_X)
+    .mx(-TEXT_PILL_PAD_X)
+    .rounded(FILL_RADIUS)
+    .when(toggle !== undefined && !isInert, e =>
+      e
+        .active(s => s.bg(pressedFillOf(t)))
+        .on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
+    )
+    .child(partEl('mark', markEl(s.mark, t)))
+    .child(
+      partEl(
+        'name',
+        h_flex()
+          .relative()
+          .flex_1()
+          .min_w(0)
+          .flex_wrap()
+          .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
+          .child(lastWordEl(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`), [...stall, ...chevron])),
+      ),
+    )
+  const lineNameEl =
+    s.opens === undefined
+      ? nameEl
+      : sessionLinkEl(nameEl, s.opens, p, isInert).child(
+          foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' }),
+        )
+
   return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)
     .pl(EDGE)
-    .child(
-      h_flex()
-        .id(`fold ${s.id}`)
-        .items_start()
-        .px(TEXT_PILL_PAD_X)
-        .mx(-TEXT_PILL_PAD_X)
-        .rounded(FILL_RADIUS)
-        .when(linePress !== undefined && !isInert, e =>
-          e
-            .active(s => s.bg(pressedFillOf(t)))
-            .on_click((e, cx) => (linePress ? p.press(linePress, cx, e.modifiers.alt) : undefined))
-            .when(toggle === undefined && s.click !== undefined, x => (s.click ? x.tooltip(s.click.label) : x)),
-        )
-        .child(partEl('mark', markEl(s.mark, t)))
-        .child(
-          partEl(
-            'name',
-            h_flex()
-              .relative()
-              .flex_1()
-              .min_w(0)
-              .flex_wrap()
-              .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
-              .child(
-                lastWordEl(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`), [...stall, ...chevron]),
-              ),
-          ),
-        ),
-    )
+    .child(lineNameEl)
     .child(
       partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
     )

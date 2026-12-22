@@ -1,16 +1,14 @@
 import { div } from 'gpui-kit'
 import type { Context, Element } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
-import { shownTabs } from '../../core/view/tabs'
-import type { ShownTab } from '../../core/view/tabs'
 import { NEXT_FRAME_MS } from './block-glide'
+import type { LookTab } from './draw'
+import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
 import { scrollFadeEl } from './paint-chrome'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { ReadGate } from './reads'
-
-/** What the list shows: a session tab, Help, Group, or All. */
-export type ListPlace = ShownTab | 'help' | 'group' | 'all'
+import type { HomeKey } from './session-homes'
 
 const LIST_ID = 'inbox-list'
 
@@ -32,9 +30,6 @@ function edgesOf(scroll: ScrollHandle): ListEdges {
   }
 }
 
-/** The list's children before its first row: the space above the rows. */
-const ROWS_START = 1
-
 const EDGES = 'list edges'
 const EDGE_READ_LEASE_MS = 1_000
 
@@ -42,22 +37,23 @@ const EDGE_READ_LEASE_MS = 1_000
 type ReadClock = { spawn(body: (cx: ReadClock) => unknown): unknown; sleep(ms?: number): Promise<void>; notify(): void }
 
 /**
- * The list's scroll position on each tab, and one for Help, so a tab the person goes back to opens where they left it. A tab
- * opens at its top the first time it shows, after a move the look made to it, and after a switch to another session.
- * Help opens at its top each time. It also keeps each place's edges as last read, which the edge fades show.
+ * Where each list is scrolled: All, Help, and each tab of the sessions shown lately, so a page or a tab the person goes
+ * back to is where they left it. A tab opens at its top the first time it shows, after a move the look made to it, and
+ * when the person opens its session again. Help opens at its top each time. It also keeps each place's edges as last
+ * read, which the edge fades show.
  */
 export class ListScroll {
   private readonly handles: ReadonlyMap<ListPlace, ScrollHandle>
   private readonly edges = new Map<ListPlace, ListEdges>()
-  /** The child each place scrolls to the top of when it next draws. */
-  private readonly asked = new Map<ListPlace, number>()
+  private readonly sessions = new SessionPlaces()
+  /** The places to scroll to their tops when they next draw. */
+  private readonly startingOver = new Set<ListPlace>()
   private shown: ListPlace | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
 
   /** Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. */
   constructor() {
-    const places: ListPlace[] = [...shownTabs().map(t => t.id), 'help', 'group', 'all']
-    this.handles = new Map(places.map(place => [place, ScrollHandle.new()]))
+    this.handles = new Map(LIST_PLACES.map(place => [place, ScrollHandle.new()]))
   }
 
   of(place: ListPlace): ScrollHandle | null {
@@ -66,29 +62,29 @@ export class ListScroll {
 
   /** Scrolls `place` to its top when it next draws. The list's first child is the space above the rows, at its top. */
   startOver(place: ListPlace): void {
-    this.asked.set(place, 0)
+    this.startingOver.add(place)
   }
 
   /**
-   * Scrolls `place` until its row `index` is at the top, or as near as the list's end allows. gpui-kit scrolls by the
-   * positions of the draw before, so that draw and this one both pass the row to `listEl` as `topRow`.
-   */
-  scrollToTop(place: ListPlace, index: number): void {
-    this.asked.set(place, index + ROWS_START)
-  }
-
-  /**
-   * Scrolls the lists as asked since the last finished draw, and reads the edges of `place`, the list a finished draw
-   * shows. A scroll moves the list on screen, so it waits for the draw that shows its place.
+   * Scrolls the places asked for since the last finished draw to their tops, and reads the edges of `place`, the list
+   * a finished draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place.
    */
   drew(cx: ReadClock, place: ListPlace): void {
-    for (const [at, index] of this.asked) this.handles.get(at)?.scroll_to_item(index)
-    this.asked.clear()
+    for (const over of this.startingOver) this.handles.get(over)?.scroll_to_item(0)
+    this.startingOver.clear()
     this.watch(cx, place)
   }
 
-  startAllOver(): void {
-    for (const place of this.handles.keys()) this.startOver(place)
+  /** The place of `tab` of the session `homeKey` names. */
+  placeOf(homeKey: HomeKey, tab: LookTab): ListPlace {
+    const { place, taken } = this.sessions.of(homeKey, tab)
+    for (const other of taken) this.startOver(other)
+    return place
+  }
+
+  /** Scrolls every tab of a session to its top. */
+  startSessionOver(homeKey: HomeKey): void {
+    for (const place of this.sessions.allOf(homeKey)) this.startOver(place)
   }
 
   /** The edges `place` had when last read. */
@@ -142,29 +138,23 @@ type ListParts = {
   scroll: ListScroll | null
   place: ListPlace
   rows: Element[]
-  /** The row this draw brings to the top, or null. */
-  topRow: number | null
   onHeight: (size: { width: number; height: number }, cx: Context) => void
   /** What a wheel or a pointer move over the list runs. */
   onUse: (cx: Context) => void
-  onClick: () => void
+  onClick: (cx: Context) => void
 }
 
 /**
  * The list in the pane's room under the tabs and banners, with its fades and its scroll bar. Each fade shows while rows
  * sit past its edge. A finished draw, a wheel or a pointer move over the list reads the edges again.
- *
- * gpui-kit scrolls only until a child is in view. So a draw that brings `topRow` to the top groups it with everything
- * under it as one child, no taller than the list, and what is past that height still shows.
  */
-export function listEl({ p, scroll, place, rows, topRow, onHeight, onUse, onClick }: ListParts): Element {
+export function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
   const used = (cx: Context) => {
     scroll?.watch(cx)
     onUse(cx)
   }
-  const withEnd = [...rows, div().flex_none().h(END_SPACE)]
 
   return div()
     .flex_1()
@@ -180,17 +170,9 @@ export function listEl({ p, scroll, place, rows, topRow, onHeight, onUse, onClic
         .on_size_change(onHeight)
         .on_scroll_wheel((_e, cx) => used(cx))
         .on_mouse_move((_e, cx) => used(cx))
-        .on_click(() => onClick())
+        .on_click((_e, cx) => onClick(cx))
         .child(div().flex_none().h(EDGE))
-        .children(topRow === null ? withEnd : withEnd.slice(0, topRow))
-        .when(topRow !== null, e =>
-          e.child(
-            v_flex()
-              .flex_none()
-              .max_h_full()
-              .children(withEnd.slice(topRow ?? 0)),
-          ),
-        ),
+        .children([...rows, div().flex_none().h(END_SPACE)]),
     )
     .child(scrollFadeEl(p, 'top', edges.isAbove))
     .child(scrollFadeEl(p, 'bottom', edges.isBelow))

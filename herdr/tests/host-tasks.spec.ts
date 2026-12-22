@@ -21,6 +21,7 @@ import type { HereIo } from '../src/run-here'
 import { writtenFiles } from './gpui-stand-in'
 import { copyPlace, hostTasks, openPanel } from './gpui-stand-in'
 import { HostTasks, NO_WAIT } from './host-tasks'
+import { groupScope, listOn } from './list-on'
 import { demoEnvelopeText } from './fixtures'
 import { fakeIo } from './queue-fixtures'
 
@@ -204,12 +205,12 @@ test('a list edge read Herdr refuses to start or to wait for leaves the next one
     const { cx } = contextOn(tasks)
     const scroll = new ListScroll()
     const free = fillPool(tasks, leave)
-    scroll.watch(cx, 'needsYou')
+    scroll.watch(cx, 'all')
     free()
     await settle()
-    scroll.watch(cx, 'needsYou')
+    scroll.watch(cx, 'all')
     await settle()
-    expect(scroll.edgesAt('needsYou')).toEqual({ isAbove: false, isBelow: false })
+    expect(scroll.edgesAt('all')).toEqual({ isAbove: false, isBelow: false })
   }
 })
 
@@ -249,9 +250,10 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   }
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
-    shownView: null,
-    scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
+    shownGroup: null,
+    scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
+    checkTab: () => {},
     checkLook: async () => {},
     scroll: null,
   }
@@ -274,9 +276,10 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   let checks = 0
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
-    shownView: null,
-    scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
+    shownGroup: null,
+    scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
+    checkTab: () => {},
     checkLook: () => {
       checks += 1
       return new Promise<void>(() => {})
@@ -369,7 +372,7 @@ async function scopedAskOn(tasks: HostTasks, o: { writeFails?: () => string | nu
   }
   const { cx } = contextOn(tasks)
   const controller = new ScopeController(placesOn(calls, io, () => io))
-  controller.init({ scope: 'fleet:herdr:local:s-meta' }, true, () => true, cx)
+  controller.init(true, () => true, cx)
   const labels = (session: string, more: Record<string, string>) => ({
     [SESSION_LABEL]: session,
     [HOME_LABEL]: '/app',
@@ -388,9 +391,10 @@ async function scopedAskOn(tasks: HostTasks, o: { writeFails?: () => string | nu
   )
   await controller.provider.refresh(NO_WAIT, false, now)
   const rowId = 'scoped:herdr:local:s-wrk/q1'
-  controller.selectRow(rowId, cx)
+  const { list, draw } = listOn(controller, groupScope('herdr:local:s-meta'))
+  list.selectRow(rowId, cx)
   const row = () => {
-    const block = controller.draw(null, now).blocks.find(b => b.id === rowId)
+    const block = draw(now).blocks.find(b => b.id === rowId)
     if (block?.kind !== 'row') throw new Error(`no row ${rowId}`)
     return block
   }
@@ -400,39 +404,39 @@ async function scopedAskOn(tasks: HostTasks, o: { writeFails?: () => string | nu
       return parsed.ok && 'press' in parsed.file ? [parsed.file.press] : []
     })
 
-  return { controller, cx, rowId, row, sent }
+  return { list, draw, cx, rowId, row, sent }
 }
 
 test('a reply Herdr refuses to send keeps its text in the open field and shows why on its row', async () => {
   const tasks = new HostTasks()
-  const { controller, cx, rowId, row, sent } = await scopedAskOn(tasks)
-  controller.openField(rowId, 'Reply', cx)
-  controller.editDraft(rowId, 'Ship on Friday', cx)
+  const { list, cx, rowId, row, sent } = await scopedAskOn(tasks)
+  list.openField(rowId, 'Reply', cx)
+  list.editDraft(rowId, 'Ship on Friday', cx)
   row()
   const free = fillPool(tasks)
-  controller.sendDraft(rowId, cx)
+  list.sendDraft(rowId, cx)
   free()
-  expect(controller.drafts.get(rowId)).toBe('Ship on Friday')
-  expect(controller.typing).toBe(rowId)
+  expect(list.drafts.get(rowId)).toBe('Ship on Friday')
+  expect(list.typing).toBe(rowId)
   expect(row().feedback?.text).toStartWith('Not applied: ')
   expect(row().feedback?.text).toContain('host task limit')
-  controller.sendDraft(rowId, cx)
+  list.sendDraft(rowId, cx)
   await settle()
   expect(sent()).toEqual([{ action: 'type', id: 'q1', text: 'Ship on Friday' }])
-  expect(controller.drafts.get(rowId)).toBe('Ship on Friday')
-  expect(controller.typing).toBeNull()
+  expect(list.drafts.get(rowId)).toBe('Ship on Friday')
+  expect(list.typing).toBeNull()
 })
 
 test('a row press Herdr refuses to send shows why on its row, and the next press sends', async () => {
   const tasks = new HostTasks()
-  const { controller, cx, rowId, row, sent } = await scopedAskOn(tasks)
+  const { list, cx, rowId, row, sent } = await scopedAskOn(tasks)
   const dismiss = row().buttons.find(b => b.label === 'Dismiss')
   if (dismiss === undefined) throw new Error('no Dismiss button')
   const free = fillPool(tasks)
-  controller.handleButton(dismiss, cx)
+  list.handleButton(dismiss, cx)
   free()
   expect(row().feedback?.text).toStartWith('Not applied: ')
-  controller.handleButton(dismiss, cx)
+  list.handleButton(dismiss, cx)
   await settle()
   expect(sent()).toEqual([{ action: 'dismiss', id: 'q1' }])
   expect(row).toThrow(`no row ${rowId}`)
@@ -441,23 +445,19 @@ test('a row press Herdr refuses to send shows why on its row, and the next press
 test('a reply whose press Herdr could not write opens its field again with its words, unless the person moved since', async () => {
   const tasks = new HostTasks()
   let why: string | null = 'the disk is full'
-  const { controller, cx, rowId, row } = await scopedAskOn(tasks, { writeFails: () => why })
-  controller.openField(rowId, 'Reply', cx)
-  controller.editDraft(rowId, 'Ship on Friday', cx)
+  const { list, cx, rowId, row } = await scopedAskOn(tasks, { writeFails: () => why })
+  list.openField(rowId, 'Reply', cx)
+  list.editDraft(rowId, 'Ship on Friday', cx)
   row()
-  controller.sendDraft(rowId, cx)
-  expect(controller.typing).toBeNull()
+  list.sendDraft(rowId, cx)
+  expect(list.typing).toBeNull()
   await settle()
-  expect([controller.typing, controller.typingHint, controller.drafts.get(rowId)]).toEqual([
-    rowId,
-    'Reply',
-    'Ship on Friday',
-  ])
+  expect([list.typing, list.typingHint, list.drafts.get(rowId)]).toEqual([rowId, 'Reply', 'Ship on Friday'])
   expect(row().feedback?.text).toContain('the disk is full')
-  controller.sendDraft(rowId, cx)
-  controller.pickTab('findings', cx)
+  list.sendDraft(rowId, cx)
+  list.leave()
   await settle()
-  expect([controller.typing, controller.drafts.get(rowId)]).toEqual([null, 'Ship on Friday'])
+  expect([list.typing, list.drafts.get(rowId)]).toEqual([null, 'Ship on Friday'])
   why = null
 })
 
@@ -472,16 +472,16 @@ test('an open shows "Opening" while it runs, then that it opened, why Herdr refu
     projectFolder: null,
     copy() {},
   }
-  const { controller, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })
-  controller.pickTab('prs', cx)
+  const { list, draw, cx } = await scopedAskOn(tasks, { worker: demoSession(1_700_000_000_000, 'Claude') })
+  list.expandedFolds.add('all-prs')
   const pr = () => {
-    const block = controller.draw(null, Date.now()).blocks.find(b => b.kind === 'pr')
+    const block = draw(Date.now()).blocks.find(b => b.kind === 'pr')
     if (block?.kind !== 'pr') throw new Error('no PR block')
     return block
   }
   const open = pr().buttons.find(b => b.does.is === 'press' && b.does.kind === 'local')
   if (open === undefined) throw new Error('no open button')
-  const press = () => controller.handleButton(open, cx, { hereIo: () => io })
+  const press = () => list.handleButton(open, cx, { hereIo: () => io })
   press()
   expect(pr().feedback?.text).toStartWith('Opening ')
   await settle()

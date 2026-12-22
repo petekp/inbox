@@ -1,31 +1,34 @@
 import type { HereIo } from './run-here'
 import type { Context, Element, FocusHandle } from 'gpui-kit'
 import type { TextareaState } from 'gpui-base'
-import type { SessionKey } from '../../core/domain/session-tree'
-import type { ShownTab } from '../../core/view/tabs'
+import { bannerOf } from '../../core/view/banners'
+import type { BannerView } from '../../core/view/banners'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
-import { NEXT_FRAME_MS } from './block-glide'
-import type { Block } from './blocks'
-import { NO_DRAW, buttonEvents, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
-import { helpBlocks, scopeHelpOf } from './draw-help'
+import type { Block, Button } from './blocks'
+import { NO_DRAW, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
+import { helpBlocks } from './draw-help'
 import { bannerBlocks } from './draw-scoped-tree'
 import type { TabCell } from './draw'
 import { copied, nextMemory, type DrawMemory } from './draw-memory'
 import { fittedScreen } from './fetched'
+import type { Followed } from './follow'
 import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
-import { isFieldDrawn } from './keys'
+import type { ListPlace } from './list-places'
 import { moveRows } from './motion'
-import { footerEl, zoomedHeaderEl, type FooterAncestorCell, type FooterExtra, type FooterTabCell } from './paint-chrome'
-import { inboxScreenEl, rootScreenEl } from './paint-screen'
-import type { ListPlace, ListScroll } from './paint-list'
+import { ownTabCells, withGroupTab } from './page-tabs'
+import { barEl, otherTerminalEl, type BackCount } from './paint-bar'
+import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
+import type { ListScroll } from './paint-list'
 import { onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
+import type { PanePages } from './pane-pages'
 import type { PaneWidth } from './pane-width'
-import type { Followed } from './follow'
-import type { FooterSummary } from './scope'
-import type { ScopeController } from './scope-controller'
 import type { Redraw } from './redraw'
+import type { RefusalNotice } from './refusal-notice'
+import { scopedViewOf } from './scope'
+import type { ScopedList } from './scoped-list'
+import { CODEX_ON_SHARED_DAEMON, helpVersionOf } from './screen'
 import type { SessionPage } from './session-page'
 import { LIST_INPUT_STEP_MS, statusDrawn } from './status-look'
 import type { LookReports } from './look-reports'
@@ -34,91 +37,69 @@ import { nextDrawAt } from './wake'
 
 /** Hosts the GPUI element tree and motion pass for `Inbox.render()`. */
 type InboxRenderHost = {
-  /** The session page a draw shows when it shows no Group or All page. */
-  pageToDraw: SessionPage
-  followed: Followed
+  /** The pages for this draw to show. */
+  nextPages(): PanePages
+  /** What runs on the terminal the look follows. */
+  atTerminal: Followed
   paneWidth: number
   width: PaneWidth
   listHeight: number | null
-  input: { rowId: string; state: TextareaState } | null
+  input: { rowId: string; state: TextareaState; hasKeys: boolean } | null
   drawn: DrawMemory
   focus: FocusHandle | null
   movedAt: number
-  shownView: ReturnType<ScopeController['viewFor']> | null
+  notice: RefusalNotice
   redraw: Redraw
   look: LookReports
   scroll: ListScroll | null
-  scopes: ScopeController
-  syncInput(isMove: boolean): void
-  turned(): void
-  showSessionTab(tab: ShownTab | null, cx: Context): void
-  showGroupTab(rootKey: SessionKey, cx: Context): void
-  showAllTab(cx: Context): void
+  /** Whether the open text field went while the person typed in it. */
+  isFieldLost: boolean
+  turned(cx: Context): void
+  movePage(place: string, move: (pages: PanePages) => void, cx: Context): void
+  takeKeys(cx: Context): void
   focusTerminal(terminal?: string): void
   hereIo(projectFolder: string | null, machine: string | null, cx: Context): HereIo
+  /** Presses `button` on the page and list it was drawn on. */
+  pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: Context): void
   onKey(drawn: DrawnKeys, key: string, cx: Context): void
 }
 
-/** What a key acts on: the page one draw showed, with its tabs, blocks and footer. */
-export type DrawnKeys = {
-  page: SessionPage
+/** The page a draw showed, and its list of sessions, or null on a session's own tabs. */
+export type DrawnOn = { page: SessionPage; list: ScopedList | null }
+
+/** What a key acts on: the page one draw showed, with its tabs and blocks. */
+export type DrawnKeys = DrawnOn & {
   tabs: TabCell[]
   blocks: Block[]
-  isZoomed: boolean
-  footer: FooterSummary
+  isHelpShown: boolean
+  /** The row whose text field was open, or null. */
+  typing: string | null
+  /** Names the page on top at the draw. */
+  place: string
 }
 
-function buildFooterTabs(host: InboxRenderHost, footer: FooterSummary): FooterTabCell[] {
-  const tabs: FooterTabCell[] = []
-  if (footer.showSessionTab) {
-    tabs.push({
-      id: 'session',
-      label: 'Session',
-      badge: !footer.isSessionActive && footer.sessionAsks > 0 ? String(footer.sessionAsks) : null,
-      isSelected: footer.isSessionActive,
-      onPick: pCx => host.showSessionTab(null, pCx),
-    })
-  }
-  if (footer.groupRootKey !== null) {
-    const rootKey = footer.groupRootKey
-    tabs.push({
-      id: 'group',
-      label: 'Group',
-      badge: footer.groupAsks > 0 ? String(footer.groupAsks) : null,
-      isSelected: footer.isGroupActive,
-      onPick: pCx => host.showGroupTab(rootKey, pCx),
-    })
-  }
-  if (footer.showAllTab) {
-    tabs.push({
-      id: 'all',
-      label: 'All',
-      badge: footer.allAsks > 0 ? String(footer.allAsks) : null,
-      isSelected: footer.isAllActive,
-      onPick: pCx => host.showAllTab(pCx),
-    })
-  }
-  return tabs
-}
+/** The note at the top of All for a followed Codex the look cannot place, whose own page would say so. */
+const terminalNotes = (at: Followed): Block[] =>
+  at.is === 'no-inbox' && at.isCodexOnSharedDaemon
+    ? [
+        {
+          kind: 'note',
+          id: 'codex-on-shared-server',
+          text: CODEX_ON_SHARED_DAEMON,
+          tone: 'muted',
+          isHead: false,
+          isAtEdge: true,
+          isStrong: false,
+          depth: 0,
+        },
+      ]
+    : []
 
-function buildFooterExtra(host: InboxRenderHost, footer: FooterSummary): FooterExtra {
-  return {
-    elsewhere:
-      footer.elsewhereAsks > 0 && !footer.showAllTab
-        ? { asks: footer.elsewhereAsks, onPick: pCx => host.showAllTab(pCx) }
-        : null,
-    exitAll: footer.exitAllLabel ? { label: footer.exitAllLabel, onPick: pCx => host.showSessionTab(null, pCx) } : null,
-  }
-}
-function buildFooterAncestors(host: InboxRenderHost, footer: FooterSummary): FooterAncestorCell[] {
-  return footer.ancestors.map(a => ({
-    sessionKey: a.sessionKey,
-    name: a.name,
-    onPick: () => {
-      if (a.terminal) host.focusTerminal(a.terminal)
-    },
-  }))
-}
+/** Says why keys do nothing once the open field went while the person typed in it. */
+const FIELD_LOST = 'Your reply field closed. Press esc to use the keys.'
+
+const bannersOf = (own: BannerView[], refusal: string | null): BannerView[] =>
+  refusal === null ? own : [bannerOf('press-failed', refusal), ...own]
 
 export function renderInboxView(
   host: InboxRenderHost,
@@ -127,79 +108,62 @@ export function renderInboxView(
 ): Element {
   const { t, mono, zoom } = env
   const now = Date.now()
-  const page = host.pageToDraw
+  const pages = host.nextPages()
+  const { page, isHelpShown, isInboxShown } = pages
   const { ui } = page
+  const shownList = isHelpShown ? null : pages.shown
+  const list = shownList?.list ?? null
   const last = host.drawn
   const next = nextMemory(last)
   const status = copied(host.look.status)
   next.heights.startDraw()
-  const followedTerminal = host.followed.is !== 'no-terminal' ? host.followed.terminal : null
-  const editing = host.scopes.typing
-  const viewInfo = host.shownView ?? host.scopes.viewFor(followedTerminal, now)
-  const { isZoomed } = viewInfo
-  next.page = page
-  next.terminal = followedTerminal
-  next.view = isZoomed ? null : page.viewCache.drawn(now, cx)
-  const look = { page, followed: host.followed, paneWidth: host.paneWidth, listHeight: host.listHeight }
-  const fitted = isZoomed ? null : fittedScreen(look, ui, next.view, now, zoom)
+  const view = page.viewCache.drawn(now, cx)
+  const look = { page, followed: pages.followed, paneWidth: host.paneWidth, listHeight: host.listHeight }
+  const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
-  const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null
+  const scopedView = shownList && scopedViewOf(pages.sessions, shownList.scope)
+  const scoped = scopedView && list ? list.draw(scopedView, now, pages.sessions.followedKey) : null
   const rows = scoped?.drawn ?? null
-  if (rows !== null) next.rows = rows
-  const { scope, activeSupervisorKey } = viewInfo
-  next.scope = {
-    scope,
-    activeSupervisorKey,
-    coreScope: viewInfo.coreScope,
-    expandedFolds: new Set(host.scopes.expandedFolds),
-  }
-  const isFieldClosed = editing !== null && (rows?.typing ?? null) === null
-  const footer = scoped ? scoped.footer : viewInfo.footer
-  const coreScope = scoped ? scoped.coreScope : viewInfo.coreScope
-  const activeSessionKey = scoped ? scoped.focusedKey : viewInfo.focusedKey
-  const isGroup = coreScope.kind === 'fleet'
-  const isAll = coreScope.kind === 'all'
-  const footerTabs = buildFooterTabs(host, footer)
-  const footerAncestors = buildFooterAncestors(host, footer)
-  const footerExtra = buildFooterExtra(host, footer)
-  const activeTab = isZoomed ? 'overview' : ui.tab
-  const tracksOf = isAll
-    ? `scoped:all ${host.scopes.isHelpShown}`
-    : isGroup
-      ? `scoped:fleet:${coreScope.rootKey} ${host.scopes.isHelpShown}`
-      : `${page.key} ${ui.tab} ${ui.isHelpShown}`
-  const helpShown = isZoomed ? host.scopes.isHelpShown : ui.isHelpShown
-  const jumpTarget = isZoomed && !helpShown ? host.scopes.pendingScrollBlockId : null
-  const isJumpStart = jumpTarget !== null && host.movedAt > last.tracks.drawnAt
-  const isFirst = tracksOf !== last.tracksOf || isJumpStart
+  next.pages = pages
+  next.view = isInboxShown ? view : null
+  next.terminal = host.atTerminal.is === 'no-terminal' ? null : host.atTerminal.terminal
+  next.shownGroup =
+    scopedView && list && scopedView.scope.kind === 'fleet'
+      ? {
+          view: scopedView,
+          rootKey: scopedView.scope.rootKey,
+          areFindingsOpen: list.expandedFolds.has('all-finds'),
+        }
+      : null
+  const activeTab = isInboxShown ? ui.tab : 'overview'
+  const pageName = page.homeKey ?? pages.top.is
+  const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
+  const tracksOf = `${pageName} ${shownName}`
+  const isFirst = tracksOf !== last.tracksOf
   const resized = next.heights.takeResized()
   let isForming = false
+  const { place } = pages
+  const drawnOn = {
+    page,
+    list,
+    isHelpShown,
+    place,
+    typing: isHelpShown ? null : rows ? rows.typing : pages.typingOn(page),
+  }
   const paint: Paint = {
     t,
     mono,
-    press: (b, pressCx, isAllPress) =>
-      isZoomed
-        ? host.scopes.handleButton(b, pressCx, {
-            focusTerminal: terminal => host.focusTerminal(terminal),
-            hereIo: (projectFolder, machine) => host.hereIo(projectFolder, machine, pressCx),
-            isAll: isAllPress === true,
-          })
-        : b.does.is === 'focusTerminal'
-          ? host.focusTerminal()
-          : b.does.is === 'copy'
-            ? page.queue.copies.copy(b.does, pressCx)
-            : page.apply(buttonEvents(b.does, page.ui, 'click', isAllPress), pressCx, b),
-    collapse: (id, isCollapsed, collapseCx, isAllCollapse) =>
-      isZoomed
-        ? host.scopes.toggleCollapse(id, collapseCx)
-        : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAllCollapse === true), collapseCx),
+    press: (b, pressCx, isAll) => host.pressButton({ page, list }, b, { isKey: false, isAll: isAll === true }, pressCx),
+    collapse: (id, isCollapsed, collapseCx, isAll) =>
+      list
+        ? list.toggleCollapse(id, collapseCx)
+        : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), collapseCx),
     select: (id, selectCx) =>
-      isZoomed
-        ? host.scopes.selectRow(id, selectCx)
-        : page.apply(titleClickEvents(page.ui, id, false, false), selectCx),
-    pick: (tab: ShownTab, pickCx) =>
-      isZoomed ? host.showSessionTab(tab, pickCx) : page.apply([{ type: 'show-tab', tab }], pickCx),
+      list ? list.selectRow(id, selectCx) : page.apply(titleClickEvents(page.ui, id, false, false), selectCx),
+    pick: (tab, pickCx) => host.movePage(place, to => to.pick(tab, pickCx), pickCx),
+    open: (key, openCx) => host.movePage(place, to => to.open(key, openCx), openCx),
+    leftKey: pages.stack.leftKey,
     motion: new Map(),
     heights: next.heights,
     isAtOnce: key => isForming || resized.has(key),
@@ -226,62 +190,82 @@ export function renderInboxView(
     host.width.measured(size.width, sizeCx)
     takeWidth(size, sizeCx)
   })
-  const finish = (
-    wakeAt: number | null,
-    list: { place: ListPlace; topRow: number | null; isJumped: boolean } | null,
-  ) => {
+
+  const { bar, otherTerminal, hasGroup } = pages
+  const hasTabs = !isHelpShown && page.key !== null && (hasGroup || screen?.is === 'inbox')
+  const own = hasTabs ? ownTabCells(view, ui) : []
+  const cells = hasTabs && hasGroup ? withGroupTab(own, pages.groupAsks, list !== null) : own
+  const backCells: BackCount[] = bar.back
+    ? [{ id: 'back', badge: bar.back.asks > 0 ? String(bar.back.asks) : null }]
+    : []
+  const topOf = (motion: Paint['motion'], isTopFirst: boolean, refusal: string | null): PageTop => ({
+    bar: barEl(
+      {
+        bar,
+        count: next.backCounts.draw(backCells, motion, now, isTopFirst)[0] ?? null,
+        isHelpShown,
+        onBack: backCx => host.movePage(place, to => to.back(backCx), backCx),
+        onHelp: helpCx => host.movePage(place, to => to.toggleHelp(helpCx), helpCx),
+      },
+      paint,
+    ),
+    tabs: next.tabCounts.draw(cells, motion, now, isTopFirst),
+    otherTerminal:
+      otherTerminal !== null && !isHelpShown ? otherTerminalEl(() => host.focusTerminal(otherTerminal), paint) : null,
+    banners: bannersOf(screen?.is === 'inbox' ? screen.banners : [], refusal),
+    note: host.isFieldLost ? FIELD_LOST : screen?.is === 'inbox' ? screen.trimmedNote : null,
+  })
+  const finish = (wakeAt: number | null, listPlace: ListPlace | null) => {
     host.drawn = next
     host.look.status = status
-    host.scopes.drew(rows, viewInfo)
-    host.turned()
-    if (isFieldClosed) {
-      // GPUI cannot move focus during render.
-      cx.timer.after(0, fieldCx => {
-        host.syncInput(false)
-        fieldCx.notify()
-      })
-    }
-    if (list?.isJumped) host.scopes.pendingScrollBlockId = null
-    if (list !== null && list.topRow !== null) host.scroll?.scrollToTop(list.place, list.topRow)
-    if (list !== null) host.scroll?.drew(cx, list.place)
+    if (rows) list?.drew(rows)
+    host.turned(cx)
+    if (listPlace !== null) host.scroll?.drew(cx, listPlace)
     host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)
   }
-  if (!isZoomed && screen?.is === 'message' && !ui.isHelpShown) {
+
+  if (screen?.is === 'message') {
     next.timeLeft = new Map()
     next.tracksOf = ''
     next.blocks = []
     next.lastDraw = { ...NO_DRAW, tab: ui.tab }
     status.drew(null, now)
-    const message = next.message.draw(screen.message, paint, (key: string) => resized.has(key))
+    const refusal = host.notice.draw(() => false, now)
+    const message = next.message.draw(screen.message, paint, key => resized.has(key))
+    const drawn = messageScreenEl({
+      root,
+      focus: host.focus,
+      top: topOf(new Map(), true, refusal?.text ?? null),
+      message: message.el,
+      paint,
+      onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: [] }, key, keyCx),
+    })
     next.boxes.drew()
     next.insets.drew(now)
-    const wakeAt = [next.fades.drew(), message.nextAt].filter(at => at !== null)
-    const drawn = root
-      .when(host.focus !== null, e => (host.focus ? e.track_focus(host.focus) : e))
-      .on_key_down((event, keyCx) =>
-        host.onKey({ page, tabs: [], blocks: [], isZoomed, footer }, event.keystroke, keyCx),
-      )
-      .child(message.el)
-      .child(footerEl(footerTabs, false, paint, footerAncestors, footerExtra))
-    finish(wakeAt.length > 0 ? Math.min(...wakeAt) : null, null)
-
+    const wakes = [next.fades.drew(), message.nextAt, refusal?.endsAt ?? null].filter(at => at !== null)
+    finish(wakes.length > 0 ? Math.min(...wakes) : null, null)
     return drawn
   }
   next.message.forget()
-  const inboxScreen = !isZoomed && screen?.is === 'inbox' ? screen : null
-  const sourceBlocks = helpShown
-    ? helpBlocks(inboxScreen ? inboxScreen.helpVersion : null, scopeHelpOf(footer, activeSessionKey))
+  const sourceBlocks = isHelpShown
+    ? helpBlocks(helpVersionOf(page.readSession), hasGroup)
     : scoped
-      ? [...bannerBlocks(scoped.banners), ...scoped.blocks]
-      : inboxScreen
-        ? inboxScreen.blocks
-        : []
+      ? [
+          ...(pages.top.is === 'all' ? terminalNotes(host.atTerminal) : []),
+          ...bannerBlocks(scoped.banners),
+          ...scoped.blocks,
+        ]
+      : (screen?.blocks ?? [])
   const shown = next.spentLeaves.drew(sourceBlocks, now, isFirst)
   next.blocks = shown
   next.hints = fieldHints(shown)
-  const waits = !isZoomed && screen?.is === 'inbox' ? screen.waits : []
-  const thisDraw = drawOf(activeTab, waits, isZoomed ? [] : page.queue.outs, isZoomed ? null : page.read)
-  const isAnswer = !isZoomed && isAnswerDraw(last.lastDraw, thisDraw, page.entry?.view ?? null)
+  const thisDraw = drawOf(
+    activeTab,
+    screen?.waits ?? [],
+    isInboxShown ? page.queue.outs : [],
+    isInboxShown ? page.read : null,
+  )
+  const isAnswer = isInboxShown && isAnswerDraw(last.lastDraw, thisDraw, page.entry?.view ?? null)
   next.lastDraw = thisDraw
   const isOwnMove = host.movedAt > last.tracks.drawnAt
   const isInput = isAnswer || isOwnMove
@@ -289,7 +273,7 @@ export function renderInboxView(
   const lastAbove = isFirst ? NO_LINES_ABOVE : last.linesAbove
   const isAnsweredOnly = isAnswer && !isOwnMove
   const held = holdLinesAbove(shown, lastAbove, now, isForming, isOwnMove, next.fades)
-  const fetched = next.fetched.drew(isZoomed ? null : page.readSession, isAnswer, now)
+  const fetched = next.fetched.drew(isInboxShown ? page.readSession : null, isAnswer, now)
   const moved = moveRows(
     held.blocks,
     last.tracks,
@@ -305,65 +289,38 @@ export function renderInboxView(
   next.tracks = moved.tracks
   next.tracksOf = tracksOf
   paint.motion = moved.motion
-  const sourceTabs = screen?.is === 'inbox' ? screen.tabs : []
-  const tabs = next.tabCounts.draw(sourceTabs, moved.motion, now, isFirst)
-  const read = !isZoomed && ui.tab === 'overview' && !ui.isHelpShown ? page.readSession : null
+  const refusal = host.notice.draw(id => shown.some(b => b.id === id), now)
+  const top = topOf(moved.motion, isFirst, refusal?.text ?? null)
+  const read = ui.tab === 'overview' ? page.readSession : null
   const room = moved.nextAt === null ? paint.listRoom : null
-  status.drew(
-    !isZoomed && screen?.is === 'inbox'
-      ? statusDrawn(page.entry, read, screen.view, moved.blocks, next.heights, room)
-      : null,
-    now,
-  )
+  status.drew(screen ? statusDrawn(page.entry, read, screen.view, moved.blocks, next.heights, room) : null, now)
   next.timeLeft = timeLeftDraws(moved.blocks, last.timeLeft, now)
   paint.timeLeft = next.timeLeft
 
-  const listPlace = helpShown ? 'help' : isGroup ? 'group' : isAll ? 'all' : activeTab
-  const jumpRow = jumpTarget === null ? -1 : moved.blocks.findIndex(b => b.id === jumpTarget)
-  const topRow = jumpRow >= 0 ? jumpRow : null
-
+  const tabShown = list ? 'group' : ui.tab
+  const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, tabShown) ?? 'all')
   const listInput = (listCx: Context) => {
-    if (isZoomed) return host.scopes.sentReplies.useList()
+    if (list) return list.sentReplies.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
-    if (isNew) page.apply([{ type: 'list-input' }], listCx)
+    if (isNew && isInboxShown) page.apply([{ type: 'list-input' }], listCx)
   }
 
-  const zoomedHeader =
-    isZoomed && !helpShown && scoped?.header
-      ? zoomedHeaderEl(
-          scoped.header,
-          activeSessionKey ? escapeCx => host.scopes.enterSingleSession(activeSessionKey, escapeCx) : null,
-          (jump, jumpCx) => host.scopes.jumpTo(jump, jumpCx),
-          paint,
-        )
-      : null
-
-  const drawn = inboxScreenEl({
+  const listPlace = isHelpShown ? 'help' : pagePlace
+  const drawn = listScreenEl({
     root,
     focus: host.focus,
-    showTopTabs: !isZoomed && inboxScreen !== null,
-    zoomedHeader,
-    footerTabs,
-    footerAncestors,
-    footerExtra,
+    top,
     listPlace,
-    tabs,
-    banners: screen?.is === 'inbox' ? screen.banners : [],
-    trimmedNote: !isZoomed && screen?.is === 'inbox' ? screen.trimmedNote : null,
     blocks: moved.blocks,
-    topRow,
-    isHelpShown: helpShown,
-    tab: activeTab,
     paint,
     scroll: host.scroll,
-    onKey: (keystroke, keyCx) =>
-      host.onKey({ page, tabs: sourceTabs, blocks: shown, isZoomed, footer }, keystroke, keyCx),
+    onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
-    onListClick: () => {
-      const field = isFieldDrawn(isZoomed ? host.scopes.typing : page.ui.typing, helpShown) ? host.input : null
+    onListClick: clickCx => {
+      const field = isHelpShown ? null : host.input
       if (field) field.state.focus()
-      else host.focus?.focus()
+      else host.takeKeys(clickCx)
     },
   })
   next.boxes.drew()
@@ -372,12 +329,13 @@ export function renderInboxView(
     next.fades.drew(),
     held.nextAt,
     next.tabCounts.nextAt,
+    next.backCounts.nextAt,
     next.insets.nextAt,
     next.reflow.nextAt,
     scoped?.wakeAt ?? null,
-    jumpTarget === null ? null : now + NEXT_FRAME_MS,
+    refusal?.endsAt ?? null,
   ])
-  finish(wakeAt, { place: listPlace, topRow: isForming ? null : topRow, isJumped: !isForming && jumpTarget !== null })
+  finish(wakeAt, listPlace)
 
   return drawn
 }

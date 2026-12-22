@@ -11,8 +11,8 @@ import { placesOn } from '../src/place'
 import { PressQueue } from '../src/press-queue'
 import { ScopeController } from '../src/scope-controller'
 import { SentReplies } from '../src/sent-replies'
-import { finishedDraw } from './finished-draw'
 import { NO_WAIT } from './host-tasks'
+import { groupScope, listOn } from './list-on'
 
 type Published = { pressId: string; outcome: 'applied' | 'stale'; delivery?: Delivery }
 
@@ -20,7 +20,7 @@ const NOW = 1_700_000_000_000
 const BLOCK_ID = 'scoped:herdr:local:s-wrk/q1'
 const WORDS = 'Ship on Friday'
 
-async function groupReply(paneProps: { scope?: string } = { scope: 'fleet:herdr:local:s-meta' }) {
+async function groupReply() {
   let clock = NOW
   const ask: Item = {
     ...{ id: 'q1', kind: 'question', label: '1', ask: 'Ship today?', options: [], rec: null },
@@ -87,7 +87,7 @@ async function groupReply(paneProps: { scope?: string } = { scope: 'fleet:herdr:
     timer: { every: (_ms, fn) => (ticks.push(fn), { cancel() {} }), after: () => ({ cancel() {} }) },
   }
   const controller = new ScopeController(placesOn(calls, io, () => io))
-  controller.init(paneProps, false, () => true, cx)
+  controller.init(false, () => true, cx)
   const labels = (session: string, more: Record<string, string>) => ({
     [SESSION_LABEL]: session,
     [HOME_LABEL]: '/app',
@@ -105,6 +105,7 @@ async function groupReply(paneProps: { scope?: string } = { scope: 'fleet:herdr:
     NOW,
   )
   await controller.provider.refresh(NO_WAIT, false, NOW)
+  const { list, draw } = listOn(controller, groupScope('herdr:local:s-meta'))
   const settle = () => new Promise(resolve => setTimeout(resolve, 10))
   const read = async () => {
     for (const tick of ticks) tick(cx)
@@ -119,10 +120,10 @@ async function groupReply(paneProps: { scope?: string } = { scope: 'fleet:herdr:
           ?.replace(/\.json$/, '') ?? '',
     )
   const send = async () => {
-    controller.selectRow(BLOCK_ID, cx)
-    controller.openField(BLOCK_ID, 'Reply…', cx)
-    controller.editDraft(BLOCK_ID, WORDS, cx)
-    controller.sendDraft(BLOCK_ID, cx)
+    list.selectRow(BLOCK_ID, cx)
+    list.openField(BLOCK_ID, 'Reply…', cx)
+    list.editDraft(BLOCK_ID, WORDS, cx)
+    list.sendDraft(BLOCK_ID, cx)
     await settle()
   }
   const publish = async (published: Published) => {
@@ -137,92 +138,89 @@ async function groupReply(paneProps: { scope?: string } = { scope: 'fleet:herdr:
   const take = (pressId: string) => {
     for (const path of presses.keys()) if (path.endsWith(`${pressId}.json`)) presses.delete(path)
   }
-  controller.draw(null, clock)
-  return { controller, cx, io, presses, pressIds, send, publish, giveUp, take, settle }
+  draw(clock)
+  return { controller, list, draw, cx, io, presses, pressIds, send, publish, giveUp, take, settle }
 }
 
 test('a Group reply keeps its words until its session shows it arrived, and comes back to its field when taken back', async () => {
-  const { controller, cx, presses, pressIds, send, publish, giveUp, take, settle } = await groupReply()
+  const { list, draw, cx, presses, pressIds, send, publish, giveUp, take, settle } = await groupReply()
   await send()
   expect(presses.size).toBe(1)
-  expect(controller.typing).toBeNull()
-  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
+  expect(list.typing).toBeNull()
+  expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
 
   await giveUp()
   expect(presses.size).toBe(0)
-  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
-  expect(controller.typing).toBe(BLOCK_ID)
-  const row = controller.draw(null, NOW + GIVE_UP_MS).blocks.find(b => b.id === BLOCK_ID)
+  expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
+  expect(list.typing).toBe(BLOCK_ID)
+  const row = draw(NOW + GIVE_UP_MS).blocks.find(b => b.id === BLOCK_ID)
   expect(row?.kind === 'row' ? row.feedback?.tone : null).toBe('error')
 
-  controller.sendDraft(BLOCK_ID, cx)
+  list.sendDraft(BLOCK_ID, cx)
   await settle()
   const [pressId] = pressIds()
   if (pressId === undefined) throw new Error('no press file written')
   take(pressId)
   await publish({ pressId, outcome: 'applied', delivery: { state: 'queued', message: WORDS } })
-  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
-  expect(controller.pressErrors.has(BLOCK_ID)).toBe(false)
+  expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
+  expect(list.pressErrors.has(BLOCK_ID)).toBe(false)
 
   await publish({ pressId, outcome: 'applied', delivery: { state: 'arrived' } })
-  expect(controller.drafts.has(BLOCK_ID)).toBe(false)
-  expect(controller.typing).toBeNull()
+  expect(list.drafts.has(BLOCK_ID)).toBe(false)
+  expect(list.typing).toBeNull()
 })
 
 test('a Group reply its host finds stale comes back to its field with its words and the stale note', async () => {
-  const { controller, pressIds, send, publish, take } = await groupReply()
+  const { list, pressIds, send, publish, take } = await groupReply()
   await send()
   const [pressId] = pressIds()
   if (pressId === undefined) throw new Error('no press file written')
   take(pressId)
   await publish({ pressId, outcome: 'stale' })
-  expect(controller.typing).toBe(BLOCK_ID)
-  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
-  expect(controller.pressErrors.get(BLOCK_ID)).toBe(noteText())
+  expect(list.typing).toBe(BLOCK_ID)
+  expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
+  expect(list.pressErrors.get(BLOCK_ID)).toBe(noteText())
 })
 
 test('a Group reply taken back after the person moved, used the list or left the page keeps its words with its field closed', async () => {
   const moved = await groupReply()
   await moved.send()
-  moved.controller.selectRow(BLOCK_ID, moved.cx)
+  moved.list.selectRow(BLOCK_ID, moved.cx)
   await moved.giveUp()
 
   const scrolled = await groupReply()
   await scrolled.send()
-  scrolled.controller.sentReplies.useList()
+  scrolled.list.sentReplies.useList()
   await scrolled.giveUp()
 
-  const followed = await groupReply({})
-  expect(finishedDraw(followed.controller, 't-meta', NOW).blocks.some(b => b.id === BLOCK_ID)).toBe(true)
-  await followed.send()
-  expect(followed.presses.size).toBe(1)
-  const own = followed.controller.viewFor('t-wrk', NOW)
-  expect(own.isZoomed).toBe(false)
-  followed.controller.drew(null, own)
-  await followed.giveUp()
+  const left = await groupReply()
+  await left.send()
+  left.list.leave()
+  expect(left.presses.size).toBe(1)
+  await left.giveUp()
 
-  for (const { controller } of [moved, scrolled, followed]) {
-    expect(controller.typing).toBeNull()
-    expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
+  for (const { list } of [moved, scrolled, left]) {
+    expect(list.typing).toBeNull()
+    expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
   }
 })
 
 test('a Group reply sent again while the first is out comes back with why, and the first arriving keeps the open field', async () => {
-  const { controller, cx, pressIds, send, publish, take, settle } = await groupReply()
+  const { list, draw, cx, pressIds, send, publish, take, settle } = await groupReply()
   await send()
-  controller.openField(BLOCK_ID, 'Reply…', cx)
-  controller.sendDraft(BLOCK_ID, cx)
+  list.openField(BLOCK_ID, 'Reply…', cx)
+  list.sendDraft(BLOCK_ID, cx)
   await settle()
-  controller.draw(null, NOW)
-  expect(controller.typing).toBe(BLOCK_ID)
-  expect(controller.pressErrors.get(BLOCK_ID)).toStartWith('Not sent: ')
+  draw(NOW)
+  expect(list.typing).toBe(BLOCK_ID)
+  expect(list.pressErrors.get(BLOCK_ID)).toStartWith('Not sent: ')
 
   const [first] = pressIds()
   if (first === undefined) throw new Error('no press file written')
   take(first)
   await publish({ pressId: first, outcome: 'applied', delivery: { state: 'arrived' } })
-  expect(controller.typing).toBe(BLOCK_ID)
-  expect(controller.drafts.get(BLOCK_ID)).toBe(WORDS)
+  expect(list.typing).toBe(BLOCK_ID)
+  expect(list.drafts.get(BLOCK_ID)).toBe(WORDS)
 })
 
 test('a settle while a Group reply is still being sent keeps it, so a refusal the send finds reopens its field', async () => {

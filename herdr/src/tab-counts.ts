@@ -12,8 +12,13 @@ import { heldTabs } from './held-form'
  */
 type CountMotion = 'rest' | 'opening' | 'fading' | 'closing'
 
-/** A tab as the look draws it. A count that went keeps its text as `badge` until its box has shut. */
-export type DrawnTab = TabCell & { count: CountMotion }
+/** Something with a count, as a tab or the way back. */
+type CountCell = { id: string; badge: string | null }
+
+/** A cell as the look draws it. A count that went keeps its text as `badge` until its box has shut. */
+export type Counted<T extends CountCell = CountCell> = T & { count: CountMotion }
+
+export type DrawnTab = Counted<TabCell>
 
 type Change = { is: 'opening' | 'leaving'; since: number; badge: string }
 
@@ -21,14 +26,14 @@ type Change = { is: 'opening' | 'leaving'; since: number; badge: string }
  * The tab bar's counts across draws, so that a count that comes or goes moves the tabs after it on a spring, as a
  * block's space opens and shuts, instead of in one draw.
  */
-export class TabCounts {
-  private last: TabCell[] = []
+export class TabCounts<T extends CountCell = TabCell> {
+  private last: T[] = []
   private changes = new Map<string, Change>()
   /** When a count next changes form, or null. */
   nextAt: number | null = null
 
   /** The tabs to draw at `now`, from the view's `tabs`. A new session or page draws its counts at rest. */
-  draw(tabs: TabCell[], motion: ReadonlyMap<string, RowMotion>, now: number, isFirst: boolean): DrawnTab[] {
+  draw(tabs: T[], motion: ReadonlyMap<string, RowMotion>, now: number, isFirst: boolean): Counted<T>[] {
     const shown = heldTabs(tabs, this.last, motion)
     if (isFirst) this.changes.clear()
     for (const t of shown) {
@@ -43,7 +48,7 @@ export class TabCounts {
     }
     this.last = shown
     const ends: number[] = []
-    const drawn = shown.map((t): DrawnTab => {
+    const drawn = shown.map((t): Counted<T> => {
       const change = this.changes.get(t.id)
       const form = change ? formAt(change, now) : null
       if (!change || !form) {

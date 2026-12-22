@@ -1,18 +1,16 @@
-import type { Scope, SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey } from '../../core/domain/session-tree'
 import { rowAfterClose } from '../../core/view/action-plan'
 import type { ScopedView } from '../../core/view/scoped-view'
-import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import { isSelectableRow } from './blocks'
 import { drawAllScreen } from './draw-all'
-import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
+import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { scopedFoldsIn } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
 import { NO_RESUME, type DrawnResume, type ResumeAll } from './resume-all'
-import type { PaneScope } from './scope'
 
-/** What a finished draw of a Group or All page showed: its cursor, its open field, and what its presses and keys act on. */
+/** What a finished draw of a list showed: its cursor, its open field, and what its presses and keys act on. */
 export type DrawnRows = {
   selectedKey: string | null
   typing: string | null
@@ -21,14 +19,6 @@ export type DrawnRows = {
   actions: ReadonlyMap<string, ScopedActionTarget>
   replyTargets: ReadonlyMap<string, ScopedReplyTarget>
   resume: DrawnResume
-}
-
-/** The scope a finished draw showed, and the sections open in it. */
-export type DrawnScope = {
-  scope: PaneScope
-  coreScope: Scope
-  activeSupervisorKey: SessionKey | null
-  expandedFolds: ReadonlySet<string>
 }
 
 export const NO_ROWS: DrawnRows = {
@@ -42,12 +32,11 @@ export const NO_ROWS: DrawnRows = {
 }
 
 type RowsToDraw = {
-  scoped: ScopedView
+  view: ScopedView
   now: number
+  followedKey: SessionKey | null
   selectedKey: string | null
   typing: string | null
-  tab: ShownTab
-  showQuietStatus: boolean
   collapsedRows: ReadonlySet<string>
   expandedFolds: ReadonlySet<string>
   pressErrors: ReadonlyMap<string, string>
@@ -56,34 +45,34 @@ type RowsToDraw = {
   provider: HerdrProvider
   resumeAll: ResumeAll
   last: DrawnRows
-  group: { pageTitle: string; canEscapeToSession: boolean } | undefined
 }
 
+/** The rows of a list, with what the list keeps of them once the draw has finished, and when to draw again. */
+export type RowsDraw = ScopedDrawResult & { drawn: DrawnRows; wakeAt: number | null }
+
 /**
- * The rows of the scope at `now`, with what the look keeps of them once the draw has finished. The cursor of a row that
- * closed since the last finished draw goes to the row after it. It changes nothing, since Herdr can stop the draw.
+ * The rows of `view` at `now`. The cursor of a row that closed since the last finished draw goes to the row after it.
+ * It changes nothing, since Herdr can stop the draw.
  */
-export function drawRows(o: RowsToDraw): ScopedDrawResult & { drawn: DrawnRows; wakeAt: number | null } {
-  const { scoped, now, last, group, provider, resumeAll, pressErrors } = o
+export function drawRows(o: RowsToDraw): RowsDraw {
+  const { view, now, followedKey, last, provider, resumeAll, pressErrors } = o
   const lookup = (key: SessionKey) => provider.entryOf(key)
   const localResults = new Map([...o.localResults].filter(([, r]) => r.state !== 'done' || now - r.at < SETTLED_MS))
-  const render = (selectedKey: string | null) => {
-    const props = {
-      view: scoped,
-      resumeAll: resumeAll.drawInput(scoped.scope, lookup, pressErrors),
+  const render = (selectedKey: string | null) =>
+    drawAllScreen({
+      view,
+      followedKey,
+      resumeAll: resumeAll.drawInput(lookup, pressErrors),
       selectedKey,
       collapsedRows: o.collapsedRows,
+      expandedFolds: o.expandedFolds,
       pressErrors,
       localResults,
       typing: o.typing,
       drafts: o.drafts,
       now,
       lookup,
-    }
-    return group
-      ? drawAllScreen({ ...props, ...group, expandedFolds: o.expandedFolds })
-      : drawScopedScreen({ ...props, tab: o.tab, showQuietStatus: o.showQuietStatus })
-  }
+    })
   const rowIdsOf = (result: ScopedDrawResult) => result.blocks.filter(isSelectableRow).map(b => b.id)
   const first = render(o.selectedKey)
   const rowIds = rowIdsOf(first)
@@ -100,7 +89,7 @@ export function drawRows(o: RowsToDraw): ScopedDrawResult & { drawn: DrawnRows; 
         )
   const result = goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
-  const { resume, wakeAt } = resumeAll.after(scoped.scope, offered, isResultShown, now)
+  const { resume, wakeAt } = resumeAll.after(offered, isResultShown, now)
   const drawn = {
     selectedKey: result.selectedKey ?? nextKey,
     typing: o.typing !== null && result.replyTargets.has(o.typing) ? o.typing : null,

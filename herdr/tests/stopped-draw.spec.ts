@@ -11,6 +11,7 @@ import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
 import { SessionPage } from '../src/session-page'
+import { toAll } from './agents'
 import { NOW } from './fixtures'
 import {
   allOf,
@@ -49,12 +50,12 @@ afterEach(() => {
   setExtraTerminals([])
 })
 
-for (const { name, scope, idOf } of PAGES) {
+for (const { name, on, idOf } of PAGES) {
   for (const by of ['click', 'key'] as const) {
     test(`a ${by} on an answer of ${name} sends the answer on screen when the draw of new ones was stopped`, async () => {
       for (const share of SHARES_PAINTED) {
         writtenFiles.length = 0
-        const panel = await openOn(scope)
+        const panel = await openOn(on)
         const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
         if (allOf(row).every(n => n.label !== 'Flick')) panel.click(row)
         later(1_000)
@@ -80,7 +81,7 @@ for (const { name, scope, idOf } of PAGES) {
   test(`a reply sent from the field on ${name} names the question on screen when the draw of a new one was stopped`, async () => {
     for (const share of SHARES_PAINTED) {
       writtenFiles.length = 0
-      const panel = await openOn(scope)
+      const panel = await openOn(on)
       const row = nodeIn(drawn(panel).root, n => n.id === `row ${idOf('d11')}`, 'd11')
       if (allOf(row).every(n => n.label !== 'Flick')) panel.click(row)
       later(1_000)
@@ -105,7 +106,7 @@ for (const { name, scope, idOf } of PAGES) {
       return allOf(root).flatMap(n => (n.text !== null && n.text !== '' && isHidden(n) ? [n.text] : []))
     }
     for (const share of SHARES_PAINTED) {
-      const panel = await openOn(scope)
+      const panel = await openOn(on)
       const sizeOf = () => ({ width: 300, height: 20 })
       const settled = () => {
         for (let i = 0; i < 4; i += 1) {
@@ -144,7 +145,7 @@ test('an answer pressed while the draw of another session was stopped goes to th
 
 test('w opens the sections on screen, and no other, when the draw of one more section was stopped', async () => {
   for (const share of SHARES_PAINTED) {
-    const panel = await openOn({ kind: 'all' })
+    const panel = await openOn('all')
     const session = sessionOf(panel)
     await panel.publish({ ...session, ledger: { ...session.ledger, findings: [] } })
     panel.paint()
@@ -157,7 +158,7 @@ test('w opens the sections on screen, and no other, when the draw of one more se
     stopDraw(panel, share, onScreen.count)
     panel.press('w', onScreen.root)
 
-    expect([...panel.panel.scopes.expandedFolds]).toEqual(['all-prs'])
+    expect([...panel.panel.scopes.all.expandedFolds]).toEqual(['all-prs'])
   }
 })
 
@@ -178,7 +179,9 @@ test('Resume all resumes the sessions its count on screen covers when the draw o
       ['s-a', 's-b', 's-c'].map(id => agentAt(`t-${id}`, { [SESSION_LABEL]: id, [HOME_LABEL]: '/app' })),
     )
     for (const id of ['s-a', 's-b', 's-c']) put(id, id !== 's-c')
-    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+    panel.paint()
+    await panel.settle()
+    toAll(panel)
     panel.paint()
     await panel.settle()
     const onScreen = drawn(panel)
@@ -214,6 +217,24 @@ test('a session whose first draw was stopped as it came into view shows its inbo
   await panel.settle()
 
   expect(allOf(panel.paint()).some(n => n.id === 'row d11')).toBe(true)
+})
+
+test('Help gives way to the terminal the person moved to when the draw that saw the move was stopped', async () => {
+  const panel = await openPanel()
+  setExtraTerminals([agentAt('t5', { [SESSION_LABEL]: 's-other', [HOME_LABEL]: '/app' })])
+  panel.paint()
+  await panel.settle()
+  panel.press('?')
+  const { scopes, pages } = panel.panel
+  const sync = spyOn(scopes, 'syncTerminals').mockImplementationOnce(() => {
+    throw new Error('interrupted')
+  })
+  focusTerminal('t5')
+  expect(() => panel.paint()).toThrow('interrupted')
+  sync.mockRestore()
+  panel.paint()
+
+  expect(pages.isHelpShown).toBe(false)
 })
 
 test('a Status counts as seen as the last finished draw showed it, not as a stopped draw had it', async () => {

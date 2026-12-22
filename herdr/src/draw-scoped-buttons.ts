@@ -5,7 +5,7 @@ import { sessionDisplayName, type SessionKey } from '../../core/domain/session-t
 import type { PrPress } from '../../core/view/pr-press'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
 import type { Button } from './blocks'
-import { button } from './blocks'
+import { button, GO_TO_TERMINAL } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import type { CachedSession } from './herdr-provider'
 import { outAction } from './out'
@@ -65,11 +65,11 @@ export function plannedButtons(
       actions.set(id, {
         id,
         sessionKey: o.sessionKey,
-        label: step.label,
+        label: GO_TO_TERMINAL,
         preconditions: [],
         focusTerminal: entry?.terminal,
       })
-      return button(id, step.label, step.emphasis, { is: 'focusTerminal' }, hotkey)
+      return button(id, GO_TO_TERMINAL, step.emphasis, { is: 'focusTerminal' }, hotkey)
     }
     const { press, label, emphasis } = step
     const id = idOf(press)
