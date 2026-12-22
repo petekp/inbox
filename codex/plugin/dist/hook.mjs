@@ -317,6 +317,20 @@ function searchTerms(text3) {
     (w) => !STOP_WORDS.has(w) && (w.length > 1 || /\d/.test(w))
   );
 }
+var THREAD_NUMBERS = /(?:(?<repo>[\w.-]+\/[\w.-]+)?[#!]|\/(?:pull|issues|merge_requests)\/|\b(?:pr|pull request|merge request|mr|issue)[\s-]*)(?<number>\d+)\b|\b(?:prs|pull requests|merge requests|mrs|issues)\s*(?<list>\d+(?:(?:\s*,)?\s*(?:and|or|&)?\s*\d+)*)\b/gi;
+function threadsOf(ask) {
+  return [...ask.matchAll(THREAD_NUMBERS)].flatMap(
+    ({ groups }) => ((groups?.["number"] ?? groups?.["list"])?.match(/\d+/g) ?? []).map((number) => ({
+      number,
+      repo: groups?.["repo"]?.toLowerCase() ?? null
+    }))
+  );
+}
+function namesOtherThreads(a, b) {
+  const isSame = (x, y) => x.number === y.number && (x.repo === null || y.repo === null || x.repo === y.repo);
+  const areAllIn = (inner, outer) => inner.every((x) => outer.some((y) => isSame(x, y)));
+  return a.length > 0 && b.length > 0 && !(areAllIn(a, b) && areAllIn(b, a));
+}
 function answerIndex(docs) {
   const postings = /* @__PURE__ */ new Map();
   const lengths = docs.map((d, n) => {
@@ -352,10 +366,12 @@ function rankedEarlier(index, question, skip, top) {
     }
   }
   if (reachable === 0) return [];
+  const asked = threadsOf(question.ask);
   return [...scores].flatMap(([i, score]) => {
     const doc = index.docs[i];
     const isLetterScoreEnough = (letterScores.get(i) ?? 0) / reachable >= RELATIVE_FLOOR;
-    return doc && doc.key !== skip && isLetterScoreEnough ? [{ doc, score: score / reachable }] : [];
+    const isMatch = doc && doc.key !== skip && isLetterScoreEnough && !namesOtherThreads(asked, threadsOf(doc.ask));
+    return isMatch ? [{ doc, score: score / reachable }] : [];
   }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
 function bestEarlier(index, question, skip) {
@@ -721,6 +737,11 @@ function sameAsk(a, b) {
   const norm = (s) => words2(s).join(" ");
   return norm(a) !== "" && norm(a) === norm(b);
 }
+var PLAIN_ASKING = new Set(
+  `a an the i we you me my our your its their this that these those which what whether should shall can could would will
+may might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into
+onto in on of for with it use`.split(/\s+/)
+);
 
 // ../core/domain/ledger-close.ts
 var MAX_CLOSED = 12;
@@ -832,22 +853,54 @@ function isAnswer(c) {
 }
 var keyOf = (q) => `${q.id}@${q.askedAt ?? ""}`;
 var sameAnswer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-function questionHistory(previous, s, place, now) {
+var ANSWERED_BEFORE = /^answered before:\s*/i;
+var bareAnswer = (text3) => shortText(
+  text3.trim().replace(ANSWERED_BEFORE, "").replace(/^["“](.*?)["”]?\.?$/s, "$1").replace(/\.$/, "")
+);
+function mayReuseEarlier(c, s) {
+  if (!isAnswer(c)) return false;
+  if (ANSWERED_BEFORE.test(c.outcome.trim())) return true;
+  const { turn } = s.ledger;
+  const isAnsweredInDialog = s.dialogQuestions.some(
+    (q) => q.turn === turn && q.answer !== void 0 && sameAnswer(bareAnswer(q.answer), bareAnswer(c.outcome))
+  );
+  return c.closedBy === "agent" && c.item?.turn === turn && !isAnsweredInDialog;
+}
+function answerOf(c, isReuse, saved, earlier) {
+  const isRepeat = (a) => a.answeredAt < c.at && sameAnswer(bareAnswer(a.answer), bareAnswer(c.outcome));
+  const reused = saved && isRepeat(saved) ? saved : isReuse ? earlier.find(isRepeat) : void 0;
+  if (reused) return { answer: reused.answer, answeredAt: reused.answeredAt };
+  return ANSWERED_BEFORE.test(c.outcome.trim()) ? null : { answer: c.outcome, answeredAt: c.at };
+}
+function questionHistory(previous, s, place, now, listedFor = () => []) {
   const inFlight = answersInFlight(s.ledger.closed, s);
-  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).map((c) => ({
-    id: c.id,
-    ask: c.ask,
-    options: c.item?.options ?? [],
-    askedAt: c.item?.at ?? null,
-    answer: c.outcome,
-    answeredAt: c.at,
-    how: c.how,
-    isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
-    earlier: c.item?.earlier ?? null,
-    isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(c.outcome), shortText(c.item.earlier.answer)) : false
-  }));
+  const saved = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
+  const answerTo = (c) => {
+    const { item } = c;
+    const isReuse = mayReuseEarlier(c, s);
+    const found = item && isReuse ? listedFor(item) : [];
+    const known = found.map((e) => ({ answer: e.answer, answeredAt: e.at }));
+    return answerOf(c, isReuse, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known);
+  };
+  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).flatMap((c) => {
+    const given = answerTo(c);
+    if (!given) return [];
+    return [
+      {
+        id: c.id,
+        ask: c.ask,
+        options: c.item?.options ?? [],
+        askedAt: c.item?.at ?? null,
+        ...given,
+        how: c.how,
+        isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
+        earlier: c.item?.earlier ?? null,
+        isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(given.answer), shortText(c.item.earlier.answer)) : false
+      }
+    ];
+  });
   const open2 = new Set(s.ledger.items.map((i) => keyOf({ id: i.id, askedAt: i.at })));
-  const byKey = new Map((previous?.questions ?? []).map((q) => [keyOf(q), q]));
+  const byKey = new Map(saved);
   for (const c of s.ledger.closed)
     if (inFlight.has(c.id)) byKey.delete(keyOf({ id: c.id, askedAt: c.item?.at ?? null }));
   for (const q of answered) byKey.set(keyOf(q), q);
@@ -6536,7 +6589,10 @@ async function writeHistory(place, id, s, now) {
   const isNothingToWrite = !previous && !s.ledger.closed.some((c) => c.item?.kind === "question");
   if (isNothingToWrite) return;
   const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null;
-  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now);
+  const isReuse = s.ledger.closed.some((c) => mayReuseEarlier(c, s));
+  const index = isReuse ? indexOf(place, await readHistory(place), now) : null;
+  const listedFor = (item) => index ? rankedEarlier(index, item, answerKey(place.host, id, item.id), RECORD_MATCHES).map((m) => m.doc) : [];
+  const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now, listedFor);
   if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next));
 }
 async function seeded(place, now) {
@@ -8298,7 +8354,7 @@ var jsonRecord = (raw) => {
 // src/rollout-commands.ts
 import { resolve as resolve2 } from "node:path";
 var SHELL_CALLS = /* @__PURE__ */ new Set(["shell", "shell_command", "exec_command", "container.exec"]);
-function commandText(command) {
+function commandText2(command) {
   if (isText(command)) return command;
   if (!Array.isArray(command)) return "";
   const argv = command.filter(isText);
@@ -8315,11 +8371,11 @@ function outputText(output) {
   }
 }
 function callCommand(p) {
-  if (p.type === "local_shell_call") return commandText(p.action?.command);
+  if (p.type === "local_shell_call") return commandText2(p.action?.command);
   if (p.type !== "function_call" || !p.name || !SHELL_CALLS.has(p.name) || !isText(p.arguments)) return "";
   try {
     const args = JSON.parse(p.arguments);
-    return commandText(args.command ?? args.cmd);
+    return commandText2(args.command ?? args.cmd);
   } catch {
     return "";
   }
@@ -8431,7 +8487,7 @@ function unranCalls(rows) {
     const isDeclined = item.status === "declined";
     if (row.type === "event_msg" && p.type === "item_completed") {
       if (item.type === "CommandExecution") {
-        const command = commandText(item.command);
+        const command = commandText2(item.command);
         noteCommand(command, !isDeclined);
         scripts.forEach((script) => (isDeclined ? script.declined : script.recorded).add(command));
       } else if (item.type === "FileChange") note(editedLines(item.changes), !isDeclined);
@@ -8541,7 +8597,7 @@ function turnOf(lines, turnId) {
       if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "CommandExecution") {
         if (p.item.status === "declined") continue;
         const output = p.item.aggregated_output;
-        turn2.executions.push({ command: commandText(p.item.command), output: isText(output) ? output : "" });
+        turn2.executions.push({ command: commandText2(p.item.command), output: isText(output) ? output : "" });
       } else if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "AgentMessage") {
         turn2.itemTexts.push(contentText(p.item.content));
       } else if (row.type === "response_item" && p.type === "message" && p.role === "assistant") {
@@ -8630,7 +8686,7 @@ function turnsOf(rows, cwd, answers, isInterrupted) {
     const item = record(p.item);
     if (isItem(row, "UserMessage")) person(contentText(item.content));
     else if (isItem(row, "AgentMessage")) turns.push({ role: "agent", text: contentText(item.content), activity: [] });
-    else if (isItem(row, "CommandExecution")) act(shellLines(commandText(item.command)));
+    else if (isItem(row, "CommandExecution")) act(shellLines(commandText2(item.command)));
     else if (row.type === "response_item") {
       if (p.type === "message" && !hasMessageRows && p.role === "user") person(contentText(p.content));
       else if (p.type === "message" && !hasMessageRows && p.role === "assistant")

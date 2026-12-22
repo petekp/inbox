@@ -17,7 +17,9 @@ import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { projectStatus } from './status-view'
+import { renderVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
+import type { Result } from '../app.contract'
 
 type ProjectionSource = {
   sessionId: string
@@ -186,5 +188,67 @@ export async function projectInbox(
       questionCount: waitingCount(view.needsYou.questions),
       taskCount: waitingCount(view.needsYou.tasks),
     },
+  }
+}
+
+type ProjectedSnapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion'>
+
+/** Applies read-only button gating and computes `rowVersion` for a single session snapshot. */
+export function finalizeSessionSnapshot(
+  snapshot: ProjectedSnapshot,
+  key: string,
+  connectionState: string,
+  readOnly: boolean,
+): Result<'loadInbox'> {
+  const gate = (action: ProjectedSnapshot['asks'][number]['actions'][number]) => ({
+    ...action,
+    disabled: action.disabled || (readOnly && action.command !== 'options' && action.command !== 'local'),
+  })
+  const buttons = (values: ProjectedSnapshot['asks'][number]['actions']) => values.map(gate)
+  const rows = (values: ProjectedSnapshot['asks']) =>
+    values.map(row => ({
+      ...row,
+      actions: buttons(row.actions),
+      shownActions: buttons(row.shownActions),
+      allActions: buttons(row.allActions),
+      options: row.options.map(option => ({ ...option, button: gate(option.button) })),
+      allOptions: row.allOptions.map(option => ({ ...option, button: gate(option.button) })),
+    }))
+  const groups = (values: ProjectedSnapshot['askGroups']) =>
+    values.map(group => ({
+      ...group,
+      rows: rows(group.rows),
+      closed: group.closed.map(row => ({ ...row, actions: buttons(row.actions) })),
+      closedAll: group.closedAll.map(row => ({ ...row, actions: buttons(row.actions) })),
+      actions: buttons(group.actions),
+    }))
+  const projection = {
+    ...snapshot,
+    banners: snapshot.banners.map(banner => ({ ...banner, disabled: banner.disabled || readOnly })),
+    prLines: snapshot.prLines.map(line => ({
+      ...line,
+      controls: line.controls.map(control => ({
+        ...control,
+        disabled: control.disabled || (readOnly && control.href === ''),
+      })),
+    })),
+    statusGoalKey: readOnly ? '' : snapshot.statusGoalKey,
+    statusActions: snapshot.statusActions.map(a => ({ ...a, disabled: a.disabled || readOnly })),
+    asks: rows(snapshot.asks),
+    findings: rows(snapshot.findings),
+    askGroups: groups(snapshot.askGroups),
+    findingGroups: groups(snapshot.findingGroups),
+    key,
+    connectionState,
+    readOnly,
+  }
+  return {
+    ...projection,
+    rowVersion: renderVersion([
+      projection.askGroups,
+      projection.findingGroups,
+      projection.readOnly,
+      projection.connected,
+    ]),
   }
 }

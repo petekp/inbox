@@ -62,7 +62,7 @@ process.env.PATH = `${bin}:${process.env.PATH}`
 process.env.INBOX_RUNTIME_ROOT = root
 process.env.XDG_STATE_HOME ??= join(root, 'state-home')
 process.env.INBOX_EXPERIMENTAL_PROTOCOL ??= '2'
-process.env.INBOX_DIST ??= join(repo, '.derived-data/inbox-exact-parity')
+process.env.INBOX_DIST ??= join(repo, 'exact/dist')
 
 let state = fixtureSession(Date.now())
 if (process.env.INBOX_FIXTURE_STOPPED === '1')

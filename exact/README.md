@@ -37,6 +37,8 @@ bun run build:web
 bun run build:ios
 ```
 
+`build:web` writes the web bundle to `exact/dist`, outside `.derived-data`, so clearing build caches does not take the web app down. If `exact/dist` is missing, `/` answers 503 with the build command while `/api/*` keeps serving the iOS app. If `exact/dist` is older than its source at helper startup, the helper still serves it and logs the rebuild command.
+
 `build:ios` produces a simulator app. For a paired iPhone, Exact needs an Apple Development identity and a provisioning profile covering the app and device:
 
 ```sh
@@ -88,7 +90,7 @@ Sessions found through local summaries use a separate press folder. The [scoped 
 
 ## Client compatibility
 
-The first-generation client requests `/api/view` without a schema. The helper returns that client's exact fields, including nested rows and actions. New clients request `schema=2` for grouped rows, Status controls and PR display. Exact's native decoder rejects unknown fields, so adding fields to an existing response shape requires a new schema.
+The first-generation client requests `/api/view` without a schema (or `schema=1`). The helper returns that client's exact fields, including nested rows and actions. Current clients request `schema=3` (`exact/wire-schema.ts:VIEW_SCHEMA`) for grouped rows, Status controls, scoped views and PR display. Exact's native decoder rejects unknown fields, so any change to a wire `shape` in `exact/model.contract` must bump `VIEW_SCHEMA` and update `WIRE_SHAPE_FINGERPRINT` (`exact/tests/wire-schema.spec.ts` fails on drift). Older (`schema=2`) or newer (`schema>3`) clients receive HTTP 426 with a plain update message and keep their cached snapshot and saved drafts.
 
 The helper checks the PR actions advertised by the host. File actions capture the exact file offered by the current row as a bounded private snapshot. A browser reports that it requested an opening; it does not claim the new tab opened.
 

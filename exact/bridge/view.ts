@@ -12,7 +12,7 @@ import { ROW_COPY } from '../../core/view/rows'
 import type { AllowedAction } from './row-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { publishedTerminal } from './remote'
-import { readInbox } from './read-inbox'
+import { readInbox, UnreadableInbox } from './read-inbox'
 import { activeBinding, boundTerminal } from './binding'
 import type { HostBinding } from './binding'
 import type { Result } from '../app.contract'
@@ -52,7 +52,7 @@ export async function currentView(
     read.envelope.sessionId !== session ||
     read.envelope.host !== terminal.status?.app
   )
-    throw new Error('The published Inbox does not match its agent session.')
+    throw new UnreadableInbox({ cause: 'damaged', why: 'published session does not match terminal' })
   const clock = await agentClock(binding)
   const now = clock.reliable ? clock.now : read.envelope.writtenAt
   shownSince = Math.min(shownSince, now)

@@ -13,6 +13,8 @@ import { readsFor } from './agent-reads'
 import { failures } from './agent-checks'
 import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { guidance } from './agent-cli'
+import { FORGE_SILENT, startFakeForge } from './agent-forge'
+import { forgeReachProblem } from './agent-forge-reach'
 import { claudeFlags, claudeIn, CODEX_FLAGS, codexHome, codexIn, codexSettings, sandbox } from './agent-hosts'
 import type { Sandbox } from './agent-hosts'
 import { codexCli } from './codex-cli'
@@ -119,12 +121,14 @@ if (values['dry-run']) {
   process.exit(0)
 }
 
-const makeSandbox = (c: Case, agent: Agent) => sandbox(c, agent, isGuided, probeServer)
+const makeSandbox = (c: Case, agent: Agent, extraBin?: Record<string, string>) =>
+  sandbox(c, agent, isGuided, probeServer, extraBin)
 const ompRun = (c: Case, s: Sandbox) => ompIn(c, s, { model: OMP_RUN_MODEL, isGuided, probe: ompProbe })
 const agyRun = (c: Case, s: Sandbox) => agyIn(c, s, { model: AGY_RUN_MODEL, isGuided, hook: agyHook })
 
 async function runCase(c: Case, agent: Agent): Promise<Outcome> {
-  const s = makeSandbox(c, agent)
+  const forge = c.forge ? startFakeForge(c.forge) : null
+  const s = makeSandbox(c, agent, forge?.bin)
   try {
     const run = {
       claude: (x: Case, sb: Sandbox) => claudeIn(x, sb, CLAUDE_MODEL),
@@ -132,7 +136,16 @@ async function runCase(c: Case, agent: Agent): Promise<Outcome> {
       omp: ompRun,
       agy: agyRun,
     }[agent]
-    const outcome = await run(c, s)
+    const base = await run(c, s)
+    const finalSession = s.readFinalSession()
+    const forgeCalls = forge?.calls()
+    const isForgeSilent = base.error === null && base.raw.includes(FORGE_SILENT)
+    const outcome: Outcome = {
+      ...base,
+      ...(isForgeSilent ? { error: FORGE_SILENT } : {}),
+      ...(finalSession ? { finalSession } : {}),
+      ...(forgeCalls ? { forgeCalls } : {}),
+    }
     const images = Object.entries(c.files ?? {}).filter(
       (entry): entry is [string, { base64: string }] => typeof entry[1] !== 'string',
     )
@@ -155,6 +168,7 @@ async function runCase(c: Case, agent: Agent): Promise<Outcome> {
       shortPath !== s.work && existsSync(shortPath) && realpathSync(shortPath) === realWorkDir ? shortPath : s.work
     return { ...outcome, workDir, realWorkDir, previewFiles }
   } finally {
+    forge?.close()
     rmSync(s.dir, { recursive: true, force: true })
   }
 }
@@ -246,7 +260,7 @@ const RUN_SETTINGS: Record<Agent, string[]> = {
   ],
 }
 const GRADING =
-  gradingCode(['evals/agent-checks.ts']) +
+  gradingCode(['evals/agent-checks.ts', 'evals/agent-forge.ts']) +
   fileCode('evals/agent-hosts.ts', ['sandbox']) +
   fileCode('evals/agent.ts', ['runCase'])
 /** The stand-in inbox's own code, which carries the ledger from call to call and, in omp, delivers the guidance. */
@@ -299,9 +313,17 @@ async function assertNoRealHc() {
   if (problem) throw new IsolationError(problem)
 }
 
+/** Runs the stand-in forge from each selected agent's own sandbox, when a selected case needs it. */
+async function assertForgeInReach() {
+  const shellAgents = agents.filter(a => a !== 'claude').filter(a => casesFor(a).some(c => c.forge))
+  const problems = await Promise.all(shellAgents.map(forgeReachProblem))
+  const problem = problems.find(p => p !== null)
+  if (problem) throw new Error(problem)
+}
+
 const runPreflights = async (): Promise<{ msg: string; code: 2 | 3 } | null> => {
   try {
-    await Promise.all([assertNoRealHc(), assertOnlyCodexProbe(), assertOnlyAgyProbe()])
+    await Promise.all([assertNoRealHc(), assertOnlyCodexProbe(), assertOnlyAgyProbe(), assertForgeInReach()])
     await assertOnlyOmpProbeSession()
     return null
   } catch (e: unknown) {

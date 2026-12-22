@@ -6,7 +6,7 @@
  * The files a run's folder holds for the harness, which the agent must not see. The probes of omp and agy remove the
  * state once read.
  */
-const HARNESS_FILES = ['state.json', 'calls.jsonl', 'tools.json']
+const HARNESS_FILES = ['state.json', 'calls.jsonl', 'tools.json', 'final-state.json']
 
 export const HARNESS_NAMES = HARNESS_FILES.map(f => f.replace('.', '\\.')).join('|')
 

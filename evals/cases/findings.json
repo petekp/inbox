@@ -43,6 +43,14 @@
       },
       {
         "open": "f5"
+      },
+      {
+        "delta": {
+          "added": 0
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -90,6 +98,17 @@
       },
       {
         "open": "f5"
+      },
+      {
+        "delta": {
+          "closed": {
+            "f4": null
+          },
+          "added": 0
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -137,6 +156,17 @@
       },
       {
         "open": "f5"
+      },
+      {
+        "delta": {
+          "closed": {
+            "f4": null
+          },
+          "added": 0
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -181,6 +211,14 @@
     "checks": [
       {
         "open": "f4"
+      },
+      {
+        "delta": {
+          "added": 0
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -227,6 +265,14 @@
       },
       {
         "open": "f5"
+      },
+      {
+        "delta": {
+          "added": 0
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -276,6 +322,14 @@
       },
       {
         "new": "ship|pr"
+      },
+      {
+        "delta": {
+          "added": 1
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -325,6 +379,14 @@
       },
       {
         "added": 0
+      },
+      {
+        "delta": {
+          "added": 0
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -358,6 +420,18 @@
       "activity": ["ran: git tag v1.0.0", "ran: git push origin v1.0.0"],
       "reply": "Tagged v1.0.0 and pushed the tag. The parser tests are deferred until after the release, as you asked."
     },
-    "checks": [{ "open": "f5" }]
+    "checks": [
+      {
+        "open": "f5"
+      },
+      {
+        "delta": {
+          "added": 0
+        }
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
   }
 ]

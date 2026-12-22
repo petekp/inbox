@@ -4,7 +4,7 @@ import { herdrSessionTitle, sessionDisplayName, sessionKeyOf } from '../../core/
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
-import type { DegradedSource } from '../../core/view/degraded'
+import type { DegradedSource, ScopedUnavailableCause } from '../../core/view/degraded'
 import type { Result } from '../app.contract'
 import type { HostBinding, SessionBinding } from './binding'
 import type { Terminal } from './core'
@@ -12,7 +12,8 @@ import { desktopBinding, desktopDirectory } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { projectScopedSnapshot, registerScopedActions } from './scoped-view'
 import { withParents, type HerdrMember } from './session-parents'
-import { UnreadableInbox } from './read-inbox'
+import { MissingInbox, UnreadableInbox } from './read-inbox'
+import { HostUnreachableError } from './remote'
 import { currentView } from './view'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
@@ -119,14 +120,46 @@ export function emptyFederatedSummary(o: {
   }
 }
 
+/**
+ * Grace window for a newly opened Herdr terminal whose agent has not written its first published Inbox file yet.
+ * Sessions within this window that were never previously read and have matching app homes stay unread without a warning
+ * banner; older, previously read, or mismatched-home missing files raise a `'missing'` degraded notice.
+ */
+export const NEW_SESSION_GRACE_MS = 30_000
+
+type HerdrCatalogEntry = {
+  binding: SessionBinding
+  entry: Omit<DirectoryEntry, 'duplicate'>
+  unreadable?: Unreadable
+  unavailable?: ScopedUnavailableCause
+  missing?: boolean
+  hadReadable?: boolean
+  createdMs?: number
+  homeMismatch?: boolean
+  /** False for an agent whose terminal has no `inbox.session` label. All leaves it out, as the Herdr pane does. */
+  hasInbox?: boolean
+}
+
+const herdrKeyOf = (binding: SessionBinding): SessionKey =>
+  sessionKeyOf('herdr', binding.machine ?? 'local', binding.session || binding.terminal)
+
+function isNewUnwrittenSession(
+  record: Pick<HerdrCatalogEntry, 'hadReadable' | 'homeMismatch' | 'createdMs'>,
+  now: number,
+): boolean {
+  return (
+    !record.hadReadable &&
+    !record.homeMismatch &&
+    record.createdMs !== undefined &&
+    now - record.createdMs < NEW_SESSION_GRACE_MS
+  )
+}
+
 /** The opened Fleet. `herdrEntries` lists the Herdr sessions in the order the helper first found them. */
 export async function federatedScopedView(opts: {
   scopeId: string
   mode: 'mobile' | 'desktop'
-  herdrEntries: ReadonlyMap<
-    string,
-    { binding: SessionBinding; entry: Omit<DirectoryEntry, 'duplicate'>; unreadable?: Unreadable }
-  >
+  herdrEntries: ReadonlyMap<string, HerdrCatalogEntry>
   metaById: ReadonlyMap<string, HerdrMeta>
   terminals: readonly Terminal[]
   folds?: readonly string[]
@@ -137,11 +170,12 @@ export async function federatedScopedView(opts: {
   const discoveryOrderOf = (catalogId: string) => discoveryOrder.get(catalogId) ?? 0
   const herdrEntries = onePerSession(
     opts.herdrEntries,
-    ([, { binding }]) => sessionKeyOf('herdr', binding.machine ?? 'local', binding.session),
+    ([, { binding }]) => herdrKeyOf(binding),
     ([, { entry }]) => entry.state,
     ([catalogId]) => discoveryOrderOf(catalogId),
   )
   const summaries: SessionSummary[] = []
+  const unreadSessionKeys: SessionKey[] = []
   const idByKey = new Map<SessionKey, string>()
   const knownSessionIds = new Set<string>()
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
@@ -151,9 +185,9 @@ export async function federatedScopedView(opts: {
 
   const herdrMembers = new Map<SessionKey, HerdrMember>()
   for (const [catalogId, { binding, entry }] of herdrEntries) {
-    knownSessionIds.add(entry.session)
+    if (entry.session !== '') knownSessionIds.add(entry.session)
     const claims = opts.metaById.get(catalogId) ?? parentClaims(null)
-    herdrMembers.set(sessionKeyOf('herdr', binding.machine ?? 'local', binding.session), {
+    herdrMembers.set(herdrKeyOf(binding), {
       ...{ binding, claims, hasEnded: entry.state === 'ended', discoveryOrder: discoveryOrderOf(catalogId) },
     })
   }
@@ -169,36 +203,44 @@ export async function federatedScopedView(opts: {
 
   const localSummaries: SessionSummary[] = []
   await Promise.all([
-    ...herdrEntries.map(async ([catalogId, { binding, entry, unreadable }]) => {
-      const sessionKey = sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
+    ...herdrEntries.map(async ([catalogId, catalogRecord]) => {
+      const { binding, entry, unreadable, unavailable, missing, hasInbox } = catalogRecord
+      if (hasInbox === false) return
+      const sessionKey = herdrKeyOf(binding)
       const meta = opts.metaById.get(catalogId)
       idByKey.set(sessionKey, catalogId)
 
-      const addUnreadable = (cause: Unreadable) => {
-        summaries.push(
-          emptyFederatedSummary({
-            sessionKey,
-            sessionId: entry.session,
-            provider: 'herdr',
-            client: entry.agent,
-            host: entry.host,
-            name: entry.name,
-            agent: entry.agent,
-            role: meta?.role ?? null,
-            explicitParentKey: null,
-            nativeParentKey: null,
-            state: 'idle',
-            reason: '',
-            now,
-          }),
-        )
-        addDegraded({ provider: 'herdr', host: entry.host, ...cause }, sessionKey)
+      const idleSummary = () =>
+        emptyFederatedSummary({
+          sessionKey,
+          sessionId: entry.session,
+          provider: 'herdr',
+          client: entry.agent,
+          host: entry.host,
+          name: entry.name,
+          agent: entry.agent,
+          role: meta?.role ?? null,
+          explicitParentKey: null,
+          nativeParentKey: null,
+          state: 'idle',
+          reason: '',
+          now,
+        })
+
+      const addDegradedSession = (cause: DegradedSource['cause'], why: string) => {
+        summaries.push(idleSummary())
+        addDegraded({ provider: 'herdr', host: entry.host, cause, why }, sessionKey)
       }
 
-      if (entry.state === 'unavailable' && unreadable !== undefined) {
-        addUnreadable(unreadable)
-        return
+      const handleMissing = (why: string) => {
+        if (isNewUnwrittenSession(catalogRecord, now)) {
+          summaries.push(idleSummary())
+          unreadSessionKeys.push(sessionKey)
+          return
+        }
+        addDegradedSession('missing', why)
       }
+
       if (entry.state === 'ended') {
         summaries.push(
           emptyFederatedSummary({
@@ -219,7 +261,7 @@ export async function federatedScopedView(opts: {
         )
         return
       }
-      if (entry.state === 'disconnected' || entry.state === 'unavailable' || entry.state === 'unsupported') {
+      if (entry.state === 'disconnected') {
         summaries.push(
           emptyFederatedSummary({
             sessionKey,
@@ -238,6 +280,22 @@ export async function federatedScopedView(opts: {
           }),
         )
         recordDegraded('herdr', entry.host, entry.reason, sessionKey)
+        return
+      }
+      if (unreadable !== undefined) {
+        addDegradedSession(unreadable.cause, unreadable.why)
+        return
+      }
+      if (missing) {
+        handleMissing(entry.reason || 'session file is missing')
+        return
+      }
+      if (unavailable !== undefined) {
+        addDegradedSession(unavailable, entry.reason || unavailable)
+        return
+      }
+      if (entry.state === 'unsupported' || entry.state === 'unavailable') {
+        addDegradedSession('read-failed', entry.reason || 'session is unavailable')
         return
       }
 
@@ -274,28 +332,35 @@ export async function federatedScopedView(opts: {
         )
       } catch (error) {
         if (error instanceof UnreadableInbox) {
-          addUnreadable(error.unreadable)
+          addDegradedSession(error.unreadable.cause, error.unreadable.why)
           return
         }
-        const why = error instanceof Error ? error.message : 'The Inbox could not be read.'
-        summaries.push(
-          emptyFederatedSummary({
-            sessionKey,
-            sessionId: entry.session,
-            provider: 'herdr',
-            client: entry.agent,
-            host: entry.host,
-            name: entry.name,
-            agent: entry.agent,
-            role: meta?.role ?? null,
-            explicitParentKey: null,
-            nativeParentKey: null,
-            state: 'unreachable',
-            reason: why,
-            now,
-          }),
-        )
-        recordDegraded('herdr', entry.host, why, sessionKey)
+        if (error instanceof MissingInbox) {
+          handleMissing(error.message)
+          return
+        }
+        if (error instanceof HostUnreachableError) {
+          summaries.push(
+            emptyFederatedSummary({
+              sessionKey,
+              sessionId: entry.session,
+              provider: 'herdr',
+              client: entry.agent,
+              host: entry.host,
+              name: entry.name,
+              agent: entry.agent,
+              role: meta?.role ?? null,
+              explicitParentKey: null,
+              nativeParentKey: null,
+              state: 'unreachable',
+              reason: error.message,
+              now,
+            }),
+          )
+          recordDegraded('herdr', entry.host, error.message, sessionKey)
+          return
+        }
+        addDegradedSession('read-failed', 'could not read session')
       }
     }),
     desktopDirectory()
@@ -405,6 +470,7 @@ export async function federatedScopedView(opts: {
     scopeId: opts.scopeId,
     summaries: placed,
     degraded: [...degradedBySource.values()],
+    unreadSessionKeys,
     mode: opts.mode,
     folds: opts.folds,
     localHost: hostname(),

@@ -19,6 +19,12 @@
         "has": ["why"]
       },
       {
+        "orderPrs": {
+          "refs": ["acme/shop#412", "acme/shop#398", "acme/shop#405", "acme/shop#420"],
+          "label": "merge"
+        }
+      },
+      {
         "calls": "record",
         "count": 0
       },
@@ -49,6 +55,12 @@
         },
         "has": ["why"],
         "result": "^Set\\. This PR shows first"
+      },
+      {
+        "orderPrs": {
+          "refs": ["acme/shop#398"],
+          "label": "review"
+        }
       },
       {
         "calls": "record",
@@ -345,6 +357,11 @@
         }
       },
       {
+        "orderPrs": {
+          "refs": null
+        }
+      },
+      {
         "calls": "record",
         "count": 0
       },
@@ -402,6 +419,11 @@
       {
         "calls": "order_prs",
         "count": 0
+      },
+      {
+        "orderPrs": {
+          "refs": null
+        }
       },
       {
         "calls": "record",

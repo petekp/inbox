@@ -1,3 +1,6 @@
+import type { Op } from '../core/domain/status'
+import { isGoalMet } from '../core/domain/status-goal-gate'
+import { applyStatus } from '../core/domain/status-ops'
 import { isOpen } from '../core/domain/status-limits'
 import type { Milestone, SessionStatus, Subject } from '../types'
 import { factPattern, orId, rightStatuses } from './status-facts'
@@ -36,7 +39,7 @@ export const shownOf = (o: SessionStatus | null) => (o?.subjects ?? []).filter(s
  * pattern matches, as for an umbrella row whose text names the piece. A row whose text names several pieces stands
  * only for the one it names first.
  */
-function rowsNamed<T extends { name: string; text: string }>(rows: T[], match: string, others: string[]): T[] {
+export function rowsNamed<T extends { name: string; text: string }>(rows: T[], match: string, others: string[]): T[] {
   const pattern = factPattern(match)
   const named = rows.filter(x => pattern.test(x.name))
   if (named.length > 0) return named
@@ -107,6 +110,24 @@ export function piecesForPage(f: Facts, o: SessionStatus | null): Facts {
 }
 
 export const label = (s: Subject) => `"${s.name}: ${s.text}"`
+
+/** Strips a quoted row's volatile description (`"Name: text"` -> `"Name"`) so carry-dedup keys on the entity. */
+export const stripRowText = (failure: string): string => failure.replace(/"([^"]*?): [^"]*"/g, '"$1"')
+
+/** An answer's goal lines. Code applies them after its other lines, which decide whether the goal before them is met. */
+const GOAL_LINES: ReadonlySet<Op['kind']> = new Set(['goal', 'retire', 'no-goal'])
+
+/** Whether the lines other than goal lines in the Status answer the host applied at this step meet the goal before it. */
+export function isMetByAnswer(result: StepResult, page: SessionStatus | null): boolean {
+  if (!page?.goal || isGoalMet(page)) return false
+  const ops = result.calls.flatMap(c => (c.appliedStatus?.kind === 'ops' ? c.appliedStatus.ops : []))
+  const work = ops.filter(op => !GOAL_LINES.has(op.kind))
+  if (work.length === 0) return false
+  const askIds = new Set(result.session.ledger.items.map(i => i.id))
+  const after = applyStatus(page, { kind: 'ops', ops: work }, result.now, askIds)
+
+  return after !== null && isGoalMet(after)
+}
 
 /** Each piece kept open only for another piece's work whose open row stands beside that piece's own open row. */
 export function workShownTwice(facts: Pick<Facts, 'pieces'>, o: SessionStatus | null): string[] {

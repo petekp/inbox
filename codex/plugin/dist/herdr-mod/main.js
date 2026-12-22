@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T07:25:13.477Z. 771491 characters follow.
+// Built at 2026-12-22T09:01:13.915Z. 773841 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -933,6 +933,9 @@ function isQuestionBack(answer) {
 }
 var PASSING_ON = new Set(["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf));
 var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
+var PLAIN_ASKING = new Set(`a an the i we you me my our your its their this that these those which what whether should shall can could would will
+may might must do does is are be want need like prefer pick choose select decide please ok okay now just also to into
+onto in on of for with it use`.split(/\s+/));
 
 // ../core/domain/ledger-close.ts
 var MAX_CLOSED = 12;
@@ -6403,30 +6406,61 @@ function openThereText(isOne, canOpen) {
   return isOne ? "To see what its agent needs, read its terminal." : "To see what each agent needs, read its terminal.";
 }
 var MAY_MISS_ROWS = "This page may be missing its latest rows.";
+var EXACT_SIZE_TEXT = "Inbox only reads session files up to 1 MB";
+var UPDATE_HELPER_TEXT = "Update and restart the Inbox helper on your Mac.";
 var UNREADABLE_NOTICES = {
-  newer: ({ names, isOne }) => ({
+  newer: ({ names, isOne, surface }) => surface === "exact" ? {
+    lead: `The Inbox helper on your Mac is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${UPDATE_HELPER_TEXT}`
+  } : {
     lead: `This panel is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
     body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`
-  }),
-  "too-large": ({ names, isOne, canOpen }) => ({
+  },
+  "too-large": ({ names, isOne, canOpen, surface }) => ({
     lead: isOne ? `The inbox for ${names} is too large to show here.` : `The inboxes for ${names} are too large to show here.`,
-    body: `${HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
+    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
   }),
   damaged: ({ names, isOne }) => ({
     lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
     body: `${MAY_MISS_ROWS} ${isOne ? "Send its agent a message, and it writes a new file after it replies." : "Send each agent a message, and it writes a new file after it replies."}`
   }),
-  "read-failed": ({ names, isOne, canOpen }) => ({
-    lead: `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
+  "read-failed": ({ names, isOne, canOpen, surface }) => ({
+    lead: surface === "exact" ? `Couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.` : `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
     body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`
   }),
-  unsupported: ({ names, isOne, canOpen }) => ({
-    lead: `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
+  unsupported: ({ names, isOne, canOpen, surface }) => ({
+    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this Mac.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
     body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`
   })
 };
-var CAUSES = Object.keys(UNREADABLE_NOTICES);
-function degradedNotices(sources) {
+var SCOPED_UNAVAILABLE_NOTICES = {
+  missing: ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `No inbox file was found for ${names}.` : `No inbox files were found for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+  }),
+  "no-identity": ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `${names} hasn't published a valid Inbox identity.` : `${names} haven't published valid Inbox identities.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+  }),
+  "unverified-agent": ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `Couldn't verify that the agent in ${names} is running.` : `Couldn't verify that the agents in ${names} are running.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+  }),
+  "unsupported-agent": ({ names, isOne }) => ({
+    lead: isOne ? `${names} runs an agent that Inbox doesn't support yet.` : `${names} run agents that Inbox doesn't support yet.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`
+  }),
+  "unsupported-host": ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `Can't read the inbox for ${names} on this remote host.` : `Can't read the inboxes for ${names} on this remote host.`,
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+  })
+};
+var ALL_NOTICES = {
+  ...UNREADABLE_NOTICES,
+  ...SCOPED_UNAVAILABLE_NOTICES
+};
+var CAUSES = Object.keys(ALL_NOTICES);
+function degradedNotices(sources, surface = "herdr") {
   const hosts = [...new Set(sources.flatMap((d) => d.cause === "unreachable" ? [d.host] : []))];
   const unreachable = hosts.length === 0 ? [] : [
     {
@@ -6437,7 +6471,7 @@ function degradedNotices(sources) {
   ];
   const unreadable = CAUSES.flatMap((cause) => {
     const sessions = sources.flatMap((d) => d.cause === cause ? d.sessions : []);
-    const hasOneStep = cause === "newer" || cause === "damaged";
+    const hasOneStep = cause === "newer" || cause === "damaged" || cause === "unsupported-agent";
     const byStep = hasOneStep ? [sessions] : [sessions.filter((s) => opensOwnInbox(s.agent)), sessions.filter((s) => !opensOwnInbox(s.agent))];
     return byStep.flatMap(([first, ...rest]) => {
       if (first === undefined)
@@ -6445,7 +6479,7 @@ function degradedNotices(sources) {
       const names = namesText([first, ...rest].map((s) => s.name));
       const canOpen = opensOwnInbox(first.agent);
       const id = hasOneStep ? cause : `${cause}-${canOpen ? "own-inbox" : "terminal"}`;
-      return [{ id, ...UNREADABLE_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen }) }];
+      return [{ id, ...ALL_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen, surface }) }];
     });
   });
   return [...unreachable, ...unreadable];

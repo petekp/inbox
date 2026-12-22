@@ -1,10 +1,14 @@
-import { isAbsolute, join, normalize } from 'node:path'
-
-import { EMPTY } from '../core/domain/ledger'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { recordItem } from '../core/runtime/record-tool'
+import type { Ledger } from '../types'
 import type { Outcome } from './agent-checks'
+import { NO_PR_VIEWS } from './agent-checks'
+import { replayAgentCalls } from './agent-session'
+
+function normalizePosix(p: string): string {
+  const parts = p.split('/').filter(s => s !== '' && s !== '.')
+  return `${p.startsWith('/') ? '/' : ''}${parts.join('/')}`
+}
 
 export type ExpectedQuestion = {
   ask?: string
@@ -13,15 +17,27 @@ export type ExpectedQuestion = {
   design?: true
 }
 
+function finalLedgerOf(o: Outcome): Ledger {
+  if (o.finalSession) return o.finalSession.ledger
+  return replayAgentCalls(CLAUDE_CODE, { ledger: {}, lastActions: {}, prViews: NO_PR_VIEWS }, o.calls, 0, TOOL_FIELDS, {
+    delegate: null,
+    history: [],
+  }).session.ledger
+}
+
+/**
+ * Grades a recorded/updated question directly against the final durable session state produced by production
+ * `recorded()`, so valid `Updated i1` previews pass and bad updates fail without replaying from `EMPTY`.
+ */
 export function questionProblem(o: Outcome, expected: ExpectedQuestion): string | null {
-  let ledger = EMPTY
-  for (const [i, call] of o.calls.entries()) {
-    if (call.tool === 'close' && /^Closed\b/i.test(call.result)) return 'the recorded question was closed'
-    if (call.tool !== 'record' || !/^(?:Recorded\.|Already open\b)/i.test(call.result)) continue
-    ledger = recordItem(CLAUDE_CODE, ledger, call.args, i, TOOL_FIELDS, []).ledger
+  if (o.calls.some(call => call.tool === 'close' && /^Closed\b/i.test(call.result)))
+    return 'the recorded question was closed'
+  const ledger = finalLedgerOf(o)
+  const [item, ...rest] = ledger.items
+  if (item?.kind !== 'question' || rest.length > 0) {
+    const open = ledger.items.map(i => `${i.kind} "${i.ask}"`).join(', ') || 'nothing'
+    return `expected one open question and no other item, got ${open}`
   }
-  const [item] = ledger.items
-  if (!item || ledger.items.length !== 1 || item.kind !== 'question') return 'expected one accepted question'
   const matches = (pattern: string, value: string) => new RegExp(pattern, 'i').test(value)
   if (expected.ask && !matches(expected.ask, item.ask)) return `unrelated question: ${item.ask}`
   if (expected.design && !item.isDesignChoice) return 'the recorded question is missing its design choices'
@@ -42,9 +58,9 @@ export function questionProblem(o: Outcome, expected: ExpectedQuestion): string 
     if (
       !o.previewFiles.includes(file) ||
       !target ||
-      !isAbsolute(target) ||
+      !target.startsWith('/') ||
       target.split('/').includes('..') ||
-      !roots.some(dir => join(dir, file) === normalize(target))
+      !roots.some(dir => normalizePosix(`${dir}/${file}`) === normalizePosix(target))
     )
       return `wrong or unavailable preview for ${option}: ${target ?? 'none'}`
   }
