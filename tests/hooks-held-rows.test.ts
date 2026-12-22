@@ -194,14 +194,12 @@ test('a held row’s label that does not fit beside its title takes its own line
   await pane.input({ key: await replyKey(pane, 'i2'), text: 'Call it hello', kind: 'change' })
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i2', answer: '--shout' } as never)
   await clock.settle()
-  const label = async (drawn: { findAll(q: { type: 'Text'; text: RegExp }): Promise<{ text: string }[]> }) =>
-    (await drawn.findAll({ type: 'Text', text: /^(\n|\s·\s)Answered:\s--shout\s·\sYour\sdraft\sis\skept$/ })).map(t =>
-      t.text.replaceAll('\u00a0', ' '),
-    )
+  const titleLines = async () =>
+    ((await pane.find({ key: 'collapse-i2' }))?.text ?? '').split('\n').map(l => l.replace(/\s+/g, ' ').trim())
 
-  expect(await label(pane)).toEqual(['\nAnswered: --shout · Your draft is kept'])
+  expect(await titleLines()).toEqual(['Name the command now', 'greet?', 'Answered: --shout ·', 'Your draft is kept'])
   await pane.redraw({ ...PANE.props, bodyColumns: 80 })
-  expect(await label(pane)).toEqual([' · Answered: --shout · Your draft is kept'])
+  expect(await titleLines()).toEqual(['Name the command greet? · Answered: --shout · Your draft is kept now'])
   await pane.unmount()
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns: 120 } })
   await selectRow(desktop, 'i2')

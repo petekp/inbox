@@ -4,7 +4,7 @@ import type { Stop } from '../../types'
 import { SETTLED_MS } from '../../core/view/timing'
 import { sessionView } from '../../core/view/session-view'
 import { INITIAL_UI, bandLines, render, withScreenReadFailed } from '../src/panel'
-import type { PanelScreen } from '../src/panel'
+import type { PanelScreen, PanelUi } from '../src/panel'
 import { emptyState } from '../src/state'
 import {
   cursorOf,
@@ -184,4 +184,17 @@ test("a finding's detail draws its inline Markdown: bold and code stand out, and
   expect(shown).not.toMatch(/\*\*|`/)
   expect(lines.join('')).toContain(`${ESC}1mthe same way${ESC}22m`)
   expect(lines.join('')).toContain(`${ESC}35monGesture${ESC}39m`)
+})
+
+test('a quiet button looks different from one whose press is out, and only the one that is out draws dim', () => {
+  const screen = screenOf()
+  const row = firstQuestion(screen)
+  const explainIn = (ui: PanelUi) => {
+    const line = drawn(screen, ui).find(l => strip(l).includes(' Explain')) ?? ''
+    return { isDim: [...line.matchAll(/\x1b\[2m(.*?)\x1b\[22m/g)].some(m => m[1]?.includes('Explain')) }
+  }
+  const pressed = keyed(screen, onRow(row), 'e').ui
+  expect(Object.keys(pressed.pressesOut)).toHaveLength(1)
+  expect(explainIn(onRow(row))).toEqual({ isDim: false })
+  expect(explainIn(pressed)).toEqual({ isDim: true })
 })

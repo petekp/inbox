@@ -5,6 +5,7 @@ import type { Engine } from 'claude-code/testing'
 import { w, world } from './hooks-world'
 import { PANE, replyField, replyKey } from './hooks-helpers'
 import { NO_GOAL_TEXT } from '../core/view/status-goal-page'
+import { lookOf, paletteFor } from '../hooks/pane/palettes'
 
 const INFERRING = [
   'HEAD: Pilot | Shipping the pilot',
@@ -15,9 +16,10 @@ const INFERRING = [
 
 const MET = INFERRING.replace('queued Announced', 'done Announced')
 
-async function statusShown($: Engine, on: On, reply = INFERRING) {
+async function statusShown($: Engine, on: On, reply = INFERRING, theme = '') {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
+  w.theme = theme
   w.paneState = { isShown: true, isFocused: true }
   w.statusReply = reply
   on('ui.focus', () => ({}))
@@ -156,4 +158,17 @@ test('Set a goal on the empty Status page sets the typed goal before any Status 
   await pane.input({ key: await replyKey(pane, 'goal'), text: 'Greeting CLI on npm' })
   await clock.settle()
   expect((await pane.find({ key: 'goal-text' }))?.text).toBe('Greeting CLI on npm')
+})
+
+test('the Prev line under the selected goal takes the faint color that reads on the selection', async ($, on) => {
+  const { clock, pane } = await statusShown($, on, MET, 'dark')
+  w.statusReply = 'GOAL: Pilot running for every team | working Rollout started; queued Rollout finished'
+  await $.prompt.submit({ text: 'now roll it out', wait: false, origin: { kind: 'composer' } })
+  await $.turn.complete({ answer: 'Rollout started.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.settle()
+
+  const prev = (await pane.find({ key: 'goal-was' }))?.children[0] as { props: { color?: string } } | undefined
+  const { faint, selectionFaint } = paletteFor('dark', lookOf('terminal'))
+  expect(selectionFaint).not.toBe(faint)
+  expect(prev?.props.color).toBe(selectionFaint)
 })
