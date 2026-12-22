@@ -274,6 +274,11 @@ export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene)
       s1Of(s).name = 'PR 3655'
     },
   },
+  'rendered-page': {
+    bad: s => {
+      s.page = p => (p.rows = p.rows.filter(r => !(r.kind === 'ask' && r.id === 's2-ask')))
+    },
+  },
 }
 
 function withOldGoalBefore(s: Scene, isKept: boolean) {

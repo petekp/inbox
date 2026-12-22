@@ -4,7 +4,7 @@ import { countsText } from '../core/view/status-folds'
 import { WAS_LABEL } from '../core/view/status-page'
 import { mergedLine, STALL_GAP } from '../core/view/status-page-parts'
 import type { StatusPage, StatusRow, StatusStall } from '../core/view/status-page'
-import { goalNotes } from '../core/view/status-goal-page'
+import { goalNotes, shownMilestones } from '../core/view/status-goal-page'
 import type { MilestoneRow } from '../core/view/status-goal-page'
 import { milestoneRows } from '../core/view/status-folds'
 import { LATER_TEXT } from '../core/view/status-path'
@@ -78,7 +78,8 @@ function goalText(page: StatusPage): string[] {
         g.label,
         g.text,
         ...goalNotes(g).map(n => (n.kind === 'was' ? `${WAS_LABEL}${n.text}` : n.text)),
-        ...g.milestones.flatMap(milestoneText),
+        ...(g.milestonesFold ? [`› ${g.milestonesFold.text}`] : []),
+        ...shownMilestones(g, () => false).flatMap(milestoneText),
       ]
     : []
 

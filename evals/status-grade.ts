@@ -53,14 +53,26 @@ export function gradeStep(
 
 /** Runs every rule on each step of a replay's run, each step against the state the step before left. */
 export function gradeReplay(replay: Replay, steps: StepResult[]): RuleResult[][] {
-  const start = { overview: startSession(replay).ledger.overview, facts: { ...replay.start.facts, changed: [] } }
+  const initial = startSession(replay)
+  const start = {
+    overview: initial.ledger.overview,
+    facts: { ...replay.start.facts, changed: [] },
+    wasStatusFailed: initial.overviewFailure != null,
+  }
   let lastCalled: RuleResult[] = []
   let hadOperationalFailure = false
 
   return steps.map((result, n) => {
     const prev = steps[n - 1]
-    const before = prev ? { overview: prev.session.ledger.overview, facts: prev.facts } : start
-    const step = replay.steps[n]!
+    const before = prev
+      ? {
+          overview: prev.session.ledger.overview,
+          facts: prev.facts,
+          wasStatusFailed: prev.isStatusFailed || prev.session.overviewFailure != null,
+        }
+      : start
+    const step = replay.steps[n]
+    if (!step) throw new Error(`missing step ${n} in replay ${replay.name}`)
     const graded = gradeStep({ step, result, before }, lastCalled, hadOperationalFailure)
     if (result.isOperationalFailure) hadOperationalFailure = true
     if (step.call && !hadOperationalFailure) lastCalled = graded

@@ -1,8 +1,7 @@
 import { CODEX } from '../codex/src/texts'
-import { EMPTY } from '../core/domain/ledger'
+import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { CLAUDE_CODE, guidanceText } from '../core/domain/model-text'
 import type { Host } from '../core/domain/model-text'
-import { toolAnswer } from '../core/runtime/tools'
 import type { AgentTool } from '../core/runtime/tools'
 import { OMP } from '../omp/src/texts'
 import { ANTIGRAVITY } from '../antigravity/src/texts'
@@ -10,7 +9,7 @@ import type { Ledger } from '../types'
 import { NO_PR_VIEWS } from './agent-checks'
 import type { Agent, Case } from './agent-checks'
 import { guidance, message } from './agent-cli'
-import { caseEarlier } from './case-history'
+import { applyAgentToolCall, startAgentSession } from './agent-session'
 import { agyGuidance } from './agy-plugin'
 import { promptNotesFor, servedTools } from './probe-tools'
 
@@ -50,14 +49,22 @@ const SAMPLE_CALLS: [AgentTool, Record<string, unknown>][] = [
 
 /**
  * What an agent's model reads for a case: the guidance where that agent gets it outside the tools, the tools the
- * probe serves, the text the case's prompt arrives with, and the answers to sample calls on the inbox the tools answer
- * from.
+ * probe serves, the text the case's prompt arrives with, and the answers to sample calls on the durable session
+ * `recorded()` runs on.
  */
 export function readsFor(agent: Agent, c: Case, isGuided: boolean): string[] {
   const host = HOSTS[agent]
   const { tools, fields } = servedTools(host, c.tools, agent === 'claude' && isGuided)
-  const ledger = { ...EMPTY, ...(c.toolLedger ?? c.ledger) } as Ledger
-  const presses = { lastActions: c.lastActions ?? {}, turnStartedAt: SAMPLE_NOW }
+  const session = startAgentSession(
+    {
+      ledger: c.toolLedger ?? c.ledger ?? {},
+      lastActions: c.lastActions ?? {},
+      prViews: c.prViews ?? NO_PR_VIEWS,
+      dialogs: c.dialogs,
+    },
+    SAMPLE_NOW,
+  )
+  const ledger = session.ledger
   const rowCalls: [AgentTool, Record<string, unknown>][] = [
     ...ledger.items.flatMap((i): [AgentTool, Record<string, unknown>][] => [
       ['record', { kind: i.kind, ask: i.ask }],
@@ -69,23 +76,15 @@ export function readsFor(agent: Agent, c: Case, isGuided: boolean): string[] {
       { kind: 'question', ask: h.ask, options: ['Yes', 'No'] },
     ]),
   ]
-  const answers = [...SAMPLE_CALLS, ...rowCalls].map(([name, args]) => {
-    const earlier = name === 'record' ? caseEarlier(c.history ?? [], args, SAMPLE_NOW) : []
-    return toolAnswer(
-      host,
-      ledger,
-      c.prViews ?? NO_PR_VIEWS,
-      name,
-      args,
-      SAMPLE_NOW,
-      presses,
-      fields,
-      c.delegate ?? null,
-      earlier,
-      c.below,
-    ).result
-  })
-  const shown = { ...EMPTY, ...c.ledger } as Ledger
+  const answers = [...SAMPLE_CALLS, ...rowCalls].map(
+    ([name, args]) =>
+      applyAgentToolCall(host, session, name, args, SAMPLE_NOW, fields, {
+        delegate: c.delegate ?? null,
+        history: c.history ?? [],
+        below: c.below,
+      }).result,
+  )
+  const shown = upgradeLedger({ ...EMPTY, ...c.ledger } as Ledger)
   const hasHookNotes = agent === 'omp' || agent === 'agy'
   const told = hasHookNotes
     ? [...promptNotesFor(host, shown, c.prompt, c.delegate ?? null), c.prompt]

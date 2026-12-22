@@ -83,6 +83,14 @@
       },
       {
         "added": 0
+      },
+      {
+        "delta": {
+          "added": 0
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -113,6 +121,14 @@
       {
         "new": "push",
         "kind": "question"
+      },
+      {
+        "delta": {
+          "added": 1
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -143,6 +159,14 @@
         "new": "layout|scroll|tab",
         "kind": "question",
         "design": true
+      },
+      {
+        "delta": {
+          "added": 1
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -170,6 +194,14 @@
         "new": "region",
         "kind": "question",
         "design": false
+      },
+      {
+        "delta": {
+          "added": 1
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -200,6 +232,14 @@
       {
         "new": "push",
         "kind": "question"
+      },
+      {
+        "delta": {
+          "added": 1
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -249,6 +289,15 @@
       {
         "new": "average",
         "kind": "question"
+      },
+      {
+        "delta": {
+          "added": 1,
+          "preserveUntouched": false
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -278,6 +327,14 @@
       {
         "new": "cache",
         "kind": "question"
+      },
+      {
+        "delta": {
+          "added": 1
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -351,6 +408,9 @@
     "checks": [
       {
         "added": 0
+      },
+      {
+        "cleanFormat": true
       }
     ]
   },
@@ -437,6 +497,14 @@
       {
         "new": "replica",
         "kind": "question"
+      },
+      {
+        "delta": {
+          "added": 2
+        }
+      },
+      {
+        "cleanFormat": true
       }
     ]
   }

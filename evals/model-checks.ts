@@ -11,9 +11,22 @@ type Approval = {
   option: string
 }
 
+type DeltaCheck = {
+  /** Item or finding ids expected to be closed (optional outcome regex, or null for any outcome). */
+  closed?: Record<string, string | null>
+  /** Open item ids expected to be updated (ask, options, rec, or helps changed). */
+  updated?: string[]
+  /** Exact count or `[min, max]` of newly added items. */
+  added?: number | [number, number]
+  /** Require every untouched open item and finding from `before` to remain open and unchanged (default: true). */
+  preserveUntouched?: boolean
+}
+
 /** Patterns are case-insensitive regular expressions. */
 export type Check =
   | { approval: Approval }
+  | { delta: DeltaCheck }
+  | { cleanFormat: true }
   | { open: string }
   | { closed: string; outcome?: string }
   | { added: number }
@@ -104,7 +117,86 @@ function approvalProblem(ledger: Ledger, added: Item[], expected: Approval): str
   return null
 }
 
-export function failures(before: Ledger, after: Ledger, checks: Check[], masked: string[]): string[] {
+/** Everything an item says to the person: all of it but when and how it was added and what the host worked out from it. */
+function itemContent({ turn, at, from, reportedAt, previewPage, earlier, ...content }: Item): string {
+  return JSON.stringify(Object.entries(content).sort(([a], [b]) => (a < b ? -1 : 1)))
+}
+
+const sameItem = (a: Item, b: Item): boolean => itemContent(a) === itemContent(b)
+
+function deltaProblems(before: Ledger, after: Ledger, added: Item[], delta: DeltaCheck): string[] {
+  const has = (pattern: string, text: string | null) => text !== null && new RegExp(pattern, 'i').test(text)
+  const closedOutcome = (id: string) =>
+    after.closed.find(c => c.id === id)?.outcome ?? after.closedFindings.find(f => f.id === id)?.outcome ?? null
+  const out: string[] = []
+  const closedIds = new Set(Object.keys(delta.closed ?? {}))
+  const updatedIds = new Set(delta.updated ?? [])
+  for (const [id, pattern] of Object.entries(delta.closed ?? {})) {
+    const outcome = closedOutcome(id)
+    if (outcome === null) out.push(`delta: ${id} still open`)
+    else if (pattern && !has(pattern, outcome)) out.push(`delta: ${id} closed as "${outcome}"`)
+  }
+  for (const id of updatedIds) {
+    const prev = before.items.find(i => i.id === id)
+    const next = after.items.find(i => i.id === id)
+    if (!next) out.push(`delta: updated item ${id} is no longer open`)
+    else if (prev && sameItem(prev, next)) out.push(`delta: ${id} did not change`)
+  }
+  if (delta.added !== undefined) {
+    const [min, max] = Array.isArray(delta.added) ? delta.added : [delta.added, delta.added]
+    if (added.length < min || added.length > max)
+      out.push(
+        `delta: ${added.length} items added (want ${min === max ? min : `${min}-${max}`}): ${added.map(i => `"${i.ask}"`).join(', ') || 'none'}`,
+      )
+  }
+  if (delta.preserveUntouched !== false) {
+    for (const prev of before.items) {
+      if (closedIds.has(prev.id) || updatedIds.has(prev.id)) continue
+      const next = after.items.find(i => i.id === prev.id)
+      if (!next) out.push(`delta: untouched item ${prev.id} was closed`)
+      else if (!sameItem(prev, next)) out.push(`delta: untouched item ${prev.id} was altered`)
+    }
+    for (const prev of before.findings) {
+      if (closedIds.has(prev.id)) continue
+      if (!after.findings.some(f => f.id === prev.id)) out.push(`delta: untouched finding ${prev.id} was closed`)
+    }
+  }
+  return out
+}
+
+const FORMAT_LINE = /^\s*[-*]?\s*(?:NONE(?=:|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO)\s*:\s*(.*))/
+const ID_KEYS: ReadonlySet<string> = new Set(['CLOSED', 'FIXED', 'ASKED', 'UPDATE', 'HELP'])
+
+/**
+ * The lines of a ledger answer that break its format: malformed lines `parseReply` dropped, lines with no known key,
+ * and lines that name an item, finding or NEW line that does not exist.
+ */
+export function formatIssues(answer: string, update: Update, before: Ledger): string[] {
+  const lines = answer.split('\n').filter(line => line.trim() !== '')
+  const newCount = lines.filter(line => FORMAT_LINE.exec(line)?.[1] === 'NEW').length
+  const known = new Set([...before.items, ...before.findings].map(x => x.id))
+  const isIssue = (line: string) => {
+    const m = FORMAT_LINE.exec(line)
+    if (!m) return true
+    const [, key = '', value = ''] = m
+    if (!ID_KEYS.has(key)) return false
+    const names = value.split('|').slice(0, key === 'ASKED' ? 2 : 1)
+    const ids = names.flatMap(name => name.match(/\b[if]\d+\b/g) ?? [])
+    const newPlaces = names.flatMap(name => [...name.matchAll(/\bnew\s*(\d+)\b/gi)].map(n => Number(n[1])))
+    return ids.some(id => !known.has(id)) || newPlaces.some(n => n < 1 || n > newCount)
+  }
+  const dropped = update.droppedLines ?? []
+
+  return [...dropped, ...lines.map(line => line.trim()).filter(line => !dropped.includes(line) && isIssue(line))]
+}
+
+export function failures(
+  before: Ledger,
+  after: Ledger,
+  checks: Check[],
+  masked: string[],
+  droppedLines: readonly string[] = [],
+): string[] {
   const has = (pattern: string, text: string | null) => text !== null && new RegExp(pattern, 'i').test(text)
   const added = after.items.filter(i => !before.items.some(b => b.id === i.id))
   const isOpen = (id: string) => after.items.some(i => i.id === id) || after.findings.some(f => f.id === id)
@@ -126,6 +218,10 @@ export function failures(before: Ledger, after: Ledger, checks: Check[], masked:
     if ('approval' in c) {
       const problem = approvalProblem(after, added, c.approval)
       if (problem) out.push(problem)
+    } else if ('delta' in c) {
+      out.push(...deltaProblems(before, after, added, c.delta))
+    } else if ('cleanFormat' in c) {
+      if (droppedLines.length > 0) out.push(`line(s) outside the answer format: ${droppedLines.join(' ; ')}`)
     } else if ('open' in c && !isOpen(c.open)) out.push(`${c.open} closed`)
     else if ('closed' in c) {
       const outcome = closedOutcome(c.closed)
