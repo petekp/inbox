@@ -83,12 +83,18 @@ const bareAnswer = (text: string) =>
 
 /**
  * Whether `c` closed with an answer from before its question was asked. It says so, or the agent closed the question in
- * the inbox turn it was asked in. Every message the person sends starts a turn, so none of theirs answered it.
+ * the inbox turn it was asked in. Every message the person sends starts a turn, so within one they can answer only in
+ * the agent's dialog, whose answers `dialogQuestions` keeps.
  */
-export function mayReuseEarlier(c: Closed, turn: number): boolean {
+export function mayReuseEarlier(c: Closed, s: Pick<Session, 'ledger' | 'dialogQuestions'>): boolean {
   if (!isAnswer(c)) return false
+  if (ANSWERED_BEFORE.test(c.outcome.trim())) return true
+  const { turn } = s.ledger
+  const isAnsweredInDialog = s.dialogQuestions.some(
+    q => q.turn === turn && q.answer !== undefined && sameAnswer(bareAnswer(q.answer), bareAnswer(c.outcome)),
+  )
 
-  return ANSWERED_BEFORE.test(c.outcome.trim()) || (c.closedBy === 'agent' && c.item?.turn === turn)
+  return c.closedBy === 'agent' && c.item?.turn === turn && !isAnsweredInDialog
 }
 
 type Answer = Pick<HistoryQuestion, 'answer' | 'answeredAt'>
@@ -100,12 +106,11 @@ type Answer = Pick<HistoryQuestion, 'answer' | 'answeredAt'>
  */
 function answerOf(
   c: Closed,
-  turn: number,
+  isReuse: boolean,
   saved: HistoryQuestion | undefined,
   earlier: readonly Answer[],
 ): Answer | null {
   const isRepeat = (a: Answer) => a.answeredAt < c.at && sameAnswer(bareAnswer(a.answer), bareAnswer(c.outcome))
-  const isReuse = mayReuseEarlier(c, turn)
   const reused = saved && isRepeat(saved) ? saved : isReuse ? earlier.find(isRepeat) : undefined
   if (reused) return { answer: reused.answer, answeredAt: reused.answeredAt }
 
@@ -130,11 +135,11 @@ export function questionHistory(
   const saved = new Map((previous?.questions ?? []).map(q => [keyOf(q), q]))
   const answerTo = (c: Closed) => {
     const { item } = c
-    const found =
-      item && mayReuseEarlier(c, s.ledger.turn) ? [...listedFor(item), ...(item.earlier ? [item.earlier] : [])] : []
+    const isReuse = mayReuseEarlier(c, s)
+    const found = item && isReuse ? [...listedFor(item), ...(item.earlier ? [item.earlier] : [])] : []
     const known = found.map(e => ({ answer: e.answer, answeredAt: e.at }))
 
-    return answerOf(c, s.ledger.turn, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known)
+    return answerOf(c, isReuse, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known)
   }
   const answered = s.ledger.closed
     .filter(isAnswer)

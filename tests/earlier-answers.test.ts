@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 
 import type { Earlier, Item, Session } from '../types'
 import { demoSession } from '../core/view/demo'
+import { noteAnsweredDialog } from '../core/domain/dialogs'
 import { answerIndex, bestEarlier, earlierLineOf, earlierLineText, earlierOf } from '../core/domain/earlier-answers'
 import type { AnswerDoc } from '../core/domain/earlier-answers'
 import { historyStep, recordMatches } from '../core/runtime/history-store'
@@ -280,8 +281,16 @@ describe('the date of an answer the agent reused', () => {
       ...open,
       ledger: closeItem(open.ledger, 'i1', { how: 'answered', outcome: 'Yes, after five' }, NOW),
     }
+    const inDialog = noteAnsweredDialog(
+      open,
+      [{ question: 'How soon should it lock?', options: ['Yes, after five', 'Never'], descriptions: {} }],
+      { answer: '', answers: { 'How soon should it lock?': 'Yes, after five' } },
+      NOW,
+    )
+    expect(inDialog.ledger.closed).toEqual([])
     for (const [closed, answer] of [
       [answeredBy(open, 'Yes, after five', 2), 'Yes, after five'],
+      [answeredBy(inDialog, 'Yes, after five', 1), 'Yes, after five'],
       [answeredBy(open, 'Never', 1), 'Never'],
       [pressed, 'Yes, after five'],
     ] as const) {

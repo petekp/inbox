@@ -143,7 +143,7 @@ async function writeHistory(place: HistoryPlace, id: string, s: Session, now: nu
   const isNothingToWrite = !previous && !s.ledger.closed.some(c => c.item?.kind === 'question')
   if (isNothingToWrite) return
   const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null
-  const isReuse = s.ledger.closed.some(c => mayReuseEarlier(c, s.ledger.turn))
+  const isReuse = s.ledger.closed.some(c => mayReuseEarlier(c, s))
   const index = isReuse ? indexOf(place, await readHistory(place), now) : null
   const listedFor = (item: Item) =>
     index ? rankedEarlier(index, item, answerKey(place.host, id, item.id), RECORD_MATCHES).map(m => m.doc) : []
