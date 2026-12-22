@@ -14,6 +14,7 @@ import {
   openPanel,
   sessionFiles,
   setExtraTerminals,
+  standInWindow,
   wokenTerminals,
   writtenFiles,
 } from './gpui-stand-in'
@@ -255,6 +256,44 @@ for (const key of ['left', 'right']) {
     sentOnlyTo(WORKER, 'd13')
   })
 }
+
+const stoppedDraw = (panel: Panel) => {
+  const { viewport_size: windowSize } = standInWindow
+  standInWindow.viewport_size = () => {
+    throw new Error('interrupted')
+  }
+  try {
+    expect(() => panel.paint()).toThrow('interrupted')
+  } finally {
+    standInWindow.viewport_size = windowSize
+  }
+}
+
+test('a key pressed after Herdr stopped the draw of another session reaches the session still on screen', async () => {
+  const panel = await openedOn(HERE)
+  await goTo(panel, SAME_ID)
+  await goTo(panel, HERE)
+  buttonOf(panel, pageRow('d13'), 'Explain')
+  const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
+  focusTerminal(SAME_ID.address)
+  stoppedDraw(panel)
+  expect(panel.panel.page.key).toBe(keyOf(SAME_ID))
+  press?.({ keystroke: 'x' }, panel.cx)
+  await panel.settle()
+  sentOnlyTo(HERE, 'd13')
+})
+
+test('a key pressed after Herdr stopped a draw of the All page reaches the row still selected on screen', async () => {
+  const panel = await openedOn(HERE)
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  buttonOf(panel, scopedRow(WORKER, 'd13'), 'Explain')
+  const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
+  focusTerminal(SAME_ID.address)
+  stoppedDraw(panel)
+  press?.({ keystroke: 'x' }, panel.cx)
+  await panel.settle()
+  sentOnlyTo(WORKER, 'd13')
+})
 
 const OTHER_HOME = { ...SAME_ID, address: 'box-2/t6', home: '/other' }
 

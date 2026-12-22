@@ -32,6 +32,7 @@ import type { PaneWidth } from './pane-width'
 import type { Followed } from './follow'
 import type { FooterSummary } from './scope'
 import type { ScopeController } from './scope-controller'
+import type { Redraw } from './redraw'
 import type { SessionPage } from './session-page'
 import { SpentLeaves } from './spent-leaves'
 import { LIST_INPUT_STEP_MS, statusDrawn } from './status-look'
@@ -41,8 +42,6 @@ import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
 import type { Tracks } from './tracks'
 import { nextDrawAt } from './wake'
-
-type Timer = { cancel(): void }
 
 /** Hosts the GPUI element tree and motion pass for `Inbox.render()`. */
 type InboxRenderHost = {
@@ -66,7 +65,7 @@ type InboxRenderHost = {
   movedAt: number
   shownView: ReturnType<ScopeController['settleScope']> | null
   fetched: FetchedReads
-  drawTimer: Timer | null
+  redraw: Redraw
   message: MessageLook
   fades: HeldFades
   boxes: BoxAims
@@ -155,8 +154,6 @@ export function renderInboxView(
   const now = Date.now()
   const { page } = host
   const { ui } = page
-  host.drawTimer?.cancel()
-  host.drawTimer = null
   host.heights.startDraw()
   const followedTerminal = host.followed.is !== 'no-terminal' ? host.followed.terminal : null
   const editing = host.scopes.typing
@@ -254,7 +251,7 @@ export function renderInboxView(
     host.boxes.drew()
     host.insets.drew(now)
     const wakeAt = [host.fades.drew(), message.nextAt].filter(at => at !== null)
-    if (wakeAt.length > 0) host.drawTimer = cx.timer.after(Math.max(0, Math.min(...wakeAt) - now), c => c.notify())
+    host.redraw.ends(wakeAt.length > 0 ? Math.min(...wakeAt) - now : null, cx)
     return root
       .when(host.focus !== null, e => (host.focus ? e.track_focus(host.focus) : e))
       .on_key_down((event, keyCx) =>
@@ -378,7 +375,7 @@ export function renderInboxView(
     scoped?.wakeAt ?? null,
     jumpTarget === null ? null : now + NEXT_FRAME_MS,
   ])
-  if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())
+  host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)
 
   return drawn
 }
