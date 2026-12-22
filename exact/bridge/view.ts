@@ -17,6 +17,7 @@ import { activeBinding, boundTerminal } from './binding'
 import type { HostBinding } from './binding'
 import type { Result } from '../app.contract'
 import { notTakingPressesBanner } from '../../core/view/press-reading'
+import { isHooksTrust } from '../../core/view/hooks-trust'
 
 type Snapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion'>
 type AllowedPress = AllowedAction
@@ -71,6 +72,15 @@ export async function currentView(
       signInHost: read.signInHost,
       notTakingPresses: read.isNotTakingPresses
         ? notTakingPressesBanner(read.envelope.agent, read.envelope.host, session)
+        : null,
+      openDialog: read.openDialog,
+      isReadFailed: read.isReadFailed,
+      turnReadFailedAt: read.turnReadFailedAt,
+      isSendHeld: read.isSendHeld,
+      isTrimmed: read.isTrimmed,
+      hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
+      otherMachine: binding.machine
+        ? { name: binding.machine, projectFolder: read.projectFolder, recordsLookCopies: read.recordsLookCopies }
         : null,
       name: terminal.labels['inbox.title'] || terminal.title || terminal.name || 'Agent session',
       connected: terminal.state === 'live',

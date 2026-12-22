@@ -347,7 +347,13 @@ export function sessionDirectory() {
           metaById,
           id => {
             const saved = entries.get(id)
-            return saved && { binding: saved.binding, discoveryOrder: discoveryOrder.get(id) ?? 0 }
+            return (
+              saved && {
+                binding: saved.binding,
+                discoveryOrder: discoveryOrder.get(id) ?? 0,
+                hasInbox: saved.hasInbox,
+              }
+            )
           },
           id => bridgeLocalProvider.summaryByCatalogId(id),
           latestTerminals,

@@ -21,7 +21,8 @@ component InboxHeader
     receiptError: string
     tab: string
   derive showStatusStrip = not wideWeb and (readOnly or (connection != "" and connection != "Connected"))
-  derive hasContent = showStatusStrip or readError != "" or mutationError != "" or receiptError != "" or banners.length > 0
+  derive visibleBanners = banners.filter(b => b.id != "update-failed" or (tab != "prs" and tab != "status"))
+  derive hasContent = showStatusStrip or readError != "" or mutationError != "" or receiptError != "" or visibleBanners.length > 0
   view
     if hasContent
       column gap=8 padding="4px 16px 6px 16px"
@@ -38,7 +39,7 @@ component InboxHeader
         if receiptError != ""
           ErrorBanner(text=receiptError, testId="")
 
-        for banner in banners key=banner.id
+        for banner in visibleBanners key=banner.id
           row gap=12 align-items="center" padding="8px 12px" border-radius=10 border-width=1 border-style="solid" border-color=(banner.tone == "error" ? "banner.error.line" : banner.tone == "warning" ? "banner.warning.line" : "banner.notice.line") background-color=(banner.tone == "error" ? "banner.error.fill" : banner.tone == "warning" ? "banner.warning.fill" : "banner.notice.fill")
             column flex=1 min-width=0 gap=2
               text banner.title font-weight=600 color=(banner.tone == "error" ? "tone.error" : banner.tone == "warning" ? "tone.needsYou" : "tone.key")

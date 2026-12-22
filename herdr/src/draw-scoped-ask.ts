@@ -77,7 +77,7 @@ export function askRowBlock(
     isSelected: boolean
     actions: Map<string, ScopedActionTarget>
     entry: CachedSession | undefined
-    age: string
+    age: string | null
     groupLinksSession?: boolean
     source?: string
     context: string | null

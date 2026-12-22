@@ -12,11 +12,7 @@ export const EXACT_WEB: LookTable = {
     'dialog-answer': { kind: 'host' },
     'dialog-answer-closes-copy': { kind: 'host' },
     'dialog-descriptions': { kind: 'host' },
-    'open-dialog-asks': {
-      kind: 'different',
-      reason:
-        'Shows a waiting notice when Asks is empty instead of projecting a live dialog row or remote approval button.',
-    },
+    'open-dialog-asks': { kind: 'full' },
     'tool-output-urls': { kind: 'host' },
     'pr-link-from-output': { kind: 'host' },
     'pr-arrivals': { kind: 'full' },
@@ -43,9 +39,9 @@ export const EXACT_WEB: LookTable = {
     'turn-working': { kind: 'host' },
     'host-task-list': { kind: 'host' },
     'hooks-need-trust': {
-      kind: 'unsupported',
+      kind: 'different',
       reason:
-        'Published Herdr sessions carry no Codex hook-trust state; desktop companion hook warnings surface through the view error banner.',
+        'Shows the hook-trust banner only for a Codex chat whose hooks ran once in its Codex run, as when an update changed the plugin; desktop companion hook warnings surface through the view error banner.',
     },
     'compare-in-background': { kind: 'host' },
     'compare-page': { kind: 'host' },

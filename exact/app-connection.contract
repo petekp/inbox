@@ -120,10 +120,10 @@ members App
       if failed(directory)
         lastDirReason = dirFailReason
         lastDirMessage = dirFailMessage
-      else if current(directory) and not directory.error.includes("Showing the last loaded sessions.")
+      else if current(directory)
         lastDirReason = ""
         lastDirMessage = ""
-        if selectedSession == ""
+        if selectedSession == "" and not directory.error.includes("Showing the last loaded sessions.")
           retryStep = 0
 
   task dirFailureSaved when failed(directory) and (lastDirReason != dirFailReason or lastDirMessage != dirFailMessage)
@@ -133,13 +133,13 @@ members App
       lastDirReason = dirFailReason
       lastDirMessage = dirFailMessage
 
-  task dirGoodCleared when current(directory) and not pending(directory) and not failed(directory) and not directory.error.includes("Showing the last loaded sessions.") and (lastDirReason != "" or lastDirMessage != "")
+  task dirGoodCleared when current(directory) and not pending(directory) and not failed(directory) and (lastDirReason != "" or lastDirMessage != "")
     after(1, clearDirFailure)
   action clearDirFailure
-    if current(directory) and not pending(directory) and not failed(directory) and not directory.error.includes("Showing the last loaded sessions.")
+    if current(directory) and not pending(directory) and not failed(directory)
       lastDirReason = ""
       lastDirMessage = ""
-      if selectedSession == ""
+      if selectedSession == "" and not directory.error.includes("Showing the last loaded sessions.")
         retryStep = 0
 
   task visibilityChanged when current(page) and (page.visibilityState == "visible") != wasForeground key=`${page.visibilityState}`

@@ -26,6 +26,7 @@ component StatusRowView
     onAction: action
     asks: Row[]
     open: bool
+    optionsShown: string[]
     guarded: bool
     session: string
     disconnected: bool
@@ -112,7 +113,7 @@ component StatusRowView
             box position="absolute" left=7 top=armY width=17 border-top="1px solid tree.status"
 
           row margin-left=indent gap=8 align-items="start" flex=1 min-width=0
-            column width=16 padding-top=(s.mark == "□" ? 4 : s.mark == "?" ? 2 : 6) align-items="center"
+            column width=16 padding-top=(s.mark == "□" ? 4 : s.mark == "?" or s.mark == "!" ? 2 : 6) align-items="center"
               if s.mark != "" or s.running
                 MarkGlyph(mark=s.mark, color=s.color, running=s.running, reduced=reduced, size=(s.mark == "□" ? 13 : 8))
             column flex=1 min-width=0 gap=0
@@ -151,4 +152,4 @@ component StatusRowView
                     ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
               for panel in asks key=panel.id
                 column margin-left=-24
-                  RowPanel(panel=panel, open=open, optionsOpen=false, guarded=guarded, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(open and replyOpen and replyRow == panel.id), replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+                  RowPanel(panel=panel, open=open, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(open and replyOpen and replyRow == panel.id), replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

@@ -36,17 +36,18 @@ const isReadable = (entry: DirectoryEntry): boolean => {
 export function findCoordinatorRoots(
   listed: readonly DirectoryEntry[],
   metaById: ReadonlyMap<string, ParentClaims>,
-  herdrOf: (catalogId: string) => { binding: SessionBinding; discoveryOrder: number } | undefined,
+  herdrOf: (catalogId: string) => { binding: SessionBinding; discoveryOrder: number; hasInbox?: boolean } | undefined,
   localSummaryById?: (catalogId: string) => SessionSummary | undefined,
   terminals: readonly Terminal[] = [],
 ): { catalogId: string; name: string; asks: number; state: DirectoryEntry['state']; attention: string }[] {
+  const withInbox = listed.filter(entry => herdrOf(entry.id)?.hasInbox !== false)
   const keyOf = (entry: DirectoryEntry): SessionKey => {
     const binding = herdrOf(entry.id)?.binding
-    if (binding) return sessionKeyOf('herdr', binding.machine ?? 'local', binding.session)
+    if (binding) return sessionKeyOf('herdr', binding.machine ?? 'local', binding.session || binding.terminal)
     return localSummaryById?.(entry.id)?.sessionKey ?? sessionKeyOf('codex-desktop', entry.host, entry.session)
   }
   const combined = onePerSession(
-    listed,
+    withInbox,
     keyOf,
     entry => entry.state,
     entry => herdrOf(entry.id)?.discoveryOrder ?? 0,

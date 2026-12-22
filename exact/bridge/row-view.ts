@@ -4,7 +4,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import { latestUndo, steppedIndex } from '../../core/view/action-plan'
 import { createHash } from 'node:crypto'
 import { rowKeyPlan } from '../../core/view/action-plan'
-import { rowFeedbackText, feedbackTone } from '../../core/view/feedback'
+import { rowAgeAt, rowFeedbackText, feedbackTone, stoppedWarningOf } from '../../core/view/feedback'
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
@@ -26,7 +26,7 @@ import {
   NEEDS_YOU_GROUPS,
 } from '../../core/view/rows'
 import { closedShown, closedTotal, earlierLabel, foldLabel } from '../../core/view/closed-fold'
-import type { RowView } from '../../core/view/rows'
+import type { OutsideSession, RowView } from '../../core/view/rows'
 import { closedLineView } from '../../core/view/closed-line'
 import type { SessionView } from '../../core/view/session-view'
 import type { Effect } from '../../core/view/press-reducer'
@@ -70,7 +70,7 @@ export function toneColor(tone?: ToneName | 'errorMark' | 'muted' | null): strin
   return `light-dark(${colors.light}, ${colors.dark})`
 }
 
-function inlineParts(text: string): Row['titleParts'] {
+export function inlineParts(text: string): Row['titleParts'] {
   return parseInline(text).map((span, index) => ({
     id: String(index),
     text: span.text,
@@ -124,8 +124,9 @@ function actionPlan(
   all: boolean,
   allowed: Allowed,
   remoteActions: readonly string[],
+  outside: OutsideSession | null = null,
 ): Button[] {
-  const plan = rowKeyPlan(row, all)
+  const plan = rowKeyPlan(row, all, outside)
   type Key = PlannedKey | ({ slot: 'answer' } & PlannedOption)
   const keys: Key[] =
     row.state.is === 'settled'
@@ -206,11 +207,14 @@ function projectRow(
   now: number,
   remoteActions: readonly string[],
   agent: string,
+  isSendHeld = false,
 ): Row {
-  const shownActions = actionPlan(binding, version, row, false, allowed, remoteActions)
-  const allActions = actionPlan(binding, version, row, true, allowed, remoteActions)
+  const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
+  const shownActions = actionPlan(binding, version, row, false, allowed, remoteActions, outside)
+  const allActions = actionPlan(binding, version, row, true, allowed, remoteActions, outside)
+  const plan = rowKeyPlan(row, false, outside)
   const options = (all: boolean): Row['options'] =>
-    rowKeyPlan(row, all).options.map((option, index) => ({
+    rowKeyPlan(row, all, outside).options.map((option, index) => ({
       id: `${index}:${option.action.press.option}`,
       label: option.action.label,
       button: (all ? allActions : shownActions)[index]!,
@@ -218,13 +222,31 @@ function projectRow(
       reason: [],
     }))
   const settled = row.state.is === 'settled' ? row.state : null
+  const ageAt = settled ? null : rowAgeAt(row.feedback, row.at)
+  const shownFeedback = settled
+    ? settledLabel(settled.label, settled.delivery, settled.reply)
+    : (rowFeedbackText(row, 'codex') ?? '')
+  const planKinds = [
+    ...plan.options.map(option => ({ kind: option.action.kind })),
+    ...plan.keys.flatMap(key =>
+      key.slot === 'allOptions' ? [] : [{ kind: key.slot === 'retry' ? key.kind : key.action.kind }],
+    ),
+    ...plan.more.map(more => ({ kind: more.action.kind })),
+  ]
+  const stoppedWarning = !settled ? stoppedWarningOf(isSendHeld, planKinds, shownFeedback || null) : null
+  if (stoppedWarning) {
+    const target = shownActions.find(
+      action => action.reason === '' && action.command !== 'local' && action.command !== 'options',
+    )
+    if (target) target.reason = stoppedWarning
+  }
   const mark = rowMark(row)
   const tone: ToneName | 'errorMark' | null = settled
     ? closedTitleTone(settled) === 'error'
       ? 'errorMark'
       : (mark?.tone ?? null)
     : (mark?.tone ?? null)
-  const hasOptions = rowKeyPlan(row, false).options.length > 0
+  const hasOptions = plan.options.length > 0
   const hasTree =
     row.type === 'question' && !settled && Boolean(row.holdsUpLine || row.contextLine || row.earlierLine || hasOptions)
   return {
@@ -238,12 +260,10 @@ function projectRow(
     title: row.title,
     detail: row.detail ?? '',
     context: row.contextLine ?? '',
-    recommendation: rowKeyPlan(row, false)
-      .options.flatMap(option => (option.note ? [`${option.action.label}: ${option.note}`] : []))
+    recommendation: plan.options
+      .flatMap(option => (option.note ? [`${option.action.label}: ${option.note}`] : []))
       .join('\n'),
-    feedback: settled
-      ? settledLabel(settled.label, settled.delivery, settled.reply)
-      : (rowFeedbackText(row, 'codex') ?? ''),
+    feedback: shownFeedback,
     feedbackTone: settled
       ? closedTitleTone(settled) === 'error'
         ? 'error'
@@ -269,7 +289,7 @@ function projectRow(
     replyHint: replyHint(row, agent),
     fileLabel: ROW_COPY.relevantFile,
     fileName: row.fileName ?? '',
-    age: row.at === null ? '' : shortAgo(now - row.at),
+    age: ageAt === null ? '' : shortAgo(now - ageAt),
     markTone: tone ?? '',
     markColor: toneColor(tone),
     waiting: isWaitingRow(row),
@@ -286,7 +306,9 @@ export function projectRowGroups(
   now = Date.now(),
   collapseFor: (id: string) => string = () => '',
   agent = 'the agent',
+  isSendHeld = false,
 ): Pick<Inbox, 'askGroups' | 'findingGroups'> {
+  const outside: OutsideSession | null = isSendHeld ? { isSendHeld: true } : null
   const group = (
     id: string,
     title: string,
@@ -298,7 +320,7 @@ export function projectRowGroups(
     const drawn = new Set(rows.filter(row => row.state.is === 'settled').map(row => row.id))
     const total = closedTotal(closed, drawn)
     const closedRows = closedShown(closed, drawn, ALL_CLOSED).map(d => {
-      const { action, title, at, outcome, mark } = closedLineView(d)
+      const { action, title, at, outcome, mark } = closedLineView(d, outside)
       const actions: Button[] = []
       if (action) {
         const target: Target = {
@@ -351,7 +373,7 @@ export function projectRowGroups(
       count: waitingCount(rows),
       empty: rows.length === 0 ? groupEmptyText(title) : '',
       rows: rows.map(row => ({
-        ...projectRow(binding, versions.get(row.id) ?? '', row, allowed, now, remoteActions, agent),
+        ...projectRow(binding, versions.get(row.id) ?? '', row, allowed, now, remoteActions, agent, isSendHeld),
         collapse: collapseFor(row.id),
       })),
       closed: shown,

@@ -44,6 +44,7 @@ export const opensOwnInbox = (agent: string | null): boolean => agent !== null &
 export const OPEN_HERE_COMMAND = '/inbox here'
 
 export const HERDR_SIZE_TEXT = 'Herdr can only read files up to 1\u00a0MB'
+export const TRIMMED_NOTE = 'This session is too large to show in full, so its older closed items are left out.'
 export const WINDOWS_TEXT = 'Reading an inbox on a Windows machine from another machine is not supported yet.'
 export const UPDATE_PANEL_TEXT = 'Update the inbox on this computer, then start an agent in Herdr to update this panel.'
 

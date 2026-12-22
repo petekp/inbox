@@ -12,7 +12,7 @@ const inDiscoveryOrder =
     return binding && { binding, discoveryOrder: [...bindings.keys()].indexOf(id) }
   }
 
-type State = 'active' | 'waiting' | 'ended' | 'disconnected' | 'unsupported'
+type State = 'active' | 'waiting' | 'ended' | 'disconnected' | 'unsupported' | 'unavailable'
 
 function entry(session: string, state: State, asks = 0) {
   return {
@@ -119,4 +119,33 @@ test('a child labelled only with its parent is a delegate, so the picker lists n
   ])
 
   expect(findCoordinatorRoots([coord, child], metaById, inDiscoveryOrder(bindings))).toEqual([])
+})
+
+test('an unlabelled supervisor without inbox.session does not produce a Fleet in the session list', () => {
+  const supervisor = { ...entry('', 'unavailable'), id: 'herdr-unlabelled', name: 'Supervisor' }
+  const child = entry('s-child', 'waiting', 1)
+  const bindings = new Map([
+    [
+      supervisor.id,
+      {
+        binding: { source: 'herdr' as const, socket: 's', appHome: '/app', session: '', terminal: 't1' },
+        discoveryOrder: 0,
+        hasInbox: false,
+      },
+    ],
+    [
+      child.id,
+      {
+        binding: { source: 'herdr' as const, socket: 's', appHome: '/app', session: 's-child', terminal: 't2' },
+        discoveryOrder: 1,
+        hasInbox: true,
+      },
+    ],
+  ])
+  const metaById = new Map([
+    [supervisor.id, claims('coordinator')],
+    [child.id, claims('coordinator', ['t1'])],
+  ])
+
+  expect(findCoordinatorRoots([supervisor, child], metaById, id => bindings.get(id))).toEqual([])
 })

@@ -1,3 +1,5 @@
+import { FINDING_GROUPS } from '../../core/view/help'
+import type { ToneName } from '../../core/view/tones'
 import { groupScopedAsks, groupScopedFindings } from '../../core/view/scoped-groups'
 import { createHash } from 'node:crypto'
 import type { Scope, SessionKey, SessionSummary } from '../../core/domain/session-tree'
@@ -50,7 +52,7 @@ function makeScopedRowGroup(
   id: string,
   title: string,
   mark: string,
-  tone: 'needsYou' | 'findings',
+  tone: ToneName,
   rows: ScopedRow[],
   empty = '',
   heading: { actions: ScopedRow['actions']; result: { text: string; color: string }[] } = { actions: [], result: [] },
@@ -331,14 +333,17 @@ export function projectScopedSnapshot(input: {
   const groupedFindings = groupScopedFindings(scoped.findings, scope)
   const findingGroups =
     groupedFindings.length > 0
-      ? groupedFindings.map(group =>
-          makeScopedRowGroup(
+      ? groupedFindings.map(group => {
+          const info = group.rows.some(r => r.finding.kind === 'issue')
+            ? FINDING_GROUPS.issue
+            : FINDING_GROUPS.opportunity
+          return makeScopedRowGroup(
             group.id,
             group.title,
-            '◆',
-            'findings',
+            info.mark,
+            info.tone,
             group.rows.map(f =>
-              findingRowToInboxRow(f, idOf(f.sessionKey), actions, {
+              findingRowToInboxRow(f, idOf(f.sessionKey), actions, now, {
                 scopeId: input.scopeId,
                 readOnly: isReadOnly(f.sessionKey),
                 expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
@@ -346,9 +351,18 @@ export function projectScopedSnapshot(input: {
                 localHost: input.localHost,
               }),
             ),
+          )
+        })
+      : [
+          makeScopedRowGroup(
+            'findings',
+            'Findings',
+            FINDING_GROUPS.issue.mark,
+            FINDING_GROUPS.issue.tone,
+            [],
+            groupEmptyText('Findings'),
           ),
-        )
-      : [makeScopedRowGroup('findings', 'Findings', '◆', 'findings', [], groupEmptyText('Findings'))]
+        ]
   const findings: ScopedRow[] = findingGroups.flatMap(g => g.rows)
   linkRowNeighbors(findings)
 
@@ -421,7 +435,7 @@ export function projectScopedSnapshot(input: {
     running: scoped.counts.running > 0,
     failure: '',
     fresh: scoped.degradedSources.length === 0,
-    statusError: notices.map(notice => notice.lead).join(' '),
+    statusError: '',
     asks,
     findings,
     askGroups,

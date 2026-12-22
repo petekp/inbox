@@ -1,3 +1,5 @@
+import { FINDING_GROUPS } from '../../core/view/help'
+import { shortAgo } from '../../core/view/rows'
 import { scopedSubLineage, type ScopedGroup } from '../../core/view/scoped-groups'
 import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
@@ -15,7 +17,7 @@ import {
 import type { Effect } from '../../core/view/press-reducer'
 import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow, type ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
-import { toneColor } from './row-view'
+import { inlineParts, toneColor } from './row-view'
 
 type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
@@ -244,17 +246,13 @@ export function askRowToInboxRow(
 
   const { text: mark, tone } = scopedAskMark(row)
   const sourceAttribution = scopedAttribution(row, opts)
-  const ageSeconds = Math.max(0, Math.floor((now - ask.at) / 1000))
-  const ageText = ageSeconds < 60 ? `${ageSeconds}s` : `${Math.floor(ageSeconds / 60)}m`
+  const ageText = ask.at > 0 ? shortAgo(Math.max(0, now - ask.at)) : ''
   const builtOptions = orderedOptions.map((opt, idx) => ({
     id: `${idx}:${opt}`,
     label: opt,
     button: optionButtons[idx]!,
     body: [],
-    reason:
-      opt === ask.rec && ask.recReason
-        ? [{ id: '0', text: ask.recReason, bold: false, italic: false, code: false, strike: false, href: '' }]
-        : [],
+    reason: opt === ask.rec && ask.recReason ? inlineParts(ask.recReason) : [],
   }))
 
   return {
@@ -277,27 +275,12 @@ export function askRowToInboxRow(
     actions: buttons,
     shownActions: buttons,
     allActions: buttons,
-    titleParts: [{ id: '0', text: ask.title, bold: false, italic: false, code: false, strike: false, href: '' }],
-    detailParts: ask.context
-      ? [{ id: '0', text: ask.context, bold: false, italic: false, code: false, strike: false, href: '' }]
-      : [],
+    titleParts: inlineParts(ask.title),
+    detailParts: ask.context ? inlineParts(ask.context) : [],
     contextParts: sourceAttribution
       ? [{ id: '0', text: sourceAttribution, bold: false, italic: false, code: false, strike: false, href: '' }]
       : [],
-    holdsUpParts:
-      ask.holdsUp.length > 0
-        ? [
-            {
-              id: '0',
-              text: `Holds up ${ask.holdsUp.join(', ')}`,
-              bold: false,
-              italic: false,
-              code: false,
-              strike: false,
-              href: '',
-            },
-          ]
-        : [],
+    holdsUpParts: ask.holdsUp.length > 0 ? inlineParts(`Holds up ${ask.holdsUp.join(', ')}`) : [],
     earlierParts: [],
     options: builtOptions,
     allOptions: builtOptions,
@@ -316,6 +299,7 @@ export function findingRowToInboxRow(
   f: ScopedFindingRow,
   catalogId: string,
   actions: Map<string, ScopedActionTarget>,
+  now: number,
   opts?: {
     scopeId?: string
     readOnly?: boolean
@@ -353,6 +337,7 @@ export function findingRowToInboxRow(
     }),
   )
   const sourceText = scopedAttribution(f, opts)
+  const groupInfo = FINDING_GROUPS[f.finding.kind]
   return {
     id: `scoped:${f.key}`,
     version,
@@ -369,14 +354,12 @@ export function findingRowToInboxRow(
     feedbackTone: f.finding.feedback?.tone ?? '',
     hasTree: false,
     state: 'open',
-    mark: '◆',
+    mark: groupInfo.mark,
     actions: buttons,
     shownActions: buttons,
     allActions: buttons,
-    titleParts: [{ id: '0', text: f.finding.title, bold: false, italic: false, code: false, strike: false, href: '' }],
-    detailParts: f.finding.detail
-      ? [{ id: '0', text: f.finding.detail, bold: false, italic: false, code: false, strike: false, href: '' }]
-      : [],
+    titleParts: inlineParts(f.finding.title),
+    detailParts: f.finding.detail ? inlineParts(f.finding.detail) : [],
     contextParts: sourceText
       ? [{ id: '0', text: sourceText, bold: false, italic: false, code: false, strike: false, href: '' }]
       : [],
@@ -387,9 +370,9 @@ export function findingRowToInboxRow(
     replyHint: `Reply to ${sessionDisplayName(f.sessionName)}…`,
     fileLabel: '',
     fileName: '',
-    age: '',
-    markTone: 'findings',
-    markColor: toneColor('findings'),
+    age: f.finding.at > 0 ? shortAgo(Math.max(0, now - f.finding.at)) : '',
+    markTone: groupInfo.tone,
+    markColor: toneColor(groupInfo.tone),
     waiting: true,
     running: false,
   } as unknown as ScopedRow
@@ -500,7 +483,11 @@ export function projectScopedPrs(
       },
     )
 
-    const extra = alsoMentionedNames.length > 0 ? ` · Also mentioned in ${alsoMentionedNames.join(', ')}` : ''
+    const owner = sessionDisplayName(owningSessionName)
+    const extra =
+      alsoMentionedNames.length > 0
+        ? ` · Also mentioned in ${alsoMentionedNames.map(name => sessionDisplayName(name)).join(', ')}`
+        : ''
     lines.push({
       id: rowId,
       latestUndo: false,
@@ -514,7 +501,7 @@ export function projectScopedPrs(
       kind: 'block',
       number: prNumberText(pr.ref, pr.number),
       isFirstBlock: lines.length === 0,
-      detail: `${owningSessionName} · ${pr.status}${extra}`,
+      detail: `${owner} · ${pr.status}${extra}`,
       quote: [],
       reply: [],
       mark: '',
