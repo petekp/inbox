@@ -5,7 +5,7 @@ import { HERDR_FORMAT } from '../../core/remote/herdr'
 import { NEXT_FRAME_MS } from '../src/block-glide'
 import { HERE, pathOf, reread } from './agents'
 import { NOW } from './fixtures'
-import { allOf, copyPlace, openPanel, sessionFiles, standInWindow } from './gpui-stand-in'
+import { allOf, copyPlace, openPanel, sessionFiles, standInWindow, type Painted } from './gpui-stand-in'
 import { HostTasks } from './host-tasks'
 
 const { viewport_size: windowSize } = standInWindow
@@ -69,6 +69,10 @@ async function openOn(clock: HostTasks, place: StopPlace = 'paints') {
   }
 }
 
+const textIn = (root: Painted) =>
+  allOf(root)
+    .map(n => n.text ?? '')
+    .join(' ')
 const stopped = (at: number) => ({ at, isFinished: false })
 const finished = (at: number) => ({ at, isFinished: true })
 
@@ -88,8 +92,7 @@ test('a page that only shows a message is drawn once, since no draw of it was st
   const pane = await openOn(clock)
   sessionFiles.set(pathOf(HERE), JSON.stringify({ format: HERDR_FORMAT + 1 }))
   await reread(pane.panel)
-  const words = allOf(pane.panel.paint()).map(n => n.text ?? '')
-  expect(words.join(' ')).toContain('Update the inbox')
+  expect(textIn(pane.panel.paint())).toContain('Update the inbox')
   await clock.advance(1_000)
   pane.draws.length = 0
   pane.draw()

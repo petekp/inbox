@@ -83,7 +83,7 @@ export default class Inbox extends View implements PagePane {
   isFieldLost = false
   /** Whether the person was in another tab at the last look. */
   private isAway = false
-  /** Whether the person changed terminals since the last finished draw. */
+  /** Whether the person changed terminals since the last draw. */
   private isMoved = false
   /** The session that ran last on the followed terminal, whose page stays once it ended. */
   private lastSession: { terminal: string; key: SessionKey } | null = null
@@ -107,7 +107,7 @@ export default class Inbox extends View implements PagePane {
   private coming: PanePages | null = null
   /** The pages the open field is for: `pages`, once `turned` has run. */
   private turnedTo = this.pages
-  /** Whether the person chose another page or tab since the last finished draw. */
+  /** Whether the person chose a page or tab since the last finished draw. */
   private isPageChosen = false
 
   /** The pages of the last finished draw, which presses, keys and the text field act on. */
@@ -133,7 +133,7 @@ export default class Inbox extends View implements PagePane {
 
   init(_props: unknown, cx: Context): void {
     this.focus = cx.focus_handle()
-    this.scroll = new ListScroll()
+    this.scroll = new ListScroll(() => this.drawn.near)
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx)
     startBackground(this, { isChecking, appHome, watchFolder }, cx)
     startPanelRequests(herdr, isChecking, cx)
@@ -326,7 +326,7 @@ export default class Inbox extends View implements PagePane {
     return this.pages.list ?? this.page
   }
 
-  /** Whether the open text field is not the one the page has open. */
+  /** Whether the open field is not the page's own. */
   private isFieldStale(): boolean {
     const typing = this.typingNow
     if (this.input === null) return typing !== null

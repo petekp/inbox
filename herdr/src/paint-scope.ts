@@ -20,7 +20,7 @@ import { ownTabCells, withGroupTab } from './page-tabs'
 import { barEl, otherTerminalEl, type BackCount } from './paint-bar'
 import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
 import type { ListScroll } from './paint-list'
-import { onSize, paneFit } from './paint-theme'
+import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import type { PaneWidth } from './pane-width'
@@ -140,7 +140,8 @@ export function renderInboxView(
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
-  const isFirst = tracksOf !== last.tracksOf
+  // A move starts again in the draw after a stopped one, and its first draws are the longest. Skipping it lets one finish.
+  const isFirst = tracksOf !== last.tracksOf || host.redraw.isAfterStop
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
@@ -151,6 +152,7 @@ export function renderInboxView(
     place,
     typing: isHelpShown ? null : rows ? rows.typing : pages.typingOn(page),
   }
+  const listScroll = list ? host.scroll : null
   const paint: Paint = {
     t,
     mono,
@@ -182,6 +184,7 @@ export function renderInboxView(
     boxes: next.boxes,
     insets: next.insets,
     reflow: next.reflow,
+    partsOf: null,
     idScope: '',
   }
   host.width.windowWidth = window.viewport_size().width
@@ -299,6 +302,19 @@ export function renderInboxView(
 
   const tabShown = list ? 'group' : ui.tab
   const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, tabShown) ?? 'all')
+  if (listScroll) {
+    const { y, height } = listScroll.readAt(pagePlace)
+    const heightBeforeRead = (host.listHeight ?? window.viewport_size().height) / zoom
+    const listView = {
+      place: pagePlace,
+      y,
+      height: height > 0 ? height : heightBeforeRead,
+      start: EDGE,
+      end: END_SPACE,
+      wrapsAt: `${host.paneWidth} ${zoom}`,
+    }
+    paint.partsOf = items => next.near.partsOf(items, listView, moved.tracks, now, isFirst)
+  } else next.near.forget()
   const listInput = (listCx: Context) => {
     if (list) return list.sentReplies.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
@@ -332,6 +348,7 @@ export function renderInboxView(
     next.backCounts.nextAt,
     next.insets.nextAt,
     next.reflow.nextAt,
+    next.near.nextAt,
     scoped?.wakeAt ?? null,
     refusal?.endsAt ?? null,
   ])

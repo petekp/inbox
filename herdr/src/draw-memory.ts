@@ -10,6 +10,7 @@ import { Heights } from './heights'
 import { InsetWraps } from './inset-wraps'
 import type { BackCount } from './paint-bar'
 import { MessageLook } from './paint-message'
+import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
 import type { PanePages } from './pane-pages'
 import { SpentLeaves } from './spent-leaves'
@@ -49,6 +50,7 @@ export type DrawMemory = {
   boxes: BoxAims
   insets: InsetWraps
   reflow: ReflowHold
+  near: NearView
   spentLeaves: SpentLeaves
 }
 
@@ -73,6 +75,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   boxes: new BoxAims(),
   insets: new InsetWraps(),
   reflow: new ReflowHold(),
+  near: new NearView(),
   spentLeaves: new SpentLeaves(),
 })
 
@@ -88,6 +91,7 @@ export const nextMemory = (last: DrawMemory): DrawMemory => ({
   boxes: copied(last.boxes),
   insets: copied(last.insets),
   reflow: copied(last.reflow),
+  near: copied(last.near),
   spentLeaves: copied(last.spentLeaves),
 })
 

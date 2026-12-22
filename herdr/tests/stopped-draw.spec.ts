@@ -100,6 +100,64 @@ for (const { name, on, idOf } of PAGES) {
     }
   })
 
+  const onTwoRows = async () => {
+    const panel = await openOn(on)
+    const { scroll } = nodeIn(panel.paint(), n => n.id === 'inbox-list', 'the list')
+    if (scroll) Object.assign(scroll, { viewport: 2_000, content: 2_000 })
+    panel.panel.scroll?.read()
+    const settled = () => {
+      for (let i = 0; i < 4; i += 1) {
+        later(SETTLED_MS)
+        panel.measure(() => ({ width: 300, height: 20 }))
+      }
+      return drawn(panel)
+    }
+    const select = (row: string) => {
+      panel.click(nodeIn(panel.paint(), n => n.id === `row ${idOf(row)}`, row))
+      later(1)
+    }
+    const answersOf = (root: Painted) => {
+      const labels = allOf(root).map(n => n.label)
+      return ['Flick', 'Bring it back', 'Yes'].filter(label => labels.includes(label))
+    }
+    settled()
+    select('d13')
+    settled()
+    select('d11')
+    return { panel, settled, select, answersOf, open: settled() }
+  }
+
+  test(`a row of ${name} closes at once in the draw after a stopped one, and the next row to close glides`, async () => {
+    for (const share of SHARES_PAINTED) {
+      const { panel, settled, select, answersOf, open } = await onTwoRows()
+      expect(answersOf(open.root)).toEqual(['Flick'])
+      select('d13')
+      stopDraw(panel, share, open.count)
+      later(150)
+      expect(answersOf(panel.paint())).toEqual(['Yes'])
+      expect(answersOf(settled().root)).toEqual(['Yes'])
+      select('d12')
+      expect(answersOf(panel.paint())).toEqual(['Yes'])
+      expect(answersOf(settled().root)).toEqual(['Bring it back'])
+    }
+  })
+
+  test(`an answer pressed on ${name} as the draw after a stopped one shows it goes to its own question`, async () => {
+    for (const share of SHARES_PAINTED) {
+      writtenFiles.length = 0
+      const { panel, select, open } = await onTwoRows()
+      select('d13')
+      stopDraw(panel, share, open.count)
+      later(150)
+      const retried = panel.paint()
+      later(1_000)
+      panel.click(buttonIn(retried, idOf('d13'), 'Yes'))
+      await panel.settle()
+
+      expect(pressesSent()).toMatchObject([{ session: 's1', press: { action: 'answer', id: 'd13', option: 'Yes' } }])
+    }
+  })
+
   test(`the titles of ${name} stay in sight after a draw of it was stopped`, async () => {
     const hiddenTexts = (root: Painted): string[] => {
       const isHidden = (n: Painted | null): boolean => n !== null && (n.style.opacity === 0 || isHidden(n.parent))
