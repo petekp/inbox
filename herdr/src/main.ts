@@ -45,6 +45,7 @@ import type { LookContext } from './look-presses'
 import { SpentLeaves } from './spent-leaves'
 import { BoxAims } from './box-aims'
 import { InsetWraps } from './inset-wraps'
+import { Redraw } from './redraw'
 import { ReflowHold } from './reflow-hold'
 import { HeldFades } from './held-fades'
 import { Heights, zoomOf } from './heights'
@@ -71,8 +72,6 @@ import { labelOwnPanel } from './own-panel-label'
 const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
 
 const isChecking = checkingOf(herdr)
-
-type Timer = { cancel(): void }
 
 /** The open text field. `hasKeys` says the person's keys go to it, rather than to a terminal. */
 type OpenField = { rowId: string; owner: SessionPage | ScopedList; state: TextareaState; hasKeys: boolean }
@@ -112,8 +111,7 @@ export default class Inbox extends View implements PagePane {
   shownGroup: ShownGroup | null = null
   notice = new RefusalNotice()
   fetched = new FetchedReads()
-  /** The next draw for a move. */
-  drawTimer: Timer | null = null
+  redraw = new Redraw()
   message = new MessageLook()
   fades = new HeldFades()
   boxes = new BoxAims()
@@ -323,6 +321,7 @@ export default class Inbox extends View implements PagePane {
 
   close(): Promise<void> {
     this.width.close()
+    this.redraw.close()
     return this.checkLook(true)
   }
 
@@ -461,6 +460,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   render(cx: Context): Element {
+    this.redraw.starts(cx)
     this.track(cx)
     const t = theme() as Theme
     const mono = (theme() as { typography?: { mono?: string } }).typography?.mono ?? 'Menlo'

@@ -6,7 +6,7 @@ Status: built.
 
 ## The draft
 
-The draft is 87.4 seconds. Renders made before the project moved to `videos/` are in `launch-video/out/` of the checkout that made them: the draft as `draft.mp4`, and the first draft, which told the earlier story, as `draft-1.mp4`. To render the draft again, to `videos/out/launch.mp4`, run:
+The draft is 82.8 seconds. Renders made before the project moved to `videos/` are in `launch-video/out/` of the checkout that made them: the draft as `draft.mp4`, and the first draft, which told the earlier story, as `draft-1.mp4`. To render the draft again, to `videos/out/launch.mp4`, run:
 
     node videos/scripts/check.mjs --render launch
 
@@ -40,7 +40,7 @@ The tools are in `videos/record/`. The takes are in `videos/takes/launch/` and t
 
 ### After a new take
 
-- After any new beat 12 take, measure the rows' lines of text in the frame at 80.3 s and update `ROW_LINES` in `videos/src/launch/timeline.ts`, so each stream still starts on a line.
+- After any new beat 12 take, measure the rows' lines of text in the frame at 75.7 s and update `ROW_LINES` in `videos/src/launch/timeline.ts`, so each stream still starts on a line.
 
 ## Review of the second draft, 2026-10-15
 
@@ -58,21 +58,21 @@ Claude checked frames of the second draft against all of Pete's feedback. The se
 | 8 | The terminal lit a hovered row before the drawn pointer reached it. | The drawn pointer arrives when the take's pointer did, 0.3 to 0.9 s before each click. |
 | 9 | The checkout sample app was dry. | The sample is Visor, an agent you wear in AR glasses, in all four takes and the drawn thread. |
 | 10 | The prompt's grey suggestion showed the answer before the inbox did. | The session take turns prompt suggestions off in the project's settings. |
-| 11 | The first 0.6 s is black. | The video opens on a whole picture, since GitHub shows a video's first frame until someone plays it. It leaves on the hit at 0.6 s. |
+| 11 | The first 0.6 s is black. | The video opens on a whole picture, since GitHub shows a video's first frame until someone plays it. |
 | 12 | Each jump in a take dissolved two sharp scrolls of the same text over each other. | Both layers blur briefly while they overlap. |
 
 ## Music
 
-The music is "Focus Flow", minimal 4/4 IDM at about 123 BPM, made by Pete in Suno. A bar is 1.95 s. The track starts on the video's first frame, from 0.4 s into the track, so the track's own shape follows the story:
+The music is "Focus Flow", minimal 4/4 IDM at about 123 BPM, made by Pete in Suno. A bar is 1.95 s. The track starts on the video's first frame, from 5 s into the track, so the track's own shape follows the story:
 
-- **Beat 1:** the track's strong hits land at 0.6 s and at 4.45 s, as the agent replies.
+- **Beat 1:** a strong hit that starts a bar lands on the first frames.
 - **Beats 2 to 6:** it builds slowly as the replies pile up.
-- **Beat 7, at 31 s:** the full groove comes in as the inbox first appears.
-- **Beat 10, from 56.4 s:** it breaks down.
-- **Beat 11, at 62.2 s:** the groove comes back as the camera lands on the Status.
-- **Beat 12, at 68.1 s:** the three apps push in, three bars later.
+- **Beat 7, at 26.4 s:** the full groove comes in as the inbox first appears.
+- **Beat 10, from 51.8 s:** it breaks down.
+- **Beat 11, at 57.6 s:** the groove comes back as the camera lands on the Status.
+- **Beat 12, at 63.5 s:** the three apps push in, three bars later.
 - **The end card:** it fades out over the last 4 s.
 
-`MUSIC` in `videos/src/launch/timeline.ts` holds the file, both offsets and the fade. A beat before beat 7 that gets longer or shorter moves the picture against the track, so `startsAt` has to move by the same amount, and beat 1's send with it, to keep the reply on its hit. The file is `videos/public/music/focus-flow.mp3`, and Git ignores that folder, because the track is for the post and not for sharing in this repo.
+`MUSIC` in `videos/src/launch/timeline.ts` holds the file, both offsets and the fade. A beat before beat 7 that gets longer or shorter moves the picture against the track, so `trimBefore` has to move by the same amount the other way. The file is `videos/public/music/focus-flow.mp3`, and Git ignores that folder, because the track is for the post and not for sharing in this repo.
 
 Suno's terms grant commercial use only on a paid plan. Pete confirmed the track was made on one.

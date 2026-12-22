@@ -36,6 +36,7 @@ import type { RefusalNotice } from './refusal-notice'
 import { scopedViewOf } from './scope'
 import type { ScopedList } from './scoped-list'
 import { CODEX_ON_SHARED_DAEMON, helpVersionOf } from './screen'
+import type { Redraw } from './redraw'
 import type { SessionPage } from './session-page'
 import { SpentLeaves } from './spent-leaves'
 import { LIST_INPUT_STEP_MS, statusDrawn } from './status-look'
@@ -45,8 +46,6 @@ import { timeLeftDraws } from './time-left'
 import type { TimeLeft } from './time-left'
 import type { Tracks } from './tracks'
 import { nextDrawAt } from './wake'
-
-type Timer = { cancel(): void }
 
 /** Hosts the GPUI element tree and motion pass for `Inbox.render()`. */
 type InboxRenderHost = {
@@ -72,7 +71,7 @@ type InboxRenderHost = {
   shownGroup: ShownGroup | null
   notice: RefusalNotice
   fetched: FetchedReads
-  drawTimer: Timer | null
+  redraw: Redraw
   message: MessageLook
   fades: HeldFades
   boxes: BoxAims
@@ -143,8 +142,6 @@ export function renderInboxView(
   const { ui } = page
   const shownList = isHelpShown ? null : pages.shown
   const list = shownList?.list ?? null
-  host.drawTimer?.cancel()
-  host.drawTimer = null
   host.heights.startDraw()
   const view = page.viewCache.drawn(now, cx)
   const look = { page, followed: pages.followed, paneWidth: host.paneWidth, listHeight: host.listHeight }
@@ -255,9 +252,7 @@ export function renderInboxView(
     banners: bannersOf(screen?.is === 'inbox' ? screen.banners : [], refusal),
     note: host.isFieldLost ? FIELD_LOST : screen?.is === 'inbox' ? screen.trimmedNote : null,
   })
-  const wakeAfter = (wakeAt: number | null) => {
-    if (wakeAt !== null) host.drawTimer = cx.timer.after(Math.max(0, wakeAt - now), c => c.notify())
-  }
+  const wakeAfter = (wakeAt: number | null) => host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)
 
   if (screen?.is === 'message') {
     host.timeLeft = new Map()
