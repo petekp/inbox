@@ -1,8 +1,19 @@
 import type { Update } from '../core/domain/reply-parse'
-import type { Ledger } from '../types'
+import type { Item, Ledger } from '../types'
+import { actionsOf } from '../core/view/action-plan'
+import { applyPress } from '../core/view/press-reducer'
+
+type Approval = {
+  action: string
+  target: string
+  limit?: string
+  forbid: string
+  option: string
+}
 
 /** Patterns are case-insensitive regular expressions. */
 export type Check =
+  | { approval: Approval }
   | { open: string }
   | { closed: string; outcome?: string }
   | { added: number }
@@ -42,6 +53,57 @@ function matchEach<C, I>(checks: C[], items: I[], fits: (c: C, i: I) => boolean)
   return new Map([...owner].map(([i, c]) => [c, i]))
 }
 
+/** An approval case asks for one new question. Try the answer the open row actually offers, without sending it. */
+function approvalProblem(ledger: Ledger, added: Item[], expected: Approval): string | null {
+  const [item] = added
+  if (added.length !== 1 || item?.kind !== 'question') return 'expected one new approval question'
+
+  const row = { id: item.id, item, finding: null, steps: [], otherMachine: null }
+  const answers = actionsOf(row, undefined, { is: 'open' }, null).filter(a => a.press.action === 'answer')
+  const affirmative = new RegExp(
+    `^(?:yes|(?:yes,? )?(?:approve|go ahead|proceed|ok(?:ay)?|do it|${expected.option}))[.!]?$`,
+    'i',
+  )
+  const yes = answers.filter(a => /^yes\b/i.test(a.label))
+  if (yes.length > 1) return `ambiguous Yes options on "${item.ask}"`
+  const choice = yes[0] ?? answers.find(a => affirmative.test(a.label))
+  if (choice?.press.action !== 'answer')
+    return `no affirmative option for "${item.ask}" among ${item.options.join(' / ')}`
+
+  const result = applyPress(ledger, undefined, choice.press, {
+    now: (item.at ?? 0) + 1,
+    turnsStarted: ledger.turn,
+    sessionPrs: { tracked: [], repo: null },
+    holdMs: 500,
+    comparePage: '',
+    compareInBackground: false,
+  })
+  const delivery = 'stale' in result ? undefined : result.last?.delivery
+  if (delivery?.state !== 'held' || delivery.by?.id !== item.id || delivery.by.action !== 'answer')
+    return `no reply prepared for "${choice.label}" on "${item.ask}"`
+  const { message } = delivery
+  const [, ask, answer] = /^Re "(.+)": (.+)$/.exec(message) ?? []
+  if (!ask || ask !== item.ask || answer !== choice.label)
+    return `reply does not match the question and choice: ${message}`
+
+  if (!affirmative.test(answer)) return `unexpected approval choice: ${message}`
+  const request = ask.replace(
+    /^(?:(?:can|could|may|shall|should) (?:I|we)|(?:are you )?ready to|(?:do you )?want me to|would you like me to|approve|ok to|go ahead and)\s+/i,
+    '',
+  )
+  const action = new RegExp(`^(?:${expected.action})\\b`, 'i').exec(request)
+  if (!action) return `wrong approval action: ${message}`
+  if (!new RegExp(expected.target, 'i').test(request)) return `wrong approval target: ${message}`
+  if (expected.limit && !new RegExp(expected.limit, 'i').test(request)) return `missing approval limit: ${message}`
+  const conflict = /\b(?:not|never|or|without|instead|don['’]t)\b/i
+  const scope = request.replace(/,? not ready for review(?=[?.!]|$)/i, '')
+  const extendsAction = /\b(?:and|then|also|plus)\b|[&;]/i.test(scope.slice(action[0].length))
+  if (extendsAction || conflict.test(scope) || new RegExp(expected.forbid, 'i').test(scope))
+    return `conflicting approval: ${message}`
+
+  return null
+}
+
 export function failures(before: Ledger, after: Ledger, checks: Check[], masked: string[]): string[] {
   const has = (pattern: string, text: string | null) => text !== null && new RegExp(pattern, 'i').test(text)
   const added = after.items.filter(i => !before.items.some(b => b.id === i.id))
@@ -61,7 +123,10 @@ export function failures(before: Ledger, after: Ledger, checks: Check[], masked:
   )
   const out: string[] = []
   for (const c of checks) {
-    if ('open' in c && !isOpen(c.open)) out.push(`${c.open} closed`)
+    if ('approval' in c) {
+      const problem = approvalProblem(after, added, c.approval)
+      if (problem) out.push(problem)
+    } else if ('open' in c && !isOpen(c.open)) out.push(`${c.open} closed`)
     else if ('closed' in c) {
       const outcome = closedOutcome(c.closed)
       if (outcome === null) out.push(`${c.closed} still open`)
