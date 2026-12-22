@@ -20,7 +20,7 @@ type ReadView = Omit<PrView, 'wasSeenOpen'>
 /** What one query read: each PR's view or why it could not be read, or why the whole query failed. */
 export type ChunkRead =
   | { failure: PrFetchFailure }
-  | { prs: Record<string, { view: ReadView | null; error: string | null }>; isSignedOut: boolean }
+  | { prs: Record<string, { view: ReadView | null; error: string | null; isNoPr?: boolean }>; isSignedOut: boolean }
 
 /** The GitLab merge requests of `refs` in queries of `MRS_PER_QUERY`, each on one host, since glab asks one host at a time. */
 export function mrChunks(refs: string[]): { host: string; refs: string[] }[] {
@@ -103,24 +103,28 @@ async function withAllPages(glab: GhRun, host: string, ref: string, node: MrNode
 /** What glab prints when the branch has no merge request: an empty list. */
 const NO_MRS = /^\s*\[\s*\]\s*$/
 
+/** What glab prints on a detached HEAD, which gives it no branch to look up. */
+const NOT_ON_A_BRANCH = /could not determine current branch|not on any branch/i
+
 /**
- * What glab prints when the folder gives it no branch or GitLab project to look up, which is no failure: a detached
- * HEAD, a folder outside a repository, a repository with no remote, or one whose remotes are on no GitLab host glab
- * knows.
+ * What glab prints when the folder gives it no GitLab project to look up, which is no failure: a folder outside a
+ * repository, a repository with no remote, or one whose remotes are on no GitLab host glab knows.
  */
 const NO_PROJECT_TO_LOOK_UP =
-  /could not determine current branch|not a git repository|no git remotes found|none of the git remotes configured for this repository (?:point to a known GitLab host|correspond)/i
+  /not a git repository|no git remotes found|none of the git remotes configured for this repository (?:point to a known GitLab host|correspond)/i
 
 /**
  * The ref of the branch's newest merge request, in any state, from glab, as `gh pr view` finds a branch's PR.
- * `known` stays the branch's merge request when the lookup fails, except when the branch has none. `onFailure`
- * hears why, except when the folder has nothing to look up or glab did not start, which is no failure.
+ * `known` stays the branch's merge request when the lookup fails, except when the branch has none, and on a detached
+ * HEAD, which `detachedRef` answers. `onFailure` hears why, except when the folder has nothing to look up or glab did
+ * not start, which is no failure.
  */
 export async function branchMrRef(
   glab: GhRun,
   known: string | null,
   at: number,
   onFailure: (f: PrFetchFailure) => void,
+  detachedRef: () => Promise<string | null>,
 ): Promise<string | null> {
   const r = await glab([
     'api',
@@ -135,6 +139,7 @@ export async function branchMrRef(
   if (r.exitCode === UNSTARTABLE_CODE) return known
   if (r.exitCode === 0 && NO_MRS.test(r.stdout)) return null
   if (r.exitCode === 0) return firstMrRef(r.stdout) ?? known
+  if (NOT_ON_A_BRANCH.test(r.stderr)) return detachedRef()
   if (NO_PROJECT_TO_LOOK_UP.test(r.stderr)) return known
   const why = glabAsksForSignIn(r) ? null : glabFailureOf(r, TIMED_OUT_CODE, at)
   if (why) onFailure(why)

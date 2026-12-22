@@ -4,7 +4,7 @@ import { test } from './test-with-timeout'
 import { namesSubject } from '../core/domain/ask-subject'
 import { UNSTARTABLE_CODE } from '../core/domain/gh'
 import type { Run } from '../core/domain/gh'
-import { delegateSession, delegatesInHc } from '../core/remote/hc-terminals'
+import { delegateSession, delegatesInHc, readDelegateSession } from '../core/remote/hc-terminals'
 import { herdrTarget } from '../core/remote/herdr'
 import { EMPTY } from '../core/domain/ledger'
 import { applyUpdate } from '../core/domain/ledger-update'
@@ -196,6 +196,9 @@ describe('delegateSession', () => {
     expect(await delegateSession(TERMINAL, answers(own(), { code: -2 }).run)).toBeNull()
     expect(await delegateSession(TERMINAL, answers(own(), { code: 1, stderr: 'unavailable' }).run)).toBeNull()
     expect(await delegateSession(TERMINAL, answers(own(), { code: 0, stdout: 'not json' }).run)).toBeNull()
+    expect(await readDelegateSession(TERMINAL, answers(own(), notFound).run)).toBeNull()
+    expect(await readDelegateSession(TERMINAL, answers(own(), { code: -2 }).run)).toBe('unread')
+    expect(await readDelegateSession(TERMINAL, answers(own(), { code: 0, stdout: 'not json' }).run)).toBe('unread')
   })
 
   test('routes a delegate that names only its fleet.domain to the coordinator of that domain on its own machine while an agent runs there', async () => {
@@ -301,7 +304,7 @@ describe('delegateSession', () => {
           ])
   })
 
-  test('reads none outside a Herdr app terminal, when hc fails or answers what it cannot read, and tries the next hc when one does not start', async () => {
+  test('reads none outside a Herdr app terminal and counts a failed or unreadable hc as unread, and tries the next hc when one does not start', async () => {
     const own = { address: 't9', parent: 't1', labels: {} }
     const pane = herdrTarget({ HERDR_PANE_ID: 'p1', HOME: '/home/person' })
     const outside = hcList([own, COORDINATOR])
@@ -311,6 +314,11 @@ describe('delegateSession', () => {
     expect(await delegateSession(TERMINAL, hcList([own, COORDINATOR], 1).run)).toBeNull()
     expect(await delegateSession(TERMINAL, hcList('not json').run)).toBeNull()
     expect(await delegateSession(TERMINAL, hcList([COORDINATOR]).run)).toBeNull()
+    expect(await readDelegateSession(null, outside.run)).toBeNull()
+    expect(await readDelegateSession(TERMINAL, hcList([own, COORDINATOR], 1).run)).toBe('unread')
+    expect(await readDelegateSession(TERMINAL, hcList('not json').run)).toBe('unread')
+    expect(await readDelegateSession(TERMINAL, hcList([COORDINATOR]).run)).toBe('unread')
+    expect(await readDelegateSession(TERMINAL, hcList([{ ...own, parent: null }, COORDINATOR]).run)).toBeNull()
 
     const tried: string[] = []
     const listed = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals: [own, COORDINATOR] } })
@@ -358,7 +366,7 @@ describe('a delegate session', () => {
       delegate,
     )
 
-    expect(question.result).toMatch(/^Not recorded: .*REPORT\.md.*Herdr terminal t1/)
+    expect(question.result).toContain('Send this one to the session in Herdr terminal t1, with `hc send t1`.')
     expect(task.result).toBe(question.result)
     expect(unnamed.result).toMatch(/^Not recorded: .*the session that started this one/)
     expect([question, task, unnamed].map(r => r.state.ledger.items)).toEqual([[], [], []])
@@ -391,7 +399,7 @@ describe('a delegate session', () => {
       null,
     )
     const ended = (s: Session) =>
-      turnEnded(endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, 'go', false).state, 'Done.', false), 2)
+      turnEnded(endTurn(CLAUDE_CODE, notePrompt(CLAUDE_CODE, s, 'go', false, null).state, 'Done.', false), 2)
     const answer = parsed('CLOSED: i1 | signed in\nNEW: decide | 1 | Use Redis for the session cache? | yes / no | yes')
     const asks = (s: Session) => [s.ledger.items.map(i => i.ask), s.ledger.closed.map(c => c.id)]
 

@@ -1,13 +1,13 @@
 import { publishedSessionPath } from '../../core/remote/herdr'
-import { readSessionFile } from '../../core/remote/herdr-read'
+import { isTooLargeError, readSessionFile } from '../../core/remote/herdr-read'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { HerdrCalls } from './io'
 import { REMOTE_APP_HOME, REMOTE_SUM } from './machine'
 import { isWindowsPath } from '../../core/domain/local-paths'
 import type { QueueIo } from './press-queue'
 
-/** A session the look cannot read where it is, with why. */
-export type Unsupported = { is: 'unsupported'; why: string }
+/** A session on a Windows machine, which the look cannot read from another machine. */
+export type Unsupported = { is: 'unsupported' }
 
 /**
  * What reading the session gave: its file as read, `unchanged` when a check found the file as the last read left it,
@@ -19,10 +19,7 @@ export type PlaceRead = ReadSession | Unsupported | { is: 'unchanged' } | { is: 
  * Why a session on another machine whose app home is a Windows path is not read: a read there runs `cksum`, and a
  * press is written through `sh`, which a Windows machine may not have.
  */
-const WINDOWS_MACHINE: Unsupported = {
-  is: 'unsupported',
-  why: 'Reading an inbox on a Windows machine from another machine is not supported yet.',
-}
+const WINDOWS_MACHINE: Unsupported = { is: 'unsupported' }
 
 /** What a read waits with: `sleep` for a pause, and `timer.after` for a deadline it cancels once its answer comes. */
 export type ReadClock = {
@@ -48,6 +45,9 @@ const UNKNOWN_HOME = 'app-home-not-read'
 
 /** How long a command on another machine may take before the look counts the machine unreachable. */
 const REMOTE_TIMEOUT_MS = 10_000
+
+/** `cksum`'s exit code for a file it cannot read, such as one with no read permission, so the machine did answer. */
+const CKSUM_READ_FAILED = 1
 
 /** How long reading the session file there may take: longer than a command, since the file can hold up to 1 MiB. */
 const READ_TIMEOUT_MS = 30_000
@@ -100,7 +100,7 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
       const r = await run(REMOTE_APP_HOME, clock).catch((e: unknown) => String(e))
       if (typeof r === 'string') return { is: 'unreachable', why: r }
       const found = r.stdout.trim()
-      if (r.code !== 0 || !found.startsWith('/')) return { is: 'refused', reason: `no app home on ${machine}` }
+      if (r.code !== 0 || !found.startsWith('/')) return { is: 'read-failed', reason: `no app home on ${machine}` }
       asked.set(machine, found)
       return found
     }
@@ -121,11 +121,12 @@ export function placesOn(calls: HerdrCalls, local: QueueIo, ioOn: (machine: stri
         let failure: string | null = null
         const readText = (p: string) =>
           within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e: unknown) => {
-            failure = String(e)
+            if (!isTooLargeError(e)) failure = String(e)
             throw e
           })
         const read = await readSessionFile(readText, path, ms => clock.sleep(ms))
-        if (failure !== null) return { is: 'unreachable', why: failure }
+        const isUnreadableThere = summed.code === CKSUM_READ_FAILED
+        if (failure !== null && !isUnreadableThere) return { is: 'unreachable', why: failure }
         const isHeldBySum = sum !== '' && read.is !== 'torn' && read.is !== 'missing'
         if (isHeldBySum) lastSum.set(path, sum)
         else lastSum.delete(path)

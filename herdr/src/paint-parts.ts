@@ -18,7 +18,6 @@ import {
   INSIDE_GAP,
   LINE_HEIGHT,
   MARK_W,
-  NEST,
   FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
@@ -27,6 +26,7 @@ import {
   pressedFillOf,
   supportingOf,
 } from './paint-theme'
+import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
 import { TIMED_W, quietTimeLeftEl, quietTimedKey, timeLeftEl } from './paint-timer'
@@ -73,7 +73,7 @@ export function buttonEl(
     .accessibility_label(b.label)
     .when(runsOutAt !== undefined, e => e.relative())
     .when(runsOutAt !== undefined && isPill, e => e.w(TIMED_W))
-    .when(isQuietTimed, e => e.on_size_change((size, cx) => p.measure(quietTimedKey(b.id), size, cx, true)))
+    .when(isQuietTimed, e => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true)))
     .when(left !== undefined, e => {
       if (!left) return e
       const at = runsOutAt ?? 0
@@ -150,7 +150,7 @@ export const markedLabelEls = (buttons: Button[], p: Paint): Element[] =>
             .px(BUTTON_PAD_X)
             .border_1()
             .child(b.label)
-            .on_size_change((size, cx) => p.measure(markedKey(b), size, cx, true)),
+            .on_size_change(p.sizeReport(markedKey(b), true)),
         ],
   )
 
@@ -253,16 +253,35 @@ export const lineEl = (text: string, color: Theme[keyof Theme], indent: number =
  * inside the panel's. Its left edge springs, so a change of nesting or inset slides the line, and the connectors that
  * keep their names slide with it. Its words wrap where `p.insets` says while it slides.
  */
-export function nestedEl(el: Element, id: string, depth: number, p: Pick<Paint, 'insets' | 'now'>, inset = 0): Element {
-  const at = depth * NEST + inset
+export function nestedEl(
+  el: Element,
+  id: string,
+  depth: number,
+  p: Pick<Paint, 'insets' | 'now' | 'step' | 'idScope'>,
+  inset = 0,
+): Element {
+  const at = depth * p.step + inset
 
   return el
-    .id(id)
+    .id(scopedId(id, p))
     .relative()
     .left(at)
     .spring('left', HEIGHT_SPRING)
     .pr(EDGE + p.insets.wrapOf(id, at, p.now))
 }
+
+/**
+ * `el` in a box named `id`, `x` in from where it starts. The box's left edge springs as `x` changes, so `el` slides, and
+ * its right edge stays where it was, with `el` wrapping where `p.insets` says while it slides.
+ */
+export const slidEl = (el: Element, id: string, x: number, p: Pick<Paint, 'insets' | 'now' | 'idScope'>): Element =>
+  div()
+    .id(scopedId(id, p))
+    .relative()
+    .left(x)
+    .spring('left', HEIGHT_SPRING)
+    .pr(p.insets.wrapOf(id, x, p.now))
+    .child(el)
 
 /** The transition that draws a fade `HeldFades` handed: eased in when the fade eases in, else eased out. */
 const handedFade = (handed: Handed) =>

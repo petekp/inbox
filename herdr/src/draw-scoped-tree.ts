@@ -2,7 +2,8 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { shortAgo } from '../../core/view/rows'
-import { degradedNotice, scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
+import { degradedNotices } from '../../core/view/degraded'
+import { scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusRows, scopedTreeRows } from '../../core/view/scoped-status'
 import { emptySession } from '../../core/view/session-files'
@@ -27,11 +28,29 @@ type TreeAsks = {
   section?: readonly ScopedStatusNode[]
 }
 
-export function degradedBanners(view: ScopedView): BannerView[] {
-  if (view.degradedSources.length === 0) return []
-  const { lead, body } = degradedNotice(view.degradedSources)
-  return [{ kind: 'update-failed', tone: 'warning', lead, body }]
+/**
+ * A notice on a page of several sessions. Its `id` holds while its text changes and other notices come and go. `cause`
+ * is its block's, for a text with a passing time.
+ */
+export type PageBanner = BannerView & { id: string; cause?: string }
+
+/** A page's notices as the first blocks of its list, so a tall stack of them scrolls with the rows and the footer stays. */
+export const bannerBlocks = (banners: readonly PageBanner[]): Block[] =>
+  banners.map(banner => ({
+    kind: 'banner',
+    id: `page-banner-${banner.id}`,
+    banner,
+    ...(banner.cause !== undefined && { cause: banner.cause }),
+    buttons: [],
+    feedback: null,
+  }))
+
+export function degradedBanners(view: ScopedView): PageBanner[] {
+  return degradedNotices(view.degradedSources).map(notice => ({ kind: 'update-failed', tone: 'warning', ...notice }))
 }
+
+/** A banner whose kind the page shows once, which its kind identifies. */
+export const onlyOfItsKind = (banner: BannerView): PageBanner => ({ ...banner, id: banner.kind })
 
 function emptyScopedSessionView(view: ScopedView, now: number): SessionView {
   const base = sessionView(emptySession(), now, 5_000, NO_HOLDS)

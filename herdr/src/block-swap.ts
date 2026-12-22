@@ -72,11 +72,18 @@ export const endsAt = (s: Pick<BlockSwap, 'inAt'>): number =>
   (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS
 
 /**
- * A note's, a rule's or a line's text, which changes the whole block, or null for a block whose text has motion of its
- * own. A rule's text changes as the Status head does with no goal above it.
+ * A note's, a rule's, a line's or a banner's text, which changes the whole block, or null for a block whose text has
+ * motion of its own. A banner's `cause` stands in for its text, so a passing time in it changes in place. A rule's text
+ * changes as the Status head does with no goal above it.
  */
 const wordsOf = (b: Block): string | null =>
-  b.kind === 'note' || b.kind === 'rule' ? b.text : b.kind === 'line' ? `${b.text ?? ''}\n${b.under ?? ''}` : null
+  b.kind === 'note' || b.kind === 'rule'
+    ? b.text
+    : b.kind === 'line'
+      ? `${b.text ?? ''}\n${b.under ?? ''}`
+      : b.kind === 'banner'
+        ? (b.cause ?? `${b.banner.lead}\n${b.banner.body ?? ''}`)
+        : null
 
 /**
  * The parts of `was` that change in `b`: null when the whole block changes, as when it changes kind or a note's or a

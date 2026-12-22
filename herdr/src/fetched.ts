@@ -9,7 +9,9 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed } from './follow'
 import type { Unreachable, HeldRead } from './reads'
 import type { PressQueue } from './press-queue'
-import { readView, screenOf } from './screen'
+import { readView, screenOf, showsMetGoal } from './screen'
+import { paneFit } from './paint-theme'
+import type { ReflowHold } from './reflow-hold'
 import { withReadShown } from './shown-press'
 
 type Read = Extract<ReadSession, { is: 'read' }>
@@ -22,8 +24,18 @@ type Look = {
   place: { machine: string | null }
 }
 
-/** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
-export function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: SessionView | null, now: number) {
+/**
+ * What the look draws for `read` and the controller state `ui`, with `view` the session's view of them, and with an open
+ * done fold's rows level with it when `isDoneFoldLevel`.
+ */
+function screenAt(
+  look: Look,
+  read: HeldRead | null,
+  ui: UiState,
+  sessionView: SessionView | null,
+  now: number,
+  isDoneFoldLevel = false,
+) {
   const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut)
   const collapsed = (v: SessionView) => collapsedOf(ui, v)
   const presses = {
@@ -34,10 +46,33 @@ export function screenAt(look: Look, read: HeldRead | null, ui: UiState, session
     queue: look.queue,
     pressNote: noticeOf(ui, now),
     unreachable: look.unreachable,
+    isDoneFoldLevel,
   }
   const lookUi = lookUiOf(ui, view && { ...view, collapsed: collapsed(view) })
 
   return screenOf(look.followed, read, lookUi, presses)
+}
+
+/**
+ * How the pane fits at `zoom`, and the screen it draws for `view`, with its Status rows level with their done folds as
+ * the pane's width asks and as the lines `look.reflow` holds are shown.
+ */
+export function fittedScreen(
+  look: Look & {
+    read: HeldRead | null
+    paneWidth: number
+    listHeight: number | null
+    reflow: Pick<ReflowHold, 'levelFor'>
+  },
+  ui: UiState,
+  view: SessionView | null,
+  now: number,
+  zoom: number,
+) {
+  const fit = paneFit(look, zoom, showsMetGoal(view && { is: 'inbox', view }, ui))
+  const isLevel = look.reflow.levelFor(fit.isDoneFoldLevel, fit.rowTextRoom, now)
+
+  return { fit, screen: screenAt(look, look.read, ui, view, now, isLevel) }
 }
 
 const NONE_FETCHED: ReadonlySet<string> = new Set()

@@ -94,8 +94,8 @@ function fitNameLine(el: HTMLElement | null, name: string, stall: string | null)
 }
 
 /**
- * A row's name with its stall word after `STALL_GAP`, muted, then a parent's chevron, on the line of the name's last
- * word, which a wrap never splits from them.
+ * A row's name with its stall word after `STALL_GAP`, muted, then a parent's or fold's chevron, on the line of the name's
+ * last word, which a wrap never splits from them.
  */
 export function NameLine({
   name,
@@ -131,7 +131,7 @@ export function NameLine({
             <span class={`${levelClass(chevron.level)} parent-chevron`}>
               {' '}
               <Icon name={chevron.isFolded ? 'right' : 'down'} />
-              {chevron.isFolded ? <span class="parent-count"> {chevron.count}</span> : null}
+              {chevron.isFolded && chevron.count !== null ? <span class="parent-count"> {chevron.count}</span> : null}
             </span>
           ) : null}
         </span>

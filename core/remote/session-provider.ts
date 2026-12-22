@@ -2,7 +2,7 @@ import { withRemoteExpiry, type Precondition } from '../domain/preconditions'
 import type { RowPress } from '../domain/presses'
 import type { SessionKey, SessionSummary } from '../domain/session-tree'
 import type { PrPress } from '../view/pr-press'
-import type { DegradedSource } from '../view/scoped-view'
+import type { DegradedSource } from '../view/degraded'
 import type { Session } from '../../types'
 
 /**

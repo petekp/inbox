@@ -7,6 +7,10 @@ import { NOW, onPage, screenOf, strip, style } from './panel-harness'
 test('the panel reports as shown the Status subject rows whose first line is in its window, at every scroll', () => {
   const screen = screenOf()
   const subjects = statusListRows(screen.view.statusPage).flatMap(r => (r.kind === 'subject' ? [r] : []))
+  const nameInPlace = new Map(
+    (screen.view.statusPage.goal?.milestones ?? []).flatMap(m => (m.subject ? [[m.subject.id, m.name] as const] : [])),
+  )
+  const drawnName = (r: (typeof subjects)[number]) => nameInPlace.get(r.id) ?? r.name
   const drawnAt = (pageTop: number) => drawPanel(screen, { ...onPage, pageTop }, 80, NOW, style, 14)
   const last = drawnAt(1000).pageTop
   expect(last).toBeGreaterThan(0)
@@ -15,7 +19,7 @@ test('the panel reports as shown the Status subject rows whose first line is in 
   for (let top = 0; top <= last; top++) {
     const drawn = drawnAt(top)
     const lines = drawn.lines.map(strip)
-    const visible = subjects.filter(r => lines.some(l => l.includes(r.name.split(' ').slice(0, 2).join(' '))))
+    const visible = subjects.filter(r => lines.some(l => l.includes(drawnName(r).split(' ').slice(0, 2).join(' '))))
     expect(drawn.shownSubjects).toEqual(visible.map(r => r.id))
     for (const id of drawn.shownSubjects) everShown.add(id)
   }

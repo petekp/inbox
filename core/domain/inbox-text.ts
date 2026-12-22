@@ -1,4 +1,5 @@
 import type { Closed, Finding, Item, Ledger, Told } from '../../types'
+import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
 import type { Host } from './model-text'
 import { isOpen } from './status-limits'
@@ -158,57 +159,92 @@ export function carryText(ledger: Ledger, title: string, unsent: ReadonlySet<str
 
 export const CLOSE_ID_RULE = 'A close id is only for the inbox tools. Never write one in a reply.'
 
-export function inboxText(host: Host, ledger: Ledger, isOpen: boolean): string {
-  const out = [
-    `inbox: what waits on the user, as of your last reply. Anything not listed here is closed. ${CLOSE_ID_RULE}`,
+/** The open items and findings with their close ids, as the `inbox:` text lists them. */
+export function openLines(ledger: Ledger): string[] {
+  return [
+    ...(ledger.items.length > 0
+      ? ['Waiting on the user:', ...ledger.items.map(itemLine)]
+      : ['Nothing is waiting on the user.']),
+    ...(ledger.findings.length > 0 ? ['Findings you recorded, still open:', ...ledger.findings.map(findingLine)] : []),
   ]
-  if (ledger.items.length > 0) {
-    out.push('Waiting on the user:')
-    for (const item of ledger.items) out.push(itemLine(item))
-  } else {
-    out.push('Nothing is waiting on the user.')
-  }
-  if (ledger.findings.length > 0) {
-    out.push('Findings you recorded, still open:')
-    for (const f of ledger.findings) out.push(findingLine(f))
-  }
-  out.push(isOpen ? `The user has ${host.surface} open beside the conversation.` : `${surfaceAtStart(host)} is closed.`)
-
-  return out.join(NL)
 }
 
-export function closedText(closed: Closed[]): string | null {
-  if (closed.length === 0) return null
+/** Where a delegate session sends its questions and tasks: the session that started it, and the command that reaches it. */
+export function delegateRoute(delegate: DelegateSession): string {
+  return delegate.parent
+    ? `the session in Herdr terminal ${delegate.parent}, with \`hc send ${delegate.parent}\``
+    : 'the session that started this one'
+}
+
+const DELEGATE_LINE_START = 'This is a delegate session:'
+
+function delegateLine(delegate: DelegateSession): string {
+  return `${DELEGATE_LINE_START} record only findings, and send questions and tasks to ${delegateRoute(delegate)}. When that session relays the user's answer to an open item, close the item with that answer.`
+}
+
+/** `delegate` names the session that started this one, or is null when this is not a delegate session. */
+export function inboxText(
+  host: Host,
+  ledger: Ledger,
+  isOpen: boolean,
+  delegate: DelegateSession | null = null,
+): string {
+  return [
+    `inbox: what waits on the user, as of your last reply. Anything not listed here is closed. ${CLOSE_ID_RULE}`,
+    ...openLines(ledger),
+    isOpen ? `The user has ${host.surface} open beside the conversation.` : `${surfaceAtStart(host)} is closed.`,
+    ...(delegate ? [delegateLine(delegate)] : []),
+  ].join(NL)
+}
+
+/**
+ * The closes the agent has not read, and when the open list goes again with nothing the agent read before beside it,
+ * as after a compaction, the ones it read before, under a header of their own.
+ */
+export function closedText(closed: Closed[], readBefore: Closed[] = []): string | null {
+  if (closed.length === 0 && readBefore.length === 0) return null
   const advice = (d: Closed) =>
     d.how === 'dismissed'
       ? '. Do not record it again. If the user brings it up, ask it in your reply.'
       : d.how === 'expired'
         ? '. Ask it again if it still matters.'
         : ''
+  const lines = (list: Closed[], header: string) =>
+    list.length === 0 ? [] : [header, ...list.map(d => `- "${d.ask}" → ${outcomeText(d)}${advice(d)}`)]
 
-  return [
-    'Closed since you last read the inbox:',
-    ...closed.map(d => `- "${d.ask}" → ${outcomeText(d)}${advice(d)}`),
-  ].join(NL)
+  return [...lines(readBefore, 'Recently closed:'), ...lines(closed, 'Closed since you last read the inbox:')].join(NL)
 }
 
 export const TOLD_NOTHING: Told = { inbox: null, closed: [] }
 
-/** `unsent` holds the closes whose answer the person gave in the inbox and whose message has not reached the agent. */
+/**
+ * `unsent` holds the closes whose answer the person gave in the inbox and whose message has not reached the agent.
+ * `delegate` is whether the session is a delegate. When the lookup could not read it, the delegate line the agent last
+ * read stays.
+ */
 export function promptNotes(
   host: Host,
   ledger: Ledger,
   prompt: { text: string; isPress: boolean; isOpen: boolean },
   told: Told,
   unsent: ReadonlySet<string> = new Set(),
+  delegate: DelegateRead = null,
 ): { notes: string[]; told: Told } {
   const notes: string[] = []
   const answer = prompt.isPress ? null : answerNote(ledger, prompt.text)
   if (answer) notes.push(answer)
-  const inbox = inboxText(host, ledger, prompt.isOpen)
+  const isUnread = typeof delegate === 'string'
+  const readLine = isUnread ? told.inbox?.split(NL).find(line => line.startsWith(DELEGATE_LINE_START)) : undefined
+  const listed = inboxText(host, ledger, prompt.isOpen, isUnread ? null : delegate)
+  const inbox = readLine ? `${listed}${NL}${readLine}` : listed
   const toldClosed = new Set(told.closed)
-  const closed = closedText(ledger.closed.filter(d => !toldClosed.has(d.id) && !unsent.has(d.id)))
-  const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0
+  const sendable = ledger.closed.filter(d => !unsent.has(d.id))
+  const isResent = told.inbox === null && toldClosed.size > 0
+  const closed = closedText(
+    sendable.filter(d => !toldClosed.has(d.id)),
+    isResent ? sendable.filter(d => toldClosed.has(d.id)) : [],
+  )
+  const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0 && !inbox.includes(DELEGATE_LINE_START)
   if (!closed && (inbox === told.inbox || (isEmpty && told.inbox === null))) return { notes, told }
   notes.push(closed ? `${inbox}${NL}${closed}` : inbox)
 

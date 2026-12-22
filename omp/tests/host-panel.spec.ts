@@ -256,7 +256,7 @@ test('/inbox demo draws the shared demo data and sends nothing', async () => {
   panel.dispose()
 })
 
-test('in a Herdr app terminal, /inbox opens the Herdr panel beside the terminal and no omp panel, and opens its own panel when Herdr refuses the split', async () => {
+test('in a Herdr app terminal, /inbox opens the Herdr panel beside the terminal and no omp panel, and opens its own panel when Herdr refuses the split or on /inbox here', async () => {
   const appHome = join(w.dir, 'app')
   mkdirSync(join(appHome, 'mods/inbox'), { recursive: true })
   writeFileSync(join(appHome, 'mods/inbox/main.js'), '')
@@ -295,6 +295,14 @@ test('in a Herdr app terminal, /inbox opens the Herdr panel beside the terminal 
   components[0].handleInput('\x1b')
   await opened
   components[0].dispose()
+
+  w.execCalls = []
+  const openedHere = w.commands.get('inbox').handler('here', ctx)
+  await until(() => components.length > 1)
+  expect(w.execCalls.filter(c => c.command === 'herdr-app')).toEqual([])
+  components[1].handleInput('\x1b')
+  await openedHere
+  components[1].dispose()
 })
 
 test('a look starts when the panel shows the Status and ends on another tab or when the panel closes, counts once it lasted five seconds, and each new tab saves the showing the panel started', async () => {

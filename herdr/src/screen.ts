@@ -6,6 +6,14 @@ import { withRowVersionsOf } from '../../core/view/press-preconditions'
 import { withDialogRow } from '../../core/view/dialog-row'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { SessionView } from '../../core/view/session-view'
+import {
+  HERDR_SIZE_TEXT,
+  OPEN_HERE_COMMAND,
+  opensOwnInbox,
+  UPDATE_PANEL_TEXT,
+  WINDOWS_TEXT,
+} from '../../core/view/degraded'
+import type { UnreadableCause } from '../../core/view/degraded'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
 import type { RowNote } from '../../types'
@@ -13,6 +21,7 @@ import type { Block } from './blocks'
 import { chrome, rowWaits, tabBlocks, tabCells } from './draw'
 import type { RowWait } from '../../core/view/action-plan'
 import type { LookUi, TabCell } from './draw'
+import type { ShownTab } from '../../core/view/tabs'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed } from './follow'
 import { drawOuts } from './out'
@@ -21,6 +30,7 @@ import { stopScreenOf } from './draw-stop'
 import { pressReadingOf } from './draw-press-reading'
 import { isHooksTrust } from '../../core/view/hooks-trust'
 import type { PressQueue } from './press-queue'
+import { unreadableOf } from './unreadable'
 
 /** What the look shows in place of an inbox, as the case of the terminal it follows says. */
 export type Message = { title: string; hint: string | null; isError: boolean }
@@ -40,6 +50,13 @@ type Screen =
       /** The tab's rows, in order, and whether each waits on the person. */
       waits: RowWait[]
     }
+
+/** Whether a draw shows a Status page whose goal is met: the inbox screen on its Status tab, with Help shut. */
+export const showsMetGoal = (
+  screen: { is: 'inbox'; view: SessionView } | { is: 'message' } | null,
+  ui: { tab: ShownTab; isHelpShown: boolean },
+): boolean =>
+  screen?.is === 'inbox' && ui.tab === 'overview' && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true
 
 const CODEX_ON_SHARED_DAEMON =
   "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here."
@@ -70,6 +87,29 @@ function noInboxHint(followed: Extract<Followed, { is: 'no-inbox' }>): string {
   return 'Start an agent with the inbox here to see its questions and findings.'
 }
 
+/** The message in place of an inbox the look cannot read, by `cause`, with what the person can do about it. */
+function unreadableMessage(cause: UnreadableCause, agent: string | null): Screen {
+  const openThere = opensOwnInbox(agent)
+    ? `In the agent's terminal, type "${OPEN_HERE_COMMAND}" to open it there.`
+    : 'To see what the agent needs, read its terminal.'
+  switch (cause) {
+    case 'too-large':
+      return message('This inbox is too large to show here', `${HERDR_SIZE_TEXT}. ${openThere}`, true)
+    case 'newer':
+      return message('This panel is out of date', `The agent runs a newer inbox. ${UPDATE_PANEL_TEXT}`, true)
+    case 'damaged':
+      return message(
+        "This inbox's file is damaged",
+        'Send the agent a message, and it writes a new file after it replies.',
+        true,
+      )
+    case 'read-failed':
+      return message("Herdr couldn't read this inbox", `The panel keeps trying. ${openThere}`, true)
+    case 'unsupported':
+      return message("Can't read this inbox from here", `${WINDOWS_TEXT} ${openThere}`)
+  }
+}
+
 /** The message for a terminal that shows no inbox, or for a session file the look could not use. */
 function messageOf(followed: Followed, read: HeldRead | null, unreachable: Unreachable | null): Screen | null {
   if (followed.is === 'no-terminal')
@@ -82,15 +122,8 @@ function messageOf(followed: Followed, read: HeldRead | null, unreachable: Unrea
   if (read === null) return message(READING_TEXT, null)
   if (read.is === 'missing')
     return message('Waiting for the inbox', 'The agent publishes its inbox here after its next reply.')
-  if (read.is === 'torn') return message("Can't read this inbox", 'Its file is not valid JSON.', true)
-  if (read.is === 'newer')
-    return message(
-      'This panel is out of date',
-      `The agent writes its inbox in format ${read.format}. Update the inbox to read it.`,
-      true,
-    )
-  if (read.is === 'refused') return message("Can't read this inbox", `Its file has ${read.reason}.`, true)
-  if (read.is === 'unsupported') return message("Can't read this inbox from here", read.why)
+  const cause = unreadableOf(read)?.cause ?? null
+  if (cause !== null) return unreadableMessage(cause, followed.agent)
 
   return null
 }
@@ -144,6 +177,8 @@ type LookPresses = {
   pressNote?: { text: string; isError: boolean } | null
   /** Since when the session's machine has not answered, or null while it answers. */
   unreachable?: Unreachable | null
+  /** Whether the pane is too narrow for the Status page's deepest rows (`LookScreen.isDoneFoldLevel`). */
+  isDoneFoldLevel?: boolean
 }
 
 /** What the look draws now for the terminal it follows, with the session it read for it. */
@@ -171,6 +206,7 @@ export function screenOf(
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
     pressReading: pressReadingOf(read, o.queue.copies),
+    isDoneFoldLevel: o.isDoneFoldLevel === true,
   }
 
   const parts = chrome(screen, ui.tab)

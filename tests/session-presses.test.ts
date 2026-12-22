@@ -95,7 +95,7 @@ test('Compare reads Comparing… after its reply until the agent records the que
     return result
   }
   const turn = async (prompt: string, reply: string) => {
-    await host.update(s => notePrompt(CLAUDE_CODE, s, prompt, false).state)
+    await host.update(s => notePrompt(CLAUDE_CODE, s, prompt, false, null).state)
     await host.update(s => endTurn(CLAUDE_CODE, s, reply, false))
     await runUpdates(host)
   }
@@ -105,7 +105,7 @@ test('Compare reads Comparing… after its reply until the agent records the que
     options: ['Redis', 'In-memory'],
     design_choice: true,
   }
-  await host.update(s => notePrompt(CLAUDE_CODE, s, 'Add caching to the API', false).state)
+  await host.update(s => notePrompt(CLAUDE_CODE, s, 'Add caching to the API', false, null).state)
   await record(question)
   await host.update(s => endTurn(CLAUDE_CODE, s, 'Which cache should the API use?', false))
   await runUpdates(host)

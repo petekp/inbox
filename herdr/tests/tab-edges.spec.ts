@@ -43,9 +43,12 @@ const AGE = /^(\d+[smhd]|just now)$/
 
 const closedCount = () => demoScreen().view.prs.closed.length
 
+/** A Closed fold's first word, its count: the fold draws each word of its label as its own item. */
+const FOLD_COUNT = /^\d+\u00a0$/
+
 test('with no open PR, the no-open-PRs line, the older-PRs line and the Closed fold start at one left edge', () => {
   const lines = linesOn('prs', withPrs(false))
-  const fold = startOf(lines, `${closedCount()} closed`)
+  const fold = startOf(lines, `${closedCount()}\u00a0`)
   expect(startOf(lines, noOpenPrsText(false))).toBe(fold)
   expect(startOf(lines, OLDER)).toBe(fold)
 })
@@ -56,7 +59,7 @@ test('the older-PRs line and the Closed fold start where a PR title starts', () 
   const lines = linesOn('prs', withPrs(true))
   const title = startOf(lines, first.pr.title)
   expect(startOf(lines, OLDER)).toBe(title)
-  expect(startOf(lines, `${closedCount()} closed`)).toBe(title)
+  expect(startOf(lines, `${closedCount()}\u00a0`)).toBe(title)
 })
 
 test('an empty Asks or Finds group’s note starts at the left edge of its Closed fold', () => {
@@ -78,7 +81,7 @@ test('an empty Asks or Finds group’s note starts at the left edge of its Close
   for (const { tab, change, note } of cases) {
     const lines = linesOn(tab, change)
     const noteAt = lines.findIndex(l => l.text.startsWith(note))
-    const fold = lines.slice(noteAt).find(l => / closed/.test(l.text))
+    const fold = lines.slice(noteAt).find(l => FOLD_COUNT.test(l.text))
     if (!fold) throw new Error(`no Closed fold under "${note}"`)
     expect(startOf(lines, note), tab).toBe(fold.x)
   }
@@ -90,12 +93,12 @@ test('an unfolded Closed list’s marks start at its fold, and its outcomes and 
     const screen = demoScreen()
     const { placed } = layoutAtRest(tabBlocks(screen, uiOn(tab, { unfolded })))
     const lines = [...placed.keys()].flatMap(node => (node.text === null ? [] : [{ text: node.text, x: xOf(node) }]))
-    const foldAt = lines.findIndex(l => /^\d+ closed/.test(l.text))
+    const foldAt = lines.findIndex(l => FOLD_COUNT.test(l.text))
     const fold = lines[foldAt]
-    const first = lines[foldAt + 1]
+    const first = lines.slice(foldAt + 1).find(l => l.text !== 'closed')
     if (!fold || !first) throw new Error(`no unfolded Closed list on ${tab}`)
     expect(first.x, tab).toBe(fold.x)
-    const inner = lines.slice(foldAt + 1).find(l => l.x > fold.x && !AGE.test(l.text))
+    const inner = lines.slice(foldAt + 1).find(l => l.x > fold.x && l.text !== 'closed' && !AGE.test(l.text))
     if (!inner) throw new Error(`no Closed line on ${tab} draws past its mark`)
     const earlier = lines.find(l => /^Show \d+ earlier/.test(l.text))
     if (earlier) expect(earlier.x, tab).toBe(inner.x)

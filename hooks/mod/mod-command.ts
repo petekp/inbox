@@ -11,7 +11,11 @@ import { mod } from './mod-state'
 
 type CommandRunEvent = Parameters<Hook<'command.run'>>[1]
 
-/** Runs `/inbox`: opens the pane, or with `demo` shows or hides the sample, or with `herdr` asks about the Herdr mod again. */
+/**
+ * Runs `/inbox`: opens the pane, or with `demo` shows or hides the sample, or with `herdr` asks about the Herdr mod again.
+ * Any other argument opens the pane in this terminal, not in the Herdr app. The notices for a session Herdr cannot read
+ * name `here` for that, so `/inbox here` must keep opening it.
+ */
 export async function inboxCommand(m: Mod, e: CommandRunEvent): Promise<{ text?: string }> {
   if (!mod.isOn && !mod.turningOn && e.origin.kind !== 'composer') return {}
   await ensureOn(m)

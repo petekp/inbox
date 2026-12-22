@@ -90,7 +90,10 @@ export function isListInUseSince(input: ListInput | null, at: number, now: numbe
  * What a look holds in place besides the session: the rows replies hold, the rows closed while it shows them, and the
  * person's input on the list, which keeps due rows from folding under it.
  */
-export type Holds = Pick<ViewInput, 'replies' | 'discarded' | 'shownSince' | 'listInput' | 'undoShown' | 'undoOut'>
+export type Holds = Pick<
+  ViewInput,
+  'replies' | 'drafted' | 'discarded' | 'shownSince' | 'listInput' | 'undoShown' | 'undoOut'
+>
 
 export const NO_HOLDS: Holds = { replies: {}, discarded: {}, shownSince: null, listInput: null }
 
@@ -214,10 +217,17 @@ export function keptDiscards(discarded: Record<string, number>, shownSince: numb
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)))
 }
 
+const hasWords = (d: Draft) => d.text.trim() !== ''
+
+/** The rows whose draft holds words. */
+export function draftedRows(drafts: Record<string, Draft>): string[] {
+  return Object.keys(drafts).filter(id => drafts[id] !== undefined && hasWords(drafts[id]))
+}
+
 /** The row whose field is open and each row whose draft holds words. Opening a field gives its row a draft. */
 export function heldReplies(typing: string | null, drafts: Record<string, Draft>): Record<string, number> {
   return Object.fromEntries(
-    Object.entries(drafts).flatMap(([id, d]) => (id === typing || d.text.trim() !== '' ? [[id, d.since]] : [])),
+    Object.entries(drafts).flatMap(([id, d]) => (id === typing || hasWords(d) ? [[id, d.since]] : [])),
   )
 }
 

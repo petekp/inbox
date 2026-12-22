@@ -10,24 +10,28 @@ import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
 import { INBOX_MODEL } from '../antigravity/src/inbox-model'
 import { agyVersion } from './agy-agent'
+import { agyCli } from './agy-cli'
 import { preflightLine, startAgyRoute } from './agy-model'
 import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
-import { HOSTS, LIMITS } from './model-agents'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
+import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
+import { isAuthOrQuotaError } from './eval-isolation'
+import { provenance, resultsPath, sha256, writeResults } from './eval-receipts'
+import { HOSTS } from './model-agents'
 import type { Agent } from './model-agents'
 import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
-import { provenance, resultsPath, runJobs, writeResults } from './harness'
+import { runJobs } from './harness'
 import type { Job, Run } from './harness'
-import { factsText } from './status-facts'
 import { judgePrompt, mistakeKind, pageMistakes, pageSetProblems, parseJudgeAnswer } from './status-judge'
 import type { JudgePageSet, JudgeVerdict } from './status-judge'
 import { judgeSystemText, readJudgePages } from './status-judge-text'
+import { collectStatusRecords, createStatusModelCall } from './status-model-call'
 import { runReplay } from './status-replay'
 import type { CallAnswer, ModelCall, Replay } from './status-replay'
 import { statusSelection } from './status-selection'
-import { blockingFailures, gradeReplay } from './status-grade'
+import { gradeReplay } from './status-grade'
 import {
-  checkpointProblem,
   holdFailures,
   isBlocking,
   knownFailing,
@@ -35,13 +39,13 @@ import {
   layerTests,
   passingUntils,
   reasks,
-  stepName,
+  statusExitCode,
   unjudgedTargets,
 } from './status-report'
-import type { GradedCase, ReplayRun, StepRecord } from './status-report'
+import type { GradedCase, ReplayRun } from './status-report'
 import type { CallKind } from '../types'
 
-type RunRecord = Run & ReplayRun
+type RunRecord = Run & ReplayRun & { incompleteReason?: string | null }
 
 const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
 const JUDGE_MODEL = 'opus'
@@ -75,9 +79,57 @@ const isJudging = values.judge || values['judge-pages'] !== undefined
 if (isJudging && !isJudgeWritten)
   throw new Error("The judge's instructions in evals/status-judge/ are still a placeholder.")
 
+/** The Status calls one run of `replay` plans: one for each step with a call, except a step whose answer stands in for the model's. */
+const plannedStatusCalls = (replay: Replay) =>
+  replay.steps.filter(s => s.call && !(s.call.kind === 'reply' && s.call.answer !== undefined)).length
+const plannedLedgerCalls = (replay: Replay) =>
+  replay.hasLedgerCalls ? replay.steps.filter(s => s.call?.kind === 'reply').length : 0
+/** The share of the planned calls a run may add for re-asks and retries, and the fewest it may add. */
+const RETRY_SHARE = 0.25
+const RETRY_FLOOR = 10
+const PLANNED_STATUS_CALLS = replays.reduce((n, r) => n + plannedStatusCalls(r) * runsOf(r), 0)
+const PLANNED_LEDGER_CALLS = replays.reduce((n, r) => n + plannedLedgerCalls(r) * runsOf(r), 0)
+const PLANNED_TOTAL_CALLS = PLANNED_STATUS_CALLS + PLANNED_LEDGER_CALLS
+const STATUS_CALLS_MAX = Math.max(
+  Math.ceil(PLANNED_STATUS_CALLS * (1 + RETRY_SHARE)),
+  PLANNED_STATUS_CALLS + RETRY_FLOOR,
+)
+const TOTAL_CALLS_MAX = Math.max(Math.ceil(PLANNED_TOTAL_CALLS * (1 + RETRY_SHARE)), PLANNED_TOTAL_CALLS + RETRY_FLOOR)
+const maxCalls =
+  values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : agents.length * TOTAL_CALLS_MAX + 1
+if (values['dry-run']) {
+  const judgePagesCount = judgePages ? judgePages.reduce((n, s) => n + s.pages.length, 0) : 0
+  const notes = [
+    ...(judgePages === null && PLANNED_LEDGER_CALLS > 0
+      ? [
+          `includes ${agents.length * PLANNED_STATUS_CALLS} Status calls + ${agents.length * PLANNED_LEDGER_CALLS} embedded Ledger calls`,
+        ]
+      : []),
+    ...(values.judge ? ['plus 1 Opus judge call per checkpoint step'] : []),
+  ]
+  console.log(
+    formatDryRun({
+      suite: judgePages !== null ? 'status-judge' : 'status',
+      agents: judgePages !== null ? ['judge'] : agents,
+      cases: judgePages !== null ? judgePagesCount : replays.length,
+      plannedCalls: judgePages !== null ? judgePagesCount : agents.length * PLANNED_TOTAL_CALLS,
+      maxCalls,
+      notes: notes.length > 0 ? notes : undefined,
+    }),
+  )
+  process.exit(0)
+}
+
 const isAgyCalled = agents.includes('agy') && judgePages === null
-const agy = isAgyCalled ? await startAgyRoute(statusSystemTexts.agy) : null
 const isClaudeCalled = agents.includes('claude') || isJudging
+const cliSpecs = Object.fromEntries(
+  (judgePages !== null ? (['claude'] as const) : agents).map(a => [
+    a,
+    a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a,
+  ]),
+)
+const cliBefore = snapshotClis(cliSpecs)
+const agy = isAgyCalled ? await startAgyRoute(statusSystemTexts.agy) : null
 const shapes = isClaudeCalled
   ? await requestShapes(isJudging ? { model: JUDGE_MODEL, effort: JUDGE_EFFORT } : null)
   : null
@@ -102,26 +154,30 @@ const about = {
       ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
       runner: readFileSync(process.argv[1]!, 'utf8'),
     },
+    { bundleSha: bundleSha256(process.argv[1]), cliHashes: cliBefore },
   ),
   agySession: agy?.settings ?? null,
   claudeCall,
 }
 const path = resultsPath(values.out, about)
-const shapeFailure = isStandInCalled ? shapes?.problems.join('; ') : null
+const shapeFailure = isStandInCalled ? shapes?.problems.join('; ') || null : null
 const preflightFailure = agy?.failure || shapeFailure
 if (values.preflight || preflightFailure) {
   agy?.remove()
   console.log(preflightLine(agents, agy))
   if (shapes && isStandInCalled) console.log(shapeLine(shapes))
   if (preflightFailure) writeResults(path, about, [], `preflight: ${preflightFailure}`)
-  process.exit(preflightFailure ? 3 : 0)
+  process.exit(preflightFailure ? (agy?.isIsolation || shapeFailure ? 3 : 2) : 0)
 }
+
+const budget = new CallBudget(maxCalls)
+const breaker = new HostCircuitBreaker()
 
 async function judge(
   input: Parameters<typeof judgePrompt>[0],
 ): Promise<{ answer: string | null; verdicts: JudgeVerdict[] | null; costUsd: number | null }> {
-  const { text, costUsd = null } = await claude(judgePrompt(input), judgeSystem, JUDGE_MODEL, JUDGE_EFFORT)
-  if (text === null) throw new Error('the judge gave no answer')
+  const { text, costUsd = null, error } = await claude(judgePrompt(input), judgeSystem, JUDGE_MODEL, JUDGE_EFFORT)
+  if (text === null) throw new Error(error ? `the judge gave no answer: ${error}` : 'the judge gave no answer')
 
   return { answer: text, verdicts: parseJudgeAnswer(text), costUsd }
 }
@@ -145,6 +201,7 @@ async function checkJudge(sets: JudgePageSet[]): Promise<never> {
         set: s.set,
       }
       return {
+        agent: 'judge',
         go: async () => {
           const { answer, verdicts, costUsd } = await judge(page)
           const mistakes = pageMistakes(page, verdicts)
@@ -154,7 +211,7 @@ async function checkJudge(sets: JudgePageSet[]): Promise<never> {
       }
     }),
   )
-  const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so))
+  const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker })
   writeResults(path, about, results, stopped)
   for (const s of sets) {
     const mine = results.filter(r => r.set === s.set)
@@ -172,28 +229,22 @@ async function checkJudge(sets: JudgePageSet[]): Promise<never> {
   const isRight =
     results.length === sets.reduce((n, s) => n + s.pages.length, 0) &&
     results.every(r => !r.error && r.mistakes.length === 0)
-  process.exit(stopped !== null ? 3 : isRight ? 0 : 1)
+  const hasMistakes = results.some(r => !r.error && r.mistakes.length > 0)
+  const hasErrors = results.length < sets.reduce((n, s) => n + s.pages.length, 0) || results.some(r => r.error)
+  process.exit(stopped !== null ? 3 : hasMistakes ? 1 : hasErrors ? 2 : isRight ? 0 : 2)
 }
 
 const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
 // Without auth.json, codexAsk runs the model in the person's own Codex home, where it reads their AGENTS.md.
-if (agents.includes('codex') && !existsSync(join(codexHome, 'auth.json')))
-  throw new Error(`The Codex runs need a Codex sign-in in ${join(codexHome, 'auth.json')}, not the keyring`)
+if (agents.includes('codex') && !existsSync(join(codexHome, 'auth.json'))) {
+  console.error(`The Codex runs need a Codex sign-in in ${join(codexHome, 'auth.json')}, not the keyring`)
+  process.exit(2)
+}
 const codexData = mkdtempSync(join(tmpdir(), 'inbox-eval-'))
-const askCodex = codexAsk(run, codexCli, codexData, codexHome)
-
-class CutReplyError extends Error {}
+const askCodex = codexAsk(run, codexCli, codexData, codexHome, { strictHome: true, keepSignIn: false })
 
 const statusCalls: Record<Agent, number> = { claude: 0, codex: 0, agy: 0 }
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-/**
- * The agent's model call. A call that gives nothing before the host's time limit failed outside the model, so it is
- * tried again from the same prompt, and then throws, so the run cannot be graded. One past the limit is the host's to
- * drop. A reply cut at the output cap throws at once, with no retry and whatever the time, since the mod applies it and
- * the stand-in cannot return it. Each Status call, a re-ask or a retry included, counts toward its model's
- * `STATUS_CALLS_MAX`.
- */
 function modelCall(agent: Agent): ModelCall {
   const ask = async (
     prompt: string,
@@ -201,84 +252,86 @@ function modelCall(agent: Agent): ModelCall {
     kind: CallKind,
   ): Promise<CallAnswer & { error?: string | null; isCut?: boolean }> => {
     if (agent === 'claude') return claudeAsInboxModel(prompt, system)
-    if (agent === 'codex') return { text: await askCodex(prompt, system, kind), model: null, outputTokens: null }
-    if (!agy?.ask) throw new Error('the agy route did not start')
+    if (agent === 'codex') {
+      let codexError: string | null = null
+      const text = await askCodex(prompt, system, kind, r => {
+        if (r.error) codexError = r.error
+      })
+      return { text, model: null, outputTokens: null, ...(codexError ? { error: codexError } : {}) }
+    }
+    if (!agy?.ask) return { text: null, model: null, outputTokens: null, error: 'the agy route did not start' }
     const answer = await agy.ask(prompt, system, kind)
-    return { text: answer.text, model: null, outputTokens: null, ...(answer.error ? { error: answer.error } : {}) }
-  }
-  const once = async (prompt: string, system: string, kind: CallKind): Promise<CallAnswer> => {
-    const started = Date.now()
-    const answer = await ask(prompt, system, kind)
-    const isWithinTime = Date.now() - started <= LIMITS[agent].ms
-    if (answer.isCut) throw new CutReplyError(answer.error ?? `${agent}'s reply was cut at the output cap`)
-    if (answer.text === null && isWithinTime) throw new Error(answer.error ?? `${agent} gave no answer`)
-
-    return answer
-  }
-
-  return async (prompt, system, kind) => {
-    for (let tries = 0; ; tries++) {
-      if (kind.call === 'status' && ++statusCalls[agent] > STATUS_CALLS_MAX) throw overCap(agent)
-      try {
-        return await once(prompt, system, kind)
-      } catch (e) {
-        if (e instanceof CutReplyError || tries >= CALL_RETRIES) throw e
-        await wait(CALL_RETRY_WAIT_MS * (tries + 1))
-      }
+    return {
+      text: answer.text,
+      model: null,
+      outputTokens: null,
+      callMs: answer.callMs,
+      ...(answer.error ? { error: answer.error } : {}),
     }
   }
+
+  return createStatusModelCall({
+    agent,
+    ask,
+    breaker,
+    budget,
+    statusCalls,
+    statusCallsMax: STATUS_CALLS_MAX,
+    callRetries: CALL_RETRIES,
+    retryWaitMs: CALL_RETRY_WAIT_MS,
+    wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  })
 }
 
-const overCap = (agent: Agent) => new Error(`${agent} reached ${STATUS_CALLS_MAX} Status calls`)
-
 async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord> {
-  if (statusCalls[agent] >= STATUS_CALLS_MAX) throw overCap(agent)
-  const steps = await runReplay(replay, { agent, ask: modelCall(agent), system: statusSystemTexts[agent] })
+  if (statusCalls[agent] >= STATUS_CALLS_MAX)
+    return {
+      ...job(agent, replay, n),
+      error: `${agent} reached ${STATUS_CALLS_MAX} Status calls`,
+      failed: [],
+      attempts: 1,
+      earlier: [],
+      durationMs: 0,
+      steps: [],
+    }
+  const steps = await runReplay(replay, {
+    agent,
+    ask: modelCall(agent),
+    system: statusSystemTexts[agent],
+    hash: sha256,
+  })
   const graded = gradeReplay(replay, steps)
-  const records: StepRecord[] = []
-  let previous: string | null = null
-  for (const [i, s] of steps.entries()) {
-    const record: StepRecord = {
-      label: s.label,
-      page: s.text,
-      calls: s.calls,
-      isStatusFailed: s.isStatusFailed,
-      rules: graded[i]!,
-    }
-    if (values.judge && replay.steps[i]!.checkpoint) {
-      record.judge = await judge({ page: s.text, previous, facts: factsText(s.facts) })
-      previous = s.text
-    }
-    records.push(record)
-  }
-  const failed = records.flatMap((r, i) =>
-    blockingFailures(r.rules).map(x => `${stepName(replay, i)} ${x.rule}: ${x.failures.join('; ')}`),
-  )
+  const { records, failed, error, incompleteReason } = await collectStatusRecords({
+    agent,
+    replay,
+    steps,
+    graded,
+    isJudging: values.judge,
+    judge,
+    breaker,
+  })
 
-  const error = checkpointProblem(replay, records, values.judge)
-  return { ...job(agent, replay, n), error, failed, attempts: 1, earlier: [], durationMs: 0, steps: records }
+  return {
+    ...job(agent, replay, n),
+    error,
+    ...(incompleteReason ? { incompleteReason } : {}),
+    ...(error && isAuthOrQuotaError(error) ? { isOutage: true } : {}),
+    failed,
+    attempts: 1,
+    earlier: [],
+    durationMs: 0,
+    steps: records,
+  }
 }
 
 function job(agent: Agent, replay: Replay, n: number) {
   return { agent, name: replay.name, run: n, model: null, requested: REQUESTED[agent] }
 }
 
-/** The Status calls one run of `replay` plans: one for each step with a call, except a step whose answer stands in for the model's. */
-const plannedCalls = (replay: Replay) =>
-  replay.steps.filter(s => s.call && !(s.call.kind === 'reply' && s.call.answer !== undefined)).length
-/** The share of the planned Status calls a run may add for re-asks and retries, and the fewest it may add. */
-const RETRY_SHARE = 0.25
-const RETRY_FLOOR = 10
-const PLANNED_CALLS = replays.reduce((n, r) => n + plannedCalls(r) * runsOf(r), 0)
-/**
- * The most Status calls one run makes for each model: the planned calls of the selected replays and their runs, plus
- * `RETRY_SHARE` of them or `RETRY_FLOOR`, whichever is more. Once a model would pass it, that model's runs have no
- * grade, and the other model's runs go on.
- */
-const STATUS_CALLS_MAX = Math.max(Math.ceil(PLANNED_CALLS * (1 + RETRY_SHARE)), PLANNED_CALLS + RETRY_FLOOR)
 const jobs: Job<RunRecord>[] = agents.flatMap(agent =>
   replays.flatMap(replay =>
     Array.from({ length: runsOf(replay) }, (_, n) => ({
+      agent,
       go: () => once(agent, replay, n),
       unrun: (error: string): RunRecord => ({
         ...job(agent, replay, n),
@@ -292,7 +345,9 @@ const jobs: Job<RunRecord>[] = agents.flatMap(agent =>
     })),
   ),
 )
-const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), 0)
+const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), 0, { breaker })
+const cliChanged = changedCliSnapshots(cliBefore, snapshotClis(cliSpecs))
+for (const change of cliChanged) console.log(`CLI changed: ${change}`)
 writeResults(path, about, results, stopped)
 rmSync(codexData, { recursive: true, force: true })
 agy?.remove()
@@ -300,11 +355,14 @@ agy?.remove()
 const ungraded = agents.flatMap(agent =>
   replays.flatMap(replay => {
     const mine = results.filter(r => r.agent === agent && r.name === replay.name)
-    const graded = mine.filter(r => !r.error).length
-    if (graded === runsOf(replay)) return []
+    const complete = mine.filter(r => !r.error && !r.incompleteReason).length
+    if (complete === runsOf(replay)) return []
     return [
-      `${agent} ${replay.name}: ${graded} of ${runsOf(replay)} runs could be graded`,
-      ...mine.flatMap(r => (r.error ? [`  ${r.error}`] : [])),
+      `${agent} ${replay.name}: ${complete} of ${runsOf(replay)} runs completed cleanly`,
+      ...mine.flatMap(r => {
+        const why = r.error ?? r.incompleteReason
+        return why ? [`  ${why}`] : []
+      }),
     ]
   }),
 )
@@ -339,4 +397,7 @@ console.log(
 if (stopped !== null) console.log(`Stopped: ${stopped}`)
 console.log(`Results: ${path}${about.isDirty ? ' (the tree had uncommitted changes)' : ''}`)
 const isFailed = isBlocked || holds.length > 0
-process.exit(stopped !== null ? 3 : isFailed ? 1 : ungraded.length > 0 ? 2 : 0)
+const hasIncomplete = ungraded.length > 0 || cliChanged.length > 0
+if (isFailed && hasIncomplete)
+  console.log('Both failing and ungraded runs occurred (exit 1 takes precedence over exit 2).')
+process.exit(statusExitCode({ stopped, isFailed, hasIncomplete }))

@@ -4,6 +4,11 @@ I have ADHD. Working with an agent in a chat thread format is very cognitively t
 
 Inbox provides immediately apparent relief here by giving your agent an organized, stable place to surface everything that needs a decision. Inbox also makes sure your agent always provides a proactive, anticipatory set of quick actions on each item, including a recommended action.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-five-apps-dark.png">
+  <img src="docs/images/inbox-in-five-apps-light.png" width="880" alt="Five overlapping inbox panes: Codex in front, then the Claude desktop app, Claude Code, omp and Herdr. Codex's asks how long to keep a guest's cart.">
+</picture>
+
 Even better, Inbox provides your agent a place to surface latent issues and opportunities, ones that it might otherwise gloss over in the interest of exclusively addressing the task at hand.
 
 Inbox is available for Claude Code in the terminal and desktop app, Codex in the ChatGPT desktop app, omp in the terminal, and the Antigravity CLI. In the Herdr app, it can also open in a pane beside the terminal. Each variant is uniquely crafted for each platform, but works in same fundamental way in all of them.
@@ -146,12 +151,7 @@ Only Sonnet is tested. Another model may work, but nobody has checked how well.
 
 Your provider bills each call at that model's rate.
 
-If `@inbox` is unset, or names a model omp cannot use, such as an unknown model
-or one you are not signed in to, the inbox uses the next choice. The panel's
-footer shows the model it uses. A model that omp can use but that fails when
-called does not fall through: that update fails, and the next reply retries it.
-Without a usable model, the footer says "no inbox model: set @inbox" and the
-inbox cannot update.
+[docs/cost.md](docs/cost.md#models-in-omp) says what happens when a model fails.
 
 ### Antigravity
 

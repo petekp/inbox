@@ -52,7 +52,7 @@ const withGoal = () =>
     serves: { s5: 'm2' },
   })
 const lineAt = (lines: string[], s: string) => lines.findIndex(l => l.includes(s))
-const metGoal = () =>
+const metGoal = (names: readonly string[] = ['Fixes built', 'Announced']) =>
   screenWith({
     goal: {
       text: 'Pilot ready to announce',
@@ -62,7 +62,7 @@ const metGoal = () =>
       isAwaitingMilestones: false,
       source: 'inferred',
     },
-    milestones: (['Fixes built', 'Announced'] as const).map((name, n) => ({
+    milestones: names.map((name, n) => ({
       id: `m${n + 1}`,
       name,
       status: 'done' as const,
@@ -101,6 +101,15 @@ test('a met goal hangs a green ✓ beside Goal met, starts its text at the text 
 
   const typing = text(screen, keys(screen, onPage, 's'), 60).split('\n')
   expect(typing[lineAt(typing, 'An outcome to work toward:')]!.indexOf('An outcome')).toBe(textColumn)
+})
+
+test("in a narrow panel, a met goal's folded milestones keep the chevron after the last name's last word, inside the edge", () => {
+  const width = 22
+  const lines = text(metGoal(['Fixes built', 'Announced to users']), onPage, width).split('\n')
+  const chevronLine = lines[lineAt(lines, '›')]
+
+  expect(chevronLine).toMatch(/ users ›$/)
+  expect(chevronLine!.length).toBeLessThan(width)
 })
 
 test('Remove presses the goal by its key and selects the goal’s place, where Undo and Set a goal then show', () => {
@@ -203,6 +212,43 @@ test('with a goal set, subjects that serve none of its milestones draw under the
   ])
   expect(lineAt(lines, '1 waiting')).toBeGreaterThan(lineAt(lines, 'Other work'))
   expect(lineAt(lines, '3 more done ›')).toBeGreaterThan(lineAt(lines, '✓ Fade-out'))
+})
+
+test('in a narrow panel, Other work’s counts and their chevron end a cell short of the edge, wrap at whole words and keep the chevron on the last', () => {
+  const s = demoState(NOW)
+  const serves = Object.fromEntries(s.ledger.overview!.subjects.map(x => [x.id, 'none']))
+  const screen = screenWith({
+    serves,
+    goal: {
+      text: 'Pilot ready to announce',
+      setAt: NOW - 60 * MIN,
+      metAt: null,
+      was: null,
+      isAwaitingMilestones: true,
+      source: 'typed',
+    },
+  })
+  const countsLinesAt = (width: number) => {
+    const lines = text(screen, onPage, width).split('\n')
+
+    return lines.slice(lineAt(lines, 'Other work') + 1, lineAt(lines, '✓ Fade-out'))
+  }
+  const widths = Array.from({ length: 30 }, (_, n) => 14 + n)
+
+  expect(
+    widths.flatMap(w =>
+      countsLinesAt(w)
+        .filter(l => l.length >= w)
+        .map(l => `${w}: ${l}`),
+    ),
+  ).toEqual([])
+  const countsBlockAt = (width: number) => {
+    const lines = countsLinesAt(width)
+
+    return lines.slice(lineAt(lines, 'Also open:')).map(l => l.trim())
+  }
+  for (const width of [14, 15, 16]) expect(countsBlockAt(width)).toEqual(['Also open:', '◌ 1', 'waiting ›'])
+  expect(countsBlockAt(20)).toEqual(['Also open:', '◌ 1 waiting ›'])
 })
 
 test('in a short panel, after Remove its Set a goal shows, even from a page scrolled past it', () => {

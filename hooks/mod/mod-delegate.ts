@@ -1,7 +1,7 @@
 import type { AskBelow } from '../../core/domain/ask-match'
 import { asksBelowReads } from '../../core/remote/asks-below'
-import { resolveDelegateSession } from '../../core/remote/delegate-routing'
-import type { DelegateSession } from '../../core/remote/hc-terminals'
+import { delegateReadOf } from '../../core/remote/delegate-routing'
+import { DELEGATE_UNREAD, delegateOf, type DelegateRead, type DelegateSession } from '../../core/remote/hc-terminals'
 import { herdrTarget } from '../../core/remote/herdr'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { currentTarget, type HerdrCalls } from './mod-herdr'
@@ -15,27 +15,33 @@ export async function modDelegate(
   local: Pick<Mod, 'history' | 'commands'>,
   sessionId: string,
 ): Promise<DelegateSession | null> {
+  return delegateOf(await modDelegateRead(calls, local, sessionId))
+}
+
+/** Whether the session is a delegate, telling a lookup that could not read apart from no delegate. */
+export async function modDelegateRead(
+  calls: HerdrCalls,
+  local: Pick<Mod, 'history' | 'commands'>,
+  sessionId: string,
+): Promise<DelegateRead> {
   try {
     const [HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, INBOX_PARENT, INBOX_ROLE, USERPROFILE] =
       await calls.env()
     const target = herdrTarget({ HERDR_PANE_ID, HC_TERMINAL_ID, HERDR_APP_HOME, HOME, USERPROFILE })
     const stateEnv = INBOX_ROLE === 'delegate' && target?.kind !== 'terminal' ? await local.history.stateEnv() : {}
-    return await resolveDelegateSession(
-      {
-        env: { INBOX_PARENT, INBOX_ROLE },
-        herdrTarget: target,
-        run: calls.run,
-        stateFolder: localStateFolder(stateEnv),
-        localFiles: {
-          list: folder => calls.list(folder).then(entries => entries.map(e => e.name)),
-          read: path => calls.read(path),
-          livePids: pids => livePids({ run: (argv, init) => local.commands.run(argv, init) }, [...pids]),
-        },
+    return await delegateReadOf({
+      env: { INBOX_PARENT, INBOX_ROLE },
+      herdrTarget: target,
+      run: calls.run,
+      stateFolder: localStateFolder(stateEnv),
+      localFiles: {
+        list: folder => calls.list(folder).then(entries => entries.map(e => e.name)),
+        read: path => calls.read(path),
+        livePids: pids => livePids({ run: (argv, init) => local.commands.run(argv, init) }, [...pids]),
       },
-      sessionId,
-    )
+    })(sessionId)
   } catch {
-    return null
+    return DELEGATE_UNREAD
   }
 }
 

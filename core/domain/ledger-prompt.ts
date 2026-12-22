@@ -1,6 +1,7 @@
 import type { Closed, Exchange, Item, Ledger } from '../../types'
 import { isAskedForChoices } from './ask-match'
 import { MAX_CLOSED } from './ledger-close'
+import { expiredReason } from './ledger-expiry'
 import type { Host } from './model-text'
 import { WITHDRAWN_REC } from './reply-parse'
 import { clipMiddle, numberBlocks } from './text'
@@ -101,7 +102,7 @@ export function personText(person: string | null, trigger: string | null): strin
 
 export function outcomeText(d: Pick<Closed, 'how' | 'outcome'>): string {
   if (d.how === 'dismissed') return 'dismissed by the user'
-  if (d.how === 'expired') return 'expired before the user answered'
+  if (d.how === 'expired') return `expired before the user answered${expiredReason(d.outcome)}`
 
   return d.outcome
 }

@@ -1,6 +1,6 @@
 {
   "name": "inbox-antigravity",
-  "version": "0.9.3",
+  "version": "0.10.1",
   "private": true,
   "type": "module",
   "description": "The inbox host for the Antigravity CLI (agy), built on the shared modules in ../core and ../node-host",

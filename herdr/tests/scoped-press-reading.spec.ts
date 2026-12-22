@@ -68,6 +68,7 @@ test('Group and All name each session, child sessions included, whose host is no
   const draw = drawScopedScreen({ view, tab: 'needsYou', selectedKey: null, now, lookup: k => provider.entryOf(k) })
   expect(draw.banners).toEqual([
     {
+      id: 'not-taking-presses',
       kind: 'not-taking-presses',
       tone: 'warning',
       lead: "Helper isn't picking up what you press here.",

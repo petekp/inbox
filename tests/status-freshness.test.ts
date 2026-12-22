@@ -3,7 +3,8 @@ import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { failedStatus } from '../core/runtime/session-status'
-import { noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
+import { runUpdates } from '../core/runtime/session-host'
+import { endTurn, noteActivity, notePrompt, turnStarted } from '../core/runtime/session-turns'
 import { sessionView } from '../core/view/session-view'
 import { emptySession } from '../core/view/session-files'
 import { isSignInAnswered, withSignInEnded } from '../core/runtime/call-record'
@@ -15,6 +16,11 @@ import { upgradeStatus } from '../core/domain/status-upgrade'
 import { NO_HOLDS } from '../core/view/timing'
 import { footerError } from '../core/view/view'
 import type { Exchange, Session } from '../types'
+import type { StatusPage } from '../core/view/status-page'
+import { gradeReplay } from '../evals/status-grade'
+import { minutes, runReplay, type Replay } from '../evals/status-replay'
+import { NO_FACTS, overview, subject } from '../evals/replays/builders'
+import { scripted } from './status-evals-graded'
 import { fakeHost } from './session-fake-host'
 
 const MIN = 60_000
@@ -54,7 +60,7 @@ function session(answers: string[]) {
     await host.update(s => noteActivity(s, activity))
     await refreshStatus(timed)
   }
-  const start = () => host.update(s => notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state)
+  const start = () => host.update(s => notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false, null).state)
   const typeGoal = (text: string) =>
     host.update(s => {
       const pressed = goalPressed(s.ledger, { action: 'type', id: 'goal', text }, SET_GOAL, clock)
@@ -78,6 +84,84 @@ test('the Status tab says the page is not updated once five calls after replies 
   expect(await nextLine()).not.toBeNull()
   await next('edited retry.ts')
   expect(await nextLine()).toBeNull()
+})
+
+test('a replay shows the same stale warning as Inbox until the next visible change', async () => {
+  const unchanged = 'NO CHANGE\nGOAL: -'
+  const steps = [0, 10, 20, 30, 40, 45, 50, 60, 70, 80].map(at => ({
+    at,
+    label: `Check at minute ${at}`,
+    call: { kind: 'reply' as const, person: 'go', activity: at === 45 ? [] : ['edited sync.ts'], reply: 'Done.' },
+  }))
+  const replay = {
+    name: 'freshness',
+    about: 'Offline mode',
+    hasLedgerCalls: true,
+    start: { ledger: {}, facts: NO_FACTS },
+    steps,
+  }
+  const replies = steps.flatMap(({ at }) => ['NONE', at === 0 ? FIRST : at === 70 ? MOVED : unchanged])
+  const results = await runReplay(replay, { agent: 'claude', ask: scripted(replies) })
+  const { host } = fakeHost(async () => replies.shift() ?? null)
+  const warnings = []
+  for (const [i, { at, call }] of steps.entries()) {
+    host.now = () => minutes(at)
+    await host.update(s => {
+      const started = notePrompt(host.names, s, call.person, false, null).state
+      const active = noteActivity(started, call.activity[0] ?? null)
+      return endTurn(host.names, active, call.reply, false)
+    })
+    await runUpdates(host)
+    const current = await host.read()
+    const view = sessionView(current, minutes(at), 500)
+    const line = footerError('overview', view.status, view.statusPage)
+    const result = results[i]
+    if (!result) throw new Error(`Missing replay step ${i}`)
+    expect(result.page).toEqual(view.statusPage)
+    expect(result.session.ledger).toEqual(current.ledger)
+    if (line) {
+      expect(result.text).toContain(line)
+      warnings.push([at, line])
+    } else expect(result.text).not.toContain('Not updated in')
+  }
+  expect(warnings).toEqual([
+    [50, 'Not updated in 50m'],
+    [60, 'Not updated in 1h'],
+  ])
+})
+
+test('an update failure replaces the stale warning until catch-up, and the grader distinguishes the two', async () => {
+  const start = overview({
+    head: { title: 'Work offline', description: 'Building the queue' },
+    subjects: [subject('s1', 'working', 'Offline mode', 'queue built', 0)],
+    changedAt: minutes(0),
+    quietCalls: 4,
+  })
+  const reply = { kind: 'reply' as const, person: 'go', activity: ['edited sync.ts'], reply: 'Done.' }
+  const replay: Replay = {
+    name: 'warning',
+    about: 'Offline mode',
+    hasLedgerCalls: false,
+    start: { ledger: { overview: start }, facts: NO_FACTS },
+    steps: [
+      { label: 'Unchanged', at: 10, call: reply },
+      { label: 'Failure', at: 20, call: reply },
+      { label: 'Catch up', at: 30, call: { kind: 'catch-up', conversation: 'Agent: Done.' } },
+    ],
+  }
+  const answers = ['NO CHANGE\nGOAL: -', null, 'NO CHANGE\nGOAL: -']
+  const steps = await runReplay(replay, { agent: 'claude', ask: async () => ({ text: answers.shift() ?? null }) })
+  const [quiet, failure, recovered] = steps
+  if (!quiet || !failure || !recovered) throw new Error('Missing warning transition')
+  expect(quiet.page.sync).toMatchObject({ why: 'quiet' })
+  expect(failure.page.sync).toMatchObject({ why: 'failed' })
+  expect(recovered.page.sync).toEqual(quiet.page.sync)
+  expect(recovered.session.ledger.overview?.quietCalls).toBe(5)
+  const failures = (page: StatusPage) =>
+    gradeReplay(replay, [quiet, { ...failure, page }, recovered])[1]?.find(r => r.rule === 'failure-shown')?.failures
+  expect(failures(failure.page)).toEqual([])
+  expect(failures(quiet.page)).toHaveLength(1)
+  expect(failures({ ...failure.page, syncText: quiet.page.syncText })).toHaveLength(1)
 })
 
 test('a call that read no agent work, or work during a turn, does not count toward the stale line', async () => {

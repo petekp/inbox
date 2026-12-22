@@ -2,7 +2,7 @@ import type { herdrReporter } from '../../core/remote/herdr'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import type { PrShared } from '../../core/domain/pr-fetch'
 import type { Run } from '../../core/domain/gh'
-import type { DelegateSession } from '../../core/remote/hc-terminals'
+import type { DelegateRead } from '../../core/remote/hc-terminals'
 import type { SessionHost } from '../../core/runtime/session-host'
 import type { prFetchTracker } from '../../core/runtime/host-prs'
 import type { ShownTab } from '../../core/view/tabs'
@@ -61,7 +61,7 @@ export type HostContext = {
   /** The outcomes of the presses from scoped inboxes this omp applied, which each summary write carries. */
   pressOutcomes: PressOutcomes
   run: Run
-  delegate(sessionId: string): Promise<DelegateSession | null>
+  delegate(sessionId: string): Promise<DelegateRead>
   memory: Memory
   sendToAgent(ctx: OmpContext, text: string): Promise<string | null>
   askFor(ctx: OmpContext, id: string): SessionHost<OmpState>['ask']

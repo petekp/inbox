@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { CLAUDE_CODE, guidanceText } from '../core/domain/model-text'
@@ -10,7 +10,15 @@ import type { Ledger } from '../types'
 import { OMP } from '../omp/src/texts'
 import { agentTools } from '../core/runtime/tools'
 import type { Case } from './agent-checks'
-import { IsolationError } from './harness'
+import { programPath } from './agent-path'
+import { IsolationError } from './eval-errors'
+import {
+  buildSandboxProfile,
+  checkClaudeInit,
+  checkOmpRunnerHome,
+  HARNESS_NAMES,
+  nodeAllowReadPaths,
+} from './eval-isolation'
 import { PROBE } from './probe-tools'
 
 export { PROBE }
@@ -30,10 +38,10 @@ export function guidance(host: Host): string {
 }
 
 export function message(c: Case, host: Host): string {
-  if (!c.ledger) return c.prompt
+  if (!c.ledger && !c.delegate) return c.prompt
   const ledger = upgradeLedger({ ...EMPTY, ...c.ledger } as Ledger)
   const carry = host === CLAUDE_CODE ? statusCarryText(ledger) : null
-  const notes = [carry, inboxText(host, ledger, false), closedText(ledger.closed)].filter(Boolean)
+  const notes = [carry, inboxText(host, ledger, false, c.delegate ?? null), closedText(ledger.closed)].filter(Boolean)
 
   return `${notes.join('\n')}\n\n${c.prompt}`
 }
@@ -64,17 +72,10 @@ export function lines(stdout: string): Record<string, any>[] {
 
 export const PROBE_TOOLS = agentTools(CLAUDE_CODE).map(t => `mcp__${PROBE}__${t.name}`)
 
-/** Throws unless the session has exactly the connected probe server, no tool besides its own, and only built-in plugins. */
+/** Throws unless the session has exactly the connected probe server, exact expected tools, and only built-in plugins. */
 export function assertOnlyProbe(init: Record<string, any>) {
-  const servers: { name: string; status: string }[] = init.mcp_servers ?? []
-  const tools: string[] = init.tools ?? []
-  if (servers.length !== 1 || servers[0]!.name !== PROBE || servers[0]!.status !== 'connected')
-    throw new IsolationError(`MCP servers are not just a connected ${PROBE}: ${JSON.stringify(servers)}`)
-  const extra = tools.filter(t => !PROBE_TOOLS.includes(t))
-  if (extra.length > 0) throw new IsolationError(`unexpected tools: ${extra.join(', ')}`)
-  const plugins: { name: string; path: string }[] = init.plugins ?? []
-  const loaded = plugins.filter(p => p.path !== 'builtin')
-  if (loaded.length > 0) throw new IsolationError(`plugins loaded: ${loaded.map(p => p.name).join(', ')}`)
+  const problem = checkClaudeInit(init, PROBE, PROBE_TOOLS)
+  if (problem) throw new IsolationError(problem)
 }
 
 export function tomlString(s: string): string {
@@ -94,35 +95,48 @@ export function assertOnlyOmpProbe(toolsFile: string) {
   if (mcp.length > 0) throw new IsolationError(`omp offers MCP tools: ${mcp.map(t => t.name).join(', ')}`)
 }
 
+function bothPaths(p: string | undefined): string[] {
+  if (!p || !p.startsWith('/')) return []
+  const out = [p]
+  try {
+    const real = realpathSync(p)
+    if (real !== p) out.push(real)
+  } catch {}
+  return out
+}
+
 /**
- * The files a run's folder holds for the harness, which the agent must not see. The probes of omp and agy remove the
- * state once read.
+ * A macOS sandbox profile for an omp or agy run in the case folder `dir`, built by `buildSandboxProfile`. Denies
+ * reading the runner's whole home folder plus `CODEX_HOME` and `CLAUDE_CONFIG_DIR` (on both literal and real paths),
+ * allowing only the host CLI binary itself and Node's runtime when installed inside a denied folder.
  */
-const HARNESS_FILES = ['state.json', 'calls.jsonl', 'tools.json']
+function caseSandboxProfile(dir: string, program?: string): string {
+  const home = homedir()
+  const homePaths = bothPaths(home)
+  const extraDenySubpaths = [
+    ...homePaths.slice(1),
+    ...bothPaths(process.env.CODEX_HOME),
+    ...bothPaths(process.env.CLAUDE_CONFIG_DIR),
+  ]
+  const denied = [...homePaths, ...extraDenySubpaths]
+  const allowReadLiterals: string[] = []
+  const allowReadSubpaths: string[] = []
+  if (program) {
+    try {
+      const resolved = programPath(program)
+      allowReadLiterals.push(...bothPaths(resolved))
+    } catch {}
+  }
+  const nodeAllow = nodeAllowReadPaths(bothPaths(process.execPath), denied)
+  allowReadLiterals.push(...nodeAllow.literals)
+  allowReadSubpaths.push(...nodeAllow.subpaths)
 
-const HARNESS_NAMES = HARNESS_FILES.map(f => f.replace('.', '\\.')).join('|')
-
-/**
- * A macOS sandbox profile for an omp or agy run in the case folder `dir`. It lets a process write only under `dir` and
- * the system temp folder, as Codex's `-s read-only` keeps its shell from changing the person's files. It also keeps
- * every process from listing a case folder or reading, moving or removing the harness's files in one, so the agent
- * cannot find them from its working folder. Only the state of this run stays readable and removable, for the probe to
- * read and remove as the agent starts.
- */
-function caseSandboxProfile(dir: string): string {
-  const own = realpathSync(dir)
-  const paths = [own, realpathSync(tmpdir())].map(p => `(subpath ${JSON.stringify(p)})`).join(' ')
-  const caseFolder = '/inbox-agent-eval-[^/]+'
-  const files = `${caseFolder}/(${HARNESS_NAMES})$`
-
-  return [
-    '(version 1)(allow default)',
-    `(deny file-write*)(allow file-write* ${paths} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))`,
-    `(deny file-read-data (regex #"${caseFolder}/?$") (regex #"${files}"))`,
-    `(allow file-read-data (literal ${JSON.stringify(`${own}/state.json`)}))`,
-    `(deny file-write-unlink (regex #"${files}"))`,
-    `(allow file-write-unlink (literal ${JSON.stringify(`${own}/state.json`)}))`,
-  ].join('')
+  return buildSandboxProfile(realpathSync(dir), {
+    runnerHome: home,
+    extraDenySubpaths,
+    allowReadLiterals,
+    allowReadSubpaths,
+  })
 }
 
 /**
@@ -130,8 +144,9 @@ function caseSandboxProfile(dir: string): string {
  * omp's shell reaches no server on the runner's machine, as Claude Code has no shell and Codex's read-only sandbox has
  * no network. agy keeps no network limit, since agy may talk to its own local server.
  */
-export const ompSandboxProfile = (dir: string): string =>
-  caseSandboxProfile(dir) + '(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "*:443"))'
+export const ompSandboxProfile = (dir: string, program = 'omp'): string =>
+  caseSandboxProfile(dir, program) +
+  '(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "*:443"))'
 
 /**
  * `caseSandboxProfile` with a narrowed form of the pseudo-terminal rule in macOS's application.sb, since agy's
@@ -140,8 +155,8 @@ export const ompSandboxProfile = (dir: string): string =>
  * pseudo-terminal the process opened. Apple's rule also allows the rest of `file-write*` on both, such as a change of
  * owner or mode, which a shell command needs on neither.
  */
-export const agySandboxProfile = (dir: string): string =>
-  caseSandboxProfile(dir) +
+export const agySandboxProfile = (dir: string, program = 'agy'): string =>
+  caseSandboxProfile(dir, program) +
   '(allow file-write-data (literal "/dev/ptmx"))' +
   '(allow file-write-data (require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty")))'
 
@@ -163,6 +178,12 @@ export function assertOmpSawNoHarness(events: OmpEvent[]) {
   )
   if (leak)
     throw new IsolationError(`an omp run named a harness file: ${JSON.stringify(leak.message?.content).slice(0, 300)}`)
+}
+
+/** Throws when an omp run's tool calls or tool results reference the runner's home folder. */
+export function assertOmpUsedOnlyProbe(events: Record<string, any>[]) {
+  const leak = checkOmpRunnerHome(events, homedir())
+  if (leak) throw new IsolationError(leak)
 }
 
 /**

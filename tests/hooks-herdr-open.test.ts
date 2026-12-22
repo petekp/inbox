@@ -61,7 +61,7 @@ test('in a Herdr app terminal, /inbox and Open inbox open the Herdr panel beside
   expect(w.panesOpened).toEqual([])
 })
 
-test('in a Herdr app terminal, a split Herdr refuses opens the pane and says why, and /inbox demo and Open inbox in a demo stay in the pane', async ($, on) => {
+test('in a Herdr app terminal, a split Herdr refuses opens the pane and says why, and /inbox here, /inbox demo and Open inbox in a demo stay in the pane', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], APP_TERMINAL)
   w.ghAnswers = [
@@ -78,6 +78,9 @@ test('in a Herdr app terminal, a split Herdr refuses opens the pane and says why
   )
   expect(w.panesOpened).toEqual(['inbox'])
   w.ran = []
+  w.panesOpened = []
+  await $.command.run({ command: 'inbox', args: 'here' } as never)
+  expect(w.panesOpened).toEqual(['inbox'])
   await $.command.run({ command: 'inbox', args: 'demo' } as never)
   const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   await band.press({ key: 'open-inbox' })

@@ -1,6 +1,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { runUpdates } from '../core/runtime/session-host'
+import { endTurn, notePrompt, startTurn } from '../core/runtime/session-turns'
 import { statusCallPrompt } from '../core/runtime/status-records'
 import type { StatusExchange } from '../core/runtime/status-records'
 import { statusPage } from '../core/view/status-page'
@@ -13,6 +15,7 @@ import { LIMITS } from '../evals/model-agents'
 import { ANTIGRAVITY } from '../antigravity/src/texts'
 import { systemText } from '../core/domain/ledger-prompt'
 import { hostStatusSystem } from '../core/domain/status-prompt'
+import { NO_FACTS } from '../evals/replays/builders'
 import { singleTask } from '../evals/replays/single-task'
 import { replayRecorded } from '../evals/status-recorded'
 import { goalMetNext } from '../evals/replays/goal-met-next'
@@ -22,6 +25,7 @@ import { RULES } from '../evals/status-rules'
 import { subject, statusOf, sessionOf, baseScene, contextOf } from './status-evals-scene-base'
 import { SCENES } from './status-evals-scenes'
 import { PATH_SCENES } from './status-evals-scene-paths'
+import { fakeHost } from './session-fake-host'
 import { GOOD_RUNS } from './status-evals-runs'
 import { OTHER_GOOD_RUNS } from './status-evals-other-runs'
 import { BAD_RUNS } from './status-evals-bad-runs'
@@ -232,6 +236,38 @@ test("an agy run's ledger and Status calls read the Antigravity host's system te
   })
   expect(systems.get('ledger')).toEqual(new Set([systemText(ANTIGRAVITY)]))
   expect(systems.get('status')).toEqual(new Set([hostStatusSystem(ANTIGRAVITY)]))
+})
+
+test('an unanswered question expires on the same prompt in the replay and the product', async () => {
+  const ask = 'May I email the release notes to the customer?'
+  const steps = Array.from({ length: 15 }, (_, at) => ({
+    at,
+    label: String(at),
+    call: {
+      kind: 'reply' as const,
+      person: at === 1 ? null : `Check topic ${at}`,
+      reply: at ? 'No change.' : ask,
+      activity: [],
+    },
+  }))
+  const answers = steps.flatMap(({ at }) => [
+    at ? 'NONE' : `NEW: decide | - | ${ask} | Send / Wait | - | -`,
+    'NO CHANGE',
+  ])
+  const replay = { name: 'expiry', about: ask, hasLedgerCalls: true, start: { ledger: {}, facts: NO_FACTS }, steps }
+  const results = await runReplay(replay, { agent: 'claude', ask: scripted(answers) })
+  const { host } = fakeHost(async () => answers.shift() ?? null)
+  for (const { at, call } of steps) {
+    host.now = () => minutes(at)
+    await host.update(s => {
+      const next = call.person === null ? startTurn(s) : notePrompt(host.names, s, call.person, false, null).state
+      return endTurn(host.names, next, call.reply, false)
+    })
+    await runUpdates(host)
+    expect(results[at]?.session.ledger).toEqual((await host.read()).ledger)
+  }
+  expect(results.at(-2)?.session.ledger.items[0]?.ask).toBe(ask)
+  expect(results.at(-1)?.session.ledger.closed[0]?.how).toBe('expired')
 })
 
 test('an optional timed-out retry keeps the first milestone completion in live and saved-run grades', async () => {

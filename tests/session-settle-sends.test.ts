@@ -412,7 +412,7 @@ test('the inbox note leaves out an answer until the message that carries it arri
   const arrives = async (text: string) => {
     let notes: string[] = []
     await host.update(s => {
-      const r = notePrompt(CLAUDE_CODE, s, text, false)
+      const r = notePrompt(CLAUDE_CODE, s, text, false, null)
       notes = r.notes
       return r.state
     })

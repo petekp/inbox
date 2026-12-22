@@ -1,6 +1,7 @@
-import type { Hook } from 'claude-code'
+import type { ApiContentBlock, Hook } from 'claude-code'
 
 import type { Session } from '../../types'
+import { modDelegateRead } from './mod-delegate'
 import { delegateRef, noticeApplied, taskNotice } from '../../core/domain/children'
 import { SIGNED_IN_OUTPUT, commandRowLine, readCommandRow, slashCommandOutput } from './claude'
 import { withExplanationAwaited, withExplanationReply } from './explanation-reply'
@@ -21,7 +22,7 @@ import { setStop } from './mod-turns'
 import { updateLedger } from './mod-updates'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { tasksRunBy } from '../../core/domain/reply-parse'
-import { messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
+import { compacted, messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { withSignInEnded } from '../../core/runtime/call-record'
@@ -56,16 +57,22 @@ async function notePrompt(
     isOwnTurn?: boolean
   } = {},
 ): Promise<string[]> {
-  const [now, isShown] = await Promise.all([m.clock.now(), isPaneShown(m)])
+  const owner = currentOwner()
+  const [now, isShown, leftInbox, delegate] = await Promise.all([
+    m.clock.now(),
+    isPaneShown(m),
+    inboxTextLeft(m),
+    modDelegateRead(m.herdr, m, owner.id),
+  ])
   await m.atoms.away.update(a => ({ ...a, lastActiveAt: now, isAway: false }))
   let notes: string[] = []
   let arrival: string | null | undefined
-  const owner = currentOwner()
   await m.commit(owner, s => {
-    const matched = match(s)
+    const matched = match(s.told.inbox !== null && s.told.inbox === leftInbox ? compacted(s) : s)
     arrival = matched.sentBy?.deliveryId
     const lastActions = withExplanationAwaited(s.lastActions, matched.state.lastActions, isOwnTurn)
-    const r = recordPrompt(CLAUDE_CODE, { ...matched.state, lastActions }, text, isShown, matched.sentBy, personSource)
+    const before = { ...matched.state, lastActions }
+    const r = recordPrompt(CLAUDE_CODE, before, text, isShown, matched.sentBy, personSource, delegate)
     notes = r.notes
     return isTyped ? messageTyped(r.state, now) : r.state
   })
@@ -89,6 +96,33 @@ async function closeTasksRunBy(m: Mod, command: string) {
     ran.reduce((after, item) => closeItem(after, item.id, { how: 'done', outcome: 'you ran it' }, now), l),
   )
 }
+
+/**
+ * The inbox text the agent last read, when the conversation no longer holds it, as after a compaction. On Team, Enterprise
+ * and managed sign-ins the engine's security guard skips a user mod's `session.compact` hook, so the mod reads the messages
+ * the next request is built from.
+ */
+async function inboxTextLeft(m: Mod): Promise<string | null> {
+  const { inbox } = (await m.atoms.session.read()).told
+  if (inbox === null) return null
+  const messages = await m.conversation.requestMessages().catch(() => null)
+  const isHeld = (messages ?? []).some(message =>
+    message.content.some(block => blockTexts(block).some(t => t.includes(inbox))),
+  )
+
+  return messages === null || isHeld ? null : inbox
+}
+
+/** A block's text. A prompt sent after a tool's result reaches the request inside that `tool_result` block's `content`. */
+function blockTexts(block: ApiContentBlock): string[] {
+  const { text, content } = block
+  if (typeof text === 'string') return [text]
+  if (typeof content === 'string') return [content]
+  return Array.isArray(content) ? content.flatMap(inner => (isBlock(inner) ? blockTexts(inner) : [])) : []
+}
+
+const isBlock = (value: unknown): value is ApiContentBlock =>
+  typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
 
 /**
  * A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's.

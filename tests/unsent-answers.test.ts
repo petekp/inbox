@@ -49,7 +49,7 @@ async function answeredDeploy(isDeliveryHeldUntilRun = true) {
   const arrive = async () => {
     const [message] = sent
     if (!message) throw new Error('the answer was not sent')
-    await host.update(s => notePrompt(CLAUDE_CODE, s, message, false).state)
+    await host.update(s => notePrompt(CLAUDE_CODE, s, message, false, null).state)
   }
 
   return { host, id, call, settle, arrive, whileSending }

@@ -8,6 +8,7 @@ import type { RowCase } from '../../tests/row-part-cases'
 import { drawLine } from '../src/panel-draw'
 import { entriesOf } from '../src/panel-entries'
 import { INITIAL_UI } from '../src/panel'
+import { pageNesting } from '../src/panel-page'
 import { linesOf } from '../src/panel-lines'
 import { NOW, screenOf, style, withCursorOn } from './panel-harness'
 
@@ -35,7 +36,7 @@ function drawnBlankRows(c: RowCase, row: RowView): number {
   const line = linesOf(entriesOf(shown, ui, tab, NOW)).find(l => l.id === row.id)!
   const width = c.isWide ? WIDE : NARROW
 
-  return drawLine(line, true, { screen: shown, ui, width, now: NOW, style })
+  return drawLine(line, true, { screen: shown, ui, width, now: NOW, style, nesting: pageNesting(width) })
     .slice(1)
     .filter(l => l.trim() === '').length
 }

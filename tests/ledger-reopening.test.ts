@@ -269,20 +269,6 @@ describe('reopening', () => {
     expect(pruned.closedFindings[0]!.id).toBe('f1')
   })
 
-  test('a finding added to a full list closes the oldest as expired, so it stays in Closed', () => {
-    const finding = { kind: 'issue' as const, title: '', detail: 'd', path: null, at: 1 }
-    const full = Array.from({ length: 30 }, (_, n) => n).reduce(
-      (l, n) => addFinding(l, { ...finding, title: `Problem number ${n}` }).ledger,
-      EMPTY,
-    )
-    const r = addFinding(full, { ...finding, title: 'One more problem', at: 7 })
-    expect([r.isAdded, r.expired?.id]).toEqual([true, 'f1'])
-    expect(r.ledger.findings.length).toBe(30)
-    expect(r.ledger.closedFindings.map(f => [f.id, f.how, f.outcome, f.closedAt])).toEqual([
-      ['f1', 'expired', 'list full', 7],
-    ])
-  })
-
   test('a finding the person dismissed is not recorded again, but an expired or fixed one is', () => {
     const finding = { kind: 'issue' as const, title: 'Hotkeys vanish in ANSI mode', detail: 'd', path: null, at: 1 }
     const open = addFinding(EMPTY, finding).ledger

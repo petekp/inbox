@@ -55,7 +55,7 @@ const copyEl = (key: string, text: string, p: Paint): Element =>
     .left(0)
     .w_full()
     .opacity(0)
-    .on_size_change((size, cx) => p.measure(key, size, cx, true))
+    .on_size_change(p.sizeReport(key, true))
     .child(text)
 
 /** A short title's text: on one line with an ellipsis, on a line and a cut line, clipped to its lines, or wrapped. */

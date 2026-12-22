@@ -27,7 +27,7 @@ test("a done milestone that takes its fold keeps its line's element, and its wor
     await reread()
     assert.equal(movedEl('goal-m1') === line, true, "the milestone's line is drawn on a new element")
     assert.ok(
-      fades.some(f => f.to === 0 && holds('s4')(f.el)),
+      fades.some(f => f.to === 0 && holds('s12')(f.el)),
       "the milestone's work rows do not fade out",
     )
   }, context)
