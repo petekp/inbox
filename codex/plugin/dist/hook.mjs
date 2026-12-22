@@ -130,10 +130,10 @@ var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) 
 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
-var previewsLabel = (there) => there === null ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+var previewsLabel = (there) => there === null || there.canOpenFiles ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
 function previewEffects(item, there = null) {
   if (!item.previewPage) return [];
-  return there === null ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
 
 // ../core/domain/press-labels.ts
@@ -294,6 +294,9 @@ function duration(ms) {
 }
 function ago(ms) {
   return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
+}
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
 }
 function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" });
@@ -1255,7 +1258,7 @@ function prSteps(item, { tracked, repo }) {
   return [{ label, step: links }];
 }
 function helpThere(help, there) {
-  const copy = help.kind === "open" ? pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
+  const copy = help.kind === "open" ? there.canOpenFiles ? null : pathCopy(help.path, baseName(help.path), there) : help.kind === "link" ? linkCopy(help.url, help.name ?? linkName(help.url)) : null;
   return copy ? { kind: "copy", ...copy } : help;
 }
 function stepThere(s, there) {
@@ -2361,9 +2364,6 @@ function checkCounts(pr) {
 }
 function threadsWaiting(count) {
   return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
-}
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
 }
 function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
@@ -4867,7 +4867,7 @@ function lastThere(last, row) {
   const step = stepIndex === void 0 ? null : Number(stepIndex);
   const hostLabel = step === null ? void 0 : row.steps[step]?.hostLabel;
   const matchesStep = hostLabel !== void 0 && (last.kind === "local" ? hostLabel === last.text : result.action === action && result.parts.some((p) => p.kind === "open"));
-  const isDrawnOtherwise = action === "previews" || matchesStep;
+  const isDrawnOtherwise = action === "previews" && !row.otherMachine.canOpenFiles || matchesStep;
   if (!isDrawnOtherwise) return last;
   const error = result.parts.find((p) => p.error !== null)?.error ?? null;
   const press = step === null ? { action: "previews" } : { action: "step", step };
@@ -5682,7 +5682,7 @@ var STORED_KEYS = /* @__PURE__ */ new Set([
   "finding",
   "option"
 ]);
-function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null) {
+function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canScrollConversation = false, inputs = NO_SYNC_INPUTS, otherMachine = null, versionsOf = s) {
   const l = s.ledger;
   const lastActions = withoutStalePending(s.lastActions, now);
   const sync = viewSync(s, now, inputs);
@@ -5714,7 +5714,7 @@ function sessionView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, canSc
     statusPage: statusPage(s, now, sync.turn, collapsed),
     sync,
     drawnVersions: drawnVersions(
-      s,
+      versionsOf,
       rowIds,
       prs.drawn.map((d) => d.pr)
     )
@@ -5833,8 +5833,8 @@ function toSummaryRowFeedback(row, s) {
 }
 function toSummaryAsk(s, row, view, openDialog) {
   const item = row.item;
-  const underAsk = item?.context ?? item?.instructions;
   const isDialog = row.type === "dialog";
+  const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
   const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
   const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
   const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
@@ -5849,7 +5849,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
     desktopOnly,
-    at: row.at ?? s.presence.lastReplyAt ?? 0,
+    at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,

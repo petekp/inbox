@@ -98,7 +98,8 @@ const STORED_KEYS: ReadonlySet<string> = new Set([
 
 /**
  * What every look draws for session `s`, with every other text in it drawable, as `drawableText` says. `otherMachine`
- * is the Herdr machine the session runs on, when a look on another computer shows it.
+ * is the Herdr machine the session runs on, when a look on another computer shows it. `versionsOf` is the session a host
+ * checks a press against, which each row's version is hashed from.
  */
 export function sessionView(
   s: Session,
@@ -109,6 +110,7 @@ export function sessionView(
   canScrollConversation = false,
   inputs: SyncInputs = NO_SYNC_INPUTS,
   otherMachine: OtherMachine | null = null,
+  versionsOf: Session = s,
 ): SessionView {
   const l = s.ledger
   const lastActions = withoutStalePending(s.lastActions, now)
@@ -143,7 +145,7 @@ export function sessionView(
     statusPage: statusPage(s, now, sync.turn, collapsed),
     sync,
     drawnVersions: drawnVersions(
-      s,
+      versionsOf,
       rowIds,
       prs.drawn.map(d => d.pr),
     ),

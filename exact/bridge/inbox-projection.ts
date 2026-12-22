@@ -15,7 +15,6 @@ import { footerError } from '../../core/view/view'
 import { projectRowGroups } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import { sessionView } from '../../core/view/session-view'
-import { withRowVersionsOf } from '../../core/view/press-preconditions'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -63,7 +62,7 @@ export async function projectInbox(
   preferences: ViewPreferences,
 ) {
   const collapsedView = collapseProjection(state, preferences, now)
-  const drawn = withDialogRow(
+  const view = withDialogRow(
     sessionView(
       collapsedView.state,
       now,
@@ -78,11 +77,11 @@ export async function projectInbox(
         isDemo: false,
       },
       source.otherMachine ?? null,
+      source.published,
     ),
     source.openDialog ?? null,
     source.agent,
   )
-  const view = withRowVersionsOf(drawn, source.published)
   const allowed = new Map<string, AllowedAction>()
   const versions = new Map(
     await Promise.all(
