@@ -306,7 +306,13 @@ export async function desktopView(
   const viewer = read.viewers?.[viewerId]
   const active = viewer && !viewer.released && viewer.expiresAt > read.serverNow
   const holds = active
-    ? { ...NO_HOLDS, replies: viewer.replies, shownSince: viewer.shownSince, listInput: viewer.listInput }
+    ? {
+        ...NO_HOLDS,
+        replies: viewer.replies,
+        ...(viewer.drafted !== undefined ? { drafted: viewer.drafted } : {}),
+        shownSince: viewer.shownSince,
+        listInput: viewer.listInput,
+      }
     : { ...NO_HOLDS, shownSince }
   const durable = process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
   const projected = await projectInbox(

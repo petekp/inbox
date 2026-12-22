@@ -4,7 +4,7 @@ import { TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
 import {
   DARK_TONES,
   fadedOver,
-  faintOver,
+  faintAtContrast,
   LIGHT_TONES,
   MUTED_TEXT,
   FILLED_HOVER_STEP,
@@ -15,9 +15,10 @@ import {
 } from '../../core/view/tones'
 import { resolve } from 'node:path'
 
+const MIN_TEXT_CONTRAST = 4.5
 const lightDark = (light: string, dark: string) => `light-dark(${light}, ${dark})`
 
-function buildForma(): string {
+export function buildForma(): string {
   const lightBg = '#ffffff'
   const darkBg = THEME_BACKGROUND.dark
   const lightInk = '#1f1f1f'
@@ -64,6 +65,8 @@ function buildForma(): string {
     'forma brand',
     '',
     'theme',
+    `  secondary-label = ${lightDark(lightMuted, darkMuted)}`,
+    `  AccentColor = ${lightDark(LIGHT_TONES.key, DARK_TONES.key)}`,
     `  surface.bg = ${lightDark(lightBg, darkBg)}`,
     `  surface.rail = ${lightDark('#f7f7f8', '#1c1c1e')}`,
     `  surface.raised = ${mix(0.09, 0.11)}`,
@@ -80,7 +83,7 @@ function buildForma(): string {
     `  ink.primary = ${lightDark(lightInk, darkInk)}`,
     `  ink.supporting = ${lightDark(supportingOver(lightMuted, lightInk), supportingOver(darkMuted, darkInk))}`,
     `  ink.muted = ${lightDark(lightMuted, darkMuted)}`,
-    `  ink.faint = ${lightDark(faintOver(lightMuted, lightBg), faintOver(darkMuted, darkBg))}`,
+    `  ink.faint = ${lightDark(faintAtContrast(lightMuted, lightSelected, MIN_TEXT_CONTRAST), faintAtContrast(darkMuted, darkSelected, MIN_TEXT_CONTRAST))}`,
     `  ink.age = ${lightDark(fadedOver(lightMuted, lightBg, 0.9), fadedOver(darkMuted, darkBg, 0.85))}`,
     `  ink.on-primary = ${lightDark(lightBg, darkBg)}`,
     ...toneTokens,

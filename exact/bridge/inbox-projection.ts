@@ -105,6 +105,7 @@ export async function projectInbox(
       ]),
     )
     .digest('hex')
+  const earlier = preferences.earlier ?? []
   const groups = projectRowGroups(
     binding,
     view,
@@ -115,12 +116,13 @@ export async function projectInbox(
     collapsedView.offer,
     source.agent,
     source.isSendHeld === true,
+    earlier,
   )
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
       tab,
       agent: source.agent,
-      drawn: listed.reduce((n, group) => n + group.rows.length + group.closedAll.length, 0),
+      drawn: listed.reduce((n, group) => n + group.rows.length + group.closed.length, 0),
       hasBlocker: source.waiting,
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
@@ -186,6 +188,7 @@ export async function projectInbox(
           actions: source.durable ? remoteActions : [],
         },
         source.isSendHeld === true,
+        earlier,
       ),
       asksBadge:
         tabBadge('needsYou', { needsYou: view.needsYou.count, findings: view.findings.count, prs: view.prs.count }) ??
@@ -246,7 +249,6 @@ export function finalizeSessionSnapshot(
       ...group,
       rows: rows(group.rows),
       closed: group.closed.map(row => ({ ...row, actions: buttons(row.actions) })),
-      closedAll: group.closedAll.map(row => ({ ...row, actions: buttons(row.actions) })),
       actions: buttons(group.actions),
     }))
   const projection = {
@@ -259,6 +261,7 @@ export function finalizeSessionSnapshot(
         disabled: control.disabled || (readOnly && control.href === ''),
       })),
     })),
+    prClosed: snapshot.prClosed.map(row => ({ ...row, actions: buttons(row.actions) })),
     statusGoalKey: readOnly ? '' : snapshot.statusGoalKey,
     statusActions: snapshot.statusActions.map(a => ({ ...a, disabled: a.disabled || readOnly })),
     asks: rows(snapshot.asks),
@@ -274,6 +277,7 @@ export function finalizeSessionSnapshot(
     rowVersion: renderVersion([
       projection.askGroups,
       projection.findingGroups,
+      projection.prClosed,
       projection.readOnly,
       projection.connected,
     ]),

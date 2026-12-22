@@ -115,7 +115,7 @@ members App
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=activePlace.folds.includes(id) ? activePlace.folds.filter(x => x != id) : activePlace.folds.concat([id]), earlier=activePlace.earlier.filter(x => x != id))])
     navigationRevision = navigationRevision + 1
   action showEarlier(id: string)
-    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, earlier=activePlace.earlier.filter(x => x != id).concat([id]))])
+    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, earlier=activePlace.earlier.concat([id]))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
     helpShown = false

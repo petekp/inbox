@@ -49,12 +49,20 @@ test('Herdr scoped Asks and Status omit age when a dialog ask has no known times
   const asks = drawScopedScreen({ view: scoped, tab: 'needsYou', selectedKey: null, now, lookup: () => undefined })
   const rows = asks.blocks.filter(b => b.kind === 'row')
   const first = rows[0]
+  const second = rows[1]
   expect(first?.kind === 'row' ? first.title : '').toBe('Allow git status?')
+  expect(first?.kind === 'row' ? first.mark : null).toEqual({ text: '◆', tone: 'needsYou', isRunning: false })
   expect(first?.kind === 'row' ? first.age : 'missing').toBeNull()
+  expect(second?.kind === 'row' ? second.mark : null).toEqual({ text: '!', tone: 'error', isRunning: false })
   expect(asks.selectedKey).toBe(first?.id ?? null)
   expect(first?.kind === 'row' && first.body.some(l => l.text === "Allow or deny it in Claude's dialog.")).toBe(true)
 
   const status = drawScopedScreen({ view: scoped, tab: 'overview', selectedKey: null, now, lookup: () => undefined })
   const statusAskRow = status.blocks.find(b => b.kind === 'row' && b.title === 'Allow git status?')
   expect(statusAskRow?.kind === 'row' ? statusAskRow.age : 'missing').toBeNull()
+  expect(statusAskRow?.kind === 'row' ? statusAskRow.mark : null).toEqual({
+    text: '◆',
+    tone: 'needsYou',
+    isRunning: false,
+  })
 })

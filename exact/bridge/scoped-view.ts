@@ -14,6 +14,7 @@ import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/vi
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
+import { textLevelOf } from '../../core/view/status-page-parts'
 import { degradedNotices, type DegradedSource } from '../../core/view/degraded'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
@@ -69,7 +70,6 @@ function makeScopedRowGroup(
     empty,
     rows,
     closed: [],
-    closedAll: [],
     closedLabel: '',
     earlierLabel: '',
     ...heading,
@@ -85,7 +85,7 @@ function projectStatusRows(
   return rows.map(row => {
     if (row.kind === 'quiet') {
       return makeStatusLine(SCOPED_QUIET_FOLD_ID, `Quiet · ${row.count}`, {
-        kind: 'done-fold',
+        kind: 'quiet-fold',
         foldOpen: row.open,
         foldCount: row.count,
         actions: [
@@ -108,11 +108,12 @@ function projectStatusRows(
     if (row.kind === 'ask') {
       const { askRow } = row
       const id = scopedAskId(askRow)
+      const askMark = scopedAskMark(askRow)
       return makeStatusLine(`scoped-status-ask ${askRow.key}`, plainInline(askRow.ask.title), {
         kind: 'ask',
         depth: row.depth,
-        mark: scopedAskMark(askRow).text,
-        color: toneColor('needsYou'),
+        mark: askMark.text,
+        color: toneColor(askMark.tone),
         branch,
         jointBeside,
         ask: id,
@@ -138,7 +139,7 @@ function projectStatusRows(
         mark: row.mark.text,
         color: toneColor(row.mark.tone),
         isMutedName: true,
-        level: 'muted',
+        level: textLevelOf({ mark: row.mark.text }),
         detail: delegate.summary ? plainInline(delegate.summary) : '',
         running: row.mark.isRunning,
         branch,
@@ -451,8 +452,13 @@ export function projectScopedSnapshot(input: {
       findsEmpty?.hint ?? (scoped.counts.sessions > 0 ? 'Observations across active sessions appear here.' : ''),
     prLines,
     prNotice: '',
+    prNoticeTone: '',
+    prNoOpenText: '',
     prEmptyTitle: prsEmpty?.title ?? '',
     prEmptyHint: prsEmpty?.hint ?? '',
+    prClosed: [],
+    prClosedLabel: '',
+    prEarlierLabel: '',
     asksBadge: tabBadge('needsYou', tabCounts) ?? '',
     findsBadge: tabBadge('findings', tabCounts) ?? '',
     prsBadge: tabBadge('prs', tabCounts) ?? '',
@@ -470,9 +476,7 @@ export function projectScopedSnapshot(input: {
     statusTitle: scopeName,
     statusDetail: `${plural(scoped.counts.sessions, 'session', 'sessions')} · ${scoped.counts.running} running · ${scoped.counts.asks} waiting`,
     statusNotes: [],
-    statusOffer: '',
     statusHeadingActions: [],
-    statusOfferActions: [],
     statusActions: [],
     statusRows,
     statusVersion: renderVersion(statusRows),

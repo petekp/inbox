@@ -86,7 +86,7 @@ test('scope:all omits ended ghosts from Status, folds Quiet · N behind toggle-f
   })
   expect(foldedAll.view.statusRows.some(r => r.title.includes('Ended Ghost'))).toBe(false)
   const quietFoldRow = foldedAll.view.statusRows.find(r => r.id === 'scoped-quiet')
-  expect(quietFoldRow).toMatchObject({ kind: 'done-fold', title: 'Quiet · 1', foldOpen: false, foldCount: 1 })
+  expect(quietFoldRow).toMatchObject({ kind: 'quiet-fold', title: 'Quiet · 1', foldOpen: false, foldCount: 1 })
   expect(foldedAll.view.statusRows.some(r => r.title.startsWith('Quiet Session'))).toBe(false)
 
   const statusPlan = foldedAll.view.foldPlans.find(plan => plan.tab === 'status')

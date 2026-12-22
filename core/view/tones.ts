@@ -119,7 +119,7 @@ export const THEME_TEXT = { dark: '#ececec', light: '#1b1b1b' }
 export const MUTED_TEXT = { dark: '#bdbdbd', light: '#595959' }
 
 /** The WCAG contrast ratio of two opaque `#rrggbb` colors, from 1 to 21. */
-function contrastRatio(a: string, b: string): number {
+export function contrastRatio(a: string, b: string): number {
   const luminance = (hex: string) => {
     const [r = 0, g = 0, bl = 0] = [0, 1, 2].map(i => {
       const c = Number.parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255
@@ -136,19 +136,27 @@ function contrastRatio(a: string, b: string): number {
 export const FAINT_TEXT_CONTRAST = 3
 
 /**
- * The faint text level over `under`: `muted` faded toward `under` until it reads at `FAINT_TEXT_CONTRAST`, or `muted`
- * itself where it already reads at that or less.
+ * `muted` faded toward `under` until it reads at `minContrast`, or `muted` itself where it already reads at that or
+ * less.
  */
-export function faintOver(muted: string, under: string): string {
-  if (contrastRatio(muted, under) <= FAINT_TEXT_CONTRAST) return muted
+export function faintAtContrast(muted: string, under: string, minContrast: number): string {
+  if (contrastRatio(muted, under) <= minContrast) return muted
   let [weaker, stronger] = [0, 1]
   for (let step = 0; step < 16; step++) {
     const share = (weaker + stronger) / 2
-    if (contrastRatio(fadedOver(muted, under, share), under) >= FAINT_TEXT_CONTRAST) stronger = share
+    if (contrastRatio(fadedOver(muted, under, share), under) >= minContrast) stronger = share
     else weaker = share
   }
 
   return fadedOver(muted, under, stronger)
+}
+
+/**
+ * The faint text level over `under`: `muted` faded toward `under` until it reads at `FAINT_TEXT_CONTRAST`, or `muted`
+ * itself where it already reads at that or less.
+ */
+export function faintOver(muted: string, under: string): string {
+  return faintAtContrast(muted, under, FAINT_TEXT_CONTRAST)
 }
 
 /** `hex` at `share` of its strength over `under`, as one opaque color, for a fade a terminal draws in steps. */
