@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname } from 'node:path'
 
 import { EMPTY, upgradeLedger } from '../core/domain/ledger'
 import { CLAUDE_CODE, guidanceText } from '../core/domain/model-text'
@@ -13,7 +12,13 @@ import { agentTools } from '../core/runtime/tools'
 import type { Case } from './agent-checks'
 import { programPath } from './agent-path'
 import { IsolationError } from './eval-errors'
-import { buildSandboxProfile, checkClaudeInit, checkOmpRunnerHome, HARNESS_NAMES, isPathWithin } from './eval-isolation'
+import {
+  buildSandboxProfile,
+  checkClaudeInit,
+  checkOmpRunnerHome,
+  HARNESS_NAMES,
+  nodeAllowReadPaths,
+} from './eval-isolation'
 import { PROBE } from './probe-tools'
 
 export { PROBE }
@@ -122,14 +127,9 @@ function caseSandboxProfile(dir: string, program?: string): string {
       allowReadLiterals.push(...bothPaths(resolved))
     } catch {}
   }
-  const nodePaths = bothPaths(process.execPath)
-  for (const np of nodePaths) {
-    if (denied.some(d => isPathWithin(d, np))) {
-      allowReadLiterals.push(np)
-      const runtimePrefix = dirname(dirname(np))
-      if (!denied.includes(runtimePrefix)) allowReadSubpaths.push(runtimePrefix)
-    }
-  }
+  const nodeAllow = nodeAllowReadPaths(bothPaths(process.execPath), denied)
+  allowReadLiterals.push(...nodeAllow.literals)
+  allowReadSubpaths.push(...nodeAllow.subpaths)
 
   return buildSandboxProfile(realpathSync(dir), {
     runnerHome: home,

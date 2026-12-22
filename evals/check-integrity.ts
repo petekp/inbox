@@ -14,7 +14,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { realHcProblem, safeJoin, writeScripts } from './agent-path'
+import { agySteps } from './agy-plugin'
 import { HostCircuitBreaker } from './eval-budget'
+import { callsStreamMismatch } from './eval-calls-check'
 import { changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { buildSandboxProfile } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, writeResults } from './eval-receipts'
@@ -226,7 +228,26 @@ try {
     }
   }
 
-  // 7. --dry-run exits 0 across model, agent, and status suites with no model calls (status includes embedded ledger calls).
+  // 7. Real antigravity transcript fixture (server renamed to probe) matches calls.jsonl despite agy's toolSummary.
+  const fixturePath = join(root, 'antigravity', 'tests', 'fixtures', 'rec-transcript-root.jsonl')
+  const fixtureSteps = agySteps(readFileSync(fixturePath, 'utf8').replaceAll('mcp_inbox_inbox_', 'mcp_probe_probe_'))
+  const realMatch = callsStreamMismatch(
+    'agy',
+    'probe',
+    [{ tool: 'record', args: { kind: 'finding', title: 'recorder check' } }],
+    fixtureSteps,
+  )
+  if (realMatch !== null) fail(`real agy transcript fixture failed callsStreamMismatch: ${realMatch.message}`)
+  const realTamper = callsStreamMismatch(
+    'agy',
+    'probe',
+    [{ tool: 'record', args: { kind: 'finding', title: 'tampered title' } }],
+    fixtureSteps,
+  )
+  if (realTamper?.kind !== 'tampered')
+    fail(`real agy transcript fixture missed argument tampering: ${JSON.stringify(realTamper)}`)
+
+  // 8. --dry-run exits 0 across model, agent, and status suites with no model calls (status includes embedded ledger calls).
   for (const suite of ['model', 'agent', 'status']) {
     try {
       const out = execFileSync(join(root, 'scripts', 'eval.sh'), ['--suite', suite, '--dry-run'], {

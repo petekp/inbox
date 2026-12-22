@@ -35,6 +35,28 @@ export function isPathWithin(root: string, target: string): boolean {
   return t === r || t.startsWith(`${r}/`)
 }
 
+/**
+ * Computes narrow Seatbelt read allows when `node` itself lives inside a denied subpath (e.g. `~/.local/bin/node`):
+ * allows the exact `node` binary literal and ONLY the sibling `lib` folder beside `bin` (never the whole parent such
+ * as `~/.local`). Returns empty lists when `node` lives outside every denied subpath.
+ */
+export function nodeAllowReadPaths(nodePaths: string[], denied: string[]): { literals: string[]; subpaths: string[] } {
+  const literals: string[] = []
+  const subpaths: string[] = []
+  for (const np of nodePaths) {
+    if (!denied.some(d => isPathWithin(d, np))) continue
+    literals.push(np)
+    const parts = np.replace(/\/+$/, '').split('/')
+    // e.g. /Users/me/.local/bin/node -> /Users/me/.local/lib
+    if (parts.length >= 4 && parts.at(-2) === 'bin') {
+      const libDir = `${parts.slice(0, -2).join('/')}/lib`
+      if (libDir.startsWith('/') && !denied.includes(libDir)) subpaths.push(libDir)
+    }
+  }
+
+  return { literals, subpaths }
+}
+
 type SandboxOptions = {
   /** Absolute runner home directory (literal and/or realpath) to deny reading as a whole subpath. */
   runnerHome?: string
@@ -137,8 +159,10 @@ export function parseStrictJsonl(stdout: string): { events: Record<string, any>[
 export const hasCodexCompletedTurn = (events: Record<string, any>[]): boolean =>
   events.some(e => e.type === 'turn.completed')
 
+// Mirrors the auth/quota/billing/rate-limit stop wordings in `hooks/mod/claude.ts` (cannot import directly because
+// `codex/tsconfig.json` type-checks `evals/` without the `claude-code` module types) plus HTTP outage codes.
 const OUTAGE_PATTERN =
-  /\b(?:http|status(?:\s+code)?|error)\s*[:=]?\s*(?:401|403|429|500|502|503|504)\b|\b(?:401\s+unauthorized|403\s+forbidden|429\s+too\s+many\s+requests|502\s+bad\s+gateway|503\s+service\s+unavailable|504\s+gateway\s+timeout)\b|rate[\s_-]*limit(?:ed|s)?|quota\s+(?:exceeded|reached|exhausted)|spend[\s_-]*cap|insufficient[\s_-]*(?:credit|quota)|billing\s+(?:limit|error|disabled)|not logged in|(?:log|sign)\s*in\s*again|codex login|invalid[\s_-]*api[\s_-]*key|token[\s_-]*expired|authentication\s+(?:failed|error|required)|overloaded_error|api\s+is\s+overloaded/i
+  /\b(?:http|status(?:\s+code)?|error)\s*[:=]?\s*(?:401|403|429|500|502|503|504)\b|\b(?:401\s+unauthorized|403\s+forbidden|429\s+too\s+many\s+requests|502\s+bad\s+gateway|503\s+service\s+unavailable|504\s+gateway\s+timeout)\b|\bhit your\b.*\blimit\b|usage[\s_-]*limit[\s_-]*reached|rate[\s_-]*limit(?:ed|s)?|temporarily limiting requests|request rejected \(429\)|quota\s+(?:exceeded|reached|exhausted)|spend[\s_-]*cap|credit balance (?:is )?too low|account is on hold|out of (?:usage )?credits|insufficient[\s_-]*(?:credit|quota)|billing\s+(?:limit|error|disabled)|\/login\b|login expired|not logged in|(?:log|sign)\s*in\s*again|codex login|invalid[\s_-]*(?:api[\s_-]*key|auth[\s_-]*token)|token[\s_-]*expired|authentication\s+(?:failed|error|required)|overloaded_error|api\s+is\s+overloaded|\boverloaded\b/i
 
 /** Whether an error message reflects auth, quota, rate-limit, spend-cap, or transient provider outage. */
 export const isAuthOrQuotaError = (message: string | null | undefined): boolean =>

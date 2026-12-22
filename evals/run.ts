@@ -25,7 +25,7 @@ import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './e
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { claudeModelMatches, isAuthOrQuotaError } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, sha256, writeResults } from './eval-receipts'
-import { HOSTS, limitMs, selectAgents } from './model-agents'
+import { HOSTS, isOverLimitAnswer, limitMs, selectAgents } from './model-agents'
 import type { Agent } from './model-agents'
 import {
   finish,
@@ -210,7 +210,13 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   const kind = { call: 'ledger', reads: c.catchUp === undefined ? 'reply' : 'catch-up', isRetry: false } as const
   const ask = async (input: string, system: string): Promise<Answer> => {
     if (agent === 'claude') return claudeAsInboxModel(input, system)
-    if (agent === 'codex') return { text: await askCodex(input, system, kind), model: null, outputTokens: null }
+    if (agent === 'codex') {
+      let codexError: string | null = null
+      const text = await askCodex(input, system, kind, r => {
+        if (r.error) codexError = r.error
+      })
+      return { text, model: null, outputTokens: null, ...(codexError ? { error: codexError } : {}) }
+    }
     if (!agy?.ask) throw new Error('the agy route did not start')
     const answer = await agy.ask(input, system, kind)
     return { text: answer.text, model: null, outputTokens: null, error: answer.error }
@@ -231,6 +237,14 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
     costUsd: ledgerCall.costUsd ?? null,
     ledgerMs,
   }
+  const limit = limitMs(agent, kind.reads)
+  if (isOverLimitAnswer(answer, ledgerMs, limit))
+    return {
+      ...base,
+      error: null,
+      failed: [`took ${Math.round(ledgerMs / 1000)} s, past the host's ${limit / 1000} s limit`],
+      masked: [],
+    }
   if (answer === null) {
     const error = ledgerCall.error ?? `${agent} gave no answer`
 
@@ -245,14 +259,6 @@ async function once(agent: Agent, c: Case, n: number): Promise<Result> {
   }
   if (agent === 'claude' && !claudeModelMatches(CLAUDE_MODEL, model))
     return { ...base, error: `claude ran ${model ?? 'unknown model'}, not ${CLAUDE_MODEL}`, failed: [], masked: [] }
-  const limit = limitMs(agent, kind.reads)
-  if (ledgerMs > limit)
-    return {
-      ...base,
-      error: null,
-      failed: [`took ${Math.round(ledgerMs / 1000)} s, past the host's ${limit / 1000} s limit`],
-      masked: [],
-    }
   const parsed = parseReply(answer, c.catchUp ?? ex)
   if (parsed === null) return { ...base, error: null, failed: ['no answer the mod can read'], masked: [] }
   const applied =
@@ -311,7 +317,7 @@ const verdict = report(agents, cases, judged, runs, MIN, readBaselines(about.sui
   const agent = agents.find(a => a === name)
   if (agent === undefined) throw new Error(`the report named an agent this run did not select: ${name}`)
   const limit = limitMs(agent, c.catchUp === undefined ? 'reply' : 'catch-up')
-  const slow = runs.filter(r => (r.ledgerMs ?? r.durationMs) > limit).length
+  const slow = runs.filter(r => isOverLimitAnswer(r.answer, r.ledgerMs ?? r.durationMs, limit)).length
   const notes = [
     masked > 0 ? `${masked} NEW lines dropped by the code` : '',
     slow > 0 ? `${slow} slower than the host's ${limit / 1000} s limit` : '',

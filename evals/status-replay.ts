@@ -107,6 +107,7 @@ export type CallAnswer = {
   /** Elapsed time of the final attempt itself (excluding transport retry backoff). */
   callMs?: number
   outcome?: CallOutcome
+  error?: string | null
 }
 
 /** One model call with `system` as its system text. `kind` says which of the inbox model's calls it is. */
@@ -141,6 +142,8 @@ export type CallLog = {
   overLimit: string | null
   /** Classified outcome of the final attempt (omitted on legacy receipts). */
   outcome?: CallOutcome
+  /** Transport, auth, budget, or cut-reply error when the call failed before producing a reply. */
+  error?: string | null
   /** SHA-256 of the prompt sent on the final attempt (omitted in `node:`-free tests and legacy receipts). */
   promptSha?: string
 }
@@ -243,6 +246,7 @@ async function timed(
     costUsd: answer.costUsd ?? null,
     overLimit,
     outcome,
+    ...(answer.error ? { error: answer.error } : {}),
     ...(deps.hash ? { promptSha: deps.hash(prompt) } : {}),
   }
 

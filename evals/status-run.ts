@@ -17,7 +17,7 @@ import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './e
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { isAuthOrQuotaError } from './eval-isolation'
 import { provenance, resultsPath, sha256, writeResults } from './eval-receipts'
-import { HOSTS, limitMs } from './model-agents'
+import { HOSTS } from './model-agents'
 import type { Agent } from './model-agents'
 import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
@@ -27,6 +27,7 @@ import { factsText } from './status-facts'
 import { judgePrompt, mistakeKind, pageMistakes, pageSetProblems, parseJudgeAnswer } from './status-judge'
 import type { JudgePageSet, JudgeVerdict } from './status-judge'
 import { judgeSystemText, readJudgePages } from './status-judge-text'
+import { createStatusModelCall } from './status-model-call'
 import { runReplay } from './status-replay'
 import type { CallAnswer, ModelCall, Replay } from './status-replay'
 import { statusSelection } from './status-selection'
@@ -243,19 +244,8 @@ if (agents.includes('codex') && !existsSync(join(codexHome, 'auth.json'))) {
 const codexData = mkdtempSync(join(tmpdir(), 'inbox-eval-'))
 const askCodex = codexAsk(run, codexCli, codexData, codexHome, { strictHome: true, keepSignIn: false })
 
-class CutReplyError extends Error {}
-class BudgetLimitError extends Error {}
-
 const statusCalls: Record<Agent, number> = { claude: 0, codex: 0, agy: 0 }
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
-/**
- * The agent's model call. A call that gives nothing before the host's time limit failed outside the model, so it is
- * tried again from the same prompt, and then throws, so the run cannot be graded. One past the limit is the host's to
- * drop. A reply cut at the output cap throws at once, with no retry and whatever the time, since the mod applies it and
- * the stand-in cannot return it. Each Status call, a re-ask or a retry included, counts toward its model's
- * `STATUS_CALLS_MAX`.
- */
 function modelCall(agent: Agent): ModelCall {
   const ask = async (
     prompt: string,
@@ -263,8 +253,14 @@ function modelCall(agent: Agent): ModelCall {
     kind: CallKind,
   ): Promise<CallAnswer & { error?: string | null; isCut?: boolean }> => {
     if (agent === 'claude') return claudeAsInboxModel(prompt, system)
-    if (agent === 'codex') return { text: await askCodex(prompt, system, kind), model: null, outputTokens: null }
-    if (!agy?.ask) throw new Error('the agy route did not start')
+    if (agent === 'codex') {
+      let codexError: string | null = null
+      const text = await askCodex(prompt, system, kind, r => {
+        if (r.error) codexError = r.error
+      })
+      return { text, model: null, outputTokens: null, ...(codexError ? { error: codexError } : {}) }
+    }
+    if (!agy?.ask) return { text: null, model: null, outputTokens: null, error: 'the agy route did not start' }
     const answer = await agy.ask(prompt, system, kind)
     return {
       text: answer.text,
@@ -274,52 +270,31 @@ function modelCall(agent: Agent): ModelCall {
       ...(answer.error ? { error: answer.error } : {}),
     }
   }
-  const once = async (prompt: string, system: string, kind: CallKind): Promise<CallAnswer> => {
-    const started = Date.now()
-    const answer = await ask(prompt, system, kind)
-    const callMs = answer.callMs ?? Date.now() - started
-    const limit = limitMs(agent, kind.reads)
-    const isWithinTime = callMs <= limit
-    if (answer.isCut) throw new CutReplyError(answer.error ?? `${agent}'s reply was cut at the output cap`)
-    if (answer.text === null && isWithinTime) throw new Error(answer.error ?? `${agent} gave no answer`)
 
-    return {
-      ...answer,
-      callMs,
-      outcome: !isWithinTime
-        ? answer.text === null
-          ? 'timeout'
-          : 'overLimit'
-        : answer.text === null
-          ? 'infraError'
-          : 'delivered',
-    }
-  }
-
-  return async (prompt, system, kind) => {
-    for (let tries = 0; ; tries++) {
-      if (kind.call === 'status' && ++statusCalls[agent] > STATUS_CALLS_MAX) throw overCap(agent)
-      if (!budget.reserve(1)) throw new BudgetLimitError(`call budget exceeded (${budget.max} calls)`)
-      try {
-        return await once(prompt, system, kind)
-      } catch (e) {
-        if (
-          e instanceof CutReplyError ||
-          e instanceof BudgetLimitError ||
-          tries >= CALL_RETRIES ||
-          isAuthOrQuotaError(String(e))
-        )
-          throw e
-        await wait(CALL_RETRY_WAIT_MS * (tries + 1))
-      }
-    }
-  }
+  return createStatusModelCall({
+    agent,
+    ask,
+    breaker,
+    budget,
+    statusCalls,
+    statusCallsMax: STATUS_CALLS_MAX,
+    callRetries: CALL_RETRIES,
+    retryWaitMs: CALL_RETRY_WAIT_MS,
+    wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  })
 }
 
-const overCap = (agent: Agent) => new Error(`${agent} reached ${STATUS_CALLS_MAX} Status calls`)
-
 async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord> {
-  if (statusCalls[agent] >= STATUS_CALLS_MAX) throw overCap(agent)
+  if (statusCalls[agent] >= STATUS_CALLS_MAX)
+    return {
+      ...job(agent, replay, n),
+      error: `${agent} reached ${STATUS_CALLS_MAX} Status calls`,
+      failed: [],
+      attempts: 1,
+      earlier: [],
+      durationMs: 0,
+      steps: [],
+    }
   const steps = await runReplay(replay, {
     agent,
     ask: modelCall(agent),
@@ -350,8 +325,9 @@ async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord>
     blockingFailures(r.rules).map(x => `${stepName(replay, i)} ${x.rule}: ${x.failures.join('; ')}`),
   )
   const opStep = steps.find(s => s.isOperationalFailure)
+  const opDetail = opStep?.calls.find(c => c.error)?.error ?? opStep?.calls.find(c => c.overLimit)?.overLimit
   const error = checkpointProblem(replay, records, values.judge)
-  const incompleteReason = opStep ? `operational failure at "${opStep.label}"` : null
+  const incompleteReason = opStep ? `operational failure at "${opStep.label}"${opDetail ? `: ${opDetail}` : ''}` : null
 
   return {
     ...job(agent, replay, n),

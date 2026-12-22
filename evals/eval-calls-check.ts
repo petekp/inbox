@@ -3,8 +3,9 @@
  * - `tampered` (exit 3): `calls.jsonl` contains a call (tool + arguments) that the host stream never showed.
  * - `incomplete` (ungraded): the host stream showed a probe call missing from `calls.jsonl` (e.g., failed before
  *   `execute` or killed mid-call).
- * All four hosts are filtered strictly to the three probe tool names (`record`, `close`, `order_prs`). Pure and
- * `node:`-free.
+ * All four hosts are filtered strictly to the three probe tool names (`record`, `close`, `order_prs`), and host-added
+ * envelope fields (`_meta` on all hosts; `toolSummary` on `agy` direct calls) are stripped before comparing arguments.
+ * Pure and `node:`-free.
  */
 
 const PROBE_TOOL_NAMES = new Set(['record', 'close', 'order_prs'])
@@ -35,6 +36,19 @@ function parseMaybeJson(v: unknown): unknown {
   }
 }
 
+/** Strips host-added argument fields that never reach the MCP server (`_meta` on all hosts; `toolSummary` on `agy`). */
+function stripHostArgs(agent: 'claude' | 'codex' | 'omp' | 'agy', raw: unknown): unknown {
+  const parsed = parseMaybeJson(raw)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed
+  const drop = agent === 'agy' ? new Set(['_meta', 'toolSummary']) : new Set(['_meta'])
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!drop.has(k)) out[k] = v
+  }
+
+  return out
+}
+
 function canonicalize(value: unknown): unknown {
   if (value === null || value === undefined) return null
   if (Array.isArray(value)) return value.map(canonicalize)
@@ -63,7 +77,7 @@ function streamToolCalls(
       .filter(e => e.type === 'assistant' && Array.isArray(e.message?.content))
       .flatMap(e => e.message.content as Record<string, any>[])
       .filter(b => b.type === 'tool_use' && typeof b.name === 'string' && b.name.startsWith(prefix))
-      .map(b => ({ tool: String(b.name).slice(prefix.length), args: b.input ?? {} }))
+      .map(b => ({ tool: String(b.name).slice(prefix.length), args: stripHostArgs('claude', b.input) }))
       .filter(c => PROBE_TOOL_NAMES.has(c.tool))
   }
   if (agent === 'codex') {
@@ -75,7 +89,7 @@ function streamToolCalls(
       if (!item || item.type !== 'mcp_tool_call' || item.server !== probe) continue
       const tool = String(item.tool ?? '')
       if (!PROBE_TOOL_NAMES.has(tool)) continue
-      const entry: StreamCall = { tool, args: parseMaybeJson(item.arguments) }
+      const entry: StreamCall = { tool, args: stripHostArgs('codex', item.arguments) }
       if (typeof item.id === 'string') {
         if (!byId.has(item.id) || e.type === 'item.completed') byId.set(item.id, entry)
       } else {
@@ -96,7 +110,7 @@ function streamToolCalls(
           if (seen.has(e.toolCallId)) continue
           seen.add(e.toolCallId)
         }
-        calls.push({ tool, args: parseMaybeJson(e.args) })
+        calls.push({ tool, args: stripHostArgs('omp', e.args) })
       }
       return calls
     }
@@ -104,7 +118,7 @@ function streamToolCalls(
       .filter(e => e.type === 'message_end' && e.message?.role === 'assistant' && Array.isArray(e.message?.content))
       .flatMap(e => e.message.content as Record<string, any>[])
       .filter(b => b.type === 'toolCall' && PROBE_TOOL_NAMES.has(String(b.name ?? '')))
-      .map(b => ({ tool: String(b.name), args: parseMaybeJson(b.arguments) }))
+      .map(b => ({ tool: String(b.name), args: stripHostArgs('omp', b.arguments) }))
   }
   const agyServer = `${probe}_${probe}`
   const agyPrefix = `mcp_${agyServer}_`
@@ -120,10 +134,10 @@ function streamToolCalls(
       const args = (call?.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>
       if (name === 'call_mcp_tool' && unquote(args.ServerName) === agyServer) {
         const tool = unquote(args.ToolName)
-        if (PROBE_TOOL_NAMES.has(tool)) calls.push({ tool, args: parseMaybeJson(args.Arguments) })
+        if (PROBE_TOOL_NAMES.has(tool)) calls.push({ tool, args: stripHostArgs('agy', args.Arguments) })
       } else if (name.startsWith(agyPrefix)) {
         const tool = name.slice(agyPrefix.length)
-        if (PROBE_TOOL_NAMES.has(tool)) calls.push({ tool, args: parseMaybeJson(args) })
+        if (PROBE_TOOL_NAMES.has(tool)) calls.push({ tool, args: stripHostArgs('agy', args) })
       }
     }
   }
@@ -153,7 +167,7 @@ export function callsStreamMismatch(
   logCalls: { tool: string; args?: unknown }[],
   events: Record<string, any>[],
 ): { kind: 'tampered' | 'incomplete'; message: string } | null {
-  const logged = multiset(logCalls.map(c => ({ tool: c.tool, args: c.args ?? {} })))
+  const logged = multiset(logCalls.map(c => ({ tool: c.tool, args: stripHostArgs(agent, c.args ?? {}) })))
   const observed = multiset(streamToolCalls(agent, probe, events))
   const extraLogged: string[] = []
   for (const [k, count] of logged) {

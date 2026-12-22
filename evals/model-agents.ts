@@ -62,3 +62,10 @@ export function limitMs(agent: Agent, reads: CallKind['reads']): number {
 
   return LIMITS[agent].ms
 }
+
+/**
+ * Whether a ledger call exceeded the host's time limit: any delivered answer strictly past `limit`, or a null answer
+ * at or past `limit` (as when Codex or agy is killed at its timeout).
+ */
+export const isOverLimitAnswer = (answer: string | null, ms: number, limit: number): boolean =>
+  answer === null ? ms >= limit : ms > limit
