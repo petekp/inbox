@@ -18,7 +18,8 @@ import type { HostBinding } from './binding'
 import type { Result } from '../app.contract'
 import { notTakingPressesBanner } from '../../core/view/press-reading'
 import { isHooksTrust } from '../../core/view/hooks-trust'
-import { herdrSessionTitle } from '../../core/domain/session-tree'
+import { listTerminals } from './core'
+import { terminalNamer } from './terminal-name'
 
 type Snapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion'>
 type AllowedPress = AllowedAction
@@ -88,14 +89,7 @@ export async function currentView(
             canOpenFiles: true,
           }
         : null,
-      name: herdrSessionTitle({
-        explicitTitle: terminal.labels['inbox.title'],
-        where: terminal.labels['where'],
-        title: terminal.title,
-        name: terminal.name,
-        programName: terminal.status?.app,
-        fallback: 'Agent session',
-      }),
+      name: terminalNamer(await listTerminals(binding), binding.source)(terminal),
       connected: terminal.state === 'live',
       waiting: terminal.status?.state === 'waiting',
       writtenAt: read.envelope.writtenAt,

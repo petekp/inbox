@@ -1,6 +1,6 @@
 import { desktopBinding, desktopDirectory, desktopEntry } from './desktop'
 import { findCoordinatorRoots } from './coordinator-roots'
-import { compareDirectoryEntries, federatedScopedView, herdrTerminalName } from './federation'
+import { compareDirectoryEntries, federatedScopedView } from './federation'
 import { bridgeLocalProvider, entryAttention, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
 import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
@@ -21,7 +21,7 @@ import { isSessionFile } from '../../core/view/session-files'
 import { summaryAskCount } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
-import { agentsPerTab } from '../../core/remote/herdr-labels'
+import { terminalNamer } from './terminal-name'
 import { activeBinding, knownAgent, listsAsAgent, supportedAgent, verifiedAgent } from './binding'
 import type { HostBinding, SessionBinding } from './binding'
 import { coreRequest, listTerminals, type Terminal } from './core'
@@ -163,10 +163,7 @@ async function discover() {
     ])
     latestTerminals = terminals
     const isListed = (terminal: Terminal) => listsAsAgent(terminal, selected.source)
-    const tabAgents = agentsPerTab(
-      terminals.filter(t => t.state === 'live'),
-      isListed,
-    )
+    const nameOf = terminalNamer(terminals, selected.source)
     const present = new Set<string>()
     await Promise.all(
       terminals.map(async terminal => {
@@ -200,7 +197,7 @@ async function discover() {
         const entry: Entry = {
           id,
           session,
-          name: herdrTerminalName(terminal, (tabAgents.get(terminal.labels?.['herdr.tab'] ?? '') ?? 0) > 1),
+          name: nameOf(terminal),
           project: old?.project ?? '',
           location: [
             terminal.labels['where'],

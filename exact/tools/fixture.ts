@@ -35,6 +35,8 @@ const agentNames: Record<ClientId, string> = {
 const agent = agentNames[agentHost]
 const programs: Record<ClientId, string> = { 'claude-code': 'claude', codex: 'codex', omp: 'omp', antigravity: 'agy' }
 const terminalTitle = process.env.INBOX_FIXTURE_LONG_AGES === '1' ? '✳ Release planning · Claude' : 'Release planning'
+const isSharedTab = process.env.INBOX_FIXTURE_SHARED_TAB === '1'
+const sharedTabLabels = { 'herdr.tab': 'tb1', where: 'visor / Docs work' }
 const terminal = {
   address: 't1',
   created_ms: 1_700_000_000_000,
@@ -43,13 +45,26 @@ const terminal = {
   state: 'live',
   foreground: { argv: [programs[agentHost]] },
   status: { app: agentHost, state: process.env.INBOX_FIXTURE_OPEN_DIALOG === '1' ? 'blocked' : 'done' },
-  labels: { 'inbox.session': session, 'inbox.title': terminalTitle },
+  labels: isSharedTab
+    ? { 'inbox.session': session, ...sharedTabLabels }
+    : { 'inbox.session': session, 'inbox.title': terminalTitle },
 }
+const terminals = isSharedTab
+  ? [
+      terminal,
+      {
+        ...terminal,
+        address: 't2',
+        title: 'Write the docs',
+        labels: { 'inbox.session': 'neighbor', ...sharedTabLabels },
+      },
+    ]
+  : [terminal]
 await mkdir(bin, { recursive: true })
 await mkdir(join(appHome, 'inbox/sessions'), { recursive: true })
 await writeFile(
   join(bin, 'hc'),
-  `#!${process.execPath}\nconst terminal=${JSON.stringify(terminal)};\nfor await(const line of console){if(!line.trim())continue;const r=JSON.parse(line);const result=r.method==='terminal.list'?{terminals:[terminal]}:r.method==='machine.list'?{machines:[]}:terminal;console.log(JSON.stringify({jsonrpc:'2.0',id:r.id,result}));}\n`,
+  `#!${process.execPath}\nconst terminals=${JSON.stringify(terminals)};const terminal=terminals[0];\nfor await(const line of console){if(!line.trim())continue;const r=JSON.parse(line);const result=r.method==='terminal.list'?{terminals}:r.method==='machine.list'?{machines:[]}:terminal;console.log(JSON.stringify({jsonrpc:'2.0',id:r.id,result}));}\n`,
 )
 await chmod(join(bin, 'hc'), 0o700)
 await writeFile(

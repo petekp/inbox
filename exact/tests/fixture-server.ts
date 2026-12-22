@@ -15,6 +15,7 @@ export async function startFixture(
     trimmed?: boolean
     hooksTrust?: 'modified' | 'removed'
     longAges?: boolean
+    sharedTab?: boolean
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'inbox-client-fixture-'))
@@ -46,6 +47,7 @@ export async function startFixture(
           ...(options.trimmed && { INBOX_FIXTURE_TRIMMED: '1' }),
           ...(options.hooksTrust && { INBOX_FIXTURE_HOOKS_TRUST: options.hooksTrust }),
           ...(options.longAges && { INBOX_FIXTURE_LONG_AGES: '1' }),
+          ...(options.sharedTab && { INBOX_FIXTURE_SHARED_TAB: '1' }),
         },
         stdout: log,
         stderr: log,

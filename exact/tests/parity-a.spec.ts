@@ -482,3 +482,18 @@ test('helpView returns Inbox version on scopes without a live session', async ()
   const scopeHelp = await helpView(SCOPE_ALL_ID)
   expect(scopeHelp.version).toContain('Inbox v')
 })
+
+test('two agents in one Herdr tab keep their own names in the header and in the session list', async () => {
+  const fixture = await startFixture({ sharedTab: true })
+  try {
+    expect(fixture.view.name).toBe('Release planning')
+    const res = await fetch(`${fixture.origin}/api/sessions`)
+    const { entries } = (await res.json()) as Result<'loadSessions'>
+    const names = entries.map(entry => entry.name)
+    expect(names).toContain('Release planning')
+    expect(names).toContain('Write the docs')
+    expect(names).not.toContain('Docs work')
+  } finally {
+    await fixture.stop()
+  }
+})
