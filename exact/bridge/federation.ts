@@ -12,7 +12,8 @@ import { desktopBinding, desktopDirectory } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
 import { projectScopedSnapshot, registerScopedActions } from './scoped-view'
 import { withParents, type HerdrMember } from './session-parents'
-import { UnreadableInbox } from './read-inbox'
+import { MissingInbox, UnreadableInbox } from './read-inbox'
+import { HostUnreachableError } from './remote'
 import { currentView } from './view'
 
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
@@ -219,7 +220,8 @@ export async function federatedScopedView(opts: {
         )
         return
       }
-      if (entry.state === 'disconnected' || entry.state === 'unavailable' || entry.state === 'unsupported') {
+      if (entry.state === 'unsupported' || entry.state === 'unavailable') return
+      if (entry.state === 'disconnected') {
         summaries.push(
           emptyFederatedSummary({
             sessionKey,
@@ -277,25 +279,29 @@ export async function federatedScopedView(opts: {
           addUnreadable(error.unreadable)
           return
         }
-        const why = error instanceof Error ? error.message : 'The Inbox could not be read.'
-        summaries.push(
-          emptyFederatedSummary({
-            sessionKey,
-            sessionId: entry.session,
-            provider: 'herdr',
-            client: entry.agent,
-            host: entry.host,
-            name: entry.name,
-            agent: entry.agent,
-            role: meta?.role ?? null,
-            explicitParentKey: null,
-            nativeParentKey: null,
-            state: 'unreachable',
-            reason: why,
-            now,
-          }),
-        )
-        recordDegraded('herdr', entry.host, why, sessionKey)
+        if (error instanceof MissingInbox) return
+        if (error instanceof HostUnreachableError) {
+          summaries.push(
+            emptyFederatedSummary({
+              sessionKey,
+              sessionId: entry.session,
+              provider: 'herdr',
+              client: entry.agent,
+              host: entry.host,
+              name: entry.name,
+              agent: entry.agent,
+              role: meta?.role ?? null,
+              explicitParentKey: null,
+              nativeParentKey: null,
+              state: 'unreachable',
+              reason: error.message,
+              now,
+            }),
+          )
+          recordDegraded('herdr', entry.host, error.message, sessionKey)
+          return
+        }
+        addUnreadable({ cause: 'read-failed', why: 'could not read session' })
       }
     }),
     desktopDirectory()

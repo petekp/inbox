@@ -1,4 +1,5 @@
 import type { Result, Storage } from './app.contract'
+import { classifyTransportFailure, ConnectionError, helperOlderError } from './client-connection'
 import { isSnapshot, record, strings } from './client-view'
 
 const FILE = 'app:/data/views.json'
@@ -12,7 +13,8 @@ const nextRequest = (key: string) => {
 }
 const statusOf = (error: unknown) =>
   error instanceof Error && 'status' in error && typeof error.status === 'number' ? error.status : null
-const accessRefused = (error: unknown) => [401, 403].includes(statusOf(error) ?? 0)
+const accessRefused = (error: unknown) =>
+  (error instanceof ConnectionError && error.reason === 'access-refused') || [401, 403].includes(statusOf(error) ?? 0)
 const incompatibleHelper = (error: unknown) => [404, 405, 415].includes(statusOf(error) ?? 0)
 type Saved = { origin: string; directory?: Result<'loadSessions'>; views: Result<'loadInbox'>[] }
 const states = new WeakMap<Storage, { loaded: Promise<Saved>; writing: Promise<void>; saved: string }>()
@@ -133,11 +135,11 @@ export async function loadCachedInbox(
     return value
   } catch (error) {
     if (accessRefused(error)) throw error
-    if (incompatibleHelper(error))
-      error = Object.assign(
-        new Error('The Inbox helper on your Mac is older than this app. Update the helper to reconnect.'),
-        { reason: 'helper-version' },
-      )
+    if (!(error instanceof ConnectionError)) {
+      if (incompatibleHelper(error)) error = helperOlderError(statusOf(error))
+      else if ([426, 502, 503, 504].includes(statusOf(error) ?? 0))
+        error = classifyTransportFailure(error, { origin, onLine: true })
+    }
     const saved = await stateFor(storage, origin).loaded
     const prior = saved.origin === origin ? saved.views.find(v => v.key === session) : undefined
     if (prior) return offline(prior, error instanceof Error ? error.message : 'The Inbox is unavailable.')
@@ -163,9 +165,13 @@ export async function loadCachedDirectory(
     if (accessRefused(error)) throw error
     const saved = await stateFor(storage, origin).loaded
     if (saved.origin !== origin || !saved.directory) throw error
+    const reason =
+      error instanceof ConnectionError
+        ? `${error.message} Showing the last loaded sessions.`
+        : 'Can’t reach your hosts. Showing the last loaded sessions.'
     return {
       ...saved.directory,
-      error: 'Can’t reach your hosts. Showing the last loaded sessions.',
+      error: reason,
       entries: saved.directory.entries.map(entry => ({
         ...entry,
         fresh: false,

@@ -359,7 +359,7 @@ export function projectScopedSnapshot(input: {
     expectedDigestOf: input.expectedDigestOf,
   })
 
-  const notices = degradedNotices(scoped.degradedSources)
+  const notices = degradedNotices(scoped.degradedSources, 'exact')
   const textBanner = (id: string, b: Pick<BannerView, 'lead' | 'body' | 'tone'>): Inbox['banners'][number] => ({
     id,
     title: b.lead,

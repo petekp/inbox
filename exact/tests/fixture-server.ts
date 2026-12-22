@@ -3,6 +3,7 @@ import { closeSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Result } from '../app.contract'
+import { VIEW_SCHEMA } from '../wire-schema'
 
 export async function startFixture(options: { protocol?: '1' | '2'; agent?: string; stopped?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'inbox-client-fixture-'))
@@ -50,7 +51,9 @@ export async function startFixture(options: { protocol?: '1' | '2'; agent?: stri
       await Bun.sleep(25)
     }
     if (!session) throw new Error('The isolated fixture did not start.')
-    const view = (await (await fetch(origin + '/api/view?schema=2&session=' + session)).json()) as Result<'loadInbox'>
+    const view = (await (
+      await fetch(`${origin}/api/view?schema=${VIEW_SCHEMA}&session=${session}`)
+    ).json()) as Result<'loadInbox'>
     return { root, origin, session, view, stop }
   } catch (error) {
     await stop()

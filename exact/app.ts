@@ -2,6 +2,13 @@ import { loadSavedNavigation, storeNavigation } from './client-navigation'
 /// <reference path="./clipboard.d.ts" />
 import { loadCachedInbox, loadCachedDirectory } from './client-cache'
 import {
+  appOlderError,
+  classifyHttpFailure,
+  classifyTransportFailure,
+  helperOlderError,
+  isPermanentDiscoveryRefusal,
+} from './client-connection'
+import {
   loadSavedDrafts,
   readPending,
   settlePending,
@@ -12,20 +19,14 @@ import {
 } from './client-recovery'
 import { writeText } from '@exact/clipboard'
 import { advanceMotion, advanceSelection, formatLocal, helpLegend, loadKeys, changeFolds } from './client-shared.js'
-import { record, strings, isReceipt } from './client-view'
+import { record, strings, isReceipt, isSnapshot } from './client-view'
+import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources } from './app.contract.d.ts'
 
 const CONFIGURED_API = import.meta.env.API_BASE_URL ?? 'http://127.0.0.1:8877'
 const ALLOWED_ORIGINS = [CONFIGURED_API, 'http://127.0.0.1:8877', 'http://localhost:8877']
 let resolvedApi: string | null = null
 let resolvingApi: Promise<string> | null = null
-
-function isPermanentDiscoveryRefusal(error: unknown): boolean {
-  if (error instanceof TypeError) return true
-  if (record(error) && error.kind === 'Refused') return true
-  const message = error instanceof Error ? error.message : String(error)
-  return /invalid url|outside the app's grants/i.test(message)
-}
 
 function resolveApi(): Promise<string> {
   if (resolvedApi !== null) return Promise.resolve(resolvedApi)
@@ -50,24 +51,44 @@ function resolveApi(): Promise<string> {
 export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json`
 const viewingTimes = new Map<string, number>()
 
-async function request(path: string, init: RequestInit = {}): Promise<unknown> {
+async function request(
+  path: string,
+  init: RequestInit = {},
+  options: { expectViewSchema?: number } = {},
+): Promise<unknown> {
   const api = await resolveApi()
-  const response = await fetch(`${api}${path}`, {
-    ...init,
-    exactTimeout: 10000,
-    headers: { 'content-type': 'application/json', ...init.headers },
-  })
+  const onLine = typeof navigator === 'object' && 'onLine' in navigator ? navigator.onLine !== false : true
+  let response: Response
+  try {
+    response = await fetch(`${api}${path}`, {
+      ...init,
+      exactTimeout: 10000,
+      headers: { 'content-type': 'application/json', ...init.headers },
+    })
+  } catch (error) {
+    throw classifyTransportFailure(error, { origin: api, onLine })
+  }
   const value: unknown = await response.json().catch(error => {
     if (response.ok) throw error
     return null
   })
   if (!response.ok)
-    throw Object.assign(
-      new Error(
-        record(value) && typeof value.error === 'string' ? value.error : 'The local Inbox helper refused the request.',
-      ),
-      { status: response.status },
-    )
+    throw classifyHttpFailure({
+      status: response.status,
+      body: value,
+      isHelperHeader: response.headers.get(HELPER_HEADER) === '1',
+      origin: api,
+    })
+  if (options.expectViewSchema !== undefined) {
+    const schemaHeader = response.headers.get(VIEW_SCHEMA_HEADER)
+    if (schemaHeader !== null) {
+      const answered = Number(schemaHeader)
+      if (answered < options.expectViewSchema) throw helperOlderError(response.status)
+      if (answered > options.expectViewSchema) throw appOlderError(response.status)
+    } else if (!isSnapshot(value)) {
+      throw helperOlderError(response.status)
+    }
+  }
   return value
 }
 
@@ -324,19 +345,23 @@ const sources: Sources = {
   loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage) => {
     const shownSince = viewingTimes.get(session) ?? 0
     const value = await loadCachedInbox(storage, await resolveApi(), session, () =>
-      request('/api/view', {
-        method: 'POST',
-        body: JSON.stringify({
-          schema: 2,
-          session,
-          since: shownSince,
-          viewer: viewers.get(session)?.id ?? '',
-          mode,
-          folds,
-          collapsed,
-          collapses,
-        }),
-      }),
+      request(
+        '/api/view',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            schema: VIEW_SCHEMA,
+            session,
+            since: shownSince,
+            viewer: viewers.get(session)?.id ?? '',
+            mode,
+            folds,
+            collapsed,
+            collapses,
+          }),
+        },
+        { expectViewSchema: VIEW_SCHEMA },
+      ),
     )
     if (value.connected && shownSince === 0) viewingTimes.set(session, value.serverNow)
     return value

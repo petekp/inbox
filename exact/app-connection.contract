@@ -3,21 +3,72 @@ use connectionText from "./model.contract"
 members App
   state observedSession = ""
   state verifiedSession = ""
-  derive disconnected = not matchingInbox or not inbox.connected or failed(inbox) or verifiedSession != selectedSession
-  derive connectionLabel = ((not current(inbox) and not failed(inbox)) or (matchingInbox and inbox.connected and verifiedSession != selectedSession)) ? "Connecting…" : connectionText(inbox, disconnected)
+  state retryStep = 0
+  state wasForeground = true
+  state wasOnline = true
+  derive isOffline = current(page) and not page.onLine
+  derive isVisible = not current(page) or page.visibilityState == "visible"
+  derive isOnline = not current(page) or page.onLine
+  derive disconnected = isOffline or not matchingInbox or not inbox.connected or failed(inbox) or verifiedSession != selectedSession
+  derive inboxFailureReason = match failure(inbox) { case some(f) => f.reason, case none => "" }
+  derive inboxFailureMessage = match failure(inbox) { case some(f) => f.message, case none => "" }
+  derive directoryFailureMessage = match failure(directory) { case some(f) => f.message, case none => "" }
+  derive versionError = inboxFailureReason == "helper-version" or inboxFailureReason == "app-version"
+  derive connectionLabel = versionError ? "Update needed" : inboxFailureReason == "access-refused" ? "No access" : isOffline ? "Offline" : ((not current(inbox) and not failed(inbox)) or (matchingInbox and inbox.connected and verifiedSession != selectedSession)) ? "Connecting…" : (disconnected and pending(inbox)) ? "Reconnecting…" : connectionText(inbox, disconnected)
   task connectionChanged when observedSession != selectedSession key=selectedSession
     after(1, resetConnection)
-  task connectionLost when verifiedSession == selectedSession and selectedSession != "" and (failed(inbox) or (matchingInbox and not inbox.connected))
+  task connectionLost when verifiedSession == selectedSession and selectedSession != "" and (isOffline or failed(inbox) or (matchingInbox and not inbox.connected))
     after(1, loseConnection)
   action loseConnection
-    if failed(inbox) or (matchingInbox and not inbox.connected)
+    if isOffline or failed(inbox) or (matchingInbox and not inbox.connected)
       verifiedSession = ""
-  task connectionVerified when matchingInbox and observedSession == selectedSession and not pending(inbox) and not failed(inbox) and inbox.connected and verifiedSession != selectedSession key=selectedSession
+  task connectionVerified when matchingInbox and observedSession == selectedSession and not pending(inbox) and not failed(inbox) and not isOffline and inbox.connected and verifiedSession != selectedSession key=selectedSession
     after(1, confirmConnection)
   action resetConnection
     if observedSession != selectedSession
       observedSession = selectedSession
       verifiedSession = ""
+      retryStep = 0
   action confirmConnection
-    if matchingInbox and observedSession == selectedSession and not pending(inbox) and not failed(inbox) and inbox.connected
+    if matchingInbox and observedSession == selectedSession and not pending(inbox) and not failed(inbox) and not isOffline and inbox.connected
       verifiedSession = selectedSession
+      retryStep = 0
+  task visibilityChanged when current(page) and (page.visibilityState == "visible") != wasForeground key=`${page.visibilityState}`
+    after(1, handleVisibilityChange)
+  action handleVisibilityChange
+    let nowVisible = page.visibilityState == "visible"
+    let returning = nowVisible and not wasForeground
+    wasForeground = nowVisible
+    if returning
+      reconnectNow()
+  task onlineChanged when current(page) and page.onLine != wasOnline key=`${page.onLine}`
+    after(1, handleOnlineChange)
+  action handleOnlineChange
+    let returning = page.onLine and not wasOnline
+    wasOnline = page.onLine
+    if returning and isVisible
+      reconnectNow()
+  task pollConnected when isVisible and isOnline and not disconnected
+    every(1000, refreshInbox)
+  task retryFast when isVisible and isOnline and disconnected and retryStep < 3
+    every(3000, retryReconnect)
+  task retryMedium when isVisible and isOnline and disconnected and retryStep >= 3 and retryStep < 8
+    every(8000, retryReconnect)
+  task retrySlow when isVisible and isOnline and disconnected and retryStep >= 8
+    every(15000, retryReconnect)
+  action retryReconnect
+    if retryStep < 8
+      retryStep = retryStep + 1
+    refreshInbox()
+  action reconnectNow
+    retryStep = 0
+    if isOffline or failed(inbox) or (matchingInbox and not inbox.connected)
+      verifiedSession = ""
+    refresh directory
+    if selectedSession != ""
+      refresh inbox
+      refresh recovery
+    if not navigationLoaded and not pending(savedNavigation)
+      refresh savedNavigation
+    if not draftsLoaded and not pending(savedDrafts)
+      refresh savedDrafts

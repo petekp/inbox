@@ -1,3 +1,5 @@
+import { VIEW_SCHEMA } from './wire-schema'
+
 export const VIEW_REQUEST_BYTES = 64 * 1024
 export const VIEW_ENTRY_LIMIT = 256
 export const SCOPE_ALL_ID = 'scope:all'
@@ -29,7 +31,7 @@ export function viewLimitError(preferences: Preferences): string {
   if (tooMany || tooLong) return 'Too many rows to fold at once.'
   const bytes = new TextEncoder().encode(
     JSON.stringify({
-      schema: '2',
+      schema: VIEW_SCHEMA,
       session: 's'.repeat(64),
       viewer: 'v'.repeat(100),
       since: Number.MAX_VALUE,

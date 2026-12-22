@@ -1,9 +1,30 @@
 import type { Result } from '../app.contract'
+import { VIEW_SCHEMA } from '../wire-schema'
 
 type Inbox = Result<'loadInbox'>
 
-export function clientSnapshot(view: Inbox, schema: string | null) {
-  if (schema === '2') return view
+export function schemaMismatch(
+  schema: number | null,
+  isWeb = false,
+): { code: 'client-older' | 'helper-older'; error: string; supportedSchema: number } | null {
+  if (schema === null || schema === 1 || schema === VIEW_SCHEMA) return null
+  if (schema < VIEW_SCHEMA)
+    return {
+      code: 'client-older',
+      error: isWeb
+        ? 'This Inbox page is older than the helper on your Mac. Reload this page. If that does not help, rebuild the web app on your Mac.'
+        : 'This Inbox app is older than the helper on your Mac. Update the app to reconnect.',
+      supportedSchema: VIEW_SCHEMA,
+    }
+  return {
+    code: 'helper-older',
+    error: 'The Inbox helper on your Mac is older than this app. Update the helper to reconnect.',
+    supportedSchema: VIEW_SCHEMA,
+  }
+}
+
+export function clientSnapshot(view: Inbox, schema: number | null) {
+  if (schema === VIEW_SCHEMA) return view
   const row = ({
     id,
     kind,

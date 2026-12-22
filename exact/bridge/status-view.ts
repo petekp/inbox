@@ -281,7 +281,7 @@ export function projectStatus(
     statusTitle: goal?.text ?? NO_GOAL_TEXT,
     statusDetail: '',
     statusNotes: goalNotes(goal).map(n => ({ kind: n.kind, text: n.kind === 'was' ? WAS_PREFIX + n.text : n.text })),
-    /** Exact's schema 2 decoder needs every field it was built with, so the retired goal offer's fields stay, empty. */
+    /** Exact's schema 3 decoder needs every field it was built with, so the retired goal offer's fields stay, empty. */
     statusOffer: '',
     statusHeadingActions,
     statusOfferActions: [],

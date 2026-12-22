@@ -12,6 +12,7 @@ import { workJoints } from '../../core/view/status-path'
 import { NO_HOLDS } from '../../core/view/timing'
 import { toneColors } from '../../core/view/tones'
 import type { Result } from '../app.contract'
+import { VIEW_SCHEMA } from '../wire-schema'
 import { clientSnapshot } from '../bridge/client-schema'
 import { NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
 import { projectInbox } from '../bridge/inbox-projection'
@@ -70,7 +71,7 @@ async function makeFullSnapshot(now: number) {
   return { state, projected, full }
 }
 
-describe('schema=2 view projections', () => {
+describe('schema=3 view projections', () => {
   test('projectRowGroups populates rowMark, hasTree, feedbackTone, button emphasis/out, and closed rows', async () => {
     const now = 1_700_000_000_000
     const base = fixtureSession(now)
@@ -342,17 +343,17 @@ describe('schema=2 view projections', () => {
     expect(fixButton!.out).toBe(false)
   })
 
-  test('clientSnapshot preserves schema=2 fields and strips them for schema=1 or null while isSnapshot accepts schema=2', async () => {
+  test('clientSnapshot preserves current schema fields and strips them for schema=1 or null while isSnapshot accepts current schema', async () => {
     const now = 1_700_000_000_000
     const { full } = await makeFullSnapshot(now)
 
     expect(isSnapshot(full)).toBe(true)
     expectTypeOf(full).toEqualTypeOf<Result<'loadInbox'>>()
 
-    const v2 = clientSnapshot(full, '2')
-    expect(v2).toBe(full)
+    const current = clientSnapshot(full, VIEW_SCHEMA)
+    expect(current).toBe(full)
 
-    const v1 = clientSnapshot(full, '1') as Record<string, unknown>
+    const v1 = clientSnapshot(full, 1) as Record<string, unknown>
     const legacy = clientSnapshot(full, null) as Record<string, unknown>
     expect(v1).toEqual(legacy)
 

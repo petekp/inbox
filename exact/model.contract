@@ -340,7 +340,7 @@ fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[],
 
 fn urlTab(url: string): string = url.startsWith("/status") ? "status" : url.startsWith("/findings") ? "findings" : url.startsWith("/prs") ? "prs" : "asks"
 
-fn readProblem(draftFailed: bool, inboxFailed: bool, failure: string): string = draftFailed ? "Can’t read your saved replies. Try refreshing." : inboxFailed ? "Can’t reach your agent. Check the connection and try again." : failure
+fn readProblem(draftFailed: bool, offline: bool, hasCached: bool, inboxFailed: bool, inboxError: string, failure: string): string = draftFailed ? "Can’t read your saved replies. Try refreshing." : offline ? (hasCached ? "This device is offline. Reconnect to Wi-Fi or cellular to update. Showing the last loaded Inbox. Your saved replies are kept." : "This device is offline. Reconnect to Wi-Fi or cellular to update.") : inboxFailed ? (inboxError != "" ? inboxError : "Can’t reach your agent. Check the connection and try again.") : failure
 
 shape Recovery
   id: string
