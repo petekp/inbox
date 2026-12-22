@@ -347,7 +347,12 @@ for (const { by, at, cover, go, to } of COVERED) {
     expect(pressesSent()).toEqual([])
     await drawTwice(panel)
     expect([panel.panel.page.key, panel.panel.input, keysHolder()]).toEqual([keyOf(to), null, 'panel'])
-    expect(page.ui.drafts.d13?.text).toBe('Ship')
+    if (to !== at) {
+      toAll(panel)
+      openByName(panel, at)
+      await drawTwice(panel)
+    }
+    expect([panel.panel.page === page, page.ui.drafts.d13?.text]).toEqual([true, 'Ship'])
   })
 }
 
