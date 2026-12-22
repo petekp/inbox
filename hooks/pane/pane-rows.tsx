@@ -273,9 +273,8 @@ export function paneRows(
         fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
         colors: {
           muted: pal.muted,
-          hover: pal.raised,
-          hoverText: pal.raisedText ?? null,
           pressed: pal.pressed ?? pal.raised,
+          pressedText: pal.raisedText ?? null,
         },
       })
     ) : (

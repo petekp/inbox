@@ -4,7 +4,7 @@ import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { LookTab } from './draw'
 import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
-import { NearView } from './near-view'
+import type { NearView } from './near-view'
 import { scrollFadeEl } from './paint-chrome'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
@@ -50,13 +50,17 @@ export class ListScroll {
   private readonly handles: ReadonlyMap<ListPlace, ScrollHandle>
   private readonly edges = new Map<ListPlace, ListEdges>()
   private readonly lastReads = new Map<ListPlace, ListRead>()
-  readonly near = new NearView()
   private readonly sessions = new SessionPlaces()
+  /** The places to scroll to their tops when they next draw. */
+  private readonly startingOver = new Set<ListPlace>()
   private shown: ListPlace | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
 
-  /** Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. */
-  constructor() {
+  /**
+   * Makes every place's position. gpui-kit asks for a scroll handle to be made in the view's `init`. `near` gives the
+   * blocks the last finished draw showed.
+   */
+  constructor(private readonly near: () => NearView) {
     this.handles = new Map(LIST_PLACES.map(place => [place, ScrollHandle.new()]))
   }
 
@@ -66,8 +70,20 @@ export class ListScroll {
 
   /** Scrolls `place` to its top when it next draws. The list's first child is the space above the rows, at its top. */
   startOver(place: ListPlace): void {
-    this.handles.get(place)?.scroll_to_item(0)
-    this.lastReads.set(place, { ...this.readAt(place), y: 0 })
+    this.startingOver.add(place)
+  }
+
+  /**
+   * Scrolls the places asked for since the last finished draw to their tops, and reads `place`, the list a finished
+   * draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place.
+   */
+  drew(cx: ReadClock, place: ListPlace): void {
+    for (const over of this.startingOver) {
+      this.lastReads.set(over, this.readAt(over))
+      this.handles.get(over)?.scroll_to_item(0)
+    }
+    this.startingOver.clear()
+    this.watch(cx, place)
   }
 
   /** The place of `tab` of the session `homeKey` names. */
@@ -87,9 +103,10 @@ export class ListScroll {
     return this.edges.get(place) ?? UNREAD_EDGES
   }
 
-  /** Where `place` was when last read. */
+  /** Where `place` was when last read, or its top when it is to start there. */
   readAt(place: ListPlace): ListRead {
-    return this.lastReads.get(place) ?? { y: 0, height: 0 }
+    const read = this.lastReads.get(place) ?? { y: 0, height: 0 }
+    return this.startingOver.has(place) ? { ...read, y: 0 } : read
   }
 
   /** How far down `place` was scrolled at the last layout. Read it in a task or an event, after layout. */
@@ -137,7 +154,7 @@ export class ListScroll {
     this.lastReads.set(place, { y, height })
     const isEdgeChanged = was.isAbove !== now.isAbove || was.isBelow !== now.isBelow
 
-    return { isMoved, isDue: isEdgeChanged || this.near.isShortAt(place, y, height) }
+    return { isMoved, isDue: isEdgeChanged || this.near().isShortAt(place, y, height) }
   }
 }
 
@@ -145,7 +162,6 @@ type ListParts = {
   p: Paint
   scroll: ListScroll | null
   place: ListPlace
-  cx: Context
   rows: Element[]
   onHeight: (size: { width: number; height: number }, cx: Context) => void
   /** What a wheel or a pointer move over the list runs. */
@@ -155,10 +171,10 @@ type ListParts = {
 
 /**
  * The list in the pane's room under the tabs and banners, with its fades and its scroll bar. Each fade shows while rows
- * sit past its edge. A draw, a wheel or a pointer move over the list reads the list again. While the person drags the
- * scroll bar the list gets no pointer moves, so the window's are read.
+ * sit past its edge. A finished draw, a wheel or a pointer move over the list reads the list again. While the person
+ * drags the scroll bar the list gets no pointer moves, so the window's are read.
  */
-export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }: ListParts): Element {
+export function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
   /** Draws at once when a move needs it, then reads again once the list has moved. */
@@ -171,7 +187,6 @@ export function listEl({ p, scroll, place, cx, rows, onHeight, onUse, onClick }:
     moved(cx, true)
     onUse(cx)
   }
-  scroll?.watch(cx, place)
 
   return div()
     .flex_1()

@@ -10,28 +10,41 @@ type RedrawContext = { timer: { after(ms: number, fn: (cx: { notify(): void }) =
 const RETRY_MS = [150, 500, 1500]
 
 /**
+ * How long after a retry's timer a draw still counts as that retry. Herdr draws no hidden pane, so a retry that comes
+ * due there draws nothing, and the draw when the pane shows again is not one.
+ */
+const RETRY_STARTS_MS = 1_000
+
+/**
  * The timer for the look's next draw. Herdr stops a draw that runs too long: it keeps the last tree on screen, shows an
  * error over it, and tells the look nothing. So each draw sets a timer as it starts, and one that ends replaces it
  * with the wake it needs, or none.
  */
 export class Redraw {
   private timer: Timer | null = null
-  private isRetry = false
+  private retryAt = -Infinity
   private retries = 0
+  private isDrawing = false
+  /** Whether Herdr stopped the draw before this one. */
+  isAfterStop = false
 
   starts(cx: RedrawContext): void {
-    this.retries = this.isRetry ? this.retries + 1 : 0
-    this.isRetry = false
+    this.isAfterStop = this.isDrawing
+    this.isDrawing = true
+    const isRetry = Date.now() - this.retryAt < RETRY_STARTS_MS
+    this.retries = isRetry ? this.retries + 1 : 0
+    this.retryAt = -Infinity
     this.close()
     const wait = RETRY_MS[this.retries]
     if (wait === undefined) return
     this.timer = cx.timer.after(wait, next => {
-      this.isRetry = true
+      this.retryAt = Date.now()
       next.notify()
     })
   }
 
   ends(wakeInMs: number | null, cx: RedrawContext): void {
+    this.isDrawing = false
     this.close()
     if (wakeInMs !== null) this.timer = cx.timer.after(Math.max(0, wakeInMs), next => next.notify())
   }

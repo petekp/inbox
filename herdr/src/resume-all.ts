@@ -20,14 +20,17 @@ type Spawning<C> = { notify(): void; spawn(body: (cx: C) => Promise<void>): unkn
 /** What the scoped draw needs of Resume all: the last press, and what the look knows of each session's Resume. */
 export type ResumeAllDraw = { press: ResumeAllPress | null; look: LookResume }
 
+/** What the last finished draw showed of Resume all: the press its button sends, and the last press sent. */
+export type DrawnResume = { offered: ResumeAllPress | null; press: ResumeAllPress | null }
+
+export const NO_RESUME: DrawnResume = { offered: null, press: null }
+
 /**
  * The scoped look's Resume all: it sends each session's own Resume, as its row's button does, and keeps the press
  * until its result has shown for `SETTLED_MS`.
  */
 export class ResumeAll {
-  private press: ResumeAllPress | null = null
-  /** The press the last draw offered, which a press of the button sends. */
-  private offered: ResumeAllPress | null = null
+  private drawn: DrawnResume = NO_RESUME
   /** Sessions whose Resume the look has not finished writing. */
   private readonly sending = new Set<SessionKey>()
   /** Sessions whose Resume the look wrote but whose host did not confirm the write. */
@@ -56,20 +59,29 @@ export class ResumeAll {
         return entry?.held.read?.is === 'read' && entry.held.unreachable === null && !entry.ended
       },
     }
-    return { press: this.press, look }
+    return { press: this.drawn.press, look }
   }
 
-  /** Takes what a draw offered and showed. Returns when the result's time ends, for the look to draw again then. */
-  drew(offered: ResumeAllPress | null, isResultShown: boolean, now: number): number | null {
-    this.offered = offered
-    if (!this.press) return null
-    if (isResultShown) {
-      const resultShownAt = this.press.resultShownAt ?? now
-      this.press = { ...this.press, resultShownAt }
-      return resultShownAt + SETTLED_MS
+  /**
+   * What `drew` keeps of a draw that offered `offered`, and when the last press's result has shown its time, for the
+   * look to draw again then.
+   */
+  after(
+    offered: ResumeAllPress | null,
+    isResultShown: boolean,
+    now: number,
+  ): { resume: DrawnResume; wakeAt: number | null } {
+    const { press } = this.drawn
+    if (press !== null && isResultShown) {
+      const resultShownAt = press.resultShownAt ?? now
+      return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS }
     }
-    if (this.press.resultShownAt !== null) this.press = null
-    return null
+    return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null }
+  }
+
+  /** Keeps what a finished draw showed. */
+  drew(drawn: DrawnResume): void {
+    this.drawn = drawn
   }
 
   /** Sends Resume to every session the last draw offered, in one task, with each failure on its own row. */
@@ -80,7 +92,7 @@ export class ResumeAll {
     afterSend: (cx: C) => Promise<void>,
     cx: Spawning<C>,
   ): void {
-    const press = this.offered
+    const { offered: press } = this.drawn
     if (!press || press.sessions.length === 0) return
     const keys = press.sessions.map(s => s.sessionKey)
     const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
@@ -89,10 +101,9 @@ export class ResumeAll {
       this.unconfirmed.delete(key)
       this.sending.add(key)
     }
-    this.press = press
+    this.drawn = { press, offered: null }
     this.lineAtSend.clear()
     for (const key of keys) this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session)
-    this.offered = null
     const sendOne = async (key: SessionKey) => {
       const outcome = await provider
         .apply(key, RESUME, {

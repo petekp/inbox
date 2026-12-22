@@ -214,6 +214,8 @@ test('a reply being typed keeps its draft while another page shows, and shows ag
   panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
   panel.run([{ type: 'edit-draft', id: 'd13', text: 'Ship it' }])
   press(panel, 'back')
+  panel.paint()
+  await panel.settle()
   expect(panel.panel.input).toBeNull()
   openByName(panel, WORKER)
   await panel.settle()
