@@ -17,7 +17,7 @@ import type { HostActions, ScopeContext } from './scope-context'
 import { ReadGate } from './reads'
 import { initialPaneScope, isPinnedScope, scopeView, type PaneScope, type FooterSummary } from './scope'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
-import { NO_ROWS, drawRows, type DrawnRows } from './scope-draw'
+import { NO_ROWS, drawRows, type DrawnRows, type DrawnScope } from './scope-draw'
 import { SentReplies } from './sent-replies'
 
 const SCOPED_REFRESH_MS = 3_000
@@ -35,13 +35,14 @@ type ScopeHooks = {
   hasPage?(key: string): boolean
 }
 
+/** What the last finished draw showed, which presses, keys and the reply field act on. */
+type Screen = { drawn: { rows: DrawnRows; scope: DrawnScope | null } }
+
 export class ScopeController {
   scope: PaneScope = { kind: 'follow' }
   readonly provider: HerdrProvider
   tab: ShownTab = 'needsYou'
   selectedKey: string | null = null
-  /** What the last finished draw showed, which presses, keys and the reply field act on. */
-  private drawn: DrawnRows = NO_ROWS
   isHelpShown = false
   readonly expandedFolds = new Set<string>()
   readonly preferSingleSession = new Set<SessionKey>()
@@ -55,6 +56,8 @@ export class ScopeController {
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
   private moves = 0
+  /** Whether the person chose another page since the last finished draw. */
+  private isPageChosen = false
   /** The Group or All page the pane shows, by its scope, or null for a single session's page. */
   private shownPage: string | null = null
   private initialized = false
@@ -68,6 +71,7 @@ export class ScopeController {
   constructor(
     placeOn: (machine: string | null, labelledHome?: string | null) => Place,
     private readonly hooks: ScopeHooks = {},
+    readonly screen: Screen = { drawn: { rows: NO_ROWS, scope: null } },
   ) {
     this.provider = new HerdrProvider(placeOn, hooks.hasPage)
   }
@@ -99,6 +103,7 @@ export class ScopeController {
   }
 
   enterSingleSession(key: SessionKey, cx: ScopeContext): void {
+    this.isPageChosen = true
     this.preferSingleSession.add(key)
     this.activeSupervisorKey = null
     this.scope = { kind: 'follow' }
@@ -111,6 +116,7 @@ export class ScopeController {
   }
 
   enterGroup(rootKey: SessionKey, focusedKey: SessionKey | null, isFocusedSupervisor: boolean, cx: ScopeContext): void {
+    this.isPageChosen = true
     this.preferSingleSession.delete(rootKey)
     if (rootKey === focusedKey && isFocusedSupervisor) {
       this.activeSupervisorKey = focusedKey
@@ -174,7 +180,22 @@ export class ScopeController {
     this.hooks.onField?.(false)
   }
 
+  /**
+   * Keeps the page on screen when the person opens a field on it, though they chose another page whose draw Herdr
+   * stopped. Their last press decides.
+   */
+  stayOnScreen(): void {
+    const { scope: shown } = this.screen.drawn
+    if (!this.isPageChosen || shown === null) return
+    this.isPageChosen = false
+    this.scope = shown.scope
+    this.activeSupervisorKey = shown.activeSupervisorKey
+    if (shown.coreScope.kind === 'fleet') this.preferSingleSession.delete(shown.coreScope.rootKey)
+    for (const id of shown.expandedFolds) this.expandedFolds.add(id)
+  }
+
   openField(blockId: string, hint: string, cx: ScopeContext): void {
+    this.stayOnScreen()
     this.isHelpShown = false
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
@@ -205,7 +226,7 @@ export class ScopeController {
   sendDraft(blockId: string, cx: ScopeContext): void {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
-    const target = this.drawn.replyTargets.get(blockId)
+    const target = this.screen.drawn.rows.replyTargets.get(blockId)
     if (!target) {
       this.pressErrors.set(blockId, 'This item is no longer open.')
       this.clearTyping()
@@ -269,6 +290,7 @@ export class ScopeController {
   }
 
   setScope(next: PaneScope, cx: ScopeContext): void {
+    this.isPageChosen = true
     this.scope = next
     this.expandedFolds.clear()
     this.selectedKey = null
@@ -288,7 +310,7 @@ export class ScopeController {
   }
 
   toggleAllFolds(cx: ScopeContext, isOpening: boolean | null = null): void {
-    scopedFoldAll(this.expandedFolds, this.drawn.foldIds, isOpening)
+    scopedFoldAll(this.expandedFolds, this.screen.drawn.rows.foldIds, isOpening)
     this.moved()
     cx.notify()
   }
@@ -373,7 +395,7 @@ export class ScopeController {
       this.toggleHelp(cx)
       return
     }
-    const target = this.drawn.actions.get(button.id)
+    const target = this.screen.drawn.rows.actions.get(button.id)
     if (!target) return
     this.moved()
     if (target.focusTerminal) {
@@ -479,22 +501,27 @@ export class ScopeController {
     )
   }
 
-  /**
-   * Keeps the scope the view settled on, as when a Group unpins once its root has no running child. A change of the
-   * page shown counts as a move.
-   */
+  /** The view for the followed terminal, with the scope it settled on kept. */
   settleScope(followedAddress: string | null, now: number) {
     const view = this.viewFor(followedAddress, now)
-    this.scope = view.scope
-    this.activeSupervisorKey = view.activeSupervisorKey
-    const page = view.isZoomed ? JSON.stringify(view.coreScope) : null
-    if (page !== this.shownPage) this.moves += 1
-    this.shownPage = page
+    this.settled(view)
     return view
   }
 
+  /**
+   * Keeps the scope a view settled on, as when a Group unpins once its root has no running child. A change of the page
+   * shown counts as a move.
+   */
+  private settled({ scope, activeSupervisorKey, isZoomed, coreScope }: ReturnType<ScopeController['viewFor']>): void {
+    this.scope = scope
+    this.activeSupervisorKey = activeSupervisorKey
+    const page = isZoomed ? JSON.stringify(coreScope) : null
+    if (page !== this.shownPage) this.moves += 1
+    this.shownPage = page
+  }
+
   /** What a Group or All page shows, with what `drew` keeps of it once the draw has finished. */
-  drawZoomed(followedAddress: string | null, now: number, info = this.settleScope(followedAddress, now)) {
+  drawZoomed(followedAddress: string | null, now: number, info = this.viewFor(followedAddress, now)) {
     const { scoped, footer, focusedKey, coreScope } = info
     const pageTitle = coreScope.kind === 'fleet' ? (footer.groupTitle ?? 'Group') : 'All sessions'
     const canEscapeToSession = coreScope.kind === 'fleet' && focusedKey !== null && coreScope.rootKey === focusedKey
@@ -506,30 +533,36 @@ export class ScopeController {
   draw(followedAddress: string | null, now: number) {
     const info = this.settleScope(followedAddress, now)
     const result = this.drawRows(info, now)
-    this.drew(result.drawn)
+    this.screen.drawn.rows = result.drawn
+    this.drew(result.drawn, info)
     return { ...result, footer: info.footer, view: info.scoped }
   }
 
   private drawRows(
-    { scoped, isZoomed }: Pick<ReturnType<ScopeController['settleScope']>, 'scoped' | 'isZoomed'>,
+    { scoped, isZoomed }: Pick<ReturnType<ScopeController['viewFor']>, 'scoped' | 'isZoomed'>,
     now: number,
     group?: { pageTitle: string; canEscapeToSession: boolean },
   ) {
     const { selectedKey, collapsedRows, pressErrors, localResults, drafts, provider, resumeAll } = this
-    const { tab, showQuietStatus, expandedFolds, drawn: last } = this
+    const { tab, showQuietStatus, expandedFolds } = this
+    const last = this.screen.drawn.rows
     const typing = isZoomed ? this.typing : null
     const rows = { selectedKey, collapsedRows, pressErrors, localResults, typing, drafts }
     return drawRows({ ...rows, scoped, now, group, provider, resumeAll, tab, showQuietStatus, expandedFolds, last })
   }
 
-  /** Keeps what a finished draw showed: `drawn` of a Group or All page, or null for a session's page, which closes a field. */
-  drew(drawn: DrawnRows | null): void {
+  /**
+   * Follows a finished draw of `view`: `drawn` of a Group or All page, or null for a session's page, which closes a
+   * field. When Herdr stops the look within it, the next draw comes to the same answers.
+   */
+  drew(drawn: DrawnRows | null, view: ReturnType<ScopeController['viewFor']>): void {
+    this.settled(view)
+    this.isPageChosen = false
     if ((drawn?.typing ?? null) === null) {
       this.typing = null
       this.typingHint = null
     }
     if (drawn === null) return
-    this.drawn = drawn
     this.selectedKey = drawn.selectedKey
     this.resumeAll.drew(drawn.resume)
   }

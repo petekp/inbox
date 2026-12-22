@@ -34,8 +34,8 @@ import { nextDrawAt } from './wake'
 
 /** Hosts the GPUI element tree and motion pass for `Inbox.render()`. */
 type InboxRenderHost = {
-  /** The session page the pane shows when it shows no Group or All page. */
-  page: SessionPage
+  /** The session page a draw shows when it shows no Group or All page. */
+  pageToDraw: SessionPage
   followed: Followed
   paneWidth: number
   width: PaneWidth
@@ -44,13 +44,13 @@ type InboxRenderHost = {
   drawn: DrawMemory
   focus: FocusHandle | null
   movedAt: number
-  shownView: ReturnType<ScopeController['settleScope']> | null
+  shownView: ReturnType<ScopeController['viewFor']> | null
   redraw: Redraw
   look: LookReports
   scroll: ListScroll | null
   scopes: ScopeController
   syncInput(isMove: boolean): void
-  releaseLeftFields(): void
+  turned(): void
   showSessionTab(tab: ShownTab | null, cx: Context): void
   showGroupTab(rootKey: SessionKey, cx: Context): void
   showAllTab(cx: Context): void
@@ -127,7 +127,7 @@ export function renderInboxView(
 ): Element {
   const { t, mono, zoom } = env
   const now = Date.now()
-  const { page } = host
+  const page = host.pageToDraw
   const { ui } = page
   const last = host.drawn
   const next = nextMemory(last)
@@ -135,15 +135,25 @@ export function renderInboxView(
   next.heights.startDraw()
   const followedTerminal = host.followed.is !== 'no-terminal' ? host.followed.terminal : null
   const editing = host.scopes.typing
-  const viewInfo = host.shownView ?? host.scopes.settleScope(followedTerminal, now)
-  const isZoomed = host.scopes.isPinned() || viewInfo.isZoomed
+  const viewInfo = host.shownView ?? host.scopes.viewFor(followedTerminal, now)
+  const { isZoomed } = viewInfo
   next.page = page
+  next.terminal = followedTerminal
   next.view = isZoomed ? null : page.viewCache.drawn(now, cx)
-  const fitted = isZoomed ? null : fittedScreen(host, ui, next.view, now, zoom)
+  const look = { page, followed: host.followed, paneWidth: host.paneWidth, listHeight: host.listHeight }
+  const fitted = isZoomed ? null : fittedScreen(look, ui, next.view, now, zoom)
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
   const scoped = isZoomed ? host.scopes.drawZoomed(followedTerminal, now, viewInfo) : null
   const rows = scoped?.drawn ?? null
+  if (rows !== null) next.rows = rows
+  const { scope, activeSupervisorKey } = viewInfo
+  next.scope = {
+    scope,
+    activeSupervisorKey,
+    coreScope: viewInfo.coreScope,
+    expandedFolds: new Set(host.scopes.expandedFolds),
+  }
   const isFieldClosed = editing !== null && (rows?.typing ?? null) === null
   const footer = scoped ? scoped.footer : viewInfo.footer
   const coreScope = scoped ? scoped.coreScope : viewInfo.coreScope
@@ -222,8 +232,8 @@ export function renderInboxView(
   ) => {
     host.drawn = next
     host.look.status = status
-    host.scopes.drew(rows)
-    host.releaseLeftFields()
+    host.scopes.drew(rows, viewInfo)
+    host.turned()
     if (isFieldClosed) {
       // GPUI cannot move focus during render.
       cx.timer.after(0, fieldCx => {

@@ -479,8 +479,7 @@ test('Following a standalone terminal out of a Group lets go of the Group Reply 
 
   expect(controller.viewFor('t-solo', now).isZoomed).toBe(false)
   expect(controller.typing).toBe(rowId)
-  expect(controller.settleScope('t-solo', now).isZoomed).toBe(false)
-  controller.drew(null)
+  controller.drew(null, controller.viewFor('t-solo', now))
   expect(controller.typing).toBeNull()
   expect(controller.drafts.get(rowId)).toBe('Hold this draft')
 })

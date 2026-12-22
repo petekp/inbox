@@ -277,7 +277,7 @@ test('a key pressed after Herdr stopped the draw of another session reaches the 
   const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
   focusTerminal(SAME_ID.address)
   stoppedDraw(panel)
-  expect(panel.panel.page.key).toBe(keyOf(SAME_ID))
+  expect(panel.panel.pageToDraw.key).toBe(keyOf(SAME_ID))
   press?.({ keystroke: 'x' }, panel.cx)
   await panel.settle()
   sentOnlyTo(HERE, 'd13')

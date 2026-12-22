@@ -196,8 +196,9 @@ test('a Group reply taken back after the person moved, used the list or left the
   expect(finishedDraw(followed.controller, 't-meta', NOW).blocks.some(b => b.id === BLOCK_ID)).toBe(true)
   await followed.send()
   expect(followed.presses.size).toBe(1)
-  expect(followed.controller.settleScope('t-wrk', NOW).isZoomed).toBe(false)
-  followed.controller.drew(null)
+  const own = followed.controller.viewFor('t-wrk', NOW)
+  expect(own.isZoomed).toBe(false)
+  followed.controller.drew(null, own)
   await followed.giveUp()
 
   for (const { controller } of [moved, scrolled, followed]) {

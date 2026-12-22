@@ -1,4 +1,4 @@
-import type { SessionKey } from '../../core/domain/session-tree'
+import type { Scope, SessionKey } from '../../core/domain/session-tree'
 import { rowAfterClose } from '../../core/view/action-plan'
 import type { ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
@@ -10,6 +10,7 @@ import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type 
 import { scopedFoldsIn } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
 import { NO_RESUME, type DrawnResume, type ResumeAll } from './resume-all'
+import type { PaneScope } from './scope'
 
 /** What a finished draw of a Group or All page showed: its cursor, its open field, and what its presses and keys act on. */
 export type DrawnRows = {
@@ -20,6 +21,14 @@ export type DrawnRows = {
   actions: ReadonlyMap<string, ScopedActionTarget>
   replyTargets: ReadonlyMap<string, ScopedReplyTarget>
   resume: DrawnResume
+}
+
+/** The scope a finished draw showed, and the sections open in it. */
+export type DrawnScope = {
+  scope: PaneScope
+  coreScope: Scope
+  activeSupervisorKey: SessionKey | null
+  expandedFolds: ReadonlySet<string>
 }
 
 export const NO_ROWS: DrawnRows = {

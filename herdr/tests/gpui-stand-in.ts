@@ -378,6 +378,7 @@ type HostCall = { on?: string | null }
 export const writtenFiles: { path: string; text: string; on: string }[] = []
 export const sessionFiles = new Map<string, string>()
 export const wokenTerminals: string[] = []
+export const focusedByLook: string[] = []
 const fileAt = (path: string, on: string | null | undefined) => sessionFiles.get(`${on ?? 'here'} ${path}`)
 export const takenFiles = new Set<string>()
 
@@ -452,7 +453,7 @@ export const appModules = {
       }),
     hc: (args: readonly string[]) =>
       tasks.call(async () => (args[0] === 'label' && wokenTerminals.push(args[1] ?? ''), null)),
-    run() {},
+    run: (_command: string, to: { terminal: string }) => void focusedByLook.push(to.terminal),
   },
 }
 
