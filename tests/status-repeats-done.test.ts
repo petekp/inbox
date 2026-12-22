@@ -73,7 +73,9 @@ test('an open milestone’s new repeats keep each delegate row once, a new repea
     lastLookAt: 20,
   }
   const threeRows = page(three, 50).goal?.milestones.find(m => m.id === 'm3')?.rows ?? []
-  expect(threeRows.flatMap(r => (r.kind === 'fold' ? [r.text] : []))).toEqual(['Done: Demo script, Script outline, +1 more'])
+  expect(threeRows.flatMap(r => (r.kind === 'fold' ? [r.text] : []))).toEqual([
+    'Done: Demo script, Script outline, +1 more',
+  ])
 
   const doneMilestone = {
     ...after(base, 'NEW: done | Demo script cut | trimmed\nSERVES: s6 | m3\nDONE: m3 | approved', 36),

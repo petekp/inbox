@@ -24,13 +24,7 @@ type Look = {
 }
 
 /** What the look draws for `read` and the controller state `ui`, with `view` the session's view of them. */
-function screenAt(
-  look: Look,
-  read: HeldRead | null,
-  ui: UiState,
-  sessionView: SessionView | null,
-  now: number,
-) {
+function screenAt(look: Look, read: HeldRead | null, ui: UiState, sessionView: SessionView | null, now: number) {
   const view = sessionView && withUnshownReplies(sessionView, ui.pressesOut)
   const collapsed = (v: SessionView) => collapsedOf(ui, v)
   const presses = {

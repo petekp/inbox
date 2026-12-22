@@ -91,10 +91,7 @@ test('a move that starts while another glides starts where every block is drawn'
 type Overview = NonNullable<ReturnType<typeof demoSession>['ledger']['overview']>
 type Milestone = Overview['milestones'][number]
 
-function statusOf(
-  change: (o: Overview) => Overview = o => o,
-  collapsed: string[] = [],
-): Block[] {
+function statusOf(change: (o: Overview) => Overview = o => o, collapsed: string[] = []): Block[] {
   const s = demoSession(NOW, AGENT)
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
   const ledger = { ...s.ledger, overview: change(s.ledger.overview!) }

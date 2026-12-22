@@ -9,9 +9,8 @@ import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { withChild } from '../core/domain/status-children'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { shownMilestones } from '../core/view/status-goal-page'
 import { statusKeyRows } from '../core/view/status-keys'
-import { milestoneRows, statusListRows, unfoldedRows } from '../core/view/status-folds'
+import { milestoneRows, shownMilestones, statusListRows, unfoldedRows } from '../core/view/status-folds'
 import { NO_HOLDS } from '../core/view/timing'
 import type { StatusRow } from '../core/view/status-page'
 import type { SessionStatus } from '../types'
@@ -84,14 +83,9 @@ test('finished work under a milestone shows as a row until the person looks, the
   const rowsOf = (o: SessionStatus) => page(o, 80, {}, [askItem('i1')]).goal?.milestones[1]?.rows ?? []
 
   expect(shape(rowsOf(finished))).toEqual(['○ Error copy: not started', '└ ? Ask i1?', '✓ CSV import: import ships'])
-  expect(shape(rowsOf({ ...finished, lastLookAt: 70 }))).toEqual([
-    '○ Error copy: not started',
-    '└ ? Ask i1?',
-  ])
+  expect(shape(rowsOf({ ...finished, lastLookAt: 70 }))).toEqual(['○ Error copy: not started', '└ ? Ask i1?'])
   expect(rowsOf({ ...finished, lastLookAt: 70 }).map(r => r.depth)).toEqual([1, 2])
-  expect(
-    page({ ...finished, lastLookAt: 70 }, 80, {}, [askItem('i1')]).rows.some(r => r.kind === 'fold'),
-  ).toBe(false)
+  expect(page({ ...finished, lastLookAt: 70 }, 80, {}, [askItem('i1')]).rows.some(r => r.kind === 'fold')).toBe(false)
 })
 
 test('under a milestone and under Other work, closed work past two rows that the person has not seen is named in a fold after them', () => {
@@ -442,9 +436,7 @@ test('every milestone with work under it folds by its name before it is done: th
     ['later', true],
   ])
   for (const m of open) {
-    expect(
-      milestoneRows(m, id => folded.has(id)),
-    ).toEqual([])
+    expect(milestoneRows(m, id => folded.has(id))).toEqual([])
     expect(targets.find(t => t.id === m.id)?.keys.map(k => k.press)).toContainEqual(foldPress(m.id))
   }
 })

@@ -7,8 +7,7 @@ import type { StatusPage, StatusRow } from '../core/view/status-page'
 import { WAS_PREFIX } from '../core/view/status-page'
 import type { FeatureId } from '../core/domain/client-features'
 import { parseInline } from '../core/view/inline'
-import { unfoldedRows } from '../core/view/status-folds'
-import { shownMilestones } from '../core/view/status-goal-page'
+import { shownMilestones, unfoldedRows } from '../core/view/status-folds'
 
 type Drawn = { look: Look; now: number }
 
@@ -198,10 +197,7 @@ export function statusTexts(page: StatusPage, d: Drawn, isUnfolded: (id: string)
   return [
     ...textsOf('page', PAGE_FIELDS, page, d),
     ...(page.goal ? textsOf('goal', GOAL_FIELDS, page.goal, d) : []),
-    ...shownMilestones(page.goal).flatMap(m => [
-      ...textsOf('milestone', MILESTONE_FIELDS, m, d),
-      ...rowsOf(m.rows),
-    ]),
+    ...shownMilestones(page.goal).flatMap(m => [...textsOf('milestone', MILESTONE_FIELDS, m, d), ...rowsOf(m.rows)]),
     ...rowsOf(page.rows),
   ]
 }

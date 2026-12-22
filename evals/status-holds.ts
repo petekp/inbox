@@ -179,9 +179,7 @@ export const HOLD_RULES: Rule[] = [
     failures: ({ result }) => {
       const o = result.session.ledger.overview
       if (!o?.goal) return []
-      const drawn = new Set(
-        statusListRows(result.page).flatMap(r => (r.kind === 'subject' ? [r.id] : [])),
-      )
+      const drawn = new Set(statusListRows(result.page).flatMap(r => (r.kind === 'subject' ? [r.id] : [])))
       const held = new Set(result.session.ledger.items.flatMap(i => o.askSubjects[i.id] ?? []))
       const isNews = (changedAt: number, id: string) =>
         o.lastLookAt === null || changedAt > o.lastLookAt || held.has(id)

@@ -28,11 +28,7 @@ const PAGE_MARK_STEP = PAGE_TEXT_AT - PAGE_MARK_AT
  * mark's width in.
  */
 export const pageStep = (width: number, isGoalMet = false) =>
-  cellStep(
-    width - 1 - PAGE_MARK_AT,
-    PAGE_MARK_STEP,
-    step => 2 * step + (isGoalMet ? PAGE_MARK_STEP : 0),
-  )
+  cellStep(width - 1 - PAGE_MARK_AT, PAGE_MARK_STEP, step => 2 * step + (isGoalMet ? PAGE_MARK_STEP : 0))
 
 const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
   mid: { first: '├─', rest: '│' },

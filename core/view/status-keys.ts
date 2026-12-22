@@ -1,9 +1,8 @@
 import type { Item, PressKind } from '../../types'
 import { UNDO_KEY } from './help'
 import type { ActionEmphasis } from './rows'
-import { countsText, isParentCollapsed, milestoneRows, unfoldedRows } from './status-folds'
+import { countsText, isParentCollapsed, milestoneRows, shownMilestones, unfoldedRows } from './status-folds'
 import type { IsCollapsed } from './status-folds'
-import { shownMilestones } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
 
 /**
@@ -163,8 +162,7 @@ export function statusSelected(
 ): StatusKeyTarget | null {
   const targets = statusKeyRows(page, isUnfolded, isCollapsed)
   const opensAsk = (t: StatusKeyTarget) => t.keys.some(k => k.press.action === 'show-ask')
-  const isFold = (t: StatusKeyTarget) =>
-    t.keys.every(k => ['toggle-fold', 'toggle-collapse'].includes(k.press.action))
+  const isFold = (t: StatusKeyTarget) => t.keys.every(k => ['toggle-fold', 'toggle-collapse'].includes(k.press.action))
 
   return (
     targets.find(t => t.id === selectedId) ??

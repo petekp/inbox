@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EDGE_PT, MARK_PT, MIN_TEXT_COLUMN_PT, STATUS_DEEPEST_DEPTH } from '../../core/view/layout'
-import { demoOverview, finished, goalOf, HOUR, openStatus, setOverview, withSecondUnderFade } from './status-tab-fixture'
+import {
+  demoOverview,
+  finished,
+  goalOf,
+  HOUR,
+  openStatus,
+  setOverview,
+  withSecondUnderFade,
+} from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
 const NARROW_TAB = 184

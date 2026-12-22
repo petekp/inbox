@@ -12,8 +12,7 @@ function isOneLineStatusRow(r: StatusRow): boolean {
 }
 
 /** A milestone that shows its name line alone. */
-export const isOneLineMilestone = (m: MilestoneRow): boolean =>
-  !m.text && !m.was && !m.subject?.merged
+export const isOneLineMilestone = (m: MilestoneRow): boolean => !m.text && !m.was && !m.subject?.merged
 
 /**
  * The gap above each row of a Status list, in points, from the last line of the row above to this row's first line.

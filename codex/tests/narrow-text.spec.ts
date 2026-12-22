@@ -121,8 +121,7 @@ test('each Codex box keeps whole words, and one that sizes to its content stays 
 
     for (const selector of ['.notice', '.banner', '.body', '.pr-head', '.settled-line', '.status-head'])
       assert.equal(styleOf(selector).overflowWrap, 'break-word', selector)
-    for (const selector of ['.banner-text', '.option-note'])
-      assert.equal(styleOf(selector).maxWidth, '100%', selector)
+    for (const selector of ['.banner-text', '.option-note']) assert.equal(styleOf(selector).maxWidth, '100%', selector)
     assert.match(styleOf('.link').maxWidth, /^calc\(100% \+ 2 \* /)
     assert.equal(styleOf('.field-keys').flexWrap, 'wrap')
     assert.equal(styleOf('.goal-actions').flexWrap, 'wrap')

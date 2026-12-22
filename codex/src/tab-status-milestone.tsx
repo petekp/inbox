@@ -31,11 +31,7 @@ export function MilestoneLine({
   const nameClass = milestoneNameClass(m)
 
   return (
-    <div
-      class={classes.filter(Boolean).join(' ')}
-      {...(x ? { [WORK_ATTRIBUTE]: x.id } : {})}
-      {...lineMotion(motion)}
-    >
+    <div class={classes.filter(Boolean).join(' ')} {...(x ? { [WORK_ATTRIBUTE]: x.id } : {})} {...lineMotion(motion)}>
       <span class={markClassOf(m.tone, isRunning)} ref={isRunning ? pulseInStep : undefined}>
         <MarkGlyph text={m.mark} />
       </span>

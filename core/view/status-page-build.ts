@@ -138,15 +138,14 @@ export function buildGoalWithRows(args: {
       return isSeenDone ? nameOnly(asSubject) : asSubject
     }
     const rows = [...m.rows, ...looseRows(m.id, 1), ...workRows(p)]
-    return isSeenDone
-      ? nameOnly(m)
-      : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) }
+    return isSeenDone ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) }
   }
   const partOf = (n: number): PartSplit => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] }
 
   return {
     ...g,
-    milestonesLine: g.isMet && g.milestones.every((m, n) => hasNoWorkLeft(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
+    milestonesLine:
+      g.isMet && g.milestones.every((m, n) => hasNoWorkLeft(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
     milestones: g.milestones.map((m, n) => withRows(m, partOf(n))),
   }
 }

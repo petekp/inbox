@@ -14,8 +14,8 @@ import {
   underLaterPt,
 } from '../../core/view/status-gaps'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
-import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
-import { milestoneRows, unfoldedRows, hasTreeDown } from '../../core/view/status-folds'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
+import { hasTreeDown, milestoneRows, shownMilestones, unfoldedRows } from '../../core/view/status-folds'
 import { goalKeyPlan, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
@@ -179,9 +179,7 @@ export function projectStatus(
       )
     }
     const spaceAbove =
-      mIndex > 0 && !m.startsLater && isSpacedAbove(shown, mIndex, collapsed)
-        ? milestoneSpacePt(prevBelow, m)
-        : 0
+      mIndex > 0 && !m.startsLater && isSpacedAbove(shown, mIndex, collapsed) ? milestoneSpacePt(prevBelow, m) : 0
     const x = m.subject
     rows.push(
       line(m.id, m.name, {

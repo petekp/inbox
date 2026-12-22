@@ -16,7 +16,7 @@ import {
 import type { Drawn } from './pane-status-tops'
 import type { PaneStatusPath } from './pane-status-path'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
-import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { paneGoalField, uncounted } from './pane-status-goal-field'
 import { GOAL_KEYS_ID, goalKeyPlan, type StatusKey } from '../../core/view/status-keys'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
@@ -25,7 +25,7 @@ import { WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, STALL_GAP, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
 import type { TextLevel } from '../../core/view/status-page-parts'
 import { levelSpan } from './terminal-text'
-import { isParentCollapsed, milestoneRows } from '../../core/view/status-folds'
+import { isParentCollapsed, milestoneRows, shownMilestones } from '../../core/view/status-folds'
 import type { IsCollapsed } from '../../core/view/status-folds'
 import type { PaneStatusParent } from './pane-status-parent'
 import { workJoints } from '../../core/view/status-path'
@@ -409,7 +409,13 @@ export function paneStatusGoal(
 
     return text === null
       ? []
-      : [statusRowLine({ key: 'goal-milestones', mark: null, content: [muted('goal-milestones-text', text, insetWidth)] })]
+      : [
+          statusRowLine({
+            key: 'goal-milestones',
+            mark: null,
+            content: [muted('goal-milestones-text', text, insetWidth)],
+          }),
+        ]
   }
   /** Set a goal, or the field it opened, with no frame, for the empty page's centred column. */
   const setGoalBare = (setGoal: { keys: StatusKey[]; isFieldOpen: boolean }, page: StatusPage): Drawn[] =>

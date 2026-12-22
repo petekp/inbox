@@ -418,7 +418,7 @@ function metGoal(s: Scene) {
   s.items = []
 }
 
-test("finished-named passes a met goal whose unseen pieces show, and fails a piece left off the page", () => {
+test('finished-named passes a met goal whose unseen pieces show, and fails a piece left off the page', () => {
   const scene = baseScene()
   metGoal(scene)
 

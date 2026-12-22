@@ -1,3 +1,4 @@
+import { shownMilestones } from './status-folds'
 import type { FoldKind } from '../../types'
 import { listWaits } from './action-plan'
 import { FINDING_GROUPS } from './help'
@@ -5,7 +6,6 @@ import { openPrViews } from './pr-views'
 import { prRowWaits } from './pr-rows'
 import { NEEDS_YOU_GROUPS } from './rows'
 import type { SessionView } from './session-view'
-import { shownMilestones } from './status-goal-page'
 import type { StatusRow } from './status-page'
 import type { ShownTab } from './tabs'
 

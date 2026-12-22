@@ -84,7 +84,10 @@ function App({
           <Prs v={v} prs={prs} fold={folds.pr ?? NO_FOLD} now={now} />
         ) : null
       ) : (
-        <StatusTab v={v} drawn={status ?? { head: [], milestonesLine: [], goal: [], later: [], rows: [], folded: {} }} />
+        <StatusTab
+          v={v}
+          drawn={status ?? { head: [], milestonesLine: [], goal: [], later: [], rows: [], folded: {} }}
+        />
       )}
       <footer>
         {tabState.isDemo || !DEMO_BUTTON ? null : (

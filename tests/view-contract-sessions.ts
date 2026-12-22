@@ -120,9 +120,12 @@ function met(now: number, agent: string): Session {
           changedAt: now - 40 * MIN,
         })),
         subjects: [
-          ...o.subjects.map(
-            (x): Subject => ({ ...x, status: 'done', closedAt: now - 40 * MIN, changedAt: now - 40 * MIN }),
-          ),
+          ...o.subjects.map((x): Subject => ({
+            ...x,
+            status: 'done',
+            closedAt: now - 40 * MIN,
+            changedAt: now - 40 * MIN,
+          })),
           subject('s9', 'working', 'Glance sizes', 'sizes set per lens', now - 2 * MIN),
         ],
         serves: { ...o.serves, s9: 'none' },

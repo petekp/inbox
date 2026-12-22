@@ -1,16 +1,10 @@
-import {
-  GOAL_FIELD,
-  GOAL_KEYS_ID,
-  goalKeyPlan,
-  goalSubmitLabel,
-  type StatusKey,
-} from '../../core/view/status-keys'
+import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
-import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine } from '../../core/view/status-page-parts'
 import type { StatusPage } from '../../core/view/status-page'
-import { milestoneRows } from '../../core/view/status-folds'
+import { milestoneRows, shownMilestones } from '../../core/view/status-folds'
 import { STATUS_STEP_CELLS } from '../../core/view/layout'
 import type { IsCollapsed } from '../../core/view/status-folds'
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
@@ -70,11 +64,7 @@ const goalEntry = (part: GoalPart): Entry => ({ kind: 'goal', part })
  * column from each milestone to the next. While the person types a goal, the field takes the text's place, and the
  * buttons leave.
  */
-export function goalSection(
-  page: StatusPage,
-  typing: string | null,
-  isCollapsed: IsCollapsed,
-): Entry[] {
+export function goalSection(page: StatusPage, typing: string | null, isCollapsed: IsCollapsed): Entry[] {
   const isTyping = typing === GOAL_KEYS_ID
   const g = page.goal
   const milestones = shownMilestones(g)

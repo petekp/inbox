@@ -392,20 +392,9 @@ function helpEntries(screen: PanelScreen): Entry[] {
 }
 
 /** A tab's entries. */
-export function entriesOf(
-  screen: PanelScreen,
-  ui: PanelUi,
-  tab: ShownTab,
-  now: number,
-): Entry[] {
+export function entriesOf(screen: PanelScreen, ui: PanelUi, tab: ShownTab, now: number): Entry[] {
   if (ui.isHelpShown && tab === ui.tab) return helpEntries(screen)
-  if (!isRowTab(tab))
-    return pageEntries(
-      screen.view,
-      ui.typing,
-      id => ui.statusUnfolded.includes(id),
-      now,
-    )
+  if (!isRowTab(tab)) return pageEntries(screen.view, ui.typing, id => ui.statusUnfolded.includes(id), now)
 
   const collapsed = new Set(screen.view.collapsed)
   const entries = tab === 'prs' ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now)

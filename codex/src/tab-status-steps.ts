@@ -1,5 +1,5 @@
-import { milestoneRows, unfoldedRows } from '../../core/view/status-folds'
-import { goalNotes, shownMilestones } from '../../core/view/status-goal-page'
+import { milestoneRows, shownMilestones, unfoldedRows } from '../../core/view/status-folds'
+import { goalNotes } from '../../core/view/status-goal-page'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { WAS_LEVEL } from '../../core/view/status-page-parts'

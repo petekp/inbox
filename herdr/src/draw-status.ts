@@ -1,7 +1,7 @@
 import type { StatusTone } from '../../core/view/help'
 import { goalKeyPlan, statusKeyPlan, GOAL_FIELD, GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
-import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT, shownMilestones } from '../../core/view/status-goal-page'
+import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import type { MilestoneRow } from '../../core/view/status-goal-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import { foldLevelOf, mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
@@ -12,6 +12,7 @@ import {
   hasTreeDown,
   isParentCollapsed,
   milestoneRows,
+  shownMilestones,
   unfoldedRows,
 } from '../../core/view/status-folds'
 import { statusGaps } from '../../core/view/status-gaps'
@@ -181,17 +182,13 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
 
 /** A Status row's first block with the space above it. A part's blocks never take one: `statusGaps` sets none there. */
 const withGap = (b: Block, gap: number | null | undefined): Block =>
-  gap != null && (b.kind === 'status' || b.kind === 'note' || b.kind === 'fold')
-    ? { ...b, gapAbove: gap }
-    : b
+  gap != null && (b.kind === 'status' || b.kind === 'note' || b.kind === 'fold') ? { ...b, gapAbove: gap } : b
 
 /** Each row's blocks, the first carrying the space `statusGaps` sets above the row. */
 function listBlocks(rows: StatusRow[], isUnfolded: (id: string) => boolean, isCollapsed: IsCollapsed): Block[][] {
   const gaps = statusGaps(rows)
 
-  return rows.map((r, n) =>
-    rowBlocks(r, isUnfolded, isCollapsed).map((b, k) => (k === 0 ? withGap(b, gaps[n]) : b)),
-  )
+  return rows.map((r, n) => rowBlocks(r, isUnfolded, isCollapsed).map((b, k) => (k === 0 ? withGap(b, gaps[n]) : b)))
 }
 
 /**

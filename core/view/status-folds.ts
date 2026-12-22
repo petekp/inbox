@@ -1,7 +1,6 @@
 import type { Ledger } from '../../types'
 import { foldGlyph } from './fold-chevron'
-import { shownMilestones } from './status-goal-page'
-import type { MilestoneRow } from './status-goal-page'
+import type { GoalBlock, MilestoneRow } from './status-goal-page'
 import { STALL_GAP } from './status-page-parts'
 import type { StatusCount, StatusPage, StatusRow } from './status-page'
 
@@ -102,8 +101,14 @@ export function unfoldedRows(
   isUnfolded: (id: string) => boolean,
   isCollapsed: IsCollapsed = NONE_COLLAPSED,
 ): StatusRow[] {
-  return withoutCollapsed(rows, isCollapsed).flatMap(r => (r.kind === 'counts' && isUnfolded(r.id) ? [r, ...r.rows] : [r]))
+  return withoutCollapsed(rows, isCollapsed).flatMap(r =>
+    r.kind === 'counts' && isUnfolded(r.id) ? [r, ...r.rows] : [r],
+  )
 }
+
+/** The milestones a look draws: none while one line names them. */
+export const shownMilestones = (g: GoalBlock | null): MilestoneRow[] =>
+  g === null || g.milestonesLine !== null ? [] : g.milestones
 
 /** Whether a subject's or milestone's rows are folded behind its name. */
 export const isParentCollapsed = (p: { id: string; foldCount: number }, isCollapsed: IsCollapsed) =>

@@ -12,7 +12,10 @@ const NOW = 100 * MIN
 const opened = (count: number) =>
   after(
     null,
-    ['NEW: working | Open task | started', ...Array.from({ length: count }, (_, n) => `NEW: working | Task ${n + 1} | started`)].join('\n'),
+    [
+      'NEW: working | Open task | started',
+      ...Array.from({ length: count }, (_, n) => `NEW: working | Task ${n + 1} | started`),
+    ].join('\n'),
     MIN,
   )
 
@@ -37,7 +40,9 @@ const withDelegate = (o: SessionStatus, ref: string, endedAt: number) => {
 }
 
 const namesOf = (o: SessionStatus, now = NOW) =>
-  page(o, now).rows.map(r => (r.kind === 'subject' || r.kind === 'child' ? r.name : r.kind === 'counts' ? r.id : r.text))
+  page(o, now).rows.map(r =>
+    r.kind === 'subject' || r.kind === 'child' ? r.name : r.kind === 'counts' ? r.id : r.text,
+  )
 
 function lookedAt(o: SessionStatus, shown: Record<string, number> | 'all', at = NOW): SessionStatus {
   const looked = lookEnded(lookStarted(o, at), at + LOOK_MIN_MS, shown)

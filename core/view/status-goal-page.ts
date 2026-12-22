@@ -90,10 +90,6 @@ export const NO_GOAL_TEXT = "No goal yet. The inbox sets one when the work shows
 
 const MET_LABEL = 'Goal met'
 
-/** The milestones a look draws: none while one line names them. */
-export const shownMilestones = (g: GoalBlock | null): MilestoneRow[] =>
-  g === null || g.milestonesLine !== null ? [] : g.milestones
-
 /** The line that names a met goal's milestones, or null with no milestone or while one is not done, such as a dropped one. */
 export function metMilestonesLine(milestones: readonly MilestoneRow[]): string | null {
   const isEveryDone = milestones.length > 0 && milestones.every(m => m.place === 'done')

@@ -259,9 +259,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const statusKeyRow = isStatusShown
     ? statusSelected(view.statusPage, statusSelection, isStatusUnfolded, isStatusCollapsed)
     : null
-  const statusPressRows = isStatusShown
-    ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed)
-    : []
+  const statusPressRows = isStatusShown ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed) : []
 
   const keyFns = paneRowKeys({ ...shared, listColumns, isRowGuarded }, handlers)
   const { keyBindings, rowActions } = keyFns
