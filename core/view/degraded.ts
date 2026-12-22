@@ -10,13 +10,23 @@ import { clipLabel } from '../domain/text'
 export type UnreadableCause = 'too-large' | 'newer' | 'damaged' | 'read-failed' | 'unsupported'
 
 /**
+ * Why a scoped look cannot read a listed session even though its host answered. `missing`: no published file was found
+ * once the new-session grace window passed or after a prior read. `no-identity`: no valid `inbox.session` label.
+ * `unverified-agent`: foreground process does not match the reported agent. `unsupported-agent`: agent not supported
+ * yet. `unsupported-host`: remote host needs its own Inbox connection.
+ */
+export type ScopedUnavailableCause =
+  'missing' | 'no-identity' | 'unverified-agent' | 'unsupported-agent' | 'unsupported-host'
+
+/**
  * A source whose sessions the view may show out of date. `unreachable`: its host does not answer. Any other cause: the
- * host answers, but the look cannot use a session's file. `why` is the technical reason, which no look draws.
+ * host answers, but the look cannot use a session's file or read that session. `why` is the technical reason, which no
+ * look draws.
  */
 export type DegradedSource = {
   provider: string
   host: string
-  cause: 'unreachable' | UnreadableCause
+  cause: 'unreachable' | UnreadableCause | ScopedUnavailableCause
   why: string
   since: number
   affectedSessionKeys: SessionKey[]
@@ -61,21 +71,31 @@ type NoticeText = { lead: string; body: string }
 /** A notice, with an `id` that stays the same while its cause and its step do, whichever sessions it names. */
 type Notice = NoticeText & { id: string }
 
+type NoticeSurface = 'herdr' | 'exact'
+
 const MAY_MISS_ROWS = 'This page may be missing its latest rows.'
+const EXACT_SIZE_TEXT = 'Inbox only reads session files up to 1\u00a0MB'
+const UPDATE_HELPER_TEXT = 'Update and restart the Inbox helper on your Mac.'
 
 const UNREADABLE_NOTICES: Record<
   UnreadableCause,
-  (o: { names: string; isOne: boolean; canOpen: boolean }) => NoticeText
+  (o: { names: string; isOne: boolean; canOpen: boolean; surface: NoticeSurface }) => NoticeText
 > = {
-  newer: ({ names, isOne }) => ({
-    lead: `This panel is too old to read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
-    body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`,
-  }),
-  'too-large': ({ names, isOne, canOpen }) => ({
+  newer: ({ names, isOne, surface }) =>
+    surface === 'exact'
+      ? {
+          lead: `The Inbox helper on your Mac is too old to read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
+          body: `${MAY_MISS_ROWS} ${UPDATE_HELPER_TEXT}`,
+        }
+      : {
+          lead: `This panel is too old to read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
+          body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`,
+        },
+  'too-large': ({ names, isOne, canOpen, surface }) => ({
     lead: isOne
       ? `The inbox for ${names} is too large to show here.`
       : `The inboxes for ${names} are too large to show here.`,
-    body: `${HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`,
+    body: `${surface === 'exact' ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`,
   }),
   damaged: ({ names, isOne }) => ({
     lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
@@ -85,23 +105,92 @@ const UNREADABLE_NOTICES: Record<
         : 'Send each agent a message, and it writes a new file after it replies.'
     }`,
   }),
-  'read-failed': ({ names, isOne, canOpen }) => ({
-    lead: `Herdr couldn't read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
+  'read-failed': ({ names, isOne, canOpen, surface }) => ({
+    lead:
+      surface === 'exact'
+        ? `Couldn't read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`
+        : `Herdr couldn't read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
     body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`,
   }),
-  unsupported: ({ names, isOne, canOpen }) => ({
-    lead: `Herdr can't read the ${isOne ? 'inbox' : 'inboxes'} for ${names} from this computer.`,
+  unsupported: ({ names, isOne, canOpen, surface }) => ({
+    lead:
+      surface === 'exact'
+        ? `Can't read the ${isOne ? 'inbox' : 'inboxes'} for ${names} from this Mac.`
+        : `Herdr can't read the ${isOne ? 'inbox' : 'inboxes'} for ${names} from this computer.`,
     body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`,
   }),
 }
 
-const CAUSES = Object.keys(UNREADABLE_NOTICES) as UnreadableCause[]
+const SCOPED_UNAVAILABLE_NOTICES: Record<
+  ScopedUnavailableCause,
+  (o: { names: string; isOne: boolean; canOpen: boolean; surface: NoticeSurface }) => NoticeText
+> = {
+  missing: ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `No inbox file was found for ${names}.` : `No inbox files were found for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`,
+  }),
+  'no-identity': ({ names, isOne, canOpen }) => ({
+    lead: isOne
+      ? `${names} hasn't published a valid Inbox identity.`
+      : `${names} haven't published valid Inbox identities.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`,
+  }),
+  'unverified-agent': ({ names, isOne, canOpen }) => ({
+    lead: isOne
+      ? `Couldn't verify that the agent in ${names} is running.`
+      : `Couldn't verify that the agents in ${names} are running.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`,
+  }),
+  'unsupported-agent': ({ names, isOne }) => ({
+    lead: isOne
+      ? `${names} runs an agent that Inbox doesn't support yet.`
+      : `${names} run agents that Inbox doesn't support yet.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`,
+  }),
+  'unsupported-host': ({ names, isOne, canOpen }) => ({
+    lead: isOne
+      ? `Can't read the inbox for ${names} on this remote host.`
+      : `Can't read the inboxes for ${names} on this remote host.`,
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`,
+  }),
+}
+
+type NonUnreachableCause = UnreadableCause | ScopedUnavailableCause
+
+const ALL_NOTICES: Record<
+  NonUnreachableCause,
+  (o: { names: string; isOne: boolean; canOpen: boolean; surface: NoticeSurface }) => NoticeText
+> = {
+  ...UNREADABLE_NOTICES,
+  ...SCOPED_UNAVAILABLE_NOTICES,
+}
+
+const CAUSES = Object.keys(ALL_NOTICES) as NonUnreachableCause[]
+
+/** Plain reason text for a single unreadable session, safe to display without leaking host paths. */
+export function unreadableSummaryText(cause: UnreadableCause, agent: string, surface: NoticeSurface = 'exact'): string {
+  const canOpen = opensOwnInbox(agent)
+  switch (cause) {
+    case 'newer':
+      return surface === 'exact'
+        ? `The Inbox helper on your Mac is too old to read this session. ${UPDATE_HELPER_TEXT}`
+        : `This panel is too old to read this session. ${UPDATE_PANEL_TEXT}`
+    case 'too-large':
+      return `This inbox is too large to show here. ${surface === 'exact' ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}. ${openThereText(true, canOpen)}`
+    case 'damaged':
+      return 'This session’s inbox file is damaged. Send its agent a message, and it writes a new file after it replies.'
+    case 'read-failed':
+      return `${surface === 'exact' ? "Couldn't" : "Herdr couldn't"} read this session’s inbox file. ${openThereText(true, canOpen)}`
+    case 'unsupported':
+      return `${WINDOWS_TEXT} ${openThereText(true, canOpen)}`
+  }
+}
 
 /**
  * What a degraded view says it cannot show, one notice for each cause, and what the person can do about it. The machines
  * that do not answer share the first one. Sessions share a cause's notice when the same step opens their inbox.
  */
-export function degradedNotices(sources: readonly ScopedDegradedSource[]): Notice[] {
+export function degradedNotices(sources: readonly ScopedDegradedSource[], surface: NoticeSurface = 'herdr'): Notice[] {
   const hosts = [...new Set(sources.flatMap(d => (d.cause === 'unreachable' ? [d.host] : [])))]
   const unreachable: Notice[] =
     hosts.length === 0
@@ -116,7 +205,7 @@ export function degradedNotices(sources: readonly ScopedDegradedSource[]): Notic
 
   const unreadable = CAUSES.flatMap(cause => {
     const sessions = sources.flatMap(d => (d.cause === cause ? d.sessions : []))
-    const hasOneStep = cause === 'newer' || cause === 'damaged'
+    const hasOneStep = cause === 'newer' || cause === 'damaged' || cause === 'unsupported-agent'
     const byStep = hasOneStep
       ? [sessions]
       : [sessions.filter(s => opensOwnInbox(s.agent)), sessions.filter(s => !opensOwnInbox(s.agent))]
@@ -125,7 +214,7 @@ export function degradedNotices(sources: readonly ScopedDegradedSource[]): Notic
       const names = namesText([first, ...rest].map(s => s.name))
       const canOpen = opensOwnInbox(first.agent)
       const id = hasOneStep ? cause : `${cause}-${canOpen ? 'own-inbox' : 'terminal'}`
-      return [{ id, ...UNREADABLE_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen }) }]
+      return [{ id, ...ALL_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen, surface }) }]
     })
   })
   return [...unreachable, ...unreadable]

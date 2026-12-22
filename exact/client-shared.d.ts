@@ -10,3 +10,5 @@ export declare function helpLegend(): Result<'loadHelp'>
 export declare function loadKeys(): Result<'loadKeys'>
 
 export declare function changeFolds(args: Args<'changeFolds'>): Result<'changeFolds'>
+
+export declare function planConnection(args: Args<'planConnection'>): Result<'planConnection'>

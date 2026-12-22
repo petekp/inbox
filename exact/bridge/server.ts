@@ -1,15 +1,17 @@
 import { VIEW_REQUEST_BYTES } from '../view-limits'
+import { HELPER_HEADER, VIEW_SCHEMA_HEADER } from '../wire-schema'
 import { artifactResponse } from './artifacts'
 import { viewRequest } from './view-request'
 import { helpView } from './help-view'
-import { clientSnapshot } from './client-schema'
+import { clientSnapshot, schemaMismatch } from './client-schema'
 import { prepareLocal } from './local-actions'
 import { heartbeat } from './viewers'
+import { webDistMissingMessage, webDistStaleWarning, webDistStatus } from './web-dist'
 import { resolve, sep } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { submitPress, readReceipt } from './commands'
 import { sessionDirectory, selectedView } from './catalog'
-import { appRoot, buildRoot, runtimeRoot } from '../tools/paths'
+import { appRoot, runtimeRoot, webDistRoot } from '../tools/paths'
 
 const saved: unknown = await readFile(resolve(runtimeRoot, 'private-connection.json'), 'utf8').then(
   text => JSON.parse(text),
@@ -30,7 +32,7 @@ const publicOrigin = process.env.INBOX_ORIGIN ?? settings.origin ?? `http://127.
 const origin = new URL(publicOrigin).origin
 const localOrigins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`])
 const expectedUser = process.env.INBOX_TAILSCALE_USER ?? settings.user ?? ''
-const dist = resolve(process.env.INBOX_DIST ?? resolve(buildRoot, 'inbox-exact-dist'))
+const dist = resolve(process.env.INBOX_DIST ?? webDistRoot)
 
 function authorize(request: Request) {
   const requestOrigin = request.headers.get('origin')
@@ -47,10 +49,15 @@ function authorize(request: Request) {
   return expectedUser !== '' && user === expectedUser
 }
 
-const json = (body: unknown, status = 200) =>
+const json = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
   Response.json(body, {
     status,
-    headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+    headers: {
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      [HELPER_HEADER]: '1',
+      ...extraHeaders,
+    },
   })
 
 const server = Bun.serve({
@@ -103,6 +110,8 @@ const server = Bun.serve({
             collapsed: (url.searchParams.get('collapsed') ?? '').split(',').filter(Boolean),
           }
         const requested = viewRequest(input)
+        const mismatch = schemaMismatch(requested.schema, request.headers.has('sec-fetch-mode'))
+        if (mismatch) return json(mismatch, 426)
         return json(
           clientSnapshot(
             await selectedView(
@@ -114,6 +123,8 @@ const server = Bun.serve({
             ),
             requested.schema,
           ),
+          200,
+          { [VIEW_SCHEMA_HEADER]: String(requested.schema ?? 1) },
         )
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : 'The Inbox view could not be read.' }, 400)
@@ -155,14 +166,30 @@ const server = Bun.serve({
     const file = resolve(dist, relative)
     if (!file.startsWith(dist + sep)) return json({ error: 'Not found.' }, 404)
     const asset = Bun.file(file)
-    if (await asset.exists()) return new Response(asset)
+    if (await asset.exists()) {
+      return relative === 'index.html'
+        ? new Response(asset, { headers: { 'cache-control': 'no-cache' } })
+        : new Response(asset)
+    }
     const index = Bun.file(resolve(dist, 'index.html'))
-    return (await index.exists())
-      ? new Response(index)
-      : new Response('Build the Exact web app before opening Inbox.', { status: 503 })
+    if (await index.exists()) return new Response(index, { headers: { 'cache-control': 'no-cache' } })
+    return new Response(webDistMissingMessage(origin, localOrigins.has(origin)), {
+      status: 503,
+      headers: {
+        'cache-control': 'no-store',
+        'content-type': 'text/plain; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+        [HELPER_HEADER]: '1',
+      },
+    })
   },
 })
 
 console.log(`Inbox is listening at http://127.0.0.1:${server.port}`)
 console.log(`Client origin: ${origin}`)
 console.log(`App sources: ${appRoot}`)
+console.log(`Web bundle: ${dist}`)
+const initialDist = await webDistStatus(dist, appRoot)
+if (initialDist.status === 'stale')
+  console.warn(webDistStaleWarning(initialDist.newerFile, origin, localOrigins.has(origin)))
+else if (initialDist.status === 'missing') console.warn(webDistMissingMessage(origin, localOrigins.has(origin)).trim())
