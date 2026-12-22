@@ -1,5 +1,5 @@
 import { desktopLines, desktopTextPt } from './desktop-metrics'
-import { cellWidth, cutAtWord, cutForEllipsis, cutLine, graphemesOf } from '../../core/domain/text'
+import { cellWidth, cutAtWord, cutForEllipsis, cutLine, cutToCells, graphemesOf } from '../../core/domain/text'
 import {
   DESKTOP_CELL_PT,
   DESKTOP_MARK_CELLS,
@@ -113,22 +113,28 @@ export function terminalSpanLines(spans: TerminalSpan[], width: number, limit = 
   return spanLines(spans, width, limit, ellipsisAfter, cellWidth)
 }
 
-/** `text` wrapped at spaces to lines of `width` cells, a word wider than a line split between graphemes. */
+/**
+ * `text` wrapped at spaces to lines of `width` cells, as Claude Code's terminal wraps it. A word wider than a line
+ * splits between graphemes. It starts on the line before it, unless a line of its own would break it fewer times.
+ */
 export function wrapped(text: string, width: number): string[] {
   const size = Math.max(1, width)
   const lines: string[] = []
   let line = ''
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    const longer = line ? `${line} ${word}` : word
-    if (cellWidth(longer) <= size) {
-      line = longer
-      continue
+    const cells = cellWidth(word)
+    const room = size - cellWidth(line) - 1
+    const breaksFromHere = 1 + Math.floor((cells - room - 1) / size)
+    const breaksFromNextLine = Math.floor((cells - 1) / size)
+    const startsHere = cells <= room || (cells > size && breaksFromHere <= breaksFromNextLine)
+    if (line && startsHere) line += ' '
+    else if (line) {
+      lines.push(line)
+      line = ''
     }
-    if (line) lines.push(line)
-    line = ''
     for (const grapheme of graphemesOf(word)) {
       if (line && cellWidth(line + grapheme) > size) {
-        lines.push(line)
+        lines.push(line.trimEnd())
         line = ''
       }
       line += grapheme
@@ -172,6 +178,51 @@ export function partedLines(parts: string[], fits: (text: string) => boolean): s
     const joined = `${lines.at(-1)}${separator}${part}`
     return lines.length > 0 && fits(joined) ? [...lines.slice(0, -1), joined] : [...lines, part]
   }, [])
+}
+
+/** `text` whole when it takes at most `cells`, or else cut to them with an ellipsis. */
+export const clipToCells = (text: string, cells: number): string =>
+  cellWidth(text) <= cells ? text : `${cutToCells(text, cells - 1)}…`
+
+/** A word wider than a line in a script that puts no space between words, as Japanese: it can break at any character. */
+const breaksAnywhere = (word: string, width: number) => cellWidth(word) > Math.max(width, word.length)
+
+/**
+ * `text` split after its last word that fits in `width` cells, or where `wrapped` breaks it when the next word
+ * `breaksAnywhere`. Null when no word fits and the first cannot break.
+ */
+function firstLineSplit(text: string, width: number): [string, string] | null {
+  let at = text.lastIndexOf(' ')
+  while (at > 0 && cellWidth(text.slice(0, at)) > width) at = text.lastIndexOf(' ', at - 1)
+  const next = text.slice(at + 1).split(' ', 1)[0] ?? ''
+  if (breaksAnywhere(next, width)) {
+    const spaced = text.replace(/\s+/g, ' ')
+    const head = wrapped(spaced, width)[0] ?? ''
+    return [head, spaced.slice(head.length).trimStart()]
+  }
+
+  return at > 0 ? [text.slice(0, at), text.slice(at + 1)] : null
+}
+
+/**
+ * A collapsed terminal row's title, on one line or two, and its status, `after`: `beside` the title when the two fit on
+ * one line, else on lines `under` it. A part of the status longer than a line is left whole for the caller to wrap.
+ */
+export function collapsedRowText(
+  title: string,
+  after: string | undefined,
+  width: number,
+): { title: string[]; beside: string | null; under: string[] } {
+  const fits = (text: string) => cellWidth(text) <= width
+  const text = title.trim()
+  const isBeside = after !== undefined && LEADING_DOT.test(after) && fits(text + after)
+  const split = fits(text) ? null : firstLineSplit(text, width)
+
+  return {
+    title: split ? [split[0], cutLine(split[1], fits)] : [clipToCells(text, width)],
+    beside: isBeside ? after : null,
+    under: after && !isBeside ? partedLines(after.replace(LEADING_DOT, '').split(DOT), fits) : [],
+  }
 }
 
 /**

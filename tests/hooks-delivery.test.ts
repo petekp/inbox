@@ -84,11 +84,9 @@ test("Claude Code's hold on messages after the person stopped the session reads 
   await pane.press({ key: 'answer-i1-0' })
   await clock.advance(SETTLED_MS)
   expect(w.sent.at(-1)).toBe('Re "Use Node or Python?": Node')
-  expect(
-    await pane.find({
-      text: 'Not sent: you stopped this session. It takes inbox messages again after you write to it.',
-    }),
-  ).toBeDefined()
+  expect((await pane.find({ key: 'row-i1' }))?.text.replace(/\s+/g, ' ')).toContain(
+    'Not sent: you stopped this session. It takes inbox messages again after you write to it.',
+  )
 })
 
 test('the session file the mod publishes for Herdr says Claude Code holds the inbox messages from a stop until the person types', async ($, on) => {

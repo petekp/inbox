@@ -33,15 +33,16 @@ import type { RowProps } from './row-client'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { DOT, type ResultMark, rowMark, rowResultMark, type RowView, shortAgo } from '../../core/view/rows'
 import {
+  clipToCells,
+  collapsedRowText,
   desktopSpanLines,
   LEADING_DOT,
-  partedLines,
   statusAfterTitle,
   type TreePos,
   treeText,
   wrapped,
 } from './terminal-text'
-import { ago, cellWidth, clipLabel, cutLine } from '../../core/domain/text'
+import { ago, cellWidth, clipLabel } from '../../core/domain/text'
 import { resultGlyph, runningMark } from '../../core/view/timing'
 
 const holdsUpLineOf = (r: RowView | undefined) => r?.holdsUpLine ?? null
@@ -257,20 +258,26 @@ export function paneRowLines({
   ) => {
     const hover = { scope: `title-${row.id}`.slice(0, 64), inverse: true }
     const before = b.before ?? ''
+    const beforeCells = cellWidth(before)
     const side = isAgeInSide ? TERMINAL_SIDE_CELLS : 0
     /** The spaces from `cells` to the row's right edge, with `end` at that edge when it fits. */
     const toEdge = (cells: number, end = '') => {
       const room = Math.max(0, b.width + side - cells)
       return (cellWidth(end) < room ? end : '').padStart(room)
     }
-    const filled = (line: string) => `\n${line}${toEdge(cellWidth(wrapped(line, b.width).at(-1) ?? ''))}`
+    const filled = (line: string, color: string | undefined) =>
+      (cellWidth(line) <= b.width ? [line] : wrapped(line, b.width)).flatMap(l => [
+        '\n',
+        <Text color={color}>{l}</Text>,
+        toEdge(cellWidth(l)),
+      ])
     const age = side > 0 ? sideAge(row) : ''
 
     return (
       <Button plain key={b.key} label={b.title.join(' ')} hover={{ ...hover, inverse: false }} onPress={b.onPress}>
         {before ? <Text color={pal.muted}>{before}</Text> : null}
         {b.title.flatMap((line, n) => [
-          n > 0 ? `\n${' '.repeat(before.length)}` : '',
+          n > 0 ? `\n${' '.repeat(beforeCells)}` : '',
           <Text key={`line-${n}`} {...b.titleProps} hover={hover}>
             {line}
           </Text>,
@@ -280,13 +287,11 @@ export function paneRowLines({
             </Text>
           ) : null,
           <Text key={`end-${n}`} color={b.isOnSelection ? (pal.selectionFaint ?? pal.faint) : pal.faint}>
-            {toEdge(before.length + cellWidth(line) + (n === 0 ? (b.after?.cells ?? 0) : 0), n === 0 ? age : '')}
+            {toEdge(beforeCells + cellWidth(line) + (n === 0 ? (b.after?.cells ?? 0) : 0), n === 0 ? age : '')}
           </Text>,
         ])}
-        {b.under.length > 0 ? (
-          <Text color={b.afterColor}>{withDoneText(b.under.map(filled).join(''), b.doneText)}</Text>
-        ) : null}
-        {b.holdsUp ? <Text color={pal.muted}>{filled(b.holdsUp)}</Text> : null}
+        {b.under.flatMap(line => filled(line, b.doneText ? pal.mark.done : b.afterColor))}
+        {b.holdsUp ? filled(b.holdsUp, pal.muted) : null}
       </Button>
     )
   }
@@ -297,79 +302,64 @@ export function paneRowLines({
     { titleColor, isCursorMarked }: { titleColor: string | undefined; isCursorMarked: boolean },
   ) => {
     const line = closedLine(row)
-    const before = line.before?.length ?? 0
-    const side = isAgeInSide ? TERMINAL_SIDE_CELLS : 0
-    const width = listColumns - 1 - inset - side - before
-    const perCell = look === 'desktop' ? DESKTOP_CHARS_PER_CELL : 1
-    const budget = Math.floor((listColumns - 1 - inset - side - buttonFrame) * perCell) - before
-    const isAfterCutting = line.after !== undefined && line.text.trim().length > budget - line.after.length
-    const meta =
-      look === 'terminal' && line.after && (!LEADING_DOT.test(line.after) || isAfterCutting)
-        ? line.after.replace(LEADING_DOT, '')
-        : null
-    const room = Math.max(12, budget - (meta ? 0 : (line.after?.length ?? 0)))
-    const text = line.text.trim()
-    const space = text.lastIndexOf(' ', room)
-    const isWrapped = look === 'terminal' && text.length > room && space > 0
-    const first = isWrapped ? text.slice(0, space) : clipLabel(text, room)
-    const secondRoom = Math.max(12, width)
-    const second = isWrapped ? cutLine(text.slice(space + 1), t => t.length <= secondRoom) : null
-    const afterRoom = budget - first.length
-    const after = meta
-      ? undefined
-      : look === 'desktop' && line.after && line.after.length > afterRoom
-        ? afterRoom >= 2
-          ? clipLabel(line.after, afterRoom)
-          : undefined
-        : line.after
     const holdsUpLine = holdsUpLineOf(row.view)
     const afterColor = (line.afterTone && pal.tone[line.afterTone]) ?? pal.muted
-    if (look === 'desktop')
-      return (
-        <Box flexDirection="column">
-          <Box flexDirection="row">
-            {line.before ? (
-              <Box flexShrink={0}>
-                <Text color={pal.muted}>{line.before}</Text>
-              </Box>
-            ) : null}
+    const side = isAgeInSide ? TERMINAL_SIDE_CELLS : 0
+    if (look === 'terminal') {
+      const before = cellWidth(line.before ?? '')
+      const width = Math.max(1, listColumns - 1 - inset - side - before)
+      const { title, beside, under } = collapsedRowText(line.text, line.after, width)
+
+      return rowButton(row, {
+        key: `title-${row.id}`,
+        width: before + width,
+        isOnSelection: isCursorMarked,
+        onPress,
+        title,
+        titleProps: titleColor ? { color: titleColor } : {},
+        before: line.before,
+        after: beside ? { text: beside, cells: cellWidth(beside) } : null,
+        afterColor,
+        doneText: line.afterDoneText,
+        under,
+        holdsUp: holdsUpLine ? `${' '.repeat(before)}${clipToCells(holdsUpLine, width)}` : null,
+      })
+    }
+
+    const before = line.before?.length ?? 0
+    const columns = listColumns - 1 - inset - side
+    const budget = Math.floor((columns - buttonFrame) * DESKTOP_CHARS_PER_CELL) - before
+    const first = clipLabel(line.text.trim(), Math.max(12, budget - (line.after?.length ?? 0)))
+    const afterRoom = budget - first.length
+    const isAfterCut = line.after !== undefined && line.after.length > afterRoom
+    const after = !isAfterCut ? line.after : afterRoom >= 2 ? clipLabel(line.after ?? '', afterRoom) : undefined
+
+    return (
+      <Box flexDirection="column">
+        <Box flexDirection="row">
+          {line.before ? (
             <Box flexShrink={0}>
-              <Button plain key={`title-${row.id}`} label={first} onPress={onPress}>
-                {titleColor ? <Text color={titleColor}>{first}</Text> : undefined}
-              </Button>
-            </Box>
-            {after ? (
-              <Text wrap="truncate-end" color={afterColor}>
-                {withDoneText(after, line.afterDoneText)}
-              </Text>
-            ) : null}
-          </Box>
-          {holdsUpLine ? (
-            <Box paddingLeft={before}>
-              <Text color={pal.muted}>{clipLabel(holdsUpLine, Math.max(12, width))}</Text>
+              <Text color={pal.muted}>{line.before}</Text>
             </Box>
           ) : null}
+          <Box flexShrink={0}>
+            <Button plain key={`title-${row.id}`} label={first} onPress={onPress}>
+              {titleColor ? <Text color={titleColor}>{first}</Text> : undefined}
+            </Button>
+          </Box>
+          {after ? (
+            <Text wrap="truncate-end" color={afterColor}>
+              {withDoneText(after, line.afterDoneText)}
+            </Text>
+          ) : null}
         </Box>
-      )
-
-    const holdsUpText = holdsUpLine ? clipLabel(holdsUpLine, Math.max(12, width)) : null
-    const indent = ' '.repeat(before)
-    const metaLines = meta ? partedLines(meta.split(DOT), s => cellWidth(s) <= width) : []
-
-    return rowButton(row, {
-      key: `title-${row.id}`,
-      width: before + width,
-      isOnSelection: isCursorMarked,
-      onPress,
-      title: [first, ...(second ? [second] : [])],
-      titleProps: titleColor ? { color: titleColor } : {},
-      before: line.before,
-      after: after ? { text: after, cells: cellWidth(after) } : null,
-      afterColor,
-      doneText: line.afterDoneText,
-      under: metaLines,
-      holdsUp: holdsUpText ? `${indent}${holdsUpText}` : null,
-    })
+        {holdsUpLine ? (
+          <Box paddingLeft={before}>
+            <Text color={pal.muted}>{clipLabel(holdsUpLine, Math.max(12, columns - before))}</Text>
+          </Box>
+        ) : null}
+      </Box>
+    )
   }
   const ToneSvg = look === 'desktop' && 'Svg' in elements ? elements.Svg : null
   /** A desktop mark drawn as an Svg `cells` wide, or null outside desktop. */
@@ -451,10 +441,10 @@ export function paneRowLines({
   ) =>
     rowButton(row, {
       key: `collapse-${row.id}`,
-      width,
+      width: Math.max(1, width),
       isOnSelection: true,
       onPress,
-      title: wrapped(row.title, width),
+      title: wrapped(row.title, Math.max(1, width)),
       titleProps: { bold: true, ...(titleColor ? { color: titleColor } : {}) },
       after: after && !after.isUnder ? { text: after.text, cells: cellWidth(after.text) } : null,
       afterColor: pal.muted,
