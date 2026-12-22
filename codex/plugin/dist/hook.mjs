@@ -3768,6 +3768,24 @@ var REMOTE_PR_ACTIONS = [
 var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
 var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
 
+// ../core/remote/herdr-pr-data.ts
+function drawnChecks(checks) {
+  const firstPassed = checks.find((c) => c.bucket === "pass");
+  return checks.flatMap((c) => {
+    if (c.bucket === "fail" || c.bucket === "cancelled") return [c];
+    const isCounted2 = c.bucket === "pending" || c === firstPassed;
+    return isCounted2 ? [{ name: c.name, bucket: c.bucket, url: null }] : [];
+  });
+}
+function withDrawnPrData(s) {
+  const drawn = (pr) => {
+    const isOffTab = pr.ref !== s.prViews.branchRef && isLeftOut(s.prViews, pr.ref, s.ledger.madePrs);
+    return isOffTab ? { ...pr, checks: [], threads: [] } : { ...pr, checks: drawnChecks(pr.checks), threads: waitingThreads(pr) };
+  };
+  const views = Object.fromEntries(Object.entries(s.prViews.views).map(([ref, pr]) => [ref, drawn(pr)]));
+  return { ...s, prViews: { ...s.prViews, views } };
+}
+
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, turn) {
   return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
@@ -7491,10 +7509,11 @@ function withoutFoldedClosed(s, now, viewers) {
   };
 }
 function publishedText(source, session, log) {
-  const text3 = JSON.stringify(herdrEnvelope(source, session));
+  const drawn = withDrawnPrData(session);
+  const text3 = JSON.stringify(herdrEnvelope(source, drawn));
   if (!isOverLimit(text3)) return text3;
   const trimmed2 = JSON.stringify(
-    herdrEnvelope(source, withoutFoldedClosed(session, source.writtenAt, source.viewers), true)
+    herdrEnvelope(source, withoutFoldedClosed(drawn, source.writtenAt, source.viewers), true)
   );
   if (isOverLimit(trimmed2))
     log(`Herdr publish is over ${PUBLISH_LIMIT_BYTES} bytes after trimming, so the look cannot read it`);
