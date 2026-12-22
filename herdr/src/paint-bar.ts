@@ -52,6 +52,7 @@ function backEl(back: NonNullable<Bar['back']>, onBack: BarParts['onBack'], p: P
     .h(BUTTON_H)
     .px(TEXT_PILL_PAD_X)
     .ml(-TEXT_PILL_PAD_X)
+    .mr(EDGE)
     .items_center()
     .rounded(FILL_RADIUS)
     .text_color(t.muted)
@@ -69,9 +70,9 @@ function backEl(back: NonNullable<Bar['back']>, onBack: BarParts['onBack'], p: P
 }
 
 /**
- * The bar at the top of every page: the way back to the page above, the page's name, and Help. Equal growing room on each
- * side keeps the name at the pane's centre, with or without a way back. Neither side narrows below its button, so a long
- * name takes the room between the two buttons and is cut there.
+ * The bar at the top of every page: the way back to the page above, the page's name, and Help. The name starts at the
+ * list's left edge, or `EDGE` past the way back's fill. A long one is cut at Help's fill, whose padding is the space before
+ * its icon.
  */
 export function barEl(parts: BarParts, p: Paint): Element {
   const { bar, isHelpShown, onBack, onHelp } = parts
@@ -82,40 +83,30 @@ export function barEl(parts: BarParts, p: Paint): Element {
     .flex_none()
     .px(EDGE)
     .py(CONTROL_GAP)
-    .gap_x(CONTROL_GAP)
     .items_center()
     .border_b(1)
     .border_color(t.border)
+    .children(bar.back ? [backEl(bar.back, onBack, p)] : [])
+    .child(div().id('page-title').flex_1().min_w(0).truncate().font_semibold().child(bar.title))
     .child(
       h_flex()
-        .flex_1()
-        .children(bar.back ? [backEl(bar.back, onBack, p)] : []),
-    )
-    .child(div().id('page-title').min_w(0).truncate().font_semibold().child(bar.title))
-    .child(
-      h_flex()
-        .flex_1()
-        .justify_end()
-        .child(
-          h_flex()
-            .id('help')
-            .flex_none()
-            .h(BUTTON_H)
-            .px(INSET)
-            .mr(-INSET)
-            .items_center()
-            .rounded(FILL_RADIUS)
-            .accessibility_label(HELP_COPY.name)
-            .when(isHelpShown, e => e.text_color(t.foreground))
-            .when(!isHelpShown, e =>
-              e
-                .text_color(t.muted)
-                .hover(s => s.text_color(t.foreground))
-                .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
-            )
-            .on_click((_e, cx) => onHelp(cx))
-            .child(helpIconEl(t, isHelpShown)),
-        ),
+        .id('help')
+        .flex_none()
+        .h(BUTTON_H)
+        .px(INSET)
+        .mr(-INSET)
+        .items_center()
+        .rounded(FILL_RADIUS)
+        .accessibility_label(HELP_COPY.name)
+        .when(isHelpShown, e => e.text_color(t.foreground))
+        .when(!isHelpShown, e =>
+          e
+            .text_color(t.muted)
+            .hover(s => s.text_color(t.foreground))
+            .active(s => s.text_color(t.foreground).bg(pressedFillOf(t))),
+        )
+        .on_click((_e, cx) => onHelp(cx))
+        .child(helpIconEl(t, isHelpShown)),
     )
 }
 
