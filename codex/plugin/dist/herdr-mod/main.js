@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-22T22:35:10.698Z. 789541 characters follow.
+// Built at 2026-12-22T22:43:53.874Z. 788079 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -11773,7 +11773,6 @@ var firstMemory = (pages) => ({
   timeLeft: new Map,
   linesAbove: NO_LINES_ABOVE,
   tabCounts: new TabCounts,
-  backCounts: new TabCounts,
   heights: new Heights,
   fetched: new FetchedReads,
   message: new MessageLook,
@@ -11787,7 +11786,6 @@ var firstMemory = (pages) => ({
 var nextMemory = (last) => ({
   ...last,
   tabCounts: copied(last.tabCounts),
-  backCounts: copied(last.backCounts),
   heights: copied(last.heights),
   fetched: copied(last.fetched),
   message: copied(last.message),
@@ -12994,11 +12992,6 @@ function groupAsks(tree, key) {
   const node = tree.byKey.get(key);
   return node === undefined ? 0 : subtreeAsks(node);
 }
-function ownAsks(tree, key) {
-  const node = tree.byKey.get(key);
-  return node === undefined ? 0 : asksAt(node);
-}
-var allAsks = ({ summaries }) => summaries.reduce((sum, s) => sum + (s.state === "ended" ? 0 : s.asks.length), 0);
 function sessionNameOf(tree, key) {
   const node = tree.byKey.get(key);
   return node === undefined ? null : sessionDisplayName(node.summary.name);
@@ -13681,21 +13674,6 @@ class PanePages {
     const isOther = page.key !== null && page.key !== this.sessions.followedKey;
     return isOther && followed.is === "session" ? followed.terminal : null;
   }
-  asksOn(page) {
-    if (page.is === "all")
-      return allAsks(this.sessions);
-    if (page.is === "none")
-      return 0;
-    const { tree } = this.sessions;
-    return isSupervisor(tree, page.key) ? groupAsks(tree, page.key) : ownAsks(tree, page.key);
-  }
-  countsAsksOf(above, page) {
-    if (above.is !== "session" || page.is !== "session")
-      return above.is === "all";
-    const { tree } = this.sessions;
-    const isRunBy = liveAncestorsOf(tree, page.key).some((node) => node.summary.sessionKey === above.key);
-    return isRunBy && isSupervisor(tree, above.key);
-  }
   nameOf(page) {
     if (page.is === "all")
       return "All sessions";
@@ -13705,14 +13683,9 @@ class PanePages {
   get bar() {
     const { top, isHelpShown } = this;
     const above = isHelpShown ? top : this.path.at(-2);
-    const isCounted = !isHelpShown && above !== undefined && this.countsAsksOf(above, top);
-    const asksHere = isCounted ? this.asksOn(top) : 0;
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? {
-        label: above.is === "all" ? "All" : this.nameOf(above),
-        asks: Math.max(0, this.asksOn(above) - asksHere)
-      } : null
+      back: above ? { label: above.is === "all" ? "All" : this.nameOf(above) } : null
     };
   }
 }
@@ -14962,15 +14935,14 @@ import { h_flex as h_flex4 } from "gpui-base";
 var BACK_MAX_W = 130;
 var NARROW_BACK_MAX_W = 64;
 var helpIconEl = (t, isSelected) => h_flex4().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-function backEl(back, { count, onBack }, p) {
+function backEl(back, onBack, p) {
   const { t } = p;
-  const waiting = back.asks > 0 ? `, ${back.asks} waiting` : "";
-  return h_flex4().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}${waiting}`).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div11().min_w(0).max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`)).children(count === null || count.badge === null ? [] : [countEl(count, "needsYou", p)]);
+  return h_flex4().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div11().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
 }
 function barEl(parts, p) {
-  const { bar, isHelpShown, onHelp } = parts;
+  const { bar, isHelpShown, onBack, onHelp } = parts;
   const { t } = p;
-  return h_flex4().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).gap_x(CONTROL_GAP).items_center().border_b(1).border_color(t.border).children(bar.back ? [backEl(bar.back, parts, p)] : []).child(div11().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex4().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  return h_flex4().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).gap_x(CONTROL_GAP).items_center().border_b(1).border_color(t.border).child(h_flex4().flex_1().children(bar.back ? [backEl(bar.back, onBack, p)] : [])).child(div11().id("page-title").min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex4().flex_1().justify_end().child(h_flex4().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown))));
 }
 function otherTerminalEl(onGo, p) {
   const { t } = p;
@@ -16107,11 +16079,9 @@ function renderInboxView(host, env, cx) {
   const hasTabs = !isHelpShown && page.key !== null && (hasGroup || screen?.is === "inbox");
   const own = hasTabs ? ownTabCells(view, ui) : [];
   const cells = hasTabs && hasGroup ? withGroupTab(own, pages.groupAsks, list !== null) : own;
-  const backCells = bar.back ? [{ id: "back", badge: bar.back.asks > 0 ? String(bar.back.asks) : null }] : [];
   const topOf = (motion, isTopFirst, refusal) => ({
     bar: barEl({
       bar,
-      count: next.backCounts.draw(backCells, motion, now, isTopFirst)[0] ?? null,
       isHelpShown,
       onBack: (backCx) => host.movePage(place, (to) => to.back(backCx), backCx),
       onHelp: (helpCx) => host.movePage(place, (to) => to.toggleHelp(helpCx), helpCx)
@@ -16233,7 +16203,6 @@ function renderInboxView(host, env, cx) {
     next.fades.drew(),
     held.nextAt,
     next.tabCounts.nextAt,
-    next.backCounts.nextAt,
     next.insets.nextAt,
     next.reflow.nextAt,
     next.near.nextAt,
