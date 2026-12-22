@@ -93,3 +93,36 @@ test('a drag of the scroll bar draws again once it comes near blocks left out, a
   expect(drawsAfter(null, 1_500)).toBe(0)
   expect(drawsAfter('left', 1_500)).toBe(1)
 })
+
+test('rows that open out of sight glide in empty boxes, and show their words in the same boxes once in view', async () => {
+  const panel = await onAll()
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  const scrollTo = (viewport: number) => {
+    Object.assign(listOn(panel).scroll, { viewport, y: 0 })
+    panel.panel.scroll?.read()
+    measure(panel)
+  }
+  const boxes = () =>
+    new Map(
+      allOf(panel.paint())
+        .filter(n => n.id?.startsWith('box '))
+        .map(n => {
+          const nodes = allOf(n)
+          const [space, content] = n.kids
+          return [n.id, { ids: [space?.id, content?.id], height: content?.style.h, hasWords: nodes.some(k => k.text) }]
+        }),
+    )
+  scrollTo(40)
+  panel.press('w')
+  panel.paint()
+  later(20)
+  const empty = [...boxes()].filter(([, box]) => !box.hasWords)
+  expect(empty.length).toBeGreaterThan(0)
+  scrollTo(FAR)
+  const inView = boxes()
+  for (const [id, box] of empty) {
+    expect(box.height).toBeGreaterThan(0)
+    expect(inView.get(id)).toMatchObject({ ids: box.ids, hasWords: true })
+  }
+})

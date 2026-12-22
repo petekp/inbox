@@ -222,6 +222,22 @@ function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above)
 }
 
+/**
+ * The boxes of a block that moves out of sight, with nothing in them, under the names `spacedEls` gives them, so the
+ * blocks under it glide and its content can come back mid-move. `height` is how tall its content opens.
+ */
+function emptyBoxEl(s: Space, height: number, p: Paint): Element {
+  const b = s.block
+  const m = p.motion.get(b.id)
+  keepRowWidths(b.id, p)
+
+  return v_flex()
+    .id(`box ${m?.springId ?? b.id}`)
+    .flex_none()
+    .child(spaceEl(s, p, []))
+    .child(springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height))
+}
+
 /** Half of a banner's border: the most a banner's box may still hide as its new form starts to fade in. */
 const BANNER_SLACK_PX = 0.5
 
@@ -255,7 +271,8 @@ function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint) {
  * go on a box named for the block, since gpui-kit keys a transition to its element's identity, and an element with no
  * id takes its place in the tree as its identity, which shifts as blocks enter or leave above it. The list scrolls in a
  * box of fixed height, and a block that could shrink loses its space, or the end of its text, whenever the list
- * overflows. A list with `partsOf` draws a plain space for the blocks it leaves out.
+ * overflows. A list with `partsOf` draws a plain space for the blocks it leaves out, and only the
+ * boxes of the ones that move out of sight.
  */
 export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint) => Element): Element[] {
   const { blocks, p } = paint.reflow.begin(shown, paint)
@@ -337,6 +354,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     }
     const i = part.index
     const s = spaces[i]
+    if (s && part.is === 'box') return emptyBoxEl(s, heights[i] ?? part.height, p)
     const look = looks[i]
     const f = strokeFades[i]
     if (!s || !look || !f) throw new Error(`no look for block ${i}`)

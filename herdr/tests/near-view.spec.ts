@@ -4,7 +4,8 @@ import type { Block } from '../src/blocks'
 import { moveRows } from '../src/motion'
 import { NearView, type ListPart } from '../src/near-view'
 import { NO_TRACKS } from '../src/tracks'
-import { NOW } from './fixtures'
+import { tabBlocks } from '../src/draw'
+import { NOW, demoScreen, uiOn } from './fixtures'
 
 const TALL = 50
 const SCREEN = 400
@@ -96,13 +97,71 @@ test('every block above the view whose words changed is drawn, so all are measur
   expect(draw({ blocks, y: 2_000 }).ids).toEqual([...idsIn(0, 30), ...idsIn(32, 56)])
 })
 
-test('a block that still moves is drawn wherever the list is scrolled', () => {
+test('a block that leaves out of sight keeps its boxes and draws nothing in them', () => {
   const { draw, measureAll } = listOf()
   measureAll()
   const { tracks: was } = moveRows(LINES, NO_TRACKS, NOW, true)
   const { blocks, tracks } = moveRows(LINES.slice(1), was, AT_REST, false)
-  expect(draw({ blocks, y: 2_000, tracks }).ids).toEqual(['b0', ...idsIn(32, 57)])
+  const { parts, ids } = draw({ blocks, y: 2_000, tracks })
+  expect(ids).toEqual(idsIn(32, 57))
+  expect(parts[0]).toEqual({ is: 'box', index: 0, height: TALL })
+  expect(draw({ blocks, y: 0, tracks }).ids).toContain('b0')
   expect(draw({ blocks, y: 2_000, tracks, now: AT_REST + 60_000 }).ids).toEqual(idsIn(32, 56))
+})
+
+test('blocks that open together draw only the ones that can show near the view', () => {
+  const { draw, measureAll } = listOf()
+  measureAll()
+  const shut = LINES.filter((_, i) => i < 4 || i >= 80)
+  const { tracks: was } = moveRows(shut, NO_TRACKS, NOW, true)
+  const { blocks, tracks } = moveRows(LINES, was, AT_REST, false)
+  const { ids } = draw({ blocks, tracks })
+  expect(ids).toEqual(expect.arrayContaining([...idsIn(0, 16), ...idsIn(80, 84)]))
+  expect(ids).not.toContain('b40')
+})
+
+test('a block that shows is drawn as it leaves with taller ones above it that had only begun to open', () => {
+  const { draw, measureAll } = listOf()
+  measureAll()
+  const without = (from: number, to: number) => LINES.filter((_, i) => i < from || i >= to)
+  const first = moveRows(without(0, 64), NO_TRACKS, NOW, true)
+  const second = moveRows(without(0, 60), first.tracks, AT_REST, false)
+  const third = moveRows(LINES, second.tracks, AT_REST + 700, false)
+  const { blocks, tracks } = moveRows(without(0, 64), third.tracks, AT_REST + 720, false)
+  expect(draw({ blocks, tracks, now: AT_REST + 720 }).ids).toEqual(expect.arrayContaining(idsIn(60, 70)))
+})
+
+test('a row measured while it opened and closed is measured again once it rests', () => {
+  const { near, draw, measureAll } = listOf()
+  measureAll()
+  const closed = tabBlocks(demoScreen(), uiOn('needsYou')).find(
+    b => b.kind === 'row' && b.isSelectable && !b.isSelected,
+  )
+  if (closed?.kind !== 'row') throw new Error('the demo shows no closed row')
+  const withRow = (isSelected: boolean) => LINES.map((b, i) => (i === 5 ? { ...closed, isSelected } : b))
+  const first = moveRows(withRow(false), NO_TRACKS, NOW, true)
+  for (let draws = 0; draws < 3; draws += 1) draw({ blocks: first.blocks, tracks: first.tracks })
+  expect(draw({ blocks: first.blocks, tracks: first.tracks, y: 2_000 }).ids).not.toContain(closed.id)
+  const opening = moveRows(withRow(true), first.tracks, AT_REST, false)
+  draw({ blocks: opening.blocks, tracks: opening.tracks })
+  const closing = moveRows(withRow(false), opening.tracks, AT_REST + 50, false)
+  const { blocks, tracks } = closing
+  for (const ms of [50, 66, 82]) draw({ blocks, tracks, now: AT_REST + ms })
+  expect(draw({ blocks, tracks, now: AT_REST + 98, y: 2_000 }).ids).toContain(closed.id)
+  near.forget()
+  const back = { blocks, tracks, now: AT_REST + 60_000, y: 2_000 }
+  expect(draw({ ...back, isFirst: true }).ids).toContain(closed.id)
+  expect(draw(back).ids).not.toContain(closed.id)
+})
+
+test('a scroll just after blocks close asks for a draw before it reaches the ones left out', () => {
+  const { near, draw, measureAll } = listOf()
+  measureAll()
+  const { tracks: was } = moveRows(LINES, NO_TRACKS, NOW, true)
+  const kept = LINES.filter((_, i) => i < 2 || i >= 32)
+  const { blocks, tracks } = moveRows(kept, was, AT_REST, false)
+  draw({ blocks, tracks })
+  expect([0, 250].map(y => near.isShortAt('all', y, SCREEN))).toEqual([false, true])
 })
 
 test('blocks that rise into view as the ones above them close are drawn from the first draw of the close', () => {

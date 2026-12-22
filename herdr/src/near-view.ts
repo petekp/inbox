@@ -1,15 +1,22 @@
 import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
-import { NEXT_FRAME_MS } from './block-glide'
+import { SLIDE_PX } from '../../core/view/row-motion'
+import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
 import { isOpenRow, type Block } from './blocks'
 import type { ListPlace } from './list-places'
 import { trackedTimes } from './tracked-times'
-import type { Tracks } from './tracks'
+import type { Tracked, Tracks } from './tracks'
 
 /** A block of the list, the space above it, and its measured height, undefined until it measured. */
 export type ListItem = { block: Block; above: number; height: number | undefined }
 
-/** What the list draws in order: the block at `index`, or a space as tall as the blocks left out there, with their ids. */
-export type ListPart = { is: 'block'; index: number } | { is: 'space'; ids: string[]; height: number }
+/**
+ * What the list draws in order: the block at `index`; its boxes alone, whose content is `height` tall if it never
+ * measured; or a space as tall as the blocks left out there, with their ids.
+ */
+export type ListPart =
+  | { is: 'block'; index: number }
+  | { is: 'box'; index: number; height: number }
+  | { is: 'space'; ids: string[]; height: number }
 
 /** The part of a list on screen. Lengths are the ones the look sets, at zoom 1. */
 type ListView = {
@@ -30,15 +37,20 @@ type Kept = { form: string; wrapsAt: string; height: number }
 /** The height an unmeasured block counts as: one line, so a first draw leaves no room unfilled. */
 const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
 
+/** The most of its height a block that enters is sure to have when its content starts to show, however tall it is. */
+const MOST_OPEN = 0.9
+
 /** How many unmeasured blocks away from the view one draw adds, to measure them. */
 const MEASURED_PER_DRAW = 24
 
 /**
  * Chooses the blocks All and Group draw: those within one screen of the view, and a space of the same height for the
- * rest. A block that moves and an open row are always drawn, so a move keeps its boxes and an open row its field.
+ * rest. An open row is always drawn, so it keeps its field.
  *
  * A moving block may be anywhere between no height and its full height, so the blocks under it are near the view when any
- * place they pass through is.
+ * place they pass through is. A block that enters or leaves shows its content only while its box is nearly open
+ * (`enterDelayMs`), and the ones that started with it are as open then. One that shows nothing near the view draws its
+ * boxes alone, so the blocks under it still glide. Any other block that moves is drawn whole.
  *
  * It keeps each block's height by place, so a page the person goes back to opens where it was. A height holds while the
  * block reads the same at the same width. A block above the view that is new or reads differently is drawn, so the rows
@@ -75,21 +87,38 @@ export class NearView {
     const kept = new Map<string, Kept>()
     let y = view.start
     let closedY = view.start
+    const startedWith = new Map<string, number>()
     const placed = items.map(({ block, above, height }) => {
       const form = formOf(block)
       const old = was?.get(block.id)
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt
       const isMeasured = height !== undefined && last?.get(block.id) === form
-      const known = isMeasured ? { form, wrapsAt, height } : old
+      const tracked = tracks.rows.get(block.id)
+      const isMoving = !isStill(tracked, now)
+      const slide = isMoving && tracked ? slideOf(block.id, tracked) : null
+      // A block that changes its form can measure a form it does not keep.
+      const known = isMeasured ? { form: isMoving && slide === null ? '' : form, wrapsAt, height } : old
       if (known) kept.set(block.id, known)
       const top = y
-      const closedTop = closedY
-      const isMoving = !isStill(tracks, block.id, now)
-      const tall = above + (known?.height ?? UNMEASURED)
-      y += tall
-      if (!isMoving) closedY += tall
+      const content = known?.height ?? UNMEASURED
+      const openAbove = slide === null ? 0 : (startedWith.get(slide) ?? 0)
+      const showsFrom = closedY + openShareOf(content) * openAbove
+      y += above + content
+      if (!isMoving) closedY += above + content
+      if (slide !== null) startedWith.set(slide, openAbove + above + content)
       const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt
-      return { block, form, top, closedTop, bottom: y, isMoving, isMeasured: isMeasured || isKept, isRewrapped }
+      return {
+        block,
+        form,
+        content,
+        top,
+        showsFrom,
+        bottom: y,
+        isMoving,
+        isSliding: slide !== null,
+        isMeasured: isMeasured || isKept,
+        isRewrapped,
+      }
     })
     this.kept.set(place, kept)
 
@@ -100,12 +129,13 @@ export class NearView {
     const reach = isOnlyView ? 0 : view.height
     let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW
     let isLeftUnmeasured = false
-    const isDrawn = placed.map(({ block, top, closedTop, bottom, isMoving, isMeasured, isRewrapped }) => {
-      const isNear = bottom > closedFrom - reach && closedTop < to + reach
+    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
+      const isNear = bottom > closedFrom - reach && showsFrom < to + reach
       const isOpen = block.kind === 'row' && isOpenRow(block)
-      if (isNear || isOpen || isMoving) return true
+      if (isNear || isOpen || (isMoving && !isSliding)) return true
       if (isMeasured) return false
       if (top < from && !isRewrapped) return true
+      if (isMoving) return false
       if (toMeasure > 0) return toMeasure-- > 0
       isLeftUnmeasured = true
       return false
@@ -113,14 +143,18 @@ export class NearView {
 
     const parts: ListPart[] = []
     this.drawn = { from: -Infinity, to: Infinity }
-    placed.forEach(({ block, form, top, bottom }, index) => {
+    placed.forEach(({ block, form, content, top, showsFrom, bottom, isMoving }, index) => {
       if (isDrawn[index]) {
         forms.set(block.id, form)
         parts.push({ is: 'block', index })
         return
       }
       if (bottom <= from) this.drawn.from = bottom
-      else if (this.drawn.to === Infinity) this.drawn.to = top
+      else this.drawn.to = Math.min(this.drawn.to, showsFrom)
+      if (isMoving) {
+        parts.push({ is: 'box', index, height: content })
+        return
+      }
       const space = parts.at(-1)
       if (space?.is === 'space') {
         space.height += bottom - top
@@ -137,9 +171,26 @@ export class NearView {
 /** What block `b` reads as, apart from its age, so a minute that passes does not measure every row again. */
 const formOf = (b: Block): string => JSON.stringify(b, (key, value: unknown) => (key === 'age' ? undefined : value))
 
-/** Whether nothing of block `id` moves or is about to. */
-function isStill(tracks: Tracks, id: string, now: number): boolean {
-  const tracked = tracks.rows.get(id)
+/** Whether nothing of a block moves or is about to. */
+const isStill = (tracked: Tracked | undefined, now: number): boolean =>
+  tracked !== undefined && trackedTimes(tracked).every(at => at <= now)
 
-  return tracked !== undefined && trackedTimes(tracked).every(at => at <= now)
+/**
+ * Names the move of a block that enters or leaves and hides its content while its box is short of open, the same for
+ * the ones that started with it from the same height. One that turned back mid-move started from a height of its own.
+ * Null for a block that shows its content or changes its form as it moves.
+ */
+function slideOf(id: string, { track, glide, blockSwap }: Tracked): string | null {
+  if (glide === null || blockSwap !== null) return null
+  const { state, since } = track
+  const isLeaving = state === 'leaving'
+  if (!isLeaving && !(state === 'entering' && glide.waitsForSpace)) return null
+  const isTurnedBack = isLeaving
+    ? glide.shutAt === null || glide.shutAt < since + HOLD_MS
+    : glide.opensAt === null || glide.shutForMs !== null
+
+  return isTurnedBack ? id : `${state} ${since}`
 }
+
+/** How open the box of a block `height` tall is, at least, whenever its content shows. */
+const openShareOf = (height: number): number => Math.min(MOST_OPEN, Math.max(0, 1 - SLIDE_PX / 2 / height))
