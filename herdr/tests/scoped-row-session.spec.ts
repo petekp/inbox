@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { buildScopedView } from '../../core/view/scoped-view'
 import type { RowBlock } from '../src/blocks'
-import { button } from '../src/blocks'
 import { drawAllScreen } from '../src/draw-all'
 import { drawScopedScreen } from '../src/draw-scoped'
 
@@ -149,7 +148,6 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
   })
   const fleetDraw = drawAllScreen({
     view: fleetView,
-    pageTitle: 'Meta Coord',
     selectedKey: null,
     expandedFolds: new Set(),
     now,
@@ -163,7 +161,7 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
   expect(fleetDraw.blocks.some(b => b.id === `scoped-node ${quietDomKey}`)).toBe(false)
 })
 
-test('A narrow pane cuts a session group heading’s name so its View button stays on its line', async () => {
+test('A narrow pane cuts a session group heading’s name to one line', async () => {
   const { layoutAtRest } = await import('./frames')
   const name = 'Coordinator › A very long delegate worker session name'
   const heading = {
@@ -172,7 +170,7 @@ test('A narrow pane cuts a session group heading’s name so its View button sta
     text: name,
     count: 14,
     mark: null,
-    buttons: [button('scoped-group-view-worker', 'View', 'quiet', { is: 'focusTerminal' })],
+    buttons: [],
     isLabel: true,
     isNameCut: true,
   }
@@ -246,7 +244,7 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
 
 test('A row’s age goes under its title where the title’s widest word would not fit beside it, and stays beside where it fits', async () => {
   const { layoutAtRest } = await import('./frames')
-  const { widestAgeKey, widestWordKey } = await import('../src/paint-row')
+  const { widestAgeKey, widestWordKey } = await import('../src/heights')
   const { TEXT_X, EDGE, INSET, MARK_W } = await import('../src/paint-theme')
   const title = 'Bring a dismissed glance back when you look at it?'
   const row: RowBlock = {

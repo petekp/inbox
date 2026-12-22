@@ -27,7 +27,7 @@ The pages are worked out from this and the live sessions each time they are read
 
 So a parent whose label arrives late joins the path, and a new session in the followed terminal replaces the old one, with no event of their own. A session under the top page is left out while it is ended or its file can't be read, and comes back when that changes. One that no read has reached yet stays, since its label gives its name.
 
-A session is named by its `SessionKey`, which holds its machine. `main.ts` keys its queues and controller states by session id alone today, so one id on two machines shares them. The followed session's key comes from its terminal's own labels, since the provider keeps one terminal per session.
+A session is named by its `SessionKey`, which holds its machine. On another machine its page and press queue are also named by its app home, since two terminals there can run one session id under two. The followed session's key comes from its terminal's own labels, since the provider keeps one terminal per session.
 
 ### What each event does
 
@@ -40,22 +40,31 @@ A session is named by its `SessionKey`, which holds its machine. `main.ts` keys 
 | ? | Help shows over the page, or closes |
 | The person focuses another terminal in the tab, with All shown under `all` | No change |
 | The person focuses another terminal in the tab, otherwise | `home`, nothing opened, Help closed |
+| The person works in another tab for a second or more | The same as focusing another terminal, so the pane shows its own terminal's session when they come back |
 | The followed terminal closes, so the look follows another | No change to the stack. Only a page of `home` changes |
-| Go to it | Herdr focuses that terminal, and the focus does the rest |
-| The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses |
-| The followed terminal has no session | `home` is All alone |
+| **Go to it** is pressed | Herdr focuses that terminal, and the focus does the rest |
+| The top session ends, can't be read or leaves Herdr's list | It stays on top with today's message for that, and no button that presses. The followed terminal's session stays until the person focuses another terminal or a new session starts there |
+| The followed terminal has had no session since it took focus | `home` is All alone |
+| A session starts in the followed terminal while a reply is open on All | `all`, so the person stays there, also once the reply closes |
+| The person works in another tab while a reply is open | No change, also once the reply closes. The next visit to another tab counts again |
+| The followed terminal's session gives way to a new one, or that terminal closes, while a reply is open on its page | The page gives way, since its session is gone. The rest of the words press no button on the new page |
 | No session is live anywhere | Today's message page, such as "No inbox in this terminal" |
 
 All under `home` is not a choice. After a stop at a plain terminal, the next terminal with a session shows that session.
 
-Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A session with a Group tab counts the asks of the sessions it runs as its own.
+Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A supervisor counts the asks of the sessions it runs as its own. The asks of this page are taken off only when the page above counts them.
+
+A press on the bar, a tab or a session's name acts only while the page it was drawn on is on top. So two quick clicks do not go back two pages.
+
+A move that comes due while a reply is open is dropped, not put off. A page that moved as escape closed the field would take the next key on another session.
+
+When a row closes while the person types on it, or its session ends or its file can't be read, its field goes. The keys then do nothing until the person presses escape or clicks, so the rest of the words press no button. A line under the tabs says so. When the keys were in a terminal, they stay there.
 
 ### Keys
 
 - `backspace` goes back, and `enter` opens the session of the selected row on All or Group. Today `enter` does nothing on a selected row there: the look handles no such key, and no row button has it as its hotkey. In an open reply field both keys go to the field, as today. The keys Herdr binds by default all use cmd, ctrl, alt or a function key, so both reach the look.
-- 1 to 4 open Status to PRs on every session page. Today they do so only from Group and All.
-- 5 opens Group. 5 and 6 no longer open All, which `backspace` reaches.
-- ← and → move between the tabs of one page. Escape closes Help, and elsewhere returns to the terminal, as today.
+- 1 to 4 open Status to PRs on every session page, and 5 opens Group. No number opens All, which `backspace` reaches.
+- ← and → move between the tabs of one page. They do nothing under Help, which is a page with no tabs. Escape closes Help, and elsewhere returns to the terminal, as today.
 - A session with no ask or finding has no row to select, so only a click opens it from All.
 
 ## One path for a session page
@@ -82,13 +91,13 @@ A press must reach the session it was drawn for:
 
 ### All and Group
 
-`ScopeController` holds one selection, field, set of drafts and set of folds. Each All or Group list gets its own, made with its page. A draft belongs to the page it was typed on, as today, so one typed on Group does not show on that session's Asks.
+`ScopeController` holds one selection, field, set of drafts and set of folds. Each All or Group list gets its own, made with its page. A draft belongs to the page it was typed on, as today, so one typed on Group does not show on that session's Asks. A list drops a draft once its session id is listed under another app home.
 
 ## The pages
 
 - All keeps its sections: asks, then Active, PRs, Finds and Quiet. A heading that names a session is pressed whole and opens it, and so is a session in Active or Quiet. In a group that mixes sessions, such as Needs you now, the session's name on the row opens it.
-- A session that runs others has a Group tab, first and open by default. Its first line is the goal line, then what the Group page draws today. The tab is the Herdr look's own and is not in core's `ShownTab`.
-- When a session starts running others, its Group tab appears and the tab shown does not change. When the last one ends, Group goes once no reply is being typed in it.
+- A supervisor, which is a session with a live session under it other than a delegate, has a Group tab, first and open by default. A delegate's questions show in its coordinator's Asks, so a coordinator of delegates alone has no Group tab. Its first line is the goal line, then what the Group page draws today. The tab is the Herdr look's own and is not in core's `ShownTab`.
+- When a session starts running others, its Group tab appears and the tab shown does not change. When the last one ends, Group goes. With a reply open there, it stays until the person goes to another tab or page.
 - Another terminal's session has a line under its tabs that says so, with Go to it.
 
 A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to set an offset and asks for handles to be made in `init`. So the look makes a fixed set: All, Help, and five tabs for each of eight sessions. A ninth session on the stack takes the set used longest ago, and that page opens at its top.
@@ -96,7 +105,7 @@ A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to
 ## What is deleted
 
 - `footerEl`, `zoomedHeaderEl` and their cells. The goal line moves to the Group list.
-- `PaneScope`, `FooterSummary` and `footerSummaryOf`. Help reads its lines from the stack, and `background.ts` reads which ages to turn from the list shown.
+- The pane's saved scope and the footer's summary of it. Help reads its lines from the stack, and `background.ts` reads which ages to turn from the list shown.
 - The `scope` pane prop. No host, layout or script in the repo sends it.
 - `preferSingleSession`, `activeSupervisorKey`, `isReadPaused`, both Help flags, and `left` and `queues` in `main.ts`.
 - `showSessionTab`, `showGroupTab`, `showAllTab`, and the Group and All branches of the two key files, which become one.
@@ -108,20 +117,37 @@ A page's list keeps its scroll through a scroll handle. gpui-kit gives no way to
 Each PR also updates the docs its change makes untrue: `docs/looks/`, `docs/herdr.md`, `docs/principles.md` and `GLOSSARY.md`.
 
 1. One `SessionPage` on the provider's read and queue, with everything under "One path for a session page". Nothing looks different.
-2. The Group tab replaces the Group page. The footer keeps All.
-3. The stack, the bar, back, the other-terminal line and the keys. The footer goes.
-4. All and Group draw only the blocks near the view.
-5. Page moves slide.
+2. The stack, the bar, back, the Group tab, the other-terminal line and the keys. The footer and the Group page go.
+3. All and Group draw only the blocks near the view.
+4. Page moves slide.
 
 ### Drawing only the blocks in view
 
-gpui-kit's lazy lists throw when a row holds a click handler, and these rows hold several. So the look must leave blocks out itself, with spacers of their measured height. A drag of the scroll bar sends the look no event I have found, so a fast drag may show a spacer. PR 4 measures that in the app first. If blank space shows, only the first draw after a move is cut to the view, and later draws are whole. The PR says which it does and gives the draw times.
+gpui-kit's lazy lists throw when a row holds a click handler, and these rows hold several. So the look leaves blocks out itself, in `herdr/src/near-view.ts`, and draws a space as tall as they were. It draws the blocks within one screen of the view, an open row, and any block that moves.
+
+- The first draw of a page, or at a new width, shows only the blocks in view, so it is short. The next draws add the blocks around them and measure the rest a few at a time.
+- A block above the view that is new or reads differently is drawn at once, so the rows on screen do not shift later. At a new width the blocks above the view are measured a few at a time too, so those rows can shift for a few draws.
+- While blocks open or close, the blocks under them are drawn when any place they pass through is near the view, so no blank space shows as they rise.
+- A block's age does not count as a change, so a minute that passes draws no more blocks.
+- Heights are kept for each page, so going back opens the list where it was.
+- A wheel move and a drag of the scroll bar both reach the look, which draws again before the view gets to a space. A drag comes through `on_window_mouse_move`.
+
+With 40 sessions and 139 blocks on All, in the `inbox-ui` VM on an M2 Pro, before and after:
+
+| Draw | Before | After |
+| --- | --- | --- |
+| First draw of All | 50 ms | 21 to 24 ms |
+| First draw on going back to All | 45 ms | 21 to 35 ms |
+| Later draws, at rest or scrolling | 39 to 45 ms | 26 to 38 ms |
+| Draws around a change of the pane's width | 41 to 52 ms | 30 to 44 ms |
+
+These times do not cover a minute that passes, or a section that folds or closes. Herdr stops a draw at 50 ms. In one run of scrolling and width changes it stopped 5 of 39 draws before. In three such runs after, it stopped none of 344. About 15 ms of each draw goes to work on every block of the list, mostly in `moveRows`, which leaving blocks out does not shorten.
 
 ### The slides
 
 The new page comes in from the right over 260 ms while the old one moves a quarter of the width left. Back is the reverse. Herdr runs the `left` transition itself, so a slide needs three draws: the start, the end, and one without the old page. The old page is drawn from its last blocks, takes no presses and reports no sizes, and each page's elements have their own ids. A terminal change does not slide.
 
-Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it, and the look can run that when it opens and when the pane gets the keys. It works from a terminal. PR 5 first checks it inside the Herdr app. Where it can't be read, the pages slide.
+Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it, and the look can run that when it opens and when the pane gets the keys. It works from a terminal. PR 4 first checks it inside the Herdr app. Where it can't be read, the pages slide.
 
 ## Checks
 
@@ -132,11 +158,11 @@ Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.
 - Draw times on the M2 with 40 sessions: each page, each move, and a fold on All.
 - `./scripts/check.sh` on the last commit of each PR.
 
-## Choices the mock does not settle
+## Choices the mock did not settle
 
-The draft PRs build each recommendation and list it as an open choice until Pete answers.
+These four are settled:
 
-1. Today's header on All and Group has links that jump to Asks, Active, PRs and Finds. The mock has none. Recommended: drop them. The bar replaces that header, and the sections stay on the page.
-2. The Go to session button on a row focuses the terminal, while the session's name now opens in the pane. Recommended: Go to terminal, in the Herdr look only, since other looks share the label.
-3. A terminal with no session starts on All, so "No inbox in this terminal" no longer shows there. Recommended: keep a line at the top of All only for Codex on its shared background server, since that line says how to fix it.
-4. At 220 pt five tabs need symbols, and Group has none. Recommended: pick from two or three pictures in PR 2.
+1. All and Group have no links that jump to Asks, Active, PRs and Finds. The bar replaces the header that held them, and the sections stay on the page.
+2. The Go to session button on a row reads Go to terminal, since the session's name now opens in the pane. This is the Herdr look only, since other looks share the label.
+3. A terminal with no session shows All, so "No inbox in this terminal" no longer shows there. All keeps a line at its top only for Codex on its shared background server, since that line says how to fix it.
+4. Where five tabs need symbols, as at 220 pt, Group's is two people.

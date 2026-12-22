@@ -35,8 +35,11 @@ import {
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
 import type { TextareaState } from 'gpui-base'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
+import type { ListItem, ListPart } from './near-view'
+import type { LookTab } from './draw'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
@@ -219,6 +222,8 @@ export const SECTION_GAP = SECTION_GAP_PT
 export const EDGE = EDGE_PT
 /** A chevron to the words before it, one tab to the next, and a tree's arm to the mark it points at. */
 export const SMALL_GAP = SPACE_UNIT
+/** The space a fill keeps above and below the text of a session's label. */
+export const LINK_PAD = SMALL_GAP
 /** A tab's and a banner's side padding, and a row's title to its age. */
 export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT
@@ -279,8 +284,7 @@ export const helpNameKey = (id: string): string => `help name ${id}`
 /** The key of the measured width of Help line `id`'s widest word, on one line. */
 export const helpWordKey = (id: string): string => `help word ${id}`
 /**
- * The width of a left column whose names are wider than a key, such as Group and This session: the widest name its
- * lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
+ * The width of a left column whose names are wider than a key, such as Group: the widest name its lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
  */
 export const helpColumnOf = (widths: (number | undefined)[]): number =>
   Math.max(HELP_KEY_W, ...widths.map(w => w ?? 0)) + CONTROL_GAP
@@ -302,7 +306,11 @@ export type Paint = {
   select: (id: string, cx: Context) => void
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
-  pick: (tab: ShownTab, cx: Context) => void
+  pick: (tab: LookTab, cx: Context) => void
+  /** Opens the page of session `key`. */
+  open: (key: SessionKey, cx: Context) => void
+  /** The session the person came back from, whose line is lit until their next move. */
+  leftKey: SessionKey | null
   motion: ReadonlyMap<string, RowMotion>
   /**
    * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the
@@ -352,6 +360,8 @@ export type Paint = {
   insets: WrapsAt
   /** Holds the lines where they are while the boxes they rewrap into open. */
   reflow: ReflowHold
+  /** The parts of the list this draw shows, or null for every block. */
+  partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
   /**
    * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
    * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.

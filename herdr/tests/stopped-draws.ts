@@ -3,16 +3,17 @@ import { expect } from 'bun:test'
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import type { Item, Session } from '../../types'
-import type { PaneScope } from '../src/scope'
+import { toAll } from './agents'
 import { allOf, elements, openPanel, setExtraTerminals, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 export const SHARES_PAINTED = [0, 0.25, 0.5, 0.75, 0.95, 1]
 const SESSION = 'herdr:local:s1'
-export const PAGES: { name: string; scope: PaneScope; idOf: (row: string) => string }[] = [
-  { name: "a session's page", scope: { kind: 'follow' }, idOf: row => row },
-  { name: 'the All page', scope: { kind: 'all' }, idOf: row => `scoped:${SESSION}/${row}` },
-  { name: 'a Group page', scope: { kind: 'fleet', rootKey: SESSION }, idOf: row => `scoped:${SESSION}/${row}` },
+export type PageOn = 'session' | 'all' | 'group'
+export const PAGES: { name: string; on: PageOn; idOf: (row: string) => string }[] = [
+  { name: "a session's page", on: 'session', idOf: row => row },
+  { name: 'the All page', on: 'all', idOf: row => `scoped:${SESSION}/${row}` },
+  { name: 'a Group tab', on: 'group', idOf: row => `scoped:${SESSION}/${row}` },
 ]
 
 export type Panel = Awaited<ReturnType<typeof openPanel>>
@@ -46,10 +47,10 @@ export const buttonIn = (root: Painted, rowId: string, label: string) =>
   )
 
 export function sessionOf(panel: Panel): Session {
-  const session = panel.panel.page.readSession?.session
-  if (!session) throw new Error('the panel read no session')
+  const read = panel.panel.scopes.provider.entryOf(SESSION)?.held.read
+  if (read?.is !== 'read') throw new Error('the panel read no session')
 
-  return session
+  return read.session
 }
 
 export const withItem = (s: Session, id: string, change: (item: Item) => Item): Session => ({
@@ -79,11 +80,14 @@ export const agentAt = (address: string, labels: Record<string, string>) => ({
   report: { app: 'claude-code' },
 })
 
-export async function openOn(scope: PaneScope): Promise<Panel> {
+export async function openOn(on: PageOn): Promise<Panel> {
   const panel = await openPanel()
   const child = { [SESSION_LABEL]: 's-child', 'fleet.parent': 't1', 'fleet.role': 'coordinator' }
-  if (scope.kind !== 'follow') setExtraTerminals([agentAt('t4', child)])
-  panel.panel.scopes.setScope(scope, panel.cx as never)
+  setExtraTerminals([on === 'session' ? agentAt('t5', { [SESSION_LABEL]: 's-other' }) : agentAt('t4', child)])
+  panel.paint()
+  await panel.settle()
+  if (on === 'all') toAll(panel)
+  if (on === 'group') panel.click(nodeIn(panel.paint(), n => n.id === 'tab group', 'the Group tab'))
   panel.paint()
   await panel.settle()
 

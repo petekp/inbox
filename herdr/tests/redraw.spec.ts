@@ -1,9 +1,11 @@
 import './gpui-stand-in'
 import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
+import { HERDR_FORMAT } from '../../core/remote/herdr'
 import { NEXT_FRAME_MS } from '../src/block-glide'
+import { HERE, pathOf, reread } from './agents'
 import { NOW } from './fixtures'
-import { allOf, copyPlace, focusTerminal, openPanel, standInWindow } from './gpui-stand-in'
+import { allOf, copyPlace, openPanel, sessionFiles, standInWindow, type Painted } from './gpui-stand-in'
 import { HostTasks } from './host-tasks'
 
 const { viewport_size: windowSize } = standInWindow
@@ -67,6 +69,10 @@ async function openOn(clock: HostTasks, place: StopPlace = 'paints') {
   }
 }
 
+const textIn = (root: Painted) =>
+  allOf(root)
+    .map(n => n.text ?? '')
+    .join(' ')
 const stopped = (at: number) => ({ at, isFinished: false })
 const finished = (at: number) => ({ at, isFinished: true })
 
@@ -84,10 +90,14 @@ for (const place of ['reads which session to show', 'paints'] as const) {
 test('a page that only shows a message is drawn once, since no draw of it was stopped', async () => {
   const clock = new HostTasks(false)
   const pane = await openOn(clock)
-  focusTerminal('t2')
+  sessionFiles.set(pathOf(HERE), JSON.stringify({ format: HERDR_FORMAT + 1 }))
+  await reread(pane.panel)
+  expect(textIn(pane.panel.paint())).toContain('Update the inbox')
+  await clock.advance(1_000)
+  pane.draws.length = 0
   pane.draw()
   await clock.advance(10_000)
-  expect(pane.draws).toEqual([finished(0)])
+  expect(pane.draws).toEqual([finished(1_000)])
 })
 
 test('a second stopped draw in a row waits longer before the next, and a finished one starts the waits over', async () => {

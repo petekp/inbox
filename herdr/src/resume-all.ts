@@ -1,5 +1,5 @@
 import type { RowPress } from '../../core/domain/presses'
-import { scopeKeyOf, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { LookResume, ResumeAllPress } from '../../core/view/scoped-resume'
 import { SETTLED_MS } from '../../core/view/timing'
 import { rowPreconditions } from './draw-scoped-buttons'
@@ -20,10 +20,10 @@ type Spawning<C> = { notify(): void; spawn(body: (cx: C) => Promise<void>): unkn
 /** What the scoped draw needs of Resume all: the last press, and what the look knows of each session's Resume. */
 export type ResumeAllDraw = { press: ResumeAllPress | null; look: LookResume }
 
-/** What the last finished draw showed of Resume all: its scope, the press its button sends, and the last press sent. */
-export type DrawnResume = { scope: string; offered: ResumeAllPress | null; press: ResumeAllPress | null }
+/** What the last finished draw showed of Resume all: the press its button sends, and the last press sent. */
+export type DrawnResume = { offered: ResumeAllPress | null; press: ResumeAllPress | null }
 
-export const NO_RESUME: DrawnResume = { scope: '', offered: null, press: null }
+export const NO_RESUME: DrawnResume = { offered: null, press: null }
 
 /**
  * The scoped look's Resume all: it sends each session's own Resume, as its row's button does, and keeps the press
@@ -31,7 +31,6 @@ export const NO_RESUME: DrawnResume = { scope: '', offered: null, press: null }
  */
 export class ResumeAll {
   private drawn: DrawnResume = NO_RESUME
-  private pressScope: string | null = null
   /** Sessions whose Resume the look has not finished writing. */
   private readonly sending = new Set<SessionKey>()
   /** Sessions whose Resume the look wrote but whose host did not confirm the write. */
@@ -40,7 +39,6 @@ export class ResumeAll {
   private readonly lineAtSend = new Map<SessionKey, RowLine | undefined>()
 
   drawInput(
-    scope: Scope,
     lookup: (key: SessionKey) => CachedSession | undefined,
     errors: ReadonlyMap<string, string>,
   ): ResumeAllDraw {
@@ -61,27 +59,24 @@ export class ResumeAll {
         return entry?.held.read?.is === 'read' && entry.held.unreachable === null && !entry.ended
       },
     }
-    return { press: scopeKeyOf(scope) === this.pressScope ? this.drawn.press : null, look }
+    return { press: this.drawn.press, look }
   }
 
   /**
-   * What `drew` keeps of a draw of `scope` that offered `offered`, and when the last press's result has shown its time,
-   * for the look to draw again then.
+   * What `drew` keeps of a draw that offered `offered`, and when the last press's result has shown its time, for the
+   * look to draw again then.
    */
   after(
-    scope: Scope,
     offered: ResumeAllPress | null,
     isResultShown: boolean,
     now: number,
   ): { resume: DrawnResume; wakeAt: number | null } {
     const { press } = this.drawn
-    const drawn = { scope: scopeKeyOf(scope), offered }
-    if (press === null || drawn.scope !== this.pressScope) return { resume: { ...drawn, press }, wakeAt: null }
-    if (isResultShown) {
+    if (press !== null && isResultShown) {
       const resultShownAt = press.resultShownAt ?? now
-      return { resume: { ...drawn, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS }
+      return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS }
     }
-    return { resume: { ...drawn, press: press.resultShownAt === null ? press : null }, wakeAt: null }
+    return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null }
   }
 
   /** Keeps what a finished draw showed. */
@@ -97,7 +92,7 @@ export class ResumeAll {
     afterSend: (cx: C) => Promise<void>,
     cx: Spawning<C>,
   ): void {
-    const { scope, offered: press } = this.drawn
+    const { offered: press } = this.drawn
     if (!press || press.sessions.length === 0) return
     const keys = press.sessions.map(s => s.sessionKey)
     const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
@@ -106,8 +101,7 @@ export class ResumeAll {
       this.unconfirmed.delete(key)
       this.sending.add(key)
     }
-    this.pressScope = scope
-    this.drawn = { scope, press, offered: null }
+    this.drawn = { press, offered: null }
     this.lineAtSend.clear()
     for (const key of keys) this.lineAtSend.set(key, provider.entryOf(key)?.queue.lines.session)
     const sendOne = async (key: SessionKey) => {

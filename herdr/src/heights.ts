@@ -155,3 +155,9 @@ export const addedAboveLineId = (id: string, n: number): string => `added above 
 
 /** The key a row's panel is measured under, beside the row's own height. */
 export const panelId = (id: string): string => `panel ${id}`
+
+/** The key a row's widest age form measures its width under. It ends with the row's id, as a moved row's copy reads it. */
+export const widestAgeKey = (id: string): string => `widest age ${id}`
+
+/** The key a row's widest title word measures its width under, on one line. It ends with the row's id, as `widestAgeKey`. */
+export const widestWordKey = (id: string): string => `widest word ${id}`

@@ -1,0 +1,16 @@
+import type { Element } from 'gpui-kit'
+import type { SessionKey } from '../../core/domain/session-tree'
+import { FILL_RADIUS, pressedFillOf } from './paint-theme'
+import type { Paint } from './paint-theme'
+
+/** `line`, which names session `key`, as a press that opens its page, lit while it is the one the person came back from. */
+export const sessionLinkEl = (line: Element, key: SessionKey, p: Paint, isInert: boolean): Element =>
+  line
+    .rounded(FILL_RADIUS)
+    .when(p.leftKey === key, e => e.bg(p.t.raised).text_color(p.t.foreground))
+    .when(!isInert, e =>
+      e
+        .when(p.leftKey !== key, x => x.hover(s => s.bg(p.t.hover)))
+        .active(s => s.bg(pressedFillOf(p.t)))
+        .on_click((_e, cx) => p.open(key, cx)),
+    )

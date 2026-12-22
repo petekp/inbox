@@ -1,19 +1,11 @@
 import type { Context, Element, FocusHandle } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
 import type { BannerView } from '../../core/view/banners'
-import type { ShownTab } from '../../core/view/tabs'
 import type { Block } from './blocks'
+import type { ListPlace } from './list-places'
 import type { DrawnTab } from './tab-counts'
 import { blockEl } from './paint-blocks'
-import {
-  bannerEl,
-  footerEl,
-  sessionNoteEl,
-  tabsEl,
-  type FooterAncestorCell,
-  type FooterExtra,
-  type FooterTabCell,
-} from './paint-chrome'
+import { bannerEl, sessionNoteEl, tabsEl } from './paint-chrome'
 import { listEl } from './paint-list'
 import type { ListScroll } from './paint-list'
 import { fitEl, spacedEls } from './paint-space'
@@ -33,76 +25,72 @@ export function rootScreenEl(t: Theme, onWidth: (size: { width: number; height: 
     .on_size_change(onWidth)
 }
 
-export function inboxScreenEl(args: {
-  root: ReturnType<typeof rootScreenEl>
-  focus: FocusHandle | null | undefined
-  showTopTabs?: boolean
-  zoomedHeader?: Element | null
-  footerTabs?: FooterTabCell[]
-  footerAncestors?: FooterAncestorCell[]
-  footerExtra?: FooterExtra
-  listPlace?: ShownTab | 'help' | 'group' | 'all'
+/** What every page draws above its list or message: its bar, its tabs, and what it says about the whole session. */
+export type PageTop = {
+  bar: Element
+  /** The session's tabs, or none on All, on Help and on a session with only a message to show. */
   tabs: DrawnTab[]
+  /** The line that says the page is another terminal's inbox, or null. */
+  otherTerminal: Element | null
   banners: BannerView[]
-  trimmedNote: string | null
-  blocks: Block[]
-  /** The place in the list of the row this draw brings to the top, or null. */
-  topRow: number | null
-  isHelpShown: boolean
-  tab: ShownTab
-  paint: Paint
-  scroll: ListScroll | null
-  onKey: (keystroke: string, cx: Context) => void
-  onListHeight: (size: { width: number; height: number }, cx: Context) => void
-  onListUse: (cx: Context) => void
-  onListClick: () => void
-}): Element {
-  const {
-    root,
-    focus,
-    showTopTabs,
-    zoomedHeader,
-    footerTabs,
-    footerAncestors,
-    footerExtra,
-    listPlace,
-    tabs,
-    banners,
-    trimmedNote,
-    blocks,
-    topRow,
-    isHelpShown,
-    tab,
-    paint,
-    scroll,
-  } = args
-  const { t } = paint
+  /** A line about the whole page, such as that the host trimmed the session, or null. */
+  note: string | null
+}
 
-  return root
+const topEls = ({ bar, tabs, otherTerminal, banners, note }: PageTop, p: Paint): Element[] => [
+  bar,
+  ...(tabs.length > 0 ? [fitEl('tabs', p, tabsEl(tabs, p))] : []),
+  fitEl(
+    'chrome',
+    p,
+    v_flex()
+      .children(otherTerminal ? [otherTerminal] : [])
+      .children(banners.map(b => bannerEl(b, p.t).mt(EDGE)))
+      .when(note !== null, e => e.child(sessionNoteEl(note ?? '', p.t))),
+  ),
+]
+
+type ScreenArgs = {
+  root: ReturnType<typeof rootScreenEl>
+  focus: FocusHandle | null
+  top: PageTop
+  paint: Paint
+  onKey: (keystroke: string, cx: Context) => void
+}
+
+const screenEl = ({ root, focus, top, paint, onKey }: ScreenArgs, body: Element): Element =>
+  root
     .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
-    .on_key_down((event, keyCx) => args.onKey(event.keystroke, keyCx))
-    .when(showTopTabs !== false, e => e.child(fitEl('tabs', paint, tabsEl(tabs, isHelpShown, paint))))
-    .when(zoomedHeader != null, e => (zoomedHeader ? e.child(zoomedHeader) : e))
-    .child(
-      fitEl(
-        'chrome',
-        paint,
-        v_flex()
-          .children(banners.map(b => bannerEl(b, t).mt(EDGE)))
-          .when(trimmedNote !== null, e => e.child(sessionNoteEl(trimmedNote ?? '', t))),
-      ),
-    )
-    .child(
-      listEl({
-        p: paint,
-        scroll,
-        place: listPlace ?? (isHelpShown ? 'help' : tab),
-        rows: spacedEls(blocks, paint, blockEl),
-        topRow,
-        onHeight: args.onListHeight,
-        onUse: args.onListUse,
-        onClick: args.onListClick,
-      }),
-    )
-    .child(footerEl(footerTabs ?? [], isHelpShown, paint, footerAncestors ?? [], footerExtra ?? {}))
+    .on_key_down((event, cx) => onKey(event.keystroke, cx))
+    .children(topEls(top, paint))
+    .child(body)
+
+/** A page with a message in place of its list. */
+export const messageScreenEl = (args: ScreenArgs & { message: Element }): Element => screenEl(args, args.message)
+
+/** A page with its list. */
+export function listScreenEl(
+  args: ScreenArgs & {
+    listPlace: ListPlace
+    blocks: Block[]
+    scroll: ListScroll | null
+    onListHeight: (size: { width: number; height: number }, cx: Context) => void
+    onListUse: (cx: Context) => void
+    onListClick: (cx: Context) => void
+  },
+): Element {
+  const { paint, scroll, listPlace, blocks } = args
+
+  return screenEl(
+    args,
+    listEl({
+      p: paint,
+      scroll,
+      place: listPlace,
+      rows: spacedEls(blocks, paint, blockEl),
+      onHeight: args.onListHeight,
+      onUse: args.onListUse,
+      onClick: args.onListClick,
+    }),
+  )
 }

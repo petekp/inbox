@@ -1,4 +1,5 @@
 import type { SessionView } from '../../core/view/session-view'
+import type { ShownGroup } from './background'
 import type { Block } from './blocks'
 import { BoxAims } from './box-aims'
 import { NO_DRAW, type LastDraw } from './controller'
@@ -7,10 +8,11 @@ import { HeldFades } from './held-fades'
 import { NO_LINES_ABOVE, type LinesAbove } from './held-line'
 import { Heights } from './heights'
 import { InsetWraps } from './inset-wraps'
+import type { BackCount } from './paint-bar'
 import { MessageLook } from './paint-message'
+import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
-import { NO_ROWS, type DrawnRows, type DrawnScope } from './scope-draw'
-import type { SessionPage } from './session-page'
+import type { PanePages } from './pane-pages'
 import { SpentLeaves } from './spent-leaves'
 import { TabCounts } from './tab-counts'
 import type { TimeLeft } from './time-left'
@@ -22,15 +24,14 @@ import { NO_TRACKS, type Tracks } from './tracks'
  * `nextMemory`, and the look takes that copy once the draw has finished.
  */
 export type DrawMemory = {
-  /** The session page drawn, or the one a Group or All page covers. */
-  page: SessionPage
-  /** The view of `page` the draw showed, or null for a draw that showed no session's view. */
+  /** The pages, with the one drawn on top. */
+  pages: PanePages
+  /** The view of its session the draw showed, or null for a draw that showed no session's view. */
   view: SessionView | null
   /** The terminal the draw followed. */
   terminal: string | null
-  /** The scope the draw showed, and what the last Group or All page drawn showed. */
-  scope: DrawnScope | null
-  rows: DrawnRows
+  /** The Group tab drawn, or null. */
+  shownGroup: ShownGroup | null
   /** The blocks drawn, whose buttons give a key's press its label and effects. */
   blocks: Block[]
   /** The placeholder of each field the draw offered, by row. */
@@ -41,6 +42,7 @@ export type DrawMemory = {
   timeLeft: ReadonlyMap<string, TimeLeft>
   linesAbove: LinesAbove
   tabCounts: TabCounts
+  backCounts: TabCounts<BackCount>
   heights: Heights
   fetched: FetchedReads
   message: MessageLook
@@ -48,15 +50,15 @@ export type DrawMemory = {
   boxes: BoxAims
   insets: InsetWraps
   reflow: ReflowHold
+  near: NearView
   spentLeaves: SpentLeaves
 }
 
-export const firstMemory = (page: SessionPage): DrawMemory => ({
-  page,
+export const firstMemory = (pages: PanePages): DrawMemory => ({
+  pages,
   view: null,
   terminal: null,
-  scope: null,
-  rows: NO_ROWS,
+  shownGroup: null,
   blocks: [],
   hints: {},
   lastDraw: NO_DRAW,
@@ -65,6 +67,7 @@ export const firstMemory = (page: SessionPage): DrawMemory => ({
   timeLeft: new Map(),
   linesAbove: NO_LINES_ABOVE,
   tabCounts: new TabCounts(),
+  backCounts: new TabCounts<BackCount>(),
   heights: new Heights(),
   fetched: new FetchedReads(),
   message: new MessageLook(),
@@ -72,6 +75,7 @@ export const firstMemory = (page: SessionPage): DrawMemory => ({
   boxes: new BoxAims(),
   insets: new InsetWraps(),
   reflow: new ReflowHold(),
+  near: new NearView(),
   spentLeaves: new SpentLeaves(),
 })
 
@@ -79,6 +83,7 @@ export const firstMemory = (page: SessionPage): DrawMemory => ({
 export const nextMemory = (last: DrawMemory): DrawMemory => ({
   ...last,
   tabCounts: copied(last.tabCounts),
+  backCounts: copied(last.backCounts),
   heights: copied(last.heights),
   fetched: copied(last.fetched),
   message: copied(last.message),
@@ -86,6 +91,7 @@ export const nextMemory = (last: DrawMemory): DrawMemory => ({
   boxes: copied(last.boxes),
   insets: copied(last.insets),
   reflow: copied(last.reflow),
+  near: copied(last.near),
   spentLeaves: copied(last.spentLeaves),
 })
 
