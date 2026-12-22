@@ -12,7 +12,7 @@ export type ListItem = { block: Block; above: number; height: number | undefined
 export type ListPart = { is: 'block'; index: number } | { is: 'space'; ids: string[]; height: number }
 
 /** The part of a list on screen. Lengths are the ones the look sets, at zoom 1. */
-export type ListView = {
+type ListView = {
   place: ListPlace
   /** How far down the list is scrolled. */
   y: number
@@ -38,8 +38,9 @@ const MEASURED_PER_DRAW = 24
  * rest. A block that moves and an open row are always drawn, so a move keeps its boxes and an open row its field.
  *
  * It keeps each block's height by place, so a page the person goes back to opens where it was. A height holds while the
- * block reads the same at the same width. A block above the view with no such height is drawn, so the rows on screen do
- * not shift later. The blocks below it are measured a few at a time in the next draws, so the scroll bar is true.
+ * block reads the same at the same width. A block above the view that is new or reads differently is drawn, so the rows
+ * on screen do not shift later. The rest are measured a few at a time in the next draws, so the scroll bar is true. At a
+ * new width that takes in the blocks above the view, since drawing them all at once can pass Herdr's limit for a draw.
  */
 export class NearView {
   private readonly kept = new Map<ListPlace, ReadonlyMap<string, Kept>>()
@@ -61,11 +62,12 @@ export class NearView {
     this.nextAt = null
   }
 
-  /** The parts one draw shows. A page's first draw shows only the blocks in view, so it opens sooner. */
+  /** The parts one draw shows. The first draw of a page, or at a new width, shows only the blocks in view, so it is short. */
   partsOf(items: readonly ListItem[], view: ListView, tracks: Tracks, now: number, isFirst: boolean): ListPart[] {
     const { place, wrapsAt } = view
     const last = this.last?.place === place && this.last.wrapsAt === wrapsAt ? this.last.forms : null
     const was = this.kept.get(place)
+    const isOnlyView = isFirst || last === null
     const forms = new Map<string, string>()
     const kept = new Map<string, Kept>()
     let y = view.start
@@ -78,21 +80,22 @@ export class NearView {
       if (known) kept.set(block.id, known)
       const top = y
       y += above + (known?.height ?? UNMEASURED)
-      return { block, form, top, bottom: y, isMeasured: isMeasured || isKept }
+      const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt
+      return { block, form, top, bottom: y, isMeasured: isMeasured || isKept, isRewrapped }
     })
     this.kept.set(place, kept)
 
     const from = Math.min(view.y, Math.max(0, y + view.end - view.height))
     const to = view.y + view.height
-    const reach = isFirst ? 0 : view.height
-    let toMeasure = isFirst ? 0 : MEASURED_PER_DRAW
+    const reach = isOnlyView ? 0 : view.height
+    let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW
     let isLeftUnmeasured = false
-    const isDrawn = placed.map(({ block, top, bottom, isMeasured }) => {
+    const isDrawn = placed.map(({ block, top, bottom, isMeasured, isRewrapped }) => {
       const isNear = bottom > from - reach && top < to + reach
       const isOpen = block.kind === 'row' && isOpenRow(block)
       if (isNear || isOpen || !isStill(tracks, block.id, now)) return true
       if (isMeasured) return false
-      if (top < from) return true
+      if (top < from && !isRewrapped) return true
       if (toMeasure > 0) return toMeasure-- > 0
       isLeftUnmeasured = true
       return false
@@ -115,7 +118,7 @@ export class NearView {
       } else parts.push({ is: 'space', ids: [block.id], height: bottom - top })
     })
     this.last = { place, wrapsAt, forms }
-    this.nextAt = isLeftUnmeasured || (isFirst && forms.size < items.length) ? now + NEXT_FRAME_MS : null
+    this.nextAt = isLeftUnmeasured || (isOnlyView && forms.size < items.length) ? now + NEXT_FRAME_MS : null
 
     return parts
   }

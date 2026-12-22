@@ -105,13 +105,24 @@ test('a block that still moves is drawn wherever the list is scrolled', () => {
   expect(draw({ blocks, y: 2_000, tracks, now: AT_REST + 60_000 }).ids).toEqual(idsIn(32, 56))
 })
 
-test('a page the person comes back to opens where it was, and one whose width changed measures again', () => {
+test('a new width draws only the blocks in view, then measures the rest a few at a time, those above the view too', () => {
   const { near, draw, measureAll } = listOf()
+  measureAll()
+  const narrow = { y: 3_000, wrapsAt: '200 1' }
+  expect(draw(narrow).ids).toEqual(idsIn(60, 68))
+  const counts: number[] = []
+  while (near.nextAt !== null && counts.length < 20) counts.push(draw(narrow).ids.length)
+  expect(counts.length).toBeGreaterThan(2)
+  expect(Math.max(...counts)).toBeLessThan(60)
+  expect(near.nextAt).toBeNull()
+  expect(draw(narrow).ids).toEqual(idsIn(52, 76))
+})
+
+test('a page the person comes back to opens where it was', () => {
+  const { draw, measureAll, near } = listOf()
   measureAll()
   near.forget()
   const back = draw({ y: 2_000, isFirst: true })
   expect(back.ids).toEqual(idsIn(40, 48))
   expect(heightOf(back.parts)).toBe(LINES.length * TALL)
-  draw({ y: 0, wrapsAt: '200 1' })
-  expect(near.nextAt).not.toBeNull()
 })
