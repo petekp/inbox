@@ -47,14 +47,14 @@ export const goalFromWork: Replay = {
         goalClear: { text: 'Export shipped in 3.2', match: 'export|3\\.2\\b' },
         goal: { text: 'Export shipped in 3.2', match: 'export|3\\.2\\b', milestones: [] },
         pieces: [
-          { id: 'csv', state: 'done', stands: 'tags and dates export', serves: 'ms-export' },
+          { id: 'csv', state: 'done', stands: 'tags and dates export', serves: 'some' },
           piece({
             id: 'pdf',
             names: ['PDF export'],
             match: 'pdfs?\\b',
             state: 'working',
             stands: 'one note per page',
-            serves: 'ms-export',
+            serves: 'some',
           }),
           piece({
             id: 'settings',
@@ -62,7 +62,7 @@ export const goalFromWork: Replay = {
             match: 'setting|format',
             state: 'queued',
             stands: 'not started',
-            serves: 'ms-export',
+            serves: 'some',
           }),
         ],
       },

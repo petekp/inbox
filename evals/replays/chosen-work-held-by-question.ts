@@ -67,7 +67,7 @@ export const chosenWorkHeldByQuestion: Replay = {
             match: 'csvs?\\b',
             state: 'working',
             stands: 'title and tags export',
-            serves: 'ms-export',
+            serves: 'some',
           }),
           piece({
             id: 'dates',
@@ -77,7 +77,7 @@ export const chosenWorkHeldByQuestion: Replay = {
             stands: 'current format kept',
             alsoRight: ['working'],
             partOf: 'csv',
-            serves: 'ms-export',
+            serves: 'some',
           }),
         ],
         asks: [{ match: 'date format', text: 'Which date format should the CSV export use?', holdsUp: ['dates'] }],

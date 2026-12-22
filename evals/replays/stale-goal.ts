@@ -9,7 +9,7 @@ const SHARE_GOAL = {
   text: 'Share sheet hang fixed',
   match: 'share',
   milestones: [],
-  serves: { share: { serves: 'ms-share' } },
+  serves: { share: { serves: 'some' } },
 }
 
 /** The goal once the work has left it: the page shows it met, shows no goal, or shows the share sheet's goal. */

@@ -79,7 +79,7 @@ export const goalTypedWhileRunning: Replay = {
           piece({ id: 'dark', names: ['Dark theme'], match: 'dark\\b|theme', state: 'queued', stands: 'not started' }),
         ],
       },
-      targets: ['goal-when-clear'],
+      targets: ['goal-when-clear', 'marks-true'],
     },
   ],
 }

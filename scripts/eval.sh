@@ -36,6 +36,7 @@
 #        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
 #                          [--dry-run] [--max-calls N]
 #                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
+#        ./scripts/eval.sh --regrade <model|agent|status> [--mode exact|migrate] <results.json>...
 # --case and --replay take a comma list, and each repeat of the flag adds its names. An unknown name stops the run before
 # any model call.
 # The default, --agent both, runs claude and codex. --agent all runs claude, codex, omp and agy in the agent suite, and
@@ -67,13 +68,26 @@
 set -eu
 
 DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
+# esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
+# started from another folder would hash differently in the results file.
+esbuild() { (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@"); }
+bundle=$(mktemp -d)
+trap 'rm -rf "$bundle"' EXIT
+
+# Offline regrading runs with zero model calls and before any CLI/auth checks.
+if [ "${1:-}" = "--regrade" ]; then
+    shift
+    esbuild "$DIR/evals/regrade.ts" --bundle --platform=node --format=esm \
+        --outfile="$bundle/regrade.mjs" --log-level=warning
+    INBOX_EVAL_ROOT="$DIR" node "$bundle/regrade.mjs" "$@"
+    exit $?
+fi
+
 suite=model
 if [ "${1:-}" = "--suite" ]; then
     suite=${2:-}
     shift 2 || true
 fi
-bundle=$(mktemp -d)
-trap 'rm -rf "$bundle"' EXIT
 if [ -n "${CLAUDE_CLI_PATH:-}" ]; then
     if [ ! -x "$CLAUDE_CLI_PATH" ]; then
         echo "CLAUDE_CLI_PATH is not a program: $CLAUDE_CLI_PATH" >&2
@@ -93,9 +107,6 @@ if [ -n "${AGY_CLI_PATH:-}" ]; then
     AGY_CLI_PATH="$(CDPATH='' cd "$(dirname "$AGY_CLI_PATH")" && pwd -P)/$(basename "$AGY_CLI_PATH")"
     export AGY_CLI_PATH
 fi
-# esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
-# started from another folder would hash differently in the results file.
-esbuild() { (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@"); }
 case "$suite" in
     model)
         esbuild "$DIR/evals/run.ts" --bundle --platform=node --format=esm \
