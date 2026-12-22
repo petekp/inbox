@@ -26,6 +26,7 @@ type Draw = {
   blocks?: Block[]
   y?: number
   isFirst?: boolean
+  isLastTry?: boolean
   wrapsAt?: string
   tracks?: typeof NO_TRACKS
   now?: number
@@ -34,11 +35,12 @@ type Draw = {
 function listOf() {
   const near = new NearView()
   let drawnBefore = NONE
-  const draw = ({ blocks = LINES, y = 0, isFirst = false, wrapsAt = '300 1', tracks, now = AT_REST }: Draw = {}) => {
+  const draw = (d: Draw = {}) => {
+    const { blocks = LINES, y = 0, isFirst = false, isLastTry = false, wrapsAt = '300 1', tracks, now = AT_REST } = d
     const items = blocks.map(block => ({ block, above: 0, height: drawnBefore.has(block.id) ? TALL : undefined }))
     const view = { place: 'all', y, height: SCREEN, start: 0, end: 0, wrapsAt } as const
     const rest = tracks ?? moveRows(blocks, NO_TRACKS, NOW, true).tracks
-    const parts = near.partsOf(items, view, rest, now, isFirst)
+    const parts = near.partsOf(items, view, rest, now, { isFirst, isLastTry })
     const ids = parts.flatMap(p => (p.is === 'block' ? [blocks[p.index]?.id ?? ''] : []))
     drawnBefore = new Set([...drawnBefore, ...ids])
     return { parts, ids }

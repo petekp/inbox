@@ -8,9 +8,9 @@ import type { SessionView } from '../../core/view/session-view'
 import { isRowTab } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { PERSON_EVENTS, reduceUi } from '../../core/view/ui-controller'
-import { selectedOf } from '../../core/view/ui-controller-selection'
+import { openRowOf, selectedOf } from '../../core/view/ui-controller-selection'
 import type { HostFacts, InputKind, LookConfig, UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
-import type { Block, Button, Does, ViewChange } from './blocks'
+import { isOpenRow, type Block, type Button, type Does, type ViewChange } from './blocks'
 import type { LookUi } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import { rowSignature } from './out'
@@ -98,6 +98,13 @@ export function titleClickEvents(ui: UiState, id: string, isCollapsed: boolean, 
   return [{ type: 'collapse', id, isCollapsed }]
 }
 
+/** The events that open row `id` again when a move closed it but `blocks`, the ones on screen, still show it open. */
+export function reopenEvents(blocks: readonly Block[], ui: UiState, view: SessionView | null, id: string): UiEvent[] {
+  const isOpenOnScreen = blocks.some(b => b.kind === 'row' && b.id === id && isOpenRow(b))
+  const isOpen = view !== null && openRowOf(ui, view, ui.tab) === id
+  return isOpenOnScreen && !isOpen ? [{ type: 'title-press', id, by: 'key' }] : []
+}
+
 const isSamePress = (a: RowPress | PrPress, b: RowPress | PrPress) => JSON.stringify(a) === JSON.stringify(b)
 
 const buttonsIn = (blocks: readonly Block[]): Button[] =>
@@ -146,6 +153,13 @@ export const isLookMove = (e: UiEvent): boolean =>
 /** The placeholder of each field the drawn buttons open, by row. */
 export const fieldHints = (blocks: readonly Block[]): Record<string, string> =>
   Object.fromEntries(buttonsIn(blocks).flatMap(b => (b.does.is === 'type' ? [[b.does.rowId, b.does.hint]] : [])))
+
+/** Whether `blocks` have a place for the text field of row `rowId`. */
+export const hasField = (blocks: readonly Block[], rowId: string): boolean =>
+  blocks.some(b => {
+    const field = b.kind === 'row' || b.kind === 'field' ? b.field : b.kind === 'empty' ? b.under?.field : null
+    return field?.rowId === rowId
+  })
 
 /**
  * A press the look had out at a draw: its id, its row, the row as the look drew it when pressed, and whether the opens
