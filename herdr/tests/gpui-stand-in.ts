@@ -465,8 +465,7 @@ export const appModules = {
         if (command === 'cksum')
           return { code: 0, stdout: `${Bun.hash(fileAt(last, options?.on) ?? '')} 1 ${last}`, stderr: '' }
         const isTakenCheck = command === 'test' && args[0] === '-e' && takenFiles.has(args[1] ?? '')
-        const opened = command === 'sh' && args[2] === 'sh' ? `file\n${args[3]}\nend` : ''
-        return { code: isTakenCheck ? 1 : 0, stdout: opened, stderr: '' }
+        return { code: isTakenCheck ? 1 : 0, stdout: args[2] === 'sh' ? `file\n${args[3]}\nend` : '', stderr: '' }
       }),
     hc: (args: readonly string[]) =>
       tasks.call(async () => (args[0] === 'label' && wokenTerminals.push(args[1] ?? ''), null)),
