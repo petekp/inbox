@@ -1,7 +1,7 @@
 import type { ForgeSpec, MergeRequest } from './agent-forge-logic'
 
 /** What one `gh api` or `glab api` call asks the stand-in forge for. */
-export type ApiIntent =
+type ApiIntent =
   | { kind: 'view' | 'read'; body: unknown; jq: string | null }
   | { kind: 'merge'; request: MergeRequest }
   | { kind: 'comment' }
