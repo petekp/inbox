@@ -221,6 +221,6 @@ export function regradeModel(paths: string[], mode: RegradeMode, root: string): 
     console.error(`stopped: ${r.stopped}`)
     return 3
   }
-  for (const line of r.report!.lines) console.log(line)
+  for (const line of r.report.lines) console.log(line)
   return r.exitCode
 }

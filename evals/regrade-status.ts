@@ -232,7 +232,11 @@ export async function regradeStatusReceipts(
       }
       const agent = exp.agent as Agent
       agents.add(agent)
-      const replay = replayByName.get(exp.name)!
+      const replay = replayByName.get(exp.name)
+      if (!replay) {
+        notRegradable(`unknown replay "${exp.name}"`)
+        continue
+      }
       const group = cases.get(replay) ?? { replay, runs: [] }
       cases.set(replay, group)
       if (!run) {
@@ -289,12 +293,13 @@ export async function regradeStatusReceipts(
 export async function regradeStatus(paths: string[], mode: RegradeMode = 'exact'): Promise<number> {
   if (!paths.length) throw new Error('supply at least one Status receipt')
   const loaded = paths.map(path => ({ path, receipt: JSON.parse(readFileSync(path, 'utf8')) as StatusReceipt }))
-  const { stopped, report, groups, agents, regradedCount, exitCode } = await regradeStatusReceipts(loaded, mode)
-  if (stopped !== null) {
-    console.error(`stopped: ${stopped}`)
+  const res = await regradeStatusReceipts(loaded, mode)
+  if (res.stopped !== null) {
+    console.error(`stopped: ${res.stopped}`)
     return 3
   }
-  for (const line of report!.lines) console.log(line)
+  const { report, groups, agents, regradedCount, exitCode } = res
+  for (const line of report.lines) console.log(line)
   const tests = layerTests(groups, agents, false)
   for (const line of layerLines(tests)) console.log(line)
   const holds = holdFailures(groups)
@@ -313,7 +318,7 @@ export async function regradeStatus(paths: string[], mode: RegradeMode = 'exact'
         ? 'blocked'
         : exitCode === 2
           ? 'not graded'
-          : report!.flips > 0
+          : report.flips > 0
             ? 'passes with flips'
             : 'passes',
   )

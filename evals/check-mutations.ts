@@ -81,13 +81,17 @@ async function runScripted(replay: Replay, agent: Agent, answers: string[]): Pro
     name: replay.name,
     run: 0,
     error: null,
-    steps: steps.map((s, i) => ({
-      label: s.label,
-      page: s.text,
-      calls: s.calls,
-      isStatusFailed: s.isStatusFailed,
-      rules: graded[i]!,
-    })),
+    steps: steps.map((s, i) => {
+      const rules = graded[i]
+      if (!rules) throw new Error(`missing graded rules for ${replay.name} step ${i}`)
+      return {
+        label: s.label,
+        page: s.text,
+        calls: s.calls,
+        isStatusFailed: s.isStatusFailed,
+        rules,
+      }
+    }),
   }
 }
 

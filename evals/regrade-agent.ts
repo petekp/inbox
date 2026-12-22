@@ -60,6 +60,23 @@ export type AgentReceipt = {
   results: SavedAgentRun[]
 }
 
+type CompleteAgentRun = SavedAgentRun & {
+  calls: Call[]
+  reply: string
+  raw: string
+  failed: string[]
+}
+
+const missingAgentFields = (r: SavedAgentRun): string[] =>
+  [
+    !Array.isArray(r.calls) ? 'calls' : null,
+    typeof r.reply !== 'string' ? 'reply' : null,
+    typeof r.raw !== 'string' ? 'raw' : null,
+    !Array.isArray(r.failed) ? 'failed' : null,
+  ].filter((x): x is string => x !== null)
+
+const hasRequiredAgentFields = (r: SavedAgentRun): r is CompleteAgentRun => missingAgentFields(r).length === 0
+
 const AGENT_SELECTIONS: Record<string, Agent[]> = {
   both: ['claude', 'codex'],
   all: ['claude', 'codex', 'omp', 'agy'],
@@ -211,30 +228,24 @@ export function regradeAgentReceipts(receipts: AgentReceipt[], cases: Case[], mo
         skip(`saved run had error: ${r.error}`)
         continue
       }
-      const missingFields = [
-        !Array.isArray(r.calls) ? 'calls' : null,
-        typeof r.reply !== 'string' ? 'reply' : null,
-        typeof r.raw !== 'string' ? 'raw' : null,
-        !Array.isArray(r.failed) ? 'failed' : null,
-      ].filter(Boolean)
-      if (missingFields.length > 0) {
-        skip(`saved run is missing required field(s): ${missingFields.join(', ')}`)
+      if (!hasRequiredAgentFields(r)) {
+        skip(`saved run is missing required field(s): ${missingAgentFields(r).join(', ')}`)
         continue
       }
       const err =
-        checkStreamConsistency(r.agent, r.calls!, r.raw!) ??
-        replayProbeCalls(r.agent, c, isGuided, r.calls!) ??
+        checkStreamConsistency(r.agent, r.calls, r.raw) ??
+        replayProbeCalls(r.agent, c, isGuided, r.calls) ??
         missingEvidence(r.agent, c, r)
       if (err !== null) {
         skip(err)
         continue
       }
       const outcome: Outcome = {
-        reply: r.reply!,
-        calls: r.calls!,
+        reply: r.reply,
+        calls: r.calls,
         error: null,
         model: r.model ?? null,
-        raw: r.raw!,
+        raw: r.raw,
         ...(r.workDir !== undefined ? { workDir: r.workDir } : {}),
         ...(r.realWorkDir !== undefined ? { realWorkDir: r.realWorkDir } : {}),
         ...(r.previewFiles !== undefined ? { previewFiles: r.previewFiles } : {}),
@@ -245,7 +256,7 @@ export function regradeAgentReceipts(receipts: AgentReceipt[], cases: Case[], mo
         if (textCheck.hasMissing) caveats.unverifiedPrompts++
         if (savedInputSha === undefined) caveats.unverifiedInputs++
       }
-      entries.push({ ...base, status: classifyFlip(r.failed!, afterFailed), beforeFailed: r.failed!, afterFailed })
+      entries.push({ ...base, status: classifyFlip(r.failed, afterFailed), beforeFailed: r.failed, afterFailed })
     }
   }
 
@@ -266,6 +277,6 @@ export function regradeAgent(paths: string[], mode: RegradeMode, root: string): 
     console.error(`stopped: ${r.stopped}`)
     return 3
   }
-  for (const line of r.report!.lines) console.log(line)
+  for (const line of r.report.lines) console.log(line)
   return r.exitCode
 }

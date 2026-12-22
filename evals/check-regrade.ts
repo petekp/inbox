@@ -148,7 +148,8 @@ export async function runRegradeChecks(fail: (msg: string) => void, root: string
     'migrate',
   )
   expectExit('model migrate dirty', mMig.exitCode, 0)
-  const mMigLines = mMig.report!.lines
+  if (mMig.stopped !== null) throw new Error(`model migrate unexpectedly stopped: ${mMig.stopped}`)
+  const mMigLines = mMig.report.lines
   if (!mMigLines.some(l => l.includes('Caveats (migrate): 1 dirty, 1 unverified prompts, 1 unverified inputs')))
     fail(`model migrate missing caveats: ${mMigLines.join(' | ')}`)
 
@@ -340,7 +341,8 @@ export async function runRegradeChecks(fail: (msg: string) => void, root: string
     'migrate',
   )
   expectExit('agent migrate dirty', aMig.exitCode, 0)
-  const aMigLines = aMig.report!.lines
+  if (aMig.stopped !== null) throw new Error(`agent migrate unexpectedly stopped: ${aMig.stopped}`)
+  const aMigLines = aMig.report.lines
   if (!aMigLines.some(l => l.includes('Caveats (migrate): 1 dirty, 1 unverified prompts, 1 unverified inputs')))
     fail(`agent migrate missing caveats: ${aMigLines.join(' | ')}`)
 

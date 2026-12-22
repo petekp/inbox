@@ -13,14 +13,22 @@ import { gradeReplay } from './status-grade'
 import { runReplay } from './status-replay'
 import { REPLAYS } from './status-replays'
 
+function need<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`missing ${what}`)
+  return value
+}
+
 /** Offline Status regrader and CLI checks (0 live model calls). */
 export async function runStatusRegradeChecks(fail: (msg: string) => void, root: string, dir: string): Promise<void> {
   const expectExit = (label: string, got: number, want: number) => {
     if (got !== want) fail(`${label}: got exit ${got}, want ${want}`)
   }
 
-  const replay = REPLAYS.find(r => r.name === 'long-turn')!
-  const goodAnswers = [...GOOD_RUNS['long-turn']!]
+  const replay = need(
+    REPLAYS.find(r => r.name === 'long-turn'),
+    'replay "long-turn"',
+  )
+  const goodAnswers = [...need(GOOD_RUNS['long-turn'], 'GOOD_RUNS["long-turn"]')]
   const steps = await runReplay(replay, {
     agent: 'claude',
     hash: sha256,
@@ -32,8 +40,9 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
     page: s.text,
     calls: s.calls,
     isStatusFailed: s.isStatusFailed,
-    rules: graded[i]!,
+    rules: need(graded[i], `graded rules for long-turn step ${i}`),
   }))
+  const cleanRun = { agent: 'claude', name: 'long-turn', run: 0, error: null, steps: stepRecords }
   const cleanStatusReceipt: StatusReceipt = {
     suite: 'status',
     isDirty: false,
@@ -41,7 +50,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
     args: ['--agent', 'claude', '--replay', 'long-turn', '--runs', '1'],
     texts: { 'status systemText': sha256(statusSystem([], HOSTS.claude)), runner: 'ignored', models: 'm' },
     clis: { claude: '2.1.0' },
-    results: [{ agent: 'claude', name: 'long-turn', run: 0, error: null, steps: stepRecords }],
+    results: [cleanRun],
   }
   expectExit(
     'status clean exact',
@@ -50,9 +59,13 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
   )
 
   // Weakened serves-linked grader on milestone-work-done -> exit 4
-  const mwd = REPLAYS.find(r => r.name === 'milestone-work-done')!
-  const mwdBad = [...GOOD_RUNS['milestone-work-done']!]
-  mwdBad[BAD_RUNS['milestone-work-done']!.at] = BAD_RUNS['milestone-work-done']!.answer
+  const mwd = need(
+    REPLAYS.find(r => r.name === 'milestone-work-done'),
+    'replay "milestone-work-done"',
+  )
+  const mwdBad = [...need(GOOD_RUNS['milestone-work-done'], 'GOOD_RUNS["milestone-work-done"]')]
+  const mwdMutant = need(BAD_RUNS['milestone-work-done'], 'BAD_RUNS["milestone-work-done"]')
+  mwdBad[mwdMutant.at] = mwdMutant.answer
   const mwdSteps = await runReplay(mwd, {
     agent: 'claude',
     hash: sha256,
@@ -73,7 +86,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
           page: s.text,
           calls: s.calls,
           isStatusFailed: s.isStatusFailed,
-          rules: mwdGraded[i]!,
+          rules: need(mwdGraded[i], `graded rules for milestone-work-done step ${i}`),
         })),
       },
     ],
@@ -123,7 +136,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
           calls: s.calls,
           isStatusFailed: s.isStatusFailed,
           ...(s.isOperationalFailure ? { isOperationalFailure: true } : {}),
-          rules: opGraded[i]!,
+          rules: need(opGraded[i], `graded rules for timeout step ${i}`),
         })),
       },
     ],
@@ -143,7 +156,9 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
         run: 0,
         error: null,
         steps: stepRecords.map((s, i) =>
-          replay.steps[i]!.checkpoint ? { ...s, judge: { answer: 'unreadable prose', verdicts: null } } : s,
+          need(replay.steps[i], `long-turn replay step ${i}`).checkpoint
+            ? { ...s, judge: { answer: 'unreadable prose', verdicts: null } }
+            : s,
         ),
       },
     ],
@@ -160,15 +175,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
     'status missing rules',
     (
       await regradeStatusReceipts(
-        [
-          {
-            path: 'r.json',
-            receipt: {
-              ...cleanStatusReceipt,
-              results: [{ ...cleanStatusReceipt.results[0]!, steps: missingRulesSteps }],
-            },
-          },
-        ],
+        [{ path: 'r.json', receipt: { ...cleanStatusReceipt, results: [{ ...cleanRun, steps: missingRulesSteps }] } }],
         'exact',
       )
     ).exitCode,
@@ -197,15 +204,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
     'status partial promptSha',
     (
       await regradeStatusReceipts(
-        [
-          {
-            path: 'ps.json',
-            receipt: {
-              ...cleanStatusReceipt,
-              results: [{ ...cleanStatusReceipt.results[0]!, steps: partialShaSteps }],
-            },
-          },
-        ],
+        [{ path: 'ps.json', receipt: { ...cleanStatusReceipt, results: [{ ...cleanRun, steps: partialShaSteps }] } }],
         'exact',
       )
     ).exitCode,
@@ -223,7 +222,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
           texts: { models: 'm' },
           results: [
             {
-              ...cleanStatusReceipt.results[0]!,
+              ...cleanRun,
               steps: stepRecords.map(s => ({ ...s, calls: s.calls.map(({ promptSha: _, ...c }) => c) })),
             },
           ],
@@ -233,7 +232,8 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
     'migrate',
   )
   expectExit('status migrate dirty', sMig.exitCode, 0)
-  const sMigLines = sMig.report!.lines
+  if (sMig.stopped !== null) throw new Error(`status migrate unexpectedly stopped: ${sMig.stopped}`)
+  const sMigLines = sMig.report.lines
   if (!sMigLines.some(l => l.includes('Caveats (migrate): 1 dirty, 1 unverified prompts, 1 unverified inputs')))
     fail(`status migrate missing caveats: ${sMigLines.join(' | ')}`)
 
@@ -244,7 +244,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
       ...cleanStatusReceipt,
       results: [
         {
-          ...cleanStatusReceipt.results[0]!,
+          ...cleanRun,
           steps: stepRecords.map((s, i) =>
             i === 0 ? { ...s, rules: s.rules.map(x => ({ ...x, isOpportunity: false })) } : s,
           ),

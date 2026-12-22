@@ -31,15 +31,17 @@ type FlipReport = {
   incomplete: number
 }
 
-export type RegradeResult = {
-  stopped: string | null
-  entries: RegradeEntry[]
-  caveats: RegradeCaveats
-  report: FlipReport | null
-  exitCode: 0 | 1 | 2 | 3 | 4
-}
+export type RegradeResult =
+  | { stopped: string; entries: []; caveats: RegradeCaveats; report: null; exitCode: 3 }
+  | {
+      stopped: null
+      entries: RegradeEntry[]
+      caveats: RegradeCaveats
+      report: FlipReport
+      exitCode: 0 | 1 | 2 | 4
+    }
 
-export const stoppedResult = (stopped: string): RegradeResult => ({
+export const stoppedResult = (stopped: string): Extract<RegradeResult, { stopped: string }> => ({
   stopped,
   entries: [],
   caveats: emptyCaveats(),
@@ -90,7 +92,8 @@ function readCaseArgs(args: string[], defaultRuns: number): { agent: string; run
   let runsRaw = String(defaultRuns)
   const cases: string[] = []
   for (let i = 0; i < args.length; i++) {
-    const a = args[i]!
+    const a = args[i]
+    if (a === undefined) continue
     const eq = a.indexOf('=')
     const flag = eq === -1 ? a : a.slice(0, eq)
     const take = () => (eq === -1 ? args[++i] : a.slice(eq + 1))
@@ -214,14 +217,10 @@ export function formatFlipReport(
   for (const e of entries) {
     const tag = `${e.agent} ${e.name} #${e.run}`
     const diff = e.diffs?.length ? e.diffs.join('; ') : ''
-    if (e.status === 'pass->fail')
-      lines.push(
-        `  pass->fail     ${tag}${diff || e.afterFailed?.length ? `: ${diff || e.afterFailed!.join('; ')}` : ''}`,
-      )
-    else if (e.status === 'fail->pass')
-      lines.push(
-        `  fail->pass     ${tag}${diff || e.beforeFailed?.length ? ` (was: ${diff || e.beforeFailed!.join('; ')})` : ''}`,
-      )
+    const after = diff || (e.afterFailed?.join('; ') ?? '')
+    const before = diff || (e.beforeFailed?.join('; ') ?? '')
+    if (e.status === 'pass->fail') lines.push(`  pass->fail     ${tag}${after ? `: ${after}` : ''}`)
+    else if (e.status === 'fail->pass') lines.push(`  fail->pass     ${tag}${before ? ` (was: ${before})` : ''}`)
     else if (e.status === 'changed')
       lines.push(
         `  changed        ${tag}: ${diff || `was [${(e.beforeFailed ?? []).join('; ')}] -> now [${(e.afterFailed ?? []).join('; ')}]`}`,
@@ -255,7 +254,7 @@ export function finishRegrade(
   entries: RegradeEntry[],
   caveats: RegradeCaveats,
   failed: boolean,
-): RegradeResult {
+): Extract<RegradeResult, { stopped: null }> {
   const report = formatFlipReport(suite, mode, entries, caveats)
   const exitCode = regradeExitCode({
     stopped: null,
@@ -266,5 +265,6 @@ export function finishRegrade(
     flips: report.flips,
     failed,
   })
+  if (exitCode === 3) throw new Error('finishRegrade called with stopped exit code')
   return { stopped: null, entries, caveats, report, exitCode }
 }
