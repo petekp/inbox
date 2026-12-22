@@ -383,7 +383,8 @@ export class HerdrProvider {
 
   /**
    * Sends `press` to the session of `entry` and no other, through its own queue and place. Refused when that session
-   * ended, left the list, is listed under another app home or can't be read now. The summary draws the press from when it is sent and once it is written.
+   * ended, left the list, is listed under another app home or can't be read now. The summary draws the press from when
+   * it is sent and once it is written.
    */
   send(entry: CachedSession, press: RowPress | PrPress, terms: PressTerms, options: SendOptions): Sent {
     const found = this.sessions.get(entry.sessionKey)

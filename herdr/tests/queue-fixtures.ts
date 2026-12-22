@@ -68,6 +68,7 @@ export function outOn(onRow: string, overrides: Partial<Out> = {}): Out {
     machine: null,
     before: rowSignature(view, onRow),
     isWritten: true,
+    expiresAt: Infinity,
     waitingSince: NOW,
     isTaken: false,
     shown: null,

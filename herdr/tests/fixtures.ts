@@ -153,7 +153,18 @@ export function outOn(open: Block[], rowId: string, action: string, label: strin
 
   return drawOuts(
     open,
-    [{ ...out, before: '', isWritten: true, waitingSince: NOW, isTaken: false, shown: null, behind: null }],
+    [
+      {
+        ...out,
+        before: '',
+        isWritten: true,
+        expiresAt: Infinity,
+        waitingSince: NOW,
+        isTaken: false,
+        shown: null,
+        behind: null,
+      },
+    ],
     {},
   )
 }

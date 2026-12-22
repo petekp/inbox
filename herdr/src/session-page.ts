@@ -1,4 +1,3 @@
-import { REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { SessionView } from '../../core/view/session-view'
@@ -262,8 +261,7 @@ export function keptPages(
   isListed: (page: SessionPage) => boolean,
 ): Map<HomeKey, SessionPage> {
   const worthKeeping = keptUiStates(Object.fromEntries(pages), null)
-  const awaitsPress = (p: SessionPage) =>
-    isListed(p) ? p.queue.holdsPresses('session') : p.queue.holdsPressSince(REMOTE_PRESS_EXPIRY_MS)
+  const awaitsPress = (p: SessionPage) => (isListed(p) ? p.queue.holdsPresses('session') : p.queue.holdsLivePress())
 
   return new Map([...pages].filter(([key, p]) => recent.includes(p) || key in worthKeeping || awaitsPress(p)))
 }

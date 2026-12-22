@@ -25,20 +25,20 @@ export const GIVE_UP_MS = 15_000
 export type PressSender = 'session' | 'scoped'
 
 /**
- * A press the look sent that has no result yet. `action` is its button's action id, and `kind` its button's kind as
- * the press found it, or null for a press that no plan action makes. `uiPressId` is the id its `sender` gave the press,
- * which hears how it ended. `label` is its button's label, and `reply` the
- * text a reply sends. `pending` is what its row reads while it is under way, from its press time, as
- * `unshownPressFeedback` gives: its opens, copies or refreshes, or `SENDING`. It is null for a kind that keeps its
- * row's status, as `holdsStatusWhileOut` says. `result` is how the opens and copies the look ran itself went.
- * `machine` is the machine the session runs on, null for this computer, which a copied command's result names.
- * `before` is the row as the look drew it when pressed. `isWritten` is whether its press file is written, and
- * `waitingSince` when it was, or when the look last found a host had it. `isTaken` is whether the last read found the
- * file gone, which means a host took it to apply. `shown` is the press as the look draws it applied before its host
- * does, or null for a press the look draws out. `behind` is the id of the newest press on its row that was still out
- * when it was pressed, which its host applies first; its row's signature then counts from once that press ends.
- * `lastAtPress` is set for a press that saves its row a last action, as `savesLastAction` says: when the row's last
- * action at the press was saved, or null for a row that had none.
+ * A press the look sent that has no result yet. `action` is its button's action id, and `kind` its button's kind as the
+ * press found it, or null for a press that no plan action makes. `uiPressId` is the id its `sender` gave the press,
+ * which hears how it ended. `label` is its button's label, and `reply` the text a reply sends. `pending` is what its
+ * row reads while it is under way, from its press time, as `unshownPressFeedback` gives: its opens, copies or
+ * refreshes, or `SENDING`. It is null for a kind that keeps its row's status, as `holdsStatusWhileOut` says. `result`
+ * is how the opens and copies the look ran itself went. `machine` is the machine the session runs on, null for this
+ * computer, which a copied command's result names. `before` is the row as the look drew it when pressed. `isWritten` is
+ * whether its press file is written, and `waitingSince` when it was, or when the look last found a host had it. No host
+ * applies the press after `expiresAt`. `isTaken` is whether the last read found the file gone, which means a host took
+ * it to apply. `shown` is the press as the look draws it applied before its host does, or null for a press the look
+ * draws out. `behind` is the id of the newest press on its row that was still out when it was pressed, which its host
+ * applies first; its row's signature then counts from once that press ends. `lastAtPress` is set for a press that saves
+ * its row a last action, as `savesLastAction` says: when the row's last action at the press was saved, or null for a
+ * row that had none.
  */
 export type Out = {
   pressId: string
@@ -56,6 +56,7 @@ export type Out = {
   before: string
   isWritten: boolean
   isUnsure?: boolean
+  expiresAt: number
   waitingSince: number | null
   isTaken: boolean
   shown: ShownPress | null

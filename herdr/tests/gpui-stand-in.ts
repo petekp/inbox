@@ -5,6 +5,7 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { Session } from '../../types'
 import { keepRead } from '../src/entry-reads'
+import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
 
@@ -460,6 +461,7 @@ export const appModules = {
       tasks.call(async () => {
         const [path = '', last = ''] = [args.at(-2), args.at(-1)]
         if (command === 'sh' && last.startsWith('{')) writtenFiles.push({ path, text: last, on: options?.on ?? 'here' })
+        if (last === REMOTE_APP_HOME.at(-1)) return { code: 0, stdout: fileAt('home', options?.on) ?? '', stderr: '' }
         if (command === 'cksum')
           return { code: 0, stdout: `${Bun.hash(fileAt(last, options?.on) ?? '')} 1 ${last}`, stderr: '' }
         const isTakenCheck = command === 'test' && args[0] === '-e' && takenFiles.has(args[1] ?? '')

@@ -1,7 +1,7 @@
 import './gpui-stand-in'
 import { beforeEach, expect, setSystemTime, test } from 'bun:test'
 
-import { REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
+import { PRESS_LIFETIME_MS, REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
@@ -340,24 +340,87 @@ test('a reply taken back while All covered its page opens its field again on the
   expect([panel.panel.page.ui.typing, panel.panel.input?.state.value()]).toEqual(['d13', 'Ship it'])
 })
 
-test('a session that closed with a press out leaves no page and no queue once the press expired', async () => {
+async function closeFor(panel: Panel, ms: number) {
+  setExtraTerminals([LEAD, SAME_ID].map(a => terminalOf(a)))
+  await goTo(panel, HERE)
+  later(ms)
+  await goTo(panel, LEAD)
+  await goTo(panel, HERE)
+}
+
+async function reopen(panel: Panel, at: Agent) {
+  setExtraTerminals([LEAD, SAME_ID, at].map(a => terminalOf(a)))
+  await goTo(panel, at)
+}
+
+test("a closed session's press is still out on its page while its host could apply it, and is let go after", async () => {
   const panel = await openedOn(WORKER)
   panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
   await panel.settle()
   const { queue } = panel.panel.page
-  setExtraTerminals([LEAD, SAME_ID].map(a => terminalOf(a)))
-  await goTo(panel, HERE)
-  expect(panel.panel.pages.get(keyOf(WORKER))?.queue).toBe(queue)
-  later(REMOTE_PRESS_EXPIRY_MS)
-  await goTo(panel, LEAD)
-  expect(panel.panel.pages.has(keyOf(WORKER))).toBe(false)
-  setExtraTerminals([LEAD, SAME_ID, WORKER].map(a => terminalOf(a)))
-  await goTo(panel, WORKER)
-  expect(panel.panel.page.queue).not.toBe(queue)
+  await closeFor(panel, REMOTE_PRESS_EXPIRY_MS * 2)
+  await reopen(panel, WORKER)
+  expect(panel.panel.page.queue).toBe(queue)
+  await reread(panel)
+  expect(queue.lines.d13?.source.is).toBe('notSent')
   panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
   await panel.settle()
   expect(pressesSent()).toHaveLength(2)
+  await closeFor(panel, PRESS_LIFETIME_MS)
+  expect(panel.panel.pages.has(keyOf(WORKER))).toBe(false)
+  await reopen(panel, WORKER)
+  expect(panel.panel.page.queue).not.toBe(queue)
 })
+
+test("a closed session's press from All is let go after the two minutes its host takes it", async () => {
+  const panel = await openedOn(WORKER)
+  const { queue } = panel.panel.page
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  panel.click(buttonOf(panel, scopedRow(WORKER, 'd13'), 'Explain'))
+  await panel.settle()
+  expect(queue.holdsLivePress()).toBe(true)
+  later(REMOTE_PRESS_EXPIRY_MS)
+  expect(queue.holdsLivePress()).toBe(false)
+})
+
+test('why a press failed two pages away still shows after its session left the list for one draw', async () => {
+  const panel = await openedOn(WORKER)
+  panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+  await panel.settle()
+  await goTo(panel, HERE)
+  await goTo(panel, LEAD)
+  later(GIVE_UP_MS)
+  await reread(panel)
+  await closeFor(panel, 0)
+  await reopen(panel, WORKER)
+  expect(panel.panel.page.queue.lines.d13?.source.is).toBe('notSent')
+})
+
+const labelled = terminalOf(SAME_ID)
+const unlabelled = { ...labelled, labels: { ...labelled.labels, [HOME_LABEL]: '' } }
+
+for (const [change, before, after] of [
+  ['appears', unlabelled, labelled],
+  ['disappears', labelled, unlabelled],
+] as const) {
+  test(`a session keeps its draft and its press out when its app home label ${change}`, async () => {
+    const panel = await openedOn(HERE)
+    sessionFiles.set('box-2 home', SAME_ID.home)
+    setExtraTerminals([])
+    await goTo(panel, HERE)
+    setExtraTerminals([before])
+    await goTo(panel, SAME_ID)
+    panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+    await panel.settle()
+    panel.run([{ type: 'edit-draft', id: 'd11', text: 'Ship it' }])
+    const { page } = panel.panel
+    setExtraTerminals([after])
+    await goTo(panel, SAME_ID)
+    expect(panel.panel.page).toBe(page)
+    expect([page.ui.drafts.d11?.text, page.queue.outs.length]).toEqual(['Ship it', 1])
+    sentOnlyTo(SAME_ID, 'd13')
+  })
+}
 
 test("a session's Copy result is still there when the pane comes back to its page", async () => {
   const panel = await openedOn(WORKER)

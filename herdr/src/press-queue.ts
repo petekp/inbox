@@ -5,7 +5,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
 import { SETTLED_MS, type Holds } from '../../core/view/timing'
-import type { Precondition } from '../../core/domain/preconditions'
+import { PRESS_LIFETIME_MS, type Precondition } from '../../core/domain/preconditions'
 import type { LocalResult, PressKind } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import {
@@ -115,6 +115,8 @@ export class PressQueue {
   /** How the Copy command on the session's not-taking-presses banner ended, which the look runs itself. */
   readonly copies = new CommandCopies()
   private ended: Ended[] = []
+  /** When the last press sent stops being good. */
+  private lastExpiresAt = 0
   /** The presses still out whose ends no one will take, so they are not kept. */
   private readonly unread = new Set<string>()
   /** When each line of opens the look ran with no host to tell leaves its row. */
@@ -168,6 +170,9 @@ export class PressQueue {
     const now = this.io.now()
     const pressId = newPressId(now, this.io.random())
     const pending = unshownPressFeedback(kind, effects, now)
+    const deadlines = target.when.flatMap(c => (c.kind === 'expires-at' ? [c.at] : []))
+    const expiresAt = Math.min(now + PRESS_LIFETIME_MS, ...deadlines)
+    this.lastExpiresAt = Math.max(this.lastExpiresAt, expiresAt)
     const out: Out = {
       pressId,
       sender,
@@ -183,6 +188,7 @@ export class PressQueue {
       machine: target.machine,
       before: rowSignature(target.view, rowId),
       isWritten: false,
+      expiresAt,
       waitingSince: null,
       isTaken: false,
       shown: isShownAtPress(press, kind) ? { press, at: now } : null,
@@ -292,10 +298,13 @@ export class PressQueue {
     return [...this.outs, ...this.claiming(), ...this.ended].some(p => sender === null || p.sender === sender)
   }
 
-  /** Whether a press is still being sent, or has waited for its host for less than `ms`. */
-  holdsPressSince(ms: number): boolean {
+  /**
+   * Whether a host could still apply a press that is out, or a press ended and its sender has not heard of it. An
+   * unheard end counts until the last press sent expires, so a session that never comes back is let go.
+   */
+  holdsLivePress(): boolean {
     const now = this.io.now()
-    return this.outs.some(o => o.waitingSince === null || now - o.waitingSince < ms)
+    return this.outs.some(o => o.expiresAt > now) || (this.ended.length > 0 && this.lastExpiresAt > now)
   }
 
   /** How the presses `sender` sent ended since the last call, oldest first. */
