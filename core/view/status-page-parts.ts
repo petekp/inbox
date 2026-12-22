@@ -1,8 +1,10 @@
-import type { Child, Item, Subject } from '../../types'
+import type { Child, Item, Milestone, Subject } from '../../types'
 import { askMarkOf, heldToneOf, IDLE_MARK, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from './help'
 import type { StatusTone } from './help'
 import { IDLE_AFTER_MS, isOpen } from '../domain/status-limits'
 import { ago, cutAtPhrase, duration } from '../domain/text'
+import { linkRows } from './status-links'
+import type { StatusLink } from './status-links'
 import type { StatusBranch, StatusCount, StatusRow, StatusStall } from './status-page'
 
 /**
@@ -239,7 +241,7 @@ function askWords(items: readonly Item[], ask: { id: string } | null): string | 
  * The open ask that holds up the subject or milestone above it, hung under that row on its tree line: the ask's mark,
  * ? for a question or □ for a task, its words on one line in the tone of its kind, then its View button. It is the
  * first row under the work it holds up and shows while the person has that work folded. `branch` is its place in a
- * subject's tree, as a child's: `last` while no child row follows it. It is null under a milestone, whose rows join
+ * subject's tree, as a child's: `last` while no other row under the subject follows it. It is null under a milestone, whose rows join
  * the milestone's column.
  */
 export type StatusAskRow = {
@@ -275,13 +277,15 @@ export type ListContext = {
   holdKindsOf: (x: Subject) => Item['kind'][]
   askSettingMarkOf: (x: Subject) => { id: string; kind: Item['kind'] } | null
   items: readonly Item[]
+  /** The PRs and findings open work names, which hang under it. */
+  linksOf: (work: Subject | Milestone) => StatusLink[]
   running: Child[]
   isTurnRunning: boolean
   now: number
 }
 
 /**
- * Subjects as rows at `depth`, in the order given, with their asks and children one step in under them.
+ * Subjects as rows at `depth`, in the order given, with their asks, links and children one step in under them.
  */
 export function partRows(shown: Subject[], c: ListContext, depth: number): StatusRow[] {
   const rows: StatusRow[] = []
@@ -294,7 +298,9 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
     const isWorkRunning = isRunning || under.some(ch => ch.endedAt === null)
     const lone = isOpen(x) && isNamedLikeSubject(x, under) ? under[0]! : null
     const carried = lone ? carriedByChild(lone, c.isHeld(x)) : null
-    const hasChildren = under.length > 0 && lone === null
+    const hasChildRows = under.length > 0 && lone === null
+    const links = linkRows(x.id, c.linksOf(x), depth + 1, hasChildRows ? 'mid' : 'last')
+    const hasChildren = hasChildRows || links.length > 0
     const asks = askRows(x.id, c.askSettingMarkOf(x), c.items, depth + 1, hasChildren ? 'mid' : 'last')
     const ownMark = isIdle ? IDLE_MARK : SUBJECT_MARKS[x.status]
     const ownStall = subjectStall(x, c.isHeld(x), isWorkRunning, c.now)
@@ -315,7 +321,7 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
       foldCount: lone === null ? under.length : 0,
       ask: asks[0]?.ask ?? null,
     })
-    rows.push(...asks)
+    rows.push(...asks, ...links)
     if (lone === null)
       rows.push(
         ...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? 'last' : 'mid', depth + 1)),

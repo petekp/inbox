@@ -83,7 +83,7 @@ export function demoView(now: number, agent: string): DemoCopy {
       overview: {
         head: { title: 'Pinch to dismiss', description: 'Adding a pinch that dismisses glances' },
         subjects: [
-          subject('s1', 'working', 'Dismiss gesture', 'pinch fades the glance', now - 2 * MIN),
+          subject('s1', 'working', 'Dismiss gesture', 'pinch fades the glance in #31', now - 2 * MIN),
           subject('s2', 'working', 'Glasses pairing', 'needs this Mac paired', now - 12 * MIN),
           subject('s3', 'queued', 'Flick option', 'waits on your pick', now - 12 * MIN, {
             was: 'flick and pinch both',

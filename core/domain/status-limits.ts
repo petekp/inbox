@@ -202,6 +202,14 @@ export function stems(text: string): Set<string> {
   return new Set([...words(text)].map(stem))
 }
 
+/** Whether two names are named alike: every key word of the one with fewer key words is in the other. */
+export function isNamedAlike(a: string, b: string): boolean {
+  const [x, y] = [stems(a), stems(b)]
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x]
+
+  return short.size > 0 && [...short].every(w => long.has(w))
+}
+
 export function isOpen(s: Pick<Subject, 'status'>): boolean {
   return s.status !== 'done' && s.status !== 'dropped'
 }

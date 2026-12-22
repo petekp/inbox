@@ -61,8 +61,9 @@ test('the Status page shows the head’s title and description, then its rows in
 test('on the Status page, the rows under a subject hang from its mark, ├─ for each and └─ for the last, and the line runs beside each wrapped line', () => {
   const lines = text(screenOf(), onPage, 28).split('\n')
   const at = (s: string) => lines.findIndex(l => l.includes(s))
-  const [subject, first, mid, last, next] = [
+  const [subject, link, first, mid, last, next] = [
     at('Dismiss gesture'),
+    at('#31 Add'),
     at('Review the'),
     at('Tune how hard'),
     at('Time the'),
@@ -71,8 +72,9 @@ test('on the Status page, the rows under a subject hang from its mark, ├─ fo
   const col = lines[subject]!.indexOf('Dismiss gesture') - 2
   const glyphs = (from: number, to: number) => lines.slice(from, to).map(l => l.slice(col, col + 2))
 
-  expect(subject).toBeLessThan(first)
-  expect(glyphs(subject + 1, first).every(g => g.startsWith('│'))).toBe(true)
+  expect(subject).toBeLessThan(link)
+  expect(glyphs(subject + 1, link).every(g => g.startsWith('│'))).toBe(true)
+  expect(glyphs(link, first)).toEqual(['├─', ...Array<string>(first - link - 1).fill('│ ')])
   expect(glyphs(first, mid)).toEqual(['├─', ...Array<string>(mid - first - 1).fill('│ ')])
   expect(glyphs(mid, last)).toEqual(['├─', ...Array<string>(last - mid - 1).fill('│ ')])
   expect(last - mid).toBeGreaterThan(1)

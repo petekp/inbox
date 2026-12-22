@@ -99,6 +99,7 @@ export const CLAUDE_CODE: Client = {
         "The engine binds only a digit or a lowercase letter as a Button's hotkey, so no key opens the terminal's Help. The desktop pane takes no keys, so its Help lists only the marks.",
     },
     'status-view-ask': { kind: 'full' },
+    'status-view-link': { kind: 'full' },
     'status-goal': { kind: 'full' },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': {

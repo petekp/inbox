@@ -19,7 +19,7 @@ members App
         let rows = inbox.prLines.filter(row => isPrRow(row))
         let direction = k == "j" or k == "ArrowDown" ? 1 : k == "k" or k == "ArrowUp" ? -1 : 0
         if direction != 0 and rows.length > 0
-          let chosen = first(rows.filter(row => row.id == activePlace.prsExpanded))
+          let chosen = first(inbox.prLines.filter(row => row.id == activePlace.prsExpanded))
           let target = match chosen { case some(row) => direction > 0 ? row.next : row.previous, case none => direction > 0 ? firstPrId(rows) : firstPrId(rows.slice(rows.length - 1)) }
           places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, prsExpanded=target, collapsed=effectiveCollapsed.filter(id => id != target))])
           navigationRevision = navigationRevision + 1
