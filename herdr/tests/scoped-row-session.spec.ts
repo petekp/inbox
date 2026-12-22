@@ -244,7 +244,7 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
 
 test('A row’s age goes under its title where the title’s widest word would not fit beside it, and stays beside where it fits', async () => {
   const { layoutAtRest } = await import('./frames')
-  const { widestAgeKey, widestWordKey } = await import('../src/paint-row')
+  const { widestAgeKey, widestWordKey } = await import('../src/heights')
   const { TEXT_X, EDGE, INSET, MARK_W } = await import('../src/paint-theme')
   const title = 'Bring a dismissed glance back when you look at it?'
   const row: RowBlock = {

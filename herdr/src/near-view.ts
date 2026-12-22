@@ -8,8 +8,8 @@ import type { Tracks } from './tracks'
 /** A block of the list, the space above it, and its measured height, undefined until it measured. */
 export type ListItem = { block: Block; above: number; height: number | undefined }
 
-/** What the list draws in order: the block at `index`, or a space as tall as the blocks left out there. */
-export type ListPart = { is: 'block'; index: number } | { is: 'space'; id: string; height: number }
+/** What the list draws in order: the block at `index`, or a space as tall as the blocks left out there, with their ids. */
+export type ListPart = { is: 'block'; index: number } | { is: 'space'; ids: string[]; height: number }
 
 /** The part of a list on screen. Lengths are the ones the look sets, at zoom 1. */
 export type ListView = {
@@ -109,8 +109,10 @@ export class NearView {
       if (bottom <= from) this.drawn.from = bottom
       else if (this.drawn.to === Infinity) this.drawn.to = top
       const space = parts.at(-1)
-      if (space?.is === 'space') space.height += bottom - top
-      else parts.push({ is: 'space', id: block.id, height: bottom - top })
+      if (space?.is === 'space') {
+        space.height += bottom - top
+        space.ids.push(block.id)
+      } else parts.push({ is: 'space', ids: [block.id], height: bottom - top })
     })
     this.last = { place, wrapsAt, forms }
     this.nextAt = isLeftUnmeasured || (isFirst && forms.size < items.length) ? now + NEXT_FRAME_MS : null

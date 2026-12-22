@@ -25,6 +25,7 @@ export type Painted = {
   /** What a pointer moving or a wheel scrolling over the node runs. */
   pointer: Handler | null
   wheel: Handler | null
+  windowPointer: Handler | null
   field: StandInField | null
   parent: Painted | null
   kids: Painted[]
@@ -208,6 +209,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     keyDown: null,
     pointer: null,
     wheel: null,
+    windowPointer: null,
     field,
     parent: null,
     kids: [],
@@ -252,6 +254,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'on_key_down') node.keyDown = first as Handler
           if (key === 'on_mouse_move') node.pointer = first as Handler
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
+          if (key === 'on_window_mouse_move') node.windowPointer = first as Handler
           for (const side of SIDES[key] ?? []) node.style[side] = first as number
           if (key === 'h' || key === 'w' || key === 'gap' || key === 'top' || key === 'bottom' || key === 'left')
             node.style[key] = first as number

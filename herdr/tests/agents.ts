@@ -103,6 +103,7 @@ export function nameOn(root: Painted, a: Agent): Painted {
 }
 
 export function openByName(panel: Panel, a: Agent) {
+  panel.paint()
   panel.click(nameOn(panel.paint(), a))
   panel.paint()
 }

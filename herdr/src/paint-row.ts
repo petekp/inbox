@@ -30,7 +30,7 @@ import type { SwapMotion } from './form-swap'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
 import { isRowHoverable } from './paint-highlight'
-import { panelId, restId } from './heights'
+import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
 import { markTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
 import { shortTitleOf } from './title-cut'
@@ -148,12 +148,6 @@ function titlePillEl(r: RowBlock, p: Paint, isPressable: boolean, text: Element)
     )
     .child(text)
 }
-
-/** The key a row's widest age form measures its width under. It ends with the row's id, as a moved row's copy reads it. */
-export const widestAgeKey = (id: string): string => `widest age ${id}`
-
-/** The key a row's widest title word measures its width under, on one line. It ends with the row's id, as `widestAgeKey`. */
-export const widestWordKey = (id: string): string => `widest word ${id}`
 
 /**
  * The widest forms an age takes in its first 99 minutes, as `shortAgo` writes it: "now", and two digits before "m",

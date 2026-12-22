@@ -9,7 +9,7 @@ import type { Paint } from './paint-theme'
 import { padOf, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
 import type { ListPart } from './near-view'
-import { isCopyId, panelId, prHeadId, restId, titleId } from './heights'
+import { isCopyId, panelId, prHeadId, restId, titleId, widestAgeKey, widestWordKey } from './heights'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
 import { heldLineDrop, lineRise } from './held-line'
 import { addedRise, droppedDrop } from './body-lines'
@@ -331,7 +331,10 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
   const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
   return parts.map(part => {
-    if (part.is === 'space') return div().id(`left out ${part.id}`).flex_none().h(part.height)
+    if (part.is === 'space') {
+      for (const id of part.ids) keepRowWidths(id, p)
+      return div().id(`left out ${part.ids[0]}`).flex_none().h(part.height)
+    }
     const i = part.index
     const s = spaces[i]
     const look = looks[i]
@@ -380,4 +383,13 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
         ),
       )
   })
+}
+
+/**
+ * Keeps the widths a row left out of this draw measured, so its age takes its place at once when it comes back. A size
+ * no draw reads is forgotten.
+ */
+function keepRowWidths(id: string, p: Paint): void {
+  p.heights.widthOf(widestWordKey(id))
+  p.heights.widthOf(widestAgeKey(id))
 }
