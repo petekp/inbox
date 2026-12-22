@@ -332,6 +332,40 @@ test('Reply on a Group opens its field when the draw that lets go of the Group w
   expect(panel.panel.scopes.typing).toBe(rowId)
 })
 
+const TO_SESSION: { name: string; choose: (panel: Panel, root: Painted) => void }[] = [
+  {
+    name: "a click on the session's name",
+    choose: (panel, root) => panel.click(nodeIn(root, n => n.id === 'footer-exit-all', "the session's name")),
+  },
+  { name: 'Left', choose: (panel, root) => panel.press('left', root) },
+]
+
+for (const { name, choose } of TO_SESSION) {
+  test(`Return sends no half-typed reply that All covered when ${name} shows another session`, async () => {
+    const panel = await openedBeside()
+    const left = panel.panel.page
+    panel.click(buttonIn(panel.paint(), 'd11', 'Reply'))
+    panel.paint()
+    typeIn(fieldOn(panel), 'Half a repl')
+    panel.panel.showAllTab(panel.cx as never)
+    panel.paint()
+    focusTerminal('t5')
+    const onScreen = panel.paint()
+    later(1_000)
+    choose(panel, onScreen)
+    const field = panel.panel.input?.state as unknown as { submit(): void } | undefined
+    field?.submit()
+    await panel.settle()
+
+    expect(pressesSent()).toEqual([])
+    panel.paint()
+    expect([panel.panel.page.key, panel.panel.input, keysHolder()]).toEqual(['herdr:local:s-other', null, 'panel'])
+    focusTerminal('t1')
+    panel.paint()
+    expect([panel.panel.page === left, left.ui.drafts.d11?.text]).toEqual([true, 'Half a repl'])
+  })
+}
+
 test('a session counts as looked at from its first draw, stopped or not', async () => {
   for (const isStopped of [false, true]) {
     const panel = await openedBeside()

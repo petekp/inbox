@@ -181,12 +181,14 @@ export default class Inbox extends View implements PagePane {
 
   /**
    * Holds the open field to the controller's: lets go of one it closed, giving the keys to the look, and opens the one
-   * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
+   * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them. A page
+   * about to be left while a Group or All page covers it opens no field, since return would send a reply no one sees.
    */
   syncInput(isMove: boolean): void {
     const { page } = this
     const isZoomed = this.scopes.isPinned() || this.scopes.typing !== null
-    const typing = isZoomed ? this.scopes.typing : page.ui.typing
+    const isPageCovered = this.coming !== null && this.drawn.view === null
+    const typing = isZoomed ? this.scopes.typing : isPageCovered ? null : page.ui.typing
     if (this.input !== null && this.input.rowId === typing) return
     const hadField = this.input !== null
     this.releaseField()
