@@ -66,7 +66,7 @@ test('a Status call that read no goal keeps a goal the person typed and removed 
     return 'NEW: working | Import | CSV works\nGOAL: CSV uploads ready to ship | working Import works; queued Error messages'
   })
   await host.update(s =>
-    noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited import.ts'),
+    noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false, null).state, 'edited import.ts'),
   )
   await refreshStatus(host)
   const o = (await host.read()).ledger.overview
@@ -81,7 +81,10 @@ test('a Status call that read a removed goal applies its GOAL line and ends the 
       'NEW: working | Import | CSV works\nGOAL: CSV uploads ready to ship | working Import works; queued Error messages',
   )
   await host.update(s => {
-    const started = noteActivity(notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state, 'edited import.ts')
+    const started = noteActivity(
+      notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false, null).state,
+      'edited import.ts',
+    )
     const typed = setTypedGoal(started.ledger.overview ?? EMPTY_SESSION_STATUS, 'Fix the CSV import', 1)
     return { ...started, ledger: { ...started.ledger, overview: removeGoal(typed, 2) } }
   })

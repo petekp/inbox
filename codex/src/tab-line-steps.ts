@@ -1,6 +1,7 @@
 import { enteredByPress, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { BannerView } from '../../core/view/banners'
 import type { TextLevel } from '../../core/view/status-page-parts'
+import type { StatusRow } from '../../core/view/status-page'
 import { drawnRows } from './tab-state'
 import { reducedMotion } from './tab-motion'
 
@@ -68,3 +69,19 @@ export const connectorClass = (motion: ConnectorMotion) => (motion ? `connector-
 /** A line's motion key, and its buttons out of reach while it leaves. */
 export const lineMotion = (motion: string | undefined) =>
   motion ? { 'data-motion': motion, inert: drawnRows.get(motion)?.track.state === 'leaving' } : {}
+
+/** Whether the row drawn under the motion key `key` gives is leaving. */
+export const isLeavingLine = (key: (id: string) => string) => (row: StatusRow) =>
+  drawnRows.get(key(row.id))?.track.state === 'leaving'
+
+/** The motion keys of the rows drawn under the row at `n`: the rows after it that sit deeper, leaving rows too. */
+export function rowsUnder(rows: StatusRow[], n: number, motion: (id: string) => string): string[] {
+  const depth = rows[n]?.depth ?? 0
+  const under: string[] = []
+  for (const r of rows.slice(n + 1)) {
+    if (r.depth <= depth) break
+    under.push(motion(r.id))
+  }
+
+  return under
+}

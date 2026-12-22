@@ -67,14 +67,14 @@ test('a row Codex closes while the person types a reply stays held in place, out
       turnStartedAt: null,
     }).ledger,
   }
-  const held = viewOf(closed, 50 + SETTLE_WINDOW_MS + 1, { ...NO_HOLDS, replies: { i1: 40 } }).needsYou
+  const held = viewOf(closed, 50 + SETTLE_WINDOW_MS + 1, { ...NO_HOLDS, replies: { i1: 40 }, drafted: ['i1'] }).needsYou
   assert.deepEqual(
     held.questions.map(r => [r.id, r.state, r.feedback, r.actions.map(a => [a.label, a.kind])]),
     [
       [
         'i1',
-        { is: 'held', label: 'Closed by Codex: settled in chat', at: 50 },
-        { is: 'closed', label: 'Closed by Codex: settled in chat', at: 50 },
+        { is: 'held', label: 'Closed by Codex: settled in chat · Your draft is kept', at: 50 },
+        { is: 'closed', label: 'Closed by Codex: settled in chat · Your draft is kept', at: 50 },
         [
           ['Reply', 'handoff'],
           ['Discard', 'view'],

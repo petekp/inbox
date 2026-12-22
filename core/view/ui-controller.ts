@@ -137,7 +137,11 @@ function due(step: UiStep, view: SessionView, now: number): UiStep {
 
 const heldKeys = (ui: UiState, now: number) => {
   const holds = holdsOf(ui, now)
-  return JSON.stringify([Object.keys(holds.replies).sort(), Object.keys(holds.discarded).sort()])
+  return JSON.stringify([
+    Object.keys(holds.replies).sort(),
+    holds.drafted?.toSorted(),
+    Object.keys(holds.discarded).sort(),
+  ])
 }
 
 /** Asks for a read when the event changed which rows the look holds, so the view drops or keeps them. */

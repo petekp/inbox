@@ -114,6 +114,18 @@ export function readTranscript(
   return { steps, unreadable }
 }
 
+/**
+ * The step index of the compaction that replaced the steps that carried `text`, or null: agy writes each compaction as a
+ * `CHECKPOINT` step that summarizes the steps before it, and no step after the last one holds `text`.
+ */
+export function compactionOf(steps: readonly TranscriptStep[], text: string): number | null {
+  const checkpointAt = steps.findLastIndex(step => step.type === 'CHECKPOINT')
+  const checkpoint = steps[checkpointAt]
+  if (checkpoint === undefined) return null
+
+  return steps.slice(checkpointAt + 1).some(step => step.content.includes(text)) ? null : checkpoint.index
+}
+
 /** The last turn's reply: the PLANNER_RESPONSE contents after the last USER_INPUT, skipping ERROR steps, joined. Empty after Esc. */
 export function lastReply(steps: readonly TranscriptStep[]): string {
   const lastUserAt = steps.findLastIndex(step => step.type === 'USER_INPUT')

@@ -4,6 +4,7 @@ import { statusListRows, type IsCollapsed } from './status-folds'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
+import { textBeyondName } from './status-page-parts'
 
 /** Whether `text` holds every key word of `name`, as `stems` gives them. */
 function holdsEveryWordOf(text: string, name: string): boolean {
@@ -41,18 +42,50 @@ export function withoutRepeatedNow(page: StatusPage, o: SessionStatus | null, is
 
 /**
  * The subject drawn in its milestone's place, or null. No open ask may link directly to the milestone, and a dropped
- * milestone has none. While the milestone is open, it is the one open subject serving it that is named alike, beside
- * any other work that serves it. Once the milestone is done, it is the milestone's only subject, dropped ones counted,
- * done and named alike.
+ * milestone has none. It is the one subject serving the milestone that is named alike and open while the milestone is
+ * open, or done once the milestone is done, beside any other work that serves it.
  */
 export function subjectInPlaceOf(o: SessionStatus, m: Milestone, items: readonly Item[]): Subject | null {
   if (m.status === 'dropped' || items.some(i => o.askSubjects[i.id]?.includes(m.id))) return null
-  const work = o.subjects.filter(x => x.into === null && o.serves[x.id] === m.id)
-  const alike = work.filter(x => isOpen(m) === isOpen(x) && isNamedAlike(m.name, x.name))
-  const [one] = alike
-  const isOnlyOne = isOpen(m) ? alike.length === 1 : work.length === 1 && one?.status === 'done'
+  const isInStep = (x: Subject) => (isOpen(m) ? isOpen(x) : x.status === 'done')
+  const alike = o.subjects.filter(
+    x => x.into === null && o.serves[x.id] === m.id && isInStep(x) && isNamedAlike(m.name, x.name),
+  )
 
-  return isOnlyOne && one ? one : null
+  const [one, ...others] = alike
+
+  return one && others.length === 0 ? one : null
+}
+
+/**
+ * Which subjects repeat open milestone `m`: done ones that serve it and are named alike. While new each draws without
+ * its name, and once seen each goes into the milestone's done fold, even alone, so the milestone's name draws once.
+ */
+export function doneRepeatOf(o: SessionStatus, m: Milestone): (x: Subject) => boolean {
+  return x =>
+    isOpen(m) && x.into === null && o.serves[x.id] === m.id && x.status === 'done' && isNamedAlike(m.name, x.name)
+}
+
+/**
+ * Where a part's unseen closed work goes when some of it repeats the part's milestone. `rows` are the closed rows, at
+ * most `rowCount`: repeats first, so the named fold never names one. `named` is the rest the named fold names. `folded`
+ * goes into the done fold at once: a repeat with no line beyond its name, since its row would show nothing, and a
+ * repeat past the rows. A folded repeat's delegate rows draw under the milestone.
+ */
+export function doneRepeatPlaces(
+  unseen: Subject[],
+  isRepeat: (x: Subject) => boolean,
+  rowCount: number,
+): { rows: Subject[]; named: Subject[]; folded: Subject[] } {
+  const keepsRow = (x: Subject) => textBeyondName(x.name, x.text) !== null
+  const ordered = [...unseen.filter(x => isRepeat(x) && keepsRow(x)), ...unseen.filter(x => !isRepeat(x))]
+  const past = ordered.slice(rowCount)
+
+  return {
+    rows: ordered.slice(0, rowCount),
+    named: past.filter(x => !isRepeat(x)),
+    folded: [...unseen.filter(x => isRepeat(x) && !keepsRow(x)), ...past.filter(isRepeat)],
+  }
 }
 
 /**
@@ -96,7 +129,8 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
  * A milestone drawn as the subject in its place, from the rows `partRows` gives that subject at depth 0: the
  * subject's row takes the milestone's place on the path, and its ask row and children sit one step in, joined to the milestone's
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
- * it holds, which its fold counts. A milestone an open ask holds keeps its tone, which counts the asks on all its work.
+ * it holds, which its fold counts. A milestone an open ask holds keeps its tone, which counts the asks on all its work. The row draws whichever of the two
+ * names has more key words, and the milestone's on a tie.
  */
 export function milestoneAsSubject(
   m: MilestoneRow,
@@ -115,7 +149,7 @@ export function milestoneAsSubject(
     ...m,
     mark: row.mark,
     tone: isHeldTone(m.tone) ? m.tone : row.tone,
-    name: row.name,
+    name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
     foldId: null,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,

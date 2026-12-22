@@ -68,13 +68,7 @@ test('Footer holds Group, All, and Help cleanly; Group scopes to focused subtree
   setExtraTerminals([
     {
       address: 't4',
-      parent: 't1',
-      labels: {
-        [SESSION_LABEL]: 's-child-coord',
-        'fleet.parent': 't1',
-        'fleet.role': 'coordinator',
-        'inbox.title': 'Child Coord',
-      },
+      labels: { [SESSION_LABEL]: 's-labelled', 'inbox.parent': 't1', 'inbox.title': 'Labelled' },
       ...CLAUDE_CODE,
     },
     {
@@ -83,12 +77,17 @@ test('Footer holds Group, All, and Help cleanly; Group scopes to focused subtree
       ...CLAUDE_CODE,
     },
   ])
-  expect(allOf(element(panel.paint(), 'inbox-footer')).find(n => n.id === 'tab group')).toBeDefined()
+  expect(allOf(element(panel.paint(), 'inbox-footer')).find(n => n.id === 'tab group')).toBeUndefined()
 
   setExtraTerminals([
     {
       address: 't4',
-      labels: { [SESSION_LABEL]: 's-worker', 'fleet.parent': 't1', 'inbox.title': 'Worker One' },
+      labels: {
+        [SESSION_LABEL]: 's-child-coord',
+        'fleet.parent': 't1',
+        'fleet.role': 'coordinator',
+        'inbox.title': 'Child Coord',
+      },
       ...CLAUDE_CODE,
     },
     {

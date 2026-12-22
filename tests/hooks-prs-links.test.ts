@@ -296,6 +296,10 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
 test('a link step the inbox model named "Open PR" names its PR, a named link inside the PR keeps its name, and a named link that starts with Open says it once', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
+  w.ghAnswers.push({
+    match: argv => argv.includes('view') && argv.includes('2'),
+    stdout: JSON.stringify({ number: 2, title: 'Greet', url: 'https://github.com/acme/greet/pull/2', state: 'OPEN' }),
+  })
   const ANSWER =
     'Merge or close https://github.com/acme/greet/pull/2? Tokens: https://example.com/tokens, diff: https://github.com/acme/greet/pull/2/files.'
   w.ledgerReply = [

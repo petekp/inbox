@@ -2,24 +2,23 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { STALL_GAP } from '../../core/view/status-page-parts'
+import { nameWords } from '../../core/domain/status-limits'
 import type { Block, StatusLine } from './blocks'
 import {
   CONTROL_GAP,
   EDGE,
   END_SPACE,
-  HELP_COLUMN,
-  HELP_INDENT,
-  LIST_GAP,
-  MARK_W,
   SEP,
   FILL_RADIUS,
   TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
+  nestedButtonsX,
   pressedFillOf,
 } from './paint-theme'
-import type { Paint, Theme } from './paint-theme'
-import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
+import { scopedId } from './paint-theme'
+import type { Paint } from './paint-theme'
+import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
 import { countFade, leaveFade } from './count-left'
@@ -28,6 +27,10 @@ import type { StatusPart } from './block-swap'
 import { ruleLine } from './paint-notes'
 import { foldChevronEl } from './paint-chevron'
 import { contentBoxId } from './paint-space'
+import { helpLineEl } from './paint-help-line'
+
+/** Joins two words so a line never breaks between them. */
+export const NO_BREAK_SPACE = '\u00a0'
 
 /**
  * One part of a line built from parts, such as a PR's status line or a Status line's name and stall. gpui-kit has no
@@ -36,21 +39,12 @@ import { contentBoxId } from './paint-space'
  */
 export const statusPartEl = (text: string): Element => div().min_w(0).max_w_full().whitespace_normal().child(text)
 
-/** A Help line: a key or a mark in the left column, then its words. */
-function keyEl(s: StatusLine, does: string, t: Theme): Element {
-  return h_flex()
-    .items_start()
-    .pl(EDGE + HELP_INDENT)
-    .pr(EDGE)
-    .pb(LIST_GAP)
-    .child(
-      div()
-        .flex_none()
-        .w(HELP_COLUMN)
-        .child(s.mark ? markEl(s.mark, t) : div().font_semibold().child(s.name)),
-    )
-    .child(div().flex_1().min_w(0).whitespace_normal().text_color(t.muted).child(does))
-}
+/**
+ * A name's last word and what follows it, as a chevron, as one item of the name's wrapping row, so they share the word's
+ * line. The item wraps too: a word that fills its line by itself keeps whole, and what follows drops below it.
+ */
+export const lastWordEl = (word: Element, after: Element[]): Element =>
+  h_flex().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after)
 
 /** A part of a Status line that does not change. */
 const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
@@ -72,7 +66,7 @@ function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint)
   const partEl = (part: StatusPart, el: Element): Element => {
     const name = `${prefix} ${part} ${id}`
     const fade = swap?.parts?.includes(part) && !(part === 'mark' && isMarkKept) ? swapPartFade(swap, inAt) : SHOWN_PART
-    return fadeEl(el.id(name), name, fade.opacity, fade, p)
+    return fadeEl(el.id(scopedId(name, p)), name, fade.opacity, fade, p)
   }
 
   return { partEl, areButtonsLeaving: swap?.isOut === true && swap.parts?.includes('buttons') === true }
@@ -88,6 +82,8 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
   const { partEl, areButtonsLeaving } = partsOf('label', b.id, b.mark, p)
   const buttons = h_flex()
     .flex_none()
+    .flex_wrap()
+    .max_w_full()
     .gap(CONTROL_GAP)
     .items_center()
     .children(b.buttons.map(x => buttonEl(x, p, isInert || areButtonsLeaving)))
@@ -140,12 +136,14 @@ function foldLeftEls(id: string, left: CountLeft | null, p: Paint): Element[] {
  */
 export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const { t } = p
-  if (s.does !== undefined) return keyEl(s, s.does, t)
+  if (s.does !== undefined) return helpLineEl(s, s.does, p)
   const { partEl, areButtonsLeaving } = partsOf('status', s.id, s.mark, p)
-  const name = statusPartEl(s.stall ? `${s.name}${STALL_GAP}` : s.name)
-    .when(s.isBold, e => e.font_semibold())
-    .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
-    .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
+  const words = nameWords(s.name).map(word => word.replaceAll(' ', NO_BREAK_SPACE))
+  const nameWordEl = (text: string) =>
+    statusPartEl(text)
+      .when(s.isBold, e => e.font_semibold())
+      .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
+      .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
   const toggle = s.fold?.toggle
   const linePress = toggle ?? s.click
@@ -182,20 +180,36 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         )
         .child(partEl('mark', markEl(s.mark, t)))
         .child(
-          h_flex()
-            .relative()
-            .flex_1()
-            .min_w(0)
-            .flex_wrap()
-            .child(partEl('name', name))
-            .children(stall)
-            .children(chevron),
+          partEl(
+            'name',
+            h_flex()
+              .relative()
+              .flex_1()
+              .min_w(0)
+              .flex_wrap()
+              .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
+              .child(
+                lastWordEl(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`), [...stall, ...chevron]),
+              ),
+          ),
         ),
     )
     .child(
       partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
     )
     .when(s.buttons.length > 0, e =>
-      e.child(partEl('buttons', buttonsEl(s.buttons, p, MARK_W, isInert || areButtonsLeaving))),
+      e.child(
+        partEl(
+          'buttons',
+          div().child(
+            slidEl(
+              buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving),
+              `status buttons at ${s.id}`,
+              nestedButtonsX(p.step),
+              p,
+            ),
+          ),
+        ),
+      ),
     )
 }

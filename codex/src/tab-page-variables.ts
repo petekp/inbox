@@ -3,6 +3,8 @@ import * as layout from '../../core/view/layout'
 import { ENTER_FADE_MS, enterDelayMs, FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { FADE_EASING } from './tab-glide'
+import { setPageWidth } from './tab-goal-place'
+import { tabState } from './tab-state'
 
 /** The shared spacing scale, as the CSS variables the tab's styles read. */
 const SPACING_VARIABLES: [string, number][] = [
@@ -42,4 +44,18 @@ export function applyPageVariables() {
   document.documentElement.style.setProperty('--page-fade', `${ENTER_FADE_MS}ms ${FADE_EASING}`)
   const lineWait = enterDelayMs(layout.LINE_PT)
   document.documentElement.style.setProperty('--enter-fade', `${ENTER_FADE_MS}ms ${FADE_EASING} ${lineWait}ms`)
+  watchStatusStep()
+}
+
+let stepWatch: ResizeObserver | null = null
+
+/** Sets the Status step from the page's width, and again at once whenever the width changes. */
+function watchStatusStep() {
+  setPageWidth(document.body.clientWidth)
+  stepWatch ??= new ResizeObserver(entries => {
+    if (tabState.isDisposed) return stepWatch?.disconnect()
+    const width = entries.at(-1)?.contentRect.width
+    if (width !== undefined) setPageWidth(width)
+  })
+  stepWatch.observe(document.body)
 }

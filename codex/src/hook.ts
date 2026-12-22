@@ -12,6 +12,7 @@ import {
 import { gitPlaceIn } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
 import { delegatesInHerdr, herdrTarget } from '../../core/remote/herdr'
+import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import { toolActivity } from '../../core/domain/catch-up-text'
 import { childEnded } from '../../core/domain/status-children'
 import { turnReply } from '../../core/domain/text'
@@ -103,6 +104,8 @@ export type HookDeps = {
   openPanel?: () => Promise<HerdrOpened>
   /** Removes the session's summary, which scoped inboxes list. Undefined when there is no state folder. */
   removeSummary?: (sessionId: string) => Promise<void>
+  /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
+  delegate?: (sessionId: string) => Promise<DelegateRead>
 }
 
 export async function handleHook(input: HookInput, deps: HookDeps): Promise<Record<string, unknown> | null> {
@@ -218,7 +221,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       }
       let notes: string[] = []
       let arrival: string | null | undefined
-      const withHistory = await readHistoryAhead(read)
+      const [withHistory, delegate] = await Promise.all([
+        readHistoryAhead(read),
+        input.agent_id ? null : (deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? null),
+      ])
       // Steered input keeps the id of the turn it joins, so a prompt with another id starts a new turn, and a turn
       // that still reads as running lost its end.
       const withLostEndCutOff = (s: SessionState) => {
@@ -234,7 +240,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         return hasLostEnd ? cutOffTurn(s, now()) : s
       }
       await write(async s => {
-        const r = notePrompt(withHost(await withHistory(withLostEndCutOff(s))), input.prompt ?? '', now())
+        const r = notePrompt(withHost(await withHistory(withLostEndCutOff(s))), input.prompt ?? '', now(), delegate)
         notes = r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state

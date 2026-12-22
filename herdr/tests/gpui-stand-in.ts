@@ -36,6 +36,7 @@ export type Painted = {
     isClipped?: boolean
     isFilled?: boolean
     isCentered?: boolean
+    isWrapping?: boolean
   }
   springs: Set<string>
   transitions: Map<string, number>
@@ -165,6 +166,7 @@ export const copyPlace = {
   shellLabels: {} as Record<string, string>,
   shared: new Map<string, unknown>(),
   agentTitle: null as string | null,
+  agentSession: 's1',
   isReadHeld: false,
 }
 export const typeIn = (state: unknown, text: string) => (state as StandInField).typeIn(text)
@@ -278,6 +280,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'absolute') node.style.isAbsolute = true
           if (key === 'bg') node.style.isFilled = true
           if (key === 'justify_center') node.style.isCentered = true
+          if (key === 'flex_wrap') node.style.isWrapping = true
           if (key === 'spring') node.springs.add(String(first))
           if (key === 'transition') node.transitions.set(String(first), (second as { duration: number }).duration)
           if (key === 'transition') node.delays.set(String(first), (second as { delay?: number }).delay ?? 0)
@@ -307,6 +310,31 @@ export const columnOf = (kids: unknown[], lineHeight: string): Painted =>
   )!
 
 export const allOf = (root: Painted): Painted[] => [root, ...root.kids.flatMap(allOf)]
+
+type Size = { width: number; height: number }
+
+type SizeReport = { node: Painted; size: Size }
+
+export class SizeReports {
+  private last = new Map<string, Size>()
+  private waiting: (SizeReport & { at: number })[] = []
+
+  constructor(private lagMs = 0) {}
+
+  report(sizes: SizeReport[], drawn: Painted[], cx: unknown, now = 0) {
+    this.waiting.push(...sizes.map(s => ({ ...s, at: now + this.lagMs })))
+    const due = this.waiting.filter(r => r.at <= now)
+    this.waiting = this.waiting.filter(r => r.at > now)
+    const drawnIds = new Set(drawn.flatMap(n => (n.id === null ? [] : [n.id])))
+    for (const id of this.last.keys()) if (!drawnIds.has(id)) this.last.delete(id)
+    for (const { node, size } of due) {
+      const was = node.id === null ? undefined : this.last.get(node.id)
+      if (was?.width === size.width && was?.height === size.height) continue
+      if (node.id !== null) this.last.set(node.id, size)
+      node.onSize?.(size, cx as never)
+    }
+  }
+}
 
 const motionOf = (n: Painted): string[] => [...n.transitions.keys(), ...n.springs].sort()
 
@@ -398,7 +426,7 @@ export const appModules = {
       {
         address: 't1',
         title: copyPlace.agentTitle,
-        labels: { [SESSION_LABEL]: 's1' },
+        labels: { [SESSION_LABEL]: copyPlace.agentSession },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
         report: { app: 'claude-code' },
@@ -484,8 +512,14 @@ export async function openPanel(built?: InboxClass) {
       ?.keyDown?.({ keystroke: key }, cx)
   }
 
+  const sizeReports = new SizeReports()
   const measure = (size: (node: Painted) => { width: number; height: number }, root = paint()) => {
-    for (const node of allOf(root)) node.onSize?.(size(node), cx)
+    const drawn = allOf(root)
+    sizeReports.report(
+      drawn.filter(n => n.onSize).map(node => ({ node, size: size(node) })),
+      drawn,
+      cx,
+    )
   }
 
   const publish = (session: Session) => {

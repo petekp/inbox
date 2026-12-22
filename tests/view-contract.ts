@@ -113,7 +113,7 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     text: text(r => [r.text]),
     subjectIds: KEY,
   },
-  'done-fold': { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), rows: NESTED },
+  'done-fold': { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), rows: NESTED, subjectIds: KEY },
   earlier: { depth: STYLE, kind: KEY, id: KEY, foldId: KEY, text: text(r => [r.text]) },
   part: {
     depth: STYLE,

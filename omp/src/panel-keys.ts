@@ -1,6 +1,7 @@
 import { isPrPress } from '../../core/view/pr-press'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import { drawableText } from '../../core/domain/text'
+import { fieldExit } from '../../core/view/rows'
 import { CLEAR_FINISHED_ID, PR_REFRESH_ID, RANK_AGAIN_ID } from '../../core/view/pr-rows'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { firstWaiting, steppedIndex } from '../../core/view/action-plan'
@@ -135,10 +136,11 @@ function activate(screen: PanelScreen, ui: PanelUi, line: Line, button: Button):
 /** The keys omp's own editor adds a new line with, by default. */
 const NEW_LINE_KEYS = ['shift+enter', 'ctrl+j']
 
-function typingKey(ui: PanelUi, id: string, key: string, text: string | undefined): KeyPlan {
+function typingKey(ui: PanelUi, line: Line | undefined, id: string, key: string, text: string | undefined): KeyPlan {
   const draft = ui.drafts[id]?.text ?? ''
   const edit = (next: string): KeyPlan => ({ events: [{ type: 'edit-draft', id, text: next }] })
-  if (key === 'escape') return { events: [{ type: 'close-field', id, isDiscard: false }] }
+  const isDiscard = line?.row ? fieldExit(line.row) === 'discard' : false
+  if (key === 'escape') return { events: [{ type: 'close-field', id, isDiscard }] }
   if (key === 'enter') return { events: [{ type: 'press', press: { action: 'type', id, text: draft }, by: 'key' }] }
   if (key === 'backspace') return edit([...draft].slice(0, -1).join(''))
   if (NEW_LINE_KEYS.includes(key)) return edit(`${draft}\n`)
@@ -235,9 +237,10 @@ function planKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Line
 export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: number, text?: string): KeyResult {
   const shown = withUnshownChanges(screen, ui)
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now))
+  const typingLine = lines.find(l => l.id === ui.typing)
   const plan: KeyPlan =
     ui.typing !== null
-      ? typingKey(ui, ui.typing, key, text)
+      ? typingKey(ui, typingLine, ui.typing, key, text)
       : planKey(shown, ui, lines, selectedLine(lines, ui), key, now)
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: 'list-input' } as UiEvent]
   const result = applyEvents(screen, ui, events, now)

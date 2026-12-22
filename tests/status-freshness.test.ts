@@ -54,7 +54,7 @@ function session(answers: string[]) {
     await host.update(s => noteActivity(s, activity))
     await refreshStatus(timed)
   }
-  const start = () => host.update(s => notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false).state)
+  const start = () => host.update(s => notePrompt(CLAUDE_CODE, turnStarted(s, 0), 'go', false, null).state)
   const typeGoal = (text: string) =>
     host.update(s => {
       const pressed = goalPressed(s.ledger, { action: 'type', id: 'goal', text }, SET_GOAL, clock)

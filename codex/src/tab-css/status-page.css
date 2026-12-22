@@ -1,7 +1,7 @@
 /* The head starts where the list's marks do. */
 .status-head {
   padding: 0 var(--edge) 0 var(--mark-x);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* Each row pads half the gap above it and half the gap below it, which the list sets from `statusRowPads` as
    `--status-row-pad` and `--status-row-pad-below`. A row with no neighbor pads half of `list`, or half of `item` when
@@ -30,11 +30,7 @@
   }
 }
 .status-page .content {
-  overflow-wrap: anywhere;
-}
-/* A row `--depth` steps in. Each step is the mark column's width, so a row sits under the text of the row it hangs from. */
-.status-page .row {
-  padding-left: calc(var(--mark-x) + var(--depth, 0) * var(--step));
+  overflow-wrap: break-word;
 }
 .status-page .content > .actions {
   margin-top: var(--control-gap);
@@ -48,56 +44,13 @@
 .status-page .unbroken {
   white-space: nowrap;
 }
-/* The tree line runs under the middle of a subject's mark, and its arm reaches to a child's mark, a step in. Its color is
-   opaque, the text's share mixed into the page's background, so where an arm meets a column no pixel draws twice as dark. */
-.status-page .list {
-  --step: calc(var(--text-x) - var(--mark-x));
-  --mark-middle: 5.5px;
-  --arm-gap: 2px;
-  --tree-x: calc(var(--mark-x) + var(--mark-middle));
-  --tree-line: color-mix(in srgb, var(--text) 20%, var(--bg));
+/* A stall word too wide for the column wraps at its own space. Its words hold no-break spaces otherwise. */
+.status-page .unbroken .stall-words {
+  white-space: normal;
 }
-/* A row sets its own --tree-line for the Asks tab's trees. On the Status the row takes the list's, so every stroke is one color. */
-.status-page .row {
-  --tree-line: inherit;
-}
-.status-page .row.has-children,
-.status-page .row.branch-mid,
-.status-page .row.branch-last {
-  position: relative;
-}
-.status-page .row.has-children::before,
-.status-page .row.branch-mid::before,
-.status-page .row.branch-last::before {
-  content: '';
-  position: absolute;
-  left: calc(var(--tree-x) + var(--depth, 0) * var(--step));
-  border-left: 1px solid var(--tree-line);
-}
-.status-page .row.branch-mid::before,
-.status-page .row.branch-last::before {
-  left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));
-}
-.status-page .row.has-children::before {
-  top: calc(var(--status-row-pad) + 1lh);
-  bottom: 0;
-}
-.status-page .row.branch-mid::before {
-  top: 0;
-  bottom: 0;
-}
-.status-page .row.branch-last::before {
-  top: 0;
-  height: calc(var(--status-row-pad) + 0.5lh);
-}
-.status-page .row.branch-mid::after,
-.status-page .row.branch-last::after {
-  content: '';
-  position: absolute;
-  left: calc(var(--tree-x) + (var(--depth) - 1) * var(--step));
-  top: calc(var(--status-row-pad) + 0.5lh);
-  width: calc(var(--text-x) - var(--tree-x) - var(--arm-gap));
-  border-top: 1px solid var(--tree-line);
+/* A last word wider than the column breaks inside itself rather than run past the edge. */
+.status-page .unbroken .last.wider-than-column {
+  white-space: normal;
 }
 /* A section starts half of `section` over its first row's text and ends half of `section` under its last row's text,
    counting the rows' padding. */
@@ -146,7 +99,8 @@
 }
 /* A met goal's lines start at the text column, under its heading's title. They slide there on `left` rather than
    padding, so the words wrap at the new width once instead of on every frame of the move. They wrap at the narrower
-   width from the move's start and widen only once the slide back has settled, so no word passes the right edge. */
+   width from the move's start and widen only once the slide back has settled, so no word passes the right edge. The
+   place comes from `data-goal-at`, which `tab-goal-place.ts` sets once each line that wraps taller has room. */
 .status-page .status-head.goal {
   position: relative;
   left: 0;
@@ -154,10 +108,19 @@
     left var(--settle),
     padding-right 0s var(--settle-time);
 }
-.status-page .status-head.goal.marked {
+html[data-goal-at='text'] .status-page .status-head.goal {
   left: calc(var(--text-x) - var(--mark-x));
   padding-right: calc(var(--edge) + var(--text-x) - var(--mark-x));
   transition: left var(--settle);
+}
+/* While the tab measures where a goal move wraps its lines tallest, the goal's place and the step do not transition,
+   so the lines never start to move. Other transitions on the page run on, the space above the milestones too. */
+html[data-goal-measure],
+html[data-goal-measure] .status-page .status-head.goal {
+  transition: none !important;
+}
+html[data-goal-measure] .status-page .list.milestones {
+  transition: margin-top var(--settle) var(--list-gap-wait) !important;
 }
 /* The line a met goal's milestones fold into, at the text column under its text. */
 .status-page .milestones-fold {
@@ -165,28 +128,50 @@
   padding: 0 var(--edge) 0 var(--text-x);
 }
 /* A met goal's milestones start at the text column too: their marks, their path and their work sit one mark in. They
-   slide there with the goal's text, and wrap as it does while they move. */
+   slide there with the goal's text, and wrap as it does while they move. The space above them glides after
+   `--list-gap-wait`. */
 .status-page .list.milestones {
+  --list-gap-wait: var(--leave-wait, 0ms);
   position: relative;
   left: 0;
   transition:
     left var(--settle),
-    padding-right 0s var(--settle-time);
+    padding-right 0s var(--settle-time),
+    margin-top var(--settle) var(--list-gap-wait);
 }
-.status-page .list.milestones.at-text {
+html[data-goal-at='text'] .status-page .list.milestones {
   left: var(--mark);
   padding-right: var(--mark);
-  transition: left var(--settle);
+  transition:
+    left var(--settle),
+    margin-top var(--settle) var(--list-gap-wait);
 }
 .status-page .goal-heading .goal-rule {
   flex: 1 0 32px;
   border-top: 1px solid var(--soft);
 }
+/* Remove moves whole under Edit when the two do not fit on one line. Each button carries the dot after it, and the
+   buttons reach past the heading's text edge by one dot, which they clip, so no line ends in a dot. The clip leaves room
+   for a button's focus ring. */
 .status-page .goal-heading .goal-actions {
+  --goal-sep-w: calc(var(--control-gap) + 0.3em);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--control-gap);
   margin-left: auto;
+  margin-right: calc(-1 * var(--goal-sep-w));
+  clip-path: inset(-8px calc(var(--goal-sep-w) - 5px) -8px -8px);
+}
+.status-page .goal-heading .goal-action {
+  display: flex;
+  align-items: center;
+}
+.status-page .goal-heading .goal-sep {
+  flex: none;
+  width: var(--goal-sep-w);
+  padding-left: var(--control-gap);
 }
 .status-page .goal-heading .actions {
   margin: 0;
@@ -207,8 +192,6 @@
    own name than to the next milestone. */
 .status-head.goal + .list {
   margin-top: calc(var(--item-gap) / 2);
-  transition: margin-top var(--settle);
-  transition-delay: var(--leave-wait, 0ms);
 }
 /* The list's space above grows from none when its milestones enter, and shrinks once their fade ends when they all
    leave, so the rows below never jump by it. */
@@ -218,8 +201,8 @@
   }
 }
 .status-page section[data-step='leaving'] > .status-head.goal + .list {
+  --list-gap-wait: var(--leave-fade-time);
   margin-top: 0;
-  transition-delay: var(--leave-fade-time);
 }
 @property --space-above {
   syntax: '<length>';
@@ -369,7 +352,7 @@
   position: absolute;
   left: var(--tree-x);
   top: calc(var(--status-row-pad) + 0.5lh);
-  width: calc(var(--text-x) - var(--tree-x) - var(--arm-gap));
+  width: var(--arm-width);
   border-top: 1px solid var(--tree-line);
 }
 .status-page .milestone-name > * {
@@ -381,26 +364,21 @@
 .status-page .milestone-name .bold .stall {
   font-weight: 400;
 }
-/* A done milestone folded to its name: the name where other milestones' names start, its chevron after it. */
+/* A done milestone folded to its name: the name where other milestones' names start, its chevron after the name's last
+   word, as a parent's is. */
 .status-page .milestone-fold {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--unit);
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
   margin: 0;
   padding: 0;
+  text-align: start;
 }
+/* The space before the chevron sets its gap, as on a parent's name. */
 .status-page .milestone-fold .icon {
   margin-left: 0;
 }
-.status-page .name-fold {
-  color: var(--faint);
-}
-.status-page .name-fold:hover {
-  color: var(--text);
-}
-.status-page .name-fold:active {
-  color: var(--text);
-}
+.status-page .name-fold,
 .still .status-page .name-fold:not(:active):hover {
   color: var(--faint);
 }
@@ -471,19 +449,23 @@
   padding: 0 var(--pill-pad-x);
   border-radius: var(--fill-radius);
 }
-.status-page .parent-name:hover .parent-chevron {
+.status-page .parent-name:hover .parent-chevron,
+.status-page .milestone-fold:hover .parent-chevron {
   color: var(--text);
 }
 .status-page .parent-name:active {
   background: var(--row-pressed);
 }
-.status-page .parent-name:active .parent-chevron {
+.status-page .parent-name:active .parent-chevron,
+.status-page .milestone-fold:active .parent-chevron {
   color: var(--text);
 }
-.still .status-page .parent-name:not(:active):hover .parent-chevron {
+.still .status-page .parent-name:not(:active):hover .parent-chevron,
+.still .status-page .milestone-fold:not(:active):hover .parent-chevron {
   color: var(--muted);
 }
-.still .status-page .parent-name:not(:active):hover .parent-chevron.faint {
+.still .status-page .parent-name:not(:active):hover .parent-chevron.faint,
+.still .status-page .milestone-fold:not(:active):hover .parent-chevron.faint {
   color: var(--faint);
 }
 .status-page .parent-name:focus-visible {

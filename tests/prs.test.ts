@@ -8,6 +8,9 @@ import { readPrNode } from '../core/domain/pr-query'
 import { prNodeOf } from './gh-answers'
 import { checkActions } from '../core/view/pr-tab'
 import { checkRowText } from '../core/view/pr-rows'
+import { endTurn } from '../core/runtime/session-turns'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { emptySession } from '../core/view/session-files'
 
 const VIEW = JSON.stringify({
   number: 12,
@@ -182,6 +185,50 @@ describe('prs', () => {
       'acme/greet#14',
     ])
     expect(namedPrs('Merge [#12](https://github.com/other/x/pull/12)?', [], 'acme/greet')).toEqual(['other/x#12'])
+  })
+
+  test('a reply links a bare PR number in the session repo, but not one in code, a quote, an issue or another repo', () => {
+    const reply = [
+      'Opened PR #41 and merged #40, then https://github.com/other/lib/pull/3.',
+      'Issue #39 stays open, and acme/greet#38 tracks it. The log named `PR #37` and printed:',
+      '```',
+      'PR #36',
+      '```',
+      '> PR #35 was the old one',
+    ].join('\n')
+    const linked = (repo: string | null) => {
+      const s = { ...emptySession(), place: { folder: '/p', branch: 'main', repo } }
+      return endTurn(CLAUDE_CODE, s, reply, false).ledger.prs
+    }
+    expect(linked('acme/greet')).toEqual(['other/lib#3', 'acme/greet#41', 'acme/greet#40'])
+    expect(linked(null)).toEqual(['other/lib#3'])
+  })
+
+  test('a reply links a bare number after emphasis, a bracket, a colon or a PR verb, and in an indented fence links none', () => {
+    const reply = [
+      'Opened #44. See PR **#45** and the PR (#46).',
+      'PRs: #47, #48. Pushed #49, updated #50, closed #51, created #52.',
+      '- Logs:',
+      '    ```',
+      '    PR #36 failed',
+      '    ```',
+    ].join('\n')
+    const s = { ...emptySession(), place: { folder: '/p', branch: 'main', repo: 'acme/greet' } }
+    const numbers = endTurn(CLAUDE_CODE, s, reply, false).ledger.prs.map(ref => ref.split('#')[1])
+    expect(numbers).toEqual(['44', '45', '46', '47', '48', '49', '50', '51', '52'])
+  })
+
+  test('a bare number one tracked PR has names that PR, in any repo or casing, and links nothing new', () => {
+    const base = emptySession()
+    const s = {
+      ...base,
+      ledger: { ...base.ledger, prs: ['other/lib#57', 'acme/app#41'] },
+      place: { folder: '/p', branch: 'main', repo: 'Acme/App' },
+    }
+    expect(endTurn(CLAUDE_CODE, s, 'PR #57 is green, and PR #41 too.', false).ledger.prs).toEqual([
+      'other/lib#57',
+      'acme/app#41',
+    ])
   })
 
   test('reads the repository of a GitHub remote in each URL form git takes, and none of another host', () => {

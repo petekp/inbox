@@ -20,6 +20,7 @@ List each source file in a `docs/looks/files-*.md` table. Put a file split out o
 The structure check requires entries for TypeScript and HTML in `core/`, `hooks/`, `hooks/mod/`, `hooks/pane/`, `node-host/`, `codex/src/`, `omp/src/`, `herdr/src/`, `exact/` and `exact/bridge/`. It walks subfolders only under `core/` and skips type declarations. It reads the [agy file map](looks/files-antigravity.md) but does not check for missing agy files.
 
 - [Shared modules](looks/files-shared.md)
+- [Shared modules for the ledger](looks/files-shared-ledger.md)
 - [Shared modules for the Status](looks/files-shared-status.md)
 - [Shared modules for PRs](looks/files-shared-prs.md)
 - [Shared modules for Herdr](looks/files-shared-herdr.md)
@@ -51,7 +52,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [Rows: folds, keys and marks](looks/owners-rows-folds-and-keys.md)
 - [Presses: their messages, status and reducer](looks/owners-presses.md)
 - [The Status page](looks/owners-status.md)
-- [The Status page's done fold](looks/owners-status-folds.md)
+- [The Status page's folds](looks/owners-status-folds.md)
 - [The Status goal and Other work](looks/owners-status-goal.md)
 - [The Status call](looks/owners-status-call.md)
 - [The ledger, sessions and model-read texts](looks/owners-ledger-and-sessions.md)

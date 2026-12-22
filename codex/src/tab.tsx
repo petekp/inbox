@@ -17,6 +17,7 @@ import { fadeGoalLabel, goalLabelShown } from './tab-goal-label'
 import { restCounts } from './tab-count-motion'
 import { wakeForMoves } from './tab-wake'
 import { applyPageVariables } from './tab-page-variables'
+import { freeGoalSpace, holdGoalSpace, setStatusStep } from './tab-goal-place'
 import './list-input'
 import { afterDraw, dispatch, drawnTab, openFresh, poll, read, redrawView, selectedId } from './tab-ui'
 import { restoreState } from './tab-swap'
@@ -83,7 +84,7 @@ function App({
           <Prs v={v} prs={prs} fold={folds.pr ?? NO_FOLD} now={now} />
         ) : null
       ) : (
-        <StatusTab v={v} drawn={status ?? { head: [], fold: [], goal: [], later: [], rows: [] }} />
+        <StatusTab v={v} drawn={status ?? { head: [], fold: [], goal: [], later: [], rows: [], folded: {} }} />
       )}
       <footer>
         {tabState.isDemo || !DEMO_BUTTON ? null : (
@@ -112,6 +113,7 @@ function draw() {
   drawnPage = page
   if (isPageSwitch) restCounts()
   const before = measure()
+  freeGoalSpace()
   const goalLabel = goalLabelShown()
   const step = tabState.view ? stepLists(tabState.view) : null
   tabState.lastLists = step?.lists ?? null
@@ -121,6 +123,7 @@ function draw() {
   tabState.lastBanners = step?.banners ?? null
   tabState.lastCounts = step?.counts ?? null
   holdSpaces(step?.drawnAt ?? Date.now())
+  setStatusStep()
   const app = () => (
     <App
       lists={tabState.lastLists}
@@ -133,6 +136,7 @@ function draw() {
   if (settleAnswers(root)) render(app(), root)
   wakeForMoves()
   watchAnswers()
+  holdGoalSpace()
   animateDraw(before, step?.changed ?? new Set(), step?.drawnAt ?? Date.now())
   fadeGoalLabel(goalLabel)
   if (isPageSwitch) endPageSwitch()

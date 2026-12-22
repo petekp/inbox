@@ -146,7 +146,13 @@ export function projectStatus(
         ...extras,
       })
     if (r.kind === 'done-fold')
-      return line(r.id, r.text, { kind: r.kind, depth: r.depth, foldOpen: unfolded(r.id), ...extras })
+      return line(r.id, r.text, {
+        kind: r.kind,
+        seen: seenSubjectIds(r),
+        depth: r.depth,
+        foldOpen: unfolded(r.id),
+        ...extras,
+      })
     if (r.kind === 'more')
       return line(r.id, r.text, { kind: r.kind, depth: r.depth, branch: r.branch ?? '', ...extras })
     return line(r.id, r.text ?? '', {

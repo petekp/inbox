@@ -246,6 +246,11 @@ function isFileOrLinkThere(help: Help): boolean {
   return here !== null && here !== 'refused' && (here.kind === 'open' || here.kind === 'link')
 }
 
+/** Whether a question keeps `help`: a file or a link, here or on another computer. */
+export function isQuestionHelp(help: Help): boolean {
+  return help.kind === 'open' || help.kind === 'link' || isFileOrLinkThere(help)
+}
+
 /**
  * A record's `steps`. A question keeps only files and links, with a file or link for another computer as a Copy step.
  * A task keeps commands too, and plain instructions.
@@ -257,10 +262,7 @@ function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<s
   const plain: string[] = []
   for (const step of steps.slice(0, READ_STEPS)) {
     const help = readStep(step, foundPaths)
-    const isUsable =
-      help !== null &&
-      help !== 'refused' &&
-      (kind === 'task' || help.kind === 'open' || help.kind === 'link' || isFileOrLinkThere(help))
+    const isUsable = help !== null && help !== 'refused' && (kind === 'task' || isQuestionHelp(help))
     if (isUsable) helps.push(help)
     else if (kind === 'task' && help === null) plain.push(step)
   }
@@ -302,7 +304,8 @@ export function readRecordInput(
   const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false } }
   if (kind !== 'question' && kind !== 'task' && kind !== 'finding')
     return { ...result, problems: ['kind must be question, task or finding.'] }
-  if (target && kind !== target.kind)
+  const isAskKind = (k: unknown) => k === 'question' || k === 'task'
+  if (target && kind !== target.kind && !(isAskKind(kind) && isAskKind(target.kind)))
     return { ...result, problems: [`${target.id} is a ${target.kind}, so kind must be ${target.kind}.`] }
   if (kind === 'finding') return { ...result, problems: findingProblems(input, target) }
 
@@ -337,7 +340,7 @@ function readAsk(
   if (isOptionsGiven) input.options = read.labels
   if (read.labels.length > MAX_OPTIONS)
     problems.push(`options has ${read.labels.length} options, more than the ${MAX_OPTIONS} a row shows.`)
-  if (kind === 'question' && (target === null || isOptionsGiven) && options.length === 0)
+  if (kind === 'question' && (target?.kind !== 'question' || isOptionsGiven) && options.length === 0)
     problems.push(
       'a question needs at least one option, an answer the user can pick in one press. Ask a question you can offer no answers to in your reply only.',
     )

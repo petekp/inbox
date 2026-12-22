@@ -63,7 +63,7 @@ const ask = { findsBranchPr: false, isPress: false }
 const prState = (views: Record<string, PrView>) => ({ views, branchRef: null, isFetching: false })
 const links = (refs: string[]) => ({ prs: refs, prOrder: null })
 
-test('a fetch reads every tracked PR of every repo, with its threads and author, in one gh run, keeps the view of a PR GitHub does not find with why, and says why a PR with no view could not be read', async () => {
+test('a fetch reads every tracked PR of every repo, with its threads and author, in one gh run, keeps the view of a PR GitHub does not find with why, and notes a number GitHub has no PR for', async () => {
   const refs = ['acme/app#1', 'acme/app#2', 'acme/lib#3', 'acme/app#4']
   const gh = ghStandIn((number, repo) =>
     number === '2' || number === '4'
@@ -114,7 +114,7 @@ test('a fetch reads every tracked PR of every repo, with its threads and author,
     error: 'not found on GitHub, or no access to acme/app',
   })
   expect(fetched.views['acme/app#4']).toBeUndefined()
-  expect(fetched.unread).toEqual({ 'acme/app#4': 'not found on GitHub, or no access to acme/app' })
+  expect([fetched.unread, fetched.noPrs]).toEqual([{}, ['acme/app#4']])
 })
 
 test('a merged PR is never read again, a closed one only once an hour, and a press reads a closed one now', async () => {

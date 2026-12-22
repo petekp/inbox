@@ -3,8 +3,10 @@ import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { EMPTY } from '../core/domain/ledger'
+import { addAgentItem } from '../core/domain/ledger-update'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { toolAnswer } from '../core/runtime/tools'
+import { recordClose, toolAnswer } from '../core/runtime/tools'
+import { promptNotes } from '../core/domain/inbox-text'
 import { toolCallText } from '../core/runtime/tool-answer'
 import type { Ledger } from '../types'
 
@@ -151,9 +153,6 @@ describe('the record tool', () => {
     expect(record(replaced.ledger, { id: 'i1', rec: 'Redis' }).result).toBe(
       'Not recorded: rec "Redis" is none of the options, which are "Memcached", "Valkey". Copy one exactly, or give its index from 0.',
     )
-    expect(record(replaced.ledger, { id: 'i1', kind: 'task' }).result).toBe(
-      'Not recorded: i1 is a question, so kind must be question.',
-    )
     expect(record(replaced.ledger, { id: 'i1', options: ['Memcached', 'Valkey'] }).result).toBe(
       'Nothing changed: i1, "Which cache should the price API use?", has these fields.',
     )
@@ -224,5 +223,117 @@ describe('the record tool', () => {
     expect(thrown).toBe(
       'Not confirmed: the inbox hit an error (The session kept changing under this write.), so this close call may not be saved. Call close again.',
     )
+  })
+
+  test('a record by id turns a question into a task and back, and a finding keeps its kind', () => {
+    const asked = record({ ...EMPTY, turn: 1 }, cache).ledger
+    const task = record(asked, { id: 'i1', kind: 'task', ask: 'Pick the cache in the admin page' })
+    expect(task.result).toStartWith(
+      'Updated i1, "Pick the cache in the admin page": changed its kind and ask. The user sees it in the /inbox pane. Its context, option_notes, rec and why went, since a task has none.',
+    )
+    expect(task.ledger.items[0]).toMatchObject({ kind: 'task', options: ['Redis', 'Memcached'], rec: null })
+    expect(task.ledger.items[0]?.context).toBeUndefined()
+
+    const command = record({ ...EMPTY, turn: 1 }, { kind: 'task', ask: 'Sign in', steps: ['gh auth login'] }).ledger
+    expect(record(command, { id: 'i1', kind: 'question' }).result).toStartWith(
+      'Not recorded: a question needs at least one option',
+    )
+    const question = record(command, { id: 'i1', kind: 'question', ask: 'Sign in now?', options: ['Yes', 'No'] })
+    expect(question.ledger.items[0]).toMatchObject({ kind: 'question', helps: [] })
+
+    const finding = { kind: 'finding', title: 'Retry delay is hardcoded', detail: 'The delay ignores the config.' }
+    expect(record(record(EMPTY, finding).ledger, { id: 'f1', kind: 'task' }).result).toBe(
+      'Not recorded: f1 is a finding, so kind must be finding.',
+    )
+  })
+
+  test('a record by id that gives a new rec without a why says the old why was dropped', () => {
+    const asked = record({ ...EMPTY, turn: 1 }, cache).ledger
+    const r = record(asked, { id: 'i1', rec: 'Memcached' })
+    expect(r.result).toStartWith(
+      'Updated i1, "Which cache should the API use?": changed its rec. The user sees it in the /inbox pane. Its old why was dropped, since it was for the old rec.',
+    )
+    expect(r.ledger.items[0]?.recReason).toBeUndefined()
+  })
+
+  test('a task whose ask quotes a command is not recorded until a step carries that command', () => {
+    const task = (ask: string, steps?: string[]) => record(EMPTY, { kind: 'task', ask, ...(steps ? { steps } : {}) })
+    expect(task('Sign in with `gh auth login`').result).toBe(
+      'Not recorded: this task\'s ask quotes the command `gh auth login`, so give it in steps, written bare, as "gh auth login".',
+    )
+    expect(task('Sign in with `gh auth login`', ['Have your password ready']).result).toStartWith('Not recorded:')
+    for (const [ask, steps] of [
+      ['Sign in with `gh auth login`', ['gh auth login']],
+      ['Run the `/login` command to sign in again', ['/login']],
+      ['Run `./scripts/migrate.sh` and say whether it passes', ['./scripts/migrate.sh']],
+      ['Open `config.json` and check the port', undefined],
+      ['Run the migration script with your password', undefined],
+      ['Say whether the dry run printed the publish command', undefined],
+      ['Run the demo and check the terminal look', undefined],
+      ['Rerun the failed deploy script job in GitHub Actions', ['https://github.com/o/r/actions/runs/1']],
+    ] as const)
+      expect(task(ask, steps ? [...steps] : undefined).result).toStartWith('Recorded.')
+  })
+
+  test('a record by id checks the quoted command only when it changes the ask, kind or steps', () => {
+    const open = addAgentItem(
+      EMPTY,
+      { kind: 'task', ask: 'Run `npm test` and say whether it passes', options: [], rec: null, helps: [] },
+      1000,
+    ).ledger
+    expect(record(open, { id: 'i1', options: ['Passed', 'Failed'] }).result).toStartWith('Updated i1')
+    expect(record(open, { id: 'i1', ask: 'Run `npm test -- --watch` and say whether it passes' }).result).toStartWith(
+      "Not recorded: this task's ask quotes the command `npm test -- --watch`",
+    )
+    expect(record(open, { id: 'i1', steps: ['npm test'] }).result).toStartWith('Updated i1')
+  })
+
+  test('a record again of an item the agent closed this turn says which of its fields the record kept', () => {
+    const asked = record({ ...EMPTY, turn: 1 }, { kind: 'task', ask: 'Wake the test phone' }).ledger
+    const closed = recordClose(CLAUDE_CODE, asked, { id: 'i1', answer: 'done' }, 1100, NO_PRESSES).ledger
+    const again = toolAnswer(
+      CLAUDE_CODE,
+      closed,
+      NO_PR_VIEWS,
+      'record',
+      { kind: 'task', ask: 'Wake the test phone', steps: ['open /tmp/phone.png'] },
+      1200,
+      { lastActions: {}, turnStartedAt: 1000 },
+      TOOL_FIELDS,
+      null,
+    )
+    expect(again.result).toStartWith(
+      'Reopened: you closed it earlier in this turn. The user sees it in the /inbox pane again. This record added its new steps.',
+    )
+  })
+
+  test('a close by an id no open item has lists the open ones with their close ids', () => {
+    const asked = record({ ...EMPTY, turn: 1 }, cache).ledger
+    expect(recordClose(CLAUDE_CODE, asked, { id: 'i7', reason: 'done' }, 1100, NO_PRESSES).result).toBe(
+      'Not closed: no open item or finding has the id i7.\nWaiting on the user:\n- "Which cache should the API use?"; options: Redis / Memcached; recommended: Redis, because it survives restarts (close id: i1)',
+    )
+  })
+
+  test('closes the agent read before the open list went again read as recent, and new ones as new', () => {
+    const asked = record(record({ ...EMPTY, turn: 1 }, cache).ledger, { kind: 'task', ask: 'Wake the test phone' })
+    const read = recordClose(CLAUDE_CODE, asked.ledger, { id: 'i1', answer: 'Redis' }, 1100, NO_PRESSES).ledger
+    const fresh = recordClose(CLAUDE_CODE, read, { id: 'i2', reason: 'not needed' }, 1200, NO_PRESSES).ledger
+    const prompt = { text: 'go on', isPress: false, isOpen: false }
+    const notes = promptNotes(CLAUDE_CODE, fresh, prompt, { inbox: null, closed: ['i1'] }).notes.join('\n')
+    expect(notes).toContain(
+      'Recently closed:\n- "Which cache should the API use?" → Redis\nClosed since you last read the inbox:\n- "Wake the test phone"',
+    )
+  })
+
+  test('a delegate lookup that could not read keeps the delegate line the agent last read, and a no drops it', () => {
+    const prompt = { text: 'go on', isPress: false, isOpen: false }
+    const asDelegate = promptNotes(CLAUDE_CODE, EMPTY, prompt, { inbox: null, closed: [] }, new Set(), { parent: 't1' })
+    const line = 'This is a delegate session: record only findings'
+    expect(asDelegate.notes.join('\n')).toContain(line)
+    const unread = promptNotes(CLAUDE_CODE, EMPTY, prompt, asDelegate.told, new Set(), 'unread')
+    expect(unread.notes).toEqual([])
+    expect(unread.told).toEqual(asDelegate.told)
+    const no = promptNotes(CLAUDE_CODE, EMPTY, prompt, asDelegate.told, new Set(), null)
+    expect(no.notes.join('\n')).not.toContain(line)
   })
 })

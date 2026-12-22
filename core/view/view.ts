@@ -21,6 +21,7 @@ import {
   closedMark,
   shortOutcome,
   deliveryLabel,
+  ROW_COPY,
 } from './rows'
 import type { RowView, ClosedDelivery, ResultMark, RowState, SettledState } from './rows'
 import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
@@ -47,6 +48,8 @@ export type ViewInput = {
   now: number
   /** The rows a reply in progress holds, from `heldReplies`: each row's id, and when its reply began. */
   replies: Record<string, number>
+  /** The rows whose draft holds words, from `draftedRows`. Only their held label says the draft is kept. */
+  drafted?: string[]
   /** The held rows whose reply the person discarded: each row's id, and when. */
   discarded: Record<string, number>
   /**
@@ -115,6 +118,7 @@ export function inboxView({
   status,
   now,
   replies,
+  drafted = [],
   discarded,
   shownSince,
   lastTypedMessageAt,
@@ -242,7 +246,8 @@ export function inboxView({
           closedAs: closedState(closed),
           ...(reply.reply !== undefined ? { reply: reply.reply } : {}),
         }
-      if (isHeld(closed)) return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed)), at }
+      if (isHeld(closed))
+        return { is: 'held', label: heldLabel(closed, unconfirmedReply(closed), drafted.includes(id)), at }
 
       const send = pressedSend(closed)
       const state = closedRowState(
@@ -422,12 +427,20 @@ export function inboxView({
   }
 }
 
-/** Why a held row closed, or that the reply sent since was not confirmed, with its words. */
-function heldLabel(c: Pick<Closed, 'how' | 'outcome'>, unconfirmed: LastAction | null): string {
+/**
+ * Why a held row closed, and that its draft is kept when it has words, or that the reply sent since was not confirmed,
+ * with its words.
+ */
+function heldLabel(c: Pick<Closed, 'how' | 'outcome'>, unconfirmed: LastAction | null, isDrafted: boolean): string {
   if (unconfirmed) return deliveryLabel('unconfirmed', doneLabel(unconfirmed), unconfirmed.reply)
-  if (c.how === 'answered') return `Answered: ${shortOutcome(c.outcome)}`
+  const why =
+    c.how === 'answered'
+      ? `Answered: ${shortOutcome(c.outcome)}`
+      : c.how === 'claude'
+        ? capitalized(shortOutcome(c.outcome))
+        : `Closed: ${shortOutcome(c.outcome)}`
 
-  return c.how === 'claude' ? capitalized(shortOutcome(c.outcome)) : `Closed: ${shortOutcome(c.outcome)}`
+  return isDrafted ? `${why} · ${ROW_COPY.draftKept}` : why
 }
 
 /**

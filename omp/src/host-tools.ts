@@ -1,3 +1,4 @@
+import { delegateOf } from '../../core/remote/hc-terminals'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { addsTabPr } from '../../core/runtime/host-prs'
@@ -35,7 +36,7 @@ export function toolAnswerer(context: HostContext, calls: ToolCalls) {
     let saved: ChangeSaved = 'not confirmed'
     const text = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
-        name === 'record' ? context.delegate(sessionIdOf(ctx)) : null,
+        name === 'record' ? context.delegate(sessionIdOf(ctx)).then(delegateOf) : null,
         name === 'record' ? recordMatchesNow(input, deps.now()) : [],
         name === 'record' ? asksBelow(input) : [],
         name === 'record' ? nodeFoundPaths(input) : NO_FOUND_PATHS,

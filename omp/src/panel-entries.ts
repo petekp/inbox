@@ -360,13 +360,14 @@ function pageEntries(
   isUnfolded: (id: string) => boolean,
   presses: EarlierPresses,
   now: number,
+  isDoneFoldLevel: boolean,
 ): Entry[] {
   const isCollapsed = collapsedIn(view)
   const page = view.statusPage
   const blank: Entry = { kind: 'note', text: '' }
   const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: typing === GOAL_KEYS_ID })
   if (empty) return emptyEntries(empty, now, empty.under?.is === 'set-goal' ? setGoal(empty.under) : [])
-  const top = goalSection(page, typing, isUnfolded, isCollapsed, presses)
+  const top = goalSection(page, typing, isUnfolded, isCollapsed, presses, isDoneFoldLevel)
   const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed, presses).map((row): Entry => ({ kind: 'page', row }))
   const isGapNeeded = top.length > 0 && rows.length > 0 && page.rows[0]?.kind !== 'part'
 
@@ -393,10 +394,24 @@ function helpEntries(screen: PanelScreen): Entry[] {
   ]
 }
 
-export function entriesOf(screen: PanelScreen, ui: PanelUi, tab: ShownTab, now: number): Entry[] {
+/** A tab's entries. `isDoneFoldLevel` sets the Status rows' depths only, which leave their order and ids as they are. */
+export function entriesOf(
+  screen: PanelScreen,
+  ui: PanelUi,
+  tab: ShownTab,
+  now: number,
+  isDoneFoldLevel = false,
+): Entry[] {
   if (ui.isHelpShown && tab === ui.tab) return helpEntries(screen)
   if (!isRowTab(tab))
-    return pageEntries(screen.view, ui.typing, id => ui.statusUnfolded.includes(id), earlierPressesOf(ui), now)
+    return pageEntries(
+      screen.view,
+      ui.typing,
+      id => ui.statusUnfolded.includes(id),
+      earlierPressesOf(ui),
+      now,
+      isDoneFoldLevel,
+    )
 
   const collapsed = new Set(screen.view.collapsed)
   const entries = tab === 'prs' ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now)
