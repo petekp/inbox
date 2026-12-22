@@ -80,11 +80,12 @@ export class NearView {
       const old = was?.get(block.id)
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt
       const isMeasured = height !== undefined && last?.get(block.id) === form
-      const known = isMeasured ? { form, wrapsAt, height } : old
+      const isMoving = !isStill(tracks, block.id, now)
+      // A height measured mid-move may be of a form the block does not keep.
+      const known = isMeasured ? { form: isMoving ? '' : form, wrapsAt, height } : old
       if (known) kept.set(block.id, known)
       const top = y
       const closedTop = closedY
-      const isMoving = !isStill(tracks, block.id, now)
       const tall = above + (known?.height ?? UNMEASURED)
       y += tall
       if (!isMoving) closedY += tall
@@ -113,14 +114,14 @@ export class NearView {
 
     const parts: ListPart[] = []
     this.drawn = { from: -Infinity, to: Infinity }
-    placed.forEach(({ block, form, top, bottom }, index) => {
+    placed.forEach(({ block, form, top, closedTop, bottom }, index) => {
       if (isDrawn[index]) {
         forms.set(block.id, form)
         parts.push({ is: 'block', index })
         return
       }
       if (bottom <= from) this.drawn.from = bottom
-      else if (this.drawn.to === Infinity) this.drawn.to = top
+      else if (this.drawn.to === Infinity) this.drawn.to = closedTop
       const space = parts.at(-1)
       if (space?.is === 'space') {
         space.height += bottom - top
