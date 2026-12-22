@@ -4154,11 +4154,14 @@ function helpKeys(look) {
       return [
         { keys: "\u2190 \u2192", does: "Switch tabs" },
         { keys: "j k", does: "Select the next or previous row" },
+        { keys: "\u21B5", does: "Open the selected row's session, on All and Group" },
+        { keys: "\u232B", does: "Go back to the page above" },
         collapseKey,
         foldAllKey,
         undoKey,
         ...PR_TAB_HELP_KEYS,
-        { keys: "esc", does: "Move focus back to the agent's terminal" }
+        { keys: "?", does: "Open or close help" },
+        { keys: "esc", does: "Close help, or move focus back to the agent's terminal" }
       ];
   }
 }
