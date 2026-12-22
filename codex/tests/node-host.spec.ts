@@ -16,16 +16,16 @@ test('copyToClipboard does not wait on a daemon child holding stdout/stderr open
   const previousPath = process.env.PATH
   try {
     const fakeWlCopy = join(dir, 'wl-copy')
-    await writeFile(fakeWlCopy, '#!/bin/sh\nsleep 2 &\nexit 0\n', { mode: 0o755 })
+    const daemonPid = join(dir, 'daemon-pid')
+    await writeFile(fakeWlCopy, `#!/bin/sh\nsleep 60 &\necho $! > '${daemonPid}'\nexit 0\n`, { mode: 0o755 })
     await chmod(fakeWlCopy, 0o755)
     process.env.PATH = `${dir}:${previousPath ?? ''}`
 
-    const start = Date.now()
     const error = await copyToClipboard('hello world', undefined, 'linux')
-    const elapsed = Date.now() - start
+    const wasDaemonRunning = process.kill(Number(await readFile(daemonPid, 'utf8')))
 
     assert.equal(error, null)
-    assert.ok(elapsed < 1000, `expected fast return without waiting on daemon pipes, took ${elapsed}ms`)
+    assert.equal(wasDaemonRunning, true)
   } finally {
     process.env.PATH = previousPath
     await rm(dir, { recursive: true, force: true })

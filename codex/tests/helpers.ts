@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,15 +8,18 @@ import type { HookDeps, HookInput } from '../src/hook'
 import type { Run } from '../../core/domain/gh'
 import { PARTS_STATUS_SYSTEM } from '../../core/domain/status-prompt'
 import type { Ask } from '../../core/runtime/session-host'
-import type { Server } from '../src/server'
+
+const madeDirs: string[] = []
+
+process.on('exit', () => {
+  for (const dir of madeDirs) rmSync(dir, { recursive: true, force: true })
+})
 
 export function tempDir(): string {
-  return mkdtempSync(join(tmpdir(), 'inbox-codex-'))
-}
+  const dir = mkdtempSync(join(tmpdir(), 'inbox-codex-'))
+  madeDirs.push(dir)
 
-export async function removeTempDir(dir: string, ...servers: Server[]): Promise<void> {
-  await Promise.all(servers.map(server => server.settled()))
-  await rm(dir, { recursive: true, force: true })
+  return dir
 }
 
 export function fakeRunner(answer: (args: string[]) => { code: number; stdout: string; stderr: string }) {
@@ -94,5 +96,5 @@ export function movedRollout(path: string, home: string, folder: 'archived_sessi
 }
 
 export function ledgerOnly(ask: (prompt: string) => Promise<string | null>): Ask {
-  return (prompt, system) => (system === PARTS_STATUS_SYSTEM ? Promise.resolve(null) : ask(prompt))
+  return (prompt, system) => (system === PARTS_STATUS_SYSTEM ? Promise.resolve('NO CHANGE') : ask(prompt))
 }

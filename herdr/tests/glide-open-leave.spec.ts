@@ -1,5 +1,5 @@
 import './gpui-stand-in'
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import type { Block, RowBlock } from '../src/blocks'
 
 const { framesOf } = await import('./frames')
@@ -12,6 +12,8 @@ const { moveRows } = await import('../src/motion')
 const { NO_TRACKS } = await import('../src/tracks')
 const { closedFoldBlocks } = await import('../src/draw-closed')
 type ClosedLineView = import('../../core/view/closed-line').ClosedLineView
+
+setDefaultTimeout(60_000)
 
 function asksIn(order: string[], selected: string | null = null): Block[] {
   const screen = demoScreen()

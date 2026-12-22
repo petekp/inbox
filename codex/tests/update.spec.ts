@@ -13,7 +13,7 @@ import { readState, statePath, updateState } from '../src/state'
 import { runUpdates as runBothCalls } from '../src/update'
 import { makeServer } from '../src/server'
 import type { Server } from '../src/server'
-import { ledgerOnly, movedRollout, removeTempDir, rolloutAt, tempDir } from './helpers'
+import { ledgerOnly, movedRollout, rolloutAt, tempDir } from './helpers'
 import { ex } from './update-fixtures'
 
 const runUpdates = (dir: string, id: string, ask: (prompt: string) => Promise<string | null>, now: () => number) =>
@@ -32,9 +32,8 @@ if (process.env.INBOX_STATUS_WORKER_DIR) {
   )
 }
 
-test('a killed update worker leaves pending exchanges recoverable', async t => {
+test('a killed update worker leaves pending exchanges recoverable', async () => {
   const dir = tempDir()
-  t.after(() => removeTempDir(dir))
   await updateState(dir, 's1', s => ({
     ...s,
     pending: [{ ex: ex(1, 'Should I deploy?'), turnsStarted: 1 }],
@@ -216,7 +215,7 @@ test('a finished turn gives the inbox model its latest forty distinct nonempty a
 test('view polls preserve live worker activity and reconcile a killed worker without spending its retry', async t => {
   const dir = tempDir()
   const servers: Server[] = []
-  t.after(() => removeTempDir(dir, ...servers))
+  t.after(() => Promise.all(servers.map(server => server.settled())))
   await updateState(dir, 's1', s => ({
     ...s,
     pending: [{ ex: ex(1, 'Should I deploy?'), turnsStarted: 1 }],

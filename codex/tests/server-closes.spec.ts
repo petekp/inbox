@@ -12,7 +12,7 @@ import { makeServer } from '../src/server'
 import type { Server } from '../src/server'
 import { SETTLE_WINDOW_MS } from '../src/settle'
 import { readState, statePath, updateState } from '../src/state'
-import { removeTempDir, tempDir } from './helpers'
+import { tempDir } from './helpers'
 import { setup } from './server-fixtures'
 
 test('a row the tab holds keeps its closed record through more closes than the Closed list keeps, from the agent’s tools and the per-reply update, and its reply still sends', async () => {
@@ -120,7 +120,7 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
   test(`Done notification batches survive ${failure} and retain honest delivery and Undo state`, async t => {
     const dir = tempDir()
     const servers: Server[] = []
-    t.after(() => removeTempDir(dir, ...servers))
+    t.after(() => Promise.all(servers.map(server => server.settled())))
     await updateState(dir, 's1', s => ({
       ...s,
       ledger: {

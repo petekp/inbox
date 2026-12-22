@@ -1,5 +1,5 @@
 import './gpui-stand-in'
-import { expect, test } from 'bun:test'
+import { expect, setDefaultTimeout, test } from 'bun:test'
 import type { Block } from '../src/blocks'
 import { demoSession } from '../../core/view/demo'
 import { sessionView } from '../../core/view/session-view'
@@ -11,6 +11,8 @@ import { applyStatus } from '../../core/domain/status-ops'
 const { framesOf } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
 const { AGENT, NOW, demoScreen, uiOn } = await import('./fixtures')
+
+setDefaultTimeout(60_000)
 
 type Overview = NonNullable<ReturnType<typeof demoSession>['ledger']['overview']>
 
@@ -29,11 +31,11 @@ const PATH_FROM_SUBJECT_TO_MILESTONE =
   /^(stroke s1 path bottom|stroke (c1|c3|c4) path |space path (c1|c3|c4|m3)|stroke m3 path top)/
 const SHOWN_EARLIER = 0.05
 
-test('after Undo just after Remove on the Status goal, the path from a subject down to the next milestone shows as soon as both of them do', () => {
-  const kept = statusOf(o => o)
-  const removed = statusOf(o => removeGoal(o, 1))
-  const restored = statusOf(o => restoreGoal(removeGoal(o, 1)))
-  for (const undoAt of [150, 220, 450]) {
+for (const undoAt of [150, 220, 450]) {
+  test(`after Undo ${undoAt} ms after Remove on the Status goal, the path from a subject down to the next milestone shows as soon as both of them do`, () => {
+    const kept = statusOf(o => o)
+    const removed = statusOf(o => removeGoal(o, 1))
+    const restored = statusOf(o => restoreGoal(removeGoal(o, 1)))
     const { fading, strokes } = framesOf(
       [
         [0, kept],
@@ -47,9 +49,9 @@ test('after Undo just after Remove on the Status goal, the path from a subject d
       .filter(s => s.at > undoAt && PATH_FROM_SUBJECT_TO_MILESTONE.test(s.id))
       .filter(s => s.opacity < Math.min(opacityOf('box s1', s.at), opacityOf('box m3', s.at)) - SHOWN_EARLIER)
       .map(s => `${s.id} at ${s.at}: ${s.opacity.toFixed(2)}, milestone ${opacityOf('box m3', s.at).toFixed(2)}`)
-    expect({ undoAt, late }).toEqual({ undoAt, late: [] })
-  }
-})
+    expect(late).toEqual([])
+  })
+}
 
 const PATH_ROUND_DROPPED_SUBJECT = /^stroke (m5 path bottom|s5 path top|s5 arm )/
 

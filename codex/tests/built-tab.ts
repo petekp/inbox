@@ -3,7 +3,7 @@ import type { LastAction, Ledger } from '../../types'
 import { updateState } from '../src/state'
 import { makeServer } from '../src/server'
 import TAB_HTML from '../src/tab.html'
-import { fakeRunner, removeTempDir, tempDir } from './helpers'
+import { fakeRunner, tempDir } from './helpers'
 import { pendingCheck } from './pending'
 import { task } from './row-actions-fixtures'
 
@@ -66,7 +66,7 @@ export async function builtTab(
   const rowWith = (text: string) => [...document.querySelectorAll('.row')].find(r => r.textContent?.includes(text))
   const close = async () => {
     await host.happyDOM.close()
-    await removeTempDir(dir, handle)
+    await handle.settled()
   }
   const until = async (isDrawn: () => boolean) => {
     const isPending = pendingCheck(isDrawn)
