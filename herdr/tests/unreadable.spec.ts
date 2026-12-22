@@ -1,0 +1,138 @@
+import { NO_WAIT } from './host-tasks'
+import { expect, test } from 'bun:test'
+
+import { HERDR_FORMAT } from '../../core/remote/herdr'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { buildScopedView } from '../../core/view/scoped-view'
+import { degradedBanners } from '../src/draw-scoped-tree'
+import type { Followed } from '../src/follow'
+import { HerdrProvider } from '../src/herdr-provider'
+import { placesOn } from '../src/place'
+import { screenOf } from '../src/screen'
+import { demoEnvelopeText, lookPresses, uiOn } from './fixtures'
+
+const now = 1_700_000_000_000
+const TOO_LARGE = new Error('herdr.readTextFile: Text file exceeds 1 MiB')
+const DENIED = new Error('EACCES: permission denied')
+const NEWER = JSON.stringify({ format: HERDR_FORMAT + 1 })
+
+type File = string | Error
+type Agent = { name: string; file: File; app?: string; machine?: string; appHome?: string }
+
+function placesOver(files: Map<string, File>) {
+  const io = {
+    now: () => now,
+    random: () => 0.5,
+    write: async () => null,
+    isGone: async () => false,
+    claim: async () => true,
+    wake: async () => undefined,
+  }
+  const readTextFile = async (path: string) => {
+    const file = files.get(path.split('/').at(-1) ?? '') ?? null
+    if (file instanceof Error) throw file
+    return file
+  }
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile,
+    writeTextFile: async () => null,
+    exec: async () => ({ code: 0, stdout: '1 2', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  return placesOn(calls, io, () => io)
+}
+
+async function bannersOf(agents: readonly Agent[]) {
+  const provider = new HerdrProvider(placesOver(new Map(agents.map((a, n) => [`s${n}.json`, a.file]))))
+  const terminals = agents.map((a, n) => ({
+    address: a.machine ? `${a.machine}/t${n}` : `t${n}`,
+    labels: { [HOME_LABEL]: a.appHome ?? '/app', [SESSION_LABEL]: `s${n}`, 'inbox.title': a.name },
+    program: { name: 'Agent', shell: false },
+    state: 'live',
+    report: { app: a.app ?? 'claude-code' },
+  }))
+  provider.syncTerminals(terminals, now)
+  await provider.refresh(NO_WAIT, false, now)
+  const list = provider.list(now)
+  const view = buildScopedView({
+    summaries: list.summaries,
+    scope: { kind: 'all' },
+    degradedSources: list.degraded,
+    unreadSessionKeys: list.unread,
+  })
+  return degradedBanners(view).map(b => `${b.lead} ${b.body}`)
+}
+
+const CAUSES: [string, Omit<Agent, 'name'>, string, string][] = [
+  ['over the size Herdr reads', { file: TOO_LARGE }, 'too large', '"/inbox here"'],
+  ['over that size on another machine', { file: TOO_LARGE, machine: 'box' }, 'too large', '"/inbox here"'],
+  ['in a newer format', { file: NEWER }, 'too old', 'Update the inbox'],
+  ['cut off', { file: '{"format":1, "sess' }, 'damaged', 'Send its agent a message'],
+  ['that holds no session', { file: '[]' }, 'damaged', 'Send its agent a message'],
+  ['Herdr cannot read', { file: DENIED }, "couldn't read", 'keeps trying'],
+  ['on a Windows machine', { file: NEWER, machine: 'box', appHome: 'D:\\herdr' }, 'from this computer', 'Windows'],
+]
+
+for (const [what, agent, says, does] of CAUSES)
+  test(`the notice for a file ${what} names the session, what is wrong and what to do, with no raw error`, async () => {
+    const [notice, ...others] = await bannersOf([{ name: 'Fix login', ...agent }])
+    expect(others).toEqual([])
+    expect(notice).toContain('"Fix login"')
+    expect(notice).toContain(says)
+    expect(notice).toContain(does)
+    expect(notice).not.toMatch(/Error|MiB|format|JSON|EACCES/)
+  })
+
+test('several causes at once each get their own notice, and only a newer format asks for an update', async () => {
+  const notices = await bannersOf([
+    { name: 'Big one', file: TOO_LARGE },
+    { name: 'New one', file: NEWER },
+    { name: 'Broken one', file: '[]' },
+    { name: 'Lost one', file: new Error('no route'), machine: 'box' },
+  ])
+  expect(notices).toHaveLength(4)
+  const about = (text: string) => notices.filter(n => n.includes(text))
+  expect(about("Can't reach box")).toHaveLength(1)
+  expect(about('"Big one"')).toHaveLength(1)
+  expect(about('"Broken one"')).toHaveLength(1)
+  expect(about('Update the inbox')).toEqual(about('"New one"'))
+})
+
+test('sessions with the same cause share a notice, which names three at most', async () => {
+  const names = (count: number) => ['A', 'B', 'C', 'D', 'E'].slice(0, count).map(name => ({ name, file: NEWER }))
+  expect((await bannersOf(names(2)))[0]).toContain('"A" and "B"')
+  expect((await bannersOf(names(3)))[0]).toContain('"A", "B" and "C"')
+  expect((await bannersOf(names(5)))[0]).toContain('"A", "B" and 3 more')
+})
+
+test('only an agent with an inbox in its own terminal is offered /inbox here', async () => {
+  const offers = async (app: string) =>
+    (await bannersOf([{ name: 'Fix login', file: TOO_LARGE, app }]))[0]?.includes('/inbox')
+  expect(await offers('claude-code')).toBe(true)
+  expect(await offers('omp')).toBe(true)
+  expect(await offers('codex')).toBe(false)
+  expect(await offers('antigravity')).toBe(false)
+})
+
+const session = (agent: string | null, machine: string | null, appHome: string | null) =>
+  ({ is: 'session', terminal: 't0', sessionId: 's0', machine, appHome, agent }) satisfies Followed
+
+for (const [what, { file, machine = null, appHome = null }, , does] of CAUSES)
+  test(`the panel of a session with a file ${what} says what to do, with no raw error`, async () => {
+    const read = await placesOver(new Map([['s0.json', file]]))(machine, appHome ?? '/app').read('s0', NO_WAIT)
+    if (read.is === 'unchanged' || read.is === 'unreachable') throw new Error(`read as ${read.is}`)
+    const screen = screenOf(session('Claude', machine, appHome), read, uiOn('needsYou'), lookPresses(null))
+    const text = screen.is === 'message' ? `${screen.message.title} ${screen.message.hint}` : ''
+    expect(text).toContain(does.replace('its agent', 'the agent'))
+    expect(text).not.toMatch(/Error|MiB|format|JSON|EACCES/)
+  })
+
+test('the panel of a too large Codex session offers no /inbox, and a whole file draws the inbox', async () => {
+  const large = screenOf(session('Codex', null, null), { is: 'too-large' }, uiOn('needsYou'), lookPresses(null))
+  expect(JSON.stringify(large)).not.toContain('/inbox')
+  const read = await placesOver(new Map([['s0.json', demoEnvelopeText()]]))(null).read('s0', NO_WAIT)
+  if (read.is !== 'read') throw new Error(`read as ${read.is}`)
+  expect(screenOf(session('Claude', null, null), read, uiOn('needsYou'), lookPresses(read)).is).toBe('inbox')
+})

@@ -14,7 +14,14 @@ import { CommandCopies } from '../src/draw-press-reading'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, demoEnvelopeText, lookPresses, uiOn } from './fixtures'
 
-const FOLLOWED = { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null } as const
+const FOLLOWED = {
+  is: 'session',
+  terminal: 't1',
+  sessionId: 's1',
+  machine: null,
+  appHome: null,
+  agent: 'Claude',
+} as const
 const OVERLOADED: Stop = {
   kind: 'api-error',
   apiError: { cause: 'overloaded', text: null },

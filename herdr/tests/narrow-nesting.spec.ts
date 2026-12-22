@@ -163,7 +163,14 @@ const metGoalScreen = () => ({ ...demoScreen(), view: sessionView(metGoalSession
 function fittedAt(paneWidth: number, session = metGoalSession()) {
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
   const look = {
-    followed: { is: 'session' as const, terminal: 't1', sessionId: 's1', machine: null, appHome: null },
+    followed: {
+      is: 'session' as const,
+      terminal: 't1',
+      sessionId: 's1',
+      machine: null,
+      appHome: null,
+      agent: 'Claude',
+    },
     queue: new PressQueue(QUIET_IO),
     unreachable: null,
     place: { machine: null },

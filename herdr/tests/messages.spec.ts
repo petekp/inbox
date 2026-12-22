@@ -12,19 +12,30 @@ test('each case of the followed terminal draws its own message, and a read sessi
     [{ is: 'no-terminal' }, null],
     [{ is: 'no-inbox', terminal: 't1', program: 'zsh', isCodexOnSharedDaemon: false }, null],
     [{ is: 'ended', terminal: 't1' }, null],
-    [{ is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null }, null],
-    [{ is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null }, { is: 'missing' }],
+    [{ is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null, agent: 'Claude' }, null],
     [
-      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null },
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null, agent: 'Claude' },
+      { is: 'missing' },
+    ],
+    [
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null, agent: 'Claude' },
       { is: 'newer', format: 2 },
     ],
     [
-      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null },
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null, agent: 'Claude' },
       { is: 'refused', reason: 'no agent' },
     ],
     [
-      { is: 'session', terminal: 'box/t1', sessionId: 's1', machine: 'box', appHome: 'D:\\herdr' },
-      { is: 'unsupported', why: 'Reading an inbox on a Windows machine from another machine is not supported yet.' },
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null, agent: 'Claude' },
+      { is: 'too-large' },
+    ],
+    [
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null, agent: 'Claude' },
+      { is: 'read-failed', reason: 'Error: EACCES' },
+    ],
+    [
+      { is: 'session', terminal: 'box/t1', sessionId: 's1', machine: 'box', appHome: 'D:\\herdr', agent: 'Claude' },
+      { is: 'unsupported' },
     ],
   ]
   const titles = cases.map(([f, r]) => {
@@ -35,7 +46,7 @@ test('each case of the followed terminal draws its own message, and a read sessi
   expect(new Set(titles).size).toBe(cases.length)
   expect(
     screenOf(
-      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null },
+      { is: 'session', terminal: 't1', sessionId: 's1', machine: null, appHome: null, agent: 'Claude' },
       read,
       uiOn('needsYou'),
       lookPresses(read),

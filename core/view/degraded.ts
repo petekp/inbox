@@ -1,0 +1,169 @@
+import { AGENT_NAMES } from '../domain/client-features'
+import { sessionDisplayName, type SessionKey, type SessionSummary } from '../domain/session-tree'
+import { clipLabel } from '../domain/text'
+
+/**
+ * Why a look cannot use a session's file. `too-large`: over the size Herdr reads. `newer`: in a format from a newer
+ * inbox. `damaged`: its content is not a session. `read-failed`: reading it failed for another reason. `unsupported`:
+ * no look reads it from this computer.
+ */
+export type UnreadableCause = 'too-large' | 'newer' | 'damaged' | 'read-failed' | 'unsupported'
+
+/**
+ * A source whose sessions the view may show out of date. `unreachable`: its host does not answer. Any other cause: the
+ * host answers, but the look cannot use a session's file. `why` is the technical reason, which no look draws.
+ */
+export type DegradedSource = {
+  provider: string
+  host: string
+  cause: 'unreachable' | UnreadableCause
+  why: string
+  since: number
+  affectedSessionKeys: SessionKey[]
+}
+
+/** A degraded source as a view holds it, with the sessions in its scope that the source affects. */
+export type ScopedDegradedSource = DegradedSource & { sessions: { name: string; agent: string }[] }
+
+const OWN_INBOX_AGENTS: readonly string[] = [AGENT_NAMES['claude-code'], AGENT_NAMES.omp]
+
+/** Whether `/inbox here` opens the agent's own inbox in its terminal. The Codex CLI and Antigravity have none there. */
+export const opensOwnInbox = (agent: string | null): boolean => agent !== null && OWN_INBOX_AGENTS.includes(agent)
+
+export const HERDR_SIZE_TEXT = 'Herdr can only read files up to 1 MB'
+export const WINDOWS_TEXT = 'Reading an inbox on a Windows machine from another machine is not supported yet.'
+export const UPDATE_PANEL_TEXT = 'Update the inbox on this computer, then start an agent in Herdr to update this panel.'
+
+const NAMES_SHOWN = 3
+const NAME_MAX = 40
+
+function namesText(names: readonly string[]): string {
+  const quoted = names.map(name => `"${clipLabel(name, NAME_MAX)}"`)
+  const shown = quoted.length > NAMES_SHOWN ? quoted.slice(0, NAMES_SHOWN - 1) : quoted
+  const hidden = quoted.length - shown.length
+  const parts = hidden > 0 ? [...shown, `${hidden} more`] : shown
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('')
+}
+
+function openThereText(isOne: boolean, canOpen: boolean): string {
+  if (canOpen)
+    return isOne
+      ? 'In its terminal, type "/inbox here" to open it there.'
+      : 'In each terminal, type "/inbox here" to open it there.'
+  return isOne
+    ? 'Until then, read what its agent needs in its terminal.'
+    : 'Until then, read what each agent needs in its terminal.'
+}
+
+type Notice = { lead: string; body: string }
+
+const MAY_MISS_ROWS = 'This page may be missing its latest rows.'
+
+const UNREADABLE_NOTICES: Record<UnreadableCause, (o: { names: string; isOne: boolean; canOpen: boolean }) => Notice> =
+  {
+    newer: ({ names, isOne }) => ({
+      lead: `This panel is too old to read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
+      body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`,
+    }),
+    'too-large': ({ names, isOne, canOpen }) => ({
+      lead: isOne
+        ? `The inbox for ${names} is too large to show here.`
+        : `The inboxes for ${names} are too large to show here.`,
+      body: `${HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`,
+    }),
+    damaged: ({ names, isOne }) => ({
+      lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
+      body: `${MAY_MISS_ROWS} ${
+        isOne
+          ? 'Send its agent a message, and it writes a new file after it replies.'
+          : 'Send each agent a message, and it writes a new file after it replies.'
+      }`,
+    }),
+    'read-failed': ({ names, isOne, canOpen }) => ({
+      lead: `Herdr couldn't read the ${isOne ? 'inbox' : 'inboxes'} for ${names}.`,
+      body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`,
+    }),
+    unsupported: ({ names, isOne, canOpen }) => ({
+      lead: `Herdr can't read the ${isOne ? 'inbox' : 'inboxes'} for ${names} from this computer.`,
+      body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`,
+    }),
+  }
+
+const CAUSES = Object.keys(UNREADABLE_NOTICES) as UnreadableCause[]
+
+/**
+ * What a degraded view says it cannot show, one notice for each cause, and what the person can do about it. The machines
+ * that do not answer share the first one. Sessions share a cause's notice when the same step opens their inbox.
+ */
+export function degradedNotices(sources: readonly ScopedDegradedSource[]): Notice[] {
+  const hosts = [...new Set(sources.flatMap(d => (d.cause === 'unreachable' ? [d.host] : [])))]
+  const unreachable: Notice[] =
+    hosts.length === 0
+      ? []
+      : [
+          {
+            lead: `Can't reach ${hosts.join(', ')}.`,
+            body: 'This page shows what the sessions there last published. It keeps trying.',
+          },
+        ]
+
+  const unreadable = CAUSES.flatMap(cause => {
+    const sessions = sources.flatMap(d => (d.cause === cause ? d.sessions : []))
+    const hasOneStep = cause === 'newer' || cause === 'damaged'
+    const byStep = hasOneStep
+      ? [sessions]
+      : [sessions.filter(s => opensOwnInbox(s.agent)), sessions.filter(s => !opensOwnInbox(s.agent))]
+    return byStep.flatMap(([first, ...rest]) => {
+      if (first === undefined) return []
+      const names = namesText([first, ...rest].map(s => s.name))
+      return [UNREADABLE_NOTICES[cause]({ names, isOne: rest.length === 0, canOpen: opensOwnInbox(first.agent) })]
+    })
+  })
+  return [...unreachable, ...unreadable]
+}
+
+/** The sources that affect the view, one for each provider, host and cause, with the sessions in scope each affects. */
+export function consolidateDegraded(
+  explicit: readonly DegradedSource[],
+  scopedSummaries: readonly SessionSummary[],
+): ScopedDegradedSource[] {
+  type Source = Omit<DegradedSource, 'affectedSessionKeys'> & { keys: Set<SessionKey> }
+  const bySource = new Map<string, Source>()
+  const add = (d: Omit<DegradedSource, 'affectedSessionKeys'>, keys: readonly SessionKey[]) => {
+    const { provider, host, cause, why, since } = d
+    const id = `${provider}\0${host}\0${cause}`
+    const prev = bySource.get(id)
+    if (!prev) {
+      bySource.set(id, { provider, host, cause, why, since, keys: new Set(keys) })
+      return
+    }
+    if (why && !prev.why) prev.why = why
+    if (since > 0 && (prev.since === 0 || since < prev.since)) prev.since = since
+    for (const k of keys) prev.keys.add(k)
+  }
+
+  for (const d of explicit) add(d, d.affectedSessionKeys)
+  for (const s of scopedSummaries) {
+    if (s.state !== 'unreachable') continue
+    const why = s.unreachableWhy ?? 'Host is unreachable.'
+    add({ provider: s.provider, host: s.host, cause: 'unreachable', why, since: s.unreachableSince ?? s.writtenAt }, [
+      s.sessionKey,
+    ])
+  }
+
+  return [...bySource.values()]
+    .map(d => ({
+      provider: d.provider,
+      host: d.host,
+      cause: d.cause,
+      why: d.why,
+      since: d.since,
+      affectedSessionKeys: [...d.keys].sort(),
+      sessions: scopedSummaries
+        .filter(s => d.keys.has(s.sessionKey))
+        .map(s => ({ name: sessionDisplayName(s.name), agent: s.agent })),
+    }))
+    .sort(
+      (a, b) => a.host.localeCompare(b.host) || a.provider.localeCompare(b.provider) || a.cause.localeCompare(b.cause),
+    )
+}

@@ -30,6 +30,7 @@ test('the focused terminal in the look’s tab is the one it follows', () => {
     sessionId: 's2',
     machine: null,
     appHome: null,
+    agent: null,
   })
 })
 

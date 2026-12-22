@@ -17,7 +17,7 @@ Status: built. Herdr and Exact draw scopes across sessions. Claude Code, Codex a
 
 ## Honest degradation & remote safety
 
-- Any unreachable or unreadable machine or provider is consolidated by `(provider, host)` into a banner at the top of the page.
+- Any unreachable or unreadable machine or provider is consolidated by `(provider, host, cause)`. The top of the page shows one banner for each cause, which names the sessions and says what to do.
 - `canSayNothingNeeded` is `false` whenever any source in scope is degraded: Inbox never shows "Nothing needed" while part of the fleet cannot be read.
 - `unreadSessions` counts the sessions in scope that the look knows of but has not read yet. While it is above 0, `canSayNothingNeeded` is `false`, and an empty Asks, Finds or PRs tab reads "Reading N sessions…" from `emptyTab`. Herdr passes each session its provider has not read yet, such as every session just after the app starts. Exact builds each scoped view after its reads end, so it passes none.
 - Herdr applies a 24-hour limit to press files in a single session, even across machines. All and Group add a two-minute deadline with `withRemoteExpiry`. Exact uses the shorter deadline for local summary presses and protocol 2 commands.
