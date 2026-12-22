@@ -2,6 +2,7 @@ import { afterEach, expect, setSystemTime, test } from 'bun:test'
 
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { readSession } from '../../core/remote/herdr-read'
+import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS } from '../../core/view/timing'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
@@ -11,9 +12,11 @@ import type { FoldKind, Session } from '../../types'
 import { hasAgeTurned } from '../src/ages'
 import { startBackground } from '../src/background'
 import { HERDR_LOOK } from '../src/controller'
-import { tabBlocks, type LookUi } from '../src/draw'
+import { chrome, tabBlocks, type LookUi } from '../src/draw'
+import { stopScreenOf } from '../src/draw-stop'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
+import { ScopeController } from '../src/scope-controller'
 import { readView } from '../src/screen'
 import { REREAD_MS } from '../src/status-look'
 import { placingTimes, viewInputsKey, type ViewInputs } from '../src/view-inputs'
@@ -26,6 +29,7 @@ const UNFOLDED: Partial<LookUi> = {
   selected: 'd11',
   unfolded: FOLDS,
   closedAll: FOLDS,
+  statusUnfolded: ['other-done'],
 }
 const TABS: ShownTab[] = ['needsYou', 'findings', 'prs', 'overview']
 const SECOND = 1_000
@@ -60,7 +64,17 @@ function agedSession(): Session {
   const subjects = ledger.overview?.subjects.map(x =>
     x.id === 's5' ? { ...x, changedAt: NOW - 24 * HOUR + 37 * MINUTE + 5 * SECOND } : x,
   )
-  const overview = ledger.overview && { ...ledger.overview, subjects: subjects ?? [] }
+  const children = ledger.overview?.children.map(c =>
+    c.id === 'c8' ? { ...c, endedAt: NOW - 2 * HOUR - 11 * MINUTE - 35 * SECOND } : c,
+  )
+  const quiet = { changedAt: NOW - HOUR - 36 * MINUTE - 25 * SECOND, quietCalls: 5 }
+  const overview = ledger.overview && {
+    ...ledger.overview,
+    ...quiet,
+    subjects: subjects ?? [],
+    children: children ?? [],
+  }
+  const stop = { kind: 'usage-limit' as const, apiError: null, detail: 'rate_limit', resets: null }
   const order = { refs: [PR], label: null, why: null, statuses: null, dismissed: [], by: 'Claude' }
   const prOrder = { ...order, at: NOW - 3 * HOUR - 41 * MINUTE - 43 * SECOND }
   const views = Object.fromEntries(
@@ -77,11 +91,16 @@ function agedSession(): Session {
   const lastActions = Object.fromEntries(
     Object.entries({ ...s.lastActions, [`pr:${REOPENED_PR}`]: reopened }).map(([id, last]) => [
       id,
-      last.action === 'pr-dismiss' ? { ...last, at: NOW - 2 * HOUR - 5 * MINUTE - 25 * SECOND } : last,
+      last.action === 'pr-dismiss'
+        ? { ...last, at: NOW - 2 * HOUR - 5 * MINUTE - 25 * SECOND }
+        : last.action === 'thread-address'
+          ? { ...last, at: NOW - HOUR - 59 * MINUTE - 35 * SECOND }
+          : last,
     ]),
   )
   return {
     ...s,
+    stop: { ...stop, at: NOW - 2 * HOUR - 24 * MINUTE - 15 * SECOND },
     lastActions,
     ledger: { ...ledger, items, closed, closedFindings, overview, prOrder, prs: [...ledger.prs, REOPENED_PR] },
     prViews: { ...s.prViews, views },
@@ -97,7 +116,8 @@ function pressedSession(): Session {
   const dismissed = { kind: 'mark' as const, action: 'pr-dismiss', text: 'Dismissed', at: NOW - 7 * SECOND }
   const opened = { kind: 'local' as const, action: 'open', text: 'Open', at: NOW, result: PENDING }
   const lastActions = { ...s.lastActions, [`pr:${PR}`]: dismissed, d11: opened }
-  return { ...s, ledger: { ...s.ledger, closed }, lastActions }
+  const closedFindings = s.ledger.closedFindings.map(c => ({ ...c, closedAt: NOW - 5 * SECOND }))
+  return { ...s, ledger: { ...s.ledger, closed, closedFindings }, lastActions }
 }
 
 const timesIn = (value: unknown): number[] =>
@@ -112,7 +132,7 @@ const KINDS = [
   { on: 'another machine', address: 'm2/t1' },
 ]
 
-function providerOver(files: Map<string, string>, address: string) {
+function placesOver(files: Map<string, string>) {
   const io = {
     now: () => NOW,
     random: () => 0.5,
@@ -132,7 +152,11 @@ function providerOver(files: Map<string, string>, address: string) {
     },
     hc: async () => ({ code: 0, stdout: '', stderr: '' }),
   }
-  const provider = new HerdrProvider(placesOn(calls, io, () => io))
+  return placesOn(calls, io, () => io)
+}
+
+function providerOver(files: Map<string, string>, address: string) {
+  const provider = new HerdrProvider(placesOver(files))
   const labels = { [HOME_LABEL]: '/app', [SESSION_LABEL]: 's1' }
   const terminal = { address, labels, program: { name: 'Claude Code', shell: false }, state: 'live' }
   provider.syncTerminals([{ ...terminal, report: { app: 'claude-code' } }], NOW)
@@ -225,8 +249,10 @@ test('the look knows each time an age it draws reads differently', () => {
   const ui = { ...freshUi(HERDR_LOOK), shownSince: NOW }
   const holds = { ...NO_HOLDS, shownSince: NOW }
   const viewAt = (now: number): SessionView => readView(read, now, holds, {}, null)
-  const drawnAt = (view: SessionView, now: number) =>
-    JSON.stringify(TABS.map(tab => tabBlocks({ ...demoScreen(), view, now }, uiOn(tab, UNFOLDED))))
+  const drawnAt = (view: SessionView, now: number) => {
+    const screen = { ...demoScreen(), view, now, stop: stopScreenOf(read) }
+    return JSON.stringify(TABS.map(tab => [chrome(screen, tab), tabBlocks(screen, uiOn(tab, UNFOLDED))]))
+  }
   const steps = Array.from({ length: 70 * 6 }, (_, i) => i * 10 * SECOND)
   const missed: number[] = []
   let turned = 0
@@ -265,6 +291,8 @@ for (const isAwaiting of [false, true]) {
     const look = {
       sessionId: 's1',
       place: { machine: null },
+      shownView: null,
+      scopes: { expandedFolds: new Set<string>(), provider: { entryOf: () => undefined } },
       load: (id: string, _cx: unknown, isCheck?: boolean) => void loads.push([id, isCheck]),
       isOnScreen: () => true,
       viewCache: { prepare() {}, turnAges() {} },
@@ -276,5 +304,87 @@ for (const isAwaiting of [false, true]) {
     ticks.get(REREAD_MS)?.()
 
     expect(loads).toEqual([['s1', !isAwaiting]])
+  })
+}
+
+const quietRoot = (): Session => {
+  const { overview } = demo().ledger
+  const base = emptySession()
+  const quiet = overview && { ...overview, changedAt: NOW - HOUR - 25 * MINUTE - 5 * SECOND, quietCalls: 5 }
+  return { ...base, ledger: { ...base.ledger, overview: quiet } }
+}
+
+const askingChild = (): Session => {
+  const { items, findings } = demo().ledger
+  const base = emptySession()
+  const asked = items.slice(0, 1).map(i => ({ ...i, at: NOW - 13 * MINUTE - 20 * SECOND }))
+  const found = findings.slice(0, 1).map(f => ({ ...f, at: NOW - 2 * MINUTE - 45 * SECOND }))
+  return { ...base, ledger: { ...base.ledger, items: asked, findings: found } }
+}
+
+for (const { page, isPinned, areFindingsOpen } of [
+  { page: 'the Group page a supervisor opens to', isPinned: false, areFindingsOpen: true },
+  { page: 'a Group page the person chose', isPinned: true, areFindingsOpen: true },
+  { page: 'a Group page with its findings folded', isPinned: false, areFindingsOpen: false },
+]) {
+  test(`the 10-second check draws ${page} when an age on it reads differently, and at no other time`, async () => {
+    const files = new Map([
+      ['/app/inbox/sessions/s-root.json', demoEnvelopeText({ sessionId: 's-root', session: quietRoot() })],
+      ['/app/inbox/sessions/s-child.json', demoEnvelopeText({ sessionId: 's-child', session: askingChild() })],
+    ])
+    const controller = new ScopeController(placesOver(files))
+    const ticks = new Map<number, () => void>()
+    let draws = 0
+    const cx = {
+      ...NO_WAIT,
+      spawn() {},
+      notify: () => void (draws += 1),
+      timer: { ...NO_WAIT.timer, every: (ms: number, fn: (cx: never) => void) => ticks.set(ms, () => fn(cx as never)) },
+    }
+    const terminal = (address: string, id: string, labels = {}) => ({
+      address,
+      labels: { [HOME_LABEL]: '/app', [SESSION_LABEL]: id, 'fleet.role': 'coordinator', ...labels },
+      program: { name: 'Claude Code', shell: false },
+      state: 'live',
+      report: { app: 'claude-code' },
+    })
+    setSystemTime(NOW)
+    const terminals = [terminal('t-root', 's-root'), terminal('t-child', 's-child', { 'fleet.parent': 't-root' })]
+    controller.syncTerminals(terminals, false, cx, NOW)
+    await controller.provider.refresh(NO_WAIT, false, NOW)
+    if (isPinned) controller.setScope({ kind: 'fleet', rootKey: 'herdr:local:s-root' }, cx)
+    if (areFindingsOpen) controller.expandedFolds.add('all-finds')
+    const drawnAt = (now: number) => {
+      const { blocks, banners } = controller.drawZoomed('t-root', now)
+      return JSON.stringify([blocks, banners])
+    }
+    const look = {
+      sessionId: 's-root',
+      place: { machine: null },
+      load() {},
+      isOnScreen: () => true,
+      isPinned: () => controller.isPinned(),
+      scopes: controller,
+      shownView: controller.settleScope('t-root', NOW),
+      viewCache: { prepare() {}, turnAges() {} },
+      checkLook: async () => {},
+      scroll: null,
+    }
+    startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, cx)
+    expect([look.shownView.coreScope.kind, controller.isPinned()]).toEqual(['fleet', isPinned])
+    const [turned, drew]: [number[], number[]] = [[], []]
+    let drawn = drawnAt(NOW)
+    draws = 0
+    for (let step = 10 * SECOND; step <= 10 * MINUTE; step += 10 * SECOND) {
+      setSystemTime(NOW + step)
+      ticks.get(REREAD_MS)?.()
+      const next = drawnAt(NOW + step)
+      if (next !== drawn) turned.push(step)
+      if (draws > 0) drew.push(step)
+      ;[drawn, draws] = [next, 0]
+    }
+
+    expect(drew).toEqual(turned)
+    expect(turned.length).toBe(areFindingsOpen ? 21 : 11)
   })
 }

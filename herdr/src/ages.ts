@@ -1,10 +1,12 @@
 import { agoText } from '../../core/domain/earlier-answers'
+import { statusSyncText } from '../../core/domain/status-freshness'
 import { ago } from '../../core/domain/text'
 import { closedLineView } from '../../core/view/closed-line'
 import { rowAgeAt } from '../../core/view/feedback'
 import { allRows } from '../../core/view/rows'
+import type { ScopedView } from '../../core/view/scoped-view'
 import type { SessionView } from '../../core/view/session-view'
-import { PR_FRESH_MS } from '../../core/view/sync-state'
+import { PR_FRESH_MS, type StatusSync } from '../../core/view/sync-state'
 import type { FoldKind, Session } from '../../types'
 
 type Times = readonly (number | null | undefined)[]
@@ -45,7 +47,7 @@ function agesOf(
   return [
     [ago, agos],
     [agoText, ledger.items.map(i => i.earlier?.at)],
-    [wholeDays, [...(ledger.overview?.subjects ?? []).map(s => s.changedAt), ...childEnds]],
+    [wholeDays, (ledger.overview?.subjects ?? []).map(s => s.changedAt)],
     [isPrReadOld, prs.map(pr => pr.fetchedAt)],
   ]
 }
@@ -59,3 +61,21 @@ export const hasAgeTurned = (
   now: number,
 ): boolean =>
   agesOf(s, view, unfolded).some(([read, times]) => times.some(at => at != null && read(now - at) !== read(since - at)))
+
+/** What a page of several sessions draws an age from. `rootSync` is its root session's, or null for a page with none. */
+export type AgedPage = {
+  view: Pick<ScopedView, 'asks' | 'findings'>
+  areFindingsOpen: boolean
+  rootSync: StatusSync | null
+}
+
+/** Whether an age on the page reads differently at `now` than at `since`. */
+export function hasPageAgeTurned({ view, areFindingsOpen, rootSync }: AgedPage, since: number, now: number): boolean {
+  const times = [
+    ...view.asks.map(row => row.ask.at),
+    ...(areFindingsOpen ? view.findings.map(row => row.finding.at) : []),
+  ]
+  const hasRowTurned = times.some(at => ago(now - at) !== ago(since - at))
+
+  return hasRowTurned || (rootSync !== null && statusSyncText(rootSync, now) !== statusSyncText(rootSync, since))
+}
