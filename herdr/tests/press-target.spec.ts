@@ -1,10 +1,12 @@
 import './gpui-stand-in'
 import { beforeEach, expect, setSystemTime, test } from 'bun:test'
 
+import { REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
+import { GIVE_UP_MS } from '../src/out'
 import { NOW, demoEnvelopeText } from './fixtures'
 import {
   allOf,
@@ -232,9 +234,10 @@ test('the pane keeps a page it left while a press of its is out, and drops one t
   const pressed = panel.panel.page
   await goTo(panel, SAME_ID)
   await goTo(panel, HERE)
-  expect([...panel.panel.pages.keys()].sort()).toEqual([HERE, SAME_ID, WORKER].map(keyOf).sort())
+  const keptKeys = () => [...panel.panel.pages.values()].map(p => p.key).sort()
+  expect(keptKeys()).toEqual([HERE, SAME_ID, WORKER].map(keyOf).sort())
   await goTo(panel, LEAD)
-  expect(panel.panel.pages.has(keyOf(SAME_ID))).toBe(false)
+  expect(keptKeys()).not.toContain(keyOf(SAME_ID))
   panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
   await goTo(panel, WORKER)
   expect(panel.panel.page).toBe(pressed)
@@ -253,21 +256,119 @@ for (const key of ['left', 'right']) {
   })
 }
 
-test('a press on a page goes to the app home of the terminal the pane follows, when another one there has its session', async () => {
+const OTHER_HOME = { ...SAME_ID, address: 'box-2/t6', home: '/other' }
+
+async function openedOnTwoHomes(): Promise<Panel> {
   const panel = await openedOn(HERE)
-  const other = { ...SAME_ID, address: 'box-2/t6', home: '/other' }
-  sessionFiles.set(pathOf(other), fileOf(other, clock))
-  setExtraTerminals([other, SAME_ID].map(a => terminalOf(a)))
+  sessionFiles.set(pathOf(OTHER_HOME), fileOf(OTHER_HOME, clock))
+  setExtraTerminals([OTHER_HOME, SAME_ID].map(a => terminalOf(a)))
   await goTo(panel, SAME_ID)
+  return panel
+}
+
+test('the same row pressed on a session id under two app homes reaches each home once', async () => {
+  const panel = await openedOnTwoHomes()
+  for (const at of [SAME_ID, OTHER_HOME]) {
+    await goTo(panel, at)
+    panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+    await panel.settle()
+  }
+  expect(pressesSent()).toEqual([SAME_ID, OTHER_HOME].map(a => ({ folder: folderOf(a), row: 'd13' })))
+})
+
+test('a draft typed on a session shows only under the app home it was typed for', async () => {
+  const panel = await openedOnTwoHomes()
+  panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
+  panel.run([{ type: 'edit-draft', id: 'd13', text: 'Ship it' }])
+  const drafts = () => panel.panel.page.ui.drafts.d13?.text
+  await goTo(panel, OTHER_HOME)
+  expect(drafts()).toBeUndefined()
+  await goTo(panel, SAME_ID)
+  expect(drafts()).toBe('Ship it')
+})
+
+test('a button drawn for one app home presses no session once the pane reads its session under another', async () => {
+  const panel = await openedOnTwoHomes()
+  const drawnBefore = buttonOf(panel, pageRow('d13'), 'Explain')
+  await goTo(panel, OTHER_HOME)
+  panel.click(drawnBefore)
+  await panel.settle()
+  expect([pressesSent(), wokenTerminals]).toEqual([[], []])
+})
+
+for (const at of [HERE, SAME_ID]) {
+  test(`a press on ${at.address} taken back while All covered its page can be pressed again at once`, async () => {
+    const panel = await openedOn(at)
+    const pressExplain = async () => {
+      panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+      await panel.settle()
+    }
+    await pressExplain()
+    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+    panel.paint()
+    later(GIVE_UP_MS)
+    await reread(panel)
+    expect(panel.panel.page.queue.outs).toEqual([])
+    panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
+    panel.paint()
+    await panel.settle()
+    await pressExplain()
+    expect(pressesSent()).toEqual([1, 2].map(() => ({ folder: folderOf(at), row: 'd13' })))
+  })
+}
+
+test('a reply taken back while All covered its page opens its field again on the way back', async () => {
+  const panel = await openedOn(HERE)
+  const { timer } = panel.cx
+  const { after } = timer
+  timer.after = (ms, fn) => {
+    if (ms === 0) setTimeout(() => fn(panel.cx), 0)
+    return after(ms, fn)
+  }
+  panel.click(buttonOf(panel, pageRow('d13'), 'Reply'))
+  panel.run([{ type: 'edit-draft', id: 'd13', text: 'Ship it' }])
+  panel.click(buttonOf(panel, pageRow('d13'), 'Send'))
+  await panel.settle()
+  expect(panel.panel.page.ui.typing).toBeNull()
+  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+  panel.paint()
+  later(GIVE_UP_MS)
+  await reread(panel)
+  panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
+  panel.paint()
+  await panel.settle()
+  expect([panel.panel.page.ui.typing, panel.panel.input?.state.value()]).toEqual(['d13', 'Ship it'])
+})
+
+test('a session that closed with a press out leaves no page and no queue once the press expired', async () => {
+  const panel = await openedOn(WORKER)
   panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
   await panel.settle()
-  await goTo(panel, other)
-  panel.click(buttonOf(panel, pageRow('d15'), 'Explain'))
+  const { queue } = panel.panel.page
+  setExtraTerminals([LEAD, SAME_ID].map(a => terminalOf(a)))
+  await goTo(panel, HERE)
+  expect(panel.panel.pages.get(keyOf(WORKER))?.queue).toBe(queue)
+  later(REMOTE_PRESS_EXPIRY_MS)
+  await goTo(panel, LEAD)
+  expect(panel.panel.pages.has(keyOf(WORKER))).toBe(false)
+  setExtraTerminals([LEAD, SAME_ID, WORKER].map(a => terminalOf(a)))
+  await goTo(panel, WORKER)
+  expect(panel.panel.page.queue).not.toBe(queue)
+  panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
   await panel.settle()
-  expect(pressesSent()).toEqual([
-    { folder: folderOf(SAME_ID), row: 'd13' },
-    { folder: folderOf(other), row: 'd15' },
-  ])
+  expect(pressesSent()).toHaveLength(2)
+})
+
+test("a session's Copy result is still there when the pane comes back to its page", async () => {
+  const panel = await openedOn(WORKER)
+  const copy = { is: 'copy', id: WORKER.id, text: 'claude --resume', name: 'the command' } as const
+  panel.panel.page.queue.copies.copy(copy, panel.cx)
+  const copied = panel.panel.page.queue.copies.of(WORKER.id)
+  expect(copied?.state).toBe('done')
+  await goTo(panel, HERE)
+  await goTo(panel, SAME_ID)
+  await goTo(panel, WORKER)
+  expect(panel.panel.page.queue.copies.of(WORKER.id)).toEqual(copied)
 })
 
 test('a session on a machine named local is not the one with its id on this computer', async () => {

@@ -292,6 +292,12 @@ export class PressQueue {
     return [...this.outs, ...this.claiming(), ...this.ended].some(p => sender === null || p.sender === sender)
   }
 
+  /** Whether a press is still being sent, or has waited for its host for less than `ms`. */
+  holdsPressSince(ms: number): boolean {
+    const now = this.io.now()
+    return this.outs.some(o => o.waitingSince === null || now - o.waitingSince < ms)
+  }
+
   /** How the presses `sender` sent ended since the last call, oldest first. */
   takeEnded(sender: PressSender): Ended[] {
     const taken = this.ended.filter(e => e.sender === sender)

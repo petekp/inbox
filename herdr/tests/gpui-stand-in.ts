@@ -541,10 +541,7 @@ export async function openPanel(built?: InboxClass) {
     const { page } = panel
     const { entry, readSession } = page
     if (entry === null || readSession === null) throw new Error('the panel read no session')
-    return keepRead(entry, { ...readSession, session, ...also }, cx, {
-      held: () => page.took(cx as never),
-      settled: () => page.settled(cx as never),
-    })
+    return keepRead(entry, { ...readSession, session, ...also }, cx, panel.readHooks(cx as never))
   }
 
   const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)

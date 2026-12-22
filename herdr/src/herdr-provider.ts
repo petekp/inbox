@@ -27,9 +27,10 @@ import type { SessionView } from '../../core/view/session-view'
 import type { ShownPress } from '../../core/view/shown-press'
 import { isUnread, keepRead, type ReadHooks } from './entry-reads'
 import { appHomeOf, hostOf, machineOf } from './machine'
-import type { NoTarget, PressTarget, QueueIo, SendOptions, Sent } from './press-queue'
-import { PressQueue, readTarget } from './press-queue'
+import type { NoTarget, PressTarget, SendOptions, Sent } from './press-queue'
+import { readTarget, type PressQueue } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, type Held, type ReadContext, type ReadLease } from './reads'
+import { SessionHomes, type HomeKey, type PlaceFactory } from './session-homes'
 import { emptySummary, summarize, type Read } from './provider-summary'
 import { unreadableOf } from '../../core/remote/unreadable'
 import type { Place, ReadClock } from './place'
@@ -49,7 +50,7 @@ export type CachedSession = {
   sessionId: string
   terminal: string
   machine: string | null
-  appHome: string | null
+  homeKey: HomeKey
   name: string
   /** The agent the session's terminal reports. Its summary names this agent until a read of its file names one. */
   agent: string
@@ -69,8 +70,6 @@ export type CachedSession = {
   shown: { read: Read; presses: readonly ShownPress[]; view: SessionView } | null
   summary: SessionSummary
 }
-
-type PlaceFactory = (machine: string | null, labelledHome?: string | null) => Place
 
 const MAX_CONCURRENT_READS = 4
 
@@ -120,31 +119,14 @@ function targetOf(entry: CachedSession | undefined, terms: PressTerms): PressTar
  */
 export class HerdrProvider {
   private readonly sessions = new Map<SessionKey, CachedSession>()
-  private readonly placesByMachine = new Map<string, Place>()
-  private readonly queuesByKey = new Map<SessionKey, PressQueue>()
+  private readonly homes: SessionHomes
   private readonly reads = new ReadGate()
   private refreshing: { done: Promise<boolean>; since: number } | null = null
   private pendingRefresh: { isCheck: boolean } | null = null
 
-  constructor(private readonly placeOn: PlaceFactory) {}
-
-  private placeFor(machine: string | null, appHome: string | null): Place {
-    const cacheKey = `${machine ?? ''}\0${appHome ?? ''}`
-    let place = this.placesByMachine.get(cacheKey)
-    if (!place) {
-      place = this.placeOn(machine, appHome)
-      this.placesByMachine.set(cacheKey, place)
-    }
-    return place
-  }
-
-  private queueFor(key: SessionKey, io: QueueIo): PressQueue {
-    let queue = this.queuesByKey.get(key)
-    if (!queue) {
-      queue = new PressQueue(io)
-      this.queuesByKey.set(key, queue)
-    }
-    return queue
+  /** `hasPage` is whether the pane keeps a page for the session under that app home. */
+  constructor(placeOn: PlaceFactory, hasPage: (homeKey: HomeKey) => boolean = () => false) {
+    this.homes = new SessionHomes(placeOn, hasPage)
   }
 
   /** Updates the known session map from Herdr's `terminals()` snapshot without I/O. The pane follows `followed`. */
@@ -229,9 +211,9 @@ export class HerdrProvider {
       const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr', null)
       const ended = t.program?.shell === true
       const agent = agentNameOfApp(reportedApp(t)) ?? 'Agent'
-      const place = this.placeFor(machine, appHome)
-      const queue = this.queueFor(sessionKey, place.io)
-      const prev = this.sessions.get(sessionKey)
+      const { homeKey, place, queue } = this.homes.of(sessionKey, machine, appHome)
+      const listed = this.sessions.get(sessionKey)
+      const prev = listed?.homeKey === homeKey ? listed : undefined
       activeKeys.add(sessionKey)
 
       if (prev) {
@@ -243,11 +225,8 @@ export class HerdrProvider {
           prev.nativeParentKey !== nativeParentKey ||
           prev.ended !== ended ||
           prev.place !== place
-        const isAnotherHome = prev.appHome !== null && appHome !== null && prev.appHome !== appHome
-        if (isAnotherHome) prev.held = { read: null, unreachable: null }
         prev.terminal = t.address
         prev.machine = machine
-        prev.appHome = appHome
         prev.name = name
         prev.agent = agent
         prev.role = role
@@ -266,7 +245,7 @@ export class HerdrProvider {
         this.sessions.set(sessionKey, {
           ...unread,
           terminal: t.address,
-          appHome,
+          homeKey,
           place,
           queue,
           held: { read: null, unreachable: null },
@@ -277,8 +256,7 @@ export class HerdrProvider {
     }
 
     for (const [key] of this.sessions) if (!activeKeys.has(key)) this.sessions.delete(key)
-    for (const [key, q] of this.queuesByKey)
-      if (!this.sessions.has(key) && !q.holdsPresses()) this.queuesByKey.delete(key)
+    this.homes.dropClosed(new Set([...this.sessions.values()].map(s => s.homeKey)))
     return dirtyKeys
   }
 
@@ -405,10 +383,11 @@ export class HerdrProvider {
 
   /**
    * Sends `press` to the session of `entry` and no other, through its own queue and place. Refused when that session
-   * ended, left the list or can't be read now. The summary draws the press from when it is sent and once it is written.
+   * ended, left the list, is listed under another app home or can't be read now. The summary draws the press from when it is sent and once it is written.
    */
   send(entry: CachedSession, press: RowPress | PrPress, terms: PressTerms, options: SendOptions): Sent {
-    const listed = this.sessions.get(entry.sessionKey)
+    const found = this.sessions.get(entry.sessionKey)
+    const listed = found?.homeKey === entry.homeKey ? found : undefined
     const { queue } = listed ?? entry
     const sent = queue.send(targetOf(listed, terms), press, options)
     if (sent.is === 'refused' || listed === undefined) return sent

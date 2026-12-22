@@ -1,4 +1,4 @@
-import { expect, setSystemTime, test } from 'bun:test'
+import { expect, setSystemTime, spyOn, test } from 'bun:test'
 
 import { demoSession } from '../../core/view/demo'
 import { closeItem } from '../../core/domain/ledger-close'
@@ -10,8 +10,8 @@ import type { Session } from '../../types'
 import type { Block } from '../src/blocks'
 import { HERDR_LOOK, applyEvents, lookUiOf } from '../src/controller'
 import { rowWaits, tabBlocks } from '../src/draw'
-import { AGENT, NOW, demoScreen, withDismissedAsk } from './fixtures'
-import { allOf, focusTerminal, giveKeysElsewhere, keysHolder, openPanel, typeIn } from './gpui-stand-in'
+import { AGENT, NOW, demoEnvelopeText, demoScreen, withDismissedAsk } from './fixtures'
+import { allOf, focusTerminal, giveKeysElsewhere, keysHolder, openPanel, sessionFiles, typeIn } from './gpui-stand-in'
 
 let clock = NOW
 const later = (ms: number) => setSystemTime(new Date((clock += ms)))
@@ -213,3 +213,29 @@ test('a selected row that did not wait, such as a handed-off one, stays open', (
   const ui = readOn(pickedOn('d18'), view, NOW)
   expect(selectedIn(tabBlocks(demoScreen(), lookUiOf(ui, view)))).toBe('d18')
 })
+
+for (const change of ['unchanged', 'changed']) {
+  test(`the pane reads its session's file again when it comes back from All, with the file ${change}`, async () => {
+    const file = 'here /app/inbox/sessions/s1.json'
+    const kept = sessionFiles.get(file)
+    const panel = await openPanel()
+    const before = panel.panel.page.read
+    if (before?.is !== 'read') throw new Error('the panel read no session')
+    const place = panel.panel.page.entry?.place
+    if (place === undefined) throw new Error('the page has no session')
+    panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
+    panel.paint()
+    await panel.settle()
+    expect(panel.panel.page.read).toBe(before)
+    const writtenAt = change === 'changed' ? NOW + 5_000 : before.envelope.writtenAt
+    if (change === 'changed') sessionFiles.set(file, demoEnvelopeText({ writtenAt }))
+    const reads = spyOn(place, 'read')
+    panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
+    panel.paint()
+    await panel.settle()
+    expect(reads).toHaveBeenCalledTimes(1)
+    expect(panel.panel.page.readSession?.envelope.writtenAt).toBe(writtenAt)
+    reads.mockRestore()
+    if (kept !== undefined) sessionFiles.set(file, kept)
+  })
+}

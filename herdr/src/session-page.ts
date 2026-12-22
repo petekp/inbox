@@ -1,3 +1,4 @@
+import { REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { SessionView } from '../../core/view/session-view'
@@ -15,6 +16,7 @@ import { checkOuts, sendPress, type LookContext, type PressPane } from './look-p
 import type { PressQueue } from './press-queue'
 import type { HeldRead, Unreachable } from './reads'
 import { ViewCache } from './view-cache'
+import type { HomeKey } from './session-homes'
 import { scheduleWake } from './wake'
 
 type Timer = { cancel(): void }
@@ -70,6 +72,11 @@ export class SessionPage {
     return this.entry?.sessionKey ?? null
   }
 
+  /** Names the page: its session, under the app home it is read from. */
+  get homeKey(): HomeKey | null {
+    return this.entry?.homeKey ?? null
+  }
+
   /** The machine the session's host runs on, null for this computer. */
   get machine(): string | null {
     return this.entry?.machine ?? null
@@ -99,7 +106,8 @@ export class SessionPage {
   /**
    * Brings the page into view, in the draw that shows it. It shows what the provider holds of the session at once, with
    * the view built for the Group and All pages. A page that holds a row, such as one with a draft, needs a view of its
-   * own: that draw shows the page as it was, and a timer builds the view, since a build can overrun a draw.
+   * own: that draw shows the page as it was, and a timer builds the view, since a build can overrun a draw. A page
+   * whose file did not change while Group or All covered it still hears of the presses that ended meanwhile.
    */
   enter(cx: LookContext): void {
     if (this.entry === null) return
@@ -115,7 +123,8 @@ export class SessionPage {
         this.ui = ui
         this.hear(read, cx, shown.view)
       } else cx.timer.after(0, cx => this.isCurrent() && this.took(cx))
-    } else if (!isHeard) this.read = read
+    } else if (isHeard) cx.timer.after(0, cx => this.isCurrent() && this.hearPresses(cx))
+    else this.read = read
     this.load(cx, true)
   }
 
@@ -169,9 +178,13 @@ export class SessionPage {
     if (this.key !== null) this.pane.read(this.key, cx, isCheck)
   }
 
-  /** Runs `events` through the shared controller, as `advance` does, and draws when they changed what is drawn. */
+  /**
+   * Runs `events` through the shared controller, as `advance` does, and draws when they changed what is drawn. It
+   * hears of the presses that ended first, since the controller drops a press it takes for a repeat of one still out.
+   */
   apply(events: UiEvent[], cx: LookContext, from: Button | null = null): void {
-    const isDrawn = this.advance(events, cx, from)
+    const isEndHeard = this.hearEnds(cx)
+    const isDrawn = this.advance(events, cx, from) || isEndHeard
     if (this.isCurrent()) this.viewCache.prepare(cx)
     if (isDrawn) cx.notify()
   }
@@ -239,15 +252,18 @@ export class SessionPage {
 }
 
 /**
- * The pages the pane keeps when it leaves `left`: that one, whose buttons can still be pressed until the next draw,
- * those holding a draft or a sent reply, the most recently shown first, and those with a press still out, whose answer
- * the page's press ids match.
+ * The pages the pane keeps at a draw: those in `recent`, which are the one it shows and the one it left last, those
+ * holding a draft or a sent reply, the most recently shown first, and those with a press still out, whose answer the
+ * page's press ids match. A press whose session is not listed keeps its page only until the press expires.
  */
 export function keptPages(
-  pages: ReadonlyMap<SessionKey, SessionPage>,
-  left: SessionPage,
-): Map<SessionKey, SessionPage> {
+  pages: ReadonlyMap<HomeKey, SessionPage>,
+  recent: readonly SessionPage[],
+  isListed: (page: SessionPage) => boolean,
+): Map<HomeKey, SessionPage> {
   const worthKeeping = keptUiStates(Object.fromEntries(pages), null)
+  const awaitsPress = (p: SessionPage) =>
+    isListed(p) ? p.queue.holdsPresses('session') : p.queue.holdsPressSince(REMOTE_PRESS_EXPIRY_MS)
 
-  return new Map([...pages].filter(([key, p]) => p === left || key in worthKeeping || p.queue.holdsPresses('session')))
+  return new Map([...pages].filter(([key, p]) => recent.includes(p) || key in worthKeeping || awaitsPress(p)))
 }

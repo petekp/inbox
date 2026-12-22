@@ -39,6 +39,7 @@ import { NO_LINES_ABOVE, type LinesAbove } from './held-line'
 import { NO_TRACKS, type Tracks } from './tracks'
 import { TabCounts } from './tab-counts'
 import { SessionPage, keptPages, type PagePane } from './session-page'
+import type { HomeKey } from './session-homes'
 import { SpentLeaves } from './spent-leaves'
 import { BoxAims } from './box-aims'
 import { InsetWraps } from './inset-wraps'
@@ -80,7 +81,8 @@ export default class Inbox extends View implements PagePane {
   readonly idleQueue = new PressQueue(queueIo)
   /** The page of the session on the terminal the look follows, and every page kept, that one included. */
   page: SessionPage = new SessionPage(null, this)
-  pages: ReadonlyMap<SessionKey, SessionPage> = new Map()
+  pages: ReadonlyMap<HomeKey, SessionPage> = new Map()
+  private leftPage = this.page
   paneWidth = Infinity
   width = new PaneWidth(herdr, () => this.pane, isChecking)
   listHeight: number | null = null
@@ -120,6 +122,7 @@ export default class Inbox extends View implements PagePane {
       this.movedAt = Date.now()
     },
     readHooks: (cx: Context) => this.readHooks(cx),
+    hasPage: homeKey => this.pages.has(homeKey),
   })
 
   init(_props: unknown, cx: Context): void {
@@ -160,7 +163,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** Tells the session page of each read of its session, unless the pane shows a Group or All page over it. */
-  private readHooks(cx: Context): ReadHooks {
+  readHooks(cx: Context): ReadHooks {
     const shownOf = (key: SessionKey) => (!this.isReadPaused && this.page.key === key ? this.page : null)
 
     return {
@@ -290,29 +293,37 @@ export default class Inbox extends View implements PagePane {
     labelOwnPanel(herdr, cx, placement, this.pane, this.tab, paneList, terminalRecords, this.last)
     this.shownView = this.settledView()
     this.showPage(isPinnedScope(this.shownView.scope), cx)
+    this.pages = keptPages(this.pages, [this.page, this.leftPage], p => this.listedOf(p) !== undefined)
+  }
+
+  /** The entry of the page's session while Herdr lists it under the app home the page was opened for. */
+  private listedOf(page: SessionPage) {
+    const listed = page.key === null ? undefined : this.scopes.provider.entryOf(page.key)
+    return listed?.homeKey === page.homeKey ? listed : undefined
   }
 
   /** Brings the followed session's page into view, unless a Group or All page covers it. */
   private showPage(isCovered: boolean, cx: Context): void {
-    const { provider } = this.scopes
-    for (const [key, page] of this.pages) page.entry = provider.entryOf(key) ?? page.entry
+    for (const page of this.pages.values()) page.entry = this.listedOf(page) ?? page.entry
     const wasCovered = this.isReadPaused
     this.isReadPaused = isCovered
     if (isCovered) return
     const f = this.followed
     const entry =
-      f.is === 'session' ? provider.entryOf(sessionKeyOf('herdr', hostOf(f.machine), f.sessionId)) : undefined
-    const key = entry?.sessionKey ?? null
-    if (key === this.page.key) return void (wasCovered && this.page.enter(cx))
+      f.is === 'session'
+        ? this.scopes.provider.entryOf(sessionKeyOf('herdr', hostOf(f.machine), f.sessionId))
+        : undefined
+    const homeKey = entry?.homeKey ?? null
+    if (homeKey === this.page.homeKey) return void (wasCovered && this.page.enter(cx))
     const now = Date.now()
     const left = this.page
     left.leave(now)
-    const kept = key === null ? undefined : this.pages.get(key)
+    const kept = homeKey === null ? undefined : this.pages.get(homeKey)
     const page = kept ?? new SessionPage(entry ?? null, this, freshUi(HERDR_LOOK, left.ui.tab))
     page.shownAt = now
     this.page = page
-    const pages = keptPages(this.pages, left)
-    this.pages = key === null ? pages : pages.set(key, page)
+    this.leftPage = left
+    if (homeKey !== null) this.pages = new Map(this.pages).set(homeKey, page)
     this.releaseField()
     this.scroll?.startAllOver()
     page.enter(cx)

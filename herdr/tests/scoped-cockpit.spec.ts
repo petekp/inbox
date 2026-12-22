@@ -5,8 +5,7 @@ import type { ScopedView } from '../../core/view/scoped-view'
 import { drawAllScreen } from '../src/draw-all'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
-import { NOW, demoEnvelopeText } from './fixtures'
-import { allOf, focusTerminal, openPanel, sessionFiles, setExtraTerminals } from './gpui-stand-in'
+import { allOf, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 
 const CLAUDE_CODE = { program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }
 
@@ -367,22 +366,6 @@ test('drawAllScreen renders Needs you -> Active without duplicate inline asks an
   expect(selected.blocks.filter(b => b.kind === 'row' && b.isSelected).map(b => b.id)).toEqual([
     'scoped:herdr:local:active/f1',
   ])
-})
-
-test('the current-session look reads its session again when the pane comes back from All', async () => {
-  const panel = await openPanel()
-  const before = panel.panel.page.read
-  if (before?.is !== 'read') throw new Error('the panel read no session')
-  panel.panel.scopes.setScope({ kind: 'all' }, panel.cx as never)
-  panel.paint()
-  await panel.settle()
-  expect(panel.panel.page.read).toBe(before)
-  const writtenAt = NOW + 5_000
-  sessionFiles.set('here /app/inbox/sessions/s1.json', demoEnvelopeText({ writtenAt }))
-  panel.panel.scopes.setScope({ kind: 'follow' }, panel.cx as never)
-  panel.paint()
-  await panel.settle()
-  expect(panel.panel.page.readSession?.envelope.writtenAt).toBe(writtenAt)
 })
 
 test('HerdrProvider resolves named single-session tab ahead of stale OSC title, keeps it beside a shell split, and falls back on tabs shared with a session or another agent', () => {

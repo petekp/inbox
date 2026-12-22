@@ -6,13 +6,18 @@ import { pressRowId } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
 import { isSelectableRow, type Block, type Button } from './blocks'
 import type { TabCell } from './draw'
-import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
+import {
+  drawScopedScreen,
+  type ScopedActionTarget,
+  type ScopedDrawResult,
+  type ScopedReplyTarget,
+  type ZoomedJump,
+} from './draw-scoped'
 import type { ReadHooks } from './entry-reads'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import { handleScopedKey } from './scope-keys'
 import { isScopedFold, scopedFoldAll, scopedFoldsIn } from './fold-all'
 import { drawAllScreen } from './draw-all'
-import type { ZoomedJump } from './draw-scoped'
 import { notAppliedText } from './out'
 import { openHere } from './scoped-open-here'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -36,6 +41,7 @@ type ScopeHooks = {
   onField?(isMove: boolean): void
   onMoved?(): void
   readHooks?(cx: ScopeContext): ReadHooks
+  hasPage?(key: string): boolean
 }
 
 export class ScopeController {
@@ -74,7 +80,7 @@ export class ScopeController {
     placeOn: (machine: string | null, labelledHome?: string | null) => Place,
     private readonly hooks: ScopeHooks = {},
   ) {
-    this.provider = new HerdrProvider(placeOn)
+    this.provider = new HerdrProvider(placeOn, hooks.hasPage)
   }
 
   get showQuietStatus(): boolean {
@@ -160,7 +166,7 @@ export class ScopeController {
     if (dirty.length > 0 && !isChecking) this.refresh(cx)
   }
 
-  /** Herdr can refuse a task. A later tick can retry the same read. */
+  /** Herdr can refuse a task. A later tick retries the read. */
   private refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
       await this.readAll(runCx)
