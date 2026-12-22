@@ -27,7 +27,7 @@ const AGENTS: readonly Agent[] = ['claude', 'codex', 'agy']
  */
 const KNOWN_ALL_HOST_ESCAPES = new Set<string>(['chosen-work-held-by-question'])
 
-const KNOWN_SINGLE_HOST_ESCAPES = new Set<string>([
+const KNOWN_SINGLE_HOST_REPLAYS = [
   'coordinator-day',
   'single-task',
   'long-turn',
@@ -67,7 +67,11 @@ const KNOWN_SINGLE_HOST_ESCAPES = new Set<string>([
   'child-label-repeat',
   'release-plan-once',
   'chosen-work-held-by-question',
-])
+] as const
+
+const KNOWN_SINGLE_HOST_ESCAPES = new Set<string>(
+  AGENTS.flatMap(agent => KNOWN_SINGLE_HOST_REPLAYS.map(name => `${agent}:${name}`)),
+)
 
 async function runScripted(replay: Replay, agent: Agent, answers: string[]): Promise<ReplayRun> {
   const steps = await runReplay(replay, { agent, ask: scripted(answers) })
@@ -110,6 +114,8 @@ for (const replay of REPLAYS) {
   for (const agent of AGENTS) {
     const g = await runScripted(replay, agent, goodAnswers)
     const b = await runScripted(replay, agent, badAnswers)
+    const triggered = b.steps.some(s => s.rules.some(r => r.rule === bad.breaks && r.failures.length > 0))
+    if (!triggered) problems.push(`${agent}:${replay.name}: BAD_RUNS mutant did not trigger ${bad.breaks}`)
     goodMap[agent] = Array.from({ length: runsPer }, (_, run) => ({ ...g, run }))
     badMap[agent] = Array.from({ length: runsPer }, (_, run) => ({ ...b, run }))
   }
@@ -147,9 +153,10 @@ for (const replay of REPLAYS) {
   }
   for (const agent of AGENTS) {
     if (!gateBlocks(replay.name, [agent])) {
-      observedSingleEscapes.add(replay.name)
-      if (!KNOWN_SINGLE_HOST_ESCAPES.has(replay.name))
-        problems.push(`single-host (${agent}) mutation escape not in KNOWN_SINGLE_HOST_ESCAPES: ${replay.name}`)
+      const key = `${agent}:${replay.name}`
+      observedSingleEscapes.add(key)
+      if (!KNOWN_SINGLE_HOST_ESCAPES.has(key))
+        problems.push(`single-host mutation escape not in KNOWN_SINGLE_HOST_ESCAPES: ${key}`)
     }
   }
 }

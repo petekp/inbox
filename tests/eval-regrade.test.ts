@@ -1,35 +1,139 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { classifyFlip, formatFlipReport } from '../evals/regrade-report'
+import { classifyFlip, formatFlipReport, matchExpectedRuns, regradeExitCode } from '../evals/regrade-report'
 import { factsAfter, factsText } from '../evals/status-facts'
 import { NO_FACTS, piece } from '../evals/replays/builders'
 
-test('classifyFlip and formatFlipReport summarize every flip kind and detail line', () => {
-  expect(classifyFlip(true, true)).toBe('unchanged-pass')
-  expect(classifyFlip(false, false)).toBe('unchanged-fail')
-  expect(classifyFlip(true, false)).toBe('pass->fail')
-  expect(classifyFlip(false, true)).toBe('fail->pass')
-  const { lines, summary } = formatFlipReport('model', 'exact', [
-    { agent: 'claude', name: 'c1', run: 0, status: 'pass->fail', afterFailed: ['missing item'] },
-    { agent: 'claude', name: 'c2', run: 0, status: 'fail->pass', beforeFailed: ['old regex'] },
-    { agent: 'codex', name: 'c3', run: 0, status: 'unchanged-pass' },
-    { agent: 'codex', name: 'c4', run: 0, status: 'unchanged-fail', afterFailed: ['still bad'] },
-    { agent: 'agy', name: 'c5', run: 0, status: 'not-regradable', reason: 'caseInputs changed' },
-  ])
+test('classifyFlip, matchExpectedRuns, caveats, and regradeExitCode cover all flip kinds and completeness rules', () => {
+  expect(classifyFlip([], [])).toBe('unchanged-pass')
+  expect(classifyFlip(['a'], ['a'])).toBe('unchanged-fail')
+  expect(classifyFlip([], ['a'])).toBe('pass->fail')
+  expect(classifyFlip(['a'], [])).toBe('fail->pass')
+  expect(classifyFlip(['a'], ['b'])).toBe('changed')
+  expect(classifyFlip([], [], ['step 1 r: isOpportunity true -> false'])).toBe('changed')
+
+  const { lines, summary, flips, graded, incomplete } = formatFlipReport(
+    'model',
+    'migrate',
+    [
+      { agent: 'claude', name: 'c1', run: 0, status: 'pass->fail', afterFailed: ['missing item'] },
+      { agent: 'claude', name: 'c2', run: 0, status: 'fail->pass', beforeFailed: ['old regex'] },
+      { agent: 'claude', name: 'c3', run: 0, status: 'changed', beforeFailed: ['old'], afterFailed: ['new'] },
+      { agent: 'codex', name: 'c4', run: 0, status: 'unchanged-pass', incomplete: true },
+      { agent: 'codex', name: 'c5', run: 0, status: 'unchanged-fail', afterFailed: ['still bad'] },
+      { agent: 'agy', name: 'c6', run: 0, status: 'not-regradable', reason: 'caseInputs changed' },
+    ],
+    { dirtyRuns: 2, unverifiedPrompts: 1, unverifiedInputs: 3 },
+  )
   expect(summary).toEqual({
     'pass->fail': 1,
     'fail->pass': 1,
+    changed: 1,
     'unchanged-pass': 1,
     'unchanged-fail': 1,
     'not-regradable': 1,
   })
-  expect(lines[0]).toBe(
-    'Flip report (model, exact): 1 pass->fail, 1 fail->pass, 2 unchanged (1 pass, 1 fail), 1 not-regradable',
+  expect({ flips, graded, incomplete }).toEqual({ flips: 3, graded: 5, incomplete: 1 })
+  expect(lines[1]).toBe('Caveats (migrate): 2 dirty, 1 unverified prompts, 3 unverified inputs')
+
+  // Shared completeness: rejects empty expected, duplicates, and unexpected runs; surfaces missing as null.
+  expect(() => matchExpectedRuns([], [], new Set())).toThrow()
+  const seen = new Set<string>()
+  const m = matchExpectedRuns(
+    [
+      { agent: 'claude', name: 'c1', run: 0 },
+      { agent: 'claude', name: 'c1', run: 1 },
+    ],
+    [{ agent: 'claude', name: 'c1', run: 0 }],
+    seen,
   )
-  expect(lines.some(l => l.includes('pass->fail') && l.includes('missing item'))).toBe(true)
-  expect(lines.some(l => l.includes('fail->pass') && l.includes('old regex'))).toBe(true)
-  expect(lines.some(l => l.includes('not-regradable') && l.includes('caseInputs changed'))).toBe(true)
+  expect(m.map(x => x.saved !== null)).toEqual([true, false])
+  expect(() =>
+    matchExpectedRuns([{ agent: 'claude', name: 'c1', run: 0 }], [{ agent: 'claude', name: 'c1', run: 0 }], seen),
+  ).toThrow('duplicate')
+  expect(() =>
+    matchExpectedRuns([{ agent: 'claude', name: 'c1', run: 0 }], [{ agent: 'claude', name: 'c2', run: 0 }], new Set()),
+  ).toThrow('unexpected')
+
+  // Exit codes: 3 stopped > 2 zero/notRegradable > 4 exact flips > 1 failed > 2 incomplete > 0 pass.
+  expect(
+    regradeExitCode({
+      stopped: 'x',
+      mode: 'exact',
+      graded: 1,
+      notRegradable: 0,
+      incomplete: 0,
+      flips: 0,
+      failed: false,
+    }),
+  ).toBe(3)
+  expect(
+    regradeExitCode({
+      stopped: null,
+      mode: 'exact',
+      graded: 0,
+      notRegradable: 0,
+      incomplete: 0,
+      flips: 0,
+      failed: false,
+    }),
+  ).toBe(2)
+  expect(
+    regradeExitCode({
+      stopped: null,
+      mode: 'exact',
+      graded: 1,
+      notRegradable: 0,
+      incomplete: 0,
+      flips: 1,
+      failed: false,
+    }),
+  ).toBe(4)
+  expect(
+    regradeExitCode({
+      stopped: null,
+      mode: 'migrate',
+      graded: 1,
+      notRegradable: 0,
+      incomplete: 0,
+      flips: 1,
+      failed: false,
+    }),
+  ).toBe(0)
+  expect(
+    regradeExitCode({
+      stopped: null,
+      mode: 'exact',
+      graded: 1,
+      notRegradable: 0,
+      incomplete: 1,
+      flips: 0,
+      failed: false,
+    }),
+  ).toBe(2)
+  expect(
+    regradeExitCode({
+      stopped: null,
+      mode: 'exact',
+      graded: 1,
+      notRegradable: 0,
+      incomplete: 1,
+      flips: 0,
+      failed: true,
+    }),
+  ).toBe(1)
+  expect(
+    regradeExitCode({
+      stopped: null,
+      mode: 'exact',
+      graded: 1,
+      notRegradable: 0,
+      incomplete: 0,
+      flips: 0,
+      failed: false,
+    }),
+  ).toBe(0)
 })
 
 test('status facts render serves="some" cleanly and drop stale milestone refs on closed pieces across goal changes', () => {
@@ -59,7 +163,6 @@ test('status facts render serves="some" cleanly and drop stale milestone refs on
   const after = factsAfter(start, {
     goal: { text: 'Ship 2.6', match: '2\\.6', milestones: [] },
   })
-  // Closed piece from replaced goal loses dangling ms-old ref, while open piece keeps 'some'.
   expect(after.pieces.find(p => p.id === 'done-work')?.serves).toBeUndefined()
   expect(after.pieces.find(p => p.id === 'next-work')?.serves).toBe('some')
   expect(factsText(after)).not.toContain('ms-old')

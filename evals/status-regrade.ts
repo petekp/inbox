@@ -8,11 +8,18 @@ import { parseArgs } from 'node:util'
 import { regradeStatus } from './regrade-status'
 import type { RegradeMode } from './regrade-report'
 
-const { values, positionals } = parseArgs({
-  args: process.argv.slice(2),
-  allowPositionals: true,
-  options: { mode: { type: 'string', default: 'exact' } },
-})
+let values: { mode?: string }
+let positionals: string[]
+try {
+  ;({ values, positionals } = parseArgs({
+    args: process.argv.slice(2),
+    allowPositionals: true,
+    options: { mode: { type: 'string', default: 'exact' } },
+  }))
+} catch (error) {
+  console.error(`not graded: ${error instanceof Error ? error.message : String(error)}`)
+  process.exit(2)
+}
 if (values.mode !== 'exact' && values.mode !== 'migrate') {
   console.error(`not graded: unknown --mode ${values.mode}. Use exact or migrate.`)
   process.exitCode = 2

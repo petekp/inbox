@@ -35,6 +35,7 @@ export async function replayRecorded(
   agent: Agent,
   recorded: RecordedStep[],
   hash?: (text: string) => string,
+  requirePromptSha = false,
 ): Promise<StepResult[]> {
   if (recorded.length !== replay.steps.length) throw new Error('the replay has different steps')
   const pending = recorded.flatMap((step, i) =>
@@ -69,8 +70,12 @@ export async function replayRecorded(
       const sent = deliveredAnswers(original)
       if (sent.length !== call.answers.length || sent.some((answer, j) => answer !== call.answers[j]))
         throw new Error('the step received different answers')
-      if (hash && original.promptSha && call.promptSha && original.promptSha !== call.promptSha)
-        throw new Error('the step sent a different prompt (promptSha mismatch)')
+      if (hash) {
+        if (requirePromptSha && typeof original.promptSha !== 'string')
+          throw new Error('the step is missing promptSha while other calls recorded it')
+        if (original.promptSha && call.promptSha && original.promptSha !== call.promptSha)
+          throw new Error('the step sent a different prompt (promptSha mismatch)')
+      }
       return call.kind === 'status' ? { ...original, appliedStatus: call.appliedStatus } : original
     })
     return { ...step, calls }

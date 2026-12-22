@@ -11,18 +11,25 @@ import { regradeStatus } from './regrade-status'
 
 const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
 
-const { values, positionals } = parseArgs({
-  args: process.argv.slice(2),
-  allowPositionals: true,
-  options: {
-    mode: { type: 'string', default: 'exact' },
-  },
-})
+let values: { mode?: string }
+let positionals: string[]
+try {
+  ;({ values, positionals } = parseArgs({
+    args: process.argv.slice(2),
+    allowPositionals: true,
+    options: {
+      mode: { type: 'string', default: 'exact' },
+    },
+  }))
+} catch (error) {
+  console.error(`not graded: ${error instanceof Error ? error.message : String(error)}`)
+  process.exit(2)
+}
 
 const [suite, ...paths] = positionals
 const mode = values.mode
 if (suite !== 'model' && suite !== 'agent' && suite !== 'status') {
-  console.error(`Usage: ./scripts/eval.sh --regrade <model|agent|status> [--mode exact|migrate] <receipt...>`)
+  console.error('Usage: ./scripts/eval.sh --regrade <model|agent|status> [--mode exact|migrate] <receipt...>')
   process.exit(2)
 }
 if (mode !== 'exact' && mode !== 'migrate') {
