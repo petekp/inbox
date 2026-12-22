@@ -24,7 +24,9 @@ fi
 old_ifs="$IFS"; IFS=:
 for d in $dirs; do
   if [ -f "$d/config.yml" ]; then
-    awk '/^[[:space:]]*[^[:space:]#][^:]*:[[:space:]]*$/ || /^[[:space:]]*ssh_host:/' "$d/config.yml"
+    awk '/^[[:space:]]*[^[:space:]#][^[:space:]]*:([[:space:]]*|[[:space:]]+#.*)$/ || /^[[:space:]]*ssh_host:/ {
+      sub(/[[:space:]]+#.*$/, ""); print
+    }' "$d/config.yml"
     exit 0
   fi
 done
