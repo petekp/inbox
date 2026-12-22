@@ -121,7 +121,7 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
         isSelected: asks.ui.selectedKey === scopedAskId(askRow),
         actions: asks.actions,
         entry: asks.lookup(askRow.sessionKey),
-        age: shortAgo(Math.max(0, asks.now - askRow.ask.at)),
+        age: askRow.ask.at > 0 ? shortAgo(Math.max(0, asks.now - askRow.ask.at)) : null,
         context: null,
         depth,
         tree,

@@ -1,6 +1,6 @@
 import { hostname } from 'node:os'
 import type { SessionKey, SessionRole, SessionState, SessionSummary } from '../../core/domain/session-tree'
-import { herdrSessionTitle, sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
+import { sessionDisplayName, sessionKeyOf } from '../../core/domain/session-tree'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import type { Unreadable } from '../../core/remote/unreadable'
@@ -58,19 +58,6 @@ export function compareDirectoryEntries(a: DirectoryEntry, b: DirectoryEntry): n
   if (rankDiff !== 0) return rankDiff
   if (a.asks !== b.asks) return b.asks - a.asks
   return a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
-}
-
-/** Resolves a Herdr terminal display name from explicit label, single-session tab, or title. */
-export function herdrTerminalName(terminal: Terminal, sharedTab: boolean): string {
-  return herdrSessionTitle({
-    explicitTitle: terminal.labels?.['inbox.title'],
-    where: terminal.labels?.['where'],
-    title: terminal.title,
-    name: terminal.name,
-    programName: terminal.status?.app,
-    sharedTab,
-    fallback: 'Agent session',
-  })
 }
 
 export function emptyFederatedSummary(o: {

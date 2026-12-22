@@ -163,11 +163,14 @@ function createDriver(initial: Partial<ConnectionInput> = {}, initialDrafts: Dra
       lastDirMessage: message,
     })
   const settleDirSuccess = (dirError = '') => {
-    Object.assign(state, clearDirErr, { dirPending: false, dirCurrent: true, dirError })
-    if (!dirError.includes('Showing the last loaded sessions.')) {
-      Object.assign(state, { lastDirReason: '', lastDirMessage: '' })
-      if (state.selectedSession === '') state.retryStep = 0
-    }
+    Object.assign(state, clearDirErr, {
+      dirPending: false,
+      dirCurrent: true,
+      dirError,
+      lastDirReason: '',
+      lastDirMessage: '',
+    })
+    if (state.selectedSession === '' && !dirError.includes('Showing the last loaded sessions.')) state.retryStep = 0
   }
   const setVisible = (visible: boolean) => {
     const returning = visible && !state.pageVisible
@@ -537,8 +540,18 @@ test('gates receipt polling and preserves drafts across outages, retries, and fo
   expect(driver.drafts[0]?.text).toBe('Ship option B with the migration check.')
 })
 
-test('names the newest session-list failure after an earlier refusal', () => {
-  const refused = { ...LIVE, lastDirReason: 'access-refused', lastDirMessage: 'This device cannot access this Inbox.' }
+test('newest session-list failure wins in both orders between cached outage and access refusal', () => {
   const offlineList = "Can't reach your Mac. Showing the last loaded sessions."
-  expect(createDriver({ ...refused, dirError: offlineList }).view().dirError).toBe(offlineList)
+  const denied = 'This device cannot access this Inbox.'
+  const driver = createDriver({ selectedSession: '' })
+  driver.settleDirSuccess(offlineList)
+  expect(driver.view()).toMatchObject({ label: 'Disconnected', dirError: offlineList, readError: offlineList })
+  driver.refreshInbox()
+  driver.settleDirFailure('access-refused', denied)
+  expect(driver.view()).toMatchObject({ label: 'No access', dirError: denied, readError: denied })
+  driver.advance(RETRY_FAST_MS)
+  expect(driver.state).toMatchObject({ dirPending: true, dirFailed: false })
+  expect(driver.view()).toMatchObject({ label: 'No access', dirError: denied, readError: denied })
+  driver.settleDirSuccess(offlineList)
+  expect(driver.view()).toMatchObject({ label: 'Disconnected', dirError: offlineList, readError: offlineList })
 })

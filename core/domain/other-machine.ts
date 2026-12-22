@@ -2,9 +2,15 @@ import { isAbsolutePathOn, joinPath } from './local-paths'
 
 /**
  * The Herdr machine a session runs on, when a look on another computer shows it, the folder its relative paths
- * start from, when its host names one, and whether its host saves the opens and copies the look ran as a press's result.
+ * start from, when its host names one, whether its host saves the opens and copies the look ran as a press's result,
+ * and whether the look itself can read files from that machine (as Exact's bridge does via file snapshots).
  */
-export type OtherMachine = { name: string; projectFolder: string | null; recordsLookCopies: boolean }
+export type OtherMachine = {
+  name: string
+  projectFolder: string | null
+  recordsLookCopies: boolean
+  canOpenFiles?: boolean
+}
 
 /**
  * A host that names the computer a link opens on: `localhost` and names under it, 127.0.0.0/8, 0.0.0.0, [::1] and

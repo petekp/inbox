@@ -214,14 +214,20 @@ describe('scoped-view grouping & sub-lineage', () => {
       state: 'waiting',
       asks: [ask({ id: 'perm-new', kind: 'permission', title: 'Allow write?', options: [], rec: null, at: 950 })],
     })
+    const urgentUnknown = makeSummary({
+      sessionId: 'u3',
+      name: 'Runner C',
+      state: 'waiting',
+      asks: [ask({ id: 'perm-unknown', kind: 'permission', title: 'Allow test?', options: [], rec: null, at: 0 })],
+    })
 
     const view = buildScopedView({
-      summaries: [taskOnly, mixed, olderQuestionOnly, urgentOlder, urgentNewer],
+      summaries: [taskOnly, mixed, olderQuestionOnly, urgentOlder, urgentNewer, urgentUnknown],
       scope: { kind: 'all' },
     })
 
     expect(groupScopedAsks(view.asks, { kind: 'all' }).map(g => [g.title, g.rows.map(r => r.ask.id)])).toEqual([
-      ['Needs you now', ['perm-new', 'stop-old']],
+      ['Needs you now', ['perm-unknown', 'perm-new', 'stop-old']],
       ['Catalog', ['q-new', 'q-old', 'q-design', 't-mid']],
       ['Priority', ['q-prio']],
       ['Preview', ['t-new', 't-old']],

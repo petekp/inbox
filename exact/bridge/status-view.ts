@@ -18,6 +18,7 @@ import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-go
 import { hasTreeDown, milestoneRows, shownMilestones, unfoldedRows } from '../../core/view/status-folds'
 import { goalKeyPlan, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
+import type { EmptyTab } from '../../core/view/empty-tab'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
 import { seenWorkIds, WAS_PREFIX } from '../../core/view/status-page'
@@ -52,6 +53,7 @@ export function projectStatus(
     actions: readonly string[]
   },
   offer: (id: string) => string = () => '',
+  empty: EmptyTab | null = null,
 ) {
   const unfolded = (id: string) => options.folds.includes(id)
   const collapsed = (id: string) => options.collapsed.includes(id)
@@ -254,25 +256,28 @@ export function projectStatus(
     command.allowed.set(token, { press, disabled: !supported })
     return { ...result, key: token, disabled: !supported }
   }
-  const statusHeadingActions = goalKeyPlan(page).map(mapGoalKey)
+  const goalKeys = empty?.under?.is === 'set-goal' ? empty.under.keys : goalKeyPlan(page)
+  const statusHeadingActions = goalKeys.map(mapGoalKey)
   const projection = {
     statusGoalHint: GOAL_FIELD.placeholder,
     statusGoalKey: statusHeadingActions.find(a => a.action === 'type-goal' && !a.disabled)?.key ?? '',
     statusSubmitLabel: goalSubmitLabel(page),
-    statusLabel: goal?.label ?? GOAL_HEADING,
-    statusMark: goal?.mark?.mark ?? '',
-    statusMarkColor: goal?.mark ? toneColor(goal.mark.tone) : toneColor(),
-    statusHasGoal: goal !== null,
-    statusIsMet: goal?.isMet ?? false,
-    statusTitle: goal?.text ?? NO_GOAL_TEXT,
-    statusDetail: '',
-    statusNotes: goalNotes(goal).map(n => ({ kind: n.kind, text: n.kind === 'was' ? WAS_PREFIX + n.text : n.text })),
+    statusLabel: empty ? '' : (goal?.label ?? GOAL_HEADING),
+    statusMark: empty ? '' : (goal?.mark?.mark ?? ''),
+    statusMarkColor: !empty && goal?.mark ? toneColor(goal.mark.tone) : toneColor(),
+    statusHasGoal: !empty && goal !== null,
+    statusIsMet: !empty && (goal?.isMet ?? false),
+    statusTitle: empty ? empty.title : (goal?.text ?? NO_GOAL_TEXT),
+    statusDetail: empty ? (empty.hint ?? '') : '',
+    statusNotes: empty
+      ? []
+      : goalNotes(goal).map(n => ({ kind: n.kind, text: n.kind === 'was' ? WAS_PREFIX + n.text : n.text })),
     /** Exact's schema 3 decoder needs every field it was built with, so the retired goal offer's fields stay, empty. */
     statusOffer: '',
     statusHeadingActions,
     statusOfferActions: [],
     statusActions: statusHeadingActions,
-    statusRows: rows,
+    statusRows: empty ? [] : rows,
   }
   return { ...projection, statusVersion: renderVersion(projection) }
 }

@@ -71,8 +71,8 @@ function toSummaryRowFeedback(row: RowView, s: Session): SummaryRowFeedback | nu
 
 function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: OpenDialog | null): SummaryAsk {
   const item = row.item
-  const underAsk = item?.context ?? item?.instructions
   const isDialog = row.type === 'dialog'
+  const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null)
   const isPermission = isDialog && (openDialog?.kind === 'permission' || row.id.startsWith('dialog:permission:'))
   const kind: SummaryAsk['kind'] = isPermission
     ? 'permission'
@@ -98,7 +98,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
     isDesignChoice: item?.kind === 'question' && item.isDesignChoice === true && item.options.length >= 2,
     desktopOnly,
-    at: row.at ?? s.presence.lastReplyAt ?? 0,
+    at: isDialog ? (row.at ?? 0) : (row.at ?? s.presence.lastReplyAt ?? 0),
     holdsUp: holdsUpSubjectsOf(s, row.id),
     actions: row.actions.map(a => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,

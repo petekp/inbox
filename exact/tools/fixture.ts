@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fixtureSession } from './fixture-state'
 import { isClientId } from '../../core/domain/client-features'
 import type { ClientId } from '../../core/domain/client-features'
+import { isHooksTrust } from '../../core/view/hooks-trust'
 import { previewPageText } from '../../core/domain/option-previews'
 import { publishSession, pressDrainer, startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { pressFolder } from '../../core/remote/herdr'
@@ -33,21 +34,37 @@ const agentNames: Record<ClientId, string> = {
 }
 const agent = agentNames[agentHost]
 const programs: Record<ClientId, string> = { 'claude-code': 'claude', codex: 'codex', omp: 'omp', antigravity: 'agy' }
+const terminalTitle = process.env.INBOX_FIXTURE_LONG_AGES === '1' ? '✳ Release planning · Claude' : 'Release planning'
+const isSharedTab = process.env.INBOX_FIXTURE_SHARED_TAB === '1'
+const sharedTabLabels = { 'herdr.tab': 'tb1', where: 'visor / Docs work' }
 const terminal = {
   address: 't1',
   created_ms: 1_700_000_000_000,
   name: 'sample-agent',
-  title: 'Release planning',
+  title: terminalTitle,
   state: 'live',
   foreground: { argv: [programs[agentHost]] },
-  status: { app: agentHost, state: 'done' },
-  labels: { 'inbox.session': session, 'inbox.title': 'Release planning' },
+  status: { app: agentHost, state: process.env.INBOX_FIXTURE_OPEN_DIALOG === '1' ? 'blocked' : 'done' },
+  labels: isSharedTab
+    ? { 'inbox.session': session, ...sharedTabLabels }
+    : { 'inbox.session': session, 'inbox.title': terminalTitle },
 }
+const terminals = isSharedTab
+  ? [
+      terminal,
+      {
+        ...terminal,
+        address: 't2',
+        title: 'Write the docs',
+        labels: { 'inbox.session': 'neighbor', ...sharedTabLabels },
+      },
+    ]
+  : [terminal]
 await mkdir(bin, { recursive: true })
 await mkdir(join(appHome, 'inbox/sessions'), { recursive: true })
 await writeFile(
   join(bin, 'hc'),
-  `#!${process.execPath}\nconst terminal=${JSON.stringify(terminal)};\nfor await(const line of console){if(!line.trim())continue;const r=JSON.parse(line);const result=r.method==='terminal.list'?{terminals:[terminal]}:r.method==='machine.list'?{machines:[]}:terminal;console.log(JSON.stringify({jsonrpc:'2.0',id:r.id,result}));}\n`,
+  `#!${process.execPath}\nconst terminals=${JSON.stringify(terminals)};const terminal=terminals[0];\nfor await(const line of console){if(!line.trim())continue;const r=JSON.parse(line);const result=r.method==='terminal.list'?{terminals}:r.method==='machine.list'?{machines:[]}:terminal;console.log(JSON.stringify({jsonrpc:'2.0',id:r.id,result}));}\n`,
 )
 await chmod(join(bin, 'hc'), 0o700)
 await writeFile(
@@ -70,6 +87,26 @@ if (process.env.INBOX_FIXTURE_STOPPED === '1')
     ...{ kind: 'api-error', apiError: { cause: 'overloaded', text: null }, detail: 'overloaded_error' },
     ...{ resets: null, at: Date.now() - 60_000 },
   }
+if (process.env.INBOX_FIXTURE_LONG_AGES === '1') {
+  const aged = state.ledger.items.find(item => item.kind === 'question')
+  if (aged) {
+    aged.at = Date.now() - 7 * 24 * 60 * 60_000
+    aged.ask = 'Choose **gesture** for `exact` preview?'
+    aged.recReason = 'Works cleanly with **touch** and `keyboard`.'
+  }
+  const finding = state.ledger.findings[0]
+  if (finding) {
+    finding.at = Date.now() - 3 * 60 * 60_000
+    finding.title = 'Fix `shortAgo` on **scoped** findings'
+  }
+}
+if (process.env.INBOX_FIXTURE_QUIET_STATUS === '1' && state.ledger.overview) {
+  state.ledger.overview.quietCalls = 6
+  state.ledger.overview.changedAt = Date.now() - 25 * 60_000
+}
+if (process.env.INBOX_FIXTURE_EMPTY_STATUS === '1') {
+  state.ledger.overview = null
+}
 await writeFile(join(root, 'sample-note.txt'), 'A private fixture note.')
 await writeFile(
   join(root, 'sample-comparison.html'),
@@ -131,7 +168,15 @@ built.host.deliver = async (_s, text) => {
 const files = {
   write: async (path: string, text: string) => {
     await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, text)
+    let out = text
+    if (process.env.INBOX_FIXTURE_TRIMMED === '1') {
+      try {
+        const parsed = JSON.parse(text) as Record<string, unknown>
+        if (parsed && typeof parsed === 'object' && 'format' in parsed)
+          out = JSON.stringify({ ...parsed, trimmed: true })
+      } catch {}
+    }
+    await writeFile(path, out)
   },
   move: rename,
   remove: async (path: string) => {
@@ -141,6 +186,9 @@ const files = {
     await rm(path, { force: true, recursive: true })
   },
 }
+const fixtureHooksTrust = isHooksTrust(process.env.INBOX_FIXTURE_HOOKS_TRUST)
+  ? process.env.INBOX_FIXTURE_HOOKS_TRUST
+  : undefined
 async function publish() {
   const log = await commandsOf(commands, state)
   await publishSession(
@@ -157,6 +205,11 @@ async function publish() {
       remoteHistoryAfter: log.floor,
       receipts: remoteReceipts(log),
       viewers: remoteViewerReceipts(viewers.peek(session)),
+      ...(process.env.INBOX_FIXTURE_OPEN_DIALOG === '1'
+        ? { openDialog: 'permission' as const, openDialogText: 'npm test' }
+        : {}),
+      ...(process.env.INBOX_FIXTURE_SEND_HELD === '1' ? { isSendHeld: true } : {}),
+      ...(fixtureHooksTrust ? { hooksTrust: fixtureHooksTrust } : {}),
     },
     state,
     () => {},

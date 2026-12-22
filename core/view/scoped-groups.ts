@@ -59,17 +59,23 @@ function scopedGroupKey(
 
 const askKindRank = (kind: ScopedAskRow['ask']['kind']): number => (kind === 'task' ? 1 : 0)
 
-function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
-  const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind)
-  if (kindDiff !== 0) return kindDiff
-  if (a.tier !== b.tier) return a.tier - b.tier
+function compareAskRecency(a: ScopedAskRow, b: ScopedAskRow): number {
+  const aUnknown = a.ask.at <= 0
+  const bUnknown = b.ask.at <= 0
+  if (aUnknown !== bUnknown) return aUnknown ? -1 : 1
   if (a.ask.at !== b.ask.at) return b.ask.at - a.ask.at
   return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id)
 }
 
+function compareGroupedAsks(a: ScopedAskRow, b: ScopedAskRow): number {
+  const kindDiff = askKindRank(a.ask.kind) - askKindRank(b.ask.kind)
+  if (kindDiff !== 0) return kindDiff
+  if (a.tier !== b.tier) return a.tier - b.tier
+  return compareAskRecency(a, b)
+}
+
 function compareUrgentAsks(a: ScopedAskRow, b: ScopedAskRow): number {
-  if (a.ask.at !== b.ask.at) return b.ask.at - a.ask.at
-  return a.sessionKey.localeCompare(b.sessionKey) || a.ask.id.localeCompare(b.ask.id)
+  return compareAskRecency(a, b)
 }
 
 function compareGroupedFindings(a: ScopedFindingRow, b: ScopedFindingRow): number {

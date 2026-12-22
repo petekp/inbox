@@ -40,3 +40,9 @@ export const drawnSpans = (text: string): DrawnSpan[] =>
   parseInline(text).flatMap(span =>
     span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true as const }] : [span],
   )
+
+/** The readable text of `text` without inline markdown markers, for surfaces that render plain strings. */
+export const plainInline = (text: string): string =>
+  parseInline(text)
+    .map(span => span.text)
+    .join('')

@@ -25,7 +25,7 @@ export function lastThere(last: LastAction | undefined, row: Row): LastAction | 
     (last.kind === 'local'
       ? hostLabel === last.text
       : result.action === action && result.parts.some(p => p.kind === 'open'))
-  const isDrawnOtherwise = action === 'previews' || matchesStep
+  const isDrawnOtherwise = (action === 'previews' && !row.otherMachine.canOpenFiles) || matchesStep
   if (!isDrawnOtherwise) return last
   const error = result.parts.find(p => p.error !== null)?.error ?? null
   const press = step === null ? { action: 'previews' } : { action: 'step', step }

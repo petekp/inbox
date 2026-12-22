@@ -17,6 +17,9 @@ import { activeBinding, boundTerminal } from './binding'
 import type { HostBinding } from './binding'
 import type { Result } from '../app.contract'
 import { notTakingPressesBanner } from '../../core/view/press-reading'
+import { isHooksTrust } from '../../core/view/hooks-trust'
+import { listTerminals } from './core'
+import { terminalNamer } from './terminal-name'
 
 type Snapshot = Omit<Result<'loadInbox'>, 'key' | 'readOnly' | 'connectionState' | 'rowVersion'>
 type AllowedPress = AllowedAction
@@ -72,7 +75,21 @@ export async function currentView(
       notTakingPresses: read.isNotTakingPresses
         ? notTakingPressesBanner(read.envelope.agent, read.envelope.host, session)
         : null,
-      name: terminal.labels['inbox.title'] || terminal.title || terminal.name || 'Agent session',
+      openDialog: read.openDialog,
+      isReadFailed: read.isReadFailed,
+      turnReadFailedAt: read.turnReadFailedAt,
+      isSendHeld: read.isSendHeld,
+      isTrimmed: read.isTrimmed,
+      hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
+      otherMachine: binding.machine
+        ? {
+            name: binding.machine,
+            projectFolder: read.projectFolder,
+            recordsLookCopies: read.recordsLookCopies,
+            canOpenFiles: true,
+          }
+        : null,
+      name: terminalNamer(await listTerminals(binding), binding.source)(terminal),
       connected: terminal.state === 'live',
       waiting: terminal.status?.state === 'waiting',
       writtenAt: read.envelope.writtenAt,

@@ -104,12 +104,12 @@ export function planConnection([input]: [ConnectionInput]): ConnectionView {
       : input.lastInboxMessage
 
   const cachedDirFailure = input.dirError.includes(CACHED_DIRECTORY_MARKER)
-  const effectiveDirReason = input.dirFailed ? input.dirFailReason : cachedDirFailure ? '' : input.lastDirReason
+  const effectiveDirReason = input.dirFailed ? input.dirFailReason : input.lastDirReason
   const effectiveDirMessage = input.dirFailed
     ? input.dirFailMessage
-    : cachedDirFailure || input.lastDirMessage === ''
-      ? input.dirError
-      : input.lastDirMessage
+    : input.lastDirMessage !== ''
+      ? input.lastDirMessage
+      : input.dirError
 
   const hasInboxFailure =
     input.inboxFailed || isCachedFailure || input.lastInboxReason !== '' || input.lastInboxMessage !== ''
