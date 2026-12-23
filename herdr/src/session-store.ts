@@ -1,5 +1,5 @@
 import type { SessionSummary } from '../../core/domain/session-tree'
-import type { SessionView, UndrawableView } from '../../core/view/session-view'
+import type { SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
@@ -8,12 +8,9 @@ import { CutTries, ownStep } from './own-step'
 import { fileNameOf, UNCHANGED, type PlaceRead, type ReadClock } from './place'
 import type { Read, SummaryFacts } from './provider-summary'
 import { heldAfter, type Held, type HeldRead, type Unreachable } from './reads'
-import { drawableReadView, readView, undrawableReadView } from './screen'
+import { drawableReadView, undrawableReadView } from './screen'
 
 type Viewed = Pick<StoredSession, 'readable' | 'view' | 'viewEndsAt'>
-
-/** A view of `read` at `now` whose text is not yet drawable. */
-type StartedView = { read: Read; now: number; view: UndrawableView }
 
 const NO_VIEW: Viewed = { readable: null, view: null, viewEndsAt: null }
 
@@ -33,8 +30,10 @@ export class StoredSession {
   /** The last summary made of `view`, and what it was made from. */
   summary: { view: SessionView; unreachable: Unreachable | null; facts: SummaryFacts; summary: SessionSummary } | null =
     null
-  /** When the file may be read again after Herdr cut off the work on it. The file is named as `fileNameOf` names it. */
+  /** When a new file may be tried again after Herdr cut off the work on it, by the name `fileNameOf` gives it. */
   readonly tries = new CutTries<string | null>()
+  /** The same for building the view of `readable` again. */
+  private readonly agedViewTries = new CutTries<string | null>()
   private started = 0
   private newest = 0
 
@@ -47,9 +46,9 @@ export class StoredSession {
 
   /**
    * Keeps what read `number` gave, unless a read that started after it has ended, or `isNewest` says no. `held` gives
-   * the read the caller compares with, since another pane can have kept the same file meanwhile. Building the view and
-   * making its text drawable each run in a step of their own. A session Herdr cuts off keeps what it had until `tries`
-   * says its file is due again.
+   * the read the caller compares with, since another pane can have kept the same file meanwhile. A new file is kept once
+   * its view is built. Any other answer needs no build, so it is kept at once. Then it builds the kept view again when
+   * the clock has changed it.
    */
   async endRead(
     number: number,
@@ -58,58 +57,61 @@ export class StoredSession {
     held: () => HeldRead | null,
     isNewest: () => boolean,
   ): Promise<void> {
-    const gotFile = got.is === 'read' ? fileNameOf(got) : null
-    const toKeep = () => (gotFile !== null && gotFile === fileNameOf(held()) ? UNCHANGED : got)
-    const keep = (started: StartedView | null) => {
-      if (number < this.newest || !isNewest()) return
+    const isCurrent = () => number >= this.newest && isNewest()
+    const keep = (answer: PlaceRead, viewed: Partial<Viewed> = {}) => {
+      if (!isCurrent()) return
       this.newest = number
-      this.take(toKeep(), Date.now(), started)
+      this.hold(answer, viewed)
     }
-    const viewed = this.viewedBy(toKeep(), Date.now())
-    if (viewed === null) return keep(null)
-    const file = fileNameOf(viewed)
-    if (!this.tries.isDue(file, Date.now())) return
-    const started = await ownStep(() => this.startView(toKeep(), Date.now()), clock)
-    const kept = started && (await ownStep(() => keep(started.value), clock))
-    if (kept === null) this.tries.cutOff(file, Date.now())
-    else this.tries.finished()
-  }
-
-  /** The read `take` builds a view of for `got`, or null when it builds none. */
-  private viewedBy(got: PlaceRead, now: number): Read | null {
-    if (got.is === 'read') return got
-    return this.isViewOver(now) ? this.readable : null
-  }
-
-  private startView(got: PlaceRead, now: number): StartedView | null {
-    const read = this.viewedBy(got, now)
-    return read && { read, now, view: undrawableReadView(read, now, NO_HOLDS, {}, this.machine) }
-  }
-
-  private isViewOver(now: number): boolean {
-    return this.viewEndsAt !== null && this.viewEndsAt <= now
+    const file = got.is === 'read' ? fileNameOf(got) : null
+    const isHeldAlready = () => file !== null && file === fileNameOf(held())
+    if (got.is !== 'read') keep(got)
+    else if (isHeldAlready()) keep(UNCHANGED)
+    else await this.buildView(got, this.tries, clock, viewed => (isHeldAlready() ? keep(UNCHANGED) : keep(got, viewed)))
+    const { readable, viewEndsAt } = this
+    const isViewOver = viewEndsAt !== null && viewEndsAt <= Date.now()
+    if (readable === null || !isViewOver || !isCurrent()) return
+    await this.buildView(readable, this.agedViewTries, clock, viewed => {
+      if (this.readable !== readable) return
+      Object.assign(this, viewed)
+      this.revision++
+    })
   }
 
   /**
-   * Changes nothing until the view is built, since Herdr can stop a build that takes too long. It finishes the view
-   * `started` holds when that is of the same read.
+   * Builds the view of `read` and makes its text drawable, each in a step of its own. The second step ends with `keep`,
+   * so a build Herdr cuts off changes nothing. `tries` says when the file is due again.
    */
-  take(got: PlaceRead, now: number, started: StartedView | null = null): void {
-    const next = heldAfter(this.held, got, this.machine, now)
-    if (next === null && !this.isViewOver(now)) return
-    const read = next?.read ?? this.readable
-    const built = read?.is === 'read' ? this.built(read, now, started) : read?.is === 'missing' ? NO_VIEW : {}
-    Object.assign(this, built)
-    this.revision++
-    if (next === null) return
-    this.held = next
-    this.heldChanges++
+  private async buildView(
+    read: Read,
+    tries: CutTries<string | null>,
+    clock: ReadClock,
+    keep: (viewed: Viewed) => void,
+  ): Promise<void> {
+    const file = fileNameOf(read)
+    if (!tries.isDue(file, Date.now())) return
+    const started = await ownStep(() => {
+      const now = Date.now()
+      return { now, undrawable: undrawableReadView(read, now, NO_HOLDS, {}, this.machine) }
+    }, clock)
+    const finished =
+      started &&
+      (await ownStep(() => {
+        const { now, undrawable } = started.value
+        const view = drawableReadView(read, undrawable)
+        keep({ readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) })
+      }, clock))
+    if (finished === null) tries.cutOff(file, Date.now())
+    else tries.finished()
   }
 
-  private built(read: Read, now: number, started: StartedView | null): Viewed {
-    const isStarted = started?.read === read
-    const view = isStarted ? drawableReadView(read, started.view) : readView(read, now, NO_HOLDS, {}, this.machine)
-    return { readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, isStarted ? started.now : now) }
+  private hold(got: PlaceRead, viewed: Partial<Viewed>): void {
+    const next = heldAfter(this.held, got, this.machine, Date.now())
+    if (next === null) return
+    Object.assign(this, next.read?.is === 'missing' ? NO_VIEW : viewed)
+    this.held = next
+    this.revision++
+    this.heldChanges++
   }
 
   /** Shows what `other` holds until its own first read, as when a label first names the app home of a session. */

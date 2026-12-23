@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, expect, mock, setSystemTime, spyOn, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
@@ -39,17 +39,18 @@ function fileAsking(sessionId: string, ask: string): string {
 }
 
 function world(ids: string[], machine = '') {
-  const files = new Map(ids.map(id => [`/app/inbox/sessions/${id}.json`, fileAsking(id, `Ship ${id}?`)]))
+  const pathOf = (id: string) => `/app/inbox/sessions/${id}.json`
+  const files = new Map(ids.map(id => [pathOf(id), fileAsking(id, `Ship ${id}?`)]))
+  let isAnswering = true
   const calls = {
     appHome: () => '/app',
     home: () => '/home',
     readTextFile: async (path: string) => files.get(path) ?? null,
     writeTextFile: async () => null,
-    exec: async (_: string, args: readonly string[]) => ({
-      code: 0,
-      stdout: `${files.get(args.at(-1) ?? '')?.length} 42 file`,
-      stderr: '',
-    }),
+    exec: async (_: string, args: readonly string[]) => {
+      if (!isAnswering) throw new Error('no answer')
+      return { code: 0, stdout: `${Bun.hash(files.get(args.at(-1) ?? '') ?? '')} 42 file`, stderr: '' }
+    },
     hc: async () => ({ code: 0, stdout: '', stderr: '' }),
   }
   const io = {
@@ -70,7 +71,15 @@ function world(ids: string[], machine = '') {
   }))
   provider.syncTerminals(terminals, NOW)
   return {
-    publish: (id: string, ask: string) => files.set(`/app/inbox/sessions/${id}.json`, fileAsking(id, ask)),
+    publish: (id: string, ask: string) => files.set(pathOf(id), fileAsking(id, ask)),
+    remove: (id: string) => files.delete(pathOf(id)),
+    answer: (isNow: boolean) => (isAnswering = isNow),
+    stored: () => {
+      const [summary] = provider.list(clock).summaries
+      const entry = summary && provider.entryOf(summary.sessionKey)
+      if (!entry) throw new Error('no session listed')
+      return entry.stored
+    },
     refresh: (hooks: ReadHooks = {}) => provider.refresh(RUNNING_CLOCK, true, Date.now(), hooks),
     provider,
     asks: () => provider.list(clock).summaries.flatMap(s => s.asks.map(a => a.title)),
@@ -126,12 +135,11 @@ for (const [work, cut] of Object.entries(CUTS))
 test('no terminal control in a file or a machine name reaches the view a read keeps', async () => {
   const [esc, csi, del] = [27, 155, 127].map(code => String.fromCharCode(code)) as [string, string, string]
   const words = `and \\${'u001B'} in file:///tmp/a%1b%C2%9b`
-  const { provider, publish, refresh } = world(['s1'], `b${esc}[1mox/`)
+  const { stored, publish, refresh } = world(['s1'], `b${esc}[1mox/`)
   publish('s1', `Run ${esc}[31mit${csi}2J now${del} ${words}`)
   await refresh()
-  const [summary] = provider.list(NOW).summaries
-  const view = summary && provider.entryOf(summary.sessionKey)?.view
-  const [question] = view?.needsYou.questions ?? []
+  const [question] = stored().view?.needsYou.questions ?? []
+
   expect(question?.title).toBe(`Run it now ${words}`)
   expect(question?.otherMachine?.name).toBe('box')
 })
@@ -150,6 +158,47 @@ test('a page Herdr cuts off while it hears of a read is told of that read again'
   expect(asks()).toEqual(['Ship s1?'])
 })
 
+type Panel = Awaited<ReturnType<typeof openPanel>>
+const refreshOf = (panel: Panel['panel'], cx: Panel['cx']) =>
+  panel.scopes.provider.refresh(RUNNING_CLOCK, true, Date.now(), panel.readHooks(cx as never))
+
+test('the open page builds the view of a change again after Herdr cut that off', async () => {
+  const { panel, cx } = await openPanel()
+  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW + 1 }
+  sessionFiles.set(
+    'here /app/inbox/sessions/s1.json',
+    JSON.stringify(herdrEnvelope(source, demoSession(NOW + 1, AGENT))),
+  )
+  const prepares = spyOn(panel.page.viewCache, 'prepare').mockImplementationOnce(() => cutOff())
+  for (const count of [1, 2, 2]) {
+    later(REFRESH_MS)
+    await refreshOf(panel, cx)
+    expect(prepares).toHaveBeenCalledTimes(count)
+  }
+})
+
+test('the open page hears how a press went after Herdr cut it off as it heard', async () => {
+  const { panel, cx } = await openPanel()
+  panel.page.apply([{ type: 'press', press: { action: 'dismiss', id: 'd13' }, by: 'key' } as never], cx as never)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const { queue } = panel.page
+  const [out] = queue.outs
+  if (!out) throw new Error('the press is not out')
+  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW + 1 }
+  const lastPress = { id: out.pressId, outcome: 'refused', why: 'This changed before your press' }
+  sessionFiles.set(
+    'here /app/inbox/sessions/s1.json',
+    JSON.stringify({ ...herdrEnvelope(source, demoSession(NOW, AGENT)), lastPress }),
+  )
+  const settled = spyOn(panel.page, 'settled').mockImplementationOnce(() => cutOff())
+  for (const isUnheard of [true, false]) {
+    later(REFRESH_MS)
+    await refreshOf(panel, cx)
+    expect(queue.holdsPresses('session')).toBe(isUnheard)
+  }
+  expect(settled).toHaveBeenCalledTimes(2)
+})
+
 test('the open page moves on from a row its agent closed, though Herdr first cut it off as it heard', async () => {
   const { panel, cx, paint } = await openPanel()
   panel.page.apply([{ type: 'select', tab: 'needsYou', id: 'd13', by: 'key' }], cx as never)
@@ -161,7 +210,7 @@ test('the open page moves on from a row its agent closed, though Herdr first cut
   const hearing = spyOn(panel, 'tookRead').mockImplementationOnce(() => cutOff())
   for (const refreshes of [1, 2]) {
     later(REFRESH_MS)
-    await panel.scopes.provider.refresh(RUNNING_CLOCK, true, Date.now(), panel.readHooks(cx as never))
+    await refreshOf(panel, cx)
     expect(hearing).toHaveBeenCalledTimes(refreshes)
   }
   paint()
@@ -171,18 +220,121 @@ test('the open page moves on from a row its agent closed, though Herdr first cut
   expect(selected).not.toContain('d13')
 })
 
-test('a file Herdr cuts off each time is tried ever less often, and a new one at once', async () => {
-  const { refresh, asks, publish } = world(['s1'])
-  const cuts = CUTS['parsing its file']()
-  try {
-    for (let ms = 0; ms < 60_000; ms += REFRESH_MS) {
-      await refresh()
-      later(REFRESH_MS)
+const READ_CUTS = ['parsing its file', 'building its view', 'taking the terminal controls out of its view'] as const
+
+async function cutsInAMinute(cuts: { mock: { calls: unknown[] } }, refresh: () => Promise<unknown>) {
+  const before = cuts.mock.calls.length
+  for (let ms = 0; ms < 60_000; ms += REFRESH_MS) {
+    await refresh()
+    later(REFRESH_MS)
+  }
+  return cuts.mock.calls.length - before
+}
+
+for (const work of READ_CUTS)
+  test(`a file Herdr cuts off each time while ${work} is tried ever less often, and a changed one within 10 seconds`, async () => {
+    const { refresh, asks, publish } = world(['s1'])
+    const cuts = CUTS[work]()
+    try {
+      expect(await cutsInAMinute(cuts, refresh)).toBe(5)
+    } finally {
+      cuts.mockRestore()
     }
-    expect(cuts.mock.calls.length).toBe(5)
     publish('s1', 'Ship it now?')
     await refresh()
     expect(asks()).toEqual(['Ship it now?'])
+    publish('s1', 'Ship s1? Last call')
+    const nextCuts = CUTS[work]()
+    await refresh().finally(() => nextCuts.mockRestore())
+    expect(asks()).toEqual(['Ship it now?'])
+    later(REFRESH_MS)
+    await refresh()
+    expect(asks()).toEqual(['Ship s1? Last call'])
+  })
+
+test('a page Herdr cuts off each time it hears of a read is told ever less often', async () => {
+  const { refresh } = world(['s1'])
+  const cuts = mock(() => cutOff())
+
+  expect(await cutsInAMinute(cuts, () => refresh({ held: cuts }))).toBe(5)
+})
+
+test('a file that changes before each try is still tried less often', async () => {
+  const { refresh, publish } = world(['s1'])
+  let changes = 0
+  const cuts = CUTS['building its view']()
+  try {
+    const changed = () => (publish('s1', `Ship build ${++changes}?`), refresh())
+    expect(await cutsInAMinute(cuts, changed)).toBe(7)
+  } finally {
+    cuts.mockRestore()
+  }
+})
+
+for (const answer of ['is removed', 'is on a machine that stops answering'] as const)
+  test(`a session shows that its file ${answer} though Herdr cuts off each view build`, async () => {
+    const { refresh, stored, remove, answer: machineAnswers } = world(['s1'], answer === 'is removed' ? '' : 'box/')
+    await refresh()
+    stored().viewEndsAt = NOW + 1
+    later(REFRESH_MS)
+    if (answer === 'is removed') remove('s1')
+    else machineAnswers(false)
+    const cuts = CUTS['building its view']()
+    try {
+      await refresh()
+    } finally {
+      cuts.mockRestore()
+    }
+    const { read, unreachable } = stored().held
+    expect([read?.is, unreachable !== null]).toEqual(answer === 'is removed' ? ['missing', false] : ['read', true])
+  })
+
+test('a session on a machine that stays silent and then answers builds its view only once', async () => {
+  const { refresh, answer } = world(['s1'], 'box/')
+  const builds = spyOn(screen, 'undrawableReadView')
+  try {
+    for (const isAnswering of [true, false, false, true]) {
+      answer(isAnswering)
+      await refresh()
+      later(REFRESH_MS)
+    }
+    expect(builds).toHaveBeenCalledTimes(1)
+  } finally {
+    builds.mockRestore()
+  }
+})
+
+test('building a view and taking the terminal controls out of it run in calls of their own', async () => {
+  const { undrawableReadView, drawableReadView } = screen
+  let isSameCall = false
+  const shared: boolean[] = []
+  const build = spyOn(screen, 'undrawableReadView').mockImplementation((...args) => {
+    isSameCall = true
+    setTimeout(() => (isSameCall = false), 0)
+    return undrawableReadView(...args)
+  })
+  const clean = spyOn(screen, 'drawableReadView').mockImplementation((...args) => {
+    shared.push(isSameCall)
+    return drawableReadView(...args)
+  })
+  try {
+    await world(['s1']).refresh()
+    expect(shared).toEqual([false])
+  } finally {
+    build.mockRestore()
+    clean.mockRestore()
+  }
+})
+
+test('a new file and an aged view that Herdr both cuts off are each tried less often', async () => {
+  const { refresh, stored, publish } = world(['s1'])
+  await refresh()
+  stored().viewEndsAt = NOW + 1
+  later(REFRESH_MS)
+  publish('s1', 'Ship it now?')
+  const cuts = CUTS['building its view']()
+  try {
+    expect(await cutsInAMinute(cuts, refresh)).toBe(10)
   } finally {
     cuts.mockRestore()
   }

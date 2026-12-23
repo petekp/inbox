@@ -27,21 +27,29 @@ export async function ownStep<T>(work: () => T, clock: Pick<ReadClock, 'sleep'>)
 /** The first wait is under the 3 seconds between two refreshes, so the next refresh tries again. */
 const FIRST_WAIT_MS = 2_000
 const LONGEST_WAIT_MS = 60_000
+/** Changed work may take less time than the work before it, so it waits less. */
+const LONGEST_WAIT_AFTER_CHANGE_MS = 10_000
 
 /**
  * When work Herdr cut off may be tried again. Each try can hold up the whole app for 500 ms, so the wait doubles with
- * each cut in a row. `Work` names what the work was on, and other work is never made to wait.
+ * each cut in a row. `Work` names what the work was on.
  */
 export class CutTries<Work> {
-  private cut: { work: Work; count: number; until: number } | null = null
+  private cut: { work: Work; count: number; at: number } | null = null
+
+  /** Whether Herdr cut off the last try. */
+  get isCut(): boolean {
+    return this.cut !== null
+  }
 
   isDue(work: Work, now: number): boolean {
-    return this.cut === null || this.cut.work !== work || now >= this.cut.until
+    if (this.cut === null) return true
+    const longest = work === this.cut.work ? LONGEST_WAIT_MS : LONGEST_WAIT_AFTER_CHANGE_MS
+    return now >= this.cut.at + Math.min(longest, FIRST_WAIT_MS * 2 ** (this.cut.count - 1))
   }
 
   cutOff(work: Work, now: number): void {
-    const count = this.cut?.work === work ? this.cut.count + 1 : 1
-    this.cut = { work, count, until: now + Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** (count - 1)) }
+    this.cut = { work, count: (this.cut?.count ?? 0) + 1, at: now }
   }
 
   finished(): void {

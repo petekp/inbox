@@ -50,7 +50,7 @@ export interface PagePane extends PressPane {
 export class SessionPage {
   /** The last read the controller heard, which the page draws. */
   read: HeldRead | null = null
-  /** The last read the controller has finished hearing, which Herdr can cut off. */
+  /** The last read the controller heard and has a view of. Herdr can cut off either. */
   private heardRead: HeldRead | null = null
   /** The presses drawn applied when the controller last heard a read. */
   private shownRead: readonly ShownPress[] = []
@@ -147,6 +147,7 @@ export class SessionPage {
       if (view !== null) {
         this.ui = ui
         this.hear(read, cx, view)
+        this.heardRead = read
       } else cx.timer.after(0, cx => this.isCurrent() && this.took(cx))
     } else if (isHeard) cx.timer.after(0, cx => this.isCurrent() && this.hearPresses(cx))
     else this.read = read
@@ -185,6 +186,7 @@ export class SessionPage {
       if (!this.isOpened) this.ui = this.openedUi()
       this.hear(held, cx, this.adopted(held, this.ui, Date.now()) ?? undefined)
       this.viewCache.prepare(cx)
+      this.heardRead = held
     } else {
       this.read = held
       this.pane.tookRead(this, Date.now())
@@ -197,7 +199,6 @@ export class SessionPage {
     this.read = read
     this.pane.tookRead(this, Date.now())
     this.advance([{ type: 'read', host: hostFactsOf(read) }], cx, null, view)
-    this.heardRead = read
   }
 
   /** Gives the controller how its presses went, once a read checked them, and draws. */

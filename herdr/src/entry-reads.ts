@@ -35,8 +35,8 @@ export function isUnread(entry: CachedSession): boolean {
 
 /**
  * Tells this pane what changed in the stored session since it last heard, whichever pane's read changed it, then ends
- * the pane's presses the last read answers. The page on show and the summary each get a step of their own. A change
- * counts as heard once its step ended, so the next read tells the pane again of one Herdr cut off.
+ * the pane's presses the last read answers. The page on show and the summary each get a step of their own. After Herdr
+ * cuts one off, the next read that is due tells the pane all of it again.
  */
 export async function hearStored(
   entry: CachedSession,
@@ -46,8 +46,8 @@ export async function hearStored(
 ): Promise<void> {
   const { stored, queue, sessionKey, summary, heard } = entry
   const { revision } = stored
-  const isAnyWorkLeft = heard.heldChanges !== stored.heldChanges || entry.summarized !== revision
-  if (isAnyWorkLeft && !entry.tries.isDue(revision, Date.now())) return
+  const isRetelling = entry.tries.isCut
+  if (!entry.tries.isDue(revision, Date.now())) return
   const inStep = async (work: () => void): Promise<boolean> => {
     const step = await ownStep(work, clock)
     if (step === null) entry.tries.cutOff(revision, Date.now())
@@ -73,16 +73,17 @@ export async function hearStored(
     await queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
     if (!isNewest()) return
   }
-  if (entry.summarized !== stored.revision || isSettling) {
+  if (entry.summarized !== stored.revision || isSettling || isRetelling) {
     const isSummarized = await inStep(() => {
       summarize(entry, Date.now())
-      if (isSettling) hooks.settled?.(sessionKey)
+      if (isSettling || isRetelling) hooks.settled?.(sessionKey)
     })
     if (!isSummarized) return
   }
   entry.tries.finished()
   const marks = marksOf(entry)
-  const isChanged = marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary)
+  const isChanged =
+    isRetelling || marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary)
   entry.heard = { ...entry.heard, marks }
   if (isChanged) hooks.changed?.()
 }
