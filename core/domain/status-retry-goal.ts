@@ -4,6 +4,7 @@ import { isRefusedGoalPart } from './status-goal-ops'
 import { clipWords, findSubject, isOpen, NAME_KEPT, nameKey } from './status-limits'
 import { hasRunningGoal } from './status-next-goal'
 import { applyStatus } from './status-ops'
+import type { StatusPrs } from './status-prs'
 
 /** The refusals a GOAL line that revises the goal gets when no SERVES line gives a milestone it adds work. */
 const SERVES_FIXES: ReadonlySet<GoalRefusal['why']> = new Set(['work-open', 'moved', 'no-work'])
@@ -23,8 +24,8 @@ function refusedRevision(last: SessionStatus | null, after: SessionStatus | null
 }
 
 /** Whether `ops`, applied to `last` at `now`, set the goal. */
-const setsGoal = (last: SessionStatus, ops: readonly Op[], now: number, askIds: ReadonlySet<string>) =>
-  applyStatus(last, { kind: 'ops', ops: [...ops] }, now, askIds)?.goal?.setAt === now
+const setsGoal = (last: SessionStatus, ops: readonly Op[], now: number, askIds: ReadonlySet<string>, prs: StatusPrs) =>
+  applyStatus(last, { kind: 'ops', ops: [...ops] }, now, askIds, undefined, undefined, prs)?.goal?.setAt === now
 
 /** The SERVES lines, with NEW before each, that give each milestone in `names` new work. */
 const newWorkFor = (names: readonly string[]): Op[] =>
@@ -44,6 +45,7 @@ export function unservedMilestones(
   ops: readonly Op[],
   now: number,
   askIds: ReadonlySet<string>,
+  prs: StatusPrs,
 ): string[] {
   const found = refusedRevision(last, after, ops)
   if (found === null || !SERVES_FIXES.has(found.refusal.why)) return []
@@ -53,7 +55,7 @@ export function unservedMilestones(
     .filter(m => isOpen(m) && !had.has(milestoneKey(m.name)) && !served.has(milestoneKey(m.name)))
     .map(m => m.name)
 
-  return names.length > 0 && setsGoal(found.last, [...ops, ...newWorkFor(names)], now, askIds) ? names : []
+  return names.length > 0 && setsGoal(found.last, [...ops, ...newWorkFor(names)], now, askIds, prs) ? names : []
 }
 
 const NAME_NEW_WORK = `A new subject names its work, never its milestone: "Agenda caching" serves "Agenda cached".`
@@ -87,6 +89,7 @@ export function leftOutMilestones(
   ops: readonly Op[],
   now: number,
   askIds: ReadonlySet<string>,
+  prs: StatusPrs,
 ): LeftOut | null {
   const found = refusedRevision(last, after, ops)
   if (found === null || !LEFT_OUT_FIXES.has(found.refusal.why) || after === null) return null
@@ -123,7 +126,7 @@ export function leftOutMilestones(
   const fixed = [...ops.filter(op => !isRefusedGoalPart(o, op)), namedAgain, ...newWorkFor(added.map(m => m.name))]
   const unserved = added.filter(m => !served.has(milestoneKey(m.name))).map(m => m.name)
 
-  return setsGoal(o, fixed, now, askIds) ? { milestones: holding, work, unserved, last: o } : null
+  return setsGoal(o, fixed, now, askIds, prs) ? { milestones: holding, work, unserved, last: o } : null
 }
 
 export function leftOutAsk({ milestones, work, unserved }: LeftOut): string {

@@ -344,6 +344,7 @@ describe('scoped-view', () => {
           subjects: [],
           children: [],
           askSubjects: { i1: ['m1'] },
+          prSubjects: {},
           nextId: 1,
           nextChildId: 1,
           goal: {

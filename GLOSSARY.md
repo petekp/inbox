@@ -163,7 +163,8 @@ in the needs-you tone while an open question holds it up, else in the tasks tone
 The item then hangs under the subject's description on the tree connector, as a child does: the item's mark, ? for a
 question or □ for a task, its own words in that tone, and a View question or View task button, which opens Asks with
 that item selected (the oldest question while one is open, else the oldest task).
-An open PR or finding that open work names hangs there too, with View PR or View finding.
+An open PR that open work waits on or names hangs there too, with where the PR stands and View PR. So does a finding
+it names, with View finding. A draft PR the subject does not name hangs there only while the subject waits on someone else or an open item.
 _Avoid_: workstream, stream, item (an item is a question or task)
 
 **Goal**:
@@ -202,7 +203,8 @@ the goal does not need sits under Other work, and so does one not linked to a
 milestone yet, while the goal shows milestones. Code closes a milestone
 once all its linked subjects are closed and one is done, and the model opens it
 again when work is left. Code opens it again while an open ask holds it up,
-itself or through a subject that serves it. An ask linked only through finished work
+itself or through a subject that serves it, or while an open PR it is linked to
+itself does. An ask linked only through finished work
 shows under the first open milestone that work serves. Past 6 subjects, open or done, the model splits it by theme.
 A milestone with one subject, named like it, and no ask of its own draws that
 subject in its place when both are open or both are done.

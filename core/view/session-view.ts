@@ -1,6 +1,6 @@
 import { isRowTabRunning } from './arrivals'
 import { drawnPrs, openPrViews } from './pr-views'
-import { isPrTabRunning, prMarkId, threadSentIn } from './pr-rows'
+import { isPrTabRunning, prMarkId, prSummary, prSyncOf, threadSentIn } from './pr-rows'
 import { olderPrsText, sessionPrs } from '../domain/pr-fetch'
 import { prOrderView } from './pr-order'
 import type { DrawnPr } from './pr-views'
@@ -146,7 +146,14 @@ export function sessionView(
     statusPage: statusPage(s, now, sync.turn, collapsed, {
       prs: openPrViews(prs.drawn)
         .filter(pr => pr.state === 'OPEN')
-        .map(({ ref, number, title }) => ({ id: prMarkId(ref), ref, number, title })),
+        .map(pr => ({
+          id: prMarkId(pr.ref),
+          ref: pr.ref,
+          number: pr.number,
+          title: pr.title,
+          isDraft: pr.isDraft,
+          summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
+        })),
       knownPrs: [...new Set(tracked.map(pr => pr.ref))],
       findings: inbox.findings.rows.flatMap(r => (r.finding && r.state.is !== 'settled' ? [r.finding] : [])),
       repo,

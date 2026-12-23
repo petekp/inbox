@@ -148,6 +148,7 @@ export type GoalRemoved = {
   milestones: Milestone[]
   serves: Record<string, Serves>
   askSubjects: Record<string, string[]>
+  prSubjects: Record<string, string[]>
 }
 
 /** The Status tab's list. The Status call changes it by id; code keeps the order and every time. */
@@ -158,6 +159,8 @@ export type SessionStatus = {
   children: Child[]
   /** The subjects and milestones each ask holds up, by the ask's item id, in the order the Status call linked them. */
   askSubjects: Record<string, string[]>
+  /** The subjects and milestones whose work waits on each open PR, by the PR's ref, in the order the Status call linked them. */
+  prSubjects: Record<string, string[]>
   nextId: number
   nextChildId: number
   goal: StatusGoal | null

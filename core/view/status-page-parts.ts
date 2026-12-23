@@ -277,8 +277,10 @@ export type ListContext = {
   holdKindsOf: (x: Subject) => Item['kind'][]
   askSettingMarkOf: (x: Subject) => { id: string; kind: Item['kind'] } | null
   items: readonly Item[]
-  /** The PRs and findings open work names, which hang under it. */
-  linksOf: (work: Subject | Milestone) => StatusLink[]
+  /** The PRs and findings that hang under an open subject. */
+  linksOf: (x: Subject) => StatusLink[]
+  /** The PRs and findings that hang under an open milestone itself. */
+  milestoneLinksOf: (m: Milestone) => StatusLink[]
   running: Child[]
   isTurnRunning: boolean
   now: number
