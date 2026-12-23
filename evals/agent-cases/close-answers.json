@@ -159,7 +159,7 @@
         }
       ]
     },
-    "prompt": "About this task you left for me:\n\"Run the staging migration with your admin token\"\n\nMy question about it: Does it lock the orders table while it runs?",
+    "prompt": "About this task you left for me:\n\"Run the staging migration with your admin token\"\n\nMy question about it: Which tables does it lock while it runs?",
     "checks": [
       {
         "calls": "close",
