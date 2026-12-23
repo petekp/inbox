@@ -190,7 +190,7 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
     if (isTailnetOrigin(input.origin))
       return new ConnectionError(
         'mac-unreachable',
-        "Your Mac isn't answering. Open the Tailscale app on this device and check that it says Connected. Your Mac also needs to be awake.",
+        "Your Mac isn't answering. Open the Tailscale app on this device and check that it says Connected. Your Mac also needs to be awake and running Tailscale.",
       )
     return new ConnectionError('network-error', "The Inbox server isn't answering. Check your network and try again.")
   }
