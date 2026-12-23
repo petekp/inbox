@@ -15,7 +15,7 @@ import type { Answer } from './claude-model'
 import type { ControlProbePaths } from './compare-export'
 import type { ControlSlice } from './compare-slice'
 import { interleaveArmPlan } from './compare-stats'
-import type { Arm, CaseCounts } from './compare-stats'
+import type { Arm } from './compare-stats'
 import type { CallBudget, HostCircuitBreaker } from './eval-budget'
 import { IsolationError } from './eval-errors'
 import { claudeModelMatches, isAuthOrQuotaError, isPathWithin } from './eval-isolation'
@@ -33,7 +33,6 @@ import type { Facts } from './status-facts'
 import { collectStatusRecords, createStatusModelCall } from './status-model-call'
 import { pageText } from './status-page-text'
 import type { CallAnswer, ModelCall, Replay, StepResult } from './status-replay'
-import { stepName } from './status-report'
 import type { StepRecord } from './status-report'
 import { piecesForPage } from './status-rule-helpers'
 
@@ -339,7 +338,7 @@ async function runStatusTrial(
   }
 }
 
-/** Runs interleaved candidate and control trials for `targets` at `runsPerArm` each. */
+/** Runs interleaved candidate and control trials (or candidate-only for `--release`) for `targets`. */
 export async function runInterleavedStage(
   ctx: ExecContext,
   targets: readonly TrialTarget[],
@@ -347,9 +346,15 @@ export async function runInterleavedStage(
   stage: 'stage1' | 'confirm',
   seed: number,
   onProgress: (results: CompareTrial[]) => void,
+  opts?: { candidateOnly?: boolean },
 ): Promise<{ results: CompareTrial[]; stopped: string | null }> {
-  const makeJobs = (subset: readonly TrialTarget[]): Job<CompareTrial>[] =>
-    interleaveArmPlan(subset, runsPerArm, seed).map(({ item, arm, armRun }) => ({
+  const makeJobs = (subset: readonly TrialTarget[]): Job<CompareTrial>[] => {
+    const schedule = opts?.candidateOnly
+      ? subset.flatMap(item =>
+          Array.from({ length: runsPerArm }, (_, armRun) => ({ item, arm: 'candidate' as const, armRun })),
+        )
+      : interleaveArmPlan(subset, runsPerArm, seed)
+    return schedule.map(({ item, arm, armRun }) => ({
       agent: item.host,
       go: () => {
         if (item.suite === 'model') return runModelTrial(ctx, arm, stage, item.host, item.modelCase, armRun)
@@ -372,6 +377,7 @@ export async function runInterleavedStage(
         durationMs: 0,
       }),
     }))
+  }
 
   const nonStatusTargets = targets.filter(t => t.suite !== 'status')
   const statusTargets = targets.filter(t => t.suite === 'status')
@@ -399,50 +405,4 @@ export async function runInterleavedStage(
   return { results: combined, stopped }
 }
 
-/** Aggregates graded trial counts per `(suite, host, name)` for one stage. */
-export function tallyTrials(targets: readonly TrialTarget[], trials: readonly CompareTrial[]): CaseCounts[] {
-  return targets.map(t => {
-    const mine = trials.filter(
-      r => r.suite === t.suite && r.agent === t.host && r.name === t.name && !r.error && !r.incompleteReason,
-    )
-    const cand = mine.filter(r => r.arm === 'candidate')
-    const ctrl = mine.filter(r => r.arm === 'control')
-    return {
-      suite: t.suite,
-      host: t.host,
-      name: t.name,
-      candFails: cand.filter(r => r.failed.length > 0).length,
-      candN: cand.length,
-      ctrlFails: ctrl.filter(r => r.failed.length > 0).length,
-      ctrlN: ctrl.length,
-    }
-  })
-}
-
-/**
- * Detects deterministic Status code-hold regressions by `(host, replay, step, rule)` key — never run number or
- * wording — so a hold failing in both arms across different runs never blocks falsely.
- */
-export function statusHoldRegressions(replays: readonly Replay[], trials: readonly CompareTrial[]): string[] {
-  const statusTrials = trials.filter(t => t.suite === 'status' && !t.error && t.steps)
-  if (statusTrials.length === 0) return []
-  const replayByName = new Map(replays.map(r => [r.name, r]))
-  const holdKeys = (arm: Arm): Set<string> => {
-    const keys = new Set<string>()
-    for (const t of statusTrials) {
-      if (t.arm !== arm || !t.steps) continue
-      const replay = replayByName.get(t.name)
-      if (!replay) continue
-      for (const [i, step] of t.steps.entries()) {
-        for (const r of step.rules) {
-          if (r.isHold && r.failures.length > 0) {
-            keys.add(`${t.agent} ${replay.name} ${stepName(replay, i)} ${r.rule}`)
-          }
-        }
-      }
-    }
-    return keys
-  }
-  const ctrlKeys = holdKeys('control')
-  return [...holdKeys('candidate')].filter(k => !ctrlKeys.has(k)).sort()
-}
+export { hasIncompleteTargets, statusBlockRuns, statusHoldRegressions, tallyTrials } from './compare-tally'

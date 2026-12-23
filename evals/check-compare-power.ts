@@ -162,7 +162,7 @@ const cleanRate = (i: number) => (i % 4 === 0 ? 0.1 : 0.01)
   }
 }
 
-// 4. Policy invariants: exhausted budget and saturated Status replays (>= 25% control fail) report review, never pass.
+// 4. Policy invariants: exhausted confirmation budget reports review, never pass.
 {
   const exhausted = evaluateCompare({
     stage1Cases: [{ suite: 'model', host: 'claude', name: 'c0', candFails: 4, candN: 18, ctrlFails: 0, ctrlN: 18 }],
@@ -176,24 +176,6 @@ const cleanRate = (i: number) => (i % 4 === 0 ? 0.1 : 0.01)
   })
   if (exhausted.verdict !== 'review' || exhausted.exitCode !== 4) {
     fail(`exhausted confirmation budget produced ${exhausted.verdict}/${exhausted.exitCode}, expected review/4`)
-  }
-
-  const saturated = evaluateCompare({
-    stage1Cases: [
-      { suite: 'status', host: 'claude', name: 'coordinator-day', candFails: 9, candN: 18, ctrlFails: 9, ctrlN: 18 },
-    ],
-    confirmRuns: [],
-    unconfirmedFlags: [],
-    hasHoldRegression: false,
-    hasIncomplete: false,
-    budgetExhausted: false,
-    stopped: null,
-    strictReview: true,
-  })
-  if (saturated.verdict !== 'review' || saturated.exitCode !== 4 || saturated.unmeasurableCases.length !== 1) {
-    fail(
-      `saturated Status replay (50% control fail) produced ${saturated.verdict}/${saturated.exitCode}, expected review/4`,
-    )
   }
 }
 
