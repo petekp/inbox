@@ -28,3 +28,6 @@ Status: built.
 33. **When the last delegate of a working row finishes, an answer with no line for the row is asked once more.** The call already reads a delegate that finished since the last one. When nothing else runs for its row, no open ask holds the row, and the answer leaves the row out, the call is asked once for DONE, SET or DROP, as in decision 32. The `children-finished` replay has the step.
     - Reason: a working row says why it still works. After its last delegate finished, its words describe work nobody does any more.
     - Reason code does not close the row: a delegate that stops has often only finished a part, and its session still checks or merges the work.
+34. **A delegate that starts again keeps its row only while that row is working.** Code clears its link when the row is done, dropped, queued or waits on something else, and the next Status call links it again. A delegate that never stopped keeps its link whatever its row says.
+    - Reason: a session reuses a delegate for new work under the same name. The old link then showed that work under a row it had nothing to do with.
+    - Reason a working row keeps it: a second prompt there is usually more of the same work, and clearing the link would take the child off its row until the next call.

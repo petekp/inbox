@@ -34,14 +34,22 @@ export function isChildShown(c: Child, now: number, seenAt: number | null): bool
 type ChildReport = Omit<Child, 'id' | 'subjectId' | 'delegateState'> & Partial<Pick<Child, 'delegateState'>>
 
 /**
- * Adds a child the host reports, or updates the one it holds with the same `ref`. A delegate prompted again keeps its
- * id and link. Children that ended more than `CHILD_KEPT_MS` before `now` are let go.
+ * Adds a child the host reports, or updates the one it holds with the same `ref`, which keeps its id. One that ended and
+ * starts again keeps its link only while its subject is working, since new work in a finished or waiting subject's
+ * delegate is often for another subject. The Status call then links it. Children that ended more than `CHILD_KEPT_MS`
+ * before `now` are let go.
  */
 export function withChild(last: SessionStatus | null, c: ChildReport, now: number): SessionStatus {
   const o = last ?? EMPTY_SESSION_STATUS
   const kept = o.children.filter(x => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS)
   const known = kept.find(x => x.ref === c.ref)
-  if (known) return { ...o, children: kept.map(x => (x === known ? { ...x, ...c } : x)) }
+  if (known) {
+    const isStartedAgain = known.endedAt !== null && c.endedAt === null
+    const isSubjectWorking = o.subjects.some(s => s.id === known.subjectId && s.status === 'working')
+    const subjectId = isStartedAgain && !isSubjectWorking ? null : known.subjectId
+
+    return { ...o, children: kept.map(x => (x === known ? { ...x, ...c, subjectId } : x)) }
+  }
 
   return {
     ...o,

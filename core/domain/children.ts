@@ -114,8 +114,8 @@ export function delegateSteps(command: string): DelegateStep[] {
 export const delegateRef = (name: string) => `herdr:${name}`
 
 /**
- * The delegate a step names runs from `at`. A delegate prompted again keeps its id, name and link, and a new run starts
- * its age over. A delegate is named by its Herdr name in words until Herdr shows its focus, and one saved under its
+ * The delegate a step names runs from `at`. A delegate prompted again keeps its id and name, and a new run starts its age
+ * over. `withChild` says when a new run keeps its link. A delegate is named by its Herdr name in words until Herdr shows its focus, and one saved under its
  * bare Herdr name takes the words when it runs again. A prompt shows it working, so it can read finished once Herdr
  * shows it ready.
  */
