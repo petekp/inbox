@@ -75,7 +75,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
   const render = (selectedKey: string | null) => {
-    const { collapsedRows, expandedFolds, cardFolds, shownOrder, pressErrors, typing, drafts } = inputs
+    const { collapsedRows, expandedFolds, cardFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
     return drawAllScreen({
       view,
       followedKey,
@@ -85,6 +85,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       expandedFolds,
       cardFolds,
       shownOrder,
+      isOpening,
       pressErrors,
       localResults,
       typing,
@@ -125,7 +126,8 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
 
   const isCursorOnRow = selectedKey === null || isDrawnOrFolded
   /** Drawing again from the folds and the order this draw gives shows the same rows, so it compares with those. */
-  const read = { inputs: { ...inputs, cardFolds: drawn.cardFolds, shownOrder: drawn.shownOrder }, clock }
+  const { cardFolds, shownOrder } = drawn
+  const read = { inputs: { ...inputs, cardFolds, shownOrder, isOpening: false }, clock }
 
   return { ...result, view, drawn, wakeAt, read: isCursorOnRow ? read : null }
 }

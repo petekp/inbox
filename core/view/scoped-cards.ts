@@ -188,17 +188,20 @@ function unreadNoteOf(nodes: readonly ScopedStatusNode[], unreadable: ReadonlySe
 
 /**
  * All, as cards for the coordinators and lines for the rest. `folds` and `order` are what the last draw kept, both
- * empty at first. Once every session was read, the first card with rows opens, and what shows holds its order from then
- * on. A new ask changes a count or adds a row last. It never opens a card or moves a row. `replyingTo` is the row with an
- * open reply, whose card is always open, so a session that moves under a folded coordinator keeps the reply.
+ * empty at first. Once every session was read, the first card with rows opens, and what shows holds its order until the
+ * person comes to All again. A new ask changes a count or adds a row last. It never opens a card or moves a row.
+ * `replyingTo` is the row with an open reply, whose card is always open, so a session that moves under a folded
+ * coordinator keeps the reply. `isOpening` says the person comes to All with this draw, which sorts it afresh.
  */
 export function sessionsPage(
   view: ScopedView,
   folds: CardFolds,
   order: ShownOrder,
   replyingTo: string | null = null,
+  isOpening = false,
 ): SessionsPage {
-  const places = new Map(order.map((id, place) => [id, place]))
+  const wasShown = new Set(order)
+  const places = new Map((isOpening ? [] : order).map((id, place) => [id, place]))
   const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
   const inShownOrder = <T>(items: readonly T[], idOf: (item: T) => string): T[] => {
     const placeOf = (item: T) => places.get(idOf(item)) ?? places.size
@@ -235,7 +238,7 @@ export function sessionsPage(
       const hasMore = i < nodes.length - 1
       const nested = coordinatorsUnder(node)
       const questions = line.asks.filter(r => r.ask.kind === 'question').length
-      const isRowShown = line.asks.some(r => places.has(scopedAskId(r)))
+      const isRowShown = line.asks.some(r => wasShown.has(scopedAskId(r)))
       const isReplyOpen = line.asks.some(r => scopedAskId(r) === replyingTo)
       const card: SessionCard = {
         kind: 'card',

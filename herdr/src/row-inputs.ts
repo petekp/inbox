@@ -34,6 +34,8 @@ export type RowInputs = {
   /** The cards of All the person folded or opened, and the order the last finished draw showed. */
   cardFolds: CardFolds
   shownOrder: ShownOrder
+  /** Whether the person comes to the list with this draw, which sorts All afresh. */
+  isOpening: boolean
   pressErrors: ReadonlyMap<string, string>
   localResults: ReadonlyMap<string, LocalResult>
   drafts: ReadonlyMap<string, string>
@@ -109,6 +111,7 @@ const INPUTS: Rules<RowInputs> = {
   expandedFolds: setOf,
   cardFolds: mapOf<boolean>(replaced),
   shownOrder: items,
+  isOpening: replaced,
   pressErrors: mapOf<string>(replaced),
   localResults: mapOf<LocalResult>(replaced),
   drafts: mapOf<string>(replaced),

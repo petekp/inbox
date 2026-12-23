@@ -29,6 +29,7 @@ export function drawAllScreen(o: {
   /** The cards the person folded or opened, and the order the last draw showed, which All's cards keep. */
   cardFolds?: CardFolds
   shownOrder?: ShownOrder
+  isOpening?: boolean
   collapsedRows?: ReadonlySet<string>
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
@@ -70,7 +71,9 @@ export function drawAllScreen(o: {
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
 
   const page =
-    view.scope.kind === 'all' ? sessionsPage(view, o.cardFolds ?? new Map(), o.shownOrder ?? [], typing) : null
+    view.scope.kind === 'all'
+      ? sessionsPage(view, o.cardFolds ?? new Map(), o.shownOrder ?? [], typing, o.isOpening)
+      : null
   const parted = partitionStatusNodes(view.status.nodes, view.scope)
   const active = page ? [] : parted.active
   const quiet = page ? page.quiet : parted.quiet

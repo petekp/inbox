@@ -140,7 +140,7 @@ export function renderInboxView(
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
   const tracksOf = `${pageName} ${shownName}`
   // A move starts again in the draw after a stopped one, and its first draws are the longest. Skipping it lets one finish.
-  const isFirst = tracksOf !== last.tracksOf || host.redraw.isAfterStop
+  const isFirst = tracksOf !== last.tracksOf || host.redraw.isAfterStop || list?.isOpening === true
   const resized = next.heights.takeResized()
   let isForming = false
   const { place } = pages
@@ -225,9 +225,10 @@ export function renderInboxView(
   const finish = (wakeAt: number | null, listPlace: ListPlace | null, blocks: readonly Block[]) => {
     host.drawn = next
     host.look.status = status
+    const cameFrom = pages.cameFrom(blocks)
     if (scoped) list?.drew(scoped)
     host.turned(cx)
-    if (listPlace !== null) host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : null)
+    if (listPlace !== null) host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : cameFrom)
     host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)
   }
 
