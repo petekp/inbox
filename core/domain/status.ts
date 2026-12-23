@@ -250,8 +250,9 @@ export function withRetryLines(
  * Asks the Status call through `ask`, and once more when the answer holds no operation, as `parseStatus` refuses it.
  * When `retryFor` gives a retry for an answer that parses, the call is asked once more with its prompt, and the lines
  * of the second answer it keeps are added to the first. A call that gives no text is not asked again. Returns the
- * answer to apply, null when none parsed, the text of that answer, the last call's result, and in `unanswered` the
- * retry's `finishedFor` when the second call gave no text.
+ * answer to apply, null when none parsed, the text of that answer, the last call's result, and in `unanswered` the work
+ * in the retry's `finishedFor` that no question got an answer about: the second call's answer did not parse, or the
+ * second call replaced a first answer that did not.
  */
 export async function askStatus<T extends { text: string | null }>(
   ask: (prompt: string | null) => Promise<T>,
@@ -262,7 +263,9 @@ export async function askStatus<T extends { text: string | null }>(
   const answer = parseStatus(first.text)
   if (answer === null) {
     const again = await ask(null)
-    return { answer: parseStatus(again.text), text: again.text, last: again, unanswered: [] }
+    const replacement = parseStatus(again.text)
+    const unasked = replacement && again.text !== null ? retryFor(replacement, again.text) : null
+    return { answer: replacement, text: again.text, last: again, unanswered: unasked?.finishedFor ?? [] }
   }
   const retry = retryFor(answer, first.text)
   if (retry === null) return { answer, text: first.text, last: first, unanswered: [] }
@@ -292,5 +295,5 @@ export async function askStatus<T extends { text: string | null }>(
   const mergedLines = [...firstLines, ...kept]
   const text = merged.kind === 'unchanged' && mergedLines.length === 0 ? 'NO CHANGE' : mergedLines.join(NL)
 
-  return { answer: merged, text, last: again, unanswered: again.text === null ? retry.finishedFor : [] }
+  return { answer: merged, text, last: again, unanswered: retried === null ? retry.finishedFor : [] }
 }

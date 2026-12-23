@@ -135,8 +135,8 @@ export const finishedForAsk = (work: readonly FinishedFor[]): string =>
   ].join(NL)
 
 /**
- * What a call read, after a failed second ask left `unanswered` with no line: the refs of the ended PRs, and the time up
- * to which it read the delegates that ended. The next call reads the rest again.
+ * What a call read when no question got a readable answer about the work in `unanswered`: the refs of the ended PRs, and
+ * the time up to which it read the delegates that ended. The next call reads the rest again.
  */
 export function endsRead(
   { endedPrs = [], now }: StatusCallInput,

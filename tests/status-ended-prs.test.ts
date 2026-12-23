@@ -210,6 +210,24 @@ describe('a linked PR that merged or closed', () => {
     expect(next.prompts[1]).not.toContain('s1 Pinch, since')
   })
 
+  test('is read again after a call whose first answer, or whose answer to the second question, could not be read', async () => {
+    const unread = 'They look sharp.'
+    const merged = sessionWith(linkedTo(['s1']), 'MERGED')
+    for (const answers of [
+      [unread, NOTHING_NEW],
+      [NOTHING_NEW, unread],
+    ]) {
+      const { prompts, session } = await statusCall(merged, answers)
+      expect(prompts).toHaveLength(2)
+      expect(session.ledger.overview?.prSubjects).toEqual({ [REF]: ['s1'] })
+      const next = await statusCall(session, ['DONE: s1 | merged\nGOAL: -'])
+      expect(next.prompts[0]).toContain(`${REF} | ${TITLE} | merged | s1`)
+      expect(next.session.ledger.overview?.prSubjects).toEqual({})
+    }
+    const replaced = await statusCall(merged, [unread, 'DONE: s1 | merged\nGOAL: -'])
+    expect(replaced.session.ledger.overview?.prSubjects).toEqual({})
+  })
+
   test('is still listed as merged after the person clears it from the PRs tab', () => {
     const merged = sessionWith(linkedTo(['s1']), 'MERGED')
     const tracked: Session = {
