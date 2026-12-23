@@ -50,6 +50,9 @@ export const statusPartEl = (text: string): Element => div().min_w(0).max_w_full
 export const lastWordEl = (word: Element, after: Element[]): Element =>
   h_flex().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after)
 
+/** `el`, with its fill reaching past its text on each side, and its text where it would be with no fill. */
+const fillReachEl = <E extends Element>(el: E): E => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X)
+
 /** A part of a Status line that does not change. */
 const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
 
@@ -205,8 +208,6 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const nameEl = h_flex()
     .id(`fold ${s.id}`)
     .items_start()
-    .px(TEXT_PILL_PAD_X)
-    .mx(-TEXT_PILL_PAD_X)
     .rounded(FILL_RADIUS)
     .when(toggle !== undefined && !isInert, e =>
       e
@@ -226,20 +227,27 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
           .child(lastWordEl(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`), [...stall, ...chevron])),
       ),
     )
-  const lineNameEl =
+  const textEls = [
+    partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
+    partEl('was', v_flex().children(s.was ? [lineEl(s.was, faintOf(t))] : [])),
+  ]
+  const headEls =
     s.opens === undefined
-      ? nameEl
-      : sessionLinkEl(nameEl, s.opens, p, isInert).child(
-          foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' }),
-        )
+      ? [fillReachEl(nameEl), ...textEls]
+      : [
+          sessionLinkEl(
+            fillReachEl(v_flex().id(scopedId(`open ${s.id}`, p)))
+              .child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: 'muted' })))
+              .children(textEls),
+            s.opens,
+            p,
+            isInert,
+          ),
+        ]
 
   return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)
     .pl(EDGE)
-    .child(lineNameEl)
-    .child(
-      partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
-    )
-    .child(partEl('was', v_flex().children(s.was ? [lineEl(s.was, faintOf(t))] : [])))
+    .children(headEls)
     .when(s.buttons.length > 0, e =>
       e.child(
         partEl(
