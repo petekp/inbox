@@ -44,13 +44,13 @@ export type Out = {
   pressId: string
   sender: PressSender
   uiPressId: number
-  rowId: string
+  readonly rowId: string
   path: string
-  action: string
+  readonly action: string
   kind: PressKind | null
   label: string
   reply?: string
-  pending: Feedback | null
+  readonly pending: Feedback | null
   result: LocalResult | null
   machine: string | null
   before: string
@@ -59,10 +59,13 @@ export type Out = {
   expiresAt: number
   waitingSince: number | null
   isTaken: boolean
-  shown: ShownPress | null
+  readonly shown: ShownPress | null
   behind: string | null
   lastAtPress?: number | null
 }
+
+/** What a list's row reads of a press that is out: the fields that never change once it is sent. */
+export type RowOut = Pick<Out, 'rowId' | 'action' | 'pending' | 'shown'>
 
 /** A line the look draws on a row in place of the one the publish gave, and the press result it reads. */
 export type RowLine = { text: string; tone: FeedbackTone; source: Feedback }
@@ -229,7 +232,7 @@ export function nextOutCheckAt(outs: readonly Out[], now: number): number | null
  * Whether a button that presses `press` draws out: a press of its own action on its row is out and not drawn applied.
  * The goal's buttons all draw out while one is, as the Codex tab's do.
  */
-export function isButtonOut(outs: readonly Out[], press: RowPress | PrPress): boolean {
+export function isButtonOut(outs: readonly RowOut[], press: RowPress | PrPress): boolean {
   const rowId = pressRowId(press)
   const action = outAction(press)
 

@@ -5,6 +5,7 @@ import type { ScopedView } from '../../core/view/scoped-view'
 import { drawAllScreen } from '../src/draw-all'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
+import { RowClock } from '../src/row-clock'
 import { allOf, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 import { groupScope, listOn } from './list-on'
 
@@ -211,7 +212,7 @@ test('drawAllScreen renders Needs you -> Active without duplicate inline asks an
     view,
     selectedKey: null,
     expandedFolds: new Set(),
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
 
@@ -234,7 +235,7 @@ test('drawAllScreen renders Needs you -> Active without duplicate inline asks an
     view,
     selectedKey: null,
     expandedFolds: new Set(['all-prs', 'all-finds', 'scoped-quiet']),
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   expect(expanded.blocks.some(b => b.id === 'scoped:herdr:local:active/pr:owner/repo#42')).toBe(true)
@@ -386,7 +387,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
     tab: 'overview',
     selectedKey: null,
     showQuietStatus: false,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   const activeNodeBlock = collapsedStatus.blocks.find(b => b.id === 'scoped-node herdr:local:active')
@@ -401,7 +402,7 @@ test('Quiet status fold collapses idle sessions behind Quiet · N and toggles vi
     tab: 'overview',
     selectedKey: null,
     showQuietStatus: true,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   expect(expandedStatus.blocks.some(b => b.id === 'scoped-node herdr:local:quiet')).toBe(true)

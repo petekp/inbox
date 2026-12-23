@@ -6,9 +6,9 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import type { LocalResult } from '../../types'
 import type { Block, Does } from './blocks'
 import { GO_TO_TERMINAL, button } from './blocks'
-import type { CachedSession } from './herdr-provider'
 import { resultLine } from './out'
 import type { HeldRead } from './reads'
+import type { RowSession } from './row-inputs'
 
 type Read = Extract<ReadSession, { is: 'read' }>
 
@@ -93,7 +93,7 @@ export function pressReadingBlocks(s: PressReadingScreen | null): Block[] {
 /** The banner Group and All draw while sessions they show are not reading presses, naming each one. */
 export function notTakingPressesBanners(
   nodes: readonly ScopedStatusNode[],
-  lookup: (key: SessionKey) => CachedSession | undefined,
+  lookup: (key: SessionKey) => RowSession | undefined,
 ): BannerView[] {
   return scopedNotTakingPressesBanners(nodes, key => {
     const entry = lookup(key)
@@ -102,7 +102,7 @@ export function notTakingPressesBanners(
 }
 
 /** Whether the session's last read says its host is not reading presses, which Group and All name in their banner. */
-export function isHeldNotTakingPresses(entry: CachedSession): boolean {
+export function isHeldNotTakingPresses(entry: Pick<RowSession, 'held'>): boolean {
   const read = entry.held.read
   return read?.is === 'read' && read.isNotTakingPresses
 }

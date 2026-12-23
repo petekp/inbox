@@ -4,6 +4,7 @@ import { buildScopedView } from '../../core/view/scoped-view'
 import type { RowBlock } from '../src/blocks'
 import { drawAllScreen } from '../src/draw-all'
 import { drawScopedScreen } from '../src/draw-scoped'
+import { RowClock } from '../src/row-clock'
 
 test('Herdr scoped rows name their session once, beside the age or under the title in a narrow pane, and truncate a long one', async () => {
   const now = 50_000
@@ -86,7 +87,7 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
     view: allView,
     tab: 'needsYou',
     selectedKey: domAskId,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   const domRow = domDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === domAskId)
@@ -99,7 +100,7 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
     view: allView,
     tab: 'needsYou',
     selectedKey: wrkAskId,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   const wrkRow = wrkDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === wrkAskId)
@@ -150,7 +151,7 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
     view: fleetView,
     selectedKey: null,
     expandedFolds: new Set(),
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   expect(fleetDraw.blocks.some(b => b.id === `scoped-node ${metaKey}`)).toBe(false)

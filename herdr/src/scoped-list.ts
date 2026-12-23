@@ -1,6 +1,5 @@
-import type { SessionKey } from '../../core/domain/session-tree'
+import type { Scope, SessionKey } from '../../core/domain/session-tree'
 import { pressRowId } from '../../core/view/pr-press'
-import type { ScopedView } from '../../core/view/scoped-view'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
 import type { Button } from './blocks'
@@ -11,7 +10,9 @@ import { notAppliedText } from './out'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
-import { drawRows, NO_ROWS, type DrawnRows, type RowsDraw } from './scope-draw'
+import type { RowInputs, RowSession } from './row-inputs'
+import type { Sessions } from './scope'
+import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 
@@ -43,12 +44,15 @@ export class ScopedList {
   readonly sentReplies = new SentReplies()
   private readonly resumeAll = new ResumeAll()
   private drawn: DrawnRows = NO_ROWS
+  /** The rows of the last finished draw, or null once the pane went to another page. */
+  private lastRows: RowsDraw | null = null
   private moves = 0
 
   constructor(private readonly host: ListHost) {}
 
   /** Closes the open field as the pane goes to another page. Its draft stays. */
   leave(): void {
+    this.lastRows = null
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -302,31 +306,44 @@ export class ScopedList {
     }
   }
 
-  /**
-   * Draws the list for `view`. `followedKey` is the session on the terminal the look follows. The list keeps what the
-   * draw shows once `drew` says it has finished, since Herdr can stop it.
-   */
-  draw(view: ScopedView, now: number, followedKey: SessionKey | null): RowsDraw {
-    this.dropStrayDrafts()
-    return drawRows({
-      view,
-      now,
+  /** What the rows of `scope` are built from now. */
+  inputsFor(sessions: Sessions, scope: Scope): RowInputs {
+    const { provider } = this.host
+    const { summaries, degraded, unread, tree, followedKey } = sessions
+    const entries = new Map<SessionKey, RowSession>()
+    for (const { sessionKey } of summaries) {
+      const entry = provider.entryOf(sessionKey)
+      if (entry) entries.set(sessionKey, entry)
+    }
+    const { selectedKey, typing, collapsedRows, expandedFolds, pressErrors, localResults, drafts } = this
+    return {
+      scope,
+      listed: { summaries, degraded, unread },
+      tree,
+      sessions: entries,
       followedKey,
-      selectedKey: this.selectedKey,
-      typing: this.typing,
-      collapsedRows: this.collapsedRows,
-      expandedFolds: this.expandedFolds,
-      pressErrors: this.pressErrors,
-      localResults: this.localResults,
-      drafts: this.drafts,
-      provider: this.host.provider,
-      resumeAll: this.resumeAll,
-      last: this.drawn,
-    })
+      selectedKey,
+      typing,
+      collapsedRows,
+      expandedFolds,
+      pressErrors,
+      localResults,
+      drafts,
+      resumeAll: this.resumeAll.drawInput(key => entries.get(key), pressErrors),
+      lastRowIds: this.drawn.rowIds,
+    }
+  }
+
+  /** Draws the list. It keeps what the draw shows once `drew` says it has finished, since Herdr can stop it. */
+  draw(sessions: Sessions, scope: Scope, now: number): RowsDraw {
+    this.dropStrayDrafts()
+    return rowsFor(this.lastRows, this.inputsFor(sessions, scope), now)
   }
 
   /** Keeps what a finished draw showed. */
-  drew(drawn: DrawnRows): void {
+  drew(rows: RowsDraw): void {
+    const { drawn } = rows
+    this.lastRows = rows
     this.drawn = drawn
     this.selectedKey = drawn.selectedKey
     this.typing = drawn.typing
