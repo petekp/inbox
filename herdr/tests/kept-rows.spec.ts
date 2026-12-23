@@ -5,7 +5,7 @@ import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
-import { SETTLED_MS } from '../../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import type { Button } from '../src/blocks'
 import type { HerdrTerminalRecord } from '../src/herdr-provider'
@@ -20,6 +20,7 @@ import { ScopeController } from '../src/scope-controller'
 import { AGENT, NOW } from './fixtures'
 import { NO_WAIT } from './host-tasks'
 import { groupScope } from './list-on'
+import { opts } from './queue-fixtures'
 
 const LEAD = 'herdr:local:lead'
 const WORKER = 'herdr:local:worker'
@@ -213,6 +214,15 @@ const CHANGES: [string, (w: World) => unknown][] = [
     async w => {
       w.publish('worker', demoSession(NOW, AGENT), { isNotTakingPresses: true })
       await w.read()
+    },
+  ],
+  [
+    'a press from the own page of a session is refused',
+    w => {
+      const entry = w.controller.provider.entryOf(WORKER)
+      if (!entry) throw new Error('expected the worker')
+      const press = { action: 'discuss', id: 'd11' } as const
+      w.controller.provider.send(entry, press, { holds: NO_HOLDS, when: [] }, opts('Discuss', 'talk', 1))
     },
   ],
   [

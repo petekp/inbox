@@ -75,12 +75,12 @@ class Look {
     const known = structuredClone(this.heights)
     const last = this.forgetsRest ? { ...this.tracks, resting: new Map() } : this.tracks
     const { isFirst, isInput, isForming } = how
-    const list = structuredClone(blocks)
-    const drawn = moveRows(list, last, now, isFirst, isInput, this.heights, new Set(), isForming)
+    const drawn = moveRows(blocks, last, now, isFirst, isInput, this.heights, new Set(), isForming)
     this.tracks = drawn.tracks
     const { rows, order } = drawn.tracks
     return {
       nextAt: drawn.nextAt,
+      openAtRest: drawn.blocks.filter(b => b.kind === 'row' && b.isSelected && drawn.tracks.resting.has(b.id)).length,
       resting: drawn.tracks.resting.size,
       shown: {
         known,
@@ -96,6 +96,7 @@ class Look {
 
 test('a list that skips the rows at rest draws, wakes and forgets sizes as one that steps every row', () => {
   let rested = 0
+  let openRested = 0
   for (let seed = 1; seed <= LISTS; seed += 1) {
     const random = randomFrom(seed)
     const skipping = new Look(false)
@@ -114,6 +115,7 @@ test('a list that skips the rows at rest draws, wakes and forgets sizes as one t
       const stepped = stepping.draw(list, now, how)
       expect({ seed, draw, ...skipped.shown }).toEqual({ seed, draw, ...stepped.shown })
       rested += skipped.resting
+      openRested += skipped.openAtRest
       nextAt = skipped.nextAt
 
       const blocks = skipped.shown.blocks
@@ -129,4 +131,5 @@ test('a list that skips the rows at rest draws, wakes and forgets sizes as one t
     }
   }
   expect(rested).toBeGreaterThan(1_000)
+  expect(openRested).toBeGreaterThan(50)
 })
