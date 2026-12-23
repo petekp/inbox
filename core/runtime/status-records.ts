@@ -3,6 +3,7 @@ import { statusPrompt, statusMidTurnPrompt, statusCatchUpPrompt, hostStatusSyste
 import type { StatusCallInput } from '../domain/status-prompt'
 import { openStatusPrs } from '../domain/status-prs'
 import { statusRetry } from '../domain/status-retry'
+import { endedLinkedPrs } from '../view/pr-ended'
 import { failedStatus, appliedStatus, isStatusCallCurrent } from './session-status'
 import type { ClientId } from '../domain/client-features'
 import type { CallKind, Exchange, Session, SessionStatus, HostTask } from '../../types'
@@ -181,7 +182,14 @@ export async function askAndWriteStatus<S extends Session>(
   appliedAfter: number,
 ): Promise<void> {
   if (!isStatusCallCurrent(s, appliedAfter)) return
-  const input = { last: s.ledger.overview, asks: s.ledger.items, prs: openStatusPrs(s), tasks, now: readAt }
+  const input = {
+    last: s.ledger.overview,
+    asks: s.ledger.items,
+    prs: openStatusPrs(s),
+    endedPrs: endedLinkedPrs(s),
+    tasks,
+    now: readAt,
+  }
   const prompt = statusCallPrompt(input, call.exchange)
   const system = hostStatusSystem(host.names)
   const heards: { kind: CallKind; heard: HeardCall; retry: string | null }[] = []
@@ -219,7 +227,18 @@ export async function askAndWriteStatus<S extends Session>(
     const readRemovedAt = input.last?.goalRemoved?.removedAt ?? null
     if (answer === null) return failedStatus(x, last.text, appliedAfter, now, call.exchange.kind === 'catch-up')
     const isCatchUp = call.exchange.kind === 'catch-up' || call.isCatchUpImpossible === true
-    const applied = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, input.now, readRemovedAt)
+    const readEnded = input.endedPrs.map(pr => pr.ref)
+    const applied = appliedStatus(
+      x,
+      answer,
+      appliedAfter,
+      now,
+      readSetAt,
+      isCatchUp,
+      input.now,
+      readRemovedAt,
+      readEnded,
+    )
     if (!isWritten) return applied
     const overview = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now)
 

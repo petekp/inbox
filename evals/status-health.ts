@@ -85,7 +85,8 @@ function replay(session: number, record: StatusRecord, previous: SessionStatus |
   const base = withCarriedText(upgradeStatus(record.before), previous)
   const now = appliedAt(record)
   const askIds = new Set((record.input?.asks ?? []).map(i => i.id))
-  const prs = { ...NO_PRS, open: record.input?.prs ?? [] }
+  const ended = new Set(record.input?.endedPrs?.map(pr => pr.ref))
+  const prs = { ...NO_PRS, open: record.input?.prs ?? [], ended }
   const readSetAt = record.input?.last?.goal?.setAt ?? null
   const isApplied = answer !== null && record.isWritten
   const readRemovedAt = upgradeStatus(record.input?.last ?? null)?.goalRemoved?.removedAt ?? null

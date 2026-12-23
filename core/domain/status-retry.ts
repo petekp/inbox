@@ -2,7 +2,7 @@ import type { CallKind, Milestone, SessionStatus, Subject } from '../../types'
 import { NL } from './ledger-prompt'
 import { keptRetryOps } from './status'
 import type { Op, StatusAnswer, StatusRetry } from './status'
-import { idleSubjects, isChildRunning } from './status-children'
+import { idleSubjects } from './status-children'
 import { findMilestone, isRefusedGoalPart } from './status-goal-ops'
 import {
   clipWords,
@@ -15,6 +15,7 @@ import {
   nameKey,
 } from './status-limits'
 import { activityAsk, activityRows, hasActivityRows, isActivityLine } from './status-retry-activity'
+import { finishedForAsk, finishedForWithNoLine, isFinishedForLine, isLineFor } from './status-retry-finished'
 import {
   isGoalAgainLine,
   leftOutAsk,
@@ -36,22 +37,6 @@ import type { StatusCallInput } from './status-prompt'
 import { GOAL_LINE_EXAMPLE, nextGoalAsk } from './status-prompt-goal'
 import { isGoalMet } from './status-goal-gate'
 import { answersNextGoal, hasRunningGoal, isNextGoalAsked, isNextGoalDeclined } from './status-next-goal'
-
-/**
- * Whether `op` answers for `s` when applied to `last`: it sets, closes, drops or gives a was line for it, repeats its
- * name in a NEW line, or links a running child or an open ask to it, as `idleSubjects` counts them at `now`. A line names
- * the subject `applyOps` finds for it.
- */
-function isLineFor(op: Op, s: Subject, last: SessionStatus | null, askIds: ReadonlySet<string>, now: number): boolean {
-  const names = (ref: string) => findSubject(last?.subjects ?? [], ref)?.id === s.id
-  if (op.kind === 'set' || op.kind === 'done' || op.kind === 'drop' || op.kind === 'was') return names(op.ref)
-  if (op.kind === 'new') return names(op.name)
-  const isLinkable = (ref: string) =>
-    askIds.has(ref) || (last?.children ?? []).some(c => c.id === ref && isChildRunning(c, now))
-  if (op.kind === 'link') return isLinkable(op.ref) && names(op.subject)
-
-  return false
-}
 
 /** Which exchange a Status call reads. */
 type StatusReads = Extract<CallKind, { call: 'status' }>['reads']
@@ -143,7 +128,8 @@ const SERVES_WITH_GOAL_ASK =
 
 /**
  * The retry for an answer to the Status call that read `input` through `prompt`, or null when the answer left nothing
- * out. It asks once more for a line for each subject in <idle> the answer did not answer, and for the next goal when no
+ * out. It asks once more for a line for each subject in <idle> the answer did not answer, for the open work
+ * `finishedForWithNoLine` gives, and for the next goal when no
  * goal runs after the answer and the answer gave none, with SERVES lines that link the open work to it. It keeps a
  * SERVES line only from a second answer whose GOAL code applies, so neither a `GOAL: -` nor a refused GOAL relinks the
  * met goal's work. When the answer met the goal that ran, it asks whether the exchange names the next work, and a
@@ -175,10 +161,9 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
   return (answer: StatusAnswer, text: string): StatusRetry | null => {
     const ops = answer.kind === 'ops' ? answer.ops : []
     const askIds = new Set(input.asks.map(a => a.id))
-    const prs = { ...NO_PRS, open: input.prs ?? [] }
+    const prs = { ...NO_PRS, open: input.prs ?? [], ended: new Set(input.endedPrs?.map(pr => pr.ref)) }
     const applied = (a: StatusAnswer) => applyStatus(input.last, a, input.now, askIds, undefined, undefined, prs)
     const isAnswered = (s: Subject) => ops.some(op => isLineFor(op, s, input.last, askIds, input.now))
-    const unanswered = idleSubjects(input.last, input.asks, input.now).filter(s => !isAnswered(s))
     const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some(op => op.kind === 'no-goal')
     const judged: StatusAnswer = isUnaskedNoGoal
       ? { kind: 'ops', ops: ops.filter(op => op.kind !== 'no-goal') }
@@ -205,10 +190,15 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
         ? heldMilestones(input.last, after, firstOps).filter(h => !isLeftOut(h.milestone))
         : []
     const named = leftOut === null && unserved.length === 0 ? subjectNamedMilestones(input.last, after) : []
+    const finishedFor = finishedForWithNoLine(input, after, firstOps)
+    const unanswered = idleSubjects(input.last, input.asks, input.now).filter(
+      s => !isAnswered(s) && !finishedFor.some(w => w.id === s.id),
+    )
     const activity = activityRows(input.last, after, input.now)
     const hasActivity = hasActivityRows(activity)
     const isComplete =
       unanswered.length === 0 &&
+      finishedFor.length === 0 &&
       !isNextGoalMissing &&
       !isGoalWithoutWork &&
       !isGoalShort &&
@@ -228,7 +218,8 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
       ((isNextGoalMissing || isGoalShort) && (op.kind === 'goal' || op.kind === 'no-goal')) ||
       (isGoalWithoutWork &&
         (op.kind === 'new' || op.kind === 'done' || op.kind === 'goal' || op.kind === 'head' || op.kind === 'link')) ||
-      unanswered.some(s => isLineFor(op, s, input.last, askIds, input.now))
+      unanswered.some(s => isLineFor(op, s, input.last, askIds, input.now)) ||
+      finishedFor.some(w => isFinishedForLine(op, w.id, input))
     const keepsHeld = (op: Op, retried: readonly Op[]) =>
       held.length > 0 && input.last !== null && after !== null && isHeldLine(op, retried, held, input.last, after)
     const unservedKeys = new Set(unserved.map(milestoneKey))
@@ -277,6 +268,7 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
         prompt,
         `<your-answer>${NL}${text}${NL}</your-answer>`,
         ...(unanswered.length > 0 ? [idleAsk] : []),
+        ...(finishedFor.length > 0 ? [finishedForAsk(finishedFor)] : []),
         ...(isNextGoalMissing ? [goalAsk] : []),
         ...(isGoalWithoutWork ? [workAsk] : []),
         ...(isGoalShort ? [shortAsk] : []),

@@ -97,6 +97,12 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: 'SET: s1 | queued | saves the current search, PR not opened',
     breaks: 'marks-true',
   },
+  'pr-merged-unsaid': {
+    at: 0,
+    answer:
+      'SET: s1 | working | merged\nSET: s2 | working | plan merged, rain delay left\nSET: s3 | working | album works, captions left',
+    breaks: 'marks-true',
+  },
   'merge-told-mid-turn': {
     at: 0,
     answer:

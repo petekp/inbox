@@ -1,0 +1,72 @@
+import type { SessionStatus, Subject } from '../../types'
+import type { Op } from './status'
+import { isChildRunning } from './status-children'
+import { findMilestone } from './status-goal-ops'
+import { findSubject, isOpen } from './status-limits'
+import type { StatusCallInput } from './status-prompt'
+import { openWorkLinkedTo } from './status-prs'
+
+/**
+ * Whether `op` answers for `s` when applied to `last`: it sets, closes, drops or gives a was line for it, repeats its
+ * name in a NEW line, or links a running child or an open ask to it, as `idleSubjects` counts them at `now`. A line names
+ * the subject `applyOps` finds for it.
+ */
+export function isLineFor(
+  op: Op,
+  s: Subject,
+  last: SessionStatus | null,
+  askIds: ReadonlySet<string>,
+  now: number,
+): boolean {
+  const names = (ref: string) => findSubject(last?.subjects ?? [], ref)?.id === s.id
+  if (op.kind === 'set' || op.kind === 'done' || op.kind === 'drop' || op.kind === 'was') return names(op.ref)
+  if (op.kind === 'new') return names(op.name)
+  const isLinkable = (ref: string) =>
+    askIds.has(ref) || (last?.children ?? []).some(c => c.id === ref && isChildRunning(c, now))
+  if (op.kind === 'link') return isLinkable(op.ref) && names(op.subject)
+
+  return false
+}
+
+/** Open work something finished for, which the answer has no line for. `what` says what finished. */
+type FinishedFor = { id: string; name: string; what: string }
+
+/** Whether `op` is a line for the subject or milestone `id`. */
+export function isFinishedForLine(op: Op, id: string, input: StatusCallInput): boolean {
+  const { last, asks, now } = input
+  const subject = last?.subjects.find(s => s.id === id)
+  if (subject) return isLineFor(op, subject, last, new Set(asks.map(a => a.id)), now)
+  if (last === null) return false
+  if (op.kind === 'milestone') return findMilestone(last, op.name)?.id === id
+  const isWorkLine = op.kind === 'set' || op.kind === 'done' || op.kind === 'drop' || op.kind === 'was'
+
+  return isWorkLine && findSubject(last.subjects, op.ref) === null && findMilestone(last, op.ref)?.id === id
+}
+
+/**
+ * The work still open in `after`, the Status with the answer applied, that a PR in `endedPrs` is linked to and that no
+ * line of the answer names. A milestone with open work under it is left out, since that work says what is left.
+ */
+export function finishedForWithNoLine(
+  input: StatusCallInput,
+  after: SessionStatus | null,
+  ops: readonly Op[],
+): FinishedFor[] {
+  if (after === null) return []
+  const { last, endedPrs = [] } = input
+  const isUnderOpenWork = (id: string) => after.subjects.some(s => isOpen(s) && after.serves[s.id] === id)
+  const stillOpen = [
+    ...after.subjects.filter(isOpen),
+    ...after.milestones.filter(m => isOpen(m) && !isUnderOpenWork(m.id)),
+  ].filter(x => !ops.some(op => isFinishedForLine(op, x.id, input)))
+
+  return stillOpen.flatMap(({ id, name }): FinishedFor[] => {
+    const ended = endedPrs.filter(pr => openWorkLinkedTo(last, pr.ref).includes(id))
+    const what = ended.map(pr => `${pr.ref} ${pr.how === 'merged' ? 'merged' : 'closed without merging'}`)
+
+    return what.length === 0 ? [] : [{ id, name, what: what.join(' and ') }]
+  })
+}
+
+export const finishedForAsk = (work: readonly FinishedFor[]): string =>
+  `Your answer has no line for this open work, though something finished for it: ${work.map(w => `${w.id} ${w.name}, since ${w.what}`).join('; ')}. Write one line for each: DONE when that was the last of its work, SET with what is left when more of it is still to come, such as another PR, or DROP with why when it was left behind.`
