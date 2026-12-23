@@ -13152,7 +13152,10 @@ function isGuardedPress(ui, tab, id, by, now) {
 var withCursor = (ui, tab, cursor) => {
   const opened = ui.handOffOpened ?? null;
   const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id;
-  return { ...ui, selection: { ...ui.selection, [tab]: cursor }, handOffOpened: isLeft ? null : opened };
+  const isSecondClickDropped = cursor.guard?.by === "click" && ui.config.countsClicks;
+  const guard = isSecondClickDropped ? null : cursor.guard;
+  const selection = { ...ui.selection, [tab]: { ...cursor, guard } };
+  return { ...ui, selection, handOffOpened: isLeft ? null : opened };
 };
 function waitingFrom(waits, index) {
   const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
@@ -13946,6 +13949,8 @@ var ITEM_GAP_PT = 3 * SPACE_UNIT;
 var CHILD_GAP_PT = 2 * SPACE_UNIT;
 var HEAD_GAP_PT = 2 * SPACE_UNIT;
 var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
 var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
 var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
@@ -16005,7 +16010,12 @@ function statusHints(page, selectedId, isUnfolded, isCollapsed) {
 }
 
 // src/panel.ts
-var OMP_LOOK = { runningMarks: "frames", titleTint: "steps", undoClock: "session" };
+var OMP_LOOK = {
+  runningMarks: "frames",
+  titleTint: "steps",
+  undoClock: "session",
+  countsClicks: false
+};
 var NO_LOCAL = {
   focus: null,
   resuming: null,
