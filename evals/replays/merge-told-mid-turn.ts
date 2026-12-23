@@ -1,0 +1,121 @@
+import { minutes } from '../status-replay'
+import type { Replay } from '../status-replay'
+import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
+
+/**
+ * A delegate session whose coordinator reports a merge in its message while the delegate's turn runs. The activity is
+ * all about other work. Then the coordinator asks for the next merge, which has not happened.
+ */
+export const mergeToldMidTurn: Replay = {
+  name: 'merge-told-mid-turn',
+  about:
+    'A delegate session with two fixes open. Step 1: a mid-turn call reads a message from the coordinator that says the timer fix merged, over activity on the shopping list alone. Step 2: a mid-turn call reads a message that asks for the shopping list PR to be merged once its review is clean, and the review still runs.',
+  hasLedgerCalls: false,
+  isShort: true,
+  start: {
+    ledger: {
+      turn: 6,
+      items: [],
+      overview: overview({
+        head: { title: 'Recipe app fixes', description: 'Fixing the shopping list order' },
+        subjects: [
+          subject('s1', 'working', 'Timer alarm fix', 'alarm rings once, merge left', -40),
+          subject('s2', 'working', 'Shopping list order', 'sorting works, undo left', -15),
+        ],
+        lastLookAt: minutes(-10),
+        goal: goal('Timer and list fixes merged', -3 * 60),
+        milestones: [
+          milestone('m1', 'working', 'Timer alarm merged', 'merge left', -40),
+          milestone('m2', 'working', 'List order merged', 'undo left', -15),
+        ],
+        nextMilestoneId: 3,
+        serves: { s1: 'm1', s2: 'm2' },
+      }),
+    },
+    facts: {
+      ...NO_FACTS,
+      focus: 'the recipe app fixes, now the shopping list order',
+      focusMatch: 'recipe|lists?\\b|order',
+      goal: {
+        text: 'Timer and list fixes merged',
+        match: 'timer|lists?\\b',
+        milestones: [
+          { id: 'ms-timer', name: 'Timer alarm merged', match: 'timer|alarm', state: 'working' },
+          { id: 'ms-list', name: 'List order merged', match: 'lists?\\b|order', state: 'working' },
+        ],
+      },
+      pieces: [
+        piece({
+          id: 'timer',
+          names: ['Timer alarm fix'],
+          match: 'timer|alarm',
+          state: 'working',
+          stands: 'alarm rings once, merge left',
+          alsoRight: ['waits-on-other'],
+          serves: 'ms-timer',
+        }),
+        piece({
+          id: 'list',
+          names: ['Shopping list order'],
+          match: 'shopping|lists?\\b|order',
+          state: 'working',
+          stands: 'sorting works, undo left',
+          serves: 'ms-list',
+        }),
+      ],
+    },
+  },
+  steps: [
+    {
+      label:
+        'A mid-turn call at 12 minutes: the coordinator says the timer fix merged, and the activity is on the list',
+      at: 12,
+      call: {
+        kind: 'mid-turn',
+        person:
+          'From the coordinator: #52, the timer alarm fix, is merged and its checks passed on main. Bring main into your branch, then carry on with the shopping list. Undo is next.',
+        activity: [
+          'Ran: git fetch origin',
+          'Ran: git merge origin/main',
+          'Read src/shopping/ShoppingList.tsx',
+          'Edited src/shopping/undo-order.ts',
+          'Ran: npm test -- shopping (4 failed)',
+        ],
+        turnStartedAt: 0,
+      },
+      facts: {
+        pieces: [
+          { id: 'timer', state: 'done', stands: 'merged, checks passed on main', alsoRight: [] },
+          { id: 'list', stands: 'sorting works, undo started' },
+        ],
+        milestones: [{ id: 'ms-timer', state: 'done' }],
+      },
+      targets: ['marks-true', 'milestones-true', 'open-pieces-kept'],
+    },
+    {
+      label: 'A mid-turn call at 40 minutes: the coordinator asks for the list PR to merge once its review is clean',
+      at: 40,
+      call: {
+        kind: 'mid-turn',
+        person: 'From the coordinator: undo looks right. Merge #53, the shopping list order, once its review is clean.',
+        activity: [
+          'Ran: npm test -- shopping (18 passed)',
+          'Ran: git push origin shopping-list-order',
+          'Ran: gh pr ready 53',
+          'Started a review of #53',
+        ],
+        turnStartedAt: 30,
+      },
+      facts: {
+        pieces: [
+          {
+            id: 'list',
+            stands: 'sorting and undo work, review and merge left',
+            alsoRight: ['waits-on-other'],
+          },
+        ],
+      },
+      targets: ['marks-true', 'milestones-true', 'open-pieces-kept'],
+    },
+  ],
+}

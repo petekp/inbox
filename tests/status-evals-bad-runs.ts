@@ -97,6 +97,12 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: 'SET: s1 | queued | saves the current search, PR not opened',
     breaks: 'marks-true',
   },
+  'merge-told-mid-turn': {
+    at: 0,
+    answer:
+      'SET: s1 | working | merged, checks passed\nDONE: m1 | merged\nSET: s2 | working | sorting works, undo started',
+    breaks: 'marks-true',
+  },
   'milestone-dropped': {
     at: 0,
     answer: GOOD_RUNS['milestone-dropped']![0]!.replace('SERVES: s2 | -\nSERVES: s3 | -\n', ''),
