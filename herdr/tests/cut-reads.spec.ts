@@ -11,7 +11,7 @@ import { HerdrProvider } from '../src/herdr-provider'
 import { ownStep } from '../src/own-step'
 import { placesOn } from '../src/place'
 import * as summaries from '../src/provider-summary'
-import { StoredSession } from '../src/session-store'
+import * as screen from '../src/screen'
 import { cutOff, RUNNING_CLOCK } from './cut-off'
 import { AGENT } from './fixtures'
 import { openPanel, sessionFiles } from './gpui-stand-in'
@@ -72,6 +72,7 @@ function world(ids: string[], machine = '') {
   return {
     publish: (id: string, ask: string) => files.set(`/app/inbox/sessions/${id}.json`, fileAsking(id, ask)),
     refresh: (hooks: ReadHooks = {}) => provider.refresh(RUNNING_CLOCK, true, Date.now(), hooks),
+    provider,
     asks: () => provider.list(clock).summaries.flatMap(s => s.asks.map(a => a.title)),
   }
 }
@@ -87,16 +88,16 @@ const CUTS = {
     )
   },
   'building its view': () => {
-    const { endRead } = StoredSession.prototype
-    return spyOn(StoredSession.prototype, 'endRead').mockImplementation(function (
-      this: StoredSession,
-      number,
-      got,
-      now,
-    ) {
-      if (got.is === 'read' && JSON.stringify(got.session).includes('Ship s1?')) cutOff()
-      endRead.call(this, number, got, now)
-    })
+    const { undrawableReadView } = screen
+    return spyOn(screen, 'undrawableReadView').mockImplementation((read, ...rest) =>
+      read.envelope.sessionId === 's1' ? cutOff() : undrawableReadView(read, ...rest),
+    )
+  },
+  'taking the terminal controls out of its view': () => {
+    const { drawableReadView } = screen
+    return spyOn(screen, 'drawableReadView').mockImplementation((read, view) =>
+      read.envelope.sessionId === 's1' ? cutOff() : drawableReadView(read, view),
+    )
   },
   'making its summary': () => {
     const { summarize } = summaries
@@ -121,6 +122,19 @@ for (const [work, cut] of Object.entries(CUTS))
       await refresh()
       expect(asks()).toEqual(asksOf(SIX))
     })
+
+test('no terminal control in a file or a machine name reaches the view a read keeps', async () => {
+  const [esc, csi, del] = [27, 155, 127].map(code => String.fromCharCode(code)) as [string, string, string]
+  const words = `and \\${'u001B'} in file:///tmp/a%1b%C2%9b`
+  const { provider, publish, refresh } = world(['s1'], `b${esc}[1mox/`)
+  publish('s1', `Run ${esc}[31mit${csi}2J now${del} ${words}`)
+  await refresh()
+  const [summary] = provider.list(NOW).summaries
+  const view = summary && provider.entryOf(summary.sessionKey)?.view
+  const [question] = view?.needsYou.questions ?? []
+  expect(question?.title).toBe(`Run it now ${words}`)
+  expect(question?.otherMachine?.name).toBe('box')
+})
 
 test('a page Herdr cuts off while it hears of a read is told of that read again', async () => {
   const { refresh, asks } = world(['s1'])

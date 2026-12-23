@@ -25,10 +25,9 @@ import { readTarget } from './press-queue'
 import { READ_LEASE_MS, ReadGate, endsWithin, type ReadContext, type ReadLease } from './reads'
 import { SessionHomes, type HomeKey, type PlaceFactory } from './session-homes'
 import { summarize } from './provider-summary'
-import { fileKeyOf, SessionStore, type StoredSession } from './session-store'
+import { fileKeyOf, SessionStore } from './session-store'
 import { unreadableOf } from '../../core/remote/unreadable'
-import { ownStep } from './own-step'
-import { fileNameOf, UNCHANGED, type PlaceRead, type ReadClock } from './place'
+import type { ReadClock } from './place'
 
 export type HerdrTerminalRecord = {
   address: string
@@ -80,15 +79,6 @@ function targetOf(entry: CachedSession | undefined, terms: PressTerms): PressTar
   if (read?.is !== 'read' || view === null) return { refusal: "this session can't be read now." }
 
   return { appHome: place.appHome(), sessionId, machine, view, ...readTarget(read), ...terms }
-}
-
-/** Runs `keep`, which keeps `got` in `stored`, in a step of its own when that builds the session's view. */
-async function keepRead(stored: StoredSession, got: PlaceRead, clock: ReadClock, keep: () => void): Promise<void> {
-  if (!stored.buildsView(got, Date.now())) return keep()
-  const file = fileNameOf(got.is === 'read' ? got : stored.readable)
-  if (!stored.tries.isDue(file, Date.now())) return
-  if ((await ownStep(keep, clock)) === null) stored.tries.cutOff(file, Date.now())
-  else stored.tries.finished()
 }
 
 /**
@@ -321,10 +311,7 @@ export class HerdrProvider {
     const got = await place.read(entry.sessionId, clock, held, stored.tries)
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
     if (!isNewest()) return
-    await keepRead(stored, got, clock, () => {
-      const isHeldAlready = got.is === 'read' && fileNameOf(got) !== null && fileNameOf(got) === fileNameOf(held())
-      if (isNewest()) stored.endRead(number, isHeldAlready ? UNCHANGED : got, Date.now())
-    })
+    await stored.endRead(number, got, clock, held, isNewest)
     if (isNewest()) await hearStored(entry, clock, hooks, isNewest)
   }
 
