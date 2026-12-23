@@ -9,8 +9,8 @@ import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
 import { button } from './blocks'
 import { plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
-import type { CachedSession } from './herdr-provider'
 import { resultLine } from './out'
+import type { RowSession } from './row-inputs'
 import type { LocalResult } from '../../types'
 
 /** What the scoped look keeps about its rows: the selected one, those collapsed, the open field, drafts and failed presses. */
@@ -38,7 +38,7 @@ export function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
 export function rowFeedbackOf(
   blockId: string,
   rowId: string,
-  entry: CachedSession | undefined,
+  entry: RowSession | undefined,
   pressErrors: ReadonlyMap<string, string>,
   local?: LocalResult,
   feedback?: SummaryRowFeedback | null,
@@ -78,7 +78,7 @@ export function askRowBlock(
     ui: ScopedRowUi
     isSelected: boolean
     actions: Map<string, ScopedActionTarget>
-    entry: CachedSession | undefined
+    entry: RowSession | undefined
     age: string | null
     source?: string
     opens?: SessionKey

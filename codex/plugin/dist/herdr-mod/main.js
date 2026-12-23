@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T05:23:05.658Z. 801410 characters follow.
+// Built at 2026-12-23T06:13:12.091Z. 805646 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -10889,7 +10889,7 @@ function contentEl(b, m, p, el, strokes, fade, isSelectionTaken, copy) {
   const formKey = m?.blockSwap?.formKey ?? null;
   const sizeName = isCopyId(id) ? id : m?.springId ?? id;
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken);
-  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
+  return highlight.box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p))).when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, (e) => e.relative()).children(highlight.layers).child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName)).children(strokes).children(copy === null ? [] : [copy]);
 }
 var OUT_OF_SIGHT = -1e5;
 function reflowCopyEl(b, drawing, el, p) {
@@ -10899,9 +10899,8 @@ function reflowCopyEl(b, drawing, el, p) {
   return div8().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex3().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
 }
 var contentBoxId = (id, m) => `fit ${m?.springId ?? id}`;
-function contentBoxHeight(b, m, p) {
+function contentBoxHeight(b, m, measured, p) {
   const isAtOnce = b.kind === "row" ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id);
-  const measured = fitHeight(b, m, p);
   const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
   const isOpeningFromNone = m?.box === "open" && !isAtOnce && !p.wasLeftOut(b.id);
   const height = m?.box === "shut" ? 0 : isOpeningFromNone ? measured ?? 0 : atRest;
@@ -10945,7 +10944,7 @@ function spacedEls(shown, paint, el) {
     const m = p.motion.get(b.id);
     const height = heights[i];
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined;
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now, start);
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start);
   });
   p.reflow.settle(drawn.map((b, i) => {
     const m = p.motion.get(b.id);
@@ -11042,6 +11041,18 @@ class MessageLook {
     };
   }
 }
+
+// src/block-text.ts
+function readOnce(read) {
+  const known = new WeakMap;
+  return (b) => {
+    const text = known.get(b) ?? read(b);
+    known.set(b, text);
+    return text;
+  };
+}
+var blockText = readOnce((b) => JSON.stringify(b));
+var formOf2 = readOnce((b) => JSON.stringify(b, (key, value) => key === "age" ? undefined : value));
 
 // src/count-left.ts
 var endsAt2 = (c) => c.backAt === null ? c.leftAt + NEXT_FRAME_MS + LEAVE_FADE_MS : c.backAt + ENTER_FADE_MS;
@@ -11689,7 +11700,6 @@ class NearView {
     return parts;
   }
 }
-var formOf2 = (b) => JSON.stringify(b, (key, value) => key === "age" ? undefined : value);
 var isStill = (tracked, now) => tracked !== undefined && trackedTimes(tracked).every((at) => at <= now);
 function slideOf(id, { track, glide, blockSwap }) {
   if (glide === null || blockSwap !== null)
@@ -14714,7 +14724,7 @@ function drawScopedStatus(view, showQuietStatus, asks) {
         isSelected: asks.ui.selectedKey === scopedAskId(askRow),
         actions: asks.actions,
         entry: asks.lookup(askRow.sessionKey),
-        age: askRow.ask.at > 0 ? shortAgo(Math.max(0, asks.now - askRow.ask.at)) : null,
+        age: asks.clock.ageOf(askRow.ask.at),
         context: null,
         depth,
         tree
@@ -15053,7 +15063,7 @@ function stillResting(blocks, was, moved, sizes) {
     const isAsKept = row !== undefined && was.rows.get(b.id) === row.tracked;
     if (!isAsKept || moved.has(b.id))
       continue;
-    const isSameBlock = JSON.stringify(b) === row.text;
+    const isSameBlock = blockText(b) === row.text;
     if (isSameBlock && hasSameSizes(row.reads, sizes))
       resting.set(b.id, row);
   }
@@ -15064,8 +15074,8 @@ function restingRow(last, tracked, motion, reads, now) {
   const isSettled = last !== undefined && tracked.reshapedFrom === null && isSameTrack(tracked, last) && trackedTimes(tracked).every((at) => at <= now);
   if (!isSettled)
     return null;
-  const text = JSON.stringify(tracked.block);
-  return JSON.stringify(last.block) === text ? { text, reads, tracked, motion } : null;
+  const text = blockText(tracked.block);
+  return blockText(last.block) === text ? { text, reads, tracked, motion } : null;
 }
 
 // src/motion.ts
@@ -16327,8 +16337,8 @@ function renderInboxView(host, env, cx) {
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null;
   const fit = fitted?.fit ?? paneFit(host, zoom, false);
   const screen = fitted?.screen ?? null;
-  const scopedView = shownList && scopedViewOf(pages.sessions, shownList.scope);
-  const scoped = scopedView && list ? list.draw(scopedView, now, pages.sessions.followedKey) : null;
+  const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, now) : null;
+  const scopedView = scoped?.view ?? null;
   const rows = scoped?.drawn ?? null;
   next.pages = pages;
   next.view = isInboxShown ? view : null;
@@ -16410,8 +16420,8 @@ function renderInboxView(host, env, cx) {
   const finish = (wakeAt, listPlace, blocks) => {
     host.drawn = next;
     host.look.status = status;
-    if (rows)
-      list?.drew(rows);
+    if (scoped)
+      list?.drew(scoped);
     host.turned(cx);
     if (listPlace !== null)
       host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : null);
@@ -16891,11 +16901,18 @@ class PressQueue {
     if (!isSame)
       this.shown = shown;
   }
+  setLine(rowId, line) {
+    const { [rowId]: was, ...others } = this.lines;
+    if (line !== null)
+      this.lines = { ...others, [rowId]: line };
+    else if (was !== undefined)
+      this.lines = others;
+  }
   send(target, press, o) {
     const { effects, label, kind, reply, sender, uiPressId } = o;
     const rowId = pressRowId(press);
     const refuse = (reason) => {
-      this.lines[rowId] = notSentLine(reason);
+      this.setLine(rowId, notSentLine(reason));
       this.pushEnded([{ sender, uiPressId, outcome: { error: reason, note: null, isUnconfirmed: false } }]);
       return { is: "refused" };
     };
@@ -16936,7 +16953,7 @@ class PressQueue {
       ...!isPrPress(press) && savesLastAction(press) ? { lastAtPress: target.view.lastActions[rowId]?.at ?? null } : {}
     };
     this.keep([...this.outs, out]);
-    delete this.lines[rowId];
+    this.setLine(rowId, null);
     return {
       is: "sent",
       finish: (runHere, ran) => this.finish(out, now, target, press, effects, runHere, ran),
@@ -16985,7 +17002,7 @@ class PressQueue {
       return false;
     this.keep(this.outs.filter((o) => o !== out));
     if (!this.outs.some((o) => o.rowId === out.rowId))
-      this.lines[out.rowId] = line;
+      this.setLine(out.rowId, line);
     const { source } = line;
     const error = source.is === "notSent" ? source.reason : source.is === "local" ? firstError(source.result) : line.text;
     const { sender, uiPressId } = out;
@@ -17000,7 +17017,7 @@ class PressQueue {
     const now = this.io.now();
     for (const [rowId, line] of Object.entries(this.lines))
       if ((this.fadesAtOf.get(line) ?? Infinity) <= now)
-        delete this.lines[rowId];
+        this.setLine(rowId, null);
     const shown = new Set(Object.values(this.lines));
     for (const line of this.fadesAtOf.keys())
       if (!shown.has(line))
@@ -17082,7 +17099,7 @@ class PressQueue {
       const remainingRows = new Set(remaining.map((o) => o.rowId));
       for (const out of checked)
         if (!remainingRows.has(out.rowId))
-          delete this.lines[out.rowId];
+          this.setLine(out.rowId, null);
       const remainingIds = new Set(remaining.map((o) => o.pressId));
       for (const out of remaining) {
         if (out.behind === null || remainingIds.has(out.behind))
@@ -17493,7 +17510,16 @@ class HerdrProvider {
 var RESUME_ALL_ID = "scoped-resume-all";
 var RESUME = { action: "resume", id: "session" };
 var errorKeyOf = (key) => `scoped:${key}/session`;
+var isResumeResultDue = (resumeAll, clock) => resumeAll?.press != null && showsResumeResult(resumeAll.press, clock.now());
+var resumeHeadingOf = (rows, { press, look }, clock) => resumeAllHeading(rows, press, look, press === null ? 0 : clock.now());
 var NO_RESUME = { offered: null, press: null };
+function resumeAfter(press, offered, isResultShown, clock) {
+  if (press !== null && isResultShown) {
+    const resultShownAt = press.resultShownAt ?? clock.now();
+    return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS };
+  }
+  return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null };
+}
 
 class ResumeAll {
   drawn = NO_RESUME;
@@ -17519,15 +17545,8 @@ class ResumeAll {
         return entry?.held.read?.is === "read" && entry.held.unreachable === null && !entry.ended;
       }
     };
-    return { press: this.drawn.press, look };
-  }
-  after(offered, isResultShown, now) {
     const { press } = this.drawn;
-    if (press !== null && isResultShown) {
-      const resultShownAt = press.resultShownAt ?? now;
-      return { resume: { offered, press: { ...press, resultShownAt } }, wakeAt: resultShownAt + SETTLED_MS };
-    }
-    return { resume: { offered, press: press?.resultShownAt === null ? press : null }, wakeAt: null };
+    return { press, look, isIdle: press === null && this.sending.size === 0 };
   }
   drew(drawn) {
     this.drawn = drawn;
@@ -17750,7 +17769,7 @@ function groupScopedFindings(findings, scope) {
 
 // src/draw-scoped.ts
 function drawScopedScreen(o) {
-  const { view, tab, selectedKey, now, lookup } = o;
+  const { view, tab, selectedKey, clock, lookup } = o;
   const collapsedRows = o.collapsedRows ?? new Set;
   const showQuietStatus = o.showQuietStatus ?? false;
   const pressErrors = o.pressErrors ?? new Map;
@@ -17789,26 +17808,26 @@ function drawScopedScreen(o) {
     for (const row of view.asks)
       registerAskReply(row);
     if (view.status.nodes.length === 0) {
-      const block = emptyTabBlock(view, tab, now);
+      const block = emptyTabBlock(view, tab, clock.now());
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, now });
+    const blocks = drawScopedStatus(view, showQuietStatus, { ui: rowUi, actions, lookup, clock });
     const isSelectedDrawn = blocks.some((b) => b.kind === "row" && b.isSelected);
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: isSelectedDrawn ? selectedKey : null };
   }
   if (tab === "needsYou") {
-    const isResumeResultDue = showsResumeResult(o.resumeAll?.press ?? null, now);
-    if (view.asks.length === 0 && !isResumeResultDue) {
-      const block = emptyTabBlock(view, tab, now);
+    const isResultDue = isResumeResultDue(o.resumeAll, clock);
+    if (view.asks.length === 0 && !isResultDue) {
+      const block = emptyTabBlock(view, tab, clock.now());
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
-    const groups = groupScopedAsks(view.asks, view.scope, isResumeResultDue);
+    const groups = groupScopedAsks(view.asks, view.scope, isResultDue);
     const rowIds = groups.flatMap((g) => g.rows.map(scopedAskId));
     const effectiveSelected = o.section || selectedKey && rowIds.includes(selectedKey) ? selectedKey : rowIds[0] ?? null;
     const blocks = [];
     let resumeAll;
     for (const group of groups) {
-      const heading = group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeAllHeading(group.rows, o.resumeAll.press, o.resumeAll.look, now) : null;
+      const heading = group.id === API_ERROR_STOPS.id && o.resumeAll ? resumeHeadingOf(group.rows, o.resumeAll, clock) : null;
       const resume = heading?.button;
       if (heading) {
         const offered = resume && !resume.isOut ? resumeAllPress(group.rows, resume.sessionKeys) : null;
@@ -17835,7 +17854,7 @@ function drawScopedScreen(o) {
           actions,
           entry: lookup(row.sessionKey),
           ...opensOf(row.sessionKey),
-          age: row.ask.at > 0 ? shortAgo(Math.max(0, now - row.ask.at)) : null,
+          age: clock.ageOf(row.ask.at),
           ...source ? { source } : {},
           context: row.goal
         }));
@@ -17845,7 +17864,7 @@ function drawScopedScreen(o) {
   }
   if (tab === "findings") {
     if (view.findings.length === 0) {
-      const block = emptyTabBlock(view, tab, now);
+      const block = emptyTabBlock(view, tab, clock.now());
       return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
     }
     const groups = groupScopedFindings(view.findings, view.scope);
@@ -17904,7 +17923,7 @@ function drawScopedScreen(o) {
             isRunning: false
           },
           title: row.finding.title,
-          age: row.finding.at > 0 ? shortAgo(Math.max(0, now - row.finding.at)) : null,
+          age: clock.ageOf(row.finding.at),
           ...source ? { source } : {},
           ...opensOf(row.sessionKey),
           feedback,
@@ -17922,7 +17941,7 @@ function drawScopedScreen(o) {
     return { tabs, banners, blocks, actions, replyTargets, selectedKey: effectiveSelected };
   }
   if (view.prs.length === 0) {
-    const block = emptyTabBlock(view, tab, now);
+    const block = emptyTabBlock(view, tab, clock.now());
     return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
   }
   const blocks = view.prs.map((row) => {
@@ -17966,7 +17985,7 @@ function drawScopedScreen(o) {
 
 // src/draw-all.ts
 function drawAllScreen(o) {
-  const { view, selectedKey, expandedFolds, now, lookup } = o;
+  const { view, selectedKey, expandedFolds, clock, lookup } = o;
   const followedKey = o.followedKey ?? null;
   const collapsedRows = o.collapsedRows ?? new Set;
   const pressErrors = o.pressErrors ?? new Map;
@@ -17980,7 +17999,7 @@ function drawAllScreen(o) {
     const rootEntry = lookup(fleetRootKey);
     const rootRead = rootEntry?.readable ?? null;
     const sync = rootEntry?.view?.statusPage.sync;
-    const page = sync ? { sync, syncText: statusSyncText(sync, now) } : null;
+    const page = sync ? { sync, syncText: clock.of((now) => statusSyncText(sync, now)) } : null;
     const ovFail = rootEntry?.view ? footerError("overview", rootEntry.view.status, page) : null;
     if (ovFail) {
       const isStaleTime = page?.sync.is === "stale" && page.sync.why === "quiet" && ovFail === page.syncText;
@@ -18011,18 +18030,18 @@ function drawAllScreen(o) {
     ...ui,
     view,
     tab,
-    now,
+    clock,
     lookup,
     section: { actions, replyTargets },
     resumeAll: o.resumeAll,
     localResults: o.localResults
   });
-  const tree = (nodes) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, now, section: nodes });
-  const showAsks = view.asks.length > 0 || showsResumeResult(o.resumeAll?.press ?? null, now);
+  const tree = (nodes) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes });
+  const showAsks = view.asks.length > 0 || isResumeResultDue(o.resumeAll, clock);
   const asks = showAsks ? section("needsYou") : null;
   const askBlocks = asks?.blocks ?? [];
   if (!showAsks && active.length === 0 && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
-    const empty = emptyTabBlock(view, "needsYou", now);
+    const empty = emptyTabBlock(view, "needsYou", clock.now());
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] };
   }
   const goalBlock = goal ? [
@@ -18128,6 +18147,89 @@ function drawAllScreen(o) {
   };
 }
 
+// src/row-clock.ts
+class RowClock {
+  drawnAt;
+  reads = [];
+  isTimeTaken = false;
+  constructor(drawnAt) {
+    this.drawnAt = drawnAt;
+  }
+  of(read) {
+    const shown = read(this.drawnAt);
+    this.reads.push({ read, shown });
+    return shown;
+  }
+  ageOf(at) {
+    return at > 0 ? this.of((now) => shortAgo(Math.max(0, now - at))) : null;
+  }
+  now() {
+    this.isTimeTaken = true;
+    return this.drawnAt;
+  }
+  readsSameAt(now) {
+    return !this.isTimeTaken && this.reads.every(({ read, shown }) => read(now) === shown);
+  }
+}
+
+// src/row-inputs.ts
+var replaced2 = { isSame: (kept, now) => kept === now };
+var byText = { isSame: (kept, now) => JSON.stringify(kept) === JSON.stringify(now) };
+var items = {
+  isSame: (kept, now) => kept.length === now.length && kept.every((item, i) => item === now[i])
+};
+var setOf = {
+  keep: (set) => new Set(set),
+  isSame: (kept, now) => kept.size === now.size && [...kept].every((item) => now.has(item))
+};
+var kept = (rule, value) => rule.keep ? rule.keep(value) : value;
+var mapOf = (rule) => ({
+  keep: (map) => new Map([...map].map(([key, value]) => [key, kept(rule, value)])),
+  isSame: (was, now) => was.size === now.size && [...was].every(([key, value]) => {
+    const other = now.get(key);
+    return other !== undefined && rule.isSame(value, other);
+  })
+});
+var fieldsOf = (rules) => {
+  const fields = Object.keys(rules);
+  return {
+    keep: (value) => {
+      const copy = { ...value };
+      for (const field of fields)
+        copy[field] = kept(rules[field], value[field]);
+      return copy;
+    },
+    isSame: (was, now) => fields.every((field) => rules[field].isSame(was[field], now[field]))
+  };
+};
+var SESSION = {
+  terminal: replaced2,
+  machine: replaced2,
+  ended: replaced2,
+  held: replaced2,
+  readable: replaced2,
+  view: replaced2,
+  summary: replaced2,
+  queue: fieldsOf({ lines: replaced2, outs: replaced2 })
+};
+var INPUTS = {
+  scope: byText,
+  listed: fieldsOf({ summaries: items, degraded: byText, unread: items }),
+  tree: { isSame: () => true },
+  sessions: mapOf(fieldsOf(SESSION)),
+  followedKey: replaced2,
+  selectedKey: replaced2,
+  typing: replaced2,
+  collapsedRows: setOf,
+  expandedFolds: setOf,
+  pressErrors: mapOf(replaced2),
+  localResults: mapOf(replaced2),
+  drafts: mapOf(replaced2),
+  resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
+  lastRowIds: { isSame: () => true }
+};
+var ROW_INPUTS = fieldsOf(INPUTS);
+
 // src/scope-draw.ts
 var NO_ROWS = {
   selectedKey: null,
@@ -18138,42 +18240,53 @@ var NO_ROWS = {
   replyTargets: new Map,
   resume: NO_RESUME
 };
-function drawRows(o) {
-  const { view, now, followedKey, last, provider, resumeAll, pressErrors } = o;
-  const lookup = (key) => provider.entryOf(key);
-  const localResults = new Map([...o.localResults].filter(([, r]) => r.state !== "done" || now - r.at < SETTLED_MS));
-  const render = (selectedKey) => drawAllScreen({
-    view,
-    followedKey,
-    resumeAll: resumeAll.drawInput(lookup, pressErrors),
-    selectedKey,
-    collapsedRows: o.collapsedRows,
-    expandedFolds: o.expandedFolds,
-    pressErrors,
-    localResults,
-    typing: o.typing,
-    drafts: o.drafts,
-    now,
-    lookup
-  });
+function rowsFor(last, inputs, now) {
+  const read = last?.read;
+  const isSame = read != null && ROW_INPUTS.isSame(read.inputs, inputs) && read.clock.readsSameAt(now);
+  return last !== null && isSame ? last : drawRows(ROW_INPUTS.keep(inputs), new RowClock(now));
+}
+function drawRows(inputs, clock) {
+  const { listed, tree, scope, sessions, followedKey, resumeAll, lastRowIds } = inputs;
+  const view = scopedViewOf({ ...listed, tree, followedKey }, scope);
+  const lookup = (key) => sessions.get(key);
+  const isShown = (r) => r.state !== "done" || clock.of((now) => now - r.at < SETTLED_MS);
+  const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)));
+  const render = (selectedKey) => {
+    const { collapsedRows, expandedFolds, pressErrors, typing, drafts } = inputs;
+    return drawAllScreen({
+      view,
+      followedKey,
+      resumeAll,
+      selectedKey,
+      collapsedRows,
+      expandedFolds,
+      pressErrors,
+      localResults,
+      typing,
+      drafts,
+      clock,
+      lookup
+    });
+  };
   const rowIdsOf = (result) => result.blocks.filter(isSelectableRow).map((b) => b.id);
-  const first = render(o.selectedKey);
+  const first = render(inputs.selectedKey);
   const rowIds = rowIdsOf(first);
-  const goneKey = o.selectedKey !== null && !rowIds.includes(o.selectedKey) && last.rowIds.includes(o.selectedKey) ? o.selectedKey : null;
-  const nextKey = goneKey === null ? o.selectedKey : rowAfterClose(last.rowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) })), goneKey);
+  const goneKey = inputs.selectedKey !== null && !rowIds.includes(inputs.selectedKey) && lastRowIds.includes(inputs.selectedKey) ? inputs.selectedKey : null;
+  const nextKey = goneKey === null ? inputs.selectedKey : rowAfterClose(lastRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) })), goneKey);
   const result = goneKey === null ? first : render(nextKey);
   const { offered = null, isResultShown = false } = result.resumeAll ?? {};
-  const { resume, wakeAt } = resumeAll.after(offered, isResultShown, now);
+  const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock);
   const drawn = {
     selectedKey: result.selectedKey ?? nextKey,
-    typing: o.typing !== null && result.replyTargets.has(o.typing) ? o.typing : null,
+    typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: goneKey === null ? rowIds : rowIdsOf(result),
     foldIds: scopedFoldsIn(result.blocks),
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume
   };
-  return { ...result, drawn, wakeAt };
+  const isCursorOnRow = inputs.selectedKey === null || rowIds.includes(inputs.selectedKey);
+  return { ...result, view, drawn, wakeAt, read: isCursorOnRow ? { inputs, clock } : null };
 }
 
 // src/scoped-open-here.ts
@@ -18284,11 +18397,13 @@ class ScopedList {
   sentReplies = new SentReplies;
   resumeAll = new ResumeAll;
   drawn = NO_ROWS;
+  lastRows = null;
   moves = 0;
   constructor(host) {
     this.host = host;
   }
   leave() {
+    this.lastRows = null;
     this.typing = null;
     this.typingHint = null;
     this.moves += 1;
@@ -18537,25 +18652,40 @@ class ScopedList {
       this.draftOwners.delete(blockId);
     }
   }
-  draw(view, now, followedKey) {
-    this.dropStrayDrafts();
-    return drawRows({
-      view,
-      now,
+  inputsFor(sessions, scope) {
+    const { provider } = this.host;
+    const { summaries, degraded, unread, tree, followedKey } = sessions;
+    const entries = new Map;
+    for (const { sessionKey } of summaries) {
+      const entry = provider.entryOf(sessionKey);
+      if (entry)
+        entries.set(sessionKey, entry);
+    }
+    const { selectedKey, typing, collapsedRows, expandedFolds, pressErrors, localResults, drafts } = this;
+    return {
+      scope,
+      listed: { summaries, degraded, unread },
+      tree,
+      sessions: entries,
       followedKey,
-      selectedKey: this.selectedKey,
-      typing: this.typing,
-      collapsedRows: this.collapsedRows,
-      expandedFolds: this.expandedFolds,
-      pressErrors: this.pressErrors,
-      localResults: this.localResults,
-      drafts: this.drafts,
-      provider: this.host.provider,
-      resumeAll: this.resumeAll,
-      last: this.drawn
-    });
+      selectedKey,
+      typing,
+      collapsedRows,
+      expandedFolds,
+      pressErrors,
+      localResults,
+      drafts,
+      resumeAll: this.resumeAll.drawInput((key) => entries.get(key), pressErrors),
+      lastRowIds: this.drawn.rowIds
+    };
   }
-  drew(drawn) {
+  draw(sessions, scope, now) {
+    this.dropStrayDrafts();
+    return rowsFor(this.lastRows, this.inputsFor(sessions, scope), now);
+  }
+  drew(rows) {
+    const { drawn } = rows;
+    this.lastRows = rows;
     this.drawn = drawn;
     this.selectedKey = drawn.selectedKey;
     this.typing = drawn.typing;
