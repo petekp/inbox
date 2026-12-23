@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T02:57:32.178Z. 795908 characters follow.
+// Built at 2026-12-23T04:39:12.637Z. 798780 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -9294,15 +9294,22 @@ class Heights {
   wasForming = false;
   zoom = null;
   drawnKeys = new Set;
+  changed = new Set;
+  unsettled = new Set;
   drawn(key) {
     this.drawnKeys.add(key);
     this.drawnKeys.add(originalKey(key));
   }
   startDraw() {
+    this.unsettled = this.changed;
+    this.changed = new Set;
     for (const key of this.sizes.keys())
       if (!this.drawnKeys.has(key))
         this.sizes.delete(key);
     this.drawnKeys = new Set;
+  }
+  isSettled(id) {
+    return !this.unsettled.has(id);
   }
   get(key) {
     this.drawn(key);
@@ -9312,7 +9319,7 @@ class Heights {
     this.drawn(key);
     return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.width;
   }
-  measure(key, reported, zoom, isWidthDrawn = false) {
+  measure(key, reported, zoom, isWidthDrawn = false, blockId) {
     const size = { width: reported.width / zoom, height: reported.height / zoom };
     const isZoomChanged = this.zoom !== null && this.zoom !== zoom;
     this.zoom = zoom;
@@ -9323,7 +9330,10 @@ class Heights {
       this.resized.add(key);
     if (was?.height !== size.height)
       this.isChanged = true;
-    return was?.height !== size.height || isZoomChanged || isWidthDrawn && was?.width !== size.width;
+    const isDrawDue = was?.height !== size.height || isZoomChanged || isWidthDrawn && was?.width !== size.width;
+    if (isDrawDue && blockId !== undefined)
+      this.changed.add(blockId);
+    return isDrawDue;
   }
   takeResized() {
     const resized = this.resized;
@@ -10310,13 +10320,13 @@ var prTailTimes = (t) => t ? [
   ...underTimes(t.result),
   ...(t.added ?? []).flatMap(underTimes)
 ] : [];
-function lineHeight(key, s, m, p) {
+function lineHeight(key, s, m, p, wasLeftOut = false) {
   if (!m || p.isAtOnce(key))
     return;
-  return s === null || s.isNew ? 0 : p.heights.get(key) ?? 0;
+  return s === null || s.isNew ? 0 : p.heights.get(key) ?? (wasLeftOut ? undefined : 0);
 }
-var prStatusHeight = (b, m, p) => p.isNarrow ? undefined : lineHeight(underId(b.id), m?.status ?? null, m, p);
-var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p);
+var prStatusHeight = (b, m, p) => p.isNarrow ? undefined : lineHeight(underId(b.id), m?.status ?? null, m, p, p.wasLeftOut(b.id));
+var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p, p.wasLeftOut(b.id));
 
 // src/warning-line.ts
 var warningOf2 = (b) => b.kind === "row" || b.kind === "pr" || b.kind === "line" ? b.warning ?? null : null;
@@ -10770,13 +10780,14 @@ function contentStrokeEls(key, b, top, p, f, passes, feeds) {
 
 // src/paint-box-fade.ts
 function boxFadeOf(b, m, isMeasured, startsAt, p) {
-  const isShown = m?.box === "open" && m.isShown && isMeasured;
+  const isTakenAtOnce = !isMeasured && p.wasLeftOut(b.id);
+  const isShown = m?.box === "open" && m.isShown && (isMeasured || isTakenAtOnce);
   const isStopped = m?.fadeStopsUntil != null && p.now < m.fadeStopsUntil;
   const key = m?.springId ?? b.id;
   const isCopyLeaving = m?.state === "leaving" && m.isStart && isShown && isCopyId(b.id);
   const previousKindOpacity = isCopyLeaving ? p.fades.shownOf(`kind ${key}`, p.now) : null;
   const startAt = startsAt ?? p.now;
-  const glide = { duration: m?.fadeMs ?? 0, startsAt: startAt, isStopped };
+  const glide = { duration: isTakenAtOnce ? 0 : m?.fadeMs ?? 0, startsAt: startAt, isStopped };
   const slideGlide = { duration: glide.duration, delay: Math.max(0, startAt - p.now), easing: "ease-out" };
   const name = `box ${key}`;
   const opacity = previousKindOpacity ?? (isShown ? 1 : 0);
@@ -10892,8 +10903,8 @@ function contentBoxHeight(b, m, p) {
   const isAtOnce = b.kind === "row" ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id);
   const measured = fitHeight(b, m, p);
   const atRest = isAtOnce || b.kind === "empty" ? undefined : measured;
-  const open = isAtOnce ? undefined : measured ?? 0;
-  const height = m?.box === "shut" ? 0 : m?.box === "open" ? open : atRest;
+  const isOpeningFromNone = m?.box === "open" && !isAtOnce && !p.wasLeftOut(b.id);
+  const height = m?.box === "shut" ? 0 : isOpeningFromNone ? measured ?? 0 : atRest;
   const floor = m?.box === "shut" ? undefined : p.reflow.floorOf(b.id, p);
   return height === undefined || floor === undefined ? height : Math.max(height, floor);
 }
@@ -10901,6 +10912,12 @@ function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
   const box = springHeight(div8().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
+}
+function emptyBoxEl(s, height, p) {
+  const b = s.block;
+  const m = p.motion.get(b.id);
+  keepRowWidths(b.id, p);
+  return v_flex3().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height));
 }
 var BANNER_SLACK_PX = 0.5;
 function kindSizeOf(b, m, s, p) {
@@ -10962,7 +10979,7 @@ function spacedEls(shown, paint, el) {
   const looks = drawn.map((b, i) => boxFadeOf(b, p.motion.get(b.id), heights[i] !== undefined, startsAt[i] ?? null, p));
   const strokeFades = strokeFadesOf(drawn, passing, moves, looks.map((l) => l.fade), (opacity) => (e, id) => stillEl(e, id, opacity, p), (e, id, otherwise, isFollowing) => goingEl(e, id, p, (x) => otherwise(x, id), isFollowing));
   const feeds = feedsOf(drawn, moves);
-  const items = spaces.map((s, i) => ({ ...s, height: heights[i] }));
+  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }));
   const parts = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: "block", index }));
   const isSelectionTaken = drawn.some((b) => b.kind === "row" && b.isSelected && p.motion.get(b.id)?.state !== "leaving");
   return parts.map((part) => {
@@ -10973,23 +10990,26 @@ function spacedEls(shown, paint, el) {
     }
     const i = part.index;
     const s = spaces[i];
+    if (s && part.is === "box")
+      return emptyBoxEl(s, heights[i] ?? part.height, p);
     const look = looks[i];
     const f = strokeFades[i];
     if (!s || !look || !f)
       throw new Error(`no look for block ${i}`);
     const b = s.block;
+    const own = { ...p, sizeReport: (sizeKey, isWidthDrawn) => p.sizeReport(sizeKey, isWidthDrawn, b.id) };
     const passes = passing[i] ?? [];
     const comesIn = runsIn(b);
     const intoSpace = [...comesIn, ...passes.filter((c) => !comesIn.some((o) => o.depth === c.depth))];
     const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
     const inset = insetOf(b, p);
-    const drawn = v_flex3().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, p));
+    const drawn = v_flex3().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, own));
     const swap = m?.blockSwap ?? null;
     const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
     const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
     const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, p, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
+    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, own, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
   });
 }
 function keepRowWidths(id, p) {
@@ -11541,7 +11561,7 @@ var trackedTimes = (t) => [
 
 // src/near-view.ts
 var UNMEASURED = LINE_PT + 2 * ROW_PAD_PT;
-var MEASURED_PER_DRAW = 24;
+var MEASURED_PER_DRAW = 12;
 
 class NearView {
   kept = new Map;
@@ -11549,6 +11569,9 @@ class NearView {
   drawn = { from: -Infinity, to: Infinity };
   view = { y: 0, height: 0, isRested: false };
   nextAt = null;
+  get lastDrawn() {
+    return this.last?.forms ?? null;
+  }
   isShortAt(place, y, height) {
     if (this.last?.place !== place || this.isAt(y, height))
       return false;
@@ -11572,23 +11595,46 @@ class NearView {
     const kept = new Map;
     let y = view.start;
     let closedY = view.start;
-    const placed = items.map(({ block, above, height }) => {
+    const startedWith = new Map;
+    let isSettling = false;
+    const placed = items.map(({ block, above, height, isSettled }) => {
       const form = formOf2(block);
       const old = was?.get(block.id);
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt;
-      const isMeasured = height !== undefined && last?.get(block.id) === form;
-      const isMoving = !isStill(tracks, block.id, now);
-      const known = isMeasured ? { form: isMoving ? "" : form, wrapsAt, height } : old;
+      const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt;
+      const isFromLastDraw = height !== undefined && last?.get(block.id) === form;
+      const isMeasured = isFromLastDraw && isSettled;
+      isSettling ||= isFromLastDraw && !isSettled;
+      const tracked = tracks.rows.get(block.id);
+      const isMoving = !isStill(tracked, now);
+      const slide = isMoving && tracked ? slideOf(block.id, tracked) : null;
+      const isRestingForm = isMeasured && (!isMoving || slide !== null);
+      const estimate = isRewrapped ? { form, wrapsAt: "" } : { form: "", wrapsAt };
+      const known = isFromLastDraw ? { ...isRestingForm ? { form, wrapsAt } : estimate, height } : old;
       if (known)
         kept.set(block.id, known);
+      const isGuessed = isOnlyView && !isFromLastDraw && !isKept && !isRewrapped;
       const top = y;
-      const closedTop = closedY;
-      const tall = above + (known?.height ?? UNMEASURED);
-      y += tall;
+      const content = known?.height ?? UNMEASURED;
+      const openAbove = slide === null ? 0 : startedWith.get(slide) ?? 0;
+      const showsFrom = closedY + openAbove;
+      y += above + content;
       if (!isMoving)
-        closedY += tall;
-      const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt;
-      return { block, form, top, closedTop, bottom: y, isMoving, isMeasured: isMeasured || isKept, isRewrapped };
+        closedY += above + (isGuessed ? Math.min(content, UNMEASURED) : content);
+      if (slide !== null)
+        startedWith.set(slide, openAbove + above + content);
+      return {
+        block,
+        form,
+        content,
+        top,
+        showsFrom,
+        bottom: y,
+        isMoving,
+        isSliding: slide !== null,
+        isMeasured: isMeasured || isKept,
+        isRewrapped
+      };
     });
     this.kept.set(place, kept);
     const topmostIn = (listEnd) => Math.min(view.y, Math.max(0, listEnd + view.end - view.height));
@@ -11598,15 +11644,17 @@ class NearView {
     const reach = isOnlyView ? 0 : view.height;
     let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW;
     let isLeftUnmeasured = false;
-    const isDrawn = placed.map(({ block, top, closedTop, bottom, isMoving, isMeasured, isRewrapped }) => {
-      const isNear = bottom > closedFrom - reach && closedTop < to + reach;
+    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
+      const isNear = bottom > closedFrom - reach && showsFrom < to + reach;
       const isOpen = block.kind === "row" && isOpenRow(block);
-      if (isNear || isOpen || isMoving)
+      if (isNear || isOpen || isMoving && !isSliding)
         return true;
       if (isMeasured)
         return false;
       if (top < from && !isRewrapped)
         return true;
+      if (isMoving)
+        return false;
       if (toMeasure > 0)
         return toMeasure-- > 0;
       isLeftUnmeasured = true;
@@ -11614,7 +11662,7 @@ class NearView {
     });
     const parts = [];
     this.drawn = { from: -Infinity, to: Infinity };
-    placed.forEach(({ block, form, top, closedTop, bottom }, index) => {
+    placed.forEach(({ block, form, content, top, showsFrom, bottom, isMoving }, index) => {
       if (isDrawn[index]) {
         forms.set(block.id, form);
         parts.push({ is: "block", index });
@@ -11622,8 +11670,12 @@ class NearView {
       }
       if (bottom <= from)
         this.drawn.from = bottom;
-      else if (this.drawn.to === Infinity)
-        this.drawn.to = closedTop;
+      else
+        this.drawn.to = Math.min(this.drawn.to, showsFrom);
+      if (isMoving) {
+        parts.push({ is: "box", index, height: content });
+        return;
+      }
       const space = parts.at(-1);
       if (space?.is === "space") {
         space.height += bottom - top;
@@ -11632,15 +11684,23 @@ class NearView {
         parts.push({ is: "space", ids: [block.id], height: bottom - top });
     });
     this.last = { place, wrapsAt, forms };
-    const isMoreDue = isLeftUnmeasured || isOnlyView && forms.size < items.length;
+    const isMoreDue = isLeftUnmeasured || isSettling || isOnlyView && forms.size < items.length;
     this.nextAt = isMoreDue && !isRested ? now + NEXT_FRAME_MS : null;
     return parts;
   }
 }
 var formOf2 = (b) => JSON.stringify(b, (key, value) => key === "age" ? undefined : value);
-function isStill(tracks, id, now) {
-  const tracked = tracks.rows.get(id);
-  return tracked !== undefined && trackedTimes(tracked).every((at) => at <= now);
+var isStill = (tracked, now) => tracked !== undefined && trackedTimes(tracked).every((at) => at <= now);
+function slideOf(id, { track, glide, blockSwap }) {
+  if (glide === null || blockSwap !== null)
+    return null;
+  const { state, since } = track;
+  const isLeaving = state === "leaving";
+  const isOpening = state === "entering" || !isMoving(state);
+  if (!isLeaving && !(isOpening && glide.waitsForSpace))
+    return null;
+  const isTurnedBack = isLeaving ? glide.shutAt === null || glide.shutAt < since + HOLD_MS : glide.opensAt === null || glide.shutForMs !== null;
+  return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`;
 }
 
 // src/reflow-hold.ts
@@ -16230,9 +16290,9 @@ function renderInboxView(host, env, cx) {
     motion: new Map,
     heights: next.heights,
     isAtOnce: (key) => isForming || resized.has(key),
-    sizeReport: (key, isWidthDrawn) => {
+    sizeReport: (key, isWidthDrawn, blockId) => {
       next.heights.drawn(key);
-      return (size, measureCx) => host.drawn.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify();
+      return (size, measureCx) => host.drawn.heights.measure(key, size, zoom, isWidthDrawn, blockId) && measureCx.notify();
     },
     now,
     newRows: newRowsOf(ui),
@@ -16246,6 +16306,7 @@ function renderInboxView(host, env, cx) {
     insets: next.insets,
     reflow: next.reflow,
     partsOf: null,
+    wasLeftOut: () => false,
     idScope: ""
   };
   host.width.windowWidth = window.viewport_size().width;
@@ -16346,6 +16407,8 @@ function renderInboxView(host, env, cx) {
       end: END_SPACE,
       wrapsAt: `${host.paneWidth} ${zoom}`
     };
+    const lastDrawn = next.near.lastDrawn;
+    paint.wasLeftOut = (id) => lastDrawn !== null && !lastDrawn.has(id);
     paint.partsOf = (items) => next.near.partsOf(items, listView, moved.tracks, now, { isFirst, isLastTry: host.redraw.isLastTry });
   } else
     next.near.forget();
