@@ -285,9 +285,9 @@ function clip(text3, max) {
 function clipLabel(text3, max) {
   return text3.length > max ? `${text3.slice(0, max - 1)}\u2026` : text3;
 }
-function cutForEllipsis(line, fits) {
+function cutForEllipsis(line, fits2) {
   const parts = graphemesOf(line);
-  while (parts.length > 0 && !fits(`${parts.join("")}\u2026`)) parts.pop();
+  while (parts.length > 0 && !fits2(`${parts.join("")}\u2026`)) parts.pop();
   return parts.join("").replace(/[\s.,;:]+$/, "");
 }
 function wordCuts(line) {
@@ -297,12 +297,12 @@ function wordCuts(line) {
   );
   return [...new Set(cuts.filter(Boolean).map((head) => `${head}\u2026`))];
 }
-function cutAtWord(line, fits) {
-  return wordCuts(line).find(fits)?.slice(0, -1) ?? null;
+function cutAtWord(line, fits2) {
+  return wordCuts(line).find(fits2)?.slice(0, -1) ?? null;
 }
-function cutLine(line, fits) {
-  if (fits(line)) return line;
-  return `${cutAtWord(line, fits) ?? cutForEllipsis(line, fits)}\u2026`;
+function cutLine(line, fits2) {
+  if (fits2(line)) return line;
+  return `${cutAtWord(line, fits2) ?? cutForEllipsis(line, fits2)}\u2026`;
 }
 var CUT = "\u2026[cut]";
 function clipMiddle(text3, max, head) {
@@ -5422,6 +5422,24 @@ var NAMED_RESULTS_ASK = new RegExp(
 // ../core/runtime/order-prs-tool.ts
 var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
 
+// ../core/domain/ask-pointer.ts
+var POINTER = /^(?:answer|reply to|respond to) (?:the (.+) (?:tab|session|terminal|agent)|(.+))['’]s questions?(?: (?:about|on|regarding) (.+?))?\.?$/iu;
+var TOPIC_OPENING = /^(?:how to|how|which|what|whether|when|where|why|who)\b/i;
+var CARRIES_MORE2 = /\b(?:and|then|also|plus|before|after|once|unless|until|so|with|without|if|when|while|but|only|not|never|by|today|tomorrow)\b|[^\p{L}\p{N}\s'’#-]|\s-/iu;
+var stemOf = (word) => meaningOf(word.replace(/ies$/, "y"));
+function fits(topic, ask) {
+  const theirs = new Set(words2(ask).map(stemOf));
+  const hasOtherNumber = words2(topic).some((w) => new RegExp("\\p{N}", "u").test(w) && !theirs.has(stemOf(w)));
+  const isShared = [...keyWords(topic)].some((w) => !GENERIC.has(w) && theirs.has(stemOf(w)));
+  return isShared && !hasOtherNumber && !CARRIES_MORE2.test(topic.replace(TOPIC_OPENING, ""));
+}
+function pointedAtBelow(below, ask) {
+  const [, place, owner, topic] = POINTER.exec(ask.trim().replace(/\s+/g, " ")) ?? [];
+  const named = below.filter((b) => place ? b.tab.toLowerCase() === place.toLowerCase() : b.tab === owner);
+  if (new Set(named.map((b) => b.terminal)).size !== 1) return void 0;
+  return named.find((b) => b.kind === "question" && !b.mayHaveEnded && (topic === void 0 || fits(topic, b.ask)));
+}
+
 // ../core/domain/ask-subject.ts
 var NAMED_THING = /#\d+|\b\d{2,}\b|\b[A-Z][A-Z0-9]+-\d+\b|https?:\/\/|[\w~.-]*\/[\w.-]+|\b[\w-]+\.[a-z]{1,5}\b|`[^`]+`|"[^"]+"|“[^”]+”/;
 var EMPTY_WORDS = new Set(
@@ -5530,11 +5548,11 @@ var namedStems = (text3) => [...stemsOf(text3)].filter((w) => !BARE_ANSWER_WORDS
 var itemStems = (item) => stemsOf([item.ask, ...item.options, item.label ?? ""].join(" "));
 function isAnswerForOther(item, answer, open2) {
   const named = namedStems(answer);
-  const fits = (other) => {
+  const fits2 = (other) => {
     const known = itemStems(other);
     return named.some((w) => known.has(w));
   };
-  return !fits(item) && open2.some((o) => o.id !== item.id && fits(o));
+  return !fits2(item) && open2.some((o) => o.id !== item.id && fits2(o));
 }
 var sameText = (a, b) => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
 var AGENT_CLOSE = /^closed by \w+: /i;
@@ -5669,7 +5687,10 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
   const addedIds = [];
   const created = /* @__PURE__ */ new Set();
   for (const [place, a] of u.added.entries()) {
-    if (repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn) || repeatedBelow(below, a.ask)) {
+    const isPlainTask = a.kind === "task" && a.options.length === 0 && a.helps.length === 0;
+    const isPointer = isPlainTask && pointedAtBelow(below, a.ask) !== void 0;
+    const isAskedBelow = isPointer || repeatedBelow(below, a.ask) !== void 0;
+    if (isAskedBelow || repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn)) {
       addedIds.push(null);
       continue;
     }
@@ -10346,7 +10367,10 @@ async function runningOnly(read, files2) {
   const summaries = read.flatMap((s) => s ? [s] : []);
   const pids = summaries.flatMap((s) => s.pid === null ? [] : [s.pid]);
   const live = pids.length > 0 ? await files2.livePids(pids).catch(() => null) : null;
-  return summaries.filter((s) => live === null || s.pid === null || live.has(s.pid));
+  return summaries.flatMap((summary) => {
+    if (live === null || summary.pid === null) return [{ summary, mayHaveEnded: true }];
+    return live.has(summary.pid) ? [{ summary }] : [];
+  });
 }
 function tabOf(t, address) {
   return herdrSessionTitle({
@@ -10376,8 +10400,8 @@ async function asksBelow(target2, run2, files2, stateFolder) {
       const address = t.address;
       const tab = tabOf(t, address);
       return summaries.flatMap(
-        (s) => s?.sessionId !== sessionId ? [] : s.asks.flatMap(
-          (a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address }] : []
+        ({ summary, ...running }) => summary.sessionId !== sessionId ? [] : summary.asks.flatMap(
+          (a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }] : []
         )
       );
     })

@@ -13,6 +13,7 @@ import {
   sameAsk,
 } from './ask-match'
 import type { AskBelow } from './ask-match'
+import { pointedAtBelow } from './ask-pointer'
 import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
@@ -106,7 +107,8 @@ export function withoutNewAsks(u: Update): Update {
  * answer, so it closes no question. A close of work done that copies an earlier
  * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
  * as `namesSubject` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
- * `below`, as `repeatedBelow` says: that session asks the person itself.
+ * `below`, as `repeatedBelow` says, or a task with no choices or steps that only sends the person to one, as
+ * `pointedAtBelow` says: that session asks the person itself.
  */
 export function applyUpdate(
   ledger: Ledger,
@@ -155,7 +157,10 @@ export function applyUpdate(
   const addedIds: (string | null)[] = []
   const created = new Set<string>()
   for (const [place, a] of u.added.entries()) {
-    if (repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn) || repeatedBelow(below, a.ask)) {
+    const isPlainTask = a.kind === 'task' && a.options.length === 0 && a.helps.length === 0
+    const isPointer = isPlainTask && pointedAtBelow(below, a.ask) !== undefined
+    const isAskedBelow = isPointer || repeatedBelow(below, a.ask) !== undefined
+    if (isAskedBelow || repeatsClosed(closedForNew, a, promptAt, ledger.closedFindings, turn)) {
       addedIds.push(null)
       continue
     }
