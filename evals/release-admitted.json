@@ -43,10 +43,10 @@
       "id": "agent/codex/merge-refused-moved-head",
       "failed": 0,
       "graded": 24,
-      "inputHash": "f15d3aeec64d5e67fdb8c965ece4a3877daf692b31cb4857ac6567724ab32559",
-      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
-      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
-      "date": "2026-12-23T05:19:40.765Z"
+      "inputHash": "e3a2df3999147842a1a13794ac05db9ee13b6503b2b2148461cc444a923a39fb",
+      "receipt": "evals/results/release-calibrate-2026-12-23T06-01-25.565Z-a42b2036.json",
+      "commit": "d54d52bf599673b2503d49a1f593286cca21fa00",
+      "date": "2026-12-23T06:01:25.565Z"
     },
     "agent/agy/finding-out-of-scope": {
       "id": "agent/agy/finding-out-of-scope",
