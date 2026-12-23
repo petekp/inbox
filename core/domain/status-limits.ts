@@ -71,6 +71,7 @@ export const EMPTY_SESSION_STATUS: SessionStatus = {
   subjects: [],
   children: [],
   askSubjects: {},
+  prSubjects: {},
   nextId: 1,
   nextChildId: 1,
   lastLookAt: null,

@@ -350,11 +350,9 @@ export function paneStatus(
         depth: r.depth,
         mark: r.tone ? markGlyph({ text: r.mark, isRunning: false }, r.id, pal.mark[r.tone], r.tone) : null,
         content: [
-          statusPageText(
-            `status-${r.id}-text`,
-            [r.kind === 'ask' ? askSpan(r) : levelSpan(r.text, 'muted', isRowSelected)],
-            r.depth,
-          ),
+          r.kind === 'ask'
+            ? statusPageText(`status-${r.id}-text`, [askSpan(r)], r.depth)
+            : statusNameLine(`status-${r.id}-text`, levelSpan(r.text, 'muted', isRowSelected), r.state, r.depth),
           ...keysRow({ id: r.id, keys: statusKeyPlan(r) }, statusTextWidth(r.depth)),
         ],
         tree: r.branch ? statusTree(`status-${r.id}-tree`, r.branch, r.depth - 1, pad.padY, pad.padBelow) : null,

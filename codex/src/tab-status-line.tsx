@@ -171,11 +171,8 @@ export function StatusLine({
           <MarkGlyph text={row.mark} />
         </span>
         <div class="content tight">
-          <div
-            class={`${row.kind === 'ask' ? `tone-${row.tone}` : 'muted'} clamp`}
-            style={{ '--lines': STATUS_TEXT_LINES }}
-          >
-            {row.text}
+          <div class={row.kind === 'ask' ? `tone-${row.tone}` : 'muted'}>
+            <NameLine name={row.text} stall={row.kind === 'link' ? row.state : null} />
           </div>
           <Keys keys={statusKeyPlan(row)} />
         </div>

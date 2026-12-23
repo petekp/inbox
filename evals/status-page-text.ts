@@ -3,7 +3,7 @@ import { countsText } from '../core/view/status-folds'
 // The judge's checks quote a Prev line by its word alone, as `Prev: …`, so the page text leaves out the mark.
 import { WAS_LABEL } from '../core/view/status-page'
 import { mergedLine, STALL_GAP } from '../core/view/status-page-parts'
-import type { StatusPage, StatusRow, StatusStall } from '../core/view/status-page'
+import type { StatusBranch, StatusPage, StatusRow, StatusStall } from '../core/view/status-page'
 import { goalNotes } from '../core/view/status-goal-page'
 import type { MilestoneRow } from '../core/view/status-goal-page'
 import { milestoneRows, shownMilestones } from '../core/view/status-folds'
@@ -13,6 +13,10 @@ import { LATER_TEXT } from '../core/view/status-path'
 function nameLine(name: string, stall: StatusStall | null): string {
   return stall ? `${name}${STALL_GAP}${stall.text}` : name
 }
+
+/** What an ask's or a link's line starts with: its branch in a subject's tree, or `pad` under a milestone. */
+const linePad = (r: Pick<StatusRow, 'depth'> & { branch: StatusBranch | null }, pad: string) =>
+  r.branch === null ? pad : `${'  '.repeat(r.depth - 1)}  ${r.branch === 'last' ? '└' : '├'} `
 
 /**
  * Each step of a row's depth indents it two spaces, so a row under a milestone sits under the milestone's text. A child
@@ -35,10 +39,9 @@ function rowText(r: StatusRow): string[] {
       return [`${branch}${r.mark} ${r.name}`]
     }
     case 'ask':
-    case 'link': {
-      const branch = r.branch === null ? pad : `${'  '.repeat(r.depth - 1)}  ${r.branch === 'last' ? '└' : '├'} `
-      return [`${branch}${r.mark} ${r.text}`]
-    }
+      return [`${linePad(r, pad)}${r.mark} ${r.text}`]
+    case 'link':
+      return [`${linePad(r, pad)}${[r.mark, nameLine(r.text, r.state)].filter(Boolean).join(' ')}`]
     case 'more':
       return [r.branch === null ? `  ${r.text}` : `${'  '.repeat(r.depth - 1)}  └ ${r.text}`]
     case 'fold':

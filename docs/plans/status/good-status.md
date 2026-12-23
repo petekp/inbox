@@ -47,7 +47,7 @@ A judge or a rule judges a page against the facts up to that point in the sessio
 | 5. Marks and closing | Each piece's real state: being done, set aside, waiting on something outside, delivered, dropped or filed for later |
 | 6. Where it stands | The same states, part by part where the parts differ |
 | 7. Running work | The host's events for each child, what each child was started to do, and the piece it serves |
-| 8. Held work | The open asks, and the pieces each one holds up |
+| 8. Held work | The open asks and PRs, and the pieces each one holds up |
 | 9. No repeats of Asks | The text of the open asks and findings |
 | 10. Changes shown | What was on screen at the last look, and which pieces changed since |
 | 11. Nothing moves | The page before the exchange, and whether the exchange changed any piece |
@@ -150,11 +150,13 @@ A delegate whose session publishes no focus, such as one that does not run the i
 
 #### 8. Every piece an open ask holds up shows it, and only those
 
-From the page alone, the person sees which pieces cannot move until they act. A piece an open ask holds up keeps its own mark, drawn in the needs-you color while any open question holds it up, else the tasks color. The ask hangs under it on its own line: ? and the question, or □ and the task. Both go when they answer or do the task.
+From the page alone, the person sees which pieces cannot move until they act. A piece an open ask holds up keeps its own mark, drawn in the needs-you color while any open question holds it up, else the tasks color. The ask hangs under it on its own line: ? and the question, or □ and the task. Both go when they answer or do the task. A PR whose review or merge a piece waits on hangs under it too, with where the PR stands, until it merges or closes.
 
 - **Good:** the open question "Which conflict rule ships?" hangs as `└ ? Which conflict rule ships?` under `Sync conflicts`.
 - **Good:** one open task, "Sign in to the app store", hangs as `└ □ Sign in to the app store` under both `2.4 release` and `Hotfix release`.
+- **Good:** `└ #31 Pinch to dismiss · Waiting: needs approval` under `Pinch to dismiss`, whose own work is done.
 - **Bad:** the conflict question under `Export button`.
+- **Bad:** a draft PR under work that goes on without it.
 - **Bad:** `● Sync conflicts` with no ask under it while the work cannot move until the answer.
 
 #### 9. The page points to Asks and never repeats them

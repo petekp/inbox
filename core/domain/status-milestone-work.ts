@@ -1,5 +1,6 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
 import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
+import { withWorkLinks } from './status-work-links'
 
 /** When the subject last opened: its NEW, or the SET or NEW that last opened it again, or open work dropped into it. */
 export function openedAtOf(s: Subject): number {
@@ -71,10 +72,10 @@ export function withKeptOpenMilestones(
 }
 
 /**
- * Opens again each done milestone an open ask in `askIds` holds up, itself or through a subject that serves it. One that
- * is open in one of `earlier`, the Status as the answer's lines left it and then as the answer found it, goes back to
- * how it stood in the first that holds it open, so a DONE written while an ask holds it changes nothing. Any other opens
- * with no text, working while some open subject serving it is working or none is open, else waiting on something
+ * Opens again each done milestone an open ask in `askIds` holds up, itself or through a subject that serves it, or
+ * that an open PR in `prRefs` is linked to itself. One that is open in one of `earlier`, the Status as the answer's
+ * lines left it and then as the answer found it, goes back to how it stood in the first that holds it open, so a DONE
+ * written while an ask or a PR holds it changes nothing. Any other opens with no text, working while some open subject serving it is working or none is open, else waiting on something
  * outside the session while some of it waits, else queued.
  */
 export function withHeldMilestonesOpen(
@@ -82,10 +83,12 @@ export function withHeldMilestonesOpen(
   now: number,
   askIds: ReadonlySet<string>,
   earlier: readonly SessionStatus[],
+  prRefs: ReadonlySet<string>,
 ): SessionStatus {
   const isHeld = (m: Milestone) => {
     const ids = new Set([m.id, ...o.subjects.filter(s => o.serves[s.id] === m.id).map(s => s.id)])
-    return Object.entries(o.askSubjects).some(([ask, to]) => askIds.has(ask) && to.some(id => ids.has(id)))
+    const isHeldByAsk = Object.entries(o.askSubjects).some(([ask, to]) => askIds.has(ask) && to.some(id => ids.has(id)))
+    return isHeldByAsk || Object.entries(o.prSubjects).some(([ref, to]) => prRefs.has(ref) && to.includes(m.id))
   }
   const reopened = (m: Milestone): Milestone => {
     const open = earlier.flatMap(e => e.milestones.filter(x => x.id === m.id && isOpen(x)))[0]
@@ -134,12 +137,11 @@ function withWorkStartedMilestones(o: SessionStatus, now: number): SessionStatus
 export function withoutLinksTo(o: SessionStatus, milestones: readonly Milestone[]): SessionStatus {
   const ids = new Set(milestones.map(m => m.id))
   const isKept = (to: string) => to === 'none' || !/^m\d+$/.test(to) || ids.has(to)
-  const askLinks = Object.entries(o.askSubjects).map(([ask, to]): [string, string[]] => [ask, to.filter(isKept)])
 
   return {
     ...o,
     serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    askSubjects: Object.fromEntries(askLinks.filter(([, to]) => to.length > 0)),
+    ...withWorkLinks(o, ids => ids.filter(isKept)),
   }
 }
 
@@ -148,7 +150,7 @@ export function withoutLinksTo(o: SessionStatus, milestones: readonly Milestone[
  * call that read this goal applies: that answer keeps up to `MILESTONES_MAX` of the milestones it names in `named` and
  * has not dropped, in the order of the lines that first name them, which is its plan, and the rest go. While the goal waits, the carried milestones do not count toward that limit. Until it keeps one, the goal still waits for its milestones. Otherwise each milestone whose linked work closed is
  * closed, as `withWorkDoneMilestones` says, each queued one whose linked work is under way starts, and each done one
- * that an open ask in `askIds` holds up opens again, as `withHeldMilestonesOpen` says against `saved` and then
+ * that an open ask in `askIds` or an open PR in `prRefs` holds up opens again, as `withHeldMilestonesOpen` says against `saved` and then
  * `before`, the Status the answer found, also in the answer that gives a typed goal its milestones. The was line goes
  * once the person has seen it,
  * and the goal is met while every milestone that is not dropped is done. Met follows the milestones, so a milestone
@@ -162,13 +164,14 @@ export function settleGoal(
   named: ReadonlyMap<string, number>,
   askIds: ReadonlySet<string>,
   before: SessionStatus,
+  prRefs: ReadonlySet<string>,
 ): SessionStatus {
   const g = saved.goal
   if (g === null) return saved
   const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt
   const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal
   const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
-  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before])
+  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before], prRefs)
   const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt
   const milestones = isAnswerForNewGoal
     ? o.milestones
