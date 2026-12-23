@@ -35,7 +35,7 @@ test('transport failure classifier separates Tailscale off, Mac asleep, device o
     { origin: TAILNET, onLine: true },
   )
   expect(tailscaleOff.reason).toBe('tailscale-off')
-  expect(tailscaleOff.message).toContain('Open the Tailscale app')
+  expect(tailscaleOff.message).toContain('Open the Tailscale app on this device')
   expect(tailscaleOff.message).not.toContain('TypeError')
 
   const macAsleep = classifyTransportFailure(new TypeError('Failed to fetch — The request timed out.'), {
@@ -43,8 +43,9 @@ test('transport failure classifier separates Tailscale off, Mac asleep, device o
     onLine: true,
   })
   expect(macAsleep.reason).toBe('mac-unreachable')
-  expect(macAsleep.message).toContain('Mac')
-  expect(macAsleep.message).toContain('Wake')
+  expect(macAsleep.message).toContain('Open the Tailscale app on this device')
+  expect(macAsleep.message).toContain('Your Mac')
+  expect(macAsleep.message).toContain('awake')
 
   const macRefused = classifyTransportFailure(new TypeError('Failed to fetch — Could not connect to the server.'), {
     origin: TAILNET,
@@ -83,7 +84,7 @@ test('transport failure classifier separates Tailscale off, Mac asleep, device o
 
   const browserTailnet = classifyTransportFailure(new TypeError('Failed to fetch'), { origin: TAILNET, onLine: true })
   expect(browserTailnet.reason).toBe('tailscale-off')
-  expect(browserTailnet.message).toContain('Tailscale')
+  expect(browserTailnet.message).toContain('Open the Tailscale app on this device')
 
   const tls = classifyTransportFailure(new TypeError('Failed to fetch — An SSL error has occurred.'), {
     origin: TAILNET,

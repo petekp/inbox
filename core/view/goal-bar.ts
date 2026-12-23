@@ -52,14 +52,6 @@ export const SEGMENT_GAP_CELLS = 1
 export const SEGMENT_LINES: Record<GoalSegmentState, string> = { done: '━', 'under-way': '━', 'to-come': '─' }
 
 /**
- * How many cells each segment takes in a line `columns` wide whose segments stand `gap` cells apart, so that a bar with
- * every slot filled spans the line.
- */
-export function segmentWidth(bar: GoalBar, columns: number, gap: number): number {
-  return Math.max(1, (columns - (bar.slots - 1) * gap) / bar.slots)
-}
-
-/**
  * The whole cells of the segment in slot `n`, for the terminal and omp. The cells that do not divide evenly go one each to
  * slots along the bar, so a full bar still reaches the line's end.
  */

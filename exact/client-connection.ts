@@ -160,7 +160,7 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
     if (isTailnetOrigin(input.origin))
       return new ConnectionError(
         'tailscale-off',
-        'No route to your Mac. Open the Tailscale app and check that it says Connected.',
+        'No route to your Mac. Open the Tailscale app on this device and check that it says Connected.',
       )
     return new ConnectionError(
       'network-error',
@@ -190,7 +190,7 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
     if (isTailnetOrigin(input.origin))
       return new ConnectionError(
         'mac-unreachable',
-        "Your Mac isn't answering on Tailscale. Wake it up or check that Tailscale is running there.",
+        "Your Mac isn't answering. Open the Tailscale app on this device and check that it says Connected. Your Mac also needs to be awake.",
       )
     return new ConnectionError('network-error', "The Inbox server isn't answering. Check your network and try again.")
   }
@@ -204,7 +204,7 @@ export function classifyTransportFailure(error: unknown, input: { origin: string
     if (isTailnetOrigin(input.origin))
       return new ConnectionError(
         'tailscale-off',
-        'No route to your Mac. Open the Tailscale app and check that it says Connected. Your Mac also needs to be awake.',
+        'No route to your Mac. Open the Tailscale app on this device and check that it says Connected. Your Mac also needs to be awake.',
       )
     return new ConnectionError('network-error', "Can't reach the Inbox server. Check your network and try again.")
   }

@@ -58,6 +58,7 @@ export function paneStatusGoal(
     statusNameLine,
     statusPageText,
     statusTextWidth,
+    svgCell,
     desktopBlockWidth,
     fitsStatusLine,
     markGlyph,
@@ -407,7 +408,7 @@ export function paneStatusGoal(
     ]
   }
   const goalBarLine = (bar: GoalBar, width: number) =>
-    paneGoalBar({ Box, Text, pal, look }, bar, width / markCellWidth, isSelected(GOAL_KEYS_ID))
+    paneGoalBar({ Box, Text, pal, look, svgCell }, bar, width / markCellWidth, isSelected(GOAL_KEYS_ID))
   /** The line that names a met goal's milestones, at the text column. */
   const milestonesLine = (g: GoalBlock | null): Drawn[] => {
     const text = g?.milestonesLine ?? null
