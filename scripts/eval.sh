@@ -40,6 +40,8 @@
 #                          [--confirm-runs N] [--cap K] [--case ...] [--replay ...] [--no-confirm]
 #                          [--strict-review] [--dry-run] [--max-calls N] [--out results.json]
 #        ./scripts/eval.sh --compare --aa [--suite ...] [--agent ...] [--runs N] [--dry-run]
+#        ./scripts/eval.sh --release [--calibrate] [--suite model|agent|status|all] [--agent ...]
+#                          [--endpoint id,...] [--runs N] [--dry-run] [--max-calls N] [--out results.json]
 #        ./scripts/eval.sh --regrade <model|agent|status> [--mode exact|migrate] <results.json>...
 # --case and --replay take a comma list, and each repeat of the flag adds its names. An unknown name stops the run before
 # any model call.
@@ -84,8 +86,11 @@ set -eu
 
 DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 # esbuild names each bundled file by its path from the folder it runs in, so it runs from the repo: a bundle
-# started from another folder would hash differently in the results file.
-esbuild() { (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@"); }
+# started from another folder would hash differently in the results file. A syntax or bundle error exits 2 (not 1,
+# which means a blocked eval failure).
+esbuild() {
+    (cd "$DIR" && "$DIR/codex/node_modules/.bin/esbuild" "$@") || exit 2
+}
 bundle=$(mktemp -d)
 trap 'rm -rf "$bundle"' EXIT
 
@@ -125,6 +130,16 @@ if [ "${1:-}" = "--compare" ]; then
         --bundle --platform=node --format=esm \
         --outdir="$bundle" --out-extension:.js=.mjs --log-level=warning
     INBOX_EVAL_ROOT="$DIR" node "$bundle/compare.mjs" "$@"
+    exit $?
+fi
+
+# Lean release gate: host-specific critical behavioral smoke endpoints with exact binomial blocking.
+if [ "${1:-}" = "--release" ]; then
+    shift
+    esbuild "$DIR/evals/release.ts" "$DIR/evals/probe.ts" "$DIR/evals/omp-probe.ts" "$DIR/evals/agy-probe-hook.ts" \
+        --bundle --platform=node --format=esm \
+        --outdir="$bundle" --out-extension:.js=.mjs --log-level=warning
+    INBOX_EVAL_ROOT="$DIR" node "$bundle/release.mjs" "$@"
     exit $?
 fi
 

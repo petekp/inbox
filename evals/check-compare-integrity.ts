@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { statusHoldRegressions } from './compare-exec'
+import { statusHoldRegressions, tallyTrials } from './compare-exec'
 import type { CompareTrial } from './compare-exec'
 import { diffCallSettings, loadControlSlice, loadHeadSlice, validateControlRef } from './compare-export'
 import { REPLAYS } from './status-replays'
@@ -118,7 +118,63 @@ export async function runCompareIntegrityChecks(fail: (msg: string) => void, roo
     )
     if (candOnlyHold.length !== 1)
       fail(`statusHoldRegressions missed candidate-only hold regression: ${JSON.stringify(candOnlyHold)}`)
+
+    // 5b. Status tallyTrials counts per (rule, step) so an already-failing rule never masks another rule's regression.
+    const mkRuleTrial = (arm: 'candidate' | 'control', run: number, failB: boolean): CompareTrial => ({
+      ...mkTrial(arm, run, 'rule-a', true),
+      steps: [
+        {
+          label: sampleReplay.steps[0]?.label ?? 's0',
+          page: '',
+          calls: [],
+          isStatusFailed: false,
+          rules: [
+            {
+              rule: 'rule-a',
+              property: 0,
+              isHold: false,
+              isOpportunity: true,
+              failures: ['always'],
+              fresh: ['always'],
+              until: null,
+            },
+            {
+              rule: 'rule-b',
+              property: 1,
+              isHold: false,
+              isOpportunity: true,
+              failures: failB ? ['regressed'] : [],
+              fresh: failB ? ['regressed'] : [],
+              until: null,
+            },
+          ],
+        },
+      ],
+    })
+    const perRule = tallyTrials(
+      [{ suite: 'status', host: 'claude', name: sampleReplay.name, replay: sampleReplay }],
+      [mkRuleTrial('control', 0, false), mkRuleTrial('candidate', 0, true)],
+    )
+    const ruleA = perRule.find(c => c.name.endsWith('::rule-a'))
+    const ruleB = perRule.find(c => c.name.endsWith('::rule-b'))
+    if (!ruleA || ruleA.ctrlFails !== 1 || ruleA.candFails !== 1)
+      fail(`per-rule status tally miscounted rule-a: ${JSON.stringify(ruleA)}`)
+    if (!ruleB || ruleB.ctrlFails !== 0 || ruleB.candFails !== 1)
+      fail(`per-rule status tally failed to isolate rule-b regression: ${JSON.stringify(ruleB)}`)
   }
+
+  // 5c. --release dry-run and invalid endpoint refusal.
+  const relDry = runEval(['--release', '--dry-run'])
+  if (relDry.status !== 0 || !relDry.stdout.includes('Dry run: release, 10 endpoint(s), 120 planned call(s)'))
+    fail(`--release --dry-run failed: ${relDry.stdout.slice(0, 250)} ${relDry.stderr.slice(0, 200)}`)
+  const relCalDry = runEval(['--release', '--calibrate', '--dry-run'])
+  if (
+    relCalDry.status !== 0 ||
+    !relCalDry.stdout.includes('Dry run: release-calibrate, 10 endpoint(s), 240 planned call(s)')
+  )
+    fail(`--release --calibrate --dry-run failed: ${relCalDry.stdout.slice(0, 250)} ${relCalDry.stderr.slice(0, 200)}`)
+  const relBad = runEval(['--release', '--endpoint', 'no-such-endpoint', '--dry-run'])
+  if (relBad.status !== 2) fail(`--release unknown endpoint exited ${String(relBad.status)} instead of 2`)
 
   // 6. Real git repo check of control-arm ref allowlist, pre-exporter refusal, and git-archive slice loading.
   const repo = join(dir, 'ctrl-repo')

@@ -27,7 +27,7 @@ import type { Agent as ModelAgent } from './model-agents'
 import { NOW, type Case as ModelCase } from './model-case'
 import { failures as modelFailures, formatIssues, maskedAsks } from './model-checks'
 import { ompIn } from './omp-agent'
-import { gradeReplay } from './status-grade'
+import { gradeReplay, tally } from './status-grade'
 import { factsAfter, factsForPage } from './status-facts'
 import type { Facts } from './status-facts'
 import { collectStatusRecords, createStatusModelCall } from './status-model-call'
@@ -339,7 +339,7 @@ async function runStatusTrial(
   }
 }
 
-/** Runs interleaved candidate and control trials for `targets` at `runsPerArm` each. */
+/** Runs interleaved candidate and control trials (or candidate-only for `--release`) for `targets`. */
 export async function runInterleavedStage(
   ctx: ExecContext,
   targets: readonly TrialTarget[],
@@ -347,9 +347,15 @@ export async function runInterleavedStage(
   stage: 'stage1' | 'confirm',
   seed: number,
   onProgress: (results: CompareTrial[]) => void,
+  opts?: { candidateOnly?: boolean },
 ): Promise<{ results: CompareTrial[]; stopped: string | null }> {
-  const makeJobs = (subset: readonly TrialTarget[]): Job<CompareTrial>[] =>
-    interleaveArmPlan(subset, runsPerArm, seed).map(({ item, arm, armRun }) => ({
+  const makeJobs = (subset: readonly TrialTarget[]): Job<CompareTrial>[] => {
+    const schedule = opts?.candidateOnly
+      ? subset.flatMap(item =>
+          Array.from({ length: runsPerArm }, (_, armRun) => ({ item, arm: 'candidate' as const, armRun })),
+        )
+      : interleaveArmPlan(subset, runsPerArm, seed)
+    return schedule.map(({ item, arm, armRun }) => ({
       agent: item.host,
       go: () => {
         if (item.suite === 'model') return runModelTrial(ctx, arm, stage, item.host, item.modelCase, armRun)
@@ -372,6 +378,7 @@ export async function runInterleavedStage(
         durationMs: 0,
       }),
     }))
+  }
 
   const nonStatusTargets = targets.filter(t => t.suite !== 'status')
   const statusTargets = targets.filter(t => t.suite === 'status')
@@ -399,23 +406,80 @@ export async function runInterleavedStage(
   return { results: combined, stopped }
 }
 
-/** Aggregates graded trial counts per `(suite, host, name)` for one stage. */
+/**
+ * Aggregates graded trial counts per stratum for one stage.
+ * Model and agent emit one stratum per `(suite, host, case)`.
+ * Status emits one stratum per `(host, replay, step, rule)` for every non-hold, non-`until` rule that had at least one
+ * opportunity (`tally(r) !== null`), so a replay with one already-failing rule still measures every other rule/step.
+ */
 export function tallyTrials(targets: readonly TrialTarget[], trials: readonly CompareTrial[]): CaseCounts[] {
-  return targets.map(t => {
+  const out: CaseCounts[] = []
+  for (const t of targets) {
     const mine = trials.filter(
       r => r.suite === t.suite && r.agent === t.host && r.name === t.name && !r.error && !r.incompleteReason,
     )
-    const cand = mine.filter(r => r.arm === 'candidate')
-    const ctrl = mine.filter(r => r.arm === 'control')
-    return {
-      suite: t.suite,
-      host: t.host,
-      name: t.name,
-      candFails: cand.filter(r => r.failed.length > 0).length,
-      candN: cand.length,
-      ctrlFails: ctrl.filter(r => r.failed.length > 0).length,
-      ctrlN: ctrl.length,
+    if (t.suite !== 'status') {
+      const cand = mine.filter(r => r.arm === 'candidate')
+      const ctrl = mine.filter(r => r.arm === 'control')
+      out.push({
+        suite: t.suite,
+        host: t.host,
+        name: t.name,
+        candFails: cand.filter(r => r.failed.length > 0).length,
+        candN: cand.length,
+        ctrlFails: ctrl.filter(r => r.failed.length > 0).length,
+        ctrlN: ctrl.length,
+      })
+      continue
     }
+
+    const strata = new Map<string, CaseCounts>()
+    for (const tr of mine) {
+      if (!tr.steps) continue
+      for (const [i, step] of tr.steps.entries()) {
+        const sLabel = stepName(t.replay, i)
+        const stepUntil = t.replay.steps[i]?.until
+        for (const r of step.rules) {
+          if (r.isHold || r.until !== null || stepUntil?.[r.rule]) continue
+          const verdict = tally(r)
+          if (verdict === null) continue
+          const key = `${t.replay.name}::${sLabel}::${r.rule}`
+          let counts = strata.get(key)
+          if (!counts) {
+            counts = { suite: 'status', host: t.host, name: key, candFails: 0, candN: 0, ctrlFails: 0, ctrlN: 0 }
+            strata.set(key, counts)
+          }
+          if (tr.arm === 'candidate') {
+            counts.candN++
+            if (verdict === 'fail') counts.candFails++
+          } else {
+            counts.ctrlN++
+            if (verdict === 'fail') counts.ctrlFails++
+          }
+        }
+      }
+    }
+    for (const key of [...strata.keys()].sort()) {
+      const c = strata.get(key)
+      if (c) out.push(c)
+    }
+  }
+  return out
+}
+
+/** Whether any selected `(suite, host, target)` had fewer than `expectedRuns` clean trials on either arm. */
+export function hasIncompleteTargets(
+  targets: readonly TrialTarget[],
+  trials: readonly CompareTrial[],
+  expectedRuns: number,
+): boolean {
+  return targets.some(t => {
+    const mine = trials.filter(
+      r => r.suite === t.suite && r.agent === t.host && r.name === t.name && !r.error && !r.incompleteReason,
+    )
+    const candN = mine.filter(r => r.arm === 'candidate').length
+    const ctrlN = mine.filter(r => r.arm === 'control').length
+    return candN < expectedRuns || ctrlN < expectedRuns
   })
 }
 

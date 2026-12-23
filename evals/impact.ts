@@ -298,16 +298,20 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
     (f.startsWith('evals/replays/') && f.endsWith('.ts')) ||
     f === 'evals/status-replays.ts'
 
+  const isModelReadOutsideSuites = (f: string) =>
+    f === 'hooks/compare-page/instructions.txt' || f === 'hooks/compare-page.html'
+
+  const isEvalFile = (f: string) => f.startsWith('evals/')
+
   const uncoveredFiles = [...changed]
-    .filter(f => !assignedBundled.has(f) && !HEAD_SHARED_CALL_FILES.has(f) && !isCaseOrReplayFile(f))
+    .filter(
+      f =>
+        !assignedBundled.has(f) &&
+        !HEAD_SHARED_CALL_FILES.has(f) &&
+        !isCaseOrReplayFile(f) &&
+        ((allBundled.has(f) && !ignoreInSlice.has(f)) || isEvalFile(f) || isModelReadOutsideSuites(f)),
+    )
     .sort()
-  const unassignedBundledHits = [...changed].filter(
-    f => allBundled.has(f) && !assignedBundled.has(f) && !ignoreInSlice.has(f),
-  )
-  for (const f of unassignedBundledHits) {
-    if (!uncoveredFiles.includes(f)) uncoveredFiles.push(f)
-  }
-  uncoveredFiles.sort()
 
   const changedHits = (files: ReadonlySet<string>) => [...changed].filter(f => files.has(f)).sort()
   const omittedHosts: string[] = []

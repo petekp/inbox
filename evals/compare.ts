@@ -14,13 +14,15 @@ import { preflightLine, startAgyRoute } from './agy-model'
 import { CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 import {
+  buildCompareTargets,
   DEFAULT_CALL_GUARD,
   parseCompareArgs,
   printCompareReport,
+  resolveConfirmTargets,
   runAgentComparePreflights,
   validateExplicitNames,
 } from './compare-cli'
-import { runInterleavedStage, statusHoldRegressions, tallyTrials } from './compare-exec'
+import { hasIncompleteTargets, runInterleavedStage, statusHoldRegressions, tallyTrials } from './compare-exec'
 import type { CompareTrial, ExecContext, TrialTarget } from './compare-exec'
 import { diffCallSettings, loadControlSlice, loadHeadSlice } from './compare-export'
 import type { ControlProbePaths, LoadedSlice } from './compare-export'
@@ -126,25 +128,7 @@ async function main(): Promise<number> {
       return 2
     }
 
-    const modelByName = new Map(modelCases.map(c => [c.name, c]))
-    const agentByName = new Map(agentCaseFiles.map(c => [c.name, c]))
-    const replayByName = new Map(replays.map(r => [r.name, r]))
-
-    const targets: TrialTarget[] = []
-    for (const s of scopes) {
-      for (const name of s.selected) {
-        if (s.suite === 'model') {
-          const mc = modelByName.get(name)
-          if (mc) targets.push({ suite: 'model', host: s.agent as ModelAgent, name, modelCase: mc })
-        } else if (s.suite === 'agent') {
-          const ac = agentByName.get(name)
-          if (ac) targets.push({ suite: 'agent', host: s.agent as AgentName, name, agentCase: ac })
-        } else {
-          const rp = replayByName.get(name)
-          if (rp) targets.push({ suite: 'status', host: s.agent as ModelAgent, name, replay: rp })
-        }
-      }
-    }
+    const targets = buildCompareTargets(scopes, modelCases, agentCaseFiles, replays)
 
     const callsPerReplay = (r: Replay) => {
       const status = r.steps.filter(st => st.call && !(st.call.kind === 'reply' && st.call.answer !== undefined)).length
@@ -358,7 +342,7 @@ async function main(): Promise<number> {
     let stopped = stage1.stopped
 
     const stage1Counts = tallyTrials(targets, stage1.results)
-    const stage1Incomplete = stage1Counts.some(c => c.candN < opts.stage1Runs || c.ctrlN < opts.stage1Runs)
+    const stage1Incomplete = hasIncompleteTargets(targets, stage1.results, opts.stage1Runs)
     const { confirm: toConfirm, overflow } = selectConfirmCandidates(stage1Counts, MAX_CONFIRM_CASES)
 
     const unconfirmedFlags: ReviewFlag[] = [
@@ -412,9 +396,7 @@ async function main(): Promise<number> {
           })
         }
       } else {
-        const confirmTargets = toConfirm
-          .map(c => targets.find(t => t.suite === c.suite && t.host === c.host && t.name === c.name))
-          .filter((t): t is TrialTarget => t !== undefined)
+        const confirmTargets = resolveConfirmTargets(toConfirm, targets)
         const neededConfirmCalls = confirmTargets.reduce((n, t) => n + callsForTarget(t, opts.confirmRuns), 0)
         const remainingCalls = Math.max(0, budget.max - budget.used)
         if (remainingCalls < neededConfirmCalls) {
@@ -439,9 +421,25 @@ async function main(): Promise<number> {
           )
           allTrials.push(...stage2.results)
           if (stage2.stopped !== null) stopped = stage2.stopped
-          const s2Counts = tallyTrials(confirmTargets, stage2.results)
+          const s2All = tallyTrials(confirmTargets, stage2.results)
           if (stage2.results.some(r => r.error?.includes('call budget exceeded'))) budgetExhausted = true
-          for (const c of s2Counts) confirmRunsData.push({ ...c, targetRuns: opts.confirmRuns })
+          for (const flagged of toConfirm) {
+            const matched = s2All.find(
+              x => x.suite === flagged.suite && x.host === flagged.host && x.name === flagged.name,
+            )
+            confirmRunsData.push({
+              ...(matched ?? {
+                suite: flagged.suite,
+                host: flagged.host,
+                name: flagged.name,
+                candFails: 0,
+                candN: 0,
+                ctrlFails: 0,
+                ctrlN: 0,
+              }),
+              targetRuns: opts.confirmRuns,
+            })
+          }
         }
       }
     }

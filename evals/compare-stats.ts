@@ -19,8 +19,6 @@ export const CONFIRM_RUNS = 52
 export const MAX_CONFIRM_CASES = 3
 const SCREEN_ALPHA = 0.1
 const FLAG_EXCESS_FAILS = 2
-/** Status replays whose control arm already fails at or above this rate cannot separate a new failure mode. */
-const STATUS_UNMEASURABLE_CTRL_RATE = 0.25
 
 export type Arm = 'candidate' | 'control'
 
@@ -76,7 +74,6 @@ type CompareSummary = {
   aggregateBlocks: BlockStats[]
   confirmations: ConfirmResult[]
   confirmedBlocks: ConfirmResult[]
-  unmeasurableCases: CaseCounts[]
   reviewFlags: ReviewFlag[]
   hasHoldRegression: boolean
   budgetExhausted: boolean
@@ -216,11 +213,6 @@ export function computeBlockStats(
   }
 }
 
-/** Whether a Status replay's control arm already fails too often for whole-replay pass/fail to detect a new failure. */
-export function isUnmeasurableStatusCase(c: CaseCounts): boolean {
-  return c.suite === 'status' && c.ctrlN > 0 && c.ctrlFails / c.ctrlN >= STATUS_UNMEASURABLE_CTRL_RATE
-}
-
 /** Smallest Stage 1 runs/arm where a total 0% -> 100% single-case regression can be flagged. */
 export function minFlaggableStage1Runs(minExcess = FLAG_EXCESS_FAILS, screenAlpha = SCREEN_ALPHA): number {
   for (let n = Math.max(1, minExcess); n <= 100; n++) {
@@ -294,7 +286,6 @@ export function selectConfirmCandidates(
 ): { confirm: CaseCounts[]; overflow: CaseCounts[] } {
   const flagged = cases.filter(
     c =>
-      !isUnmeasurableStatusCase(c) &&
       c.candN > 0 &&
       c.ctrlN > 0 &&
       c.candFails - c.ctrlFails >= minExcess &&
@@ -342,7 +333,6 @@ export function evaluateCompare(input: EvaluateCompareInput): CompareSummary {
   const aggAlpha = input.aggregateAlpha ?? AGGREGATE_ALPHA
   const confAlpha = input.confirmAlpha ?? CONFIRM_ALPHA
 
-  const unmeasurableCases = input.stage1Cases.filter(isUnmeasurableStatusCase)
   const blockMap = new Map<string, { suite: string; host: string; cases: CaseCounts[] }>()
   for (const c of input.stage1Cases) {
     const key = `${c.suite}::${c.host}`
@@ -372,13 +362,7 @@ export function evaluateCompare(input: EvaluateCompareInput): CompareSummary {
   })
   const confirmedBlocks = confirmations.filter(c => c.isConfirmed)
 
-  const reviewFlags: ReviewFlag[] = [
-    ...input.unconfirmedFlags,
-    ...unmeasurableCases.map(c => ({
-      ...c,
-      reason: `not measured: control arm already fails ${c.ctrlFails}/${c.ctrlN} (>= ${Math.round(STATUS_UNMEASURABLE_CTRL_RATE * 100)}%)`,
-    })),
-  ]
+  const reviewFlags: ReviewFlag[] = [...input.unconfirmedFlags]
   for (const c of confirmations) {
     if (!c.isConfirmed && !c.isComplete) {
       reviewFlags.push({
@@ -420,7 +404,6 @@ export function evaluateCompare(input: EvaluateCompareInput): CompareSummary {
     aggregateBlocks,
     confirmations,
     confirmedBlocks,
-    unmeasurableCases,
     reviewFlags,
     hasHoldRegression: input.hasHoldRegression,
     budgetExhausted: input.budgetExhausted,

@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util'
 import { GOAL_PARTS } from '../core/domain/status-prompt-goal'
 import type { GoalPartId } from '../core/domain/status-prompt-goal'
 import type { Agent as AgentName } from './agent-checks'
+import type { CaseFile } from './agent-press'
 import { forgeReachProblem } from './agent-forge-reach'
 import { codexHome, sandbox } from './agent-hosts'
 import { realHcProblem } from './agent-path'
@@ -20,11 +21,14 @@ import {
   minFlaggableStage1Runs,
   STAGE1_RUNS,
 } from './compare-stats'
-import type { evaluateCompare } from './compare-stats'
+import type { CaseCounts, evaluateCompare } from './compare-stats'
 import { IsolationError } from './eval-errors'
 import { runCount } from './harness'
 import { SENTINEL_CAP } from './impact-sentinels'
-import type { CompareSuite } from './impact-sentinels'
+import type { CompareSuite, ScopedBlock } from './impact-sentinels'
+import type { Agent as ModelAgent } from './model-agents'
+import type { Case as ModelCase } from './model-case'
+import type { Replay } from './status-replay'
 
 const DEFAULT_OMP_MODEL = 'anthropic/claude-opus-5-5'
 const DEFAULT_AGY_MODEL = 'gemini-4-neon-medium'
@@ -222,6 +226,52 @@ export function validateExplicitNames(opts: {
   }
 }
 
+/** Builds executable `(suite, host, target)` entries from scoped impact blocks. */
+export function buildCompareTargets(
+  scopes: readonly ScopedBlock[],
+  modelCases: readonly ModelCase[],
+  agentCaseFiles: readonly CaseFile[],
+  replays: readonly Replay[],
+): TrialTarget[] {
+  const modelByName = new Map(modelCases.map(c => [c.name, c]))
+  const agentByName = new Map(agentCaseFiles.map(c => [c.name, c]))
+  const replayByName = new Map(replays.map(r => [r.name, r]))
+  const targets: TrialTarget[] = []
+  for (const s of scopes) {
+    for (const name of s.selected) {
+      if (s.suite === 'model') {
+        const mc = modelByName.get(name)
+        if (mc) targets.push({ suite: 'model', host: s.agent as ModelAgent, name, modelCase: mc })
+      } else if (s.suite === 'agent') {
+        const ac = agentByName.get(name)
+        if (ac) targets.push({ suite: 'agent', host: s.agent as AgentName, name, agentCase: ac })
+      } else {
+        const rp = replayByName.get(name)
+        if (rp) targets.push({ suite: 'status', host: s.agent as ModelAgent, name, replay: rp })
+      }
+    }
+  }
+  return targets
+}
+
+/** Deduplicates Stage 2 targets (mapping Status `replay::step::rule` strata back to unique `(host, replay)` runs). */
+export function resolveConfirmTargets(
+  flagged: readonly CaseCounts[],
+  allTargets: readonly TrialTarget[],
+): TrialTarget[] {
+  const seen = new Set<string>()
+  const out: TrialTarget[] = []
+  for (const c of flagged) {
+    const baseName = c.suite === 'status' ? (c.name.split('::')[0] ?? c.name) : c.name
+    const key = `${c.suite}::${c.host}::${baseName}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const match = allTargets.find(t => t.suite === c.suite && t.host === c.host && t.name === baseName)
+    if (match) out.push(match)
+  }
+  return out
+}
+
 /** Runs agent-suite isolation preflights (no-hc, Codex probe-only, agy probe-only, fake forge reach). */
 export async function runAgentComparePreflights(
   targets: readonly TrialTarget[],
@@ -289,14 +339,6 @@ export function printCompareReport(
       const tag = c.isConfirmed ? 'BLOCK' : c.isComplete ? 'ok' : 'REVIEW'
       console.log(
         `  ${tag} ${c.suite}/${c.host}/${c.name}: cand ${c.candFails}/${c.candN} vs ctrl ${c.ctrlFails}/${c.ctrlN} (Fisher p=${c.exactP.toFixed(4)})`,
-      )
-    }
-  }
-  if (summary.unmeasurableCases.length > 0) {
-    console.log('\nStatus replays not measured (control arm already fails too often):')
-    for (const u of summary.unmeasurableCases) {
-      console.log(
-        `  ? ${u.suite}/${u.host}/${u.name}: not measured (control ${u.ctrlFails}/${u.ctrlN}, cand ${u.candFails}/${u.candN})`,
       )
     }
   }
