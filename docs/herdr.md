@@ -46,7 +46,9 @@ machine. Run a Codex CLI session with `codex --no-daemon`.
   session under it.
 
 The pane shows one page at a time: **All sessions**, then a session, then a
-session it runs. Press a session's name to open its inbox in the pane. Press
+session it runs. On All sessions each coordinator is a card. Press its header
+to fold or open what waits on you there, and **Open page** to go to its inbox.
+Press another session's name to open its inbox in the pane. Press
 ‹ at the top, or backspace, to go back. Your terminal stays where it is. A
 page from another terminal says so, with **Go to it**.
 
