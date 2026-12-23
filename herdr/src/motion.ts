@@ -75,9 +75,7 @@ export function moveRows(
   const moved = movedOf(blocks, was)
   const copies = new Map([...moved].map(id => [id, copyIdOf(id, now)]))
   const isDrawn = new Set(blocks.map(b => b.id))
-  const stillAtRest: ReadonlyMap<string, RestingRow> = isPageForming
-    ? new Map()
-    : stillResting(blocks, was, moved, sizes)
+  const stillAtRest = stillResting(blocks, was, moved, sizes, isPageForming, now)
   const stepping = blocks.filter(b => !stillAtRest.has(b.id))
   const isFieldBack = (id: string) => !wasDrawn.has(id) || was.rows.get(id)?.track.state === 'leaving'
   const isFieldPressed = !isFirst && isInput && stepping.some(b => b.kind === 'field' && isFieldBack(b.id))
@@ -227,7 +225,7 @@ export function moveRows(
       old,
       isMoved ? `${b.id}${MOVED_TO}${now}` : (old?.springId ?? null),
     )
-    const nowResting = drawn === b && !isPageForming ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null
+    const nowResting = drawn === b ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null
     if (nowResting) resting.set(b.id, nowResting)
   }
   noted.start()
