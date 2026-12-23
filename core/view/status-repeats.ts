@@ -101,21 +101,26 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
  * it holds, which its fold counts. The row keeps the milestone's own mark, which follows all its work. It takes the
  * subject's mark while the subject stands for a delegate that waits on the person, or for one that finished with no
- * other work open, as `isRestOpen` says. A milestone an open ask holds keeps its tone, which counts the asks on all its
- * work. The row draws whichever of the two names has more key words, and the milestone's on a tie.
+ * other work open. While no piece has started and no delegate works, it draws ○, since its text is the subject's, such as
+ * "not started". `others` are the milestone's other subjects. A milestone an open ask holds keeps its tone, which counts
+ * the asks on all its work. The row draws whichever of the two names has more key words, and the milestone's on a tie.
  */
 export function milestoneAsSubject(
   m: MilestoneRow,
   subjectRows: StatusRow[],
   rest: StatusRow[] = [],
   restCount = 0,
-  isRestOpen = false,
+  others: readonly Subject[] = [],
 ): MilestoneRow {
   const [row, ...under] = subjectRows
   if (row?.kind !== 'subject') return m
   const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark
   const isDelegateFinished = row.standsFor !== null && row.mark === SUBJECT_MARKS.done.mark
-  const { mark, tone } = isDelegateBlocked || (isDelegateFinished && !isRestOpen) ? row : m
+  const isOnlyDelegate = isDelegateFinished && !others.some(isOpen)
+  const hasNoPieceStarted =
+    row.mark === SUBJECT_MARKS.queued.mark && others.every(x => x.status === 'queued' || x.status === 'dropped')
+  const isUnstarted = hasNoPieceStarted && m.mark !== SUBJECT_MARKS.working.mark
+  const { mark, tone } = isDelegateBlocked || isOnlyDelegate || isUnstarted ? row : m
   const work = [...under.map(r => ('branch' in r ? { ...r, branch: null } : r)), ...rest]
 
   return {

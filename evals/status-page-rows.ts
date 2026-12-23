@@ -56,6 +56,7 @@ function untrueMark(row: MilestoneRow, m: Milestone, o: SessionStatus, isTurnRun
   const isRowRunning = [inPlace, ...row.rows].some(r => r !== null && 'isRunning' in r && r.isRunning)
   if (isChildAtWork || isRowRunning) return row.mark === SUBJECT_MARKS.working.mark ? null : 'work runs under it'
   const isAnyWorking = open.some(s => s.status === 'working')
+  const saysNotStarted = inPlace !== null && serving.every(s => s.status === 'queued' || s.status === 'dropped')
   const ruledOut = [
     { mark: SUBJECT_MARKS.working.mark, isWrong: !isTurnRunning, why: 'nothing runs' },
     {
@@ -65,6 +66,11 @@ function untrueMark(row: MilestoneRow, m: Milestone, o: SessionStatus, isTurnRun
     },
     { mark: SUBJECT_MARKS.queued.mark, isWrong: open.some(isUnderWay), why: 'work under it has started' },
     { mark: SUBJECT_MARKS['waits-on-other'].mark, isWrong: isAnyWorking, why: 'a row under it is worked on' },
+    ...[IDLE_MARK, SUBJECT_MARKS['waits-on-other']].map(({ mark }) => ({
+      mark,
+      isWrong: saysNotStarted,
+      why: 'its line stands for work that has not started',
+    })),
     { mark: SUBJECT_MARKS.done.mark, isWrong: true, why: 'it is open' },
     { mark: SUBJECT_MARKS.dropped.mark, isWrong: true, why: 'it is open' },
   ]

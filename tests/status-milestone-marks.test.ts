@@ -69,7 +69,7 @@ const o = 'waits-on-other'
 const d = 'done'
 
 type Marks = { quiet: string; turn: string }
-const MARKS: { rows: SubjectStatus[]; working: Marks; queued: Marks; waiting: Marks }[] = [
+const MARKS: { rows: SubjectStatus[]; working: Marks; queued: Marks; waiting: Marks; oneLine?: Marks }[] = [
   {
     rows: [],
     working: { quiet: '◐', turn: '●' },
@@ -93,6 +93,7 @@ const MARKS: { rows: SubjectStatus[]; working: Marks; queued: Marks; waiting: Ma
     working: { quiet: '◐', turn: '◐' },
     queued: { quiet: '○', turn: '○' },
     waiting: { quiet: '◌', turn: '◌' },
+    oneLine: { quiet: '○', turn: '○' },
   },
   {
     rows: [o],
@@ -123,6 +124,7 @@ const MARKS: { rows: SubjectStatus[]; working: Marks; queued: Marks; waiting: Ma
     working: { quiet: '◐', turn: '◐' },
     queued: { quiet: '○', turn: '○' },
     waiting: { quiet: '◌', turn: '◌' },
+    oneLine: { quiet: '○', turn: '○' },
   },
   {
     rows: [o, q],
@@ -172,7 +174,8 @@ test('an open milestone draws the mark its open work has, in one line or two, wi
       formsOf(line.rows).flatMap(sameNamed =>
         (['quiet', 'turn'] as const).flatMap(when => {
           const row = drawn({ saved, rows: line.rows, sameNamed, isTurnRunning: when === 'turn' })
-          const want = line[column][when]
+          const marks = row.form === 'one line' ? (line.oneLine ?? line[column]) : line[column]
+          const want = marks[when]
           return row.mark === want
             ? []
             : [`${saved} over [${line.rows}], ${row.form}, ${when}: ${row.mark}, not ${want}`]
