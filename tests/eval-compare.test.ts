@@ -13,16 +13,20 @@ import {
   minFlaggableStage1Runs,
   selectConfirmCandidates,
   STAGE1_RUNS,
+  statusBlockExactP,
   stratifiedExactP,
 } from '../evals/compare-stats'
 import type { CaseCounts } from '../evals/compare-stats'
 import { formatImpactSummary, selectCompareScope } from '../evals/impact-sentinels'
 import {
+  applyCalibrationAdmissions,
   CALIBRATION_RUNS,
+  EMPTY_ADMISSIONS,
   evaluateReleaseGate,
   RELEASE_CRITICAL,
   RELEASE_RUNS,
   releaseThreshold,
+  unadmittedEndpoints,
 } from '../evals/release-critical'
 
 test('fisherOneSidedP matches exact hypergeometric tail probabilities', () => {
@@ -306,4 +310,62 @@ test('evaluateReleaseGate blocks at 5/12 with union FWER <= 5% and enforces cali
   expect(calReject.verdict).toBe('block')
   expect(calReject.endpoints[0]?.isAdmitted).toBe(false)
   expect(calReject.endpoints[1]?.isAdmitted).toBe(true)
+
+  const partial = evaluateReleaseGate({
+    counts: RELEASE_CRITICAL.slice(0, 6).map(endpoint => ({
+      endpoint,
+      graded: RELEASE_RUNS,
+      failed: 0,
+      ungraded: 0,
+    })),
+    targetRuns: RELEASE_RUNS,
+    stopped: null,
+  })
+  expect(partial.verdict).toBe('partial pass')
+  expect(partial.omitted.length).toBe(4)
+
+  expect(unadmittedEndpoints(RELEASE_CRITICAL, EMPTY_ADMISSIONS).length).toBe(RELEASE_CRITICAL.length)
+  const { next, admitted, rejected } = applyCalibrationAdmissions(EMPTY_ADMISSIONS, calReject.endpoints, {
+    receipt: 'r.json',
+    commit: 'abc',
+    date: '2026-12-22',
+  })
+  expect(admitted.length).toBe(9)
+  expect(rejected.length).toBe(1)
+  expect(unadmittedEndpoints(RELEASE_CRITICAL, next)).toEqual([RELEASE_CRITICAL[0]?.id])
+})
+
+test('statusBlockExactP preserves within-run correlation and matches Fisher for binary scores', () => {
+  const binaryP = statusBlockExactP([{ candScores: [1, 1, 1, 1, 0, 0, 0, 0], ctrlScores: [0, 0, 0, 0, 0, 0, 0, 0] }])
+  expect(Math.abs(binaryP - fisherOneSidedP(4, 8, 0, 8))).toBeLessThan(1e-9)
+
+  const correlatedP = statusBlockExactP([
+    {
+      candScores: [10, ...new Array<number>(17).fill(0)],
+      ctrlScores: new Array<number>(18).fill(0),
+    },
+  ])
+  expect(Math.abs(correlatedP - 0.5)).toBeLessThan(1e-9)
+})
+
+test('selectCompareScope runs fixed sentinels and direct edits for shared-text edits without forcing review', () => {
+  const all = Array.from({ length: 30 }, (_, i) => `case-${i}`)
+  const sentinels = ['case-1', 'case-5', 'case-10']
+  const shared = selectCompareScope({
+    suite: 'model',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: ['case-22'],
+    differingTextNames: all,
+    isSharedTextEdit: true,
+    reasons: ['systemText changed'],
+    sentinels,
+    cap: 16,
+  })
+  expect(shared.isSentinelsOnly).toBe(true)
+  expect(shared.selected).toEqual(['case-1', 'case-5', 'case-10', 'case-22'])
+  expect(shared.deferred.length).toBe(26)
+  expect(shared.omittedDiffering).toEqual([])
+  expect(formatImpactSummary([shared])[0]).toContain('26 deferred')
 })

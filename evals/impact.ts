@@ -57,10 +57,55 @@ type DetectImpactOptions = {
   isAA?: boolean
 }
 
+/** Host/product files that can reach a model in production without being bundled into any eval suite. */
+const NODE_HOST_MODEL_FILES = new Set([
+  'node-host/run.ts',
+  'node-host/detached-update.ts',
+  'node-host/background.ts',
+  'node-host/session-state.ts',
+  'node-host/press-files.ts',
+  'node-host/press-reads-file.ts',
+  'node-host/preview-pages.ts',
+  'node-host/question-history.ts',
+  'node-host/status-record-files.ts',
+])
+
+function isProductModelFile(f: string): boolean {
+  if (!/\.(?:ts|tsx)$/.test(f) || f.endsWith('.d.ts')) return false
+  if (NODE_HOST_MODEL_FILES.has(f)) return true
+  if (f === 'hooks/register.tsx') return true
+  if (f.startsWith('hooks/mod/')) {
+    return !/^hooks\/mod\/(?:mod-band\.tsx|mod-pane-|mod-ui|mod-drawn|mod-demo|mod-herdr|mod-ports|mod-local-presses|mod-command|mod-history|mod-publish|mod-summary|mod-plugin-files|mod-save|mod-session|mod-store|mod-load|mod-lifecycle|mod-upgrade|mod-old-fields|mod-consent|running-sessions)/.test(
+      f,
+    )
+  }
+  if (f.startsWith('codex/src/')) {
+    return !/^codex\/src\/(?:tab|row-actions|list-input|demo|server-demo|diagnostics|server-herdr|server-companion|companion-listener)/.test(
+      f,
+    )
+  }
+  if (f.startsWith('omp/src/')) {
+    return !/^omp\/src\/(?:panel|ask-form|theme|demo|commands|command-log|host-panel|host-herdr-ask)/.test(f)
+  }
+  if (f.startsWith('antigravity/src/')) {
+    return !/^antigravity\/src\/(?:install-|terminal-status|presence|unread)/.test(f)
+  }
+  if (f.startsWith('core/domain/')) {
+    return !/^core\/domain\/(?:clients|client-features|demo-delegates|press-labels|open-targets)/.test(f)
+  }
+  if (f.startsWith('core/runtime/')) {
+    return !/^core\/runtime\/(?:clipboard-commands|command-store|history-store|remote-command-state|remote-viewers|session-registry)/.test(
+      f,
+    )
+  }
+  return false
+}
+
 type ImpactReport = {
   scopes: ScopedBlock[]
   omittedHosts: string[]
   uncoveredFiles: string[]
+  uncoveredProductFiles: string[]
   sharedCallCodeChanges: string[]
   deletedCases: string[]
   hasAnyChange: boolean
@@ -161,6 +206,18 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
     )
     .sort()
 
+  const uncoveredSet = new Set(uncoveredFiles)
+  const uncoveredProductFiles = [...changed]
+    .filter(
+      f =>
+        !assignedBundled.has(f) &&
+        !HEAD_SHARED_CALL_FILES.has(f) &&
+        !uncoveredSet.has(f) &&
+        !isCaseOrReplayFile(f) &&
+        isProductModelFile(f),
+    )
+    .sort()
+
   const changedHits = (files: ReadonlySet<string>) => [...changed].filter(f => files.has(f)).sort()
   const omittedHosts: string[] = []
   const deletedCases: string[] = []
@@ -221,6 +278,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         impactedNames: [...impacted],
         directCaseEdits: directModel,
         differingTextNames: differingTexts,
+        isSharedTextEdit: sysChanged,
         reasons,
         cap,
         seed: (opts.seed ?? 1) ^ 0x101,
@@ -299,6 +357,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         impactedNames: [...impacted],
         directCaseEdits: direct,
         differingTextNames: differingTexts,
+        isSharedTextEdit: textChanged,
         reasons,
         cap,
         seed: (opts.seed ?? 1) ^ 0x202,
@@ -359,6 +418,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
         impactedNames: [...impacted],
         directCaseEdits: directStatus,
         differingTextNames: differingTexts,
+        isSharedTextEdit: sysChanged,
         reasons,
         cap,
         seed: (opts.seed ?? 1) ^ 0x303,
@@ -369,12 +429,14 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
 
   const hasAnyRelevantChange =
     opts.isAA === true ||
+    uncoveredProductFiles.length > 0 ||
     [...changed].some(f => allBundled.has(f) || isCaseOrReplayFile(f) || isEvalFile(f) || isModelReadOutsideSuites(f))
 
   return {
     scopes: blocks,
     omittedHosts,
     uncoveredFiles,
+    uncoveredProductFiles,
     sharedCallCodeChanges,
     deletedCases,
     hasAnyChange: hasAnyRelevantChange,

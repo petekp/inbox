@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 import { run } from '../node-host/run'
 import { codexAsk, MODEL } from '../codex/src/update'
 import { INBOX_MODEL } from '../antigravity/src/inbox-model'
-import type { Agent as AgentName } from './agent-checks'
 import type { CaseFile } from './agent-press'
 import { agyVersion } from './agy-agent'
 import { agyCli } from './agy-cli'
@@ -15,15 +14,24 @@ import { CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 import {
   buildCompareTargets,
+  buildCompareTextInputs,
+  callsForTarget,
   DEFAULT_CALL_GUARD,
   parseCompareArgs,
+  planCompareCalls,
   printCompareReport,
   resolveConfirmTargets,
   runAgentComparePreflights,
   validateExplicitNames,
 } from './compare-cli'
-import { hasIncompleteTargets, runInterleavedStage, statusHoldRegressions, tallyTrials } from './compare-exec'
-import type { CompareTrial, ExecContext, TrialTarget } from './compare-exec'
+import {
+  hasIncompleteTargets,
+  runInterleavedStage,
+  statusBlockRuns,
+  statusHoldRegressions,
+  tallyTrials,
+} from './compare-exec'
+import type { CompareTrial, ExecContext } from './compare-exec'
 import { diffCallSettings, loadControlSlice, loadHeadSlice } from './compare-export'
 import type { ControlProbePaths, LoadedSlice } from './compare-export'
 import { evaluateCompare, MAX_CONFIRM_CASES, selectConfirmCandidates } from './compare-stats'
@@ -39,7 +47,6 @@ import type { Agent as ModelAgent } from './model-agents'
 import type { Case as ModelCase } from './model-case'
 import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
 import { REPLAYS } from './status-replays'
-import type { Replay } from './status-replay'
 
 const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
 
@@ -120,7 +127,15 @@ async function main(): Promise<number> {
       explicitReplays: opts.explicitReplays,
       isAA: opts.isAA,
     })
-    const { scopes, omittedHosts, uncoveredFiles, sharedCallCodeChanges, deletedCases, hasAnyChange } = impact
+    const {
+      scopes,
+      omittedHosts,
+      uncoveredFiles,
+      uncoveredProductFiles,
+      sharedCallCodeChanges,
+      deletedCases,
+      hasAnyChange,
+    } = impact
 
     if (sharedCallCodeChanges.length > 0) {
       console.error('Refused compare: call code that HEAD supplies to both arms changed between control and candidate:')
@@ -129,35 +144,33 @@ async function main(): Promise<number> {
     }
 
     const targets = buildCompareTargets(scopes, modelCases, agentCaseFiles, replays)
-
-    const callsPerReplay = (r: Replay) => {
-      const status = r.steps.filter(st => st.call && !(st.call.kind === 'reply' && st.call.answer !== undefined)).length
-      const ledger = r.hasLedgerCalls ? r.steps.filter(st => st.call?.kind === 'reply').length : 0
-      return status + ledger
-    }
-    const callsForTarget = (t: TrialTarget, runsPerArm: number) =>
-      2 * runsPerArm * (t.suite === 'status' ? callsPerReplay(t.replay) : 1)
-    const stage1Calls = targets.reduce((n, t) => n + callsForTarget(t, opts.stage1Runs), 0)
-    const maxConfirmCalls = opts.noConfirm
-      ? 0
-      : targets
-          .map(t => callsForTarget(t, opts.confirmRuns))
-          .sort((a, b) => b - a)
-          .slice(0, MAX_CONFIRM_CASES)
-          .reduce((n, c) => n + c, 0)
-    const maxPossibleCalls = stage1Calls + maxConfirmCalls
-    const defaultMaxCalls = Math.ceil(maxPossibleCalls * 1.25) + 10
+    const { stage1Calls, maxConfirmCalls, maxPossibleCalls, defaultMaxCalls } = planCompareCalls(
+      targets,
+      opts.stage1Runs,
+      opts.confirmRuns,
+      opts.noConfirm,
+    )
     const maxCalls = opts.maxCallsArg !== undefined ? parseMaxCalls(opts.maxCallsArg) : defaultMaxCalls
+    const deferredCount = scopes.reduce((n, s) => n + s.deferred.length, 0)
+    const hasSentinelsOnly = scopes.some(s => s.isSentinelsOnly)
 
     console.log(
       `Compare ${opts.isAA ? 'HEAD vs HEAD (--aa)' : `HEAD (${candidate.sha.slice(0, 9)}) vs ${control.ref} (${control.sha.slice(0, 9)})`}`,
     )
     for (const line of formatImpactSummary(scopes)) console.log(line)
+    if (hasSentinelsOnly) {
+      console.log(
+        `Note: shared-text edit runs fixed sentinels plus directly edited cases only (${deferredCount} deferred). If your edit's own behavior has a case outside the sentinels, name it with --case (or --replay for Status).`,
+      )
+    }
     if (omittedHosts.length > 0) {
       console.log(`  impacted host(s) left out by --agent/--suite: ${omittedHosts.join(', ')}`)
     }
     for (const f of uncoveredFiles) {
       console.log(`  not covered by any eval suite: ${f}`)
+    }
+    for (const f of uncoveredProductFiles) {
+      console.log(`  not covered by any eval suite (host/product code): ${f}`)
     }
     if (deletedCases.length > 0) {
       console.log(`  deleted case(s): ${deletedCases.join(', ')}`)
@@ -181,6 +194,10 @@ async function main(): Promise<number> {
         const hint = opts.strictReview ? '' : ' (advisory exit 0; pass --strict-review for exit 4)'
         console.log(`Verdict: review (changed files are not covered by any eval suite)${hint}`)
         return opts.strictReview ? 4 : 0
+      }
+      if (uncoveredProductFiles.length > 0) {
+        console.log('Not compared: changed host/product files are outside eval suite coverage (listed above).')
+        return 0
       }
       if (!hasAnyChange) {
         console.log('Not compared: no input changed.')
@@ -230,25 +247,7 @@ async function main(): Promise<number> {
       'agent:agy': opts.agyModel,
     }
 
-    const textInputs: Record<string, string> = {
-      ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
-    }
-    for (const s of scopes) {
-      if (s.selected.length === 0) continue
-      if (s.suite === 'model') {
-        const a = s.agent as ModelAgent
-        textInputs[`candidate model system ${a}`] = candidate.slice.modelSystem(a)
-        textInputs[`control model system ${a}`] = control.slice.modelSystem(a)
-      } else if (s.suite === 'agent') {
-        const a = s.agent as AgentName
-        textInputs[`candidate agent guidance ${a}`] = candidate.slice.agentGuidance(a)
-        textInputs[`control agent guidance ${a}`] = control.slice.agentGuidance(a)
-      } else {
-        const a = s.agent as ModelAgent
-        textInputs[`candidate status system ${a}`] = candidate.slice.statusSystem(a, opts.without)
-        textInputs[`control status system ${a}`] = control.slice.statusSystem(a, opts.without)
-      }
-    }
+    const textInputs = buildCompareTextInputs(scopes, candidate.slice, control.slice, opts.without, claudeCall)
 
     const compareMeta: Record<string, unknown> = {
       isAA: opts.isAA,
@@ -263,8 +262,14 @@ async function main(): Promise<number> {
       agents: opts.agents,
       selected: scopes.map(s => ({ suite: s.suite, agent: s.agent, cases: s.selected })),
       omitted: scopes.map(s => ({ suite: s.suite, agent: s.agent, cases: s.omitted })),
+      deferred: scopes
+        .filter(s => s.deferred.length > 0)
+        .map(s => ({ suite: s.suite, agent: s.agent, cases: s.deferred })),
+      deferredCount,
+      sentinelsOnly: hasSentinelsOnly,
       omittedHosts,
       uncoveredFiles,
+      uncoveredProductFiles,
       callSettings: candidate.callSettings,
       verdict: 'running',
     }
@@ -342,6 +347,7 @@ async function main(): Promise<number> {
     let stopped = stage1.stopped
 
     const stage1Counts = tallyTrials(targets, stage1.results)
+    const stage1StatusRuns = statusBlockRuns(targets, stage1.results)
     const stage1Incomplete = hasIncompleteTargets(targets, stage1.results, opts.stage1Runs)
     const { confirm: toConfirm, overflow } = selectConfirmCandidates(stage1Counts, MAX_CONFIRM_CASES)
 
@@ -450,6 +456,7 @@ async function main(): Promise<number> {
     const holdRegressions = statusHoldRegressions(replays, allTrials)
     const summary = evaluateCompare({
       stage1Cases: stage1Counts,
+      statusRuns: stage1StatusRuns,
       confirmRuns: confirmRunsData,
       unconfirmedFlags,
       hasHoldRegression: holdRegressions.length > 0,
@@ -469,6 +476,7 @@ async function main(): Promise<number> {
       budgetMax: budget.max,
       stopped,
       strictReview: opts.strictReview,
+      deferredCount,
       outPath,
       isDirty: about.isDirty,
     })

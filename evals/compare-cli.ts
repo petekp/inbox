@@ -12,11 +12,12 @@ import { assertAgyOffersOnlyProbe } from './agy-agent'
 import { codexCli } from './codex-cli'
 import { assertCodexOffersOnlyProbe, codexEnv } from './codex-isolation'
 import type { TrialTarget } from './compare-exec'
-import type { ControlProbePaths } from './compare-export'
+import type { ControlProbePaths, LoadedSlice } from './compare-export'
 import {
   AGGREGATE_ALPHA,
   CONFIRM_ALPHA,
   CONFIRM_RUNS,
+  MAX_CONFIRM_CASES,
   minBlockableConfirmRuns,
   minFlaggableStage1Runs,
   STAGE1_RUNS,
@@ -312,6 +313,65 @@ export async function runAgentComparePreflights(
   return null
 }
 
+/** Builds the candidate/control text input map hashed into the compare receipt provenance. */
+export function buildCompareTextInputs(
+  scopes: readonly ScopedBlock[],
+  candidate: LoadedSlice['slice'],
+  control: LoadedSlice['slice'],
+  without: readonly GoalPartId[],
+  claudeCall: unknown,
+): Record<string, string> {
+  const textInputs: Record<string, string> = {
+    ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
+  }
+  for (const s of scopes) {
+    if (s.selected.length === 0) continue
+    if (s.suite === 'model') {
+      const a = s.agent as ModelAgent
+      textInputs[`candidate model system ${a}`] = candidate.modelSystem(a)
+      textInputs[`control model system ${a}`] = control.modelSystem(a)
+    } else if (s.suite === 'agent') {
+      const a = s.agent as AgentName
+      textInputs[`candidate agent guidance ${a}`] = candidate.agentGuidance(a)
+      textInputs[`control agent guidance ${a}`] = control.agentGuidance(a)
+    } else {
+      const a = s.agent as ModelAgent
+      textInputs[`candidate status system ${a}`] = candidate.statusSystem(a, without)
+      textInputs[`control status system ${a}`] = control.statusSystem(a, without)
+    }
+  }
+  return textInputs
+}
+
+/** Counts model calls required for one compare target across `runsPerArm` interleaved runs per arm. */
+export function callsForTarget(t: TrialTarget, runsPerArm: number): number {
+  const perRun =
+    t.suite === 'status'
+      ? t.replay.steps.filter(st => st.call && !(st.call.kind === 'reply' && st.call.answer !== undefined)).length +
+        (t.replay.hasLedgerCalls ? t.replay.steps.filter(st => st.call?.kind === 'reply').length : 0)
+      : 1
+  return 2 * runsPerArm * perRun
+}
+
+/** Computes Stage 1, worst-case Stage 2 confirmation, and default call-budget caps for a compare run. */
+export function planCompareCalls(
+  targets: readonly TrialTarget[],
+  stage1Runs: number,
+  confirmRuns: number,
+  noConfirm: boolean,
+) {
+  const stage1Calls = targets.reduce((n, t) => n + callsForTarget(t, stage1Runs), 0)
+  const maxConfirmCalls = noConfirm
+    ? 0
+    : targets
+        .map(t => callsForTarget(t, confirmRuns))
+        .sort((a, b) => b - a)
+        .slice(0, MAX_CONFIRM_CASES)
+        .reduce((n, c) => n + c, 0)
+  const maxPossibleCalls = stage1Calls + maxConfirmCalls
+  return { stage1Calls, maxConfirmCalls, maxPossibleCalls, defaultMaxCalls: Math.ceil(maxPossibleCalls * 1.25) + 10 }
+}
+
 /** Prints the aggregate CMH gate, Stage 2 confirmation table, hold regressions, saturated replays, and review flags. */
 export function printCompareReport(
   summary: ReturnType<typeof evaluateCompare>,
@@ -322,11 +382,12 @@ export function printCompareReport(
     budgetMax: number
     stopped: string | null
     strictReview: boolean
+    deferredCount: number
     outPath: string
     isDirty: boolean
   },
 ): void {
-  console.log(`\nAggregate (host, suite) CMH gate (alpha = ${AGGREGATE_ALPHA}):`)
+  console.log(`\nAggregate (host, suite) gate (alpha = ${AGGREGATE_ALPHA}):`)
   for (const b of summary.blocks) {
     const tag = b.isBlocked ? 'BLOCK' : 'ok'
     console.log(
@@ -360,6 +421,10 @@ export function printCompareReport(
   if (opts.stopped !== null) console.log(`Stopped: ${opts.stopped}`)
   const reviewHint =
     summary.verdict === 'review' && !opts.strictReview ? ' (advisory exit 0; pass --strict-review for exit 4)' : ''
-  console.log(`Verdict: ${summary.verdict}${reviewHint}`)
+  const verdictLine =
+    summary.verdict === 'pass' && opts.deferredCount > 0
+      ? `pass (sentinels only, ${opts.deferredCount} deferred)`
+      : `${summary.verdict}${reviewHint}`
+  console.log(`Verdict: ${verdictLine}`)
   console.log(`Results: ${opts.outPath}${opts.isDirty ? ' (the tree had uncommitted changes)' : ''}`)
 }

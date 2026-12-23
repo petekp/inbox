@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "maxFails": 2,
+  "minRuns": 24,
+  "admitted": {}
+}

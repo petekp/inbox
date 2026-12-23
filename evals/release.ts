@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
@@ -15,7 +15,7 @@ import { CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 import { DEFAULT_CALL_GUARD, runAgentComparePreflights } from './compare-cli'
 import { runInterleavedStage } from './compare-exec'
-import type { CompareTrial, ExecContext, TrialTarget } from './compare-exec'
+import type { ExecContext, TrialTarget } from './compare-exec'
 import { loadHeadSlice } from './compare-export'
 import type { ControlProbePaths } from './compare-export'
 import { CallBudget, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
@@ -25,17 +25,19 @@ import { provenance, resultsPath, writeResults } from './eval-receipts'
 import { readCases, runCount } from './harness'
 import type { Agent as ModelAgent } from './model-agents'
 import type { Case as ModelCase } from './model-case'
+import { countEndpoint, endpointAgentCase, readAdmissions, writeAdmissions } from './release-count'
 import {
+  applyCalibrationAdmissions,
   CALIBRATION_MAX_FAILS,
   CALIBRATION_RUNS,
   evaluateReleaseGate,
   RELEASE_CRITICAL,
   RELEASE_RUNS,
   releaseThreshold,
+  unadmittedEndpoints,
 } from './release-critical'
-import type { EndpointCount, ReleaseEndpoint, ReleaseHost } from './release-critical'
+import type { ReleaseEndpoint, ReleaseHost } from './release-critical'
 import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
-import { tally } from './status-grade'
 import { REPLAYS } from './status-replays'
 
 const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
@@ -87,41 +89,6 @@ function selectEndpoints(opts: { suite?: string; agent?: string; endpoint?: stri
   return list
 }
 
-function countEndpoint(ep: ReleaseEndpoint, trials: readonly CompareTrial[]): EndpointCount {
-  const name = ep.suite === 'status' ? ep.replayName : ep.caseName
-  const mine = trials.filter(
-    t => t.arm === 'candidate' && t.suite === ep.suite && t.agent === ep.host && t.name === name,
-  )
-  if (ep.suite !== 'status') {
-    const clean = mine.filter(t => !t.error && !t.incompleteReason)
-    return {
-      endpoint: ep,
-      graded: clean.length,
-      failed: clean.filter(t => t.failed.length > 0).length,
-      ungraded: mine.length - clean.length,
-    }
-  }
-  let graded = 0
-  let failed = 0
-  let ungraded = 0
-  for (const t of mine) {
-    if (t.error || t.incompleteReason || !t.steps) {
-      ungraded++
-      continue
-    }
-    const step = t.steps[ep.stepIndex]
-    const rule = step?.rules.find(r => r.rule === ep.rule)
-    const verdict = rule ? tally(rule) : null
-    if (verdict === null) {
-      ungraded++
-      continue
-    }
-    graded++
-    if (verdict === 'fail') failed++
-  }
-  return { endpoint: ep, graded, failed, ungraded }
-}
-
 async function main(): Promise<number> {
   const { values } = parseArgs({
     options: {
@@ -130,6 +97,7 @@ async function main(): Promise<number> {
       endpoint: { type: 'string', multiple: true },
       runs: { type: 'string' },
       calibrate: { type: 'boolean', default: false },
+      admissions: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
       'max-calls': { type: 'string' },
       'claude-model': { type: 'string', default: 'opus' },
@@ -140,28 +108,66 @@ async function main(): Promise<number> {
   })
 
   const endpoints = selectEndpoints({ suite: values.suite, agent: values.agent, endpoint: values.endpoint })
-  const targetRuns = values.runs ? runCount(values.runs) : values.calibrate ? CALIBRATION_RUNS : RELEASE_RUNS
+  const mode = values.calibrate ? 'release-calibrate' : 'release'
+  const minRuns = values.calibrate ? CALIBRATION_RUNS : RELEASE_RUNS
+  const targetRuns = values.runs ? runCount(values.runs) : minRuns
+  if (targetRuns < minRuns) {
+    console.error(`--runs ${targetRuns} is too small for ${mode}: need at least ${minRuns} run(s) per endpoint.`)
+    return 2
+  }
+
+  const admissionsPath = values.admissions ?? join(ROOT, 'evals/release-admitted.json')
+  const admissions = readAdmissions(admissionsPath)
+  const unadmitted = values.calibrate ? [] : unadmittedEndpoints(endpoints, admissions)
+  const selectedIds = new Set(endpoints.map(e => e.id))
+  const omitted = RELEASE_CRITICAL.filter(e => !selectedIds.has(e.id)).map(e => e.id)
+
   const plannedCalls = endpoints.length * targetRuns
   const maxCalls =
     values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : Math.ceil(plannedCalls * 1.25) + 10
 
-  const mode = values.calibrate ? 'release-calibrate' : 'release'
   console.log(
-    `Release gate (${mode}): ${endpoints.length} endpoint(s) x ${targetRuns} run(s) = ${plannedCalls} planned call(s) (budget cap ${maxCalls})`,
+    `Release gate (${mode}): ${endpoints.length} of ${RELEASE_CRITICAL.length} endpoint(s) x ${targetRuns} run(s) = ${plannedCalls} planned call(s) (budget cap ${maxCalls})`,
   )
   for (const ep of endpoints) {
     const th = releaseThreshold(targetRuns, ep.p0, RELEASE_CRITICAL.length)
     const bar = values.calibrate
       ? `admit <= ${CALIBRATION_MAX_FAILS}/${targetRuns}`
       : `blocks at ${th.blocksAt}/${targetRuns}`
-    console.log(`  - ${ep.id} (${bar}): ${ep.about}`)
+    const rec = admissions.admitted[ep.id]
+    const admTag = values.calibrate
+      ? ''
+      : rec && rec.graded >= CALIBRATION_RUNS && rec.failed <= CALIBRATION_MAX_FAILS
+        ? ` [admitted ${rec.failed}/${rec.graded}]`
+        : ' [NOT ADMITTED]'
+    console.log(`  - ${ep.id} (${bar})${admTag}: ${ep.about}`)
+  }
+  if (omitted.length > 0) {
+    console.log(`Omitted endpoints (${omitted.length} of ${RELEASE_CRITICAL.length}): ${omitted.join(', ')}`)
+  }
+  if (values.calibrate) {
+    console.log(
+      'Calibration rule: <= 2/24 admits ~2%-fail endpoints (98.7%), drops 10%-fail endpoints in 43.6% of runs, and admits 20%-fail endpoints in 11.5% of runs.',
+    )
   }
 
   if (values['dry-run']) {
+    if (unadmitted.length > 0) {
+      console.log(
+        `Admission warning: ${unadmitted.length} selected endpoint(s) not admitted in ${admissionsPath} (live --release will refuse until --calibrate admits them).`,
+      )
+    }
     console.log(
       `Dry run: ${mode}, ${endpoints.length} endpoint(s), ${plannedCalls} planned call(s), maxCalls cap ${maxCalls}`,
     )
     return 0
+  }
+
+  if (!values.calibrate && unadmitted.length > 0) {
+    console.error(`Refused to run release gate: endpoint(s) not admitted by calibration (${admissionsPath}):`)
+    for (const id of unadmitted) console.error(`  - ${id}`)
+    console.error('Run `./scripts/eval.sh --release --calibrate` first to calibrate and admit endpoints (<= 2/24).')
+    return 2
   }
 
   if (plannedCalls > DEFAULT_CALL_GUARD && values['max-calls'] === undefined) {
@@ -190,7 +196,7 @@ async function main(): Promise<number> {
     if (ep.suite === 'agent') {
       const ac = agentByName.get(ep.caseName)
       if (!ac) throw new Error(`Missing agent case ${ep.caseName} for ${ep.id}`)
-      return { suite: 'agent', host: ep.host, name: ep.caseName, agentCase: ac }
+      return { suite: 'agent', host: ep.host, name: ep.caseName, agentCase: endpointAgentCase(ep, ac) }
     }
     const rp = replayByName.get(ep.replayName)
     if (!rp) throw new Error(`Missing status replay ${ep.replayName} for ${ep.id}`)
@@ -218,6 +224,8 @@ async function main(): Promise<number> {
       mode,
       targetRuns,
       endpoints: endpoints.map(e => e.id),
+      omittedEndpoints: omitted,
+      admissionsFile: relative(ROOT, admissionsPath),
       callSettings: head.callSettings,
       verdict: 'running',
     }
@@ -296,7 +304,6 @@ async function main(): Promise<number> {
       statusCallsMax: maxCalls,
     }
 
-    // Run candidate-only trials via runInterleavedStage with candidateOnly = true.
     const stage = await runInterleavedStage(
       ctx,
       targets,
@@ -317,7 +324,19 @@ async function main(): Promise<number> {
       hasCliChange: cliChanged.length > 0,
       calibrate: values.calibrate,
       totalEndpoints: RELEASE_CRITICAL.length,
+      omittedEndpoints: omitted,
     })
+
+    if (values.calibrate && stage.stopped === null && cliChanged.length === 0) {
+      const updated = applyCalibrationAdmissions(admissions, result.endpoints, {
+        receipt: relative(ROOT, outPath),
+        commit: about.commit,
+        date: about.date,
+      })
+      writeAdmissions(admissionsPath, updated.next)
+      releaseMeta.admitted = updated.admitted
+      releaseMeta.rejected = updated.rejected
+    }
 
     releaseMeta.verdict = result.verdict
     writeResults(outPath, about, stage.results, stage.stopped)
@@ -328,9 +347,18 @@ async function main(): Promise<number> {
       const bar = values.calibrate ? `admit <= ${CALIBRATION_MAX_FAILS}` : `blocks at ${e.blocksAt}`
       console.log(`  ${tag} ${e.endpoint.id}: ${e.failed}/${e.graded} failed (${bar}, p=${e.pValue.toFixed(4)})`)
     }
+    if (result.omitted.length > 0) {
+      console.log(
+        `Omitted endpoints (${result.omitted.length} of ${RELEASE_CRITICAL.length}): ${result.omitted.join(', ')}`,
+      )
+    }
     const cost = stage.results.reduce((sum, t) => sum + (t.costUsd ?? 0), 0)
     console.log(`\nClaude calls cost $${cost.toFixed(2)} USD. Calls reserved: ${budget.used}/${budget.max}.`)
-    console.log(`Verdict: ${result.verdict}`)
+    const verdictLine =
+      result.verdict === 'partial pass'
+        ? `partial pass (${endpoints.length} of ${RELEASE_CRITICAL.length} endpoints ran; omitted: ${result.omitted.join(', ')})`
+        : result.verdict
+    console.log(`Verdict: ${verdictLine}`)
     console.log(`Results: ${outPath}${about.isDirty ? ' (the tree had uncommitted changes)' : ''}`)
     return result.exitCode
   } finally {

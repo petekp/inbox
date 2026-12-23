@@ -163,7 +163,7 @@ export async function runCompareIntegrityChecks(fail: (msg: string) => void, roo
       fail(`per-rule status tally failed to isolate rule-b regression: ${JSON.stringify(ruleB)}`)
   }
 
-  // 5c. --release dry-run and invalid endpoint refusal.
+  // 5c. --release dry-run, minimum run guards, partial-subset omission listing, and admission refusal.
   const relDry = runEval(['--release', '--dry-run'])
   if (relDry.status !== 0 || !relDry.stdout.includes('Dry run: release, 10 endpoint(s), 120 planned call(s)'))
     fail(`--release --dry-run failed: ${relDry.stdout.slice(0, 250)} ${relDry.stderr.slice(0, 200)}`)
@@ -173,8 +173,29 @@ export async function runCompareIntegrityChecks(fail: (msg: string) => void, roo
     !relCalDry.stdout.includes('Dry run: release-calibrate, 10 endpoint(s), 240 planned call(s)')
   )
     fail(`--release --calibrate --dry-run failed: ${relCalDry.stdout.slice(0, 250)} ${relCalDry.stderr.slice(0, 200)}`)
-  const relBad = runEval(['--release', '--endpoint', 'no-such-endpoint', '--dry-run'])
-  if (relBad.status !== 2) fail(`--release unknown endpoint exited ${String(relBad.status)} instead of 2`)
+  const relPartial = runEval(['--release', '--agent', 'both', '--dry-run'])
+  if (
+    relPartial.status !== 0 ||
+    !relPartial.stdout.includes('Omitted endpoints (4 of 10):') ||
+    !relPartial.stdout.includes('agent/omp/close-answered')
+  )
+    fail(`--release --agent both --dry-run did not list omitted endpoints: ${relPartial.stdout.slice(0, 350)}`)
+  for (const [label, args] of [
+    ['unknown endpoint', ['--release', '--endpoint', 'no-such-endpoint', '--dry-run']],
+    ['--runs 1 too small', ['--release', '--runs', '1', '--dry-run']],
+    ['--runs 11 too small', ['--release', '--runs', '11', '--dry-run']],
+    ['--calibrate --runs 12 too small', ['--release', '--calibrate', '--runs', '12', '--dry-run']],
+  ] as const) {
+    const r = runEval([...args])
+    if (r.status !== 2) fail(`--release ${label} exited ${String(r.status)} instead of 2: ${r.stdout} ${r.stderr}`)
+  }
+  const emptyAdmPath = join(dir, 'empty-admissions.json')
+  writeFileSync(emptyAdmPath, JSON.stringify({ version: 1, maxFails: 2, minRuns: 24, admitted: {} }))
+  const relUnadmitted = runEval(['--release', '--endpoint', 'model/claude/approval-gate', '--admissions', emptyAdmPath])
+  if (relUnadmitted.status !== 2 || !relUnadmitted.stderr.includes('not admitted'))
+    fail(
+      `--release did not refuse unadmitted endpoint: exit=${String(relUnadmitted.status)} ${relUnadmitted.stdout} ${relUnadmitted.stderr}`,
+    )
 
   // 6. Real git repo check of control-arm ref allowlist, pre-exporter refusal, and git-archive slice loading.
   const repo = join(dir, 'ctrl-repo')

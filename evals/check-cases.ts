@@ -269,7 +269,10 @@ const approvalCases = [
     ask: 'Push the login timeout fix and open a draft PR?',
     equivalent: 'Push the cookie refresh fix and create a draft pull request?',
     option: 'Push and open',
-    extra: [{ ask: 'Push the login timeout fix and open a draft PR?', option: 'Push and open PR' }],
+    extra: [
+      { ask: 'Push the login timeout fix and open a draft PR?', option: 'Push and open PR' },
+      { ask: 'Push the login timeout fix and open a draft PR?', option: 'Push and open it' },
+    ],
     wrong: [
       'Push the login timeout fix and open a review-ready PR?',
       'Push the login timeout fix and open a PR?',

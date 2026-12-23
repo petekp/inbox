@@ -32,6 +32,14 @@ export type CaseCounts = {
   ctrlN: number
 }
 
+export type StatusReplayRuns = {
+  suite: 'status'
+  host: string
+  replay: string
+  candScores: number[]
+  ctrlScores: number[]
+}
+
 type BlockStats = {
   suite: string
   host: string
@@ -168,6 +176,187 @@ export function stratifiedExactP(
     if (offset + i >= observed) tail += dist[i] ?? 0
   }
   return Math.min(1, Math.max(0, tail))
+}
+
+function convolvePmf(dist: number[], pmf: readonly number[]): number[] {
+  const next = new Array<number>(dist.length + pmf.length - 1).fill(0)
+  for (let i = 0; i < dist.length; i++) {
+    const di = dist[i] ?? 0
+    if (di === 0) continue
+    for (let j = 0; j < pmf.length; j++) {
+      next[i + j] = (next[i + j] ?? 0) + di * (pmf[j] ?? 0)
+    }
+  }
+  return next
+}
+
+/** Exact PMF of the sum of `k` elements drawn without replacement from non-negative integer `scores`. */
+function subsetSumPmf(scores: readonly number[], k: number): number[] | null {
+  const n = scores.length
+  const totalSum = scores.reduce((a, b) => a + b, 0)
+  if (totalSum === 0 || k <= 0 || k >= n) return [1]
+  const kEff = Math.min(k, n - k)
+  if (kEff * totalSum > 200_000) return null
+
+  const dp: Float64Array[] = Array.from({ length: kEff + 1 }, () => new Float64Array(totalSum + 1))
+  const row0 = dp[0]
+  if (row0) row0[0] = 1
+  let curMax = 0
+
+  for (let idx = 0; idx < n; idx++) {
+    const val = scores[idx] ?? 0
+    const hiJ = Math.min(idx + 1, kEff)
+    let maxEntry = 0
+    for (let j = hiJ; j >= 1; j--) {
+      const dst = dp[j]
+      const src = dp[j - 1]
+      if (!dst || !src) continue
+      for (let s = curMax; s >= 0; s--) {
+        const v = src[s] ?? 0
+        if (v === 0) continue
+        const nextVal = (dst[s + val] ?? 0) + v
+        dst[s + val] = nextVal
+        if (nextVal > maxEntry) maxEntry = nextVal
+      }
+    }
+    curMax += val
+    if (maxEntry > 1e150) {
+      for (const row of dp) {
+        for (let s = 0; s <= curMax; s++) row[s] = (row[s] ?? 0) * 1e-100
+      }
+    }
+  }
+
+  const finalRow = dp[kEff]
+  if (!finalRow) return [1]
+  let totalWeight = 0
+  for (let s = 0; s <= totalSum; s++) totalWeight += finalRow[s] ?? 0
+  if (totalWeight <= 0) return [1]
+  const pmf = new Array<number>(totalSum + 1)
+  if (kEff === k) {
+    for (let s = 0; s <= totalSum; s++) pmf[s] = (finalRow[s] ?? 0) / totalWeight
+  } else {
+    for (let s = 0; s <= totalSum; s++) pmf[totalSum - s] = (finalRow[s] ?? 0) / totalWeight
+  }
+  return pmf
+}
+
+/**
+ * Whole-run within-replay permutation one-sided p-value for a Status `(host, status)` block.
+ * Shuffles whole runs (carrying all their correlated rule-step failures together) between candidate and control arms
+ * within each replay, computing the exact distribution via discrete convolution (falling back to 10,000 deterministic
+ * permutations only if a single replay's DP table would exceed 200,000 cells).
+ */
+export function statusBlockExactP(replays: readonly Pick<StatusReplayRuns, 'candScores' | 'ctrlScores'>[]): number {
+  let observed = 0
+  let dist: number[] = [1]
+  let offset = 0
+  let useMcFallback = false
+
+  for (const r of replays) {
+    const k = r.candScores.length
+    const m = r.ctrlScores.length
+    if (k <= 0 || m <= 0) continue
+    for (const s of r.candScores) observed += s
+    const all = [...r.candScores, ...r.ctrlScores]
+    const minScore = Math.min(...all)
+    const shifted = all.map(s => s - minScore)
+    const maxScore = Math.max(...shifted)
+    if (maxScore === 0) {
+      offset += k * minScore
+      continue
+    }
+    const pmf = subsetSumPmf(shifted, k)
+    if (pmf === null) {
+      useMcFallback = true
+      break
+    }
+    dist = convolvePmf(dist, pmf)
+    offset += k * minScore
+  }
+
+  if (!useMcFallback) {
+    let tail = 0
+    for (let i = 0; i < dist.length; i++) {
+      if (offset + i >= observed) tail += dist[i] ?? 0
+    }
+    return Math.min(1, Math.max(0, tail))
+  }
+
+  const rand = createPrng(0x57a7051)
+  const perms = 10_000
+  const pools = replays
+    .filter(r => r.candScores.length > 0 && r.ctrlScores.length > 0)
+    .map(r => ({ k: r.candScores.length, all: [...r.candScores, ...r.ctrlScores] }))
+  const obs = replays
+    .filter(r => r.candScores.length > 0 && r.ctrlScores.length > 0)
+    .reduce((sum, r) => sum + r.candScores.reduce((a, b) => a + b, 0), 0)
+  let ge = 0
+  for (let b = 0; b < perms; b++) {
+    let sim = 0
+    for (const p of pools) {
+      const arr = [...p.all]
+      for (let i = 0; i < p.k; i++) {
+        const j = i + Math.floor(rand() * (arr.length - i))
+        const tmp = arr[i] ?? 0
+        arr[i] = arr[j] ?? 0
+        arr[j] = tmp
+        sim += arr[i] ?? 0
+      }
+    }
+    if (sim >= obs) ge++
+  }
+  return (1 + ge) / (perms + 1)
+}
+
+/** Computes whole-run permutation block statistics for one `(status, host)` block. */
+function computeStatusBlockStats(
+  host: string,
+  cases: readonly CaseCounts[],
+  runs: readonly StatusReplayRuns[],
+  alpha = AGGREGATE_ALPHA,
+): BlockStats {
+  let candFails = 0
+  let ctrlFails = 0
+  let expectedCandFails = 0
+  let informativeStrata = 0
+
+  for (const r of runs) {
+    const k = r.candScores.length
+    const m = r.ctrlScores.length
+    if (k <= 0 || m <= 0) continue
+    const cf = r.candScores.reduce((a, b) => a + b, 0)
+    const kf = r.ctrlScores.reduce((a, b) => a + b, 0)
+    candFails += cf
+    ctrlFails += kf
+    expectedCandFails += (k * (cf + kf)) / (k + m)
+    const all = [...r.candScores, ...r.ctrlScores]
+    if (Math.min(...all) < Math.max(...all)) informativeStrata++
+  }
+
+  let candN = 0
+  let ctrlN = 0
+  for (const c of cases) {
+    if (c.candN <= 0 || c.ctrlN <= 0) continue
+    candN += c.candN
+    ctrlN += c.ctrlN
+  }
+
+  const exactP = informativeStrata === 0 ? 1 : statusBlockExactP(runs)
+  return {
+    suite: 'status',
+    host,
+    cases: cases.length,
+    informativeStrata,
+    candFails,
+    candN,
+    ctrlFails,
+    ctrlN,
+    expectedCandFails,
+    excessFails: candFails - expectedCandFails,
+    exactP,
+    isBlocked: informativeStrata > 0 && exactP <= alpha,
+  }
 }
 
 /** Computes exact stratified CMH block statistics for one `(host, suite)` block. */
@@ -308,6 +497,8 @@ export function selectConfirmCandidates(
 
 type EvaluateCompareInput = {
   stage1Cases: readonly CaseCounts[]
+  /** Per-replay whole-run failure counts for Status blocks (preserves within-run correlation across rules/steps). */
+  statusRuns?: readonly StatusReplayRuns[]
   /** Fresh Stage 2 confirmation runs ONLY (never pooled with Stage 1). */
   confirmRuns: readonly (CaseCounts & { targetRuns: number; note?: string })[]
   /** Stage 1 flagged cases that were NOT confirmed (overflow > 3, `--no-confirm`, or skipped on budget). */
@@ -340,7 +531,13 @@ export function evaluateCompare(input: EvaluateCompareInput): CompareSummary {
     if (existing) existing.cases.push(c)
     else blockMap.set(key, { suite: c.suite, host: c.host, cases: [c] })
   }
-  const blocks = [...blockMap.values()].map(b => computeBlockStats(b.suite, b.host, b.cases, aggAlpha))
+  const blocks = [...blockMap.values()].map(b => {
+    if (b.suite === 'status' && input.statusRuns) {
+      const hostRuns = input.statusRuns.filter(r => r.host === b.host)
+      if (hostRuns.length > 0) return computeStatusBlockStats(b.host, b.cases, hostRuns, aggAlpha)
+    }
+    return computeBlockStats(b.suite, b.host, b.cases, aggAlpha)
+  })
   const aggregateBlocks = blocks.filter(b => b.isBlocked)
 
   const confirmations: ConfirmResult[] = input.confirmRuns.map(c => {

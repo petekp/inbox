@@ -76,11 +76,14 @@ export type ScopedBlock = {
   impacted: string[]
   selected: string[]
   omitted: string[]
+  /** Cases deferred under a shared-text sentinel-only run (allowed to pass; recorded in the receipt). */
+  deferred: string[]
   /** Cases whose rendered text or JSON actually differed between arms that were left out by the cap. */
   omittedDiffering: string[]
   directEdits: string[]
   differingTexts: string[]
   wasCapped: boolean
+  isSentinelsOnly: boolean
   reasons: string[]
 }
 
@@ -91,6 +94,8 @@ type ScopeInput = {
   impactedNames: readonly string[]
   directCaseEdits: readonly string[]
   differingTextNames?: readonly string[]
+  /** True when a global shared text (`systemText`, `guidanceText`, `STATUS_SYSTEM`) changed. */
+  isSharedTextEdit?: boolean
   reasons: readonly string[]
   sentinels?: readonly string[]
   cap?: number
@@ -145,10 +150,12 @@ export function selectCompareScope(input: ScopeInput): ScopedBlock {
       impacted,
       selected,
       omitted: [],
+      deferred: [],
       omittedDiffering: [],
       directEdits,
       differingTexts,
       wasCapped: false,
+      isSentinelsOnly: false,
       reasons: [...input.reasons],
     }
   }
@@ -161,10 +168,36 @@ export function selectCompareScope(input: ScopeInput): ScopedBlock {
       impacted,
       selected: impacted,
       omitted: [],
+      deferred: [],
       omittedDiffering: [],
       directEdits,
       differingTexts,
       wasCapped: false,
+      isSentinelsOnly: false,
+      reasons: [...input.reasons],
+    }
+  }
+
+  if (input.isSharedTextEdit) {
+    const selectedSet = new Set<string>([...input.allNames.filter(n => sentinels.has(n)), ...directEdits])
+    if (selectedSet.size === 0) {
+      for (const name of impacted.slice(0, Math.max(1, cap))) selectedSet.add(name)
+    }
+    const selected = impacted.filter(n => selectedSet.has(n))
+    const deferred = impacted.filter(n => !selectedSet.has(n))
+    return {
+      suite: input.suite,
+      agent: input.agent,
+      totalCorpus: input.allNames.length,
+      impacted,
+      selected,
+      omitted: deferred,
+      deferred,
+      omittedDiffering: [],
+      directEdits,
+      differingTexts,
+      wasCapped: deferred.length > 0,
+      isSentinelsOnly: deferred.length > 0,
       reasons: [...input.reasons],
     }
   }
@@ -197,10 +230,12 @@ export function selectCompareScope(input: ScopeInput): ScopedBlock {
     impacted,
     selected,
     omitted,
+    deferred: [],
     omittedDiffering,
     directEdits,
     differingTexts,
     wasCapped: omitted.length > 0,
+    isSentinelsOnly: false,
     reasons: [...input.reasons],
   }
 }
@@ -217,7 +252,11 @@ export function formatImpactSummary(scopes: readonly ScopedBlock[]): string[] {
     const directNote = s.directEdits.length > 0 ? `, including ${s.directEdits.length} direct edit(s)` : ''
     const diffNote =
       s.omittedDiffering.length > 0 ? ` (${s.omittedDiffering.length} differing case(s) omitted -> review)` : ''
-    if (s.wasCapped) {
+    if (s.isSentinelsOnly) {
+      lines.push(
+        `  ${s.suite}/${s.agent}: ${s.impacted.length} of ${s.totalCorpus} impacted -> running ${s.selected.length} fixed sentinel case(s)${directNote}; ${s.deferred.length} deferred${why}`,
+      )
+    } else if (s.wasCapped) {
       lines.push(
         `  ${s.suite}/${s.agent}: ${s.impacted.length} of ${s.totalCorpus} impacted -> running ${s.selected.length} sentinel/differing case(s)${directNote}; ${s.omitted.length} impacted case(s) omitted by cap${diffNote}${why}`,
       )
