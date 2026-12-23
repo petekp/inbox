@@ -2611,6 +2611,7 @@ var ANTIGRAVITY = {
       kind: "different",
       reason: "The goal's buttons take clicks only, since the Status page selects no row."
     },
+    "goal-bar": { kind: "full" },
     "status-named-fold": { kind: "full" },
     "status-parent-fold": {
       kind: "different",
@@ -2747,6 +2748,10 @@ var CLAUDE_CODE = {
     "status-view-link": { kind: "full" },
     "status-waits-on-pr": { kind: "full" },
     "status-goal": { kind: "full" },
+    "goal-bar": {
+      kind: "different",
+      reason: "The terminal draws the segments as lines of text and desktop as flat boxes with square ends. Both change in one draw."
+    },
     "status-named-fold": { kind: "full" },
     "status-faint-text": {
       kind: "different",
@@ -2942,6 +2947,7 @@ var CODEX = {
       kind: "different",
       reason: "The goal's buttons take clicks only, as View does: the Codex Status has no row selection and is used by clicking."
     },
+    "goal-bar": { kind: "full" },
     "status-named-fold": { kind: "full" },
     "status-faint-text": { kind: "full" },
     "supporting-text": { kind: "full" },
@@ -3098,6 +3104,10 @@ var OMP = {
     "status-view-link": { kind: "full" },
     "status-waits-on-pr": { kind: "full" },
     "status-goal": { kind: "full" },
+    "goal-bar": {
+      kind: "different",
+      reason: "omp draws the segments as lines of text, as the terminal does, and changes them in one draw."
+    },
     "status-named-fold": { kind: "full" },
     "status-faint-text": {
       kind: "different",
@@ -11381,6 +11391,7 @@ function goalPage(o, items) {
       was: isWasShown ? g.was : null,
       now: nowText !== null && !isNowSaid && !isMet ? `Now: ${nowText}` : null,
       milestonesLine: null,
+      bar: null,
       milestones
     },
     canRestoreGoal: false
@@ -12180,6 +12191,31 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
   };
 }
 
+// ../core/view/goal-bar.ts
+var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
+var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
+function goalBar(milestones, isMet) {
+  const kept = milestones.filter((m) => m.place !== "dropped");
+  if (kept.length === 0)
+    return null;
+  const done = kept.filter((m) => m.place === "done").length;
+  const count = `${done} of ${kept.length}`;
+  return {
+    segments: kept.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
+    slots: Math.max(MILESTONES_MAX, kept.length),
+    count,
+    label: `${count} ${kept.length === 1 ? "milestone" : "milestones"} done`
+  };
+}
+var SEGMENT_GAP_CELLS = 1;
+var BAR_COUNT_GAP_CELLS = 2;
+var SEGMENT_LINES = { done: "\u2501", "under-way": "\u2501", "to-come": "\u2500" };
+function segmentWidth(bar, columns, gap) {
+  const gaps = (bar.slots - 1) * gap + BAR_COUNT_GAP_CELLS;
+  return Math.max(1, (columns - gaps - cellWidth(bar.count)) / bar.slots);
+}
+var segmentCells = (bar, columns) => Math.floor(segmentWidth(bar, columns, SEGMENT_GAP_CELLS));
+
 // ../core/view/status-page-build.ts
 function openFoldRows(prefix, foldedOpen, ctx, depth) {
   if (foldedOpen.length === 0)
@@ -12277,10 +12313,12 @@ function buildGoalWithRows(args) {
     return isSeenDone(m, p) ? nameOnly(m) : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) };
   };
   const partOf = (n) => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] };
+  const milestones = g.milestones.map((m, n) => withRows(m, partOf(n)));
   return {
     ...g,
     milestonesLine: g.isMet && g.milestones.every((m, n) => isSeenDone(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
-    milestones: g.milestones.map((m, n) => withRows(m, partOf(n)))
+    bar: goalBar(milestones, g.isMet),
+    milestones
   };
 }
 
@@ -15234,6 +15272,17 @@ function headingLines(part, d, isSelected) {
   }
   return [`${ruled(rule)}${keys[0]}`];
 }
+function barLine(bar, at, { width, style: s }) {
+  const cells = segmentCells(bar, width - PAGE_TEXT_AT - 1);
+  const paint = (x) => x.tone || x.state !== "done" ? feedbackPaint(x.tone, s) : (t) => t;
+  const segments = bar.segments.map((x) => paint(x)(SEGMENT_LINES[x.state].repeat(cells)));
+  return [
+    " ".repeat(at),
+    segments.join(" ".repeat(SEGMENT_GAP_CELLS)),
+    " ".repeat(BAR_COUNT_GAP_CELLS),
+    s.dim(bar.count)
+  ].join("");
+}
 function drawGoalPart(part, d, isSelected) {
   const { width, style: s } = d;
   if (part.is === "heading")
@@ -15250,7 +15299,7 @@ function drawGoalPart(part, d, isSelected) {
     const g = part.goal;
     const text = part.isTyping ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity);
     const notes = goalNotes(g).flatMap((n) => at(n.kind === "was" ? `${WAS_PREFIX}${n.text}` : n.text, s.dim));
-    return [...text, ...notes];
+    return [...text, ...g?.bar ? [barLine(g.bar, textAt, d)] : [], ...notes];
   }
   if (part.is === "milestone")
     return milestoneLines(part.row, d, isSelected);
