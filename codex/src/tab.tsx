@@ -178,6 +178,19 @@ function noteStatusInView() {
 window.addEventListener('scroll', noteStatusInView, { passive: true, signal: instanceAbort.signal })
 window.addEventListener('resize', noteStatusInView, { passive: true, signal: instanceAbort.signal })
 
+// The second or later click of a multiple click presses no button or link, since the first may have moved another
+// one under the pointer. A key's click counts 0.
+document.addEventListener(
+  'click',
+  e => {
+    const isSecondClick = e.detail > 1
+    if (!isSecondClick || !(e.target instanceof Element) || !e.target.closest('button, a, [role="button"]')) return
+    e.preventDefault()
+    e.stopPropagation()
+  },
+  { capture: true, signal: instanceAbort.signal },
+)
+
 let pressedAt: { x: number; y: number } | null = null
 document.addEventListener(
   'pointerdown',

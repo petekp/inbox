@@ -49,15 +49,19 @@ function quotedAsk(item: Item): string {
   return `"${item.ask}"${item.options.length > 0 ? `\nOptions: ${item.options.join(' / ')}` : ''}`
 }
 
+function questionBackMessage(item: Item, answer: string): string {
+  const about = item.kind === 'task' ? 'this task you left for me' : 'this question you asked me'
+
+  return `About ${about}:\n${quotedAsk(item)}\n\nMy question about it: ${answer}`
+}
+
 export const messages = {
   /**
    * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
    * The person's text comes last, so line breaks in it cannot run into the quoted ask.
    */
   answer: (item: Item, answer: string) =>
-    isQuestionBack(answer)
-      ? `About this question you asked me:\n${quotedAsk(item)}\n\nMy question about it: ${answer}`
-      : `Re "${item.ask}": ${answer}`,
+    isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
   explain: (item: Item) => {
     const what =
       item.kind === 'task'
@@ -69,7 +73,8 @@ export const messages = {
   compare: (item: Item, texts: Pick<PressTexts, 'comparePage' | 'compareInBackground'>) =>
     `${compareRequest(texts)}\n${quotedAsk(item)}`,
   run: (item: Item, command: string) => `For "${item.ask}", run this:\n\`\`\`\n${command}\n\`\`\``,
-  taskReply: (item: Item, words: string) => `Re the task you left for me, "${item.ask}": ${words}`,
+  taskReply: (item: Item, words: string) =>
+    isQuestionBack(words) ? questionBackMessage(item, words) : `Re the task you left for me, "${item.ask}": ${words}`,
   done: (asks: string[]) => (asks.length === 1 ? `Done: ${asks[0]}` : `Done:\n${asks.map(a => `- ${a}`).join('\n')}`),
   /**
    * A close reason over 80 characters is refused, so filing asks for the issue's key there.

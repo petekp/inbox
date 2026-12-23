@@ -1,12 +1,15 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import type { Ledger } from '../types'
+import type { Ledger, Session } from '../types'
 import { closedText } from '../core/domain/inbox-text'
-import { EMPTY } from '../core/domain/ledger'
+import { EMPTY, upgradeLedger } from '../core/domain/ledger'
+import { withPersonTurn } from '../core/domain/ledger-expiry'
 import { addAgentItem, applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
+import { notePrompt } from '../core/runtime/session-turns'
 import { outcomeLabel } from '../core/view/rows'
+import { emptySession } from '../core/view/session-files'
 import { REPLY } from './ledger-helpers'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -89,7 +92,9 @@ describe('expiry of open items', () => {
 
   test('past 20 items the inbox model added, the oldest closes and says why', () => {
     const recorded = record({ ...EMPTY, turn: 1 }, 'Move billing to the new Postgres cluster?', 1000)
-    const full = applyUpdate({ ...recorded, turn: 2 }, parsed(newLines(ASKS)), 2000, 2)
+    const added = applyUpdate({ ...recorded, turn: 2 }, parsed(newLines(ASKS)), 2000, 2)
+    const personTurns = Array.from({ length: 7 }, (_, n) => n + 3)
+    const full = applyUpdate({ ...added, turn: 9, personTurns }, parsed('NONE'), 3000, 9)
     expect(full.items.filter(i => i.from === 'record').length).toBe(1)
     expect(full.items.filter(i => i.from !== 'record').length).toBe(20)
     const crowdedOut = firstClosed(full)
@@ -100,14 +105,96 @@ describe('expiry of open items', () => {
     )
   })
 
+  test('30 items added in turns the person did not start stay open until 7 of the person’s turns have passed them, then the oldest close down to 20', () => {
+    const asks = [
+      ...ASKS,
+      'Paint the office walls green?',
+      'Order lunch from the Thai place?',
+      'Translate the manual into French?',
+      'Lock doors at sunset?',
+      'Rotate the logs weekly?',
+      'Water the plants on Mondays?',
+      'Tune the piano before the concert?',
+      'Archive old newsletters?',
+      'Name the robot Biscuit?',
+    ]
+    const next = (l: Ledger, reply: string) => applyUpdate({ ...l, turn: l.turn + 1 }, parsed(reply), 1, l.turn + 1)
+    const personNext = (l: Ledger, reply = 'NONE') => {
+      const started = withPersonTurn({ ...l, turn: l.turn + 1 })
+      return applyUpdate(started, parsed(reply), 2, started.turn)
+    }
+    const overnight = asks.reduce<Ledger>((l, ask) => next(l, newLines([ask])), { ...EMPTY, turn: 1 })
+    expect(overnight.items.map(i => i.ask)).toEqual(asks)
+
+    const passed = Array.from({ length: 6 }).reduce<Ledger>(l => personNext(l), overnight)
+    expect([passed.items.length, passed.closed.length]).toEqual([30, 0])
+    const later = personNext(passed, newLines(['Deploy the docs site on Friday?']))
+    expect(later.items.map(i => i.ask)).toEqual([...asks.slice(11), 'Deploy the docs site on Friday?'])
+    expect(later.closed.map(c => c.ask)).toEqual(asks.slice(0, 11))
+  })
+
   test('an item the inbox model added closes after 12 replies with no answer, and says so', () => {
     const first = applyUpdate({ ...EMPTY, turn: 1 }, parsed(REPLY), 1, 1)
-    const later = applyUpdate({ ...first, turn: 14 }, parsed('NONE'), 2, 14)
+    const personTurns = Array.from({ length: 13 }, (_, n) => n + 2)
+    const later = applyUpdate({ ...first, turn: 14, personTurns }, parsed('NONE'), 2, 14)
     const stale = firstClosed(later)
     expect(outcomeLabel(stale)).toBe('Expired: no answer after 12 replies')
     expect(closedText([stale])).toBe(
       `Closed since you last read the inbox:\n- "${stale.ask}" → expired before the user answered: no answer after 12 replies. Ask it again if it still matters.`,
     )
+  })
+
+  test('an item the inbox model added stays open through turns the person did not start, then closes after 13 they did', () => {
+    const prompted = (s: Session, text: string, isFromPerson = true) =>
+      notePrompt(CLAUDE_CODE, s, text, false, null, isFromPerson).state
+    const times = (count: number, s: Session, next: (s: Session) => Session) =>
+      Array.from({ length: count }).reduce<Session>(next, s)
+    const openIn = ({ ledger }: Session) => applyUpdate(ledger, parsed('NONE'), 2, ledger.turn).items.length
+    const press = { id: 'i9', action: 'answer' as const }
+    const sent = { text: 'Yes', press, at: 1, row: null, queuedId: null, pressedAt: 1, deliveryId: null }
+
+    const start = prompted(emptySession(), 'Add a greeting CLI')
+    const asked = { ...start, ledger: applyUpdate(start.ledger, parsed(newLines(['Ship on Friday?'])), 1, 1) }
+    const fromAgents = times(13, asked, s => prompted(s, '<hc from="t9">CI is green</hc>'))
+    const unattended = times(13, fromAgents, s => prompted(s, 'Check the build', false))
+    expect([unattended.ledger.turn, openIn(unattended)]).toEqual([27, 1])
+
+    const answered = times(12, unattended, s => prompted(s, 'Go on'))
+    expect(openIn(answered)).toBe(1)
+    const pressed = prompted({ ...answered, sent: [sent] }, 'Yes', false)
+    expect(openIn(pressed)).toBe(0)
+    const ahead = times(3, pressed, s => prompted(s, 'Go on'))
+    expect(applyUpdate(ahead.ledger, parsed('NONE'), 2, pressed.ledger.turn).items.length).toBe(0)
+  })
+
+  test('a message counts as the person’s turn unless all it holds is messages from other agents and hc’s notices', () => {
+    const pasted = (text: string) => `<pasted_content id="a1">\n${text}\n</pasted_content id="a1">`
+    const fromAgent = '<hc from="t9">CI is green</hc>'
+    const notice = '<hc>t9 ended</hc>'
+    const isCounted = (text: string) =>
+      notePrompt(CLAUDE_CODE, emptySession(), text, false, null).state.ledger.personTurns.length === 1
+    expect(
+      [
+        pasted(fromAgent),
+        notice,
+        pasted(notice),
+        `${notice}\n\nStart it again`,
+        pasted(`${fromAgent}\n<hc from="t8">Merged</hc>`),
+        `${pasted(fromAgent)}\n\nDo what it says`,
+        pasted(`Read this:\n${fromAgent}`),
+        pasted('The build log'),
+        '<hc> notices still count, fix it',
+        '<hcp>Plan the release</hcp></hc>',
+      ].map(isCounted),
+    ).toEqual([false, false, false, true, false, true, true, true, true, true])
+  })
+
+  test('an item in a ledger saved without the turns the person started waits for 13 new ones', () => {
+    const { personTurns: _, ...saved } = applyUpdate({ ...EMPTY, turn: 1 }, parsed(REPLY), 1, 1)
+    const loaded = upgradeLedger({ ...saved, turn: 40 } as Ledger)
+    expect(applyUpdate(loaded, parsed('NONE'), 2, 40).items.length).toBe(3)
+    const later = Array.from({ length: 13 }).reduce<Ledger>(l => withPersonTurn({ ...l, turn: l.turn + 1 }), loaded)
+    expect(applyUpdate(later, parsed('NONE'), 3, later.turn).items.length).toBe(0)
   })
 
   test('findings the agent recorded never close to make room, and past 30 the record answer asks it to close what is settled', () => {

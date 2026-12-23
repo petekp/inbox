@@ -99,9 +99,9 @@ function pageButtonEl(b: CardBlock, p: Paint, isInert: boolean): Element {
       e
         .hover(s => s.border_color(t.input).text_color(t.foreground))
         .active(s => s.border_color(t.input).text_color(t.foreground).bg(pressedFillOf(t)))
-        .on_click((_e, cx) => {
+        .on_click((e, cx) => {
           cx.stop_propagation()
-          p.open(b.opens, cx)
+          if (e.click_count <= 1) p.open(b.opens, cx)
         }),
     )
     .child(SESSION_CARD_COPY.openPage)
@@ -130,7 +130,8 @@ export function cardEl(b: CardBlock, p: Paint, isInert: boolean): Element {
         .accessibility_label(`${toggle?.label}: ${b.name}`)
         .hover(s => s.bg(t.hover))
         .active(s => s.bg(pressedFillOf(t)))
-        .on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
+        // The second click of a double-click would fold again what the first one opened.
+        .on_click((e, cx) => (toggle && e.click_count <= 1 ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
     )
   const counts = countsEls(b, p, fading)
   const aside = [

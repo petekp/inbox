@@ -4,7 +4,6 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
-import { PRESS_GUARD_MS } from '../../core/view/timing'
 import type { Session, Stop } from '../../types'
 import {
   LEAD,
@@ -61,6 +60,10 @@ const idsOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => (n.id ? [n.id]
 const textOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => (n.text ? [n.text] : []))
 const openRows = (panel: Panel) => panel.panel.blocks.flatMap(b => (b.kind === 'row' && b.isSelected ? [b.id] : []))
 const rowIdOf = (id: string) => id.replace(/^row /, '')
+const isOpenOn = (panel: Panel, row: string) => {
+  panel.paint()
+  return panel.panel.blocks.some(b => b.kind === 'row' && b.id === rowIdOf(row) && b.isSelected && !b.isCollapsed)
+}
 const OWN = pageRow('d11')
 const OTHER = scopedRow(WORKER, 'd11')
 
@@ -77,6 +80,14 @@ test('a coordinator’s page opens on Status, with four tabs and a line for each
     'tab prs',
   ])
   for (const a of [SAME_ID, WORKER]) expect(idsOn(panel)).toContain(`open run ${keyOf(a)}`)
+
+  const runLine = () => found(panel.paint(), `open run ${keyOf(WORKER)}`)
+  panel.click(runLine(), {}, 2)
+  panel.paint()
+  expect(panel.panel.page.key).toBe(keyOf(LEAD))
+  panel.click(runLine())
+  panel.paint()
+  expect(panel.panel.page.key).toBe(keyOf(WORKER))
 })
 
 test('a read that brings new asks leaves a coordinator’s page on the tab it shows', async () => {
@@ -88,7 +99,7 @@ test('a read that brings new asks leaves a coordinator’s page on the tab it sh
   expect(panel.panel.page.ui.tab).toBe('overview')
 })
 
-test('one row is open at a time on a coordinator’s page, its own or another session’s', async () => {
+test('one row is open at a time on a coordinator’s page, its own or another session’s, and a click on it closes it', async () => {
   const panel = await openedOn(LEAD)
   toTab(panel, 'needsYou')
   panel.paint()
@@ -102,6 +113,15 @@ test('one row is open at a time on a coordinator’s page, its own or another se
   panel.click(found(panel.paint(), OWN))
   panel.paint()
   expect(openRows(panel)).toEqual([rowIdOf(OWN)])
+
+  for (const row of [OWN, OTHER]) {
+    if (row === OTHER) panel.click(found(panel.paint(), row))
+    expect(isOpenOn(panel, row)).toBe(true)
+    panel.click(found(panel.paint(), row), {}, 2)
+    expect(isOpenOn(panel, row)).toBe(true)
+    panel.click(found(panel.paint(), row))
+    expect(isOpenOn(panel, row)).toBe(false)
+  }
 })
 
 test('j and k step through the coordinator’s own rows and those of its sessions, and come back to the first', async () => {
@@ -158,7 +178,6 @@ test('Resume all on a coordinator’s page resumes its own stopped turn with tho
   await reread(panel)
   toTab(panel, 'needsYou')
   panel.paint()
-  later(PRESS_GUARD_MS + 1)
   const resumeAll = allOf(panel.paint()).find(n => n.label === 'Resume 2')
   if (resumeAll === undefined) throw new Error('Resume 2 is not drawn')
   panel.click(resumeAll)

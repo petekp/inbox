@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T07:31:38.971Z. 805661 characters follow.
+// Built at 2026-12-23T12:16:10.435Z. 808481 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -961,11 +961,15 @@ function quotedAsk(item) {
   return `"${item.ask}"${item.options.length > 0 ? `
 Options: ${item.options.join(" / ")}` : ""}`;
 }
-var messages = {
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
+function questionBackMessage(item, answer) {
+  const about = item.kind === "task" ? "this task you left for me" : "this question you asked me";
+  return `About ${about}:
 ${quotedAsk(item)}
 
-My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
+My question about it: ${answer}`;
+}
+var messages = {
+  answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
@@ -977,7 +981,7 @@ ${quotedAsk(item)}`,
 \`\`\`
 ${command}
 \`\`\``,
-  taskReply: (item, words) => `Re the task you left for me, "${item.ask}": ${words}`,
+  taskReply: (item, words) => isQuestionBack(words) ? questionBackMessage(item, words) : `Re the task you left for me, "${item.ask}": ${words}`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join(`
 `)}`,
@@ -4086,8 +4090,10 @@ function goalPage(o, items) {
 
 // ../core/domain/ledger-expiry.ts
 var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 
 // ../core/domain/reply-parse.ts
 function readKind(kind) {
@@ -5474,7 +5480,10 @@ function isGuardedPress(ui, tab, id, by, now) {
 var withCursor = (ui, tab, cursor) => {
   const opened = ui.handOffOpened ?? null;
   const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id;
-  return { ...ui, selection: { ...ui.selection, [tab]: cursor }, handOffOpened: isLeft ? null : opened };
+  const isSecondClickDropped = cursor.guard?.by === "click" && ui.config.countsClicks;
+  const guard = isSecondClickDropped ? null : cursor.guard;
+  const selection = { ...ui.selection, [tab]: { ...cursor, guard } };
+  return { ...ui, selection, handOffOpened: isLeft ? null : opened };
 };
 function waitingFrom(waits, index) {
   const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
@@ -6966,7 +6975,12 @@ function foldClickOpens(does, ui) {
 }
 
 // src/controller.ts
-var HERDR_LOOK = { runningMarks: "pulse", titleTint: "steps", undoClock: "session" };
+var HERDR_LOOK = {
+  runningMarks: "pulse",
+  titleTint: "steps",
+  undoClock: "session",
+  countsClicks: true
+};
 function applyEvents(ui, view, events, now) {
   let applied = { ui, commands: [], nextWakeAt: null };
   for (const event of events) {
@@ -7818,6 +7832,8 @@ var CHILD_GAP_PT = 2 * SPACE_UNIT;
 var HEAD_GAP_PT = 2 * SPACE_UNIT;
 var LIST_MARGIN_PT = SPACE_UNIT;
 var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
 var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
 var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
@@ -9675,8 +9691,8 @@ class InsetWraps {
 var keptAt = (line, now) => now < line.until ? line.kept : line.inset;
 
 // src/paint-message.ts
-import { div as div9 } from "gpui-kit";
-import { v_flex as v_flex4 } from "gpui-base";
+import { div as div10 } from "gpui-kit";
+import { v_flex as v_flex5 } from "gpui-base";
 
 // src/block-swap.ts
 var isParted = (b) => b.kind === "status" || b.kind === "heading" && b.isLabel;
@@ -9844,12 +9860,12 @@ function messageNextAt(state, now) {
 }
 
 // src/paint-chrome.ts
-import { Background, PathBuilder as PathBuilder2, div as div5 } from "gpui-kit";
-import { h_flex as h_flex3, v_flex as v_flex2 } from "gpui-base";
+import { Background, PathBuilder as PathBuilder2, div as div6 } from "gpui-kit";
+import { h_flex as h_flex4, v_flex as v_flex3 } from "gpui-base";
 
 // src/paint-parts.ts
-import { div as div3 } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { div as div4 } from "gpui-kit";
+import { h_flex as h_flex2, v_flex as v_flex2 } from "gpui-base";
 
 // src/paint-checkbox.ts
 import { PathBuilder, div } from "gpui-kit";
@@ -9857,8 +9873,39 @@ var CHECKBOX_PX = 11;
 var CHECK_PATH = PathBuilder.stroke(1.5).move_to("27%", "53%").line_to("43%", "69%").line_to("74%", "31%").build();
 var checkboxEl = (color, isChecked = true) => div().relative().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3).when(isChecked, (e) => e.child(window.paint_path(CHECK_PATH, color).absolute().top(0).left(0).size(`${CHECKBOX_PX - 2}px`)));
 
-// src/paint-timer.ts
+// src/paint-guard.ts
 import { div as div2 } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+var ownPressEl = (el, p) => el.on_mouse_down("left", (_e, cx) => {
+  cx.stop_propagation();
+  p.takeKeys(cx);
+});
+var guardEl = (el, p, isInert) => isInert ? el : ownPressEl(el, p);
+var guardBox = (box, el, reach, p, isInert) => guardEl(box, p, isInert).pl(reach.left).ml(-reach.left).pr(reach.right).mr(-reach.right).py(reach.y).my(-reach.y).child(el);
+var sideReach = (first, last = first) => ({
+  left: CONTROL_REACH_PT + (first.emphasis === "quiet" ? TEXT_PILL_PAD_X_PT : 0),
+  right: last.emphasis === "quiet" ? Math.max(0, CONTROL_REACH_PT - TEXT_PILL_PAD_X_PT) : CONTROL_REACH_PT
+});
+var buttonGuardEl = (el, b, p, isInert, isWrapping, reachY = CONTROL_REACH_PT) => {
+  const box = isWrapping ? h_flex().flex_shrink_1().min_w(0) : h_flex().flex_none();
+  return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert);
+};
+var answerGuardEl = (el, b, p, isInert, isWrapping) => buttonGuardEl(el, b, p, isInert, isWrapping, ANSWER_REACH_PT);
+var edgeGuardEls = (buttons, p, isInert) => {
+  const [first] = buttons;
+  if (first === undefined)
+    return [];
+  const { left, right } = sideReach(first, buttons.at(-1));
+  const strip = () => guardEl(div2().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert);
+  return [strip().top(-CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)];
+};
+var fieldGuardEl = (el, p, isInert) => {
+  const reach = CONTROL_REACH_PT;
+  return guardBox(v_flex(), el, { left: reach, right: reach, y: reach }, p, isInert);
+};
+
+// src/paint-timer.ts
+import { div as div3 } from "gpui-kit";
 
 // src/time-left.ts
 function timeLeftShare(runsOutAt, now) {
@@ -9903,12 +9950,12 @@ function withShare(fill, widthOf, left, runsOutAt, now) {
   return fill.w(widthOf(timeLeftShare(runsOutAt, now + step))).transition("width", { duration: step, easing: "linear" });
 }
 function timeLeftEl(id, left, runsOutAt, now, t) {
-  const cut = div2().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div2().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
+  const cut = div3().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div3().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
   return withShare(cut, (share) => share * FILL_W, left, runsOutAt, now);
 }
 var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
 function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
-  const fill = div2().id(`time left ${id}`).absolute().top(0).left(0).h(BUTTON_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
+  const fill = div3().id(`time left ${id}`).absolute().top(0).left(0).h(BUTTON_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
   return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
 }
 
@@ -9921,12 +9968,12 @@ function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
   const left = p.timeLeft.get(b.id);
   const isWrapping = canWrap && runsOutAt === undefined;
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent;
-  const base = h_flex().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W)).when(isQuietTimed, (e) => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true))).when(left !== undefined, (e) => {
+  const base = h_flex2().id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`).when(!isWrapping, (e) => e.flex_none().h(BUTTON_H)).when(isWrapping, (e) => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y)).items_center().when(isPill, (e) => e.justify_center()).accessibility_label(b.label).when(runsOutAt !== undefined, (e) => e.relative()).when(runsOutAt !== undefined && isPill, (e) => e.w(TIMED_W)).when(isQuietTimed, (e) => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true))).when(left !== undefined, (e) => {
     if (!left)
       return e;
     const at = runsOutAt ?? 0;
     return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
-  }).child(isWrapping ? div3().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
+  }).child(isWrapping ? div4().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }));
   const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(BUTTON_H / 2).border_1();
   if (b.isSpent) {
     const spent = shaped.text_color(t.muted).disabled(true);
@@ -9945,12 +9992,14 @@ function buttonEl(b, p, isInert = false, canWrap = false, under, room) {
   const live = b.emphasis === "primary" ? styled.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? styled.hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))) : styled.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
   return live.on_click((e, cx) => {
     cx.stop_propagation();
-    p.press(b, cx, e.modifiers.alt);
+    const isSecondClick = e.click_count > 1;
+    if (!isSecondClick)
+      p.press(b, cx, e.modifiers.alt);
   });
 }
 var markedKey = (b) => `marked ${b.id} ${b.label}`;
 var markedLabelEls = (buttons, p) => buttons.flatMap((b) => b.unmarkedLabel === undefined ? [] : [
-  h_flex().id(markedKey(b)).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().px(BUTTON_PAD_X).border_1().child(b.label).on_size_change(p.sizeReport(markedKey(b), true))
+  h_flex2().id(markedKey(b)).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().px(BUTTON_PAD_X).border_1().child(b.label).on_size_change(p.sizeReport(markedKey(b), true))
 ]);
 function shownLabel(b, p, room) {
   if (b.unmarkedLabel === undefined || room === undefined)
@@ -9958,7 +10007,7 @@ function shownLabel(b, p, room) {
   const width = p.heights.widthOf(markedKey(b));
   return actionLabel({ label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut }, () => width !== undefined && width <= room);
 }
-var labelEl = (b) => b.labels ? v_flex().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div3().invisible().h(0).child(l))) : b.label;
+var labelEl = (b) => b.labels ? v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div4().invisible().h(0).child(l))) : b.label;
 var CLEAR = "#00000000";
 var SPENT_OPACITY = 0.5;
 var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, above = CONTROL_GAP, shown = (_, el) => el, width) => {
@@ -9968,15 +10017,20 @@ var buttonsEl = (buttons, p, indent, isInert = false, followsAnswers = false, ab
   const others = buttons.filter((b) => !b.isFollowUp);
   const recommended = others.filter((b) => b.unmarkedLabel !== undefined);
   const room = width === undefined ? undefined : Math.max(0, width - (indent - outdent));
-  return h_flex().flex_wrap().items_center().gap(CONTROL_GAP).pt(above).pl(indent - outdent).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(others.map((b) => shown(b, buttonEl(b, p, inertOf(b), true, undefined, room)))).when(followUps.length > 0, (e) => e.child(h_flex().flex_wrap().items_center().ml(outdent).gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map((b) => shown(b, buttonEl(b, p, inertOf(b)))))));
+  const otherEl = (b) => {
+    const el = buttonEl(b, p, inertOf(b), true, undefined, room);
+    return shown(b, buttonGuardEl(el, b, p, inertOf(b), b.runsOutAt === undefined));
+  };
+  const followUpEl = (b) => shown(b, buttonGuardEl(buttonEl(b, p, inertOf(b)), b, p, inertOf(b), false, 0));
+  return h_flex2().flex_wrap().items_center().gap(CONTROL_GAP).pt(above).pl(indent - outdent).when(recommended.length > 0, (e) => e.relative().children(markedLabelEls(recommended, p))).children(others.map(otherEl)).when(followUps.length > 0, (e) => e.child(h_flex2().relative().flex_wrap().items_center().ml(outdent).gap_x(CONTROL_GAP).gap_y(INSIDE_GAP).children(followUps.map(followUpEl)).children(edgeGuardEls(followUps, p, followUps.every(inertOf)))));
 };
-var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div3().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
-var lineEl = (text, color, indent = MARK_W) => div3().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
+var markEl = (m, t, tint = null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark ? h_flex2().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark)) : div4().w(MARK_W).flex_none().text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
+var lineEl = (text, color, indent = MARK_W) => div4().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
 function nestedEl(el, id, depth, p, inset = 0) {
   const at = depth * p.step + inset;
   return el.id(scopedId(id, p)).relative().left(at).spring("left", HEIGHT_SPRING).pr(EDGE + p.insets.wrapOf(id, at, p.now));
 }
-var slidEl = (el, id, x, p) => div3().id(scopedId(id, p)).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
+var slidEl = (el, id, x, p) => div4().id(scopedId(id, p)).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
 var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
 function handedEl(el, handed) {
   if (handed.ms > 0)
@@ -10008,8 +10062,8 @@ function fadedLabel(el, name, motion, p) {
 }
 
 // src/paint-tab-count.ts
-import { div as div4 } from "gpui-kit";
-import { h_flex as h_flex2 } from "gpui-base";
+import { div as div5 } from "gpui-kit";
+import { h_flex as h_flex3 } from "gpui-base";
 function countEl(tab, tone, p) {
   const key = `count ${tab.id}`;
   const width = p.heights.widthOf(key);
@@ -10017,8 +10071,8 @@ function countEl(tab, tone, p) {
   const isShown = tab.count === "rest" || tab.count === "opening" && width !== undefined;
   const startsAt = tab.count === "opening" ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now;
   const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt };
-  const text = div4().id(key).font_normal().text_color(colorOf(p.t, tone)).child(tab.badge ?? "");
-  return h_flex2().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div4().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
+  const text = div5().id(key).font_normal().text_color(colorOf(p.t, tone)).child(tab.badge ?? "");
+  return h_flex3().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div5().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
 }
 
 // src/paint-chrome.ts
@@ -10027,16 +10081,16 @@ function tabsEl(tabs, p) {
   const wordsWidth = p.heights.widthOf(TAB_WORDS);
   const isWordsFit = wordsWidth === undefined || wordsWidth <= p.tabRowRoom;
   const { naming } = fitTabs([p.tabRowRoom], (name) => name === "symbols" || isWordsFit);
-  return h_flex3().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(EDGE).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
+  return h_flex4().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(EDGE).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
     const isTabSelected = tab.isSelected;
     const isCountGone = tab.count === "fading" || tab.count === "closing";
-    return h_flex3().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
+    return h_flex4().id(`tab ${tab.id}`).h(BUTTON_H).px(INSET).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
   })).child(tabWordsEl(tabs, p));
 }
 var tabToneOf = (tab) => tab === "overview" ? null : tab === "group" ? "needsYou" : tab;
 var TAB_WORDS = "tab words";
 function tabWordsEl(tabs, p) {
-  return h_flex3().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex3().flex_none().px(INSET).child(tab.label).when(tab.badge !== null, (e) => e.child(div5().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
+  return h_flex4().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex4().flex_none().px(INSET).child(tab.label).when(tab.badge !== null, (e) => e.child(div6().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
 }
 var withWholeCommand = (text) => text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace("/", "/⁠").replace(" ", " "));
 var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
@@ -10044,12 +10098,12 @@ var toneOf2 = (b, t) => colorOf(t, BANNER_TONES2[b.tone]);
 var bannerFillOf = (b, t) => tint(toneOf2(b, t), 0.09);
 function bannerEl(b, t, buttons = [], under = null, after, areButtonsUnder = false) {
   const tone = toneOf2(b, t);
-  const lead = div5().font_semibold().text_color(tone).child(b.lead);
-  const text = v_flex2().flex_1().min_w(0).whitespace_normal().child(after ? h_flex3().child(lead).child(div5().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div5().child(withWholeCommand(b.body ?? ""))));
-  const row = (areButtonsUnder ? v_flex2().items_start() : h_flex3().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex3().flex_none().gap(CONTROL_GAP).children(buttons)));
-  return v_flex2().mx(EDGE).px(INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
+  const lead = div6().font_semibold().text_color(tone).child(b.lead);
+  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex4().child(lead).child(div6().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div6().child(withWholeCommand(b.body ?? ""))));
+  const row = (areButtonsUnder ? v_flex3().items_start() : h_flex4().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex4().flex_none().gap(CONTROL_GAP).children(buttons)));
+  return v_flex3().mx(EDGE).px(INSET).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
 }
-var sessionNoteEl = (text, t) => div5().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text);
+var sessionNoteEl = (text, t) => div6().px(EDGE).pt(EDGE).whitespace_normal().text_color(t.muted).child(text);
 var FILL = PathBuilder2.fill().add_polygon([
   [0, 0],
   ["100%", 0],
@@ -10066,8 +10120,8 @@ function scrollFadeEl(p, edge, isShown) {
 }
 
 // src/paint-space.ts
-import { div as div8 } from "gpui-kit";
-import { v_flex as v_flex3 } from "gpui-base";
+import { div as div9 } from "gpui-kit";
+import { v_flex as v_flex4 } from "gpui-base";
 
 // src/paint-gaps.ts
 var isClosedFold = (b) => b.kind === "fold" && ("closedFold" in b.change);
@@ -10658,13 +10712,13 @@ function feedsOf(blocks, moves) {
 }
 
 // src/paint-strokes.ts
-import { div as div6 } from "gpui-kit";
+import { div as div7 } from "gpui-kit";
 var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var PATH_X = EDGE + 4;
 var insetOf = (b, p) => b.isAtText ? p.statusInset : 0;
 function lineEl2(id, c, top, height, p, fade, inset) {
-  const el = div6().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t));
+  const el = div7().id(id).absolute().left(inset + PATH_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t));
   const sized = height === null ? el.bottom(0) : el.h(height);
   return fade(c.isDashed ? sized.border_dashed() : sized, id);
 }
@@ -10755,7 +10809,7 @@ function contentStrokeEls(key, b, top, p, f, passes, feeds) {
     if (is === "down" || is === "past")
       return [];
     const id = `stroke ${key} arm ${stepOf(b, depth)}`;
-    const arm = div6().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t));
+    const arm = div7().id(id).absolute().left(inset + PATH_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t));
     return [f.arm(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
@@ -10811,7 +10865,7 @@ function kindFadeEl(el, key, s, size, boxFadesAt, p) {
 }
 
 // src/paint-highlight.ts
-import { div as div7 } from "gpui-kit";
+import { div as div8 } from "gpui-kit";
 var isRowHoverable = (b, m) => b.kind === "row" && b.isSelectable && m?.state !== "leaving" && m?.blockSwap?.isOut !== true && !isOpenRow(b);
 function highlightOf(b, m, p, name, fade, isSelectionTaken) {
   const isSelected = b.kind === "row" && b.isSelected;
@@ -10825,7 +10879,7 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
     p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
   const isGoing = b.kind === "row" && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
   const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
-  const layer = () => div7().id(id).absolute().top_0().bottom_0().left(FILL_INSET).right(FILL_INSET).rounded(FILL_RADIUS);
+  const layer = () => div8().id(id).absolute().top_0().bottom_0().left(FILL_INSET).right(FILL_INSET).rounded(FILL_RADIUS);
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
   const layers = isHeld ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())] : isGoing ? [goingLayer()] : [];
   return { box: (e) => e, layers };
@@ -10833,8 +10887,8 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
 
 // src/paint-space.ts
 var springHeight = (el) => el.spring("height", HEIGHT_SPRING);
-var springBox = (id, height) => springHeight(v_flex3().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)));
-var sizeEl = (key, p, el, name = key) => div8().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
+var springBox = (id, height) => springHeight(v_flex4().id(id).flex_none().overflow_hidden().when(height !== undefined, (e) => e.h(height ?? 0)));
+var sizeEl = (key, p, el, name = key) => div9().id(`size ${name}`).flex_none().on_size_change(p.sizeReport(key)).child(el);
 function fitEl(key, p, el, isPaneSized = false) {
   const height = isPaneSized || p.isAtOnce(key) ? undefined : p.heights.get(key);
   return springBox(`fit ${key}`, height).mx(-TEXT_PILL_PAD_X).px(TEXT_PILL_PAD_X).child(sizeEl(key, p, el));
@@ -10894,7 +10948,7 @@ function reflowCopyEl(b, drawing, el, p) {
   const copy = p.reflow.copyOf(b);
   if (copy === null)
     return null;
-  return div8().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex3().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
+  return div9().id(copy.key).absolute().top(OUT_OF_SIGHT).left(0).w_full().on_size_change(p.sizeReport(copy.key)).child(v_flex4().pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now)).child(el(b, copy.paint)));
 }
 var contentBoxId = (id, m) => `fit ${m?.springId ?? id}`;
 function contentBoxHeight(b, m, measured, p) {
@@ -10907,14 +10961,14 @@ function contentBoxHeight(b, m, measured, p) {
 }
 function spaceEl(s, p, columns) {
   const id = `space ${p.motion.get(s.block.id)?.springId ?? s.block.id}`;
-  const box = springHeight(div8().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
+  const box = springHeight(div9().id(id).flex_none()).when(columns.length > 0, (e) => e.relative()).children(columns);
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above);
 }
 function emptyBoxEl(s, height, p) {
   const b = s.block;
   const m = p.motion.get(b.id);
   keepRowWidths(b.id, p);
-  return v_flex3().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height));
+  return v_flex4().id(`box ${m?.springId ?? b.id}`).flex_none().child(spaceEl(s, p, [])).child(springBox(contentBoxId(b.id, m), m?.box === "shut" ? 0 : height));
 }
 var BANNER_SLACK_PX = 0.5;
 function kindSizeOf(b, m, s, p) {
@@ -10983,7 +11037,7 @@ function spacedEls(shown, paint, el) {
     if (part.is === "space") {
       for (const id of part.ids)
         keepRowWidths(id, p);
-      return div8().id(`left out ${part.ids[0]}`).flex_none().h(part.height);
+      return div9().id(`left out ${part.ids[0]}`).flex_none().h(part.height);
     }
     const i = part.index;
     const s = spaces[i];
@@ -11001,12 +11055,12 @@ function spacedEls(shown, paint, el) {
     const { m, fade, slide } = look;
     const key = m?.springId ?? b.id;
     const inset = insetOf(b, p);
-    const drawn = v_flex3().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, own));
+    const drawn = v_flex4().id(`drawing ${key}`).relative().left(inset).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now)).child(el(b, own));
     const swap = m?.blockSwap ?? null;
     const isKindFaded = m !== undefined && swap !== null && swap.parts === null && (!m.box || m.isShown && m.state !== "leaving");
     const boxFadesAt = m?.box === "open" && m.waitsForSpace ? startsAt[i] ?? null : undefined;
     const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-    return v_flex3().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, own, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
+    return v_flex4().id(`box ${key}`).flex_none().child(spaceEl(s, p, intoSpace.map((c) => spaceColumnEl(key, b, c, f, p)))).child(contentEl(b, m, own, slide(drawing), contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []), fade, isSelectionTaken, reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p)));
   });
 }
 function keepRowWidths(id, p) {
@@ -11019,9 +11073,9 @@ var BOX = "fit message";
 function messageEl(d, p) {
   const { t } = p;
   const m = d.message;
-  const text = v_flex4().w_full().items_center().gap(INSIDE_GAP).child(div9().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div9().whitespace_normal().text_center().text_color(t.muted).child(withWholeCommand(m.hint ?? ""))));
-  const faded = fadeEl(v_flex4().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
-  return v_flex4().flex_1().justify_center().items_center().p(END_SPACE).child(springBox(BOX, d.height).w_full().child(faded));
+  const text = v_flex5().w_full().items_center().gap(INSIDE_GAP).child(div10().font_semibold().text_center().text_color(m.isError ? t.ansi1 : t.foreground).child(m.title)).when(m.hint !== null, (e) => e.child(div10().whitespace_normal().text_center().text_color(t.muted).child(withWholeCommand(m.hint ?? ""))));
+  const faded = fadeEl(v_flex5().id("message text").flex_none().w_full().child(sizeEl(d.key, p, text)), "message", d.fade.opacity, d.fade, p);
+  return v_flex5().flex_1().justify_center().items_center().p(END_SPACE).child(springBox(BOX, d.height).w_full().child(faded));
 }
 
 class MessageLook {
@@ -12238,6 +12292,7 @@ var EMPTY = {
   prOrder: null,
   nextId: 1,
   turn: 0,
+  personTurns: [],
   batchTurn: 0,
   updates: 0
 };
@@ -12254,6 +12309,7 @@ function upgradeLedger(ledger) {
     ...rest,
     prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
     updates,
+    personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
     findings: [...rest.findings ?? [], ...notes ?? []],
     closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
@@ -13051,8 +13107,8 @@ async function writeCollapse(io, to, read, row, c) {
 }
 
 // src/paint-field.ts
-import { div as div10 } from "gpui-kit";
-import { Textarea, TextareaState, v_flex as v_flex5 } from "gpui-base";
+import { div as div11 } from "gpui-kit";
+import { Textarea, TextareaState, v_flex as v_flex6 } from "gpui-base";
 
 // src/enter-edit.ts
 function isEnterEdit(before, after) {
@@ -13131,16 +13187,15 @@ function fieldEl(f, p, indent, isInert = false, opening = null, place = f.rowId)
   const glide = { duration: ENTER_FADE_MS, startsAt: opening?.startsAt, isStopped: opening?.isStopped ?? false };
   const fieldKey = `text field ${place}`;
   const faded = (e) => opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p);
-  const input = state ? [
-    faded(div10()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Textarea.new(state).w_full())
-  ] : [];
+  const box = state ? faded(div11()).min_h(BUTTON_H).px(INSET).py(SMALL_GAP).rounded(BOX_RADIUS).border_1().border_color(t.input).child(Textarea.new(state).w_full()) : null;
+  const input = box ? [fieldGuardEl(box, p, isInert)] : [];
   const key = `buttons ${place}`;
   const label = p.motion.get(place)?.label;
   const exit = f.buttons.find((b) => b.does.is === "leave");
   const isLeaving = label != null && exit != null && label.line !== exit.label;
   const buttons = isLeaving ? f.buttons.map((b) => b === exit ? { ...b, label: label.line } : b) : f.buttons;
-  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div10().child(el), `exit label ${place}`, label, p) : el);
-  return v_flex5().pl(indent).child(v_flex5().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
+  const actions = buttonsEl(buttons, p, 0, (b) => isInert || isLeaving && b.does.is === "leave", false, undefined, (b, el) => label && b.does.is === "leave" ? fadedLabel(div11().child(el), `exit label ${place}`, label, p) : el);
+  return v_flex6().pl(indent).child(v_flex6().w_full().max_w(TEXT_FIELD_MAX_WIDTH_PT).children(input).child(actions.justify_end().when(opening !== null, (e) => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p))));
 }
 
 // src/nav-stack.ts
@@ -14102,8 +14157,8 @@ class PaneWidth {
 }
 
 // src/paint-list.ts
-import { div as div11 } from "gpui-kit";
-import { ScrollHandle, Scrollbar, v_flex as v_flex6 } from "gpui-base";
+import { div as div12 } from "gpui-kit";
+import { ScrollHandle, Scrollbar, v_flex as v_flex7 } from "gpui-base";
 var LIST_ID = "inbox-list";
 var UNREAD_EDGES = { isAbove: true, isBelow: true };
 var END_SLACK = 1;
@@ -14233,10 +14288,10 @@ function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }) {
     moved(cx, true);
     onUse(cx);
   };
-  return div11().flex_1().min_h(0).relative().child(v_flex6().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click((_e, cx) => onClick(cx)).on_window_mouse_move((e, cx) => {
+  return div12().flex_1().min_h(0).relative().child(v_flex7().id(LIST_ID).when(handle !== null, (e) => handle ? e.track_scroll(handle) : e).absolute().inset_0().overflow_y_scroll().on_size_change(onHeight).on_scroll_wheel((_e, cx) => used(cx)).on_mouse_move((_e, cx) => used(cx)).on_click((_e, cx) => onClick(cx)).on_window_mouse_move((e, cx) => {
     if (e.pressed_button === "left")
       moved(cx, false);
-  }).child(div11().flex_none().h(EDGE)).children([...rows, div11().flex_none().h(END_SPACE)])).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
+  }).child(div12().flex_none().h(EDGE)).children([...rows, div12().flex_none().h(END_SPACE)])).child(scrollFadeEl(p, "top", edges.isAbove)).child(scrollFadeEl(p, "bottom", edges.isBelow)).child(Scrollbar.vertical(LIST_ID).absolute().inset_0());
 }
 
 // src/draw-help.ts
@@ -15257,37 +15312,37 @@ var withGroupTab = (own, asks, isGroupShown) => [
 ];
 
 // src/paint-bar.ts
-import { div as div12 } from "gpui-kit";
-import { h_flex as h_flex4 } from "gpui-base";
+import { div as div13 } from "gpui-kit";
+import { h_flex as h_flex5 } from "gpui-base";
 var BACK_MAX_W = 130;
 var NARROW_BACK_MAX_W = 64;
-var helpIconEl = (t, isSelected) => h_flex4().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
+var helpIconEl = (t, isSelected) => h_flex5().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
 function backEl(back, onBack, p) {
   const { t } = p;
-  return h_flex4().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div12().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
+  return h_flex5().id("back").flex_none().h(BUTTON_H).px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(EDGE).items_center().rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(`Back to ${back.label}`).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onBack(cx)).child(div13().flex_none().max_w(p.isNarrow ? NARROW_BACK_MAX_W : BACK_MAX_W).truncate().child(`‹ ${back.label}`));
 }
 function barEl(parts, p) {
   const { bar, isHelpShown, onBack, onHelp } = parts;
   const { t } = p;
-  return h_flex4().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().border_b(1).border_color(t.border).children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div12().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex4().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().border_b(1).border_color(t.border).children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div13().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 function otherTerminalEl(onGo, p) {
   const { t } = p;
-  return h_flex4().id("other-terminal").mx(EDGE).mt(CONTROL_GAP).px(INSET).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div12().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex4().id("go-to-terminal").flex_none().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
+  return h_flex5().id("other-terminal").mx(EDGE).mt(CONTROL_GAP).px(INSET).py(CONTROL_GAP).gap_x(INSET).items_center().rounded(FILL_RADIUS).bg(t.raised).text_color(t.muted).child(div13().flex_1().min_w(0).whitespace_normal().child("Another terminal's inbox")).child(h_flex5().id("go-to-terminal").flex_none().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).font_semibold().text_color(t.foreground).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onGo(cx)).child("Go to it"));
 }
 
 // src/paint-screen.ts
-import { v_flex as v_flex13 } from "gpui-base";
+import { v_flex as v_flex14 } from "gpui-base";
 
 // src/paint-blocks.ts
-import { div as div28 } from "gpui-kit";
-import { h_flex as h_flex16, v_flex as v_flex12 } from "gpui-base";
+import { div as div29 } from "gpui-kit";
+import { h_flex as h_flex17, v_flex as v_flex13 } from "gpui-base";
 
 // src/paint-empty.ts
-import { div as div13 } from "gpui-kit";
-import { h_flex as h_flex5, v_flex as v_flex7 } from "gpui-base";
+import { div as div14 } from "gpui-kit";
+import { h_flex as h_flex6, v_flex as v_flex8 } from "gpui-base";
 function emptyEl(b, p, isInert) {
-  return v_flex7().items_center().justify_center().when(p.listRoom !== null, (e) => e.min_h(p.listRoom ?? 0)).p(END_SPACE).child(fitEl(contentKey(b), p, emptyContentEl(b, p, isInert)));
+  return v_flex8().items_center().justify_center().when(p.listRoom !== null, (e) => e.min_h(p.listRoom ?? 0)).p(END_SPACE).child(fitEl(contentKey(b), p, emptyContentEl(b, p, isInert)));
 }
 var contentKey = (b) => `${b.id} content`;
 function controlsEl(b, p, isInert, hasFeedback) {
@@ -15299,19 +15354,19 @@ function controlsEl(b, p, isInert, hasFeedback) {
     isOpen: height > 0 || p.isAtOnce(contentKey(b)),
     startsAt: boxOpensAt(p, key, height, enterDelayMs(height))
   };
-  const fieldBox = field ? div13().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, hasFeedback ? controlsOpening(`controls ${b.id}`, opening, p, isInert) : opening, b.id)) : div13();
-  return v_flex7().w_full().items_center().child(sizeEl(key, p, fieldBox).w_full()).when(buttons.length > 0, (e) => e.child(h_flex5().flex_wrap().justify_center().gap(CONTROL_GAP).pt(CONTROL_GAP).children(buttons.map((x) => buttonEl(x, p, isInert)))));
+  const fieldBox = field ? div14().w_full().pt(CONTROL_GAP).child(fieldEl(field, p, 0, isInert, hasFeedback ? controlsOpening(`controls ${b.id}`, opening, p, isInert) : opening, b.id)) : div14();
+  return v_flex8().w_full().items_center().child(sizeEl(key, p, fieldBox).w_full()).when(buttons.length > 0, (e) => e.child(h_flex6().flex_wrap().justify_center().gap(CONTROL_GAP).pt(CONTROL_GAP).children(buttons.map((x) => buttonEl(x, p, isInert)))));
 }
 function titleWithMarkEl(title, isRunning, p) {
   const mark = { text: isRunning ? RUNNING_MARK : "", tone: null, isRunning };
-  return h_flex5().w_full().child(div13().flex_1().min_w(0)).child(div13().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title)).child(div13().flex_1().min_w(CONTROL_GAP + MARK_W).child(div13().pl(CONTROL_GAP).child(markEl(mark, p.t))));
+  return h_flex6().w_full().child(div14().flex_1().min_w(0)).child(div14().min_w(0).text_center().whitespace_normal().text_color(p.t.foreground).font_semibold().child(title)).child(div14().flex_1().min_w(CONTROL_GAP + MARK_W).child(div14().pl(CONTROL_GAP).child(markEl(mark, p.t))));
 }
 function emptyContentEl(b, p, isInert) {
   const { t } = p;
   const { empty, under } = b;
   const feedback = feedbackEls(b, p);
-  const centred = (text, color = t.foreground) => div13().text_center().whitespace_normal().text_color(color).child(text);
-  return v_flex7().items_center().max_w(EMPTY_STATE_MAX_WIDTH_PT).gap(INSIDE_GAP).child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold()).when(empty.hint !== null, (e) => e.child(centred(empty.hint ?? "", t.muted))).when(under?.text != null, (e) => e.child(centred(under?.text ?? "").pt(CONTROL_GAP))).when((under?.buttons.length ?? 0) > 0 || under?.field != null, (e) => e.child(feedback.length ? fitEl(`controls ${b.id}`, p, controlsEl(b, p, isInert, true)) : controlsEl(b, p, isInert, false))).children(feedback);
+  const centred = (text, color = t.foreground) => div14().text_center().whitespace_normal().text_color(color).child(text);
+  return v_flex8().items_center().max_w(EMPTY_STATE_MAX_WIDTH_PT).gap(INSIDE_GAP).child(b.titleMark ? titleWithMarkEl(empty.title, b.titleMark.isRunning, p) : centred(empty.title).font_semibold()).when(empty.hint !== null, (e) => e.child(centred(empty.hint ?? "", t.muted))).when(under?.text != null, (e) => e.child(centred(under?.text ?? "").pt(CONTROL_GAP))).when((under?.buttons.length ?? 0) > 0 || under?.field != null, (e) => e.child(feedback.length ? fitEl(`controls ${b.id}`, p, controlsEl(b, p, isInert, true)) : controlsEl(b, p, isInert, false))).children(feedback);
 }
 function feedbackEls(b, p) {
   const feedback = b.under?.feedback ?? null;
@@ -15324,13 +15379,13 @@ function feedbackEls(b, p) {
   const height = p.heights.get(key);
   const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0));
   return [
-    div13().id(key).text_center().whitespace_normal().text_color(colorOf(p.t, u.line.tone)).pt(CONTROL_GAP).on_size_change(p.sizeReport(key)).child(u.line.text).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
+    div14().id(key).text_center().whitespace_normal().text_color(colorOf(p.t, u.line.tone)).pt(CONTROL_GAP).on_size_change(p.sizeReport(key)).child(u.line.text).when(u.opacity !== null, (e) => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p))
   ];
 }
 
 // src/paint-chevron.ts
-import { PathBuilder as PathBuilder3, div as div14 } from "gpui-kit";
-import { h_flex as h_flex6 } from "gpui-base";
+import { PathBuilder as PathBuilder3, div as div15 } from "gpui-kit";
+import { h_flex as h_flex7 } from "gpui-base";
 var SIZE_PX = 12;
 var STROKE_PX = 1;
 var GRID = 24;
@@ -15356,25 +15411,25 @@ var OPEN_PATH = pathOf2(true);
 function chevronEl(isOpen, t, isLive, color) {
   const path = isOpen ? OPEN_PATH : FOLDED_PATH;
   const shape = (c) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`);
-  return div14().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div14().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
+  return div15().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(color)).when(isLive, (e) => e.child(div15().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
 }
 function foldChevronEl(t, fold) {
   const color = fold.level === "faint" ? faintOf(t) : t.muted;
-  return h_flex6().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
-    fold.count.fade(div14().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
+  return h_flex7().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).text_color(color).child((fold.chevronFade ?? ((el) => el))(chevronEl(fold.isOpen, t, fold.isLive, color))).children(fold.count === undefined ? [] : [
+    fold.count.fade(div15().id(fold.count.id).ml(SMALL_GAP).child(`${fold.count.value}`).when(fold.isLive, (c) => c.hover((x) => x.text_color(t.foreground))))
   ]);
 }
 
 // src/paint-status-line.ts
-import { div as div19 } from "gpui-kit";
-import { h_flex as h_flex9, v_flex as v_flex9 } from "gpui-base";
+import { div as div20 } from "gpui-kit";
+import { h_flex as h_flex10, v_flex as v_flex10 } from "gpui-base";
 
 // src/paint-notes.ts
-import { div as div16 } from "gpui-kit";
-import { h_flex as h_flex7 } from "gpui-base";
+import { div as div17 } from "gpui-kit";
+import { h_flex as h_flex8 } from "gpui-base";
 
 // src/paint-goal-bar.ts
-import { div as div15 } from "gpui-kit";
+import { div as div16 } from "gpui-kit";
 var SEGMENT_H = SMALL_GAP;
 var SEGMENT_GAP = SMALL_GAP;
 var startOf = (n, bar, room) => Math.round(n * (room + SEGMENT_GAP) / bar.slots);
@@ -15388,40 +15443,40 @@ function slotEl(s, n, bar, room, p) {
     const name = `goal segment ${n} ${part}`;
     return fadeEl(el.id(scopedId(name, p)), name, isShown ? 1 : 0, { duration: LEAVE_FADE_MS }, p);
   };
-  const layer = () => div15().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
-  const toCome = div15().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
-  const fill = div15().id(scopedId(`goal segment ${n} fill ${p.rowTextRoom}`, p)).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
-  return div15().id(scopedId(`goal segment ${n} ${p.rowTextRoom}`, p)).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
+  const layer = () => div16().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
+  const toCome = div16().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
+  const fill = div16().id(scopedId(`goal segment ${n} fill ${p.rowTextRoom}`, p)).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
+  return div16().id(scopedId(`goal segment ${n} ${p.rowTextRoom}`, p)).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
 }
 function goalBarEl(bar, isAtEdge, p) {
   const room = isAtEdge ? p.rowTextRoom + TEXT_X - EDGE : p.rowTextRoom;
-  return div15().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, room, p)));
+  return div16().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, room, p)));
 }
 
 // src/paint-notes.ts
-var ruleLine = (t) => div16().flex_1().border_t(1).border_color(t.border);
+var ruleLine = (t) => div17().flex_1().border_t(1).border_color(t.border);
 function ruleEl(b, t) {
   if (b.text === null)
-    return h_flex7().pl(EDGE).pr(EDGE).child(ruleLine(t));
-  return h_flex7().pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(div16().flex_none().text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)).child(ruleLine(t));
+    return h_flex8().pl(EDGE).pr(EDGE).child(ruleLine(t));
+  return h_flex8().pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(div17().flex_none().text_color(b.isTitle ? t.foreground : t.muted).when(b.isTitle, (e) => e.font_semibold()).child(b.text)).child(ruleLine(t));
 }
 var lineInsetOf = (isAtEdge) => isAtEdge ? 0 : TEXT_X - EDGE;
 function noteEl(b, p, buttons = []) {
   const { t } = p;
-  const line = nestedEl(h_flex7(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(EDGE);
+  const line = nestedEl(h_flex8(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(EDGE);
   if (b.bar)
     return line.child(goalBarEl(b.bar, b.isAtEdge, p));
-  const text = div16().min_w(0).when(b.isStrong, (e) => e.font_semibold()).text_color(b.isStrong ? t.foreground : b.level === "faint" ? faintOf(t) : colorOf(t, b.tone)).child(b.text);
-  return line.flex_wrap().gap_x(CONTROL_GAP).items_baseline().whitespace_normal().when(b.isStrong, (e) => e.text_size(HEAD_TEXT).line_height(HEAD_LINE)).child(text).when(buttons.length > 0, (e) => e.child(h_flex7().flex_none().items_center().gap(CONTROL_GAP).children(buttons)));
+  const text = div17().min_w(0).when(b.isStrong, (e) => e.font_semibold()).text_color(b.isStrong ? t.foreground : b.level === "faint" ? faintOf(t) : colorOf(t, b.tone)).child(b.text);
+  return line.flex_wrap().gap_x(CONTROL_GAP).items_baseline().whitespace_normal().when(b.isStrong, (e) => e.text_size(HEAD_TEXT).line_height(HEAD_LINE)).child(text).when(buttons.length > 0, (e) => e.child(h_flex8().flex_none().items_center().gap(CONTROL_GAP).children(buttons)));
 }
 
 // src/paint-help-line.ts
-import { div as div18 } from "gpui-kit";
-import { h_flex as h_flex8, v_flex as v_flex8 } from "gpui-base";
+import { div as div19 } from "gpui-kit";
+import { h_flex as h_flex9, v_flex as v_flex9 } from "gpui-base";
 
 // src/paint-width-copy.ts
-import { div as div17 } from "gpui-kit";
-var widthCopyEl = (id, key, text, p) => div17().id(id).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().on_size_change(p.sizeReport(key, true)).child(text);
+import { div as div18 } from "gpui-kit";
+var widthCopyEl = (id, key, text, p) => div18().id(id).absolute().top(0).left(0).opacity(0).h(0).whitespace_nowrap().on_size_change(p.sizeReport(key, true)).child(text);
 
 // src/paint-help-line.ts
 function wordsFitOf(column, p) {
@@ -15440,19 +15495,19 @@ function helpLineEl(s, does, p) {
   const isUnder = fit === "under";
   const isMeasuring = fit === "measuring";
   const key = helpNameKey(s.id);
-  const name = column.fitsNames ? div18().id(key).flex_none().whitespace_nowrap().font_semibold().on_size_change(p.sizeReport(key, true)).child(s.name) : div18().font_semibold().child(s.name);
-  const words = div18().when(!isUnder, (e) => e.flex_1()).min_w(0).whitespace_normal().text_color(t.muted).when(isMeasuring, (e) => e.opacity(0)).child(does);
-  return (isUnder ? v_flex8() : h_flex8().items_start()).relative().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(h_flex8().flex_none().when(!isUnder, (e) => e.w(keyWidth)).when(isMeasuring, (e) => e.opacity(0)).child(s.mark ? markEl(s.mark, t) : name)).child(words).child(widthCopyEl(`help word ${s.id}`, helpWordKey(s.id), does.split(/\s+/).join(`
+  const name = column.fitsNames ? div19().id(key).flex_none().whitespace_nowrap().font_semibold().on_size_change(p.sizeReport(key, true)).child(s.name) : div19().font_semibold().child(s.name);
+  const words = div19().when(!isUnder, (e) => e.flex_1()).min_w(0).whitespace_normal().text_color(t.muted).when(isMeasuring, (e) => e.opacity(0)).child(does);
+  return (isUnder ? v_flex9() : h_flex9().items_start()).relative().pl(EDGE + HELP_INDENT).pr(EDGE).pb(LIST_GAP).child(h_flex9().flex_none().when(!isUnder, (e) => e.w(keyWidth)).when(isMeasuring, (e) => e.opacity(0)).child(s.mark ? markEl(s.mark, t) : name)).child(words).child(widthCopyEl(`help word ${s.id}`, helpWordKey(s.id), does.split(/\s+/).join(`
 `), p));
 }
 
 // src/paint-session-link.ts
-var sessionLinkEl = (el, key, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((_e, cx) => p.open(key, cx)));
+var sessionLinkEl = (el, key, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.open(key, cx)));
 
 // src/paint-status-line.ts
 var NO_BREAK_SPACE = " ";
-var statusPartEl = (text) => div19().min_w(0).max_w_full().whitespace_normal().child(text);
-var lastWordEl = (word, after) => h_flex9().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after);
+var statusPartEl = (text) => div20().min_w(0).max_w_full().whitespace_normal().child(text);
+var lastWordEl = (word, after) => h_flex10().flex_wrap().items_start().min_w(0).max_w_full().child(word).children(after);
 var fillReachEl = (el) => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X);
 var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS };
 function partsOf3(prefix, id, mark, p) {
@@ -15471,18 +15526,18 @@ function partsOf3(prefix, id, mark, p) {
 function labelEl2(b, p, isInert) {
   const { t } = p;
   const { partEl, areButtonsLeaving } = partsOf3("label", b.id, b.mark, p);
-  const buttons = h_flex9().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert || areButtonsLeaving)));
+  const buttons = h_flex10().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert || areButtonsLeaving)));
   if (b.opens !== undefined)
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
   const labelText = b.count === null ? b.text : `${b.text}${SEP}${b.count}`;
   const isNameCut = p.isNarrow && b.isNameCut === true;
-  const name = isNameCut ? div19().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
-  return h_flex9().when(!isNameCut, (e) => e.flex_wrap()).pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(h_flex9().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
+  const name = isNameCut ? div20().min_w(0).truncate().child(labelText) : statusPartEl(labelText);
+  return h_flex10().when(!isNameCut, (e) => e.flex_wrap()).pl(EDGE).pr(EDGE).gap(CONTROL_GAP).items_center().child(h_flex10().min_w(0).items_center().when(b.mark !== null, (e) => e.child(partEl("mark", markEl(b.mark, t)))).child(partEl("name", name.text_color(b.mark?.tone ? colorOf(t, b.mark.tone) : t.muted)))).child(ruleLine(t).min_w(isNameCut ? 0 : END_SPACE)).child(partEl("buttons", buttons));
 }
 function sessionLabelEl(b, opens, buttons, p, isInert) {
   const { t } = p;
-  const line = h_flex9().id(`open ${b.id}`).flex_1().min_w(0).px(EDGE - FILL_INSET).py(LINK_PAD).gap(CONTROL_GAP).items_center().text_color(t.muted).accessibility_label(`Open ${b.text}`).child(h_flex9().min_w(0).child(div19().min_w(0).truncate().child(b.text)).children(b.count === null ? [] : [div19().flex_none().child(`${SEP}${b.count}`)])).child(ruleLine(t).min_w(0)).child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }));
-  return h_flex9().mx(FILL_INSET).items_center().child(sessionLinkEl(line, opens, p, isInert)).when(b.buttons.length > 0, (e) => e.child(buttons.ml(CONTROL_GAP)));
+  const line = h_flex10().id(`open ${b.id}`).flex_1().min_w(0).px(EDGE - FILL_INSET).py(LINK_PAD).gap(CONTROL_GAP).items_center().text_color(t.muted).accessibility_label(`Open ${b.text}`).child(h_flex10().min_w(0).child(div20().min_w(0).truncate().child(b.text)).children(b.count === null ? [] : [div20().flex_none().child(`${SEP}${b.count}`)])).child(ruleLine(t).min_w(0)).child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }));
+  return h_flex10().mx(FILL_INSET).items_center().child(sessionLinkEl(line, opens, p, isInert)).when(b.buttons.length > 0, (e) => e.child(buttons.ml(CONTROL_GAP)));
 }
 function foldLeftEls(id, left, p) {
   if (left?.fold == null)
@@ -15521,20 +15576,20 @@ function statusEl(s, p, isInert) {
       ...count ? { count: { id: countId, value: count.count, fade: (el) => fadeEl(el, countId, count.opacity, count, p) } } : {}
     })
   ] : foldLeftEls(s.id, left, p);
-  const nameEl = h_flex9().id(`fold ${s.id}`).items_start().rounded(FILL_RADIUS).when(toggle !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(partEl("name", h_flex9().relative().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE}`))).child(lastWordEl(nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`), [...stall, ...chevron]))));
+  const nameEl = h_flex10().id(`fold ${s.id}`).items_start().rounded(FILL_RADIUS).when(toggle !== undefined && !isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => toggle && e.click_count <= 1 ? p.press(toggle, cx, e.modifiers.alt) : undefined)).child(partEl("mark", markEl(s.mark, t))).child(partEl("name", h_flex10().relative().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE}`))).child(lastWordEl(nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`), [...stall, ...chevron]))));
   const textEls = [
-    partEl("under", v_flex9().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted)))),
-    partEl("was", v_flex9().children(s.was ? [lineEl(s.was, faintOf(t))] : []))
+    partEl("under", v_flex10().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted)))),
+    partEl("was", v_flex10().children(s.was ? [lineEl(s.was, faintOf(t))] : []))
   ];
   const headEls = s.opens === undefined ? [fillReachEl(nameEl), ...textEls] : [
-    sessionLinkEl(fillReachEl(v_flex9().id(scopedId(`open ${s.id}`, p))).child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }))).children(textEls), s.opens, p, isInert)
+    sessionLinkEl(fillReachEl(v_flex10().id(scopedId(`open ${s.id}`, p))).child(nameEl.child(foldChevronEl(t, { isOpen: false, isLive: false, level: "muted" }))).children(textEls), s.opens, p, isInert)
   ];
-  return nestedEl(v_flex9(), `indent ${s.id}`, s.depth, p).pl(EDGE).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div19().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
+  return nestedEl(v_flex10(), `indent ${s.id}`, s.depth, p).pl(EDGE).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div20().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
 }
 
 // src/paint-row.ts
-import { div as div27 } from "gpui-kit";
-import { h_flex as h_flex15, v_flex as v_flex11 } from "gpui-base";
+import { div as div28 } from "gpui-kit";
+import { h_flex as h_flex16, v_flex as v_flex12 } from "gpui-base";
 
 // src/paint-title-tint.ts
 function tintOf(r, p) {
@@ -15558,42 +15613,42 @@ function markTintOf(r, p) {
 }
 
 // src/paint-title-text.ts
-import { div as div20 } from "gpui-kit";
+import { div as div21 } from "gpui-kit";
 function titleTextEl(r, p, color) {
   const m = p.motion.get(r.id);
   const g = m?.title ?? null;
   const short = shortTitleOf(r, m?.swap?.from ?? null, p.heights);
-  const text = div20().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
-  const whole = div20().child(wrappedTitleOf(r, p.heights));
+  const text = div21().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
+  const whole = div21().child(wrappedTitleOf(r, p.heights));
   if (g === null)
     return text.child(isOpenRow(r) ? whole : shortTitleEl(short));
-  const form = (id, isShown, fade) => fadeEl(div20().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
+  const form = (id, isShown, fade) => fadeEl(div21().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
   const isCutTall = g.tallForm === "cut";
   const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights)) : whole;
   const shortForm = shortTitleEl(g.isShortOneLine ? oneLineTitleOf(r, p.heights) : short);
-  return text.child(form(`tall ${r.id}`, g.isTallShown, g.tall).child(tall)).child(div20().absolute().top(0).left(0).w_full().child(form(`short ${r.id}`, !g.isTallShown, g.short).child(shortForm)));
+  return text.child(form(`tall ${r.id}`, g.isTallShown, g.tall).child(tall)).child(div21().absolute().top(0).left(0).w_full().child(form(`short ${r.id}`, !g.isTallShown, g.short).child(shortForm)));
 }
-var copyEl = (key, text, p) => div20().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
+var copyEl = (key, text, p) => div21().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
 function shortTitleEl(s) {
   if (s.isOneLine)
-    return div20().truncate().child(s.text);
+    return div21().truncate().child(s.text);
   if (s.secondLine !== undefined)
-    return div20().child(div20().child(s.text)).child(div20().truncate().child(s.secondLine));
-  return div20().when(s.isClipped, (e) => e.max_h(CLIPPED_HEIGHT).overflow_hidden()).child(s.text);
+    return div21().child(div21().child(s.text)).child(div21().truncate().child(s.secondLine));
+  return div21().when(s.isClipped, (e) => e.max_h(CLIPPED_HEIGHT).overflow_hidden()).child(s.text);
 }
 
 // src/paint-row-lines.ts
-import { div as div22 } from "gpui-kit";
-import { v_flex as v_flex10 } from "gpui-base";
+import { div as div23 } from "gpui-kit";
+import { v_flex as v_flex11 } from "gpui-base";
 
 // src/paint-tree.ts
-import { div as div21 } from "gpui-kit";
-import { h_flex as h_flex10 } from "gpui-base";
+import { div as div22 } from "gpui-kit";
+import { h_flex as h_flex11 } from "gpui-base";
 var trunkEl = (top, height, t, isSelected) => {
-  const el = div21().absolute().left(PATH_X - EDGE).top(top).w(1).border_l_1().border_color(lineColor(t, isSelected ? t.selected : t.background));
+  const el = div22().absolute().left(PATH_X - EDGE).top(top).w(1).border_l_1().border_color(lineColor(t, isSelected ? t.selected : t.background));
   return height === null ? el.bottom(0) : el.h(height);
 };
-var armEl = (from, to, top, color) => div21().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
+var armEl = (from, to, top, color) => div22().absolute().left(from).top(top).w(to - from).h(1).border_t_1().border_color(color);
 var ARM_END = MARK_W - SMALL_GAP;
 var answerKey = (buttonId) => `answer ${buttonId}`;
 function isSideBySide(r, p) {
@@ -15609,8 +15664,11 @@ function isSideBySide(r, p) {
 var answersEl = (answers, p, isInert, isLast, t, isSelected) => {
   const arm = armEl(PATH_X - EDGE, ARM_END, "50%", lineColor(t, isSelected ? t.selected : t.background));
   const isAlone = answers.length === 1;
-  const buttons = answers.map((b) => buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change(p.sizeReport(answerKey(b.id), true)));
-  return h_flex10().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex10().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(markedLabelEls(answers, p)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
+  const buttons = answers.map((b) => {
+    const button = buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change(p.sizeReport(answerKey(b.id), true));
+    return answerGuardEl(button, b, p, isInert, isAlone);
+  });
+  return h_flex11().relative().min_w(0).pl(MARK_W).child(isAlone ? buttons[0] : h_flex11().flex_wrap().gap(CONTROL_GAP).children(buttons)).children(markedLabelEls(answers, p)).children(isLast ? [arm, trunkEl(0, "50%", t, isSelected)] : [arm]);
 };
 
 // src/paint-row-lines.ts
@@ -15635,12 +15693,12 @@ var linesOf = (r) => [
     }
   ] : []
 ];
-var withTrunk = (el, trunk) => trunk ? v_flex10().relative().child(el).child(trunk) : el;
+var withTrunk = (el, trunk) => trunk ? v_flex11().relative().child(el).child(trunk) : el;
 function titleLineEls(r, shown, m, p, lineEl, trunkOf, withPanel) {
   const drawn = (l, n, isFadeStopped = false) => {
     const label = n === 0 && shown === r && r.settled ? m?.label : null;
     const line = lineEl(label ? { ...l, text: label.line } : l, n).id(statusLineId(r.id, n));
-    const el = label ? fadedLabel(div22().child(line), `settled label ${r.id}`, label, p) : line;
+    const el = label ? fadedLabel(div23().child(line), `settled label ${r.id}`, label, p) : line;
     return leavingEl(r, l, el, n, p, trunkOf(n), isFadeStopped);
   };
   const closing = m?.closing ?? null;
@@ -15678,7 +15736,7 @@ function addedLineEl(r, m, el, n, p, trunk) {
   const shown = fadeEl(el.id(statusLineId(r.id, n)), name, fade.opacity, fade, p);
   return withTrunk(sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown))), trunk);
 }
-var overEl = (els) => div22().relative().child(div22().absolute().top(0).left(0).w_full().child(v_flex10().children(els)));
+var overEl = (els) => div23().relative().child(div23().absolute().top(0).left(0).w_full().child(v_flex11().children(els)));
 function leavingEl(r, l, el, n, p, trunk, isFadeStopped) {
   const leftAt = l.leftAt;
   if (l.cameAt !== undefined)
@@ -15722,7 +15780,7 @@ function droppedEls(r, lines, els, p, isLeft) {
   const name = droppedId(r.id);
   const isHolding = isLeft || p.now < d.leftAt + HOLD_MS;
   const fade = { duration: LEAVE_FADE_MS, isStopped: isLeft };
-  const faded = fadeEl(v_flex10().id(name).children(els.slice(d.at, end).flat()), name, p.now === d.leftAt ? 1 : 0, fade, p);
+  const faded = fadeEl(v_flex11().id(name).children(els.slice(d.at, end).flat()), name, p.now === d.leftAt ? 1 : 0, fade, p);
   const isOnTrunk = d.lines.some((l) => l.tree === "tee" || l.tree === "trunk") && !d.lines.some((l) => l.tree === "last");
   const shown = withTrunk(faded, isOnTrunk ? trunkEl(0, null, p.t, r.isSelected) : null);
   const box = springBox(`fit ${name}`, isHolding ? p.heights.get(droppedLinesId(r.id)) : 0);
@@ -15748,7 +15806,7 @@ function addedLinesEls(r, lines, els, p, isLeft) {
   const boxTo = isLeft ? p.heights.get(name) ?? 0 : isStart ? 0 : height;
   const opensAt = isStart ? p.now : boxOpensAt(p, `fit ${name}`, boxTo, enterDelayMs(height ?? 0));
   const fade = { duration: ENTER_FADE_MS, startsAt: opensAt, isStopped: isLeft };
-  const shown = fadeEl(v_flex10().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
+  const shown = fadeEl(v_flex11().id(name).children(els.slice(from, end).flat()), name, opacity, fade, p);
   const box = springBox(`fit ${name}`, boxTo);
   return [
     ...els.slice(0, from).flat(),
@@ -15758,20 +15816,20 @@ function addedLinesEls(r, lines, els, p, isLeft) {
 }
 
 // src/paint-body-line.ts
-import { h_flex as h_flex13 } from "gpui-base";
+import { h_flex as h_flex14 } from "gpui-base";
 
 // src/paint-text.ts
-import { div as div24 } from "gpui-kit";
-import { h_flex as h_flex12 } from "gpui-base";
+import { div as div25 } from "gpui-kit";
+import { h_flex as h_flex13 } from "gpui-base";
 
 // src/paint-parted.ts
-import { div as div23 } from "gpui-kit";
-import { h_flex as h_flex11 } from "gpui-base";
+import { div as div24 } from "gpui-kit";
+import { h_flex as h_flex12 } from "gpui-base";
 var SEP_W = 9.5;
 function partedEl(parts, dotColor) {
-  const slot = (n) => h_flex11().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
-  const items = parts.map((part, n) => h_flex11().items_start().min_w(0).max_w_full().child(slot(n)).child(div23().min_w(0).child(part)));
-  return div23().overflow_hidden().min_w(0).child(h_flex11().flex_wrap().items_start().ml(-SEP_W).children(items));
+  const slot = (n) => h_flex12().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
+  const items = parts.map((part, n) => h_flex12().items_start().min_w(0).max_w_full().child(slot(n)).child(div24().min_w(0).child(part)));
+  return div24().overflow_hidden().min_w(0).child(h_flex12().flex_wrap().items_start().ml(-SEP_W).children(items));
 }
 
 // src/paint-text.ts
@@ -15806,14 +15864,14 @@ var spanWordEls = (spans, color, mono, t) => wordsOf2(spans).map(({ pieces, isSp
   const isDecorated = pieces.some((p) => p.link || p.code || p.strike);
   if (only && pieces.length === 1 && !isDecorated)
     return pieceEl({ ...only, text: `${only.text}${space}` }, color, mono, t);
-  return h_flex12().min_w(0).max_w_full().items_baseline().children([...pieces.map((p) => pieceEl(p, color, mono, t)), ...space ? [statusPartEl(space)] : []]);
+  return h_flex13().min_w(0).max_w_full().items_baseline().children([...pieces.map((p) => pieceEl(p, color, mono, t)), ...space ? [statusPartEl(space)] : []]);
 });
-var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div24().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
+var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div25().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
 function feedbackEl(f, t) {
   const cut = f.aged?.lead.length ?? f.text.length;
   if (f.tone === "muted" || cut >= f.text.length)
     return partedTextEl(f.text, colorOf(t, f.tone), 0, t).pt(CONTROL_GAP);
-  return h_flex12().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), colorOf(t, f.tone)), ...wordEls(f.text.slice(cut), faintOf(t))]);
+  return h_flex13().flex_wrap().pt(CONTROL_GAP).children([...wordEls(f.text.slice(0, cut), colorOf(t, f.tone)), ...wordEls(f.text.slice(cut), faintOf(t))]);
 }
 
 // src/paint-body-line.ts
@@ -15823,12 +15881,12 @@ var bodyLineEl = (l, above, t, isSelected, answers = [], p = null, isInert = fal
   const textColor = bodyTextColor(t, l, under);
   if (answers.length > 0 && p) {
     const trunk = l.tree === "tee" ? [trunkEl(0, null, t, isSelected)] : l.tree === "last" ? [trunkEl(0, above, t, isSelected)] : [];
-    return h_flex13().relative().min_w(0).pt(above).child(answersEl(answers, p, isInert, l.tree === "last", t, isSelected)).children(trunk);
+    return h_flex14().relative().min_w(0).pt(above).child(answersEl(answers, p, isInert, l.tree === "last", t, isSelected)).children(trunk);
   }
   const armAt = above + LINE_HEIGHT / 2;
   const arm = armEl(PATH_X - EDGE + 1, ARM_END, armAt, color);
   const strokes = l.tree === "trunk" ? [trunkEl(0, null, t, isSelected)] : l.tree === "tee" ? [trunkEl(0, null, t, isSelected), arm] : l.tree === "last" ? [trunkEl(0, armAt + 1, t, isSelected), arm] : [];
-  const line = l.spans ? h_flex13().flex_wrap().pl(MARK_W).pt(above).children(spanWordEls(l.spans, textColor, p?.mono ?? null, t)) : l.lead ? h_flex13().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above);
+  const line = l.spans ? h_flex14().flex_wrap().pl(MARK_W).pt(above).children(spanWordEls(l.spans, textColor, p?.mono ?? null, t)) : l.lead ? h_flex14().flex_wrap().pl(MARK_W).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above);
   return line.relative().children(strokes);
 };
 
@@ -15848,15 +15906,15 @@ function panelFadeEl(r, m, p, el) {
 }
 
 // src/paint-warning.ts
-import { div as div26 } from "gpui-kit";
+import { div as div27 } from "gpui-kit";
 
 // src/paint-pr-status.ts
-import { div as div25 } from "gpui-kit";
-import { h_flex as h_flex14 } from "gpui-base";
+import { div as div26 } from "gpui-kit";
+import { h_flex as h_flex15 } from "gpui-base";
 function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const startsAtOf = (m) => m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
   const line = s === null ? height === undefined ? atRest : null : s.line;
-  const drawn = (line === null ? null : lineEl(line)) ?? div25();
+  const drawn = (line === null ? null : lineEl(line)) ?? div26();
   const faded = s === null || s.opacity === null ? drawn.id(name) : fadeEl(drawn.id(name), name, s.opacity, { duration: s.fadeMs, startsAt: startsAtOf(s) }, p);
   return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded));
 }
@@ -15891,7 +15949,7 @@ function addedEl(b, el, added, name, height, p) {
     return el;
   const id = `status added ${name} ${b.id}`;
   const startsAt = u.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
-  const box = b.runsOutAt === undefined ? h_flex14().flex_shrink_1().min_w(0) : h_flex14().flex_none();
+  const box = b.runsOutAt === undefined ? h_flex15().flex_shrink_1().min_w(0) : h_flex15().flex_none();
   return fadeEl(box.id(id).child(el), id, u.opacity, { duration: u.fadeMs, startsAt }, p);
 }
 
@@ -15906,12 +15964,12 @@ function heldBoxEl(id, name, line, p, lineEl) {
   const key = warningId(id);
   const height = p.heights.get(warningBoxId(id)) ?? 0;
   const isOpen = height >= (p.heights.get(key) ?? 0);
-  const drawn = (line === null ? div26() : lineEl(line)).id(name);
+  const drawn = (line === null ? div27() : lineEl(line)).id(name);
   const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0 }, p);
-  return div26().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
+  return div27().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
 }
 var isWarningDrawn = (r, m, p) => r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0);
-var rowWarningEl = (box, gap, trunk) => div26().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
+var rowWarningEl = (box, gap, trunk) => div27().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
 
 // src/paint-row.ts
 function rowEl(r, p) {
@@ -15932,19 +15990,24 @@ function rowEl(r, p) {
   const ageFit = ageFitOf(r, shown, p);
   const isSourceUnder = p.isNarrow && shown.source !== undefined || ageFit === "under";
   const isMeasuring = ageFit === "measuring";
-  const line = h_flex15().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titlePillEl(r, p, isPressable && isOpen, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false).map((a) => unseenWhile(isMeasuring, a))));
-  const sourceLine = isSourceUnder ? h_flex15().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
+  const line = h_flex16().id(`title ${r.id}`).items_start().when(hasTree, (e) => e.relative().child(trunkFadeEl(trunk))).when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).when(!isSourceUnder, (e) => e.children(sourceAgeEls(r, shown, swap, p, faint, false).map((a) => unseenWhile(isMeasuring, a))));
+  const sourceLine = isSourceUnder ? h_flex16().id(`source line ${r.id}`).relative().min_w(0).pl(r.isAtEdge ? 0 : MARK_W).children(sourceAgeEls(r, shown, swap, p, faint, true)).when(hasTree, (e) => e.child(trunkFadeEl(trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} source`)))) : null;
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n) => {
     const line = r.isAtEdge ? { ...l, isAtEdge: true } : l;
     const el = bodyLineEl(line, partPt(n === 0 ? "title" : "titleStatus", "titleStatus"), t, r.isSelected);
     return l.isHidden ? el.opacity(0) : el;
   }, (n) => hasTree ? panelFadeEl(r, m, p, trunkEl(0, null, t, r.isSelected).id(`trunk ${r.id} ${n}`)) : null, (el) => panelFadeEl(r, m, p, el));
   const titleEnd = lines.length > 0 ? "titleStatus" : "title";
-  return v_flex11().id(`row ${r.id}`).mx(FILL_INSET).pl(EDGE - FILL_INSET + r.depth * rowStep(r, p)).pr(EDGE - FILL_INSET).py(padOf(r)).rounded(FILL_RADIUS).when(isRowHoverable(r, m), (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex11().children(sourceLine ? [sourceLine] : []).child(v_flex11().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
+  return v_flex12().id(`row ${r.id}`).mx(FILL_INSET).pl(EDGE - FILL_INSET + r.depth * rowStep(r, p)).pr(EDGE - FILL_INSET).py(padOf(r)).rounded(FILL_RADIUS).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+    if (e.click_count > 1)
+      return;
+    if (isOpen || r.isCollapsed)
+      p.collapse(r.id, isOpen, cx, e.modifiers.alt);
+    else
+      p.select(r.id, cx);
+  })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex12().children(sourceLine ? [sourceLine] : []).child(v_flex12().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, isInert, titleEnd)))));
 }
-function titlePillEl(r, p, isPressable, text) {
-  return h_flex15().id(`title press ${r.id}`).flex_1().min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).when(isPressable, (e) => e.active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt))).child(text);
-}
+var titleBoxEl = (r, text) => h_flex16().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
 var WIDEST_AGES = ["now", "00m"];
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
 `), p);
@@ -15968,14 +16031,15 @@ function sourceAgeEls(r, shown, swap, p, faint, isUnderTitle) {
   const swapped = (el) => swap?.isAgeSwapped ? swapFadeEl(swap, el) : el;
   const { opens } = shown;
   const source = shown.source === undefined ? [] : [
-    div27().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isUnderTitle, (e) => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET)).truncate().text_ellipsis_middle().text_color(faint).when(opens !== undefined, (e) => e.hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((_e, cx) => {
+    div28().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isUnderTitle, (e) => e.max_w(p.rowTextRoom * SOURCE_SHARE).ml(INSET)).truncate().text_ellipsis_middle().text_color(faint).when(opens !== undefined, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
       cx.stop_propagation();
-      if (opens !== undefined)
+      const isSecondClick = e.click_count > 1;
+      if (!isSecondClick && opens !== undefined)
         p.open(opens, cx);
     })).child(shown.source)
   ];
   const age = shown.age === null ? [] : [
-    div27().id(`age ${r.id}`).flex_none().when(shown.source === undefined && !isUnderTitle, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`)
+    div28().id(`age ${r.id}`).flex_none().when(shown.source === undefined && !isUnderTitle, (a) => a.ml(INSET)).text_color(faint).child(shown.source === undefined ? shown.age : `${DOT}${shown.age}`)
   ];
   return [...source, ...age].map(swapped);
 }
@@ -16008,7 +16072,8 @@ function bodyEls(from, isSelected, p, isInert, titleEnd, warn) {
     isWarned ||= isFirstAnswer;
     end = l.part;
     const buttons = l.part === "answers" ? answers : buttonOf(l.optionId);
-    return [...warning ? [warning] : [], bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)];
+    const line = bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert);
+    return [...warning ? [warning] : [], line];
   });
   return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned };
 }
@@ -16046,14 +16111,14 @@ function panelEl(r, shown, m, p, isLeaving, titleEnd) {
     ...body.els,
     ...warning ? [warning] : [],
     ...under.length && controls.length ? [
-      div27().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex11().children(controls)))
+      div28().pt(gapOf(firstControl)).child(fitEl(controlsKey, p, v_flex12().children(controls)))
     ] : controls,
     ...under
   ];
   if (parts.length === 0)
     return [];
   const key = panelId(r.id);
-  return [panelFadeEl(r, m, p, v_flex11().id(key).on_size_change(p.sizeReport(key)).children(parts))];
+  return [panelFadeEl(r, m, p, v_flex12().id(key).on_size_change(p.sizeReport(key)).children(parts))];
 }
 var contentWidth = (r, p) => Math.max(0, p.rowTextRoom + MARK_W - r.depth * rowStep(r, p));
 var rowStep = (r, p) => r.tree ? p.step : MARK_W;
@@ -16077,9 +16142,9 @@ function underEls(r, from, m, p, above) {
 // src/paint-blocks.ts
 function prEl(b, p, isInert) {
   const { t } = p;
-  const title = h_flex16().items_start().child(div28().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div28().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
+  const title = h_flex17().items_start().child(div29().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div29().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
   const statusParts = (l) => [
-    ...p.isNarrow ? [div28().flex_none().text_color(t.muted).child(b.number)] : [],
+    ...p.isNarrow ? [div29().flex_none().text_color(t.muted).child(b.number)] : [],
     ...l.status ? [statusPartEl(l.status.text).text_color(colorOf(t, l.status.tone))] : [],
     ...l.unlisted.map((u) => statusPartEl(u).text_color(t.muted))
   ];
@@ -16089,40 +16154,40 @@ function prEl(b, p, isInert) {
     result: (f) => feedbackEl(f, t)
   });
   const warning = warningBoxEl(b.id, b.warning, p, (text) => lineEl(text, colorOf(t, "error"), 0).pt(CONTROL_GAP));
-  return v_flex12().pl(EDGE).pr(EDGE).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div28().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
+  return v_flex13().pl(EDGE).pr(EDGE).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div29().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex12().pl(EDGE).pr(EDGE).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex16().gap(CONTROL_GAP).items_center().child(div28().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex16().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.feedback, t)));
+  return v_flex13().pl(EDGE).pr(EDGE).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex17().gap(CONTROL_GAP).items_center().child(div29().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex17().flex_none().gap(CONTROL_GAP).children(b.buttons.map((x) => buttonEl(x, p, isInert)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.feedback, t)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
   if (fade === null)
     return [];
   const name = `count ${b.id}`;
-  const el = div28().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`);
+  const el = div29().id(name).text_color(p.t.muted).child(`${SEP}${fade.count}`);
   return [fadeEl(el, name, fade.opacity, fade, p)];
 }
 function headingEl(b, p, isInert) {
   if (b.isLabel)
     return labelEl2(b, p, isInert);
   const { t } = p;
-  const buttons = h_flex16().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
-  return h_flex16().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div28().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div28().flex_1()).when(b.aside !== undefined, (e) => e.child(div28().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div28().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div28().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+  const buttons = h_flex17().flex_none().gap(CONTROL_GAP).items_center().children(b.buttons.map((x) => buttonEl(x, p, isInert)));
+  return h_flex17().pl(EDGE).pr(EDGE).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).when(b.mark !== null, (e) => e.child(markEl(b.mark, t))).child(div29().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div29().flex_1()).when(b.aside !== undefined, (e) => e.child(div29().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div29().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div29().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 var countsEl = (counts, chevron, t) => {
-  const items = counts.items.map((c, n) => h_flex16().flex_none().children([
-    div28().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
+  const items = counts.items.map((c, n) => h_flex17().flex_none().children([
+    div29().flex_none().text_color(colorOf(t, c.mark.tone)).child(c.mark.text),
     statusPartEl(`${NO_BREAK_SPACE}${c.text}`).text_color(t.muted),
     ...n === counts.items.length - 1 ? [chevron] : []
   ]));
   const [first, ...rest] = items;
-  const head = h_flex16().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
+  const head = h_flex17().flex_wrap().min_w(0).children([...wordEls(counts.label, t.muted), first ?? chevron]);
   return partedEl([head, ...rest], t.muted);
 };
 function namedFoldEl(text, chevron, t) {
   const words = text.split(" ").filter((word) => word);
-  return h_flex16().flex_wrap().min_w(0).children([
+  return h_flex17().flex_wrap().min_w(0).children([
     ...wordEls(words.slice(0, -1).join(" "), t.muted),
     lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(t.muted), [chevron])
   ]);
@@ -16139,9 +16204,9 @@ function foldEl(b, p, isInert) {
   };
   const fold = b.kind === "fold" ? b : null;
   const chevronOf = (f) => foldChevronEl(t, { isOpen: f.isOpen, isLive: !isInert, level: "muted" });
-  const text = fold === null ? div28().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
-  const line = h_flex16().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt))).child(text);
-  return nestedEl(h_flex16(), `fold ${b.id}`, b.depth, p).pl(fold?.isAtEdge === true ? EDGE : TEXT_X).py(padOf(b)).items_start().child(line);
+  const text = fold === null ? div29().min_w(0).whitespace_normal().child(b.text) : fold.counts ? countsEl(fold.counts, chevronOf(fold), t) : namedFoldEl(b.text, chevronOf(fold), t);
+  const line = h_flex17().id(`fold press ${b.id}`).min_w(0).items_start().px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
+  return nestedEl(h_flex17(), `fold ${b.id}`, b.depth, p).pl(fold?.isAtEdge === true ? EDGE : TEXT_X).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -16170,25 +16235,25 @@ function blockEl(b, p) {
     const height = p.heights.get(b.id);
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0);
     const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, startsAt } : keepsButtonsFade;
-    return nestedEl(div28(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(EDGE).child(fieldEl(b.field, p, 0, isLeaving, opening));
+    return nestedEl(div29(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(EDGE).child(fieldEl(b.field, p, 0, isLeaving, opening));
   }
   if (b.kind === "note")
     return noteEl(b, p, (b.buttons ?? []).map((x) => buttonEl(x, p, isLeaving)));
   if (b.kind === "caption")
-    return div28().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text);
+    return div29().pl(EDGE).pr(EDGE).text_color(t.muted).child(b.text);
   if (b.kind === "banner")
     return bannerEl(b.banner, t, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.feedback, t) : null, b.after, b.areButtonsUnder === true);
-  return div28();
+  return div29();
 }
 
 // src/paint-screen.ts
 function rootScreenEl(t, onWidth) {
-  return v_flex13().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onWidth);
+  return v_flex14().id("inbox").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(TEXT).line_height(LINE).on_size_change(onWidth);
 }
 var topEls = ({ bar, tabs, otherTerminal, banners, note }, p) => [
   bar,
   ...tabs.length > 0 ? [fitEl("tabs", p, tabsEl(tabs, p))] : [],
-  fitEl("chrome", p, v_flex13().children(otherTerminal ? [otherTerminal] : []).children(banners.map((b) => bannerEl(b, p.t).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p.t))))
+  fitEl("chrome", p, v_flex14().children(otherTerminal ? [otherTerminal] : []).children(banners.map((b) => bannerEl(b, p.t).mt(EDGE))).when(note !== null, (e) => e.child(sessionNoteEl(note ?? "", p.t))))
 ];
 var screenEl = ({ root, focus, top, paint, onKey }, body) => root.when(focus !== null, (e) => focus ? e.track_focus(focus) : e).on_key_down((event, cx) => onKey(event.keystroke, cx)).children(topEls(top, paint)).child(body);
 var messageScreenEl = (args) => screenEl(args, args.message);
@@ -16369,9 +16434,17 @@ function renderInboxView(host, env, cx) {
     typing: isHelpShown ? null : rows ? rows.typing : pages.typingOn(page)
   };
   const listScroll = list ? host.scroll : null;
+  const takeKeys = (keysCx) => {
+    const field = isHelpShown ? null : host.input;
+    if (field)
+      field.state.focus();
+    else
+      host.takeKeys(keysCx);
+  };
   const paint = {
     t,
     mono,
+    takeKeys,
     press: (b, pressCx, isAll) => host.pressButton({ page, list }, b, { isKey: false, isAll: isAll === true }, pressCx),
     collapse: (id, isCollapsed, collapseCx, isAll) => list ? list.toggleCollapse(id, collapseCx) : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), collapseCx),
     select: (id, selectCx) => list ? list.selectRow(id, selectCx) : page.apply(titleClickEvents(page.ui, id, false, false), selectCx),
@@ -16522,13 +16595,7 @@ function renderInboxView(host, env, cx) {
     onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
     onListHeight: onSize(host, "listHeight", (s) => s.height),
     onListUse: listInput,
-    onListClick: (clickCx) => {
-      const field = isHelpShown ? null : host.input;
-      if (field)
-        field.state.focus();
-      else
-        host.takeKeys(clickCx);
-    }
+    onListClick: takeKeys
   });
   next.boxes.drew();
   next.insets.drew(now);

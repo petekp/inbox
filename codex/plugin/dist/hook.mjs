@@ -1057,15 +1057,19 @@ function quotedAsk(item) {
   return `"${item.ask}"${item.options.length > 0 ? `
 Options: ${item.options.join(" / ")}` : ""}`;
 }
+function questionBackMessage(item, answer) {
+  const about = item.kind === "task" ? "this task you left for me" : "this question you asked me";
+  return `About ${about}:
+${quotedAsk(item)}
+
+My question about it: ${answer}`;
+}
 var messages = {
   /**
    * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
    * The person's text comes last, so line breaks in it cannot run into the quoted ask.
    */
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
-${quotedAsk(item)}
-
-My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
+  answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
@@ -1077,7 +1081,7 @@ ${quotedAsk(item)}`,
 \`\`\`
 ${command}
 \`\`\``,
-  taskReply: (item, words3) => `Re the task you left for me, "${item.ask}": ${words3}`,
+  taskReply: (item, words3) => isQuestionBack(words3) ? questionBackMessage(item, words3) : `Re the task you left for me, "${item.ask}": ${words3}`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join("\n")}`,
   /**
@@ -1812,6 +1816,7 @@ var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 
 // ../core/domain/ledger-expiry.ts
 var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var EXPIRED_FULL = "expired: too many open items";
@@ -1819,6 +1824,11 @@ function expiredReason(outcome) {
   if (outcome === EXPIRED_STALE) return `: no answer after ${STALE_AFTER} replies`;
   if (outcome === EXPIRED_FULL) return ": too many items were open";
   return "";
+}
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
+function withPersonTurn(ledger) {
+  const earlier = ledger.personTurns.filter((t) => t !== ledger.turn);
+  return { ...ledger, personTurns: [...earlier, ledger.turn].slice(-KEPT_PERSON_TURNS) };
 }
 
 // ../core/domain/reply-parse.ts
@@ -2101,6 +2111,7 @@ var EMPTY = {
   prOrder: null,
   nextId: 1,
   turn: 0,
+  personTurns: [],
   batchTurn: 0,
   updates: 0
 };
@@ -2122,6 +2133,8 @@ function upgradeLedger(ledger) {
     ...rest,
     prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
     updates,
+    // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
+    personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
     findings: [...rest.findings ?? [], ...notes ?? []],
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
@@ -4793,6 +4806,18 @@ function flattenConversation(turns) {
   }
   return kept.reverse().join(NL4);
 }
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
+function isAgentMessage(person) {
+  const text3 = person ?? "";
+  const typed = text3.replace(AGENT_MESSAGE, "");
+  return typed !== text3 && typed.replace(PASTE_TAG, "").trim() === "";
+}
 
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(
@@ -6764,9 +6789,9 @@ function cleared(s) {
     lastOverviewCallAt: null
   };
 }
-function notePrompt(host, s, text3, isOpen2, delegate) {
+function notePrompt(host, s, text3, isOpen2, delegate, isFromPerson = true) {
   const matched = matchSent(s, text3);
-  const r = recordPrompt(host, startTurn(matched.state), text3, isOpen2, matched.sentBy, "prompt", delegate);
+  const r = recordPrompt(host, startTurn(matched.state), text3, isOpen2, matched.sentBy, "prompt", delegate, isFromPerson);
   return { ...r, sentBy: matched.sentBy };
 }
 function matchSent(s, text3) {
@@ -6849,9 +6874,11 @@ function startTurn(s) {
   const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
   return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, current, text3, isOpen2, sentBy, personSource, delegate) {
+function recordPrompt(host, current, text3, isOpen2, sentBy, personSource, delegate, isFromPerson = true) {
   const s = withoutCutOffTurn(current);
-  const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const isPersonTurn = sentBy !== null || isFromPerson && !isAgentMessage(text3);
+  const counted = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
   const r = promptNotes(
     host,
     ledger,
@@ -7414,7 +7441,13 @@ function isTabOpen(s, now) {
   return now - s.tabSeenAt < TAB_OPEN_MS;
 }
 function notePrompt2(s, text3, now, delegate = null) {
-  return notePrompt(CODEX2, s, text3, isTabOpen(s, now), delegate);
+  return notePrompt(CODEX2, s, text3, isTabOpen(s, now), delegate, false);
+}
+var PERSON_TRIGGERS = /* @__PURE__ */ new Set(["composer", "edit_user_message", "remote_ios"]);
+function withTypedTurn(s, turnId, trigger) {
+  const isTyped = turnId !== void 0 && s.typedTurn === turnId;
+  const isPersonTurn = isTyped && trigger !== null && PERSON_TRIGGERS.has(trigger);
+  return isPersonTurn ? { ...s, ledger: withPersonTurn(s.ledger) } : s;
 }
 function patchFiles(patch) {
   return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
@@ -8602,11 +8635,24 @@ function turnEventOf(line) {
     return null;
   }
 }
+function triggerOf(row) {
+  const attribution = record(record(row.payload).turn_attribution);
+  return textOf3(attribution.parent_turn_id) === "" ? textOf3(attribution.turn_trigger) || null : null;
+}
 function turnOf(lines, turnId) {
-  const none = { dialogs: [], commands: [], plan: null, texts: [], unran: [], unranDelegates: [] };
+  const none = {
+    trigger: null,
+    dialogs: [],
+    commands: [],
+    plan: null,
+    texts: [],
+    unran: [],
+    unranDelegates: []
+  };
   try {
     const byTurn = /* @__PURE__ */ new Map();
     const newTurn = () => ({
+      trigger: null,
       dialogs: [],
       executions: [],
       calls: /* @__PURE__ */ new Map(),
@@ -8631,7 +8677,7 @@ function turnOf(lines, turnId) {
       if (row.type === "event_msg" && p.type === "task_started" && p.turn_id) {
         current = p.turn_id;
         newest2 = current;
-        if (!byTurn.has(current)) byTurn.set(current, newTurn());
+        if (!byTurn.has(current)) byTurn.set(current, { ...newTurn(), trigger: triggerOf(row) });
         continue;
       }
       const turn2 = byTurn.get(current) ?? newTurn();
@@ -8680,6 +8726,7 @@ function turnOf(lines, turnId) {
     if (!turn) return none;
     const unran = unranCalls(turn.rows);
     return {
+      trigger: turn.trigger,
       dialogs: turn.dialogs.filter((d) => d.questions.length > 0),
       commands: turn.executions.length > 0 ? turn.executions : turn.called,
       plan: turn.plan,
@@ -9037,7 +9084,9 @@ async function handleHook(input, deps) {
           input.turn_id
         );
         const isTyped = r.sentBy === null;
-        return isTyped ? messageTyped(started, now()) : started;
+        if (!isTyped) return started;
+        const isUntagged = input.turn_id !== void 0 && !isAgentMessage(input.prompt ?? "");
+        return messageTyped(isUntagged ? { ...started, typedTurn: input.turn_id } : started, now());
       });
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
@@ -9110,7 +9159,7 @@ async function handleHook(input, deps) {
           () => null
         )
       ]);
-      const { dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id);
+      const { trigger, dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id);
       const reply = turnReply(texts, input.last_assistant_message ?? "");
       const withHistory = await readHistoryAhead(() => before, tail);
       const lines = dialogs.flatMap((d) => dialogLines(d));
@@ -9127,7 +9176,13 @@ async function handleHook(input, deps) {
         );
         const withDelegates = inHerdr ? statusChanged(waited, (o) => delegatesSettled(o, inHerdr, now())) : waited;
         const withPlace = folder && git ? placed(withDelegates, folder, git) : withDelegates;
-        const ended = withCoveredTurn(noteHook(turnEnded(endTurn2(withPlace, reply, now()), now()), "stop", now()));
+        const ended = withCoveredTurn(
+          noteHook(
+            turnEnded(endTurn2(withTypedTurn(withPlace, input.turn_id, trigger), reply, now()), now()),
+            "stop",
+            now()
+          )
+        );
         return plan === null ? ended : { ...ended, hostTasks: plan };
       });
       if (needsUpdate(written)) deps.startUpdate(id);

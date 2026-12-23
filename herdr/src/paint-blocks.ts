@@ -238,7 +238,11 @@ function foldEl(b: Extract<Block, { kind: 'fold' | 'more' }>, p: Paint, isInert:
     .rounded(FILL_RADIUS)
     .text_color(t.muted)
     .accessibility_label(b.text)
-    .when(!isInert, e => e.active(s => s.bg(pressedFillOf(t))).on_click((e, cx) => p.press(press, cx, e.modifiers.alt)))
+    .when(!isInert, e =>
+      e
+        .active(s => s.bg(pressedFillOf(t)))
+        .on_click((e, cx) => (e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))),
+    )
     .child(text)
 
   return nestedEl(h_flex(), `fold ${b.id}`, b.depth, p)

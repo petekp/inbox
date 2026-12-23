@@ -309,6 +309,8 @@ export type Paint = {
   /** `isAll` is set while Option is held, which folds or opens every fold of the tab when the button is a fold. */
   press: (b: Button, cx: Context, isAll?: boolean) => void
   select: (id: string, cx: Context) => void
+  /** Gives the keys where a click on the list does: to an open field, else to the look. */
+  takeKeys: (cx: Context) => void
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
   pick: (tab: ShownTab, cx: Context) => void

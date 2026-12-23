@@ -2438,7 +2438,9 @@ var ASKS_FOR_YES = /^\W*(?:(?:is it|are you|do i have your)\s+)?(?:ready|happy|g
 var GOES_WITH = /\bgo with\b|^\W*Go with\b/g;
 var REASON = /\s(?:now that|because)\s+([^,;:]+)$/i;
 var MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i;
-var LAST_CLAUSE = /\s(?:before|after|once|when|if|because|since|until|while|now that)\s+([^,;:]+)$/i;
+var BEFORE_MERGING = /\s(before\s+merging)\W*$/i;
+var GREEN_CLAUSE = /\s(?:after|once|when|if|since|because|now that)\s+((?!(?:no|not|none|nothing|neither|few|some|only)\b)(?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+green)\W*$/i;
+var ADDS_NO_REQUEST = [BEFORE_MERGING, GREEN_CLAUSE];
 var CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i;
 var requestText = (ask) => ask.replace(ASKS_FOR_YES, " ").replace(GOES_WITH, " ").replace(/\busing\b/gi, "with").replace(/\bpull request(s?)\b/gi, "PR$1").replace(/\bPRs?\s*#?(?=\d)/gi, "#");
 function withoutClause(text, opener) {
@@ -2460,7 +2462,8 @@ function repeatsDismissed(c, a) {
   const known = new Set([...dismissed, ...tellingWords(options.join(" "))]);
   const candidate = tellingWords(again);
   const isWhole = [...dismissed].every((w) => candidate.has(w));
-  const addsNothing = [...tellingWords(withoutClause(again, LAST_CLAUSE))].every((w) => known.has(w));
+  const request = ADDS_NO_REQUEST.reduce(withoutClause, again);
+  const addsNothing = [...tellingWords(request)].every((w) => known.has(w));
   return isWhole && addsNothing && rewordsRequest({ ask: first, options }, { ...a, ask: again });
 }
 function repeatsSettled(c, a) {
@@ -3191,11 +3194,15 @@ function quotedAsk(item) {
   return `"${item.ask}"${item.options.length > 0 ? `
 Options: ${item.options.join(" / ")}` : ""}`;
 }
-var messages = {
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
+function questionBackMessage(item, answer) {
+  const about = item.kind === "task" ? "this task you left for me" : "this question you asked me";
+  return `About ${about}:
 ${quotedAsk(item)}
 
-My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
+My question about it: ${answer}`;
+}
+var messages = {
+  answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
@@ -3207,7 +3214,7 @@ ${quotedAsk(item)}`,
 \`\`\`
 ${command}
 \`\`\``,
-  taskReply: (item, words) => `Re the task you left for me, "${item.ask}": ${words}`,
+  taskReply: (item, words) => isQuestionBack(words) ? questionBackMessage(item, words) : `Re the task you left for me, "${item.ask}": ${words}`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join(`
 `)}`,
@@ -5220,6 +5227,7 @@ function childrenCutOff(o, at) {
 var MAX_OPEN = 20;
 var MAX_FINDINGS = 30;
 var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var EXPIRED_FULL = "expired: too many open items";
@@ -5230,12 +5238,19 @@ function expiredReason(outcome) {
     return ": too many items were open";
   return "";
 }
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
+function withPersonTurn(ledger) {
+  const earlier = ledger.personTurns.filter((t) => t !== ledger.turn);
+  return { ...ledger, personTurns: [...earlier, ledger.turn].slice(-KEPT_PERSON_TURNS) };
+}
 var isAdded = (i) => i.from !== "record";
-function expireOpen(items, turn, now) {
-  const isStale = (i) => isAdded(i) && turn - i.turn > STALE_AFTER;
+function expireOpen(items, { turn, personTurns }, now) {
+  const personTurnsSince = (i) => personTurns.filter((t) => t > i.turn && t <= turn).length;
+  const isStale = (i) => isAdded(i) && personTurnsSince(i) > STALE_AFTER;
   const fresh = items.filter((i) => !isStale(i));
   const added = fresh.filter(isAdded);
-  const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)));
+  const passedOver = added.filter((i) => personTurnsSince(i) > CROWDED_AFTER);
+  const crowdedOut = new Set(passedOver.slice(0, Math.max(0, added.length - MAX_OPEN)));
   const expired = items.flatMap((i) => isStale(i) ? [closedRecord(i, { outcome: EXPIRED_STALE, how: "expired" }, now)] : crowdedOut.has(i) ? [closedRecord(i, { outcome: EXPIRED_FULL, how: "expired" }, now)] : []);
   return { kept: fresh.filter((i) => !crowdedOut.has(i)), expired };
 }
@@ -5867,6 +5882,7 @@ var EMPTY = {
   prOrder: null,
   nextId: 1,
   turn: 0,
+  personTurns: [],
   batchTurn: 0,
   updates: 0
 };
@@ -5888,6 +5904,7 @@ function upgradeLedger(ledger) {
     ...rest,
     prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
     updates,
+    personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
     findings: [...rest.findings ?? [], ...notes ?? []],
     closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
@@ -5947,7 +5964,7 @@ function systemText(host) {
 Input:
 - <open>: items still waiting on the person, as id | kind | label | ask | options | rec | design
 - <findings>: findings the agent recorded for the person to review later, outside the current task, each with an id
-- <decided>: items and findings the person already settled, and how. Never add one of these again as NEW, even when the reply asks it again in other words.
+- <decided>: items and findings the person already settled, and how. Never add one of these again as NEW when the reply asks the same thing in other words or gives a new reason for it. A question that asks about a different problem, or adds a wider scope or target the settled ask did not name, is new.
 - <person>: what the person just sent, and the commands they ran themselves: "$ cmd" for a shell command, with its output, and "/name" for a slash command
 - <activity>: what the agent did this turn (files edited, commands, URLs)
 - <reply>: what the agent said this turn, in order
@@ -10342,28 +10359,25 @@ function flattenConversation(turns) {
   }
   return kept.reverse().join(NL7);
 }
-var AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
-var count = (text, part) => text.split(part).length - 1;
-var isInAgentMessage = (text) => count(text, "<hc from=") > count(text, "</hc>");
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE2}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
 function isAgentMessage(person) {
   const text = person ?? "";
-  return text.includes("<hc from=") && text.replace(AGENT_MESSAGE, "").trim() === "";
+  const typed = text.replace(AGENT_MESSAGE, "");
+  return typed !== text && typed.replace(PASTE_TAG, "").trim() === "";
 }
 function personMessages(conversation) {
-  const messages = [];
-  let message = null;
-  for (const line of conversation.split(NL7)) {
-    if (line.startsWith("Person: ")) {
-      message = [line.slice("Person: ".length)];
-      messages.push(message);
-    } else if (message && isInAgentMessage(message.join(NL7)))
-      message.push(line);
-    else if (line.startsWith("Agent") || line === "(earlier conversation left out)")
-      message = null;
-    else
-      message?.push(line);
-  }
-  return messages.map((m) => m.join(NL7));
+  const [, ...messages] = `${NL7}${conversation}`.split(`${NL7}Person: `);
+  return messages.map((text) => {
+    const typed = text.replace(AGENT_MESSAGE, (message) => message.replace(/[^\n]/g, " "));
+    const agentAt = typed.indexOf(`${NL7}Agent`);
+    return agentAt === -1 ? text : text.slice(0, agentAt);
+  });
 }
 function conversationRead(conversation) {
   const [first = null, ...rest] = personMessages(conversation);
@@ -10659,7 +10673,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
     nextId += 1;
     added += 1;
   }
-  const { kept, expired } = expireOpen(items, turn, now);
+  const { kept, expired } = expireOpen(items, { turn, personTurns: ledger.personTurns }, now);
   closed.push(...expired);
   const askedBy = new Map;
   for (const a of u.asked) {
@@ -11071,9 +11085,15 @@ function recordClose(host, ledger, input, now, presses) {
     return unchanged(ledger, "Not closed: your record updated this question, and it stays open for the user.");
   const item = ledger.items.find((i) => i.id === id);
   const lateAsk = item || answer === "" ? null : agentClosedAsk(ledger, id);
-  const isAskedBack = (item ?? lateAsk) != null && answer !== "" && isQuestionBack(answer);
-  if (isAskedBack)
-    return unchanged(ledger, lateAsk ? "Not closed: the user asked a question back, so it keeps your earlier reason. Answer them in your reply, and close it when they decide." : "Not closed: the user asked a question back, so it stays open. Answer them in your reply, and close it when they decide.");
+  const askedBackItem = item ?? lateAsk;
+  const isAskedBack = askedBackItem != null && answer !== "" && isQuestionBack(answer);
+  if (isAskedBack) {
+    const isTask = askedBackItem.kind === "task";
+    const askedBack = isTask ? "asked a question back about this task" : "asked a question back";
+    const outcome = lateAsk ? "it keeps your earlier reason" : "it stays open";
+    const next = isTask ? "close the task once they do it" : "close it when they decide";
+    return unchanged(ledger, `Not closed: the user ${askedBack}, so ${outcome}. Answer them in your reply, and ${next}.`);
+  }
   const asked = [(item ?? lateAsk)?.ask ?? "", ...(item ?? lateAsk?.item)?.options ?? []].join(" ");
   const isDecisionToKeepOpen = answer !== "" && ABOUT_OPEN_OR_CLOSE.test(asked);
   if (!isDecisionToKeepOpen && STAYS_OPEN.test(answer || reason))
@@ -13132,7 +13152,10 @@ function isGuardedPress(ui, tab, id, by, now) {
 var withCursor = (ui, tab, cursor) => {
   const opened = ui.handOffOpened ?? null;
   const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id;
-  return { ...ui, selection: { ...ui.selection, [tab]: cursor }, handOffOpened: isLeft ? null : opened };
+  const isSecondClickDropped = cursor.guard?.by === "click" && ui.config.countsClicks;
+  const guard = isSecondClickDropped ? null : cursor.guard;
+  const selection = { ...ui.selection, [tab]: { ...cursor, guard } };
+  return { ...ui, selection, handOffOpened: isLeft ? null : opened };
 };
 function waitingFrom(waits, index) {
   const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
@@ -13926,6 +13949,8 @@ var ITEM_GAP_PT = 3 * SPACE_UNIT;
 var CHILD_GAP_PT = 2 * SPACE_UNIT;
 var HEAD_GAP_PT = 2 * SPACE_UNIT;
 var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
 var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
 var BUTTON_BORDER_PT = 1;
 var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
@@ -15985,7 +16010,12 @@ function statusHints(page, selectedId, isUnfolded, isCollapsed) {
 }
 
 // src/panel.ts
-var OMP_LOOK = { runningMarks: "frames", titleTint: "steps", undoClock: "session" };
+var OMP_LOOK = {
+  runningMarks: "frames",
+  titleTint: "steps",
+  undoClock: "session",
+  countsClicks: false
+};
 var NO_LOCAL = {
   focus: null,
   resuming: null,
@@ -16964,6 +16994,7 @@ function demoView(now, agent) {
       prOrder: null,
       nextId: 25,
       turn: 14,
+      personTurns: [],
       batchTurn: 14,
       updates: 14
     },
@@ -17343,9 +17374,9 @@ function cleared(s) {
     lastOverviewCallAt: null
   };
 }
-function notePrompt(host, s, text, isOpen, delegate) {
+function notePrompt(host, s, text, isOpen, delegate, isFromPerson = true) {
   const matched = matchSent(s, text);
-  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, "prompt", delegate);
+  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, "prompt", delegate, isFromPerson);
   return { ...r, sentBy: matched.sentBy };
 }
 function matchSent(s, text) {
@@ -17421,9 +17452,11 @@ function startTurn(s) {
   const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
   return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, current, text, isOpen, sentBy, personSource, delegate) {
+function recordPrompt(host, current, text, isOpen, sentBy, personSource, delegate, isFromPerson = true) {
   const s = withoutCutOffTurn(current);
-  const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const isPersonTurn = sentBy !== null || isFromPerson && !isAgentMessage(text);
+  const counted = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
   const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions), delegate);
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}
 
@@ -23556,6 +23589,7 @@ function turnHandlers(context, sessions) {
   const clears = new Map;
   const cwds = new Map;
   const startedIds = new Set;
+  const typedIds = new Set;
   const followMove = (ctx) => {
     const id = sessionIdOf2(ctx);
     const cwd = ctx.cwd;
@@ -23573,11 +23607,14 @@ function turnHandlers(context, sessions) {
     let notes = [];
     let arrival;
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD);
+    const isTyped = typedIds.has(id);
     const written = await change(id, (s) => {
       const before = finishedReply === null ? s : turnStarted(endedTurn(id, s, finishedReply, at, { hostTasks }), at);
-      const r = notePrompt(OMP2, before, text, openPanels.has(id), delegate);
+      const r = notePrompt(OMP2, before, text, openPanels.has(id), delegate, isTyped);
       notes = r.notes;
       arrival = r.sentBy?.deliveryId;
+      if (r.sentBy === null)
+        typedIds.delete(id);
       return r.state;
     });
     await markArrived(ompCommandStore(dir, id, deps.now, () => reportCounts(id)), arrival);
@@ -23652,6 +23689,7 @@ function turnHandlers(context, sessions) {
       });
     prepared.delete(id);
     cwds.delete(id);
+    typedIds.delete(id);
     if (noted?.id === id)
       noted = null;
     if (agentTexts?.id === id)
@@ -23699,6 +23737,7 @@ function turnHandlers(context, sessions) {
     if (isUnattended(ctx) || event.source !== "interactive")
       return;
     const at = deps.now();
+    typedIds.add(sessionIdOf2(ctx));
     await change(sessionIdOf2(ctx), (s) => messageTyped(s, at)).catch(() => {
       return;
     });
@@ -23841,6 +23880,7 @@ function turnHandlers(context, sessions) {
       noted = null;
     if (agentTexts?.id === id)
       agentTexts = null;
+    typedIds.delete(id);
     context.openDialogs.delete(id);
     context.uiStates.delete(id);
     await change(id, (s) => ({ ...cleared(s), sent: [], heldRows: [], ui: null })).catch(() => {

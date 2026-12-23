@@ -197,6 +197,7 @@ test('Asks lists the newest reply first and keeps each older reply in the order 
     ledger: {
       ...s.ledger,
       turn: 3,
+      personTurns: [],
       batchTurn: 3,
       nextId: 6,
       items: [
@@ -226,6 +227,7 @@ test('the tab lists Asks in the mod’s order, numbers only the questions a type
     ledger: {
       ...s.ledger,
       turn: 2,
+      personTurns: [],
       batchTurn: 2,
       nextId: 6,
       items: [

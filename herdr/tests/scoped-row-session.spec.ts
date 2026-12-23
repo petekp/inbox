@@ -5,7 +5,7 @@ import type { RowBlock } from '../src/blocks'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { RowClock } from '../src/row-clock'
 
-test('Herdr scoped rows name their session once, beside the age or under the title in a narrow pane, and truncate a long one', async () => {
+test('Herdr scoped rows name their session once, beside the age or under the title in a narrow pane, truncate a long one, and keep a press on it from the row', async () => {
   const now = 50_000
   const metaKey = sessionKeyOf('herdr', 'local', 's-meta')
   const domKey = sessionKeyOf('herdr', 'local', 's-dom')
@@ -114,6 +114,9 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
   expect(source?.text).toBe('Catalog · Very Long Delegate Worker Name')
   expect(source?.style.isTruncated).toBe(true)
   expect(source?.style.maxW).toBeLessThanOrEqual(320 / 3)
+  let isStopped = false
+  source?.mouseDown?.({}, { stop_propagation: () => (isStopped = true) } as never)
+  expect(isStopped).toBe(true)
   expect(age?.style.isTruncated).not.toBe(true)
   expect(age?.text?.trim()).toBe(`· ${wrkRow.age}`)
 

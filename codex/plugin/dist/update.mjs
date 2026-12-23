@@ -336,8 +336,8 @@ function duration(ms) {
 function ago(ms) {
   return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
 }
-function plural(count2, one, many) {
-  return `${count2} ${count2 === 1 ? one : many}`;
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
 }
 function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" });
@@ -381,10 +381,10 @@ function answerIndex(docs) {
     const terms = searchTerms(`${d.ask} ${d.answer}`);
     const counts = /* @__PURE__ */ new Map();
     for (const t of terms) counts.set(t, (counts.get(t) ?? 0) + 1);
-    for (const [t, count2] of counts) {
+    for (const [t, count] of counts) {
       const list = postings.get(t);
-      if (list) list.push([n, count2]);
-      else postings.set(t, [[n, count2]]);
+      if (list) list.push([n, count]);
+      else postings.set(t, [[n, count]]);
     }
     return terms.length;
   });
@@ -402,9 +402,9 @@ function rankedEarlier(index, question, skip, top) {
     const weight = Math.log(1 + (n - posted.length + 0.5) / (posted.length + 0.5));
     reachable += weight * (K1 + 1);
     const isWord = /[a-z]/.test(term);
-    for (const [doc, count2] of posted) {
+    for (const [doc, count] of posted) {
       const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
-      const added = weight * count2 * (K1 + 1) / (count2 + K1 * norm);
+      const added = weight * count * (K1 + 1) / (count + K1 * norm);
       scores.set(doc, (scores.get(doc) ?? 0) + added);
       if (isWord) letterScores.set(doc, (letterScores.get(doc) ?? 0) + added);
     }
@@ -960,7 +960,9 @@ var ASKS_FOR_YES = /^\W*(?:(?:is it|are you|do i have your)\s+)?(?:ready|happy|g
 var GOES_WITH = /\bgo with\b|^\W*Go with\b/g;
 var REASON = /\s(?:now that|because)\s+([^,;:]+)$/i;
 var MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i;
-var LAST_CLAUSE = /\s(?:before|after|once|when|if|because|since|until|while|now that)\s+([^,;:]+)$/i;
+var BEFORE_MERGING = /\s(before\s+merging)\W*$/i;
+var GREEN_CLAUSE = /\s(?:after|once|when|if|since|because|now that)\s+((?!(?:no|not|none|nothing|neither|few|some|only)\b)(?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+green)\W*$/i;
+var ADDS_NO_REQUEST = [BEFORE_MERGING, GREEN_CLAUSE];
 var CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i;
 var requestText = (ask) => ask.replace(ASKS_FOR_YES, " ").replace(GOES_WITH, " ").replace(/\busing\b/gi, "with").replace(/\bpull request(s?)\b/gi, "PR$1").replace(/\bPRs?\s*#?(?=\d)/gi, "#");
 function withoutClause(text3, opener) {
@@ -983,7 +985,8 @@ function repeatsDismissed(c, a) {
   const known = /* @__PURE__ */ new Set([...dismissed, ...tellingWords(options.join(" "))]);
   const candidate = tellingWords(again2);
   const isWhole = [...dismissed].every((w) => candidate.has(w));
-  const addsNothing = [...tellingWords(withoutClause(again2, LAST_CLAUSE))].every((w) => known.has(w));
+  const request = ADDS_NO_REQUEST.reduce(withoutClause, again2);
+  const addsNothing = [...tellingWords(request)].every((w) => known.has(w));
   return isWhole && addsNothing && rewordsRequest({ ask: first, options }, { ...a, ask: again2 });
 }
 function repeatsSettled(c, a) {
@@ -1370,15 +1373,19 @@ function quotedAsk(item) {
   return `"${item.ask}"${item.options.length > 0 ? `
 Options: ${item.options.join(" / ")}` : ""}`;
 }
+function questionBackMessage(item, answer) {
+  const about = item.kind === "task" ? "this task you left for me" : "this question you asked me";
+  return `About ${about}:
+${quotedAsk(item)}
+
+My question about it: ${answer}`;
+}
 var messages = {
   /**
    * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
    * The person's text comes last, so line breaks in it cannot run into the quoted ask.
    */
-  answer: (item, answer) => isQuestionBack(answer) ? `About this question you asked me:
-${quotedAsk(item)}
-
-My question about it: ${answer}` : `Re "${item.ask}": ${answer}`,
+  answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
@@ -1390,7 +1397,7 @@ ${quotedAsk(item)}`,
 \`\`\`
 ${command}
 \`\`\``,
-  taskReply: (item, words3) => `Re the task you left for me, "${item.ask}": ${words3}`,
+  taskReply: (item, words3) => isQuestionBack(words3) ? questionBackMessage(item, words3) : `Re the task you left for me, "${item.ask}": ${words3}`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join("\n")}`,
   /**
@@ -2545,6 +2552,7 @@ var RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS;
 // ../core/domain/ledger-expiry.ts
 var MAX_OPEN = 20;
 var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var EXPIRED_FULL = "expired: too many open items";
@@ -2553,12 +2561,15 @@ function expiredReason(outcome) {
   if (outcome === EXPIRED_FULL) return ": too many items were open";
   return "";
 }
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 var isAdded = (i) => i.from !== "record";
-function expireOpen(items, turn, now) {
-  const isStale = (i) => isAdded(i) && turn - i.turn > STALE_AFTER;
+function expireOpen(items, { turn, personTurns }, now) {
+  const personTurnsSince = (i) => personTurns.filter((t) => t > i.turn && t <= turn).length;
+  const isStale = (i) => isAdded(i) && personTurnsSince(i) > STALE_AFTER;
   const fresh = items.filter((i) => !isStale(i));
   const added = fresh.filter(isAdded);
-  const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)));
+  const passedOver = added.filter((i) => personTurnsSince(i) > CROWDED_AFTER);
+  const crowdedOut = new Set(passedOver.slice(0, Math.max(0, added.length - MAX_OPEN)));
   const expired = items.flatMap(
     (i) => isStale(i) ? [closedRecord(i, { outcome: EXPIRED_STALE, how: "expired" }, now)] : crowdedOut.has(i) ? [closedRecord(i, { outcome: EXPIRED_FULL, how: "expired" }, now)] : []
   );
@@ -3137,6 +3148,7 @@ var EMPTY = {
   prOrder: null,
   nextId: 1,
   turn: 0,
+  personTurns: [],
   batchTurn: 0,
   updates: 0
 };
@@ -3153,6 +3165,8 @@ function upgradeLedger(ledger) {
     ...rest,
     prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
     updates,
+    // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
+    personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
     findings: [...rest.findings ?? [], ...notes ?? []],
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
@@ -3208,7 +3222,7 @@ function systemText(host) {
 Input:
 - <open>: items still waiting on the person, as id | kind | label | ask | options | rec | design
 - <findings>: findings the agent recorded for the person to review later, outside the current task, each with an id
-- <decided>: items and findings the person already settled, and how. Never add one of these again as NEW, even when the reply asks it again in other words.
+- <decided>: items and findings the person already settled, and how. Never add one of these again as NEW when the reply asks the same thing in other words or gives a new reason for it. A question that asks about a different problem, or adds a wider scope or target the settled ask did not name, is new.
 - <person>: what the person just sent, and the commands they ran themselves: "$ cmd" for a shell command, with its output, and "/name" for a slash command
 - <activity>: what the agent did this turn (files edited, commands, URLs)
 - <reply>: what the agent said this turn, in order
@@ -3405,8 +3419,8 @@ function checkCounts(pr) {
   for (const c of pr.checks) counts[c.bucket] += 1;
   return counts;
 }
-function threadsWaiting(count2) {
-  return `${count2} ${count2 === 1 ? "thread" : "threads"} waiting on you`;
+function threadsWaiting(count) {
+  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
 }
 function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
@@ -3604,7 +3618,7 @@ var ROW_COPY = {
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
   relevantFile: "Relevant file: ",
-  allOptions: (count2) => `All ${count2} options`,
+  allOptions: (count) => `All ${count} options`,
   undo: "Undo",
   reopen: "Reopen"
 };
@@ -4216,8 +4230,8 @@ function herdrTokens(ledger, stop, view, dialogs) {
   };
   const focus = input.focus ? clipLabel(input.focus, HERDR_VALUE_CHARS) : null;
   const counts = ROW_TABS.map((t) => {
-    const count2 = view[t.id].count;
-    return [COUNT_TOKENS[t.id], stop || count2 === 0 ? null : String(count2)];
+    const count = view[t.id].count;
+    return [COUNT_TOKENS[t.id], stop || count === 0 ? null : String(count)];
   });
   return {
     [STATUS_TOKEN]: statusLine(stop, dialogs, input) || null,
@@ -5342,19 +5356,19 @@ function changedRankedPrs(order, prs) {
 function prOrderView(order, drawn, presses, shownSince) {
   const title = prOrderText(order, drawn, presses.now);
   if (!order || title === null) return null;
-  const count2 = changedRankedPrs(order, openPrViews(drawn)).length;
+  const count = changedRankedPrs(order, openPrViews(drawn)).length;
   const row = lastPressOf(presses, RANK_AGAIN_ID);
   const last = row.last;
   const isPressShownHere = last !== void 0 && (row.pressing !== null || isShownSince(last.at, shownSince));
   const isForThisOrder = last !== void 0 && last.at >= order.at;
-  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count2 === 0;
-  const isChangedShown = count2 > 0 || isPressShownHere;
+  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count === 0;
+  const isChangedShown = count > 0 || isPressShownHere;
   return {
     title,
     why: order.why,
     changed: isChangedShown ? {
-      text: count2 > 0 ? `${count2} ${count2 === 1 ? "PR" : "PRs"} changed since` : null,
-      actions: count2 > 0 ? prOrderActions(row) : [],
+      text: count > 0 ? `${count} ${count === 1 ? "PR" : "PRs"} changed since` : null,
+      actions: count > 0 ? prOrderActions(row) : [],
       showsPress
     } : null
   };
@@ -5475,25 +5489,25 @@ function flattenConversation(turns) {
   }
   return kept.reverse().join(NL6);
 }
-var AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
-var count = (text3, part) => text3.split(part).length - 1;
-var isInAgentMessage = (text3) => count(text3, "<hc from=") > count(text3, "</hc>");
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE2}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
 function isAgentMessage(person) {
   const text3 = person ?? "";
-  return text3.includes("<hc from=") && text3.replace(AGENT_MESSAGE, "").trim() === "";
+  const typed = text3.replace(AGENT_MESSAGE, "");
+  return typed !== text3 && typed.replace(PASTE_TAG, "").trim() === "";
 }
 function personMessages(conversation) {
-  const messages2 = [];
-  let message = null;
-  for (const line of conversation.split(NL6)) {
-    if (line.startsWith("Person: ")) {
-      message = [line.slice("Person: ".length)];
-      messages2.push(message);
-    } else if (message && isInAgentMessage(message.join(NL6))) message.push(line);
-    else if (line.startsWith("Agent") || line === "(earlier conversation left out)") message = null;
-    else message?.push(line);
-  }
-  return messages2.map((m) => m.join(NL6));
+  const [, ...messages2] = `${NL6}${conversation}`.split(`${NL6}Person: `);
+  return messages2.map((text3) => {
+    const typed = text3.replace(AGENT_MESSAGE, (message) => message.replace(/[^\n]/g, " "));
+    const agentAt = typed.indexOf(`${NL6}Agent`);
+    return agentAt === -1 ? text3 : text3.slice(0, agentAt);
+  });
 }
 function conversationRead(conversation) {
   const [first = null, ...rest] = personMessages(conversation);
@@ -5697,7 +5711,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
     nextId += 1;
     added += 1;
   }
-  const { kept, expired } = expireOpen(items, turn, now);
+  const { kept, expired } = expireOpen(items, { turn, personTurns: ledger.personTurns }, now);
   closed.push(...expired);
   const askedBy = /* @__PURE__ */ new Map();
   for (const a of u.asked) {
@@ -8340,7 +8354,7 @@ async function askStatus(ask, retryFor = () => null) {
 // ../core/domain/status-prompt-goal.ts
 var NO_OPEN_WORK = "no open work";
 var NEXT_MARK = "next";
-var tooBigMark = (count2, room) => `too big, ${count2} subjects, room for ${room}`;
+var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
 function nextGoalAsk(o) {
   if (o?.goal?.metAt == null)
     return `No goal is set. What is the work for? Write GOAL for the outcome the subjects open after this exchange most likely lead to, with a finish line: one open fix leads to shipping it. When the open work is unrelated, write GOAL only for a piece that leads: one the person named as what they want done, or the work the reply recommends doing next. A goal that only groups unrelated work, such as "App improvements delivered" over a library bump, a test fix and a new screen, is no goal. Write GOAL: - only when no subject is open after this exchange, when the open work is unrelated and no piece of it leads, or when the only outcome the open work leads to is a goal in <removed>.`;

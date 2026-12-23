@@ -211,14 +211,14 @@ type Reply = {
   onExit: () => void
 }
 
-export function ActionButton({ action, isBlocked }: { action: RowAction; isBlocked: () => boolean }) {
+export function ActionButton({ action }: { action: RowAction }) {
   return (
     <button
       type="button"
       class={`${keyClass(action.emphasis)}${action.isDismiss ? ' dismiss' : ''}${action.isOut ? ' out' : ''}`}
-      disabled={isBlocked() || action.isOut === true}
+      disabled={action.isOut === true}
       onClick={e => {
-        if (!isBlocked() && !action.isOut) action.run(inputOf(e))
+        if (!action.isOut) action.run(inputOf(e))
       }}
     >
       {action.icon ? <Icon name={action.icon} /> : null}
@@ -240,7 +240,6 @@ export function RowActions({
   keys,
   more,
   reply,
-  isBlocked,
   followsAnswers = false,
   part = {},
 }: {
@@ -248,7 +247,6 @@ export function RowActions({
   more: RowAction[]
   reply: Reply | null
   followsAnswers?: boolean
-  isBlocked: () => boolean
   /** The attributes that place the actions as a part of an open row, `partGap` under the part above. */
   part?: Record<string, unknown>
 }) {
@@ -283,12 +281,12 @@ export function RowActions({
       {keys.length + more.length > 0 ? (
         <div class={followsAnswers ? 'keys follows-answers' : 'keys'}>
           {keys.map(action => (
-            <ActionButton action={action} isBlocked={isBlocked} />
+            <ActionButton action={action} />
           ))}
           {more.length > 0 ? (
             <div class="follow-ups">
               {more.map(action => (
-                <ActionButton action={action} isBlocked={isBlocked} />
+                <ActionButton action={action} />
               ))}
             </div>
           ) : null}

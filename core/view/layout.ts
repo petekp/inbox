@@ -45,6 +45,15 @@ export const LIST_MARGIN_PT = SPACE_UNIT
 /** Text to the buttons under it, and one button to the next. */
 export const CONTROL_GAP_PT = 2 * SPACE_UNIT
 
+/**
+ * How far past its own edge a button or a reply field of an open row keeps a click from folding the row: half the gap
+ * between two buttons, so their reaches meet and a near miss between them does nothing.
+ */
+export const CONTROL_REACH_PT = CONTROL_GAP_PT / 2
+
+/** The same above and below an answer: half of `ITEM_GAP_PT`, the gap between two stacked answers. */
+export const ANSWER_REACH_PT = ITEM_GAP_PT / 2
+
 /** The side padding inside a pill button, from its border to its label. */
 export const BUTTON_PAD_X_PT = 3 * SPACE_UNIT
 

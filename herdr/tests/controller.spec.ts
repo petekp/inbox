@@ -111,13 +111,12 @@ test('each tab keeps its own cursor', async () => {
   expect(selectedIn(panel.panel.blocks)).toBe('d13')
 })
 
-test('a click that opens a row guards that row’s buttons for PRESS_GUARD_MS', async () => {
+test('a separate click presses a button on a row a click just opened, and the second click of a double-click presses none', async () => {
   const panel = await opened()
   panel.click(nodeOf(panel, 'row d13'))
   const explain = () => buttonOf(panel, 'd13', 'Explain')
-  panel.click(explain())
+  panel.click(explain(), {}, 2)
   expect(panel.panel.page.queue.outs).toEqual([])
-  later(PRESS_GUARD_MS + 1)
   panel.click(explain())
   expect(panel.panel.page.queue.outs.map(o => o.rowId)).toEqual(['d13'])
 })

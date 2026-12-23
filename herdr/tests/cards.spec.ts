@@ -15,6 +15,7 @@ import {
   found,
   keyOf,
   later,
+  nameOn,
   now,
   openByName,
   openedOn,
@@ -38,12 +39,14 @@ const shownRows = (panel: Panel, a: Agent) => {
 }
 const rowsOf = (panel: Panel, a: Agent) => shownRows(panel, a).length
 
-test("a press on a coordinator's header folds and opens its own rows, and leaves every other header in place", async () => {
+test("a press on a coordinator's header folds and opens its own rows, a second click in one place does nothing, and every other header stays in place", async () => {
   const panel = await openedOn(LEAD)
   toAll(panel)
   const count = rowsOf(panel, LEAD)
   expect(count).toBeGreaterThan(0)
   expect(rowsOf(panel, WORKER)).toBe(0)
+  panel.click(headerOf(panel, LEAD), {}, 2)
+  expect(rowsOf(panel, LEAD)).toBe(count)
   panel.click(headerOf(panel, LEAD))
   expect(rowsOf(panel, LEAD)).toBe(0)
   for (const a of [LEAD, WORKER]) expect(headerOf(panel, a).label).toStartWith('Unfold')
@@ -54,6 +57,8 @@ test("a press on a coordinator's header folds and opens its own rows, and leaves
 test("Open page on a folded card goes to that coordinator's page, and the card is still folded on the way back", async () => {
   const panel = await openedOn(LEAD)
   toAll(panel)
+  panel.click(nameOn(panel.paint(), WORKER), {}, 2)
+  expect(headerOf(panel, WORKER).label).toStartWith('Unfold')
   openByName(panel, WORKER)
   expect(panel.panel.page.key).toBe(keyOf(WORKER))
   toAll(panel)

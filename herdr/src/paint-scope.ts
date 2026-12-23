@@ -152,9 +152,15 @@ export function renderInboxView(
     typing: isHelpShown ? null : rows ? rows.typing : (runRows?.drawn.typing ?? pages.typingOn(page)),
   }
   const listScroll = list || runBlocks ? host.scroll : null
+  const takeKeys = (keysCx: Context) => {
+    const field = isHelpShown ? null : host.input
+    if (field) field.state.focus()
+    else host.takeKeys(keysCx)
+  }
   const paint: Paint = {
     t,
     mono,
+    takeKeys,
     press: (b, pressCx, isAll) => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, pressCx),
     collapse: (id, isCollapsed, rowCx, isAll) => {
       const rowList = listOf(drawnOn, id)
@@ -339,11 +345,7 @@ export function renderInboxView(
     onKey: (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
     onListHeight: onSize(host, 'listHeight', s => s.height),
     onListUse: listInput,
-    onListClick: clickCx => {
-      const field = isHelpShown ? null : host.input
-      if (field) field.state.focus()
-      else host.takeKeys(clickCx)
-    },
+    onListClick: takeKeys,
   })
   next.boxes.drew()
   next.insets.drew(now)
