@@ -9,6 +9,7 @@
     "agent:status": "bun tools/session.ts status",
     "agent:stop": "bun tools/session.ts stop",
     "start": "bun bridge/server.ts",
+    "open": "bun tools/open.ts",
     "fixture": "bun tools/fixture.ts",
     "test": "bun test tests"
   },

@@ -469,7 +469,7 @@ test('live view.ts wires openDialog, isSendHeld, isTrimmed, hooksTrust, cleaned 
     expect(fixture.view.banners.some(b => b.id === 'hooks-trust')).toBe(true)
     expect(fixture.view.banners.some(b => b.id === 'trimmed')).toBe(true)
 
-    const helpRes = await fetch(`${fixture.origin}/api/help?session=${encodeURIComponent(SCOPE_ALL_ID)}`)
+    const helpRes = await fixture.fetch(`/api/help?session=${encodeURIComponent(SCOPE_ALL_ID)}`)
     expect(helpRes.ok).toBe(true)
     const help = (await helpRes.json()) as Result<'loadHelp'>
     expect(help.version).toContain('Inbox v')
@@ -487,7 +487,7 @@ test('two agents in one Herdr tab keep their own names in the header and in the 
   const fixture = await startFixture({ sharedTab: true })
   try {
     expect(fixture.view.name).toBe('Release planning')
-    const res = await fetch(`${fixture.origin}/api/sessions`)
+    const res = await fixture.fetch(`/api/sessions`)
     const { entries } = (await res.json()) as Result<'loadSessions'>
     const names = entries.map(entry => entry.name)
     expect(names).toContain('Release planning')

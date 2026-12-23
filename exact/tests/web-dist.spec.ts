@@ -63,7 +63,7 @@ test('webDistStatus reports missing, ready, and stale web builds with clear rebu
 test('server returns 503 on missing web dist, serves older builds, and enforces schema 426 and headers', async () => {
   const fixture = await startFixture()
   try {
-    const home = await fetch(fixture.origin + '/')
+    const home = await fixture.fetch('/')
     expect(home.status).toBe(503)
     expect(home.headers.get(HELPER_HEADER)).toBe('1')
     expect(await home.text()).toContain('bun run build:web')
@@ -75,20 +75,20 @@ test('server returns 503 on missing web dist, serves older builds, and enforces 
     const ancient = new Date(Date.now() - 86_400_000)
     await utimes(indexPath, ancient, ancient)
 
-    const served = await fetch(fixture.origin + '/')
+    const served = await fixture.fetch('/')
     expect(served.status).toBe(200)
     expect(await served.text()).toContain('Old web build')
 
-    const current = await fetch(`${fixture.origin}/api/view?schema=${VIEW_SCHEMA}&session=${fixture.session}`)
+    const current = await fixture.fetch(`/api/view?schema=${VIEW_SCHEMA}&session=${fixture.session}`)
     expect(current.status).toBe(200)
     expect(current.headers.get(HELPER_HEADER)).toBe('1')
     expect(current.headers.get(VIEW_SCHEMA_HEADER)).toBe(String(VIEW_SCHEMA))
 
-    const gen1 = await fetch(`${fixture.origin}/api/view?session=${fixture.session}`)
+    const gen1 = await fixture.fetch(`/api/view?session=${fixture.session}`)
     expect(gen1.status).toBe(200)
     expect(gen1.headers.get(VIEW_SCHEMA_HEADER)).toBe('1')
 
-    const olderApp = await fetch(fixture.origin + '/api/view', {
+    const olderApp = await fixture.fetch('/api/view', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ schema: 2, session: fixture.session }),
@@ -101,7 +101,7 @@ test('server returns 503 on missing web dist, serves older builds, and enforces 
       supportedSchema: VIEW_SCHEMA,
     })
 
-    const olderWeb = await fetch(fixture.origin + '/api/view', {
+    const olderWeb = await fixture.fetch('/api/view', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'sec-fetch-mode': 'cors' },
       body: JSON.stringify({ schema: 2, session: fixture.session }),
@@ -114,7 +114,7 @@ test('server returns 503 on missing web dist, serves older builds, and enforces 
       supportedSchema: VIEW_SCHEMA,
     })
 
-    const newerClient = await fetch(fixture.origin + '/api/view', {
+    const newerClient = await fixture.fetch('/api/view', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ schema: VIEW_SCHEMA + 1, session: fixture.session }),
@@ -126,7 +126,7 @@ test('server returns 503 on missing web dist, serves older builds, and enforces 
       supportedSchema: VIEW_SCHEMA,
     })
 
-    const newerClientUnknownField = await fetch(fixture.origin + '/api/view', {
+    const newerClientUnknownField = await fixture.fetch('/api/view', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ schema: VIEW_SCHEMA + 1, session: fixture.session, futureField: ['x'] }),
@@ -138,7 +138,7 @@ test('server returns 503 on missing web dist, serves older builds, and enforces 
       supportedSchema: VIEW_SCHEMA,
     })
 
-    const olderClientRetiredField = await fetch(fixture.origin + '/api/view', {
+    const olderClientRetiredField = await fixture.fetch('/api/view', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ schema: 2, session: fixture.session, retiredField: true }),
@@ -150,7 +150,7 @@ test('server returns 503 on missing web dist, serves older builds, and enforces 
       supportedSchema: VIEW_SCHEMA,
     })
 
-    const currentUnknownField = await fetch(fixture.origin + '/api/view', {
+    const currentUnknownField = await fixture.fetch('/api/view', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ schema: VIEW_SCHEMA, session: fixture.session, unknownField: true }),

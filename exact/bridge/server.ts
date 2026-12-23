@@ -8,46 +8,13 @@ import { prepareLocal } from './local-actions'
 import { heartbeat } from './viewers'
 import { webDistMissingMessage, webDistStaleWarning, webDistStatus } from './web-dist'
 import { resolve, sep } from 'node:path'
-import { readFile } from 'node:fs/promises'
 import { submitPress, readReceipt } from './commands'
 import { sessionDirectory, selectedView } from './catalog'
-import { appRoot, runtimeRoot, webDistRoot } from '../tools/paths'
+import { accessRefusedPage, checkCaller, entranceOf, openBrowser } from './caller'
+import { localOrigins, origin, port } from './connection-settings'
+import { appRoot, webDistRoot } from '../tools/paths'
 
-const saved: unknown = await readFile(resolve(runtimeRoot, 'private-connection.json'), 'utf8').then(
-  text => JSON.parse(text),
-  error => {
-    if (error.code === 'ENOENT') return {}
-    throw error
-  },
-)
-if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Invalid private connection settings.')
-const raw = saved as Record<string, unknown>
-if (raw.origin !== undefined && typeof raw.origin !== 'string') throw new Error('The private origin must be a URL.')
-if (raw.user !== undefined && typeof raw.user !== 'string') throw new Error('The Tailscale owner must be a login name.')
-if (raw.port !== undefined && typeof raw.port !== 'number') throw new Error('The local port must be a number.')
-const settings = { origin: raw.origin, user: raw.user, port: raw.port }
-const port = Number(process.env.INBOX_PORT ?? settings.port ?? 8877)
-if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid local Inbox port.')
-const publicOrigin = process.env.INBOX_ORIGIN ?? settings.origin ?? `http://127.0.0.1:${port}`
-const origin = new URL(publicOrigin).origin
-const localOrigins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`])
-const expectedUser = process.env.INBOX_TAILSCALE_USER ?? settings.user ?? ''
 const dist = resolve(process.env.INBOX_DIST ?? webDistRoot)
-
-function authorize(request: Request) {
-  const requestOrigin = request.headers.get('origin')
-  const hostOrigin = new URL(request.url).origin
-  const isLocal = localOrigins.has(hostOrigin)
-  const isProxied =
-    request.headers.has('x-forwarded-for') ||
-    request.headers.has('x-forwarded-proto') ||
-    request.headers.has('tailscale-user-login')
-  const hasExpectedOrigin = requestOrigin === null || requestOrigin === origin || localOrigins.has(requestOrigin)
-  if (!hasExpectedOrigin || request.headers.get('sec-fetch-site') === 'cross-site') return false
-  if (isLocal && !isProxied) return true
-  const user = request.headers.get('tailscale-user-login')
-  return expectedUser !== '' && user === expectedUser
-}
 
 const json = (body: unknown, status = 200, extraHeaders: Record<string, string> = {}) =>
   Response.json(body, {
@@ -65,16 +32,14 @@ const server = Bun.serve({
   port,
   maxRequestBodySize: VIEW_REQUEST_BYTES + 1024,
   async fetch(request) {
-    if (!authorize(request)) return json({ error: 'This device cannot access this Inbox.' }, 403)
+    const entrance = entranceOf(request)
+    const isOpening = entrance === 'local' && request.method === 'POST' && new URL(request.url).pathname === '/open'
+    if (isOpening) return openBrowser(request)
+    const caller = await checkCaller(request, entrance)
+    if (!caller.ok) return caller.page === null ? json({ error: caller.error }, 403) : accessRefusedPage(caller.page)
     const url = new URL(request.url)
-    if (request.method === 'GET' && url.pathname === '/assets/runtime-origin.json') {
-      const isProxied =
-        request.headers.has('x-forwarded-for') ||
-        request.headers.has('x-forwarded-proto') ||
-        request.headers.has('tailscale-user-login')
-      const activeOrigin = localOrigins.has(url.origin) && !isProxied ? url.origin : origin
-      return json({ origin: activeOrigin })
-    }
+    if (request.method === 'GET' && url.pathname === '/assets/runtime-origin.json')
+      return json({ origin: caller.origin })
     if (request.method === 'GET' && url.pathname.startsWith('/api/artifacts/'))
       return artifactResponse(url.pathname.slice('/api/artifacts/'.length))
     if (request.method === 'POST' && url.pathname === '/api/local') {
@@ -188,6 +153,7 @@ const server = Bun.serve({
 
 console.log(`Inbox is listening at http://127.0.0.1:${server.port}`)
 console.log(`Client origin: ${origin}`)
+console.log('Open it on this Mac with: bun run open')
 console.log(`App sources: ${appRoot}`)
 console.log(`Web bundle: ${dist}`)
 const initialDist = await webDistStatus(dist, appRoot)

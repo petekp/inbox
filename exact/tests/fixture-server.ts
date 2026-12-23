@@ -3,7 +3,21 @@ import { closeSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Result } from '../app.contract'
-import { VIEW_SCHEMA } from '../wire-schema'
+import { startOpening } from '../bridge/browser-keys'
+import { HELPER_HEADER, VIEW_SCHEMA } from '../wire-schema'
+
+export type FixtureFetch = (
+  path: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string },
+) => Promise<Response>
+
+export async function openedBrowser(origin: string, root: string): Promise<string> {
+  const body = new URLSearchParams({ code: await startOpening(root) })
+  const response = await fetch(origin + '/open', { method: 'POST', body, headers: { origin: 'null' } })
+  const cookie = response.headers.get('set-cookie')?.split(';')[0]
+  if (!cookie) throw new Error(`The fixture gave no browser key: ${response.status}`)
+  return cookie
+}
 
 export async function startFixture(
   options: {
@@ -16,6 +30,7 @@ export async function startFixture(
     hooksTrust?: 'modified' | 'removed'
     longAges?: boolean
     sharedTab?: boolean
+    privateEntrance?: { origin: string; user: string }
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'inbox-client-fixture-'))
@@ -48,6 +63,10 @@ export async function startFixture(
           ...(options.hooksTrust && { INBOX_FIXTURE_HOOKS_TRUST: options.hooksTrust }),
           ...(options.longAges && { INBOX_FIXTURE_LONG_AGES: '1' }),
           ...(options.sharedTab && { INBOX_FIXTURE_SHARED_TAB: '1' }),
+          ...(options.privateEntrance && {
+            INBOX_ORIGIN: options.privateEntrance.origin,
+            INBOX_TAILSCALE_USER: options.privateEntrance.user,
+          }),
         },
         stdout: log,
         stderr: log,
@@ -55,9 +74,14 @@ export async function startFixture(
     } finally {
       closeSync(log)
     }
+    let cookie = ''
+    const fetchAsBrowser: FixtureFetch = (path, init = {}) =>
+      fetch(origin + path, { ...init, headers: { cookie, ...init.headers } })
     let session = ''
     for (let attempt = 0; attempt < 200; attempt++) {
-      const response = await fetch(origin + '/api/sessions').catch(() => null)
+      const isUp = (await fetch(origin).catch(() => null))?.headers.get(HELPER_HEADER) === '1'
+      if (isUp && cookie === '') cookie = await openedBrowser(origin, root)
+      const response = isUp ? await fetchAsBrowser('/api/sessions') : null
       if (response?.ok) {
         const data = (await response.json()) as { defaultId: string }
         if (data.defaultId) {
@@ -70,9 +94,9 @@ export async function startFixture(
     }
     if (!session) throw new Error('The isolated fixture did not start.')
     const view = (await (
-      await fetch(`${origin}/api/view?schema=${VIEW_SCHEMA}&session=${session}`)
+      await fetchAsBrowser(`/api/view?schema=${VIEW_SCHEMA}&session=${session}`)
     ).json()) as Result<'loadInbox'>
-    return { root, origin, session, view, stop }
+    return { root, origin, cookie, session, view, stop, fetch: fetchAsBrowser }
   } catch (error) {
     await stop()
     throw error

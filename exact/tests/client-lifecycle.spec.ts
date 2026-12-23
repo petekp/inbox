@@ -6,17 +6,18 @@ import { access, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadCachedInbox, loadCachedDirectory } from '../client-cache'
-import { startFixture } from './fixture-server'
+import { startFixture, type FixtureFetch } from './fixture-server'
 import type { Result, Storage } from '../app.contract'
 
 let root = '',
   origin = '',
   session = ''
 let view: Result<'loadInbox'>
+let read: FixtureFetch
 let stopFixture = async () => {}
 beforeAll(async () => {
   const fixture = await startFixture()
-  ;({ root, origin, session, view } = fixture)
+  ;({ root, origin, session, view, fetch: read } = fixture)
   stopFixture = fixture.stop
 })
 afterAll(() => stopFixture())
@@ -24,7 +25,7 @@ afterAll(() => stopFixture())
 test('an Antigravity session that runs agy and published its inbox lists as active and loads its view', async () => {
   const fixture = await startFixture({ agent: 'antigravity' })
   try {
-    const response = await fetch(fixture.origin + '/api/sessions')
+    const response = await fixture.fetch('/api/sessions')
     const data = (await response.json()) as { entries: { id: string; agent: string; state: string; reason: string }[] }
     const entry = data.entries.find(e => e.id === fixture.session)
     expect(entry).toMatchObject({ agent: 'Antigravity', state: 'active', reason: '' })
@@ -37,7 +38,7 @@ test('an Antigravity session that runs agy and published its inbox lists as acti
 test('a stopped Herdr session’s label counts the stop in its asks, as its ask count does', async () => {
   const fixture = await startFixture({ stopped: true })
   try {
-    const data = (await (await fetch(fixture.origin + '/api/sessions')).json()) as {
+    const data = (await (await fixture.fetch('/api/sessions')).json()) as {
       entries: { id: string; asks: number; attention: string }[]
     }
     const entry = data.entries.find(e => e.id === fixture.session)
@@ -67,7 +68,7 @@ test('saved views survive restart as read-only and never cross host or session b
   expect(restored).toMatchObject({ key: session, connected: false, readOnly: true, fresh: false, running: false })
   await expect(loadCachedInbox(storage(), origin + '/another-host', session, unavailable)).rejects.toThrow('Offline')
   await expect(loadCachedInbox(storage(), origin, 'f'.repeat(64), unavailable)).rejects.toThrow('Offline')
-  const directory = await (await fetch(origin + '/api/sessions')).json()
+  const directory = await (await read('/api/sessions')).json()
   await loadCachedDirectory(storage(), origin, async () => directory)
   const sessions = await loadCachedDirectory(storage(), origin, unavailable)
   expect(sessions.entries.map(entry => entry.id)).toEqual(directory.entries.map((entry: { id: string }) => entry.id))
@@ -162,7 +163,7 @@ test('recovery never publishes a reply the helper did not previously accept', as
   const before = JSON.parse(await readFile(join(root, 'state.json'), 'utf8')).remoteCommands
   const operation = '7'.repeat(32)
   const body = { session, key: action.key, text: 'Unsent reply', operation, shownSince: 0 }
-  const recover = await fetch(origin + '/api/press', {
+  const recover = await read('/api/press', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...body, recover: true }),
@@ -170,15 +171,15 @@ test('recovery never publishes a reply the helper did not previously accept', as
   const receipt = await recover.json()
   expect(receipt).toMatchObject({ ok: false, state: 'refused' })
   expect(receipt.error).toContain('not sent')
-  const late = await fetch(origin + '/api/press', {
+  const late = await read('/api/press', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
   expect(await late.json()).toEqual(receipt)
-  expect(await (await fetch(origin + '/api/receipt?id=' + receipt.id)).json()).toEqual(receipt)
+  expect(await (await read('/api/receipt?id=' + receipt.id)).json()).toEqual(receipt)
   expect(JSON.parse(await readFile(join(root, 'state.json'), 'utf8')).remoteCommands).toEqual(before)
-  const edited = await fetch(origin + '/api/press', {
+  const edited = await read('/api/press', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...body, operation: '8'.repeat(32), text: 'A deliberate new reply' }),
@@ -188,7 +189,7 @@ test('recovery never publishes a reply the helper did not previously accept', as
 
 test('a missing session has a durable final refusal instead of an unconfirmed send', async () => {
   const body = { session: 'e'.repeat(64), key: 'f'.repeat(64), text: '', operation: '9'.repeat(32), shownSince: 0 }
-  const response = await fetch(origin + '/api/press', {
+  const response = await read('/api/press', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -196,7 +197,7 @@ test('a missing session has a durable final refusal instead of an unconfirmed se
   const receipt = await response.json()
   expect(response.status).toBe(200)
   expect(receipt).toMatchObject({ ok: false, state: 'refused' })
-  expect(await (await fetch(origin + '/api/receipt?id=' + receipt.id)).json()).toEqual(receipt)
+  expect(await (await read('/api/receipt?id=' + receipt.id)).json()).toEqual(receipt)
 })
 
 test('a known local session can accept a press while unrelated discovery is stalled', async () => {
@@ -210,7 +211,7 @@ test('a known local session can accept a press while unrelated discovery is stal
     const script = await readFile(hc, 'utf8')
     const wait = `if(r.method==='machine.list'){await Bun.write(${JSON.stringify(entered)},'waiting');while(!await Bun.file(${JSON.stringify(release)}).exists())await Bun.sleep(10);}`
     await writeFile(hc, script.replace('const result=', wait + 'const result='))
-    discovery = fetch(fixture.origin + '/api/sessions')
+    discovery = fixture.fetch('/api/sessions')
     for (
       let i = 0;
       i < 200 &&
@@ -228,17 +229,19 @@ test('a known local session can accept a press while unrelated discovery is stal
       ),
     ).toBe(true)
     const action = fixture.view.asks.flatMap(row => row.allActions).find(action => action.label === 'Explain')!
-    sending = fetch(fixture.origin + '/api/press', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        session: fixture.session,
-        key: action.key,
-        text: '',
-        operation: '6'.repeat(32),
-        shownSince: 0,
-      }),
-    }).then(response => response.json())
+    sending = fixture
+      .fetch('/api/press', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          session: fixture.session,
+          key: action.key,
+          text: '',
+          operation: '6'.repeat(32),
+          shownSince: 0,
+        }),
+      })
+      .then(response => response.json())
     const result = await Promise.race([sending, Bun.sleep(3000).then(() => ({ state: 'blocked-on-discovery' }))])
     expect(result.state).toBe('submitted')
   } finally {
@@ -256,7 +259,7 @@ test('a deliberate legacy retry can replace a refusal without replaying during r
     const body = { session: fixture.session, key: action.key, text: '', shownSince: 0 }
     const send = async (recover: boolean) =>
       (
-        await fetch(fixture.origin + '/api/press', {
+        await fixture.fetch('/api/press', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ ...body, recover }),
@@ -294,11 +297,13 @@ test('pruneExpiredReceipts serializes behind withReceiptLock during a concurrent
   try {
     const action = fixture.view.asks.flatMap(row => row.allActions).find(action => action.label === 'Explain')!
     const body = { session: fixture.session, key: action.key, text: '', shownSince: 0 }
-    const refused = (await fetch(fixture.origin + '/api/press', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...body, recover: true }),
-    }).then(r => r.json())) as { id: string }
+    const refused = (await fixture
+      .fetch('/api/press', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...body, recover: true }),
+      })
+      .then(r => r.json())) as { id: string }
 
     const receiptsDir = join(fixture.root, 'receipts')
     const receiptPath = join(receiptsDir, `${refused.id}.json`)
@@ -307,11 +312,13 @@ test('pruneExpiredReceipts serializes behind withReceiptLock during a concurrent
     await utimes(receiptPath, oldDate, oldDate)
 
     const [retry, _pruned] = await Promise.all([
-      fetch(fixture.origin + '/api/press', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...body, recover: false }),
-      }).then(r => r.json() as Promise<{ state: string }>),
+      fixture
+        .fetch('/api/press', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ...body, recover: false }),
+        })
+        .then(r => r.json() as Promise<{ state: string }>),
       pruneExpiredReceipts(receiptsDir, now),
     ])
     expect(retry.state).toBe('submitted')
@@ -322,11 +329,11 @@ test('pruneExpiredReceipts serializes behind withReceiptLock during a concurrent
 })
 
 test('server rejects malformed asset paths with 400 and oversized press bodies with 413 JSON', async () => {
-  const badPath = await fetch(origin + '/%E0%A4%A')
+  const badPath = await read('/%E0%A4%A')
   expect(badPath.status).toBe(400)
   expect(await badPath.json()).toEqual({ error: 'Invalid path.' })
 
-  const oversized = await fetch(origin + '/api/press', {
+  const oversized = await read('/api/press', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text: 'x'.repeat(VIEW_REQUEST_BYTES + 10) }),
