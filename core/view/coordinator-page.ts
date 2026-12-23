@@ -12,6 +12,7 @@ import {
   type UnreadNote,
 } from './scoped-cards'
 import { compareGroupedAsks, compareGroupedFindings } from './scoped-groups'
+import { TASK_MARK } from './help'
 import { scopedAskId } from './scoped-plan'
 import { sessionMark } from './scoped-status'
 import type {
@@ -22,6 +23,7 @@ import type {
   ScopedStatusNode,
   ScopedView,
 } from './scoped-view'
+import type { StatusPage } from './status-page'
 
 /** Whether session `key` has a coordinator's page, by the rule `isCoordinator` gives All for its card. */
 export function hasCoordinatorPage(tree: SessionTree, key: SessionKey): boolean {
@@ -32,11 +34,18 @@ export function hasCoordinatorPage(tree: SessionTree, key: SessionKey): boolean 
   return isLabelled || node.children.some(hasLiveSession)
 }
 
+/** The heading of the sessions at the end of a coordinator's Status. */
+export const RUN_SESSIONS_TITLE = 'Sessions'
+
+/** The mark of a session where only tasks wait. */
+const TASKS_WAIT_MARK = { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false } as const
+
 /** A session a coordinator runs, as one line at the end of the coordinator's Status. */
 export type RunSession = {
   sessionKey: SessionKey
   name: string
-  mark: ReturnType<typeof sessionMark>
+  /** What waits in the session or under it, else what the session does. */
+  mark: ReturnType<typeof sessionMark> | typeof TASKS_WAIT_MARK
   /** Something waits on the person in the session or under it. */
   isWaiting: boolean
   /** It runs sessions of its own, so its line is marked as All marks a coordinator. */
@@ -109,12 +118,16 @@ export function coordinatorPage(view: ScopedView, rootKey: SessionKey, order: Sh
 
   const lines = roots.flatMap(runBy).map((node): RunSession => {
     const held = everyUnder(node)
-    const isWaiting = held.some(n => n.asks.length > 0 || holders.has(n.sessionKey))
+    const heldAsks = held.flatMap(n => n.asks)
+    const isHelperBlocked = held.some(n => holders.has(n.sessionKey))
+    const isWaiting = isHelperBlocked || heldAsks.length > 0
+    const areOnlyTasks = !isHelperBlocked && heldAsks.every(row => row.ask.kind === 'task')
     const own = sessionMark(node)
+    const waitMark = areOnlyTasks ? TASKS_WAIT_MARK : sessionMark({ ...node, state: 'waiting' })
     return {
       sessionKey: node.sessionKey,
       name: sessionDisplayName(node.sessionName),
-      mark: isWaiting && own.tone !== 'warning' ? sessionMark({ ...node, state: 'waiting' }) : own,
+      mark: isWaiting && own.tone !== 'warning' ? waitMark : own,
       isWaiting,
       isCoordinator: isCoordinator(node),
       isEnded: node.state === 'ended',
@@ -177,6 +190,23 @@ export function helperSessions(
   )
 }
 
-/** The heading of the sessions at the end of a coordinator's Status, which leaves out those the Status lists above it. */
-export const runSessionsTitle = (isAnyListedAbove: boolean): string =>
-  isAnyListedAbove ? 'Other sessions' : 'Sessions'
+/**
+ * `page` without the rows of `helperIds` that sit under no piece of work, and without a heading they leave empty. The
+ * list at the end of the coordinator's Status has those helpers' sessions.
+ */
+export function withoutLooseHelpers(page: StatusPage, helperIds: ReadonlySet<string>): StatusPage {
+  const isLooseHelper = (row: StatusPage['rows'][number]) =>
+    row.kind === 'child' && row.branch === null && helperIds.has(row.id)
+  const kept = page.rows.filter(row => !isLooseHelper(row))
+  if (kept.length === page.rows.length) return page
+
+  return {
+    ...page,
+    rows: kept.filter((row, n) => {
+      const next = kept[n + 1]
+      const hasRows = next !== undefined && next.kind !== 'part'
+      const saysWhatItIsFor = page.goal === null && row.kind === 'part' && row.description !== null
+      return row.kind !== 'part' || hasRows || saysWhatItIsFor
+    }),
+  }
+}

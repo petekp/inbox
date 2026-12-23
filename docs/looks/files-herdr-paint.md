@@ -22,7 +22,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-panel-fade.ts` | Herdr adapter. `panelFadeEl`: fades a row's panel, and the trunk beside its title, as the row opens or closes. An opening panel fades in once the row's content box is nearly open. |
 | `herdr/src/paint-checkbox.ts` | Herdr adapter. The Tasks heading's ☑ and an open task's □, a box drawn as a shape, since the font's boxes are small beside the other marks. |
 | `herdr/src/paint-chevron.ts` | Herdr adapter. A fold's chevron, drawn as a path from the Codex tab's chevron icon, turned down when open, with the count of the rows a folded parent hides. A bright copy lies over it and shows on hover, since the kit styles an element only on its own hover. |
-| `herdr/src/paint-tile.ts` | Herdr adapter. The tile that marks a coordinator, on its card on All and on its line at the end of a Status. |
+| `herdr/src/paint-tile.ts` | Herdr adapter. The tile that marks a coordinator. It holds the fold arrow on its card on All, and the session's mark on its line at the end of a Status. |
 | `herdr/src/paint-card.ts` | Herdr adapter. `cardEl` paints a coordinator's header: its fill or outline, its tile, its name and sentence, what waits, and Open page. |
 | `herdr/src/paint-blocks.ts` | Herdr adapter. Dispatches each block (`blockEl`) and paints non-row blocks with `gpui-kit` and `gpui-base`: PRs, text lines, headings, folds, rules, notes, and banner blocks. |
 | `herdr/src/paint-row.ts` | Herdr adapter. Paints row blocks (`rowEl`): title line, tree trunk and body, swap fades, panel container, stopped warnings, buttons, text field, and under-button feedback lines, with leaving or swapped-out controls kept inert. |

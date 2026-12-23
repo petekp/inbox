@@ -1,9 +1,16 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { buildSessionTree, type SessionSummary } from '../core/domain/session-tree'
-import { coordinatorPage, hasCoordinatorPage, type CoordinatorPage } from '../core/view/coordinator-page'
+import {
+  coordinatorPage,
+  hasCoordinatorPage,
+  withoutLooseHelpers,
+  type CoordinatorPage,
+} from '../core/view/coordinator-page'
 import type { ShownOrder } from '../core/view/scoped-cards'
 import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
+import type { StatusPage } from '../core/view/status-page'
+import { childRow } from '../core/view/status-page-parts'
 import { ask, damaged, helper, keyOf, session, terminal } from './scoped-sessions'
 
 type Reading = { unread?: string[]; damaged?: string; terminals?: LiveTerminal[]; order?: ShownOrder }
@@ -61,6 +68,64 @@ describe('coordinator-page', () => {
       [false, false, false],
       [false, false, true],
     ])
+  })
+
+  test('marks a session with what waits in it or under it at any depth: ? for a question, □ while only tasks wait', () => {
+    const page = pageOf([
+      session('Harbor', null),
+      session('Docks', 'Harbor'),
+      session('Cranes', 'Docks'),
+      session('Crane oil', 'Cranes', { asks: [ask('oil', 10), ask('rag', 20, 'task')] }),
+      session('Sails', 'Harbor'),
+      session('Sail cloth', 'Sails', { asks: [ask('fold', 30, 'task')] }),
+    ])
+
+    expect(page.sessions.map(s => [s.name, s.mark.text, s.mark.tone])).toEqual([
+      ['Docks', '?', 'needsYou'],
+      ['Sails', '□', 'tasks'],
+    ])
+  })
+
+  test('takes the listed helpers that serve no work out of a Status, with the heading they leave empty', () => {
+    const row = (id: string, branch: 'last' | null) =>
+      childRow(
+        {
+          id,
+          ref: id,
+          kind: 'delegate',
+          name: id,
+          subjectId: null,
+          startedAt: 0,
+          endedAt: null,
+          lastActivityAt: null,
+          delegateState: 'working',
+        },
+        branch,
+        0,
+      )
+    const other = {
+      kind: 'part',
+      id: 'other',
+      depth: 0,
+      text: 'Other work',
+      description: null,
+      isTitle: false,
+    } as const
+    const rowsWithout = (rows: StatusPage['rows'], ids: string[]) => {
+      const page = {
+        isEmpty: false,
+        head: null,
+        goal: null,
+        canRestoreGoal: false,
+        sync: { is: 'fresh' },
+        syncText: null,
+      }
+      return withoutLooseHelpers({ ...page, rows } as StatusPage, new Set(ids)).rows.map(r => r.id)
+    }
+    const rows = [row('under work', 'last'), other, row('Docks', null), row('Sails', null)]
+
+    expect(rowsWithout(rows, ['under work', 'Docks'])).toEqual(['under work', 'other', 'Sails'])
+    expect(rowsWithout(rows, ['under work', 'Docks', 'Sails'])).toEqual(['under work'])
   })
 
   test('gives a blocked helper of the coordinator a row that opens no page, and one of a child that child’s page', () => {

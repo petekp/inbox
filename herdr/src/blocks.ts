@@ -260,7 +260,7 @@ export type StatusLine = {
   id: string
   depth: number
   mark: Mark | null
-  /** A coordinator's mark in place of `mark`: a tile while something waits in the sessions it runs, else a dot. */
+  /** The tile a coordinator's mark sits in: filled while something waits in the sessions it runs, else outlined. */
   tile?: 'filled' | 'clear'
   name: string
   isBold: boolean

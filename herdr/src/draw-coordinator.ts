@@ -1,10 +1,11 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import {
+  RUN_SESSIONS_TITLE,
   coordinatorPage,
   helperSessions,
   prSessionNames,
-  runSessionsTitle,
   scopedFindingId,
+  withoutLooseHelpers,
   type RunSession,
 } from '../../core/view/coordinator-page'
 import { prMarkId } from '../../core/view/pr-rows'
@@ -193,7 +194,7 @@ export function withPrSessions(blocks: Block[], under: CoordinatorRows | null, o
 
 const noteOf = ({ isEnded, unread }: RunSession) => unread ?? (isEnded ? 'ended' : null)
 
-/** A session the coordinator runs, by its name alone. */
+/** A session the coordinator runs, by its name alone. A coordinator's tile is filled or outlined as its card on All is. */
 function sessionLine(s: RunSession): StatusLine {
   const note = noteOf(s)
   const isClear = !s.isWaiting && s.unread === null
@@ -206,12 +207,25 @@ function sessionLine(s: RunSession): StatusLine {
     ...(s.isCoordinator ? { tile: isClear ? 'clear' : 'filled' } : {}),
     name: s.name,
     isBold: false,
-    nameLevel: s.isEnded ? 'faint' : 'supporting',
+    nameLevel: s.isEnded ? 'muted' : 'supporting',
     stall: note === null ? null : { text: note, tone: 'muted' },
     under: [],
     buttons: [],
     opens: s.sessionKey,
   }
+}
+
+/** `view` with the helpers left out of its Status that serve no work there and have a line among the sessions it runs. */
+export function withoutListedHelpers(
+  view: SessionView,
+  children: readonly Child[],
+  { sessions, host, terminals }: CoordinatorRows,
+): SessionView {
+  const run = new Set(sessions.map(s => s.sessionKey))
+  const helpers = [...helperSessions(children, host, terminals)]
+  const listed = new Set(helpers.flatMap(([id, key]) => (run.has(key) ? [id] : [])))
+
+  return { ...view, statusPage: withoutLooseHelpers(view.statusPage, listed) }
 }
 
 /** Which row of a drawn Status shows each session the coordinator runs, by the row's id. */
@@ -241,8 +255,8 @@ function sessionsInStatus(
 }
 
 /**
- * A coordinator's Status with the sessions it runs at its end. A helper the Status lists already opens its page from
- * that row, and the list at the end leaves it out, so each session shows once.
+ * A coordinator's Status with the sessions it runs at its end. A helper the Status lists under a piece of work opens its
+ * page from that row, and the list at the end leaves it out, so each session shows once.
  */
 export function withRunSessions(
   blocks: readonly Block[],
@@ -269,7 +283,8 @@ export function withRunSessions(
 
   return [
     ...linked,
-    { kind: 'rule', id: 'run sessions', text: runSessionsTitle(shown.size > 0) },
+    { kind: 'gap', id: 'gap run sessions' },
+    { kind: 'rule', id: 'run sessions', text: RUN_SESSIONS_TITLE },
     ...others.map(sessionLine),
   ]
 }

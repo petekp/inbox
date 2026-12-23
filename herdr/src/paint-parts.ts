@@ -227,23 +227,30 @@ export const buttonsEl = (
     )
 }
 
+const isCheckbox = (m: Mark | null) => m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark
+
+/** A mark by itself, as wide as it draws. */
+export function markGlyphEl(m: Mark | null, t: Theme, tint: Theme[keyof Theme] | null = null) {
+  const color = tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone))
+  if (isCheckbox(m)) return checkboxEl(color, m?.text === NEEDS_YOU_MARKS.task.mark)
+
+  return div()
+    .flex_none()
+    .text_color(color)
+    .when(m?.isRunning === true, e => e.loop('opacity', { from: 1, to: 0.3, period: RUNNING_PULSE_MS }))
+    .child(m?.text ?? '')
+}
+
 /** A mark, at the start of the column that hangs before the text, so a tab's first marks sit on the panel's edge. */
 export const markEl = (m: Mark | null, t: Theme, tint: Theme[keyof Theme] | null = null): Element =>
-  m?.text === NEEDS_YOU_MARKS.task.mark || m?.text === TASK_MARK.mark
+  isCheckbox(m)
     ? h_flex()
         .w(MARK_W)
         .h(LINE_HEIGHT)
         .flex_none()
         .items_center()
-        .child(
-          checkboxEl(tint ?? (m.tone === null ? t.muted : colorOf(t, m.tone)), m.text === NEEDS_YOU_MARKS.task.mark),
-        )
-    : div()
-        .w(MARK_W)
-        .flex_none()
-        .text_color(tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone)))
-        .when(m?.isRunning === true, e => e.loop('opacity', { from: 1, to: 0.3, period: RUNNING_PULSE_MS }))
-        .child(m?.text ?? '')
+        .child(markGlyphEl(m, t, tint))
+    : markGlyphEl(m, t, tint).w(MARK_W)
 
 export const lineEl = (text: string, color: Theme[keyof Theme], indent: number = MARK_W) =>
   div().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text)

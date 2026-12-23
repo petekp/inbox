@@ -219,7 +219,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         .active(s => s.bg(pressedFillOf(t)))
         .on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
     )
-    .child(partEl('mark', s.tile === undefined ? markEl(s.mark, t) : coordinatorMarkEl(s.tile, t)))
+    .child(partEl('mark', s.tile === undefined ? markEl(s.mark, t) : coordinatorMarkEl(s.mark, s.tile, t)))
     .child(
       partEl(
         'name',
