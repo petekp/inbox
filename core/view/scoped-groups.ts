@@ -86,7 +86,8 @@ function compareUrgentAsks(a: ScopedAskRow, b: ScopedAskRow): number {
   return compareAskRecency(a, b)
 }
 
-function compareGroupedFindings(a: ScopedFindingRow, b: ScopedFindingRow): number {
+/** Issues before opportunities, then the newer. */
+export function compareGroupedFindings(a: ScopedFindingRow, b: ScopedFindingRow): number {
   const kindDiff = (a.finding.kind === 'issue' ? 0 : 1) - (b.finding.kind === 'issue' ? 0 : 1)
   if (kindDiff !== 0) return kindDiff
   if (a.finding.at !== b.finding.at) return b.finding.at - a.finding.at

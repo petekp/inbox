@@ -14,7 +14,7 @@ import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
 export const SESSION_CARD_COPY = { openPage: 'Open page', fold: 'Fold', unfold: 'Unfold' }
 
 /** Why a line about a session may miss something: a session it covers is not read yet or does not answer. */
-type UnreadNote = 'reading' | 'unreachable' | "can't be read"
+export type UnreadNote = 'reading' | 'unreachable' | "can't be read"
 
 export type SessionLine = {
   sessionKey: SessionKey
@@ -84,13 +84,14 @@ export type SessionsPage = {
   order: ShownOrder
 }
 
-const everyUnder = (node: ScopedStatusNode): ScopedStatusNode[] => [node, ...node.children.flatMap(everyUnder)]
+/** A session and every session under it. */
+export const everyUnder = (node: ScopedStatusNode): ScopedStatusNode[] => [node, ...node.children.flatMap(everyUnder)]
 
 const runsOthers = (node: ScopedStatusNode): boolean =>
   node.children.some(child => child.state !== 'ended' || runsOthers(child))
 
 /** A session is a coordinator by its label too, so it stays one between tasks, while it runs no session. */
-const isCoordinator = (node: ScopedStatusNode): boolean =>
+export const isCoordinator = (node: ScopedStatusNode): boolean =>
   runsOthers(node) || (node.hasCoordinatorLabel === true && node.state !== 'ended')
 
 const heldBy = (node: ScopedStatusNode): ScopedStatusNode[] => [
@@ -115,17 +116,21 @@ export function sessionSentence({ head, goal }: Pick<ScopedStatusNode, 'head' | 
 /**
  * The helpers and coordinators in `nodes` that wait on the person, without one whose session already lists its stopped
  * turn or open dialog. An agent's terminal says live whether it waits. What the Status of the session that started it
- * says can be older, so it counts only for a helper with no terminal in the list.
+ * says can be older, so it counts only for a helper with no terminal in the list. On the page of session `pageKey`,
+ * a helper that session started does not name it.
  */
-function blockedAgentsOf(
+export function blockedAgentsOf(
   nodes: ReadonlyMap<SessionKey, ScopedStatusNode>,
   terminals: readonly LiveTerminal[],
+  pageKey: SessionKey | null = null,
 ): BlockedAgent[] {
   const live = [...nodes.values()].filter(n => n.state !== 'ended')
   const helperOf = (n: ScopedStatusNode, t: LiveTerminal) =>
     n.delegates.find(d => d.status !== 'finished' && n.host === t.host && d.ref === t.ref)
   const startedBy = (n: ScopedStatusNode) =>
-    [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(' · ')
+    n.sessionKey === pageKey
+      ? null
+      : [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(' · ')
   const mark = delegateMark({ status: 'blocked' })
 
   const listed = terminals.flatMap((t): BlockedAgent[] => {
@@ -174,10 +179,27 @@ const byName = (a: ScopedStatusNode, b: ScopedStatusNode): number =>
   a.sessionKey.localeCompare(b.sessionKey)
 
 /** Why `nodes` may miss something, or null once each was read. */
-function unreadNoteOf(nodes: readonly ScopedStatusNode[], unreadable: ReadonlySet<SessionKey>): UnreadNote | null {
+export function unreadNoteOf(
+  nodes: readonly ScopedStatusNode[],
+  unreadable: ReadonlySet<SessionKey>,
+): UnreadNote | null {
   if (nodes.some(n => n.state === 'unreachable')) return 'unreachable'
   if (nodes.some(n => unreadable.has(n.sessionKey))) return "can't be read"
   return nodes.some(n => n.isUnread) ? 'reading' : null
+}
+
+/**
+ * How a page of several sessions keeps the order its last draw showed, `order`: a new item comes last. `isKept` says
+ * whether to keep this draw's order, which starts once every session was read.
+ */
+export function keepsShownOrder(order: ShownOrder, { unreadSessions }: Pick<ScopedView, 'unreadSessions'>) {
+  const places = new Map(order.map((id, place) => [id, place]))
+  const inShownOrder = <T>(items: readonly T[], idOf: (item: T) => string): T[] => {
+    const placeOf = (item: T) => places.get(idOf(item)) ?? places.size
+    return [...items].sort((a, b) => placeOf(a) - placeOf(b))
+  }
+
+  return { isKept: unreadSessions === 0 || order.length > 0, wasShown: (id: string) => places.has(id), inShownOrder }
 }
 
 /**
@@ -192,12 +214,8 @@ export function sessionsPage(
   order: ShownOrder,
   replyingTo: string | null = null,
 ): SessionsPage {
-  const places = new Map(order.map((id, place) => [id, place]))
+  const { isKept, wasShown, inShownOrder } = keepsShownOrder(order, view)
   const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
-  const inShownOrder = <T>(items: readonly T[], idOf: (item: T) => string): T[] => {
-    const placeOf = (item: T) => places.get(idOf(item)) ?? places.size
-    return [...items].sort((a, b) => placeOf(a) - placeOf(b))
-  }
   const nodes = new Map(view.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
   const blockedAgents = inShownOrder(blockedAgentsOf(nodes, view.terminals), a => a.id)
   const holders = new Set(blockedAgents.map(a => a.opens))
@@ -227,7 +245,7 @@ export function sessionsPage(
       const hasMore = i < nodes.length - 1
       const nested = coordinatorsUnder(node)
       const questions = line.asks.filter(r => r.ask.kind === 'question').length
-      const isRowShown = line.asks.some(r => places.has(scopedAskId(r)))
+      const isRowShown = line.asks.some(r => wasShown(scopedAskId(r)))
       const isReplyOpen = line.asks.some(r => scopedAskId(r) === replyingTo)
       const card: SessionCard = {
         ...line,
@@ -250,7 +268,6 @@ export function sessionsPage(
   const firstWithRows = opensFirst ? unopened.find(c => c.asks.length > 0) : undefined
   const cards = unopened.map(c => (c === firstWithRows && !folds.has(c.sessionKey) ? { ...c, isOpen: true } : c))
   const sessions = ordered(active).map(n => lineOf(n, everyUnder(n)))
-  const isKept = isEveryRead || order.length > 0
   const shownIn = (l: SessionLine, isOpen: boolean) => [l.sessionKey, ...(isOpen ? l.asks.map(scopedAskId) : [])]
   const shown = [
     ...blockedAgents.map(a => a.id),

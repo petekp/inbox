@@ -1,19 +1,22 @@
 import { expect } from 'bun:test'
 
-import { SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
+import { emptySession } from '../../core/view/session-files'
 import type { Item, Session } from '../../types'
-import { toAll } from './agents'
-import { allOf, elements, openPanel, setExtraTerminals, writtenFiles } from './gpui-stand-in'
+import { toAll, toTab } from './agents'
+import { NOW } from './fixtures'
+import { allOf, copyPlace, elements, openPanel, sessionFiles, setExtraTerminals, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
 export const SHARES_PAINTED = [0, 0.25, 0.5, 0.75, 0.95, 1]
 const SESSION = 'herdr:local:s1'
-export type PageOn = 'session' | 'all' | 'group'
+export type PageOn = 'session' | 'all' | 'coordinator'
 export const PAGES: { name: string; on: PageOn; idOf: (row: string) => string }[] = [
   { name: "a session's page", on: 'session', idOf: row => row },
   { name: 'the All page', on: 'all', idOf: row => `scoped:${SESSION}/${row}` },
-  { name: 'a Group tab', on: 'group', idOf: row => `scoped:${SESSION}/${row}` },
+  { name: "its coordinator's page", on: 'coordinator', idOf: row => `scoped:${SESSION}/${row}` },
 ]
 
 export type Panel = Awaited<ReturnType<typeof openPanel>>
@@ -82,12 +85,26 @@ export const agentAt = (address: string, labels: Record<string, string>) => ({
 
 export async function openOn(on: PageOn): Promise<Panel> {
   const panel = await openPanel()
+  const lead = { [SESSION_LABEL]: 's-lead', [HOME_LABEL]: '/app', 'fleet.role': 'coordinator' }
+  if (on === 'coordinator') {
+    copyPlace.agentLabels = { 'fleet.parent': 't4' }
+    const from = { host: 'claude-code' as const, agent: 'Claude', sessionId: 's-lead', terminal: 't4', writtenAt: NOW }
+    sessionFiles.set('here /app/inbox/sessions/s-lead.json', JSON.stringify(herdrEnvelope(from, emptySession())))
+  }
   const child = { [SESSION_LABEL]: 's-child', 'fleet.parent': 't1', 'fleet.role': 'coordinator' }
-  setExtraTerminals([on === 'session' ? agentAt('t5', { [SESSION_LABEL]: 's-other' }) : agentAt('t4', child)])
+  const beside = {
+    session: agentAt('t5', { [SESSION_LABEL]: 's-other' }),
+    all: agentAt('t4', child),
+    coordinator: agentAt('t4', lead),
+  }
+  setExtraTerminals([beside[on]])
   panel.paint()
   await panel.settle()
   if (on === 'all') toAll(panel)
-  if (on === 'group') panel.click(nodeIn(panel.paint(), n => n.id === 'tab group', 'the Group tab'))
+  if (on === 'coordinator') {
+    panel.click(nodeIn(panel.paint(), n => n.id === 'back', 'back'))
+    toTab(panel, 'needsYou')
+  }
   panel.paint()
   await panel.settle()
 

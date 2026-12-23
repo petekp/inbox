@@ -1,5 +1,4 @@
 import type { SessionView } from '../../core/view/session-view'
-import type { ShownGroup } from './background'
 import type { Block } from './blocks'
 import { BoxAims } from './box-aims'
 import { NO_DRAW, type LastDraw } from './controller'
@@ -29,8 +28,8 @@ export type DrawMemory = {
   view: SessionView | null
   /** The terminal the draw followed. */
   terminal: string | null
-  /** The Group tab drawn, or null. */
-  shownGroup: ShownGroup | null
+  /** When each row of the sessions a coordinator runs arrived, for those the draw showed. All waits for `AGE_TICK_MS`. */
+  runTimes: readonly number[]
   /** The blocks drawn, whose buttons give a key's press its label and effects. */
   blocks: Block[]
   /** The placeholder of each field the draw offered, by row. */
@@ -56,7 +55,7 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   pages,
   view: null,
   terminal: null,
-  shownGroup: null,
+  runTimes: [],
   blocks: [],
   hints: {},
   lastDraw: NO_DRAW,

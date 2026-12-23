@@ -13,6 +13,7 @@ import {
   found,
   goTo,
   keyOf,
+  later,
   nameOn,
   now,
   openByName,
@@ -39,7 +40,7 @@ const press = (panel: Panel, id: string) => panel.click(found(panel.paint(), id)
 const leftOf = (panel: Panel) => panel.panel.pages.stack.leftKey
 
 for (const to of [SAME_ID, WORKER]) {
-  test(`a press on the page opened by the name of ${to.address} on its supervisor's Group tab reaches that session only`, async () => {
+  test(`a press on the page opened by the name of ${to.address} on its supervisor's page reaches that session only`, async () => {
     const panel = await openedOn(LEAD)
     openByName(panel, to)
     await panel.settle()
@@ -87,6 +88,8 @@ for (const [what, lose] of Object.entries(losses)) {
     panel.click(drawnBefore)
     await panel.settle()
     expect([pressesSent(), wokenTerminals]).toEqual([[], []])
+    panel.paint()
+    later(1_000)
     expect([isDrawn(panel, pageRow('d13')), titleOf(panel)]).toEqual([false, SAME_ID.address])
     press(panel, 'back')
     expect(titleOf(panel)).toBe(LEAD.address)
@@ -110,7 +113,7 @@ test('the session the person came back from is highlighted until their next move
   press(panel, 'back')
   panel.paint()
   expect(leftOf(panel)).toBe(keyOf(WORKER))
-  panel.press('j')
+  panel.press('2')
   expect(leftOf(panel)).toBeNull()
 })
 

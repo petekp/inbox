@@ -235,7 +235,7 @@ export function helpKeys(look: Look): HelpKey[] {
       return [
         { keys: '← →', does: 'Switch tabs' },
         { keys: 'j k', does: 'Select the next or previous row' },
-        { keys: '↵', does: "Open the selected row's session, on All and Group" },
+        { keys: '↵', does: 'Open the session the selected row names' },
         { keys: '⌫', does: 'Go back to the page above' },
         collapseKey,
         foldAllKey,

@@ -41,7 +41,6 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
 import type { ListItem, ListPart } from './near-view'
-import type { LookTab } from './draw'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
@@ -292,15 +291,8 @@ export const HELP_INDENT = MARK_W
 const HELP_KEY_W = 32
 /** The width of Help's left column, which holds a key or a mark, so every line's words start at one x: the widest key and `CONTROL_GAP`. */
 export const HELP_COLUMN = HELP_KEY_W + CONTROL_GAP
-/** The key of the measured width of Help line `id`'s name, drawn on one line. */
-export const helpNameKey = (id: string): string => `help name ${id}`
 /** The key of the measured width of Help line `id`'s widest word, on one line. */
 export const helpWordKey = (id: string): string => `help word ${id}`
-/**
- * The width of a left column whose names are wider than a key, such as Group: the widest name its lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
- */
-export const helpColumnOf = (widths: (number | undefined)[]): number =>
-  Math.max(HELP_KEY_W, ...widths.map(w => w ?? 0)) + CONTROL_GAP
 /** The Help control's circle, about the size of the Codex tab's and the desktop pane's. */
 export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
@@ -319,7 +311,7 @@ export type Paint = {
   select: (id: string, cx: Context) => void
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
-  pick: (tab: LookTab, cx: Context) => void
+  pick: (tab: ShownTab, cx: Context) => void
   /** Opens the page of session `key`. */
   open: (key: SessionKey, cx: Context) => void
   /** The session the person came back from, whose line is lit until their next move. */

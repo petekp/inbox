@@ -51,11 +51,10 @@ export class SessionPage {
   read: HeldRead | null = null
   /** The presses drawn applied when the controller last heard a read. */
   private shownRead: readonly ShownPress[] = []
-  /**
-   * Whether the page's Group tab is the one picked, over the tab the controller holds. Null until `settleGroup` decides
-   * it.
-   */
-  isGroupPicked: boolean | null = null
+  /** Whether the session runs others, whose rows its tabs hold too. */
+  private runsOthers = false
+  /** Whether the page's tab is chosen, so only the person's pick changes it. See `settleTab`. */
+  isTabSettled = false
   /** Whether the controller has heard a read since the pane came to the page. */
   private isOpened = false
   /** Whether the person came back to the page, rather than opened it. */
@@ -110,15 +109,19 @@ export class SessionPage {
   }
 
   /**
-   * Opens the page on its Group tab once the session is known to run another, and on its own tabs once every session
-   * was read and it runs none, or once the person types on them. After that only the person's pick changes tabs, and a
-   * Group tab that went stays closed.
+   * Opens the page on Status once the session is known to run others. The page of one that runs none keeps the
+   * controller's tab: that is settled once every session was read, or once the person types or moves on the page.
    */
-  settleGroup(hasGroup: boolean, isEveryRead: boolean): void {
-    const isTyping = this.ui.typing !== null
-    if (this.isGroupPicked === null && (isTyping || (isEveryRead && !hasGroup))) this.isGroupPicked = false
-    else if (this.isGroupPicked === null) this.isGroupPicked = hasGroup || null
-    else if (!hasGroup) this.isGroupPicked = false
+  settleTab(runsOthers: boolean, isEveryRead: boolean): void {
+    const { ui } = this
+    if (runsOthers !== this.runsOthers) {
+      this.runsOthers = runsOthers
+      this.ui = { ...ui, host: { ...ui.host, keepsTab: runsOthers } }
+    }
+    if (this.isTabSettled) return
+    if (runsOthers && ui.typing === null)
+      this.ui = { ...this.ui, tab: 'overview', isOpening: false, opensOnAsks: false }
+    this.isTabSettled = runsOthers || isEveryRead || ui.typing !== null
   }
 
   isCurrent(): boolean {
@@ -127,9 +130,9 @@ export class SessionPage {
 
   /**
    * Brings the page into view, in the draw that shows it. It shows what the provider holds of the session at once, with
-   * the view built for the Group and All pages. A page that holds a row, such as one with a draft, needs a view of its
+   * the view built for the lists of several sessions. A page that holds a row, such as one with a draft, needs a view of its
    * own: that draw shows the page as it was, and a timer builds the view, since a build can overrun a draw. A page
-   * whose file did not change while Group or All covered it still hears of the presses that ended meanwhile. A page the
+   * whose file did not change while All covered it still hears of the presses that ended meanwhile. A page the
    * person comes back to keeps the tab they left, where a page they open can move to Asks.
    */
   enter(cx: LookContext, isBack = false): void {
@@ -154,7 +157,7 @@ export class SessionPage {
 
   private openedUi(): UiState {
     const ui = opened(this.ui, this.shownAt)
-    return this.isReturn ? { ...ui, isOpening: false, opensOnAsks: false } : ui
+    return this.isReturn || this.runsOthers ? { ...ui, isOpening: false, opensOnAsks: false } : ui
   }
 
   /** Stops the page's timers and closes what is open on it. Its drafts and presses stay. */
@@ -184,11 +187,15 @@ export class SessionPage {
     cx.notify()
   }
 
+  private hostFacts(read: Read): UiState['host'] {
+    return { ...hostFactsOf(read), keepsTab: this.runsOthers }
+  }
+
   private hear(read: Read, cx: LookContext, view?: SessionView): void {
     this.isOpened = true
     this.read = read
     this.pane.tookRead(this, Date.now())
-    this.advance([{ type: 'read', host: hostFactsOf(read) }], cx, null, view)
+    this.advance([{ type: 'read', host: this.hostFacts(read) }], cx, null, view)
   }
 
   /** Gives the controller how its presses went, once a read checked them, and draws. */
@@ -229,7 +236,10 @@ export class SessionPage {
     if (view === null) return false
     const isMove = events.some(isLookMove)
     if (events.some(e => e.type === 'read')) this.shownRead = this.queue.shown
-    if (isMove) this.pane.moving(this, now)
+    if (isMove) {
+      this.isTabSettled = true
+      this.pane.moving(this, now)
+    }
     const applied = applyEvents(this.ui, view, events, now)
     this.ui = applied.ui
     this.pane.applied(this, events, isMove, now)
@@ -245,7 +255,7 @@ export class SessionPage {
   private hearShown(cx: LookContext): boolean {
     const read = this.readSession
     if (read === null || this.shownRead === this.queue.shown) return false
-    this.advance([{ type: 'read', host: hostFactsOf(read) }], cx)
+    this.advance([{ type: 'read', host: this.hostFacts(read) }], cx)
     return true
   }
 

@@ -170,26 +170,29 @@ function readyToReply(panel: Panel, rowId: string) {
   return drawn(panel)
 }
 
-const typingOn = ({ panel: { pages } }: Panel) => (pages.list ? pages.list.typing : pages.typingOn(pages.page))
+const typingOn = ({ panel }: Panel) => panel.pages.typing
 const isTab = (id: string) => (n: Painted) => n.id === `tab ${id}`
 
-const CHOICES: { name: string; from: PageOn[]; choose: (panel: Panel, root: Painted) => void }[] = [
+type Choice = { name: string; from: PageOn[]; closesField?: true; choose: (panel: Panel, root: Painted) => void }
+
+const CHOICES: Choice[] = [
   {
     name: 'All',
-    from: ['session', 'group'],
+    from: ['session', 'coordinator'],
     choose: (panel, root) => panel.click(nodeIn(root, n => n.id === 'back', 'back')),
   },
-  { name: 'Help', from: ['session', 'group', 'all'], choose: (panel, root) => panel.press('?', root) },
+  { name: 'Help', from: ['session', 'coordinator', 'all'], choose: (panel, root) => panel.press('?', root) },
   { name: 'the session', from: ['all'], choose: (panel, root) => panel.click(nameOn(root, HERE)) },
   {
-    name: "the session's own tab",
-    from: ['group'],
-    choose: (panel, root) => panel.click(nodeIn(root, isTab('needsYou'), 'Asks')),
+    name: 'another tab',
+    from: ['session', 'coordinator'],
+    closesField: true,
+    choose: (panel, root) => panel.click(nodeIn(root, isTab('findings'), 'Finds')),
   },
 ]
 
 for (const { name, on, idOf } of PAGES) {
-  for (const { name: chosen, choose } of CHOICES.filter(c => c.from.includes(on))) {
+  for (const { name: chosen, closesField, choose } of CHOICES.filter(c => c.from.includes(on))) {
     test(`Reply on ${name} opens its field when the draw of ${chosen}, chosen after it, was stopped`, async () => {
       const rowId = idOf('d11')
       const twin = await openOn(on)
@@ -211,6 +214,7 @@ for (const { name, on, idOf } of PAGES) {
       }
     })
 
+    if (closesField) continue
     test(`letters go to the open field on ${name} when the draw of ${chosen}, chosen after it, was stopped`, async () => {
       const rowId = idOf('d11')
       const twin = await openOn(on)
@@ -222,7 +226,8 @@ for (const { name, on, idOf } of PAGES) {
         panel.click(buttonIn(readyToReply(panel, rowId).root, rowId, 'Reply'))
         const onScreen = drawn(panel)
         const field = fieldOn(panel)
-        const { page, list } = panel.panel.pages
+        const { page, list, under } = panel.panel.pages
+        const drafts = (list ?? under?.list)?.drafts
         if (chosen === 'Help') panel.click(nodeIn(onScreen.root, n => n.id === 'help', 'Help'))
         else choose(panel, onScreen.root)
         stopDraw(panel, share, count)
@@ -233,7 +238,7 @@ for (const { name, on, idOf } of PAGES) {
         expect(pressesSent()).toEqual([])
         expect(fieldOn(panel)).toBe(field)
         expect(keysHolder() as unknown).toBe(field)
-        expect(list ? list.drafts.get(rowId) : page.ui.drafts[rowId]?.text).toBe('Pin')
+        expect(drafts ? drafts.get(rowId) : page.ui.drafts[rowId]?.text).toBe('Pin')
       }
     })
   }
@@ -362,19 +367,6 @@ test('Reply on the page the person left turns to the terminal they went to, once
   await panel.settle()
 
   expect([panel.panel.page.key, panel.panel.input]).toEqual(['herdr:local:s-other', null])
-})
-
-test('Reply on a Group tab opens its field when the draw that lets go of the Group was stopped', async () => {
-  const panel = await openOn('group')
-  const rowId = 'scoped:herdr:local:s1/d11'
-  const onScreen = readyToReply(panel, rowId)
-  setExtraTerminals([])
-  later(60_000)
-  stopDraw(panel, 0, 1)
-  panel.click(buttonIn(onScreen.root, rowId, 'Reply'))
-  panel.paint()
-
-  expect(typingOn(panel)).toBe(rowId)
 })
 
 test('a session counts as looked at from its first draw, stopped or not', async () => {

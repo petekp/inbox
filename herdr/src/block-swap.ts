@@ -25,7 +25,12 @@ const countsKey = ({ counts: { questions, tasks } }: CardBlock): string =>
   questions + tasks > 0 ? `${questions} ${tasks}` : ''
 
 const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
-  mark: s => (s.kind === 'card' ? countsKey(s) : s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
+  mark: s =>
+    s.kind === 'card'
+      ? countsKey(s)
+      : s.mark
+        ? `${s.mark.text} ${s.mark.tone} ${s.kind === 'status' ? (s.tile ?? '') : ''}`
+        : '',
   name: s => (s.kind === 'heading' ? s.text : s.kind === 'card' ? s.name : `${s.name} ${s.nameTone ?? ''}`),
   under: s =>
     s.kind === 'heading'

@@ -104,7 +104,7 @@ const endKey = (sender: PressSender, uiPressId: number) => `${sender} ${uiPressI
 export const claimedPath = (path: string) => `${path}.withdrawn`
 
 /**
- * The presses the look has out for one session, from its own page and from Group and All, and the lines the ended ones
+ * The presses the look has out for one session, from its own page, All and its coordinator's page, and the lines the ended ones
  * leave on their rows. `lines` is a new record each time one changes. `ended` holds how each press ended, refused ones too, until its sender takes it. `shown` holds the presses
  * out that the look draws applied, oldest first, and is a new list each time they change.
  */

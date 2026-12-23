@@ -12,7 +12,7 @@ import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
 
-test('Herdr Group lists support inline Reply on asks and findings with draft preservation and remote expiry', async () => {
+test('A coordinator’s page supports inline Reply on asks and findings with draft preservation and remote expiry', async () => {
   const now = 1_700_000_000_000
   const writes: { path: string; text: string }[] = []
   let writeResult: string | null | { unsure: string } = null
@@ -161,9 +161,9 @@ test('Herdr Group lists support inline Reply on asks and findings with draft pre
     return row
   }
 
-  // Open Reply field via hotkey 't'.
-  const draw1 = draw(now)
   const blockId = 'scoped:herdr:local:s-wrk/q-open'
+  list.selectRow(blockId, cx)
+  const draw1 = draw(now)
   expect(pressKey('t', draw1.blocks, cx)).toBe(true)
   expect(list.typing).toBe(blockId)
   expect(fieldCalls).toEqual([true])
@@ -297,7 +297,7 @@ test('Herdr Group lists support inline Reply on asks and findings with draft pre
   })
 })
 
-test('Herdr Group ask rows open and close in place, answer by letter keys, and hand the selection on when they go', async () => {
+test('Ask rows of other sessions on a coordinator’s page open and close in place, answer by letter keys, and hand the selection on when they go', async () => {
   const now = 1_700_000_000_000
   const writes: { path: string; text: string }[] = []
   const question = (id: string, ask: string, options: string[], rec: string | null) => ({
@@ -458,7 +458,7 @@ test('Herdr Group ask rows open and close in place, answer by letter keys, and h
     draw(clock)
       .blocks.filter(b => b.kind === 'row')
       .map(b => b.id),
-  ).toEqual([q1, q2, q3])
+  ).toEqual([q2, q1, q3])
 
   list.selectRow(q2, cx)
   draw(clock)
@@ -467,8 +467,8 @@ test('Herdr Group ask rows open and close in place, answer by letter keys, and h
   await controller.provider.refresh(NO_WAIT, false, clock)
   const afterGone = draw(clock)
   expect(afterGone.blocks.filter(b => b.kind === 'row').map(b => b.id)).toEqual([q1, q3])
-  expect(list.selectedKey).toBe(q3)
-  expect(rowOf(afterGone, q3).isSelected).toBe(true)
+  expect(list.selectedKey).toBe(q1)
+  expect(rowOf(afterGone, q1).isSelected).toBe(true)
 
   clock += 1000
   files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0]], clock))

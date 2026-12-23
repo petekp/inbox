@@ -1,9 +1,9 @@
 import { div } from 'gpui-kit'
-import type { Color, Element } from 'gpui-kit'
+import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
 import { QUESTION_MARK, TASK_MARK } from '../../core/view/help'
-import { CARD_PAD_PT, CARD_TILE_OUTDENT_PT, CARD_TILE_PT, MIN_TEXT_COLUMN_PT, SPACE_UNIT } from '../../core/view/layout'
+import { CARD_PAD_PT, MIN_TEXT_COLUMN_PT, SPACE_UNIT } from '../../core/view/layout'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import type { CardBlock } from './card-block'
 import { turnedChevronEl } from './paint-chevron'
@@ -17,7 +17,6 @@ import {
   HEAD_TEXT,
   INSET,
   LINE_HEIGHT,
-  MARK_W,
   SMALL_GAP,
   CONTROL_GAP,
   cardColorsOf,
@@ -26,10 +25,12 @@ import {
   supportingOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
+import { centeredEl, dotEl, tileBoxEl, tileFillEl } from './paint-tile'
 
 /** The height of the name's line, which the tile, the counts and the way in center on. */
 const NAME_H = 6 * SPACE_UNIT
-const DOT_PX = 6
+/** The room of each count's mark. */
+const COUNT_MARK_W = 3 * SPACE_UNIT
 /** The room the counts and "Open page" take beside a name. */
 const NAME_ASIDE_W = 40 * SPACE_UNIT
 
@@ -39,46 +40,17 @@ const layerEl = (): Element => div().absolute().top(0).left(0).size_full().round
 
 /** The tile that starts a header: the way its card folds, or a dot for a card with nothing to fold. */
 function tileEl(b: CardBlock, t: Theme, fading: Fading): Element {
-  const { tile, tileMark } = cardColorsOf(t)
+  const { tileMark } = cardColorsOf(t)
   const isDot = b.toggle === null
-  const centered = (el: Element) =>
-    h_flex().absolute().top(0).left(0).size_full().items_center().justify_center().child(el)
-  const dotEl = (color: Color) =>
-    div()
-      .w(DOT_PX)
-      .h(DOT_PX)
-      .rounded(DOT_PX / 2)
-      .bg(color)
+  const filled = tileFillEl(t)
+    .child(fading('dot', isDot, centeredEl(dotEl(tileMark))))
+    .child(fading('fold', !isDot && b.isOpen, centeredEl(turnedChevronEl('up', tileMark))))
+    .child(fading('unfold', !isDot && !b.isOpen, centeredEl(turnedChevronEl('down', tileMark))))
 
-  return h_flex()
-    .w(MARK_W)
-    .h(NAME_H)
-    .flex_none()
-    .items_center()
-    .child(
-      div()
-        .relative()
-        .ml(-CARD_TILE_OUTDENT_PT)
-        .w(CARD_TILE_PT)
-        .h(CARD_TILE_PT)
-        .child(fading('clear dot', b.isClear, centered(dotEl(t.muted))))
-        .child(
-          fading(
-            'tile',
-            !b.isClear,
-            div()
-              .absolute()
-              .top(0)
-              .left(0)
-              .size_full()
-              .rounded(FILL_RADIUS)
-              .bg(tile)
-              .child(fading('dot', isDot, centered(dotEl(tileMark))))
-              .child(fading('fold', !isDot && b.isOpen, centered(turnedChevronEl('up', tileMark))))
-              .child(fading('unfold', !isDot && !b.isOpen, centered(turnedChevronEl('down', tileMark)))),
-          ),
-        ),
-    )
+  return tileBoxEl(NAME_H, [
+    fading('clear dot', b.isClear, centeredEl(dotEl(t.muted))),
+    fading('tile', !b.isClear, filled),
+  ])
 }
 
 /**
@@ -94,7 +66,7 @@ function countsEls(b: CardBlock, p: Paint, fading: Fading): Element[] {
   return items.flatMap(({ part, mark, count }) => {
     if (count === 0) return []
     const markBox = div()
-      .w(DOT_PX * 2)
+      .w(COUNT_MARK_W)
       .overflow_hidden()
       .child(markEl({ text: mark.mark, tone: mark.tone, isRunning: false }, p.t))
 

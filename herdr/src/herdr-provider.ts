@@ -417,7 +417,7 @@ export class HerdrProvider {
   }
 
   /**
-   * Sends a press from Group or All, whose host drops it after the 2-minute remote deadline, and gives whether
+   * Sends a press on a row of All or of a coordinator's page, whose host drops it after the 2-minute remote deadline, and gives whether
    * it was taken, was not, or can't be told.
    */
   async apply(

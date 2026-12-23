@@ -42,7 +42,8 @@ import { Redraw } from './redraw'
 import { zoomOf } from './heights'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
-import { renderInboxView, type DrawnKeys, type DrawnOn } from './paint-scope'
+import { applyKeyEvent, listOf, typingIn, type DrawnOn } from './page-rows'
+import { renderInboxView, type DrawnKeys } from './paint-scope'
 import { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { Theme } from './paint-theme'
@@ -52,7 +53,7 @@ import { hostOf } from './machine'
 import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
 import { isPaneShown, ownPaneId } from './status-look'
-import { checkingOf, startBackground, type ShownGroup } from './background'
+import { checkingOf, startBackground } from './background'
 import { startPanelRequests } from './panel-requests'
 import { labelOwnPanel } from './own-panel-label'
 import { terminalRecordsOf } from './terminal-records'
@@ -93,7 +94,10 @@ export default class Inbox extends View implements PagePane {
   scroll: ListScroll | null = null
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
-    onMoved: () => this.moved(Date.now()),
+    onMoved: () => {
+      this.moved(Date.now())
+      if (this.pages.dropOwnField()) this.syncInput(true)
+    },
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx: Context) => this.readHooks(cx),
     hasPage: homeKey => (this.coming ?? this.pages).kept.has(homeKey),
@@ -142,11 +146,6 @@ export default class Inbox extends View implements PagePane {
     return this.drawn.blocks
   }
 
-  /** The Group tab the last finished draw showed, or null. */
-  get shownGroup(): ShownGroup | null {
-    return this.drawn.shownGroup
-  }
-
   /** The view of `page` on screen, or null when the last finished draw showed another page. */
   viewDrawn(page: SessionPage): SessionView | null {
     return this.page === page ? this.drawn.view : null
@@ -156,7 +155,7 @@ export default class Inbox extends View implements PagePane {
     return page === this.page || page === this.coming?.page
   }
 
-  /** Whether the pane shows one of `page`'s own tabs. */
+  /** Whether the pane shows `page`, and not All or Help. */
   private isDrawn(page: SessionPage): boolean {
     return page === this.page && this.pages.isInboxShown
   }
@@ -250,6 +249,7 @@ export default class Inbox extends View implements PagePane {
   applied(page: SessionPage, _events: readonly UiEvent[], isMove: boolean, now: number): void {
     if (!this.isCurrent(page) || !isMove) return
     this.moved(now)
+    if (page === this.page) this.pages.under?.list.yieldCursor()
     this.syncInput(true)
   }
 
@@ -287,7 +287,7 @@ export default class Inbox extends View implements PagePane {
    * keys of a field that closes only when `takesKeys` says so. Help covers a field, which then takes none.
    */
   syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true): void {
-    const { page, list, typing, isHelpShown } = this.pages
+    const { page, fieldList: list, typing, isHelpShown } = this.pages
     if (!this.isFieldStale()) return
     const hadField = this.input !== null
     this.releaseField()
@@ -305,7 +305,7 @@ export default class Inbox extends View implements PagePane {
 
   /** The page or list on screen, which owns the field open on it. */
   private get fieldOwner(): SessionPage | ScopedList {
-    return this.pages.list ?? this.page
+    return this.pages.fieldList ?? this.page
   }
 
   /** Whether the open field is not the page's own. */
@@ -408,7 +408,8 @@ export default class Inbox extends View implements PagePane {
   }
 
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: Context): void {
-    const { page, list } = on
+    const { page } = on
+    const list = listOf(on, button.id)
     const { does } = button
     if (does.is === 'type') this.stay()
     if (list) {
@@ -417,7 +418,8 @@ export default class Inbox extends View implements PagePane {
         hereIo: (projectFolder, machine) => this.hereIo(projectFolder, machine, cx),
         isAll: by.isAll,
       })
-      if (this.pages.list !== list) list.leave()
+      const { list: all, under } = this.pages
+      if (list !== all && list !== under?.list) list.leave()
       return
     }
     if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
@@ -432,7 +434,7 @@ export default class Inbox extends View implements PagePane {
    * nothing until they press escape or click.
    */
   onKey(drawn: DrawnKeys, key: string, cx: Context): void {
-    const { page, list, isHelpShown } = drawn
+    const { page, isHelpShown } = drawn
     const isFieldClosing = this.input?.hasKeys === true && this.isFieldStale()
     if (isFieldClosing) return cx.stop_propagation()
     if (this.isFieldLost) {
@@ -442,7 +444,7 @@ export default class Inbox extends View implements PagePane {
       this.pages.dropField(page)
       return cx.notify()
     }
-    const typing = (list ? list.typing : this.pages.typingOn(page)) ?? drawn.typing
+    const typing = typingIn(drawn, this.pages.typingOn(page)) ?? drawn.typing
     const move = keyMove(key, drawn.tabs, drawn.blocks, typing, isHelpShown)
     if (move === null) return void (this.isTypedOn ||= typing !== null)
     cx.stop_propagation()
@@ -453,8 +455,7 @@ export default class Inbox extends View implements PagePane {
     else if (move.is === 'leave') this.focusTerminal()
     else if (move.is === 'press') this.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx)
     else if (move.is === 'tab') this.movePage(place, pages => pages.pick(move.tab, cx), cx)
-    else if (list) list.apply(move.event, cx)
-    else page.apply([move.event], cx)
+    else applyKeyEvent(drawn, drawn.blocks, move.event, cx)
   }
 
   /** Gives focus to `terminal`, or the terminal the last finished draw followed. */

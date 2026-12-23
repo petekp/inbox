@@ -251,7 +251,7 @@ test('the session folder watch goes on after Herdr refuses its watch, and starts
   }
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
-    shownGroup: null,
+    drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkTab: () => {},
@@ -277,7 +277,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   let checks = 0
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
-    shownGroup: null,
+    drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkTab: () => {},

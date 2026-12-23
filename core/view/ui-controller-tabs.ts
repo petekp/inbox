@@ -190,6 +190,8 @@ export function follow(ui: UiState, view: SessionView, added: Partial<Record<Tab
 
 /** What a read does to the tabs: it records rows, makes an open's move, or follows arrivals. */
 export function readTabs(ui: UiState, view: SessionView, added: Partial<Record<Tab, string[]>>, now: number): UiStep {
+  if (ui.host.keepsTab)
+    return withCommands({ ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false, heldArrivals: {} })
   if (!ui.isOpening && !ui.opensOnAsks) return follow(ui, view, added, now)
   const opening = openingMove(ui, view, now)
 

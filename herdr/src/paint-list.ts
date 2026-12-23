@@ -1,9 +1,9 @@
+import type { ShownTab } from '../../core/view/tabs'
 import { div } from 'gpui-kit'
 import type { Context, Element } from 'gpui-kit'
 import { ScrollHandle, Scrollbar, v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
 import type { Block } from './blocks'
-import type { LookTab } from './draw'
 import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
 import type { NearView } from './near-view'
 import { scrollFadeEl } from './paint-chrome'
@@ -119,7 +119,7 @@ export class ListScroll {
   }
 
   /** The place of `tab` of the session `homeKey` names. */
-  placeOf(homeKey: HomeKey, tab: LookTab): ListPlace {
+  placeOf(homeKey: HomeKey, tab: ShownTab): ListPlace {
     const { place, taken } = this.sessions.of(homeKey, tab)
     for (const other of taken) this.startOver(other)
     return place

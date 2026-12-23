@@ -5,8 +5,9 @@ import { bannerOf } from '../../core/view/banners'
 import type { BannerView } from '../../core/view/banners'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import type { Block, Button } from './blocks'
-import { NO_DRAW, drawOf, fieldHints, isAnswerDraw, titleClickEvents } from './controller'
+import { NO_DRAW, drawOf, fieldHints, isAnswerDraw } from './controller'
 import { helpBlocks } from './draw-help'
+import { messagePageBlocks } from './draw-coordinator'
 import { bannerBlocks } from './draw-scoped-tree'
 import type { TabCell } from './draw'
 import { copied, nextMemory, type DrawMemory } from './draw-memory'
@@ -16,7 +17,8 @@ import { NO_LINES_ABOVE, holdLinesAbove } from './held-line'
 import { heldAsDrawn } from './held-drawn'
 import type { ListPlace } from './list-places'
 import { moveRows } from './motion'
-import { ownTabCells, withGroupTab } from './page-tabs'
+import { clickOwnTitle, listOf, type DrawnOn } from './page-rows'
+import { ownTabCells } from './page-tabs'
 import { barEl, otherTerminalEl } from './paint-bar'
 import { listScreenEl, messageScreenEl, rootScreenEl, type PageTop } from './paint-screen'
 import type { ListScroll } from './paint-list'
@@ -26,9 +28,7 @@ import type { PanePages } from './pane-pages'
 import type { PaneWidth } from './pane-width'
 import type { Redraw } from './redraw'
 import type { RefusalNotice } from './refusal-notice'
-import type { ScopedList } from './scoped-list'
 import { CODEX_ON_SHARED_DAEMON, helpVersionOf } from './screen'
-import type { SessionPage } from './session-page'
 import { LIST_INPUT_STEP_MS, statusDrawn } from './status-look'
 import type { LookReports } from './look-reports'
 import { timeLeftDraws } from './time-left'
@@ -62,9 +62,6 @@ type InboxRenderHost = {
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: Context): void
   onKey(drawn: DrawnKeys, key: string, cx: Context): void
 }
-
-/** The page a draw showed, and its list of sessions, or null on a session's own tabs. */
-export type DrawnOn = { page: SessionPage; list: ScopedList | null }
 
 /** What a key acts on: the page one draw showed, with its tabs and blocks. */
 export type DrawnKeys = DrawnOn & {
@@ -117,24 +114,26 @@ export function renderInboxView(
   const status = copied(host.look.status)
   next.heights.startDraw()
   const view = page.viewCache.drawn(now, cx)
-  const look = { page, followed: pages.followed, paneWidth: host.paneWidth, listHeight: host.listHeight }
+  const { under } = pages
+  const runRows = isInboxShown && under ? under.list.draw(pages.sessions, under.scope, now) : null
+  const runBlocks = runRows?.under ?? null
+  const look = {
+    page,
+    followed: pages.followed,
+    under: runBlocks,
+    paneWidth: host.paneWidth,
+    listHeight: host.listHeight,
+  }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
   const fit = fitted?.fit ?? paneFit(host, zoom, false)
   const screen = fitted?.screen ?? null
+  const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, now) : null
-  const scopedView = scoped?.view ?? null
   const rows = scoped?.drawn ?? null
   next.pages = pages
   next.view = isInboxShown ? view : null
   next.terminal = host.atTerminal.is === 'no-terminal' ? null : host.atTerminal.terminal
-  next.shownGroup =
-    scopedView && list && scopedView.scope.kind === 'fleet'
-      ? {
-          view: scopedView,
-          rootKey: scopedView.scope.rootKey,
-          areFindingsOpen: list.expandedFolds.has('all-finds'),
-        }
-      : null
+  next.runTimes = runBlocks?.times ?? []
   const activeTab = isInboxShown ? ui.tab : 'overview'
   const pageName = page.homeKey ?? pages.top.is
   const shownName = isHelpShown ? 'help' : list ? 'list' : ui.tab
@@ -147,21 +146,26 @@ export function renderInboxView(
   const drawnOn = {
     page,
     list,
+    runs: under && runBlocks ? { list: under.list, ids: runBlocks.ids } : null,
     isHelpShown,
     place,
-    typing: isHelpShown ? null : rows ? rows.typing : pages.typingOn(page),
+    typing: isHelpShown ? null : rows ? rows.typing : (runRows?.drawn.typing ?? pages.typingOn(page)),
   }
-  const listScroll = list ? host.scroll : null
+  const listScroll = list || runBlocks ? host.scroll : null
   const paint: Paint = {
     t,
     mono,
-    press: (b, pressCx, isAll) => host.pressButton({ page, list }, b, { isKey: false, isAll: isAll === true }, pressCx),
-    collapse: (id, isCollapsed, collapseCx, isAll) =>
-      list
-        ? list.toggleCollapse(id, collapseCx)
-        : page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll === true), collapseCx),
-    select: (id, selectCx) =>
-      list ? list.selectRow(id, selectCx) : page.apply(titleClickEvents(page.ui, id, false, false), selectCx),
+    press: (b, pressCx, isAll) => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, pressCx),
+    collapse: (id, isCollapsed, rowCx, isAll) => {
+      const rowList = listOf(drawnOn, id)
+      if (rowList) rowList.toggleCollapse(id, rowCx)
+      else clickOwnTitle(drawnOn, { id, isCollapsed, isAll: isAll === true }, rowCx)
+    },
+    select: (id, rowCx) => {
+      const rowList = listOf(drawnOn, id)
+      if (rowList) rowList.selectRow(id, rowCx)
+      else clickOwnTitle(drawnOn, { id, isCollapsed: false, isAll: false }, rowCx)
+    },
     pick: (tab, pickCx) => host.movePage(place, to => to.pick(tab, pickCx), pickCx),
     open: (key, openCx) => host.movePage(place, to => to.open(key, openCx), openCx),
     leftKey: pages.stack.leftKey,
@@ -195,10 +199,9 @@ export function renderInboxView(
     takeWidth(size, sizeCx)
   })
 
-  const { bar, otherTerminal, hasGroup } = pages
-  const hasTabs = !isHelpShown && page.key !== null && (hasGroup || screen?.is === 'inbox')
-  const own = hasTabs ? ownTabCells(view, ui) : []
-  const cells = hasTabs && hasGroup ? withGroupTab(own, pages.groupAsks, list !== null) : own
+  const { bar, otherTerminal } = pages
+  const hasTabs = !isHelpShown && page.key !== null && (runBlocks !== null || inbox !== null)
+  const cells = hasTabs ? ownTabCells(view, runBlocks, ui) : []
   const topOf = (motion: Paint['motion'], isTopFirst: boolean, refusal: string | null): PageTop => ({
     bar: barEl(
       {
@@ -212,19 +215,20 @@ export function renderInboxView(
     tabs: next.tabCounts.draw(cells, motion, now, isTopFirst),
     otherTerminal:
       otherTerminal !== null && !isHelpShown ? otherTerminalEl(() => host.focusTerminal(otherTerminal), paint) : null,
-    banners: bannersOf(screen?.is === 'inbox' ? screen.banners : [], refusal),
-    note: host.isFieldLost ? FIELD_LOST : screen?.is === 'inbox' ? screen.trimmedNote : null,
+    banners: bannersOf(inbox?.banners ?? [], refusal),
+    note: host.isFieldLost ? FIELD_LOST : (inbox?.trimmedNote ?? null),
   })
   const finish = (wakeAt: number | null, listPlace: ListPlace | null, blocks: readonly Block[]) => {
     host.drawn = next
     host.look.status = status
     if (scoped) list?.drew(scoped)
+    if (runRows) under?.list.drew(runRows)
     host.turned(cx)
     if (listPlace !== null) host.scroll?.drew(cx, listPlace, blocks, isInboxShown ? page.takeRevealed() : null)
     host.redraw.ends(wakeAt === null ? null : wakeAt - now, cx)
   }
 
-  if (screen?.is === 'message') {
+  if (screen?.is === 'message' && runBlocks === null) {
     next.timeLeft = new Map()
     next.tracksOf = ''
     next.blocks = []
@@ -248,20 +252,22 @@ export function renderInboxView(
   }
   next.message.forget()
   const sourceBlocks = isHelpShown
-    ? helpBlocks(helpVersionOf(page.readSession), hasGroup)
+    ? helpBlocks(helpVersionOf(page.readSession))
     : scoped
       ? [
           ...(pages.top.is === 'all' ? terminalNotes(host.atTerminal) : []),
           ...bannerBlocks(scoped.banners),
           ...scoped.blocks,
         ]
-      : (screen?.blocks ?? [])
+      : screen?.is === 'message' && runBlocks !== null
+        ? messagePageBlocks(screen.message, runBlocks, ui.tab)
+        : (inbox?.blocks ?? [])
   const shown = next.spentLeaves.drew(sourceBlocks, now, isFirst)
   next.blocks = shown
   next.hints = fieldHints(shown)
   const thisDraw = drawOf(
     activeTab,
-    screen?.waits ?? [],
+    inbox?.waits ?? [],
     isInboxShown ? page.queue.outs : [],
     isInboxShown ? page.read : null,
   )
@@ -293,12 +299,11 @@ export function renderInboxView(
   const top = topOf(moved.motion, isFirst, refusal?.text ?? null)
   const read = ui.tab === 'overview' ? page.readSession : null
   const room = moved.nextAt === null ? paint.listRoom : null
-  status.drew(screen ? statusDrawn(page.entry, read, screen.view, moved.blocks, next.heights, room) : null, now)
+  status.drew(inbox ? statusDrawn(page.entry, read, inbox.view, moved.blocks, next.heights, room) : null, now)
   next.timeLeft = timeLeftDraws(moved.blocks, last.timeLeft, now)
   paint.timeLeft = next.timeLeft
 
-  const tabShown = list ? 'group' : ui.tab
-  const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, tabShown) ?? 'all')
+  const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, ui.tab) ?? 'all')
   if (listScroll) {
     const { y, height } = listScroll.readAt(pagePlace)
     const heightBeforeRead = (host.listHeight ?? window.viewport_size().height) / zoom
@@ -317,6 +322,7 @@ export function renderInboxView(
   } else next.near.forget()
   const listInput = (listCx: Context) => {
     if (list) return list.sentReplies.useList()
+    if (runRows) under?.list.sentReplies.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
     if (isNew && isInboxShown) page.apply([{ type: 'list-input' }], listCx)
   }
@@ -349,6 +355,7 @@ export function renderInboxView(
     next.reflow.nextAt,
     next.near.nextAt,
     scoped?.wakeAt ?? null,
+    runRows?.wakeAt ?? null,
     refusal?.endsAt ?? null,
   ])
   finish(wakeAt, listPlace, moved.blocks)

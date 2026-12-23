@@ -169,13 +169,14 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
   }
 })
 
-test('a Group tab opened again draws the rows at its top at once, wherever it was scrolled before', async () => {
+test('a coordinator’s page opened again draws the rows at its top at once, wherever it was scrolled before', async () => {
   const panel = await openedOn(LEAD)
   Object.assign(listOn(panel).scroll, { viewport: 40, content: FAR })
   panel.panel.scroll?.read()
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const goal = 'box group-goal'
+  const goal = allOf(panel.paint()).find(n => n.id?.startsWith('box '))?.id
+  if (goal === undefined || goal === null) throw new Error('the page draws no block')
   expect(isDrawn(panel, goal)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
   panel.panel.scroll?.read()

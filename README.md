@@ -320,8 +320,8 @@ Herdr's sidebar.
 ### Several agents at once
 
 A coordinator is a session that starts others to do parts of its work. Their
-questions and tasks show in its inbox. A supervisor runs other coordinators,
-and its Herdr pane opens on **Group**, with the asks of every session under it.
+questions and tasks show in its inbox. In Herdr, its page
+also has the questions, tasks, finds and PRs of every session under it.
 [petekp/coordinator](https://github.com/petekp/coordinator) sets this up, and
 [docs/herdr.md](docs/herdr.md#several-agents-at-once) says how.
 

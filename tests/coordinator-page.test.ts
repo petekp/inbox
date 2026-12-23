@@ -1,0 +1,132 @@
+import { describe, expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+import { buildSessionTree, type SessionSummary } from '../core/domain/session-tree'
+import { coordinatorPage, hasCoordinatorPage, type CoordinatorPage } from '../core/view/coordinator-page'
+import type { ShownOrder } from '../core/view/scoped-cards'
+import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
+import { ask, damaged, helper, keyOf, session, terminal } from './scoped-sessions'
+
+type Reading = { unread?: string[]; damaged?: string; terminals?: LiveTerminal[]; order?: ShownOrder }
+
+const pageOf = (summaries: SessionSummary[], o: Reading = {}) =>
+  coordinatorPage(
+    buildScopedView({
+      summaries,
+      scope: { kind: 'fleet', rootKey: keyOf('Harbor') },
+      unreadSessionKeys: (o.unread ?? []).map(keyOf),
+      degradedSources: o.damaged === undefined ? [] : [damaged(o.damaged)],
+      terminals: o.terminals,
+    }),
+    keyOf('Harbor'),
+    o.order ?? [],
+  )
+
+const asksIn = (page: CoordinatorPage) => page.questions.map(row => [row.sessionName, row.ask.id])
+const sessionsIn = (page: CoordinatorPage) => page.sessions.map(s => s.name)
+
+describe('coordinator-page', () => {
+  test('adds what every session under the coordinator holds, at any depth, and none of its own', () => {
+    const page = pageOf([
+      session('Harbor', null, { asks: [ask('own', 10)] }),
+      session('Sails', 'Harbor', { asks: [ask('stitch', 20)] }),
+      session('Sail cloth', 'Sails', {
+        asks: [ask('cloth', 30), ask('thread', 40, 'task'), ask('halted', 50, 'stop')],
+      }),
+      session('Trail notes', null, { asks: [ask('trail', 60)] }),
+    ])
+
+    expect(asksIn(page).sort()).toEqual([
+      ['Sail cloth', 'cloth'],
+      ['Sails', 'stitch'],
+    ])
+    expect(page.tasks.map(row => row.ask.id)).toEqual(['thread'])
+    expect(page.stops.map(row => row.ask.id)).toEqual(['halted'])
+    expect(page.counts.needsYou).toBe(4)
+  })
+
+  test('lists the sessions it runs itself, the waiting ones first, and those an ended one left behind', () => {
+    const page = pageOf([
+      session('Harbor', null),
+      session('Anchors', 'Harbor'),
+      session('Sails', 'Harbor'),
+      session('Sail cloth', 'Sails', { asks: [ask('cloth', 30)] }),
+      session('Buoys', 'Harbor', { state: 'ended', asks: [ask('float', 40)] }),
+      session('Buoy lights', 'Buoys'),
+    ])
+
+    expect(sessionsIn(page)).toEqual(['Sails', 'Anchors', 'Buoy lights', 'Buoys'])
+    expect(page.sessions.map(s => [s.isWaiting, s.isCoordinator, s.isEnded])).toEqual([
+      [true, true, false],
+      [false, false, false],
+      [false, false, false],
+      [false, false, true],
+    ])
+  })
+
+  test('gives a blocked helper of the coordinator a row that opens no page, and one of a child that child’s page', () => {
+    const page = pageOf(
+      [
+        session('Harbor', null, { delegates: [helper('Rope', 'working')] }),
+        session('Docks', 'Harbor', { delegates: [helper('Paint', 'working')] }),
+      ],
+      { terminals: [terminal('Rope', null, true), terminal('Paint', null, true)] },
+    )
+
+    expect(page.blockedAgents.map(a => [a.name, a.opens]).sort()).toEqual([
+      ['Paint', keyOf('Docks')],
+      ['Rope', null],
+    ])
+    expect(page.counts.needsYou).toBe(2)
+    expect(page.sessions.map(s => s.isWaiting)).toEqual([true])
+  })
+
+  test('holds the order it showed, so a new ask and a newly waiting session move nothing above them', () => {
+    const harbor = session('Harbor', null)
+    const before = pageOf([
+      harbor,
+      session('Docks', 'Harbor', { asks: [ask('paint', 30)] }),
+      session('Anchors', 'Harbor'),
+      session('Sails', 'Harbor'),
+    ])
+    const summaries = [
+      harbor,
+      session('Docks', 'Harbor', { asks: [ask('paint', 30)] }),
+      session('Anchors', 'Harbor'),
+      session('Sails', 'Harbor', { asks: [ask('cloth', 10)] }),
+    ]
+    const after = pageOf(summaries, { order: before.order })
+
+    expect(asksIn(after).map(([, id]) => id)).toEqual(['paint', 'cloth'])
+    expect(sessionsIn(after)).toEqual(sessionsIn(before))
+    expect(sessionsIn(pageOf(summaries))).toEqual(['Docks', 'Sails', 'Anchors'])
+  })
+
+  test('says which session is not read yet or can’t be read, and leaves the coordinator’s own out of the count', () => {
+    const summaries = [session('Harbor', null), session('Docks', 'Harbor'), session('Sails', 'Harbor')]
+    const page = pageOf(summaries, { unread: ['Harbor', 'Docks'], damaged: 'Sails' })
+
+    expect(page.unreadSessions).toBe(1)
+    expect(
+      page.sessions
+        .filter(s => s.unread !== null)
+        .map(s => s.name)
+        .sort(),
+    ).toEqual(['Docks', 'Sails'])
+  })
+
+  test('a session has a coordinator’s page while it carries the label or a live session runs under it', () => {
+    const tree = buildSessionTree([
+      session('Harbor', null),
+      session('Docks', 'Harbor'),
+      session('Atlas', null, { role: 'coordinator', hasCoordinatorLabel: true }),
+      session('Print shop', null, { delegates: [helper('Proofs', 'working')] }),
+      session('Old quay', null),
+      session('Nets', 'Old quay', { state: 'ended' }),
+    ])
+    const withPage = ['Harbor', 'Docks', 'Atlas', 'Print shop', 'Old quay'].filter(n =>
+      hasCoordinatorPage(tree, keyOf(n)),
+    )
+
+    expect(withPage).toEqual(['Harbor', 'Atlas'])
+  })
+})

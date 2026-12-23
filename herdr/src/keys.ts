@@ -1,9 +1,9 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
-import { shownTabs } from '../../core/view/tabs'
+import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { isSelectableRow, type Block, type Button, type RowBlock } from './blocks'
-import type { LookTab, TabCell } from './draw'
+import type { TabCell } from './draw'
 
 /**
  * What a key does in the look: an event for the shared controller, a press of a drawn button, a move between pages or
@@ -15,17 +15,13 @@ type KeyMove =
   | { is: 'help' }
   | { is: 'back' }
   | { is: 'open'; key: SessionKey }
-  | { is: 'tab'; tab: LookTab }
+  | { is: 'tab'; tab: ShownTab }
   | { is: 'leave' }
   | null
 
-/** Each tab's number key. Group comes last, so the other tabs keep their numbers on a page without it. */
-const TAB_KEYS: ReadonlyMap<string, LookTab> = new Map<string, LookTab>([
-  ...shownTabs().map(t => [t.hotkey, t.id] as const),
-  [String(shownTabs().length + 1), 'group'],
-])
+const TAB_KEYS: ReadonlyMap<string, ShownTab> = new Map(shownTabs().map(t => [t.hotkey, t.id]))
 
-function stepTab(tabs: TabCell[], by: 1 | -1): LookTab | null {
+function stepTab(tabs: TabCell[], by: 1 | -1): ShownTab | null {
   const at = tabs.findIndex(t => t.isSelected)
 
   return tabs[(at + by + tabs.length) % tabs.length]?.id ?? null

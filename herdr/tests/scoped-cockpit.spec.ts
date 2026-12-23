@@ -6,86 +6,9 @@ import { drawAllScreen } from '../src/draw-all'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
 import { RowClock } from '../src/row-clock'
-import { allOf, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
-import { groupScope, listOn } from './list-on'
+import { openPanel } from './gpui-stand-in'
 
 const CLAUDE_CODE = { program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }
-
-function element(root: Parameters<typeof allOf>[0], id: string) {
-  const found = allOf(root).find(n => n.id === id)
-  if (!found) throw new Error('Missing ' + id)
-  return found
-}
-
-test('A session that runs a coordinator gets a Group tab of its subtree only, and one that runs only a delegate gets none', async () => {
-  const panel = await openPanel()
-  const unrelated = {
-    address: 't3',
-    labels: { [SESSION_LABEL]: 's-unrelated', 'inbox.title': 'Other project' },
-    ...CLAUDE_CODE,
-  }
-  const find = (id: string) => allOf(panel.paint()).find(n => n.id === id)
-
-  setExtraTerminals([unrelated])
-  expect(find('help')).toBeDefined()
-  expect(find('tab group')).toBeUndefined()
-
-  const delegateLabels = { [SESSION_LABEL]: 's-delegate', 'fleet.parent': 't1', 'inbox.title': 'Delegate' }
-  setExtraTerminals([{ address: 't5', parent: 't1', labels: delegateLabels, ...CLAUDE_CODE }, unrelated])
-  panel.paint()
-  await panel.settle()
-  panel.paint()
-  expect(panel.panel.pages.sessions.tree.byKey.get('herdr:local:s1')?.children.length).toBe(1)
-  expect(find('tab group')).toBeUndefined()
-
-  setExtraTerminals([
-    {
-      address: 't4',
-      parent: 't1',
-      labels: {
-        [SESSION_LABEL]: 's-child-coord',
-        'fleet.parent': 't1',
-        'fleet.role': 'coordinator',
-        'inbox.title': 'Child Coord',
-      },
-      ...CLAUDE_CODE,
-    },
-    unrelated,
-  ])
-  panel.paint()
-  await panel.settle()
-  panel.click(element(panel.paint(), 'tab overview'))
-  await panel.settle()
-  panel.click(element(panel.paint(), 'tab group'))
-  panel.paint()
-  await panel.settle()
-  const rootKey = panel.panel.scopes.provider.sessionKeyForTerminal('t1')
-  if (rootKey === null) throw new Error('no session on t1')
-  expect(panel.panel.pages.list).toBe(panel.panel.scopes.groupOf(rootKey))
-  const groupDraw = listOn(panel.panel.scopes, groupScope(rootKey)).draw(Date.now())
-  expect(groupDraw.blocks.some(b => b.id === 'scoped-node herdr:local:s-unrelated')).toBe(false)
-
-  panel.press('1')
-  panel.paint()
-  expect(panel.panel.pages.list).toBeNull()
-  expect(panel.panel.page.ui.tab).toBe('overview')
-  panel.press('5')
-  panel.paint()
-  expect(panel.panel.pages.list).toBe(panel.panel.scopes.groupOf(rootKey))
-  panel.press('right')
-  panel.paint()
-  expect(panel.panel.pages.list).toBeNull()
-
-  focusTerminal('t4')
-  panel.paint()
-  await panel.settle()
-  expect(panel.panel.pages.bar.back?.label).toBe(panel.panel.scopes.provider.entryOf(rootKey)?.name)
-  panel.click(element(panel.paint(), 'back'))
-  panel.paint()
-  expect(panel.panel.page.key).toBe(rootKey)
-  focusTerminal('t1')
-  setExtraTerminals([])
-})
 
 test("drawAllScreen lists a coordinator's asks once, in its card, and folds PRs, Finds and Quiet by default", async () => {
   const now = 1_700_000_000_000

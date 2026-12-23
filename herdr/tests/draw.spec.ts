@@ -198,7 +198,7 @@ test('a selected question with described answers draws its Holds up line, contex
 })
 
 test('the tabs follow the shared tab plan, with their counts', () => {
-  const cells = tabCells(demoScreen(), 'needsYou')
+  const cells = tabCells(demoScreen().view, null, 'needsYou')
   expect(cells.map(c => c.label)).toEqual(shownTabs().map(t => t.label))
   expect(cells.filter(c => c.isSelected).map(c => c.id)).toEqual(['needsYou'])
 })
@@ -370,6 +370,6 @@ test('Help names the build the host published, with the next-build mark, and nam
   expect(versionIn({ version: '1.2.3' })).toBe('Inbox v1.2.3')
   expect(versionIn({ version: '1.2.3', isNextBuild: true })).toBe('Inbox v1.2.3 · next')
   expect(versionIn({})).toBeNull()
-  expect(helpBlocks('Inbox v1.2.3', false)[0]).toMatchObject({ kind: 'heading', text: 'Keys', aside: 'Inbox v1.2.3' })
-  expect(helpBlocks(null, false)[0]).not.toHaveProperty('aside')
+  expect(helpBlocks('Inbox v1.2.3')[0]).toMatchObject({ kind: 'heading', text: 'Keys', aside: 'Inbox v1.2.3' })
+  expect(helpBlocks(null)[0]).not.toHaveProperty('aside')
 })

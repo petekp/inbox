@@ -1,5 +1,4 @@
-import { shownTabs } from '../../core/view/tabs'
-import type { LookTab } from './draw'
+import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { HomeKey } from './session-homes'
 
 /** How many sessions keep where their tabs were scrolled. */
@@ -8,8 +7,8 @@ export const SCROLLED_SESSIONS = 8
 /** Names a list whose scroll position the look keeps: All, Help, or one tab of a session. */
 export type ListPlace = string
 
-const TABS: readonly LookTab[] = ['group', ...shownTabs().map(t => t.id)]
-const placeIn = (slot: number, tab: LookTab): ListPlace => `${slot} ${tab}`
+const TABS: readonly ShownTab[] = shownTabs().map(t => t.id)
+const placeIn = (slot: number, tab: ShownTab): ListPlace => `${slot} ${tab}`
 
 /** Every place there is. gpui-kit makes a scroll handle only in a view's `init`, so sessions share a set number. */
 export const LIST_PLACES: readonly ListPlace[] = [
@@ -25,7 +24,7 @@ export class SessionPlaces {
   private slots: number[] = this.homes.map((_, slot) => slot)
 
   /** The place of `tab` of a session, and the places to scroll back to their tops, which another session used. */
-  of(homeKey: HomeKey, tab: LookTab): { place: ListPlace; taken: ListPlace[] } {
+  of(homeKey: HomeKey, tab: ShownTab): { place: ListPlace; taken: ListPlace[] } {
     const own = this.homes.indexOf(homeKey)
     const slot = own >= 0 ? own : (this.slots.at(-1) ?? 0)
     this.homes[slot] = homeKey

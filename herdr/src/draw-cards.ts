@@ -1,6 +1,7 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
-import type { BlockedAgent, SessionCard, SessionLine, SessionsPage } from '../../core/view/scoped-cards'
+import type { PageBlockedAgent } from '../../core/view/coordinator-page'
+import type { SessionCard, SessionLine, SessionsPage } from '../../core/view/scoped-cards'
 import { NEEDS_YOU_NOW, scopedRowSource } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
@@ -125,7 +126,7 @@ function lineBlocks(line: SessionLine, o: PageRows): Block[] {
   ]
 }
 
-function blockedAgentBlock(agent: BlockedAgent): StatusLine {
+function blockedAgentBlock(agent: PageBlockedAgent): StatusLine {
   const under = [agent.startedBy, agent.summary].filter(text => text !== null)
 
   return {
@@ -139,12 +140,12 @@ function blockedAgentBlock(agent: BlockedAgent): StatusLine {
     stall: null,
     under: under.map(text => ({ text, level: 'muted' })),
     buttons: [],
-    opens: agent.opens,
+    ...(agent.opens === null ? {} : { opens: agent.opens }),
   }
 }
 
 /** The stopped turns and open dialogs in `blocks`, then the helpers and coordinators that wait in their own terminal, under one title that counts both. */
-export function withBlockedAgents(blocks: readonly Block[], agents: readonly BlockedAgent[]): Block[] {
+export function withBlockedAgents(blocks: readonly Block[], agents: readonly PageBlockedAgent[]): Block[] {
   if (agents.length === 0) return [...blocks]
   const title = `scoped-group-${NEEDS_YOU_NOW.id}`
   const rows = agents.map(blockedAgentBlock)

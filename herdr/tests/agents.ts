@@ -84,12 +84,16 @@ export function found(root: Painted, id: string): Painted {
 }
 
 export function buttonOf(panel: Panel, row: string, label: string): Painted {
+  if (allOf(panel.paint()).every(n => n.id !== row)) toTab(panel, 'needsYou')
   if (!allOf(found(panel.paint(), row)).some(n => n.label === label)) panel.click(found(panel.paint(), row))
   later(PRESS_GUARD_MS + 1)
   const button = allOf(found(panel.paint(), row)).find(n => n.label === label)
   if (button === undefined) throw new Error(`${label} is not drawn on ${row}`)
   return button
 }
+
+export const toTab = (panel: Panel, tab: 'overview' | 'needsYou' | 'findings' | 'prs') =>
+  panel.click(found(panel.paint(), `tab ${tab}`))
 
 export function toAll(panel: Panel) {
   for (let root = panel.paint(); panel.panel.pages.top.is !== 'all'; root = panel.paint())
@@ -107,12 +111,7 @@ export function toOpenCards(panel: Panel) {
 
 export function nameOn(root: Painted, a: Agent): Painted {
   const key = keyOf(a)
-  const ids = [
-    `open scoped-group-root:${key}`,
-    `open scoped-group:${key}`,
-    `page of card ${key}`,
-    `open scoped-node ${key}`,
-  ]
+  const ids = [`open run ${key}`, `page of card ${key}`, `open scoped-node ${key}`]
   const name = allOf(root).find(n => n.click !== null && ids.includes(n.id ?? ''))
   if (name === undefined) throw new Error(`the name of ${a.address} is not drawn as a press`)
   return name

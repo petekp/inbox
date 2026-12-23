@@ -18,7 +18,7 @@ import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 
-/** What the All and Group lists share: the sessions, one count of press ids, and what the look does as a list changes. */
+/** What the lists of several sessions share: the sessions, one count of press ids, and what the look does as a list changes. */
 export type ListHost = {
   readonly provider: HerdrProvider
   readonly presses: { nextId: number }
@@ -30,7 +30,7 @@ export type ListHost = {
   onRefused(blockId: string, reason: string): void
 }
 
-/** One All or Group list: its selection, folds, open field and drafts, and the presses made on it. */
+/** All's list, or that of the sessions one coordinator runs: its selection, folds, open field and drafts, and the presses made on it. */
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
@@ -58,6 +58,14 @@ export class ScopedList {
   /** Closes the open field as the pane goes to another page. Its draft stays. */
   leave(): void {
     this.lastRows = null
+    this.typing = null
+    this.typingHint = null
+    this.moves += 1
+  }
+
+  /** Gives the cursor and the open field to the page the rows are drawn on, as the person moves there. */
+  yieldCursor(): void {
+    this.selectedKey = null
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -203,7 +211,6 @@ export class ScopedList {
       return
     }
     this.clearTyping()
-    this.moved()
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId)
       this.selectedKey = blockId
@@ -212,14 +219,15 @@ export class ScopedList {
     } else {
       this.selectedKey = blockId
     }
+    this.moved()
     cx.notify()
   }
 
   selectRow(blockId: string, cx: ScopeContext): void {
     if (this.typing !== blockId) this.clearTyping()
-    this.moved()
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
+    this.moved()
     cx.notify()
   }
 

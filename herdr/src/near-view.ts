@@ -45,7 +45,7 @@ const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
 const MEASURED_PER_DRAW = 12
 
 /**
- * Chooses the blocks All and Group draw: those within one screen of the view, and a space of the same height for the
+ * Chooses the blocks All and a coordinator's page draw: those within one screen of the view, and a space of the same height for the
  * rest. An open row is always drawn, so it keeps its field.
  *
  * A moving block may be anywhere between no height and its full height, so the blocks under it are near the view when any

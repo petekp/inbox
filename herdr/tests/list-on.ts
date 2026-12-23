@@ -8,7 +8,7 @@ import type { ScopeController } from '../src/scope-controller'
 export const groupScope = (rootKey: SessionKey): Scope => ({ kind: 'fleet', rootKey })
 
 export const listOn = (controller: ScopeController, scope: Scope, followedKey: SessionKey | null = null) => {
-  const list = scope.kind === 'fleet' ? controller.groupOf(scope.rootKey) : controller.all
+  const list = scope.kind === 'fleet' ? controller.runBy(scope.rootKey) : controller.all
   const draw = (now: number) => {
     const result = list.draw(sessionsAt(controller.provider, followedKey, now), scope, now)
     list.drew(result)

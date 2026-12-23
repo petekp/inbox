@@ -271,6 +271,8 @@ type StatusUi = {
   isUnfolded: (id: string) => boolean
   isCollapsed: IsCollapsed
   goalField: Field | null
+  /** Blocks follow the page, so an empty Status keeps to its goal's lines and takes no more room. */
+  hasMoreUnder: boolean
 }
 
 /**
@@ -335,7 +337,7 @@ export function statusBlocks(view: SessionView, ui: StatusUi): Block[] {
   const page = view.statusPage
   const { isUnfolded, isCollapsed } = ui
   const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: ui.goalField !== null })
-  if (empty) {
+  if (empty && !ui.hasMoreUnder) {
     const setGoal = empty.under?.is === 'set-goal' ? empty.under : null
     const parts = setGoal && {
       id: GOAL_KEYS_ID,

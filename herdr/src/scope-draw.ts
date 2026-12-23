@@ -5,7 +5,8 @@ import type { ScopedView } from '../../core/view/scoped-view'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { LocalResult } from '../../types'
 import { isSelectableRow } from './blocks'
-import { drawAllScreen } from './draw-all'
+import { drawAllScreen, type ListScreen } from './draw-all'
+import { drawCoordinatorRows } from './draw-coordinator'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { cardKeysOf } from './draw-cards'
 import { scopedFoldsIn } from './fold-all'
@@ -18,6 +19,7 @@ import { scopedViewOf } from './scope'
 export type DrawnRows = {
   selectedKey: string | null
   typing: string | null
+  /** Its rows, or on a coordinator's page those of the tab the cursor is on. */
   rowIds: readonly string[]
   /** `rowIds` with the rows All's folded cards hide, each in its place. */
   everyRowId: readonly string[]
@@ -76,7 +78,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, expandedFolds, cardFolds, shownOrder, pressErrors, typing, drafts } = inputs
-    return drawAllScreen({
+    const screen: ListScreen = {
       view,
       followedKey,
       resumeAll,
@@ -91,9 +93,16 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       drafts,
       clock,
       lookup,
-    })
+    }
+
+    return scope.kind === 'fleet' ? drawCoordinatorRows(screen, scope.rootKey) : drawAllScreen(screen)
   }
   const rowIdsOf = (result: ScopedDrawResult) => result.blocks.filter(isSelectableRow).map(b => b.id)
+  /** The rows the cursor can go to when its row closes: on a coordinator's page, those of the same tab. */
+  const nearRowIds = (result: ScopedDrawResult) => {
+    const isWithCursor = (tab: string[]) => result.selectedKey !== null && tab.includes(result.selectedKey)
+    return result.under?.rowIdsByTab.find(isWithCursor) ?? rowIdsOf(result)
+  }
   const first = render(inputs.selectedKey)
   const rowIds = rowIdsOf(first)
   const cardKeys: DrawnRows['cardKeys'] = first.page ? cardKeysOf(first.page) : new Map()
@@ -106,7 +115,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       gone,
     )
   const result = goneKey === null ? first : render(keyAfter(goneKey))
-  const shownIds = goneKey === null ? rowIds : rowIdsOf(result)
+  const shownIds = nearRowIds(result)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const drawn = {
@@ -116,7 +125,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     everyRowId: result.everyRowId ?? shownIds,
     foldIds: scopedFoldsIn(result.blocks),
     cardFolds: result.page?.folds ?? inputs.cardFolds,
-    shownOrder: result.page?.order ?? inputs.shownOrder,
+    shownOrder: (result.page ?? result.under)?.order ?? inputs.shownOrder,
     cardKeys,
     actions: result.actions,
     replyTargets: result.replyTargets,

@@ -997,6 +997,8 @@ export type HostFacts = {
   /** Something in the Asks tab's place waits on the person: a stop, an unreadable conversation, a host not heard. */
   hasAsksBlocker: boolean
   lastTypedMessageAt: number | null
+  /** No read moves the person to another tab, as on a coordinator's page, whose tabs hold other sessions' rows too. */
+  keepsTab?: boolean
 }
 
 export type InputKind = 'click' | 'key'

@@ -41,7 +41,7 @@ type StatusRow =
       mark: ReturnType<typeof delegateMark>
     })
 
-/** The id of the fold that holds a Group, Fleet or All page's quiet sessions. Saved fold state stores it. */
+/** The id of the fold that holds a Fleet or All page's quiet sessions. Saved fold state stores it. */
 export const SCOPED_QUIET_FOLD_ID = 'scoped-quiet'
 
 export function scopedTreeRows(nodes: readonly ScopedStatusNode[], inlineAsks: boolean): StatusRow[] {

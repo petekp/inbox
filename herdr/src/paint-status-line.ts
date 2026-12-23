@@ -21,6 +21,7 @@ import {
   pressedFillOf,
 } from './paint-theme'
 import { scopedId } from './paint-theme'
+import { coordinatorMarkEl } from './paint-tile'
 import type { Paint, Theme } from './paint-theme'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
@@ -218,7 +219,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         .active(s => s.bg(pressedFillOf(t)))
         .on_click((e, cx) => (toggle ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
     )
-    .child(partEl('mark', markEl(s.mark, t)))
+    .child(partEl('mark', s.tile === undefined ? markEl(s.mark, t) : coordinatorMarkEl(s.tile, t)))
     .child(
       partEl(
         'name',

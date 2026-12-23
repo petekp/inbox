@@ -260,6 +260,8 @@ export type StatusLine = {
   id: string
   depth: number
   mark: Mark | null
+  /** A coordinator's mark in place of `mark`: a tile while something waits in the sessions it runs, else a dot. */
+  tile?: 'filled' | 'clear'
   name: string
   isBold: boolean
   /**
@@ -276,11 +278,10 @@ export type StatusLine = {
    */
   does?: string
   /**
-   * A Help line's column: the ids of the Help lines that share its left column, this one's included, and whether the
-   * column fits its widest name in place of `HELP_COLUMN`, `fitsNames`. Each name then draws on one line. The lines of
-   * one column move their words under their keys together, so their words always start at one x.
+   * The ids of the Help lines that share this one's left column, its own included. They move their words under their
+   * keys together, so their words always start at one x.
    */
-  helpColumn?: { lines: string[]; fitsNames: boolean }
+  helpColumn?: string[]
   /**
    * A parent's fold: its chevron after its name and stall, and the count of rows it hides while folded, both at `level`,
    * and the press that folds its rows away or opens them, which the whole name line takes.

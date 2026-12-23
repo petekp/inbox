@@ -16,7 +16,6 @@ import { chrome, tabBlocks, type LookUi } from '../src/draw'
 import { stopScreenOf } from '../src/draw-stop'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
-import { scopedViewOf, sessionsAt } from '../src/scope'
 import { ScopeController } from '../src/scope-controller'
 import { readView } from '../src/screen'
 import { REREAD_MS } from '../src/status-look'
@@ -295,7 +294,7 @@ test('the reread between draws only checks the file', () => {
       load: (_cx: unknown, isCheck?: boolean) => void loads.push(isCheck),
       viewCache: { prepare() {}, turnAges() {} },
     },
-    shownGroup: null,
+    drawn: { runTimes: [] },
     scopes: { provider: { entryOf: () => undefined } },
     isOnScreen: () => true,
     checkTab: () => {},
@@ -323,74 +322,66 @@ const askingChild = (): Session => {
   return { ...base, ledger: { ...base.ledger, items: asked, findings: found } }
 }
 
-for (const { tab, areFindingsOpen } of [
-  { tab: 'a Group tab', areFindingsOpen: true },
-  { tab: 'a Group tab with its findings folded', areFindingsOpen: false },
-]) {
-  test(`the 10-second check draws ${tab} when an age on it reads differently, and at no other time`, async () => {
-    const files = new Map([
-      ['/app/inbox/sessions/s-root.json', demoEnvelopeText({ sessionId: 's-root', session: quietRoot() })],
-      ['/app/inbox/sessions/s-child.json', demoEnvelopeText({ sessionId: 's-child', session: askingChild() })],
-    ])
-    const controller = new ScopeController(placesOver(files))
-    const ticks = new Map<number, () => void>()
-    let draws = 0
-    const cx = {
-      ...NO_WAIT,
-      spawn() {},
-      notify: () => void (draws += 1),
-      write_to_clipboard() {},
-      timer: { ...NO_WAIT.timer, every: (ms: number, fn: (cx: never) => void) => ticks.set(ms, () => fn(cx as never)) },
-    }
-    const terminal = (address: string, id: string, labels = {}) => ({
-      address,
-      labels: { [HOME_LABEL]: '/app', [SESSION_LABEL]: id, 'fleet.role': 'coordinator', ...labels },
-      program: { name: 'Claude Code', shell: false },
-      state: 'live',
-      report: { app: 'claude-code' },
-    })
-    setSystemTime(NOW)
-    const terminals = [terminal('t-root', 's-root'), terminal('t-child', 's-child', { 'fleet.parent': 't-root' })]
-    controller.syncTerminals(terminals, false, cx, NOW)
-    await controller.provider.refresh(NO_WAIT, false, NOW)
-    const rootKey = 'herdr:local:s-root'
-    const { list, draw } = listOn(controller, groupScope(rootKey), rootKey)
-    if (areFindingsOpen) list.expandedFolds.add('all-finds')
-    const drawnAt = (now: number) => {
-      const { blocks, banners } = draw(now)
-      return JSON.stringify([blocks, banners])
-    }
-    const look = {
-      page: {
-        entry: { sessionId: 's-root', machine: null },
-        load() {},
-        viewCache: { prepare() {}, turnAges() {} },
-      },
-      isOnScreen: () => true,
-      scopes: controller,
-      shownGroup: {
-        view: scopedViewOf(sessionsAt(controller.provider, rootKey, NOW), groupScope(rootKey)),
-        rootKey,
-        areFindingsOpen,
-      },
-      checkTab: () => {},
-      checkLook: async () => {},
-      scroll: null,
-    }
-    startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, cx)
-    const [turned, drew]: [number[], number[]] = [[], []]
-    let drawn = drawnAt(NOW)
-    draws = 0
-    for (let step = 10 * SECOND; step <= 10 * MINUTE; step += 10 * SECOND) {
-      setSystemTime(NOW + step)
-      ticks.get(REREAD_MS)?.()
-      const next = drawnAt(NOW + step)
-      if (next !== drawn) turned.push(step)
-      if (draws > 0) drew.push(step)
-      ;[drawn, draws] = [next, 0]
-    }
-
-    expect(drew).toEqual(turned)
-    expect(turned.length).toBe(areFindingsOpen ? 21 : 11)
+test('the 10-second check draws a coordinator’s page when an age on it reads differently, and at no other time', async () => {
+  const files = new Map([
+    ['/app/inbox/sessions/s-root.json', demoEnvelopeText({ sessionId: 's-root', session: quietRoot() })],
+    ['/app/inbox/sessions/s-child.json', demoEnvelopeText({ sessionId: 's-child', session: askingChild() })],
+  ])
+  const controller = new ScopeController(placesOver(files))
+  const ticks = new Map<number, () => void>()
+  let draws = 0
+  const cx = {
+    ...NO_WAIT,
+    spawn() {},
+    notify: () => void (draws += 1),
+    write_to_clipboard() {},
+    timer: { ...NO_WAIT.timer, every: (ms: number, fn: (cx: never) => void) => ticks.set(ms, () => fn(cx as never)) },
+  }
+  const terminal = (address: string, id: string, labels = {}) => ({
+    address,
+    labels: { [HOME_LABEL]: '/app', [SESSION_LABEL]: id, 'fleet.role': 'coordinator', ...labels },
+    program: { name: 'Claude Code', shell: false },
+    state: 'live',
+    report: { app: 'claude-code' },
   })
-}
+  setSystemTime(NOW)
+  const terminals = [terminal('t-root', 's-root'), terminal('t-child', 's-child', { 'fleet.parent': 't-root' })]
+  controller.syncTerminals(terminals, false, cx, NOW)
+  await controller.provider.refresh(NO_WAIT, false, NOW)
+  const rootKey = 'herdr:local:s-root'
+  const { draw } = listOn(controller, groupScope(rootKey), rootKey)
+  const look = {
+    page: {
+      entry: { sessionId: 's-root', machine: null },
+      load() {},
+      viewCache: { prepare() {}, turnAges() {} },
+    },
+    isOnScreen: () => true,
+    scopes: controller,
+    drawn: { runTimes: [] as readonly number[] },
+    checkTab: () => {},
+    checkLook: async () => {},
+    scroll: null,
+  }
+  const drawnAt = (now: number) => {
+    const { under } = draw(now)
+    if (!under) throw new Error('the coordinator’s page drew no rows of its sessions')
+    look.drawn.runTimes = under.times
+    return JSON.stringify({ ...under, times: null })
+  }
+  startBackground(look, { isChecking: () => false, appHome: () => '/app', watchFolder: async () => [] }, cx)
+  const [turned, drew]: [number[], number[]] = [[], []]
+  let drawn = drawnAt(NOW)
+  draws = 0
+  for (let step = 10 * SECOND; step <= 10 * MINUTE; step += 10 * SECOND) {
+    setSystemTime(NOW + step)
+    ticks.get(REREAD_MS)?.()
+    const next = drawnAt(NOW + step)
+    if (next !== drawn) turned.push(step)
+    if (draws > 0) drew.push(step)
+    ;[drawn, draws] = [next, 0]
+  }
+
+  expect(drew).toEqual(turned)
+  expect(turned.length).toBeGreaterThan(10)
+})

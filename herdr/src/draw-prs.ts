@@ -44,6 +44,7 @@ import { emptyTab, noOpenPrsText } from '../../core/view/empty-tab'
 import { closedLineView } from '../../core/view/closed-line'
 import { drawnPrIds } from '../../core/view/pr-closed'
 import { closedFoldBlocks } from './draw-closed'
+import { runPrs, withPrSessions } from './draw-coordinator'
 import type { PrRefreshView } from '../../core/view/pr-refresh'
 import { DOT, ROW_COPY, settledLabel, settledMark, shortAgo } from '../../core/view/rows'
 import { closedTotal } from '../../core/view/closed-fold'
@@ -351,11 +352,16 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected' | 'u
   const { selected } = ui
   const prs = view.prs
   const drawnIds = drawnPrIds(prs.drawn)
+  const { under } = screen
+  const ownRefs = prs.drawn.map(d => d.pr.ref)
+  const runs = runPrs(under, ownRefs)
+  const shownCount = prs.drawn.length + runs.length
   const empty = emptyTab(view, {
     tab: 'prs',
     place: PLACE,
-    drawn: prs.drawn.length + closedTotal(prs.closed, drawnIds),
+    drawn: shownCount + closedTotal(prs.closed, drawnIds),
     isFetchingPrs: screen.isFetchingPrs,
+    unreadSessions: under?.unreadSessions ?? 0,
   })
   if (empty) {
     const refresh = empty.under?.is === 'pr-refresh' ? refreshParts(screen, empty.under.refresh) : null
@@ -375,11 +381,16 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected' | 'u
     ...noticeBlocks(screen, notice),
     ...clearLine(screen),
     ...orderLines(screen, presses),
-    ...prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
+    ...withPrSessions(
+      prs.drawn.flatMap((d, n) => [...above(d, n), ...prBlocks(screen, d, presses, selected)]),
+      under,
+      ownRefs,
+    ),
+    ...runs.flatMap(({ ref, block }, n) => [...(prs.drawn.length + n > 0 ? [ruleBetween(ref)] : []), block]),
     ...(prs.olderText
-      ? [...(prs.drawn.length > 0 ? [ruleBetween('older prs')] : []), note('older prs', prs.olderText, 'muted')]
+      ? [...(shownCount > 0 ? [ruleBetween('older prs')] : []), note('older prs', prs.olderText, 'muted')]
       : []),
-    ...(prs.drawn.length === 0 ? [note('no open prs', noOpenPrsText(screen.isFetchingPrs), 'muted')] : []),
+    ...(shownCount === 0 ? [note('no open prs', noOpenPrsText(screen.isFetchingPrs), 'muted')] : []),
     ...closedFoldBlocks(
       'pr',
       prs.closed.map(d => closedLineView(d)),

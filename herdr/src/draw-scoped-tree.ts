@@ -1,4 +1,4 @@
-import type { Scope, SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { degradedNotices } from '../../core/view/degraded'
@@ -15,9 +15,6 @@ import type { ScopedActionTarget } from './draw-scoped'
 import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
-
-/** Whether `key` is the session whose own Group list `scope` is. */
-export const isRootOf = (scope: Scope, key: SessionKey): boolean => scope.kind === 'fleet' && scope.rootKey === key
 
 export const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
   ancestors.flatMap((hasMore, depth) => (hasMore ? [{ depth, is: 'past' as const }] : []))
@@ -171,7 +168,7 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
             : null,
       under,
       buttons: [],
-      ...(asks.section && !isRootOf(view.scope, node.sessionKey) ? { opens: node.sessionKey } : {}),
+      ...(asks.section ? { opens: node.sessionKey } : {}),
       ...(tree.length > 0 ? { tree } : {}),
     }
   })

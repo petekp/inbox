@@ -15,7 +15,7 @@ export type RowSession = Readonly<
 > & { readonly queue: RowQueue }
 
 /**
- * Everything the blocks of an All or Group list are built from, apart from the clock, which `RowClock` reads. What
+ * Everything the blocks of a `ScopedList` are built from, apart from the clock, which `RowClock` reads. What
  * painting them reads is read again in every draw, and is no part of a block: the width, theme, hover and focus, the
  * marks that run and the time left on a button.
  */

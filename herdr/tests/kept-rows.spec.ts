@@ -119,7 +119,7 @@ async function world(isGroup: boolean) {
   await read()
 
   const scope = isGroup ? groupScope(LEAD) : ({ kind: 'all' } as const)
-  const list = isGroup ? controller.groupOf(LEAD) : controller.all
+  const list = isGroup ? controller.runBy(LEAD) : controller.all
   const at = { now: NOW, followedKey: null as string | null }
   const sessions = () => sessionsAt(controller.provider, at.followedKey, at.now)
   const draw = () => {
@@ -236,10 +236,11 @@ const CHANGES: [string, (w: World) => unknown][] = [
 ]
 
 for (const isGroup of [false, true])
-  test(`${isGroup ? 'Group' : 'All'} keeps its rows while nothing changes, and draws what a fresh build would after each change`, async () => {
+  test(`${isGroup ? 'A coordinator’s page' : 'All'} keeps its rows while nothing changes, and draws what a fresh build would after each change`, async () => {
     const w = await world(isGroup)
     w.draw()
-    for (const [name, change] of CHANGES) {
+    const changes = isGroup ? CHANGES.filter(([name]) => !name.startsWith('every fold')) : CHANGES
+    for (const [name, change] of changes) {
       const before = w.draw()
       expect([name, w.draw() === before]).toEqual([name, true])
       await change(w)

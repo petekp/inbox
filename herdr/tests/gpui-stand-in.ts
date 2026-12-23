@@ -151,6 +151,7 @@ const firstPanes = (): StandInPane[] => [
 export const copyPlace = {
   props: { pane: 'p-inbox' } as unknown,
   panes: firstPanes(),
+  agentLabels: {} as Record<string, string>,
   shellLabels: {} as Record<string, string>,
   shared: new Map<string, unknown>(),
   agentTitle: null as string | null,
@@ -375,7 +376,7 @@ export const appModules = {
       {
         address: 't1',
         title: copyPlace.agentTitle,
-        labels: { [SESSION_LABEL]: copyPlace.agentSession },
+        labels: { [SESSION_LABEL]: copyPlace.agentSession, ...copyPlace.agentLabels },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
         report: { app: 'claude-code' },
@@ -434,6 +435,7 @@ export async function openPanel(built?: InboxClass) {
   Object.assign(copyPlace, {
     props: { pane: 'p-inbox' },
     panes: firstPanes(),
+    agentLabels: {},
     shellLabels: {},
     shared: new Map(),
     agentTitle: null,

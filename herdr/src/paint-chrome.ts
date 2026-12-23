@@ -1,3 +1,4 @@
+import type { ShownTab } from '../../core/view/tabs'
 import { Background, PathBuilder, div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
@@ -8,7 +9,6 @@ import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
 import { BANNER_PAD_Y_PT } from '../../core/view/layout'
 import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import type { Tone } from './blocks'
-import type { LookTab } from './draw'
 import { fadeEl } from './paint-parts'
 import { countEl } from './paint-tab-count'
 import type { DrawnTab } from './tab-counts'
@@ -77,8 +77,8 @@ export function tabsEl(tabs: DrawnTab[], p: Paint): Element {
     .child(tabWordsEl(tabs, p))
 }
 
-/** A tab's count takes its tab's color. Group counts asks, so it takes theirs. */
-const tabToneOf = (tab: LookTab): Tone => (tab === 'overview' ? null : tab === 'group' ? 'needsYou' : tab)
+/** A tab's count takes its tab's color. */
+const tabToneOf = (tab: ShownTab): Tone => (tab === 'overview' ? null : tab)
 
 /** The key the tab row in words reports its width under. */
 const TAB_WORDS = 'tab words'
