@@ -169,9 +169,10 @@ export function renderInboxView(
     motion: new Map(),
     heights: next.heights,
     isAtOnce: key => isForming || resized.has(key),
-    sizeReport: (key, isWidthDrawn) => {
+    sizeReport: (key, isWidthDrawn, blockId) => {
       next.heights.drawn(key)
-      return (size, measureCx) => host.drawn.heights.measure(key, size, zoom, isWidthDrawn) && measureCx.notify()
+      return (size, measureCx) =>
+        host.drawn.heights.measure(key, size, zoom, isWidthDrawn, blockId) && measureCx.notify()
     },
     now,
     newRows: newRowsOf(ui),
@@ -185,6 +186,7 @@ export function renderInboxView(
     insets: next.insets,
     reflow: next.reflow,
     partsOf: null,
+    wasLeftOut: () => false,
     idScope: '',
   }
   host.width.windowWidth = window.viewport_size().width
@@ -309,6 +311,8 @@ export function renderInboxView(
       end: END_SPACE,
       wrapsAt: `${host.paneWidth} ${zoom}`,
     }
+    const lastDrawn = next.near.lastDrawn
+    paint.wasLeftOut = id => lastDrawn !== null && !lastDrawn.has(id)
     paint.partsOf = items =>
       next.near.partsOf(items, listView, moved.tracks, now, { isFirst, isLastTry: host.redraw.isLastTry })
   } else next.near.forget()

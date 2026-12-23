@@ -1,15 +1,25 @@
 import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
-import { NEXT_FRAME_MS } from './block-glide'
+import { isMoving as isMovingState } from '../../core/view/row-motion'
+import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
 import { isOpenRow, type Block } from './blocks'
 import type { ListPlace } from './list-places'
 import { trackedTimes } from './tracked-times'
-import type { Tracks } from './tracks'
+import type { Tracked, Tracks } from './tracks'
 
-/** A block of the list, the space above it, and its measured height, undefined until it measured. */
-export type ListItem = { block: Block; above: number; height: number | undefined }
+/**
+ * A block of the list, the space above it, and its measured height, undefined until it measured. Until it is settled
+ * (`Heights.isSettled`), it may rest at another height.
+ */
+export type ListItem = { block: Block; above: number; height: number | undefined; isSettled: boolean }
 
-/** What the list draws in order: the block at `index`, or a space as tall as the blocks left out there, with their ids. */
-export type ListPart = { is: 'block'; index: number } | { is: 'space'; ids: string[]; height: number }
+/**
+ * What the list draws in order: the block at `index`; its boxes alone, whose content is `height` tall if it never
+ * measured; or a space as tall as the blocks left out there, with their ids.
+ */
+export type ListPart =
+  | { is: 'block'; index: number }
+  | { is: 'box'; index: number; height: number }
+  | { is: 'space'; ids: string[]; height: number }
 
 /** The part of a list on screen. Lengths are the ones the look sets, at zoom 1. */
 type ListView = {
@@ -24,26 +34,29 @@ type ListView = {
   wrapsAt: string
 }
 
-/** A block's height, with what it was measured from. */
+/** A block's height, with what it was measured from. An estimate has no form, or no width, that a block can match. */
 type Kept = { form: string; wrapsAt: string; height: number }
 
 /** The height an unmeasured block counts as: one line, so a first draw leaves no room unfilled. */
 const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
 
-/** How many unmeasured blocks away from the view one draw adds, to measure them. */
-const MEASURED_PER_DRAW = 24
+/** How many unmeasured blocks away from the view one draw adds to measure, with the ones that have not settled yet. */
+const MEASURED_PER_DRAW = 12
 
 /**
  * Chooses the blocks All and Group draw: those within one screen of the view, and a space of the same height for the
- * rest. A block that moves and an open row are always drawn, so a move keeps its boxes and an open row its field.
+ * rest. An open row is always drawn, so it keeps its field.
  *
  * A moving block may be anywhere between no height and its full height, so the blocks under it are near the view when any
- * place they pass through is.
+ * place they pass through is. A block that enters or leaves shows its content only while its box is nearly open
+ * (`enterDelayMs`), so the ones that started with it count as open. One that shows nothing near the view draws its
+ * boxes alone, so the blocks under it still glide. Any other block that moves is drawn whole.
  *
- * It keeps each block's height by place, so a page the person goes back to opens where it was. A height holds while the
- * block reads the same at the same width. A block above the view that is new or reads differently is drawn, so the rows
- * on screen do not shift later. The rest are measured a few at a time in the next draws, so the scroll bar is true. At a
- * new width that takes in the blocks above the view, since drawing them all at once can pass Herdr's limit for a draw.
+ * It keeps each block's height by place, so a page the person goes back to opens where it was. A height is an estimate
+ * until the block has settled, and the block is drawn until then. After that it holds while the block reads the same at
+ * the same width. A block above the view that is new or reads differently is drawn, so the rows on screen do not shift
+ * later. The rest are measured a few at a time in the next draws, so the scroll bar is true. At a new width that takes in
+ * the blocks above the view, since drawing them all at once can pass Herdr's limit for a draw.
  */
 export class NearView {
   private readonly kept = new Map<ListPlace, ReadonlyMap<string, Kept>>()
@@ -54,6 +67,11 @@ export class NearView {
   private view = { y: 0, height: 0, isRested: false }
   /** When the look draws again to draw more blocks, or null. */
   nextAt: number | null = null
+
+  /** The blocks the last draw drew whole, or null when it drew no list this cuts. */
+  get lastDrawn(): { has: (id: string) => boolean } | null {
+    return this.last?.forms ?? null
+  }
 
   /** Whether the list moved to `y` since the last draw, near blocks that draw left out. */
   isShortAt(place: ListPlace, y: number, height: number): boolean {
@@ -92,22 +110,44 @@ export class NearView {
     const kept = new Map<string, Kept>()
     let y = view.start
     let closedY = view.start
-    const placed = items.map(({ block, above, height }) => {
+    const startedWith = new Map<string, number>()
+    let isSettling = false
+    const placed = items.map(({ block, above, height, isSettled }) => {
       const form = formOf(block)
       const old = was?.get(block.id)
       const isKept = old !== undefined && old.form === form && old.wrapsAt === wrapsAt
-      const isMeasured = height !== undefined && last?.get(block.id) === form
-      const isMoving = !isStill(tracks, block.id, now)
-      // A height measured mid-move may be of a form the block does not keep.
-      const known = isMeasured ? { form: isMoving ? '' : form, wrapsAt, height } : old
-      if (known) kept.set(block.id, known)
-      const top = y
-      const closedTop = closedY
-      const tall = above + (known?.height ?? UNMEASURED)
-      y += tall
-      if (!isMoving) closedY += tall
       const isRewrapped = old !== undefined && old.form === form && old.wrapsAt !== wrapsAt
-      return { block, form, top, closedTop, bottom: y, isMoving, isMeasured: isMeasured || isKept, isRewrapped }
+      const isFromLastDraw = height !== undefined && last?.get(block.id) === form
+      const isMeasured = isFromLastDraw && isSettled
+      isSettling ||= isFromLastDraw && !isSettled
+      const tracked = tracks.rows.get(block.id)
+      const isMoving = !isStill(tracked, now)
+      const slide = isMoving && tracked ? slideOf(block.id, tracked) : null
+      const isRestingForm = isMeasured && (!isMoving || slide !== null)
+      const estimate = isRewrapped ? { form, wrapsAt: '' } : { form: '', wrapsAt }
+      const known = isFromLastDraw ? { ...(isRestingForm ? { form, wrapsAt } : estimate), height } : old
+      if (known) kept.set(block.id, known)
+      // A block that changed while its page was away may now be short, and only a wider draw has blocks to spare.
+      const isGuessed = isOnlyView && !isFromLastDraw && !isKept && !isRewrapped
+      const top = y
+      const content = known?.height ?? UNMEASURED
+      const openAbove = slide === null ? 0 : (startedWith.get(slide) ?? 0)
+      const showsFrom = closedY + openAbove
+      y += above + content
+      if (!isMoving) closedY += above + (isGuessed ? Math.min(content, UNMEASURED) : content)
+      if (slide !== null) startedWith.set(slide, openAbove + above + content)
+      return {
+        block,
+        form,
+        content,
+        top,
+        showsFrom,
+        bottom: y,
+        isMoving,
+        isSliding: slide !== null,
+        isMeasured: isMeasured || isKept,
+        isRewrapped,
+      }
     })
     this.kept.set(place, kept)
 
@@ -118,12 +158,13 @@ export class NearView {
     const reach = isOnlyView ? 0 : view.height
     let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW
     let isLeftUnmeasured = false
-    const isDrawn = placed.map(({ block, top, closedTop, bottom, isMoving, isMeasured, isRewrapped }) => {
-      const isNear = bottom > closedFrom - reach && closedTop < to + reach
+    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
+      const isNear = bottom > closedFrom - reach && showsFrom < to + reach
       const isOpen = block.kind === 'row' && isOpenRow(block)
-      if (isNear || isOpen || isMoving) return true
+      if (isNear || isOpen || (isMoving && !isSliding)) return true
       if (isMeasured) return false
       if (top < from && !isRewrapped) return true
+      if (isMoving) return false
       if (toMeasure > 0) return toMeasure-- > 0
       isLeftUnmeasured = true
       return false
@@ -131,14 +172,18 @@ export class NearView {
 
     const parts: ListPart[] = []
     this.drawn = { from: -Infinity, to: Infinity }
-    placed.forEach(({ block, form, top, closedTop, bottom }, index) => {
+    placed.forEach(({ block, form, content, top, showsFrom, bottom, isMoving }, index) => {
       if (isDrawn[index]) {
         forms.set(block.id, form)
         parts.push({ is: 'block', index })
         return
       }
       if (bottom <= from) this.drawn.from = bottom
-      else if (this.drawn.to === Infinity) this.drawn.to = closedTop
+      else this.drawn.to = Math.min(this.drawn.to, showsFrom)
+      if (isMoving) {
+        parts.push({ is: 'box', index, height: content })
+        return
+      }
       const space = parts.at(-1)
       if (space?.is === 'space') {
         space.height += bottom - top
@@ -146,7 +191,7 @@ export class NearView {
       } else parts.push({ is: 'space', ids: [block.id], height: bottom - top })
     })
     this.last = { place, wrapsAt, forms }
-    const isMoreDue = isLeftUnmeasured || (isOnlyView && forms.size < items.length)
+    const isMoreDue = isLeftUnmeasured || isSettling || (isOnlyView && forms.size < items.length)
     this.nextAt = isMoreDue && !isRested ? now + NEXT_FRAME_MS : null
 
     return parts
@@ -156,9 +201,24 @@ export class NearView {
 /** What block `b` reads as, apart from its age, so a minute that passes does not measure every row again. */
 const formOf = (b: Block): string => JSON.stringify(b, (key, value: unknown) => (key === 'age' ? undefined : value))
 
-/** Whether nothing of block `id` moves or is about to. */
-function isStill(tracks: Tracks, id: string, now: number): boolean {
-  const tracked = tracks.rows.get(id)
+/** Whether nothing of a block moves or is about to. */
+const isStill = (tracked: Tracked | undefined, now: number): boolean =>
+  tracked !== undefined && trackedTimes(tracked).every(at => at <= now)
 
-  return tracked !== undefined && trackedTimes(tracked).every(at => at <= now)
+/**
+ * Names the move of a block that enters or leaves and hides its content while its box is short of open, the same for
+ * the ones that started with it from the same height. One that turned back mid-move started from a height of its own.
+ * Null for a block that shows its content or changes its form as it moves.
+ */
+function slideOf(id: string, { track, glide, blockSwap }: Tracked): string | null {
+  if (glide === null || blockSwap !== null) return null
+  const { state, since } = track
+  const isLeaving = state === 'leaving'
+  const isOpening = state === 'entering' || !isMovingState(state)
+  if (!isLeaving && !(isOpening && glide.waitsForSpace)) return null
+  const isTurnedBack = isLeaving
+    ? glide.shutAt === null || glide.shutAt < since + HOLD_MS
+    : glide.opensAt === null || glide.shutForMs !== null
+
+  return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`
 }

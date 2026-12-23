@@ -320,6 +320,8 @@ export type Paint = {
     get: (key: string) => number | undefined
     widthOf: (key: string) => number | undefined
     wasForming: boolean
+    /** Whether the last finished draw brought no new size of a block, by id. */
+    isSettled: (id: string) => boolean
   }
   /**
    * Whether a block's box takes its height at once in this draw: in the first draw of a tab, the Help page or a session,
@@ -328,9 +330,14 @@ export type Paint = {
   isAtOnce: (key: string) => boolean
   /**
    * The size callback of an element this draw draws. It saves a measured size under `key`, and draws again when its
-   * height changed, or with `isWidthDrawn` its width. It keeps the size while the element is drawn.
+   * height changed, or with `isWidthDrawn` its width. It keeps the size while the element is drawn. `blockId` is the list
+   * block the element is part of.
    */
-  sizeReport: (key: string, isWidthDrawn?: boolean) => (size: { width: number; height: number }, cx: Context) => void
+  sizeReport: (
+    key: string,
+    isWidthDrawn?: boolean,
+    blockId?: string,
+  ) => (size: { width: number; height: number }, cx: Context) => void
   now: number
   /** The rows whose title is tinted as new, by id, and the tab the look draws. */
   newRows: NewRows
@@ -362,6 +369,8 @@ export type Paint = {
   reflow: ReflowHold
   /** The parts of the list this draw shows, or null for every block. */
   partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
+  /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */
+  wasLeftOut: (id: string) => boolean
   /**
    * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
    * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.
