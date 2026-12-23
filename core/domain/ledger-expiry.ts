@@ -1,4 +1,4 @@
-import type { Closed, Finding, Item } from '../../types'
+import type { Closed, Finding, Item, Ledger } from '../../types'
 import { closedRecord } from './ledger-close'
 
 const MAX_OPEN = 20
@@ -18,15 +18,31 @@ export function expiredReason(outcome: string): string {
   return ''
 }
 
+/** Twice what an item waits, since an update can apply after the person has started later turns. */
+const KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1)
+
+/** `ledger` with its current turn marked as one the person started. */
+export function withPersonTurn(ledger: Ledger): Ledger {
+  const earlier = ledger.personTurns.filter(t => t !== ledger.turn)
+
+  return { ...ledger, personTurns: [...earlier, ledger.turn].slice(-KEPT_PERSON_TURNS) }
+}
+
 const isAdded = (i: Item) => i.from !== 'record'
 
 /**
  * The open items that stay at `turn`, and the closes of those that expire. An item the agent recorded stays open
  * until it is answered or closed, and does not count toward MAX_OPEN. An item the inbox model added expires once it
- * has waited more than STALE_AFTER turns. While more than MAX_OPEN of those are open, the oldest expire.
+ * has waited more than STALE_AFTER of `personTurns`, the turns the person started, so it stays while they are away.
+ * While more than MAX_OPEN of those are open, the oldest expire.
  */
-export function expireOpen(items: Item[], turn: number, now: number): { kept: Item[]; expired: Closed[] } {
-  const isStale = (i: Item) => isAdded(i) && turn - i.turn > STALE_AFTER
+export function expireOpen(
+  items: Item[],
+  { turn, personTurns }: Pick<Ledger, 'turn' | 'personTurns'>,
+  now: number,
+): { kept: Item[]; expired: Closed[] } {
+  const personTurnsSince = (i: Item) => personTurns.filter(t => t > i.turn && t <= turn).length
+  const isStale = (i: Item) => isAdded(i) && personTurnsSince(i) > STALE_AFTER
   const fresh = items.filter(i => !isStale(i))
   const added = fresh.filter(isAdded)
   const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)))

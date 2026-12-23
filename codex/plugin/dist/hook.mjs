@@ -295,8 +295,8 @@ function duration(ms) {
 function ago(ms) {
   return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
 }
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
+function plural(count2, one, many) {
+  return `${count2} ${count2 === 1 ? one : many}`;
 }
 function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" });
@@ -340,10 +340,10 @@ function answerIndex(docs) {
     const terms = searchTerms(`${d.ask} ${d.answer}`);
     const counts = /* @__PURE__ */ new Map();
     for (const t of terms) counts.set(t, (counts.get(t) ?? 0) + 1);
-    for (const [t, count] of counts) {
+    for (const [t, count2] of counts) {
       const list = postings.get(t);
-      if (list) list.push([n, count]);
-      else postings.set(t, [[n, count]]);
+      if (list) list.push([n, count2]);
+      else postings.set(t, [[n, count2]]);
     }
     return terms.length;
   });
@@ -361,9 +361,9 @@ function rankedEarlier(index, question, skip, top) {
     const weight = Math.log(1 + (n - posted.length + 0.5) / (posted.length + 0.5));
     reachable += weight * (K1 + 1);
     const isWord = /[a-z]/.test(term);
-    for (const [doc, count] of posted) {
+    for (const [doc, count2] of posted) {
       const norm = 1 - B + B * index.lengths[doc] / index.averageLength;
-      const added = weight * count * (K1 + 1) / (count + K1 * norm);
+      const added = weight * count2 * (K1 + 1) / (count2 + K1 * norm);
       scores.set(doc, (scores.get(doc) ?? 0) + added);
       if (isWord) letterScores.set(doc, (letterScores.get(doc) ?? 0) + added);
     }
@@ -1820,6 +1820,11 @@ function expiredReason(outcome) {
   if (outcome === EXPIRED_FULL) return ": too many items were open";
   return "";
 }
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
+function withPersonTurn(ledger) {
+  const earlier = ledger.personTurns.filter((t) => t !== ledger.turn);
+  return { ...ledger, personTurns: [...earlier, ledger.turn].slice(-KEPT_PERSON_TURNS) };
+}
 
 // ../core/domain/reply-parse.ts
 function readKind(kind) {
@@ -2101,6 +2106,7 @@ var EMPTY = {
   prOrder: null,
   nextId: 1,
   turn: 0,
+  personTurns: [],
   batchTurn: 0,
   updates: 0
 };
@@ -2122,6 +2128,8 @@ function upgradeLedger(ledger) {
     ...rest,
     prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
     updates,
+    // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
+    personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
     findings: [...rest.findings ?? [], ...notes ?? []],
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
@@ -2421,8 +2429,8 @@ function checkCounts(pr) {
   for (const c of pr.checks) counts[c.bucket] += 1;
   return counts;
 }
-function threadsWaiting(count) {
-  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
+function threadsWaiting(count2) {
+  return `${count2} ${count2 === 1 ? "thread" : "threads"} waiting on you`;
 }
 function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
@@ -2747,7 +2755,7 @@ var ROW_COPY = {
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
   relevantFile: "Relevant file: ",
-  allOptions: (count) => `All ${count} options`,
+  allOptions: (count2) => `All ${count2} options`,
   undo: "Undo",
   reopen: "Reopen"
 };
@@ -3510,8 +3518,8 @@ function herdrTokens(ledger, stop, view, dialogs) {
   };
   const focus = input.focus ? clipLabel(input.focus, HERDR_VALUE_CHARS) : null;
   const counts = ROW_TABS.map((t) => {
-    const count = view[t.id].count;
-    return [COUNT_TOKENS[t.id], stop || count === 0 ? null : String(count)];
+    const count2 = view[t.id].count;
+    return [COUNT_TOKENS[t.id], stop || count2 === 0 ? null : String(count2)];
   });
   return {
     [STATUS_TOKEN]: statusLine(stop, dialogs, input) || null,
@@ -4675,19 +4683,19 @@ function changedRankedPrs(order, prs) {
 function prOrderView(order, drawn, presses, shownSince) {
   const title = prOrderText(order, drawn, presses.now);
   if (!order || title === null) return null;
-  const count = changedRankedPrs(order, openPrViews(drawn)).length;
+  const count2 = changedRankedPrs(order, openPrViews(drawn)).length;
   const row = lastPressOf(presses, RANK_AGAIN_ID);
   const last = row.last;
   const isPressShownHere = last !== void 0 && (row.pressing !== null || isShownSince(last.at, shownSince));
   const isForThisOrder = last !== void 0 && last.at >= order.at;
-  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count === 0;
-  const isChangedShown = count > 0 || isPressShownHere;
+  const showsPress = row.pressing !== null || isForThisOrder || isPressShownHere && count2 === 0;
+  const isChangedShown = count2 > 0 || isPressShownHere;
   return {
     title,
     why: order.why,
     changed: isChangedShown ? {
-      text: count > 0 ? `${count} ${count === 1 ? "PR" : "PRs"} changed since` : null,
-      actions: count > 0 ? prOrderActions(row) : [],
+      text: count2 > 0 ? `${count2} ${count2 === 1 ? "PR" : "PRs"} changed since` : null,
+      actions: count2 > 0 ? prOrderActions(row) : [],
       showsPress
     } : null
   };
@@ -4792,6 +4800,14 @@ function flattenConversation(turns) {
     kept.push(line);
   }
   return kept.reverse().join(NL4);
+}
+var AGENT_MESSAGE = /<hc\b[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
+var AGENT_MESSAGE_START = /<hc\b[^>]*>/g;
+var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
+var count = (text3, part) => text3.split(part).length - 1;
+function isAgentMessage(person) {
+  const text3 = person ?? "";
+  return count(text3, AGENT_MESSAGE_START) > 0 && text3.replace(AGENT_MESSAGE, "").replace(PASTE_TAG, "").trim() === "";
 }
 
 // ../core/domain/ledger-update-checks.ts
@@ -6764,9 +6780,9 @@ function cleared(s) {
     lastOverviewCallAt: null
   };
 }
-function notePrompt(host, s, text3, isOpen2, delegate) {
+function notePrompt(host, s, text3, isOpen2, delegate, isFromPerson = true) {
   const matched = matchSent(s, text3);
-  const r = recordPrompt(host, startTurn(matched.state), text3, isOpen2, matched.sentBy, "prompt", delegate);
+  const r = recordPrompt(host, startTurn(matched.state), text3, isOpen2, matched.sentBy, "prompt", delegate, isFromPerson);
   return { ...r, sentBy: matched.sentBy };
 }
 function matchSent(s, text3) {
@@ -6849,9 +6865,11 @@ function startTurn(s) {
   const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
   return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, current, text3, isOpen2, sentBy, personSource, delegate) {
+function recordPrompt(host, current, text3, isOpen2, sentBy, personSource, delegate, isFromPerson = true) {
   const s = withoutCutOffTurn(current);
-  const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const isPersonTurn = sentBy !== null || isFromPerson && !isAgentMessage(text3);
+  const counted = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
   const r = promptNotes(
     host,
     ledger,
@@ -6986,7 +7004,7 @@ var NAMED_LINE = new RegExp(`\\b(?:the|that|this)\\s+${LINE_MODIFIER}(\\w+)`, "g
 // ../core/domain/status-prompt-goal.ts
 var NO_OPEN_WORK = "no open work";
 var NEXT_MARK = "next";
-var tooBigMark = (count, room) => `too big, ${count} subjects, room for ${room}`;
+var tooBigMark = (count2, room) => `too big, ${count2} subjects, room for ${room}`;
 var GOAL_LINE_EXAMPLE = "GOAL: 5.2 available to everyone | done Alarm glitch gone: rings once; working Version 5.2 packaged: package signed; queued Approval granted: after the package";
 var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
 RETIRE: why the goal no longer fits the work
@@ -7414,7 +7432,13 @@ function isTabOpen(s, now) {
   return now - s.tabSeenAt < TAB_OPEN_MS;
 }
 function notePrompt2(s, text3, now, delegate = null) {
-  return notePrompt(CODEX2, s, text3, isTabOpen(s, now), delegate);
+  return notePrompt(CODEX2, s, text3, isTabOpen(s, now), delegate, false);
+}
+var PERSON_TRIGGERS = /* @__PURE__ */ new Set(["composer", "edit_user_message", "remote_ios"]);
+function withTypedTurn(s, turnId, trigger) {
+  const isTyped = turnId !== void 0 && s.typedTurn === turnId;
+  const isPersonTurn = isTyped && trigger !== null && PERSON_TRIGGERS.has(trigger);
+  return isPersonTurn ? { ...s, ledger: withPersonTurn(s.ledger) } : s;
 }
 function patchFiles(patch) {
   return [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => (m[1] ?? "").trim()).filter(Boolean);
@@ -8602,11 +8626,24 @@ function turnEventOf(line) {
     return null;
   }
 }
+function triggerOf(row) {
+  const attribution = record(record(row.payload).turn_attribution);
+  return textOf3(attribution.parent_turn_id) === "" ? textOf3(attribution.turn_trigger) || null : null;
+}
 function turnOf(lines, turnId) {
-  const none = { dialogs: [], commands: [], plan: null, texts: [], unran: [], unranDelegates: [] };
+  const none = {
+    trigger: null,
+    dialogs: [],
+    commands: [],
+    plan: null,
+    texts: [],
+    unran: [],
+    unranDelegates: []
+  };
   try {
     const byTurn = /* @__PURE__ */ new Map();
     const newTurn = () => ({
+      trigger: null,
       dialogs: [],
       executions: [],
       calls: /* @__PURE__ */ new Map(),
@@ -8631,7 +8668,7 @@ function turnOf(lines, turnId) {
       if (row.type === "event_msg" && p.type === "task_started" && p.turn_id) {
         current = p.turn_id;
         newest2 = current;
-        if (!byTurn.has(current)) byTurn.set(current, newTurn());
+        if (!byTurn.has(current)) byTurn.set(current, { ...newTurn(), trigger: triggerOf(row) });
         continue;
       }
       const turn2 = byTurn.get(current) ?? newTurn();
@@ -8680,6 +8717,7 @@ function turnOf(lines, turnId) {
     if (!turn) return none;
     const unran = unranCalls(turn.rows);
     return {
+      trigger: turn.trigger,
       dialogs: turn.dialogs.filter((d) => d.questions.length > 0),
       commands: turn.executions.length > 0 ? turn.executions : turn.called,
       plan: turn.plan,
@@ -9037,7 +9075,9 @@ async function handleHook(input, deps) {
           input.turn_id
         );
         const isTyped = r.sentBy === null;
-        return isTyped ? messageTyped(started, now()) : started;
+        if (!isTyped) return started;
+        const isUntagged = input.turn_id !== void 0 && !isAgentMessage(input.prompt ?? "");
+        return messageTyped(isUntagged ? { ...started, typedTurn: input.turn_id } : started, now());
       });
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
@@ -9110,7 +9150,7 @@ async function handleHook(input, deps) {
           () => null
         )
       ]);
-      const { dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id);
+      const { trigger, dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id);
       const reply = turnReply(texts, input.last_assistant_message ?? "");
       const withHistory = await readHistoryAhead(() => before, tail);
       const lines = dialogs.flatMap((d) => dialogLines(d));
@@ -9127,7 +9167,13 @@ async function handleHook(input, deps) {
         );
         const withDelegates = inHerdr ? statusChanged(waited, (o) => delegatesSettled(o, inHerdr, now())) : waited;
         const withPlace = folder && git ? placed(withDelegates, folder, git) : withDelegates;
-        const ended = withCoveredTurn(noteHook(turnEnded(endTurn2(withPlace, reply, now()), now()), "stop", now()));
+        const ended = withCoveredTurn(
+          noteHook(
+            turnEnded(endTurn2(withTypedTurn(withPlace, input.turn_id, trigger), reply, now()), now()),
+            "stop",
+            now()
+          )
+        );
         return plan === null ? ended : { ...ended, hostTasks: plan };
       });
       if (needsUpdate(written)) deps.startUpdate(id);

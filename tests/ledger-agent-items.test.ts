@@ -265,7 +265,8 @@ describe('items the agent recorded', () => {
 
   test("one stays open after 12 prompts, when the update's items expire", () => {
     const both = applyUpdate(recorded(), parseReply('NEW: do | - | Sign in to npm | - | -')!, 1500, 1)
-    const later = applyUpdate({ ...both, turn: 14 }, parseReply('NONE')!, 2000, 14)
+    const personTurns = Array.from({ length: 13 }, (_, n) => n + 2)
+    const later = applyUpdate({ ...both, turn: 14, personTurns }, parseReply('NONE')!, 2000, 14)
     expect([later.items.map(i => i.id), later.closed.map(c => [c.id, c.how])]).toEqual([['i1'], [['i2', 'expired']]])
   })
 

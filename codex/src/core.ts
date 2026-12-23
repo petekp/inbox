@@ -1,4 +1,5 @@
 import type { HooksTrust } from '../../core/view/hooks-trust'
+import { withPersonTurn } from '../../core/domain/ledger-expiry'
 import { endTurn as endSessionTurn, notePrompt as notePromptIn } from '../../core/runtime/session-turns'
 import { lookEndedOn, withLook } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
@@ -45,14 +46,31 @@ export function lookOnView(
   return { ...withLook(closed, isStatusShown, now, lookRows), lookRows: isStatusShown ? lookRows : {} }
 }
 
-/** `delegate` names the session that started this one, or is null when this is not a delegate session. */
+/**
+ * `delegate` names the session that started this one, or is null when this is not a delegate session. A prompt's hook
+ * does not say who sent it, so only a press's message counts as the person's here. `withTypedTurn` counts the rest.
+ */
 export function notePrompt(
   s: SessionState,
   text: string,
   now: number,
   delegate: DelegateRead = null,
 ): { state: SessionState; notes: string[]; sentBy: SentBy | null } {
-  return notePromptIn(CODEX, s, text, isTabOpen(s, now), delegate)
+  return notePromptIn(CODEX, s, text, isTabOpen(s, now), delegate, false)
+}
+
+/** The `turn_trigger` values of a turn the person started: in the composer, by editing a message, or from a phone. */
+const PERSON_TRIGGERS = new Set(['composer', 'edit_user_message', 'remote_ios'])
+
+/**
+ * The session with the turn `turnId` counted as the person's, when its prompt was no press's or agent's message and
+ * the rollout's `trigger` says the person started it. A scheduled wake and a queued message name other triggers.
+ */
+export function withTypedTurn(s: SessionState, turnId: string | undefined, trigger: string | null): SessionState {
+  const isTyped = turnId !== undefined && s.typedTurn === turnId
+  const isPersonTurn = isTyped && trigger !== null && PERSON_TRIGGERS.has(trigger)
+
+  return isPersonTurn ? { ...s, ledger: withPersonTurn(s.ledger) } : s
 }
 
 export function patchFiles(patch: string): string[] {

@@ -2438,7 +2438,9 @@ var ASKS_FOR_YES = /^\W*(?:(?:is it|are you|do i have your)\s+)?(?:ready|happy|g
 var GOES_WITH = /\bgo with\b|^\W*Go with\b/g;
 var REASON = /\s(?:now that|because)\s+([^,;:]+)$/i;
 var MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i;
-var LAST_CLAUSE = /\s(?:before|after|once|when|if|because|since|until|while|now that)\s+([^,;:]+)$/i;
+var BEFORE_MERGING = /\s(before\s+merging)\W*$/i;
+var GREEN_CLAUSE = /\s(?:after|once|when|if|since|because|now that)\s+((?!(?:no|not|none|nothing|neither|few|some|only)\b)(?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+green)\W*$/i;
+var ADDS_NO_REQUEST = [BEFORE_MERGING, GREEN_CLAUSE];
 var CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i;
 var requestText = (ask) => ask.replace(ASKS_FOR_YES, " ").replace(GOES_WITH, " ").replace(/\busing\b/gi, "with").replace(/\bpull request(s?)\b/gi, "PR$1").replace(/\bPRs?\s*#?(?=\d)/gi, "#");
 function withoutClause(text, opener) {
@@ -2460,7 +2462,8 @@ function repeatsDismissed(c, a) {
   const known = new Set([...dismissed, ...tellingWords(options.join(" "))]);
   const candidate = tellingWords(again);
   const isWhole = [...dismissed].every((w) => candidate.has(w));
-  const addsNothing = [...tellingWords(withoutClause(again, LAST_CLAUSE))].every((w) => known.has(w));
+  const request = ADDS_NO_REQUEST.reduce(withoutClause, again);
+  const addsNothing = [...tellingWords(request)].every((w) => known.has(w));
   return isWhole && addsNothing && rewordsRequest({ ask: first, options }, { ...a, ask: again });
 }
 function repeatsSettled(c, a) {
@@ -5230,9 +5233,15 @@ function expiredReason(outcome) {
     return ": too many items were open";
   return "";
 }
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
+function withPersonTurn(ledger) {
+  const earlier = ledger.personTurns.filter((t) => t !== ledger.turn);
+  return { ...ledger, personTurns: [...earlier, ledger.turn].slice(-KEPT_PERSON_TURNS) };
+}
 var isAdded = (i) => i.from !== "record";
-function expireOpen(items, turn, now) {
-  const isStale = (i) => isAdded(i) && turn - i.turn > STALE_AFTER;
+function expireOpen(items, { turn, personTurns }, now) {
+  const personTurnsSince = (i) => personTurns.filter((t) => t > i.turn && t <= turn).length;
+  const isStale = (i) => isAdded(i) && personTurnsSince(i) > STALE_AFTER;
   const fresh = items.filter((i) => !isStale(i));
   const added = fresh.filter(isAdded);
   const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)));
@@ -5867,6 +5876,7 @@ var EMPTY = {
   prOrder: null,
   nextId: 1,
   turn: 0,
+  personTurns: [],
   batchTurn: 0,
   updates: 0
 };
@@ -5888,6 +5898,7 @@ function upgradeLedger(ledger) {
     ...rest,
     prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
     updates,
+    personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
     findings: [...rest.findings ?? [], ...notes ?? []],
     closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),
@@ -10342,12 +10353,14 @@ function flattenConversation(turns) {
   }
   return kept.reverse().join(NL7);
 }
-var AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
+var AGENT_MESSAGE = /<hc\b[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
+var AGENT_MESSAGE_START = /<hc\b[^>]*>/g;
+var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
 var count = (text, part) => text.split(part).length - 1;
-var isInAgentMessage = (text) => count(text, "<hc from=") > count(text, "</hc>");
+var isInAgentMessage = (text) => count(text, AGENT_MESSAGE_START) > count(text, "</hc>");
 function isAgentMessage(person) {
   const text = person ?? "";
-  return text.includes("<hc from=") && text.replace(AGENT_MESSAGE, "").trim() === "";
+  return count(text, AGENT_MESSAGE_START) > 0 && text.replace(AGENT_MESSAGE, "").replace(PASTE_TAG, "").trim() === "";
 }
 function personMessages(conversation) {
   const messages = [];
@@ -10659,7 +10672,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
     nextId += 1;
     added += 1;
   }
-  const { kept, expired } = expireOpen(items, turn, now);
+  const { kept, expired } = expireOpen(items, { turn, personTurns: ledger.personTurns }, now);
   closed.push(...expired);
   const askedBy = new Map;
   for (const a of u.asked) {
@@ -16964,6 +16977,7 @@ function demoView(now, agent) {
       prOrder: null,
       nextId: 25,
       turn: 14,
+      personTurns: [],
       batchTurn: 14,
       updates: 14
     },
@@ -17343,9 +17357,9 @@ function cleared(s) {
     lastOverviewCallAt: null
   };
 }
-function notePrompt(host, s, text, isOpen, delegate) {
+function notePrompt(host, s, text, isOpen, delegate, isFromPerson = true) {
   const matched = matchSent(s, text);
-  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, "prompt", delegate);
+  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, "prompt", delegate, isFromPerson);
   return { ...r, sentBy: matched.sentBy };
 }
 function matchSent(s, text) {
@@ -17421,9 +17435,11 @@ function startTurn(s) {
   const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
   return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
-function recordPrompt(host, current, text, isOpen, sentBy, personSource, delegate) {
+function recordPrompt(host, current, text, isOpen, sentBy, personSource, delegate, isFromPerson = true) {
   const s = withoutCutOffTurn(current);
-  const ledger = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const isPersonTurn = sentBy !== null || isFromPerson && !isAgentMessage(text);
+  const counted = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
   const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions), delegate);
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}
 
@@ -23556,6 +23572,7 @@ function turnHandlers(context, sessions) {
   const clears = new Map;
   const cwds = new Map;
   const startedIds = new Set;
+  const typedIds = new Set;
   const followMove = (ctx) => {
     const id = sessionIdOf2(ctx);
     const cwd = ctx.cwd;
@@ -23573,11 +23590,14 @@ function turnHandlers(context, sessions) {
     let notes = [];
     let arrival;
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD);
+    const isTyped = typedIds.has(id);
     const written = await change(id, (s) => {
       const before = finishedReply === null ? s : turnStarted(endedTurn(id, s, finishedReply, at, { hostTasks }), at);
-      const r = notePrompt(OMP2, before, text, openPanels.has(id), delegate);
+      const r = notePrompt(OMP2, before, text, openPanels.has(id), delegate, isTyped);
       notes = r.notes;
       arrival = r.sentBy?.deliveryId;
+      if (r.sentBy === null)
+        typedIds.delete(id);
       return r.state;
     });
     await markArrived(ompCommandStore(dir, id, deps.now, () => reportCounts(id)), arrival);
@@ -23652,6 +23672,7 @@ function turnHandlers(context, sessions) {
       });
     prepared.delete(id);
     cwds.delete(id);
+    typedIds.delete(id);
     if (noted?.id === id)
       noted = null;
     if (agentTexts?.id === id)
@@ -23699,6 +23720,7 @@ function turnHandlers(context, sessions) {
     if (isUnattended(ctx) || event.source !== "interactive")
       return;
     const at = deps.now();
+    typedIds.add(sessionIdOf2(ctx));
     await change(sessionIdOf2(ctx), (s) => messageTyped(s, at)).catch(() => {
       return;
     });
@@ -23841,6 +23863,7 @@ function turnHandlers(context, sessions) {
       noted = null;
     if (agentTexts?.id === id)
       agentTexts = null;
+    typedIds.delete(id);
     context.openDialogs.delete(id);
     context.uiStates.delete(id);
     await change(id, (s) => ({ ...cleared(s), sent: [], heldRows: [], ui: null })).catch(() => {

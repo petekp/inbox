@@ -14,6 +14,7 @@ import type { Run } from '../../core/domain/gh'
 import { delegatesInHerdr, herdrTarget } from '../../core/remote/herdr'
 import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import { toolActivity } from '../../core/domain/catch-up-text'
+import { isAgentMessage } from '../../core/domain/conversation'
 import { childEnded } from '../../core/domain/status-children'
 import { turnReply } from '../../core/domain/text'
 import {
@@ -29,7 +30,7 @@ import {
 } from '../../core/runtime/session-turns'
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
-import { endTurn, heardState, noteHook, notePrompt, patchFiles } from './core'
+import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedTurn } from './core'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
 import { sessionStore } from './state'
@@ -253,7 +254,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         // Codex names no source for a prompt, so a prompt no press sent is one the person typed.
         const isTyped = r.sentBy === null
 
-        return isTyped ? messageTyped(started, now()) : started
+        if (!isTyped) return started
+        const isUntagged = input.turn_id !== undefined && !isAgentMessage(input.prompt ?? '')
+
+        return messageTyped(isUntagged ? { ...started, typedTurn: input.turn_id } : started, now())
       })
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
@@ -345,7 +349,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
           () => null,
         ),
       ])
-      const { dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id)
+      const { trigger, dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id)
       // Codex runs Stop without writing the rollout out first, so the rollout can lack the turn's last message.
       const reply = turnReply(texts, input.last_assistant_message ?? '')
       const withHistory = await readHistoryAhead(() => before, tail)
@@ -364,7 +368,13 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         const withDelegates = inHerdr ? statusChanged(waited, o => delegatesSettled(o, inHerdr, now())) : waited
         const withPlace = folder && git ? placed(withDelegates, folder, git) : withDelegates
 
-        const ended = withCoveredTurn(noteHook(turnEnded(endTurn(withPlace, reply, now()), now()), 'stop', now()))
+        const ended = withCoveredTurn(
+          noteHook(
+            turnEnded(endTurn(withTypedTurn(withPlace, input.turn_id, trigger), reply, now()), now()),
+            'stop',
+            now(),
+          ),
+        )
 
         return plan === null ? ended : { ...ended, hostTasks: plan }
       })
