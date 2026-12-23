@@ -259,13 +259,16 @@ export class SessionPage {
     return true
   }
 
+  /** Gets the view before it takes the ends, since Herdr can cut off a view build and the taken ends would be lost. */
   private hearEnds(cx: LookContext): boolean {
-    if (this.readSession === null) return false
-    const ended = this.queue.takeEnded('session')
-    if (ended.length === 0) return false
+    if (this.readSession === null || !this.queue.holdsEnded('session')) return false
+    const view = this.viewAt(Date.now())
+    if (view === null) return false
     this.advance(
-      ended.map(e => ({ type: 'press-settled', pressId: e.uiPressId, outcome: e.outcome })),
+      this.queue.takeEnded('session').map(e => ({ type: 'press-settled', pressId: e.uiPressId, outcome: e.outcome })),
       cx,
+      null,
+      view,
     )
     return true
   }
