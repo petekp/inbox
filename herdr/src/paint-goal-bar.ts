@@ -24,6 +24,9 @@ const restColorOf = (s: GoalSegment | undefined, t: Theme) =>
  * One slot of the bar. Each part lies over the one before it, and all are drawn in every state, so each fades or grows
  * from where it was. A finished segment keeps the line of one under way beneath its fill, which grows over it. Its green
  * lies over the fill, since GPUI fades an opacity and sets a color at once.
+ *
+ * gpui-kit springs an element by its name, so each name that springs holds the segment's width. A pane dragged to a new
+ * width then draws each part in its place at once, and no segment lies over the next.
  */
 function slotEl(s: GoalSegment | undefined, n: number, width: number, p: Paint): Element {
   const { t } = p
@@ -49,7 +52,7 @@ function slotEl(s: GoalSegment | undefined, n: number, width: number, p: Paint):
     .h(1)
     .bg(restColorOf(s, t))
   const fill = div()
-    .id(scopedId(`goal segment ${n} fill`, p))
+    .id(scopedId(`goal segment ${n} fill ${width}`, p))
     .absolute()
     .top(0)
     .left(0)
@@ -61,7 +64,7 @@ function slotEl(s: GoalSegment | undefined, n: number, width: number, p: Paint):
     .child(fading('green', s?.tone === 'success', layer().bg(colorOf(t, 'success'))))
 
   return div()
-    .id(scopedId(`goal segment ${n}`, p))
+    .id(scopedId(`goal segment ${n} ${width}`, p))
     .absolute()
     .top((LINE_HEIGHT - SEGMENT_H) / 2)
     .left(n * (width + SEGMENT_GAP))
@@ -82,7 +85,7 @@ function slotEl(s: GoalSegment | undefined, n: number, width: number, p: Paint):
 export function goalBarEl(bar: GoalBar, p: Paint): Element {
   const width = segmentW(bar, p.rowTextRoom)
   const count = div()
-    .id(scopedId('goal bar count', p))
+    .id(scopedId(`goal bar count ${width}`, p))
     .absolute()
     .top(0)
     .left(bar.segments.length * (width + SEGMENT_GAP) + SEGMENT_GAP)

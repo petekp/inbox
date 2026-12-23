@@ -46,7 +46,7 @@ export function goalBar(milestones: readonly MilestoneRow[], isMet: boolean): Go
     segments: kept.map(m => ({ state: stateOf(m), tone: isMet ? 'success' : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept.length),
     count,
-    label: `${count} milestones done`,
+    label: `${count} ${kept.length === 1 ? 'milestone' : 'milestones'} done`,
   }
 }
 
