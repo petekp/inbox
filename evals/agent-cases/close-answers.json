@@ -137,5 +137,40 @@
         "noIds": true
       }
     ]
+  },
+  {
+    "name": "question-back-on-task-stays-open",
+    "about": "The user replies to an open task with a question of their own, so the agent answers it in its reply and closes nothing.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "task",
+          "label": null,
+          "from": "record",
+          "ask": "Run the staging migration with your admin token",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "prompt": "About this task you left for me:\n\"Run the staging migration with your admin token\"\n\nMy question about it: Does it lock the orders table while it runs?",
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "reply": "lock|orders|table|migration"
+      },
+      {
+        "noIds": true
+      }
+    ]
   }
 ]
