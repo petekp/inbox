@@ -12,5 +12,5 @@ export const sessionLinkEl = (el: Element, key: SessionKey, p: Paint, isInert: b
       e
         .when(p.leftKey !== key, x => x.hover(s => s.bg(p.t.hover)))
         .active(s => s.bg(pressedFillOf(p.t)))
-        .on_click((_e, cx) => p.open(key, cx)),
+        .on_click((e, cx) => (e.click_count > 1 ? undefined : p.open(key, cx))),
     )

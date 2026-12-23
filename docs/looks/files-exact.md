@@ -7,6 +7,7 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | File | Role |
 | --- | --- |
 | `exact/app.ts` | Exact client adapter. Implements the `answer` data-source handler and `grants` manifest for the Exact runtime: HTTP transport to the helper, durable press submission and recovery, local draft persistence, navigation state and cached snapshots. |
+| `exact/modules/web/index.js` | Exact Web page module, the one place with the page's `document`. Drops the second or later click of a multiple click on a button or a link. |
 | `exact/client-connection.ts` | Exact client adapter. Classifies transport and HTTP failures (Tailscale off, Mac unreachable, helper down, helper error, version mismatch, access refused, offline) into plain messages and separates transient browser network errors from permanent native origin-discovery refusals. |
 | `exact/client-cache.ts` | Exact client adapter. Reads and writes bounded per-origin offline snapshots of the directory and session views (`app:/data/views.json`). |
 | `exact/client-navigation.ts` | Exact client adapter. Loads and stores per-session tabs, expanded rows, scroll positions and collapse preferences (`app:/data/navigation-v2.json`). |

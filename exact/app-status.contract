@@ -1,4 +1,5 @@
 use CollapseEntry, StatusAction, Place, Draft, draftFor, sessionPath from "./model.contract"
+use isSecondPress from "./app-collapse.contract"
 
 members App
   state statusAsk = ""
@@ -83,8 +84,16 @@ members App
     else if item.action == "select-session" and item.target != ""
       selectSession(item.target)
   action statusPressed(item: StatusAction, event: MouseEvent)
-    if event.altKey and (item.action == "toggle-fold" or item.action == "toggle-collapse")
-      let open = item.action == "toggle-fold" ? activePlace.folds.includes(item.target) : not effectiveCollapsed.includes(item.target)
-      foldAll(open ? "close" : "open")
-    else
-      statusAction(item)
+    let at = performanceNow()
+    let repeated = isSecondPress(at, event.clientX, event.clientY, rowPressAt, rowPressX, rowPressY)
+    let isFold = item.action == "toggle-fold" or item.action == "toggle-collapse"
+    let isRow = isFold or item.action == "toggle-ask"
+    rowPressAt = at
+    rowPressX = event.clientX
+    rowPressY = event.clientY
+    if not (repeated and isRow)
+      if event.altKey and isFold
+        let open = item.action == "toggle-fold" ? activePlace.folds.includes(item.target) : not effectiveCollapsed.includes(item.target)
+        foldAll(open ? "close" : "open")
+      else
+        statusAction(item)
