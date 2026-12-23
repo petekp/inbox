@@ -28,7 +28,11 @@ const PART_KEYS: Record<StatusPart, (s: Parted) => string> = {
   mark: s => (s.kind === 'card' ? countsKey(s) : s.mark ? `${s.mark.text} ${s.mark.tone}` : ''),
   name: s => (s.kind === 'heading' ? s.text : s.kind === 'card' ? s.name : `${s.name} ${s.nameTone ?? ''}`),
   under: s =>
-    s.kind === 'heading' ? '' : s.kind === 'card' ? (s.sentence ?? '') : s.under.map(l => l.text).join('\n'),
+    s.kind === 'heading'
+      ? ''
+      : s.kind === 'card'
+        ? `${s.origin ?? ''}\n${s.sentence ?? ''}`
+        : s.under.map(l => l.text).join('\n'),
   was: s => (s.kind === 'status' ? (s.was ?? '') : ''),
   buttons: s => (s.kind === 'card' ? '' : s.buttons.map(b => b.label).join('\n')),
 }
@@ -205,6 +209,7 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
       ...b,
       counts: held('mark') ? from.counts : b.counts,
       name: held('name') ? from.name : b.name,
+      origin: held('under') ? from.origin : b.origin,
       sentence: held('under') ? from.sentence : b.sentence,
     }
   }

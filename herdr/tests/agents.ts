@@ -99,7 +99,10 @@ export function toAll(panel: Panel) {
 export function toOpenCards(panel: Panel) {
   toAll(panel)
   const folded = () => allOf(panel.paint()).find(n => n.click !== null && n.label?.startsWith(SESSION_CARD_COPY.unfold))
-  for (let header = folded(); header !== undefined; header = folded()) panel.click(header)
+  for (let header = folded(); header !== undefined; header = folded()) {
+    panel.click(header)
+    panel.paint()
+  }
 }
 
 export function nameOn(root: Painted, a: Agent): Painted {

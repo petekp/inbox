@@ -52,6 +52,8 @@ export type ScopedDrawResult = {
   selectedKey: string | null
   /** The cards and sessions of All. */
   page?: SessionsPage
+  /** All's rows in the order it draws them, with the rows its folded cards hide. */
+  everyRowId?: readonly string[]
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
 }

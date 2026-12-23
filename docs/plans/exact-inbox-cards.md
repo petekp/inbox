@@ -7,12 +7,12 @@ Status: proposed. The Herdr look has the cards. Exact follows once they have bee
 All's Status tab draws `sessionsPage` from `core/view/scoped-cards.ts`, as Herdr does, in place of `scopedStatusRows`. From top to bottom it shows:
 
 1. The notices for sessions it cannot read, as today.
-2. Stopped turns and open dialogs, which no fold hides.
+2. Stopped turns, open dialogs and blocked helpers, which no fold hides. A blocked helper is one line that opens the helper's page, or the page of the session that started it.
 3. A card for each coordinator. A coordinator that another one runs has its own card after it, one step in, joined by the connector.
 4. The other sessions, one line and one sentence each, with what waits on each under it.
 5. The Quiet fold.
 
-A card's header has a tile with the fold arrow, the name, one sentence, the counts of questions and tasks, and Open page. It has a fill while something in the card waits, and an outline when nothing does. Its rows open in place on Status, as asks do there today.
+A card's header has a tile with the fold arrow, the name, the machine's name when it is another machine, a parent that ended, one sentence, the counts of questions and tasks, and Open page. It has a fill while something in the card waits, and an outline when nothing does. A card opens by itself only when it receives a row with an open reply. Its rows open in place on Status, as asks do there today.
 
 PRs and Finds keep their tabs, so Status does not list them. Herdr has no tabs on All and folds them at the end of the page.
 

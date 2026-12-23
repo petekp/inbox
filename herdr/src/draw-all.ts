@@ -11,7 +11,7 @@ import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import { footerError } from '../../core/view/view'
 import type { Block } from './blocks'
 import { button } from './blocks'
-import { pageRowIds, sessionsPageBlocks } from './draw-cards'
+import { everyPageRowId, pageRowIds, sessionsPageBlocks, withBlockedHelpers } from './draw-cards'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { degradedBanners, emptyTabBlock, drawScopedStatus, onlyOfItsKind } from './draw-scoped-tree'
 import { notTakingPressesBanners } from './draw-press-reading'
@@ -69,7 +69,8 @@ export function drawAllScreen(o: {
   const showFinds = expandedFolds.has('all-finds')
   const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
 
-  const page = view.scope.kind === 'all' ? sessionsPage(view, o.cardFolds ?? new Map(), o.shownOrder ?? []) : null
+  const page =
+    view.scope.kind === 'all' ? sessionsPage(view, o.cardFolds ?? new Map(), o.shownOrder ?? [], typing) : null
   const parted = partitionStatusNodes(view.status.nodes, view.scope)
   const active = page ? [] : parted.active
   const quiet = page ? page.quiet : parted.quiet
@@ -88,13 +89,15 @@ export function drawAllScreen(o: {
     view.findings.length > 0
       ? groupScopedFindings(view.findings, view.scope).flatMap(g => g.rows.map(r => `scoped:${r.key}`))
       : []
-  const selectableIds = [...askRowIds, ...(page ? pageRowIds(page) : []), ...(showFinds ? findingRowIds : [])]
+  const selectable = (pageRows: string[]) => [...askRowIds, ...pageRows, ...(showFinds ? findingRowIds : [])]
+  const selectableIds = selectable(page ? pageRowIds(page) : [])
+  const everyRowId = selectable(page ? everyPageRowId(page) : [])
   const isPageKept = page === null || page.order.length > 0
   const firstKey = isPageKept ? (selectableIds[0] ?? null) : null
+  const isShown = selectedKey !== null && selectableIds.includes(selectedKey)
   /** On All, a selected row whose card is folded stays selected, so it is open again when its card opens. */
-  const isAwayFromPage = page !== null && selectedKey !== null
-  const effectiveSelected =
-    selectedKey && selectableIds.includes(selectedKey) ? selectedKey : isAwayFromPage ? null : firstKey
+  const isFoldedAway = !isShown && selectedKey !== null && everyRowId.includes(selectedKey)
+  const effectiveSelected = isShown ? selectedKey : isFoldedAway ? null : firstKey
 
   const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, typing, drafts, pressErrors }
   const section = (tab: 'needsYou' | 'findings' | 'prs') =>
@@ -112,7 +115,7 @@ export function drawAllScreen(o: {
     drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes })
   const showAsks = topAsks.length > 0 || isResumeResultDue(o.resumeAll, clock)
   const asks = showAsks ? section('needsYou') : null
-  const askBlocks = asks?.blocks ?? []
+  const topBlocks = withBlockedHelpers(asks?.blocks ?? [], page?.blockedHelpers ?? [])
 
   if (!showAsks && !hasSessions && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', clock.now())
@@ -133,7 +136,7 @@ export function drawAllScreen(o: {
         },
       ]
     : []
-  const blocks: Block[] = [...goalBlock, ...askBlocks]
+  const blocks: Block[] = [...goalBlock, ...topBlocks]
 
   if (page) blocks.push(...sessionsPageBlocks(page, { ui, actions, replyTargets, lookup, clock }, blocks.length === 0))
 
@@ -230,6 +233,6 @@ export function drawAllScreen(o: {
     replyTargets,
     selectedKey: effectiveSelected,
     resumeAll: asks?.resumeAll,
-    ...(page ? { page } : {}),
+    ...(page ? { page, everyRowId } : {}),
   }
 }

@@ -82,6 +82,8 @@ export type ScopedStatusNode = {
   orphanedUnder: OrphanProvenance | null
   isUnread: boolean
   delegates: readonly SummaryDelegate[]
+  hasCoordinatorLabel?: true
+  helperRef?: string
   asks: readonly ScopedAskRow[]
   children: ScopedStatusNode[]
 }
@@ -283,6 +285,8 @@ export function buildScopedView(
     orphanedUnder: node.orphanedUnder,
     isUnread: unreadKeys.has(node.summary.sessionKey),
     delegates: node.summary.delegates,
+    hasCoordinatorLabel: node.summary.hasCoordinatorLabel,
+    helperRef: node.summary.helperRef,
     asks: node.summary.state === 'ended' ? [] : node.summary.asks.map(ask => toScopedAsk(node.summary, ask)),
     children: node.children
       .filter(c => hasLiveSession(c) || c.summary.counts.needsYou > 0)

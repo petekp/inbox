@@ -1,6 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
-import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
+import { sessionKeyOf, type SessionSummary, type SummaryAsk, type SummaryDelegate } from '../core/domain/session-tree'
+import type { DegradedSource } from '../core/view/degraded'
 import { sessionSentence, sessionsPage, type SessionsPage } from '../core/view/scoped-cards'
 import { buildScopedView } from '../core/view/scoped-view'
 
@@ -60,11 +61,27 @@ function session(id: string, parent: string | null, changes: Partial<SessionSumm
 type Kept = Pick<SessionsPage, 'folds' | 'order'>
 const NOTHING_KEPT: Kept = { folds: new Map(), order: [] }
 
-const pageOf = (summaries: SessionSummary[], kept: Kept = NOTHING_KEPT, unread: string[] = []) =>
+const damaged = (id: string): DegradedSource => ({
+  provider: 'local',
+  host: 'host-a',
+  cause: 'damaged',
+  why: '',
+  since: 1,
+  affectedSessionKeys: [keyOf(id)],
+})
+
+type Reading = { unread?: string[]; damaged?: string; replyingTo?: string }
+const pageOf = (summaries: SessionSummary[], kept: Kept = NOTHING_KEPT, o: Reading = {}) =>
   sessionsPage(
-    buildScopedView({ summaries, scope: { kind: 'all' }, unreadSessionKeys: unread.map(keyOf) }),
+    buildScopedView({
+      summaries,
+      scope: { kind: 'all' },
+      unreadSessionKeys: (o.unread ?? []).map(keyOf),
+      degradedSources: o.damaged === undefined ? [] : [damaged(o.damaged)],
+    }),
     kept.folds,
     kept.order,
+    o.replyingTo,
   )
 
 const cardIn = (page: SessionsPage, name: string) => {
@@ -84,8 +101,12 @@ describe('scoped-cards', () => {
       session('Docks', 'Harbor'),
       session('Dock lights', 'Docks'),
       session('Tide alerts', 'Harbor', { asks: [ask('tide', 40)] }),
-      session('Atlas', null, { role: 'coordinator' }),
+      session('Atlas', null, { role: 'coordinator', hasCoordinatorLabel: true }),
       session('Trail notes', null, { asks: [ask('trail', 50)] }),
+      session('Print shop', null, {
+        role: 'coordinator',
+        delegates: [{ name: 'proofs', status: 'finished', summary: null }],
+      }),
     ])
 
     expect(page.cards.map(c => [c.name, c.depth, c.branch, c.hasCardsUnder])).toEqual([
@@ -97,7 +118,10 @@ describe('scoped-cards', () => {
     expect(page.cards.map(c => c.asks.map(r => r.ask.id))).toEqual([['tide', 'own'], ['cloth', 'thread'], [], []])
     expect(cardIn(page, 'Sails').counts).toEqual({ questions: 1, tasks: 1 })
     expect(page.cards.filter(c => c.isClear).map(c => c.name)).toEqual(['Docks', 'Atlas'])
-    expect(page.sessions.map(s => [s.name, s.asks.length])).toEqual([['Trail notes', 1]])
+    expect(page.sessions.map(s => [s.name, s.asks.length])).toEqual([
+      ['Trail notes', 1],
+      ['Print shop', 0],
+    ])
   })
 
   test('keeps a line running past the cards nested under a card that has a sibling below', () => {
@@ -121,7 +145,7 @@ describe('scoped-cards', () => {
   test('opens the first card with rows once every session was read, and no card after that', () => {
     const early = [session('Harbor', null), session('Tide alerts', 'Harbor', { asks: [ask('tide', 10)] })]
     const market = [session('Market', null), session('Permits', 'Market')]
-    const reading = pageOf([...early, ...market], NOTHING_KEPT, ['Permits'])
+    const reading = pageOf([...early, ...market], NOTHING_KEPT, { unread: ['Permits'] })
     expect(openIn(reading)).toEqual([])
     expect(reading.order).toEqual([])
     expect(cardIn(reading, 'Market').unread).toBe('reading')
@@ -167,6 +191,16 @@ describe('scoped-cards', () => {
     expect(openIn(pageOf([session('Trails', null, { asks }), session('Maps', 'Trails')], before))).toEqual(['Trails'])
   })
 
+  test('keeps a coordinator folded when a session with rows moves under it, and opens it for a row with an open reply', () => {
+    const asks = [ask('trail', 10)]
+    const harbor = [session('Harbor', null), session('Docks', 'Harbor')]
+    const before = pageOf([...harbor, session('Trails', null, { asks })])
+    const after = [...harbor, session('Trails', 'Harbor', { asks })]
+
+    expect(openIn(pageOf(after, before))).toEqual([])
+    expect(openIn(pageOf(after, before, { replyingTo: `scoped:${keyOf('Trails')}/trail` }))).toEqual(['Harbor'])
+  })
+
   test('fills a card for a stopped turn or a dialog, which it neither lists nor counts', () => {
     const page = pageOf([
       session('Harbor', null),
@@ -178,16 +212,61 @@ describe('scoped-cards', () => {
     expect(rowsIn(page, 'Harbor')).toEqual([])
   })
 
-  test('notes an unreachable session on its own card only', () => {
+  test('puts a blocked helper above every card and fills its card, unless its own session lists what it waits for', () => {
+    const helper = (name: string, status: SummaryDelegate['status']) => ({ name, status, summary: null, ref: name })
+    const delegates = [
+      helper('Rope', 'blocked'),
+      helper('Paint', 'blocked'),
+      helper('Nets', 'working'),
+      helper('Oars', 'finished'),
+    ]
     const page = pageOf([
       session('Harbor', null),
-      session('Docks', 'Harbor'),
-      session('Lights', 'Docks', { state: 'unreachable' }),
+      session('Docks', 'Harbor', { delegates }),
+      session('Rope shed', 'Docks', { helperRef: 'Rope', asks: [ask('allow', 10, 'permission')] }),
+      session('Paint shed', 'Docks', { helperRef: 'Paint' }),
+      session('Sails', null, { hasCoordinatorLabel: true, delegates: [helper('Cloth', 'blocked')] }),
     ])
 
-    expect(page.cards.map(c => [c.name, c.unread, c.isClear])).toEqual([
+    expect(page.blockedHelpers.map(h => [h.name, h.startedBy, h.opens])).toEqual([
+      ['Paint', 'Docks · host-a', keyOf('Paint shed')],
+      ['Cloth', 'Sails · host-a', keyOf('Sails')],
+    ])
+    expect(cardIn(page, 'Sails').isClear).toBe(false)
+    expect(cardIn(page, 'Sails').counts).toEqual({ questions: 0, tasks: 0 })
+  })
+
+  test('notes an unreachable session, or one that cannot be read, on its own card only', () => {
+    const cardsWith = (lights: Partial<SessionSummary>, o?: Reading) => {
+      const page = pageOf(
+        [session('Harbor', null), session('Docks', 'Harbor'), session('Lights', 'Docks', lights)],
+        NOTHING_KEPT,
+        o,
+      )
+      return page.cards.map(c => [c.name, c.unread, c.isClear])
+    }
+
+    expect(cardsWith({ state: 'unreachable' })).toEqual([
       ['Harbor', null, true],
       ['Docks', 'unreachable', false],
+    ])
+    expect(cardsWith({}, { damaged: 'Lights' })).toEqual([
+      ['Harbor', null, true],
+      ['Docks', "can't be read", false],
+    ])
+  })
+
+  test('tells two coordinators of one name on two machines apart, and names a parent that ended', () => {
+    const labelled = { hasCoordinatorLabel: true as const }
+    const page = pageOf([
+      session('Old quay', null, { state: 'ended' }),
+      session('here', 'Old quay', { ...labelled, name: 'Harbor', host: 'local' }),
+      session('there', null, { ...labelled, name: 'Harbor' }),
+    ])
+
+    expect(page.cards.map(c => [c.sessionKey, c.name, c.origin])).toEqual([
+      [keyOf('here'), 'Harbor', 'Parent Old quay (ended)'],
+      [keyOf('there'), 'Harbor', 'host-a'],
     ])
   })
 

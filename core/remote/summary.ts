@@ -33,6 +33,7 @@ type SummaryInput = {
   role?: SessionRole
   explicitParentKey?: SessionKey | null
   nativeParentKey?: SessionKey | null
+  helperRef?: string
   state?: SessionState
   writtenAt: number
   pid?: number | null
@@ -149,15 +150,20 @@ function latestOutcomes(
   if (entries.length <= max) return Object.fromEntries(entries)
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max))
 }
+const MAX_SUMMARY_DELEGATES = 12
+
+/** The session's helpers, up to `MAX_SUMMARY_DELEGATES`. Past that many, a finished one goes before one that runs. */
 function toSummaryDelegates(s: Session): SummaryDelegate[] {
-  const children = s.ledger.overview?.children ?? []
-  return children
-    .filter(c => c.kind === 'delegate')
-    .slice(0, 12)
+  const all = (s.ledger.overview?.children ?? []).filter(c => c.kind === 'delegate')
+  const byRunning = [...all].sort((a, b) => Number(a.endedAt !== null) - Number(b.endedAt !== null))
+  const kept = new Set(byRunning.slice(0, MAX_SUMMARY_DELEGATES))
+  return all
+    .filter(c => kept.has(c))
     .map(c => ({
       name: c.name,
-      status: c.delegateState ?? (c.endedAt !== null ? 'finished' : 'working'),
+      status: c.endedAt !== null ? 'finished' : (c.delegateState ?? 'working'),
       summary: c.summary ? cutSummaryText(c.summary, 100) : null,
+      ref: c.ref,
     }))
 }
 
@@ -269,6 +275,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     findings,
     prs,
     delegates,
+    ...(input.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),
+    ...(input.helperRef === undefined ? {} : { helperRef: input.helperRef }),
     unreachableSince: input.unreachableSince ?? null,
     unreachableWhy: input.unreachableWhy ?? null,
     capabilities: {

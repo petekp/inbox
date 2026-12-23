@@ -26,6 +26,7 @@ import { NO_HOLDS, type Holds } from '../../core/view/timing'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownPress } from '../../core/view/shown-press'
 import { isUnread, keepRead, type ReadHooks } from './entry-reads'
+import { delegateRef } from '../../core/domain/children'
 import { appHomeOf, hostOf, machineOf } from './machine'
 import type { NoTarget, PressTarget, SendOptions, Sent } from './press-queue'
 import { readTarget, type PressQueue } from './press-queue'
@@ -57,6 +58,8 @@ export type CachedSession = {
   role: SessionRole | null
   explicitParentKey: SessionKey | null
   nativeParentKey: SessionKey | null
+  /** What the Status of the session that started this one calls it, from `delegateRef`. */
+  helperRef: string
   ended: boolean
   place: Place
   queue: PressQueue
@@ -209,6 +212,7 @@ export class HerdrProvider {
       )
       const explicitParentKey = parent !== null && parent.from !== 'herdr' ? parent.key : null
       const nativeParentKey = resolveRef(claims.herdr, machine, 'herdr', null)
+      const helperRef = delegateRef(t.name || t.address.slice(t.address.indexOf('/') + 1))
       const ended = t.program?.shell === true
       const agent = agentNameOfApp(reportedApp(t)) ?? 'Agent'
       const { homeKey, place, queue } = this.homes.of(sessionKey, machine, appHome)
@@ -223,6 +227,7 @@ export class HerdrProvider {
           prev.role !== role ||
           prev.explicitParentKey !== explicitParentKey ||
           prev.nativeParentKey !== nativeParentKey ||
+          prev.helperRef !== helperRef ||
           prev.ended !== ended ||
           prev.place !== place
         prev.terminal = t.address
@@ -232,6 +237,7 @@ export class HerdrProvider {
         prev.role = role
         prev.explicitParentKey = explicitParentKey
         prev.nativeParentKey = nativeParentKey
+        prev.helperRef = helperRef
         prev.ended = ended
         prev.place = place
         prev.queue = queue
@@ -240,7 +246,8 @@ export class HerdrProvider {
           if (!ended) dirtyKeys.push(sessionKey)
         }
       } else {
-        const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended }
+        const identity = { sessionKey, sessionId, machine, name, agent, role }
+        const facts = { ...identity, explicitParentKey, nativeParentKey, helperRef, ended }
         const unread = { ...facts, readable: null, view: null, viewEndsAt: null, shown: null }
         this.sessions.set(sessionKey, {
           ...unread,

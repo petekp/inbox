@@ -2,7 +2,6 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import {
-  HERE,
   LEAD,
   WORKER,
   type Panel,
@@ -53,7 +52,7 @@ test('an open reply on All keeps its field while the list is scrolled away from 
   const field = panel.panel.input?.state
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const other = scopedRow(HERE, 'd15')
+  const other = scopedRow(LEAD, 'd12')
   expect(isDrawn(panel, other)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
   panel.panel.scroll?.read()

@@ -9,6 +9,8 @@ export type CardBlock = {
   depth: number
   tree: TreeStroke[]
   name: string
+  /** The coordinator's machine, when it is not this one, and the parent it lost, or null. */
+  origin: string | null
   sentence: string | null
   /** Why the card may miss something, as "reading", or null. */
   note: string | null

@@ -19,6 +19,8 @@ export type DrawnRows = {
   selectedKey: string | null
   typing: string | null
   rowIds: readonly string[]
+  /** `rowIds` with the rows All's folded cards hide, each in its place. */
+  everyRowId: readonly string[]
   foldIds: readonly string[]
   /** All's folds and order, for its next draw to keep, and the card each of its rows is in, folded or not. */
   cardFolds: CardFolds
@@ -33,6 +35,7 @@ export const NO_ROWS: DrawnRows = {
   selectedKey: null,
   typing: null,
   rowIds: [],
+  everyRowId: [],
   foldIds: [],
   cardFolds: new Map(),
   shownOrder: [],
@@ -62,8 +65,8 @@ export function rowsFor(last: RowsDraw | null, inputs: RowInputs, now: number): 
 }
 
 /**
- * The rows of a list. The cursor of a row that closed since the last finished draw goes to the row after it. It changes
- * nothing, since Herdr can stop the draw.
+ * The rows of a list. The cursor of a row that closed since the last finished draw goes to the row after it, or to the
+ * first row when its card was folded. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const { listed, tree, scope, sessions, followedKey, resumeAll, lastRowIds } = inputs
@@ -97,20 +100,20 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const { selectedKey } = inputs
   const isDrawnOrFolded = selectedKey !== null && (rowIds.includes(selectedKey) || cardKeys.has(selectedKey))
   const goneKey = selectedKey !== null && !isDrawnOrFolded && lastRowIds.includes(selectedKey) ? selectedKey : null
-  const nextKey =
-    goneKey === null
-      ? selectedKey
-      : rowAfterClose(
-          lastRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
-          goneKey,
-        )
-  const result = goneKey === null ? first : render(nextKey)
+  const keyAfter = (gone: string) =>
+    rowAfterClose(
+      lastRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) })),
+      gone,
+    )
+  const result = goneKey === null ? first : render(keyAfter(goneKey))
+  const shownIds = goneKey === null ? rowIds : rowIdsOf(result)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const drawn = {
-    selectedKey: result.selectedKey ?? nextKey,
+    selectedKey: result.selectedKey ?? (isDrawnOrFolded ? selectedKey : null),
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
-    rowIds: goneKey === null ? rowIds : rowIdsOf(result),
+    rowIds: shownIds,
+    everyRowId: result.everyRowId ?? shownIds,
     foldIds: scopedFoldsIn(result.blocks),
     cardFolds: result.page?.folds ?? inputs.cardFolds,
     shownOrder: result.page?.order ?? inputs.shownOrder,

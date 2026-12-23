@@ -180,19 +180,12 @@ export function cardEl(b: CardBlock, p: Paint, isInert: boolean): Element {
   )
   const asideEl = (els: Element[]) => h_flex().h(NAME_H).flex_none().items_center().gap(INSET).children(els)
   const page = pageButtonEl(b, p, isInert)
-  const sentence = partEl(
-    'under',
-    v_flex().children(
-      b.sentence === null
-        ? []
-        : [
-            div()
-              .whitespace_normal()
-              .text_color(b.isClear ? t.muted : supportingOf(t, fill))
-              .child(b.sentence),
-          ],
-    ),
-  )
+  const quietLine = (text: string) =>
+    div()
+      .whitespace_normal()
+      .text_color(b.isClear ? t.muted : supportingOf(t, fill))
+      .child(text)
+  const under = partEl('under', v_flex().children([b.origin, b.sentence].filter(text => text !== null).map(quietLine)))
   const text = v_flex()
     .flex_1()
     .min_w(0)
@@ -207,7 +200,7 @@ export function cardEl(b: CardBlock, p: Paint, isInert: boolean): Element {
             .child(page),
         ),
     )
-    .child(sentence)
+    .child(under)
     .when(isAsideUnder, e => e.child(h_flex().child(asideEl(aside)).child(div().flex_1()).child(page)))
 
   return nestedEl(div(), `indent ${b.id}`, b.depth, p)

@@ -16,6 +16,7 @@ import { sessionSummaryOf } from '../core/remote/summary'
 import type { RegistryEntry } from '../core/runtime/session-registry'
 import { buildScopedView } from '../core/view/scoped-view'
 import { scopedAskButtons } from '../core/view/scoped-plan'
+import { demoSession } from '../core/view/demo'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
@@ -432,5 +433,27 @@ describe('local-provider', () => {
       unmarkedLabel: 'Eight',
     })
     expect(scopedAskButtons(row, false)[1]).not.toHaveProperty('unmarkedLabel')
+  })
+
+  test('sessionSummaryOf keeps a helper that still waits past the twelfth, and calls one that ended while blocked finished', () => {
+    const now = 100_000
+    const base = demoSession(now, 'Claude')
+    const { overview } = base.ledger
+    const helper = overview?.children.find(c => c.delegateState === 'blocked')
+    if (!overview || !helper) throw new Error('the demo has no blocked helper')
+    const old = Array.from({ length: 14 }, (_, i) => ({ ...helper, id: `old${i}`, ref: `old${i}`, endedAt: now }))
+    const session = {
+      ...base,
+      ledger: { ...base.ledger, overview: { ...overview, children: [...old, { ...helper, ref: 'waits' }] } },
+    }
+    const { delegates } = sessionSummaryOf({
+      ...{ sessionKey: 'local:host-a:s1', sessionId: 's1', provider: 'local', client: 'claude-code', host: 'host-a' },
+      ...{ name: 'Harbor', project: null, agent: 'Claude', writtenAt: now },
+      session,
+      view: sessionView(session, now, 5_000, NO_HOLDS),
+    })
+
+    expect(delegates).toHaveLength(12)
+    expect(delegates.filter(d => d.status !== 'finished').map(d => [d.ref, d.status])).toEqual([['waits', 'blocked']])
   })
 })

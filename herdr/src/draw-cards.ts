@@ -1,7 +1,7 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
-import type { SessionCard, SessionLine, SessionsPage } from '../../core/view/scoped-cards'
-import { scopedRowSource } from '../../core/view/scoped-groups'
+import type { BlockedHelper, SessionCard, SessionLine, SessionsPage } from '../../core/view/scoped-cards'
+import { NEEDS_YOU_NOW, scopedRowSource } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import type { Block, StatusLine, TreeStroke } from './blocks'
@@ -25,9 +25,13 @@ type PageRows = {
 
 const shownCards = (page: SessionsPage): SessionCard[] => page.cards.filter(c => c.isOpen)
 
+const rowIdsIn = (lines: readonly SessionLine[]): string[] => lines.flatMap(l => l.asks.map(scopedAskId))
+
 /** The rows the page shows, in the order it draws them. */
-export const pageRowIds = (page: SessionsPage): string[] =>
-  [...shownCards(page), ...page.sessions].flatMap(l => l.asks.map(scopedAskId))
+export const pageRowIds = (page: SessionsPage): string[] => rowIdsIn([...shownCards(page), ...page.sessions])
+
+/** The page's rows in the same order, with the rows its folded cards hide. */
+export const everyPageRowId = (page: SessionsPage): string[] => rowIdsIn([...page.cards, ...page.sessions])
 
 /** The card each row is in, whether or not the card shows it. */
 export const cardKeysOf = (page: SessionsPage): ReadonlyMap<string, SessionKey> =>
@@ -75,6 +79,7 @@ function cardBlocks(card: SessionCard, o: PageRows): Block[] {
       ...(hasCardsUnder ? [{ depth, is: 'down' as const }] : []),
     ],
     name: card.name,
+    origin: card.origin,
     sentence: card.sentence,
     note: card.unread,
     counts: card.counts,
@@ -97,12 +102,8 @@ function cardBlocks(card: SessionCard, o: PageRows): Block[] {
 
 /** A session that is no coordinator: its name and its sentence, then what waits on it. */
 function lineBlocks(line: SessionLine, o: PageRows): Block[] {
-  const { node, asks } = line
-  const orphanedUnder = node.orphanedUnder
-  const under = [
-    ...(orphanedUnder ? [`Parent ${orphanedUnder.name} (${orphanedUnder.reason})`] : []),
-    ...(line.sentence ? [line.sentence] : []),
-  ]
+  const { asks } = line
+  const under = [line.origin, line.sentence].filter(text => text !== null)
   const session: StatusLine = {
     kind: 'status',
     id: `scoped-node ${line.sessionKey}`,
@@ -122,6 +123,48 @@ function lineBlocks(line: SessionLine, o: PageRows): Block[] {
     session,
     ...asks.map((row, i) => askBlock(row, line, 1, [{ depth: 0, is: i === asks.length - 1 ? 'last' : 'mid' }], o)),
   ]
+}
+
+function helperBlock(helper: BlockedHelper): StatusLine {
+  const under = [helper.startedBy, helper.summary].filter(text => text !== null)
+
+  return {
+    kind: 'status',
+    id: helper.id,
+    depth: 0,
+    mark: helper.mark,
+    name: helper.name,
+    isBold: false,
+    nameLevel: 'plain',
+    stall: null,
+    under: under.map(text => ({ text, level: 'muted' })),
+    buttons: [],
+    opens: helper.opens,
+  }
+}
+
+/** The stopped turns and open dialogs in `blocks`, then the blocked helpers, under one title that counts both. */
+export function withBlockedHelpers(blocks: readonly Block[], helpers: readonly BlockedHelper[]): Block[] {
+  if (helpers.length === 0) return [...blocks]
+  const title = `scoped-group-${NEEDS_YOU_NOW.id}`
+  const rows = helpers.map(helperBlock)
+  if (blocks.some(b => b.id === title)) {
+    const counted = blocks.map(b =>
+      b.kind === 'heading' && b.id === title ? { ...b, count: (b.count ?? 0) + rows.length } : b,
+    )
+    return [...counted, ...rows]
+  }
+  const heading: Block = {
+    kind: 'heading',
+    id: title,
+    text: NEEDS_YOU_NOW.title,
+    count: rows.length,
+    mark: { text: '!', tone: 'needsYou', isRunning: false },
+    buttons: [],
+    isLabel: false,
+  }
+
+  return [...blocks, heading, ...rows]
 }
 
 /** The coordinators' cards, then the other sessions, with a section's space between the two and above them. */

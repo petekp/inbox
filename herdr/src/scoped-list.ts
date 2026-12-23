@@ -223,12 +223,14 @@ export class ScopedList {
     cx.notify()
   }
 
+  /** Moves the cursor to the next of the shown rows `ids`, also from a row that a folded card hides. */
   stepRow(ids: readonly string[], by: 1 | -1, cx: ScopeContext): void {
     if (ids.length === 0) return
     this.clearTyping()
-    const idx = this.selectedKey ? ids.indexOf(this.selectedKey) : -1
-    const nextIdx = idx === -1 ? (by === 1 ? 0 : ids.length - 1) : (idx + by + ids.length) % ids.length
-    this.selectedKey = ids[nextIdx] ?? null
+    const { everyRowId } = this.drawn
+    const place = this.selectedKey === null ? -1 : everyRowId.indexOf(this.selectedKey)
+    const ahead = by === 1 ? everyRowId.slice(place + 1) : everyRowId.slice(0, Math.max(place, 0)).reverse()
+    this.selectedKey = ahead.find(id => ids.includes(id)) ?? ids.at(by === 1 ? 0 : -1) ?? null
     this.moved()
     cx.notify()
   }
@@ -308,8 +310,6 @@ export class ScopedList {
     const now = { drafts, pressErrors, typing, moves, nextPressId: presses.nextId }
     const { back, isChanged } = this.sentReplies.settle(now, key => provider.entryOf(key))
     for (const { blockId, hint } of back) {
-      const card = this.drawn.cardKeys.get(blockId)
-      if (card !== undefined) this.cardFolds.set(card, true)
       this.collapsedRows.delete(blockId)
       this.selectedKey = blockId
       this.typing = blockId

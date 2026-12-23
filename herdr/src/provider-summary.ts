@@ -20,6 +20,7 @@ export function emptySummary(entry: {
   role: SessionRole | null
   explicitParentKey: SessionKey | null
   nativeParentKey: SessionKey | null
+  helperRef: string
   ended: boolean
   unreachable: Unreachable | null
   now: number
@@ -50,6 +51,8 @@ export function emptySummary(entry: {
     findings: [],
     prs: [],
     delegates: [],
+    ...(entry.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),
+    helperRef: entry.helperRef,
     unreachableSince: entry.unreachable?.since ?? null,
     unreachableWhy: entry.unreachable?.why ?? null,
     capabilities: { canFocus: true, remoteActions: [] },
@@ -79,6 +82,7 @@ function readSummary(entry: CachedSession, read: Read, view: SessionView, now: n
     role: entry.role ?? undefined,
     explicitParentKey: entry.explicitParentKey,
     nativeParentKey: entry.nativeParentKey,
+    helperRef: entry.helperRef,
     state: entry.ended ? 'ended' : unreachable ? 'unreachable' : undefined,
     writtenAt: read.envelope.writtenAt || now,
     session: shown.session,
