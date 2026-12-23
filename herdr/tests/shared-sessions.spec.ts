@@ -117,6 +117,7 @@ test('two machines that run the same session id each show their own file', async
   readsGive(async machine => fileAsking(`Ship it on ${machine}?`))
   const pane = openPane({ address: 'm2/t1', home: '/app' }, { address: 'm3/t1', home: '/app' })
   await pane.refresh()
+  await pane.refresh()
 
   expect(pane.asks().sort()).toEqual(['Ship it on m2?', 'Ship it on m3?'])
 })
