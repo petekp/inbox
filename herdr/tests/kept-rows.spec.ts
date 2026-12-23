@@ -176,7 +176,9 @@ async function world(isGroup: boolean) {
 type World = Awaited<ReturnType<typeof world>>
 
 const CHANGES: [string, (w: World) => unknown][] = [
-  ['every section opens', w => w.list.toggleAllFolds(w.cx)],
+  ['every fold opens', w => w.list.toggleAllFolds(w.cx, true)],
+  ['every fold closes', w => w.list.toggleAllFolds(w.cx, false)],
+  ['every fold opens again', w => w.list.toggleAllFolds(w.cx, true)],
   ['a row is selected', w => w.list.selectRow(ROW, w.cx)],
   ['the selected row collapses', w => w.list.toggleCollapse(ROW, w.cx)],
   ['a reply field opens', async w => w.press(w.buttonOn(ROW, 'Reply'))],
@@ -272,6 +274,8 @@ const INPUT_CHANGES: Changes<Compared> = {
   typing: () => ROW,
   collapsedRows: rows => new Set([...rows, ROW]),
   expandedFolds: folds => new Set([...folds, 'closed']),
+  cardFolds: folds => new Map([...folds, [LEAD, false]]),
+  shownOrder: order => [...order].reverse(),
   pressErrors: errors => new Map([...errors, [ROW, 'This item is no longer open.']]),
   localResults: results => new Map([...results, [ROW, { state: 'done', parts: [], at: NOW }]]),
   drafts: drafts => new Map([...drafts, [ROW, 'Ship it']]),
@@ -307,6 +311,7 @@ const eachChanged = <T extends object>(value: T, changes: Partial<Changes<T>>): 
 
 test('a change to any one input builds the rows again', async () => {
   const w = await world(false)
+  w.draw()
   const inputs = w.inputs()
   const worker = inputs.sessions.get(WORKER)
   if (!worker) throw new Error('expected the worker')

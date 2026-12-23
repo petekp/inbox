@@ -207,6 +207,7 @@ test('w opens the sections on screen, and no other, when the draw of one more se
     const session = sessionOf(panel)
     await panel.publish({ ...session, ledger: { ...session.ledger, findings: [] } })
     panel.paint()
+    panel.press('w')
     later(SETTLED_MS)
     panel.paint()
     later(SETTLED_MS)

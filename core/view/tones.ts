@@ -111,6 +111,17 @@ export const LIGHT_BANNER_TINTS: Record<BannerTone, BannerTint> = {
   ask: LIGHT_BLUE_TINT,
 }
 
+/**
+ * A coordinator's card on All: its tile's teal, and the share of that teal its header's fill mixes into the page's
+ * background, so the fill stays close to any theme's background.
+ */
+export const CARD_TONES = {
+  dark: { tile: '#2b8791', fillShare: 0.16 },
+  light: { tile: '#0f6a73', fillShare: 0.075 },
+}
+/** The arrow or dot on a card's tile. */
+export const CARD_TILE_MARK = '#ffffff'
+
 /** The backgrounds a terminal theme is drawn for. A terminal does not report its own, so a fade moves toward these. */
 export const THEME_BACKGROUND = { dark: '#1e1e1e', light: '#ffffff' }
 /** The text color a terminal theme is drawn with, which a title's tint fades toward. A terminal does not report its own. */

@@ -28,6 +28,7 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
+  toOpenCards,
 } from './agents'
 import {
   allOf,
@@ -98,6 +99,7 @@ test('All stays when a session starts in the followed terminal under an open rep
   setExtraTerminals([...others, { ...terminalOf(STARTED, AT_SHELL), labels: {} }])
   await goTo(panel, STARTED)
   expect(panel.panel.pages.top).toEqual({ is: 'all' })
+  toOpenCards(panel)
   const field = openReply(panel, scopedRow(WORKER, 'd13'))
   sessionFiles.set(pathOf(STARTED), fileOf(STARTED, now()))
   setExtraTerminals([...others, terminalOf(STARTED)])
@@ -117,6 +119,7 @@ test('Help over All with an open reply closes onto All, though a session started
   const others = [LEAD, SAME_ID, WORKER].map(a => terminalOf(a))
   setExtraTerminals([...others, { ...terminalOf(STARTED, AT_SHELL), labels: {} }])
   await goTo(panel, STARTED)
+  toOpenCards(panel)
   openReply(panel, scopedRow(WORKER, 'd13'))
   sessionFiles.set(pathOf(STARTED), fileOf(STARTED, now()))
   setExtraTerminals([...others, terminalOf(STARTED)])

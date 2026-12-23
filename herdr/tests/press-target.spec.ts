@@ -29,7 +29,7 @@ import {
   sentOnlyTo,
   startedAfresh,
   terminalOf,
-  toAll,
+  toOpenCards,
 } from './agents'
 import { allOf, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
 
@@ -46,7 +46,7 @@ for (const to of [HERE, SAME_ID, WORKER]) {
 
   test(`a press on the row of the session on ${to.address} on the All page reaches that session only`, async () => {
     const panel = await openedOn(HERE)
-    toAll(panel)
+    toOpenCards(panel)
     panel.click(buttonOf(panel, scopedRow(to, 'd13'), 'Explain'))
     await panel.settle()
     sentOnlyTo(to, 'd13')
@@ -122,7 +122,7 @@ for (const [what, lose] of Object.entries(losses)) {
   test(`a press drawn for a session ${what} by then is sent to no session`, async () => {
     const panel = await openedOn(SAME_ID)
     const onPage = buttonOf(panel, pageRow('d13'), 'Explain')
-    toAll(panel)
+    toOpenCards(panel)
     const onAll = buttonOf(panel, scopedRow(SAME_ID, 'd15'), 'Explain')
     await lose(panel)
     panel.click(onAll)
@@ -137,7 +137,7 @@ test('a page and the All page each hear only how their own press on a session en
   panel.click(buttonOf(panel, pageRow('d11'), 'Flick'))
   await panel.settle()
   const { queue } = panel.panel.page
-  toAll(panel)
+  toOpenCards(panel)
   panel.click(buttonOf(panel, scopedRow(HERE, 'd13'), 'Explain'))
   await panel.settle()
   expect(pressesSent().map(p => [p.folder, p.row])).toEqual(['d11', 'd13'].map(row => [folderOf(HERE), row]))
@@ -168,7 +168,7 @@ test('the pane keeps a page it left while a press of its is out, and drops a clo
 for (const key of ['left', 'right']) {
   test(`a row's key pressed after ${key} on the All page, before the next draw, reaches the session of that row`, async () => {
     const panel = await openedOn(HERE)
-    toAll(panel)
+    toOpenCards(panel)
     buttonOf(panel, scopedRow(WORKER, 'd13'), 'Explain')
     const press = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
     press?.({ keystroke: key }, panel.cx)
@@ -211,7 +211,7 @@ test('a draft typed on a session shows only under the app home it was typed for'
 
 test('a draft typed on All shows only under the app home it was typed for', async () => {
   const panel = await openedOnTwoHomes()
-  toAll(panel)
+  toOpenCards(panel)
   panel.click(buttonOf(panel, scopedRow(SAME_ID, 'd13'), 'Reply'))
   const { list } = panel.panel.pages
   list?.editDraft(`scoped:${keyOf(SAME_ID)}/d13`, 'Ship it')
@@ -240,7 +240,7 @@ for (const at of [HERE, SAME_ID]) {
     }
     await pressExplain()
     const { queue } = panel.panel.page
-    toAll(panel)
+    toOpenCards(panel)
     later(GIVE_UP_MS)
     await reread(panel)
     expect(queue.outs).toEqual([])
@@ -264,7 +264,7 @@ test('a reply taken back while All covered its page opens its field again on the
   panel.click(buttonOf(panel, pageRow('d13'), 'Send'))
   await panel.settle()
   expect(panel.panel.page.ui.typing).toBeNull()
-  toAll(panel)
+  toOpenCards(panel)
   panel.paint()
   later(GIVE_UP_MS)
   await reread(panel)
@@ -310,7 +310,7 @@ test("a closed session's press is still out on its page while its host could app
 test("a closed session's press from All is let go after the two minutes its host takes it", async () => {
   const panel = await openedOn(WORKER)
   const { queue } = panel.panel.page
-  toAll(panel)
+  toOpenCards(panel)
   panel.click(buttonOf(panel, scopedRow(WORKER, 'd13'), 'Explain'))
   await panel.settle()
   expect(queue.holdsLivePress()).toBe(true)

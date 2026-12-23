@@ -1,4 +1,5 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
+import type { CardFolds, ShownOrder } from '../../core/view/scoped-cards'
 import type { LocalResult } from '../../types'
 import type { CachedSession, HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
@@ -29,6 +30,9 @@ export type RowInputs = {
   typing: string | null
   collapsedRows: ReadonlySet<string>
   expandedFolds: ReadonlySet<string>
+  /** The cards of All the person folded or opened, and the order the last finished draw showed. */
+  cardFolds: CardFolds
+  shownOrder: ShownOrder
   pressErrors: ReadonlyMap<string, string>
   localResults: ReadonlyMap<string, LocalResult>
   drafts: ReadonlyMap<string, string>
@@ -102,6 +106,8 @@ const INPUTS: Rules<RowInputs> = {
   typing: replaced,
   collapsedRows: setOf,
   expandedFolds: setOf,
+  cardFolds: mapOf<boolean>(replaced),
+  shownOrder: items,
   pressErrors: mapOf<string>(replaced),
   localResults: mapOf<LocalResult>(replaced),
   drafts: mapOf<string>(replaced),

@@ -16,11 +16,12 @@ import {
   TEXT_PILL_PAD_X,
   colorOf,
   faintOf,
+  supportingOf,
   nestedButtonsX,
   pressedFillOf,
 } from './paint-theme'
 import { scopedId } from './paint-theme'
-import type { Paint } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
@@ -53,6 +54,9 @@ export const lastWordEl = (word: Element, after: Element[]): Element =>
 /** `el`, with its fill reaching past its text on each side, and its text where it would be with no fill. */
 const fillReachEl = <E extends Element>(el: E): E => el.px(TEXT_PILL_PAD_X).mx(-TEXT_PILL_PAD_X)
 
+const nameColorOf = (level: StatusLine['nameLevel'], t: Theme) =>
+  level === 'faint' ? faintOf(t) : level === 'supporting' ? supportingOf(t) : t.muted
+
 /** A part of a Status line that does not change. */
 const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
 
@@ -63,7 +67,7 @@ const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
  * while the others fade out must fade from where it is. `areButtonsLeaving` says the buttons fade out, so they take no
  * press.
  */
-function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint) {
+export function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p: Paint) {
   const m = p.motion.get(id)
   const swap = m?.blockSwap ?? null
   const inAt = swap?.inWaitMs == null ? null : (p.boxes.at(contentBoxId(id, m)) ?? p.now) + swap.inWaitMs
@@ -185,7 +189,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const nameWordEl = (text: string) =>
     statusPartEl(text)
       .when(s.isBold, e => e.font_semibold())
-      .when(s.nameLevel !== 'plain', e => e.text_color(s.nameLevel === 'faint' ? faintOf(t) : t.muted))
+      .when(s.nameLevel !== 'plain', e => e.text_color(nameColorOf(s.nameLevel, t)))
       .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
   const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
   const toggle = s.fold?.toggle

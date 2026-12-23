@@ -4,7 +4,7 @@ import type { Block, PathSide } from './blocks'
 import { pathColumn, runsIn, runsOn, stepOf } from './stroke-columns'
 import type { Column } from './stroke-columns'
 import type { Fade, StrokeFades } from './paint-stroke-fades'
-import { EDGE, LINE_HEIGHT, SMALL_GAP, flatten, mixInto } from './paint-theme'
+import { EDGE, FILL_INSET, LINE_HEIGHT, SMALL_GAP, flatten, mixInto } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 /** What a stroke takes from the draw: the theme's colors and the nesting step. */
@@ -141,6 +141,8 @@ export function contentStrokeEls(
   /** Where a line leaving the block's first line downward starts: clear of a milestone's mark, else under the line. */
   const downFrom = path?.is === 'milestone' ? armAt + PATH_MARK_CLEAR_PT : top + LINE_HEIGHT
   const inset = insetOf(b, p)
+  /** Where an arm ends, from the block's left edge: a gap before its mark, or at a card's header. */
+  const armEnd = b.kind === 'card' ? FILL_INSET : EDGE - SMALL_GAP
   const idOf = (name: string, part: 'top' | 'bottom' | 'arm') => `stroke ${key} ${name} ${part}`
   const upper = (c: Column, name: string, height: number): Element =>
     lineEl(idOf(name, 'top'), c, 0, height, p, f.above(c.depth), inset)
@@ -196,7 +198,7 @@ export function contentStrokeEls(
       .left(inset + PATH_X + depth * p.step + 1)
       .spring('left', HEIGHT_SPRING)
       .top(armAt)
-      .w(p.step - (PATH_X - EDGE) - 1 - SMALL_GAP)
+      .w(p.step + armEnd - PATH_X - 1)
       .spring('width', HEIGHT_SPRING)
       .h(1)
       .border_t_1()

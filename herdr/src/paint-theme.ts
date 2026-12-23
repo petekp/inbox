@@ -1,4 +1,6 @@
 import {
+  CARD_TILE_MARK,
+  CARD_TONES,
   DARK_TONES,
   faintOver,
   FILLED_HOVER_STEP,
@@ -144,6 +146,17 @@ export function supportingOf(t: Theme, under: Theme[keyof Theme] = t.background)
 /** A line's text color under a row's title: the supporting level for a part `isSupportingPart` names, else its tone. */
 export const bodyTextColor = (t: Theme, l: { part?: RowPart; tone: Tone }, under: Theme[keyof Theme]): Color =>
   l.part && isSupportingPart(l.part) ? supportingOf(t, under) : colorOf(t, l.tone)
+
+/** The colors of a coordinator's card: its header's fill, and its tile with the mark on it. */
+export const cardColorsOf = (t: Theme) => {
+  const { tile, fillShare } = CARD_TONES[isLightTheme(t) ? 'light' : 'dark']
+
+  return {
+    tile: tile as Color,
+    tileMark: CARD_TILE_MARK as Color,
+    fill: mixInto(tile as Color, t.background, fillShare),
+  }
+}
 
 /** A theme color at a share of its strength, for a banner's fill and border. Tone colors are opaque `#rrggbb`. */
 export const tint = (c: Color, share: number): Color =>

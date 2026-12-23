@@ -187,6 +187,19 @@ export const PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT
  */
 export const ROW_PAD_PT = ITEM_GAP_PT / 2
 
+/** The padding inside a card's header, on every side. */
+export const CARD_PAD_PT = 2 * SPACE_UNIT
+
+/** The corner of a card's header. */
+export const CARD_RADIUS_PT = 2 * SPACE_UNIT
+
+/** The space between two cards. */
+export const CARD_GAP_PT = 2 * SPACE_UNIT
+
+/** The side of the tile that starts a card's header, and how far left of the marks' column it starts. */
+export const CARD_TILE_PT = 4.5 * SPACE_UNIT
+export const CARD_TILE_OUTDENT_PT = SPACE_UNIT / 2
+
 /** The padding above and below a banner's text. */
 export const BANNER_PAD_Y_PT = CONTROL_GAP_PT
 

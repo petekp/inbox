@@ -461,7 +461,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       {
         address: 'box-2/t3',
         parent: 'box-2/t2',
-        labels: { [SESSION_LABEL]: 'r3', [HOME_LABEL]: '/remote' },
+        labels: { [SESSION_LABEL]: 'r3', [HOME_LABEL]: '/remote', 'inbox.role': 'coordinator' },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
         report: { app: 'claude-code' },
@@ -469,7 +469,7 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
       {
         address: 'box-2/t4',
         parent: 'box-2/t1',
-        labels: { [SESSION_LABEL]: 'r4', [HOME_LABEL]: '/remote' },
+        labels: { [SESSION_LABEL]: 'r4', [HOME_LABEL]: '/remote', 'inbox.role': 'coordinator' },
         program: { name: 'Claude Code', shell: false },
         state: 'live',
         report: { app: 'claude-code' },
@@ -486,16 +486,16 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
   )
   await controller.provider.refresh(NO_WAIT, true, now)
   const treeDraw = listOn(controller, { kind: 'all' }).draw(now)
-  const rootNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r1')
-  const midChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r2')
-  const grandChildNode = treeDraw.blocks.find(b => b.id === 'scoped-node herdr:box-2:r3')
-  expect(rootNode?.kind === 'status' ? rootNode.tree : []).toEqual([{ depth: 0, is: 'down' }])
-  expect(midChildNode?.kind === 'status' ? midChildNode.tree : []).toEqual([
+  const rootNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r1')
+  const midChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r2')
+  const grandChildNode = treeDraw.blocks.find(b => b.id === 'card herdr:box-2:r3')
+  expect(rootNode?.kind === 'card' ? rootNode.tree : []).toEqual([{ depth: 0, is: 'down' }])
+  expect(midChildNode?.kind === 'card' ? midChildNode.tree : []).toEqual([
     { depth: 0, is: 'mid' },
     { depth: 1, is: 'down' },
   ])
   // Under midChildNode (depth 1, has sibling r4), grandChildNode carries 'past' at depth 0 and 'last' at depth 1.
-  expect(grandChildNode?.kind === 'status' ? grandChildNode.tree : []).toEqual([
+  expect(grandChildNode?.kind === 'card' ? grandChildNode.tree : []).toEqual([
     { depth: 0, is: 'past' },
     { depth: 1, is: 'last' },
   ])

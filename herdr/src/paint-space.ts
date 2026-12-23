@@ -6,7 +6,7 @@ import type { Block, RowBlock } from './blocks'
 import type { RowMotion } from './motion'
 import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { padOf, spacesOf } from './paint-gaps'
+import { firstLineAt, padOf, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
 import type { ListPart } from './near-view'
 import { isCopyId, panelId, prHeadId, restId, titleId, widestAgeKey, widestWordKey } from './heights'
@@ -399,7 +399,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
           m,
           own,
           slide(drawing),
-          contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []),
+          contentStrokeEls(key, b, Math.round(firstLineAt(b)), p, f, passes, feeds[i] ?? []),
           fade,
           isSelectionTaken,
           reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p),

@@ -21,6 +21,7 @@ import {
 import { fieldEl } from './paint-field'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, markEl, nestedEl } from './paint-parts'
+import { cardEl } from './paint-card'
 import { foldChevronEl } from './paint-chevron'
 import { NO_BREAK_SPACE, labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
 import { contentBoxId, sizeEl } from './paint-space'
@@ -258,6 +259,7 @@ export function blockEl(b: Block, p: Paint): Element {
   const isInert = isLeaving || (m?.blockSwap?.isOut === true && m.blockSwap.parts === null)
   if (b.kind === 'row') return rowEl(b, p)
   if (b.kind === 'status') return statusEl(b, p, isLeaving)
+  if (b.kind === 'card') return cardEl(b, p, isInert)
   if (b.kind === 'pr') return prEl(b, p, isInert)
   if (b.kind === 'line') return textLineEl(b, p, isInert)
   if (b.kind === 'heading') return headingEl(b, p, isInert)

@@ -1,7 +1,7 @@
 import { isFoldAllOpening } from '../../core/view/fold-all'
 import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import type { UiState } from '../../core/view/ui-controller-types'
-import type { Does } from './blocks'
+import type { Block, Does } from './blocks'
 
 /** The sections Group or All folds behind a heading, by the heading's block id. */
 const SCOPED_FOLD_IDS: readonly string[] = ['all-prs', 'all-finds', SCOPED_QUIET_FOLD_ID]
@@ -11,26 +11,20 @@ export function isScopedFold(id: string): boolean {
   return SCOPED_FOLD_IDS.includes(id)
 }
 
-/** The folding sections among `blocks`, the blocks Group or All draws. */
-export function scopedFoldsIn(blocks: readonly { id: string }[]): string[] {
-  return blocks.flatMap(b => (isScopedFold(b.id) ? [b.id] : []))
+/** The folding sections and cards among `blocks`, the blocks Group or All draws. */
+export function scopedFoldsIn(blocks: readonly Block[]): string[] {
+  return blocks.flatMap(b => (isScopedFold(b.id) || (b.kind === 'card' && b.toggle !== null) ? [b.id] : []))
 }
 
 /**
- * Applies a fold-all on Group or All to `open`, the sections the person has open. An Option-click names the way
- * by the section it clicked, in `isOpening`. A key names none, so it folds every section the page draws, `drawn`, while
- * any is open, and else opens them all. A section the page does not draw has no say.
+ * Whether a fold-all on Group or All opens the folds the page draws, `drawn`. An Option-click names the way by the fold
+ * it clicked, in `isOpening`. A key names none, so it folds them all while any is open, and else opens them all.
  */
-export function scopedFoldAll(open: Set<string>, drawn: readonly string[], isOpening: boolean | null): void {
-  const opening = isFoldAllOpening(
-    drawn.some(id => open.has(id)),
-    isOpening,
-  )
-  for (const id of drawn) {
-    if (opening) open.add(id)
-    else open.delete(id)
-  }
-}
+export const scopedFoldAllOpens = (
+  drawn: readonly string[],
+  isOpen: (id: string) => boolean,
+  isOpening: boolean | null,
+): boolean => isFoldAllOpening(drawn.some(isOpen), isOpening)
 
 /**
  * Whether a click on the fold that button `does` stands for opens every fold of the tab (true) or folds them all

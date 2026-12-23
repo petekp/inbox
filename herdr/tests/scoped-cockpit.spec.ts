@@ -87,7 +87,7 @@ test('A session that runs a coordinator gets a Group tab of its subtree only, an
   setExtraTerminals([])
 })
 
-test('drawAllScreen renders Needs you -> Active without duplicate inline asks and folds PRs, Finds, and Quiet by default', async () => {
+test("drawAllScreen lists a coordinator's asks once, in its card, and folds PRs, Finds and Quiet by default", async () => {
   const now = 1_700_000_000_000
   const askRow = {
     key: 'herdr:local:active/a1',
@@ -218,8 +218,7 @@ test('drawAllScreen renders Needs you -> Active without duplicate inline asks an
 
   expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/a1')).toBe(true)
   expect(collapsed.blocks.some(b => b.id === 'scoped-status-ask herdr:local:active/a1')).toBe(false)
-  expect(collapsed.blocks.find(b => b.id === 'all-active')).toMatchObject({ kind: 'heading', text: 'Active', count: 1 })
-  expect(collapsed.blocks.some(b => b.id === 'scoped-node herdr:local:active')).toBe(true)
+  expect(collapsed.blocks.some(b => b.id === 'card herdr:local:active')).toBe(true)
   expect(collapsed.blocks.find(b => b.id === 'all-prs')).toMatchObject({ kind: 'heading', text: 'PRs', count: 1 })
   expect(collapsed.blocks.find(b => b.id === 'all-finds')).toMatchObject({ kind: 'heading', text: 'Finds', count: 1 })
   expect(collapsed.blocks.find(b => b.id === 'scoped-quiet')).toMatchObject({

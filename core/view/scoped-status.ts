@@ -7,10 +7,11 @@ type Position = {
   ancestorHasMore: readonly boolean[]
 }
 
-function sessionMark(node: ScopedStatusNode) {
+/** A session's mark. With `areAsksListed`, the rows under it say what waits, so its mark says only what it does. */
+export function sessionMark(node: ScopedStatusNode, areAsksListed = false) {
   if (node.state === 'stopped' || node.state === 'unreachable')
     return { text: '!', tone: 'warning', isRunning: false } as const
-  if (node.asks.length > 0 || node.state === 'waiting')
+  if (!areAsksListed && (node.asks.length > 0 || node.state === 'waiting'))
     return { text: '?', tone: 'needsYou', isRunning: false } as const
   if (node.state === 'running') return { text: '●', tone: 'working', isRunning: true } as const
   return { text: '○', tone: 'muted', isRunning: false } as const

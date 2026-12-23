@@ -15,6 +15,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
 import type { DrawnSpan } from '../../core/view/inline'
+import type { CardBlock } from './card-block'
 import type { NoteBlock } from './note-block'
 
 /**
@@ -263,9 +264,9 @@ export type StatusLine = {
   isBold: boolean
   /**
    * The name's level: muted for a child, a plain line or a milestone that waits or was dropped, faint once its row is
-   * done (✓), else plain.
+   * done (✓), supporting for a session All lists under its cards, else plain.
    */
-  nameLevel: NameLevel
+  nameLevel: NameLevel | 'supporting'
   /** The name's color where it takes a tone in place of its level: an ask's words, in the tone of the ask's kind. */
   nameTone?: StatusAskRow['tone']
   stall: { text: string; tone: StatusStall['tone'] } | null
@@ -411,6 +412,7 @@ type BlockKind =
       change: ViewChange
     }
   | NoteBlock
+  | CardBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
    * column under a met goal's label.

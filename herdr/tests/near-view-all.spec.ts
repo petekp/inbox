@@ -14,6 +14,7 @@ import {
   scopedRow,
   startedAfresh,
   toAll,
+  toOpenCards,
 } from './agents'
 import { allOf, type Painted } from './gpui-stand-in'
 import { drawn, stopDraw } from './stopped-draws'
@@ -32,7 +33,7 @@ const listOn = (panel: Panel) => {
 
 async function onAll() {
   const panel = await openedOn(LEAD)
-  toAll(panel)
+  toOpenCards(panel)
   Object.assign(listOn(panel).scroll, { viewport: 200, content: FAR })
   panel.panel.scroll?.read()
   panel.paint()
@@ -118,6 +119,8 @@ test('a drag of the scroll bar draws again once it comes near blocks left out, a
     windowPointer({ pressed_button: button }, panel.cx)
     return panel.cx.notifies - before
   }
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
   expect(drawsAfter('left', 100)).toBe(1)
   expect(drawsAfter('left', 110)).toBe(0)
   expect(drawsAfter(null, 1_500)).toBe(0)
@@ -145,6 +148,9 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
           return [n.id, { ids, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
         }),
     )
+  panel.press('w')
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
   scrollTo(40)
   panel.press('w')
   panel.paint()
@@ -155,7 +161,7 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
   panel.panel.scroll?.read()
   const list = allOf(panel.paint())
   const inView = boxesIn(list)
-  const lineBoxes = list.filter(n => n.id?.startsWith('fit status') && allOf(n).some(k => k.text))
+  const lineBoxes = list.filter(n => n.id?.startsWith('fit card') && allOf(n).some(k => k.text))
   expect(lineBoxes.length).toBeGreaterThan(0)
   expect(lineBoxes.map(n => n.style.h)).not.toContain(0)
   for (const [id, box] of empty) {

@@ -3,6 +3,7 @@ import { expect, setSystemTime } from 'bun:test'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import { NOW, demoEnvelopeText } from './fixtures'
 import {
@@ -95,8 +96,20 @@ export function toAll(panel: Panel) {
     panel.click(found(root, 'back'))
 }
 
+export function toOpenCards(panel: Panel) {
+  toAll(panel)
+  const folded = () => allOf(panel.paint()).find(n => n.click !== null && n.label?.startsWith(SESSION_CARD_COPY.unfold))
+  for (let header = folded(); header !== undefined; header = folded()) panel.click(header)
+}
+
 export function nameOn(root: Painted, a: Agent): Painted {
-  const ids = [`open scoped-group-root:${keyOf(a)}`, `open scoped-group:${keyOf(a)}`, `open scoped-node ${keyOf(a)}`]
+  const key = keyOf(a)
+  const ids = [
+    `open scoped-group-root:${key}`,
+    `open scoped-group:${key}`,
+    `page of card ${key}`,
+    `open scoped-node ${key}`,
+  ]
   const name = allOf(root).find(n => n.click !== null && ids.includes(n.id ?? ''))
   if (name === undefined) throw new Error(`the name of ${a.address} is not drawn as a press`)
   return name

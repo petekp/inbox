@@ -6,6 +6,7 @@ import type { PrPress } from '../../core/view/pr-press'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import type { PageBanner } from './draw-scoped-tree'
 import { ROW_COPY } from '../../core/view/rows'
+import type { SessionsPage } from '../../core/view/scoped-cards'
 import { scopedAskId, scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { ShownTab } from '../../core/view/tabs'
@@ -49,8 +50,29 @@ export type ScopedDrawResult = {
   actions: Map<string, ScopedActionTarget>
   replyTargets: Map<string, ScopedReplyTarget>
   selectedKey: string | null
+  /** The cards and sessions of All. */
+  page?: SessionsPage
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
+}
+
+/** Adds what a reply typed on `row` is sent with, for a question or a task. */
+export function addReplyTarget(
+  targets: Map<string, ScopedReplyTarget>,
+  row: ScopedAskRow,
+  entry: RowSession | undefined,
+): void {
+  if (row.ask.kind !== 'question' && row.ask.kind !== 'task') return
+  const blockId = scopedAskId(row)
+  const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
+  const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
+  targets.set(blockId, {
+    blockId,
+    sessionKey: row.sessionKey,
+    rowId: row.ask.id,
+    preconditions,
+    label: ROW_COPY.send,
+  })
 }
 
 /**
@@ -85,20 +107,7 @@ export function drawScopedScreen(o: {
   const opensOf = (key: SessionKey) => (isRootOf(view.scope, key) ? {} : { opens: key })
   const actions = o.section?.actions ?? new Map<string, ScopedActionTarget>()
   const replyTargets = o.section?.replyTargets ?? new Map<string, ScopedReplyTarget>()
-  const registerAskReply = (row: ScopedAskRow) => {
-    if (row.ask.kind !== 'question' && row.ask.kind !== 'task') return
-    const blockId = scopedAskId(row)
-    const entry = lookup(row.sessionKey)
-    const version = row.ask.rowVersion ?? entry?.view?.drawnVersions.rows[row.ask.id]
-    const preconditions: Precondition[] = version ? [{ kind: 'row-version', row: row.ask.id, version }] : []
-    replyTargets.set(blockId, {
-      blockId,
-      sessionKey: row.sessionKey,
-      rowId: row.ask.id,
-      preconditions,
-      label: ROW_COPY.send,
-    })
-  }
+  const registerAskReply = (row: ScopedAskRow) => addReplyTarget(replyTargets, row, lookup(row.sessionKey))
   const counts = { needsYou: view.counts.asks, findings: view.counts.findings, prs: view.counts.prs }
   const tabs: TabCell[] = shownTabs().map(t => ({
     id: t.id,

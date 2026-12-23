@@ -1,10 +1,12 @@
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
+import type { ShownOrder } from '../../core/view/scoped-cards'
 import { pressRowId } from '../../core/view/pr-press'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
 import type { Button } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
-import { isScopedFold, scopedFoldAll } from './fold-all'
+import { cardKeyOf } from './card-block'
+import { isScopedFold, scopedFoldAllOpens } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
 import { notAppliedText } from './out'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
@@ -32,6 +34,9 @@ export type ListHost = {
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
+  /** The cards of All that are open or folded, by coordinator, and the order All shows. */
+  private readonly cardFolds = new Map<SessionKey, boolean>()
+  private shownOrder: ShownOrder = []
   readonly collapsedRows = new Set<string>()
   typing: string | null = null
   typingHint: string | null = null
@@ -162,15 +167,32 @@ export class ScopedList {
     }
   }
 
+  private isFoldOpen(id: string): boolean {
+    const card = cardKeyOf(id)
+
+    return card === null ? this.expandedFolds.has(id) : this.cardFolds.get(card) === true
+  }
+
+  private setFold(id: string, isOpen: boolean): void {
+    const card = cardKeyOf(id)
+    if (card !== null) {
+      const isTypingInCard = this.typing !== null && this.drawn.cardKeys.get(this.typing) === card
+      if (isTypingInCard && !isOpen) this.clearTyping()
+      this.cardFolds.set(card, isOpen)
+    } else if (isOpen) this.expandedFolds.add(id)
+    else this.expandedFolds.delete(id)
+  }
+
   private toggleFold(id: string, cx: ScopeContext): void {
-    if (this.expandedFolds.has(id)) this.expandedFolds.delete(id)
-    else this.expandedFolds.add(id)
+    this.setFold(id, !this.isFoldOpen(id))
     this.moved()
     cx.notify()
   }
 
   toggleAllFolds(cx: ScopeContext, isOpening: boolean | null = null): void {
-    scopedFoldAll(this.expandedFolds, this.drawn.foldIds, isOpening)
+    const { foldIds } = this.drawn
+    const isOpen = scopedFoldAllOpens(foldIds, id => this.isFoldOpen(id), isOpening)
+    for (const id of foldIds) this.setFold(id, isOpen)
     this.moved()
     cx.notify()
   }
@@ -223,7 +245,7 @@ export class ScopedList {
     const { does } = button
     if (does.is === 'view' && 'toggleFold' in does.change) {
       const id = does.change.toggleFold
-      if (hostActions?.isAll) this.toggleAllFolds(cx, !this.expandedFolds.has(id))
+      if (hostActions?.isAll) this.toggleAllFolds(cx, !this.isFoldOpen(id))
       else this.toggleFold(id, cx)
       return
     }
@@ -286,6 +308,8 @@ export class ScopedList {
     const now = { drafts, pressErrors, typing, moves, nextPressId: presses.nextId }
     const { back, isChanged } = this.sentReplies.settle(now, key => provider.entryOf(key))
     for (const { blockId, hint } of back) {
+      const card = this.drawn.cardKeys.get(blockId)
+      if (card !== undefined) this.cardFolds.set(card, true)
       this.collapsedRows.delete(blockId)
       this.selectedKey = blockId
       this.typing = blockId
@@ -315,7 +339,17 @@ export class ScopedList {
       const entry = provider.entryOf(sessionKey)
       if (entry) entries.set(sessionKey, entry)
     }
-    const { selectedKey, typing, collapsedRows, expandedFolds, pressErrors, localResults, drafts } = this
+    const {
+      selectedKey,
+      typing,
+      collapsedRows,
+      expandedFolds,
+      cardFolds,
+      shownOrder,
+      pressErrors,
+      localResults,
+      drafts,
+    } = this
     return {
       scope,
       listed: { summaries, degraded, unread },
@@ -326,6 +360,8 @@ export class ScopedList {
       typing,
       collapsedRows,
       expandedFolds,
+      cardFolds,
+      shownOrder,
       pressErrors,
       localResults,
       drafts,
@@ -348,6 +384,8 @@ export class ScopedList {
     this.selectedKey = drawn.selectedKey
     this.typing = drawn.typing
     if (drawn.typing === null) this.typingHint = null
+    for (const [key, isOpen] of drawn.cardFolds) this.cardFolds.set(key, isOpen)
+    this.shownOrder = drawn.shownOrder
     this.resumeAll.drew(drawn.resume)
   }
 }
