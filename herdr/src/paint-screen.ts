@@ -1,4 +1,4 @@
-import type { Context, Element, FocusHandle } from 'gpui-kit'
+import type { Context, Element } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
 import type { BannerView } from '../../core/view/banners'
 import type { Block } from './blocks'
@@ -18,6 +18,8 @@ export function rootScreenEl(t: Theme, onWidth: (size: { width: number; height: 
     .id('inbox')
     .size_full()
     .min_h(0)
+    .relative()
+    .overflow_hidden()
     .bg(t.background)
     .text_color(t.foreground)
     .text_size(TEXT)
@@ -50,47 +52,39 @@ const topEls = ({ bar, tabs, otherTerminal, banners, note }: PageTop, p: Paint):
   ),
 ]
 
-type ScreenArgs = {
-  root: ReturnType<typeof rootScreenEl>
-  focus: FocusHandle | null
-  top: PageTop
-  paint: Paint
-  onKey: (keystroke: string, cx: Context) => void
-}
+type PageArgs = { top: PageTop; paint: Paint }
 
-const screenEl = ({ root, focus, top, paint, onKey }: ScreenArgs, body: Element): Element =>
-  root
-    .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
-    .on_key_down((event, cx) => onKey(event.keystroke, cx))
-    .children(topEls(top, paint))
-    .child(body)
+/** What a page draws, from its bar down, with a message in place of its list. */
+export const messagePageEls = ({ top, paint, message }: PageArgs & { message: Element }): Element[] => [
+  ...topEls(top, paint),
+  message,
+]
 
-/** A page with a message in place of its list. */
-export const messageScreenEl = (args: ScreenArgs & { message: Element }): Element => screenEl(args, args.message)
-
-/** A page with its list. */
-export function listScreenEl(
-  args: ScreenArgs & {
+/** What a page draws, from its bar down to its list. */
+export function listPageEls(
+  args: PageArgs & {
     listPlace: ListPlace
     blocks: Block[]
     scroll: ListScroll | null
+    isLeaving: boolean
     onListHeight: (size: { width: number; height: number }, cx: Context) => void
     onListUse: (cx: Context) => void
     onListClick: (cx: Context) => void
   },
-): Element {
-  const { paint, scroll, listPlace, blocks } = args
+): Element[] {
+  const { top, paint, scroll, listPlace, blocks } = args
 
-  return screenEl(
-    args,
+  return [
+    ...topEls(top, paint),
     listEl({
       p: paint,
       scroll,
       place: listPlace,
       rows: spacedEls(blocks, paint, blockEl),
+      isLeaving: args.isLeaving,
       onHeight: args.onListHeight,
       onUse: args.onListUse,
       onClick: args.onListClick,
     }),
-  )
+  ]
 }

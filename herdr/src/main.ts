@@ -19,7 +19,7 @@ import {
   writeTextFile,
 } from 'herdr'
 import * as herdr from 'herdr'
-import { sessionKeyOf, type SessionKey } from '../../core/domain/session-tree'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
@@ -27,9 +27,9 @@ import type { Block, Button } from './blocks'
 import { buttonEvents, hasField, reopenEvents } from './controller'
 import { copied, firstMemory, type DrawMemory } from './draw-memory'
 import type { ReadHooks } from './entry-reads'
-import { BESIDE_PANES_KEY, besidePanesOf, follow, placementOf, splitPaneOf, tabOf } from './follow'
+import { BESIDE_PANES_KEY, besidePanesOf, follow, lastSessionAt, placementOf, splitPaneOf, tabOf } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
-import type { Followed, PageFollowed } from './follow'
+import type { Followed, PageFollowed, TerminalSession } from './follow'
 import { keyMove } from './keys'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
@@ -39,16 +39,17 @@ import { RefusalNotice } from './refusal-notice'
 import type { HomeKey } from './session-homes'
 import type { LookContext } from './look-presses'
 import { Redraw } from './redraw'
+import { ReducedMotion } from './reduced-motion'
 import { zoomOf } from './heights'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
+import { LeavingViews } from './paint-slide'
 import { renderInboxView, type DrawnKeys, type DrawnOn } from './paint-scope'
 import { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { Theme } from './paint-theme'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
-import { hostOf } from './machine'
 import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
 import { isPaneShown, ownPaneId } from './status-look'
@@ -82,7 +83,7 @@ export default class Inbox extends View implements PagePane {
   /** Whether the person changed terminals since the last draw. */
   private isMoved = false
   /** The session that ran last on the followed terminal, whose page stays once it ended. */
-  private lastSession: { terminal: string; key: SessionKey } | null = null
+  private lastSession: TerminalSession | null = null
   /** When the person last pressed a key or clicked in the look, which lets the rows it moves grow at once. */
   movedAt = 0
   notice = new RefusalNotice()
@@ -91,6 +92,8 @@ export default class Inbox extends View implements PagePane {
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
+  leaving = new LeavingViews()
+  private reducedMotion = new ReducedMotion(herdrRun)
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
     onMoved: () => this.moved(Date.now()),
@@ -173,6 +176,7 @@ export default class Inbox extends View implements PagePane {
     const next = this.nextPages()
     if (next.place !== place) return
     move(next)
+    this.leaving.leave(cx, this.reducedMotion.isOn ? null : this.drawn.drawAgain, this.drawn.slide)
     this.isPageChosen = true
     this.isTypedOn = false
     this.isMoved = false
@@ -325,6 +329,10 @@ export default class Inbox extends View implements PagePane {
     return isPaneShown(this.pane, panes(), spaces(), win && { active: true }, this.tab)
   }
 
+  checkMotion(cx: LookContext): void {
+    this.reducedMotion.check(herdrWindow()?.active === true, cx)
+  }
+
   /** Shows the terminal's own session again when the person goes to another tab, whose terminals this pane does not follow. */
   checkTab(cx: LookContext): void {
     const at = focused()
@@ -377,7 +385,7 @@ export default class Inbox extends View implements PagePane {
       this.isMoved ||= isOther && terminalRecords.some(({ address }) => address === last)
       this.last = this.atTerminal.terminal
     }
-    this.noteSession()
+    this.lastSession = lastSessionAt(this.atTerminal, this.lastSession)
     this.scopes.syncTerminals(terminalRecords, isChecking(), cx, Date.now(), this.last)
     this.pane = ownPaneId(ownPane, paneList, this.tab, terminalRecords, this.last, { isBeside, current: this.pane })
     this.width.tracked(cx)
@@ -389,15 +397,6 @@ export default class Inbox extends View implements PagePane {
   /** The session on the terminal the look follows, or the one that ended there while the look followed it, or null. */
   private get followedKey(): SessionKey | null {
     return this.lastSession?.key ?? null
-  }
-
-  private noteSession(): void {
-    const at = this.atTerminal
-    const terminal = at.is === 'no-terminal' ? null : at.terminal
-    const isOtherAgent = at.is === 'no-inbox' && at.isCodexOnSharedDaemon === true
-    if (at.is === 'session')
-      this.lastSession = { terminal: at.terminal, key: sessionKeyOf('herdr', hostOf(at.machine), at.sessionId) }
-    else if (terminal !== this.lastSession?.terminal || isOtherAgent) this.lastSession = null
   }
 
   /** Gives the look the keys. */

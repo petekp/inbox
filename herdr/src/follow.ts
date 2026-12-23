@@ -3,7 +3,8 @@ import { HOME_LABEL, PANEL_LABEL, SESSION_LABEL } from '../../core/remote/herdr-
 import { isSessionFile } from '../../core/view/session-files'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { reportedApp } from '../../core/remote/session-parent'
-import { addressOn, appHomeOf, machineOf } from './machine'
+import { sessionKeyOf, type SessionKey } from '../../core/domain/session-tree'
+import { addressOn, appHomeOf, hostOf, machineOf } from './machine'
 
 /** What the look reads from Herdr's live data to pick a terminal. Each field is the part of Herdr's own value it uses. */
 export type Where = {
@@ -168,4 +169,20 @@ export function follow(
     [focused, last].find(a => a !== null && inTab.includes(a)) ?? inTab.find(isLabeled) ?? inTab[0] ?? null
 
   return address === null ? { is: 'no-terminal' } : shownOf(where, address, isOnSharedDaemon)
+}
+
+/** A session, and the terminal it runs on. */
+export type TerminalSession = { terminal: string; key: SessionKey }
+
+/**
+ * The session on the followed terminal, or the one that ran there last. `last` is what this gave before. Another
+ * terminal with no session has none, and neither has a terminal where a Codex on the shared daemon took over.
+ */
+export function lastSessionAt(at: Followed, last: TerminalSession | null): TerminalSession | null {
+  if (at.is === 'session')
+    return { terminal: at.terminal, key: sessionKeyOf('herdr', hostOf(at.machine), at.sessionId) }
+  const terminal = at.is === 'no-terminal' ? null : at.terminal
+  const isOtherAgent = at.is === 'no-inbox' && at.isCodexOnSharedDaemon === true
+
+  return terminal !== last?.terminal || isOtherAgent ? null : last
 }

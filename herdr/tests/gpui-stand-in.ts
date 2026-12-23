@@ -193,9 +193,34 @@ function standInContext() {
     sleep: (ms?: number) => tasks.sleep(ms),
     timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
     write_to_clipboard() {},
+    new: (Class: NestedClass, props?: unknown) => nestedView(Class, props),
   }
 
   return cx
+}
+
+type NestedView = {
+  init?(props: unknown, cx: unknown): void
+  update?(props: unknown): void
+  render(cx: unknown): unknown
+}
+type NestedClass = new () => NestedView
+
+const NESTED = Symbol('nested view')
+
+function nestedView(Class: NestedClass, props: unknown) {
+  if (isRendering) throw new Error('cx.new(View, props) cannot run during render')
+  const view = new Class()
+  view.init?.(props, standInContext())
+
+  return {
+    [NESTED]: () => view.render(standInContext()),
+    set_props(next: unknown) {
+      if (isRendering) throw new Error('entity.set_props(props) cannot run during render')
+      view.update?.(next)
+    },
+    release: () => true,
+  }
 }
 
 const NODE = Symbol('painted')
@@ -230,7 +255,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
   }
   const adopt = (kid: unknown) => {
     if (typeof kid === 'string') node.text = (node.text ?? '') + kid
-    const painted = nodeOf(kid)
+    const isNested = typeof kid === 'object' && kid !== null && NESTED in kid
+    const painted = nodeOf(isNested ? (kid as { [NESTED]: () => unknown })[NESTED]() : kid)
     if (painted === null) return
     if (painted.parent !== null) throw new Error(SINGLE_USE)
     painted.parent = node

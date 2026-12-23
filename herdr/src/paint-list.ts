@@ -196,6 +196,8 @@ type ListParts = {
   place: ListPlace
   rows: Element[]
   onHeight: (size: { width: number; height: number }, cx: Context) => void
+  /** Whether the page is leaving. gpui-kit shows the scroll bar of a list new to its view, which a page that leaves is. */
+  isLeaving: boolean
   /** What a wheel or a pointer move over the list runs. */
   onUse: (cx: Context) => void
   onClick: (cx: Context) => void
@@ -206,7 +208,7 @@ type ListParts = {
  * sit past its edge. A finished draw, a wheel or a pointer move over the list reads the list again. While the person
  * drags the scroll bar the list gets no pointer moves, so the window's are read.
  */
-export function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }: ListParts): Element {
+export function listEl({ p, scroll, place, rows, isLeaving, onHeight, onUse, onClick }: ListParts): Element {
   const handle = scroll?.of(place) ?? null
   const edges = scroll?.edgesAt(place) ?? UNREAD_EDGES
   /** Draws at once when a move needs it, then reads again once the list has moved. */
@@ -243,5 +245,5 @@ export function listEl({ p, scroll, place, rows, onHeight, onUse, onClick }: Lis
     )
     .child(scrollFadeEl(p, 'top', edges.isAbove))
     .child(scrollFadeEl(p, 'bottom', edges.isBelow))
-    .child(Scrollbar.vertical(LIST_ID).absolute().inset_0())
+    .when(!isLeaving, e => e.child(Scrollbar.vertical(LIST_ID).absolute().inset_0()))
 }

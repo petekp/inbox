@@ -15,6 +15,7 @@ import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
 import type { HomeKey } from './session-homes'
 import { SessionPage, keptPages, type PagePane } from './session-page'
+import type { Turn } from './slide'
 
 /** What the pages use of the pane. */
 type PagesPane = PagePane & {
@@ -54,6 +55,8 @@ export class PanePages {
   private leftPage: SessionPage
   /** How the page on top came into view, until the look has brought it there. */
   private entering: Move | null = null
+  /** The way the last move brought its page in, or null for one that shows its page at once, as another terminal's does. */
+  turn: Turn | null = null
   /** The list of sessions the page shows, All's or a Group tab's, with what it lists. Null on a session's own tabs. */
   shown: { list: ScopedList; scope: Scope } | null = null
   /** Whether the session on top has a Group tab. */
@@ -96,11 +99,13 @@ export class PanePages {
    * terminal while a reply is open on All leaves the person on All, also once the reply closes.
    */
   sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
+    const { place } = this
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
     if (isMoved) this.stack = followTerminal(this.stack, this.sessions)
     const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
     if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, base: 'all' }
     this.settle('follow', cx)
+    if (this.place !== place) this.turn = null
     this.kept = keptPages(
       this.kept,
       [this.page, this.pane.page, this.leftPage],
@@ -147,23 +152,27 @@ export class PanePages {
     if (JSON.stringify(next) === JSON.stringify(this.stack)) return
     this.stack = next
     this.settle('follow', cx)
+    this.turn = null
   }
 
   open(key: SessionKey, cx: LookContext): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
     this.stack = openSession(this.stack, key, this.sessions)
     this.settle('open', cx)
+    this.turn = 'in'
   }
 
   back(cx: LookContext): void {
     this.stack = goBack(this.stack, this.sessions)
     this.settle('back', cx)
+    this.turn = 'back'
   }
 
   toggleHelp(cx: LookContext): void {
     this.stack = toggleHelp(this.stack)
     if (this.isHelpShown) this.pane.startHelpOver()
     this.settle('back', cx)
+    this.turn = this.isHelpShown ? 'in' : 'back'
   }
 
   /** The person moved on the page, so the session they came back from is no longer highlighted. */

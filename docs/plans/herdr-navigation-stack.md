@@ -145,9 +145,13 @@ These times do not cover a minute that passes, or a section that folds or closes
 
 ### The slides
 
-The new page comes in from the right over 260 ms while the old one moves a quarter of the width left. Back is the reverse. Herdr runs the `left` transition itself, so a slide needs three draws: the start, the end, and one without the old page. The old page is drawn from its last blocks, takes no presses and reports no sizes, and each page's elements have their own ids. A terminal change does not slide.
+The new page comes in from the right over 260 ms while the old one moves a quarter of the width left. Back is the reverse. A 1 px line runs down the leading edge of a page over another. Herdr runs the `left` transition itself, so a slide needs three draws: the start, the end, and one without the old page. `herdr/src/slide.ts` holds the rules.
 
-Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it, and the look can run that when it opens and when the pane gets the keys. It works from a terminal. PR 4 first checks it inside the Herdr app. Where it can't be read, the pages slide.
+A page keeps its box for as long as it shows, so a slide turned back partway starts from where the pages are. A page opened while another still slides out comes in over it, and the other goes on leaving.
+
+The old page is a view of its own, drawn once from its last blocks, so its draw has a time limit apart from the pane's. A cover over it takes its presses and scrolls. It reports no sizes and draws no scroll bar. A terminal change does not slide, and neither does the draw after one Herdr stopped.
+
+Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it. The look runs that when it opens and each time Herdr's window gets focus back, since the setting changes in another app. With reduced motion on, pages swap at once. Where the setting can't be read, the pages slide.
 
 ## Checks
 

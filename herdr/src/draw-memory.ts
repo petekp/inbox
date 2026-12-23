@@ -12,6 +12,8 @@ import { MessageLook } from './paint-message'
 import { NearView } from './near-view'
 import { ReflowHold } from './reflow-hold'
 import type { PanePages } from './pane-pages'
+import type { DrawAgain, LeavingView } from './paint-slide'
+import { FIRST_PAGE, type Slide } from './slide'
 import { SpentLeaves } from './spent-leaves'
 import { TabCounts } from './tab-counts'
 import type { TimeLeft } from './time-left'
@@ -50,6 +52,10 @@ export type DrawMemory = {
   reflow: ReflowHold
   near: NearView
   spentLeaves: SpentLeaves
+  /** The pages on the pane: the one on top and, during a slide, each one still leaving. */
+  slide: Slide<LeavingView>
+  /** Draws the page once more, for a slide away from it, or null before a page was drawn. */
+  drawAgain: DrawAgain | null
 }
 
 export const firstMemory = (pages: PanePages): DrawMemory => ({
@@ -74,6 +80,8 @@ export const firstMemory = (pages: PanePages): DrawMemory => ({
   reflow: new ReflowHold(),
   near: new NearView(),
   spentLeaves: new SpentLeaves(),
+  slide: FIRST_PAGE,
+  drawAgain: null,
 })
 
 /** The copy a draw changes. */
