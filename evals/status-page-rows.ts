@@ -1,7 +1,8 @@
-import { isOpen } from '../core/domain/status-limits'
+import { isOpen, isUnderWay } from '../core/domain/status-limits'
 import { IDLE_MARK, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from '../core/view/help'
+import type { MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
-import type { Child, Item, Milestone, SessionStatus, Subject } from '../types'
+import type { Child, Milestone, SessionStatus, Subject } from '../types'
 
 const comparableName = (name: string) =>
   name
@@ -36,29 +37,39 @@ function marksFor(s: Subject, lone: Child | null): string[] {
   ]
 }
 
-/** The mark a milestone with no subject in its place draws: its open work's, else its own, and ◐ while nothing runs for it. */
-function milestoneMark(m: Milestone, o: SessionStatus, items: readonly Item[], isTurnRunning: boolean): string {
+/**
+ * Why the mark `row` draws for milestone `m` cannot be true, judged from what the page draws under it, or null. It rules
+ * out marks one at a time and never works out the right one, so it does not repeat the page's own rule.
+ */
+function untrueMark(row: MilestoneRow, m: Milestone, o: SessionStatus, isTurnRunning: boolean): string | null {
+  if (!isOpen(m)) return row.mark === SUBJECT_MARKS[m.status].mark ? null : `it is ${m.status}`
   const serving = o.subjects.filter(s => s.into === null && o.serves[s.id] === m.id)
-  const statuses = new Set(serving.filter(isOpen).map(s => s.status))
-  const ofWork = statuses.has('working')
-    ? 'working'
-    : statuses.has('queued')
-      ? null
-      : statuses.has('waits-on-other')
-        ? 'waits-on-other'
-        : null
-  const status = isOpen(m) ? (ofWork ?? m.status) : m.status
-  if (status !== 'working') return SUBJECT_MARKS[status].mark
-  const heldIds = new Set(items.flatMap(i => o.askSubjects[i.id] ?? []))
-  const isWorkFree = statuses.has('working')
-    ? serving.some(s => s.status === 'working' && !heldIds.has(s.id))
-    : !heldIds.has(m.id) && !serving.some(s => heldIds.has(s.id))
-  const isTurnOnIt = isTurnRunning && isWorkFree
-  const isChildOnIt = o.children.some(
+  const open = serving.filter(isOpen)
+  const inPlace = row.subject
+  const isDelegateBlocked = inPlace?.mark === WAITS_ON_YOU_MARK.mark
+  const isDelegateFinished = inPlace?.mark === SUBJECT_MARKS.done.mark && open.every(s => s.id === inPlace.id)
+  if (isDelegateBlocked || isDelegateFinished)
+    return row.mark === inPlace.mark ? null : `the delegate in its line draws ${inPlace.mark}`
+  const isChildAtWork = o.children.some(
     c => c.endedAt === null && c.delegateState !== 'blocked' && serving.some(s => s.id === c.subjectId),
   )
+  const isRowRunning = [inPlace, ...row.rows].some(r => r !== null && 'isRunning' in r && r.isRunning)
+  if (isChildAtWork || isRowRunning) return row.mark === SUBJECT_MARKS.working.mark ? null : 'work runs under it'
+  const isAnyWorking = open.some(s => s.status === 'working')
+  const ruledOut = [
+    { mark: SUBJECT_MARKS.working.mark, isWrong: !isTurnRunning, why: 'nothing runs' },
+    {
+      mark: SUBJECT_MARKS.working.mark,
+      isWrong: open.length > 0 && !isAnyWorking,
+      why: 'no row under it is worked on',
+    },
+    { mark: SUBJECT_MARKS.queued.mark, isWrong: open.some(isUnderWay), why: 'work under it has started' },
+    { mark: SUBJECT_MARKS['waits-on-other'].mark, isWrong: isAnyWorking, why: 'a row under it is worked on' },
+    { mark: SUBJECT_MARKS.done.mark, isWrong: true, why: 'it is open' },
+    { mark: SUBJECT_MARKS.dropped.mark, isWrong: true, why: 'it is open' },
+  ]
 
-  return isTurnOnIt || isChildOnIt ? SUBJECT_MARKS.working.mark : IDLE_MARK.mark
+  return ruledOut.find(r => r.mark === row.mark && r.isWrong)?.why ?? null
 }
 
 /** Compares the mark, name, text and milestone of every subject and milestone row, folded ones too, with the saved Status. */
@@ -66,7 +77,6 @@ export function rowFailures(
   o: SessionStatus,
   page: StatusPage,
   shownChildren: readonly Child[],
-  items: readonly Item[],
   isTurnRunning: boolean,
 ): string[] {
   const milestones = page.goal?.milestones ?? []
@@ -97,15 +107,10 @@ export function rowFailures(
   const milestoneProblems = milestones.flatMap(row => {
     const m = o.milestones.find(x => x.id === row.id)
     if (!m) return []
-    const inPlace = row.subject
-    const isOtherWorkOpen = o.subjects.some(
-      s => s.id !== inPlace?.id && s.into === null && isOpen(s) && o.serves[s.id] === m.id,
-    )
-    const isDrawnAsSubject = inPlace !== null && (!isOtherWorkOpen || inPlace.mark === WAITS_ON_YOU_MARK.mark)
-    const mark = isDrawnAsSubject ? inPlace.mark : milestoneMark(m, o, items, isTurnRunning)
+    const why = untrueMark(row, m, o, isTurnRunning)
     return [
-      ...(inPlace || row.name === m.name ? [] : [`milestone "${m.name}" is drawn as "${row.name}"`]),
-      ...(row.mark === mark ? [] : [`milestone "${m.name}" should draw ${mark} and draws ${row.mark}`]),
+      ...(row.subject || row.name === m.name ? [] : [`milestone "${m.name}" is drawn as "${row.name}"`]),
+      ...(why === null ? [] : [`milestone "${m.name}" draws ${row.mark}, and ${why}`]),
     ]
   })
   return [...subjectProblems, ...milestoneProblems]

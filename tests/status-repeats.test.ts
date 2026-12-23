@@ -75,8 +75,9 @@ test('a milestone whose only subject is named alike, with no ask naming the mile
     id: 'm3',
     name: 'Demo script',
     text: 'outline not started',
+    mark: '●',
     tone: 'needsYou',
-    place: 'next',
+    place: 'now',
     subject: { kind: 'subject', id: 's2' },
   })
   expect(merged?.subject).toMatchObject({ ask: { id: 'i1', kind: 'question' } })
@@ -86,19 +87,6 @@ test('a milestone whose only subject is named alike, with no ask naming the mile
   ])
   expect(statusListRows(p).map(r => r.id)).toContain('s2')
   expect(statusListRows(p, id => id === 's2')).toEqual(statusListRows(p))
-})
-
-test('a milestone that draws its subject in its place keeps the mark of all its open work while other work under it is open', () => {
-  const both = after(withGoal(), 'SERVES: s2 | m3\nSERVES: s3 | m3', 30)
-  const drawn = (lines: string) => {
-    const m = page(after(both, lines, 35), 40, { isTurnRunning: true }).goal?.milestones.find(x => x.id === 'm3')
-
-    return m && [m.subject?.id, m.mark, m.subject?.mark]
-  }
-
-  expect(drawn('SET: s2 | waits-on-other | with the host\nSET: s3 | working | half done')).toEqual(['s2', '●', '◌'])
-  expect(drawn('SET: s2 | queued | not started\nSET: s3 | working | half done')).toEqual(['s2', '●', '○'])
-  expect(drawn('SET: s2 | waits-on-other | with the host\nDONE: s3 | finished')).toEqual(['s2', '◌', '◌'])
 })
 
 test('a milestone keeps its own row when an ask names it, when its one subject is named otherwise, when it is done while its subject is open, or when its subject named alike was dropped, and merges once done beside a dropped subject', () => {

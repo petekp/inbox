@@ -1,7 +1,7 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isNamedAlike, isOpen, stems } from '../domain/status-limits'
 import { statusListRows, type IsCollapsed } from './status-folds'
-import { WAITS_ON_YOU_MARK } from './help'
+import { SUBJECT_MARKS, WAITS_ON_YOU_MARK } from './help'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
@@ -99,10 +99,10 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
  * A milestone drawn as the subject in its place, from the rows `partRows` gives that subject at depth 0: the
  * subject's row takes the milestone's place on the path, and its ask row, links and children sit one step in, joined to the milestone's
  * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
- * it holds, which its fold counts. With `isRestOpen`, open work beside the subject, the milestone keeps its own mark,
- * which follows all its work, unless the subject's delegate waits on the person. A milestone an open ask holds keeps
- * its tone, which counts the asks on all its work. The row draws whichever of the two names has more key words, and the
- * milestone's on a tie.
+ * it holds, which its fold counts. The row keeps the milestone's own mark, which follows all its work. It takes the
+ * subject's mark while the subject stands for a delegate that waits on the person, or for one that finished with no
+ * other work open, as `isRestOpen` says. A milestone an open ask holds keeps its tone, which counts the asks on all its
+ * work. The row draws whichever of the two names has more key words, and the milestone's on a tie.
  */
 export function milestoneAsSubject(
   m: MilestoneRow,
@@ -113,8 +113,9 @@ export function milestoneAsSubject(
 ): MilestoneRow {
   const [row, ...under] = subjectRows
   if (row?.kind !== 'subject') return m
-  const isMarkOfAllWork = isRestOpen && row.mark !== WAITS_ON_YOU_MARK.mark
-  const { mark, tone } = isMarkOfAllWork ? m : row
+  const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark
+  const isDelegateFinished = row.standsFor !== null && row.mark === SUBJECT_MARKS.done.mark
+  const { mark, tone } = isDelegateBlocked || (isDelegateFinished && !isRestOpen) ? row : m
   const work = [...under.map(r => ('branch' in r ? { ...r, branch: null } : r)), ...rest]
 
   return {

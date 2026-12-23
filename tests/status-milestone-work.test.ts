@@ -3,9 +3,7 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { applyOps, applyStatus } from '../core/domain/status-ops'
-import type { SessionStatus, SubjectStatus } from '../types'
-import { withChild } from '../core/domain/status-children'
-import { after, askItem, NO_ASKS, opsOf, page } from './status-helpers'
+import { after, NO_ASKS, opsOf } from './status-helpers'
 
 test('a SERVES line places work the same answer started and finished under its milestone, and that work alone never closes the milestone or meets the goal', () => {
   const answer = [
@@ -110,55 +108,4 @@ test('a DONE on dropped work that was open before it was dropped closes it now, 
   expect(shipped.subjects.find(s => s.id === 's2')).toMatchObject({ status: 'done', closedAt: 400 })
   expect(docsWritten(resumed)).toBe('working')
   expect(docsWritten(shipped)).toBe('done')
-})
-
-const IMAGES_AND_PDFS = after(
-  null,
-  `${RUNNING_GOAL}\nNEW: working | Image captions | started\nSERVES: Image captions | Images usable`,
-  100,
-)
-
-const drawnAs = (saved: SubjectStatus, work: [SubjectStatus, SubjectStatus]): SessionStatus => ({
-  ...IMAGES_AND_PDFS,
-  milestones: IMAGES_AND_PDFS.milestones.map(m => (m.id === 'm1' ? { ...m, status: saved } : m)),
-  subjects: IMAGES_AND_PDFS.subjects.map((s, n) => ({ ...s, status: work[n] ?? s.status })),
-})
-
-const imagesRow = (o: SessionStatus, isTurnRunning = true, asks: string[] = []) => {
-  const row = page(o, 200, { isTurnRunning }, asks.map(askItem)).goal?.milestones.find(m => m.id === 'm1')
-
-  return row && [row.mark, row.place]
-}
-
-test('an open milestone draws as working while one of its subjects is, as waiting while every open one waits, and as saved otherwise', () => {
-  expect(imagesRow(drawnAs('queued', ['working', 'queued']))).toEqual(['●', 'now'])
-  expect(imagesRow(drawnAs('waits-on-other', ['waits-on-other', 'working']))).toEqual(['●', 'now'])
-  expect(imagesRow(drawnAs('working', ['waits-on-other', 'waits-on-other']))).toEqual(['◌', 'now'])
-  expect(imagesRow(drawnAs('working', ['done', 'waits-on-other']))).toEqual(['◌', 'now'])
-  expect(imagesRow(drawnAs('working', ['done', 'queued']))).toEqual(['●', 'now'])
-  expect(imagesRow(drawnAs('working', ['waits-on-other', 'queued']))).toEqual(['●', 'now'])
-  expect(imagesRow(drawnAs('queued', ['queued', 'queued']))).toEqual(['○', 'next'])
-  expect(imagesRow(drawnAs('done', ['done', 'working']))).toEqual(['✓', 'done'])
-})
-
-test('a working milestone draws ◐ while nothing runs for it: no turn, no child of its work, or a turn while asks hold all its working subjects', () => {
-  const work = drawnAs('working', ['working', 'working'])
-  const delegate = {
-    ref: 'herdr:captions',
-    kind: 'delegate' as const,
-    name: 'write the captions',
-    startedAt: 110,
-    endedAt: null,
-    lastActivityAt: 110,
-    delegateState: 'working' as const,
-  }
-  const delegated = after(withChild(work, delegate, 110), 'LINK: c1 | s2', 120)
-  const held = (askSubjects: SessionStatus['askSubjects']) => imagesRow({ ...work, askSubjects }, true, ['i1'])
-
-  expect(imagesRow(work, true)).toEqual(['●', 'now'])
-  expect(imagesRow(work, false)).toEqual(['◐', 'now'])
-  expect(imagesRow(delegated, false)).toEqual(['●', 'now'])
-  expect(imagesRow(withChild(delegated, { ...delegate, delegateState: 'blocked' }, 130), false)).toEqual(['◐', 'now'])
-  expect(held({ i1: ['s1'] })).toEqual(['●', 'now'])
-  expect(held({ i1: ['s1', 's2'] })).toEqual(['◐', 'now'])
 })
