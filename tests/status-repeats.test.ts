@@ -75,8 +75,9 @@ test('a milestone whose only subject is named alike, with no ask naming the mile
     id: 'm3',
     name: 'Demo script',
     text: 'outline not started',
+    mark: '●',
     tone: 'needsYou',
-    place: 'next',
+    place: 'now',
     subject: { kind: 'subject', id: 's2' },
   })
   expect(merged?.subject).toMatchObject({ ask: { id: 'i1', kind: 'question' } })
@@ -182,12 +183,12 @@ test('folding the merged row is saved by its id and hides the work under it, and
   expect(collapsedRows(withCollapse(withStatus, 'm3', true, 50))).toEqual(['m3'])
 })
 
-test('an open milestone keeps the merged row beside a second open subject named otherwise, nested under it and with the tone of a question on it, and draws its own row again once its subject finishes before other work, a second subject named alike opens, or its own ask hangs on it through done work', () => {
+test('an open milestone keeps the merged row beside a second open subject named otherwise, nested under it and with the tone of that subject’s work or of a question on it, and draws its own row again once its subject finishes before other work, a second subject named alike opens, or its own ask hangs on it through done work', () => {
   const other = merged(beside('SERVES: s3 | m3'))
 
   expect(other?.rows).toMatchObject([{ kind: 'subject', id: 's3', depth: 1 }])
   expect(other?.foldCount).toBe(1)
-  expect(other?.tone).toBeNull()
+  expect(other?.tone).toBe('working')
   const asked = merged(after(beside('SERVES: s3 | m3'), 'LINK: i1 | s3', 45, new Set(['i1'])), ['i1'])
   expect(asked).toMatchObject({ id: 'm3', tone: 'needsYou', subject: { id: 's2' } })
   expect(merged(beside('SERVES: s3 | m3\nDONE: s2 | script recorded'))).toBeNull()
@@ -210,7 +211,7 @@ test('a question or task held through finished work stays actionable on the open
     expect(allRows(view).find(row => row.id === 'i1')?.holdsUpLine).toBe('Holds up Demo script')
     const p = page(held, 40, {}, items)
     const milestone = p.goal?.milestones.find(m => m.id === 'm3')
-    expect(milestone).toMatchObject({ mark: '●', tone, subject: null })
+    expect(milestone).toMatchObject({ mark: '◐', tone, subject: null })
     const askRows = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === 'i1')
     expect(askRows.map(row => row.id)).toEqual(['m3-ask'])
     expect(statusKeyRows(p).find(row => row.id === 'm3-ask')?.keys).toMatchObject([

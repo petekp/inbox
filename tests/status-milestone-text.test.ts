@@ -1,7 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { QUESTION_MARK, SUBJECT_MARKS, TASK_MARK } from '../core/view/help'
+import { IDLE_MARK, QUESTION_MARK, SUBJECT_MARKS, TASK_MARK } from '../core/view/help'
 import type { SessionStatus } from '../types'
 import { after, askItem, page } from './status-helpers'
 
@@ -30,12 +30,12 @@ test('a subject and its milestone that only open tasks hold up keep their own ma
   }
 
   expect(marksOf(held, [task])).toEqual([
-    { mark: SUBJECT_MARKS.working.mark, tone: 'tasks' },
+    { mark: IDLE_MARK.mark, tone: 'tasks' },
     { mark: SUBJECT_MARKS.queued.mark, tone: 'tasks' },
     TASK_MARK,
   ])
   expect(marksOf(both, [task, askItem('i2')])).toEqual([
-    { mark: SUBJECT_MARKS.working.mark, tone: 'needsYou' },
+    { mark: IDLE_MARK.mark, tone: 'needsYou' },
     { mark: SUBJECT_MARKS.queued.mark, tone: 'needsYou' },
     QUESTION_MARK,
   ])

@@ -174,7 +174,8 @@ export function statusPage(
     isHeld(x) ? 'held' : x.status === 'done' || x.status === 'dropped' ? 'closed' : x.status
   const pageOrder = (x: Subject, y: Subject) =>
     STATUS_PLACES.indexOf(placeOf(x)) - STATUS_PLACES.indexOf(placeOf(y)) || y.changedAt - x.changedAt
-  const goalParts = goalPage(o, s.ledger.items)
+  const isTurnRunning = s.presence.isTurnRunning && turn.is === 'fresh'
+  const goalParts = goalPage(o, s.ledger.items, isTurnRunning)
   const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map(m => m.id))
   const servedBy = (x: Subject) => (o?.goal ? o.serves[x.id] : undefined)
   /** The milestone the page draws `x` under: one it serves that the goal shows. */
@@ -267,7 +268,7 @@ export function statusPage(
     linksOf: x => (isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : []),
     milestoneLinksOf: m => (isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : []),
     running,
-    isTurnRunning: s.presence.isTurnRunning && turn.is === 'fresh',
+    isTurnRunning,
     now,
   }
   const loose = running.flatMap((child): LooseChild[] => {

@@ -137,10 +137,10 @@ test('a sample saved without a Status is replaced, and the sample session carrie
     [],
     [],
     ['subject', 'link', 'child', 'child', 'child'],
-    ['subject', 'ask'],
     ['subject'],
+    ['subject', 'ask'],
   ])
-  expect(page.goal?.milestones.map(m => m.place)).toEqual(['done', 'done', 'now', 'next', 'later'])
+  expect(page.goal?.milestones.map(m => m.place)).toEqual(['done', 'done', 'now', 'now', 'next'])
   expect(page.rows.map(r => r.kind)).toEqual(['part', 'subject', 'ask', 'child', 'child'])
 })
 

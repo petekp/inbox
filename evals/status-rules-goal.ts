@@ -1,6 +1,7 @@
 import { isGoalMet } from '../core/domain/status-goal-gate'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN, nameKey } from '../core/domain/status-limits'
 import { tooBigMilestones } from '../core/domain/status-prompt-goal'
+import { withStatusOfWork } from '../core/view/status-milestone-mark'
 import { milestonePath } from '../core/view/status-path'
 import { factPattern, rightStatuses } from './status-facts'
 import type { MilestoneFact } from './status-facts'
@@ -265,7 +266,9 @@ export const GOAL_RULES: Rule[] = [
       const o = result.session.ledger.overview
       const fact = result.facts.goal?.milestones.find(m => m.id === result.facts.goal?.next)
       if (!o?.goal || o.goal.isAwaitingMilestones || fact === undefined) return []
-      const next = milestonePath(milestonesOf(o)).find(s => s.place === 'next')?.milestone
+      const next = milestonePath(milestonesOf(o).map(m => withStatusOfWork(m, o))).find(
+        s => s.place === 'next',
+      )?.milestone
       if (next === undefined) return [`no milestone reads next, and ${fact.name} comes next`]
       return factPattern(fact.match).test(next.name) ? [] : [`"${next.name}" reads next, and ${fact.name} comes next`]
     },

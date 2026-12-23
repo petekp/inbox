@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T13:32:29.627Z. 811231 characters follow.
+// Built at 2026-12-23T23:01:24.541Z. 818139 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -3944,6 +3944,32 @@ function prClearActions(prState, links) {
   ];
 }
 
+// ../core/view/status-milestone-mark.ts
+var servingOf = (m, o) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
+var isChildWorkingFor = (m, o) => {
+  const serving = servingOf(m, o);
+  return o.children.some((c) => isChildWorking(c) && serving.some((x) => x.id === c.subjectId));
+};
+function withStatusOfWork(m, o) {
+  if (!isOpen(m))
+    return m;
+  const openWork = servingOf(m, o).filter(isOpen);
+  const isWaiting = (x) => x.status === "waits-on-other";
+  const isAnyWorking = isChildWorkingFor(m, o) || openWork.some((x) => x.status === "working");
+  const isEveryWaiting = openWork.length > 0 && openWork.every(isWaiting);
+  const hasStartedByWaiting = m.status === "queued" && openWork.some(isWaiting);
+  if (isAnyWorking)
+    return { ...m, status: "working" };
+  return isEveryWaiting || hasStartedByWaiting ? { ...m, status: "waits-on-other" } : m;
+}
+function isWorkRunningFor(m, o, items, isTurnRunning) {
+  const serving = servingOf(m, o);
+  const isHeld = (id) => items.some((i) => o.askSubjects[i.id]?.includes(id));
+  const isWorkFree = serving.some((x) => x.status === "working" && !isHeld(x.id));
+  const isOnlyMilestoneFree = !serving.some(isOpen) && ![m.id, ...serving.map((x) => x.id)].some(isHeld);
+  return isChildWorkingFor(m, o) || isTurnRunning && (isWorkFree || isOnlyMilestoneFree);
+}
+
 // ../core/view/status-path.ts
 var LATER_TEXT = "Later";
 function milestonePath(shown) {
@@ -4027,7 +4053,7 @@ function heldWorkOf(o, askId) {
   const owner = milestones.find((m) => links.some((id) => o.serves[id] === m.id));
   return owner ? [owner] : [];
 }
-function milestoneRow(step, o, items, heldWork) {
+function milestoneRow(step, o, items, heldWork, isTurnRunning) {
   const m = step.milestone;
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
@@ -4042,10 +4068,11 @@ function milestoneRow(step, o, items, heldWork) {
     return owners.some((work) => work.id === m.id) && !owners.some((work) => openServing.has(work.id));
   });
   const lastChangeAt = Math.max(m.changedAt, m.madeNextAt ?? -Infinity);
+  const isIdle = m.status === "working" && !isWorkRunningFor(m, o, items, isTurnRunning);
   const isChanged = o.lastLookAt !== null && lastChangeAt > o.lastLookAt && lastChangeAt > (o.goal?.setAt ?? 0);
   return {
     id: m.id,
-    ...SUBJECT_MARKS[m.status],
+    ...isIdle ? IDLE_MARK : SUBJECT_MARKS[m.status],
     ...isHeld ? { tone: heldToneOf(holds.map((i) => i.kind)) } : {},
     name: m.name,
     place: step.place,
@@ -4060,19 +4087,20 @@ function milestoneRow(step, o, items, heldWork) {
     subject: null
   };
 }
-function goalPage(o, items) {
+function goalPage(o, items, isTurnRunning) {
   const g = o?.goal ?? null;
   if (o === null || g === null)
     return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
-  const kept = o.milestones.filter((m) => m.status !== "dropped");
-  const shown = o.milestones.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
+  const drawn = o.milestones.map((m) => withStatusOfWork(m, o));
+  const kept = drawn.filter((m) => m.status !== "dropped");
+  const shown = drawn.filter((m) => m.status !== "dropped" || o.lastLookAt !== null && m.changedAt > o.lastLookAt);
   const isMet = g.metAt !== null;
   const head = o.head;
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
   const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -4922,15 +4950,21 @@ function headPart(head, goal, subjects, rows) {
   return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description, isTitle: true }] : [];
 }
 var isHeldTone = (tone) => tone === "needsYou" || tone === "tasks";
-function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0) {
+function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = []) {
   const [row, ...under] = subjectRows;
   if (row?.kind !== "subject")
     return m;
+  const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark;
+  const isDelegateFinished = row.standsFor !== null && row.mark === SUBJECT_MARKS.done.mark;
+  const isOnlyDelegate = isDelegateFinished && !others.some(isOpen);
+  const hasNoPieceStarted = row.mark === SUBJECT_MARKS.queued.mark && others.every((x) => x.status === "queued" || x.status === "dropped");
+  const isUnstarted = hasNoPieceStarted && m.mark !== SUBJECT_MARKS.working.mark;
+  const { mark, tone } = isDelegateBlocked || isOnlyDelegate || isUnstarted ? row : m;
   const work = [...under.map((r) => ("branch" in r) ? { ...r, branch: null } : r), ...rest];
   return {
     ...m,
-    mark: row.mark,
-    tone: isHeldTone(m.tone) ? m.tone : row.tone,
+    mark,
+    tone: isHeldTone(m.tone) ? m.tone : tone,
     name: stems(row.name).size > stems(m.name).size ? row.name : m.name,
     foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
@@ -5046,7 +5080,8 @@ function buildGoalWithRows(args) {
       const isSeenClosed = !isNew(inPlace) && !isOpen(inPlace);
       const subjectRows = partRows([inPlace], isSeenClosed ? { ...ctx, running: [] } : ctx, 0);
       const restRows = workRows(rest);
-      const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest));
+      const others = o?.subjects.filter((x) => x.into === null && isOther(x) && o.serves[x.id] === m.id);
+      const asSubject = milestoneAsSubject(m, subjectRows, [...ownLinks([...subjectRows, ...restRows]), ...restRows], workCount(rest), others);
       return isSeenDone(m, p) ? nameOnly(asSubject) : asSubject;
     }
     const work = workRows(p);
@@ -5081,7 +5116,8 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
   const askSettingMarkOf = (x) => isHeld(x) ? askSettingMark(asksLinkedTo(s.ledger.items, o?.askSubjects ?? {}, x.id)) : null;
   const placeOf = (x) => isHeld(x) ? "held" : x.status === "done" || x.status === "dropped" ? "closed" : x.status;
   const pageOrder = (x, y) => STATUS_PLACES.indexOf(placeOf(x)) - STATUS_PLACES.indexOf(placeOf(y)) || y.changedAt - x.changedAt;
-  const goalParts = goalPage(o, s.ledger.items);
+  const isTurnRunning = s.presence.isTurnRunning && turn.is === "fresh";
+  const goalParts = goalPage(o, s.ledger.items, isTurnRunning);
   const milestoneIds = new Set((goalParts.goal?.milestones ?? []).map((m) => m.id));
   const servedBy = (x) => o?.goal ? o.serves[x.id] : undefined;
   const milestoneOf = (x) => {
@@ -5148,7 +5184,7 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     linksOf: (x) => isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : [],
     milestoneLinksOf: (m) => isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : [],
     running,
-    isTurnRunning: s.presence.isTurnRunning && turn.is === "fresh",
+    isTurnRunning,
     now
   };
   const loose = running.flatMap((child) => {
@@ -10212,6 +10248,7 @@ function spacesOf(blocks, isShut, formOf = (b) => b) {
 var spaceNow = (s, now) => aimNow(s, now);
 var isGrowingFrom = (rest, space) => rest !== null && space.to > rest.to + HEIGHT_SPRING.epsilon;
 var aimSpace = (last, to, now) => reAimSpring(last, to, now);
+var spaceFadesAt = (space) => space.at + Math.max(NEXT_FRAME_MS, enterDelayMs(space.to, space.from));
 
 // src/under-line.ts
 var LEAVE_ENDS_MS = NEXT_FRAME_MS + LEAVE_FADE_MS;
@@ -10557,12 +10594,15 @@ function passingOf(blocks, isShut) {
       return false;
     return depthOf2(b) <= depth || meetsAt(b, depth) || has(ins[j], depth) || has(ons[j], depth);
   };
+  const isShutAt = blocks.map(isShut);
   const nearest = depths.map((depth) => nearestAround(blocks.map((_, j) => isNearest(j, depth))));
   for (const i of blocks.keys()) {
     out.push(depths.flatMap((depth, d) => {
       const from = nearest[d]?.above[i];
       const into = nearest[d]?.below[i];
-      if (has(ons[i], depth) || from === undefined || into === undefined || !has(ins[into], depth))
+      const isStartOnly = isShutAt[i] === true && !has(ins[i], depth);
+      const isOwnLine = has(ons[i], depth) && !isStartOnly;
+      if (isOwnLine || from === undefined || into === undefined || !has(ins[into], depth))
         return [];
       const c = [...ons[from] ?? [], ...out[from] ?? []].find((o) => o.depth === depth);
       return c ? [c] : [];
@@ -10585,8 +10625,7 @@ function strokeFadesOf(blocks, passing, moves, fades, still, goes) {
   const isGainedAt = (j, depth, by) => {
     const b = blocks[j];
     const was = moves[j]?.was;
-    const has = (x) => (by === 1 ? runsOn(x) : runsIn(x)).some((c) => c.depth === depth);
-    return b !== undefined && was != null && has(b) && !has(was);
+    return b !== undefined && was != null && losesAt(b, was, depth, by);
   };
   const isLostAt = (j, depth, by) => {
     const b = blocks[j];
@@ -13422,6 +13461,282 @@ function checkOuts(page, queue, cx) {
   page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
 }
 
+// ../core/remote/summary.ts
+function cutSummaryText(text, max = 140) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+}
+function holdsUpSubjectsOf(s, itemId) {
+  return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
+}
+function toSummaryRowFeedback(row, s) {
+  const last = s.lastActions[row.id];
+  const f = row.feedback;
+  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
+  if (!f)
+    return explained ? { text: "", explained: true } : null;
+  const isExplaining = outAction(last, f) === "explain";
+  return {
+    text: cutSummaryText(feedbackText(f, "herdr", row.otherMachine?.name ?? null), 100),
+    tone: feedbackTone(f),
+    ...isExplaining ? { isExplaining: true } : {},
+    ...explained ? { explained: true } : {}
+  };
+}
+function toSummaryAsk(s, row, view, openDialog) {
+  const item = row.item;
+  const isDialog = row.type === "dialog";
+  const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
+  const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
+  const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
+  const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
+  const feedback = toSummaryRowFeedback(row, s);
+  return {
+    id: row.id,
+    kind,
+    title: cutSummaryText(row.title, 160),
+    context: underAsk ? cutSummaryText(underAsk, 160) : null,
+    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
+    rec: item?.rec ?? null,
+    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
+    isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
+    desktopOnly,
+    at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
+    holdsUp: holdsUpSubjectsOf(s, row.id),
+    actions: row.actions.map((a) => a.label).slice(0, 6),
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
+  };
+}
+function toSummaryFinding(row, view, s) {
+  if (!row.finding)
+    return null;
+  const feedback = toSummaryRowFeedback(row, s);
+  return {
+    id: row.id,
+    kind: row.finding.kind,
+    title: cutSummaryText(row.title, 140),
+    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
+    path: row.finding.path,
+    at: row.at ?? row.finding.at,
+    rowVersion: view.drawnVersions.rows[row.id] ?? null,
+    ...feedback ? { feedback } : {}
+  };
+}
+function toSummaryPr(s, view, agent, d) {
+  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
+  const hasDanger = status.status === "blocked";
+  const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
+  return {
+    ref: d.pr.ref,
+    number: d.pr.number,
+    title: cutSummaryText(d.pr.title, 120),
+    status: cutSummaryText(status.text, 120),
+    tone,
+    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
+    updatedAt: d.pr.fetchedAt ?? 0,
+    actions: [],
+    headSha: d.pr.headSha ?? null,
+    ...d.pr.url ? { url: d.pr.url } : {}
+  };
+}
+function latestOutcomes(outcomes, max = 16) {
+  if (!outcomes)
+    return;
+  const entries = Object.entries(outcomes);
+  if (entries.length === 0)
+    return;
+  if (entries.length <= max)
+    return Object.fromEntries(entries);
+  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
+}
+function toSummaryDelegates(s) {
+  const children = s.ledger.overview?.children ?? [];
+  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
+    name: c.name,
+    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
+    summary: c.summary ? cutSummaryText(c.summary, 100) : null
+  }));
+}
+function withOpenDialog(view, openDialog, agent) {
+  const hasDialogRow = view.needsYou.questions.some((r) => r.type === "dialog");
+  return openDialog && !hasDialogRow ? withDialogRow(view, openDialog, agent) : view;
+}
+var openAskRows = (view) => [...view.needsYou.questions, ...view.needsYou.tasks].filter((r) => r.state.is === "open");
+function sessionSummaryOf(input) {
+  const { session: s } = input;
+  const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent);
+  const asks = [];
+  if (s.stop) {
+    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent);
+    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !resume.isSent;
+    asks.push({
+      id: "session",
+      kind: "stop",
+      title: `Stopped: ${stopText(s.stop)}`,
+      context: null,
+      options: [],
+      rec: null,
+      recReason: null,
+      isDesignChoice: false,
+      desktopOnly: false,
+      at: s.stop.at,
+      holdsUp: [],
+      actions: canResume ? ["Resume"] : [],
+      rowVersion: view.drawnVersions.rows.session ?? null,
+      stopKind: s.stop.kind,
+      lastResume: resume.pressedAt !== null ? {
+        at: resume.pressedAt,
+        failure: resume.failure,
+        ...resume.isUnconfirmed ? { isUnconfirmed: true } : {}
+      } : null
+    });
+  }
+  for (const r of openAskRows(view))
+    asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
+  const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
+  const delegates = toSummaryDelegates(s);
+  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
+  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
+  const head = view.statusPage.head ? {
+    title: cutSummaryText(view.statusPage.head.title, 100),
+    description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
+  } : null;
+  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
+  return {
+    format: 1,
+    sessionKey: input.sessionKey,
+    sessionId: input.sessionId,
+    provider: input.provider,
+    client: input.client,
+    host: input.host,
+    name: cutSummaryText(input.name, 80),
+    project: input.project,
+    agent: input.agent,
+    role: inferredRole,
+    explicitParentKey: input.explicitParentKey ?? null,
+    nativeParentKey: input.nativeParentKey ?? null,
+    state,
+    writtenAt: input.writtenAt,
+    pid: input.pid ?? null,
+    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    head,
+    isTurnRunning: s.presence.isTurnRunning,
+    isStopped: s.stop !== null,
+    stopReason: s.stop ? stopText(s.stop) : null,
+    counts: {
+      needsYou: asks.length,
+      findings: findings.length,
+      prs: prs.length
+    },
+    asks,
+    findings,
+    prs,
+    delegates,
+    unreachableSince: input.unreachableSince ?? null,
+    unreachableWhy: input.unreachableWhy ?? null,
+    capabilities: {
+      canFocus: input.canFocus ?? false,
+      remoteActions: input.remoteActions ?? []
+    },
+    ...pressOutcomes ? { pressOutcomes } : {}
+  };
+}
+
+// src/provider-summary.ts
+function emptySummary(entry) {
+  return {
+    format: 1,
+    sessionKey: entry.sessionKey,
+    sessionId: entry.sessionId,
+    provider: "herdr",
+    client: "herdr",
+    host: entry.machine ?? "local",
+    name: entry.name,
+    project: null,
+    agent: entry.agent,
+    role: entry.role ?? "standalone",
+    explicitParentKey: entry.explicitParentKey,
+    nativeParentKey: entry.nativeParentKey,
+    state: entry.ended ? "ended" : entry.unreachable ? "unreachable" : "idle",
+    writtenAt: 0,
+    pid: null,
+    goal: null,
+    head: null,
+    isTurnRunning: false,
+    isStopped: false,
+    stopReason: null,
+    counts: { needsYou: 0, findings: 0, prs: 0 },
+    asks: [],
+    findings: [],
+    prs: [],
+    delegates: [],
+    unreachableSince: entry.unreachable?.since ?? null,
+    unreachableWhy: entry.unreachable?.why ?? null,
+    capabilities: { canFocus: true, remoteActions: [] }
+  };
+}
+var isSameFacts = (a, b) => a.name === b.name && a.role === b.role && a.explicitParentKey === b.explicitParentKey && a.nativeParentKey === b.nativeParentKey && a.ended === b.ended;
+function summaryOf(entry, read, view, shown, shownView, now) {
+  const { unreachable } = entry.held;
+  return sessionSummaryOf({
+    sessionKey: entry.sessionKey,
+    sessionId: entry.sessionId,
+    provider: "herdr",
+    client: read.envelope.host,
+    host: entry.machine ?? "local",
+    name: entry.name,
+    project: read.projectFolder,
+    agent: read.envelope.agent,
+    role: entry.role ?? undefined,
+    explicitParentKey: entry.explicitParentKey,
+    nativeParentKey: entry.nativeParentKey,
+    state: entry.ended ? "ended" : unreachable ? "unreachable" : undefined,
+    writtenAt: read.envelope.writtenAt || now,
+    session: shown.session,
+    view: { ...shownView, drawnVersions: view.drawnVersions },
+    openDialog: read.openDialog,
+    canFocus: true,
+    remoteActions: read.envelope.remoteActions ?? [],
+    unreachableSince: unreachable?.since ?? null,
+    unreachableWhy: unreachable?.why ?? null
+  });
+}
+function sharedSummary(entry, read, view, now) {
+  const { stored } = entry;
+  const { unreachable } = stored.held;
+  const last = stored.summary;
+  if (last?.view === view && last.unreachable === unreachable && isSameFacts(last.facts, entry))
+    return last.summary;
+  const summary = summaryOf(entry, read, view, read, view, now);
+  const { name, role, explicitParentKey, nativeParentKey, ended } = entry;
+  stored.summary = { view, unreachable, facts: { name, role, explicitParentKey, nativeParentKey, ended }, summary };
+  return summary;
+}
+function summarize(entry, now) {
+  const { readable: read, view, queue } = entry;
+  entry.pressed = null;
+  if (read === null || view === null)
+    entry.summary = emptySummary({ ...entry, unreachable: entry.held.unreachable });
+  else if (queue.shown.length === 0)
+    entry.summary = sharedSummary(entry, read, view, now);
+  else {
+    const presses = queue.shown;
+    const shown = withReadShown(read, presses);
+    const shownView = readView(shown, now, NO_HOLDS, {}, entry.machine);
+    entry.pressed = { read, presses, view: shownView };
+    entry.summary = summaryOf(entry, read, view, shown, shownView, now);
+  }
+  entry.summarized = entry.stored.revision;
+}
+function builtView(entry, read, presses) {
+  if (presses.length === 0)
+    return entry.readable === read ? entry.view : null;
+  const { pressed } = entry;
+  return pressed?.read === read && pressed.presses === presses ? pressed.view : null;
+}
+
 // src/ages.ts
 var DAY_MS3 = 24 * 60 * 60000;
 var wholeDays = (ms) => Math.floor(ms / DAY_MS3);
@@ -13688,16 +14003,14 @@ class SessionPage {
     if (this.entry === null)
       return;
     const now = Date.now();
-    const { shown } = this.entry;
     const { read } = this.entry.held;
     const isHeard = this.isOpened && read === this.read;
     if (read?.is === "read" && !isHeard) {
       const ui = this.isOpened ? this.ui : this.openedUi();
-      const { queue, machine } = this;
-      const isViewBuilt = shown !== null && shown.read === read && shown.presses === queue.shown;
-      if (isViewBuilt && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, shown.view, now)) {
+      const view = this.adopted(read, ui, now);
+      if (view !== null) {
         this.ui = ui;
-        this.hear(read, cx, shown.view);
+        this.hear(read, cx, view);
       } else
         cx.timer.after(0, (cx) => this.isCurrent() && this.took(cx));
     } else if (isHeard)
@@ -13705,6 +14018,11 @@ class SessionPage {
     else
       this.read = read;
     this.load(cx, true);
+  }
+  adopted(read, ui, now) {
+    const { entry, queue, machine } = this;
+    const view = entry && builtView(entry, read, queue.shown);
+    return view && this.viewCache.adopt({ read, ui, shown: queue.shown, machine }, view, now) ? view : null;
   }
   openedUi() {
     const ui = opened(this.ui, this.shownAt);
@@ -13726,7 +14044,7 @@ class SessionPage {
     if (isNew && held?.is === "read") {
       if (!this.isOpened)
         this.ui = this.openedUi();
-      this.hear(held, cx);
+      this.hear(held, cx, this.adopted(held, this.ui, Date.now()) ?? undefined);
       this.viewCache.prepare(cx);
     } else {
       this.read = held;
@@ -14068,6 +14386,79 @@ class RefusalNotice {
       return null;
     const { blockId, reason, at } = this.refusal;
     return isRowDrawn(blockId) ? null : { text: reason, endsAt: at + SETTLED_MS };
+  }
+}
+
+// src/session-store.ts
+var NO_VIEW = { readable: null, view: null, viewEndsAt: null };
+
+class StoredSession {
+  machine;
+  held = { read: null, unreachable: null };
+  readable = null;
+  view = null;
+  viewEndsAt = null;
+  heldChanges = 0;
+  revision = 0;
+  summary = null;
+  started = 0;
+  newest = 0;
+  constructor(machine) {
+    this.machine = machine;
+  }
+  startRead() {
+    return ++this.started;
+  }
+  endRead(number, got, now) {
+    if (number < this.newest)
+      return;
+    this.newest = number;
+    this.take(got, now);
+  }
+  take(got, now) {
+    const next = heldAfter(this.held, got, this.machine, now);
+    const isViewOver = this.viewEndsAt !== null && this.viewEndsAt <= now;
+    if (next === null && !isViewOver)
+      return;
+    const read = next?.read ?? this.readable;
+    const built = read?.is === "read" ? this.built(read, now) : read?.is === "missing" ? NO_VIEW : {};
+    Object.assign(this, built);
+    this.revision++;
+    if (next === null)
+      return;
+    this.held = next;
+    this.heldChanges++;
+  }
+  built(read, now) {
+    const view = readView(read, now, NO_HOLDS, {}, this.machine);
+    return { readable: read, view, viewEndsAt: readWakeAt(freshUi(HERDR_LOOK), view, now) };
+  }
+  startFrom(other) {
+    this.held = other.held;
+    this.readable = other.readable;
+    this.view = other.view;
+    this.viewEndsAt = other.viewEndsAt;
+    this.revision++;
+    this.heldChanges++;
+  }
+}
+var fileKeyOf = (machine, labelledHome, sessionId) => `${machine ?? ""}\x00${labelledHome ?? ""}\x00${sessionId}`;
+
+class SessionStore {
+  sessions = new Map;
+  at(fileKey, machine, before = null) {
+    const stored = this.sessions.get(fileKey)?.deref() ?? this.add(fileKey, machine);
+    if (before !== null && stored.held.read === null)
+      stored.startFrom(before);
+    return stored;
+  }
+  add(fileKey, machine) {
+    for (const [key, ref] of this.sessions)
+      if (ref.deref() === undefined)
+        this.sessions.delete(key);
+    const stored = new StoredSession(machine);
+    this.sessions.set(fileKey, new WeakRef(stored));
+    return stored;
   }
 }
 
@@ -15119,7 +15510,7 @@ function stepTrackedBlock(ctx, block, track, last, springId = null) {
     closing,
     isLineCome,
     isPanelLeftOut,
-    restFadesAt: restSpace.at + Math.max(NEXT_FRAME_MS, enterDelayMs(restSpace.to, restSpace.from)),
+    restFadesAt: spaceFadesAt(restSpace),
     title: titleMotion(title, now),
     isHeightHeld: isHeld,
     springId,
@@ -15173,26 +15564,38 @@ function hasSameSizes(reads, sizes) {
       isSame = false;
   return isSame;
 }
-function stillResting(blocks, was, moved, sizes) {
+var isSameForm = (a, b) => a === b || blockText(a) === blockText(b);
+function withSpaceOf(row, isPageForming, now) {
+  const { restSpace, block } = row.tracked;
+  const isSpaceKept = restSpace !== null && !isPageForming;
+  if (isSpaceKept)
+    return row;
+  const space = aimSpace(null, row.reads.heights.get(restId(block.id)) ?? 0, now);
+  const spaceNext = isPageForming ? null : space;
+  const tracked = restSpace === spaceNext ? row.tracked : { ...row.tracked, restSpace: spaceNext };
+  return { ...row, tracked, motion: { ...row.motion, restFadesAt: spaceFadesAt(space) } };
+}
+function stillResting(blocks, was, moved, sizes, isPageForming, now) {
   const resting = new Map;
   for (const b of blocks) {
     const row = was.resting.get(b.id);
     const isAsKept = row !== undefined && was.rows.get(b.id) === row.tracked;
     if (!isAsKept || moved.has(b.id))
       continue;
-    const isSameBlock = blockText(b) === row.text;
-    if (isSameBlock && hasSameSizes(row.reads, sizes))
-      resting.set(b.id, row);
+    if (isSameForm(b, row.tracked.block) && hasSameSizes(row.reads, sizes))
+      resting.set(b.id, withSpaceOf(row, isPageForming, now));
   }
   return resting;
 }
-var isSameTrack = (a, b) => Object.entries(a).every(([key, value]) => key === "block" || value === b[key]);
+function isSameTrack(a, b) {
+  for (const key in a)
+    if (key !== "block" && a[key] !== b[key])
+      return false;
+  return true;
+}
 function restingRow(last, tracked, motion, reads, now) {
   const isSettled = last !== undefined && tracked.reshapedFrom === null && isSameTrack(tracked, last) && trackedTimes(tracked).every((at) => at <= now);
-  if (!isSettled)
-    return null;
-  const text = blockText(tracked.block);
-  return blockText(last.block) === text ? { text, reads, tracked, motion } : null;
+  return isSettled && isSameForm(last.block, tracked.block) ? { reads, tracked, motion } : null;
 }
 
 // src/motion.ts
@@ -15207,7 +15610,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   const moved = movedOf(blocks, was);
   const copies = new Map([...moved].map((id) => [id, copyIdOf(id, now)]));
   const isDrawn = new Set(blocks.map((b) => b.id));
-  const stillAtRest = isPageForming ? new Map : stillResting(blocks, was, moved, sizes);
+  const stillAtRest = stillResting(blocks, was, moved, sizes, isPageForming, now);
   const stepping = blocks.filter((b) => !stillAtRest.has(b.id));
   const isFieldBack = (id) => !wasDrawn.has(id) || was.rows.get(id)?.track.state === "leaving";
   const isFieldPressed = !isFirst && isInput && stepping.some((b) => b.kind === "field" && isFieldBack(b.id));
@@ -15314,7 +15717,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     if (!track)
       continue;
     const { tracked, rowMotion } = add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : old?.springId ?? null);
-    const nowResting = drawn === b && !isPageForming ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null;
+    const nowResting = drawn === b ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null;
     if (nowResting)
       resting.set(b.id, nowResting);
   }
@@ -15388,7 +15791,7 @@ function backEl(back, onBack, p) {
 function barEl(parts, p) {
   const { bar, isHelpShown, onBack, onHelp } = parts;
   const { t } = p;
-  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().border_b(1).border_color(t.border).children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div13().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  return h_flex5().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(div13().id("page-title").flex_1().min_w(0).truncate().font_semibold().child(bar.title)).child(h_flex5().id("help").flex_none().h(BUTTON_H).px(INSET).mr(-INSET).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 function otherTerminalEl(onGo, p) {
   const { t } = p;
@@ -16679,300 +17082,54 @@ function renderInboxView(host, env, cx) {
   return drawn;
 }
 
-// ../core/remote/summary.ts
-function cutSummaryText(text, max = 140) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
-}
-function holdsUpSubjectsOf(s, itemId) {
-  return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
-}
-function toSummaryRowFeedback(row, s) {
-  const last = s.lastActions[row.id];
-  const f = row.feedback;
-  const explained = isAgain(last, "explain", pressOutAction(last, f) === "explain");
-  if (!f)
-    return explained ? { text: "", explained: true } : null;
-  const isExplaining = outAction(last, f) === "explain";
-  return {
-    text: cutSummaryText(feedbackText(f, "herdr", row.otherMachine?.name ?? null), 100),
-    tone: feedbackTone(f),
-    ...isExplaining ? { isExplaining: true } : {},
-    ...explained ? { explained: true } : {}
-  };
-}
-function toSummaryAsk(s, row, view, openDialog) {
-  const item = row.item;
-  const isDialog = row.type === "dialog";
-  const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
-  const isPermission = isDialog && (openDialog?.kind === "permission" || row.id.startsWith("dialog:permission:"));
-  const kind = isPermission ? "permission" : isDialog ? "dialog" : row.type === "task" ? "task" : "question";
-  const desktopOnly = kind === "task" && (item?.options.length ?? 0) === 0 && (item?.helps.length ?? 0) > 0 && item.helps.every((h) => h.kind === "open" || h.kind === "terminal");
-  const feedback = toSummaryRowFeedback(row, s);
-  return {
-    id: row.id,
-    kind,
-    title: cutSummaryText(row.title, 160),
-    context: underAsk ? cutSummaryText(underAsk, 160) : null,
-    options: (item?.options ?? []).slice(0, MAX_OPTIONS),
-    rec: item?.rec ?? null,
-    recReason: item?.recReason ? cutSummaryText(item.recReason, 120) : null,
-    isDesignChoice: item?.kind === "question" && item.isDesignChoice === true && item.options.length >= 2,
-    desktopOnly,
-    at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
-    holdsUp: holdsUpSubjectsOf(s, row.id),
-    actions: row.actions.map((a) => a.label).slice(0, 6),
-    rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
-  };
-}
-function toSummaryFinding(row, view, s) {
-  if (!row.finding)
-    return null;
-  const feedback = toSummaryRowFeedback(row, s);
-  return {
-    id: row.id,
-    kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
-    detail: row.detail ? cutSummaryText(row.detail, 140) : null,
-    path: row.finding.path,
-    at: row.at ?? row.finding.at,
-    rowVersion: view.drawnVersions.rows[row.id] ?? null,
-    ...feedback ? { feedback } : {}
-  };
-}
-function toSummaryPr(s, view, agent, d) {
-  const status = readiness(d.pr, threadSentIn(view.lastActions), agent);
-  const hasDanger = status.status === "blocked";
-  const tone = hasDanger ? "error" : status.status === "waiting" ? "warning" : "notice";
-  return {
-    ref: d.pr.ref,
-    number: d.pr.number,
-    title: cutSummaryText(d.pr.title, 120),
-    status: cutSummaryText(status.text, 120),
-    tone,
-    isBranchOwner: s.prViews.branchRef === d.pr.ref || view.prs.branchRef === d.pr.ref,
-    updatedAt: d.pr.fetchedAt ?? 0,
-    actions: [],
-    headSha: d.pr.headSha ?? null,
-    ...d.pr.url ? { url: d.pr.url } : {}
-  };
-}
-function latestOutcomes(outcomes, max = 16) {
-  if (!outcomes)
-    return;
-  const entries = Object.entries(outcomes);
-  if (entries.length === 0)
-    return;
-  if (entries.length <= max)
-    return Object.fromEntries(entries);
-  return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
-}
-function toSummaryDelegates(s) {
-  const children = s.ledger.overview?.children ?? [];
-  return children.filter((c) => c.kind === "delegate").slice(0, 12).map((c) => ({
-    name: c.name,
-    status: c.delegateState ?? (c.endedAt !== null ? "finished" : "working"),
-    summary: c.summary ? cutSummaryText(c.summary, 100) : null
-  }));
-}
-function withOpenDialog(view, openDialog, agent) {
-  const hasDialogRow = view.needsYou.questions.some((r) => r.type === "dialog");
-  return openDialog && !hasDialogRow ? withDialogRow(view, openDialog, agent) : view;
-}
-var openAskRows = (view) => [...view.needsYou.questions, ...view.needsYou.tasks].filter((r) => r.state.is === "open");
-function sessionSummaryOf(input) {
-  const { session: s } = input;
-  const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent);
-  const asks = [];
-  if (s.stop) {
-    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent);
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !resume.isSent;
-    asks.push({
-      id: "session",
-      kind: "stop",
-      title: `Stopped: ${stopText(s.stop)}`,
-      context: null,
-      options: [],
-      rec: null,
-      recReason: null,
-      isDesignChoice: false,
-      desktopOnly: false,
-      at: s.stop.at,
-      holdsUp: [],
-      actions: canResume ? ["Resume"] : [],
-      rowVersion: view.drawnVersions.rows.session ?? null,
-      stopKind: s.stop.kind,
-      lastResume: resume.pressedAt !== null ? {
-        at: resume.pressedAt,
-        failure: resume.failure,
-        ...resume.isUnconfirmed ? { isUnconfirmed: true } : {}
-      } : null
-    });
-  }
-  for (const r of openAskRows(view))
-    asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
-  const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
-  const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
-  const delegates = toSummaryDelegates(s);
-  const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
-  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
-  const head = view.statusPage.head ? {
-    title: cutSummaryText(view.statusPage.head.title, 100),
-    description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
-  } : null;
-  const pressOutcomes = latestOutcomes(input.pressOutcomes, 16);
-  return {
-    format: 1,
-    sessionKey: input.sessionKey,
-    sessionId: input.sessionId,
-    provider: input.provider,
-    client: input.client,
-    host: input.host,
-    name: cutSummaryText(input.name, 80),
-    project: input.project,
-    agent: input.agent,
-    role: inferredRole,
-    explicitParentKey: input.explicitParentKey ?? null,
-    nativeParentKey: input.nativeParentKey ?? null,
-    state,
-    writtenAt: input.writtenAt,
-    pid: input.pid ?? null,
-    goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
-    head,
-    isTurnRunning: s.presence.isTurnRunning,
-    isStopped: s.stop !== null,
-    stopReason: s.stop ? stopText(s.stop) : null,
-    counts: {
-      needsYou: asks.length,
-      findings: findings.length,
-      prs: prs.length
-    },
-    asks,
-    findings,
-    prs,
-    delegates,
-    unreachableSince: input.unreachableSince ?? null,
-    unreachableWhy: input.unreachableWhy ?? null,
-    capabilities: {
-      canFocus: input.canFocus ?? false,
-      remoteActions: input.remoteActions ?? []
-    },
-    ...pressOutcomes ? { pressOutcomes } : {}
-  };
-}
+// src/cached-session.ts
+var NOTHING_HEARD = { heldChanges: 0, isUnreachable: false, marks: null };
 
-// src/provider-summary.ts
-function emptySummary(entry) {
-  return {
-    format: 1,
-    sessionKey: entry.sessionKey,
-    sessionId: entry.sessionId,
-    provider: "herdr",
-    client: "herdr",
-    host: entry.machine ?? "local",
-    name: entry.name,
-    project: null,
-    agent: entry.agent,
-    role: entry.role ?? "standalone",
-    explicitParentKey: entry.explicitParentKey,
-    nativeParentKey: entry.nativeParentKey,
-    state: entry.ended ? "ended" : entry.unreachable ? "unreachable" : "idle",
-    writtenAt: 0,
-    pid: null,
-    goal: null,
-    head: null,
-    isTurnRunning: false,
-    isStopped: false,
-    stopReason: null,
-    counts: { needsYou: 0, findings: 0, prs: 0 },
-    asks: [],
-    findings: [],
-    prs: [],
-    delegates: [],
-    unreachableSince: entry.unreachable?.since ?? null,
-    unreachableWhy: entry.unreachable?.why ?? null,
-    capabilities: { canFocus: true, remoteActions: [] }
-  };
-}
-function readSummary(entry, read, view, now) {
-  const presses = entry.queue.shown;
-  const shown = withReadShown(read, presses);
-  const shownView = shown === read ? view : readView(shown, now, NO_HOLDS, {}, entry.machine);
-  entry.shown = { read, presses, view: shownView };
-  const unreachable = entry.held.unreachable;
-  return sessionSummaryOf({
-    sessionKey: entry.sessionKey,
-    sessionId: entry.sessionId,
-    provider: "herdr",
-    client: read.envelope.host,
-    host: entry.machine ?? "local",
-    name: entry.name,
-    project: read.projectFolder,
-    agent: read.envelope.agent,
-    role: entry.role ?? undefined,
-    explicitParentKey: entry.explicitParentKey,
-    nativeParentKey: entry.nativeParentKey,
-    state: entry.ended ? "ended" : unreachable ? "unreachable" : undefined,
-    writtenAt: read.envelope.writtenAt || now,
-    session: shown.session,
-    view: { ...shownView, drawnVersions: view.drawnVersions },
-    openDialog: read.openDialog,
-    canFocus: true,
-    remoteActions: read.envelope.remoteActions ?? [],
-    unreachableSince: unreachable?.since ?? null,
-    unreachableWhy: unreachable?.why ?? null
-  });
-}
-function summarize(entry, now) {
-  const { readable: read, view } = entry;
-  if (read === null || view === null)
-    entry.shown = null;
-  entry.summary = read !== null && view !== null ? readSummary(entry, read, view, now) : emptySummary({ ...entry, unreachable: entry.held.unreachable });
+class CachedSession {
+  stored;
+  heard = NOTHING_HEARD;
+  summary;
+  summarized = 0;
+  pressed = null;
+  constructor(listed, stored, now) {
+    this.stored = stored;
+    Object.assign(this, listed);
+    this.summary = emptySummary({ ...listed, unreachable: null });
+    if (stored.revision > 0)
+      summarize(this, now);
+  }
+  get held() {
+    return this.stored.held;
+  }
+  get readable() {
+    return this.stored.readable;
+  }
+  get view() {
+    return this.stored.view;
+  }
 }
 
 // src/entry-reads.ts
-function drawnStateOf(entry) {
-  const { lines, outs } = entry.queue;
-  const pending = outs.map((o) => [o.rowId, o.shown, o.pending]);
-  const facts = [isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry)];
-  return JSON.stringify([{ ...entry.summary, writtenAt: 0 }, facts, lines, pending]);
-}
+var pressesOf = ({ queue: { lines, outs } }) => JSON.stringify([lines, outs.map((o) => [o.rowId, o.shown, o.pending])]);
+var marksOf = (entry) => JSON.stringify([isUnread(entry), unreadableOf(entry.held.read), isHeldNotTakingPresses(entry)]);
+var isSameSummary = (a, b) => a === b || JSON.stringify({ ...a, writtenAt: 0 }) === JSON.stringify({ ...b, writtenAt: 0 });
 function isUnread(entry) {
   return entry.held.read === null && entry.readable === null && entry.held.unreachable === null;
 }
-function buildView(entry, read, now) {
-  entry.view = readView(read, now, NO_HOLDS, {}, entry.machine);
-  entry.viewEndsAt = readWakeAt(freshUi(HERDR_LOOK), entry.view, now);
-}
-async function keepRead(entry, got, clock, hooks, isNewest = () => true) {
-  const drawnBefore = drawnStateOf(entry);
+async function hearStored(entry, clock, hooks, isNewest = () => true) {
+  const { stored, queue, sessionKey, summary, heard } = entry;
+  const presses = pressesOf(entry);
   const now = Date.now();
-  const { queue, sessionKey } = entry;
-  const nextHeld = heldAfter(entry.held, got, entry.machine, now);
-  const isBack = entry.held.unreachable !== null && nextHeld?.unreachable === null;
-  if (nextHeld !== null) {
-    entry.held = nextHeld;
-    if (nextHeld.read?.is === "missing") {
-      entry.readable = null;
-      entry.view = null;
-      entry.viewEndsAt = null;
-    }
-    if (nextHeld.read?.is === "read") {
-      entry.readable = nextHeld.read;
-      buildView(entry, nextHeld.read, now);
-    }
-    queue.copies.took(nextHeld.read);
-  }
-  const isViewOver = nextHeld === null && entry.viewEndsAt !== null && entry.viewEndsAt <= now;
-  if (isViewOver && entry.readable !== null)
-    buildView(entry, entry.readable, now);
-  if (nextHeld !== null)
+  const { heldChanges } = stored;
+  const { read, unreachable } = stored.held;
+  entry.heard = { ...heard, heldChanges, isUnreachable: unreachable !== null };
+  if (heard.heldChanges !== heldChanges) {
+    queue.copies.took(read);
     hooks.held?.(sessionKey);
-  const { read, unreachable } = entry.held;
-  const { view } = entry;
+  }
+  const { view } = stored;
   const isAnswered = read?.is === "read" && view !== null && unreachable === null;
-  if (isAnswered && isBack)
+  if (isAnswered && heard.isUnreachable)
     queue.restartWaits();
   const isSettling = isAnswered && queue.isAwaiting();
   if (isSettling) {
@@ -16980,11 +17137,14 @@ async function keepRead(entry, got, clock, hooks, isNewest = () => true) {
     if (!isNewest())
       return;
   }
-  if (nextHeld !== null || isViewOver || isSettling)
+  if (entry.summarized !== stored.revision || isSettling)
     summarize(entry, now);
   if (isSettling)
     hooks.settled?.(sessionKey);
-  if (drawnStateOf(entry) !== drawnBefore)
+  const marks = marksOf(entry);
+  const isChanged = marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary);
+  entry.heard = { ...entry.heard, marks };
+  if (isChanged)
     hooks.changed?.();
 }
 
@@ -17368,12 +17528,14 @@ function targetOf2(entry, terms) {
 }
 
 class HerdrProvider {
+  store;
   sessions = new Map;
   homes;
   reads = new ReadGate;
   refreshing = null;
   pendingRefresh = null;
-  constructor(placeOn, hasPage = () => false) {
+  constructor(placeOn, hasPage = () => false, store = new SessionStore) {
+    this.store = store;
     this.homes = new SessionHomes(placeOn, hasPage);
   }
   syncTerminals(rawTerminals, now, followed = null) {
@@ -17441,7 +17603,8 @@ class HerdrProvider {
       const nativeParentKey = resolveRef(claims.herdr, machine, "herdr", null);
       const ended = t.program?.shell === true;
       const agent = agentNameOfApp(reportedApp(t)) ?? "Agent";
-      const { homeKey, place, queue } = this.homes.of(sessionKey, machine, appHome);
+      const { homeKey, labelledHome, place, queue } = this.homes.of(sessionKey, machine, appHome);
+      const fileKey = fileKeyOf(machine, labelledHome, sessionId);
       const listed = this.sessions.get(sessionKey);
       const prev = listed?.homeKey === homeKey ? listed : undefined;
       activeKeys.add(sessionKey);
@@ -17455,6 +17618,10 @@ class HerdrProvider {
         prev.explicitParentKey = explicitParentKey;
         prev.nativeParentKey = nativeParentKey;
         prev.ended = ended;
+        if (prev.place !== place) {
+          prev.stored = this.store.at(fileKey, machine, prev.stored);
+          prev.heard = { ...prev.heard, heldChanges: 0 };
+        }
         prev.place = place;
         prev.queue = queue;
         if (metaChanged) {
@@ -17464,16 +17631,8 @@ class HerdrProvider {
         }
       } else {
         const facts = { sessionKey, sessionId, machine, name, agent, role, explicitParentKey, nativeParentKey, ended };
-        const unread = { ...facts, readable: null, view: null, viewEndsAt: null, shown: null };
-        this.sessions.set(sessionKey, {
-          ...unread,
-          terminal: t.address,
-          homeKey,
-          place,
-          queue,
-          held: { read: null, unreachable: null },
-          summary: emptySummary({ ...facts, unreachable: null })
-        });
+        const listedHere = { ...facts, terminal: t.address, homeKey, place, queue };
+        this.sessions.set(sessionKey, new CachedSession(listedHere, this.store.at(fileKey, machine), now));
         if (!ended)
           dirtyKeys.push(sessionKey);
       }
@@ -17538,11 +17697,14 @@ class HerdrProvider {
     const entry = this.sessions.get(lease.key);
     if (entry === undefined)
       return;
-    const { place } = entry;
-    const got = await place.read(entry.sessionId, clock, isCheck ? entry.held.read : null);
+    const { place, stored } = entry;
+    const number = stored.startRead();
+    const got = await place.read(entry.sessionId, clock, () => isCheck ? stored.held.read : null);
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease);
-    if (isNewest())
-      await keepRead(entry, got, clock, hooks, isNewest);
+    if (!isNewest())
+      return;
+    stored.endRead(number, got, Date.now());
+    await hearStored(entry, clock, hooks, isNewest);
   }
   list(_now) {
     const summaries = [];
@@ -18546,6 +18708,10 @@ class ScopedList {
     this.typingHint = null;
     this.moves += 1;
   }
+  rest() {
+    if (this.lastRows !== null)
+      this.lastRows = { ...this.lastRows, read: null };
+  }
   moved() {
     this.moves += 1;
     this.host.onMoved();
@@ -18574,7 +18740,7 @@ class ScopedList {
       this.drafts.set(blockId, text);
     const entry = this.host.provider.entryOf(this.drawn.replyTargets.get(blockId)?.sessionKey ?? "");
     if (entry)
-      this.draftOwners.set(blockId, entry);
+      this.draftOwners.set(blockId, { sessionKey: entry.sessionKey, homeKey: entry.homeKey });
     if (prev.trim().length > 0 !== text.trim().length > 0)
       cx?.notify();
   }
@@ -18847,7 +19013,7 @@ class ScopeController {
   refreshes = new ReadGate;
   constructor(placeOn, hooks = {}) {
     this.hooks = hooks;
-    this.provider = new HerdrProvider(placeOn, hooks.hasPage);
+    this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store);
   }
   init(isChecking, isVisible, cx) {
     if (isChecking || this.pollStarted)
@@ -18856,6 +19022,9 @@ class ScopeController {
     cx.timer.every(SCOPED_REFRESH_MS, (tickCx) => {
       if (isVisible())
         this.refresh(tickCx);
+      else
+        for (const list of this.lists)
+          list.rest();
     });
   }
   groupOf(rootKey) {
@@ -18892,8 +19061,11 @@ class ScopeController {
     this.settleReplies();
     cx.notify();
   }
+  get lists() {
+    return [this.all, ...this.groups.values()];
+  }
   settleReplies() {
-    const changes = [this.all, ...this.groups.values()].map((list) => list.settleReplies());
+    const changes = this.lists.map((list) => list.settleReplies());
     return changes.includes(true);
   }
 }
@@ -18991,12 +19163,13 @@ function placesOn(calls, local, ioOn) {
     machine: null,
     io: local,
     appHome: calls.appHome,
-    async read(sessionId, clock, held = null) {
-      const heldText = heldFileOf(held);
+    async read(sessionId, clock, held = () => null) {
+      let heldText;
       let text = null;
       const readChanged = async (path) => {
         text = null;
         text = await calls.readTextFile(path);
+        heldText = heldFileOf(held());
         return text === heldText ? null : text;
       };
       const path = publishedSessionPath(calls.appHome(), sessionId);
@@ -19031,7 +19204,7 @@ function placesOn(calls, local, ioOn) {
       machine,
       io: ioOn(machine),
       appHome: () => labelledHome ?? asked.get(machine) ?? UNKNOWN_HOME,
-      async read(sessionId, clock, held = null) {
+      async read(sessionId, clock, held = () => null) {
         if (labelledHome !== null && isWindowsPath(labelledHome))
           return WINDOWS_MACHINE;
         const home = await homeOf(clock);
@@ -19042,7 +19215,7 @@ function placesOn(calls, local, ioOn) {
         if (typeof summed === "string")
           return { is: "unreachable", why: summed };
         const sum = summed.code === 0 ? summed.stdout.split(" ").slice(0, 2).join(" ") : "";
-        if (sum !== "" && sum === heldFileOf(held))
+        if (sum !== "" && sum === heldFileOf(held()))
           return { is: "unchanged" };
         let failure = null;
         const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
@@ -19483,6 +19656,7 @@ var isChecking = checkingOf(herdr);
 var focusedTerminal = () => focused()?.terminal ?? null;
 
 class Inbox extends View {
+  static store = new SessionStore;
   tab = null;
   last = null;
   pane = undefined;
@@ -19509,7 +19683,8 @@ class Inbox extends View {
     onMoved: () => this.moved(Date.now()),
     onRefused: (blockId, reason) => this.refused(blockId, reason),
     readHooks: (cx) => this.readHooks(cx),
-    hasPage: (homeKey) => (this.coming ?? this.pages).kept.has(homeKey)
+    hasPage: (homeKey) => (this.coming ?? this.pages).kept.has(homeKey),
+    store: Inbox.store
   });
   drawn = firstMemory(new PanePages(this));
   coming = null;
