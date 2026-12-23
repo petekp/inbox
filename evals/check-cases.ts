@@ -9,6 +9,7 @@ import { inputs, NOW, type Case } from './model-case'
 import { withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { readCases } from './harness'
+import { AGENT_SENTINELS, MODEL_SENTINELS, STATUS_SENTINELS } from './impact-sentinels'
 import { failures, maskedAsks } from './model-checks'
 import { factsAfter } from './status-facts'
 import type { Facts } from './status-facts'
@@ -360,6 +361,23 @@ for (const c of rawAgentCases.flatMap(f => agentCase(f) ?? [])) {
 }
 
 checkReplayServes()
+
+function checkSentinels() {
+  const modelNames = new Set(modelCases.map(c => c.name))
+  for (const name of MODEL_SENTINELS) {
+    if (!modelNames.has(name)) problems.push(`sentinels: unknown model sentinel "${name}"`)
+  }
+  const agentNames = new Set(rawAgentCases.map(c => String(c.name ?? '')))
+  for (const name of AGENT_SENTINELS) {
+    if (!agentNames.has(name)) problems.push(`sentinels: unknown agent sentinel "${name}"`)
+  }
+  const replayNames = new Set(REPLAYS.map(r => r.name))
+  for (const name of STATUS_SENTINELS) {
+    if (!replayNames.has(name)) problems.push(`sentinels: unknown status sentinel "${name}"`)
+  }
+}
+
+checkSentinels()
 
 function checkSecondQuestion(cases: Case[]) {
   const repeat = cases.find(c => c.name === 'agent-recorded-question-not-added-again')

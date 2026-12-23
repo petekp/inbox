@@ -85,10 +85,19 @@ export function provenance(
 const CLI_PINS: Record<string, string> = { claude: 'CLAUDE_CLI_PATH', codex: 'CODEX_CLI_PATH', agy: 'AGY_CLI_PATH' }
 
 /**
- * The runs of earlier results files, deduplicated by path, for the rerun rule in `AGENTS.md` (one rerun at three times
- * the runs, pooled with `--with`). Compares only the selected agents' CLIs and text keys when `agents` is given.
+ * The runs of earlier results files, deduplicated by path, narrowed to **ungraded top-ups only** (red-case pooling is
+ * refused: use `--compare` to evaluate changes). Compares only the selected agents' CLIs and text keys when `agents`
+ * is given. When `topUp` is supplied, refuses any selected `(agent, case)` that already reached `topUp.runs` graded
+ * runs or already conclusively failed (cannot meet its pass bar even if every missing run passed), and returns only
+ * graded runs from the earlier files so fresh runs top up the missing count.
  */
-export function earlierRuns<R>(paths: string | undefined, about: Provenance, out: string, agents?: string[]): R[] {
+export function earlierRuns<R extends { agent: string; name: string; error: string | null; failed: string[] }>(
+  paths: string | undefined,
+  about: Provenance,
+  out: string,
+  agents?: string[],
+  topUp?: { runs: number; min: number; cases: readonly { name: string; min?: Partial<Record<string, number>> }[] },
+): R[] {
   if (!paths) return []
   const uniquePaths = [
     ...new Set(
@@ -108,7 +117,7 @@ export function earlierRuns<R>(paths: string | undefined, about: Provenance, out
       })
     : Object.keys(about.texts)
 
-  return uniquePaths.flatMap(path => {
+  const loaded = uniquePaths.flatMap(path => {
     if (path === outAbs) throw new Error(`--with ${path} is also this run's --out, which would replace it`)
     const earlier: Provenance & { results: R[] } = JSON.parse(readFileSync(path, 'utf8'))
     const changedClis = agentKeys.filter(k => earlier.clis?.[k] !== about.clis[k])
@@ -132,6 +141,29 @@ export function earlierRuns<R>(paths: string | undefined, about: Provenance, out
 
     return earlier.results
   })
+
+  const graded = loaded.filter(r => r.error === null)
+  if (!topUp) return graded
+  const selectedAgents = agents ?? [...new Set(loaded.map(r => r.agent))]
+  for (const agent of selectedAgents) {
+    for (const c of topUp.cases) {
+      const mine = graded.filter(r => r.agent === agent && r.name === c.name)
+      if (mine.length >= topUp.runs) {
+        throw new Error(
+          `--with is for ungraded top-ups only: ${agent} ${c.name} already has ${mine.length} of ${topUp.runs} graded runs. Use --compare to test changes.`,
+        )
+      }
+      const passed = mine.filter(r => r.failed.length === 0).length
+      const threshold = c.min?.[agent] ?? topUp.min
+      const bestPossible = (passed + (topUp.runs - mine.length)) / topUp.runs
+      if (mine.length > 0 && bestPossible < threshold) {
+        throw new Error(
+          `--with is for ungraded top-ups only: ${agent} ${c.name} already conclusively failed (${passed} of ${mine.length} passed, cannot reach ${threshold}). Use --compare to test changes.`,
+        )
+      }
+    }
+  }
+  return graded
 }
 
 /** Where a run's results go: `--out`, or a new file in `evals/results/`, which Git ignores. */
