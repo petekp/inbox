@@ -340,6 +340,10 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     const parentName = () => root.querySelector('.parent-name') as HTMLElement
     assert.match(parentName().textContent ?? '', /^Status page\s*$/)
     assert.ok(rowNames().includes('Read the draw code'))
+    const pressesBefore = presses.length
+    parentName().dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 2 }) as unknown as Event)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(presses.length, pressesBefore, 'the second click of a double-click folds no named work')
     parentName().click()
     await new Promise<void>(resolve => setImmediate(resolve))
     assert.deepEqual(presses.at(-1), { action: 'collapse', id: 's4', isCollapsed: true })

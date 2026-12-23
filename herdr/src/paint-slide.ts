@@ -80,6 +80,7 @@ export const leavingPaint = (paint: Paint, drawn: DrawMemory, field: OpenField |
   boxes: copied(drawn.boxes),
   insets: copied(drawn.insets),
   reflow: copied(drawn.reflow),
+  unseen: copied(drawn.unseen),
   sizeReport: () => () => {},
   input: rowId => (field?.rowId === rowId ? field.still() : null),
 })

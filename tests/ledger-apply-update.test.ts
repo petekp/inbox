@@ -36,16 +36,17 @@ describe('applyUpdate', () => {
     expect(latestBatch(second).map(i => i.id)).toEqual(['i4'])
   })
 
-  test('closes items left unanswered for more than 12 prompts as expired', () => {
+  test('closes items left unanswered for more than 12 of the person’s prompts as expired', () => {
     const first = applyUpdate({ ...EMPTY, turn: 1 }, parseReply(REPLY)!, 1, 1)
-    const later = applyUpdate({ ...first, turn: 14 }, parseReply('NONE')!, 2, 14)
+    const personTurns = Array.from({ length: 13 }, (_, n) => n + 2)
+    const later = applyUpdate({ ...first, turn: 14, personTurns }, parseReply('NONE')!, 2, 14)
     expect(later.items.length).toBe(0)
     expect(later.closed.map(d => [d.id, d.outcome])).toEqual([
       ['i1', 'expired: no answer after 12 replies'],
       ['i2', 'expired: no answer after 12 replies'],
       ['i3', 'expired: no answer after 12 replies'],
     ])
-    expect(applyUpdate({ ...first, turn: 13 }, parseReply('NONE')!, 2, 13).items.length).toBe(3)
+    expect(applyUpdate({ ...first, turn: 13, personTurns }, parseReply('NONE')!, 2, 13).items.length).toBe(3)
   })
 
   test('merges a reworded copy of an open item instead of adding it', () => {

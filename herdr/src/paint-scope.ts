@@ -164,9 +164,15 @@ export function renderInboxView(
     typing: isHelpShown ? null : rows ? rows.typing : pages.typingOn(page),
   }
   const listScroll = list ? host.scroll : null
+  const takeKeys = (keysCx: Context) => {
+    const field = isHelpShown ? null : host.input
+    if (field) field.state.focus()
+    else host.takeKeys(keysCx)
+  }
   const paint: Paint = {
     t,
     mono,
+    takeKeys,
     press: (b, pressCx, isAll) => host.pressButton({ page, list }, b, { isKey: false, isAll: isAll === true }, pressCx),
     collapse: (id, isCollapsed, collapseCx, isAll) =>
       list
@@ -196,6 +202,7 @@ export function renderInboxView(
     boxes: next.boxes,
     insets: next.insets,
     reflow: next.reflow,
+    unseen: next.unseen,
     partsOf: null,
     wasLeftOut: () => false,
     idScope: '',
@@ -328,6 +335,7 @@ export function renderInboxView(
   const tabShown = list ? 'group' : ui.tab
   const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, tabShown) ?? 'all')
   const listPlace = isHelpShown ? 'help' : pagePlace
+  next.unseen.look(isHelpShown ? null : (host.scroll?.readAt(pagePlace) ?? null))
   const viewNow = () => {
     const { y, height } = host.scroll?.readAt(listPlace) ?? { y: 0, height: 0 }
     const heightBeforeRead = (host.listHeight ?? window.viewport_size().height) / zoom
@@ -366,11 +374,7 @@ export function renderInboxView(
       paint,
       onListHeight: onSize(host, 'listHeight', s => s.height),
       onListUse: listInput,
-      onListClick: clickCx => {
-        const field = isHelpShown ? null : host.input
-        if (field) field.state.focus()
-        else host.takeKeys(clickCx)
-      },
+      onListClick: takeKeys,
     }),
     (key, keyCx) => host.onKey({ ...drawnOn, tabs: cells, blocks: shown }, key, keyCx),
   )

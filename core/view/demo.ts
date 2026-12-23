@@ -486,6 +486,7 @@ export function demoView(now: number, agent: string): DemoCopy {
       prOrder: null,
       nextId: 25,
       turn: 14,
+      personTurns: [],
       batchTurn: 14,
       updates: 14,
     },

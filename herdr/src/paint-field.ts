@@ -10,6 +10,7 @@ import type { FieldOpening } from './field-wait'
 import { BOX_RADIUS, BUTTON_H, INSET, LINE_HEIGHT, SMALL_GAP } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
+import { fieldGuardEl } from './paint-guard'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 
@@ -140,18 +141,17 @@ export function fieldEl(
   const fieldKey = `text field ${place}`
   const faded = (e: Element) =>
     opening === null ? e : fadeEl(e.id(fieldKey), fieldKey, opening.isOpen ? 1 : FAINT_OPACITY, glide, p)
-  const input = typed
-    ? [
-        faded(div())
-          .min_h(BUTTON_H)
-          .px(INSET)
-          .py(SMALL_GAP)
-          .rounded(BOX_RADIUS)
-          .border_1()
-          .border_color(t.input)
-          .child('isHint' in typed ? stillEl(typed, t) : Textarea.new(typed).w_full()),
-      ]
-    : []
+  const box = typed
+    ? faded(div())
+        .min_h(BUTTON_H)
+        .px(INSET)
+        .py(SMALL_GAP)
+        .rounded(BOX_RADIUS)
+        .border_1()
+        .border_color(t.input)
+        .child('isHint' in typed ? stillEl(typed, t) : Textarea.new(typed).w_full())
+    : null
+  const input = box ? [fieldGuardEl(box, p, isInert)] : []
   const key = `buttons ${place}`
   const label = p.motion.get(place)?.label
   const exit = f.buttons.find(b => b.does.is === 'leave')

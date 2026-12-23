@@ -47,8 +47,7 @@ const fieldOn = (panel: Panel) => {
 }
 
 const rowIn = (root: Painted, rowId: string) => nodeIn(root, n => n.id === `row ${rowId}`, rowId)
-const titleIn = (root: Painted, rowId: string) =>
-  nodeIn(root, n => n.id === `title press ${rowId}`, `title of ${rowId}`)
+const titleIn = (root: Painted, rowId: string) => nodeIn(root, n => n.id === `title text ${rowId}`, `title of ${rowId}`)
 const showsField = (root: Painted, rowId: string) => allOf(rowIn(root, rowId)).some(n => n.field !== null)
 const showsLine = (root: Painted) => allOf(root).some(n => n.text === LOST)
 const clickTab = (panel: Panel, root: Painted, tab: string) =>

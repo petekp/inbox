@@ -1,0 +1,17 @@
+use controlReach, answerReach from "./motion.contract"
+
+component PressGuard
+  props
+    answer: bool
+  slot
+  action keepRow
+    stopPropagation()
+  view
+    column press=keepRow tabindex=-1 outline="none" -exact-hit-slop-left=controlReach() -exact-hit-slop-right=controlReach() -exact-hit-slop-top=(answer ? answerReach() : controlReach()) -exact-hit-slop-bottom=(answer ? answerReach() : controlReach())
+      :hover
+        box-shadow="none"
+      :active
+        background-color="transparent"
+      // The web draws the hit slop as a layer over this box, and only a positioned child paints above that layer.
+      column position="relative"
+        children

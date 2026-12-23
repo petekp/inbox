@@ -235,7 +235,11 @@ async function restore(m: Mod, saved: SavedRecord) {
   await Promise.all([
     replaceDrawn(m, s => ({
       ...s,
-      ledger: { ...loaded, turn: loaded.turn + s.ledger.turn },
+      ledger: {
+        ...loaded,
+        turn: loaded.turn + s.ledger.turn,
+        personTurns: [...loaded.personTurns, ...s.ledger.personTurns.map(t => loaded.turn + t)],
+      },
       lastActions: withoutRowActions(s.lastActions),
     })),
     m.sendUi([{ type: 'reset' }]),
