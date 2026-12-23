@@ -11,8 +11,8 @@
 # checks its inbox tool calls and its reply. Claude Code and Codex get an MCP server named probe. omp gets an
 # extension, evals/omp-probe.ts, that registers the inbox tools as native omp tools. agy gets a plugin named probe in
 # a fresh agy home: the same MCP server and a hook, evals/agy-probe-hook.ts, that gives the guidance and the inbox
-# notes as the inbox's agy hooks do. Run it before a release, and after a change to guidanceText, a tool
-# description or a tool answer.
+# notes as the inbox's agy hooks do. Run it after a change to guidanceText, a tool description or a tool
+# answer.
 #
 # The status suite is the Status call: the replays in evals/replays/ on Sonnet, the Codex model, agy's inbox model, or
 # a set of them, 3 runs each by default. Fixed rules check the page after every step, and a replay fails a check that fails at
