@@ -25,21 +25,21 @@ export function entranceOf(request: Request): Entrance | null {
   return host === privateHost ? 'private' : null
 }
 
-function isFromAnotherSite(request: Request): boolean {
+/** Whether a page Inbox did not serve made the request. A page on another port of the same host reads as `same-site`. */
+function isFromAnotherPage(request: Request): boolean {
   const from = request.headers.get('origin')
   const isKnownOrigin = from === null || from === origin || localOrigins.has(from)
-  return !isKnownOrigin || request.headers.get('sec-fetch-site') === 'cross-site'
+  const site = request.headers.get('sec-fetch-site')
+  const isOwnOrTyped = site === null || site === 'same-origin' || site === 'none'
+  return !isKnownOrigin || !isOwnOrTyped
 }
 
-function cookieOf(request: Request): string | null {
-  const prefix = `${COOKIE}=`
-  const pair = (request.headers.get('cookie') ?? '').split(/;\s*/).find(part => part.startsWith(prefix))
-  return pair?.slice(prefix.length) ?? null
-}
-
+/** Whether any cookie of Inbox's name holds a saved key. A page on another port can add one of the same name. */
 async function hasBrowserKey(request: Request): Promise<boolean> {
-  const key = cookieOf(request)
-  return key !== null && (await isBrowserKey(key).catch(() => false))
+  const prefix = `${COOKIE}=`
+  const cookies = (request.headers.get('cookie') ?? '').split(/;\s*/).filter(part => part.startsWith(prefix))
+  const isSaved = await Promise.all(cookies.map(part => isBrowserKey(part.slice(prefix.length)).catch(() => false)))
+  return isSaved.includes(true)
 }
 
 const isOwnerLogin = (request: Request) =>
@@ -51,7 +51,7 @@ const isPageLoad = (request: Request) =>
 /** Whether the caller at `entrance` may use Inbox. Every route but `openBrowser` asks this one function. */
 export async function checkCaller(request: Request, entrance: Entrance | null): Promise<CallerCheck> {
   const refused = { ok: false as const, error: DEVICE_REFUSAL, page: null }
-  if (entrance === null || isFromAnotherSite(request)) return refused
+  if (entrance === null || isFromAnotherPage(request)) return refused
   if (entrance === 'private') return isOwnerLogin(request) ? { ok: true, origin } : refused
   if (await hasBrowserKey(request)) return { ok: true, origin: `http://${request.headers.get('host')?.toLowerCase()}` }
   return { ok: false, error: BROWSER_REFUSAL, page: isPageLoad(request) ? accessPage() : null }

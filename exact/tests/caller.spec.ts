@@ -121,14 +121,46 @@ test('a code for a browser is refused at every host but the local one', async ()
   expect((await send('/open', form, { method: 'POST', body })).status).toBe(200)
 })
 
-test('a page of another site is refused with the browser’s own key', async () => {
+test('a request that a proxy forwarded to the local address is refused with the browser’s own key', async () => {
+  for (const [name, value] of Object.entries(SERVE_HEADERS))
+    if (name !== 'host')
+      expect([name, (await fixture.fetch('/api/sessions', { headers: { [name]: value } })).status]).toEqual([name, 403])
+})
+
+test('a private address with no owner set lets nobody in', async () => {
+  const ownerless = await startFixture({ privateEntrance: { ...PRIVATE, user: '' } })
+  try {
+    for (const login of ['', PRIVATE.user]) {
+      const headers = { ...SERVE_HEADERS, 'tailscale-user-login': login }
+      expect((await fetch(ownerless.origin + '/api/sessions', { headers })).status).toBe(403)
+    }
+  } finally {
+    await ownerless.stop()
+  }
+})
+
+test('a cookie of the same name from another port neither lets a browser in nor locks it out', async () => {
+  const planted = `${fixture.cookie.split('=')[0]}=planted`
+  const status = async (cookie: string) => (await send('/api/sessions', { cookie })).status
+  expect(await status(`${planted}; ${planted}`)).toBe(403)
+  expect(await status(`${planted}; ${fixture.cookie}`)).toBe(200)
+  expect(await status(`${fixture.cookie}; ${planted}`)).toBe(200)
+})
+
+test('a page of another site or port is refused with the browser’s own key', async () => {
   for (const headers of [
     { origin: 'https://evil.example' },
     { origin: 'http://127.0.0.1:3000' },
     { origin: 'null' },
     { 'sec-fetch-site': 'cross-site' },
-  ] as Record<string, string>[])
+    { 'sec-fetch-site': 'same-site' },
+  ] as Record<string, string>[]) {
     expect((await fixture.fetch('/api/press', { method: 'POST', body: PRESS, headers })).status).toBe(403)
+    expect((await fixture.fetch('/', { headers: { ...headers, 'sec-fetch-dest': 'iframe' } })).status).toBe(403)
+    expect((await send('/api/sessions', { ...SERVE_HEADERS, ...headers })).status).toBe(403)
+  }
+  for (const site of ['none', 'same-origin'])
+    expect((await fixture.fetch('/api/sessions', { headers: { 'sec-fetch-site': site } })).status).toBe(200)
 })
 
 test('the owner is let in through the private origin, and their own clients’ origins stay allowed', async () => {
@@ -144,7 +176,9 @@ test('a browser that trades its code gets a private cookie, then the page, at ei
   const [pair, ...attributes] = (entered.headers.get('set-cookie') ?? '').split('; ')
   if (!pair) throw new Error('no cookie')
   expect(entered.status).toBe(200)
-  expect(attributes).toEqual(expect.arrayContaining(['HttpOnly', 'SameSite=Strict', 'Path=/']))
+  expect(attributes).toEqual(
+    expect.arrayContaining(['HttpOnly', 'SameSite=Strict', 'Path=/', `Max-Age=${400 * 24 * 60 * 60}`]),
+  )
   expect(await entered.text()).not.toContain(pair.split('=')[1])
   for (const host of [localHost(), localHost().replace('127.0.0.1', 'localhost')]) {
     const discovery = await send('/assets/runtime-origin.json', { host, cookie: `theme=dark; ${pair}` })
@@ -158,6 +192,8 @@ test('a browser that trades its code gets a private cookie, then the page, at ei
 test('a browser with no key sees the command to run, and an open page gets it as its error', async () => {
   const page = await send('/', { accept: 'text/html,*/*' })
   expect([page.status, page.headers.get('content-type')]).toEqual([403, 'text/html; charset=utf-8'])
+  expect(page.headers.get('content-security-policy')).toContain("default-src 'none'")
+  expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
   expect(await page.text()).toContain('bun run open')
   const refused = (await (await send('/api/sessions', {})).json()) as { error: string }
   expect(refused.error).toContain('bun run open')

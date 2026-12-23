@@ -20,7 +20,8 @@ Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `e
 | `exact/bridge/browser-keys.ts` | Exact helper host. Makes the single-use code `bun run open` hands a browser, which ends after two minutes, and the key that browser gets for it. Saves only their hashes, in private files in the runtime folder. |
 | `exact/bridge/access-pages.ts` | Exact helper host. The plain pages for a browser with no access, a code that ended and a browser that just got its key, and the page `bun run open` opens. |
 | `exact/bridge/connection-settings.ts` | Exact helper host. Reads the port, the private origin and the owner's login from the environment or `private-connection.json`. |
-| `exact/tools/open.ts` | Developer and install helper, run as `bun run open`. Opens Inbox in the Mac's default browser with a new code, and says whether the browser used it. |
+| `exact/tools/open.ts` | Developer and install helper, run as `bun run open`. Opens Inbox in the Mac's default browser with a new code, and says whether the browser used it. Says to start a helper that is not running, and to restart an older one. |
+| `exact/tools/browser-opening.ts` | Developer and install helper. `helperAt` tells which helper answers at an address. `offerOpening` saves the page with the code, waits until a browser used it, and removes both, also when the person stops the command. |
 | `exact/bridge/web-dist.ts` | Exact helper host. Checks at startup whether the served web bundle exists and is newer than Exact's client sources (`webDistStatus`), logs a stale-bundle rebuild line, and builds the 503 text when `index.html` is missing. |
 | `exact/bridge/core.ts` | Exact helper host. Connects to Herdr Core sockets via `hc` (`coreRequest`, `listTerminals`, `agentExec`) and manages isolated demo environment variables. |
 | `exact/bridge/agent-programs.ts` | Exact helper host. The foreground program each client runs as, which `verifiedAgent` checks a terminal against. |
