@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T04:39:12.637Z. 798780 characters follow.
+// Built at 2026-12-23T05:23:05.658Z. 801410 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -11905,7 +11905,7 @@ var FORMS = {
 var formAt = (change, now) => FORMS[change.is].find((f) => now - change.since < f.untilMs) ?? null;
 
 // src/tracks.ts
-var NO_TRACKS = { rows: new Map, order: [], drawnAt: 0 };
+var NO_TRACKS = { rows: new Map, order: [], drawnAt: 0, resting: new Map };
 
 // src/draw-memory.ts
 var firstMemory = (pages) => ({
@@ -15012,34 +15012,93 @@ function stepTrackedBlock(ctx, block, track, last, springId = null) {
   return { tracked, rowMotion, carriesReshape };
 }
 
+// src/resting-rows.ts
+function notedSizes(sizes) {
+  let heights = new Map;
+  let widths = new Map;
+  return {
+    sizes: {
+      get: (key) => {
+        const height = sizes.get(key);
+        heights.set(key, height);
+        return height;
+      },
+      widthOf: (key) => {
+        const width = sizes.widthOf(key);
+        widths.set(key, width);
+        return width;
+      }
+    },
+    start: () => {
+      heights = new Map;
+      widths = new Map;
+    },
+    reads: () => ({ heights, widths })
+  };
+}
+function hasSameSizes(reads, sizes) {
+  let isSame = true;
+  for (const [key, height] of reads.heights)
+    if (sizes.get(key) !== height)
+      isSame = false;
+  for (const [key, width] of reads.widths)
+    if (sizes.widthOf(key) !== width)
+      isSame = false;
+  return isSame;
+}
+function stillResting(blocks, was, moved, sizes) {
+  const resting = new Map;
+  for (const b of blocks) {
+    const row = was.resting.get(b.id);
+    const isAsKept = row !== undefined && was.rows.get(b.id) === row.tracked;
+    if (!isAsKept || moved.has(b.id))
+      continue;
+    const isSameBlock = JSON.stringify(b) === row.text;
+    if (isSameBlock && hasSameSizes(row.reads, sizes))
+      resting.set(b.id, row);
+  }
+  return resting;
+}
+var isSameTrack = (a, b) => Object.entries(a).every(([key, value]) => key === "block" || value === b[key]);
+function restingRow(last, tracked, motion, reads, now) {
+  const isSettled = last !== undefined && tracked.reshapedFrom === null && isSameTrack(tracked, last) && trackedTimes(tracked).every((at) => at <= now);
+  if (!isSettled)
+    return null;
+  const text = JSON.stringify(tracked.block);
+  return JSON.stringify(last.block) === text ? { text, reads, tracked, motion } : null;
+}
+
 // src/motion.ts
 var NO_IDS = new Set;
 var targetOf = (b) => b.kind !== "row" ? "closed" : b.settled ? "settled" : isOpenRow(b) ? "open" : "closed";
 function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES, fetched = NO_IDS, isPageForming = false, isAnswer = false) {
-  const heightOf = (key) => sizes.get(key);
+  const noted = notedSizes(sizes);
+  const heightOf = (key) => noted.sizes.get(key);
   const isInputTo = (id) => isInput && !fetched.has(id);
   const was = isFirst ? NO_TRACKS : last;
   const wasDrawn = new Set(was.order);
   const moved = movedOf(blocks, was);
   const copies = new Map([...moved].map((id) => [id, copyIdOf(id, now)]));
   const isDrawn = new Set(blocks.map((b) => b.id));
+  const stillAtRest = isPageForming ? new Map : stillResting(blocks, was, moved, sizes);
+  const stepping = blocks.filter((b) => !stillAtRest.has(b.id));
   const isFieldBack = (id) => !wasDrawn.has(id) || was.rows.get(id)?.track.state === "leaving";
-  const isFieldPressed = !isFirst && isInput && blocks.some((b) => b.kind === "field" && isFieldBack(b.id));
+  const isFieldPressed = !isFirst && isInput && stepping.some((b) => b.kind === "field" && isFieldBack(b.id));
   const startsLeave = was.order.some((id) => {
+    const isLeft = copies.has(id) || !isDrawn.has(id);
     const old = was.rows.get(id);
-    const holdsSpace = old !== undefined && old.track.state !== "leaving" && old.glide?.box !== "shut" && !isShownAtOnce(old.glide, now, heightOf(id));
-    return holdsSpace && (copies.has(id) || !isDrawn.has(id));
+    return isLeft && old !== undefined && old.track.state !== "leaving" && old.glide?.box !== "shut" && !isShownAtOnce(old.glide, now, heightOf(id));
   });
   const holdsUntil = leaveHoldUntil(was.rows, isDrawn, startsLeave, isFieldPressed, now);
   const isHolding = holdsUntil > now;
   const isPanelShown = (t, id) => panelShowsWhole(t, heightOf(panelId(id)) ?? 0, (heightOf(titleId(id)) ?? 0) + (heightOf(restId(id)) ?? 0), now);
   const panelFadeWaitMs = (t) => t.track.state === "open" ? NEXT_FRAME_MS : 0;
-  const panelHolds = new Map(blocks.flatMap((b) => {
+  const panelHolds = new Map(stepping.flatMap((b) => {
     const old = was.rows.get(b.id);
     const isClosing = b.kind === "row" && !moved.has(b.id) && targetOf(b) === "closed";
     return old && isClosing && isPanelShown(old, b.id) ? [[b.id, now + panelFadeWaitMs(old) + LEAVE_FADE_MS]] : [];
   }));
-  const swaps = new Map(blocks.map((b) => {
+  const swaps = new Map(stepping.map((b) => {
     const old = moved.has(b.id) ? undefined : was.rows.get(b.id);
     const closingFrom = old?.track.state === "closing" && old.panelHeldUntil > now ? old.opened : null;
     const shown = closingFrom ? 0 : old ? panelShownOf(old, heightOf(panelId(b.id)) ?? 0, now) : 1;
@@ -15047,13 +15106,13 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     const from = closingFrom ?? old?.block;
     return [b.id, stepSwap(old?.swap ?? null, from, b, now, shown, isUnderAtRest, isInputTo(b.id))];
   }));
-  const closeHoldsUntil = Math.max(0, ...[...swaps.values()].map(swapWaitsUntil), ...blocks.map((b) => {
+  const closeHoldsUntil = Math.max(0, ...[...swaps.values()].map(swapWaitsUntil), ...stepping.map((b) => {
     const old = was.rows.get(b.id);
     const isStillClosing = old !== undefined && targetOf(b) === "closed";
     return panelHolds.get(b.id) ?? (isStillClosing ? old.panelHeldUntil : 0);
   }));
   const opensAfterClose = closeHoldsUntil - NEXT_FRAME_MS;
-  const opensRow = blocks.some((b) => {
+  const opensRow = stepping.some((b) => {
     const old = was.rows.get(b.id);
     return old !== undefined && targetOf(b) === "open" && targetOf(old.block) !== "open";
   });
@@ -15062,6 +15121,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
   const blockSwaps = new Map;
   const rows = new Map;
   const motion = new Map;
+  const resting = new Map;
   const isGliding = [...was.rows.values()].some((t) => t.glide !== null && now < t.glide.endsAt);
   const carriesReshape = new Set;
   const stepCtx = {
@@ -15077,7 +15137,7 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
     closeHoldsUntil,
     opensRow,
     was,
-    sizes,
+    sizes: noted.sizes,
     isInputTo,
     isPanelShown,
     panelHolds,
@@ -15091,8 +15151,17 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       carriesReshape.add(block.id);
     rows.set(block.id, res.tracked);
     motion.set(block.id, res.rowMotion);
+    return res;
   };
   for (const b of blocks) {
+    noted.start();
+    const rest = stillAtRest.get(b.id);
+    if (rest) {
+      rows.set(b.id, rest.tracked);
+      motion.set(b.id, rest.motion);
+      resting.set(b.id, rest);
+      continue;
+    }
     const isMoved = moved.has(b.id);
     const old = isMoved ? undefined : was.rows.get(b.id);
     const isBoxAtRest = old !== undefined && (old.glide === null || now >= old.glide.endsAt);
@@ -15115,9 +15184,14 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
       reshapesTo.set(b.id, b);
     const stepped = stepRow(old?.track, targetOf(drawn), now, isMoved || !isFirst && !wasDrawn.has(b.id));
     const track = closeAfterTurnBack(stepped, old, now);
-    if (track)
-      add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : old?.springId ?? null);
+    if (!track)
+      continue;
+    const { tracked, rowMotion } = add(drawn, track, old, isMoved ? `${b.id}${MOVED_TO}${now}` : old?.springId ?? null);
+    const nowResting = drawn === b && !isPageForming ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null;
+    if (nowResting)
+      resting.set(b.id, nowResting);
   }
+  noted.start();
   const lastDrawn = [];
   const leaving = new Set;
   for (const id of was.order) {
@@ -15149,11 +15223,13 @@ function moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES,
         motion.set(id, { ...m, reshapedFrom: null });
     }
   const counted = countLeavingLines(shown, rows, motion);
-  const drawn = isStarting ? counted.map((b) => heldForm(b, was, motion)) : counted;
-  const ends = [...rows.values()].flatMap((t) => [...trackedTimes(t), holdsUntil, closeHoldsUntil, opensAfterClose]).filter((at) => at > now);
+  const isUnchanged = (id) => stillAtRest.has(id) && stillAtRest.get(id)?.tracked === rows.get(id);
+  const drawn = isStarting ? counted.map((b) => isUnchanged(b.id) ? b : heldForm(b, was, motion)) : counted;
+  const steppingTimes = [...rows].flatMap(([id, t]) => stillAtRest.has(id) ? [] : trackedTimes(t));
+  const ends = [...steppingTimes, holdsUntil, closeHoldsUntil, opensAfterClose].filter((at) => at > now);
   return {
     blocks: drawn,
-    tracks: { rows, order: shown.map((b) => b.id), drawnAt: now },
+    tracks: { rows, order: shown.map((b) => b.id), drawnAt: now, resting },
     motion,
     nextAt: ends.length ? Math.min(...ends) : null
   };
