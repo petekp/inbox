@@ -1,5 +1,6 @@
 import type { Item, Ledger, Subject } from '../../types'
 import { isOpen } from '../domain/status-limits'
+import { goalBar } from './goal-bar'
 import { SUBJECT_MARKS } from './help'
 import { metMilestonesLine } from './status-goal-page'
 import type { GoalParts, MilestoneRow } from './status-goal-page'
@@ -157,11 +158,13 @@ export function buildGoalWithRows(args: {
       : { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount(p) + looseCount(m) }
   }
   const partOf = (n: number): PartSplit => underMilestones[n] ?? { open: [], closed: [], named: [], foldedOpen: [] }
+  const milestones = g.milestones.map((m, n) => withRows(m, partOf(n)))
 
   return {
     ...g,
     milestonesLine:
       g.isMet && g.milestones.every((m, n) => isSeenDone(m, partOf(n))) ? metMilestonesLine(g.milestones) : null,
-    milestones: g.milestones.map((m, n) => withRows(m, partOf(n))),
+    bar: goalBar(milestones, g.isMet),
+    milestones,
   }
 }

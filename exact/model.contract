@@ -112,6 +112,11 @@ shape StatusNote
   kind: string
   text: string
 
+shape StatusSegment
+  id: string
+  state: string
+  color: string
+
 shape StatusCountUnit
   id: string
   text: string
@@ -256,6 +261,10 @@ shape Inbox
   statusMarkColor: string
   statusHasGoal: bool
   statusIsMet: bool
+  statusSegments: StatusSegment[]
+  statusSegmentWidth: string
+  statusBarCount: string
+  statusBarLabel: string
   statusNotes: StatusNote[]
   statusHeadingActions: StatusAction[]
   statusActions: StatusAction[]

@@ -1,4 +1,6 @@
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
+import { BAR_COUNT_GAP_CELLS, SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells } from '../../core/view/goal-bar'
+import type { GoalBar, GoalSegment } from '../../core/view/goal-bar'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
@@ -29,7 +31,7 @@ import { cellWidth } from '../../core/domain/text'
 
 /**
  * A part of the goal's section on the Status page: its heading row with the goal's buttons, the goal's text with its
- * Now and Prev lines, the line that names a met goal's milestones, a blank line before a milestone with the
+ * progress bar and its Now and Prev lines, the line that names a met goal's milestones, a blank line before a milestone with the
  * path's line through it, the Later label, a milestone, or on the empty page Set a goal or its field.
  */
 export type GoalPart =
@@ -221,6 +223,23 @@ function headingLines(part: GoalPart & { is: 'heading' }, d: Draw, isSelected: b
   return [`${ruled(rule)}${keys[0]}`]
 }
 
+/**
+ * The goal's progress bar at column `at`, on the line under its text. It is sized for a met goal's narrower lines at all
+ * times, so the segments keep their size as the goal is met.
+ */
+function barLine(bar: GoalBar, at: number, { width, style: s }: Draw): string {
+  const cells = segmentCells(bar, width - PAGE_TEXT_AT - 1)
+  const paint = (x: GoalSegment) => (x.tone || x.state !== 'done' ? feedbackPaint(x.tone, s) : (t: string) => t)
+  const segments = bar.segments.map(x => paint(x)(SEGMENT_LINES[x.state].repeat(cells)))
+
+  return [
+    ' '.repeat(at),
+    segments.join(' '.repeat(SEGMENT_GAP_CELLS)),
+    ' '.repeat(BAR_COUNT_GAP_CELLS),
+    s.dim(bar.count),
+  ].join('')
+}
+
 export function drawGoalPart(part: GoalPart, d: Draw, isSelected: boolean): string[] {
   const { width, style: s } = d
   if (part.is === 'heading') return headingLines(part, d, isSelected)
@@ -237,7 +256,7 @@ export function drawGoalPart(part: GoalPart, d: Draw, isSelected: boolean): stri
 
     const notes = goalNotes(g).flatMap(n => at(n.kind === 'was' ? `${WAS_PREFIX}${n.text}` : n.text, s.dim))
 
-    return [...text, ...notes]
+    return [...text, ...(g?.bar ? [barLine(g.bar, textAt, d)] : []), ...notes]
   }
   if (part.is === 'milestone') return milestoneLines(part.row, d, isSelected)
   if (part.is === 'keys') return pageButtonLines({ id: GOAL_KEYS_ID, keys: part.keys }, d, isSelected, PAGE_MARK_AT)
