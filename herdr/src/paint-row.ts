@@ -15,7 +15,6 @@ import {
   LINE_HEIGHT,
   MARK_W,
   SOURCE_SHARE,
-  TEXT_PILL_PAD_X,
   faintOf,
   pressedFillOf,
   pressedOverOf,
@@ -29,7 +28,6 @@ import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
-import { isRowHoverable } from './paint-highlight'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
 import { markTintOf, titleColorOf } from './paint-title-tint'
 import { titleTextEl } from './paint-title-text'
@@ -68,7 +66,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .items_start()
     .when(hasTree, e => e.relative().child(trunkFadeEl(trunk)))
     .when(!r.isAtEdge, e => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark))
-    .child(titlePillEl(r, p, isPressable && isOpen, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
+    .child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p)))))
     .when(ageFit !== null, e => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p)))
     .when(!isSourceUnder, e =>
       e.children(sourceAgeEls(r, shown, swap, p, faint, false).map(a => unseenWhile(isMeasuring, a))),
@@ -104,11 +102,13 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .pr(EDGE - FILL_INSET)
     .py(padOf(r))
     .rounded(FILL_RADIUS)
-    .when(isRowHoverable(r, m), e =>
+    .when(isPressable, e =>
       e
         .when(!r.isSelected, h => h.hover(s => s.bg(t.hover)))
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
-        .on_click((e, cx) => (r.isCollapsed ? p.collapse(r.id, false, cx, e.modifiers.alt) : p.select(r.id, cx))),
+        .on_click((e, cx) =>
+          isOpen || r.isCollapsed ? p.collapse(r.id, isOpen, cx, e.modifiers.alt) : p.select(r.id, cx),
+        ),
     )
     .child(titleEl(r, p, line))
     .child(
@@ -129,25 +129,19 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     )
 }
 
+/** A row's title text, in the width its line has left. */
+const titleBoxEl = (r: RowBlock, text: Element): Element =>
+  h_flex().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text)
+
 /**
- * An open row's title text, which folds the row. Its fill reaches `TEXT_PILL_PAD_X` past the text on each side, with an
- * equal negative margin, so the text sits where it would, and its hit area is the fill. The mark and the age stay
- * outside it, as in the other looks.
+ * `el`, which keeps a press on it, spaces included, from the row around it: the row neither tints nor folds. A press
+ * stopped here never reaches the look, so this gives it the keys.
  */
-function titlePillEl(r: RowBlock, p: Paint, isPressable: boolean, text: Element): Element {
-  return h_flex()
-    .id(`title press ${r.id}`)
-    .flex_1()
-    .min_w(0)
-    .items_start()
-    .px(TEXT_PILL_PAD_X)
-    .mx(-TEXT_PILL_PAD_X)
-    .rounded(FILL_RADIUS)
-    .when(isPressable, e =>
-      e.active(s => s.bg(pressedFillOf(p.t))).on_click((e, cx) => p.collapse(r.id, true, cx, e.modifiers.alt)),
-    )
-    .child(text)
-}
+const ownPressEl = (el: Element, p: Paint): Element =>
+  el.on_mouse_down('left', (_e, cx) => {
+    cx.stop_propagation()
+    p.takeKeys(cx)
+  })
 
 /**
  * The widest forms an age takes in its first 99 minutes, as `shortAgo` writes it: "now", and two digits before "m",
@@ -218,7 +212,7 @@ function sourceAgeEls(
             .text_ellipsis_middle()
             .text_color(faint)
             .when(opens !== undefined, e =>
-              e
+              ownPressEl(e, p)
                 .hover(s => s.text_color(p.t.foreground))
                 .active(s => s.text_color(p.t.foreground))
                 .on_click((_e, cx) => {
@@ -291,7 +285,10 @@ function bodyEls(
     end = l.part
     const buttons = l.part === 'answers' ? answers : buttonOf(l.optionId)
 
-    return [...(warning ? [warning] : []), bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)]
+    const line = bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)
+    const isAnswerLine = l.optionId !== undefined || l.part === 'answers' || l.isOptionNote === true
+
+    return [...(warning ? [warning] : []), isAnswerLine ? ownPressEl(line, p) : line]
   })
 
   return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned }
@@ -355,7 +352,7 @@ function panelEl(
       ? [buttonsEl(actions, p, controlsX, isInert, followsAnswers, innerGap('buttons'), undefined, contentWidth(r, p))]
       : []),
     ...(from.field ? [fieldEl(from.field, p, controlsX, isInert, opening).pt(innerGap('field'))] : []),
-  ]
+  ].map(el => ownPressEl(el, p))
   const parts = [
     ...body.els,
     ...(warning ? [warning] : []),

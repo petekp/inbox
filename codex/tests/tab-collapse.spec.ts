@@ -7,6 +7,7 @@ import { makeServer } from '../src/server'
 import TAB_HTML from '../src/tab.html'
 import { fakeRunner, tempDir } from './helpers'
 import { pendingCheck } from './pending'
+import { builtTab } from './built-tab'
 import { task } from './row-actions-fixtures'
 
 test('the built tab closes the reply field of a row it collapses and keeps the draft, and two quick collapses stay collapsed whatever order the answers arrive in', async () => {
@@ -121,5 +122,70 @@ test('the built tab closes the reply field of a row it collapses and keeps the d
   } finally {
     await host.happyDOM.close()
     await handle.settled()
+  }
+})
+
+test('a click anywhere on an open row folds it, and one on its answers, its buttons, its reply field or a space between them does not', async () => {
+  const question = {
+    ...task().ledger.items[0]!,
+    kind: 'question' as const,
+    ask: 'Ship it today?',
+    context: 'The build passed an hour ago.',
+    options: ['Ship', 'Wait'],
+  }
+  const tab = await builtTab([question], {}, { isPressHeld: true })
+  const host = tab.document.defaultView!
+  const pause = () => new Promise<void>(resolve => setTimeout(resolve, PRESS_GUARD_MS + 50))
+  const find = (selector: string) => {
+    const found = tab.document.querySelector(selector)
+    assert.ok(found !== null, `${selector} is drawn`)
+    return found
+  }
+  const down = (selector: string) => find(selector).dispatchEvent(new host.Event('pointerdown', { bubbles: true }))
+  const up = (selector: string) =>
+    find(selector).dispatchEvent(new host.MouseEvent('click', { bubbles: true, detail: 1 }))
+  const click = (selector: string) => {
+    down(selector)
+    up(selector)
+  }
+  const isOpen = () => tab.document.querySelector('.row.selected') !== null
+  const reopen = async () => {
+    click('.row button.line')
+    assert.ok(isOpen(), 'a click on the folded row opens it')
+    await pause()
+  }
+  try {
+    await tab.until(isOpen)
+    await pause()
+    for (const whole of ['.row.selected', '.row.selected .context-line', '.row.selected button.line']) {
+      click(whole)
+      assert.ok(!isOpen(), `a click on ${whole} folds the row`)
+      await reopen()
+    }
+    for (const kept of [
+      '.row.selected .option-choice',
+      '.row.selected .option-note, .row.selected .option-button',
+      '.row.selected .actions',
+    ]) {
+      click(kept)
+      assert.ok(isOpen(), `a click on ${kept} leaves the row open`)
+    }
+    const reply = [...tab.document.querySelectorAll('button')].find(b => b.textContent === 'Reply')
+    assert.ok(reply !== undefined, 'Reply is drawn')
+    reply.click()
+    assert.ok(isOpen(), 'Reply leaves the row open')
+    click('.row.selected textarea')
+    assert.ok(isOpen(), 'a click in the field leaves the row open')
+    down('.row.selected textarea')
+    up('.row.selected .context-line')
+    assert.ok(isOpen(), 'a drag out of the field leaves the row open')
+    await pause()
+    const sent = tab.heldPresses()
+    click('.row.selected .option-button button')
+    await tab.until(() => tab.heldPresses() === sent + 1)
+    assert.match(find('.row.settled').textContent, /Ship it today\?·Ship/)
+    tab.releasePresses()
+  } finally {
+    await tab.close()
   }
 })

@@ -231,9 +231,10 @@
   background-color: var(--row-pressed);
   transition: none;
 }
-.row.selected > .content > .line:active {
-  border-radius: var(--fill-radius);
-  background-color: var(--row-pressed);
+/* An open row takes the press over the fill it draws as the current row, except from what keeps its own click, which
+   `OWN_CLICK` in `tab-list.tsx` names. */
+.row.selected:active:not(:has(:is(button:not(.line), a, textarea, .actions, .option-choice, .copy-box):active)) {
+  background-image: linear-gradient(var(--row-pressed), var(--row-pressed));
 }
 .still .row.collapsed:not(:active):hover {
   background-color: transparent;

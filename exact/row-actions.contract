@@ -1,4 +1,4 @@
-use InlineText from "./inline-text.contract"
+use SelectableText from "./inline-text.contract"
 use ActionPill from "./action-button.contract"
 use Button, Row from "./model.contract"
 
@@ -15,6 +15,7 @@ component RowActions
     isSendingRow: bool
     onChoose: action
     onLocal: action
+    onSelection: action
   derive buttons = optionsShown ? item.allActions : item.shownActions
   derive answers = optionsShown ? item.allOptions : item.options
   derive answerKeys = answers.map(option => option.button.key)
@@ -32,9 +33,9 @@ component RowActions
           if option.body.length > 0 or option.reason.length > 0
             column color="ink.supporting" padding-left=13 gap=2
               if option.body.length > 0
-                InlineText(parts=option.body)
+                SelectableText(para=`body-${option.id}`, parts=option.body, onSelection=onSelection)
               if option.reason.length > 0
-                InlineText(parts=option.reason)
+                SelectableText(para=`reason-${option.id}`, parts=option.reason, onSelection=onSelection)
       if followUps.length > 0
         row appearance="none" flex-wrap="wrap" align-items="center" gap=8 margin-left=(firstFollowUpQuiet ? -5 : answers.length > 0 ? -13 : 0)
           for a in followUps key=a.key

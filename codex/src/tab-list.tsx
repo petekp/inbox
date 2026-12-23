@@ -164,6 +164,18 @@ type LineForm = {
   isStatusUnder: boolean
 }
 
+/**
+ * What in an open row keeps its own click, spaces included, so a near miss on a button does not fold the row.
+ * `tab-css/rows.css` leaves the row untinted while one of these is held.
+ */
+const OWN_CLICK = 'button:not(.line), a, textarea, .actions, .option-choice, .copy-box'
+
+/** Whether the event started on something that keeps its own click. Its path still holds it after a redraw. */
+const isOnOwnClick = (e: Event) => e.composedPath().some(n => (n as Partial<Element>).matches?.(OWN_CLICK) === true)
+
+/** Whether the last press on a row started on something that keeps its own click. A drag out of it clicks the row. */
+let isPressedOnOwnClick = false
+
 export function ListRow({
   row,
   track,
@@ -268,16 +280,16 @@ export function ListRow({
   return (
     <div
       class={`row ${isSelected ? 'selected' : 'collapsed'}${isClosing ? ' closing' : ''}`}
-      onClick={isSelected ? undefined : e => onSelect(e.altKey, inputOf(e))}
+      onPointerDown={e => (isPressedOnOwnClick = isOnOwnClick(e))}
+      onClick={e => {
+        const by = inputOf(e)
+        const isKeptInRow = isOnOwnClick(e) || (by === 'click' && isPressedOnOwnClick)
+        if (!isSelected || !isKeptInRow) onSelect(e.altKey, by)
+      }}
     >
       {handle}
       <div class="content">
-        <button
-          type="button"
-          class="line"
-          aria-expanded={isSelected}
-          onClick={isSelected ? e => onSelect(e.altKey, inputOf(e)) : undefined}
-        >
+        <button type="button" class="line" aria-expanded={isSelected}>
           <span class="text parted">{textParts(!isSelected && !isClosing)}</span>
           {drawsClampedTitle ? (
             <span class="text parted short" aria-hidden="true">
@@ -371,7 +383,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
         </div>
       ))}
       {copied ? (
-        <div {...partAttrs(lines.length > 0 ? 'result' : actionsPart, 'copy')}>
+        <div class="copy-box" {...partAttrs(lines.length > 0 ? 'result' : actionsPart, 'copy')}>
           <div class="muted">Copy {copied.name} from here:</div>
           <textarea rows={3} readOnly value={copied.text} onFocus={e => e.currentTarget.select()} />
           <button

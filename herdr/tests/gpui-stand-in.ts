@@ -22,6 +22,7 @@ export type Painted = {
   isDisabled: boolean
   hasHover: boolean
   click: Handler | null
+  mouseDown: Handler | null
   keyDown: Handler | null
   /** What a pointer moving or a wheel scrolling over the node runs. */
   pointer: Handler | null
@@ -211,6 +212,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     isDisabled: false,
     hasHover: false,
     click: null,
+    mouseDown: null,
     keyDown: null,
     pointer: null,
     wheel: null,
@@ -256,6 +258,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'disabled') node.isDisabled = Boolean(first)
           if (key === 'hover') node.hasHover = true
           if (key === 'on_click') node.click = first as Handler
+          if (key === 'on_mouse_down') node.mouseDown = second as Handler
           if (key === 'on_key_down') node.keyDown = first as Handler
           if (key === 'on_mouse_move') node.pointer = first as Handler
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
@@ -456,12 +459,26 @@ export async function openPanel(built?: InboxClass) {
     modifiers: { shift: false, control: false, alt: false, platform: false, function: false },
   }
   const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}) => {
-    cx.isStopped = false
     const event = { ...PLAIN_CLICK, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
+    const reached = mouseDown(target)
+    cx.isStopped = false
     for (let at: Painted | null = target; at !== null && !cx.isStopped; at = at.parent) {
       at.field?.focus()
       at.click?.(event, cx)
+      if (at === reached) break
     }
+  }
+  /** The last node a mouse down on `target` reaches, above which no node tints or clicks. */
+  const mouseDown = (target: Painted): Painted => {
+    cx.isStopped = false
+    let at = target
+    at.mouseDown?.(PLAIN_CLICK, cx)
+    while (!cx.isStopped && at.parent !== null) {
+      at = at.parent
+      at.mouseDown?.(PLAIN_CLICK, cx)
+    }
+
+    return at
   }
 
   const press = (key: string, root = paint()) => {
@@ -489,5 +506,5 @@ export async function openPanel(built?: InboxClass) {
 
   const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
 
-  return { panel, paint, click, press, settle, measure, publish, run, cx }
+  return { panel, paint, mouseDown, click, press, settle, measure, publish, run, cx }
 }

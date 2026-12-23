@@ -1,6 +1,7 @@
 import { expect, setSystemTime, test } from 'bun:test'
 
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
+import { isOpenRow } from '../src/blocks'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { NOW } from './fixtures'
 import { allOf, focusTerminal, giveKeysElsewhere, keysHolder, openPanel, typeIn } from './gpui-stand-in'
@@ -15,6 +16,15 @@ const idsOf = (root: Painted, prefix: string) =>
   allOf(root).flatMap(n => (n.id?.startsWith(prefix) && n.click ? [n.id] : []))
 
 const byId = (root: Painted, id: string) => allOf(root).find(n => n.id === id)
+
+function openRowWithReply(panel: Awaited<ReturnType<typeof openPanel>>): string {
+  const offersReply = (id: string) => allOf(byId(panel.paint(), id)!).some(n => n.label === 'Reply')
+
+  return idsOf(panel.paint(), 'row ').find(id => {
+    if (!offersReply(id)) panel.click(byId(panel.paint(), id)!)
+    return offersReply(id)
+  })!
+}
 
 async function reach(path: string[]) {
   const panel = await openPanel()
@@ -103,10 +113,7 @@ test('a press on a row with a status line above its buttons keeps the buttons on
 
 test('a typed reply waits with its session while the panel follows another terminal, and comes back with it', async () => {
   const panel = await openPanel()
-  const rowId = idsOf(panel.paint(), 'row ').find(id => {
-    panel.click(byId(panel.paint(), id)!)
-    return allOf(byId(panel.paint(), id)!).some(n => n.label === 'Reply')
-  })!
+  const rowId = openRowWithReply(panel)
   const pressReply = () => panel.click(allOf(byId(panel.paint(), rowId)!).find(n => n.label === 'Reply')!)
   pressReply()
   typeIn(panel.panel.input!.state, 'Ran it and it passed')
@@ -116,17 +123,14 @@ test('a typed reply waits with its session while the panel follows another termi
   focusTerminal('t1')
   panel.paint()
   await panel.settle()
-  panel.click(byId(panel.paint(), rowId)!)
+  expect(openRowWithReply(panel)).toBe(rowId)
   pressReply()
   expect(panel.panel.input?.state.value()).toBe('Ran it and it passed')
 })
 
 test('a reply sent before the panel follows another terminal is still out when it comes back, so its confirmation can drop the draft', async () => {
   const panel = await openPanel()
-  const rowId = idsOf(panel.paint(), 'row ').find(id => {
-    panel.click(byId(panel.paint(), id)!)
-    return allOf(byId(panel.paint(), id)!).some(n => n.label === 'Reply')
-  })!
+  const rowId = openRowWithReply(panel)
   panel.click(allOf(byId(panel.paint(), rowId)!).find(n => n.label === 'Reply')!)
   typeIn(panel.panel.input!.state, 'Ran it and it passed')
   pastGuard()
@@ -144,18 +148,70 @@ test('a reply sent before the panel follows another terminal is still out when i
 
 test('a click on an open row’s title collapses it and closes its reply field, and the draft is there once it expands', async () => {
   const panel = await openPanel()
-  const rowId = idsOf(panel.paint(), 'row ').find(id => {
-    panel.click(byId(panel.paint(), id)!)
-    return allOf(byId(panel.paint(), id)!).some(n => n.label === 'Reply')
-  })!
+  const rowId = openRowWithReply(panel)
   const pressReply = () => panel.click(allOf(byId(panel.paint(), rowId)!).find(n => n.label === 'Reply')!)
   pressReply()
   typeIn(panel.panel.input!.state, 'Ran it and it passed')
   pastGuard()
-  panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title press '))!)
+  panel.click(byId(panel.paint(), rowId.replace(/^row /, 'title text '))!)
   expect(panel.panel.page.ui.typing).toBeNull()
   expect(allOf(byId(panel.paint(), rowId)!).some(n => n.label === 'Reply')).toBe(false)
   panel.click(byId(panel.paint(), rowId)!)
   pressReply()
   expect(panel.panel.input?.state.value()).toBe('Ran it and it passed')
+})
+
+test('a click anywhere on an open row folds it, and a press on its buttons, answers, field or the spaces between them reaches nothing around them', async () => {
+  const panel = await openPanel()
+  const rowId = openRowWithReply(panel)
+  const isOpen = () => {
+    panel.paint()
+    return panel.panel.drawn.blocks.some(b => b.kind === 'row' && `row ${b.id}` === rowId && isOpenRow(b))
+  }
+  const row = () => byId(panel.paint(), rowId)!
+  const nodeOf = (isIt: (n: Painted) => boolean) => allOf(row()).find(isIt)!
+  const button = (label: string) => () => nodeOf(n => n.label === label)
+  const gapBesideButtons = () => button('Reply')().parent!
+  const field = () => nodeOf(n => n.field !== null)
+  const open = () => {
+    pastGuard()
+    if (!isOpen()) panel.click(row())
+    pastGuard()
+  }
+
+  for (const whole of [row, () => nodeOf(n => n.id === rowId.replace(/^row /, 'title text '))]) {
+    open()
+    panel.click(whole())
+    expect(isOpen()).toBe(false)
+  }
+  open()
+  const kept = (target: () => Painted) => {
+    const node = target()
+    const reached = panel.mouseDown(node)
+    expect(allOf(reached).some(n => n.id === rowId)).toBe(false)
+    panel.click(target())
+    expect(isOpen()).toBe(true)
+  }
+  kept(gapBesideButtons)
+  panel.click(button('Reply')())
+  kept(field)
+  kept(() => button('Send')().parent!)
+  expect(panel.panel.input).not.toBeNull()
+
+  const answerOf = () => {
+    for (const block of panel.panel.drawn.blocks) {
+      if (block.kind !== 'row') continue
+      const label = block.buttons.find(b => b.isOption)?.label
+      if (label !== undefined) return { id: `row ${block.id}`, label }
+    }
+    throw new Error('no row with answers')
+  }
+  const answer = answerOf()
+  pastGuard()
+  panel.click(byId(panel.paint(), answer.id)!)
+  const option = () => allOf(byId(panel.paint(), answer.id)!).find(n => n.label?.includes(answer.label))!
+  for (const nearAnswer of [option(), option().parent!]) {
+    const reached = panel.mouseDown(nearAnswer)
+    expect(allOf(reached).some(n => n.id === answer.id)).toBe(false)
+  }
 })
