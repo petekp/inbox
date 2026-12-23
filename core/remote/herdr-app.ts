@@ -6,7 +6,7 @@ import type { EnvelopeSource } from './herdr-envelope'
 import { withDrawnPrData } from './herdr-pr-data'
 import { fileTime, isLookFile, isPressFile, isPrsShownFile, isStatusShownFile, pressFile } from './herdr-press-file'
 import { withCollapse } from '../view/collapse'
-import { missingCheck } from '../view/press-preconditions'
+import { pressFileProblem } from '../view/press-preconditions'
 import type { HerdrFile } from './herdr-press-file'
 import { startPress } from '../runtime/host-press'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
@@ -440,7 +440,7 @@ async function applyHerdrFile<S extends Session>(
     await host.update(s => withCollapse(s, row, isCollapsed, at))
     return finished(LOOK_OUTCOME)
   }
-  const missing = missingCheck(file.press, file.when ?? [])
+  const missing = pressFileProblem(file)
   if (missing !== null) {
     await host.update(s => ({ ...s, lastHerdrPress: { id: file.id, outcome: 'refused', why: missing } }))
     return finished({ ...LOOK_OUTCOME, error: missing })

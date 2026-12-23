@@ -98,7 +98,7 @@ export function rowVersion(s: RowSource, id: string): string {
 
 /**
  * Why a press must not run, as its row reads it, from the first of `when` that no longer holds on the saved session
- * `s` at `now`, or null when all hold. A PR head check passes while the saved view has no head.
+ * `s` at `now`, or null when all hold. A PR head check fails while the saved view has no head.
  */
 export function refusal(
   s: RowSource & Pick<Session, 'prViews'>,
@@ -110,7 +110,9 @@ export function refusal(
       return 'This changed before your press. Nothing was sent.'
     if (c.kind === 'pr-head-sha') {
       const pr = s.prViews.views[c.ref]
-      if (pr?.headSha !== undefined && pr.headSha !== c.sha)
+      if (pr && pr.headSha === undefined)
+        return `The commit of ${prName(c.ref, pr.number)} is not known. Nothing was sent. Refresh the PRs tab, then press again.`
+      if (pr && pr.headSha !== c.sha)
         return `${capitalized(prName(c.ref, pr.number))} has new commits since you pressed. Nothing was sent.`
     }
     if (c.kind === 'expires-at' && now >= c.at) return 'This press is too old to run. Nothing was sent.'

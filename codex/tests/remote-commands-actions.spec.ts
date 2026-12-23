@@ -293,6 +293,53 @@ for (const [press, pr] of PRESSES) {
   })
 }
 
+const READY_PR: PrView = {
+  ...DRAWN_PR,
+  mergeable: 'MERGEABLE',
+  reviewDecision: 'APPROVED',
+  checks: [PASSED],
+  threads: [],
+}
+const MERGE: PrPress = { action: 'pr-merge', ref: FIX_REF }
+
+async function mergeOf(drawn: PrView, read: Partial<PrView> = {}) {
+  const f = fixture()
+  await f.host.update(s => withPr(s, drawn))
+  f.host.refreshPrs = async () => {
+    const fetchedAt = await f.host.now()
+    await f.host.update(s => withPr(s, { ...drawn, ...read, fetchedAt }))
+  }
+  const command: RemoteCommand = {
+    ...f.command(),
+    press: MERGE,
+    expected: await remoteRowDigest(f.state(), pressRowId(MERGE)),
+  }
+  await f.run(command)
+
+  return { receipt: await f.receipt(command.id), delivered: f.delivered }
+}
+
+test('a merge command sends a merge of the commit its viewer saw', async () => {
+  const { receipt, delivered } = await mergeOf(READY_PR)
+  assert.equal(receipt?.state, 'applied')
+  assert.equal(delivered.length, 1)
+  assert.match(delivered[0] ?? '', /--match-head-commit a1/)
+})
+
+test('a merge command is refused when the PR has no known commit, or has a new one', async () => {
+  const { headSha: _head, ...unknown } = READY_PR
+  for (const [drawn, read, state, why] of [
+    [unknown, {}, 'refused', /does not name the commit to merge/],
+    [unknown, { headSha: 'b2' }, 'refused', /does not name the commit to merge/],
+    [READY_PR, { headSha: 'b2' }, 'stale', /changed before the action/],
+  ] as [PrView, Partial<PrView>, string, RegExp][]) {
+    const { receipt, delivered } = await mergeOf(drawn, read)
+    assert.equal(receipt?.state, state)
+    assert.match(receipt?.error ?? '', why)
+    assert.deepEqual(delivered, [])
+  }
+})
+
 const LONG_COMMENT = `Guard the read.\n\n${'Check the value first. '.repeat(70)}`
 const ADDRESS: PrPress = { action: 'thread-address', ref: FIX_REF, thread: WAITING.id }
 const COMMENT_EDITS: [string, string, 'applied' | 'stale'][] = [

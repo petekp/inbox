@@ -19,7 +19,9 @@ import type { PressHost, PressOutcome } from '../runtime/host-press'
 import { startPress } from '../runtime/host-press'
 import { pressOn } from '../runtime/session-presses'
 import { NO_HOLDS } from '../view/timing'
-import { canonical, PRESS_LIFETIME_MS, rowFields, rowVersion } from '../domain/preconditions'
+import { drawnPreconditions, drawnVersions, missingCheck } from '../view/press-preconditions'
+import { canonical, PRESS_LIFETIME_MS, refusal, rowFields, rowVersion } from '../domain/preconditions'
+import type { Precondition } from '../domain/preconditions'
 
 export type RemoteCommand = {
   format: 2
@@ -83,6 +85,18 @@ async function matchesRow(s: Session, command: RemoteCommand): Promise<boolean> 
     command.expected === (await remoteRowDigest(held, id))
 
   return (await matches(s)) || (isPrRowId(id) && (await matches(withDrawnPrData(s))))
+}
+
+/**
+ * What a command's press checks when it applies, besides `expected`: Merge, that the PR's head is still the one in `s`,
+ * the session `expected` matched, or why it must not run when `s` holds no head for that PR.
+ */
+function headCheck(s: Session, press: RowPress | PrPress): { when: Precondition[] } | { missing: string } {
+  if (!isPrPress(press)) return { when: [] }
+  const when = drawnPreconditions({ drawnVersions: drawnVersions(s, [], Object.values(s.prViews.views)) }, press)
+  const missing = missingCheck(press, when)
+
+  return missing === null ? { when } : { missing }
 }
 
 /**
@@ -326,6 +340,16 @@ export async function startRemoteCommand<S extends Session>(
       ...rejected(record.error ?? 'This command was already accepted; its outcome is retained.'),
       note: record.state === 'stale' ? 'stale' : null,
     })
+  const head = headCheck(s, command.press)
+  if ('missing' in head) {
+    await store.update(log => {
+      const c = log.commands[command.id]
+      return c?.state === 'accepted'
+        ? withRecord(log, command.id, { ...c, state: 'refused', error: head.missing })
+        : log
+    })
+    return done({ ...rejected(head.missing), isUnconfirmed: false })
+  }
   let executing = false
   await store.update(log => {
     const c = log.commands[command.id]
@@ -377,12 +401,14 @@ export async function startRemoteCommand<S extends Session>(
   const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity)
   const expires = { kind: 'expires-at' as const, at: deadline }
   const holds = { ...NO_HOLDS, shownSince: now }
-  const started = await startPress(stamped, command.press, false, holds, command.id, [expires]).catch(
+  const started = await startPress(stamped, command.press, false, holds, command.id, [...head.when, expires]).catch(
     (error: unknown) => failed(error),
   )
   if (becameStale)
     return done(await settled(host, store, command, staleOutcome('This item changed before the action.')))
   if (!('finish' in started)) return done(await settled(host, store, command, started))
+  const moved = started.effects === null ? refusal(await host.read(), head.when, now) : null
+  if (moved !== null) return done(await settled(host, store, command, staleOutcome(moved)))
   const finish = async () => settled(host, store, command, await started.finish().catch(failed))
   const isHeldUntilRun =
     host.isDeliveryHeldUntilRun === true && (started.effects?.some(e => e.kind === 'send') ?? false)

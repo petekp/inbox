@@ -12,6 +12,7 @@ import { memoryViewerStores } from '../core/runtime/remote-viewers'
 import { recorded } from '../core/runtime/session-presses'
 import type { PrPress } from '../core/view/pr-press'
 import { memoryCommandStore } from './memory-command-store'
+import type { PrView } from '../types'
 import { fakeHost } from './session-fake-host'
 import { BLOCKED_PR, FIX_REF } from './session-helpers'
 
@@ -88,6 +89,47 @@ test('an answer, a reply or a merge in the local press folder is refused when it
 
     expect([outcomes, delivered, after.ledger]).toEqual([['refused'], [], before.ledger])
   }
+})
+
+test('an answer, a reply or a merge that a file says already ran is refused, whatever checks it names', async () => {
+  const ran = ({ id, version }: Asked): Case[] => {
+    const changed = { ...version, version: '0' } as Precondition
+    const moved = { ...HEAD, sha: 'b2' } as Precondition
+    const cases: [Case['press'], Precondition[]][] = [
+      [{ action: 'answer', id, option: 'Redis' }, [changed, version]],
+      [{ action: 'type', id, text: 'Use Redis' }, [changed, version]],
+      [{ action: 'pr-merge', ref: FIX_REF }, [moved, HEAD]],
+    ]
+    return cases.flatMap(([press, checks]) =>
+      [undefined, ...checks.map(c => [c])].map(when => ({ press, when, result: { error: null } })),
+    )
+  }
+  for (const c of ran(await askedHost())) {
+    const { host, delivered } = await askedHost()
+    const before = await host.read()
+    const outcomes: LocalPressOutcome['outcome'][] = []
+    await startHerdrFile(host, fileOf(c, await host.now()), 's1')
+    await startLocalPress(host, fileOf(c, await host.now()), (_, o) => void outcomes.push(o.outcome))
+    const after = await host.read()
+
+    expect([after.lastHerdrPress?.outcome, outcomes, delivered]).toEqual(['refused', ['refused'], []])
+    expect([after.ledger, after.lastActions]).toEqual([before.ledger, before.lastActions])
+  }
+})
+
+test('a merge that names a commit is refused while the session knows none for the PR', async () => {
+  const merge: Case = { press: { action: 'pr-merge', ref: FIX_REF }, when: [HEAD] }
+  const { host, delivered } = await askedHost()
+  await host.update(s => {
+    const { headSha: _head, ...pr } = s.prViews.views[FIX_REF] ?? BLOCKED_PR
+    const ready: PrView = { ...pr, mergeable: 'MERGEABLE', reviewDecision: 'APPROVED', checks: [] }
+    return { ...s, prViews: { ...s.prViews, views: { [FIX_REF]: ready } } }
+  })
+  const outcomes: LocalPressOutcome['outcome'][] = []
+  await startHerdrFile(host, fileOf(merge, await host.now()), 's1')
+  await startLocalPress(host, fileOf(merge, await host.now()), (_, o) => void outcomes.push(o.outcome))
+
+  expect([(await host.read()).lastHerdrPress?.outcome, outcomes, delivered]).toEqual(['refused', ['stale'], []])
 })
 
 test('an answer and a reply that name their row’s version are applied from both press folders', async () => {
