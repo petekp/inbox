@@ -12,6 +12,7 @@ import { NO_HOLDS } from '../../core/view/timing'
 import type { RowBlock } from '../src/blocks'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { placesOn } from '../src/place'
+import { RowClock } from '../src/row-clock'
 import { ScopeController } from '../src/scope-controller'
 import { allOf, copyPlace, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -288,14 +289,14 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
       view: scoped,
       tab: 'needsYou',
       selectedKey: `scoped:${sDom.sessionKey}/i1`,
-      now,
+      clock: new RowClock(now),
       lookup: () => undefined,
     }).blocks,
     ...drawScopedScreen({
       view: scoped,
       tab: 'findings',
       selectedKey: `scoped:${sDom.sessionKey}/f1`,
-      now,
+      clock: new RowClock(now),
       lookup: () => undefined,
     }).blocks,
   ]
@@ -317,7 +318,7 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
     view: scoped,
     tab: 'needsYou',
     selectedKey: `scoped:${sDom.sessionKey}/session`,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   expect(
@@ -329,7 +330,7 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
     view: scoped,
     tab: 'needsYou',
     selectedKey: `scoped:${sDom.sessionKey}/dialog:1`,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   expect(

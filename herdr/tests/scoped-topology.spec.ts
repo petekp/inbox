@@ -5,6 +5,7 @@ import { buildSessionTree, sessionModeOf } from '../../core/domain/session-tree'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider } from '../src/herdr-provider'
+import { RowClock } from '../src/row-clock'
 
 test('HerdrProvider honors fleet.parent and regroups domain delegates under a live restarted coordinator', () => {
   const now = 10_000
@@ -223,7 +224,7 @@ test('HerdrProvider handles meta-coordinator roles, no cross-machine fleet.domai
     view,
     tab: 'needsYou',
     selectedKey: null,
-    now,
+    clock: new RowClock(now),
     lookup: k => provider.entryOf(k),
   })
   const row = drawn.blocks.find(b => b.kind === 'row')
@@ -360,7 +361,7 @@ test('Herdr open-ended asks offer Go to terminal, and Findings show ancestor lin
     view,
     tab: 'needsYou',
     selectedKey: null,
-    now,
+    clock: new RowClock(now),
     lookup: k => provider.entryOf(k),
   })
   const askRow = asksDraw.blocks.find(b => b.kind === 'row')
@@ -372,7 +373,7 @@ test('Herdr open-ended asks offer Go to terminal, and Findings show ancestor lin
     view,
     tab: 'findings',
     selectedKey: null,
-    now,
+    clock: new RowClock(now),
     lookup: k => provider.entryOf(k),
   })
   const findRow = findsDraw.blocks.find(b => b.kind === 'row')
@@ -385,7 +386,13 @@ test('Herdr open-ended asks offer Go to terminal, and Findings show ancestor lin
     ['Dismiss', 'x'],
   ])
 
-  const prsDraw = drawScopedScreen({ view, tab: 'prs', selectedKey: null, now, lookup: k => provider.entryOf(k) })
+  const prsDraw = drawScopedScreen({
+    view,
+    tab: 'prs',
+    selectedKey: null,
+    clock: new RowClock(now),
+    lookup: k => provider.entryOf(k),
+  })
   const prButtonsOf = (title: string) => {
     const block = prsDraw.blocks.find(b => b.kind === 'pr' && b.title === title)
     return block?.kind === 'pr' ? block.buttons.map(b => [b.label, b.hotkey ?? null]) : []

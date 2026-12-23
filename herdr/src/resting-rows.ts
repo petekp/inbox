@@ -1,3 +1,4 @@
+import { blockText } from './block-text'
 import type { Block } from './blocks'
 import type { RowMotion } from './block-motion'
 import type { Sizes } from './heights'
@@ -60,7 +61,7 @@ export function stillResting(
     const row = was.resting.get(b.id)
     const isAsKept = row !== undefined && was.rows.get(b.id) === row.tracked
     if (!isAsKept || moved.has(b.id)) continue
-    const isSameBlock = JSON.stringify(b) === row.text
+    const isSameBlock = blockText(b) === row.text
     if (isSameBlock && hasSameSizes(row.reads, sizes)) resting.set(b.id, row)
   }
 
@@ -84,7 +85,7 @@ export function restingRow(
     isSameTrack(tracked, last) &&
     trackedTimes(tracked).every(at => at <= now)
   if (!isSettled) return null
-  const text = JSON.stringify(tracked.block)
+  const text = blockText(tracked.block)
 
-  return JSON.stringify(last.block) === text ? { text, reads, tracked, motion } : null
+  return blockText(last.block) === text ? { text, reads, tracked, motion } : null
 }

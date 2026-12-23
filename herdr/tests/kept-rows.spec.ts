@@ -1,0 +1,368 @@
+import { expect, test } from 'bun:test'
+
+import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { demoSession } from '../../core/view/demo'
+import { emptySession } from '../../core/view/session-files'
+import { SETTLED_MS } from '../../core/view/timing'
+import type { Session } from '../../types'
+import type { Button } from '../src/blocks'
+import type { HerdrTerminalRecord } from '../src/herdr-provider'
+import { placesOn } from '../src/place'
+import { RESUME_ALL_ID } from '../src/resume-all'
+import { RowClock } from '../src/row-clock'
+import type { RowInputs, RowSession } from '../src/row-inputs'
+import { rowsFor, type RowsDraw } from '../src/scope-draw'
+import { sessionsAt } from '../src/scope'
+import type { ScopeContext } from '../src/scope-context'
+import { ScopeController } from '../src/scope-controller'
+import { AGENT, NOW } from './fixtures'
+import { NO_WAIT } from './host-tasks'
+import { groupScope } from './list-on'
+
+const LEAD = 'herdr:local:lead'
+const WORKER = 'herdr:local:worker'
+const HALTED = 'herdr:local:halted'
+const ROW = `scoped:${WORKER}/d13`
+
+function frozen<T>(value: T, seen = new Set<unknown>()): T {
+  if (typeof value !== 'object' || value === null || seen.has(value)) return value
+  seen.add(value)
+  for (const part of value instanceof Map ? value.values() : Object.values(value)) frozen(part, seen)
+  return Object.freeze(value)
+}
+
+const shownBy = ({ read: _, ...shown }: RowsDraw) => shown
+
+const stopped = (): Session => ({
+  ...emptySession(),
+  stop: {
+    kind: 'api-error',
+    apiError: { cause: 'overloaded', text: null },
+    detail: 'overloaded_error',
+    resets: null,
+    at: NOW - 3000,
+  },
+})
+
+async function world(isGroup: boolean) {
+  const files = new Map<string, string>()
+  const publish = (id: string, session: Session, changes = {}) =>
+    files.set(
+      `/app/inbox/sessions/${id}.json`,
+      JSON.stringify({
+        ...herdrEnvelope(
+          {
+            host: 'claude-code',
+            agent: AGENT,
+            sessionId: id,
+            terminal: `t-${id}`,
+            writtenAt: NOW,
+            remoteActions: [...REMOTE_ACTIONS],
+          },
+          session,
+        ),
+        ...changes,
+      }),
+    )
+  publish('lead', demoSession(NOW, AGENT))
+  publish('worker', demoSession(NOW, AGENT))
+  publish('halted', stopped())
+  const calls = {
+    appHome: () => '/app',
+    home: () => '/home',
+    readTextFile: async (path: string) => files.get(path) ?? null,
+    writeTextFile: async () => null,
+    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+  }
+  const disk = { refusal: null as string | null }
+  const io = {
+    now: () => NOW,
+    random: () => 0.25,
+    write: async () => disk.refusal,
+    isGone: async () => false,
+    claim: async () => true,
+    wake: async () => undefined,
+  }
+  const tasks: Promise<void>[] = []
+  const cx: ScopeContext = {
+    notify() {},
+    sleep: async () => undefined,
+    spawn: body => void tasks.push(body(cx)),
+    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
+  }
+  const controller = new ScopeController(placesOn(calls, io, () => io))
+  controller.init(false, () => true, cx)
+  const terminals = new Map<string, HerdrTerminalRecord>(
+    ['lead', 'worker', 'halted'].map(id => [
+      id,
+      {
+        address: `t-${id}`,
+        labels: {
+          [SESSION_LABEL]: id,
+          [HOME_LABEL]: '/app',
+          'inbox.title': id,
+          ...(id !== 'lead' && { 'fleet.parent': 't-lead' }),
+        },
+        program: { name: 'Claude Code', shell: false },
+        state: 'live',
+        report: { app: 'claude-code' },
+      },
+    ]),
+  )
+  const sync = () => controller.syncTerminals([...terminals.values()], true, cx, NOW)
+  const read = () => controller.provider.refresh(NO_WAIT, false, NOW)
+  sync()
+  await read()
+
+  const scope = isGroup ? groupScope(LEAD) : ({ kind: 'all' } as const)
+  const list = isGroup ? controller.groupOf(LEAD) : controller.all
+  const at = { now: NOW, followedKey: null as string | null }
+  const sessions = () => sessionsAt(controller.provider, at.followedKey, at.now)
+  const draw = () => {
+    const rows = list.draw(sessions(), scope, at.now)
+    frozen(rows.view)
+    frozen(rows.blocks)
+    list.drew(rows)
+    return rows
+  }
+  const inputs = () => list.inputsFor(sessions(), scope)
+  const fresh = () => rowsFor(null, inputs(), at.now)
+  const buttonOn = (rowId: string, label: string): Button => {
+    list.selectRow(rowId, cx)
+    const block = draw().blocks.find(b => b.id === rowId)
+    const button = block?.kind === 'row' ? block.buttons.find(b => b.label === label) : undefined
+    if (!button) throw new Error(`expected ${label} on ${rowId}`)
+    return button
+  }
+  const prRow = (): string => {
+    const pr = draw().blocks.find(b => b.kind === 'pr')
+    if (!pr) throw new Error('expected a PR')
+    return pr.id
+  }
+  const press = async (button: Button, hostActions = {}) => {
+    list.handleButton(button, cx, hostActions)
+    await Promise.all(tasks)
+  }
+  const terminal = (id: string, changes: (t: HerdrTerminalRecord) => HerdrTerminalRecord) => {
+    const was = terminals.get(id)
+    if (was) terminals.set(id, changes(was))
+    sync()
+  }
+
+  return {
+    at,
+    buttonOn,
+    controller,
+    cx,
+    disk,
+    draw,
+    fresh,
+    inputs,
+    list,
+    prRow,
+    press,
+    publish,
+    read,
+    sync,
+    terminal,
+    terminals,
+  }
+}
+
+type World = Awaited<ReturnType<typeof world>>
+
+const CHANGES: [string, (w: World) => unknown][] = [
+  ['every section opens', w => w.list.toggleAllFolds(w.cx)],
+  ['a row is selected', w => w.list.selectRow(ROW, w.cx)],
+  ['the selected row collapses', w => w.list.toggleCollapse(ROW, w.cx)],
+  ['a reply field opens', async w => w.press(w.buttonOn(ROW, 'Reply'))],
+  ['words are typed', w => w.list.editDraft(ROW, 'Ship it', w.cx)],
+  ['the reply field closes', w => w.list.closeField(false, w.cx)],
+  [
+    'an open the look ran has ended',
+    w => {
+      const part = { kind: 'open' as const, name: 'the page', isCommand: false, error: null }
+      w.list.localResults.set(w.prRow(), { state: 'done', parts: [part], at: w.at.now })
+    },
+  ],
+  ['the result of the open has shown its time', w => (w.at.now += SETTLED_MS)],
+  [
+    'a press is refused',
+    async w => {
+      w.disk.refusal = 'The disk is full.'
+      await w.press(w.buttonOn(ROW, 'Explain'))
+      w.disk.refusal = null
+    },
+  ],
+  ['a press shows an error', w => w.list.pressErrors.set(ROW, 'This item is no longer open.')],
+  ['a press goes out', w => w.press(w.buttonOn(ROW, 'Dismiss'))],
+  ['the look follows a terminal', w => (w.at.followedKey = WORKER)],
+  ['a minute passes', w => (w.at.now += 60_000)],
+  [
+    'a session is read again',
+    async w => {
+      w.publish('worker', stopped())
+      await w.read()
+    },
+  ],
+  [
+    'a session stops taking presses',
+    async w => {
+      w.publish('worker', demoSession(NOW, AGENT), { isNotTakingPresses: true })
+      await w.read()
+    },
+  ],
+  [
+    'a terminal gets another name',
+    w => w.terminal('worker', t => ({ ...t, labels: { ...t.labels, 'inbox.title': 'Night build' } })),
+  ],
+  ['a session ends', w => w.terminal('worker', t => ({ ...t, program: { name: 'zsh', shell: true } }))],
+  ['a terminal closes', w => (w.terminals.delete('halted'), w.sync())],
+]
+
+for (const isGroup of [false, true])
+  test(`${isGroup ? 'Group' : 'All'} keeps its rows while nothing changes, and draws what a fresh build would after each change`, async () => {
+    const w = await world(isGroup)
+    w.draw()
+    for (const [name, change] of CHANGES) {
+      const before = w.draw()
+      expect([name, w.draw() === before]).toEqual([name, true])
+      await change(w)
+      const after = w.draw()
+      expect([name, shownBy(after)]).toEqual([name, shownBy(w.fresh())])
+      expect([name, Bun.deepEquals(shownBy(after), shownBy(before))]).toEqual([name, false])
+    }
+  })
+
+test('a session record changed in place redraws its rows', async () => {
+  const w = await world(false)
+  w.draw()
+  const entry = w.controller.provider.entryOf(HALTED)
+  if (!entry) throw new Error('expected the stopped session')
+  const before = w.draw()
+  w.terminal('halted', t => ({ ...t, address: 't-moved' }))
+  expect(w.controller.provider.entryOf(HALTED)).toBe(entry)
+  const moved = w.draw()
+  expect(moved).not.toBe(before)
+  expect(shownBy(moved)).toEqual(shownBy(w.fresh()))
+  expect(JSON.stringify([...moved.drawn.actions.values()])).toContain('t-moved')
+})
+
+type Compared = Omit<RowInputs, 'tree' | 'lastRowIds' | 'sessions'>
+type Changes<T> = { [K in keyof T]-?: (value: T[K]) => T[K] }
+
+const INPUT_CHANGES: Changes<Compared> = {
+  scope: () => groupScope(LEAD),
+  listed: listed => ({ ...listed, summaries: listed.summaries.slice(1) }),
+  followedKey: () => WORKER,
+  selectedKey: () => ROW,
+  typing: () => ROW,
+  collapsedRows: rows => new Set([...rows, ROW]),
+  expandedFolds: folds => new Set([...folds, 'closed']),
+  pressErrors: errors => new Map([...errors, [ROW, 'This item is no longer open.']]),
+  localResults: results => new Map([...results, [ROW, { state: 'done', parts: [], at: NOW }]]),
+  drafts: drafts => new Map([...drafts, [ROW, 'Ship it']]),
+  resumeAll: resumeAll => ({ ...resumeAll, isIdle: false }),
+}
+
+const LISTED_CHANGES: Changes<RowInputs['listed']> = {
+  summaries: summaries => summaries.slice(1),
+  degraded: degraded => [...degraded, ...degraded, { machine: 'm', reason: 'unreachable' }] as typeof degraded,
+  unread: unread => [...unread, ...unread, WORKER] as typeof unread,
+}
+
+const SESSION_CHANGES: Changes<Omit<RowSession, 'queue'>> = {
+  terminal: () => 't-moved',
+  machine: () => 'm2',
+  ended: ended => !ended,
+  held: held => ({ ...held }),
+  readable: () => null,
+  view: () => null,
+  summary: summary => ({ ...summary }),
+}
+
+const QUEUE_CHANGES: Changes<RowSession['queue']> = {
+  lines: lines => ({ ...lines }),
+  outs: outs => [...outs],
+}
+
+const eachChanged = <T extends object>(value: T, changes: Partial<Changes<T>>): [string, T][] =>
+  (Object.keys(changes) as (keyof T & string)[]).map(name => {
+    const change = changes[name]
+    return [name, change ? { ...value, [name]: change(value[name]) } : value]
+  })
+
+test('a change to any one input builds the rows again', async () => {
+  const w = await world(false)
+  const inputs = w.inputs()
+  const worker = inputs.sessions.get(WORKER)
+  if (!worker) throw new Error('expected the worker')
+  const withWorker = (session: RowSession) => ({
+    ...inputs,
+    sessions: new Map([...inputs.sessions, [WORKER, session]]),
+  })
+  const last = rowsFor(null, inputs, NOW)
+  expect(rowsFor(last, withWorker({ ...worker }), NOW)).toBe(last)
+
+  const changed: [string, RowInputs][] = [
+    ...eachChanged(inputs, INPUT_CHANGES),
+    ...eachChanged(inputs.listed, LISTED_CHANGES).map(([name, listed]): [string, RowInputs] => [
+      name,
+      { ...inputs, listed },
+    ]),
+    ...eachChanged(worker, SESSION_CHANGES).map(([name, s]): [string, RowInputs] => [name, withWorker(s)]),
+    ...eachChanged(worker.queue, QUEUE_CHANGES).map(([name, queue]): [string, RowInputs] => [
+      name,
+      withWorker({ ...worker, queue }),
+    ]),
+  ]
+  const kept = changed.filter(([, now]) => rowsFor(last, now, NOW) === last).map(([name]) => name)
+  expect(kept).toEqual([])
+})
+
+test('rows that took the time itself are built again', () => {
+  const clock = new RowClock(NOW)
+  expect(clock.readsSameAt(NOW)).toBe(true)
+  clock.now()
+  expect(clock.readsSameAt(NOW)).toBe(false)
+})
+
+test('Resume all draws each step as a fresh build would, and keeps its rows once its result has gone', async () => {
+  const w = await world(false)
+  const blocks = w.draw().blocks
+  const heading = blocks.find(b => b.kind === 'heading' && b.buttons.some(button => button.id === RESUME_ALL_ID))
+  const button = heading?.kind === 'heading' ? heading.buttons.find(b => b.id === RESUME_ALL_ID) : undefined
+  if (!button) throw new Error('expected Resume all')
+  const drawsAsFresh = () => {
+    const fresh = shownBy(w.fresh())
+    expect(shownBy(w.draw())).toEqual(fresh)
+  }
+  w.disk.refusal = 'The disk is full.'
+  const pressed = w.press(button)
+  drawsAsFresh()
+  await pressed
+  drawsAsFresh()
+  drawsAsFresh()
+  w.at.now += SETTLED_MS
+  drawsAsFresh()
+  const last = w.draw()
+  expect(w.draw()).toBe(last)
+})
+
+test('a row that has gone and is selected again draws as a fresh build would', async () => {
+  const w = await world(false)
+  w.list.toggleAllFolds(w.cx)
+  const gone = w.draw().drawn.rowIds.findLast(id => id.includes(WORKER))
+  if (!gone) throw new Error('expected a row of the worker')
+  w.list.selectRow(gone, w.cx)
+  w.draw()
+  w.terminals.delete('worker')
+  w.sync()
+  expect(w.draw().drawn.rowIds).not.toContain(gone)
+  w.list.selectRow(gone, w.cx)
+  const fresh = shownBy(w.fresh())
+  expect(shownBy(w.draw())).toEqual(fresh)
+})

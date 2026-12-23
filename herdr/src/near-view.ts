@@ -1,6 +1,7 @@
 import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
 import { isMoving as isMovingState } from '../../core/view/row-motion'
 import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
+import { formOf } from './block-text'
 import { isOpenRow, type Block } from './blocks'
 import type { ListPlace } from './list-places'
 import { trackedTimes } from './tracked-times'
@@ -197,9 +198,6 @@ export class NearView {
     return parts
   }
 }
-
-/** What block `b` reads as, apart from its age, so a minute that passes does not measure every row again. */
-const formOf = (b: Block): string => JSON.stringify(b, (key, value: unknown) => (key === 'age' ? undefined : value))
 
 /** Whether nothing of a block moves or is about to. */
 const isStill = (tracked: Tracked | undefined, now: number): boolean =>

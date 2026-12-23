@@ -6,6 +6,7 @@ import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { drawScopedScreen } from '../src/draw-scoped'
+import { RowClock } from '../src/row-clock'
 
 test('Herdr scoped Asks and Status omit age when a dialog ask has no known timestamp and sort it first in Needs you now', () => {
   const now = 1_700_000_000_000
@@ -46,7 +47,13 @@ test('Herdr scoped Asks and Status omit age when a dialog ask has no known times
   })
   const scoped = buildScopedView({ summaries: [stopSummary, dlgSummary], scope: { kind: 'all' }, mode: 'desktop' })
 
-  const asks = drawScopedScreen({ view: scoped, tab: 'needsYou', selectedKey: null, now, lookup: () => undefined })
+  const asks = drawScopedScreen({
+    view: scoped,
+    tab: 'needsYou',
+    selectedKey: null,
+    clock: new RowClock(now),
+    lookup: () => undefined,
+  })
   const rows = asks.blocks.filter(b => b.kind === 'row')
   const first = rows[0]
   const second = rows[1]
@@ -57,7 +64,13 @@ test('Herdr scoped Asks and Status omit age when a dialog ask has no known times
   expect(asks.selectedKey).toBe(first?.id ?? null)
   expect(first?.kind === 'row' && first.body.some(l => l.text === "Allow or deny it in Claude's dialog.")).toBe(true)
 
-  const status = drawScopedScreen({ view: scoped, tab: 'overview', selectedKey: null, now, lookup: () => undefined })
+  const status = drawScopedScreen({
+    view: scoped,
+    tab: 'overview',
+    selectedKey: null,
+    clock: new RowClock(now),
+    lookup: () => undefined,
+  })
   const statusAskRow = status.blocks.find(b => b.kind === 'row' && b.title === 'Allow git status?')
   expect(statusAskRow?.kind === 'row' ? statusAskRow.age : 'missing').toBeNull()
   expect(statusAskRow?.kind === 'row' ? statusAskRow.mark : null).toEqual({

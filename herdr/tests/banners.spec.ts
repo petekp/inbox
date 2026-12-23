@@ -17,6 +17,7 @@ import { drawAllScreen } from '../src/draw-all'
 import { CommandCopies } from '../src/draw-press-reading'
 import { bannerBlocks } from '../src/draw-scoped-tree'
 import type { CachedSession } from '../src/herdr-provider'
+import { RowClock } from '../src/row-clock'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 
@@ -265,7 +266,8 @@ function groupPageAt(now: number, change: Partial<Session>) {
   const view = buildScopedView({ summaries: [], scope: { kind: 'fleet', rootKey: 'root' }, degradedSources: [] })
 
   return bannerBlocks(
-    drawAllScreen({ view, selectedKey: null, expandedFolds: new Set(), now, lookup: () => root }).banners,
+    drawAllScreen({ view, selectedKey: null, expandedFolds: new Set(), clock: new RowClock(now), lookup: () => root })
+      .banners,
   )
 }
 

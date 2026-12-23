@@ -28,7 +28,7 @@ export function sessionsAt(provider: HerdrProvider, followedKey: SessionKey | nu
 }
 
 /** What All, or the Group of one session, shows of `sessions`. */
-export const scopedViewOf = (sessions: Sessions, scope: Scope): ScopedView =>
+export const scopedViewOf = (sessions: Omit<Sessions, 'isUnreadable'>, scope: Scope): ScopedView =>
   buildScopedView(
     {
       summaries: sessions.summaries,
