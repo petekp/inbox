@@ -4,6 +4,11 @@ import { closedRecord } from './ledger-close'
 const MAX_OPEN = 20
 const MAX_FINDINGS = 30
 const STALE_AFTER = 12
+/**
+ * How many of the person's turns an item waits before MAX_OPEN can close it. The first message after a night away, and
+ * messages sent while an update runs, pass over items the person has not seen, so a few turns are not enough.
+ */
+const CROWDED_AFTER = STALE_AFTER / 2
 
 /** The outcome of an item that expired before its close said why. Saved ledgers still hold it. */
 export const EXPIRED = 'expired, unanswered'
@@ -34,7 +39,8 @@ const isAdded = (i: Item) => i.from !== 'record'
  * The open items that stay at `turn`, and the closes of those that expire. An item the agent recorded stays open
  * until it is answered or closed, and does not count toward MAX_OPEN. An item the inbox model added expires once it
  * has waited more than STALE_AFTER of `personTurns`, the turns the person started, so it stays while they are away.
- * While more than MAX_OPEN of those are open, the oldest expire.
+ * While more than MAX_OPEN of those are open, the oldest that have waited more than CROWDED_AFTER of those turns expire,
+ * so more than MAX_OPEN stay open until the person has passed over them.
  */
 export function expireOpen(
   items: Item[],
@@ -45,7 +51,8 @@ export function expireOpen(
   const isStale = (i: Item) => isAdded(i) && personTurnsSince(i) > STALE_AFTER
   const fresh = items.filter(i => !isStale(i))
   const added = fresh.filter(isAdded)
-  const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)))
+  const passedOver = added.filter(i => personTurnsSince(i) > CROWDED_AFTER)
+  const crowdedOut = new Set(passedOver.slice(0, Math.max(0, added.length - MAX_OPEN)))
   const expired = items.flatMap(i =>
     isStale(i)
       ? [closedRecord(i, { outcome: EXPIRED_STALE, how: 'expired' }, now)]

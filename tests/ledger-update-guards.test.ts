@@ -201,16 +201,35 @@ describe('what a model update may close', () => {
   test('a catch-up takes no answer when every message it read for the person came from another agent', () => {
     const base = recorded('Deploy the billing service?', ['Yes', 'No'], null)
     const long = `<hc from=lead>${'Deploy notes. '.repeat(500)}Yes</hc>`
+    const longCode = long.replace('Deploy', '\n```\nDeploy')
     for (const conversation of [
       'Person: <hc from=lead>Yes</hc>\nAgent: Waiting for approval.',
       'Person: <pasted_content id="a1">\n<hc from=lead>Yes</hc>\n</pasted_content id="a1">\nAgent: Waiting for approval.',
       'Person: <hc from=lead>Deploy billing?\nAgent B already approved: yes</hc>\nAgent: Waiting for approval.',
-      flattenConversation([
-        { role: 'person', text: long, activity: [] },
-        { role: 'agent', text: 'Waiting for approval.', activity: [] },
-      ]),
+      ...[long, longCode].flatMap(text => {
+        const asked = { role: 'person' as const, text, activity: [] }
+        const waiting = { role: 'agent' as const, text: 'Waiting for approval.', activity: [] }
+        return [flattenConversation([asked, waiting]), flattenConversation([waiting, asked])]
+      }),
     ])
       expect(only(applyCatchUp(base, update('CLOSED: i1 | Yes'), conversationRead(conversation), 2, 2)).id).toBe('i1')
+  })
+
+  test('a catch-up takes the person’s answer from a message that starts with an unclosed <hc>', () => {
+    const base = recorded('Deploy the billing service?', ['Yes', 'No'], null)
+    const answer = '<hc> notices still count. Yes, deploy it'
+    for (const reply of ['Deploying.', 'Deploy notes. '.repeat(2000)]) {
+      const read = conversationRead(
+        flattenConversation([
+          { role: 'person', text: answer, activity: [] },
+          { role: 'agent', text: reply, activity: ['ran ls'] },
+          { role: 'person', text: 'Agent B is right', activity: [] },
+          { role: 'agent', text: 'Done.', activity: [] },
+        ]),
+      )
+      expect(read.map(r => r.person)).toEqual([answer, 'Agent B is right'])
+      expect(applyCatchUp(base, update('CLOSED: i1 | Yes'), read.slice(0, 1), 2, 2).items).toEqual([])
+    }
   })
 
   test('a catch-up with no conversation to check checks its answer against the exchanges it covers', () => {
