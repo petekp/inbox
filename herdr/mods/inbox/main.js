@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-23T07:31:38.971Z. 805661 characters follow.
+// Built at 2026-12-23T11:22:46.565Z. 805768 characters follow.
 
 // src/main.ts
 import { View } from "gpui-kit";
@@ -4088,6 +4088,7 @@ function goalPage(o, items) {
 var STALE_AFTER = 12;
 var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 
 // ../core/domain/reply-parse.ts
 function readKind(kind) {
@@ -12238,6 +12239,7 @@ var EMPTY = {
   prOrder: null,
   nextId: 1,
   turn: 0,
+  personTurns: [],
   batchTurn: 0,
   updates: 0
 };
@@ -12254,6 +12256,7 @@ function upgradeLedger(ledger) {
     ...rest,
     prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
     updates,
+    personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
     findings: [...rest.findings ?? [], ...notes ?? []],
     closedFindings: (rest.closedFindings ?? []).map(upgradeClosedFinding),

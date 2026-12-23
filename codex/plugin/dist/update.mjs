@@ -960,7 +960,9 @@ var ASKS_FOR_YES = /^\W*(?:(?:is it|are you|do i have your)\s+)?(?:ready|happy|g
 var GOES_WITH = /\bgo with\b|^\W*Go with\b/g;
 var REASON = /\s(?:now that|because)\s+([^,;:]+)$/i;
 var MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i;
-var LAST_CLAUSE = /\s(?:before|after|once|when|if|because|since|until|while|now that)\s+([^,;:]+)$/i;
+var BEFORE_MERGING = /\s(before\s+merging)\W*$/i;
+var GREEN_CLAUSE = /\s(?:after|once|when|if|since|because|now that)\s+((?!(?:no|not|none|nothing|neither|few|some|only)\b)(?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+green)\W*$/i;
+var ADDS_NO_REQUEST = [BEFORE_MERGING, GREEN_CLAUSE];
 var CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i;
 var requestText = (ask) => ask.replace(ASKS_FOR_YES, " ").replace(GOES_WITH, " ").replace(/\busing\b/gi, "with").replace(/\bpull request(s?)\b/gi, "PR$1").replace(/\bPRs?\s*#?(?=\d)/gi, "#");
 function withoutClause(text3, opener) {
@@ -983,7 +985,8 @@ function repeatsDismissed(c, a) {
   const known = /* @__PURE__ */ new Set([...dismissed, ...tellingWords(options.join(" "))]);
   const candidate = tellingWords(again2);
   const isWhole = [...dismissed].every((w) => candidate.has(w));
-  const addsNothing = [...tellingWords(withoutClause(again2, LAST_CLAUSE))].every((w) => known.has(w));
+  const request = ADDS_NO_REQUEST.reduce(withoutClause, again2);
+  const addsNothing = [...tellingWords(request)].every((w) => known.has(w));
   return isWhole && addsNothing && rewordsRequest({ ask: first, options }, { ...a, ask: again2 });
 }
 function repeatsSettled(c, a) {
@@ -2553,9 +2556,11 @@ function expiredReason(outcome) {
   if (outcome === EXPIRED_FULL) return ": too many items were open";
   return "";
 }
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 var isAdded = (i) => i.from !== "record";
-function expireOpen(items, turn, now) {
-  const isStale = (i) => isAdded(i) && turn - i.turn > STALE_AFTER;
+function expireOpen(items, { turn, personTurns }, now) {
+  const personTurnsSince = (i) => personTurns.filter((t) => t > i.turn && t <= turn).length;
+  const isStale = (i) => isAdded(i) && personTurnsSince(i) > STALE_AFTER;
   const fresh = items.filter((i) => !isStale(i));
   const added = fresh.filter(isAdded);
   const crowdedOut = new Set(added.slice(0, Math.max(0, added.length - MAX_OPEN)));
@@ -3137,6 +3142,7 @@ var EMPTY = {
   prOrder: null,
   nextId: 1,
   turn: 0,
+  personTurns: [],
   batchTurn: 0,
   updates: 0
 };
@@ -3153,6 +3159,8 @@ function upgradeLedger(ledger) {
     ...rest,
     prOrder: rest.prOrder ? upgradePrOrder(rest.prOrder, rest.prs) : null,
     updates,
+    // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
+    personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
     findings: [...rest.findings ?? [], ...notes ?? []],
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
@@ -5475,12 +5483,14 @@ function flattenConversation(turns) {
   }
   return kept.reverse().join(NL6);
 }
-var AGENT_MESSAGE = /<hc from=[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
+var AGENT_MESSAGE = /<hc\b[^>]*>[\s\S]*?(?:<\/hc>|$)/g;
+var AGENT_MESSAGE_START = /<hc\b[^>]*>/g;
+var PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
 var count = (text3, part) => text3.split(part).length - 1;
-var isInAgentMessage = (text3) => count(text3, "<hc from=") > count(text3, "</hc>");
+var isInAgentMessage = (text3) => count(text3, AGENT_MESSAGE_START) > count(text3, "</hc>");
 function isAgentMessage(person) {
   const text3 = person ?? "";
-  return text3.includes("<hc from=") && text3.replace(AGENT_MESSAGE, "").trim() === "";
+  return count(text3, AGENT_MESSAGE_START) > 0 && text3.replace(AGENT_MESSAGE, "").replace(PASTE_TAG, "").trim() === "";
 }
 function personMessages(conversation) {
   const messages2 = [];
@@ -5697,7 +5707,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
     nextId += 1;
     added += 1;
   }
-  const { kept, expired } = expireOpen(items, turn, now);
+  const { kept, expired } = expireOpen(items, { turn, personTurns: ledger.personTurns }, now);
   closed.push(...expired);
   const askedBy = /* @__PURE__ */ new Map();
   for (const a of u.asked) {
