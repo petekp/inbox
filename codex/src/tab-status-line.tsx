@@ -52,7 +52,7 @@ function statusKey({ press, label, emphasis, kind }: StatusKey): Key {
 
 /** A row's depth, which the Status CSS reads to step the row in and to place its tree line. */
 const depthStyle = (row: StatusRow) => ({ '--depth': row.depth })
-const workAttribute = (row: StatusRow) => {
+export const workAttribute = (row: StatusRow) => {
   const work = seenWorkIds(row)
 
   return work.length > 0 ? { [WORK_ATTRIBUTE]: work.join(' ') } : {}
@@ -137,7 +137,7 @@ export function StatusLine({
       <div
         class={['row', connector === null ? '' : 'has-children', connector ?? ''].filter(Boolean).join(' ')}
         style={rowStyle}
-        {...{ [WORK_ATTRIBUTE]: row.id }}
+        {...workAttribute(row)}
         {...lineMotion(motion)}
       >
         <span class={markClassOf(row.tone, row.isRunning)} ref={row.isRunning ? pulseInStep : undefined}>

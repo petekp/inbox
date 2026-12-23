@@ -52,6 +52,8 @@ export type StatusRow = {
       hasChildren: boolean
       /** Its children, which a fold on its name hides. 0 while it draws none, and its name then takes no press. */
       foldCount: number
+      /** The delegate named like it that the row stands for, or null. A look that shows the row has shown it. */
+      standsFor: string | null
       /** The open ask hung under it as its `ask` row, a question before a task. Null while no open ask holds it up. */
       ask: { id: string; kind: Item['kind'] } | null
     }
@@ -336,5 +338,8 @@ export function statusPage(
 export function seenWorkIds(row: StatusRow): string[] {
   if (row.kind === 'fold') return row.workIds
 
-  return row.kind === 'subject' || row.kind === 'child' ? [row.id] : []
+  if (row.kind === 'child') return [row.id]
+  if (row.kind !== 'subject') return []
+
+  return row.standsFor === null ? [row.id] : [row.id, row.standsFor]
 }

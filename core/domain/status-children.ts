@@ -186,26 +186,21 @@ export function isSubjectSeen(o: SessionStatus, s: Pick<Subject, 'id' | 'changed
  */
 export type ShownRows = Record<string, number> | 'all'
 
-/** Work a look can show, with when it last changed. A look that showed any of the rows in `shownBy` showed it. */
-type SeeableWork = { id: string; changedAt: number; shownBy: string[] }
+/** Work a look can show, with when it last changed. A look showed it when `ShownRows` holds its id. */
+type SeeableWork = { id: string; changedAt: number }
 
-/** Each subject, and each finished delegate, which its own row shows, or the row or name of the subject that holds it. */
+/** Each subject and each finished delegate. */
 function seeableWork(o: SessionStatus): SeeableWork[] {
-  const subjects = o.subjects
-    .filter(s => s.into === null)
-    .map(s => ({ id: s.id, changedAt: s.changedAt, shownBy: [s.id] }))
+  const subjects = o.subjects.filter(s => s.into === null).map(s => ({ id: s.id, changedAt: s.changedAt }))
   const finished = o.children.flatMap(c =>
-    c.delegateState === 'finished' && c.endedAt !== null
-      ? [{ id: c.id, changedAt: c.endedAt, shownBy: c.subjectId === null ? [c.id] : [c.id, c.subjectId] }]
-      : [],
+    c.delegateState === 'finished' && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt }] : [],
   )
 
   return [...subjects, ...finished]
 }
 
 /** Whether a look showed `w` after it last changed. */
-const isShownIn = (shown: Record<string, number>, w: SeeableWork) =>
-  w.shownBy.some(id => (shown[id] ?? -Infinity) >= w.changedAt)
+const isShownIn = (shown: Record<string, number>, w: SeeableWork) => (shown[w.id] ?? -Infinity) >= w.changedAt
 
 /**
  * The Status tab is no longer shown, at `at`. A look shorter than `LOOK_MIN_MS` counts nothing as seen. A longer

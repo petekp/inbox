@@ -81,6 +81,24 @@ test('a look counts only the finished work it drew or named as seen, so the rest
   expect(namesOf(o)).toEqual(['Open task', 'Task 6', 'Task 5', 'Done: Task 4, Task 3, +2 more'])
   expect(namesOf(second, NOW + MIN)).toEqual(['Open task', 'Task 2', 'Task 1', 'Review a'])
   expect(namesOf(third, NOW + 2 * MIN)).toEqual(['Open task'])
+
+  const refs = ['b', 'c', 'd', 'e', 'f']
+  const unlinked = refs.reduce<SessionStatus>((s, ref, n) => withDelegate(s, ref, (10 + n) * MIN), {
+    ...opened(0),
+    lastLookAt: 5 * MIN,
+  })
+  const held = after(unlinked, refs.map((_, n) => `LINK: c${n + 1} | s1`).join('\n'), 20 * MIN)
+  const later = visit(held, NOW)
+  const lone = after(
+    withDelegate(after(null, 'NEW: working | Review z | started', MIN), 'z', 10 * MIN),
+    'LINK: c1 | s1',
+    20 * MIN,
+  )
+
+  expect(namesOf(held)).toEqual(['Open task', 'Review f', 'Review e', 'Review d', '+ 2 more'])
+  expect(namesOf(later, NOW + MIN)).toEqual(['Open task', 'Review c', 'Review b'])
+  expect(namesOf(lone)).toEqual(['Review z'])
+  expect(visit(lone, NOW).missedInLastLook).toEqual({})
 })
 
 test('a met goal whose milestones hold no work keeps them drawn until a look has shown each of them done', () => {

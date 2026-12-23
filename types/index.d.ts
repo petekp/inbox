@@ -188,7 +188,7 @@ export type SessionStatus = {
   lastLookAt: number | null
   /**
    * The subjects the last look did not show since they last changed, and the finished delegates it did not show since
-   * they finished, by their own row or their subject's, each with when the person last saw it, or null for never. All other work that
+   * they finished, each with when the person last saw it, or null for never. All other work that
    * changed by `lastLookAt` counts as seen.
    */
   missedInLastLook: Record<string, number | null>

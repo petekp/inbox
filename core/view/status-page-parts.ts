@@ -321,6 +321,7 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
       was: c.isNew(x) ? x.was : null,
       hasChildren,
       foldCount: lone === null ? under.length : 0,
+      standsFor: lone?.id ?? null,
       ask: asks[0]?.ask ?? null,
     })
     rows.push(...asks, ...links)
