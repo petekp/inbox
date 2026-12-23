@@ -1,5 +1,5 @@
 import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
-import { SLIDE_PX } from '../../core/view/row-motion'
+import { isMoving as isMovingState } from '../../core/view/row-motion'
 import { HOLD_MS, NEXT_FRAME_MS } from './block-glide'
 import { isOpenRow, type Block } from './blocks'
 import type { ListPlace } from './list-places'
@@ -40,10 +40,10 @@ type Kept = { form: string; wrapsAt: string; height: number }
 /** The height an unmeasured block counts as: one line, so a first draw leaves no room unfilled. */
 const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
 
-/** The most of its height a block that enters is sure to have when its content starts to show, however tall it is. */
-const MOST_OPEN = 0.9
-
-/** How many unmeasured blocks away from the view one draw adds, to measure them. */
+/**
+ * How many unmeasured blocks away from the view one draw adds, to measure them. While blocks move, the ones added
+ * before that have not settled count too.
+ */
 const MEASURED_PER_DRAW = 12
 
 /**
@@ -52,7 +52,7 @@ const MEASURED_PER_DRAW = 12
  *
  * A moving block may be anywhere between no height and its full height, so the blocks under it are near the view when any
  * place they pass through is. A block that enters or leaves shows its content only while its box is nearly open
- * (`enterDelayMs`), and the ones that started with it are as open then. One that shows nothing near the view draws its
+ * (`enterDelayMs`), so the ones that started with it count as open. One that shows nothing near the view draws its
  * boxes alone, so the blocks under it still glide. Any other block that moves is drawn whole.
  *
  * It keeps each block's height by place, so a page the person goes back to opens where it was. A height is an estimate
@@ -130,7 +130,7 @@ export class NearView {
       const top = y
       const content = known?.height ?? UNMEASURED
       const openAbove = slide === null ? 0 : (startedWith.get(slide) ?? 0)
-      const showsFrom = closedY + openShareOf(content) * openAbove
+      const showsFrom = closedY + openAbove
       y += above + content
       if (!isMoving) closedY += above + (isGuessed ? Math.min(content, UNMEASURED) : content)
       if (slide !== null) startedWith.set(slide, openAbove + above + content)
@@ -144,6 +144,7 @@ export class NearView {
         isMoving,
         isSliding: slide !== null,
         isMeasured: isMeasured || isKept,
+        wasDrawn: isFromLastDraw,
         isRewrapped,
       }
     })
@@ -154,19 +155,23 @@ export class NearView {
     const closedFrom = topmostIn(closedY)
     const to = view.y + view.height
     const reach = isOnlyView ? 0 : view.height
+    const isMovingList = placed.some(b => b.isMoving)
     let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW
     let isLeftUnmeasured = false
-    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
-      const isNear = bottom > closedFrom - reach && showsFrom < to + reach
-      const isOpen = block.kind === 'row' && isOpenRow(block)
-      if (isNear || isOpen || (isMoving && !isSliding)) return true
-      if (isMeasured) return false
-      if (top < from && !isRewrapped) return true
-      if (isMoving) return false
-      if (toMeasure > 0) return toMeasure-- > 0
-      isLeftUnmeasured = true
-      return false
-    })
+    const isDrawn = placed.map(
+      ({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, wasDrawn, isRewrapped }) => {
+        const isNear = bottom > closedFrom - reach && showsFrom < to + reach
+        const isOpen = block.kind === 'row' && isOpenRow(block)
+        if (isNear || isOpen || (isMoving && !isSliding)) return true
+        if (isMeasured) return false
+        if (top < from && !isRewrapped) return true
+        if (isMoving) return false
+        if (wasDrawn && !isMovingList && !isOnlyView) return true
+        if (toMeasure > 0) return toMeasure-- > 0
+        isLeftUnmeasured = true
+        return false
+      },
+    )
 
     const parts: ListPart[] = []
     this.drawn = { from: -Infinity, to: Infinity }
@@ -212,13 +217,11 @@ function slideOf(id: string, { track, glide, blockSwap }: Tracked): string | nul
   if (glide === null || blockSwap !== null) return null
   const { state, since } = track
   const isLeaving = state === 'leaving'
-  if (!isLeaving && !(state === 'entering' && glide.waitsForSpace)) return null
+  const isOpening = state === 'entering' || !isMovingState(state)
+  if (!isLeaving && !(isOpening && glide.waitsForSpace)) return null
   const isTurnedBack = isLeaving
     ? glide.shutAt === null || glide.shutAt < since + HOLD_MS
     : glide.opensAt === null || glide.shutForMs !== null
 
-  return isTurnedBack ? id : `${state} ${since}`
+  return isTurnedBack ? id : isLeaving ? `leaving ${since}` : `entering ${glide.opensAt}`
 }
-
-/** How open the box of a block `height` tall is, at least, whenever its content shows. */
-const openShareOf = (height: number): number => Math.min(MOST_OPEN, Math.max(0, 1 - SLIDE_PX / 2 / height))

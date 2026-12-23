@@ -146,7 +146,7 @@ export const prTailTimes = (t: PrTail | null): number[] =>
 
 /**
  * The height a line's box moves to, as a PR block's or a stopped warning's, or undefined when it takes its content's height: in a draw that takes
- * heights at once. A line that comes holds no space in its first draw, so its box and the PR's box spring open together
+ * heights at once, or before the line has measured. A line that comes holds no space in its first draw, so its box and the PR's box spring open together
  * from the next draw.
  */
 export function lineHeight(
@@ -157,7 +157,7 @@ export function lineHeight(
 ): number | undefined {
   if (!m || p.isAtOnce(key)) return undefined
 
-  return s === null || s.isNew ? 0 : (p.heights.get(key) ?? 0)
+  return s === null || s.isNew ? 0 : p.heights.get(key)
 }
 
 /**
