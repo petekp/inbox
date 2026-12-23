@@ -25,7 +25,7 @@ import { provenance, resultsPath, writeResults } from './eval-receipts'
 import { readCases, runCount } from './harness'
 import type { Agent as ModelAgent } from './model-agents'
 import type { Case as ModelCase } from './model-case'
-import { countEndpoint, endpointAgentCase, readAdmissions, writeAdmissions } from './release-count'
+import { countEndpoint, endpointAgentCase, endpointInputHash, readAdmissions, writeAdmissions } from './release-count'
 import {
   applyCalibrationAdmissions,
   CALIBRATION_MAX_FAILS,
@@ -118,7 +118,6 @@ async function main(): Promise<number> {
 
   const admissionsPath = values.admissions ?? join(ROOT, 'evals/release-admitted.json')
   const admissions = readAdmissions(admissionsPath)
-  const unadmitted = values.calibrate ? [] : unadmittedEndpoints(endpoints, admissions)
   const selectedIds = new Set(endpoints.map(e => e.id))
   const omitted = RELEASE_CRITICAL.filter(e => !selectedIds.has(e.id)).map(e => e.id)
 
@@ -126,96 +125,123 @@ async function main(): Promise<number> {
   const maxCalls =
     values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : Math.ceil(plannedCalls * 1.25) + 10
 
-  console.log(
-    `Release gate (${mode}): ${endpoints.length} of ${RELEASE_CRITICAL.length} endpoint(s) x ${targetRuns} run(s) = ${plannedCalls} planned call(s) (budget cap ${maxCalls})`,
-  )
-  for (const ep of endpoints) {
-    const th = releaseThreshold(targetRuns, ep.p0, RELEASE_CRITICAL.length)
-    const bar = values.calibrate
-      ? `admit <= ${CALIBRATION_MAX_FAILS}/${targetRuns}`
-      : `blocks at ${th.blocksAt}/${targetRuns}`
-    const rec = admissions.admitted[ep.id]
-    const admTag = values.calibrate
-      ? ''
-      : rec && rec.graded >= CALIBRATION_RUNS && rec.failed <= CALIBRATION_MAX_FAILS
-        ? ` [admitted ${rec.failed}/${rec.graded}]`
-        : ' [NOT ADMITTED]'
-    console.log(`  - ${ep.id} (${bar})${admTag}: ${ep.about}`)
-  }
-  if (omitted.length > 0) {
-    console.log(`Omitted endpoints (${omitted.length} of ${RELEASE_CRITICAL.length}): ${omitted.join(', ')}`)
-  }
-  if (values.calibrate) {
-    console.log(
-      'Calibration rule: <= 2/24 admits ~2%-fail endpoints (98.7%), drops 10%-fail endpoints in 43.6% of runs, and admits 20%-fail endpoints in 11.5% of runs.',
-    )
-  }
-
-  if (values['dry-run']) {
-    if (unadmitted.length > 0) {
-      console.log(
-        `Admission warning: ${unadmitted.length} selected endpoint(s) not admitted in ${admissionsPath} (live --release will refuse until --calibrate admits them).`,
-      )
-    }
-    console.log(
-      `Dry run: ${mode}, ${endpoints.length} endpoint(s), ${plannedCalls} planned call(s), maxCalls cap ${maxCalls}`,
-    )
-    return 0
-  }
-
-  if (!values.calibrate && unadmitted.length > 0) {
-    console.error(`Refused to run release gate: endpoint(s) not admitted by calibration (${admissionsPath}):`)
-    for (const id of unadmitted) console.error(`  - ${id}`)
-    console.error('Run `./scripts/eval.sh --release --calibrate` first to calibrate and admit endpoints (<= 2/24).')
-    return 2
-  }
-
-  if (plannedCalls > DEFAULT_CALL_GUARD && values['max-calls'] === undefined) {
-    console.error(
-      `Refused to launch: planned calls (${plannedCalls}) exceeds the ${DEFAULT_CALL_GUARD}-call guard. Pass --max-calls ${maxCalls} to proceed.`,
-    )
-    return 2
-  }
-
   const headProbes: ControlProbePaths = {
     probe: fileURLToPath(new URL('./probe.mjs', import.meta.url)),
     ompProbe: fileURLToPath(new URL('./omp-probe.mjs', import.meta.url)),
     agyHook: fileURLToPath(new URL('./agy-probe-hook.mjs', import.meta.url)),
   }
   const head = loadHeadSlice(ROOT, headProbes)
-  const modelByName = new Map(readCases<ModelCase>(join(ROOT, 'evals/cases')).cases.map(c => [c.name, c]))
-  const agentByName = new Map(readCases<CaseFile>(join(ROOT, 'evals/agent-cases')).cases.map(c => [c.name, c]))
-  const replayByName = new Map(REPLAYS.map(r => [r.name, r]))
-
-  const targets: TrialTarget[] = endpoints.map(ep => {
-    if (ep.suite === 'model') {
-      const mc = modelByName.get(ep.caseName)
-      if (!mc) throw new Error(`Missing model case ${ep.caseName} for ${ep.id}`)
-      return { suite: 'model', host: ep.host, name: ep.caseName, modelCase: mc }
-    }
-    if (ep.suite === 'agent') {
-      const ac = agentByName.get(ep.caseName)
-      if (!ac) throw new Error(`Missing agent case ${ep.caseName} for ${ep.id}`)
-      return { suite: 'agent', host: ep.host, name: ep.caseName, agentCase: endpointAgentCase(ep, ac) }
-    }
-    const rp = replayByName.get(ep.replayName)
-    if (!rp) throw new Error(`Missing status replay ${ep.replayName} for ${ep.id}`)
-    return { suite: 'status', host: ep.host, name: ep.replayName, replay: rp }
-  })
-
-  const activeHosts = [...new Set(endpoints.map(e => e.host))]
-  const needsInboxClaude = endpoints.some(e => e.host === 'claude' && e.suite !== 'agent')
-  const needsInboxAgy = endpoints.some(e => e.host === 'agy' && e.suite !== 'agent')
-  const needsCodexInbox = endpoints.some(e => e.host === 'codex' && e.suite !== 'agent')
-
-  const cliSpecs = Object.fromEntries(
-    activeHosts.map(a => [a, a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a]),
-  )
-  const cliBefore = snapshotClis(cliSpecs)
   let agyRoute: Awaited<ReturnType<typeof startAgyRoute>> | null = null
   let codexData: string | null = null
 
   try {
+    const modelByName = new Map(readCases<ModelCase>(join(ROOT, 'evals/cases')).cases.map(c => [c.name, c]))
+    const agentByName = new Map(readCases<CaseFile>(join(ROOT, 'evals/agent-cases')).cases.map(c => [c.name, c]))
+    const replayByName = new Map(REPLAYS.map(r => [r.name, r]))
+
+    const targets: TrialTarget[] = endpoints.map(ep => {
+      if (ep.suite === 'model') {
+        const mc = modelByName.get(ep.caseName)
+        if (!mc) throw new Error(`Missing model case ${ep.caseName} for ${ep.id}`)
+        return { suite: 'model', host: ep.host, name: ep.caseName, modelCase: mc }
+      }
+      if (ep.suite === 'agent') {
+        const ac = agentByName.get(ep.caseName)
+        if (!ac) throw new Error(`Missing agent case ${ep.caseName} for ${ep.id}`)
+        return { suite: 'agent', host: ep.host, name: ep.caseName, agentCase: endpointAgentCase(ep, ac) }
+      }
+      const rp = replayByName.get(ep.replayName)
+      if (!rp) throw new Error(`Missing status replay ${ep.replayName} for ${ep.id}`)
+      return { suite: 'status', host: ep.host, name: ep.replayName, replay: rp }
+    })
+
+    const requested: Record<string, string> = {
+      'model:claude': CLAUDE_MODEL,
+      'model:codex': MODEL,
+      'model:agy': INBOX_MODEL,
+      'status:claude': CLAUDE_MODEL,
+      'status:codex': MODEL,
+      'status:agy': INBOX_MODEL,
+      'agent:claude': values['claude-model'],
+      'agent:codex': MODEL,
+      'agent:omp': values['omp-model'],
+      'agent:agy': values['agy-model'],
+    }
+    const inputHashes: Record<string, string> = {}
+    for (const [i, ep] of endpoints.entries()) {
+      const target = targets[i]
+      if (!target) continue
+      const reqModel = requested[`${ep.suite}:${ep.host}`] ?? ep.host
+      inputHashes[ep.id] = endpointInputHash(ep, head.slice, target, reqModel)
+    }
+
+    const unadmitted = values.calibrate ? [] : unadmittedEndpoints(endpoints, admissions, inputHashes)
+    const unadmittedById = new Map(unadmitted.map(u => [u.id, u.reason]))
+
+    console.log(
+      `Release gate (${mode}): ${endpoints.length} of ${RELEASE_CRITICAL.length} endpoint(s) x ${targetRuns} run(s) = ${plannedCalls} planned call(s) (budget cap ${maxCalls})`,
+    )
+    for (const ep of endpoints) {
+      const th = releaseThreshold(targetRuns, ep.p0, RELEASE_CRITICAL.length)
+      const bar = values.calibrate
+        ? `admit <= ${CALIBRATION_MAX_FAILS}/${targetRuns}`
+        : `blocks at ${th.blocksAt}/${targetRuns}`
+      const rec = admissions.admitted[ep.id]
+      const problem = unadmittedById.get(ep.id)
+      const admTag = values.calibrate
+        ? ''
+        : problem
+          ? ` [RECALIBRATE: ${problem}]`
+          : ` [admitted ${rec?.failed}/${rec?.graded}]`
+      console.log(`  - ${ep.id} (${bar})${admTag}: ${ep.about}`)
+    }
+    if (omitted.length > 0) {
+      console.log(`Omitted endpoints (${omitted.length} of ${RELEASE_CRITICAL.length}): ${omitted.join(', ')}`)
+    }
+    if (values.calibrate) {
+      console.log(
+        'Calibration rule: <= 2/24 admits ~2%-fail endpoints (98.7%), drops 10%-fail endpoints in 43.6% of runs, and admits 20%-fail endpoints in 11.5% of runs.',
+      )
+    }
+
+    if (values['dry-run']) {
+      if (unadmitted.length > 0) {
+        console.log(
+          `Admission warning: ${unadmitted.length} selected endpoint(s) need calibration in ${admissionsPath}: ${unadmitted.map(u => u.id).join(', ')}.`,
+        )
+      }
+      console.log(
+        `Dry run: ${mode}, ${endpoints.length} endpoint(s), ${plannedCalls} planned call(s), maxCalls cap ${maxCalls}`,
+      )
+      return 0
+    }
+
+    if (!values.calibrate && unadmitted.length > 0) {
+      console.error(`Refused to run release gate: endpoint(s) need calibration (${admissionsPath}):`)
+      for (const u of unadmitted) console.error(`  - ${u.id}: ${u.reason}`)
+      console.error(
+        `Calibrate again: ./scripts/eval.sh --release --calibrate --endpoint ${unadmitted.map(u => u.id).join(',')}`,
+      )
+      return 2
+    }
+
+    if (plannedCalls > DEFAULT_CALL_GUARD && values['max-calls'] === undefined) {
+      console.error(
+        `Refused to launch: planned calls (${plannedCalls}) exceeds the ${DEFAULT_CALL_GUARD}-call guard. Pass --max-calls ${maxCalls} to proceed.`,
+      )
+      return 2
+    }
+
+    const activeHosts = [...new Set(endpoints.map(e => e.host))]
+    const needsInboxClaude = endpoints.some(e => e.host === 'claude' && e.suite !== 'agent')
+    const needsInboxAgy = endpoints.some(e => e.host === 'agy' && e.suite !== 'agent')
+    const needsCodexInbox = endpoints.some(e => e.host === 'codex' && e.suite !== 'agent')
+
+    const cliSpecs = Object.fromEntries(
+      activeHosts.map(a => [a, a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a]),
+    )
+    const cliBefore = snapshotClis(cliSpecs)
+
     agyRoute = needsInboxAgy ? await startAgyRoute(head.slice.modelSystem('agy')) : null
     const shapes = needsInboxClaude ? await requestShapes(null) : null
     const claudeCall = claudeCallRecord(shapes, needsInboxClaude)
@@ -226,6 +252,7 @@ async function main(): Promise<number> {
       endpoints: endpoints.map(e => e.id),
       omittedEndpoints: omitted,
       admissionsFile: relative(ROOT, admissionsPath),
+      inputHashes,
       callSettings: head.callSettings,
       verdict: 'running',
     }
@@ -288,18 +315,7 @@ async function main(): Promise<number> {
       claudeAgentModel: values['claude-model'],
       ompModel: values['omp-model'],
       agyAgentModel: values['agy-model'],
-      requested: {
-        'model:claude': CLAUDE_MODEL,
-        'model:codex': MODEL,
-        'model:agy': INBOX_MODEL,
-        'status:claude': CLAUDE_MODEL,
-        'status:codex': MODEL,
-        'status:agy': INBOX_MODEL,
-        'agent:claude': values['claude-model'],
-        'agent:codex': MODEL,
-        'agent:omp': values['omp-model'],
-        'agent:agy': values['agy-model'],
-      },
+      requested,
       statusCalls,
       statusCallsMax: maxCalls,
     }
@@ -332,6 +348,7 @@ async function main(): Promise<number> {
         receipt: relative(ROOT, outPath),
         commit: about.commit,
         date: about.date,
+        inputHashes,
       })
       writeAdmissions(admissionsPath, updated.next)
       releaseMeta.admitted = updated.admitted

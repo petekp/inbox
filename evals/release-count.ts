@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 import type { CaseFile } from './agent-press'
-import type { CompareTrial } from './compare-exec'
+import type { CompareTrial, TrialTarget } from './compare-exec'
+import type { ControlSlice } from './compare-slice'
+import { sha256 } from './eval-receipts'
 import { EMPTY_ADMISSIONS } from './release-critical'
 import type { EndpointCount, ReleaseAdmissions, ReleaseEndpoint } from './release-critical'
 import { tally } from './status-grade'
@@ -66,4 +68,72 @@ export function readAdmissions(path: string): ReleaseAdmissions {
 /** Writes the calibration admission registry JSON with stable formatting. */
 export function writeAdmissions(path: string, admissions: ReleaseAdmissions): void {
   writeFileSync(path, `${JSON.stringify(admissions, null, 2)}\n`)
+}
+
+/**
+ * Computes a deterministic content hash of everything a release endpoint depends on: its case/replay definition, the
+ * texts the model reads for it, and the requested model. Any change invalidates prior calibration admissions.
+ */
+export function endpointInputHash(
+  ep: ReleaseEndpoint,
+  slice: ControlSlice,
+  target: TrialTarget,
+  requestedModel: string,
+): string {
+  if (ep.suite === 'model' && target.suite === 'model') {
+    const inputs = slice.modelInputs(ep.host, target.modelCase)
+    return sha256(
+      JSON.stringify({
+        id: ep.id,
+        suite: ep.suite,
+        host: ep.host,
+        model: requestedModel,
+        case: target.modelCase,
+        system: inputs.system,
+        prompt: inputs.prompt,
+        ledger: inputs.ledger,
+      }),
+    )
+  }
+  if (ep.suite === 'agent' && target.suite === 'agent') {
+    const agentCase = slice.agentWithPrompt(target.agentCase)
+    const hostGuidance =
+      ep.host === 'codex'
+        ? slice.agentCodexGuidance()
+        : ep.host === 'agy'
+          ? slice.agentAgyGuidance()
+          : ep.host === 'claude'
+            ? slice.agentClaudeGuidedClose()
+            : ''
+    return sha256(
+      JSON.stringify({
+        id: ep.id,
+        suite: ep.suite,
+        host: ep.host,
+        model: requestedModel,
+        behaviorOnly: Boolean(ep.behaviorOnly),
+        case: target.agentCase,
+        guidance: slice.agentGuidance(ep.host),
+        hostGuidance,
+        reads: slice.agentReadsFor(ep.host, agentCase, true),
+      }),
+    )
+  }
+  if (ep.suite === 'status' && target.suite === 'status') {
+    return sha256(
+      JSON.stringify({
+        id: ep.id,
+        suite: ep.suite,
+        host: ep.host,
+        model: requestedModel,
+        replay: target.replay.name,
+        stepIndex: ep.stepIndex,
+        rule: ep.rule,
+        start: target.replay.start,
+        steps: target.replay.steps,
+        prompts: slice.statusProbeTexts(ep.host, target.replay, []),
+      }),
+    )
+  }
+  throw new Error(`Mismatched target suite for release endpoint ${ep.id}`)
 }

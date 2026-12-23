@@ -5,6 +5,10 @@ import { join } from 'node:path'
 import { statusHoldRegressions, tallyTrials } from './compare-exec'
 import type { CompareTrial } from './compare-exec'
 import { diffCallSettings, loadControlSlice, loadHeadSlice, validateControlRef } from './compare-export'
+import { readCases } from './harness'
+import { detectCompareImpact } from './impact'
+import { MODEL_SENTINELS } from './impact-sentinels'
+import type { Case as ModelCase } from './model-case'
 import { REPLAYS } from './status-replays'
 
 /**
@@ -192,10 +196,149 @@ export async function runCompareIntegrityChecks(fail: (msg: string) => void, roo
   const emptyAdmPath = join(dir, 'empty-admissions.json')
   writeFileSync(emptyAdmPath, JSON.stringify({ version: 1, maxFails: 2, minRuns: 24, admitted: {} }))
   const relUnadmitted = runEval(['--release', '--endpoint', 'model/claude/approval-gate', '--admissions', emptyAdmPath])
-  if (relUnadmitted.status !== 2 || !relUnadmitted.stderr.includes('not admitted'))
+  if (
+    relUnadmitted.status !== 2 ||
+    !relUnadmitted.stderr.includes('model/claude/approval-gate') ||
+    !relUnadmitted.stderr.includes('--calibrate')
+  )
     fail(
       `--release did not refuse unadmitted endpoint: exit=${String(relUnadmitted.status)} ${relUnadmitted.stdout} ${relUnadmitted.stderr}`,
     )
+
+  const badObjAdmPath = join(dir, 'bad-obj-admissions.json')
+  writeFileSync(
+    badObjAdmPath,
+    JSON.stringify({ version: 1, maxFails: 2, minRuns: 24, admitted: { 'model/claude/approval-gate': {} } }),
+  )
+  const relBadObj = runEval(['--release', '--endpoint', 'model/claude/approval-gate', '--admissions', badObjAdmPath])
+  if (relBadObj.status !== 2 || !relBadObj.stderr.includes('invalid admission record'))
+    fail(
+      `--release accepted {} admission record: exit=${String(relBadObj.status)} ${relBadObj.stdout} ${relBadObj.stderr}`,
+    )
+
+  const staleHashAdmPath = join(dir, 'stale-hash-admissions.json')
+  writeFileSync(
+    staleHashAdmPath,
+    JSON.stringify({
+      version: 1,
+      maxFails: 2,
+      minRuns: 24,
+      admitted: {
+        'model/claude/approval-gate': {
+          id: 'model/claude/approval-gate',
+          failed: 0,
+          graded: 24,
+          inputHash: 'old-hash-before-edit',
+          receipt: 'r.json',
+          commit: 'abc',
+          date: '2026-12-22',
+        },
+      },
+    }),
+  )
+  const relStaleHash = runEval([
+    '--release',
+    '--endpoint',
+    'model/claude/approval-gate',
+    '--admissions',
+    staleHashAdmPath,
+  ])
+  if (
+    relStaleHash.status !== 2 ||
+    !relStaleHash.stderr.includes('model/claude/approval-gate') ||
+    !relStaleHash.stderr.includes('changed since calibration')
+  )
+    fail(
+      `--release accepted stale admission hash: exit=${String(relStaleHash.status)} ${relStaleHash.stdout} ${relStaleHash.stderr}`,
+    )
+
+  // 5d. Shared-text edits keep sentinels with --case and never hide non-shared prompt edits made alongside them.
+  const modelCases = readCases<ModelCase>(join(root, 'evals/cases')).cases
+  const headSha = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const sysOnlyCandidate = {
+    ...head.slice,
+    modelSystem: (a: Parameters<typeof head.slice.modelSystem>[0]) => `${head.slice.modelSystem(a)}\n# shared-edit`,
+    modelInputs: (a: Parameters<typeof head.slice.modelInputs>[0], c: ModelCase) => {
+      const base = head.slice.modelInputs(a, c)
+      return { ...base, system: `${base.system}\n# shared-edit` }
+    },
+  }
+  const sysWithCase = detectCompareImpact({
+    root,
+    controlSha: headSha,
+    controlSrcDir: root,
+    control: head.slice,
+    candidate: sysOnlyCandidate,
+    suites: ['model'],
+    agents: ['claude'],
+    modelCases,
+    agentCaseFiles: [],
+    replays: REPLAYS,
+    isGuided: true,
+    explicitCases: ['reason-not-recommendation'],
+  })
+  const mScope = sysWithCase.scopes.find(s => s.suite === 'model' && s.agent === 'claude')
+  if (
+    !mScope ||
+    !mScope.isSentinelsOnly ||
+    !mScope.selected.includes('reason-not-recommendation') ||
+    !MODEL_SENTINELS.every(n => mScope.selected.includes(n)) ||
+    mScope.deferred.length === 0
+  )
+    fail(
+      `shared-text edit with --case skipped sentinels or dropped deferred count: selected=${mScope?.selected.length} deferred=${mScope?.deferred.length} isSentinelsOnly=${String(mScope?.isSentinelsOnly)}`,
+    )
+
+  const sysAndBuildPrompt = detectCompareImpact({
+    root,
+    controlSha: headSha,
+    controlSrcDir: root,
+    control: head.slice,
+    candidate: {
+      ...sysOnlyCandidate,
+      modelInputs: (a, c) => {
+        const base = head.slice.modelInputs(a, c)
+        return { ...base, system: `${base.system}\n# shared-edit`, prompt: `${base.prompt}\n# tag-edit` }
+      },
+    },
+    suites: ['model'],
+    agents: ['claude'],
+    modelCases,
+    agentCaseFiles: [],
+    replays: REPLAYS,
+    isGuided: true,
+  })
+  const mBoth = sysAndBuildPrompt.scopes.find(s => s.suite === 'model' && s.agent === 'claude')
+  if (!mBoth || mBoth.omittedDiffering.length === 0 || mBoth.isSentinelsOnly)
+    fail(
+      `systemText edit hid a simultaneous buildPrompt edit: omittedDiffering=${mBoth?.omittedDiffering.length} isSentinelsOnly=${String(mBoth?.isSentinelsOnly)}`,
+    )
+
+  const statusSysAndTask = detectCompareImpact({
+    root,
+    controlSha: headSha,
+    controlSrcDir: root,
+    control: head.slice,
+    candidate: {
+      ...head.slice,
+      statusSystem: (a, w) => `${head.slice.statusSystem(a, w)}\n# status-sys-edit`,
+      statusProbeTexts: (a, r, w) => {
+        const base = head.slice.statusProbeTexts(a, r, w)
+        return base.map((text, idx) =>
+          idx === 0 ? `${text}\n# status-sys-edit` : r.name === 'mid-turn-pr-work' ? `${text}\n# task-edit` : text,
+        )
+      },
+    },
+    suites: ['status'],
+    agents: ['claude'],
+    modelCases: [],
+    agentCaseFiles: [],
+    replays: REPLAYS,
+    isGuided: true,
+  })
+  const sBoth = statusSysAndTask.scopes.find(s => s.suite === 'status' && s.agent === 'claude')
+  if (!sBoth || !sBoth.selected.includes('mid-turn-pr-work'))
+    fail(`STATUS_SYSTEM edit dropped mid-turn-pr-work whose step prompt also changed`)
 
   // 6. Real git repo check of control-arm ref allowlist, pre-exporter refusal, and git-archive slice loading.
   const repo = join(dir, 'ctrl-repo')

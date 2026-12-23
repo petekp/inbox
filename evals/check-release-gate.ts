@@ -26,7 +26,7 @@ import { createPrng, evaluateCompare } from './compare-stats'
 import { readCases } from './harness'
 import { NOW, type Case as ModelCase } from './model-case'
 import { failures as modelFailures, formatIssues, maskedAsks } from './model-checks'
-import { countEndpoint, endpointAgentCase } from './release-count'
+import { countEndpoint, endpointAgentCase, endpointInputHash } from './release-count'
 import {
   applyCalibrationAdmissions,
   CALIBRATION_RUNS,
@@ -357,7 +357,40 @@ if (
   fail(`partial release gate returned ${partialRes.verdict} with ${partialRes.omitted.length} omitted`)
 }
 
-if (unadmittedEndpoints(RELEASE_CRITICAL, EMPTY_ADMISSIONS).length !== RELEASE_CRITICAL.length) {
+const expectedHashes: Record<string, string> = {}
+for (const ep of RELEASE_CRITICAL) {
+  if (ep.suite === 'model') {
+    const mc = modelCases.get(ep.caseName)
+    if (mc)
+      expectedHashes[ep.id] = endpointInputHash(
+        ep,
+        slice,
+        { suite: 'model', host: ep.host, name: ep.caseName, modelCase: mc },
+        'm1',
+      )
+  } else if (ep.suite === 'agent') {
+    const ac = agentCases.get(ep.caseName)
+    if (ac) {
+      expectedHashes[ep.id] = endpointInputHash(
+        ep,
+        slice,
+        { suite: 'agent', host: ep.host, name: ep.caseName, agentCase: endpointAgentCase(ep, ac) },
+        'm1',
+      )
+    }
+  } else {
+    const rp = replays.get(ep.replayName)
+    if (rp)
+      expectedHashes[ep.id] = endpointInputHash(
+        ep,
+        slice,
+        { suite: 'status', host: ep.host, name: ep.replayName, replay: rp },
+        'm1',
+      )
+  }
+}
+
+if (unadmittedEndpoints(RELEASE_CRITICAL, EMPTY_ADMISSIONS, expectedHashes).length !== RELEASE_CRITICAL.length) {
   fail('EMPTY_ADMISSIONS must report all endpoints unadmitted')
 }
 const calPass = evaluateReleaseGate({
@@ -370,9 +403,52 @@ const { next: admittedAll } = applyCalibrationAdmissions(EMPTY_ADMISSIONS, calPa
   receipt: 'r.json',
   commit: 'abc',
   date: '2026-12-22',
+  inputHashes: expectedHashes,
 })
-if (unadmittedEndpoints(RELEASE_CRITICAL, admittedAll).length !== 0) {
+if (unadmittedEndpoints(RELEASE_CRITICAL, admittedAll, expectedHashes).length !== 0) {
   fail('applyCalibrationAdmissions failed to admit passing calibration endpoints')
+}
+const firstEp = RELEASE_CRITICAL[0]
+if (firstEp) {
+  const emptyObjAdm = {
+    ...admittedAll,
+    admitted: { ...admittedAll.admitted, [firstEp.id]: {} as (typeof admittedAll.admitted)[string] },
+  }
+  if (unadmittedEndpoints([firstEp], emptyObjAdm, expectedHashes).length !== 1) {
+    fail('unadmittedEndpoints accepted an empty {} admission record')
+  }
+  const staleHashes = { ...expectedHashes, [firstEp.id]: 'stale-different-hash' }
+  if (unadmittedEndpoints([firstEp], admittedAll, staleHashes).length !== 1) {
+    fail('unadmittedEndpoints accepted an admission record with a mismatched inputHash')
+  }
+  if (firstEp.suite === 'model') {
+    const mc = modelCases.get(firstEp.caseName)
+    if (mc) {
+      const hModelChanged = endpointInputHash(
+        firstEp,
+        slice,
+        { suite: 'model', host: firstEp.host, name: firstEp.caseName, modelCase: mc },
+        'm2',
+      )
+      if (hModelChanged === expectedHashes[firstEp.id]) {
+        fail('endpointInputHash did not change when requested model changed')
+      }
+      const hCaseChanged = endpointInputHash(
+        firstEp,
+        slice,
+        {
+          suite: 'model',
+          host: firstEp.host,
+          name: firstEp.caseName,
+          modelCase: { ...mc, about: `${mc.about} (edited)` },
+        },
+        'm1',
+      )
+      if (hCaseChanged === expectedHashes[firstEp.id]) {
+        fail('endpointInputHash did not change when case JSON changed')
+      }
+    }
+  }
 }
 
 // 4. Whole-gate Monte Carlo simulation: FWER <= 5.5% at p0 = 0.10, power >= 75% at p = 0.50.

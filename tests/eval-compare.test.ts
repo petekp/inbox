@@ -324,15 +324,21 @@ test('evaluateReleaseGate blocks at 5/12 with union FWER <= 5% and enforces cali
   expect(partial.verdict).toBe('partial pass')
   expect(partial.omitted.length).toBe(4)
 
-  expect(unadmittedEndpoints(RELEASE_CRITICAL, EMPTY_ADMISSIONS).length).toBe(RELEASE_CRITICAL.length)
+  const hashes = Object.fromEntries(RELEASE_CRITICAL.map(ep => [ep.id, `hash-${ep.id}`]))
+  expect(unadmittedEndpoints(RELEASE_CRITICAL, EMPTY_ADMISSIONS, hashes).length).toBe(RELEASE_CRITICAL.length)
   const { next, admitted, rejected } = applyCalibrationAdmissions(EMPTY_ADMISSIONS, calReject.endpoints, {
     receipt: 'r.json',
     commit: 'abc',
     date: '2026-12-22',
+    inputHashes: hashes,
   })
   expect(admitted.length).toBe(9)
   expect(rejected.length).toBe(1)
-  expect(unadmittedEndpoints(RELEASE_CRITICAL, next)).toEqual([RELEASE_CRITICAL[0]?.id])
+  expect(unadmittedEndpoints(RELEASE_CRITICAL, next, hashes).map(u => u.id)).toEqual([RELEASE_CRITICAL[0]?.id])
+  const emptyEntry = { ...next, admitted: { ...next.admitted, [RELEASE_CRITICAL[1]?.id ?? '']: {} as never } }
+  expect(unadmittedEndpoints(RELEASE_CRITICAL.slice(1, 2), emptyEntry, hashes).length).toBe(1)
+  const changedHash = { ...hashes, [RELEASE_CRITICAL[1]?.id ?? '']: 'different-hash' }
+  expect(unadmittedEndpoints(RELEASE_CRITICAL.slice(1, 2), next, changedHash).length).toBe(1)
 })
 
 test('statusBlockExactP preserves within-run correlation and matches Fisher for binary scores', () => {
@@ -357,7 +363,7 @@ test('selectCompareScope runs fixed sentinels and direct edits for shared-text e
     allNames: all,
     impactedNames: all,
     directCaseEdits: ['case-22'],
-    differingTextNames: all,
+    differingTextNames: [],
     isSharedTextEdit: true,
     reasons: ['systemText changed'],
     sentinels,
@@ -368,4 +374,52 @@ test('selectCompareScope runs fixed sentinels and direct edits for shared-text e
   expect(shared.deferred.length).toBe(26)
   expect(shared.omittedDiffering).toEqual([])
   expect(formatImpactSummary([shared])[0]).toContain('26 deferred')
+
+  const sharedWithExplicit = selectCompareScope({
+    suite: 'model',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: [],
+    differingTextNames: [],
+    isSharedTextEdit: true,
+    explicitNames: ['case-22'],
+    reasons: ['systemText changed'],
+    sentinels,
+    cap: 16,
+  })
+  expect(sharedWithExplicit.isSentinelsOnly).toBe(true)
+  expect(sharedWithExplicit.selected).toEqual(['case-1', 'case-5', 'case-10', 'case-22'])
+  expect(sharedWithExplicit.deferred.length).toBe(26)
+
+  const sharedPlusBroadPrompt = selectCompareScope({
+    suite: 'model',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: [],
+    differingTextNames: all,
+    isSharedTextEdit: true,
+    reasons: ['systemText changed', '30 differing prompt/input(s)'],
+    sentinels,
+    cap: 6,
+  })
+  expect(sharedPlusBroadPrompt.isSentinelsOnly).toBe(false)
+  expect(sharedPlusBroadPrompt.omittedDiffering.length).toBe(24)
+
+  const sharedPlusNarrowPrompt = selectCompareScope({
+    suite: 'status',
+    agent: 'claude',
+    allNames: all,
+    impactedNames: all,
+    directCaseEdits: [],
+    differingTextNames: ['case-19'],
+    isSharedTextEdit: true,
+    reasons: ['STATUS_SYSTEM changed', '1 differing replay prompt(s)'],
+    sentinels,
+    cap: 16,
+  })
+  expect(sharedPlusNarrowPrompt.isSentinelsOnly).toBe(true)
+  expect(sharedPlusNarrowPrompt.selected).toEqual(['case-1', 'case-5', 'case-10', 'case-19'])
+  expect(sharedPlusNarrowPrompt.deferred.length).toBe(26)
 })

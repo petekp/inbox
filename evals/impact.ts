@@ -243,7 +243,7 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
       for (const c of opts.modelCases) {
         const a = opts.control.modelInputs(agent, c)
         const b = opts.candidate.modelInputs(agent, c)
-        if (a.prompt !== b.prompt || a.system !== b.system || JSON.stringify(a.ledger) !== JSON.stringify(b.ledger)) {
+        if (a.prompt !== b.prompt || JSON.stringify(a.ledger) !== JSON.stringify(b.ledger)) {
           differingTexts.push(c.name)
         }
       }
@@ -318,11 +318,9 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
       for (const cf of hostFiles) {
         const ctrlCase = opts.control.agentWithPrompt(cf)
         const candCase = opts.candidate.agentWithPrompt(cf)
-        if (
-          ctrlCase.prompt !== candCase.prompt ||
-          JSON.stringify(opts.control.agentReadsFor(agent, ctrlCase, opts.isGuided)) !==
-            JSON.stringify(opts.candidate.agentReadsFor(agent, candCase, opts.isGuided))
-        ) {
+        const ctrlReads = opts.control.agentReadsFor(agent, ctrlCase, opts.isGuided).slice(2)
+        const candReads = opts.candidate.agentReadsFor(agent, candCase, opts.isGuided).slice(2)
+        if (ctrlCase.prompt !== candCase.prompt || JSON.stringify(ctrlReads) !== JSON.stringify(candReads)) {
           differingTexts.push(cf.name)
         }
       }
@@ -377,8 +375,8 @@ export function detectCompareImpact(opts: DetectImpactOptions): ImpactReport {
     const differingTexts: string[] = []
     if (!opts.isAA) {
       for (const r of opts.replays) {
-        const a = opts.control.statusProbeTexts(agent, r, without)
-        const b = opts.candidate.statusProbeTexts(agent, r, without)
+        const a = opts.control.statusProbeTexts(agent, r, without).slice(1)
+        const b = opts.candidate.statusProbeTexts(agent, r, without).slice(1)
         if (JSON.stringify(a) !== JSON.stringify(b)) differingTexts.push(r.name)
       }
     }

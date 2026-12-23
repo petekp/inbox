@@ -139,9 +139,10 @@ export function selectCompareScope(input: ScopeInput): ScopedBlock {
   const directEdits = input.allNames.filter(n => directSet.has(n))
   const differingTexts = input.allNames.filter(n => diffTextSet.has(n))
   const mustRun = input.allNames.filter(n => mustRunSet.has(n))
+  const explicitInSuite = (input.explicitNames ?? []).filter(n => allSet.has(n))
 
-  if (input.explicitNames && input.explicitNames.length > 0) {
-    const explicitSet = new Set(input.explicitNames)
+  if (!input.isSharedTextEdit && input.explicitNames && input.explicitNames.length > 0) {
+    const explicitSet = new Set(explicitInSuite)
     const selected = input.allNames.filter(n => explicitSet.has(n))
     return {
       suite: input.suite,
@@ -178,8 +179,12 @@ export function selectCompareScope(input: ScopeInput): ScopedBlock {
     }
   }
 
-  if (input.isSharedTextEdit) {
-    const selectedSet = new Set<string>([...input.allNames.filter(n => sentinels.has(n)), ...directEdits])
+  if (input.isSharedTextEdit && mustRun.length <= cap) {
+    const selectedSet = new Set<string>([
+      ...input.allNames.filter(n => sentinels.has(n)),
+      ...mustRun,
+      ...explicitInSuite,
+    ])
     if (selectedSet.size === 0) {
       for (const name of impacted.slice(0, Math.max(1, cap))) selectedSet.add(name)
     }
@@ -205,12 +210,13 @@ export function selectCompareScope(input: ScopeInput): ScopedBlock {
   let selectedSet: Set<string>
   if (mustRun.length > cap) {
     const keptSentinels = mustRun.filter(n => sentinels.has(n))
-    const remaining = mustRun.filter(n => !sentinels.has(n))
-    const slots = Math.max(0, cap - keptSentinels.length)
+    const baseSet = new Set<string>([...keptSentinels, ...explicitInSuite])
+    const remaining = mustRun.filter(n => !baseSet.has(n))
+    const slots = Math.max(0, cap - baseSet.size)
     const filled = seededShuffle(remaining, input.seed ?? 1).slice(0, slots)
-    selectedSet = new Set([...keptSentinels, ...filled])
+    selectedSet = new Set([...baseSet, ...filled])
   } else {
-    selectedSet = new Set<string>(mustRun)
+    selectedSet = new Set<string>([...mustRun, ...explicitInSuite])
     for (const name of impacted) {
       if (sentinels.has(name)) selectedSet.add(name)
     }
