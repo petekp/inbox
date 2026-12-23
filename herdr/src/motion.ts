@@ -159,7 +159,6 @@ export function moveRows(
     reshapesTo,
   }
   const add = (block: Block, track: RowTrack, last: Tracked | undefined, springId: string | null = null) => {
-    noted.start()
     const res = stepTrackedBlock(stepCtx, block, track, last, springId)
     if (res.carriesReshape) carriesReshape.add(block.id)
     rows.set(block.id, res.tracked)
@@ -167,6 +166,7 @@ export function moveRows(
     return res
   }
   for (const b of blocks) {
+    noted.start()
     const rest = stillAtRest.get(b.id)
     if (rest) {
       rows.set(b.id, rest.tracked)
@@ -230,6 +230,7 @@ export function moveRows(
     const nowResting = drawn === b && !isPageForming ? restingRow(old, tracked, rowMotion, noted.reads(), now) : null
     if (nowResting) resting.set(b.id, nowResting)
   }
+  noted.start()
   const lastDrawn: Block[] = []
   const leaving = new Set<string>()
   for (const id of was.order) {
