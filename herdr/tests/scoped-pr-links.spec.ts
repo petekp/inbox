@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { drawScopedScreen } from '../src/draw-scoped'
+import { RowClock } from '../src/row-clock'
 
 const PAGE = 'https://github.com/acme/app/pull/7'
 
@@ -30,7 +31,7 @@ const openedBy = (url: string) =>
       view: buildScopedView({ summaries: [sessionWithPr(url)], scope: { kind: 'all' } }),
       tab: 'prs',
       selectedKey: null,
-      now: 10_000,
+      clock: new RowClock(10_000),
       lookup: () => undefined,
     }).actions.values(),
   ].flatMap(a => (a.opens ?? []).flatMap(e => (e.kind === 'open' ? [e.target] : [])))
