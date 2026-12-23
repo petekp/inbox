@@ -235,7 +235,7 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
     const textPaint = row.kind === 'ask' ? (t: string) => s.tone(row.tone, t) : s.dim
     const askAt = row.branch ? childAt(row.depth - 1, d) : at
     const out = [
-      ...pageLine(d, askAt, mark, row.text, textPaint),
+      ...pageLine(d, askAt, mark, row.text, textPaint, { stall: row.kind === 'link' ? row.state : null }),
       ...pageButtonLines({ id: row.id, keys: statusKeyPlan(row) }, d, isSelected, askAt + PAGE_TEXT_AT - PAGE_MARK_AT),
     ]
     if (!row.branch) return out

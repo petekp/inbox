@@ -20,7 +20,7 @@ component StatusTitle
         text
           text s.title font-weight=(s.bold ? 600 : 400) color=nameColor
           if s.stall != ""
-            text ` · ${s.stall}` font-weight=400 color="ink.muted" white-space="nowrap"
+            text ` · ${s.stall}` font-weight=400 color="ink.muted" white-space=(s.kind == "link" ? "normal" : "nowrap")
 
 component StatusRowView
   props

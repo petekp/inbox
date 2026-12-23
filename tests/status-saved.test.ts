@@ -91,6 +91,7 @@ test('a saved Status drops subjects and children it cannot read and the backgrou
       { id: 's4', name: 'D', status: 'problem', text: 'flaky', changedAt: 7 },
     ],
     askSubjects: { i1: 's3', i2: 7, i3: ['s4', 9], i4: [] },
+    prSubjects: { 'acme/app#1': ['s3', 9], 'acme/app#2': 7 },
     children: [
       { id: 'c1', ref: 'r', kind: 'subagent', name: 'n', startedAt: 1 },
       { id: 'c2', kind: 'robot' },
@@ -141,6 +142,8 @@ test('a saved Status drops subjects and children it cannot read and the backgrou
     },
   ])
   expect(o.askSubjects).toEqual({ i1: ['s3'], i3: ['s4'] })
+  expect(o.prSubjects).toEqual({ 'acme/app#1': ['s3'] })
+  expect(upgradeStatus({ ...saved, prSubjects: undefined })?.prSubjects).toEqual({})
   expect(o.children).toEqual([
     {
       id: 'c1',

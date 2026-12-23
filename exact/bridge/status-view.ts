@@ -136,6 +136,7 @@ export function projectStatus(
         kind: r.kind,
         depth: r.depth,
         isMutedName: r.kind === 'link',
+        stall: r.kind === 'link' ? (r.state?.text ?? '') : '',
         mark: r.mark,
         color: toneColor(r.tone),
         branch: r.branch ?? '',

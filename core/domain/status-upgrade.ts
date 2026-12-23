@@ -11,6 +11,7 @@ import {
   TEXT_KEPT,
 } from './status-limits'
 import type { OpenStatus } from './status-limits'
+import { savedWorkLinks } from './status-work-links'
 
 const CHILD_KINDS: readonly ChildKind[] = ['subagent', 'workflow', 'delegate']
 const DELEGATE_STATES: readonly DelegateState[] = ['working', 'blocked', 'finished']
@@ -185,15 +186,8 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
   if (!Array.isArray(o.subjects)) return null
   const subjects = o.subjects.map(subjectOf).filter((s): s is Subject => s !== null)
   const children = Array.isArray(o.children) ? o.children.map(childOf).filter((c): c is Child => c !== null) : []
-  const savedLinks = typeof o.askSubjects === 'object' && o.askSubjects !== null ? Object.entries(o.askSubjects) : []
   const goal = goalFields(o, subjects)
   const dropped = droppedMilestoneIds(goal.milestones)
-  // An earlier build kept one link per ask, as a bare id.
-  const askLinks = savedLinks.map(([ask, to]): [string, string[]] => [
-    ask,
-    [to].flat().filter((id): id is string => typeof id === 'string' && !dropped.has(id)),
-  ])
-  const askSubjects = Object.fromEntries(askLinks.filter(([, ids]) => ids.length > 0))
   const look = o.look as { startedAt?: unknown } | null | undefined
   const lookAt = time(look?.startedAt)
 
@@ -201,7 +195,8 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
     head: 'head' in o ? headOf(o.head) : headOfGoal(o.goal),
     subjects,
     children,
-    askSubjects,
+    askSubjects: savedWorkLinks(o.askSubjects, dropped),
+    prSubjects: savedWorkLinks(o.prSubjects, dropped),
     nextId: Math.max(time(o.nextId) ?? 1, subjects.length + 1),
     nextChildId: Math.max(time(o.nextChildId) ?? 1, children.length + 1),
     lastLookAt: time(o.lastLookAt),

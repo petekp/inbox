@@ -31,6 +31,7 @@ import {
   subjectNamedMilestones,
 } from './status-retry-names'
 import { applyStatus } from './status-ops'
+import { NO_PRS } from './status-prs'
 import type { StatusCallInput } from './status-prompt'
 import { GOAL_LINE_EXAMPLE, nextGoalAsk } from './status-prompt-goal'
 import { isGoalMet } from './status-goal-gate'
@@ -174,13 +175,15 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
   return (answer: StatusAnswer, text: string): StatusRetry | null => {
     const ops = answer.kind === 'ops' ? answer.ops : []
     const askIds = new Set(input.asks.map(a => a.id))
+    const prs = { ...NO_PRS, open: input.prs ?? [] }
+    const applied = (a: StatusAnswer) => applyStatus(input.last, a, input.now, askIds, undefined, undefined, prs)
     const isAnswered = (s: Subject) => ops.some(op => isLineFor(op, s, input.last, askIds, input.now))
     const unanswered = idleSubjects(input.last, input.asks, input.now).filter(s => !isAnswered(s))
     const isUnaskedNoGoal = !isNextGoalAsked(input.last) && ops.some(op => op.kind === 'no-goal')
     const judged: StatusAnswer = isUnaskedNoGoal
       ? { kind: 'ops', ops: ops.filter(op => op.kind !== 'no-goal') }
       : answer
-    const after = applyStatus(input.last, judged, input.now, askIds)
+    const after = applied(judged)
     const isGoalMetByAnswer = input.last !== null && hasRunningGoal(input.last) && after !== null && isGoalMet(after)
     const isNextGoalMissing =
       after !== null && isNextGoalAsked(after) && !answersNextGoal(judged) && !isNextGoalDeclined(after, askIds)
@@ -193,8 +196,9 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
     const refusedGoal = firstOps.find(op => op.kind === 'goal')
     const isGoalShort =
       after?.goal === null && after.goalRefused?.line === 'goal' && after.goalRefused.why === 'few-milestones'
-    const unserved = unservedMilestones(input.last, after, firstOps, input.now, askIds)
-    const leftOut = unserved.length === 0 ? leftOutMilestones(input.last, after, firstOps, input.now, askIds) : null
+    const unserved = unservedMilestones(input.last, after, firstOps, input.now, askIds, prs)
+    const leftOut =
+      unserved.length === 0 ? leftOutMilestones(input.last, after, firstOps, input.now, askIds, prs) : null
     const isLeftOut = (m: Milestone) => leftOut?.milestones.some(x => x.id === m.id) ?? false
     const held =
       reads === 'reply' && input.last && after
@@ -250,8 +254,7 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
       const known = namesFixedBy.get(retried)
       if (known !== undefined) return known
       const kept = ops.filter(op => !isDropped(op) && !isRenamed(op))
-      const pageWith = (added: Op[]) =>
-        applyStatus(input.last, { kind: 'ops', ops: [...kept, ...added] }, input.now, askIds)
+      const pageWith = (added: Op[]) => applied({ kind: 'ops', ops: [...kept, ...added] })
       const bare = pageWith(keptRetryOps(retried, keepsPlain))
       const fixed = pageWith(keptRetryOps(retried, (op, r) => keepsPlain(op, r) || isNameAgainLine(op)))
       const isFixed = isNamingFixed(input.last, after, { bare, fixed }, named)
@@ -264,7 +267,7 @@ export function statusRetry(input: StatusCallInput, prompt: string, reads: Statu
       if (known !== undefined) return known
       const added = keptRetryOps(retried, (op, r) => keepsPlain(op, r) || isGoalWork(op, r))
       const merged = [...ops.filter(op => !isDropped(op) && !isReplaced(op)), ...added]
-      const isSet = applyStatus(input.last, { kind: 'ops', ops: merged }, input.now, askIds)?.goal?.setAt === input.now
+      const isSet = applied({ kind: 'ops', ops: merged })?.goal?.setAt === input.now
       goalSetBy.set(retried, isSet)
       return isSet
     }
