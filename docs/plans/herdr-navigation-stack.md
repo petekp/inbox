@@ -149,7 +149,9 @@ The new page comes in from the right over 260 ms while the old one moves a quart
 
 A page keeps its box for as long as it shows, so a slide turned back partway starts from where the pages are. A page opened while another still slides out comes in over it, and the other goes on leaving.
 
-The old page is a view of its own, drawn once from its last blocks, so its draw has a time limit apart from the pane's. A cover over it takes its presses and scrolls. It reports no sizes and draws no scroll bar. A terminal change does not slide, and neither does the draw after one Herdr stopped.
+The old page is a view of its own, drawn once from its last blocks, so its draw has a time limit apart from the pane's. A cover over it takes its presses and scrolls. It reports no sizes and draws no scroll bar.
+
+Each draw of the pane holds up a frame or two of the slide. So while pages move, the look draws only the rows in view, and it fills in the rest once the slide ends. It keeps the sizes of both pages until then, so a slide turned back measures no rows again. A terminal change does not slide, and neither does the draw after one Herdr stopped.
 
 Herdr tells a mod no reduced-motion setting. On a Mac, `defaults read com.apple.universalaccess reduceMotion` gives it. The look runs that when it opens and each time Herdr's window gets focus back, since the setting changes in another app. With reduced motion on, pages swap at once. Where the setting can't be read, the pages slide.
 

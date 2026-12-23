@@ -39,7 +39,7 @@ const pressOnTop = (panel: Panel, root: Painted, id: string) => {
 
 async function measuredOn(at: typeof LEAD): Promise<Panel> {
   const panel = await openedOn(at)
-  panel.measure(() => ({ width: WIDTH, height: 600 }))
+  panel.measure(n => ({ width: WIDTH, height: n.id === 'inbox-list' ? 2_000 : 8 }))
   drawAfter(panel, SLIDE_MS * 2)
   return panel
 }
@@ -107,6 +107,26 @@ test('a page opened while another slides out comes in over it, and the other sti
     [SAME_ID.address, 0],
   ])
   expect(lefts(drawAfter(panel, SLIDE_MS * 2))).toEqual([[SAME_ID.address, 0]])
+})
+
+test('a slide draws only the rows in view, and the rest once it ends', async () => {
+  const panel = await measuredOn(LEAD)
+  const list = allOf(panel.paint()).find(n => n.id === 'inbox-list')
+  Object.assign(list?.scroll ?? {}, { viewport: 100, content: 6_000 })
+  panel.panel.scroll?.read()
+  panel.click(nameOn(panel.paint(), WORKER))
+  panel.paint()
+  drawAfter(panel, SLIDE_MS * 2)
+  pressOnTop(panel, panel.paint(), 'back')
+  const rows = (root: Painted) => {
+    const lead = allOf(root).find(n => /^page \d+$/.test(n.id ?? ''))
+    return lead ? allOf(lead).filter(n => n.id?.startsWith('box ')).length : 0
+  }
+  const starts = rows(panel.paint())
+  const slides = rows(drawAfter(panel, FRAME_MS))
+  drawAfter(panel, SLIDE_MS * 2)
+  expect(slides).toBe(starts)
+  expect(rows(drawAfter(panel, FRAME_MS))).toBeGreaterThan(slides)
 })
 
 const swaps: Record<string, (panel: Panel) => Promise<void> | void> = {

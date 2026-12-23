@@ -58,12 +58,13 @@ export class Heights {
 
   /**
    * Forgets the sizes the last finished draw neither read nor drew an element for, and starts noting this draw's. A
-   * size the draw reads stays, as the width of a copy drawn only until it measured.
+   * size the draw reads stays, as the width of a copy drawn only until it measured. With `isSliding`, every size stays,
+   * so a slide turned back shows the page it left at the heights it had.
    */
-  startDraw() {
+  startDraw(isSliding = false) {
     this.unsettled = this.changed
     this.changed = new Set()
-    for (const key of this.sizes.keys()) if (!this.drawnKeys.has(key)) this.sizes.delete(key)
+    if (!isSliding) for (const key of this.sizes.keys()) if (!this.drawnKeys.has(key)) this.sizes.delete(key)
     this.drawnKeys = new Set()
   }
 

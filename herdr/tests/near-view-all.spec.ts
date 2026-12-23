@@ -176,6 +176,11 @@ test('a Group tab opened again draws the rows at its top at once, wherever it wa
   panel.panel.scroll?.read()
   expect(isDrawn(panel, goal)).toBe(false)
   toAll(panel)
+  for (let draws = 0; draws < 2; draws += 1) {
+    panel.paint()
+    later(60_000)
+  }
+  panel.paint()
   openByName(panel, LEAD)
   expect([isDrawn(panel, goal), isDrawn(panel, goal)]).toEqual([true, true])
 })

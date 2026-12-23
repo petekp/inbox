@@ -119,7 +119,7 @@ export function renderInboxView(
   const last = host.drawn
   const next = nextMemory(last)
   const status = copied(host.look.status)
-  next.heights.startDraw()
+  next.heights.startDraw(last.slide.length > 1)
   const view = page.viewCache.drawn(now, cx)
   const look = { page, followed: pages.followed, paneWidth: host.paneWidth, listHeight: host.listHeight }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
@@ -154,6 +154,7 @@ export function renderInboxView(
   const turn = canSlide ? pages.turn : null
   const pageMove = place === from ? null : { from, to: place, turn, view: host.leaving.last }
   next.slide = slideAt(last.slide, pageMove, now)
+  const isSliding = next.slide.length > 1
   const drawnOn = {
     page,
     list,
@@ -338,7 +339,10 @@ export function renderInboxView(
     const lastDrawn = next.near.lastDrawn
     paint.wasLeftOut = id => lastDrawn !== null && !lastDrawn.has(id)
     paint.partsOf = items =>
-      next.near.partsOf(items, listView, moved.tracks, now, { isFirst, isLastTry: host.redraw.isLastTry })
+      next.near.partsOf(items, listView, moved.tracks, now, {
+        isFirst: isFirst || isSliding,
+        isLastTry: host.redraw.isLastTry,
+      })
   } else next.near.forget()
   const listInput = (listCx: Context) => {
     if (list) return list.sentReplies.useList()
@@ -383,7 +387,8 @@ export function renderInboxView(
     next.tabCounts.nextAt,
     next.insets.nextAt,
     next.reflow.nextAt,
-    next.near.nextAt,
+    // Each draw holds up the frames of the slide, so the rows out of view wait for its last draw.
+    isSliding ? null : next.near.nextAt,
     scoped?.wakeAt ?? null,
     refusal?.endsAt ?? null,
   ])
