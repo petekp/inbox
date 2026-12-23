@@ -8,15 +8,15 @@ import { isCopyId } from './heights'
 
 /**
  * How the box of block `b`, moving as `m` says, fades and slides its content, from `startsAt`, or at once when null:
- * in once the box is open, and out otherwise. A block with no measured height (`isMeasured`) was not drawn while its box
- * opened, as one scrolled into view mid-move, so its content shows at once. The fade is named for the box, so the
+ * in once the box is open and measured (`isMeasured`), and out otherwise. An unmeasured block the last draw left out
+ * (`wasLeftOut`), as one scrolled into view mid-move, shows its content at once. The fade is named for the box, so the
  * connectors that fade with the block take it too. A block at rest draws its content whole. A row that closes or
  * settles while its content still fades in stops that fade and its slide where they are until `fadeStopsUntil`, then
  * fades on once its space is open, so the slide stays its share of the fade.
  */
 export function boxFadeOf(b: Block, m: RowMotion | undefined, isMeasured: boolean, startsAt: number | null, p: Paint) {
-  const isShown = m?.box === 'open' && m.isShown
-  const isTakenAtOnce = isShown && !isMeasured
+  const isTakenAtOnce = !isMeasured && p.wasLeftOut(b.id)
+  const isShown = m?.box === 'open' && m.isShown && (isMeasured || isTakenAtOnce)
   const isStopped = m?.fadeStopsUntil != null && p.now < m.fadeStopsUntil
   const key = m?.springId ?? b.id
   const isCopyLeaving = m?.state === 'leaving' && m.isStart && isShown && isCopyId(b.id)

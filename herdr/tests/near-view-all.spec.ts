@@ -133,9 +133,9 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
     panel.panel.scroll?.read()
     measure(panel)
   }
-  const boxes = () =>
+  const boxesIn = (nodes: Painted[]) =>
     new Map(
-      allOf(panel.paint())
+      nodes
         .filter(n => n.id?.startsWith('box '))
         .map(n => {
           const nodes = allOf(n)
@@ -149,12 +149,13 @@ test('rows that open out of sight glide in empty boxes, and show their words in 
   panel.press('w')
   panel.paint()
   later(20)
-  const empty = [...boxes()].filter(([, box]) => !box.hasWords)
+  const empty = [...boxesIn(allOf(panel.paint()))].filter(([, box]) => !box.hasWords)
   expect(empty.length).toBeGreaterThan(0)
   Object.assign(listOn(panel).scroll, { viewport: FAR })
   panel.panel.scroll?.read()
-  const inView = boxes()
-  const lineBoxes = allOf(panel.paint()).filter(n => n.id?.startsWith('fit status') && allOf(n).some(k => k.text))
+  const list = allOf(panel.paint())
+  const inView = boxesIn(list)
+  const lineBoxes = list.filter(n => n.id?.startsWith('fit status') && allOf(n).some(k => k.text))
   expect(lineBoxes.length).toBeGreaterThan(0)
   expect(lineBoxes.map(n => n.style.h)).not.toContain(0)
   for (const [id, box] of empty) {

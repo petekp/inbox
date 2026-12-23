@@ -369,6 +369,8 @@ export type Paint = {
   reflow: ReflowHold
   /** The parts of the list this draw shows, or null for every block. */
   partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
+  /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */
+  wasLeftOut: (id: string) => boolean
   /**
    * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
    * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.

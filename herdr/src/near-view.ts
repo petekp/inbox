@@ -71,6 +71,11 @@ export class NearView {
   /** When the look draws again to draw more blocks, or null. */
   nextAt: number | null = null
 
+  /** The blocks the last draw drew whole, or null when it drew no list this cuts. */
+  get lastDrawn(): { has: (id: string) => boolean } | null {
+    return this.last?.forms ?? null
+  }
+
   /** Whether the list moved to `y` since the last draw, near blocks that draw left out. */
   isShortAt(place: ListPlace, y: number, height: number): boolean {
     if (this.last?.place !== place || this.isAt(y, height)) return false

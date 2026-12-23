@@ -146,7 +146,7 @@ export const prTailTimes = (t: PrTail | null): number[] =>
 
 /**
  * The height a line's box moves to, as a PR block's or a stopped warning's, or undefined when it takes its content's height: in a draw that takes
- * heights at once, or before the line has measured. A line that comes holds no space in its first draw, so its box and the PR's box spring open together
+ * heights at once, or before the line has measured in a block the last draw left out. A line that comes holds no space in its first draw, so its box and the PR's box spring open together
  * from the next draw.
  */
 export function lineHeight(
@@ -154,10 +154,11 @@ export function lineHeight(
   s: UnderMotion<unknown> | null,
   m: RowMotion | undefined,
   p: Paint,
+  wasLeftOut = false,
 ): number | undefined {
   if (!m || p.isAtOnce(key)) return undefined
 
-  return s === null || s.isNew ? 0 : p.heights.get(key)
+  return s === null || s.isNew ? 0 : (p.heights.get(key) ?? (wasLeftOut ? undefined : 0))
 }
 
 /**
@@ -165,8 +166,8 @@ export function lineHeight(
  * line, so it never comes or goes.
  */
 export const prStatusHeight = (b: PrBlock, m: RowMotion | undefined, p: Paint): number | undefined =>
-  p.isNarrow ? undefined : lineHeight(underId(b.id), m?.status ?? null, m, p)
+  p.isNarrow ? undefined : lineHeight(underId(b.id), m?.status ?? null, m, p, p.wasLeftOut(b.id))
 
 /** The height the box of a line under a PR block's status line moves to, as `lineHeight` says. */
 export const prTailHeight = (b: PrBlock, part: PrTailPart, m: RowMotion | undefined, p: Paint): number | undefined =>
-  lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p)
+  lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p, p.wasLeftOut(b.id))

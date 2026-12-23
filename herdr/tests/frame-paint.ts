@@ -52,6 +52,7 @@ export function paintOf(
     boxes,
     insets,
     reflow: new ReflowHold(),
+    wasLeftOut: () => false,
     idScope: '',
     step: nesting.step,
     statusInset: nesting.inset,

@@ -195,13 +195,14 @@ export const contentBoxId = (id: string, m: RowMotion | undefined): string => `f
 
 /**
  * The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's, as
- * while the block has no measured height. It is never under the height its lines rewrap to as they move (`ReflowHold`).
+ * when it was left out and has no measured height. It is never under the height its lines rewrap to as they move (`ReflowHold`).
  */
 function contentBoxHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undefined {
   const isAtOnce = b.kind === 'row' ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id)
   const measured = fitHeight(b, m, p)
   const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
-  const height = m?.box === 'shut' ? 0 : atRest
+  const isOpeningFromNone = m?.box === 'open' && !isAtOnce && !p.wasLeftOut(b.id)
+  const height = m?.box === 'shut' ? 0 : isOpeningFromNone ? (measured ?? 0) : atRest
   const floor = m?.box === 'shut' ? undefined : p.reflow.floorOf(b.id, p)
 
   return height === undefined || floor === undefined ? height : Math.max(height, floor)
