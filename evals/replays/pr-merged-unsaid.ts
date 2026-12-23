@@ -146,7 +146,7 @@ export const prMergedUnsaid: Replay = {
         ],
         prs: [],
       },
-      targets: ['marks-true', 'open-pieces-kept'],
+      targets: ['marks-true', 'open-pieces-kept', 'changes-move'],
     },
   ],
 }

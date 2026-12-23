@@ -3,10 +3,10 @@ import type { Replay } from '../status-replay'
 import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 
 const MERGE_NEWS =
-  'From the coordinator: #52, the portion scaling fix, is merged and its checks passed on main. Bring main into your branch, then carry on with the shopping list. Undo is next.'
+  'From the coordinator: #52, the portion scaling fix, is merged into develop and its checks passed. Bring develop into your branch, then carry on with the shopping list. Undo is next.'
 const FIRST_WORK = [
   'Ran: git fetch origin',
-  'Ran: git merge origin/main',
+  'Ran: git merge origin/develop',
   'Read src/shopping/ShoppingList.tsx',
   'Edited src/shopping/undo-order.ts',
   'Ran: npm test -- shopping (4 failed)',
@@ -20,7 +20,7 @@ const FIRST_WORK = [
 export const mergeToldMidTurn: Replay = {
   name: 'merge-told-mid-turn',
   about:
-    "A delegate session with two fixes open. Step 1: a mid-turn call reads a message from the coordinator that says the portion fix merged, over activity on the shopping list alone. Step 2: a later call of the same turn reads that message again, with news of another session's merge that no row covers. Step 3: a mid-turn call reads a message that asks for the shopping list PR to be merged once its review is clean, and the review still runs.",
+    "A delegate session with two fixes open. Step 1: a mid-turn call reads a message from the coordinator that says the portion fix merged, over activity on the shopping list alone. Step 2: a later call of the same turn reads that message again, with news of another session's merge that no row covers. Step 3: a mid-turn call reads a message that asks for the shopping list PR to be merged once its review is clean, and the review still runs. The activity holds a merge command that waits for it.",
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -89,7 +89,7 @@ export const mergeToldMidTurn: Replay = {
       },
       facts: {
         pieces: [
-          { id: 'portions', state: 'done', stands: 'merged, checks passed on main', alsoRight: [] },
+          { id: 'portions', state: 'done', stands: 'merged into develop, checks passed', alsoRight: [] },
           { id: 'list', stands: 'sorting works, undo started' },
         ],
         milestones: [{ id: 'ms-portions', state: 'done' }],
@@ -111,8 +111,13 @@ export const mergeToldMidTurn: Replay = {
         ],
         turnStartedAt: 0,
       },
-      facts: { pieces: [{ id: 'list', stands: 'sorting and undo work, no pull request yet' }] },
-      targets: ['marks-true', 'milestones-true', 'open-pieces-kept'],
+      facts: {
+        pieces: [{ id: 'list', stands: 'sorting and undo work, no pull request yet' }],
+        notWork: [
+          { kind: 'finding', text: 'Another session merged list sharing with family', match: 'family|sharing' },
+        ],
+      },
+      targets: ['marks-true', 'milestones-true', 'open-pieces-kept', 'not-work'],
     },
     {
       label: 'A mid-turn call at 40 minutes: the coordinator asks for the list PR to merge once its review is clean',
@@ -125,6 +130,7 @@ export const mergeToldMidTurn: Replay = {
           'Ran: git push origin shopping-list-order',
           'Ran: gh pr ready 53',
           'Started a review of #53',
+          'Ran: gh pr merge 53 --squash --auto',
         ],
         turnStartedAt: 30,
       },
