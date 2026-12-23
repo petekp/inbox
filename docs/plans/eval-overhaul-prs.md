@@ -30,24 +30,26 @@ Part of [eval-overhaul.md](eval-overhaul.md) (overview, operating model, cuts, P
 2. **Real control-arm contract** (`evals/compare-export.ts`, `evals/compare.ts`):
    - Define a versioned, credential-free exporter interface (`exportControlSlice`) that bundles the control ref's product-text slice from `git archive <ref>` (texts, prompt builders, `toolAnswer`/probe, parse/apply). Only allow ancestors of `origin/next` or release tags; explicitly refuse refs older than the exporter interface. HEAD supplies the harness, graders, and pinned CLIs.
 3. **Impact detection + affordable sentinel cap** (`evals/impact.ts`):
-   - Compute full impact set across `systemText`, `guidanceText`, `servedTools`, Claude guided `close`, `agy` hook texts, `omp` notes, press prompts, catch-up templates, Status retries, and embedded Ledger.
-   - Print the full impact count. When impacted host-cases exceed cap K (e.g., a shared `systemText`/`guidanceText` edit touching 300+ pairs), automatically select a predeclared sentinel panel (~12–16 high-signal cases per suite×host) + every case whose own JSON changed, and explicitly print omitted coverage (full-impact compare is T3).
+   - **Impact detection (`evals/impact.ts`):** Derived from `esbuild` metafiles of `evals/compare-slice.ts` and the three probes (zero hand-kept lists) plus always-on per-case text comparison; refuses HEAD-shared call-code and call-setting changes with exit `2`; prints omitted hosts and uncovered files (`review`, never `pass` or `no input changed`).
+   - Print the full impact count. Every case whose rendered text or JSON differs is selected ahead of code-only cases; when differing cases exceed cap K, keep sentinels, fill up to K with differing cases in a seeded random order, print omitted count, and report `Review`.
 4. **Statistically valid compare verdict** (`evals/compare.ts`):
-   - Interleave candidate and control trials randomly within each host×case block.
+   - Interleave candidate and control trials randomly within each host×case block. Default `18` Stage 1 runs/arm and `52` fresh Stage 2 confirmation runs/arm; refuse runs too small to flag/confirm a 0% → 100% failure (`--runs < 3`, `--confirm-runs < 6`); stop with exit `2` before any call when max possible calls exceed 200 unless `--max-calls` is passed.
    - **Aggregate gate (per host × suite):** Stratified exact test (**Cochran–Mantel–Haenszel / stratified permutation** across cases) at α = 0.005 per test (works even on fewer than 7 cases, controls union-bound false-block risk across ~10 suite×host tests to at most 5%, and gains power as more cases run).
-   - **Per-case confirmation:** Cap confirmation at the top 3 flagged cases (`candidate excess fails >= 2`), running 30–40 fresh trials per arm (79%–94% power at 0.05 → 0.40 under one-sided Fisher exact at α = 0.01/3); remaining flags report `Review` (exit `0` with warning, or `--strict-review` → exit `4`). Exhausted confirmation budget never counts as `pass`.
-   - **Validation:** Zero-cost power simulation in `scripts/check.sh` (≥ 80% power at 0.05 → 0.40) + 1 approved live A/A smoke (on explicit case selection) and 1 recorded live M1 run.
+   - **Per-case confirmation:** Cap confirmation at the top 3 flagged cases (`candidate excess fails >= 2` and Stage 1 Fisher `p <= 0.10`, ranked by `p` ascending), running `52` fresh trials per arm under one-sided Fisher exact at α = 0.01/3. Whole-procedure simulation (`evals/check-compare-power.ts`, wired into `scripts/check.sh`): **81.8%** single-case power at `0.05 → 0.40`, **81.8%** (5% others) / **77.1%** (5–29% mixed others) 10-block power, **88%** mild broad power (14 cases `0.05 → 0.15`), **1.9%–4.6%** 10-block FWER, and **0.0%** (1 block) / **0.1%–0.2%** (10 clean/5% blocks) / **42.5%** (10 mixed blocks) null review rate. Remaining flags, exhausted confirmation budget, omitted differing cases, uncovered changed files, and saturated Status replays (control failing `>= 25%`) report `Review` (exit `0` with warning, or `--strict-review` → exit `4`), never `pass`.
+   - **Validation:** Whole-procedure zero-cost power simulation in `scripts/check.sh` + 1 approved live A/A smoke (on explicit case selection) and 1 recorded live M1 run.
 
 ## PR 4b — Lean Release Gate (`--release`) & Native Host Smoke
 
 *(1 one-time admission calibration run + native smoke before updating [../release.md](../release.md))*
 
-1. **Host-specific Critical Behavioral Registry** (`evals/release-critical.ts`):
+1. **Per-`(rule, step)` Status compare counts** (`evals/compare-exec.ts`, `evals/compare-stats.ts`):
+   - Count Status `--compare` failures by `(rule, step)` instead of whole-replay pass/fail so a replay whose control arm already fails one rule still measures regressions on other rules and steps (replacing PR 4a's whole-replay `not measured` saturation fallback).
+2. **Host-specific Critical Behavioral Registry** (`evals/release-critical.ts`):
    - Declare 8–11 host-specific single-call (or fixed-prefix `call.answer`) behavioral endpoints (exact case/replay ID, single assigned host, step, predicate, tolerance p0 = 0.10, cost). Exclude deterministic holds (like `typed-goal-kept` → T0) and multi-step `hasLedgerCalls` replays (use fixed-prefix `call.answer` + fixed Ledger answers where needed).
    - At 8 host-target endpoints × n = 12 (96 calls), blocking at `5/12` gives P(X ≥ 5 | 12, 0.10) = 0.00433, 3.46% max union-bound FWER, and 80.6% power at 50% fail rate (27.6% power at 30% fail rate; batch-correlation caveats noted). At 12 host-target endpoints × n = 12 (144 calls), block at `6/12` (0.65% union FWER, 61.3% power at 50%).
    - **One-time admission calibration:** Run n = 24 per candidate host-target on HEAD; admit only endpoints with ≤ 2/24 baseline failures (exclude noisier ones with a documented reason).
    - Enforce in `scripts/check.sh`: every designated critical `BAD_RUNS` mutant blocks on its host, and zero active T2 endpoints are unblockable.
-2. **Native 4-host smoke & release cutover** ([../release.md](../release.md)):
+3. **Native 4-host smoke & release cutover** ([../release.md](../release.md)):
    - Verify `omp`'s `@inbox`/Sonnet/`@smol` fallback resolution deterministically in `omp/tests/` + 1 live smoke; verify `agy acp` background + agent smoke; scope full real-plugin Claude/Codex smoke to the release VM pass or probe-route + channel-marker checks locally.
    - Require `--compare <last-release-tag>` when model-read texts changed since the last tag (once the tag has the PR 4a exporter interface). Keep existing release commands until PR 4b's smoke and critical schedule are demonstrated.
 
