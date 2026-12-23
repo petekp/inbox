@@ -104,7 +104,7 @@ export class ScopedList {
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
     const entry = this.host.provider.entryOf(this.drawn.replyTargets.get(blockId)?.sessionKey ?? '')
-    if (entry) this.draftOwners.set(blockId, entry)
+    if (entry) this.draftOwners.set(blockId, { sessionKey: entry.sessionKey, homeKey: entry.homeKey })
     if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
   }
 
