@@ -40,10 +40,7 @@ type Kept = { form: string; wrapsAt: string; height: number }
 /** The height an unmeasured block counts as: one line, so a first draw leaves no room unfilled. */
 const UNMEASURED = LINE_PT + 2 * ROW_PAD_PT
 
-/**
- * How many unmeasured blocks away from the view one draw adds, to measure them. While blocks move, the ones added
- * before that have not settled count too.
- */
+/** How many unmeasured blocks away from the view one draw adds to measure, with the ones that have not settled yet. */
 const MEASURED_PER_DRAW = 12
 
 /**
@@ -149,7 +146,6 @@ export class NearView {
         isMoving,
         isSliding: slide !== null,
         isMeasured: isMeasured || isKept,
-        wasDrawn: isFromLastDraw,
         isRewrapped,
       }
     })
@@ -160,23 +156,19 @@ export class NearView {
     const closedFrom = topmostIn(closedY)
     const to = view.y + view.height
     const reach = isOnlyView ? 0 : view.height
-    const isMovingList = placed.some(b => b.isMoving)
     let toMeasure = isOnlyView ? 0 : MEASURED_PER_DRAW
     let isLeftUnmeasured = false
-    const isDrawn = placed.map(
-      ({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, wasDrawn, isRewrapped }) => {
-        const isNear = bottom > closedFrom - reach && showsFrom < to + reach
-        const isOpen = block.kind === 'row' && isOpenRow(block)
-        if (isNear || isOpen || (isMoving && !isSliding)) return true
-        if (isMeasured) return false
-        if (top < from && !isRewrapped) return true
-        if (isMoving) return false
-        if (wasDrawn && !isMovingList && !isOnlyView) return true
-        if (toMeasure > 0) return toMeasure-- > 0
-        isLeftUnmeasured = true
-        return false
-      },
-    )
+    const isDrawn = placed.map(({ block, top, showsFrom, bottom, isMoving, isSliding, isMeasured, isRewrapped }) => {
+      const isNear = bottom > closedFrom - reach && showsFrom < to + reach
+      const isOpen = block.kind === 'row' && isOpenRow(block)
+      if (isNear || isOpen || (isMoving && !isSliding)) return true
+      if (isMeasured) return false
+      if (top < from && !isRewrapped) return true
+      if (isMoving) return false
+      if (toMeasure > 0) return toMeasure-- > 0
+      isLeftUnmeasured = true
+      return false
+    })
 
     const parts: ListPart[] = []
     this.drawn = { from: -Infinity, to: Infinity }
