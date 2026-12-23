@@ -51,7 +51,7 @@ export type SessionCard = SessionLine & {
 }
 
 /** A session that is no coordinator and that none runs, as All draws it. */
-export type OtherSession = SessionLine & { kind: 'session' }
+type OtherSession = SessionLine & { kind: 'session' }
 
 /**
  * A helper, or a coordinator, that waits on the person's answer or approval in its own terminal. All draws it above every
