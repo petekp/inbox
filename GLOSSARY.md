@@ -163,6 +163,8 @@ in the needs-you tone while an open question holds it up, else in the tasks tone
 The item then hangs under the subject's description on the tree connector, as a child does: the item's mark, ? for a
 question or □ for a task, its own words in that tone, and a View question or View task button, which opens Asks with
 that item selected (the oldest question while one is open, else the oldest task).
+An open PR that open work waits on or names hangs there too, with where the PR stands and View PR. So does a finding
+it names, with View finding. A draft PR the subject does not name hangs there only while the subject waits on someone else or an open item.
 _Avoid_: workstream, stream, item (an item is a question or task)
 
 **Goal**:
@@ -194,6 +196,10 @@ again, in the same words or in other words, and sets no other goal for the work 
 covered. It sets a goal again only once the work clearly changes, as when new work
 starts that the removed goal did not cover.
 
+**Goal bar**:
+The line under the goal, with a segment for each milestone not dropped,
+done or not.
+
 **Milestone**:
 An outcome a goal needs, such as "Sync fixed". Subjects link to it with SERVES,
 only when finishing the subject is part of the milestone's outcome. A subject
@@ -201,7 +207,8 @@ the goal does not need sits under Other work, and so does one not linked to a
 milestone yet, while the goal shows milestones. Code closes a milestone
 once all its linked subjects are closed and one is done, and the model opens it
 again when work is left. Code opens it again while an open ask holds it up,
-itself or through a subject that serves it. An ask linked only through finished work
+itself or through a subject that serves it, or while an open PR it is linked to
+itself does. An ask linked only through finished work
 shows under the first open milestone that work serves. Past 6 subjects, open or done, the model splits it by theme.
 A milestone with one subject, named like it, and no ask of its own draws that
 subject in its place when both are open or both are done.
@@ -352,9 +359,9 @@ when it is set, or at the PR's first fetch after. The tab then reads "2 PRs
 changed since", with Rank again, which asks the agent to rank the PRs again.
 
 **Supervisor**:
-A root session with a live descendant other than a delegate. Herdr opens
-**Group** for its subtree. **This session** opens its own tabs. **All**
-includes unrelated sessions.
+A session with a live descendant other than a delegate. In Herdr its page
+has a **Group** tab for its subtree, first and open by default. **All
+sessions** is the page above it, and includes unrelated sessions.
 
 ### Looks and hosts
 

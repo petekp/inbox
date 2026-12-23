@@ -33,6 +33,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-line-steps.ts` | Codex adapter. Steps lines that come and go, such as banners and a press's status, through the row states, so a line enters and leaves from its place. Says how a Status connector moves with the rows it joins. |
 | `codex/src/tab-connectors.ts` | Codex adapter. Fades a Status connector in on the fade of the first row it joins, so the line waits with that row for its space to open. |
 | `codex/src/tab-status-steps.ts` | Codex adapter. Steps the Status page's lines, the goal's milestones and the lines under the goal's text with `stepLines`. |
+| `codex/src/tab-goal-bar.tsx` | Codex adapter. The bar under the goal: its segments, and a place for each milestone a goal may still gain. |
 | `codex/src/tab-counts-fold-steps.ts` | Codex adapter. Steps the rows of Other work's open counts fold through the row states, and provides them to the line that draws them. |
 | `codex/src/tab-swap.ts` | Codex adapter. The swap to the server's newer page, and the state the old page hands to it. |
 | `codex/src/tab-ui.ts` | Codex adapter. Runs the tab on the shared controller: `dispatch` sends each event to `reduceUi` and runs the commands it returns, `read` and `poll` read the view, `pressRow` sends a press, and one timer wakes the tab at the controller's `nextWakeAt`. A press on a row waits behind a press drawn applied on it. |
@@ -44,6 +45,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-parts.tsx` | Codex adapter. Parts several views draw: marks, group titles, banners, key buttons, the Undo place, inline text, and a row's feedback. |
 | `codex/src/tab-parted.tsx` | Codex adapter. `Sep`, the ` · ` that leads each part of a `.parted` line, so a part that starts a line hides its dot. Its layout is in `tab-css/parted.css`. |
 | `codex/src/tab-list.tsx` | Codex adapter. A list's rows: the motion state of each, the row line, its open panel, and settled rows with Undo. |
+| `codex/src/tab-row-click.ts` | Codex adapter. Whether a press on an open row is on a control (`isOnControl`) or within its reach (`isByControl`), so the row keeps its form. |
 | `codex/src/tab-panel-lines.ts` | Codex adapter. A row's press as its line draws it, and the motion state of the press status under an open row's buttons and its status lines above them, on every tab. |
 | `codex/src/tab-held-after.ts` | Codex adapter. The status an open row's line keeps after its title while the row's status goes under its buttons, by `core/view/held-line.ts:stepHeldLine`. A status that lets go fades out, and the tab draws again when its fade ends. |
 | `codex/src/tab-groups.tsx` | Codex adapter. The Asks and Finds tabs: their groups, empty lines and Closed folds. |

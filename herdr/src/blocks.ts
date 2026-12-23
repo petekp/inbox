@@ -1,11 +1,12 @@
-import type { FoldKind, PressKind } from '../../types'
+import type { FoldKind, PressKind, Tab } from '../../types'
 import type { BannerView } from '../../core/view/banners'
 import type { Feedback } from '../../core/view/feedback'
 import type { Effect } from '../../core/view/press-reducer'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
+import type { SessionKey } from '../../core/domain/session-tree'
 import { DOT, shortAgo } from '../../core/view/rows'
-import type { ActionEmphasis, SessionKey } from '../../core/view/rows'
+import type { ActionEmphasis, SessionKey as SessionButton } from '../../core/view/rows'
 import type { StatusStall } from '../../core/view/status-page'
 import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-page-parts'
 import type { PathLine } from '../../core/view/status-path'
@@ -14,6 +15,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
 import type { DrawnSpan } from '../../core/view/inline'
+import type { NoteBlock } from './note-block'
 
 /**
  * A color the paint maps onto Herdr's theme. The first ten are the shared tones of `core/view/tones.ts`, so a tone means
@@ -37,14 +39,13 @@ export type Tone =
 
 export type Mark = { text: string; tone: Tone; isRunning: boolean }
 
-/** A change to what the look shows, which no host sees: an unfold, opening Asks at a row, or Help. */
+/** A change to what the look shows, which no host sees: an unfold, opening a tab at a row, or Help. */
 export type ViewChange =
   | { showOptions: string }
   | { closedFold: FoldKind }
   | { earlier: FoldKind }
   | { toggleFold: string }
-  | { showAsk: string }
-  | { toggleHelp: true }
+  | { showRow: { tab: Tab; id: string } }
 
 /**
  * What a button does. `press` goes to the host in a press file. `effects` are what the press opens, copies or
@@ -108,9 +109,11 @@ export const button = (
   hotkey: string | null = null,
 ): Button => ({ id, label, emphasis, isOut: false, hotkey, does })
 
-/** Go to session, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
-export const sessionButtons = (id: string, key: SessionKey | null): Button[] =>
-  key ? [button(`${id} session`, key.label, key.emphasis, { is: 'focusTerminal' })] : []
+export const GO_TO_TERMINAL = 'Go to terminal'
+
+/** Go to terminal, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
+export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>
+  key ? [button(`${id} session`, GO_TO_TERMINAL, key.emphasis, { is: 'focusTerminal' })] : []
 
 /** The field a row or the goal draws while the person types in it, with its Send or Save, and Cancel or Discard. */
 export type Field = { rowId: string; buttons: Button[] }
@@ -161,6 +164,8 @@ export type RowBlock = {
   age: string | null
   /** Where a row of a scoped inbox comes from, its session's path, or its host and agent when it has none. */
   source?: string
+  /** The session a scoped row comes from, whose page its `source` opens. */
+  opens?: SessionKey
   /**
    * The row's press status, or a Closed line's outcome, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
@@ -280,7 +285,7 @@ export type StatusLine = {
    * and the press that folds its rows away or opens them, which the whole name line takes.
    */
   fold?: { isFolded: boolean; count: number; level: TextLevel; toggle: Button }
-  click?: Button
+  opens?: SessionKey
   /** Lines under the name, each at its text level: where it stands and what it merged. */
   under: { text: string; level: TextLevel }[]
   /** The Prev line under those. */
@@ -360,6 +365,8 @@ type BlockKind =
       isLabel: boolean
       /** A label a narrow pane cuts with an ellipsis, so its buttons stay on its line, as a session group's does. */
       isNameCut?: boolean
+      /** The session a label names, whose page the whole line opens. */
+      opens?: SessionKey
       /** Muted monospace text at the heading's right end, such as Help's inbox version. */
       aside?: string
       /** A press's result at the heading's right end, each part in its tone, as Resume all's "✓ Resumed 2 · 1 failed". */
@@ -403,28 +410,7 @@ type BlockKind =
       text: string
       change: ViewChange
     }
-  /**
-   * A line of text. `isHead` keeps it close to the head's other lines, as the Status page's head does. `isAtEdge` starts it
-   * at the panel's edge, not where rows' text starts. `isStrong` draws it
-   * as the head's title: the goal, or what the session is for.
-   */
-  | {
-      kind: 'note'
-      id: string
-      text: string
-      tone: Tone
-      /** Faint draws the text at the faint level in place of its tone's color, as a Prev line. */
-      level?: TextLevel
-      isHead: boolean
-      isAtEdge: boolean
-      isStrong: boolean
-      depth: number
-      /** Buttons drawn after the text on its last line, or under it when they do not fit. */
-      buttons?: Button[]
-      path?: PathSide
-      tree?: TreeStroke[]
-      gapAbove?: number
-    }
+  | NoteBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
    * column under a met goal's label.

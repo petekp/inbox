@@ -17,6 +17,7 @@ import { drawAllScreen } from '../src/draw-all'
 import { CommandCopies } from '../src/draw-press-reading'
 import { bannerBlocks } from '../src/draw-scoped-tree'
 import type { CachedSession } from '../src/herdr-provider'
+import { RowClock } from '../src/row-clock'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
 
@@ -194,7 +195,7 @@ const pressesBannerOf = (blocks: Block[]) => {
   return first?.kind === 'banner' && first.id === 'presses' ? first : null
 }
 
-test('while the host is not reading presses, every tab opens with a banner that says how to fix it, with Copy command and Go to session', () => {
+test('while the host is not reading presses, every tab opens with a banner that says how to fix it, with Copy command and Go to terminal', () => {
   for (const tab of ['overview', 'needsYou', 'findings', 'prs'] as const) {
     const banner = pressesBannerOf(screenFor({ isNotTakingPresses: true }, tab).blocks)
     expect(banner?.banner).toEqual({
@@ -205,13 +206,13 @@ test('while the host is not reading presses, every tab opens with a banner that 
     })
     expect(banner?.buttons.map(b => [b.label, b.does])).toEqual([
       ['Copy command', { is: 'copy', id: 's1', text: 'claude --resume s1', name: 'the command' }],
-      ['Go to session', { is: 'focusTerminal' }],
+      ['Go to terminal', { is: 'focusTerminal' }],
     ])
   }
   const omp = pressesBannerOf(screenFor({ isNotTakingPresses: true, host: 'omp' }).blocks)
   expect([omp?.banner.body, omp?.buttons.map(b => b.label)]).toEqual([
     'Type /restart in the session to fix it.',
-    ['Go to session'],
+    ['Go to terminal'],
   ])
   expect(pressesBannerOf(screenFor({}).blocks)).toBeNull()
 })
@@ -265,7 +266,8 @@ function groupPageAt(now: number, change: Partial<Session>) {
   const view = buildScopedView({ summaries: [], scope: { kind: 'fleet', rootKey: 'root' }, degradedSources: [] })
 
   return bannerBlocks(
-    drawAllScreen({ view, selectedKey: null, expandedFolds: new Set(), now, lookup: () => root }).banners,
+    drawAllScreen({ view, selectedKey: null, expandedFolds: new Set(), clock: new RowClock(now), lookup: () => root })
+      .banners,
   )
 }
 

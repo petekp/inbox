@@ -370,7 +370,10 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
   ]
 }
 
-export type TabCell = { id: ShownTab; label: string; symbol: string; badge: string | null; isSelected: boolean }
+/** A tab of a session's page: one every look draws, or Group, which lists the sessions this one runs. */
+export type LookTab = ShownTab | 'group'
+
+export type TabCell = { id: LookTab; label: string; symbol: string; badge: string | null; isSelected: boolean }
 
 export function tabCells(screen: Pick<LookScreen, 'view'>, tab: ShownTab): TabCell[] {
   const { view } = screen

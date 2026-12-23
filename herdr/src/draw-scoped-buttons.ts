@@ -5,14 +5,14 @@ import { sessionDisplayName, type SessionKey } from '../../core/domain/session-t
 import type { PrPress } from '../../core/view/pr-press'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
 import type { Button } from './blocks'
-import { button } from './blocks'
+import { button, GO_TO_TERMINAL } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
-import type { CachedSession } from './herdr-provider'
 import { outAction } from './out'
+import type { RowSession } from './row-inputs'
 import type { HereEffect } from './run-here'
 
 /** Whether this button's own press is out, as the shared plans' `isOut` says, so a row's other buttons stay pressable. */
-function isPressOut(rowId: string, press: RowPress | PrPress, entry: CachedSession | undefined): boolean {
+function isPressOut(rowId: string, press: RowPress | PrPress, entry: RowSession | undefined): boolean {
   return entry?.queue.outs.some(o => o.rowId === rowId && !o.shown && o.action === outAction(press)) ?? false
 }
 
@@ -36,7 +36,7 @@ export function plannedButtons(
     rowId: string
     sessionKey: SessionKey
     sessionName: string
-    entry: CachedSession | undefined
+    entry: RowSession | undefined
     preconditions: Precondition[]
     actions: Map<string, ScopedActionTarget>
     openUrl?: string
@@ -65,11 +65,11 @@ export function plannedButtons(
       actions.set(id, {
         id,
         sessionKey: o.sessionKey,
-        label: step.label,
+        label: GO_TO_TERMINAL,
         preconditions: [],
         focusTerminal: entry?.terminal,
       })
-      return button(id, step.label, step.emphasis, { is: 'focusTerminal' }, hotkey)
+      return button(id, GO_TO_TERMINAL, step.emphasis, { is: 'focusTerminal' }, hotkey)
     }
     const { press, label, emphasis } = step
     const id = idOf(press)
@@ -96,7 +96,7 @@ export function plannedButtons(
 export function rowPreconditions(
   rowId: string,
   rowVersion: string | null | undefined,
-  entry: CachedSession | undefined,
+  entry: RowSession | undefined,
 ): Precondition[] {
   const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId]
   return version ? [{ kind: 'row-version', row: rowId, version }] : []

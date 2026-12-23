@@ -36,6 +36,7 @@ export function gradeStep(
       }
     }
     const failures = r.failures(ctx)
+    const notes = r.notes?.(ctx) ?? []
     const keyOf = r.key ?? ((f: string) => f)
     const before = new Set((previous.find(p => p.rule === r.id)?.failures ?? []).map(keyOf))
 
@@ -47,6 +48,7 @@ export function gradeStep(
       isOpportunity: ctx.step.call !== undefined && (r.opportunity?.(ctx) ?? isOpportunity(r.reads, ctx)),
       isHold: r.isHold === true,
       until: r.until ?? null,
+      ...(notes.length > 0 ? { notes } : {}),
     }
   })
 }

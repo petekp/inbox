@@ -27,6 +27,7 @@ import {
   knownFailing,
   layerLines,
   layerTests,
+  noteLines,
   passingUntils,
   stepName,
 } from './status-report'
@@ -305,6 +306,7 @@ export async function regradeStatus(paths: string[], mode: RegradeMode = 'exact'
   const holds = holdFailures(groups)
   console.log(`code holds: ${holds.length === 0 ? 'none failed' : `${holds.length} failed`}`)
   for (const h of holds) console.log(`  x ${h}`)
+  for (const note of noteLines(groups, agents)) console.log(`note: ${note}`)
   const known = knownFailing(groups)
   if (known.length > 0) console.log(`known failing: ${known.join('; ')}`)
   const passing = passingUntils(groups)

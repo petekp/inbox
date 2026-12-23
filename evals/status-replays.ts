@@ -7,6 +7,7 @@ import { childLabelRepeat } from './replays/child-label-repeat'
 import { childrenFinished } from './replays/children-finished'
 import { coordinatorDay } from './replays/coordinator-day'
 import { draftPrOpen } from './replays/draft-pr-open'
+import { prWaitsOnReview } from './replays/pr-waits-on-review'
 import { finishedPass } from './replays/finished-pass'
 import { fixThroughMerge } from './replays/fix-through-merge'
 import { headAfterDone } from './replays/head-after-done'
@@ -110,6 +111,7 @@ export const REPLAYS: Replay[] = [
   childLabelRepeat,
   releasePlanOnce,
   draftPrOpen,
+  prWaitsOnReview,
   newJobsAfterDone,
   jobsAfterDoneRecorded,
   headKeepsOpenFocus,

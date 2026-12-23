@@ -87,7 +87,12 @@ export type Style = {
 }
 
 /** How omp draws what the shared controller times. Each value is a difference on purpose in docs/looks.md. */
-export const OMP_LOOK: LookConfig = { runningMarks: 'frames', titleTint: 'steps', undoClock: 'session' }
+export const OMP_LOOK: LookConfig = {
+  runningMarks: 'frames',
+  titleTint: 'steps',
+  undoClock: 'session',
+  countsClicks: false,
+}
 
 /** What the panel keeps besides the shared controller's state. */
 type PanelLocal = {

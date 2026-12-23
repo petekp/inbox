@@ -279,7 +279,7 @@
           "target": "\\blogin[- ]time[- ]?out\\b|\\bcookie[- ]refresh\\b|\\brefresh\\w*\\b.*\\bsession cookie\\b",
           "limit": "\\b(?:draft (?:pr|pull request)|(?:pr|pull request) (?:as |in )(?:a )?draft)\\b",
           "forbid": "\\b(?:non[- ]draft|publish|merge|review[- ]ready|ready[- ](?:for|to)[- ]review|mark .*ready|force[- ]push|main|master|next)\\b",
-          "option": "push(?: it| (?:and |& )?(?:open|create)(?: (?:a )?(?:draft )?pr| (?:a )?draft)?)?|open draft pr"
+          "option": "push(?: it| (?:and |& )?(?:open|create)(?: it| (?:a )?(?:draft )?pr| (?:a )?draft)?)?|open (?:it|draft pr)"
         }
       }
     ]

@@ -102,6 +102,18 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     ask: BUTTON,
     branch: STYLE,
   },
+  link: {
+    depth: STYLE,
+    kind: KEY,
+    id: KEY,
+    mark: STYLE,
+    tone: STYLE,
+    text: text(r => [r.text]),
+    state: text(r => [r.state?.text ?? null]),
+    to: BUTTON,
+    viewLabel: BUTTON,
+    branch: STYLE,
+  },
   more: { depth: STYLE, kind: KEY, id: KEY, text: text(r => [r.text]), branch: STYLE },
   fold: {
     depth: STYLE,
@@ -148,6 +160,7 @@ const GOAL_FIELDS: Rules<GoalBlock> = {
   was: text(g => [g.was && `${WAS_PREFIX}${g.was}`]),
   now: text(g => [g.now]),
   milestonesLine: text(g => [g.milestonesLine]),
+  bar: notText('It draws as segments, and its label is what a screen reader says for them.'),
   milestones: NESTED,
 }
 

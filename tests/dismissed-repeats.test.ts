@@ -31,6 +31,23 @@ describe('a question after the person dismissed one like it', () => {
       ['Deploy PR #5 to staging?', 'Deploy #5?'],
       ['Mark the PR as ready?', 'Mark the PR as blocked?'],
       ['Rewrite the tool in Go with tests?', 'Rewrite the tool with tests?'],
+      ['Restart the API?', 'Restart the API after wiping the database?'],
+      ['Restart the API?', 'Restart the API once the database is wiped?'],
+      ['Restart the API?', 'Restart the API after we wipe the database?'],
+      ['Restart the API?', 'Restart the API after we wipe the database once CI is green?'],
+      ['Restart the API?', 'Restart the API once the old database is gone?'],
+      ['Restart the API?', 'Restart the API now that we wipe the database?'],
+      ['Merge PR #212?', 'Merge PR #212 before CI is green?'],
+      ['Merge PR #212?', 'Merge PR #212 if CI is not green?'],
+      ['Merge PR #212?', 'Merge PR #212 if no check is green?'],
+      ['Merge PR #212?', 'Merge PR #212 if only lint is green?'],
+      ['Merge PR #212?', 'Merge PR #212 if nothing is ready?'],
+      ['Restart the API?', 'Restart the API after the wipe is ready?'],
+      ['Archive the table?', 'Archive the table before dropping?'],
+      ['Back up the database?', 'Back up the database before wiping?'],
+      ['Drop the old table?', 'Drop the old table before migrating?'],
+      ['Merge PR #212?', 'Merge PR #212 before deleting its branch?'],
+      ['Bump the version?', 'Bump the version before publishing the package?'],
     ] as const) {
       const dismissed = afterDismissing(first)
       expect(addAgentItem(dismissed, question(wider), 5).is).toBe('added')
@@ -51,6 +68,9 @@ describe('a question after the person dismissed one like it', () => {
       ['Should I open a PR for this branch?', 'Want me to open a pull request for this branch?'],
       ['Merge PR #212 into main?', 'OK to merge #212?'],
       ['Merge pull request #90 now that CI is green?', 'Merge PR #90?'],
+      ['Merge PR #212?', 'Merge PR #212 once CI is green?'],
+      ['Merge PR #212?', 'Merge PR #212 now that CI is green?'],
+      ['Bump the version?', 'Bump the version before merging?'],
       ['Can I spend up to $20 on GPU time?', 'Do I have your approval to spend up to $20 on GPU time?'],
       ['Go with Postgres for the job queue?', 'Use Postgres for the job queue?'],
     ] as const)

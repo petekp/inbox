@@ -237,7 +237,6 @@ test('an open the look ran while its host takes no presses shows how it went, th
     if (ms === SETTLED_MS) fades.push(fn)
     return { cancel() {}, is_done: () => false }
   }
-  panel.press('3')
   panel.click(
     found(
       allOf(panel.paint()).find(n => n.label === 'Open previews'),

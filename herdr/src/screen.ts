@@ -23,7 +23,7 @@ import type { RowWait } from '../../core/view/action-plan'
 import type { LookUi, TabCell } from './draw'
 import type { ShownTab } from '../../core/view/tabs'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { Followed } from './follow'
+import type { Followed, PageFollowed } from './follow'
 import { drawOuts } from './out'
 import type { HeldRead, Unreachable } from './reads'
 import { stopScreenOf } from './draw-stop'
@@ -45,8 +45,6 @@ type Screen =
       /** Says the host left out older closed items, or null when the session is whole. */
       trimmedNote: string | null
       blocks: Block[]
-      /** The host's inbox build as Help names it, or null when its file says none. */
-      helpVersion: string | null
       /** The tab's rows, in order, and whether each waits on the person. */
       waits: RowWait[]
     }
@@ -58,7 +56,7 @@ export const showsMetGoal = (
 ): boolean =>
   screen?.is === 'inbox' && ui.tab === 'overview' && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true
 
-const CODEX_ON_SHARED_DAEMON =
+export const CODEX_ON_SHARED_DAEMON =
   "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here."
 
 const UNREACHABLE_HINT = 'Herdr gets no answer from the machine this agent runs on. The panel keeps trying.'
@@ -109,11 +107,12 @@ function unreadableMessage(cause: UnreadableCause, agent: string | null): Screen
 }
 
 /** The message for a terminal that shows no inbox, or for a session file the look could not use. */
-function messageOf(followed: Followed, read: HeldRead | null, unreachable: Unreachable | null): Screen | null {
+function messageOf(followed: PageFollowed, read: HeldRead | null, unreachable: Unreachable | null): Screen | null {
   if (followed.is === 'no-terminal')
     return message('No terminal in this tab', 'Open an agent with the inbox in this tab to see it here.')
   if (followed.is === 'no-inbox' && followed.isCodexOnSharedDaemon === null) return message(READING_TEXT, null)
   if (followed.is === 'no-inbox') return message('No inbox in this terminal', noInboxHint(followed))
+  if (followed.is === 'gone') return message('This session closed', 'Herdr no longer lists it.')
   if (followed.is === 'ended') return message('The session ended', 'This terminal is back at its shell.')
   if (unreachable !== null && read?.is !== 'read')
     return message(`Can't reach ${unreachable.machine}`, UNREACHABLE_HINT, true)
@@ -175,9 +174,13 @@ type LookPresses = {
   unreachable?: Unreachable | null
 }
 
+/** The host's inbox build as Help names it, or null when its file says none. */
+export const helpVersionOf = (read: Extract<ReadSession, { is: 'read' }> | null): string | null =>
+  read?.envelope.version ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true) : null
+
 /** What the look draws now for the terminal it follows, with the session it read for it. */
 export function screenOf(
-  followed: Followed,
+  followed: PageFollowed,
   read: HeldRead | null,
   ui: LookUi,
   o: { now: number } & LookPresses,
@@ -211,9 +214,6 @@ export function screenOf(
     ...parts,
     banners: unreachable === null ? parts.banners : [unreachableBanner(unreachable), ...parts.banners],
     trimmedNote: read.isTrimmed ? TRIMMED_NOTE : null,
-    helpVersion: read.envelope.version
-      ? helpVersionText(read.envelope.version, read.envelope.isNextBuild === true)
-      : null,
     blocks: drawOuts(tabBlocks(screen, ui), o.queue.outs, o.queue.lines),
     waits: rowWaits(screen, ui.tab),
   }

@@ -1,5 +1,7 @@
 import { linkDialogs } from '../domain/dialogs'
+import { isAgentMessage } from '../domain/conversation'
 import { EMPTY } from '../domain/ledger'
+import { withPersonTurn } from '../domain/ledger-expiry'
 import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
@@ -77,7 +79,7 @@ export type SentBy = { press: Press | null; deliveryId?: string | null }
 /**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
  * A host that tells its own sends apart from the person's words calls the parts below instead. `delegate` names the
- * session that started this one, or is null when this is not a delegate session.
+ * session that started this one, or is null when this is not a delegate session. `isFromPerson` is as `recordPrompt` says.
  */
 export function notePrompt<S extends Session>(
   host: Host,
@@ -85,9 +87,10 @@ export function notePrompt<S extends Session>(
   text: string,
   isOpen: boolean,
   delegate: DelegateRead,
+  isFromPerson = true,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
   const matched = matchSent(s, text)
-  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate)
+  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate, isFromPerson)
 
   return { ...r, sentBy: matched.sentBy }
 }
@@ -262,7 +265,8 @@ export function startTurn<S extends Session>(s: S): S {
 
 /**
  * Records a prompt's words for the turn and returns what the agent reads beside it: the questions a numbered answer
- * refers to, and the inbox when it changed. A prompt after a cut-off turn starts a turn of its own.
+ * refers to, and the inbox when it changed. A prompt after a cut-off turn starts a turn of its own. `isFromPerson` is
+ * false when the host cannot say the person sent a prompt no press sent. Only turns the person started age an open item.
  */
 export function recordPrompt<S extends Session>(
   host: Host,
@@ -272,9 +276,12 @@ export function recordPrompt<S extends Session>(
   sentBy: SentBy | null,
   personSource: 'prompt' | 'command',
   delegate: DelegateRead,
+  isFromPerson = true,
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
-  const ledger = { ...s.ledger, turn: s.ledger.turn + 1 }
+  const isPersonTurn = sentBy !== null || (isFromPerson && !isAgentMessage(text))
+  const counted = { ...s.ledger, turn: s.ledger.turn + 1 }
+  const ledger = isPersonTurn ? withPersonTurn(counted) : counted
   const r = promptNotes(
     host,
     ledger,

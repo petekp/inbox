@@ -261,7 +261,7 @@ test('a subject that open asks hold up offers View on the ask row it hangs under
   }
   const viewOf = (items: Item[]) =>
     page(o, 10 * MIN, {}, items).rows.map(r =>
-      statusKeyPlan(r).map(k => `${r.id} ${k.label} ${k.press.action === 'show-ask' ? k.press.askId : ''}`),
+      statusKeyPlan(r).map(k => `${r.id} ${k.label} ${k.press.action === 'show-row' ? k.press.id : ''}`),
     )
 
   expect(viewOf([asks.i1, asks.i2])).toEqual([[], ['s1-ask View question i1'], []])

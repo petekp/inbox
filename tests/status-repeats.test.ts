@@ -214,7 +214,7 @@ test('a question or task held through finished work stays actionable on the open
     const askRows = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === 'i1')
     expect(askRows.map(row => row.id)).toEqual(['m3-ask'])
     expect(statusKeyRows(p).find(row => row.id === 'm3-ask')?.keys).toMatchObject([
-      { label, press: { action: 'show-ask', askId: 'i1' } },
+      { label, press: { action: 'show-row', tab: 'needsYou', id: 'i1' } },
     ])
   }
 

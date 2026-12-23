@@ -103,7 +103,7 @@ function itemRow(v: View, r: RowView): Row {
     title: r.title,
     ...(r.holdsUpLine ? { holdsUp: r.holdsUpLine } : {}),
     age: r.at === null ? undefined : shortAgo(v.at - r.at),
-    ...askTree(r, actions.options, answerRow, () => isGuarded(id, 'click')),
+    ...askTree(r, actions.options, answerRow),
     ...actions,
     typing: {
       hint: replyHint(r, 'Codex'),

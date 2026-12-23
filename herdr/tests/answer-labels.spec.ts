@@ -23,6 +23,9 @@ function recommendedButton(room: number, widths: Record<string, number>): Painte
   return button
 }
 
+const holdsSecondAnswer = (first: Painted) =>
+  first.parent?.parent?.kids.some(guard => guard.kids.some(n => n.id === `button ${ROW} 1`))
+
 const shownText = (n: Painted) =>
   allOf(n)
     .map(k => k.text ?? '')
@@ -45,7 +48,7 @@ test('answers side by side show "(recommended)" before the whole label has measu
 
 test('a stacked recommended answer draws without "(recommended)" until its whole label has measured, so it never wraps first', () => {
   const stacked = recommendedButton(1000, { [`answer ${RECOMMENDED}`]: 60, [`answer ${ROW} 1`]: 2000 })
-  expect(stacked.parent?.kids.some(n => n.id === `button ${ROW} 1`)).toBe(false)
+  expect(holdsSecondAnswer(stacked)).toBe(false)
   expect(shownText(stacked)).toBe('Leave it gone')
 })
 
@@ -54,9 +57,9 @@ test('answers whose recommended label would not fit on one line stay stacked, ev
   const stacked = recommendedButton(MARKED_WIDTH - 1, widths)
   const sideBySide = recommendedButton(1000, widths)
   expect(shownText(stacked)).toBe('Leave it gone')
-  expect(stacked.parent?.kids.some(n => n.id === `button ${ROW} 1`)).toBe(false)
+  expect(holdsSecondAnswer(stacked)).toBe(false)
   expect(shownText(sideBySide)).toBe('Leave it gone (recommended)')
-  expect(sideBySide.parent?.kids.some(n => n.id === `button ${ROW} 1`)).toBe(true)
+  expect(holdsSecondAnswer(sideBySide)).toBe(true)
 })
 
 function nestedAnswerText(depth: number, room: number): string {

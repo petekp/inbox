@@ -20,6 +20,7 @@ export function withItems(): SessionState {
       ...s.ledger,
       turn: 1,
       nextId: 3,
+      personTurns: [],
       batchTurn: 1,
       items: [
         {

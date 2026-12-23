@@ -1,6 +1,6 @@
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
-import { TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
+import { ANSWER_REACH_PT, CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
 import {
   DARK_TONES,
   fadedOver,
@@ -111,8 +111,11 @@ export async function prepareClient(): Promise<void> {
     `fn rowEntry(still: bool, arriving: bool): string = still or not arriving ? "none" : "inboxEnter ${ENTER_FADE_MS}ms ease-out both"`,
     `fn rowExit(still: bool): string = still ? "none" : "inboxLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn rowSlide(hidden: bool): string = hidden ? "0px -${SLIDE_PX}px" : "0px 0px"`,
+    `fn barSlide(still: bool): string = still ? "none" : "translate ${layout}, background-color ${layout}"`,
     'fn markPulse(still: bool, running: bool): string = still or not running ? "none" : "runningPulse 1800ms ease-in-out infinite"',
     `fn textPillInset(times: number): number = times * ${TEXT_PILL_PAD_X_PT}`,
+    `fn controlReach(): number = ${CONTROL_REACH_PT}`,
+    `fn answerReach(): number = ${ANSWER_REACH_PT}`,
     '',
   ].join('\n')
   const formaPath = resolve(import.meta.dir, '../app.forma')

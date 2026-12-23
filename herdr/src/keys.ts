@@ -1,16 +1,31 @@
+import type { SessionKey } from '../../core/domain/session-tree'
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
-import type { ShownTab } from '../../core/view/tabs'
+import { shownTabs } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { isSelectableRow, type Block, type Button, type RowBlock } from './blocks'
-import type { TabCell } from './draw'
+import type { LookTab, TabCell } from './draw'
 
 /**
- * What a key does in the look: an event for the shared controller, a press of a drawn button, giving focus back to
- * the terminal, or nothing.
+ * What a key does in the look: an event for the shared controller, a press of a drawn button, a move between pages or
+ * tabs, giving focus back to the terminal, or nothing.
  */
-type KeyMove = { is: 'event'; event: UiEvent } | { is: 'press'; button: Button } | { is: 'leave' } | null
+type KeyMove =
+  | { is: 'event'; event: UiEvent }
+  | { is: 'press'; button: Button }
+  | { is: 'help' }
+  | { is: 'back' }
+  | { is: 'open'; key: SessionKey }
+  | { is: 'tab'; tab: LookTab }
+  | { is: 'leave' }
+  | null
 
-function stepTab(tabs: TabCell[], by: 1 | -1): ShownTab | null {
+/** Each tab's number key. Group comes last, so the other tabs keep their numbers on a page without it. */
+const TAB_KEYS: ReadonlyMap<string, LookTab> = new Map<string, LookTab>([
+  ...shownTabs().map(t => [t.hotkey, t.id] as const),
+  [String(shownTabs().length + 1), 'group'],
+])
+
+function stepTab(tabs: TabCell[], by: 1 | -1): LookTab | null {
   const at = tabs.findIndex(t => t.isSelected)
 
   return tabs[(at + by + tabs.length) % tabs.length]?.id ?? null
@@ -19,11 +34,12 @@ function stepTab(tabs: TabCell[], by: 1 | -1): ShownTab | null {
 const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
 
 /**
- * The move a key makes, as the Herdr look's Help lists: ← → switch tabs, j k move between rows, z collapses or
+ * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, enter opens the selected
+ * row's session, ? opens or closes Help, ← → and the number keys switch tabs, j k move between rows, z collapses or
  * expands the selected row, w folds or opens every fold, u presses the Undo of the row that closed last, a selected
  * row's hotkeys press its buttons, the tab's own keys such as g press its line's buttons, and escape leaves the look.
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
- * ← → and escape do anything.
+ * ?, backspace and escape do anything, and each closes it.
  */
 export function keyMove(
   key: string,
@@ -32,13 +48,17 @@ export function keyMove(
   typing: string | null,
   isHelpShown = false,
 ): KeyMove {
+  if (isHelpShown) return key === '?' || key === 'backspace' || key === 'escape' ? { is: 'help' } : null
   if (typing !== null) return key === 'escape' ? event({ type: 'close-field', id: typing, isDiscard: false }) : null
   if (key === 'escape') return { is: 'leave' }
+  if (key === '?') return { is: 'help' }
+  if (key === 'backspace') return { is: 'back' }
   if (key === 'left' || key === 'right') {
     const tab = stepTab(tabs, key === 'right' ? 1 : -1)
-    return tab ? event({ type: 'show-tab', tab }) : null
+    return tab ? { is: 'tab', tab } : null
   }
-  if (isHelpShown) return null
+  const numbered = tabs.find(t => t.id === TAB_KEYS.get(key))
+  if (numbered) return { is: 'tab', tab: numbered.id }
   if (key === 'j' || key === 'k') {
     const ids = blocks.filter(isSelectableRow).map(r => r.id)
     return ids.length > 0 ? event({ type: 'step', by: key === 'j' ? 1 : -1, ids }) : null
@@ -46,6 +66,7 @@ export function keyMove(
   if (key === FOLD_ALL_KEY) return event({ type: 'fold-all', isOpening: null })
   if (key === UNDO_KEY) return event({ type: 'undo-key' })
   const selected = blocks.find((b): b is RowBlock => b.kind === 'row' && b.isSelected)
+  if (key === 'enter') return selected?.opens ? { is: 'open', key: selected.opens } : null
   if (key === COLLAPSE_KEY && selected?.isSelectable)
     return event({ type: 'collapse', id: selected.id, isCollapsed: !selected.isCollapsed })
   const lines = blocks.flatMap(b =>
@@ -55,10 +76,3 @@ export function keyMove(
 
   return pressed ? { is: 'press', button: pressed } : null
 }
-
-/**
- * Whether a click in the list gives the keys to the open text field rather than to the look: while the field is open
- * and drawn, which it is not under Help. GPUI delivers a click to every handler on its path, so a click on the field,
- * on its box or anywhere else in the list reaches the list's handler.
- */
-export const isFieldDrawn = (typing: string | null, isHelpShown: boolean): boolean => typing !== null && !isHelpShown

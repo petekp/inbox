@@ -1,6 +1,7 @@
 import { askStatus, parseStatus } from '../domain/status'
 import { statusPrompt, statusMidTurnPrompt, statusCatchUpPrompt, hostStatusSystem } from '../domain/status-prompt'
 import type { StatusCallInput } from '../domain/status-prompt'
+import { openStatusPrs } from '../domain/status-prs'
 import { statusRetry } from '../domain/status-retry'
 import { failedStatus, appliedStatus, isStatusCallCurrent } from './session-status'
 import type { ClientId } from '../domain/client-features'
@@ -180,7 +181,7 @@ export async function askAndWriteStatus<S extends Session>(
   appliedAfter: number,
 ): Promise<void> {
   if (!isStatusCallCurrent(s, appliedAfter)) return
-  const input = { last: s.ledger.overview, asks: s.ledger.items, tasks, now: readAt }
+  const input = { last: s.ledger.overview, asks: s.ledger.items, prs: openStatusPrs(s), tasks, now: readAt }
   const prompt = statusCallPrompt(input, call.exchange)
   const system = hostStatusSystem(host.names)
   const heards: { kind: CallKind; heard: HeardCall; retry: string | null }[] = []

@@ -99,6 +99,11 @@ export const HERDR: LookTable = {
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': { kind: 'full' },
+    'status-view-link': {
+      kind: 'different',
+      reason: 'View takes clicks only, with no key, since the Status page selects no row.',
+    },
+    'status-waits-on-pr': { kind: 'full' },
     'status-view-ask': {
       kind: 'different',
       reason: 'View takes clicks only, with no key, since the Status page selects no row.',
@@ -107,6 +112,7 @@ export const HERDR: LookTable = {
       kind: 'different',
       reason: "The goal's buttons take clicks only, since the Status page selects no row.",
     },
+    'goal-bar': { kind: 'full' },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },

@@ -82,7 +82,7 @@ test('a press keeps its status under an open row’s buttons until it ends, even
   expect(isStatusUnderActions(ended.feedback!.source, true)).toBe(false)
 })
 
-test('keys switch tabs, step rows, press a selected row’s hotkey, and leave the look', () => {
+test('keys switch tabs, step rows, press a selected row’s hotkey, go back, open and close Help, and leave the look', () => {
   const screen = demoScreen()
   const tabs = [
     { id: 'needsYou' as const, label: 'Asks', symbol: '', badge: null, isSelected: true },
@@ -92,8 +92,8 @@ test('keys switch tabs, step rows, press a selected row’s hotkey, and leave th
   const ids = rowsOf(blocks)
     .filter(r => r.isSelectable)
     .map(r => r.id)
-  expect(keyMove('right', tabs, blocks, null)).toEqual({ is: 'event', event: { type: 'show-tab', tab: 'findings' } })
-  expect(keyMove('left', tabs, blocks, null)).toEqual({ is: 'event', event: { type: 'show-tab', tab: 'findings' } })
+  expect(keyMove('right', tabs, blocks, null)).toEqual({ is: 'tab', tab: 'findings' })
+  expect(keyMove('left', tabs, blocks, null)).toEqual({ is: 'tab', tab: 'findings' })
   expect(keyMove('j', tabs, blocks, null)).toEqual({ is: 'event', event: { type: 'step', by: 1, ids } })
   expect(keyMove('k', tabs, blocks, null)).toEqual({ is: 'event', event: { type: 'step', by: -1, ids } })
   const picked = tabBlocks(screen, uiOn('needsYou', { selected: ids[0]! }))
@@ -102,6 +102,15 @@ test('keys switch tabs, step rows, press a selected row’s hotkey, and leave th
     .buttons.find(b => b.hotkey !== null)!
   expect(keyMove(hotkeyed.hotkey!, tabs, picked, null)).toEqual({ is: 'press', button: hotkeyed })
   expect(keyMove('escape', tabs, blocks, null)).toEqual({ is: 'leave' })
+  expect(keyMove('backspace', tabs, blocks, null)).toEqual({ is: 'back' })
+  expect(keyMove('?', tabs, blocks, null)).toEqual({ is: 'help' })
+  expect(['?', 'backspace', 'escape', 'right', 'j'].map(key => keyMove(key, tabs, blocks, null, true)?.is)).toEqual([
+    'help',
+    'help',
+    'help',
+    undefined,
+    undefined,
+  ])
 })
 
 const ASKS = [{ id: 'needsYou' as const, label: 'Asks', symbol: '', badge: null, isSelected: true }]

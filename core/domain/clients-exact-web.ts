@@ -99,6 +99,11 @@ export const EXACT_WEB: LookTable = {
       reason:
         'Shows desktop keyboard shortcuts on wide viewports (>= 960px) and hides them on narrow screens where touch navigation replaces desktop keys, alongside the Sessions scope guide and Indicators.',
     },
+    'status-view-link': {
+      kind: 'different',
+      reason: 'View takes clicks only, with no key, since the Status page selects no row.',
+    },
+    'status-waits-on-pr': { kind: 'full' },
     'status-view-ask': {
       kind: 'different',
       reason: 'View takes clicks only, with no key, since the Status page selects no row.',
@@ -107,6 +112,7 @@ export const EXACT_WEB: LookTable = {
       kind: 'different',
       reason: "The goal's buttons take clicks only, since the Status page selects no row.",
     },
+    'goal-bar': { kind: 'full' },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },

@@ -58,7 +58,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: Point; past?: 
       isAfterUnder: false,
       pad: 1,
       fill: roundedFill(1),
-      colors: { muted: null, hover: HOVER, hoverText: null, pressed: PRESSED },
+      colors: { muted: null, pressed: PRESSED, pressedText: null },
     },
   },
   {

@@ -47,6 +47,19 @@ test('a goal the Status call writes shows at once under the Goal heading with it
   expect(w.sent).toEqual([])
 })
 
+test('on desktop, the goal’s progress bar lays five equal slots across the line, fills one for each milestone and says how many are done', async ($, on) => {
+  const { clock } = await statusShown($, on)
+  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await clock.settle()
+  const slots = (await desktop.findAll({ type: 'Box' })).filter(n => n.key?.startsWith('goal-segment-'))
+
+  expect(slots.map(s => (s.props as { flexGrow?: number }).flexGrow)).toEqual([1, 1, 1, 1, 1])
+  expect(slots.map(s => s.children.length)).toEqual([1, 1, 0, 0, 0])
+  const said = (await desktop.findAll({ type: 'Svg' })).map(s => (s.props as { alt?: string }).alt)
+  expect(said).toContain('1 of 2 milestones done')
+})
+
 test('a met goal hangs a ✓ beside Goal met, names its finished milestones in one line that takes no press once a look has shown them, and draws the head in its own section', async ($, on) => {
   const { clock, pane } = await statusShown($, on, MET)
   await clock.advance(LOOK_MIN_MS)

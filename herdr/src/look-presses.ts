@@ -1,3 +1,6 @@
+import { pressRowId } from '../../core/view/pr-press'
+import { drawnPreconditions } from '../../core/view/press-preconditions'
+import type { SessionView } from '../../core/view/session-view'
 import type { UiCommand } from '../../core/view/ui-controller-types'
 import type { Block, Button } from './blocks'
 import { buttonOf, pressSending } from './controller'
@@ -26,15 +29,20 @@ type PressedPage = {
   load(cx: LookContext): void
 }
 
-/** What the presses use of the pane: the blocks it drew last, and how it sends a press and runs an open or a copy. */
+/** What the presses use of the pane: what it drew last, and how it sends a press and runs an open or a copy. */
 export interface PressPane {
-  blocks: Block[]
+  readonly blocks: Block[]
+  /** The view of `page` on screen, or null when the pane shows another page. */
+  viewDrawn(page: PressedPage): SessionView | null
   scopes: { provider: Pick<HerdrProvider, 'send'> }
   hereIo(projectFolder: string | null, machine: string | null, cx: LookContext): HereIo
+  /** Tells the person why a press on row `blockId` was not applied, once its row is no longer shown. */
+  refused(blockId: string, reason: string): void
 }
 
 /**
- * Sends a press the controller of `page` made to that page's session: the look runs its opens and copies, with the
+ * Sends a press the controller of `page` made to that page's session. A read can land that no finished draw has shown,
+ * so the host checks the press against the view on screen, not the read. The look runs its opens and copies, with the
  * task's clipboard, then writes the press file and wakes the host on the terminal the session file names.
  */
 export function sendPress(
@@ -47,9 +55,16 @@ export function sendPress(
   const { entry } = page
   if (entry === null) return
   const options = pressSending(c, from ?? buttonOf(pane.blocks, c.press), entry.view)
-  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when: c.when }, options)
-  if (sent.is === 'refused') return
+  const shown = pane.viewDrawn(page)
+  const whenShown = shown === null ? [] : drawnPreconditions(shown, c.press)
+  const when = whenShown.length > 0 ? whenShown : c.when
+  const sent = pane.scopes.provider.send(entry, c.press, { holds: c.holds, when }, options)
   const { queue, machine, readable } = entry
+  const tellIfAway = () => {
+    const reason = page.isCurrent() ? null : queue.refusalOf('session', c.pressId)
+    if (reason !== null) pane.refused(pressRowId(c.press), reason)
+  }
+  if (sent.is === 'refused') return tellIfAway()
   const projectFolder = readable?.projectFolder ?? null
   try {
     cx.spawn(async cx => {
@@ -58,6 +73,7 @@ export function sendPress(
         () => cx.notify(),
       )
       fadeLines(queue, cx)
+      tellIfAway()
       if (!page.isCurrent()) return cx.notify()
       page.hearPresses(cx)
       checkOuts(page, queue, cx)

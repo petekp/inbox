@@ -13,7 +13,7 @@ import {
   pressTitle,
   sendDraft,
   sendTyped,
-  showAsk,
+  showRow,
   startTyping,
   stepCursor,
   toggleHelp,
@@ -92,7 +92,7 @@ export function paneHandlers(m: Mod): PaneHandlers {
     runPress: runButtonPress,
     readAgain: () => readAgain(m),
     resume: () => resume(m),
-    showAsk: askId => showAsk(m, askId),
+    showRow: (tab, id) => showRow(m, tab, id),
   }
 }
 

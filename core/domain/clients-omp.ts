@@ -109,7 +109,13 @@ export const OMP: Client = {
       reason: 'The panel takes keys only, so `?` opens Help, and no button does.',
     },
     'status-view-ask': { kind: 'full' },
+    'status-view-link': { kind: 'full' },
+    'status-waits-on-pr': { kind: 'full' },
     'status-goal': { kind: 'full' },
+    'goal-bar': {
+      kind: 'different',
+      reason: 'omp draws the segments as lines of text, as the terminal does, and changes them in one draw.',
+    },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': {
       kind: 'different',

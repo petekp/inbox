@@ -1,6 +1,6 @@
 import { listWaits, openOnArrival, steppedIndex, type RowWait } from './action-plan'
 import { foldAllOn } from './fold-all'
-import { prRowWaits } from './pr-rows'
+import { prMarkId, prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
 import { allRows } from './rows'
 import type { SessionView } from './session-view'
@@ -94,12 +94,18 @@ export function isGuardedPress(ui: UiState, tab: ShownTab, id: string, by: Input
   return isRowTab(tab) && isGuardedRow(ui, tab, id, now) && ui.selection[tab].guard?.by === by
 }
 
-/** `ui` with `tab`'s cursor at `cursor`. A handed-off row the person opened folds again once the cursor leaves it. */
+/**
+ * `ui` with `tab`'s cursor at `cursor`. A handed-off row the person opened folds again once the cursor leaves it. A look
+ * whose clicks carry a count keeps no click guard, so two separate clicks both act however quick they are.
+ */
 export const withCursor = (ui: UiState, tab: Tab, cursor: UiCursor): UiState => {
   const opened = ui.handOffOpened ?? null
   const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id
+  const isSecondClickDropped = cursor.guard?.by === 'click' && ui.config.countsClicks
+  const guard = isSecondClickDropped ? null : cursor.guard
+  const selection = { ...ui.selection, [tab]: { ...cursor, guard } }
 
-  return { ...ui, selection: { ...ui.selection, [tab]: cursor }, handOffOpened: isLeft ? null : opened }
+  return { ...ui, selection, handOffOpened: isLeft ? null : opened }
 }
 
 /** The first row that opens at or after `index`, else the nearest before it. */
@@ -208,7 +214,10 @@ export function settleHeldClose(ui: UiState, view: SessionView, now: number): Ui
   return step
 }
 
-/** Selects row `id` on `tab`. A click starts the guard. Selecting another row closes an open field; the draft stays. */
+/**
+ * Selects row `id` on `tab`. A click starts the guard, where `withCursor` keeps one. Selecting another row closes an open
+ * field; the draft stays.
+ */
 export function selectRow(
   ui: UiState,
   view: SessionView,
@@ -226,9 +235,27 @@ export function selectRow(
   return { ...withCursor(ui, tab, { id, index, guard }), typing, heldClose }
 }
 
+/**
+ * Where j or k starts from while the cursor is on a PR's block, which most looks leave out of `ids`: between the rows
+ * drawn before the block's own rows and those drawn after its title. Null while the cursor is on no open PR's block.
+ */
+function stepStartOnPr(view: SessionView, id: string, by: 1 | -1, ids: string[]): number | null {
+  const prs = openPrViews(view.prs.drawn)
+  const at = prs.findIndex(pr => prMarkId(pr.ref) === id)
+  if (at < 0) return null
+  const rowsOf = (views: typeof prs) => new Set(prRowWaits(views, view.lastActions).map(r => r.id))
+  const [before, after] = [rowsOf(prs.slice(0, at)), rowsOf(prs.slice(at))]
+  const firstAfter = ids.findIndex(x => after.has(x))
+  const gap = firstAfter >= 0 ? firstAfter : ids.findLastIndex(x => before.has(x)) + 1
+
+  return by === 1 ? gap - 1 : gap
+}
+
 /** j or k: the next or previous id in the look's own selectable order. */
 export function stepSelection(ui: UiState, view: SessionView, by: 1 | -1, ids: string[], now: number): UiState {
-  const at = ids.indexOf(selectedOf(ui, view, ui.tab) ?? '')
+  const selected = selectedOf(ui, view, ui.tab) ?? ''
+  const listedAt = ids.indexOf(selected)
+  const at = listedAt < 0 ? (stepStartOnPr(view, selected, by, ids) ?? listedAt) : listedAt
   const next = steppedIndex(at, by, ids.length)
 
   const id = ids[next]

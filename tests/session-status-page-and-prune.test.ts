@@ -136,7 +136,7 @@ test('a sample saved without a Status is replaced, and the sample session carrie
   expect(page.goal?.milestones.map(m => m.rows.map(r => r.kind))).toEqual([
     [],
     [],
-    ['subject', 'child', 'child', 'child'],
+    ['subject', 'link', 'child', 'child', 'child'],
     ['subject', 'ask'],
     ['subject'],
   ])

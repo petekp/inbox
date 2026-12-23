@@ -26,6 +26,7 @@ test('each tab keeps where the person left it and opens at its top the first tim
   scrollOf(panel).y = 80
   expect(show(panel, 'help').y).toBe(0)
   scrollOf(panel).y = 40
+  expect(show(panel, 'back').y).toBe(80)
   expect(show(panel, 'tab needsYou').y).toBe(120)
   expect(show(panel, 'tab findings').y).toBe(80)
   expect(show(panel, 'help').y).toBe(0)

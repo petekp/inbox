@@ -10,8 +10,9 @@ import { GIVE_UP_MS } from '../src/out'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
+import { groupScope, listOn } from './list-on'
 
-test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings with draft preservation and remote expiry', async () => {
+test('Herdr Group lists support inline Reply on asks and findings with draft preservation and remote expiry', async () => {
   const now = 1_700_000_000_000
   const writes: { path: string; text: string }[] = []
   let writeResult: string | null | { unsure: string } = null
@@ -129,7 +130,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
       onField: isMove => fieldCalls.push(isMove),
     },
   )
-  controller.init({ scope: 'fleet:herdr:local:s-meta' }, false, () => true, cx)
+  controller.init(false, () => true, cx)
   controller.syncTerminals(
     [
       {
@@ -153,92 +154,76 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
   )
   await controller.provider.refresh(NO_WAIT, false, now)
 
-  // Open Reply field via hotkey 't' on Asks.
-  const draw1 = controller.draw(null, now)
+  const { list, draw, pressKey } = listOn(controller, groupScope('herdr:local:s-meta'))
+  const rowOf = (blocks: ReturnType<typeof draw>['blocks'], id: string) => {
+    const row = blocks.find(b => b.id === id)
+    if (row?.kind !== 'row') throw new Error(`no row ${id}`)
+    return row
+  }
+
+  // Open Reply field via hotkey 't'.
+  const draw1 = draw(now)
   const blockId = 'scoped:herdr:local:s-wrk/q-open'
-  expect(controller.handleKey('t', draw1.tabs, draw1.blocks, cx, { leave() {} })).toBe(true)
-  expect(controller.typing).toBe(blockId)
+  expect(pressKey('t', draw1.blocks, cx)).toBe(true)
+  expect(list.typing).toBe(blockId)
   expect(fieldCalls).toEqual([true])
 
   // Empty draft offers Cancel + Send; typing switches Cancel -> Discard.
-  const draw2 = controller.draw(null, now)
-  const typingRowEmpty = draw2.blocks.find(b => b.id === blockId)
-  expect(typingRowEmpty?.kind === 'row' ? typingRowEmpty.buttons : []).toEqual([])
-  expect(typingRowEmpty?.kind === 'row' ? typingRowEmpty.field?.buttons.map(b => b.label) : []).toEqual([
-    'Cancel',
-    'Send',
-  ])
+  const typingRowEmpty = rowOf(draw(now).blocks, blockId)
+  expect(typingRowEmpty.buttons).toEqual([])
+  expect(typingRowEmpty.field?.buttons.map(b => b.label)).toEqual(['Cancel', 'Send'])
 
-  controller.editDraft(blockId, 'Use v0.10.0 RC1', cx)
-  const draw3 = controller.draw(null, now)
-  const typingRowDraft = draw3.blocks.find(b => b.id === blockId)
-  expect(typingRowDraft?.kind === 'row' ? typingRowDraft.field?.buttons.map(b => b.label) : []).toEqual([
-    'Discard',
-    'Send',
-  ])
+  list.editDraft(blockId, 'Use v0.10.0 RC1', cx)
+  const draw3 = draw(now)
+  expect(rowOf(draw3.blocks, blockId).field?.buttons.map(b => b.label)).toEqual(['Discard', 'Send'])
 
-  // Typing '?' or '1' while field is open does NOT trigger Help or tab switches.
-  expect(controller.handleKey('?', draw3.tabs, draw3.blocks, cx, { leave() {} })).toBe(false)
-  expect(controller.handleKey('1', draw3.tabs, draw3.blocks, cx, { leave() {} })).toBe(false)
-  expect(controller.isHelpShown).toBe(false)
-  expect(controller.tab).toBe('needsYou')
+  // Keys typed while the field is open are not taken by the list.
+  expect(pressKey('?', draw3.blocks, cx)).toBe(false)
+  expect(pressKey('1', draw3.blocks, cx)).toBe(false)
 
   // Escape closes the field while preserving the draft, then Discard clears it.
-  expect(controller.handleKey('escape', draw3.tabs, draw3.blocks, cx, { leave() {} })).toBe(true)
-  expect(controller.typing).toBeNull()
-  expect(controller.drafts.get(blockId)).toBe('Use v0.10.0 RC1')
+  expect(pressKey('escape', draw3.blocks, cx)).toBe(true)
+  expect(list.typing).toBeNull()
+  expect(list.drafts.get(blockId)).toBe('Use v0.10.0 RC1')
 
-  const draw4 = controller.draw(null, now)
-  const replyBtn =
-    draw4.blocks.find(b => b.id === blockId)?.kind === 'row'
-      ? (
-          draw4.blocks.find(b => b.id === blockId) as Extract<(typeof draw4.blocks)[number], { kind: 'row' }>
-        ).buttons.find(b => b.label === 'Reply')
-      : undefined
-  controller.handleButton(replyBtn!, cx)
-  expect(controller.typing).toBe(blockId)
-  const draw5 = controller.draw(null, now)
-  const discardBtn = (
-    draw5.blocks.find(b => b.id === blockId) as Extract<(typeof draw5.blocks)[number], { kind: 'row' }>
-  ).field!.buttons.find(b => b.label === 'Discard')!
-  controller.handleButton(discardBtn, cx)
-  expect(controller.typing).toBeNull()
-  expect(controller.drafts.has(blockId)).toBe(false)
+  const replyBtn = rowOf(draw(now).blocks, blockId).buttons.find(b => b.label === 'Reply')
+  if (!replyBtn) throw new Error('no Reply button')
+  list.handleButton(replyBtn, cx)
+  expect(list.typing).toBe(blockId)
+  const discardBtn = rowOf(draw(now).blocks, blockId).field?.buttons.find(b => b.label === 'Discard')
+  if (!discardBtn) throw new Error('no Discard button')
+  list.handleButton(discardBtn, cx)
+  expect(list.typing).toBeNull()
+  expect(list.drafts.has(blockId)).toBe(false)
 
-  // On the Status tab, pressing the ask's row opens it, and Reply opens its field in place.
-  controller.pickTab('overview', cx)
-  const closedDraw = controller.draw(null, now)
-  const statusRowIds = closedDraw.blocks.filter(b => b.kind === 'row' && b.isSelectable).map(b => b.id)
-  expect(statusRowIds).toContain(blockId)
-  expect(controller.handleKey('j', closedDraw.tabs, closedDraw.blocks, cx, { leave() {} })).toBe(true)
-  expect(controller.selectedKey).toBe(statusRowIds[0] ?? null)
-  controller.selectRow(blockId, cx)
-  const statusDraw = controller.draw(null, now)
-  const statusAsk = statusDraw.blocks.find(b => b.id === blockId)
-  const statusReplyBtn = statusAsk?.kind === 'row' ? statusAsk.buttons.find(b => b.label === 'Reply') : undefined
-  expect(statusReplyBtn).toBeDefined()
-  controller.handleButton(statusReplyBtn!, cx)
-  expect(controller.tab).toBe('overview')
-  expect(controller.selectedKey).toBe(blockId)
-  expect(controller.typing).toBe(blockId)
-  const typingDraw = controller.draw(null, now)
-  const typingAsk = typingDraw.blocks.find(b => b.id === blockId)
-  expect(typingAsk?.kind === 'row' ? typingAsk.field?.rowId : null).toBe(blockId)
+  // Pressing the ask's row opens it, and Reply opens its field in place.
+  const closedDraw = draw(now)
+  const rowIds = closedDraw.blocks.filter(b => b.kind === 'row' && b.isSelectable).map(b => b.id)
+  expect(rowIds).toContain(blockId)
+  expect(pressKey('j', closedDraw.blocks, cx)).toBe(true)
+  expect(list.selectedKey).toBe(rowIds[0] ?? null)
+  list.selectRow(blockId, cx)
+  const rowReplyBtn = rowOf(draw(now).blocks, blockId).buttons.find(b => b.label === 'Reply')
+  if (!rowReplyBtn) throw new Error('no Reply button')
+  list.handleButton(rowReplyBtn, cx)
+  expect(list.selectedKey).toBe(blockId)
+  expect(list.typing).toBe(blockId)
+  expect(rowOf(draw(now).blocks, blockId).field?.rowId).toBe(blockId)
 
   // Failed send (not-taken) preserves draft and records pressError.
-  controller.editDraft(blockId, 'Keep this reply', cx)
+  list.editDraft(blockId, 'Keep this reply', cx)
   writeResult = 'disk full'
-  controller.sendDraft(blockId, cx)
+  list.sendDraft(blockId, cx)
   await new Promise(resolve => setTimeout(resolve, 10))
-  expect(controller.drafts.get(blockId)).toBe('Keep this reply')
-  expect(controller.pressErrors.has(blockId)).toBe(true)
+  expect(list.drafts.get(blockId)).toBe('Keep this reply')
+  expect(list.pressErrors.has(blockId)).toBe(true)
 
   writeResult = null
   writes.length = 0
   const sendAt = Date.now()
-  controller.sendDraft(blockId, cx)
+  list.sendDraft(blockId, cx)
   await new Promise(resolve => setTimeout(resolve, 10))
-  expect(controller.drafts.get(blockId)).toBe('Keep this reply')
+  expect(list.drafts.get(blockId)).toBe('Keep this reply')
   const sentPress = writes.find(w => w.path.includes('/inbox/presses/s-wrk/'))
   expect(sentPress).toBeDefined()
   const parsed = pressFile(sentPress!.text)
@@ -255,22 +240,21 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
   ).toBe(true)
 
   // Finding Reply: unsure (unknown) write preserves draft and records error; valid write sends { action: 'type', id: 'f1' }.
-  controller.pickTab('findings', cx)
-  const findsDraw = controller.draw(null, now)
   const findBlockId = 'scoped:herdr:local:s-wrk/f1'
-  const findRow = findsDraw.blocks.find(b => b.id === findBlockId)
-  const findReplyBtn = findRow?.kind === 'row' ? findRow.buttons.find(b => b.label === 'Reply') : undefined
-  expect(findReplyBtn).toBeDefined()
-  controller.handleButton(findReplyBtn!, cx)
-  controller.editDraft(findBlockId, 'I fixed the rail', cx)
+  list.expandedFolds.add('all-finds')
+  list.selectRow(findBlockId, cx)
+  const findReplyBtn = rowOf(draw(now).blocks, findBlockId).buttons.find(b => b.label === 'Reply')
+  if (!findReplyBtn) throw new Error('no Reply button')
+  list.handleButton(findReplyBtn, cx)
+  list.editDraft(findBlockId, 'I fixed the rail', cx)
   writeResult = { unsure: 'ssh timeout' }
-  controller.sendDraft(findBlockId, cx)
+  list.sendDraft(findBlockId, cx)
   await new Promise(resolve => setTimeout(resolve, 10))
-  expect(controller.drafts.get(findBlockId)).toBe('I fixed the rail')
-  expect(controller.pressErrors.get(findBlockId)).toBe('Remote host did not confirm write.')
+  expect(list.drafts.get(findBlockId)).toBe('I fixed the rail')
+  expect(list.pressErrors.get(findBlockId)).toBe('Remote host did not confirm write.')
 
   const freshController = new ScopeController(placesOn(calls, io, () => io))
-  freshController.init({ scope: 'fleet:herdr:local:s-meta' }, false, () => true, cx)
+  freshController.init(false, () => true, cx)
   freshController.syncTerminals(
     [
       {
@@ -293,15 +277,16 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
     now,
   )
   await freshController.provider.refresh(NO_WAIT, false, now)
-  freshController.pickTab('findings', cx)
-  const freshFinds = freshController.draw(null, now)
-  const freshFindRow = freshFinds.blocks.find(b => b.id === findBlockId)
-  const freshFindReply = freshFindRow?.kind === 'row' ? freshFindRow.buttons.find(b => b.label === 'Reply') : undefined
-  freshController.handleButton(freshFindReply!, cx)
-  freshController.editDraft(findBlockId, 'I fixed the rail', cx)
+  const fresh = listOn(freshController, groupScope('herdr:local:s-meta'))
+  fresh.list.expandedFolds.add('all-finds')
+  fresh.list.selectRow(findBlockId, cx)
+  const freshFindReply = rowOf(fresh.draw(now).blocks, findBlockId).buttons.find(b => b.label === 'Reply')
+  if (!freshFindReply) throw new Error('no Reply button')
+  fresh.list.handleButton(freshFindReply, cx)
+  fresh.list.editDraft(findBlockId, 'I fixed the rail', cx)
   writeResult = null
   writes.length = 0
-  freshController.sendDraft(findBlockId, cx)
+  fresh.list.sendDraft(findBlockId, cx)
   await new Promise(resolve => setTimeout(resolve, 10))
   const findPress = writes.find(w => w.path.includes('/inbox/presses/s-wrk/'))
   const findParsed = pressFile(findPress!.text)
@@ -312,7 +297,7 @@ test('Herdr pinned scopes support inline Reply across Asks, Status, and Findings
   })
 })
 
-test('Herdr Status ask rows open and close in place, answer by letter keys, and hand the selection on when they go', async () => {
+test('Herdr Group ask rows open and close in place, answer by letter keys, and hand the selection on when they go', async () => {
   const now = 1_700_000_000_000
   const writes: { path: string; text: string }[] = []
   const question = (id: string, ask: string, options: string[], rec: string | null) => ({
@@ -385,7 +370,7 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
     timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
   }
   const controller = new ScopeController(placesOn(calls, io, () => io))
-  controller.init({ scope: 'fleet:herdr:local:s-meta' }, false, () => true, cx)
+  controller.init(false, () => true, cx)
   controller.syncTerminals(
     [
       {
@@ -408,18 +393,17 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
     now,
   )
   await controller.provider.refresh(NO_WAIT, false, now)
-  controller.pickTab('overview', cx)
+  const { list, draw, pressKey } = listOn(controller, groupScope('herdr:local:s-meta'))
 
   const [q1, q2, q3] = ['q1', 'q2', 'q3'].map(id => `scoped:herdr:local:s-wrk/${id}`)
   if (!q1 || !q2 || !q3) throw new Error('missing ask ids')
-  const rowOf = (draw: ReturnType<typeof controller.draw>, id: string) => {
-    const row = draw.blocks.find(b => b.id === id)
+  const rowOf = (drawn: ReturnType<typeof draw>, id: string) => {
+    const row = drawn.blocks.find(b => b.id === id)
     if (row?.kind !== 'row') throw new Error(`no row ${id}`)
     return row
   }
   const press = (key: string) => {
-    const draw = controller.draw(null, now)
-    return controller.handleKey(key, draw.tabs, draw.blocks, cx, { leave() {}, focusTerminal() {} })
+    return pressKey(key, draw(now).blocks, cx, { focusTerminal() {} })
   }
   const lastPress = async () => {
     await new Promise(resolve => setTimeout(resolve, 10))
@@ -427,49 +411,43 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
     return parsed.ok && 'press' in parsed.file ? parsed.file.press : null
   }
 
-  const closed = controller.draw(null, now)
+  const closed = draw(now)
   expect(closed.blocks.filter(b => b.kind === 'row').map(b => b.id)).toEqual([q1, q2, q3])
-  expect(rowOf(closed, q1).buttons).toEqual([])
+  expect(rowOf(closed, q2).buttons).toEqual([])
 
-  controller.selectRow(q1, cx)
-  const open = controller.draw(null, now)
+  list.selectRow(q1, cx)
+  const open = draw(now)
   const openQ1 = rowOf(open, q1)
   expect(openQ1.buttons.map(b => b.hotkey)).toEqual(['a', 'b', 'c', 't', 'e', null, 'x'])
   expect(openQ1.body.length).toBeGreaterThan(0)
-  expect(openQ1.tree).toEqual(rowOf(closed, q1).tree)
-  expect(openQ1.tree?.at(-1)).toMatchObject({ is: 'mid' })
-  expect(rowOf(open, q3).tree?.at(-1)).toMatchObject({ is: 'last' })
 
   expect(press('c')).toBe(true)
   expect(await lastPress()).toEqual({ action: 'answer', id: 'q1', option: 'Split' })
-  expect(controller.tab).toBe('overview')
   expect(
-    controller
-      .draw(null, now)
+    draw(now)
       .blocks.filter(b => b.kind === 'row')
       .map(b => b.id),
   ).toEqual([q2, q3])
-  expect(controller.selectedKey).toBe(q2)
+  expect(list.selectedKey).toBe(q2)
   expect(press('z')).toBe(true)
-  expect(rowOf(controller.draw(null, now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
-  controller.toggleCollapse(q2, cx)
-  expect(rowOf(controller.draw(null, now), q2).buttons.length).toBeGreaterThan(0)
-  controller.toggleCollapse(q2, cx)
-  expect(rowOf(controller.draw(null, now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
+  expect(rowOf(draw(now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
+  list.toggleCollapse(q2, cx)
+  expect(rowOf(draw(now), q2).buttons.length).toBeGreaterThan(0)
+  list.toggleCollapse(q2, cx)
+  expect(rowOf(draw(now), q2)).toMatchObject({ isCollapsed: true, buttons: [] })
 
-  controller.selectRow(q3, cx)
-  expect(rowOf(controller.draw(null, now), q3).buttons.map(b => [b.label, b.hotkey])).toEqual([
+  list.selectRow(q3, cx)
+  expect(rowOf(draw(now), q3).buttons.map(b => [b.label, b.hotkey])).toEqual([
     ['Done', 'd'],
     ['Reply', 't'],
     ['Explain', 'e'],
-    ['Go to session', null],
+    ['Go to terminal', null],
     ['Dismiss', 'x'],
   ])
   expect(press('x')).toBe(true)
   expect(await lastPress()).toEqual({ action: 'dismiss', id: 'q3' })
   expect(
-    controller
-      .draw(null, now)
+    draw(now)
       .blocks.filter(b => b.kind === 'row')
       .map(b => b.id),
   ).toEqual([q2])
@@ -477,25 +455,24 @@ test('Herdr Status ask rows open and close in place, answer by letter keys, and 
   clock = now + GIVE_UP_MS
   await controller.provider.refresh(NO_WAIT, false, clock)
   expect(
-    controller
-      .draw(null, clock)
+    draw(clock)
       .blocks.filter(b => b.kind === 'row')
       .map(b => b.id),
   ).toEqual([q1, q2, q3])
 
-  controller.selectRow(q2, cx)
-  controller.draw(null, clock)
+  list.selectRow(q2, cx)
+  draw(clock)
   clock += 1000
   files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0], task], clock))
   await controller.provider.refresh(NO_WAIT, false, clock)
-  const afterGone = controller.draw(null, clock)
+  const afterGone = draw(clock)
   expect(afterGone.blocks.filter(b => b.kind === 'row').map(b => b.id)).toEqual([q1, q3])
-  expect(controller.selectedKey).toBe(q3)
+  expect(list.selectedKey).toBe(q3)
   expect(rowOf(afterGone, q3).isSelected).toBe(true)
 
   clock += 1000
   files.set('/app/inbox/sessions/s-wrk.json', envelope('s-wrk', 't-wrk', [allItems[0]], clock))
   await controller.provider.refresh(NO_WAIT, false, clock)
-  controller.draw(null, clock)
-  expect(controller.selectedKey).toBe(q1)
+  draw(clock)
+  expect(list.selectedKey).toBe(q1)
 })

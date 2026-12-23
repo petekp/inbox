@@ -234,12 +234,14 @@ export function panePrBlocks({
     )
 
     return section([
-      ...(look === 'desktop'
-        ? [
-            desktopFrame({ key: `pr-title-${pr.ref}`, padY: 0, hasSide: false, children: titleLine }),
-            desktopFrame({ key: `pr-status-${pr.ref}`, padY: 0, hasSide: false, children: statusBlock }),
-          ]
-        : [<Box paddingLeft={1}>{titleLine}</Box>, <Box paddingLeft={1}>{statusBlock}</Box>]),
+      <Box key={`view-${prMarkId(pr.ref)}`} flexDirection="column">
+        {look === 'desktop'
+          ? [
+              desktopFrame({ key: `pr-title-${pr.ref}`, padY: 0, hasSide: false, children: titleLine }),
+              desktopFrame({ key: `pr-status-${pr.ref}`, padY: 0, hasSide: false, children: statusBlock }),
+            ]
+          : [<Box paddingLeft={1}>{titleLine}</Box>, <Box paddingLeft={1}>{statusBlock}</Box>]}
+      </Box>,
       ...prRowGroup(PR_GROUP_TITLES.threads, threads, `${pr.ref}-threads`),
       ...prRowGroup(PR_GROUP_TITLES.checks, checks, `${pr.ref}-checks`),
       ...prRowGroup(PR_GROUP_TITLES.cancelled, cancelled, `${pr.ref}-cancelled`),

@@ -96,6 +96,7 @@ test('the inbox tool answers in text: the count, each row that waits, and where 
       ],
       findings: [{ id: 'f3', kind: 'issue', title: 'No lint script', detail: 'Only tests run.', path: null, at: 3 }],
       turn: 1,
+      personTurns: [],
       batchTurn: 1,
     },
   }))

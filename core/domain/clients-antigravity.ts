@@ -135,6 +135,11 @@ export const ANTIGRAVITY: Client = {
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': { kind: 'full' },
+    'status-view-link': {
+      kind: 'different',
+      reason: 'View takes clicks only, with no key, since the Status page selects no row.',
+    },
+    'status-waits-on-pr': { kind: 'full' },
     'status-view-ask': {
       kind: 'different',
       reason: 'View takes clicks only, with no key, since the Status page selects no row.',
@@ -143,6 +148,7 @@ export const ANTIGRAVITY: Client = {
       kind: 'different',
       reason: "The goal's buttons take clicks only, since the Status page selects no row.",
     },
+    'goal-bar': { kind: 'full' },
     'status-named-fold': { kind: 'full' },
     'status-parent-fold': {
       kind: 'different',

@@ -1,5 +1,6 @@
 import type { UiPressArgument } from 'claude-code'
 
+import type { Tab } from '../../types'
 import { withCollapse } from '../../core/view/collapse'
 import { foldOf } from '../pane/fold-keys'
 import { drawnState, later, readUi } from './mod-drawn'
@@ -127,9 +128,9 @@ export async function stepCursor(m: PaneInputCalls, by: 1 | -1, ids: string[], s
     await scrollToKey(m, `status-${ui.statusSelection}`, 'nearest')
 }
 
-/** A Status row's View press: Asks shows with the ask selected and in view. */
-export async function showAsk(m: PaneInputCalls, askId: string) {
-  await m.sendUi([{ type: 'show-ask', id: askId, by: 'click' }])
+/** A Status row's View press: `tab` shows with its row `id` selected and in view. */
+export async function showRow(m: PaneInputCalls, tab: Tab, id: string) {
+  await m.sendUi([{ type: 'show-row', tab, id, by: 'click' }])
 }
 
 /** A set, not a toggle: a second click before the redraw posts the same state, so a double-click leaves it unfolded. */

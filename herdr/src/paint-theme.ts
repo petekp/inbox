@@ -35,8 +35,11 @@ import {
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
 import type { TextareaState } from 'gpui-base'
+import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Button, Tone } from './blocks'
+import type { ListItem, ListPart } from './near-view'
+import type { LookTab } from './draw'
 import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
@@ -219,6 +222,8 @@ export const SECTION_GAP = SECTION_GAP_PT
 export const EDGE = EDGE_PT
 /** A chevron to the words before it, one tab to the next, and a tree's arm to the mark it points at. */
 export const SMALL_GAP = SPACE_UNIT
+/** The space a fill keeps above and below the text of a session's label. */
+export const LINK_PAD = SMALL_GAP
 /** A tab's and a banner's side padding, and a row's title to its age. */
 export const INSET = 3 * SPACE_UNIT
 export const BUTTON_PAD_X = BUTTON_PAD_X_PT
@@ -279,8 +284,7 @@ export const helpNameKey = (id: string): string => `help name ${id}`
 /** The key of the measured width of Help line `id`'s widest word, on one line. */
 export const helpWordKey = (id: string): string => `help word ${id}`
 /**
- * The width of a left column whose names are wider than a key, such as Group and This session: the widest name its
- * lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
+ * The width of a left column whose names are wider than a key, such as Group: the widest name its lines measured, and `CONTROL_GAP`. A name not yet measured counts as a key's width.
  */
 export const helpColumnOf = (widths: (number | undefined)[]): number =>
   Math.max(HELP_KEY_W, ...widths.map(w => w ?? 0)) + CONTROL_GAP
@@ -300,9 +304,15 @@ export type Paint = {
   /** `isAll` is set while Option is held, which folds or opens every fold of the tab when the button is a fold. */
   press: (b: Button, cx: Context, isAll?: boolean) => void
   select: (id: string, cx: Context) => void
+  /** Gives the keys where a click on the list does: to an open field, else to the look. */
+  takeKeys: (cx: Context) => void
   /** Collapses row `id`, or expands and selects it. */
   collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
-  pick: (tab: ShownTab, cx: Context) => void
+  pick: (tab: LookTab, cx: Context) => void
+  /** Opens the page of session `key`. */
+  open: (key: SessionKey, cx: Context) => void
+  /** The session the person came back from, whose line is lit until their next move. */
+  leftKey: SessionKey | null
   motion: ReadonlyMap<string, RowMotion>
   /**
    * Each block's height without its space, and each row's panel's, by `panelId`, from its last measure, and whether the
@@ -312,6 +322,8 @@ export type Paint = {
     get: (key: string) => number | undefined
     widthOf: (key: string) => number | undefined
     wasForming: boolean
+    /** Whether the last finished draw brought no new size of a block, by id. */
+    isSettled: (id: string) => boolean
   }
   /**
    * Whether a block's box takes its height at once in this draw: in the first draw of a tab, the Help page or a session,
@@ -320,9 +332,14 @@ export type Paint = {
   isAtOnce: (key: string) => boolean
   /**
    * The size callback of an element this draw draws. It saves a measured size under `key`, and draws again when its
-   * height changed, or with `isWidthDrawn` its width. It keeps the size while the element is drawn.
+   * height changed, or with `isWidthDrawn` its width. It keeps the size while the element is drawn. `blockId` is the list
+   * block the element is part of.
    */
-  sizeReport: (key: string, isWidthDrawn?: boolean) => (size: { width: number; height: number }, cx: Context) => void
+  sizeReport: (
+    key: string,
+    isWidthDrawn?: boolean,
+    blockId?: string,
+  ) => (size: { width: number; height: number }, cx: Context) => void
   now: number
   /** The rows whose title is tinted as new, by id, and the tab the look draws. */
   newRows: NewRows
@@ -352,6 +369,10 @@ export type Paint = {
   insets: WrapsAt
   /** Holds the lines where they are while the boxes they rewrap into open. */
   reflow: ReflowHold
+  /** The parts of the list this draw shows, or null for every block. */
+  partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
+  /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */
+  wasLeftOut: (id: string) => boolean
   /**
    * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
    * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.

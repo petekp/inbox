@@ -79,7 +79,6 @@ test('a Codex button keeps room for its longest word, and its label can still br
     render(
       h(ActionButton, {
         action: { label: 'View question', emphasis: 'normal', run: () => {} },
-        isBlocked: () => false,
       }),
       app,
     )

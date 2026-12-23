@@ -7,6 +7,7 @@ import {
   HEAD_GAP,
   INSIDE_GAP,
   ITEM_GAP,
+  LINK_PAD,
   LIST_GAP,
   LIST_MARGIN,
   SECTION_GAP,
@@ -25,10 +26,12 @@ const isMilestone = (b: Block): boolean => 'path' in b && b.path?.is === 'milest
  * The padding a block keeps inside its own box, above and below. It counts toward the space. A Closed fold pads
  * `LIST_MARGIN`, so its label sits that far under the last row's box while the two boxes meet. A dismissed PR pads
  * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves. A milestone pads nothing.
+ * A session's label pads `LINK_PAD`, the edge its fill keeps around its text.
  */
 export function padOf(b: Block): number {
   if (isClosedFold(b)) return LIST_MARGIN
   if (isSettledPr(b) || isMilestone(b)) return 0
+  if (b.kind === 'heading' && b.opens !== undefined) return LINK_PAD
 
   return b.kind === 'row' || b.kind === 'fold' || b.kind === 'more' ? ROW_PAD_PT : 0
 }

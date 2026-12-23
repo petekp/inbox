@@ -151,6 +151,11 @@ export const CODEX: Client = {
     'pr-check-rerun': { kind: 'full' },
     'pr-fetch-notice': { kind: 'full' },
     'help-page': { kind: 'full' },
+    'status-view-link': {
+      kind: 'different',
+      reason: 'View takes clicks only, with no key. The Codex Status has no row selection and is used by clicking.',
+    },
+    'status-waits-on-pr': { kind: 'full' },
     'status-view-ask': {
       kind: 'different',
       reason:
@@ -161,6 +166,7 @@ export const CODEX: Client = {
       reason:
         "The goal's buttons take clicks only, as View does: the Codex Status has no row selection and is used by clicking.",
     },
+    'goal-bar': { kind: 'full' },
     'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },

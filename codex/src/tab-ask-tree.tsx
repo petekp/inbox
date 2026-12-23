@@ -19,7 +19,6 @@ type AnswersProps = {
   options: Key[]
   answerRow: AnswerRow | null
   above: RowPart
-  isBlocked: () => boolean
 }
 
 /** The attribute on a tree whose answers may sit side by side, naming its row. */
@@ -76,13 +75,13 @@ export function watchAnswerWidths(root: HTMLElement, redraw: () => void, signal:
  * of the tree, they share one branch with the recommendation's reason under them. Otherwise each answer is its own
  * branch with its note under it. `settleAnswers` measures them.
  */
-function Answers({ rowId, options, answerRow, above, isBlocked }: AnswersProps) {
+function Answers({ rowId, options, answerRow, above }: AnswersProps) {
   if (isSideBySide(rowId, answerRow))
     return (
       <p class="option-choice option-row tree-last" {...partAttrs(above, 'answers')}>
         <span class="option-button">
           {options.map((o, n) => (
-            <ActionButton key={n} action={o} isBlocked={isBlocked} />
+            <ActionButton key={n} action={o} />
           ))}
         </span>
         {answerRow.recLine ? (
@@ -102,7 +101,7 @@ function Answers({ rowId, options, answerRow, above, isBlocked }: AnswersProps) 
           {...partAttrs(n === 0 ? above : options[n - 1]!.note ? 'note' : 'answer', 'answer')}
         >
           <span class="option-button">
-            <ActionButton action={o} isBlocked={isBlocked} />
+            <ActionButton action={o} />
           </span>
           {o.note ? (
             <span class="supporting option-note" {...partAttrs('answer', 'note')}>
@@ -134,7 +133,6 @@ export function askTree(
   r: RowView,
   options: Key[],
   answerRow: AnswerRow | null,
-  isBlocked: () => boolean,
 ): Pick<Row, 'body' | 'bodyEnd' | 'hasTree'> {
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
   const hasTree = options.length > 0 || holdsUp !== null
@@ -195,9 +193,7 @@ export function askTree(
         {entries.map((e, n) =>
           e.draw(n === lastBranch ? 'last' : n > lastBranch ? 'after' : 'before', entries[n - 1]?.part ?? 'title'),
         )}
-        {hasAnswers ? (
-          <Answers rowId={r.id} options={options} answerRow={answerRow} above={textEnd} isBlocked={isBlocked} />
-        ) : null}
+        {hasAnswers ? <Answers rowId={r.id} options={options} answerRow={answerRow} above={textEnd} /> : null}
       </div>
     ),
     bodyEnd: () => (hasAnswers ? answersEnd(r.id, options, answerRow) : textEnd),

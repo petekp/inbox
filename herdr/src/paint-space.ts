@@ -8,7 +8,8 @@ import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { padOf, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
-import { isCopyId, panelId, prHeadId, restId, titleId } from './heights'
+import type { ListPart } from './near-view'
+import { isCopyId, panelId, prHeadId, restId, titleId, widestAgeKey, widestWordKey } from './heights'
 import { PR_TAIL_PARTS, prStatusHeight, prTailHeight, prTailId } from './pr-status'
 import { heldLineDrop, lineRise } from './held-line'
 import { addedRise, droppedDrop } from './body-lines'
@@ -156,7 +157,7 @@ function contentEl(
   const highlight = highlightOf(b, m, p, sizeName, fade, isSelectionTaken)
 
   return highlight
-    .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, p)))
+    .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p)))
     .when(strokes.length > 0 || highlight.layers.length > 0 || copy !== null, e => e.relative())
     .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
@@ -193,15 +194,19 @@ function reflowCopyEl(b: Block, drawing: string, el: (b: Block, p: Paint) => Ele
 export const contentBoxId = (id: string, m: RowMotion | undefined): string => `fit ${m?.springId ?? id}`
 
 /**
- * The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's. It is
- * never under the height its lines rewrap to as they move (`ReflowHold`).
+ * The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's, as
+ * when it was left out and has no measured height. `measured` is its `fitHeight`. It is never under the height its lines rewrap to as they move (`ReflowHold`).
  */
-function contentBoxHeight(b: Block, m: RowMotion | undefined, p: Paint): number | undefined {
+function contentBoxHeight(
+  b: Block,
+  m: RowMotion | undefined,
+  measured: number | undefined,
+  p: Paint,
+): number | undefined {
   const isAtOnce = b.kind === 'row' ? p.isAtOnce(titleId(b.id)) || p.isAtOnce(restId(b.id)) : p.isAtOnce(b.id)
-  const measured = fitHeight(b, m, p)
   const atRest = isAtOnce || b.kind === 'empty' ? undefined : measured
-  const open = isAtOnce ? undefined : (measured ?? 0)
-  const height = m?.box === 'shut' ? 0 : m?.box === 'open' ? open : atRest
+  const isOpeningFromNone = m?.box === 'open' && !isAtOnce && !p.wasLeftOut(b.id)
+  const height = m?.box === 'shut' ? 0 : isOpeningFromNone ? (measured ?? 0) : atRest
   const floor = m?.box === 'shut' ? undefined : p.reflow.floorOf(b.id, p)
 
   return height === undefined || floor === undefined ? height : Math.max(height, floor)
@@ -219,6 +224,22 @@ function spaceEl(s: Space, p: Paint, columns: Element[]): Element {
     .children(columns)
 
   return p.isAtOnce(id) ? box.pt(s.above) : box.h(s.above)
+}
+
+/**
+ * The boxes of a block that moves out of sight, with nothing in them, under the names `spacedEls` gives them, so the
+ * blocks under it glide and its content can come back mid-move. `height` is how tall its content opens.
+ */
+function emptyBoxEl(s: Space, height: number, p: Paint): Element {
+  const b = s.block
+  const m = p.motion.get(b.id)
+  keepRowWidths(b.id, p)
+
+  return v_flex()
+    .id(`box ${m?.springId ?? b.id}`)
+    .flex_none()
+    .child(spaceEl(s, p, []))
+    .child(springBox(contentBoxId(b.id, m), m?.box === 'shut' ? 0 : height))
 }
 
 /** Half of a banner's border: the most a banner's box may still hide as its new form starts to fade in. */
@@ -254,7 +275,8 @@ function kindSizeOf(b: Block, m: RowMotion, s: BlockSwapMotion, p: Paint) {
  * go on a box named for the block, since gpui-kit keys a transition to its element's identity, and an element with no
  * id takes its place in the tree as its identity, which shifts as blocks enter or leave above it. The list scrolls in a
  * box of fixed height, and a block that could shrink loses its space, or the end of its text, whenever the list
- * overflows.
+ * overflows. A list with `partsOf` draws a plain space for the blocks it leaves out, and only the
+ * boxes of the ones that move out of sight.
  */
 export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint) => Element): Element[] {
   const { blocks, p } = paint.reflow.begin(shown, paint)
@@ -275,7 +297,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     const m = p.motion.get(b.id)
     const height = heights[i]
     const start = m?.waitsForSpace && height !== undefined ? shutTo(height, m.shutForMs) : undefined
-    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, p), p.now, start)
+    return p.boxes.aimedAt(contentBoxId(b.id, m), contentBoxHeight(b, m, height, p), p.now, start)
   })
   p.reflow.settle(
     drawn.map((b, i) => {
@@ -325,16 +347,26 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
     (e, id, otherwise, isFollowing) => goingEl(e, id, p, x => otherwise(x, id), isFollowing),
   )
   const feeds = feedsOf(drawn, moves)
+  const items = spaces.map((s, i) => ({ ...s, height: heights[i], isSettled: p.heights.isSettled(s.block.id) }))
+  const parts: ListPart[] = p.partsOf ? p.partsOf(items) : items.map((_, index) => ({ is: 'block', index }))
   const isSelectionTaken = drawn.some(b => b.kind === 'row' && b.isSelected && p.motion.get(b.id)?.state !== 'leaving')
 
-  return spaces.map((s, i) => {
+  return parts.map(part => {
+    if (part.is === 'space') {
+      for (const id of part.ids) keepRowWidths(id, p)
+      return div().id(`left out ${part.ids[0]}`).flex_none().h(part.height)
+    }
+    const i = part.index
+    const s = spaces[i]
+    if (s && part.is === 'box') return emptyBoxEl(s, heights[i] ?? part.height, p)
+    const look = looks[i]
+    const f = strokeFades[i]
+    if (!s || !look || !f) throw new Error(`no look for block ${i}`)
     const b = s.block
+    const own: Paint = { ...p, sizeReport: (sizeKey, isWidthDrawn) => p.sizeReport(sizeKey, isWidthDrawn, b.id) }
     const passes = passing[i] ?? []
     const comesIn = runsIn(b)
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
-    const look = looks[i]
-    const f = strokeFades[i]
-    if (!look || !f) throw new Error(`no look for block ${b.id}`)
     const { m, fade, slide } = look
     const key = m?.springId ?? b.id
     const inset = insetOf(b, p)
@@ -344,7 +376,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
       .left(inset)
       .spring('left', HEIGHT_SPRING)
       .pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now))
-      .child(el(b, p))
+      .child(el(b, own))
     const swap = m?.blockSwap ?? null
     const isKindFaded =
       m !== undefined && swap !== null && swap.parts === null && (!m.box || (m.isShown && m.state !== 'leaving'))
@@ -365,7 +397,7 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
         contentEl(
           b,
           m,
-          p,
+          own,
           slide(drawing),
           contentStrokeEls(key, b, Math.round(padOf(b)), p, f, passes, feeds[i] ?? []),
           fade,
@@ -374,4 +406,13 @@ export function spacedEls(shown: Block[], paint: Paint, el: (b: Block, p: Paint)
         ),
       )
   })
+}
+
+/**
+ * Keeps the widths a row left out of this draw measured, so its age takes its place at once when it comes back. A size
+ * no draw reads is forgotten.
+ */
+function keepRowWidths(id: string, p: Paint): void {
+  p.heights.widthOf(widestWordKey(id))
+  p.heights.widthOf(widestAgeKey(id))
 }

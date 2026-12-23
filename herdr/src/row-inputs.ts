@@ -1,0 +1,115 @@
+import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
+import type { LocalResult } from '../../types'
+import type { CachedSession, HerdrProvider } from './herdr-provider'
+import type { RowOut } from './out'
+import type { PressQueue } from './press-queue'
+import type { ResumeAllDraw } from './resume-all'
+
+type Listed = ReturnType<HerdrProvider['list']>
+type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly RowOut[] }
+
+/** What a list's rows read of a session. The provider changes a `CachedSession` in place, so a draw copies these. */
+export type RowSession = Readonly<
+  Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary'>
+> & { readonly queue: RowQueue }
+
+/**
+ * Everything the blocks of an All or Group list are built from, apart from the clock, which `RowClock` reads. What
+ * painting them reads is read again in every draw, and is no part of a block: the width, theme, hover and focus, the
+ * marks that run and the time left on a button.
+ */
+export type RowInputs = {
+  scope: Scope
+  listed: Listed
+  tree: SessionTree
+  sessions: ReadonlyMap<SessionKey, RowSession>
+  /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
+  followedKey: SessionKey | null
+  selectedKey: string | null
+  typing: string | null
+  collapsedRows: ReadonlySet<string>
+  expandedFolds: ReadonlySet<string>
+  pressErrors: ReadonlyMap<string, string>
+  localResults: ReadonlyMap<string, LocalResult>
+  drafts: ReadonlyMap<string, string>
+  resumeAll: ResumeAllDraw
+  /** The rows of the last finished draw, which say where the cursor of a row that closed goes. */
+  lastRowIds: readonly string[]
+}
+
+/** How a draw keeps an input that changes in place, and whether an input is the same as the one kept. */
+type Rule<T> = { keep?: (value: T) => T; isSame: (kept: T, now: T) => boolean }
+type Rules<T> = { readonly [K in keyof T]-?: Rule<T[K]> }
+
+/** For a plain value, and for a record that is replaced whenever it changes and never changed in place. */
+const replaced = { isSame: (kept: unknown, now: unknown) => kept === now }
+
+const byText = { isSame: (kept: unknown, now: unknown) => JSON.stringify(kept) === JSON.stringify(now) }
+
+const items = {
+  isSame: (kept: readonly unknown[], now: readonly unknown[]) =>
+    kept.length === now.length && kept.every((item, i) => item === now[i]),
+}
+
+const setOf: Rule<ReadonlySet<string>> = {
+  keep: set => new Set(set),
+  isSame: (kept, now) => kept.size === now.size && [...kept].every(item => now.has(item)),
+}
+
+const kept = <T>(rule: Rule<T>, value: T): T => (rule.keep ? rule.keep(value) : value)
+
+const mapOf = <T>(rule: Rule<T>): Rule<ReadonlyMap<string, T>> => ({
+  keep: map => new Map([...map].map(([key, value]) => [key, kept(rule, value)])),
+  isSame: (was, now) =>
+    was.size === now.size &&
+    [...was].every(([key, value]) => {
+      const other = now.get(key)
+      return other !== undefined && rule.isSame(value, other)
+    }),
+})
+
+const fieldsOf = <T extends object>(rules: Rules<T>) => {
+  const fields = Object.keys(rules) as (keyof T)[]
+  return {
+    keep: (value: T): T => {
+      const copy = { ...value }
+      for (const field of fields) copy[field] = kept(rules[field], value[field])
+      return copy
+    },
+    isSame: (was: T, now: T): boolean => fields.every(field => rules[field].isSame(was[field], now[field])),
+  }
+}
+
+const SESSION: Rules<RowSession> = {
+  terminal: replaced,
+  machine: replaced,
+  ended: replaced,
+  held: replaced,
+  readable: replaced,
+  view: replaced,
+  summary: replaced,
+  queue: fieldsOf<RowQueue>({ lines: replaced, outs: replaced }),
+}
+
+const INPUTS: Rules<RowInputs> = {
+  scope: byText,
+  listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items }),
+  /** Built from the summaries of `listed` alone. */
+  tree: { isSame: () => true },
+  sessions: mapOf(fieldsOf(SESSION)),
+  followedKey: replaced,
+  selectedKey: replaced,
+  typing: replaced,
+  collapsedRows: setOf,
+  expandedFolds: setOf,
+  pressErrors: mapOf<string>(replaced),
+  localResults: mapOf<LocalResult>(replaced),
+  drafts: mapOf<string>(replaced),
+  /** A press of Resume all reads what its sends change in place, so its rows are built again until it has gone. */
+  resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
+  /** Only a cursor on no row reads these, and `drawRows` keeps no such draw. */
+  lastRowIds: { isSame: () => true },
+}
+
+/** The rules every input is kept and compared by. An input or a session field with no rule fails the type check. */
+export const ROW_INPUTS = fieldsOf(INPUTS)

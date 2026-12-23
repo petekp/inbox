@@ -371,17 +371,18 @@ test('the Inbox view tells the host its PRs tab or Status is shown on opening it
 })
 
 test('switching sessions cancels a pending outTimer on Inbox', async () => {
-  const { panel, cx } = await openPanel()
+  const { panel, paint } = await openPanel()
+  const left = panel.page
   let cancelled = 0
-  panel.page.outTimer = {
+  left.outTimer = {
     cancel() {
       cancelled++
     },
   }
   focusTerminal('t2')
-  panel.track(cx as never)
+  paint()
   expect(cancelled).toBe(1)
-  expect(panel.page.outTimer).toBeNull()
+  expect(left.outTimer).toBeNull()
 })
 
 test('a panel split beside a terminal reports the pane that terminal’s label names, and lists it for looks with no props', async () => {

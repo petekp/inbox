@@ -172,7 +172,8 @@ export type PaneHandlers = {
   runPress: (p: RowPress | PrPress, via: PressVia, kind?: PressKind) => Promise<void>
   readAgain: () => Promise<void>
   resume: () => Promise<void>
-  showAsk: (askId: string) => Promise<void>
+  /** Shows `tab` with its row `id` selected and in view, as a Status row's View button does. */
+  showRow: (tab: Tab, id: string) => Promise<void>
   /** Closes row `id`'s field and keeps its draft, as Cancel does. */
   closeField: (id: string) => Promise<void>
   editDraft: (id: string, text: string) => Promise<void>

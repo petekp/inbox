@@ -32,7 +32,7 @@ import { codexUnreadableShell } from './shell-invocations'
 
 const CODEX_EFFORT = 'medium'
 
-export const claudeFlags = (model: string): string[] => [
+const claudeFlags = (model: string): string[] => [
   '-p',
   '--no-session-persistence',
   '--model',
@@ -49,22 +49,14 @@ export const claudeFlags = (model: string): string[] => [
   '--verbose',
 ]
 
-export const CODEX_FLAGS = [
-  'exec',
-  '--ephemeral',
-  '--skip-git-repo-check',
-  '--strict-config',
-  '--json',
-  '-s',
-  'read-only',
-]
+const CODEX_FLAGS = ['exec', '--ephemeral', '--skip-git-repo-check', '--strict-config', '--json', '-s', 'read-only']
 
-export const codexSettings = (isGuided: boolean): string[] => [
+const codexSettings = (isGuided: boolean, guidanceOverride?: string): string[] => [
   `model = ${tomlString(MODEL)}`,
   `model_reasoning_effort = ${tomlString(CODEX_EFFORT)}`,
   'approval_policy = "never"',
   CODEX_WEB_SEARCH_CONFIG,
-  ...(isGuided ? [`developer_instructions = ${tomlString(guidance(CODEX))}`] : []),
+  ...(isGuided ? [`developer_instructions = ${tomlString(guidanceOverride ?? guidance(CODEX))}`] : []),
 ]
 
 export type Sandbox = {
@@ -147,14 +139,14 @@ function claudeEnv(): NodeJS.ProcessEnv {
   }
 }
 
-export async function claudeIn(c: Case, s: Sandbox, model: string): Promise<Outcome> {
+export async function claudeIn(c: Case, s: Sandbox, model: string, opts?: { input?: string }): Promise<Outcome> {
   const config = join(s.dir, 'mcp.json')
   writeFileSync(config, JSON.stringify({ mcpServers: { [PROBE]: { command: process.execPath, args: s.serverArgs } } }))
   // stream-json carries every assistant message. --output-format json returns only the text after the last tool call.
   const r = await exec(['claude', ...claudeFlags(model), '--mcp-config', config], {
     cwd: s.work,
     env: claudeEnv(),
-    input: message(c, CLAUDE_CODE),
+    input: opts?.input ?? message(c, CLAUDE_CODE),
   })
   const { events, invalid } = parseStrictJsonl(r.stdout)
   const init = events.find(e => e.type === 'system' && e.subtype === 'init')
@@ -217,7 +209,7 @@ export async function claudeIn(c: Case, s: Sandbox, model: string): Promise<Outc
   }
 }
 
-export function codexHome(s: Sandbox, isGuided: boolean): string {
+export function codexHome(s: Sandbox, isGuided: boolean, guidanceOverride?: string): string {
   const home = join(s.dir, 'codex-home')
   mkdirSync(home)
   // Only the sign-in: the runner's own AGENTS.md, rules and installed plugins would reach the agent.
@@ -227,7 +219,7 @@ export function codexHome(s: Sandbox, isGuided: boolean): string {
   writeFileSync(
     join(home, 'config.toml'),
     [
-      ...codexSettings(isGuided),
+      ...codexSettings(isGuided, guidanceOverride),
       `[mcp_servers.${PROBE}]`,
       `command = ${tomlString(process.execPath)}`,
       `args = ${JSON.stringify(s.serverArgs)}`,
@@ -240,9 +232,14 @@ export function codexHome(s: Sandbox, isGuided: boolean): string {
   return home
 }
 
-export async function codexIn(c: Case, s: Sandbox, isGuided: boolean): Promise<Outcome> {
-  const home = codexHome(s, isGuided)
-  const r = await exec([programPath(codexCli), ...CODEX_FLAGS, '-C', s.work, message(c, CODEX)], {
+export async function codexIn(
+  c: Case,
+  s: Sandbox,
+  isGuided: boolean,
+  opts?: { input?: string; guidance?: string },
+): Promise<Outcome> {
+  const home = codexHome(s, isGuided, opts?.guidance)
+  const r = await exec([programPath(codexCli), ...CODEX_FLAGS, '-C', s.work, opts?.input ?? message(c, CODEX)], {
     cwd: s.work,
     env: codexEnv(s.dir, home, s.path),
   })

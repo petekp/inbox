@@ -38,7 +38,7 @@ const markOf = (mark: string, tone: StatusTone, isRunning: boolean): Mark => ({
 
 function doesOf(k: StatusKey): Does {
   const p = k.press
-  if (p.action === 'show-ask') return { is: 'view', change: { showAsk: p.askId } }
+  if (p.action === 'show-row') return { is: 'view', change: { showRow: { tab: p.tab, id: p.id } } }
   if (p.action === 'toggle-fold') return { is: 'view', change: { toggleFold: p.foldId } }
   if (p.action === 'toggle-collapse') return { is: 'nothing' }
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
@@ -100,18 +100,17 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
       },
     ]
   }
-  if (row.kind === 'ask')
+  if (row.kind === 'ask' || row.kind === 'link')
     return [
       {
         kind: 'status',
         id: row.id,
         depth: row.depth,
-        mark: markOf(row.mark, row.tone, false),
+        mark: row.mark ? { text: row.mark, tone: row.tone, isRunning: false } : null,
         name: row.text,
         isBold: false,
-        nameLevel: 'plain',
-        nameTone: row.tone,
-        stall: null,
+        ...(row.kind === 'ask' ? { nameLevel: 'plain', nameTone: row.tone } : { nameLevel: 'muted' }),
+        stall: row.kind === 'link' ? row.state : null,
         under: [],
         buttons: keyButtons(row.id, statusKeyPlan(row)),
         ...(row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}),
@@ -275,7 +274,7 @@ type StatusUi = {
 }
 
 /**
- * The goal's section: its heading with the goal's buttons, its text and the lines under it, then each milestone on the
+ * The goal's section: its heading with the goal's buttons, its text, its progress bar and the lines under it, then each milestone on the
  * path and its work, with the Later rule before the first milestone that waits under it.
  */
 function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
@@ -300,6 +299,7 @@ function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
     ? field
     : [
         headTitle('goal text', g.text),
+        ...(g.bar ? [{ ...headNote('goal progress', g.bar.label, 'muted'), bar: g.bar }] : []),
         ...goalNotes(g).map(n =>
           n.kind === 'was'
             ? { ...headNote('goal was', `${WAS_PREFIX}${n.text}`, 'muted'), level: WAS_LEVEL }

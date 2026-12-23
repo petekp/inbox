@@ -148,6 +148,7 @@ export type GoalRemoved = {
   milestones: Milestone[]
   serves: Record<string, Serves>
   askSubjects: Record<string, string[]>
+  prSubjects: Record<string, string[]>
 }
 
 /** The Status tab's list. The Status call changes it by id; code keeps the order and every time. */
@@ -158,6 +159,8 @@ export type SessionStatus = {
   children: Child[]
   /** The subjects and milestones each ask holds up, by the ask's item id, in the order the Status call linked them. */
   askSubjects: Record<string, string[]>
+  /** The subjects and milestones whose work waits on each open PR, by the PR's ref, in the order the Status call linked them. */
+  prSubjects: Record<string, string[]>
   nextId: number
   nextChildId: number
   goal: StatusGoal | null
@@ -561,8 +564,10 @@ export type Ledger = {
   /** The order the agent set for the PRs tab with `order_prs`, or null for the tab's own order. The tab also shows the PRs it ranks, which are not in `prs` unless the session linked them. */
   prOrder: PrOrder | null
   nextId: number
-  /** How many prompts the person has sent this session. */
+  /** How many prompts the session has recorded, from the person or from another agent. */
   turn: number
+  /** The turns the person started, by typing or by a press, oldest first. Holds only the newest ones. */
+  personTurns: number[]
   /** The turn whose reply added the newest items; 0 when none. */
   batchTurn: number
   /** How many answers of the inbox model have been applied, including answers that changed nothing. */
@@ -986,6 +991,8 @@ export type LookConfig = {
   titleTint: 'steps' | 'end' | 'self'
   /** Undo timed from the session's close, or from the look's first read of the settled row. */
   undoClock: 'session' | 'first-read'
+  /** Whether the look's clicks carry the system's click count, so it drops a second click itself and no click needs the press guard. */
+  countsClicks: boolean
 }
 
 /** What the host last said about itself. */

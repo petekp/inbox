@@ -254,6 +254,24 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
   expect(await replyField(pane, 'i2')).toBeDefined()
 })
 
+test('typed prompts count as turns the person started, and prompts from another agent or another mod do not', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  const ledger = { ...SAVED_SESSION.ledger, turn: 5, personTurns: [4] }
+  w.stored.set('s:session-1', JSON.stringify({ ...SAVED_SESSION, ledger }))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+
+  await promptIn($, 'session-1', '<hc from="t9">CI is green</hc>')
+  const origin = { kind: 'plugin', name: 'other', asUser: true } as const
+  await $.prompt.submit({ text: 'Check the build', wait: false, origin } as never)
+  await promptIn($, 'session-1', 'Use Node')
+  await clock.settle()
+
+  const saved = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  expect([saved.ledger.turn, saved.ledger.personTurns]).toEqual([8, [4, 8]])
+})
+
 test('a record after a start that read no conversation id loads the conversation the engine now names and saves into it', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])

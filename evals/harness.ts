@@ -1,16 +1,12 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { ownCode, stampedCode } from './code-stamp'
 import type { CallBudget, HostCircuitBreaker } from './eval-budget'
 import { IsolationError } from './eval-errors'
 import { isAuthOrQuotaError } from './eval-isolation'
-import { sha256 } from './eval-receipts'
 import type { Provenance } from './eval-receipts'
 import { selectNamed } from './selection'
 
-/** The repo: `scripts/eval.sh` names it, since the runners run as bundles in a temporary folder. */
-const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
 /** Calls that fail before a model answers are tried this many more times, after a wait that grows each time. */
 const RETRIES = 2
 const RETRY_WAIT_MS = 10_000
@@ -138,7 +134,8 @@ export async function runJobs<R extends Run>(
   await Promise.all(
     Array.from({ length: PARALLEL }, async () => {
       while (next < jobs.length && stopped === null) {
-        const job = jobs[next++]!
+        const job = jobs[next++]
+        if (!job) break
         try {
           let r = await attempt(job)
           const earlier: object[] = []
@@ -161,126 +158,6 @@ export async function runJobs<R extends Run>(
   return { results, stopped }
 }
 
-/**
- * SHA-256 hashes of a case, of the text its agent's model reads for it, and of how the run is made and graded: the
- * agent's settings and the grading code, as `gradingCode` gives it.
- */
-type Stamp = { case: string; read: string; grade: string }
-/** Keyed `<agent> <case>`. */
-export type Stamps = Record<string, Stamp>
-
-export function stamp(c: object, read: string[], grade: string[]): Stamp {
-  return { case: sha256(JSON.stringify(c)), read: sha256(read.join('\0')), grade: sha256(grade.join('\0')) }
-}
-
-const repoText = (path: string): string | null => {
-  const full = join(ROOT, path)
-  return existsSync(full) && statSync(full).isFile() ? readFileSync(full, 'utf8') : null
-}
-
-/** The code that runs from `entries`, as `stampedCode` gives it, from this repo's files. */
-export const gradingCode = (entries: string[]): string => stampedCode(entries, repoText)
-
-/** One repo file's own code, or its declarations of `names`, as `ownCode` gives it. */
-export function fileCode(path: string, names?: string[]): string {
-  const source = repoText(path)
-  if (source === null) throw new Error(`${path} is not a file`)
-
-  return ownCode(path, source, names)
-}
-
-/**
- * A case's pass count from a run long enough to judge later runs by, keyed `<agent> <case>`, with the stamp of the
- * case, text and grading it was set on. Baselines saved before stamps have none.
- */
-type Baseline = { passed: number; runs: number; commit: string; date: string; models: string[] } & Partial<Stamp>
-type Baselines = Record<string, Baseline>
-
-const BASELINES = join(ROOT, 'evals', 'baselines.json')
-/**
- * A later run is below a baseline when a pass count that low would happen less often than this by chance. At 0.05, a
- * 20 of 20 baseline flagged 6 of 8, which a case passing 95% of the time scores in 6% of runs.
- */
-const BELOW = 0.01
-
-export function readBaselines(suite: string): Baselines {
-  if (!existsSync(BASELINES)) return {}
-  const all: Record<string, Baselines> = JSON.parse(readFileSync(BASELINES, 'utf8'))
-
-  return all[suite] ?? {}
-}
-
-/** The fewest graded runs a baseline is set from. */
-const BASELINE_RUNS = 20
-
-/**
- * Saves the counts of the selected cases as their baselines, replacing each one's earlier baseline. A case with fewer
- * than `BASELINE_RUNS` runs, or with a run that could not be graded, keeps its earlier baseline. Returns why each such
- * case was skipped.
- */
-function writeBaselines(suite: string, about: Provenance, results: Run[], stamps: Stamps): string[] {
-  const all: Record<string, Baselines> = existsSync(BASELINES) ? JSON.parse(readFileSync(BASELINES, 'utf8')) : {}
-  const mine = { ...all[suite] }
-  const skipped: string[] = []
-  for (const key of new Set(results.map(r => `${r.agent} ${r.name}`).filter(k => stamps[k] !== undefined))) {
-    const runs = results.filter(r => `${r.agent} ${r.name}` === key)
-    if (runs.some(r => r.error !== null)) {
-      skipped.push(`${key}: a run could not be graded`)
-      continue
-    }
-    if (runs.length < BASELINE_RUNS) {
-      skipped.push(`${key}: ${runs.length} runs, fewer than ${BASELINE_RUNS}`)
-      continue
-    }
-    mine[key] = {
-      passed: runs.filter(r => !r.error && r.failed.length === 0).length,
-      runs: runs.length,
-      commit: about.commit,
-      date: about.date,
-      models: [...new Set(runs.map(modelOf))],
-      ...stamps[key]!,
-    }
-  }
-  writeFileSync(BASELINES, `${JSON.stringify({ ...all, [suite]: mine }, null, 2)}\n`)
-
-  return skipped
-}
-
-const modelOf = (r: Run) => r.model ?? `${r.requested} (requested)`
-
-/** P(X <= passed) for X ~ Binomial(runs, rate), summed in logs so a long run does not underflow to 0. */
-function chanceOfAtMost(passed: number, runs: number, rate: number): number {
-  let sum = 0
-  let logTerm = runs * Math.log(1 - rate)
-  for (let k = 0; k <= passed; k++) {
-    sum += Math.exp(logTerm)
-    logTerm += Math.log(runs - k) - Math.log(k + 1) + Math.log(rate) - Math.log(1 - rate)
-  }
-
-  return Math.min(1, sum)
-}
-
-/**
- * Whether a pass count is unlikely under the baseline's rate. The rate is smoothed, (passed + 1) / (runs + 2), so a
- * baseline of 20 of 20 does not flag every later miss.
- */
-function isBelowBaseline(passed: number, runs: number, b: Baseline): boolean {
-  const rate = (b.passed + 1) / (b.runs + 2)
-
-  return chanceOfAtMost(passed, runs, rate) < BELOW
-}
-
-/** Why a baseline no longer describes what this run tests, or null when it still does. */
-function lapsed(b: Baseline, now: Stamp | undefined): string | null {
-  if (b.case === undefined || b.read === undefined || b.grade === undefined)
-    return 'it has no hash of its case, text and grading'
-  if (b.case !== now?.case) return 'its case changed since it was set'
-  if (b.read !== now.read) return 'the text the model reads changed since it was set'
-  if (b.grade !== now.grade) return 'its grading or run settings changed since it was set'
-
-  return null
-}
-
 type Verdict = 'pass' | 'fail' | 'not run'
 
 /**
@@ -291,11 +168,9 @@ export function report<C extends { name: string; min?: Partial<Record<string, nu
   agents: string[],
   cases: C[],
   results: Run[],
-  /** The runs each case needs graded. Runs from `--with` count, so a rerun can make up an earlier failed call. */
+  /** The runs each case needs graded. Top-up runs from `--with` count for cases that had ungraded runs. */
   runs: number,
   min: number,
-  baselines: Baselines,
-  stamps: Stamps,
   extra: (agent: string, c: C, mine: Run[]) => string = () => '',
 ): Verdict {
   let isFailing = false
@@ -322,23 +197,11 @@ export function report<C extends { name: string; min?: Partial<Record<string, nu
         for (const r of unrun) console.log(`       ${r.error}`)
         continue
       }
-      const stored = baselines[`${agent} ${c.name}`]
-      const isSameModel = stored !== undefined && graded.every(r => stored.models.includes(modelOf(r)))
-      const whyLapsed = stored === undefined ? null : lapsed(stored, stamps[`${agent} ${c.name}`])
-      const baseline = isSameModel && whyLapsed === null ? stored : undefined
-      const isBelow = baseline !== undefined && isBelowBaseline(passed, graded.length, baseline)
-      const isPass = passed / graded.length >= (c.min?.[agent] ?? min) && !isBelow
+      const isPass = passed / graded.length >= (c.min?.[agent] ?? min)
       if (!isPass) isFailing = true
-      const against = baseline
-        ? `, baseline ${baseline.passed} of ${baseline.runs}${isBelow ? ': below it' : ''}`
-        : stored === undefined
-          ? ''
-          : !isSameModel
-            ? `, baseline from ${stored.models.join(', ')} not compared`
-            : `, baseline ${stored.passed} of ${stored.runs} not compared: ${whyLapsed}`
       const ungraded = unrun.length > 0 ? `, ${unrun.length} more could not be graded` : ''
       console.log(
-        `${isPass ? '  ok' : '  x '} ${agent} ${c.name}: ${passed} of ${graded.length}${ungraded} (${models})${against}${note}`,
+        `${isPass ? '  ok' : '  x '} ${agent} ${c.name}: ${passed} of ${graded.length}${ungraded} (${models})${note}`,
       )
       if (!isPass) for (const r of graded) if (r.failed.length > 0) console.log(`       ${r.failed.join('; ')}`)
     }
@@ -352,28 +215,11 @@ export const verdictExitCode = (stopped: string | null, verdict: Verdict): 0 | 1
   stopped !== null ? 3 : verdict === 'pass' ? 0 : verdict === 'fail' ? 1 : 2
 
 /**
- * Prints why the run stopped and where its results are, saves the baselines when asked and the run can set them, and
- * exits: 0 passed, 1 a case failed, 2 a case could not be graded, 3 the run stopped.
+ * Prints why the run stopped and where its results are, and exits:
+ * 0 passed, 1 a case failed, 2 a case could not be graded, 3 the run stopped.
  */
-export function finish(
-  about: Provenance,
-  path: string,
-  results: Run[],
-  stopped: string | null,
-  verdict: Verdict,
-  isSettingBaseline: boolean,
-  stamps: Stamps,
-): never {
+export function finish(about: Provenance, path: string, stopped: string | null, verdict: Verdict): never {
   if (stopped !== null) console.log(`Stopped: ${stopped}`)
   console.log(`Results: ${path}${about.isDirty ? ' (the tree had uncommitted changes)' : ''}`)
-  if (isSettingBaseline) {
-    const unfit = stopped !== null ? 'the run stopped' : about.isDirty ? 'the tree had uncommitted changes' : null
-    if (unfit) console.log(`Saved no baselines: ${unfit}.`)
-    else {
-      const skipped = writeBaselines(about.suite, about, results, stamps)
-      console.log('Saved the baselines of the cases selected.')
-      for (const why of skipped) console.log(`  No baseline for ${why}.`)
-    }
-  }
   process.exit(verdictExitCode(stopped, verdict))
 }

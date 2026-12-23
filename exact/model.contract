@@ -101,6 +101,7 @@ shape StatusAction
   collapse: string
   key: string
   action: string
+  tab: string
   target: string
   label: string
   text: string
@@ -110,6 +111,11 @@ shape StatusAction
 shape StatusNote
   kind: string
   text: string
+
+shape StatusSegment
+  id: string
+  state: string
+  color: string
 
 shape StatusCountUnit
   id: string
@@ -255,6 +261,8 @@ shape Inbox
   statusMarkColor: string
   statusHasGoal: bool
   statusIsMet: bool
+  statusSegments: StatusSegment[]
+  statusBarLabel: string
   statusNotes: StatusNote[]
   statusHeadingActions: StatusAction[]
   statusActions: StatusAction[]

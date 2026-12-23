@@ -1,7 +1,6 @@
-import type { SessionKey } from '../../core/domain/session-tree'
+import type { Scope, SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
-import { shortAgo } from '../../core/view/rows'
 import { degradedNotices } from '../../core/view/degraded'
 import { scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId } from '../../core/view/scoped-plan'
@@ -10,11 +9,15 @@ import { emptySession } from '../../core/view/session-files'
 import { sessionView, type SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
-import type { Block, Button, TreeStroke } from './blocks'
+import type { Block, TreeStroke } from './blocks'
 import { button, emptyBlock } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { askRowBlock, type ScopedRowUi } from './draw-scoped-ask'
-import type { CachedSession } from './herdr-provider'
+import type { RowClock } from './row-clock'
+import type { RowSession } from './row-inputs'
+
+/** Whether `key` is the session whose own Group list `scope` is. */
+export const isRootOf = (scope: Scope, key: SessionKey): boolean => scope.kind === 'fleet' && scope.rootKey === key
 
 const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
   ancestors.flatMap((hasMore, depth) => (hasMore ? [{ depth, is: 'past' as const }] : []))
@@ -23,8 +26,8 @@ const pastStrokes = (ancestors: readonly boolean[]): TreeStroke[] =>
 type TreeAsks = {
   ui: ScopedRowUi
   actions: Map<string, ScopedActionTarget>
-  lookup: (k: SessionKey) => CachedSession | undefined
-  now: number
+  lookup: (k: SessionKey) => RowSession | undefined
+  clock: RowClock
   section?: readonly ScopedStatusNode[]
 }
 
@@ -34,7 +37,7 @@ type TreeAsks = {
  */
 export type PageBanner = BannerView & { id: string; cause?: string }
 
-/** A page's notices as the first blocks of its list, so a tall stack of them scrolls with the rows and the footer stays. */
+/** A page's notices as the first blocks of its list, so a tall stack of them scrolls with the rows and the bar stays. */
 export const bannerBlocks = (banners: readonly PageBanner[]): Block[] =>
   banners.map(banner => ({
     kind: 'banner',
@@ -121,7 +124,7 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
         isSelected: asks.ui.selectedKey === scopedAskId(askRow),
         actions: asks.actions,
         entry: asks.lookup(askRow.sessionKey),
-        age: askRow.ask.at > 0 ? shortAgo(Math.max(0, asks.now - askRow.ask.at)) : null,
+        age: asks.clock.ageOf(askRow.ask.at),
         context: null,
         depth,
         tree,
@@ -144,19 +147,6 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
       }
     }
     const { node } = row
-    const terminal = asks.section ? asks.lookup(node.sessionKey)?.terminal : null
-    let click: Button | undefined
-    if (terminal) {
-      const id = `scoped-node-focus:${node.sessionKey}`
-      asks.actions.set(id, {
-        id,
-        sessionKey: node.sessionKey,
-        label: 'Go to session',
-        preconditions: [],
-        focusTerminal: terminal,
-      })
-      click = button(id, 'Go to session', 'quiet', { is: 'focusTerminal' })
-    }
     if (row.childCount > 0) tree.push({ depth, is: 'down' })
     const under: { text: string; level: 'muted' | 'faint' }[] = []
     if (node.orphanedUnder) {
@@ -181,7 +171,7 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
             : null,
       under,
       buttons: [],
-      ...(click ? { click } : {}),
+      ...(asks.section && !isRootOf(view.scope, node.sessionKey) ? { opens: node.sessionKey } : {}),
       ...(tree.length > 0 ? { tree } : {}),
     }
   })

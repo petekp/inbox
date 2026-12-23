@@ -13,7 +13,7 @@ export type Op =
   | { kind: 'drop'; ref: string; why: string; into: string | null }
   | { kind: 'was'; ref: string; text: string }
   | { kind: 'head'; title: string; description: string }
-  /** `ref` is a running child's id or an open ask's id. `subject` may name a milestone. */
+  /** `ref` is a running child's id, an open ask's id or an open PR's ref. `subject` may name a milestone. */
   | { kind: 'link'; ref: string; subject: string }
   /** A goal the call sets from the session's work, with the milestones it needs. Code applies it only when it may. */
   | { kind: 'goal'; text: string; milestones: GoalMilestone[] }

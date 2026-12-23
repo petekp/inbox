@@ -2,6 +2,7 @@ import type { Child, Item, Ledger, Session, Subject } from '../../types'
 import { isChildRunning, isChildShown, isSubjectSeen, workSeenAt } from '../domain/status-children'
 import { isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
 import { statusSyncText } from '../domain/status-freshness'
+import { prsHolding } from '../domain/status-prs'
 import { statusSync } from './sync-state'
 import type { StatusSync, TurnSync } from './sync-state'
 import type { StatusTone } from './help'
@@ -9,6 +10,8 @@ import { askSettingMark, asksLinkedTo, goalPage } from './status-goal-page'
 import type { GoalParts } from './status-goal-page'
 import { childRow, newestClosedFirst, textBeyondName } from './status-page-parts'
 import type { ClosedWork, ListContext, LooseChild, PartSplit, StatusAskRow } from './status-page-parts'
+import { linksOf, NO_LINK_TARGETS, subjectLinksOf } from './status-links'
+import type { LinkTargets, StatusLinkRow } from './status-links'
 import { doneRepeatOf, headPart, withoutRepeatedNow } from './status-repeats'
 import { buildGoalWithRows, buildOtherRows, partWithFolds } from './status-page-build'
 
@@ -18,7 +21,7 @@ const NEW_CLOSED_ROWS = 2
 /** Where a row under a subject sits in its tree: `last` ends the line that ties the rows to the subject. */
 export type StatusBranch = 'mid' | 'last'
 
-/** The words after a subject's name: how long it has been idle, muted, as "idle 2d". */
+/** The muted words after a row's name: how long a subject has been idle, as "idle 2d", or where a linked PR stands. */
 export type StatusStall = { text: string; tone: 'muted' }
 
 /**
@@ -45,7 +48,7 @@ export type StatusRow = {
       merged: string | null
       /** The plan a reversal replaced, while the person has not seen it. */
       was: string | null
-      /** Whether rows of its children follow, so its tree line runs down from its mark while it is not folded. */
+      /** Whether link rows or rows of its children follow, so its tree line runs down from its mark while it is not folded. */
       hasChildren: boolean
       /** Its children, which a fold on its name hides. 0 while it draws none, and its name then takes no press. */
       foldCount: number
@@ -75,6 +78,7 @@ export type StatusRow = {
    */
   | { kind: 'more'; id: string; text: string; branch: 'last' | null }
   | Omit<StatusAskRow, 'depth'>
+  | Omit<StatusLinkRow, 'depth'>
   /**
    * Rows folded into one line: open rows into a count, as "○ 2 more", or work that closed since the last look past the
    * rows drawn for it, named, as "✓ Done: Sync merge, Search speed".
@@ -153,6 +157,7 @@ export function statusPage(
   now: number,
   turn: TurnSync = { is: 'fresh' },
   collapsed: readonly string[] = [],
+  targets: LinkTargets = NO_LINK_TARGETS,
 ): StatusPage {
   const o = s.ledger.overview
   const sync = statusSync(s)
@@ -258,12 +263,14 @@ export function statusPage(
     holdKindsOf,
     askSettingMarkOf,
     items: s.ledger.items,
+    linksOf: x => (isOpen(x) ? subjectLinksOf(x, isHeld(x), targets, prsHolding(o, x.id)) : []),
+    milestoneLinksOf: m => (isOpen(m) ? linksOf(m, targets, prsHolding(o, m.id)) : []),
     running,
     isTurnRunning: s.presence.isTurnRunning && turn.is === 'fresh',
     now,
   }
-  /** Rows the page draws with no child under them: a counts fold's, and a seen subject in its milestone's place. */
-  const foldCtx: ListContext = { ...ctx, running: [] }
+  /** Rows the page draws with nothing under them: a counts fold's, and a seen subject in its milestone's place. */
+  const foldCtx: ListContext = { ...ctx, running: [], linksOf: () => [] }
   const loose = running.flatMap((child): LooseChild[] => {
     if (!isChildRunning(child, now) || shownIds.has(child.subjectId ?? '')) return []
     const holder = subjects.find(x => x.id === child.subjectId)

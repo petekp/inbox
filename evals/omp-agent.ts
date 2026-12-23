@@ -18,7 +18,7 @@ import { IsolationError } from './eval-errors'
 import { isAuthOrQuotaError, parseStrictJsonl } from './eval-isolation'
 
 /** omp's print mode with only its `bash` tool and none of its sessions, extensions, skills or rules. */
-export const ompFlags = (model: string): string[] => [
+const ompFlags = (model: string): string[] => [
   '-p',
   '--mode',
   'json',

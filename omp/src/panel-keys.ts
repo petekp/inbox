@@ -290,7 +290,7 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
   if (!pressed) return null
   const { press } = pressed
   if (press.action === 'toggle-collapse') return null
-  if (press.action === 'show-ask') return { events: [{ type: 'show-ask', id: press.askId, by: 'key' }] }
+  if (press.action === 'show-row') return { events: [{ type: 'show-row', tab: press.tab, id: press.id, by: 'key' }] }
   if (press.action === 'toggle-fold')
     return { events: [select(row.id), { type: 'status-fold', id: press.foldId, isOpen: !isUnfolded(press.foldId) }] }
   if (press.action === 'type-goal')

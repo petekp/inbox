@@ -9,7 +9,7 @@ import type { Paint } from './paint-theme'
 import { fadeEl } from './paint-parts'
 
 /** Whether a row takes a click that selects or opens it, so it shows a hover. */
-export const isRowHoverable = (b: Block, m: RowMotion | undefined): boolean =>
+const isRowHoverable = (b: Block, m: RowMotion | undefined): boolean =>
   b.kind === 'row' && b.isSelectable && m?.state !== 'leaving' && m?.blockSwap?.isOut !== true && !isOpenRow(b)
 
 /**

@@ -6,11 +6,11 @@ Status: built. Herdr and Exact draw scopes across sessions. Claude Code, Codex a
 
 - **All** lists sessions available to the look. Herdr reads published sessions. Exact also reads local summaries and shared Codex desktop sessions.
 - **Group** in Herdr and **Fleet** in Exact show a supervisor and its descendants.
-- Herdr follows the focused terminal. A supervisor opens on Group. **This session** shows its own tabs. Selecting All pins that scope across focus changes.
+- Herdr shows one page at a time, as [its navigation stack](herdr-navigation-stack.md) says. A supervisor's page opens on its Group tab. On All, the pane stays there as the focus changes.
 
 ## What appears in each scope
 
-- Exact keeps asks inline on Status. Herdr's Group and All pages put the asks above the active sessions. Neither marks a child's Status as seen.
+- Exact keeps asks inline on Status. Herdr's Group and All put the asks above the active sessions. Neither marks a child's Status as seen.
 - Stops, permission prompts and dialogs come first. The supervisor's own asks follow. Each child group puts questions before tasks, with recent asks first within each urgency tier.
 - Findings use the same groups, with issues before opportunities.
 - **`PRs`** deduplicates PRs and merge requests by repository and number, nominating the branch-owner session (or most recently updated tracker) as the primary action owner and listing sibling sessions under "Also mentioned in".
@@ -34,4 +34,4 @@ The [shared modules](../looks/files-shared-scoped.md) build the session tree and
 
 ## Where the controls appear
 
-The Herdr footer and Exact's session picker select the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.
+In Herdr the way back at the top of a page leads to All, and a supervisor's Group is a tab. Exact's session picker selects the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.

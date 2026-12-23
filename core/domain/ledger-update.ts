@@ -206,7 +206,7 @@ export function applyUpdate(
     added += 1
   }
 
-  const { kept, expired } = expireOpen(items, turn, now)
+  const { kept, expired } = expireOpen(items, { turn, personTurns: ledger.personTurns }, now)
   closed.push(...expired)
 
   const askedBy = new Map<string, string>()

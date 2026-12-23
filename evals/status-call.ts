@@ -60,15 +60,17 @@ function statusText(saved: SessionStatus | null): string {
     c =>
       `  ${c.kind.padEnd(14)} ${c.name}${c.subjectId ? ` under ${names.get(c.subjectId) ?? c.subjectId}` : ''}${c.endedAt === null ? ', running' : ''}`,
   )
-  const holds = Object.entries(o.askSubjects).map(
-    ([ask, ids]) => `  ${ask} holds up ${ids.map(id => names.get(id) ?? id).join(', ')}`,
-  )
+  const holdLines = (links: Record<string, string[]>) =>
+    Object.entries(links).map(([held, ids]) => `  ${held} holds up ${ids.map(id => names.get(id) ?? id).join(', ')}`)
+  const asks = holdLines(o.askSubjects)
+  const prs = holdLines(o.prSubjects)
 
   return [
     `Head: ${o.head ? `${o.head.title} | ${o.head.description || '(no description)'}` : '(none)'}`,
     ...(subjects.length > 0 ? ['Subjects:', ...subjects] : []),
     ...(children.length > 0 ? ['Children:', ...children] : []),
-    ...(holds.length > 0 ? ['Asks:', ...holds] : []),
+    ...(asks.length > 0 ? ['Asks:', ...asks] : []),
+    ...(prs.length > 0 ? ['PRs:', ...prs] : []),
     `Last look: ${o.lastLookAt === null ? 'never' : when(o.lastLookAt)}`,
   ].join('\n')
 }

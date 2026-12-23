@@ -50,20 +50,13 @@ test('the Codex renderer preserves retry, folded-option and finding action order
   )
   const root = document.createElement('div')
   document.body.append(root)
-  let guarded = true
-  const draw = () =>
-    render(h(RowActions, { keys: actions.keys, more: actions.more, reply: null, isBlocked: () => guarded }), root)
-  await act(draw)
+  await act(() => render(h(RowActions, { keys: actions.keys, more: actions.more, reply: null }), root))
   assert.deepEqual(
     buttons(root).map(b => b.textContent),
     ['Try again', 'Run tests', 'Done', 'Reply', 'Explain', 'Dismiss'],
   )
   assert.equal(named(root, 'Done').classList.contains('primary'), false)
   assert.equal(named(root, 'Run tests').classList.contains('primary'), false)
-  await act(() => named(root, 'Done').click())
-  assert.equal(state.closed.length, 0)
-  guarded = false
-  await act(draw)
   await act(() => named(root, 'Try again').click())
   const retriedPress = retried as PressResult | null
   assert.ok(retriedPress && !('stale' in retriedPress))
@@ -122,8 +115,8 @@ test('the Codex renderer preserves retry, folded-option and finding action order
       h(
         'div',
         null,
-        ...choices.options.map(action => h(ActionButton, { action, isBlocked: () => false })),
-        h(RowActions, { keys: choices.keys, more: choices.more, reply: null, isBlocked: () => false }),
+        ...choices.options.map(action => h(ActionButton, { action })),
+        h(RowActions, { keys: choices.keys, more: choices.more, reply: null }),
       ),
       root,
     )
@@ -177,9 +170,7 @@ test('the Codex renderer preserves retry, folded-option and finding action order
     discard: () => {},
     showOptions: () => {},
   })
-  await act(() =>
-    render(h(RowActions, { keys: followUps.keys, more: followUps.more, reply: null, isBlocked: () => false }), root),
-  )
+  await act(() => render(h(RowActions, { keys: followUps.keys, more: followUps.more, reply: null }), root))
   assert.deepEqual(
     buttons(root).map(b => b.textContent),
     ['Fix', 'File issue', 'Reply', 'Explain', 'Discuss', 'Dismiss'],

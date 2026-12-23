@@ -235,11 +235,14 @@ export function helpKeys(look: Look): HelpKey[] {
       return [
         { keys: '← →', does: 'Switch tabs' },
         { keys: 'j k', does: 'Select the next or previous row' },
+        { keys: '↵', does: "Open the selected row's session, on All and Group" },
+        { keys: '⌫', does: 'Go back to the page above' },
         collapseKey,
         foldAllKey,
         undoKey,
         ...PR_TAB_HELP_KEYS,
-        { keys: 'esc', does: "Move focus back to the agent's terminal" },
+        { keys: '?', does: 'Open or close help' },
+        { keys: 'esc', does: "Close help, or move focus back to the agent's terminal" },
       ]
   }
 }

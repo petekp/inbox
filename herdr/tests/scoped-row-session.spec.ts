@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { buildScopedView } from '../../core/view/scoped-view'
 import type { RowBlock } from '../src/blocks'
-import { button } from '../src/blocks'
 import { drawAllScreen } from '../src/draw-all'
 import { drawScopedScreen } from '../src/draw-scoped'
+import { RowClock } from '../src/row-clock'
 
-test('Herdr scoped rows name their session once, beside the age or under the title in a narrow pane, and truncate a long one', async () => {
+test('Herdr scoped rows name their session once, beside the age or under the title in a narrow pane, truncate a long one, and keep a press on it from the row', async () => {
   const now = 50_000
   const metaKey = sessionKeyOf('herdr', 'local', 's-meta')
   const domKey = sessionKeyOf('herdr', 'local', 's-dom')
@@ -87,7 +87,7 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
     view: allView,
     tab: 'needsYou',
     selectedKey: domAskId,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   const domRow = domDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === domAskId)
@@ -100,7 +100,7 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
     view: allView,
     tab: 'needsYou',
     selectedKey: wrkAskId,
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   const wrkRow = wrkDraw.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === wrkAskId)
@@ -115,6 +115,9 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
   expect(source?.text).toBe('Catalog · Very Long Delegate Worker Name')
   expect(source?.style.isTruncated).toBe(true)
   expect(source?.style.maxW).toBeLessThanOrEqual(320 / 3)
+  let isStopped = false
+  source?.mouseDown?.({}, { stop_propagation: () => (isStopped = true) } as never)
+  expect(isStopped).toBe(true)
   expect(age?.style.isTruncated).not.toBe(true)
   expect(age?.text?.trim()).toBe(`· ${wrkRow.age}`)
 
@@ -149,10 +152,9 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
   })
   const fleetDraw = drawAllScreen({
     view: fleetView,
-    pageTitle: 'Meta Coord',
     selectedKey: null,
     expandedFolds: new Set(),
-    now,
+    clock: new RowClock(now),
     lookup: () => undefined,
   })
   expect(fleetDraw.blocks.some(b => b.id === `scoped-node ${metaKey}`)).toBe(false)
@@ -163,7 +165,7 @@ test('Herdr scoped rows name their session once, beside the age or under the tit
   expect(fleetDraw.blocks.some(b => b.id === `scoped-node ${quietDomKey}`)).toBe(false)
 })
 
-test('A narrow pane cuts a session group heading’s name so its View button stays on its line', async () => {
+test('A narrow pane cuts a session group heading’s name to one line', async () => {
   const { layoutAtRest } = await import('./frames')
   const name = 'Coordinator › A very long delegate worker session name'
   const heading = {
@@ -172,7 +174,7 @@ test('A narrow pane cuts a session group heading’s name so its View button sta
     text: name,
     count: 14,
     mark: null,
-    buttons: [button('scoped-group-view-worker', 'View', 'quiet', { is: 'focusTerminal' })],
+    buttons: [],
     isLabel: true,
     isNameCut: true,
   }
@@ -246,7 +248,7 @@ test('A narrow row’s source line trunk fades with the row’s form, as its tit
 
 test('A row’s age goes under its title where the title’s widest word would not fit beside it, and stays beside where it fits', async () => {
   const { layoutAtRest } = await import('./frames')
-  const { widestAgeKey, widestWordKey } = await import('../src/paint-row')
+  const { widestAgeKey, widestWordKey } = await import('../src/heights')
   const { TEXT_X, EDGE, INSET, MARK_W } = await import('../src/paint-theme')
   const title = 'Bring a dismissed glance back when you look at it?'
   const row: RowBlock = {

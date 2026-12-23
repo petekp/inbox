@@ -37,7 +37,7 @@ export type UiEvent =
   | { type: 'visible'; isVisible: boolean }
   | { type: 'show-tab'; tab: ShownTab }
   | { type: 'show-help'; isShown: boolean }
-  | { type: 'show-ask'; id: string; by: InputKind }
+  | { type: 'show-row'; tab: Tab; id: string; by: InputKind }
   | { type: 'select'; tab: ShownTab; id: string | null; by: InputKind }
   | { type: 'step'; by: 1 | -1; ids: string[] }
   | { type: 'title-press'; id: string; by: InputKind }

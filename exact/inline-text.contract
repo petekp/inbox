@@ -1,5 +1,14 @@
 use InlineSpan from "./model.contract"
 
+component SelectableText
+  props
+    para: string
+    parts: InlineSpan[]
+    onSelection: action
+  view
+    text selectionchange=onSelection(para)
+      InlineText(parts=parts)
+
 component InlineText
   props
     parts: InlineSpan[]

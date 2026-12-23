@@ -47,7 +47,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-desktop-tree.tsx` | Mod only. A desktop tree line drawn from 1 pt pieces in a frame's mark column, for the Status tree and an open question's tree. |
 | `hooks/pane/pane-rows.tsx` | Mod only. `listRow`, which draws one list row, selected or not, in both looks. |
 | `hooks/pane/pane-title-tint.ts` | Mod only. `newTitleTint` and `closedTitleTint`, the color a row's title takes while its tint lasts, in both looks. |
-| `hooks/pane/title-client.tsx` | Mod only. The desktop pane's open row title, as a Client, so a click anywhere on the title collapses the row. It draws its own hover and pressed colors. |
+| `hooks/pane/title-client.tsx` | Mod only. The desktop pane's open row title, as a Client, so a click anywhere on the title collapses the row. It draws its own pressed colors, and no hover. |
 | `hooks/pane/pane-row-lines.tsx` | Mod only. The parts a row's lines are drawn from: marks, tree lines, ages, feedback labels, an unselected row's line, and the props of the desktop row Client. |
 | `hooks/pane/pane-row-keys.tsx` | Mod only. A row's buttons: keyed buttons, the desktop follow-up links, the terminal's action lines and a reply field's actions. |
 | `hooks/pane/row-key-actions.ts` | Mod only. Turns a row's planned options, keys and more-options into keyed actions that run its presses. |
@@ -62,7 +62,8 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-status.tsx` | Mod only. The Status tab: each row and its buttons, Other work's rule, and the tab's page. |
 | `hooks/mod/inbox-model.ts` | Mod only. The model the mod's ledger and Status calls ask, and the report each call gives its record. |
 | `hooks/pane/pane-status-goal.tsx` | Mod only. The Status tab's goal section: its heading, the goal or the line that says none is set, its buttons, the Now line and the milestones. |
-| `hooks/pane/pane-status-goal-field.tsx` | Mod only. The goal's text field and its Cancel, whose submit button reads Set for a new goal and Save for an edit. |
+| `hooks/pane/pane-goal-bar.tsx` | Mod only. The bar under the goal. |
+| `hooks/pane/pane-status-goal-field.tsx` | Mod only. The goal's text field and its Cancel, whose button reads Set for a new goal, Save for an edit. |
 | `hooks/pane/pane-status-parent.tsx` | Mod only. A Status parent's name line as its fold in the terminal and desktop looks: the chevron as a dim Button in the terminal, and the line as a Client on desktop. |
 | `hooks/pane/pane-text.tsx` | Mod only. The pane's formatted text: inline Markdown, and lines already wrapped into spans. |
 | `hooks/pane/pane-status-part.tsx` | Mod only. A Status part's line in the terminal and desktop looks, such as Other work: the space above it, its name or the head's title, its rule, and the head's description. |

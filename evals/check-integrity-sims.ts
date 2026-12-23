@@ -116,8 +116,6 @@ export async function runIntegritySimulations(fail: (msg: string) => void): Prom
           Array.from({ length: 4 }, (_, i) => mkLedgerRun(i, 46_000, 'claude exited 1: ECONNRESET', false)),
           4,
           0.75,
-          {},
-          {},
         ),
       )
       // 4 runs hit overloaded error after 46s -> ungraded (exit 2).
@@ -129,8 +127,6 @@ export async function runIntegritySimulations(fail: (msg: string) => void): Prom
           Array.from({ length: 4 }, (_, i) => mkLedgerRun(i, 46_000, 'overloaded_error: api is overloaded', false)),
           4,
           0.75,
-          {},
-          {},
         ),
       )
       // 4 runs really stopped at the host's time limit (isTimedOut: true) -> graded failure (exit 1).
@@ -142,8 +138,6 @@ export async function runIntegritySimulations(fail: (msg: string) => void): Prom
           Array.from({ length: 4 }, (_, i) => mkLedgerRun(i, 120_000, 'codex exec timed out after 120 s', true)),
           4,
           0.75,
-          {},
-          {},
         ),
       )
     } finally {

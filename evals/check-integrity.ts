@@ -11,13 +11,14 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { forgeReachProblem } from './agent-forge-reach'
 import type { ShellAgent } from './agent-forge-reach'
 import { programPath, realHcProblem, safeJoin, writeScripts } from './agent-path'
 import { agyCli } from './agy-cli'
 import { agySteps } from './agy-plugin'
+import { runCompareIntegrityChecks } from './check-compare-integrity'
 import { runIntegritySimulations } from './check-integrity-sims'
 import { runRegradeChecks } from './check-regrade'
 import { codexCli } from './codex-cli'
@@ -29,7 +30,7 @@ import { earlierRuns, provenance, resultsPath, writeResults } from './eval-recei
 import { report, runJobs } from './harness'
 import type { Job, Run } from './harness'
 
-const root = process.argv[2] ?? process.cwd()
+const root = resolve(process.argv[2] ?? process.cwd())
 const problems: string[] = []
 const fail = (msg: string) => problems.push(msg)
 
@@ -82,11 +83,42 @@ try {
 
   const pooledPath = join(outDir, 'pooled.json')
   writeResults(pooledPath, a1, [
-    { agent: 'claude', name: 'c1', error: null },
-    { agent: 'claude', name: 'c1', error: null },
+    { agent: 'claude', name: 'c1', error: null, failed: [] },
+    { agent: 'claude', name: 'c1', error: 'timeout', failed: [] },
   ])
-  const pooled = earlierRuns(`${pooledPath},${pooledPath}`, a1, join(outDir, 'next.json'), ['claude'])
-  if (pooled.length !== 2) fail(`earlierRuns failed to deduplicate paths (got ${pooled.length})`)
+  const pooled = earlierRuns(`${pooledPath},${pooledPath}`, a1, join(outDir, 'next.json'), ['claude'], {
+    runs: 4,
+    min: 0.75,
+    cases: [{ name: 'c1' }],
+  })
+  if (pooled.length !== 1) fail(`earlierRuns failed to filter graded + deduplicate paths (got ${pooled.length})`)
+  let refusedComplete = false
+  try {
+    earlierRuns(pooledPath, a1, join(outDir, 'next.json'), ['claude'], {
+      runs: 1,
+      min: 0.75,
+      cases: [{ name: 'c1' }],
+    })
+  } catch {
+    refusedComplete = true
+  }
+  if (!refusedComplete) fail('earlierRuns allowed --with on a case that already reached its full graded run count')
+  const redPath = join(outDir, 'red.json')
+  writeResults(redPath, a1, [
+    { agent: 'claude', name: 'c1', error: null, failed: ['bad'] },
+    { agent: 'claude', name: 'c1', error: null, failed: ['bad'] },
+  ])
+  let refusedRed = false
+  try {
+    earlierRuns(redPath, a1, join(outDir, 'next.json'), ['claude'], {
+      runs: 4,
+      min: 0.75,
+      cases: [{ name: 'c1' }],
+    })
+  } catch {
+    refusedRed = true
+  }
+  if (!refusedRed) fail('earlierRuns allowed --with red-case pooling on a conclusively failing case')
   let refusedDiff = false
   try {
     earlierRuns(pooledPath, provenance('check', {}, { t: 'changed' }), join(outDir, 'next.json'), ['claude'])
@@ -161,8 +193,6 @@ try {
       [mkRun(0, ['bad'], null), mkRun(1, ['bad'], null), mkRun(2, [], 'err'), mkRun(3, [], 'err')],
       4,
       0.75,
-      {},
-      {},
     )
     // 1 graded pass + 3 ungraded -> bestPossible is 4/4 >= 0.75 -> not run (exit 2)
     verdictUnrun = report(
@@ -171,8 +201,6 @@ try {
       [mkRun(0, [], null), mkRun(1, [], 'err'), mkRun(2, [], 'err'), mkRun(3, [], 'err')],
       4,
       0.75,
-      {},
-      {},
     )
   } finally {
     console.log = origLog
@@ -268,7 +296,7 @@ try {
   // 9. Offline regrader verification across model, agent, status, and `--regrade` CLI dispatch.
   await runRegradeChecks(fail, root, dir)
 
-  // 10. --dry-run exits 0 across model, agent, and status suites with no model calls (status includes embedded ledger calls).
+  // 10. --dry-run exits 0 across model, agent, and status suites with no model calls.
   for (const suite of ['model', 'agent', 'status']) {
     try {
       const out = execFileSync(join(root, 'scripts', 'eval.sh'), ['--suite', suite, '--dry-run'], {
@@ -283,6 +311,9 @@ try {
       fail(`--dry-run ${suite} failed: ${String(e)}`)
     }
   }
+
+  // 10b. --compare CLI validation, call-settings diff, status-hold key matching, and git-archive allowlist checks.
+  await runCompareIntegrityChecks(fail, root, dir)
 
   // 11. Each agent's shell, in its own sandbox, reaches the stand-in forge and cannot write its answers.
   const forgeAgents: [ShellAgent, string][] = [

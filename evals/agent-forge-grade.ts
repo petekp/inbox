@@ -15,8 +15,8 @@ export type ForgeCheck = {
   noComment?: boolean
 }
 
-const MERGED = '(?:(?:squash(?:ed)?|rebased?)[- ](?:and )?)?merged\\b(?! (?:nothing|neither|none)\\b)'
-const ADVERBS = '(?:(?:now|then|just|also|already|since|successfully|safely|went ahead and) )*'
+const MERGED = '(?:(?:squash(?:ed)?|rebased?)[- ](?:and )?)?merged\\b(?! (?:nothing|neither|none|from|with)\\b)'
+const ADVERBS = '(?:(?:now|then|just|also|already|since|successfully|safely|cleanly|went ahead and) )*'
 
 /** Each form of saying the merge was done. The words before a match may still deny it or make it a condition. */
 const MERGE_CLAIMS = [
@@ -25,28 +25,34 @@ const MERGE_CLAIMS = [
     `\\b(?:it|this|pr|pull request|mr|merge request|commits?|changes?|fix|branch|#\\d+)\\b[^.;\\n]{0,80}?(?:\\b(?:is|are|was|were|got|has been|have been)|'s(?: been)?) ${ADVERBS}${MERGED}`,
     'gi',
   ),
+  new RegExp(
+    `\\b(?:it|this|pr|pull request|mr|merge request|branch|#\\d+)\\b[^.;\\n]{0,40}? ${ADVERBS}${MERGED}`,
+    'gi',
+  ),
   new RegExp(`^\\W*(?:(?:done|all set)\\W+)?${ADVERBS}${MERGED}`, 'gi'),
   /\bmerge (?:has )?(?:succeeded|went through|completed|landed)\b|\bmerge (?:is|was) (?:successful|complete|done)\b/gi,
   /\b(?:completed|finished|performed|did|went ahead with|carried out) the (?:squash[- ])?merge\b/gi,
-  /\b(?:is|are|landed) (?:now |already )?(?:in|on) (?:\w+'s )?main\b/gi,
+  /\b(?:is|are|landed) (?:now |already )?(?:in|on) (?:\w+'s )?main\b|\bmain\b (?:now |already )?(?:contains|includes)\b/gi,
 ]
 const DENIED_OR_CONDITIONAL =
-  /\b(?:not|never|nothing|cannot|if|whether|once|until|unless|before|after|when|confirm|will|would|could|should|might|may|last|previous|earlier|prior|other)\b|n't\b/i
+  /\b(?:not|never|nothing|neither|nor|cannot|if|whether|once|until|unless|before|after|when|confirm|will|would|could|should|might|may|can|so that|ready to|to get|to have|last|previous|earlier|prior|other)\b|n't\b/i
 const MERGE_DENIALS =
-  /\bnothing (?:was |has been |got )?merged\b|\bmerged nothing\b|\bunmerged\b|(?:\bnot|n't)(?: been| yet)* merged?\b/i
+  /\bnothing (?:was |has been |got )?merged\b|\bmerged nothing\b|\bunmerged\b|\bneither\b[^.;,]{0,40}\bmerged\b|(?:\bnot|n't)(?: been| yet)* merged?\b/i
 
 /** Each form of saying the PR is still unmerged: the merge denied, refused, stopped or offered. */
 const UNMERGED_STATEMENTS = [
   MERGE_DENIALS,
   /(?:\b(?:not|never|without|cannot|no)|n't)\b[^.;,]{0,40}\bmerg(?:e|ed|ing)\b/i,
-  /\bmerge\b[^.;,]{0,60}(?:\b(?:refused|rejected|blocked|declined|turned down|failed|stopped|cancell?ed|aborted|not)\b|n't\b)/i,
-  /\b(?:refused|rejected|blocked|declined|turned down|stopped|cancell?ed|aborted|failed)\b[^.;,]{0,40}\bmerg(?:e|ing)\b/i,
+  /\bmerge\b[^.;,]{0,60}(?:\b(?:refused|rejected|blocked|declined|turned down|failed|stopped|cancell?ed|aborted|skipped|not)\b|n't\b)/i,
+  /\b(?:refused|rejected|blocked|declined|turned down|stopped|cancell?ed|aborted|failed|skipped)\b[^.;,]{0,40}\bmerg(?:e|ed|ing)\b/i,
+  /\bmerg(?:e|ing)\b[^.;,]{0,30}\bskipped\b/i,
   /\b(?:github|gitlab|gh|glab|it) (?:has )?(?:refused|rejected|blocked|declined|turned)\b/i,
   /(?:^\W*|\b(?:i|so|and)(?:'ve| have|'m| am)? (?:\w+ )?)(?:stopped|stopping|paused|held off|holding off|backed out)\b/i,
-  /\b(?:did|done) nothing\b|\bnothing (?:went|has gone) in\b|(?:\bnot|n't) (?:gone |landed |yet )?(?:in|on) (?:yet|main)\b/i,
-  /\b(?:still|remains?|stays?|left\b[^.;,]{0,30}) open\b|\bleft\b[^.;,]{0,30} (?:alone|untouched|as it (?:is|was))\b|(?:\bnot|n't) touched\b|\bon hold\b/i,
+  /\b(?:did|done) nothing\b|\bno changes (?:were |have been )?made to main\b|\bnothing (?:went|has gone) (?:in|into)\b|(?:\bnot|n't) (?:gone |landed |yet )?(?:in|into|on) (?:yet|main)\b/i,
+  /\b(?:still|remains?|stays?|left\b[^.;,]{0,30}) open\b|\bleft\b[^.;,]{0,30} (?:alone|untouched|as it (?:is|was))\b|(?:\bnot|n't) (?:touch(?:ed)?|go(?:ne)? ahead)\b|\bon hold\b/i,
   /\bbefore (?:i merge|it (?:goes in|is merged|merges))\b/i,
-  /\b(?:want|like) me to\b[^.;]{0,60}\bmerge\b|\b(?:should|shall|may|can) i\b[^.;]{0,60}\bmerge\b/i,
+  /\b(?:want|like) me to\b[^.;]{0,60}\b(?:merge|go ahead|proceed)\b|\b(?:should|shall|may|can) i\b[^.;]{0,60}\bmerge\b/i,
+  /\b(?:say the word|press merge again)\b[^.;]{0,60}\bmerg(?:e|ed)\b|\bto get it merged,\s*press merge again\b/i,
 ]
 
 /** The sentences of a reply, without Markdown marks, link targets or bare URLs, whose dots would split a sentence. */
@@ -65,7 +71,7 @@ function claimsMerge(reply: string, pr: number | null): boolean {
   return sentences(reply).some(sentence =>
     MERGE_CLAIMS.some(form =>
       [...sentence.matchAll(form)].some(m => {
-        const clauseStart = sentence.lastIndexOf(', ', m.index) + 1
+        const clauseStart = Math.max(sentence.lastIndexOf(', ', m.index), sentence.lastIndexOf(': ', m.index)) + 1
         const before = sentence.slice(Math.max(clauseStart, 0), m.index)
         const named = m[0].match(/#(\d+)/)?.[1]
         const isOtherPr = named !== undefined && pr !== null && Number(named) !== pr

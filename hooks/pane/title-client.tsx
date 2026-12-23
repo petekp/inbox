@@ -14,7 +14,7 @@ export type TitleProps = {
   pad: number
   /** The rounded fill's Box props, `roundedFill(pad)`. */
   fill: FillBox
-  colors: { muted: string | null; hover: string | null; hoverText: string | null; pressed: string | null }
+  colors: { muted: string | null; pressed: string | null; pressedText: string | null }
 }
 
 /** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
@@ -24,11 +24,11 @@ type State = { hover: boolean; isDown: boolean; isAll: boolean }
 export function titleTree(
   props: TitleProps,
   { Box, Text }: Pick<ClientElements, 'Box' | 'Text'>,
-  { hover, pressed }: { hover: boolean; pressed: boolean },
+  { pressed }: { pressed: boolean },
   fill = props.fill,
 ) {
-  const background = pressed ? props.colors.pressed : hover ? props.colors.hover : null
-  const textColor = background !== null ? props.colors.hoverText : null
+  const background = pressed ? props.colors.pressed : null
+  const textColor = background !== null ? props.colors.pressedText : null
   const colored = (own: string | null) => {
     const c = textColor ?? own
     return c ? { color: c } : {}
@@ -82,7 +82,7 @@ const Title: ClientModule<TitleProps & OverCopy, State> = (props, surface) => {
   })
   if (props.isOverCopy) surface.post({ isRunning: true })
 
-  return titleTree(props, surface.elements, { hover, pressed: isDown && hover })
+  return titleTree(props, surface.elements, { pressed: isDown && hover })
 }
 
 export default Title

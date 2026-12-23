@@ -262,8 +262,16 @@ const GOES_WITH = /\bgo with\b|^\W*Go with\b/g
 /** A reason an ask gives, which limits nothing. A dropped "after the backup" would widen the request. */
 const REASON = /\s(?:now that|because)\s+([^,;:]+)$/i
 const MERGE_TARGET = /\binto\s+(?:the\s+)?[\w./-]+(?:\s+branch)?/i
-/** A condition or reason at the end of an ask, as "before merging" or "now that CI is green". */
-const LAST_CLAUSE = /\s(?:before|after|once|when|if|because|since|until|while|now that)\s+([^,;:]+)$/i
+/** The merge a PR's own work ends in. Any other verb, as "before wiping", can name an action of its own. */
+const BEFORE_MERGING = /\s(before\s+merging)\W*$/i
+/**
+ * A clause at the end of an ask that waits for passing checks, as "once CI is green". Any other state can come from an
+ * action of its own, as "once the database is wiped" and "after the wipe is ready" do, so it stays in the request.
+ */
+const GREEN_CLAUSE =
+  /\s(?:after|once|when|if|since|because|now that)\s+((?!(?:no|not|none|nothing|neither|few|some|only)\b)(?:(?:the|this|that|its|our|your|all)\s+)?(?:[^\s,;:]+\s+){1,2}(?:is|are)\s+green)\W*$/i
+/** Clauses that ask for nothing more when a later ask adds one. */
+const ADDS_NO_REQUEST = [BEFORE_MERGING, GREEN_CLAUSE]
 /** Words that can carry a second action or a target, so a clause holding one is read as part of the request. */
 const CARRIES_MORE = /\b(?:and|or|then|to|into|onto|in|on|for|with|from|at)\b/i
 
@@ -301,8 +309,8 @@ const tellingWords = (text: string) =>
  * Whether `a` asks for what the person dismissed as `c`, no more and no less. A request hidden by mistake costs more
  * than one shown twice, so each telling word of one must be in the other: "Deploy the API to production?" does not
  * repeat "Deploy the API?", and "Delete the logs?" does not repeat "Delete the old logs?". `a` may still name `c`'s own
- * options, end with a condition `c` lacks, as "before merging", or leave out `c`'s reason or the branch a numbered PR
- * merges into, since the number names the same PR.
+ * options, end with an ADDS_NO_REQUEST clause `c` lacks, as "once CI is green", or leave out `c`'s reason or the branch
+ * a numbered PR merges into, since the number names the same PR.
  */
 function repeatsDismissed(c: Closed, a: Update['added'][number]): boolean {
   if (c.kind !== a.kind) return false
@@ -313,7 +321,8 @@ function repeatsDismissed(c: Closed, a: Update['added'][number]): boolean {
   const known = new Set([...dismissed, ...tellingWords(options.join(' '))])
   const candidate = tellingWords(again)
   const isWhole = [...dismissed].every(w => candidate.has(w))
-  const addsNothing = [...tellingWords(withoutClause(again, LAST_CLAUSE))].every(w => known.has(w))
+  const request = ADDS_NO_REQUEST.reduce(withoutClause, again)
+  const addsNothing = [...tellingWords(request)].every(w => known.has(w))
 
   return isWhole && addsNothing && rewordsRequest({ ask: first, options }, { ...a, ask: again })
 }

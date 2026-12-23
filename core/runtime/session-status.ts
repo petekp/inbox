@@ -9,7 +9,10 @@ import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
 import type { ReportedLook, ShownRows } from '../domain/status-children'
 import { applyStatus } from '../domain/status-ops'
+import { openStatusPrs } from '../domain/status-prs'
+import type { StatusPrs } from '../domain/status-prs'
 import type { StatusAnswer } from '../domain/status'
+import { dismissal, prCloseOf } from '../view/pr-views'
 import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
 
 /**
@@ -19,6 +22,21 @@ import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
  */
 export function isStatusCallCurrent(s: Session, appliedAfter: number): boolean {
   return s.presence.turnsApplied >= appliedAfter && s.overviewTurn <= appliedAfter
+}
+
+/**
+ * The session's PRs as a Status answer applies. A linked PR ended once its view, or the Dismiss a fetch gave it, says it
+ * merged or closed. One the session no longer tracks, as after a switch to another branch, has not ended.
+ */
+export function statusPrsOf(s: Pick<Session, 'ledger' | 'prViews' | 'lastActions'>): StatusPrs {
+  const isEnded = (ref: string) => {
+    const view = s.prViews.views[ref]
+    if (view !== undefined) return view.state !== 'OPEN'
+    const mark = dismissal(s.lastActions, ref)
+    return mark !== null && prCloseOf(mark).how !== 'dismissed'
+  }
+
+  return { open: openStatusPrs(s), ended: new Set(Object.keys(s.ledger.overview?.prSubjects ?? {}).filter(isEnded)) }
 }
 
 /**
@@ -39,7 +57,7 @@ export function appliedStatus<S extends Session>(
 ): S {
   if (!isStatusCallCurrent(s, appliedAfter)) return s
   const askIds = new Set(s.ledger.items.map(i => i.id))
-  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt)
+  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt, statusPrsOf(s))
 
   return {
     ...s,

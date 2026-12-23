@@ -1,0 +1,201 @@
+import './gpui-stand-in'
+import { beforeEach, expect, test } from 'bun:test'
+
+import {
+  HERE,
+  LEAD,
+  WORKER,
+  type Panel,
+  buttonOf,
+  found,
+  later,
+  openByName,
+  openedOn,
+  scopedRow,
+  startedAfresh,
+  toAll,
+} from './agents'
+import { allOf, type Painted } from './gpui-stand-in'
+import { drawn, stopDraw } from './stopped-draws'
+
+beforeEach(startedAfresh)
+
+const FAR = 100_000
+const ROW = scopedRow(WORKER, 'd13')
+
+const listOn = (panel: Panel) => {
+  const list = found(panel.paint(), 'inbox-list')
+  const { scroll, windowPointer } = list
+  if (!scroll || !windowPointer) throw new Error('the list takes no scroll or no drag of its bar')
+  return { scroll, windowPointer }
+}
+
+async function onAll() {
+  const panel = await openedOn(LEAD)
+  toAll(panel)
+  Object.assign(listOn(panel).scroll, { viewport: 200, content: FAR })
+  panel.panel.scroll?.read()
+  panel.paint()
+  await panel.settle()
+  return panel
+}
+
+const isDrawn = (panel: Panel, id: string) => allOf(panel.paint()).some(n => n.id === id)
+
+function measure(panel: Panel) {
+  for (const node of allOf(panel.paint())) node.onSize?.({ width: 300, height: 40 }, panel.cx)
+}
+
+test('an open reply on All keeps its field while the list is scrolled away from it', async () => {
+  const panel = await onAll()
+  panel.click(buttonOf(panel, ROW, 'Reply'))
+  const field = panel.panel.input?.state
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  const other = scopedRow(HERE, 'd15')
+  expect(isDrawn(panel, other)).toBe(true)
+  listOn(panel).scroll.y = FAR / 2
+  panel.panel.scroll?.read()
+  panel.paint()
+  await panel.settle()
+  expect([ROW, other].map(id => isDrawn(panel, id))).toEqual([true, false])
+  expect(panel.panel.input?.state).toBe(field)
+})
+
+test('rows left out keep the heights they settle at, whichever part of the list measured them', async () => {
+  const panel = await onAll()
+  const sizeOf = (n: Painted) => ({ width: 300, height: 20 * allOf(n).filter(k => k.text).length })
+  const listHeight = () => {
+    for (let draws = 0; draws < 20; draws += 1) {
+      later(20)
+      for (const n of allOf(panel.paint())) n.onSize?.(sizeOf(n), panel.cx)
+    }
+    later(60_000)
+    const list = allOf(panel.paint())
+    const boxes = list.filter(n => n.id?.startsWith('box '))
+    const spaces = list.filter(n => n.id?.startsWith('left out '))
+    const isDrawn = (n: Painted) => n.style.h !== undefined
+    const heights = [...boxes.flatMap(n => n.kids), ...spaces].filter(isDrawn).map(n => Number(n.style.h))
+    return { spaces: spaces.length, height: heights.reduce((sum, h) => sum + h, 0) }
+  }
+  const scrollTo = (y: number, viewport: number) => {
+    Object.assign(listOn(panel).scroll, { y, viewport })
+    panel.panel.scroll?.read()
+  }
+  scrollTo(0, 10)
+  const short = listHeight()
+  scrollTo(0, FAR)
+  const whole = listHeight()
+  expect(short.spaces).toBeGreaterThan(0)
+  expect(whole).toEqual({ spaces: 0, height: short.height })
+})
+
+test('a minute that passes changes the ages on screen and draws no more blocks', async () => {
+  const panel = await onAll()
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  measure(panel)
+  listOn(panel).scroll.y = 1_000
+  panel.panel.scroll?.read()
+  const drawn = () => {
+    const nodes = allOf(panel.paint())
+    return { ids: nodes.flatMap(n => (n.id ? [n.id] : [])), words: JSON.stringify(nodes.map(n => n.text ?? null)) }
+  }
+  measure(panel)
+  const before = drawn()
+  later(60_000)
+  const after = drawn()
+  expect(after.words).not.toBe(before.words)
+  expect(after.ids).toEqual(before.ids)
+})
+
+test('a drag of the scroll bar draws again once it comes near blocks left out, and a pointer that only passes does not', async () => {
+  const panel = await onAll()
+  const drawsAfter = (button: string | null, y: number) => {
+    const { scroll, windowPointer } = listOn(panel)
+    const before = panel.cx.notifies
+    scroll.y = y
+    windowPointer({ pressed_button: button }, panel.cx)
+    return panel.cx.notifies - before
+  }
+  expect(drawsAfter('left', 100)).toBe(1)
+  expect(drawsAfter('left', 110)).toBe(0)
+  expect(drawsAfter(null, 1_500)).toBe(0)
+  expect(drawsAfter('left', 1_500)).toBe(1)
+})
+
+test('rows that open out of sight glide in empty boxes, and show their words in the same boxes, at once and whole, in view', async () => {
+  const panel = await onAll()
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  const scrollTo = (viewport: number) => {
+    Object.assign(listOn(panel).scroll, { viewport, y: 0 })
+    panel.panel.scroll?.read()
+    measure(panel)
+  }
+  const boxesIn = (nodes: Painted[]) =>
+    new Map(
+      nodes
+        .filter(n => n.id?.startsWith('box '))
+        .map(n => {
+          const nodes = allOf(n)
+          const [space, content] = n.kids
+          const isHidden = nodes.some(k => k.transitions.has('opacity') && k.style.opacity === 0)
+          const ids = [space?.id, content?.id]
+          return [n.id, { ids, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
+        }),
+    )
+  scrollTo(40)
+  panel.press('w')
+  panel.paint()
+  later(20)
+  const empty = [...boxesIn(allOf(panel.paint()))].filter(([, box]) => !box.hasWords)
+  expect(empty.length).toBeGreaterThan(0)
+  Object.assign(listOn(panel).scroll, { viewport: FAR })
+  panel.panel.scroll?.read()
+  const list = allOf(panel.paint())
+  const inView = boxesIn(list)
+  const lineBoxes = list.filter(n => n.id?.startsWith('fit status') && allOf(n).some(k => k.text))
+  expect(lineBoxes.length).toBeGreaterThan(0)
+  expect(lineBoxes.map(n => n.style.h)).not.toContain(0)
+  for (const [id, box] of empty) {
+    expect(box.height).toBeGreaterThan(0)
+    expect(inView.get(id)).toEqual({ ids: box.ids, height: undefined, hasWords: true, isHidden: false })
+  }
+})
+
+test('a Group tab opened again draws the rows at its top at once, wherever it was scrolled before', async () => {
+  const panel = await openedOn(LEAD)
+  Object.assign(listOn(panel).scroll, { viewport: 40, content: FAR })
+  panel.panel.scroll?.read()
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  const goal = 'box group-goal'
+  expect(isDrawn(panel, goal)).toBe(true)
+  listOn(panel).scroll.y = FAR / 2
+  panel.panel.scroll?.read()
+  expect(isDrawn(panel, goal)).toBe(false)
+  toAll(panel)
+  openByName(panel, LEAD)
+  expect([isDrawn(panel, goal), isDrawn(panel, goal)]).toEqual([true, true])
+})
+
+test('a drag past the blocks on screen asks for a draw again after Herdr stopped the draw of more', async () => {
+  const panel = await onAll()
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  const { count } = drawn(panel)
+  const { scroll, windowPointer } = listOn(panel)
+  const drag = () => {
+    const before = panel.cx.notifies
+    windowPointer({ pressed_button: 'left' }, panel.cx)
+    return panel.cx.notifies - before
+  }
+  scroll.y = 1_500
+  expect(drag()).toBe(1)
+  stopDraw(panel, 1, count)
+  expect(drag()).toBe(1)
+  panel.paint()
+  panel.paint()
+  expect(drag()).toBe(0)
+})

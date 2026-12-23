@@ -75,6 +75,8 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   const cwds = new Map<string, string>()
   /** The sessions started in this process. A send saved before a session's first start here was cut off. */
   const startedIds = new Set<string>()
+  /** The sessions whose person submitted a message in the editor that has not reached the agent yet. */
+  const typedIds = new Set<string>()
 
   /** omp's `/move` and `/wt` move a session between turns, and announce it with a message. */
   const followMove = (ctx: OmpContext) => {
@@ -103,11 +105,13 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     let notes: string[] = []
     let arrival: string | null | undefined
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
+    const isTyped = typedIds.has(id)
     const written = await change(id, s => {
       const before = finishedReply === null ? s : turnStarted(endedTurn(id, s, finishedReply, at, { hostTasks }), at)
-      const r = notePrompt(OMP, before, text, openPanels.has(id), delegate)
+      const r = notePrompt(OMP, before, text, openPanels.has(id), delegate, isTyped)
       notes = r.notes
       arrival = r.sentBy?.deliveryId
+      if (r.sentBy === null) typedIds.delete(id)
 
       return r.state
     })
@@ -188,6 +192,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     if (kept !== undefined) await change(id, s => ({ ...s, ...keptUi(kept) })).catch(() => undefined)
     prepared.delete(id)
     cwds.delete(id)
+    typedIds.delete(id)
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
     if (running === id) running = null
@@ -233,6 +238,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
   const onInput = async (event: { source: string }, ctx: OmpContext) => {
     if (isUnattended(ctx) || event.source !== 'interactive') return
     const at = deps.now()
+    typedIds.add(sessionIdOf(ctx))
     await change(sessionIdOf(ctx), s => messageTyped(s, at)).catch(() => undefined)
   }
 
@@ -373,6 +379,7 @@ export function turnHandlers(context: HostContext, sessions: SessionCalls) {
     if (prompted === id) prompted = null
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
+    typedIds.delete(id)
     context.openDialogs.delete(id)
     context.uiStates.delete(id)
     await change(id, s => ({ ...cleared(s), sent: [], heldRows: [], ui: null })).catch(() => undefined)

@@ -1,5 +1,6 @@
 import type { GoalRefusal, GoalRemoved, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import { nameKey, namesOtherVersion, REMOVED_KEPT, STATUSES } from './status-limits'
+import { savedWorkLinks } from './status-work-links'
 
 type GoalFields = Pick<
   SessionStatus,
@@ -103,6 +104,7 @@ function goalRemovedOf(saved: unknown): GoalRemoved | null {
     milestones: milestonesOf(r.milestones),
     serves: Object.fromEntries(serves),
     askSubjects: Object.fromEntries(asks),
+    prSubjects: savedWorkLinks(r.prSubjects),
   }
 }
 

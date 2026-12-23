@@ -118,6 +118,7 @@ export const SAVED_SESSION = {
     prs: [],
     nextId: 2,
     turn: 1,
+    personTurns: [],
     batchTurn: 1,
   },
 }

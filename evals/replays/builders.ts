@@ -75,6 +75,7 @@ export function overview(o: Pick<SessionStatus, 'head' | 'subjects'> & Partial<S
   return {
     children: [],
     askSubjects: {},
+    prSubjects: {},
     nextId: o.subjects.length + 1,
     nextChildId: (o.children?.length ?? 0) + 1,
     lastLookAt: null,

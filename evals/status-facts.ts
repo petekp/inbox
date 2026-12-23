@@ -143,6 +143,9 @@ function askHolds(a: AskFact, nameOf: (id: string) => string): string {
   return `holds up no piece, or only a piece of its own, never ${a.neverHoldsUp.map(nameOf).join(' or ')}`
 }
 
+/** An open PR of the session, and the pieces that wait on its review or merge. */
+type PrFact = { ref: string; holdsUp: string[] }
+
 /** Something the session mentions that is not a piece of its work. */
 type NotWork = { kind: 'ask' | 'finding' | 'task' | 'rule'; text: string; match: string }
 
@@ -163,6 +166,7 @@ export type Facts = {
   titleMatch?: string
   pieces: Piece[]
   asks: AskFact[]
+  prs?: PrFact[]
   notWork: NotWork[]
   children: ChildFact[]
   /** The goal as the session holds it. None when no goal is set. */
@@ -186,6 +190,8 @@ export type FactsChange = {
   pieces?: (Partial<Piece> & { id: string })[]
   /** The open asks after the step, in place of the ones before. */
   asks?: AskFact[]
+  /** The open PRs after the step, in place of the ones before. */
+  prs?: PrFact[]
   notWork?: NotWork[]
   /** The running work after the step, in place of the work before. */
   children?: ChildFact[]
@@ -247,6 +253,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
     if (next.or && isChangedFrom({ ...known, ...known.or }, { ...next, ...next.or })) changed.push(orId(p.id))
   }
 
+  const prs = change?.prs ?? before.prs
   const givesLeft = new Set((change?.pieces ?? []).filter(p => p.left !== undefined).map(p => p.id))
   const nextGoal = goalAfter(before.goal, change, changed)
   const validMilestones = new Set((nextGoal?.milestones ?? []).map(m => m.id))
@@ -283,6 +290,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
       cleanClosedLink(left !== undefined && givesLeft.has(p.id) ? { ...p, left } : p),
     ),
     asks: change?.asks ?? before.asks,
+    ...(prs ? { prs } : {}),
     notWork: [...before.notWork, ...(change?.notWork ?? [])],
     children: change?.children ?? before.children,
     goal: nextGoal,
@@ -409,6 +417,12 @@ export function factsText(f: Facts): string {
     list(f.pieces.map(piece)),
     'Open asks:',
     list(f.asks.map(a => `- "${a.text}" ${askHolds(a, nameOf)}`)),
+    ...(f.prs
+      ? [
+          'Open PRs:',
+          list(f.prs.map(pr => `- ${pr.ref} holds up ${pr.holdsUp.map(nameOf).join(' and ') || 'no piece'}`)),
+        ]
+      : []),
     'Not work:',
     list(f.notWork.map(n => `- ${n.kind}: ${n.text}`)),
     'Running work:',

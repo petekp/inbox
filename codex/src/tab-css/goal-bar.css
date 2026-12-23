@@ -1,0 +1,83 @@
+/* The goal's progress bar: one segment for each milestone, and a bar with every slot filled spans the line. A met goal's
+   head pads its right edge by what it slides, so the bar cancels that padding and takes the slide out of each segment
+   instead. Its right end then holds still while the segments shrink. */
+.status-page .goal-bar {
+  --segment-gap: var(--unit);
+  --goal-inset: 0px;
+  --segment-width: calc((100% - var(--goal-inset) - (var(--slots) - 1) * var(--segment-gap)) / var(--slots));
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--segment-gap);
+  height: var(--line);
+  transition: margin-right 0s var(--settle-time);
+}
+html[data-goal-at='text'] .status-page .goal-bar {
+  --goal-inset: calc(var(--text-x) - var(--mark-x));
+  margin-right: calc(var(--mark-x) - var(--text-x));
+  transition: none;
+}
+html[data-goal-measure] .status-page .goal-segment {
+  transition: none !important;
+}
+.goal-segment {
+  position: relative;
+  flex: 0 0 var(--segment-width);
+  height: var(--unit);
+  border-radius: calc(var(--unit) / 2);
+  overflow: clip;
+  transform-origin: left;
+  transition:
+    transform var(--settle),
+    flex-basis var(--settle);
+}
+.goal-segment.segment-is-done {
+  transition:
+    transform var(--settle),
+    flex-basis var(--settle),
+    color var(--settle);
+}
+.goal-segment.segment-is-spare {
+  transform: scaleX(0);
+}
+.goal-segment > * {
+  position: absolute;
+  inset: 0;
+}
+/* Each part lies over the one before it. A finished segment keeps the line of one under way beneath its fill, which grows
+   over it and uncovers it when the milestone opens again. */
+.segment-to-come {
+  top: calc(50% - 0.5px);
+  height: 1px;
+  background: var(--faint);
+  transition:
+    opacity var(--settle),
+    background-color var(--settle);
+}
+.goal-segment:is(.segment-is-under-way, .segment-is-done) .segment-to-come {
+  opacity: 0;
+}
+.segment-under-way {
+  border-radius: inherit;
+  background: var(--faint);
+  opacity: 0;
+  transition:
+    opacity var(--settle),
+    background-color var(--settle);
+}
+.goal-segment:is(.segment-is-under-way, .segment-is-done) .segment-under-way {
+  opacity: 1;
+}
+.goal-segment.toned:not(.segment-is-done) > :is(.segment-to-come, .segment-under-way) {
+  background: currentColor;
+}
+.segment-done {
+  border-radius: inherit;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--settle);
+}
+.goal-segment.segment-is-done .segment-done {
+  transform: none;
+}

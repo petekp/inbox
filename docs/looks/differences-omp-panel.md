@@ -4,6 +4,7 @@ Part of [the look map](../looks.md#omp).
 
 | Topic | omp | Why | Where |
 | --- | --- | --- | --- |
+| The bar under the goal (`goal-bar`) | Lines of text, as in the terminal, with the segments that are not done dim. It changes in one draw. | The panel draws text lines and does not animate. | `omp/src/panel-goal.ts:barLine` |
 | An open question's ? or task's □ (`asks-tree`) while a press result mark shows | The ? or □ stays in the lead before the title, and the running or settled mark draws after the title. | The panel's line has a lead for the ? or □ and a separate place for the result mark. | `omp/src/panel-lines.ts:lineOfRow`, `omp/src/panel-draw.ts:drawLine` |
 | An answer option's button (`asks-tree`) | The option is a branch of the tree drawn as its button cell, " x label " with the key letter, then its note on the lines under it. The focused option draws inverse, the recommended one underlined. The tree is not a plain-text tree of note lines: the cells are the same ones the buttons under the tree use, so focus, ← and →, Enter and the key letters reach them in the plan's order. | A text line has no filled pill, so an option reads as a button by its key letter and its focus highlight. | `omp/src/panel-ask-tree.ts:askTreeLines`, `omp/src/panel-draw.ts:drawLine` |
 | A collapsed row the cursor rests on | Keeps the ❯ cursor, and draws its line without the selected row's body and buttons. | `z` acts on the cursor row, so the panel keeps it visible. | `omp/src/panel-draw.ts:drawLine` |

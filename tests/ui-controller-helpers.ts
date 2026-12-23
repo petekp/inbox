@@ -14,7 +14,7 @@ import {
 } from '../core/view/ui-controller-types'
 import type { Finding, Item, LastAction, Session } from '../types'
 
-export const LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'self', undoClock: 'session' }
+export const LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'self', undoClock: 'session', countsClicks: false }
 export const FACTS: HostFacts = { isFetchingPrs: false, hasAsksBlocker: false, lastTypedMessageAt: null }
 export const T0 = 1_000_000
 

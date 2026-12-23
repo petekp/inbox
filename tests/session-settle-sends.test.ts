@@ -286,11 +286,19 @@ test('a typed question back goes to the agent as a question about the ask, and t
   await press(host, { action: 'type', id, text: 'Why not Redis?' }, false, NO_HOLDS)
   await press(host, { action: 'type', id, text: 'Redis?' }, false, NO_HOLDS)
 
+  const task = { kind: 'task', ask: 'Sign in to staging' }
+  await host.update(s => recorded(CLAUDE_CODE, s, 'record', task, clock, TOOL_FIELDS, null).state)
+  const taskId = (await host.read()).ledger.items.find(i => i.kind === 'task')?.id ?? ''
+  await press(host, { action: 'type', id: taskId, text: 'Where do I sign in?' }, false, NO_HOLDS)
+  await press(host, { action: 'type', id: taskId, text: 'Signed in now' }, false, NO_HOLDS)
+
   expect(sent).toEqual([
     'About this question you asked me:\n"Which cache should the API use?"\nOptions: Redis / In-memory\n\nMy question about it: Why not Redis?',
     'Re "Which cache should the API use?": Redis?',
+    'About this task you left for me:\n"Sign in to staging"\n\nMy question about it: Where do I sign in?',
+    'Re the task you left for me, "Sign in to staging": Signed in now',
   ])
-  expect((await host.read()).ledger.items.map(i => i.id)).toEqual([id])
+  expect((await host.read()).ledger.items.map(i => i.id)).toEqual([id, taskId])
 })
 
 for (const isDeliveryHeldUntilRun of [false, true])

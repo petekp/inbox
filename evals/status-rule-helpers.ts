@@ -2,6 +2,7 @@ import type { Op } from '../core/domain/status'
 import { isGoalMet } from '../core/domain/status-goal-gate'
 import { applyStatus } from '../core/domain/status-ops'
 import { isOpen } from '../core/domain/status-limits'
+import { statusPrsOf } from '../core/runtime/session-status'
 import type { Milestone, SessionStatus, Subject } from '../types'
 import { factPattern, orId, rightStatuses } from './status-facts'
 import type { Facts, Piece } from './status-facts'
@@ -124,7 +125,8 @@ export function isMetByAnswer(result: StepResult, page: SessionStatus | null): b
   const work = ops.filter(op => !GOAL_LINES.has(op.kind))
   if (work.length === 0) return false
   const askIds = new Set(result.session.ledger.items.map(i => i.id))
-  const after = applyStatus(page, { kind: 'ops', ops: work }, result.now, askIds)
+  const prs = statusPrsOf(result.session)
+  const after = applyStatus(page, { kind: 'ops', ops: work }, result.now, askIds, undefined, undefined, prs)
 
   return after !== null && isGoalMet(after)
 }

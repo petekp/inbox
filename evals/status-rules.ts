@@ -34,6 +34,8 @@ export type Rule = {
   key?: (failure: string) => string
   /** Where the rule can newly fail, in place of what `reads` gives. */
   opportunity?: (ctx: RuleContext) => boolean
+  /** What a reader should see though it fails nothing. It counts toward no rate. */
+  notes?: (ctx: RuleContext) => string[]
   /** A hold the code keeps, not the model: any failure blocks, and it counts toward no rate. */
   isHold?: true
 }
@@ -50,6 +52,8 @@ export type RuleResult = {
   isOpportunity: boolean
   isHold: boolean
   until: string | null
+  /** What the rule's `notes` gave, when it gave any. */
+  notes?: string[]
 }
 
 export const RULES: Rule[] = [

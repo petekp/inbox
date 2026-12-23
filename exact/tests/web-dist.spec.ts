@@ -55,6 +55,15 @@ test('webDistStatus reports missing, ready, and stale web builds with clear rebu
     await writeFile(join(appDir, 'app.contract.d.ts'), 'export type X = number\n')
     await utimes(join(appDir, 'app.contract.d.ts'), newer, newer)
     expect(await webDistStatus(distDir, appDir, coreViewDir)).toEqual({ status: 'ready', indexFile: indexPath })
+
+    await mkdir(join(appDir, 'modules/web'), { recursive: true })
+    await writeFile(join(appDir, 'modules/web/index.js'), 'export function app() {}\n')
+    await utimes(join(appDir, 'modules/web/index.js'), newer, newer)
+    expect(await webDistStatus(distDir, appDir, coreViewDir)).toEqual({
+      status: 'stale',
+      newerFile: 'exact/modules/web/index.js',
+      indexFile: indexPath,
+    })
   } finally {
     await rm(root, { recursive: true, force: true })
   }

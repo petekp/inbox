@@ -111,3 +111,9 @@ test('an entering space’s content waits until the space is within half the sli
     assert.ok(wait + ENTER_FADE_MS <= HEIGHT_SETTLE_MS, `${height} px fades past its rest`)
   }
 })
+
+test('a space that already moves toward open waits less than one of the same height that starts at rest', () => {
+  const atRest = enterDelayMs(100)
+  const moving = enterDelayMs(100, { x: 0, v: 500 })
+  assert.ok(moving < atRest, `${moving} ms moving, ${atRest} ms at rest`)
+})

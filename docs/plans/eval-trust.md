@@ -39,9 +39,9 @@ No model calls, except one targeted run per changed check.
 - The loose checks get exact counts. A check covers 0.2.10's answer rule. The id check matches only lowercase ids, of any length.
 - A check pairs each `new` pattern with its own item, so one merged item cannot pass two.
 - A session that can reach more than the stand-in inbox stops the whole run, with no retry. A runner that throws records the run as not graded. Results are written as each run lands, so a run cut short keeps them. A run with a case not graded exits 2, a stopped run 3.
-- Each results file records a hash of every text the models read and of the cases file, and the diff when the tree had changes. `--with` judges a rerun together with the first run and refuses one that tested other text.
+- Each results file records a hash of every text the models read and of the cases file, and the diff when the tree had changes. `--with` tops up ungraded runs from an incomplete run and refuses files that tested other text, models, grading bundles or CLI versions.
 - The model suite records each call's time and output tokens, and notes runs past the mod's 45 s limit and 1600 tokens. Times are measured with six calls in parallel, so they run longer than the mod's one call. It lists the asks of NEW lines the code dropped.
-- A baseline is set only from 20 or more runs that could all be graded, for the cases selected, and is compared only with runs on the same model, the same case, the same text the model reads and the same grading code and run settings. A run falls below it when its count would happen less than 1% of the time by chance.
+- Saved per-case baselines and `--set-baseline` were later retired in favor of interleaved contemporary comparison (`./scripts/eval.sh --compare <ref>`), described in [eval-overhaul-prs.md](eval-overhaul-prs.md).
 
 ### 2. Measure the guidance
 
@@ -71,18 +71,16 @@ The dismissed cases now also check `{"dropped": 0}`: the code must drop no NEW l
 
 M2, restoring the old rule for unrelated items, waits for step 4, since its cases flip now. M4, softening the id rule, is not run on Claude: step 2 showed the id cases pass there with no guidance at all, so removing the id rule cannot fail them. It stays open for Codex and omp, after a control run on each.
 
-### 4. Settle the flipping cases and add baselines
+### 4. Settle the flipping cases (historical baselines retired)
 
 - Read the failure lines of the four flipping cases, and fix the fixtures where they are ambiguous. A case that needs a rule change in model-read text is a separate change, with its own full rerun and approval.
 - Drop the stale Codex override.
-- Run the key cases 20 times to set a baseline. These are the dismissed cases, the four flipping cases, and the cases for 0.2.10's changed rules. The baseline is stored with its commit, date and model ids. The runner then reports a case as below its baseline when a one-sided binomial test says so, beside the fixed bar.
 
 Results, on the 0.2.10 candidate:
 
 - The full suites under the fixed harness found two red cases on Sonnet that earlier runs, at default effort and with the runner's own rules loaded, had hidden. `task-about-finding-replaces-it` went from 46 of 48 on 0.2.9's NEW rule to 16 of 32 after the dialog clause was added to it. Moving the clause after the finding sentences brought it to 16 of 20, with every dialog case still passing. `done-message-independent-task` passed 13 of 32: Sonnet closed an unrelated question with reasons such as "not related to this exchange". The update now ignores such a close, and the case passes 20 of 20.
-- The model suite's baselines cover the dismissed cases, the four flipping cases, the cases for 0.2.10's changed rules, and the answered-question follow-up: 20 runs each on Sonnet and Codex (`model-2026-10-21T15-09-47.710Z.json`). The agent suite's cover `record-question`, `no-finding-user-only` and `close-answered-says-answer` on Claude, Codex and omp (`agent-2026-10-21T07-16-18.231Z.json`).
-- `old-dismissed-question-stays-closed` passes 14 of 20 on Sonnet: in 6 runs the inbox model re-added the dismissed question, and the code dropped it, so the person never saw it. Its bar on Sonnet is 0.6, its measured rate, and its baseline catches a decline.
+- `old-dismissed-question-stays-closed` passed 14 of 20 on Sonnet: in 6 runs the inbox model re-added the dismissed question, and the code dropped it, so the person never saw it. Its bar on Sonnet is 0.6, its measured rate.
 
-## The rerun rule
+## Evaluating changes (supersedes the old rerun rule)
 
-A red case is not rerun until it is green. It gets one rerun at three times its runs. The bar applies to the combined count, and every attempt stays in the results.
+A red case is never rerun until it is green, and `--with` is restricted to ungraded top-ups after exit `2`. To evaluate a change against a control commit, use interleaved contemporary comparison (`./scripts/eval.sh --compare <ref>`).

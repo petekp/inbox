@@ -31,7 +31,7 @@ import { isKeychainHost, keychainReach } from './agy-keychain'
 import type { AgyStart } from './agy-keychain'
 
 /** agy's print mode, the run's model, its answer as one JSON object, and no permission prompt, as omp's yolo mode. */
-export const agyFlags = (model: string): string[] => [
+const agyFlags = (model: string): string[] => [
   '--output-format',
   'json',
   '--model',
@@ -104,13 +104,13 @@ function printAnswer(stdout: string): Record<string, unknown> | null {
 export async function agyIn(
   c: Case,
   s: RunFolder & { calls: () => Outcome['calls'] },
-  opts: { model: string; isGuided: boolean; hook: string },
+  opts: { model: string; isGuided: boolean; hook: string; hookTexts?: AgyHookTexts },
 ): Promise<Outcome> {
   const signIn = personSignIn()
   if (signIn.error) return { reply: '', calls: s.calls(), error: signIn.error, model: null, raw: '' }
   const listed = join(s.dir, 'listed')
   const run = { ...s, serverArgs: [...s.serverArgs, '--listed', listed] }
-  const texts = agyHookTexts(c, opts.isGuided)
+  const texts = opts.hookTexts ?? agyHookTexts(c, opts.isGuided)
   writeAgyHome(run, opts.hook, texts, signIn.path)
   const r = await execStart(runStart(s, [...agyFlags(opts.model), '-p', c.prompt]), s.work)
   const saved = transcripts(s.dir)

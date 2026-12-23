@@ -45,6 +45,9 @@ export type Followed =
   | { is: 'no-inbox'; terminal: string; program: string | null; isCodexOnSharedDaemon: boolean | null }
   | { is: 'no-terminal' }
 
+/** What a page's session is doing: what the look follows, or a session Herdr no longer lists. */
+export type PageFollowed = Followed | { is: 'gone' }
+
 /** A Codex CLI that `t` runs in its foreground on this machine. A terminal on another machine has an address with its name. */
 function codexOf(t: Where['terminals'][number] | undefined): ForegroundProcess | null {
   const isLocalCodex = t !== undefined && t.program?.key === 'codex' && !t.address.includes('/')

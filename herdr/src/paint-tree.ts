@@ -5,6 +5,7 @@ import { answersFitLine } from '../../core/view/action-plan'
 import type { Button, RowBlock } from './blocks'
 import { CONTROL_GAP, EDGE, MARK_W, SMALL_GAP } from './paint-theme'
 import { buttonEl, markedKey, markedLabelEls } from './paint-parts'
+import { answerGuardEl } from './paint-guard'
 import { PATH_X, lineColor } from './paint-strokes'
 import type { Paint, Theme } from './paint-theme'
 
@@ -78,11 +79,13 @@ export const answersEl = (
 ): Element => {
   const arm = armEl(PATH_X - EDGE, ARM_END, '50%', lineColor(t, isSelected ? t.selected : t.background))
   const isAlone = answers.length === 1
-  const buttons = answers.map(b =>
-    buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change(
+  const buttons = answers.map(b => {
+    const button = buttonEl(b, p, isInert, isAlone, undefined, isAlone ? p.rowTextRoom : undefined).on_size_change(
       p.sizeReport(answerKey(b.id), true),
-    ),
-  )
+    )
+
+    return answerGuardEl(button, b, p, isInert, isAlone)
+  })
 
   return h_flex()
     .relative()

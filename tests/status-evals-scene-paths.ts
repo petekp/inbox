@@ -1,6 +1,7 @@
 import type { SubjectStatus } from '../types'
 import type { Piece } from '../evals/status-facts'
 import { minutes } from '../evals/status-replay'
+import type { OpenPr } from '../evals/status-replay'
 import {
   withGoal,
   childFinished,
@@ -17,6 +18,12 @@ import {
 import type { Scene } from './status-evals-scene-base'
 import { MORE_PATH_SCENES } from './status-evals-scene-paths-more'
 import type { PathScene } from './status-evals-scene-paths-more'
+
+function prOnEngine(s: Scene, pr: OpenPr) {
+  s.prs = [pr]
+  s.facts.prs = [{ ref: pr.ref, holdsUp: [] }]
+  s.after.prSubjects = { [pr.ref]: ['s1'] }
+}
 
 function milestoneOnly(s: Scene) {
   withGoal(s)
@@ -215,6 +222,12 @@ export const PATH_SCENES: PathScene[] = [
       milestoneOnly(s)
       s.after.milestones[1]!.status = 'done'
     },
+  },
+  {
+    rule: 'prs-linked',
+    path: 'a draft saved to work that goes on, which the page leaves out, and a ready PR, which it draws',
+    good: s => prOnEngine(s, { ref: 'acme/notes#8', title: 'Sync engine', isDraft: true }),
+    bad: s => prOnEngine(s, { ref: 'acme/notes#8', title: 'Sync engine' }),
   },
   {
     rule: 'asks-linked',

@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { drawScopedScreen } from '../src/draw-scoped'
+import { RowClock } from '../src/row-clock'
 
 function session(id: string, agent: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
   const ask = {
@@ -30,7 +31,7 @@ test('the All page draws each closed ask row’s agent beside its age when the p
       view: buildScopedView({ summaries, scope: { kind: 'all' } }),
       tab: 'needsYou',
       selectedKey: null,
-      now: 10_000,
+      clock: new RowClock(10_000),
       lookup: () => undefined,
     }).blocks.flatMap(b => (b.kind === 'row' ? [[b.title, b.source ?? null]] : []))
 

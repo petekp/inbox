@@ -36,6 +36,12 @@ async function listSources(appDir: string, coreViewDir: string): Promise<{ path:
     if (entry.isFile()) files.push({ path: resolve(assetsDir, entry.name), label: `exact/assets/${entry.name}` })
   }
 
+  const moduleDir = resolve(appDir, 'modules/web')
+  const modules = await readdir(moduleDir, { withFileTypes: true }).catch(() => [])
+  for (const entry of modules) {
+    if (entry.isFile()) files.push({ path: resolve(moduleDir, entry.name), label: `exact/modules/web/${entry.name}` })
+  }
+
   const coreView = await readdir(coreViewDir, { withFileTypes: true }).catch(() => [])
   for (const entry of coreView) {
     if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts'))

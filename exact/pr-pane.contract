@@ -1,9 +1,10 @@
-use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowExit, textPillInset from "./motion.contract"
+use rowLayout, rowPanelFade, rowBgFade, rowEntry, rowExit, textPillInset, controlReach from "./motion.contract"
 use ClosedRow, Inbox, isPrRow, VisualPr from "./model.contract"
-use ClampedInlineText, InlineText from "./inline-text.contract"
+use ClampedInlineText, SelectableText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
+use PressGuard from "./press-guard.contract"
 use ErrorBanner from "./inbox-header.contract"
 
 fn isPrOpen(v: VisualPr, selected: string): bool = isPrRow(v.row) and v.target != "gone" and selected == v.row.id
@@ -29,6 +30,28 @@ component PrPane
     sending: bool
     submittedRow: string
     submittedKey: string
+  state selectedPara = ""
+  state selectedIn = ""
+  state hadSelection = false
+  state downX = 0
+  state downY = 0
+  action noteSelection(para: string, selection: Selection)
+    if selection.text != ""
+      selectedPara = para
+      selectedIn = selected
+    else if selectedPara == para
+      selectedPara = ""
+  action noteRowDown(event: PointerEvent)
+    hadSelection = selectedPara != "" and selectedIn == selected
+    downX = event.clientX
+    downY = event.clientY
+  action pressRow(open: bool, id: string, collapse: string, title: string, event: MouseEvent)
+    let isDrag = max(event.clientX - downX, downX - event.clientX) > 4 or max(event.clientY - downY, downY - event.clientY) > 4
+    // A selection made while another row was open is gone from the page, though its row never said so.
+    let isSelecting = selectedPara != "" and selectedIn == selected
+    if open and not isDrag and not hadSelection and not isSelecting
+      focus(title)
+      onFold(id, collapse, event)
   view
     column gap=0
       if inbox.prNotice != "" and inbox.prEmptyTitle == ""
@@ -46,11 +69,15 @@ component PrPane
       if inbox.prNoOpenText != ""
         text inbox.prNoOpenText padding="12px 16px 6px 40px" color="ink.muted"
       for v in visual key=v.id
-        column id=`${prefix}-pr-${v.row.id}` gap=4 padding=(v.target == "gone" ? "0px" : v.row.kind == "group" ? "12px 16px 4px 40px" : "6px 16px 6px 40px") background-color=(isPrOpen(v, selected) ? "surface.selected" : "transparent") transition=rowBgFade(reduced) height=(v.target == "gone" ? "0px" : "auto") overflow="hidden" inert=(v.target == "gone") aria-hidden=(v.target == "gone") -exact-layout-transition=rowLayout(reduced) animation=rowEntry(reduced, v.arriving)
+        column id=`${prefix}-pr-${v.row.id}` press=pressRow(isPrOpen(v, selected), v.row.id, v.row.collapse, `${prefix}-pr-select-${v.row.id}`) pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" gap=4 padding=(v.target == "gone" ? "0px" : v.row.kind == "group" ? "12px 16px 4px 40px" : "6px 16px 6px 40px") background-color=(isPrOpen(v, selected) ? "surface.selected" : "transparent") transition=rowBgFade(reduced) height=(v.target == "gone" ? "0px" : "auto") overflow="hidden" inert=(v.target == "gone") aria-hidden=(v.target == "gone") -exact-layout-transition=rowLayout(reduced) animation=rowEntry(reduced, v.arriving)
+          :hover
+            box-shadow="none"
+          :active
+            background-color=(isPrOpen(v, selected) ? "surface.pressed" : "transparent")
           if v.row.kind == "block" and not v.row.isFirstBlock
             box height=1 margin="6px 0 12px 0" background-color="surface.soft"
           if isPrRow(v.row)
-            button press=onFold(v.row.id, v.row.collapse) appearance="none" background-color="transparent" border-width=0 display="flex" width="100%" min-height=(compact ? 24 : 36) padding=0 text-align="left" align-items="start" aria-expanded=isPrOpen(v, selected) testId=`pr-select-${v.row.id}`
+            button id=`${prefix}-pr-select-${v.row.id}` press=onFold(v.row.id, v.row.collapse) appearance="none" background-color="transparent" border-width=0 display="flex" width="100%" min-height=(compact ? 24 : 36) padding=0 text-align="left" align-items="start" pointer-events=(isPrOpen(v, selected) ? "none" : "auto") aria-expanded=isPrOpen(v, selected) testId=`pr-select-${v.row.id}`
               :hover
                 background-color="transparent"
               row gap=8 align-items="start" width="100%"
@@ -76,19 +103,20 @@ component PrPane
                 text ` · ${v.row.unlisted}` color="ink.muted"
             else
               text v.row.detail color=(v.row.kind == "block" ? v.row.color : "ink.muted")
-          column padding-left=(isPrRow(v.row) ? 24 : 0) gap=6 height=(not isPrRow(v.row) or isPrOpen(v, selected) ? "auto" : "0px") overflow="hidden" inert=(isPrRow(v.row) and not isPrOpen(v, selected)) aria-hidden=(isPrRow(v.row) and not isPrOpen(v, selected)) opacity=(not isPrRow(v.row) or isPrOpen(v, selected) ? 1 : 0) transition=rowPanelFade(reduced)
+          column padding-left=(isPrRow(v.row) ? 24 : 0) padding-bottom=(isPrOpen(v, selected) ? controlReach() : 0) margin-bottom=(isPrOpen(v, selected) ? -controlReach() : 0) gap=6 height=(not isPrRow(v.row) or isPrOpen(v, selected) ? "auto" : "0px") overflow="hidden" inert=(isPrRow(v.row) and not isPrOpen(v, selected)) aria-hidden=(isPrRow(v.row) and not isPrOpen(v, selected)) opacity=(not isPrRow(v.row) or isPrOpen(v, selected) ? 1 : 0) transition=rowPanelFade(reduced)
             if v.panel.quote.length > 0
               column white-space="pre-line" color="ink.primary"
-                InlineText(parts=v.panel.quote)
+                SelectableText(para=`${v.row.id}-quote`, parts=v.panel.quote, onSelection=noteSelection)
             if v.panel.openDetail != ""
-              text v.panel.openDetail color="ink.muted" white-space="pre-line"
+              text v.panel.openDetail selectionchange=noteSelection(`${v.row.id}-detail`) color="ink.muted" white-space="pre-line"
             if v.panel.reply.length > 0
               column white-space="pre-line" color="ink.primary"
-                InlineText(parts=v.panel.reply)
+                SelectableText(para=`${v.row.id}-reply`, parts=v.panel.reply, onSelection=noteSelection)
             if v.panel.controls.length > 0
               row appearance="none" gap=8 flex-wrap="wrap" align-items="center" padding-top=2
                 for control in v.panel.controls key=control.key
-                  ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or busy or (control.scope == "row" and (guarded or v.guarded or not isPrOpen(v, selected))) or (control.command == "local" and localActive) or (sending and submittedKey == control.key)), dimmed=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
+                  PressGuard(answer=false)
+                    ActionPill(label=control.label, icon=control.icon, emphasis=control.emphasis, compact=compact, disabled=(control.disabled or busy or (control.scope == "row" and (guarded or v.guarded or not isPrOpen(v, selected))) or (control.command == "local" and localActive) or (sending and submittedKey == control.key)), dimmed=control.out, testId=`pr-action-${control.key}`, onPress=onAction(control))
           if v.localText != ""
             text v.localText padding-left=(isPrRow(v.row) ? 24 : 0) color=(v.localFailed ? "tone.error" : "ink.muted")
           else if sending and v.row.controls.map(c => c.key).includes(submittedKey)

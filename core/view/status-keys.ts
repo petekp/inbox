@@ -1,4 +1,4 @@
-import type { Item, PressKind } from '../../types'
+import type { Item, PressKind, Tab } from '../../types'
 import { UNDO_KEY } from './help'
 import type { ActionEmphasis } from './rows'
 import { countsText, isParentCollapsed, milestoneRows, shownMilestones, unfoldedRows } from './status-folds'
@@ -6,14 +6,14 @@ import type { IsCollapsed } from './status-folds'
 import type { StatusPage, StatusRow } from './status-page'
 
 /**
- * A press on the Status page. `show-ask` opens Asks with that ask selected. `type-goal` opens Reply's field for the
+ * A press on the Status page. `show-row` opens the row's tab with that row selected. `type-goal` opens Reply's field for the
  * goal, prefilled with `text`. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` unfolds
  * Other work's counts fold, or folds it again, in the look that drew it.
  * `toggle-collapse` folds a subject or milestone by its name, or opens it, and the session saves it as a collapse. None
  * sends a message.
  */
 type StatusPress =
-  | { action: 'show-ask'; askId: string }
+  | { action: 'show-row'; tab: Tab; id: string }
   | { action: 'type-goal'; text: string }
   | { action: 'remove-goal' }
   | { action: 'restore-goal' }
@@ -31,15 +31,13 @@ export const GOAL_KEYS_ID = 'goal'
 /** The View button's label, by the kind of ask it opens. */
 const VIEW_ASK_LABELS: Record<Item['kind'], string> = { question: 'View question', task: 'View task' }
 
-function viewAsk(ask: { id: string; kind: Item['kind'] }): StatusKey {
-  return {
-    press: { action: 'show-ask', askId: ask.id },
-    label: VIEW_ASK_LABELS[ask.kind],
-    hotkey: 'v',
-    kind: 'view',
-    emphasis: 'normal',
-  }
-}
+const viewRow = (tab: Tab, id: string, label: string): StatusKey => ({
+  press: { action: 'show-row', tab, id },
+  label,
+  hotkey: 'v',
+  kind: 'view',
+  emphasis: 'normal',
+})
 
 /**
  * A Status row's buttons, in the order every look draws them. A row with none takes no press. The counts
@@ -48,7 +46,9 @@ function viewAsk(ask: { id: string; kind: Item['kind'] }): StatusKey {
 export function statusKeyPlan(row: StatusRow): StatusKey[] {
   if (row.kind === 'counts') return [toggleFold(row.id, countsText(row.counts))]
 
-  return row.kind === 'ask' ? [viewAsk(row.ask)] : []
+  if (row.kind === 'ask') return [viewRow('needsYou', row.ask.id, VIEW_ASK_LABELS[row.ask.kind])]
+
+  return row.kind === 'link' ? [viewRow(row.to.tab, row.to.id, row.viewLabel)] : []
 }
 
 const toggleFold = (foldId: string, label: string): StatusKey => ({
@@ -161,7 +161,7 @@ export function statusSelected(
   isCollapsed: IsCollapsed = () => false,
 ): StatusKeyTarget | null {
   const targets = statusKeyRows(page, isUnfolded, isCollapsed)
-  const opensAsk = (t: StatusKeyTarget) => t.keys.some(k => k.press.action === 'show-ask')
+  const opensAsk = (t: StatusKeyTarget) => t.keys.some(k => k.press.action === 'show-row' && k.press.tab === 'needsYou')
   const isFold = (t: StatusKeyTarget) => t.keys.every(k => ['toggle-fold', 'toggle-collapse'].includes(k.press.action))
 
   return (

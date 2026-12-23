@@ -1,6 +1,5 @@
 import { statusSyncText } from '../../core/domain/status-freshness'
-import { showsResumeResult } from '../../core/view/scoped-resume'
-import type { ResumeAllDraw } from './resume-all'
+import { isResumeResultDue, type ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { bannerOf } from '../../core/view/banners'
@@ -11,23 +10,17 @@ import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import { footerError } from '../../core/view/view'
 import type { Block } from './blocks'
 import { button } from './blocks'
-import {
-  drawScopedScreen,
-  type ScopedActionTarget,
-  type ScopedDrawResult,
-  type ScopedReplyTarget,
-  type ZoomedHeader,
-  type ZoomedJump,
-} from './draw-scoped'
+import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { degradedBanners, emptyTabBlock, drawScopedStatus, onlyOfItsKind } from './draw-scoped-tree'
-import type { CachedSession } from './herdr-provider'
 import { notTakingPressesBanners } from './draw-press-reading'
+import type { RowClock } from './row-clock'
+import type { RowSession } from './row-inputs'
 
 export function drawAllScreen(o: {
   view: ScopedView
-  pageTitle?: string | null
-  canEscapeToSession?: boolean
   selectedKey: string | null
+  /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
+  followedKey?: SessionKey | null
   localResults?: ReadonlyMap<string, LocalResult>
   resumeAll?: ResumeAllDraw
   expandedFolds: ReadonlySet<string>
@@ -35,10 +28,11 @@ export function drawAllScreen(o: {
   pressErrors?: ReadonlyMap<string, string>
   typing?: string | null
   drafts?: ReadonlyMap<string, string>
-  now: number
-  lookup: (key: SessionKey) => CachedSession | undefined
+  clock: RowClock
+  lookup: (key: SessionKey) => RowSession | undefined
 }): ScopedDrawResult {
-  const { view, pageTitle, canEscapeToSession = false, selectedKey, expandedFolds, now, lookup } = o
+  const { view, selectedKey, expandedFolds, clock, lookup } = o
+  const followedKey = o.followedKey ?? null
   const collapsedRows = o.collapsedRows ?? new Set<string>()
   const pressErrors = o.pressErrors ?? new Map<string, string>()
   const typing = o.typing ?? null
@@ -51,7 +45,7 @@ export function drawAllScreen(o: {
     const rootEntry = lookup(fleetRootKey)
     const rootRead = rootEntry?.readable ?? null
     const sync = rootEntry?.view?.statusPage.sync
-    const page = sync ? { sync, syncText: statusSyncText(sync, now) } : null
+    const page = sync ? { sync, syncText: clock.of(now => statusSyncText(sync, now)) } : null
     const ovFail = rootEntry?.view ? footerError('overview', rootEntry.view.status, page) : null
     if (ovFail) {
       const isStaleTime = page?.sync.is === 'stale' && page.sync.why === 'quiet' && ovFail === page.syncText
@@ -73,7 +67,7 @@ export function drawAllScreen(o: {
   const { active, quiet } = partitionStatusNodes(view.status.nodes, view.scope)
   const rootNode = fleetRootKey ? view.status.nodes.find(n => n.sessionKey === fleetRootKey) : undefined
   const rootSummary = fleetRootKey ? lookup(fleetRootKey)?.summary : undefined
-  const subtitle = fleetRootKey
+  const goal = fleetRootKey
     ? (rootNode?.goal ?? rootNode?.head?.title ?? rootSummary?.goal ?? rootSummary?.head?.title ?? null)
     : null
 
@@ -87,59 +81,44 @@ export function drawAllScreen(o: {
   const effectiveSelected =
     selectedKey && selectableIds.includes(selectedKey) ? selectedKey : (selectableIds[0] ?? null)
 
-  const ui = { selectedKey: effectiveSelected, collapsedRows, typing, drafts, pressErrors }
+  const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, typing, drafts, pressErrors }
   const section = (tab: 'needsYou' | 'findings' | 'prs') =>
     drawScopedScreen({
       ...ui,
       view,
       tab,
-      now,
+      clock,
       lookup,
       section: { actions, replyTargets },
       resumeAll: o.resumeAll,
       localResults: o.localResults,
     })
-  const tree = (nodes: typeof active) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, now, section: nodes })
-  const showAsks = view.asks.length > 0 || showsResumeResult(o.resumeAll?.press ?? null, now)
+  const tree = (nodes: typeof active) =>
+    drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes })
+  const showAsks = view.asks.length > 0 || isResumeResultDue(o.resumeAll, clock)
   const asks = showAsks ? section('needsYou') : null
   const askBlocks = asks?.blocks ?? []
 
-  const jumps: ZoomedJump[] = []
-  if (view.asks.length > 0 && askBlocks[0]) {
-    jumps.push({
-      id: 'jump-asks',
-      label: 'Asks',
-      count: view.asks.length,
-      targetBlockId: askBlocks[0].id,
-      selectRow: askRowIds[0],
-      foldId: null,
-    })
-  }
-  if (active.length > 0) {
-    jumps.push({ id: 'jump-active', label: 'Active', count: active.length, targetBlockId: 'all-active', foldId: null })
-  }
-  if (view.prs.length > 0) {
-    jumps.push({ id: 'jump-prs', label: 'PRs', count: view.prs.length, targetBlockId: 'all-prs', foldId: 'all-prs' })
-  }
-  if (view.findings.length > 0) {
-    jumps.push({
-      id: 'jump-finds',
-      label: 'Finds',
-      count: view.findings.length,
-      targetBlockId: 'all-finds',
-      selectRow: findingRowIds[0],
-      foldId: 'all-finds',
-    })
-  }
-
-  const header: ZoomedHeader | null = pageTitle ? { title: pageTitle, subtitle, canEscapeToSession, jumps } : null
-
   if (!showAsks && active.length === 0 && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
-    const empty = emptyTabBlock(view, 'needsYou', now)
-    return { tabs: [], banners, header, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
+    const empty = emptyTabBlock(view, 'needsYou', clock.now())
+    return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
   }
 
-  const blocks: Block[] = [...askBlocks]
+  const goalBlock: Block[] = goal
+    ? [
+        {
+          kind: 'note',
+          id: 'group-goal',
+          text: goal,
+          tone: 'muted',
+          isHead: false,
+          isAtEdge: true,
+          isStrong: false,
+          depth: 0,
+        },
+      ]
+    : []
+  const blocks: Block[] = [...goalBlock, ...askBlocks]
 
   if (active.length > 0) {
     blocks.push({
@@ -229,7 +208,6 @@ export function drawAllScreen(o: {
   return {
     tabs: [],
     banners,
-    header,
     blocks,
     actions,
     replyTargets,

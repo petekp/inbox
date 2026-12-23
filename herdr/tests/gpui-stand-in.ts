@@ -8,6 +8,10 @@ import { keepRead } from '../src/entry-reads'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
+import { checkMotionIds, type MotionIds } from './motion-ids'
+import { StandInScroll } from './scroll-stand-in'
+
+export { StandInScroll } from './scroll-stand-in'
 
 type ReadFile = Extract<ReadSession, { is: 'read' }>
 type Handler = (event: unknown, cx: StandInContext) => void
@@ -18,10 +22,12 @@ export type Painted = {
   isDisabled: boolean
   hasHover: boolean
   click: Handler | null
+  mouseDown: Handler | null
   keyDown: Handler | null
   /** What a pointer moving or a wheel scrolling over the node runs. */
   pointer: Handler | null
   wheel: Handler | null
+  windowPointer: Handler | null
   field: StandInField | null
   parent: Painted | null
   kids: Painted[]
@@ -49,7 +55,7 @@ export type Painted = {
   scroll: StandInScroll | null
 }
 
-type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml'
+type Side = 'pt' | 'pb' | 'pl' | 'pr' | 'mt' | 'mb' | 'ml' | 'mr'
 const SIDES: Record<string, Side[]> = {
   pt: ['pt'],
   pb: ['pb'],
@@ -62,6 +68,7 @@ const SIDES: Record<string, Side[]> = {
   mb: ['mb'],
   my: ['mt', 'mb'],
   ml: ['ml'],
+  mr: ['mr'],
   mx: ['ml'],
 }
 
@@ -91,6 +98,7 @@ class StandInField {
   focus() {
     refuseWhileRendering()
     keys = this
+    this.handlers.get('focus')?.(undefined, standInContext())
   }
   release() {
     if (keys === this) keys = null
@@ -112,37 +120,16 @@ class StandInField {
   }
 }
 
-export class StandInScroll {
-  scrolledTo: number[] = []
-  y = 0
-  viewport = 0
-  content = 0
-  offset() {
-    return { x: 0, y: this.y }
-  }
-  viewport_size() {
-    return { width: 0, height: this.viewport }
-  }
-  content_size() {
-    return { width: 0, height: Math.max(this.content, this.viewport) }
-  }
-  scroll_to_item(index: number) {
-    this.scrolledTo.push(index)
-    if (index === 0) this.y = 0
-  }
-  release() {
-    return true
-  }
-}
-
 let keys: 'panel' | StandInField | null = null
 let zoom = 1
 export const setZoom = (to: number) => {
   zoom = to
 }
 let focusedTerminal = 't1'
-export const focusTerminal = (address: string) => {
+let focusedTab = 'tab1'
+export const focusTerminal = (address: string, tab = 'tab1') => {
   focusedTerminal = address
+  focusedTab = tab
 }
 
 type ExtraTerminal = {
@@ -176,7 +163,9 @@ export const typeIn = (state: unknown, text: string) => (state as StandInField).
 export const fieldOf = (value: string): StandInField => new StandInField({ value })
 export const keysHolder = () => keys
 export const giveKeysElsewhere = () => {
+  const was = keys
   keys = null
+  if (was instanceof StandInField) was.handlers.get('blur')?.(undefined, standInContext())
 }
 
 type StandInContext = ReturnType<typeof standInContext>
@@ -197,6 +186,7 @@ function standInContext() {
     focus_handle: () => ({
       focus() {
         refuseWhileRendering()
+        giveKeysElsewhere()
         keys = 'panel'
       },
       is_focused: () => keys === 'panel',
@@ -211,18 +201,23 @@ function standInContext() {
 }
 
 const NODE = Symbol('painted')
+export const elements = { made: 0, stopAt: Infinity }
 const SINGLE_USE = 'element was already added to a parent; elements are single-use values'
 
 function element(field: StandInField | null = null, flow: Painted['flow'] = 'column'): unknown {
+  elements.made += 1
+  if (elements.made > elements.stopAt) throw new Error('interrupted')
   const node: Painted = {
     id: null,
     label: null,
     isDisabled: false,
     hasHover: false,
     click: null,
+    mouseDown: null,
     keyDown: null,
     pointer: null,
     wheel: null,
+    windowPointer: null,
     field,
     parent: null,
     kids: [],
@@ -264,9 +259,11 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'disabled') node.isDisabled = Boolean(first)
           if (key === 'hover') node.hasHover = true
           if (key === 'on_click') node.click = first as Handler
+          if (key === 'on_mouse_down') node.mouseDown = second as Handler
           if (key === 'on_key_down') node.keyDown = first as Handler
           if (key === 'on_mouse_move') node.pointer = first as Handler
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
+          if (key === 'on_window_mouse_move') node.windowPointer = first as Handler
           for (const side of SIDES[key] ?? []) node.style[side] = first as number
           if (key === 'h' || key === 'w' || key === 'gap' || key === 'top' || key === 'bottom' || key === 'left')
             node.style[key] = first as number
@@ -339,62 +336,11 @@ export class SizeReports {
   }
 }
 
-const motionOf = (n: Painted): string[] => [...n.transitions.keys(), ...n.springs].sort()
-
-const AT_NO_SIZE = ', at no size'
-
-const drawsNothing = (n: Painted): boolean =>
-  (n.style.h === 0 && !motionOf(n).includes('height')) || (n.style.w === 0 && !motionOf(n).includes('width'))
-
-function drawnBy(n: Painted): string {
-  let anchor: Painted | null = n.parent
-  while (anchor && anchor.id === null) anchor = anchor.parent
-  const textOf = (k: Painted): string => (k.text ?? '') + k.kids.map(textOf).join('')
-  const what = n.style.isAbsolute ? `a stroke at x ${n.style.left ?? 0}` : `"${textOf(n)}"`
-
-  return `${what} in ${anchor?.id ?? 'the root'}, moving ${motionOf(n).join(' and ')}`
-}
-
-export type MotionIds = { drawn: Map<string, string>; clearAt: Map<string, number> }
-
-export function checkMotionIds(root: Painted, last: MotionIds | null, now: number): MotionIds {
-  const moving = allOf(root).filter(n => motionOf(n).length > 0)
-  const unnamed = moving.find(n => n.id === null)
-  if (unnamed) throw new Error(`an element with no id moves ${drawnBy(unnamed)}, so gpui-kit loses its move`)
-  const restarts = moving.filter(n => motionOf(n).some(m => m !== 'left'))
-  const drawn = new Map(restarts.map(n => [n.id ?? '', drawnBy(n) + (drawsNothing(n) ? AT_NO_SIZE : '')]))
-  const isFadeOnly = (n: Painted) =>
-    n.style.isAbsolute === true || motionOf(n).every(m => m === 'opacity' || m === 'left')
-  const clearAt = new Map(
-    restarts
-      .filter(n => n.style.opacity === 0 && isFadeOnly(n))
-      .map(n => [
-        n.id ?? '',
-        last?.clearAt.get(n.id ?? '') ?? now + (n.delays.get('opacity') ?? 0) + (n.transitions.get('opacity') ?? 0),
-      ]),
-  )
-  if (last === null) return { drawn, clearAt }
-  const placeOf = (what: string) => (what.endsWith(AT_NO_SIZE) ? what.slice(0, -AT_NO_SIZE.length) : what)
-  const countOf = (all: Map<string, string>, what: string, except = '') =>
-    [...all].filter(([id, w]) => id !== except && placeOf(w) === what).length
-  const isOnly = (id: string, what: string) => countOf(drawn, what, id) === 1 && countOf(last.drawn, what) === 1
-  const isEmptied = (id: string) => (drawn.get(id) ?? AT_NO_SIZE).endsWith(AT_NO_SIZE)
-  const isFadedOut = (id: string) => (last.clearAt.get(id) ?? Infinity) <= now
-  const gone = [...last.drawn].filter(
-    ([id, what]) => !what.endsWith(AT_NO_SIZE) && !isFadedOut(id) && isEmptied(id) && isOnly(id, what),
-  )
-  for (const [was, what] of gone) {
-    const to = [...drawn].find(([id, w]) => placeOf(w) === what && !last.drawn.has(id))?.[0]
-    if (to !== undefined) throw new Error(`${was} became ${to} while it drew ${what}, so gpui-kit restarts its move`)
-  }
-
-  return { drawn, clearAt }
-}
-
 type HostCall = { on?: string | null }
 export const writtenFiles: { path: string; text: string; on: string }[] = []
 export const sessionFiles = new Map<string, string>()
 export const wokenTerminals: string[] = []
+export const focusedByLook: string[] = []
 const fileAt = (path: string, on: string | null | undefined) => sessionFiles.get(`${on ?? 'here'} ${path}`)
 export const takenFiles = new Set<string>()
 
@@ -425,7 +371,7 @@ export const appModules = {
     ],
     shared: (key: string) => copyPlace.shared.get(key),
     setShared: (key: string, value: unknown) => (copyPlace.shared.set(key, value), null),
-    focused: () => ({ tab: 'tab1', terminal: focusedTerminal }),
+    focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: true, zoomed: false }] }],
     window: () => ({ active: true }),
     terminals: () => [
@@ -469,7 +415,7 @@ export const appModules = {
       }),
     hc: (args: readonly string[]) =>
       tasks.call(async () => (args[0] === 'label' && wokenTerminals.push(args[1] ?? ''), null)),
-    run() {},
+    run: (_command: string, to: { terminal: string }) => void focusedByLook.push(to.terminal),
   },
 }
 
@@ -485,7 +431,7 @@ type InboxClass = typeof import('../src/main').default
 export async function openPanel(built?: InboxClass) {
   const Inbox = built ?? (await import('../src/main')).default
   keys = null
-  focusedTerminal = 't1'
+  focusTerminal('t1')
   extraTerminals = []
   tasks = new HostTasks()
   sessionFiles.clear()
@@ -513,17 +459,30 @@ export async function openPanel(built?: InboxClass) {
     click_count: 1,
     modifiers: { shift: false, control: false, alt: false, platform: false, function: false },
   }
-  const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}) => {
+  const click = (target: Painted, modifiers: Partial<typeof PLAIN_CLICK.modifiers> = {}, clickCount = 1) => {
+    const event = { click_count: clickCount, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
+    const reached = mouseDown(target)
     cx.isStopped = false
-    const event = { ...PLAIN_CLICK, modifiers: { ...PLAIN_CLICK.modifiers, ...modifiers } }
     for (let at: Painted | null = target; at !== null && !cx.isStopped; at = at.parent) {
       at.field?.focus()
       at.click?.(event, cx)
+      if (at === reached) break
     }
   }
+  /** The last node a mouse down on `target` reaches, above which no node tints or clicks. */
+  const mouseDown = (target: Painted): Painted => {
+    cx.isStopped = false
+    let at = target
+    at.mouseDown?.(PLAIN_CLICK, cx)
+    while (!cx.isStopped && at.parent !== null) {
+      at = at.parent
+      at.mouseDown?.(PLAIN_CLICK, cx)
+    }
 
-  const press = (key: string) => {
-    const root = paint()
+    return at
+  }
+
+  const press = (key: string, root = paint()) => {
     allOf(root)
       .find(n => n.keyDown !== null)
       ?.keyDown?.({ keystroke: key }, cx)
@@ -540,13 +499,13 @@ export async function openPanel(built?: InboxClass) {
   }
 
   const publish = (session: Session, also: Partial<ReadFile> = {}) => {
-    const { page } = panel
-    const { entry, readSession } = page
-    if (entry === null || readSession === null) throw new Error('the panel read no session')
-    return keepRead(entry, { ...readSession, session, ...also }, cx, panel.readHooks(cx as never))
+    const entry = panel.scopes.provider.entryOf(`herdr:local:${copyPlace.agentSession}`)
+    const read = entry?.held.read
+    if (!entry || read?.is !== 'read') throw new Error('no session read')
+    return keepRead(entry, { ...read, session, published: session, ...also }, cx, panel.readHooks(cx as never))
   }
 
   const run = (events: UiEvent[]) => panel.page.apply(events, cx as never)
 
-  return { panel, paint, click, press, settle, measure, publish, run, cx }
+  return { panel, paint, mouseDown, click, press, settle, measure, publish, run, cx }
 }

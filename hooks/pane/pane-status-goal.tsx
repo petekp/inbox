@@ -15,8 +15,10 @@ import {
 } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import type { PaneStatusPath } from './pane-status-path'
+import type { GoalBar } from '../../core/view/goal-bar'
 import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
+import { paneGoalBar } from './pane-goal-bar'
 import { paneGoalField, uncounted } from './pane-status-goal-field'
 import { GOAL_KEYS_ID, goalKeyPlan, type StatusKey } from '../../core/view/status-keys'
 import type { StatusKeyTarget } from '../../core/view/status-keys'
@@ -56,6 +58,7 @@ export function paneStatusGoal(
     statusNameLine,
     statusPageText,
     statusTextWidth,
+    svgCell,
     desktopBlockWidth,
     fitsStatusLine,
     markGlyph,
@@ -376,6 +379,7 @@ export function paneStatusGoal(
     const wasColor = isSelected(GOAL_KEYS_ID) ? (pal.selectionFaint ?? pal.faint) : pal[WAS_LEVEL]
     const under = [
       ...(isTypingGoal ? field(mark === null ? 0 : markInset, page) : [goalText]),
+      ...(g?.bar ? [goalBarLine(g.bar, width)] : []),
       ...goalNotes(g).map(n =>
         n.kind === 'was'
           ? muted('goal-was', `${WAS_PREFIX}${n.text}`, width, wasColor)
@@ -403,6 +407,8 @@ export function paneStatusGoal(
       ...milestoneSection(shownMilestones(g), mark === null ? 0 : 1),
     ]
   }
+  const goalBarLine = (bar: GoalBar, width: number) =>
+    paneGoalBar({ Box, Text, pal, look, svgCell }, bar, width / markCellWidth, isSelected(GOAL_KEYS_ID))
   /** The line that names a met goal's milestones, at the text column. */
   const milestonesLine = (g: GoalBlock | null): Drawn[] => {
     const text = g?.milestonesLine ?? null
