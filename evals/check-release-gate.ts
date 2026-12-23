@@ -54,7 +54,7 @@ const agentCases = new Map(readCases<CaseFile>(join(root, 'evals/agent-cases')).
 const replays = new Map(REPLAYS.map(r => [r.name, r]))
 const rulesById = new Map(RULES.map(r => [r.id, r]))
 
-function mkTrials(ep: ReleaseEndpoint, sample: Omit<CompareTrial, 'run'>): CompareTrial[] {
+function mkTrials(sample: Omit<CompareTrial, 'run'>): CompareTrial[] {
   return Array.from({ length: RELEASE_RUNS }, (_, run) => ({ ...sample, run }))
 }
 
@@ -108,7 +108,7 @@ for (const ep of RELEASE_CRITICAL) {
               maskedAsks(parsed, ledger, applied),
               formatIssues(answer, parsed, ledger),
             )
-      const trials = mkTrials(ep, {
+      const trials = mkTrials({
         suite: 'model',
         stage: 'stage1',
         arm: 'candidate',
@@ -158,7 +158,7 @@ for (const ep of RELEASE_CRITICAL) {
     }
     const gradeAgent = (outcome: Outcome): EndpointCount => {
       const failed = agentFailures(outcome, ac.checks, ep.host)
-      const trials = mkTrials(ep, {
+      const trials = mkTrials({
         suite: 'agent',
         stage: 'stage1',
         arm: 'candidate',
@@ -232,7 +232,7 @@ for (const ep of RELEASE_CRITICAL) {
         isStatusFailed: s.isStatusFailed,
         rules: graded[k] ?? [],
       }))
-      const trials = mkTrials(ep, {
+      const trials = mkTrials({
         suite: 'status',
         stage: 'stage1',
         arm: 'candidate',
