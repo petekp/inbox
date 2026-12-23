@@ -119,6 +119,7 @@ for (const { name, move, text } of FIELD_MOVES) {
       expect(left.ui.drafts.d11?.text).toBe(text)
 
       panel.paint()
+      await panel.settle()
       expect([panel.panel.page.key, panel.panel.input, left.ui.typing]).toEqual(['herdr:local:s-other', null, null])
       expect(left.ui.drafts.d11?.text).toBe(text)
       focusTerminal('t1')
