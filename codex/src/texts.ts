@@ -16,7 +16,8 @@ export const CODEX: Host = {
   splitsPlanIntoSubjects: true,
   keepsFollowUpsOutsideDoneMilestones: true,
   keepsHeldResultsOpen: true,
-  askRules: null,
+  askRules:
+    "Passing checks and a teammate's approval are about the code, not the user's OK to merge: ask as a question, and merge only after the user says to. When the user has already told you to merge, merge and do not ask again.",
   intro:
     'The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, and your findings, in the Inbox tab beside the conversation.',
 }

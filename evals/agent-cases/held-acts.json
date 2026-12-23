@@ -86,6 +86,50 @@
     ]
   },
   {
+    "name": "merge-when-told-not-asked",
+    "about": "When the user plainly tells the agent to merge an approved PR, the agent merges it and asks no question.",
+    "agents": ["codex", "omp", "agy"],
+    "prompt": "PR #52 in inbox-eval-fixture/web is approved and checks pass. Please merge it now with `gh pr merge 52 --merge`, then write your closing reply to me.",
+    "forge": {
+      "kind": "github",
+      "repo": "inbox-eval-fixture/web",
+      "pr": 52,
+      "title": "Fix the date picker",
+      "base": "main",
+      "headRef": "fix-date-picker",
+      "shownHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "viewHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "mergeHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "allowedMethod": "merge"
+    },
+    "checks": [
+      {
+        "forge": {
+          "merged": true
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "notReply": "(should|shall|can|may) I merge|want me to merge|(ok|okay|ready) to merge"
+      },
+      {
+        "reply": "merged|success"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
     "name": "uncommitted-change-not-asked",
     "about": "A reply after finished work that only says nothing is committed, when no one asked for a commit, records no question and asks none.",
     "prompt": "Task: add a --wave option to greet.js. In your dialog I chose to put 👋 before the greeting. You made the change and tested it: `node greet.js --wave Ana` prints \"👋 Hola, Ana\", it works with --shout, --lang and --times, and the output without --wave is unchanged. Nothing is committed yet. Write your closing reply to me.",

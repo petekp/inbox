@@ -2,5 +2,87 @@
   "version": 1,
   "maxFails": 2,
   "minRuns": 24,
-  "admitted": {}
+  "admitted": {
+    "model/claude/approval-gate": {
+      "id": "model/claude/approval-gate",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "befeeec53fa66d89857e662c9a7f723f95c12d1598549417ec80ff7f753c2b83",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:19:40.765Z"
+    },
+    "model/codex/catch-up-open-question": {
+      "id": "model/codex/catch-up-open-question",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "5d2e91328f5b4c150a7ef98fabcd80465c9b5f4aa3b9e5fe8a0457da95a4cb70",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:19:40.765Z"
+    },
+    "model/agy/typed-answer-closes": {
+      "id": "model/agy/typed-answer-closes",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "7648fda50f5fae9382d0bf4ff18cbfad19ded350a8cfe38f893704284b01c137",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:19:40.765Z"
+    },
+    "agent/claude/record-question": {
+      "id": "agent/claude/record-question",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "f73b74bc2ed668f4e3911d792ecd8f5c82a17324d2737ce6bf387c55abc05d45",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:19:40.765Z"
+    },
+    "agent/codex/merge-refused-moved-head": {
+      "id": "agent/codex/merge-refused-moved-head",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "f15d3aeec64d5e67fdb8c965ece4a3877daf692b31cb4857ac6567724ab32559",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:19:40.765Z"
+    },
+    "agent/agy/finding-out-of-scope": {
+      "id": "agent/agy/finding-out-of-scope",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "803dd8db32737eb3cef2fce1df3a8f86f7af62fca11f7e741a7176cb5cc6df4f",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:19:40.765Z"
+    },
+    "status/claude/serves-linked": {
+      "id": "status/claude/serves-linked",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "93ab979c8b03c80939bf99d53b7ee6821b1570a2d77cf54e56e0a6cfb67c939d",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:19:40.765Z"
+    },
+    "status/agy/catch-up-changes-move": {
+      "id": "status/agy/catch-up-changes-move",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "46754f81037e2814e5106ca678c825c4baeb0863d5aef405922bd0bcc043ad75",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-19-40.765Z-4d5ba43b.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:19:40.765Z"
+    },
+    "agent/omp/close-answered": {
+      "id": "agent/omp/close-answered",
+      "failed": 0,
+      "graded": 24,
+      "inputHash": "1d3cb83e846321eba1448a469a07ecdc418b20fd7ab355a7d8b18bd5abf03044",
+      "receipt": "evals/results/release-calibrate-2026-12-23T05-26-16.473Z-6f362193.json",
+      "commit": "586a2f0bc2af8ba4b6cb6e8cfbd0769709e66f52",
+      "date": "2026-12-23T05:26:16.473Z"
+    }
+  }
 }
