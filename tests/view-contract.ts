@@ -160,7 +160,7 @@ const GOAL_FIELDS: Rules<GoalBlock> = {
   was: text(g => [g.was && `${WAS_PREFIX}${g.was}`]),
   now: text(g => [g.now]),
   milestonesLine: text(g => [g.milestonesLine]),
-  bar: text(g => [g.bar?.count ?? null]),
+  bar: notText('It draws as segments, and its label is what a screen reader says for them.'),
   milestones: NESTED,
 }
 

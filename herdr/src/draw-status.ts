@@ -299,7 +299,7 @@ function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
     ? field
     : [
         headTitle('goal text', g.text),
-        ...(g.bar ? [{ ...headNote('goal progress', g.bar.count, 'muted'), bar: g.bar }] : []),
+        ...(g.bar ? [{ ...headNote('goal progress', g.bar.label, 'muted'), bar: g.bar }] : []),
         ...goalNotes(g).map(n =>
           n.kind === 'was'
             ? { ...headNote('goal was', `${WAS_PREFIX}${n.text}`, 'muted'), level: WAS_LEVEL }

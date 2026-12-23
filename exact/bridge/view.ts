@@ -173,8 +173,6 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     statusHasGoal: false,
     statusIsMet: false,
     statusSegments: [],
-    statusSegmentWidth: '',
-    statusBarCount: '',
     statusBarLabel: '',
     statusNotes: [],
     statusHeadingActions: [],

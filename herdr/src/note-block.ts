@@ -18,7 +18,7 @@ export type NoteBlock = {
   isAtEdge: boolean
   isStrong: boolean
   depth: number
-  /** The goal's progress bar, drawn before the text, which is its count. */
+  /** The goal's progress bar, drawn in place of the text, which is what a screen reader says for it. */
   bar?: GoalBar
   /** Buttons drawn after the text on its last line, or under it when they do not fit. */
   buttons?: Button[]

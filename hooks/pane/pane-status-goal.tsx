@@ -58,6 +58,7 @@ export function paneStatusGoal(
     statusNameLine,
     statusPageText,
     statusTextWidth,
+    svgCell,
     desktopBlockWidth,
     fitsStatusLine,
     markGlyph,
@@ -378,8 +379,7 @@ export function paneStatusGoal(
     const wasColor = isSelected(GOAL_KEYS_ID) ? (pal.selectionFaint ?? pal.faint) : pal[WAS_LEVEL]
     const under = [
       ...(isTypingGoal ? field(mark === null ? 0 : markInset, page) : [goalText]),
-      // Sized for a met goal's narrower lines at all times, so the segments keep their size as the goal is met.
-      ...(g?.bar ? [goalBarLine(g.bar)] : []),
+      ...(g?.bar ? [goalBarLine(g.bar, width)] : []),
       ...goalNotes(g).map(n =>
         n.kind === 'was'
           ? muted('goal-was', `${WAS_PREFIX}${n.text}`, width, wasColor)
@@ -407,8 +407,8 @@ export function paneStatusGoal(
       ...milestoneSection(shownMilestones(g), mark === null ? 0 : 1),
     ]
   }
-  const goalBarLine = (bar: GoalBar) =>
-    paneGoalBar({ Box, Text, pal, look }, bar, insetWidth / markCellWidth, isSelected(GOAL_KEYS_ID))
+  const goalBarLine = (bar: GoalBar, width: number) =>
+    paneGoalBar({ Box, Text, pal, look, svgCell }, bar, width / markCellWidth, isSelected(GOAL_KEYS_ID))
   /** The line that names a met goal's milestones, at the text column. */
   const milestonesLine = (g: GoalBlock | null): Drawn[] => {
     const text = g?.milestonesLine ?? null

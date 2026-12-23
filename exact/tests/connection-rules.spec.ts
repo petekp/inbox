@@ -264,7 +264,8 @@ function createDriver(initial: Partial<ConnectionInput> = {}, initialDrafts: Dra
 }
 
 test('keeps failure reason and message across retries for uncached inbox and session list', () => {
-  const macAsleep = "Your Mac isn't answering on Tailscale. Wake it up or check that Tailscale is running there."
+  const macAsleep =
+    "Your Mac isn't answering. Open the Tailscale app on this device and check that it says Connected. Your Mac also needs to be awake."
   const driver = createDriver()
   driver.refreshInbox()
   expect(driver.view()).toMatchObject({

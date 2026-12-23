@@ -298,7 +298,7 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     assert.equal(root.querySelector('.goal-heading')?.textContent, 'GoalEdit·Remove')
     assert.deepEqual(
       [...root.querySelectorAll('.status-head.goal > *')].map(e => e.textContent),
-      ['Status tab shipped', '1 of 2', 'Now: Drawing the Status in the Codex tab'],
+      ['Status tab shipped', '', 'Now: Drawing the Status in the Codex tab'],
     )
     assert.deepEqual(
       [...root.querySelectorAll('.milestone-group')].map(e => e.className),
