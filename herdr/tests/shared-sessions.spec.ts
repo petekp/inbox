@@ -9,6 +9,7 @@ import { NO_HOLDS } from '../../core/view/timing'
 import { HerdrProvider } from '../src/herdr-provider'
 import { placesOn } from '../src/place'
 import { SessionStore } from '../src/session-store'
+import { openPanel } from './gpui-stand-in'
 
 const now = 1_700_000_000_000
 const KEY = 'herdr:local:s1'
@@ -24,14 +25,24 @@ function fileAsking(ask: string): string {
   return JSON.stringify(herdrEnvelope({ ...source, remoteActions: REMOTE_ACTIONS }, session as never))
 }
 
+type Listed = { address: string; home?: string }
+
+const terminalAt = ({ address, home }: Listed) => ({
+  address,
+  labels: { [SESSION_LABEL]: 's1', ...(home === undefined ? {} : { [HOME_LABEL]: home }) },
+  program: { name: 'Claude Code', shell: false },
+  state: 'live',
+  report: { app: 'claude-code' },
+})
+
 function app(firstFile: string) {
-  let read = async () => firstFile
+  let read: (machine: string | null | undefined) => Promise<string> = async () => firstFile
   const calls = {
     appHome: () => '/app',
     home: () => '/home',
-    readTextFile: () => read(),
+    readTextFile: (_path: string, options?: { on?: string | null }) => read(options?.on),
     writeTextFile: async () => null,
-    exec: async () => ({ code: 0, stdout: '', stderr: '' }),
+    exec: async (command: string) => ({ code: 0, stdout: command === 'cksum' ? '123 42 file' : '/app', stderr: '' }),
     hc: async () => ({ code: 0, stdout: '', stderr: '' }),
   }
   const io = {
@@ -44,15 +55,15 @@ function app(firstFile: string) {
   }
   const store = new SessionStore()
   const placeOn = placesOn(calls, io, () => io)
-  const openPane = () => {
+  const openPane = (...listed: Listed[]) => {
     const provider = new HerdrProvider(placeOn, () => false, store)
-    const program = { name: 'Claude Code', shell: false }
-    const labels = { [SESSION_LABEL]: 's1', [HOME_LABEL]: '/app' }
-    provider.syncTerminals([{ address: 't1', labels, program, state: 'live', report: { app: 'claude-code' } }], now)
+    const list = (...terminals: Listed[]) => provider.syncTerminals(terminals.map(terminalAt), now)
+    list(...(listed.length > 0 ? listed : [{ address: 't1', home: '/app' }]))
     const heard: string[] = []
     return {
       provider,
       heard,
+      list,
       refresh: () =>
         provider.refresh(NO_WAIT, true, now, {
           held: () => void heard.push('held'),
@@ -63,7 +74,7 @@ function app(firstFile: string) {
     }
   }
 
-  return { openPane, readsGive: (next: () => Promise<string>) => (read = next) }
+  return { openPane, readsGive: (next: typeof read) => (read = next) }
 }
 
 test('a pane opened after another read a session shows it before a read of its own, from the same copy', async () => {
@@ -75,6 +86,39 @@ test('a pane opened after another read a session shows it before a read of its o
   expect(second.asks()).toEqual(['Ship it?'])
   expect(second.provider.list(now).unread).toEqual([])
   expect(second.heldRead()).toBe(first.heldRead())
+})
+
+test('two inbox panes of the look share each session', async () => {
+  const { panel, cx } = await openPanel()
+  const { default: Inbox } = await import('../src/main')
+  const second = new Inbox()
+  second.init(undefined, cx as never)
+  second.render(cx as never)
+  const stored = panel.scopes.provider.entryOf(KEY)?.stored
+
+  expect(stored?.held.read?.is).toBe('read')
+  expect(second.scopes.provider.entryOf(KEY)?.stored).toBe(stored)
+})
+
+test('a pane opened after a label first named a session’s app home shows what was read before it', async () => {
+  const { openPane } = app(fileAsking('Ship it?'))
+  const first = openPane({ address: 'm2/t1' })
+  await first.refresh()
+  first.list({ address: 'm2/t1', home: '/app' })
+  const second = openPane({ address: 'm2/t1', home: '/app' })
+
+  expect(second.asks()).toEqual(['Ship it?'])
+  await second.refresh()
+  expect([first.asks(), second.asks()]).toEqual([['Ship it?'], ['Ship it?']])
+})
+
+test('two machines that run the same session id each show their own file', async () => {
+  const { openPane, readsGive } = app(fileAsking('Ship it?'))
+  readsGive(async machine => fileAsking(`Ship it on ${machine}?`))
+  const pane = openPane({ address: 'm2/t1', home: '/app' }, { address: 'm3/t1', home: '/app' })
+  await pane.refresh()
+
+  expect(pane.asks().sort()).toEqual(['Ship it on m2?', 'Ship it on m3?'])
 })
 
 test('each pane hears once of a change, whichever pane read it', async () => {

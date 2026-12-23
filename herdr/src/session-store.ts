@@ -71,6 +71,8 @@ export class StoredSession {
     this.readable = other.readable
     this.view = other.view
     this.viewEndsAt = other.viewEndsAt
+    this.revision++
+    this.heldChanges++
   }
 }
 
