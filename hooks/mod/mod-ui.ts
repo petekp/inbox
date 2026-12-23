@@ -21,10 +21,20 @@ import {
 import type { Cursor, Draft, FoldKind, RowNote, Stop, Tab } from '../../types'
 
 /** The terminal draws running marks as text frames and the title tint in steps. */
-const MOD_TERMINAL_LOOK: LookConfig = { runningMarks: 'frames', titleTint: 'steps', undoClock: 'session' }
+const MOD_TERMINAL_LOOK: LookConfig = {
+  runningMarks: 'frames',
+  titleTint: 'steps',
+  undoClock: 'session',
+  countsClicks: false,
+}
 
 /** Desktop pulses running marks and draws the title tint once at its end, since a redraw loop there blocks clicks. */
-const MOD_DESKTOP_LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'end', undoClock: 'session' }
+const MOD_DESKTOP_LOOK: LookConfig = {
+  runningMarks: 'pulse',
+  titleTint: 'end',
+  undoClock: 'session',
+  countsClicks: false,
+}
 
 export const lookConfigOf = (look: ModLook): LookConfig => (look === 'desktop' ? MOD_DESKTOP_LOOK : MOD_TERMINAL_LOOK)
 

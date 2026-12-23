@@ -291,7 +291,5 @@ function FoldRows({ rows }: { rows: StatusRow[] }) {
 }
 
 export function Keys({ keys }: { keys: StatusKey[] }) {
-  return keys.length > 0 ? (
-    <RowActions keys={keys.map(statusKey)} more={[]} reply={null} isBlocked={() => false} />
-  ) : null
+  return keys.length > 0 ? <RowActions keys={keys.map(statusKey)} more={[]} reply={null} /> : null
 }

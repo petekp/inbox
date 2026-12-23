@@ -134,11 +134,11 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     ask: 'Ship it today?',
     context: 'The build passed an hour ago.',
     options: ['Ship', 'Wait'],
+    helps: [{ kind: 'terminal' as const, command: 'npm login', name: 'npm login' }],
   }
   const tab = await builtTab([question], {}, { isPressHeld: true })
   const host = tab.document.defaultView
   assert.ok(host !== null, 'the tab has a window')
-  const pause = () => new Promise<void>(resolve => setTimeout(resolve, PRESS_GUARD_MS + 50))
   const find = (selector: string) => {
     const found = tab.document.querySelector(selector)
     assert.ok(found !== null, `${selector} is drawn`)
@@ -157,18 +157,18 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     find(selector).getBoundingClientRect = () => new host.DOMRect(100, 100, 80, 28)
   }
   const isOpen = () => tab.document.querySelector('.row.selected') !== null
-  const reopen = async () => {
+  const reopen = () => {
     click('.row button.line')
     assert.ok(isOpen(), 'a click on the folded row opens it')
-    await pause()
   }
+  const answer = '.row.selected .option-button button'
+  const isAnswered = () => tab.document.querySelector('.row.settled') !== null
   try {
     await tab.until(isOpen)
-    await pause()
     for (const whole of ['.row.selected', '.row.selected .context-line', '.row.selected button.line']) {
       click(whole)
       assert.ok(!isOpen(), `a click on ${whole} folds the row`)
-      await reopen()
+      reopen()
     }
     place('.row.selected .option-button button')
     for (const [x, y, where] of [
@@ -180,15 +180,25 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     }
     click('.row.selected .option-choice', { clientX: 300, clientY: 114 })
     assert.ok(!isOpen(), 'a click on the blank space beside an answer folds the row')
-    await reopen()
+    reopen()
     click('.row button.line', { detail: 2 })
     assert.ok(isOpen(), 'the second click of a double-click does not fold an open row')
     click('.row.selected button.line')
     assert.ok(!isOpen(), 'a single click folds it')
-    await pause()
     click('.row button.line', { detail: 2 })
     assert.ok(!isOpen(), 'the second click of a double-click does not open a row')
-    await reopen()
+    reopen()
+    click(answer, { detail: 2 })
+    assert.ok(isOpen() && !isAnswered(), 'the second click of a double-click presses no button')
+    const copy = [...tab.document.querySelectorAll('button')].find(b => b.textContent === 'Copy npm login')
+    assert.ok(copy !== undefined, 'the copy button is drawn')
+    const beforeCopy = tab.heldPresses()
+    copy.click()
+    await tab.until(() => tab.heldPresses() === beforeCopy + 1)
+    tab.releasePresses()
+    await tab.until(() => tab.document.querySelector('.copy-box') !== null)
+    click('.row.selected .copy-box .muted')
+    assert.ok(isOpen(), 'a click on the label of the box with the text to copy leaves the row open')
     const reply = [...tab.document.querySelectorAll('button')].find(b => b.textContent === 'Reply')
     assert.ok(reply !== undefined, 'Reply is drawn')
     reply.click()
@@ -198,9 +208,8 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     down('.row.selected textarea')
     up('.row.selected .context-line')
     assert.ok(isOpen(), 'a drag out of the field leaves the row open')
-    await pause()
     const sent = tab.heldPresses()
-    click('.row.selected .option-button button')
+    click(answer)
     await tab.until(() => tab.heldPresses() === sent + 1)
     assert.match(find('.row.settled').textContent, /Ship it today\?·Ship/)
     tab.releasePresses()

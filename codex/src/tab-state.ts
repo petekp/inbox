@@ -71,7 +71,12 @@ export type Row = {
 export type Entry = DrawnEntry<Row>
 
 /** The Codex tab's settings for the shared controller: running marks pulse, the page animates title tints, and Undo times from the first read. */
-export const CODEX_LOOK: LookConfig = { runningMarks: 'pulse', titleTint: 'self', undoClock: 'first-read' }
+export const CODEX_LOOK: LookConfig = {
+  runningMarks: 'pulse',
+  titleTint: 'self',
+  undoClock: 'first-read',
+  countsClicks: true,
+}
 
 /**
  * What the tab keeps of each press the controller has out, by its press id: its row, its pending Local result or null

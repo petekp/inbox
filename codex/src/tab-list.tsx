@@ -20,7 +20,7 @@ import { SENDING } from '../../core/view/unshown-press'
 import { tabState, copies, entering, drawnRows } from './tab-state'
 import type { Key, Row, Entry, Lists } from './tab-state'
 import { reducedMotion } from './tab-motion'
-import { dispatch, drawnTab, errorOf, isGuarded, isRowGuarded, openRowId, pressRow } from './tab-ui'
+import { dispatch, drawnTab, errorOf, isRowGuarded, openRowId, pressRow } from './tab-ui'
 import { isPressedRow, isUndoing, outOn } from './tab-press'
 import { listsOf, pressTitle, shownSettled } from './tab-rows'
 import { isByControl, isOnControl } from './tab-row-click'
@@ -368,7 +368,6 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
               }
             : null
         }
-        isBlocked={() => isGuarded(row.id, 'click')}
       />
       {lines.map((l, n) => (
         <div

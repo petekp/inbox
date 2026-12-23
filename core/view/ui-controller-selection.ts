@@ -94,12 +94,18 @@ export function isGuardedPress(ui: UiState, tab: ShownTab, id: string, by: Input
   return isRowTab(tab) && isGuardedRow(ui, tab, id, now) && ui.selection[tab].guard?.by === by
 }
 
-/** `ui` with `tab`'s cursor at `cursor`. A handed-off row the person opened folds again once the cursor leaves it. */
+/**
+ * `ui` with `tab`'s cursor at `cursor`. A handed-off row the person opened folds again once the cursor leaves it. A look
+ * whose clicks carry a count keeps no click guard, so two separate clicks both act however quick they are.
+ */
 export const withCursor = (ui: UiState, tab: Tab, cursor: UiCursor): UiState => {
   const opened = ui.handOffOpened ?? null
   const isLeft = opened !== null && opened.tab === tab && opened.id !== cursor.id
+  const isSecondClickDropped = cursor.guard?.by === 'click' && ui.config.countsClicks
+  const guard = isSecondClickDropped ? null : cursor.guard
+  const selection = { ...ui.selection, [tab]: { ...cursor, guard } }
 
-  return { ...ui, selection: { ...ui.selection, [tab]: cursor }, handOffOpened: isLeft ? null : opened }
+  return { ...ui, selection, handOffOpened: isLeft ? null : opened }
 }
 
 /** The first row that opens at or after `index`, else the nearest before it. */
@@ -208,7 +214,10 @@ export function settleHeldClose(ui: UiState, view: SessionView, now: number): Ui
   return step
 }
 
-/** Selects row `id` on `tab`. A click starts the guard. Selecting another row closes an open field; the draft stays. */
+/**
+ * Selects row `id` on `tab`. A click starts the guard, where `withCursor` keeps one. Selecting another row closes an open
+ * field; the draft stays.
+ */
 export function selectRow(
   ui: UiState,
   view: SessionView,

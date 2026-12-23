@@ -31,8 +31,6 @@ export const toggleStatusFold = (id: string) =>
 
 /** A click on a fold that is open or not: with Option held it folds every fold of the tab, or opens them all. */
 export const clickFold = (e: MouseEvent, isOpen: boolean, toggle: () => void) => {
-  // The second click of a double-click would fold again what the first one opened.
-  if (e.detail > 1) return
   if (e.altKey) foldAllHere(!isOpen)
   else toggle()
 }

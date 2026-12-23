@@ -47,21 +47,25 @@ component InboxRows
     onEarlier: action
     onChoose: action
   state selectedPara = ""
+  state selectedIn = ""
   state hadSelection = false
   state downX = 0
   state downY = 0
   action noteSelection(para: string, selection: Selection)
     if selection.text != ""
       selectedPara = para
+      selectedIn = selected
     else if selectedPara == para
       selectedPara = ""
   action noteRowDown(event: PointerEvent)
-    hadSelection = selectedPara != ""
+    hadSelection = selectedPara != "" and selectedIn == selected
     downX = event.clientX
     downY = event.clientY
   action pressRow(open: bool, id: string, collapse: string, title: string, event: MouseEvent)
     let isDrag = max(event.clientX - downX, downX - event.clientX) > 4 or max(event.clientY - downY, downY - event.clientY) > 4
-    if open and not isDrag and not hadSelection and selectedPara == ""
+    // A selection made while another row was open is gone from the page, though its row never said so.
+    let isSelecting = selectedPara != "" and selectedIn == selected
+    if open and not isDrag and not hadSelection and not isSelecting
       focus(title)
       onToggle(id, collapse, event)
   view

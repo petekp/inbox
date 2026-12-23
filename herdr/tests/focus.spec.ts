@@ -199,7 +199,17 @@ test('a click anywhere on an open row folds it, except on or just beside its but
     panel.click(target())
     expect(isOpen()).toBe(true)
   }
+  panel.click(button('Reply')(), {}, 2)
+  expect(panel.panel.input).toBeNull()
   kept(guardOf(button('Reply')))
+  const edgeStrip = (n: number) => () => {
+    const strips = lineOfButtons().kids.filter(k => k.kids.length === 0 && k.id === null && k.label === null)
+    const strip = strips[n]
+    if (strips.length !== 2 || strip === undefined) throw new Error('no guard above and below the buttons')
+    return strip
+  }
+  kept(edgeStrip(0))
+  kept(edgeStrip(1))
   panel.click(title())
   expect(allOf(panel.mouseDown(button('Reply')())).some(n => n.id === rowId)).toBe(true)
   open()
@@ -226,4 +236,26 @@ test('a click anywhere on an open row folds it, except on or just beside its but
   const reachedFrom = (node: Painted) => allOf(panel.mouseDown(node)).some(n => n.id === answer.id)
   expect(reachedFrom(option().parent!)).toBe(false)
   expect(reachedFrom(option().parent!.parent!)).toBe(true)
+
+  const drawnIds = () => {
+    panel.paint()
+    return panel.panel.drawn.blocks.map(b => b.id)
+  }
+  const foldsOnceByDoubleClick = (idStart: string) => {
+    const fold = () => {
+      const node = allOf(panel.paint()).find(n => n.id?.startsWith(idStart) && n.click)
+      if (node === undefined) throw new Error(`no ${idStart}`)
+      return node
+    }
+    const before = drawnIds()
+    panel.click(fold(), {}, 2)
+    expect(drawnIds()).toEqual(before)
+    panel.click(fold())
+    expect(drawnIds()).not.toEqual(before)
+  }
+  foldsOnceByDoubleClick('fold press ')
+  const statusTab = byId(panel.paint(), 'tab overview')
+  if (statusTab === undefined) throw new Error('no Status tab')
+  panel.click(statusTab)
+  foldsOnceByDoubleClick('fold s')
 })

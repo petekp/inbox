@@ -120,7 +120,9 @@ export function buttonEl(
 
   return live.on_click((e, cx) => {
     cx.stop_propagation()
-    p.press(b, cx, e.modifiers.alt)
+    // The first click of a multiple click may have moved this button under the pointer.
+    const isSecondClick = e.click_count > 1
+    if (!isSecondClick) p.press(b, cx, e.modifiers.alt)
   })
 }
 

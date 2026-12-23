@@ -1,7 +1,7 @@
 import { ANSWER_REACH_PT, CONTROL_REACH_PT } from '../../core/view/layout'
 
 /** What in an open row keeps its own click, as `tab-css/rows.css` names it for the row's press tint. */
-const CONTROLS = 'button:not(.line), a, textarea'
+const CONTROLS = 'button:not(.line), a, textarea, .copy-box'
 
 /** Whether the event started on a control. Its path still holds the control after a redraw. */
 export const isOnControl = (e: Event) =>

@@ -54,7 +54,7 @@ export function resultHandle(r: RowView): Pick<Row, 'handle' | 'handleTone' | 'i
 }
 
 export function KeyButton({ k }: { k: Key }) {
-  return <ActionButton action={k} isBlocked={() => false} />
+  return <ActionButton action={k} />
 }
 
 export function feedbackLabel(row: Row): string | null {
