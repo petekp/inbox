@@ -72,7 +72,7 @@ async function notePrompt(
     arrival = matched.sentBy?.deliveryId
     const lastActions = withExplanationAwaited(s.lastActions, matched.state.lastActions, isOwnTurn)
     const before = { ...matched.state, lastActions }
-    const r = recordPrompt(CLAUDE_CODE, before, text, isShown, matched.sentBy, personSource, delegate)
+    const r = recordPrompt(CLAUDE_CODE, before, text, isShown, matched.sentBy, personSource, delegate, isTyped)
     notes = r.notes
     return isTyped ? messageTyped(r.state, now) : r.state
   })
