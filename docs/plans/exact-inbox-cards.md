@@ -7,7 +7,7 @@ Status: proposed. The Herdr look has the cards. Exact follows once they have bee
 All's Status tab draws `sessionsPage` from `core/view/scoped-cards.ts`, as Herdr does, in place of `scopedStatusRows`. From top to bottom it shows:
 
 1. The notices for sessions it cannot read, as today.
-2. Stopped turns, open dialogs and blocked helpers, which no fold hides. A blocked helper is one line that opens the helper's page, or the page of the session that started it.
+2. Stopped turns, open dialogs, and blocked helpers and coordinators, which no fold hides. A blocked helper is one line that opens the helper's page, or the page of the session that started it.
 3. A card for each coordinator. A coordinator that another one runs has its own card after it, one step in, joined by the connector.
 4. The other sessions, one line and one sentence each, with what waits on each under it.
 5. The Quiet fold.
@@ -21,7 +21,7 @@ PRs and Finds keep their tabs, so Status does not list them. Herdr has no tabs o
 | Part | Today | Change |
 | --- | --- | --- |
 | Rows | `exact/bridge/scoped-view.ts:projectStatusRows` turns `scopedStatusRows` into `StatusLine`s | It turns `sessionsPage` into them for All. A header is a line of kind `card`. |
-| Blocked helpers | `buildScopedView` gets no terminals, so a helper goes by its starter's Status, which can be 30 seconds old | The helper passes each terminal's live status as `terminals`, as `herdr/src/terminal-records.ts:liveTerminalOf` does. |
+| Blocked helpers and coordinators | `buildScopedView` gets no terminals. A helper goes by its starter's Status, which can be 30 seconds old, and a coordinator blocked in its own terminal has no line | The helper passes each terminal's live status as `terminals`, as `herdr/src/terminal-records.ts:liveTerminalOf` does. |
 | Header's data | `StatusLine` has the title, detail, depth, branch, fold state, count marks and actions | It gains whether the card is clear. This changes the wire, so `VIEW_SCHEMA` and its fingerprint change too. |
 | Folding | A device keeps the ids it opened in `folds` and the ids it closed in `collapsed`, for each page, and sends both | `CardFolds` reads an id in `folds` as open and one in `collapsed` as folded. No new storage. |
 | Kept order | Nothing keeps it | `sessionsPage` takes the order the last view showed. The helper keeps it in memory for each viewer. After a helper restart the page sorts once more, as Herdr's does after a restart. |

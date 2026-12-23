@@ -223,14 +223,18 @@ describe('scoped-cards', () => {
     expect(rowsIn(page, 'Harbor')).toEqual([])
   })
 
-  test('puts a helper whose terminal is blocked above every card, whatever its session or its starter says', () => {
+  test('puts an agent whose terminal is blocked above every card, unless its session lists its stop or its dialog', () => {
     const page = pageOf(
       [
         session('Harbor', null),
-        session('Docks', 'Harbor', { delegates: ['Rope', 'Paint', 'Nets'].map(n => helper(n, 'blocked')) }),
+        session('Docks', 'Harbor', { delegates: ['Rope', 'Paint', 'Nets', 'Tar'].map(n => helper(n, 'blocked')) }),
         session('Rope shed', 'Docks', { asks: [ask('allow', 10, 'permission')] }),
         session('Paint shed', 'Docks', { asks: [ask('paint', 10)] }),
         session('Net loft', 'Docks'),
+        session('Tar pit', 'Docks', { asks: [ask('halted', 10, 'stop')] }),
+        session('Lighthouse', null, { hasCoordinatorLabel: true }),
+        session('Buoys', null, { hasCoordinatorLabel: true, asks: [ask('limit', 10, 'stop')] }),
+        session('Kites', null),
         session('Oars', 'Harbor', { hasCoordinatorLabel: true }),
         session('Closed', 'Harbor', {
           state: 'ended',
@@ -248,16 +252,21 @@ describe('scoped-cards', () => {
           terminal('Rope', 'Rope shed', true),
           terminal('Paint', 'Paint shed', true),
           terminal('Nets', 'Net loft', false),
+          terminal('Tar', 'Tar pit', true),
           terminal('t9', 'Oars', true),
+          terminal('t10', 'Lighthouse', true),
+          terminal('t11', 'Buoys', true),
+          terminal('t12', 'Kites', true),
           terminal('Thread', null, true),
           terminal('Pins', null, true),
         ],
       },
     )
 
-    expect(page.blockedHelpers.map(h => [h.name, h.startedBy, h.opens])).toEqual([
-      ['Oars', 'Harbor · host-a', keyOf('Oars')],
+    expect(page.blockedAgents.map(a => [a.name, a.startedBy, a.opens])).toEqual([
       ['Paint', 'Docks · host-a', keyOf('Paint shed')],
+      ['Oars', 'Harbor · host-a', keyOf('Oars')],
+      ['Lighthouse', null, keyOf('Lighthouse')],
       ['Thread', 'Sails · host-a', keyOf('Sails')],
       ['Cloth', 'Sails · host-a', keyOf('Sails')],
     ])
@@ -275,13 +284,27 @@ describe('scoped-cards', () => {
         ],
         NOTHING_KEPT,
         { terminals },
-      ).blockedHelpers.map(h => h.opens)
+      ).blockedAgents.map(a => a.opens)
 
     expect(rowsWith(terminal('Rope', 'Rope shed', false), terminal('Rope', 'Rope loft', true))).toEqual([
       keyOf('Rope loft'),
     ])
     expect(rowsWith(terminal('Rope', 'Rope shed', false))).toEqual([])
-    expect(rowsWith({ ...terminal('Rope', null, false), host: 'host-b' })).toEqual([keyOf('Docks')])
+    expect(rowsWith({ ...terminal('Rope', null, true), host: 'host-b' })).toEqual([keyOf('Docks')])
+  })
+
+  test('gives a helper one row, under the session that runs it, when another session has a helper of its name', () => {
+    const page = pageOf(
+      [
+        session('Docks', null, { delegates: [helper('Rope', 'blocked')] }),
+        session('Harbor', null, { delegates: [helper('Rope', 'blocked')] }),
+        session('Rope shed', 'Harbor'),
+      ],
+      NOTHING_KEPT,
+      { terminals: [terminal('Rope', 'Rope shed', true)] },
+    )
+
+    expect(page.blockedAgents.map(a => [a.name, a.startedBy])).toEqual([['Rope', 'Harbor · host-a']])
   })
 
   test('notes an unreachable session, or one that cannot be read, on its own card only', () => {

@@ -1,6 +1,6 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
-import type { BlockedHelper, SessionCard, SessionLine, SessionsPage } from '../../core/view/scoped-cards'
+import type { BlockedAgent, SessionCard, SessionLine, SessionsPage } from '../../core/view/scoped-cards'
 import { NEEDS_YOU_NOW, scopedRowSource } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
@@ -125,29 +125,29 @@ function lineBlocks(line: SessionLine, o: PageRows): Block[] {
   ]
 }
 
-function helperBlock(helper: BlockedHelper): StatusLine {
-  const under = [helper.startedBy, helper.summary].filter(text => text !== null)
+function blockedAgentBlock(agent: BlockedAgent): StatusLine {
+  const under = [agent.startedBy, agent.summary].filter(text => text !== null)
 
   return {
     kind: 'status',
-    id: helper.id,
+    id: agent.id,
     depth: 0,
-    mark: helper.mark,
-    name: helper.name,
+    mark: agent.mark,
+    name: agent.name,
     isBold: false,
     nameLevel: 'plain',
     stall: null,
     under: under.map(text => ({ text, level: 'muted' })),
     buttons: [],
-    opens: helper.opens,
+    opens: agent.opens,
   }
 }
 
-/** The stopped turns and open dialogs in `blocks`, then the blocked helpers, under one title that counts both. */
-export function withBlockedHelpers(blocks: readonly Block[], helpers: readonly BlockedHelper[]): Block[] {
-  if (helpers.length === 0) return [...blocks]
+/** The stopped turns and open dialogs in `blocks`, then the helpers and coordinators that wait in their own terminal, under one title that counts both. */
+export function withBlockedAgents(blocks: readonly Block[], agents: readonly BlockedAgent[]): Block[] {
+  if (agents.length === 0) return [...blocks]
   const title = `scoped-group-${NEEDS_YOU_NOW.id}`
-  const rows = helpers.map(helperBlock)
+  const rows = agents.map(blockedAgentBlock)
   if (blocks.some(b => b.id === title)) {
     const counted = blocks.map(b =>
       b.kind === 'heading' && b.id === title ? { ...b, count: (b.count ?? 0) + rows.length } : b,

@@ -11,7 +11,7 @@ import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import { footerError } from '../../core/view/view'
 import type { Block } from './blocks'
 import { button } from './blocks'
-import { everyPageRowId, pageRowIds, sessionsPageBlocks, withBlockedHelpers } from './draw-cards'
+import { everyPageRowId, pageRowIds, sessionsPageBlocks, withBlockedAgents } from './draw-cards'
 import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
 import { degradedBanners, emptyTabBlock, drawScopedStatus, onlyOfItsKind } from './draw-scoped-tree'
 import { notTakingPressesBanners } from './draw-press-reading'
@@ -115,7 +115,7 @@ export function drawAllScreen(o: {
     drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes })
   const showAsks = topAsks.length > 0 || isResumeResultDue(o.resumeAll, clock)
   const asks = showAsks ? section('needsYou') : null
-  const topBlocks = withBlockedHelpers(asks?.blocks ?? [], page?.blockedHelpers ?? [])
+  const topBlocks = withBlockedAgents(asks?.blocks ?? [], page?.blockedAgents ?? [])
 
   if (!showAsks && !hasSessions && view.prs.length === 0 && view.findings.length === 0 && quiet.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', clock.now())

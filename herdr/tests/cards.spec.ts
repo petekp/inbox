@@ -110,7 +110,7 @@ test('a reply stays open when its session moves under a folded coordinator, whos
 
 test('a helper has a row above the folded cards while its terminal is blocked, with no file read, and none once it ended or is back at its shell', async () => {
   const panel = await openedOn(LEAD)
-  const row = `open scoped-helper ${WORKER.address}`
+  const row = `open scoped-blocked ${WORKER.address}`
   const idsWhile = (status: string, program = terminalOf(WORKER).program, state = 'live') => {
     const worker = { ...terminalOf(WORKER, program), status, state }
     setExtraTerminals([terminalOf(LEAD), terminalOf(SAME_ID), worker])
@@ -124,6 +124,7 @@ test('a helper has a row above the folded cards while its terminal is blocked, w
   const ids = idsWhile('blocked')
   expect(ids).toContain(row)
   expect(ids.indexOf(row)).toBeLessThan(ids.indexOf(`press card ${keyOf(LEAD)}`))
+  expect(idsWhile('error')).toContain(row)
   expect(idsWhile('blocked', AT_SHELL)).not.toContain(row)
   expect(idsWhile('blocked', undefined, 'exited')).not.toContain(row)
   idsWhile('blocked')

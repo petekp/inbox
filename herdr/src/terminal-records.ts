@@ -1,6 +1,7 @@
 import { delegateRef } from '../../core/domain/children'
 import { sessionKeyOf } from '../../core/domain/session-tree'
 import { SESSION_LABEL } from '../../core/remote/herdr-labels'
+import { isBlockedState } from '../../core/remote/session-parent'
 import type { LiveTerminal } from '../../core/view/scoped-view'
 import type { HerdrTerminalRecord } from './herdr-provider'
 import { hostOf, machineOf } from './machine'
@@ -45,6 +46,6 @@ export function liveTerminalOf(t: HerdrTerminalRecord): LiveTerminal {
     host: machine ?? 'local',
     ref: delegateRef(t.name || t.address.slice(t.address.indexOf('/') + 1)),
     sessionKey: sessionId === undefined ? null : sessionKeyOf('herdr', hostOf(machine), sessionId),
-    isBlocked: !hasEnded && t.status === 'blocked',
+    isBlocked: !hasEnded && isBlockedState(t.status),
   }
 }
