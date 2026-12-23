@@ -12199,22 +12199,19 @@ function goalBar(milestones, isMet) {
   if (kept.length === 0)
     return null;
   const done = kept.filter((m) => m.place === "done").length;
-  const count = `${done} of ${kept.length}`;
   return {
     segments: kept.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept.length),
-    count,
-    label: `${count} ${kept.length === 1 ? "milestone" : "milestones"} done`
+    label: `${done} of ${kept.length} ${kept.length === 1 ? "milestone" : "milestones"} done`
   };
 }
 var SEGMENT_GAP_CELLS = 1;
-var BAR_COUNT_GAP_CELLS = 2;
 var SEGMENT_LINES = { done: "\u2501", "under-way": "\u2501", "to-come": "\u2500" };
-function segmentWidth(bar, columns, gap) {
-  const gaps = (bar.slots - 1) * gap + BAR_COUNT_GAP_CELLS;
-  return Math.max(1, (columns - gaps - cellWidth(bar.count)) / bar.slots);
+function segmentCells(bar, columns, n) {
+  const cells = columns - (bar.slots - 1) * SEGMENT_GAP_CELLS;
+  const endOf = (slot) => Math.floor(cells * slot / bar.slots);
+  return Math.max(1, endOf(n + 1) - endOf(n));
 }
-var segmentCells = (bar, columns) => Math.floor(segmentWidth(bar, columns, SEGMENT_GAP_CELLS));
 
 // ../core/view/status-page-build.ts
 function openFoldRows(prefix, foldedOpen, ctx, depth) {
@@ -15273,15 +15270,9 @@ function headingLines(part, d, isSelected) {
   return [`${ruled(rule)}${keys[0]}`];
 }
 function barLine(bar, at, { width, style: s }) {
-  const cells = segmentCells(bar, width - PAGE_TEXT_AT - 1);
   const paint = (x) => x.tone || x.state !== "done" ? feedbackPaint(x.tone, s) : (t) => t;
-  const segments = bar.segments.map((x) => paint(x)(SEGMENT_LINES[x.state].repeat(cells)));
-  return [
-    " ".repeat(at),
-    segments.join(" ".repeat(SEGMENT_GAP_CELLS)),
-    " ".repeat(BAR_COUNT_GAP_CELLS),
-    s.dim(bar.count)
-  ].join("");
+  const segments = bar.segments.map((x, n) => paint(x)(SEGMENT_LINES[x.state].repeat(segmentCells(bar, width - at - 1, n))));
+  return `${" ".repeat(at)}${segments.join(" ".repeat(SEGMENT_GAP_CELLS))}`;
 }
 function drawGoalPart(part, d, isSelected) {
   const { width, style: s } = d;
